@@ -4,17 +4,17 @@
     {
       "id": "images",
       "legend": "Images",
-      "default": "build",
+      "default": "prebuilt",
       "options": [
-        {
-          "value": "build",
-          "label": "Build them from the source",
-          "hint": "docker compose build makes every image from the release you check out. It takes several minutes and several gigabytes of memory."
-        },
         {
           "value": "prebuilt",
           "label": "Download the published images",
           "hint": "docker compose pull fetches the signed release images from ghcr.io/dossiermd. Nothing is built on the server."
+        },
+        {
+          "value": "build",
+          "label": "Build them from the source",
+          "hint": "docker compose build makes every image from the release you check out. It takes several minutes and several gigabytes of memory."
         }
       ]
     },
@@ -434,33 +434,6 @@
         },
         {
           "when": {
-            "images": "prebuilt"
-          },
-          "lines": [
-            "",
-            "# Published release images. A tag can be moved: to pin each image by the digest the",
-            "# release signed, see \"Verify a release\", step 4. Each one left out is built from the checkout.",
-            "DM_IMAGE_API=ghcr.io/dossiermd/dossiermd-api:{{release}}",
-            "DM_IMAGE_EDGE=ghcr.io/dossiermd/dossiermd-edge:{{release}}",
-            "DM_IMAGE_KMS=ghcr.io/dossiermd/dossiermd-kms:{{release}}",
-            "DM_IMAGE_PARSER_SIDECAR=ghcr.io/dossiermd/dossiermd-parser-sidecar:{{release}}"
-          ]
-        },
-        {
-          "when": {
-            "images": "prebuilt",
-            "ai": [
-              "local",
-              "remote",
-              "external"
-            ]
-          },
-          "lines": [
-            "DM_IMAGE_AI=ghcr.io/dossiermd/dossiermd-ai:{{release}}"
-          ]
-        },
-        {
-          "when": {
             "exposure": "private"
           },
           "lines": [
@@ -722,6 +695,7 @@
             "cd /srv/dossiermd",
             "git checkout v{{release}}",
             "# Check the release's signature before you go on, as step 3 of the upgrade guide describes.",
+            "# Download its envelope in /srv, so the checked map is at /srv/envelope/release.json.",
             "",
             "# 2. Save the files from this page in /srv/dossiermd and fill in the values in angle",
             "#    brackets. Then make .env private and check it: the second command prints nothing.",
@@ -744,7 +718,8 @@
             "images": "prebuilt"
           },
           "lines": [
-            "# 3. Download the published images that .env names",
+            "# 3. Name the published images by the digests in the map you checked, and download them",
+            "jq -r '.components | to_entries[] | \"DM_IMAGE_\\(.key | ascii_upcase | gsub(\"-\"; \"_\"))=\\(.value)\"' /srv/envelope/release.json >> .env",
             "docker compose pull"
           ]
         },

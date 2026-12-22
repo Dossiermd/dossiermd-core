@@ -1105,7 +1105,8 @@ async def prepare_reauth(
             session, redis, current, request, reservation, passkey
         )
     if (
-        current.user.opaque_record is not None
+        not reservation.protected  # protection needs the password proof on every account
+        and current.user.opaque_record is not None
         and verified_passkey is not None
         and reauth_opaque(owner_proof) is None
     ):
@@ -1267,11 +1268,14 @@ async def prepare_mutation_reauthentication(
         owner_proof=owner_proof,
     )
     opaque_proof = reauth_opaque(owner_proof) if user.opaque_record is not None else None
-    if (
-        not password
+    # Outside protection a passkey stands in for an unsent KE3; protection needs the proof.
+    passkey_for_proof = (
+        not reservation.protected
+        and user.opaque_record is not None
+        and passkey is not None
         and opaque_proof is None
-        and not (user.opaque_record is not None and passkey is not None)
-    ):
+    )
+    if not password and opaque_proof is None and not passkey_for_proof:
         if not await auth_finish(redis, reservation, outcome="cancelled"):
             raise security_store_unavailable()
         raise HTTPException(
@@ -1295,7 +1299,7 @@ async def prepare_mutation_reauthentication(
         password,
         totp_code,
         reservation=reservation,
-        require_password=not (user.opaque_record is not None and verified_passkey is not None),
+        require_password=not passkey_for_proof,
         **kdf_family_options(session, family_id),
         opaque=opaque_proof,
     )
@@ -5178,7 +5182,8 @@ async def step_up(
             reservation = await admit_authenticated(
                 redis, current, request, "bulk_step_up", owner_proof=req
             )
-            if current.user.totp_enabled and not req.totp_code:
+            # Protection needs the password proof: a passkey alone is not enough.
+            if reservation.protected or (current.user.totp_enabled and not req.totp_code):
                 if not await auth_finish(redis, reservation, outcome="cancelled"):
                     raise security_store_unavailable()
                 raise recent.reauth_failed()

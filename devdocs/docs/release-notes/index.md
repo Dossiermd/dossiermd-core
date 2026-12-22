@@ -16,7 +16,7 @@ new release](../how-to/self-hosting/upgrade.md), which has the procedure.
 
 | Release | Date | Upgrade needs action? |
 | --- | --- | --- |
-| [v0.2.0](v0-2-0.md) | 16 December 2026 | Yes: a new installation; there is no upgrade from v0.1.x |
+| [v0.2.0](v0-2-0.md) | 21 December 2026 | Yes: a new installation; there is no upgrade from v0.1.x |
 
 ### Earlier releases
 

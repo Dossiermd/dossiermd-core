@@ -3,7 +3,8 @@ import { createElement } from "react";
 import { render, screen, cleanup } from "@testing-library/react";
 import { formatClock, formatDate, formatDateTime, formatShortDay, getFormatContext, today, type AccountFormatPreferences } from "@/lib/utils";
 import { useFormatPreferences } from "@/lib/formatPreferences";
-import { viewerFormatContext, initializeViewerFormat } from "./format";
+import { archiveFormatSource, viewerFormatContext, initializeViewerFormat } from "./format";
+import type { BootPayload } from "./contract";
 import { FIXTURE_MANIFEST } from "~/test/fixtures";
 import vectors from "../../../tests/fixtures/account_format_v1.json";
 
@@ -15,9 +16,9 @@ describe("legacy v1 viewer formatting", () => {
     const fetch = vi.fn(() => { throw new Error("no network"); }); vi.stubGlobal("fetch", fetch);
     const base = FIXTURE_MANIFEST.viewer_context!;
     const gb = { ...base, user: { ...base.user, country: "GB", timezone: "Europe/London" } };
-    const context = viewerFormatContext(gb, { locale: "en-US", timezone: "UTC" });
+    const context = viewerFormatContext(gb.user, { locale: "en-US", timezone: "UTC" });
     expect(context.timezone).toBe("Europe/London");
-    initializeViewerFormat(gb, { locale: "en-US", timezone: "UTC" });
+    initializeViewerFormat(gb.user, { locale: "en-US", timezone: "UTC" });
     render(createElement(Probe)); expect(screen.getByText("22/06/2026 08:05")).toBeTruthy();
     expect(fetch).not.toHaveBeenCalled(); expect(getFormatContext()).toEqual(context);
   });
@@ -25,7 +26,7 @@ describe("legacy v1 viewer formatting", () => {
     localStorage.setItem("mm_date_style", "mdy");
     localStorage.setItem("mm_time_style", "h12");
     try {
-      initializeViewerFormat(FIXTURE_MANIFEST.viewer_context!, { locale: "en-US", timezone: "America/New_York" });
+      initializeViewerFormat(FIXTURE_MANIFEST.viewer_context!.user, { locale: "en-US", timezone: "America/New_York" });
       expect(formatDate("2026-02-06")).toBe("06/02/2026");
       expect(formatDate("2026-05-06")).toBe("06/05/2026");
       expect(formatClock("08:05")).toBe("08:05");
@@ -35,14 +36,30 @@ describe("legacy v1 viewer formatting", () => {
     const base = FIXTURE_MANIFEST.viewer_context!;
     const us = { ...base, user: { ...base.user, country: "US", timezone: null } };
     const runtime = { locale: "en-GB", timezone: "Asia/Kathmandu" };
-    const context = viewerFormatContext(us, runtime);
+    const context = viewerFormatContext(us.user, runtime);
     expect(formatDate("2026-06-22", undefined, context)).toBe("06/22/2026");
     expect(formatClock("08:05", context)).toBe("8:05 AM"); expect(context.timezone).toBe("Asia/Kathmandu");
     const reader = { locale: "en-US", timezone: "invalid" };
-    for (const archived of [null, { ...base, user: { ...base.user, country: null, timezone: null } }]) {
+    for (const archived of [null, { ...base.user, country: null, timezone: null }]) {
       const fallback = viewerFormatContext(archived, reader);
       expect(formatDate("2026-06-22", undefined, fallback)).toBe("06/22/2026"); expect(fallback.timezone).toBe("UTC");
     }
+  });
+  it("formats a CLI archive (no exporting user) in the family owner's country", () => {
+    // Regression: an archive built with `python -m app.cli archive` showed US dates to a UK account.
+    const boot = { manifest: { ...FIXTURE_MANIFEST, viewer_context: null,
+      display_format: { country: "GB", timezone: "Europe/London" } }, viewer_context: null } as unknown as BootPayload;
+    initializeViewerFormat(archiveFormatSource(boot), { locale: "en-US", timezone: "America/New_York" });
+    expect(formatDate("2026-06-22")).toBe("22/06/2026");
+    expect(getFormatContext().timezone).toBe("Europe/London");
+  });
+  it("prefers the exporting user's snapshot over the manifest's owner format", () => {
+    const base = FIXTURE_MANIFEST.viewer_context!;
+    const ctx = { ...base, user: { ...base.user, country: "US", timezone: null } };
+    const boot = { manifest: { ...FIXTURE_MANIFEST, display_format: { country: "GB", timezone: null } },
+      viewer_context: ctx } as unknown as BootPayload;
+    expect(archiveFormatSource(boot)).toBe(ctx.user);
+    expect(archiveFormatSource(null)).toBeNull();
   });
   it.each(vectors.rows)("shares the canonical renderer vector $id", row => {
     // All renderers consume the same literals; explicit styles are tested in the shared core,
