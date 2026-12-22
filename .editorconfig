@@ -21,7 +21,7 @@ trim_trailing_whitespace = false
 end_of_line = crlf
 
 # Generated or vendored output: leave it byte for byte as its tools write it.
-[{app/export/viewer_assets/**,android/generated/**,**/api.gen.ts}]
+[{app/export/viewer_assets/**,**/api.gen.ts}]
 charset = unset
 end_of_line = unset
 insert_final_newline = unset

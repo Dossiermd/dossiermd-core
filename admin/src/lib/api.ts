@@ -1,7 +1,6 @@
 import { browserSession } from "./browserSession";
 import { browserCredentials, BrowserSessionError, type SigninNoSession } from "@dossiermd/shared/browserSession";
 import { OperatorFactorError, serializeOperatorCredential, toCreationOptions, toRequestOptions } from "./operatorFactors";
-import type { components } from "./api.gen";
 import type { Schemas } from "./schema";
 import type {
   AdminAccount,
@@ -360,7 +359,7 @@ export const api = {
 
   // --- audit retention ---
   auditRetention: () => request<AuditRetention>("/admin/audit-retention"),
-  setAuditRetention: (body: components["schemas"]["AuditRetentionUpdate"], receipt: string) =>
+  setAuditRetention: (body: Schemas["AuditRetentionUpdate"], receipt: string) =>
     request<AuditRetention>("/admin/audit-retention", { method: "PUT", body, headers: stepUp(receipt) }),
   pruneAuditNow: (receipt: string) =>
     request<{ deleted: number }>("/admin/audit-retention/prune", { method: "POST", headers: stepUp(receipt) }),
@@ -501,7 +500,7 @@ export interface AdminApiUsage {
   points: { day: string; requests: number; errors: number }[];
 }
 
-export type AuditRetention = components["schemas"]["AuditRetentionOut"];
+export type AuditRetention = Schemas["AuditRetentionOut"];
 
 export interface AITestResult {
   ok: boolean;

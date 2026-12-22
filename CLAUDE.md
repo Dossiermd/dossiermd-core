@@ -189,14 +189,12 @@ Compose UI equally.
   instead of hand-writing shapes. Some `web/src/lib/types.ts` entries deliberately narrow the
   generated types (string-literal unions, optional ids for editor state) — those stay, but you
   MUST regenerate and reconcile them against the new `api.gen.ts` when the backend changes.
-- **Android DTOs** are reconciled by diff: regenerate the reference with
-  `python scripts/gen_android_models.py` → `android/generated/ApiModels.generated.kt` (a
-  reference *outside* the source set) and update the hand-written
-  `data/ApiModels.kt` to match. (Hand-written because they're Gson-tuned for the client.)
+- **Android DTOs** are hand-written (Gson-tuned for the client): update `data/ApiModels.kt` to
+  match the `openapi.json` diff, then run `python scripts/check_android_dtos.py`, which fails on
+  a field or class the contract no longer has.
 - **After any backend model/endpoint change, the unit of work MUST include**: regenerate
-  `openapi.json`, regenerate the web types, regenerate the Android reference + reconcile DTOs,
-  **and refresh the admin console's `admin/src/lib/api.gen.ts`** (same generated contract as web —
-  `cp web/src/lib/api.gen.ts admin/src/lib/api.gen.ts`, or run `npm run gen:api` in `admin/`).
+  `openapi.json`, regenerate the web types (the operator console imports the same file) and
+  reconcile the Android and iOS DTOs.
   This is what makes the three clients (patient web, patient Android, operator console) safe.
 - **Shared client *logic* (math, formatters, label maps) is paired 1:1 across clients and
   changes together.** It can't be one literal file (TS vs Kotlin), so each twin carries a
@@ -367,8 +365,8 @@ npm run dev:viewer     # vite dev server (:7404) over viewer/fixtures sample dat
 # API contract codegen (run after ANY request/response model or endpoint change — see
 # "Cross-platform contract & shared client logic"):
 docker compose exec -T api python scripts/export_openapi.py   # → openapi.json (the contract)
-cd web && npm run gen:api   # → web/src/lib/api.gen.ts
-python scripts/gen_android_models.py   # → android/generated/ApiModels.generated.kt (diff vs data/ApiModels.kt)
+cd web && npm run gen:api   # → web/src/lib/api.gen.ts (web and admin)
+python scripts/check_android_dtos.py   # android data/ApiModels.kt against openapi.json
 
 # Python 3.14 on Linux (amd64/arm64), matching the images and backend CI. Needs uv at
 # pyproject.toml's [tool.uv] required-version; it installs into .venv.
