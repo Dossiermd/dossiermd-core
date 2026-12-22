@@ -128,8 +128,20 @@ final class QuickLogCaptureTests: XCTestCase {
         XCTAssertEqual(sent.count, 2)
         XCTAssertEqual(sent.map(\.body), [Data(frozen.bodyJson.utf8), Data(frozen.bodyJson.utf8)])
         XCTAssertEqual(sent.map { $0.request.value(forHTTPHeaderField: "Idempotency-Key") }, [frozen.key, frozen.key])
-        XCTAssertEqual(RepoStubURLProtocol.requests(pathSuffix: "/auth/refresh", method: "POST").count, 1)
+        XCTAssertEqual(RepoStubURLProtocol.requests(pathSuffix: "/auth/refresh", method: "POST").count, 1, Diag.text)
         XCTAssertNotNil(tokens.refreshOwner())
+    }
+
+    func testDiagLoop() async throws {
+        for _ in 0..<60 {
+            Diag.reset()
+            try await testKeyedSleepCorrectionAfterALiveRefusalSendsOnce()
+            Diag.log("keyed done")
+            try await tearDown(); try await setUp()
+            Diag.log("401 start")
+            try await testMeasurement401RefreshResendsTheFrozenBodyAndWriteKey()
+            try await tearDown(); try await setUp()
+        }
     }
 
     func testCancellationBeforeEnqueueCannotClaimCapture() async throws {
@@ -935,6 +947,9 @@ final class RepoStubURLProtocol: URLProtocol {
     static func session() -> URLSession {
         let configuration = URLSessionConfiguration.ephemeral
         configuration.protocolClasses = [RepoStubURLProtocol.self]
+        let id = String(UUID().uuidString.prefix(4))
+        configuration.httpAdditionalHeaders = ["X-Diag": id]
+        Diag.log("session \(id)")
         return URLSession(configuration: configuration)
     }
 
@@ -993,6 +1008,7 @@ final class RepoStubURLProtocol: URLProtocol {
         let body = Self.bodyData(request)
         Self.lock.lock()
         Self.seen.append(Seen(request: request, body: body))
+        Diag.log("req \(request.value(forHTTPHeaderField: "X-Diag") ?? "-") \(request.httpMethod ?? "") \(request.url!.path) \(request.value(forHTTPHeaderField: "Authorization") ?? "")")
         let reply = Self.responder(request)
         Self.lock.unlock()
         let work = DispatchWorkItem { [weak self] in
@@ -1002,6 +1018,7 @@ final class RepoStubURLProtocol: URLProtocol {
             self.settled = true
             Self.lock.unlock()
             if stopped { return }
+            Diag.log("ans \(self.request.value(forHTTPHeaderField: "X-Diag") ?? "-") \(self.request.url!.path) \(reply.status)")
             reply.beforeResponse?()
             if let error = reply.error {
                 self.client?.urlProtocol(self, didFailWithError: error)

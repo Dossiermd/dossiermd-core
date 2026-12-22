@@ -19,6 +19,7 @@ import XCTest
 /// Reuses `RepoStubURLProtocol` (QuickLogCaptureTests.swift).
 final class ReminderPollTests: XCTestCase {
     private var directory: URL!
+    private var diagFixture: ReminderPollFixture?
     private var tokens: TokenStore!
     /// What the test host configured, put back after each test.
     private var hostRepository: DossierMDRepository?
@@ -54,6 +55,7 @@ final class ReminderPollTests: XCTestCase {
     @MainActor
     private func fixture(stage: PollStage? = nil) -> ReminderPollFixture {
         let f = ReminderPollFixture(stage: stage)
+        diagFixture = f
         addTeardownBlock { await f.close() }
         return f
     }
@@ -762,21 +764,21 @@ final class ReminderPollTests: XCTestCase {
 
     @MainActor
     func testOfflineUnlockKeepsUIAndResumesOnlyAfterAccessMint() async {
-        let f = fixture()
+        Diag.reset(); let f = fixture()
         let vm = await f.viewModel()
-        await f.enablePin(vm)
+        await f.enablePin(vm); Diag.log("done await f.enablePin(vm)")
         vm.setLockTimeout(0)
         vm.onAppBackgrounded()
-        await vm.awaitReminderTeardown()
+        await vm.awaitReminderTeardown(); Diag.log("done await vm.awaitReminderTeardown()")
         ReminderLifecycleURLProtocol.reply("/auth/refresh", status: 503, body: "{}")
-        vm.onAppForegrounded()
-        await f.unlock(vm)
+        vm.onAppForegrounded(); Diag.log("done vm.onAppForegrounded()")
+        await f.unlock(vm); Diag.log("done await f.unlock(vm)")
         XCTAssertFalse(vm.locked)
         guard case .LoggedIn = vm.auth else { return XCTFail("offline unlock lost the held UI session") }
         XCTAssertNil(f.publication.capture(), "refresh-only sessions cannot poll")
         ReminderLifecycleURLProtocol.reply("/auth/refresh", body: #"{"access_token":"access-2","refresh_token":"new.refresh.token","token_type":"bearer"}"#)
         let refreshed = await f.repo.refreshAccess(deadline: OfflinePolicy.sessionDeadline)
-        XCTAssertEqual(refreshed, .ok)
+        XCTAssertEqual(refreshed, .ok); Diag.log("done XCTAssertEqual(refreshed, .ok)")
         await assertFreshProductionPoll(f)
     }
 
@@ -786,11 +788,27 @@ final class ReminderPollTests: XCTestCase {
         let accepted = Parked<Void>("fresh production poll add")
         f.fake.parkAdd(accepted)
         Reminders.pollNow()
-        await fulfillment(of: [accepted.entered], timeout: 5)
+        Diag.log("polled lease=\(f.publication.capture() != nil)")
+        let r = await XCTWaiter.fulfillment(of: [accepted.entered], timeout: 5)
+        Diag.log("waited \(r.rawValue) lease=\(f.publication.capture() != nil)")
+        if r != .completed {
+            let more = await XCTWaiter.fulfillment(of: [accepted.entered], timeout: 40)
+            Diag.log("late \(more.rawValue) lease=\(f.publication.capture() != nil)")
+            XCTFail(Diag.text)
+        }
         accepted.release(())
         XCTAssertEqual(f.fake.addAttempts.filter { $0 == "fresh-owned" }.count, 1)
         XCTAssertEqual(f.deliveredIds, ["fresh-owned"])
         XCTAssertEqual(f.tokens.shownNotificationIds(), ["fresh-owned"])
+    }
+
+    @MainActor
+    func testDiagLoop() async throws {
+        for _ in 0..<30 {
+            await testOfflineUnlockKeepsUIAndResumesOnlyAfterAccessMint()
+            await diagFixture?.close(); diagFixture = nil
+            try await tearDown(); try await setUp()
+        }
     }
 
     // MARK: - One poll at a time, one coalesced rerun
