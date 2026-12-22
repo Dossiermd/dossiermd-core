@@ -1791,14 +1791,28 @@ async def _rotate_dek(args: argparse.Namespace) -> None:
                     await session.rollback()
                     refused = busy
                 else:
-                    # Only now that the new DEK + swapped blob refs are durably committed do
-                    # we delete the superseded old-DEK blobs (fs backend). Before commit this
-                    # would risk data loss.
-                    await purge_rotation_blobs(session)
+                    try:
+                        # Shown before the clean-up, which can be slow or be killed: the old
+                        # phrase is already void, and the new one is shown only here.
+                        print(
+                            json.dumps(
+                                {"family": args.family, "new_recovery_phrase": phrase}, indent=2
+                            ),
+                            flush=True,
+                        )
+                        print(
+                            "Deleting files under the old key. Leave the command running.",
+                            file=sys.stderr,
+                        )
+                    finally:
+                        # Only now that the new DEK + swapped blob refs are durably committed
+                        # do we delete the superseded old-DEK blobs (fs backend). Before commit
+                        # this would risk data loss. Their refs are only in this session, so a
+                        # closed terminal must not skip it.
+                        await purge_rotation_blobs(session)
             if refused is None:
                 break
             await pacer.wait(refused)
-    print(json.dumps({"family": args.family, "new_recovery_phrase": phrase}, indent=2))
     print(_RECOVERY_REISSUE_NOTICE, file=sys.stderr)
 
 
