@@ -78,8 +78,9 @@ class AddMeasurementFutureTimeTest {
         open(now.plusSeconds(60))
         compose.onNodeWithText("Save reading").assertIsNotEnabled()
 
+        // The phone slept through most of the minute: only the wall clock moved on.
         clock.wall += 60_000
-        compose.mainClock.advanceTimeBy(61_000)
+        compose.mainClock.advanceTimeBy(2_000)
 
         compose.onNodeWithText(MEASUREMENT_FUTURE_TIME).assertDoesNotExist()
         compose.onNodeWithText("Save reading").assertIsEnabled()
@@ -99,6 +100,19 @@ class AddMeasurementFutureTimeTest {
         picker.assert(hasStateDescription(today))
         compose.onNodeWithText("Done", substring = false).performClick()
         compose.onNodeWithText("Save reading").assertIsEnabled()
+    }
+
+    @Test fun aFormLeftOpenPastMidnightOffersTheNewDay() {
+        open(now.minusSeconds(3_600))
+        clock.wall += 24 * 3_600_000L
+        compose.onNodeWithText("Taken", substring = false).performScrollTo().performClick()
+
+        compose.onNodeWithContentDescription("Taken date picker").performClick()
+        compose.onNodeWithContentDescription("Switch to text input mode").performClick()
+        compose.onNode(hasSetTextAction() and hasText("Date", substring = false)).performTextReplacement("10172026")
+        compose.onNodeWithText("OK", substring = false).performClick()
+
+        compose.onNodeWithContentDescription("Taken date picker").assert(hasStateDescription(fmtDate("2026-10-17")))
     }
 
     @Test fun anEditThatLeavesTheStoredTimeAloneCanStillBeSaved() {

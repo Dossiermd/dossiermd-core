@@ -181,10 +181,10 @@ fun AddMeasurementDialog(
     val takenMs = timestamp?.takeIf { it != editing?.measured_at }?.let(::measuredMillis)
     var nowMs by remember(takenMs) { mutableLongStateOf(clock.wallMs()) }
     LaunchedEffect(takenMs) {
-        if (takenMs != null && takenMs > nowMs) {
-            kotlinx.coroutines.delay(takenMs - nowMs)
-            nowMs = clock.wallMs()
-        }
+        if (takenMs == null || takenMs <= nowMs) return@LaunchedEffect
+        // Short steps, because a delay does not count the time a phone spends asleep.
+        while (takenMs > clock.wallMs()) kotlinx.coroutines.delay((takenMs - clock.wallMs()).coerceIn(1L, 1_000L))
+        nowMs = clock.wallMs()
     }
     val futureError = if (takenMs != null && takenMs > nowMs) MEASUREMENT_FUTURE_TIME else null
     val liveSaved by rememberUpdatedState(onReadingSaved)
@@ -485,7 +485,7 @@ fun AddMeasurementDialog(
             onDateChange = { if (!locked) date = it },
             time = time,
             onTimeChange = { if (!locked) time = it },
-            maxDate = todayAt(clock.wallMs(), DateFormatPrefs.context),
+            lastDay = { todayAt(clock.wallMs(), DateFormatPrefs.context) },
             takenError = futureError,
             notes = notes,
             onNotesChange = { if (!locked) notes = it },
@@ -537,8 +537,9 @@ private fun ManualReadingPage(
     onDateChange: (String) -> Unit,
     time: String,
     onTimeChange: (String) -> Unit,
-    /** The last day a reading can be taken on (today in the account zone). */
-    maxDate: String,
+    /** Today in the account zone, the last day a reading can be taken on. Read when the Taken dialog
+     *  is shown, so a form left open past midnight offers the new day. */
+    lastDay: () -> String,
     /** Why the taken date and time are refused, shown beside them, or null. */
     takenError: String?,
     notes: String,
@@ -778,7 +779,7 @@ private fun ManualReadingPage(
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     // The picker answers blank for a typed day it refuses; keep the day already chosen.
-                    DateField("Taken date", date, maxDate = maxDate) { if (it.isNotBlank()) onDateChange(it) }
+                    DateField("Taken date", date, maxDate = lastDay()) { if (it.isNotBlank()) onDateChange(it) }
                     TimeField("Taken time", time, onChange = onTimeChange)
                     takenProblem()
                 }
