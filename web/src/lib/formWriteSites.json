@@ -31766,19 +31766,19 @@
       "presentation": "decl:ios:ios/DossierMD/Screens/SleepScreen.swift:AddSleepDialog"
     },
     {
-      "id": "ios:ios/DossierMD/Screens/SupplementDialogs.swift:AddSupplementDialog:SuppDialogSheet:1",
+      "id": "ios:ios/DossierMD/Screens/SupplementDialogs.swift:AddSupplementDialog:DialogSheet:1",
       "platform": "ios",
       "file": "ios/DossierMD/Screens/SupplementDialogs.swift",
       "scope": "AddSupplementDialog",
-      "adapter": "SuppDialogSheet",
+      "adapter": "DialogSheet",
       "ordinal": 1,
-      "operation": "HOST SuppDialogSheet",
+      "operation": "HOST DialogSheet",
       "mode": "local-only",
       "reason": "Local AddSupplementDialog field editor delegates to its explicitly listed saving hosts.",
       "editors": [
         "ios:ios/DossierMD/Screens/SupplementsScreen.swift:content:AddSupplementDialog:1"
       ],
-      "testCaseId": "ios:ios/DossierMD/Screens/SupplementDialogs.swift:AddSupplementDialog:SuppDialogSheet:1"
+      "testCaseId": "ios:ios/DossierMD/Screens/SupplementDialogs.swift:AddSupplementDialog:DialogSheet:1"
     },
     {
       "id": "ios:ios/DossierMD/Screens/SupplementDialogs.swift:AddSupplementDialog:createSupplementCatalog:1",
@@ -31809,19 +31809,19 @@
       "reason": "F supplement; add dialog -> one retained keyed online-only create (closure sender). TWIN: Android AddSupplementDialog addWrite."
     },
     {
-      "id": "ios:ios/DossierMD/Screens/SupplementDialogs.swift:EditSupplementDialog:SuppDialogSheet:1",
+      "id": "ios:ios/DossierMD/Screens/SupplementDialogs.swift:EditSupplementDialog:DialogSheet:1",
       "platform": "ios",
       "file": "ios/DossierMD/Screens/SupplementDialogs.swift",
       "scope": "EditSupplementDialog",
-      "adapter": "SuppDialogSheet",
+      "adapter": "DialogSheet",
       "ordinal": 1,
-      "operation": "HOST SuppDialogSheet",
+      "operation": "HOST DialogSheet",
       "mode": "local-only",
       "reason": "Local EditSupplementDialog field editor delegates to its explicitly listed saving hosts.",
       "editors": [
         "ios:ios/DossierMD/Screens/SupplementsScreen.swift:content:EditSupplementDialog:1"
       ],
-      "testCaseId": "ios:ios/DossierMD/Screens/SupplementDialogs.swift:EditSupplementDialog:SuppDialogSheet:1"
+      "testCaseId": "ios:ios/DossierMD/Screens/SupplementDialogs.swift:EditSupplementDialog:DialogSheet:1"
     },
     {
       "id": "ios:ios/DossierMD/Screens/SupplementsScreen.swift:content:AddSupplementDialog:1",

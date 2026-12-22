@@ -527,9 +527,14 @@ final class DossierMDRepository: @unchecked Sendable {
 
     /// A finished sign-up. `session` is nil when the account was made but the session could not be
     /// read yet: the recovery phrase is still shown, and the session is read again afterwards.
+    /// `signInRequired` is set when the account was made but this device could not keep its session
+    /// or keys: the phrase is still shown, then the person signs in. `keyProblem` is the server key
+    /// check's own message when that is why the keys were not kept. TWIN: Android `RegisterOutcome`.
     struct OpaqueRegisterOutcome {
         let session: Session?
         let recoveryPhrase: String
+        var signInRequired = false
+        var keyProblem: String?
     }
 
     /// Fetch `GET /auth/vault-epoch` and check the server's issuer & recovery keys against the
@@ -654,25 +659,35 @@ final class DossierMDRepository: @unchecked Sendable {
         var finishIn = pending.built.finishIn
         finishIn.email_code = emailCode.map(normalizeCode)
         let pair = try await rawApi.opaqueRegisterFinish(finishIn)
-        try tokens.save(pair)
-        VaultCustody.markZeroKnowledgeSession()
-        let lockEnabled = tokens.biometricEnabled() || tokens.pinLockEnabled()
-        let epochOut = try? await rawApi.vaultEpoch()
-        let epoch = epochOut.flatMap { VaultCustody.parseEpochDict($0.epoch) }
-        try VaultCustody.storeBundles(
-            [pending.built.bundle],
-            epoch: epoch,
-            appLockEnabled: lockEnabled,
-            baseURL: rawApi.resolvedBaseURL
-        )
-        VaultCustody.storeJournalKey(
-            pending.userId,
-            vkJournal: pending.built.vkJournal,
-            persistWrap: true,
-            appLockEnabled: lockEnabled
-        )
-        // The account exists from here on: its one-time recovery phrase is returned whatever the
-        // session read does, or it would be lost. TWIN: Android `finishSignup`.
+        let phrase = pending.built.recoveryPhrase
+        // The account exists from here on: its one-time recovery phrase is returned whatever
+        // happens next, or it would be lost. A session or keys this device could not keep are
+        // dropped (no keys, no session) and the person signs in after saving the phrase.
+        // TWIN: Android `finishSignup`.
+        do {
+            try tokens.save(pair)
+            VaultCustody.markZeroKnowledgeSession()
+            let lockEnabled = tokens.biometricEnabled() || tokens.pinLockEnabled()
+            let epochOut = try? await rawApi.vaultEpoch()
+            let epoch = epochOut.flatMap { VaultCustody.parseEpochDict($0.epoch) }
+            try VaultCustody.storeBundles(
+                [pending.built.bundle],
+                epoch: epoch,
+                appLockEnabled: lockEnabled,
+                baseURL: rawApi.resolvedBaseURL
+            )
+            VaultCustody.storeJournalKey(
+                pending.userId,
+                vkJournal: pending.built.vkJournal,
+                persistWrap: true,
+                appLockEnabled: lockEnabled
+            )
+        } catch {
+            // The server key check's refusal keeps its own warning.
+            let keyProblem = (error as? VaultCustody.ServerKeyUnverifiedError)?.errorDescription
+            abandonSignIn()
+            return OpaqueRegisterOutcome(session: nil, recoveryPhrase: phrase, signInRequired: true, keyProblem: keyProblem)
+        }
         let session: Session?
         do {
             session = try await loadSession()
@@ -681,7 +696,7 @@ final class DossierMDRepository: @unchecked Sendable {
         } catch {
             session = nil
         }
-        return OpaqueRegisterOutcome(session: session, recoveryPhrase: pending.built.recoveryPhrase)
+        return OpaqueRegisterOutcome(session: session, recoveryPhrase: phrase)
     }
 
     /// Both halves at once, for a server that asks for no emailed code.

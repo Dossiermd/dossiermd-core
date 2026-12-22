@@ -199,10 +199,18 @@ data class ScreenTimeStatus(
  *  treat both as "saved"; the repository already toasts the offline case. */
 enum class QuickLogOutcome { SYNCED, SAVED_OFFLINE, CAPTURED }
 
-/** Outcome of an OPAQUE account registration: live session plus the one-time 24-word recovery phrase. */
-/** A finished sign-up. [session] is null when the account was made but the session could not be
- *  read yet: the recovery phrase is still shown, and the session is read again afterwards. */
-data class RegisterOutcome(val session: Session?, val recoveryPhrase: String) {
+/** A finished sign-up and its one-time recovery phrase. [session] is null when the account was made
+ *  but the session could not be read yet: the phrase is still shown, and the session is read again
+ *  afterwards. [signInRequired] is set when the account was made but this device could not keep its
+ *  session or keys: the phrase is still shown, then the person signs in. [keyProblem] is the server
+ *  key check's own message when that is why the keys were not kept.
+ *  TWIN: iOS Data/DossierMDRepository.swift `OpaqueRegisterOutcome`. */
+data class RegisterOutcome(
+    val session: Session?,
+    val recoveryPhrase: String,
+    val signInRequired: Boolean = false,
+    val keyProblem: String? = null,
+) {
     override fun toString() = "RegisterOutcome([redacted])"
 }
 
@@ -799,25 +807,33 @@ class DossierMDRepository(
     suspend fun finishSignup(pending: PendingSignup, emailCode: String?): RegisterOutcome {
         val finishIn = if (emailCode != null) pending.finishIn.copy(email_code = emailCode) else pending.finishIn
         val pair = rawApi.opaqueRegisterFinish(finishIn)
-        tokens.save(pair)
-        com.dossiermd.security.VaultCustody.markZeroKnowledgeAccount(appContext)
-        val lockEnabled = tokens.biometricEnabled() || tokens.pinLockEnabled()
-        try {
-            com.dossiermd.security.VaultCustody.storeBundles(
-                incoming = listOf(pending.bundle),
-                epoch = pending.epoch,
-                context = appContext,
-                appLockEnabled = lockEnabled,
-            )
-        } catch (unverified: SecurityException) {
-            // The gate in [startSignup] verified this server, so this is a backstop: no keys, no session.
-            withContext(kotlinx.coroutines.NonCancellable) { runCatching { abandonSignIn() } }
-            throw unverified
-        } finally {
-            pending.wipe()
+        val phrase = pending.recoveryPhrase
+        // The account exists from here on: its one-time recovery phrase is returned whatever
+        // happens next, or it would be lost. A session or keys this device could not keep are
+        // dropped (no keys, no session) and the person signs in after saving the phrase.
+        var keyProblem: String? = null
+        val kept = withContext(kotlinx.coroutines.NonCancellable) {
+            try {
+                tokens.save(pair)
+                com.dossiermd.security.VaultCustody.markZeroKnowledgeAccount(appContext)
+                val lockEnabled = tokens.biometricEnabled() || tokens.pinLockEnabled()
+                com.dossiermd.security.VaultCustody.storeBundles(
+                    incoming = listOf(pending.bundle),
+                    epoch = pending.epoch,
+                    context = appContext,
+                    appLockEnabled = lockEnabled,
+                )
+                true
+            } catch (e: Exception) {
+                // The server key check's refusal is a SecurityException; keep its warning.
+                if (e is SecurityException) keyProblem = e.message
+                runCatching { abandonSignIn() }
+                false
+            } finally {
+                pending.wipe()
+            }
         }
-        // The account exists from here on: its one-time recovery phrase is returned whatever the
-        // session read does, or it would be lost.
+        if (!kept) return RegisterOutcome(session = null, recoveryPhrase = phrase, signInRequired = true, keyProblem = keyProblem)
         val session = try {
             loadSession()
         } catch (e: kotlinx.coroutines.CancellationException) {
@@ -825,7 +841,7 @@ class DossierMDRepository(
         } catch (_: Exception) {
             null
         }
-        return RegisterOutcome(session = session, recoveryPhrase = pending.recoveryPhrase)
+        return RegisterOutcome(session = session, recoveryPhrase = phrase)
     }
 
     /**
