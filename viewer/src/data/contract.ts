@@ -231,6 +231,13 @@ export interface MeasurementMetadata {
   nutrient_reference?: unknown;
 }
 
+/** The family owner's country and zone, carried only by an archive with no exporting user
+ *  (`viewer_context` null: a CLI or operator export) so its dates still read the account's way. */
+export interface ArchiveDisplayFormat {
+  country: string | null;
+  timezone: string | null;
+}
+
 export interface ArchiveManifest extends MeasurementMetadata {
   /** Additive file classifier attestation; absent in legacy archives. Boot protocol is unchanged. */
   file_policy_version?: number;
@@ -245,6 +252,7 @@ export interface ArchiveManifest extends MeasurementMetadata {
   counts: Record<string, number>;
   layout?: Record<string, string>;
   viewer_context?: ViewerContext | null;
+  display_format?: ArchiveDisplayFormat | null;
 }
 
 /** The payload `viewer/data/boot.js` delivers — everything the app needs before it can
