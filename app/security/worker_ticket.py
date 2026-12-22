@@ -745,6 +745,8 @@ async def worker_vault_ticket(
     job burns the ticket there (``wt_burned:<id>``), so a second worker replaying the stored
     payload is refused. In production and staging a missing or failing Redis refuses the open
     (``consume_ticket_slot_async``); elsewhere the process ledger stands in.
+    A Redis failure at the burn is logged, not raised: the open count and expiry then bound
+    the ticket in other processes.
 
     ``in_process=True`` is for a ticket that never left this process (an inline follow-up run
     by the dispatcher that sealed it): its process ledger is the whole ledger.
