@@ -179,9 +179,10 @@ describe("SchedulePage row resolve", () => {
     await waitFor(() => expect(state.resolveEvent).toHaveBeenCalledTimes(2));
 
     const key = (i: number) =>
-      (state.resolveEvent.mock.calls[i] as [string, string, string, { idempotencyKey?: string }])[3]
+      (state.resolveEvent.mock.calls[i] as [string, string, string, string, { idempotencyKey?: string }])[4]
         ?.idempotencyKey;
     expect(state.resolveEvent.mock.calls[0].slice(0, 3)).toEqual(["family-1", "event-2", "completed"]);
+    expect(state.resolveEvent.mock.calls[0][3]).toBe(event("event-2", "person-2", "Bob appointment").scheduled_for);
     expect(key(0)).toMatch(/^[A-Za-z0-9_-]{8,64}$/);
     expect(key(1)).toBe(key(0));
   });
@@ -222,7 +223,7 @@ describe("SchedulePage row resolve", () => {
     await waitFor(() => expect(state.resolveEvent).toHaveBeenCalledTimes(2));
 
     const key = (i: number) =>
-      (state.resolveEvent.mock.calls[i] as [string, string, string, { idempotencyKey?: string }])[3]
+      (state.resolveEvent.mock.calls[i] as [string, string, string, string, { idempotencyKey?: string }])[4]
         ?.idempotencyKey;
     expect(key(0)).toMatch(/^[A-Za-z0-9_-]{8,64}$/);
     expect(key(1)).toBe(key(0));

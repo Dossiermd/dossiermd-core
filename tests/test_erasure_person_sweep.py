@@ -391,6 +391,37 @@ async def test_person_cut_refreshes_pending_marker_under_lock(client, monkeypatc
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("stored_year,kept", [(None, 1961), (1960, 1960)])
+async def test_placeholder_keeps_the_year_of_birth(client, stored_year, kept):
+    """The full date goes, but the year promised on the erasure screen stays."""
+    import datetime
+
+    from app.services.erasure.cut import cut_person
+    from app.services.erasure.engine import run_due_erasures
+
+    family_id, member_id, actor_id, _ = await _person_context(client, "person-year@example.com")
+    mid = uuid.UUID(member_id)
+    async with db.SessionLocal() as session:
+        member = await session.get(FamilyMember, mid)
+        member.birth_date, member.birth_year = datetime.date(1961, 4, 3), stored_year
+        await session.commit()
+        await cut_person(
+            session,
+            uuid.UUID(family_id),
+            member_id=mid,
+            stays="placeholder",
+            new_owner_user_id=None,
+            via="owner",
+            actor_id=actor_id,
+        )
+        await session.commit()
+    assert await run_due_erasures() == 1
+    async with db.SessionLocal() as session:
+        member = await session.get(FamilyMember, mid)
+        assert (member.birth_date, member.birth_year) == (None, kept)
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize(
     "stays,person_row,hereditary_left",
     [

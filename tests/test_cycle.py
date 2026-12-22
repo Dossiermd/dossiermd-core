@@ -181,13 +181,21 @@ async def test_cycle_in_clinician_report(client):
 async def test_relogging_same_day_upserts(client):
     token, unit, me = await _ctx(client, "upsert@example.com")
     h = _auth(token)
+    revision = None
     for flow in ("light", "heavy"):
         r = await client.post(
             f"/families/{unit}/cycle-logs",
-            json={"member_id": me, "logged_on": _day(-1), "flow": flow, "symptoms": []},
+            json={
+                "member_id": me,
+                "logged_on": _day(-1),
+                "flow": flow,
+                "symptoms": [],
+                "expected_updated_at": revision,
+            },
             headers=h,
         )
         assert r.status_code == 201, r.text
+        revision = r.json()["updated_at"]
     logs = (await client.get(f"/families/{unit}/cycle-logs?member_id={me}", headers=h)).json()
     # One day → one entry; the second log updated the first.
     assert len([x for x in logs if x["logged_on"] == _day(-1)]) == 1
