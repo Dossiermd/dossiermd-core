@@ -140,11 +140,9 @@ jobs:
             -destination "platform=iOS Simulator,id=$SIMULATOR_UDID" \
             -destination-timeout 90 \
             -parallel-testing-enabled NO \
-            -only-testing:DossierMDTests/HealthSyncCursorTests \
-            -only-testing:DossierMDTests/HealthSyncFigureTests \
-            -only-testing:DossierMDTests/DeviceOriginTests \
+            -only-testing:DossierMDTests/TnoCryptoTwinTests \
             -resultBundlePath TnoCryptoTwinTests.xcresult \
-            CODE_SIGN_STYLE=Manual CODE_SIGN_IDENTITY=- DEVELOPMENT_TEAM= PROVISIONING_PROFILE_SPECIFIER= \
+            CODE_SIGNING_ALLOWED=NO \
             2>&1 | tee tno-crypto-twin-tests.log | tail -60
           xcrun xcresulttool get test-results summary \
             --path TnoCryptoTwinTests.xcresult > tno-crypto-twin-test-summary.json
