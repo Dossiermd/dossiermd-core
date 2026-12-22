@@ -41,7 +41,7 @@ import { LoadingScreen, Spinner } from "@/components/ui/feedback";
 import { Input } from "@/components/ui/input";
 import { Field } from "@/components/ui/label";
 import { DividedList, ListRow, SectionCard, Segmented } from "@/components/ui/section";
-import { deleteFailure } from "@/lib/deleteFailure";
+import { deleteFailure, deleteLanded } from "@/lib/deleteFailure";
 import { api, sessionEpoch, LOCAL_PHI_CLEARED_EVENT } from "@/lib/api";
 import { clinicalTextError } from "@/lib/clinicalText";
 import { currentRead } from "@/lib/readState";
@@ -280,7 +280,7 @@ export function JournalPage() {
   const del = useMutation({
     mutationFn: (id: string) => api.deleteJournalEntry(familyId, id),
     onSuccess: () => setConfirmDel(null),
-    onSettled: () => void qc.invalidateQueries({ queryKey: ["journal", familyId, activeMember] }),
+    onSettled: (_done, error) => { if (deleteLanded(error)) void qc.invalidateQueries({ queryKey: ["journal", familyId, activeMember] }); },
   });
 
   const logged = useMemo(

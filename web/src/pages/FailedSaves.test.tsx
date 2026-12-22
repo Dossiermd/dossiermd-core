@@ -164,12 +164,16 @@ describe("water Undo", () => {
   const drink = (id: string, time: string, value: number) => ({ id, member_id: "m", metric_type: "other", custom_metric: "hydration", unit: "ml", value,
     canonical_value: null, canonical_unit: null, canonical_status: "custom", canonical_version: 1, measured_at: `${DAY}T${time}:00Z`, source: "manual" });
 
-  it("after a lost answer, trying again never removes a second drink", async () => {
+  it.each([
+    ["a lost answer", lost],
+    ["a proxy's 404 page", () => new ApiError(404, "<html>")],
+    ["a proxy's 408 page", () => new ApiError(408, "<html>")],
+  ])("after %s, trying again never removes a second drink", async (_name, unanswered) => {
     let stored = [drink("keep", "07:00", 250), drink("undo", "08:00", 500)];
     vi.spyOn(api, "listMeasurements").mockImplementation(async () => stored as never);
     const del = vi.spyOn(api, "deleteMeasurement").mockImplementationOnce(async () => {
       stored = stored.filter((d) => d.id !== "undo"); // The server removed it; only the answer is lost.
-      throw lost();
+      throw unanswered();
     }).mockRejectedValueOnce(new ApiError(428, "Vault unlock required.", undefined, true))
       .mockRejectedValue(new ApiError(404, "not found", undefined, true));
     const qc = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } });
@@ -328,6 +332,19 @@ describe("delete confirmations", () => {
     expect((await dialog().findByRole("alert")).textContent).toContain("Vault unlock required.");
   });
 
+  // With the connection down a refresh fails too, and the page's error state replaced the dialog.
+  it.each([
+    ["cycle day", () => { vi.spyOn(api, "deleteCycle").mockRejectedValue(lost()); return mountCycle(); }, "Delete entry", "Delete day"],
+    ["pregnancy log", () => { vi.spyOn(api, "deletePregnancyLog").mockRejectedValue(lost()); return mountPregnancy(); }, "Delete log", "Delete"],
+  ] as const)("%s: a delete that fails offline does not refresh the page away", async (_name, open, trash, confirm) => {
+    const refresh = vi.mocked(open().invalidateQueries);
+    fireEvent.click(await screen.findByRole("button", { name: trash }));
+    refresh.mockClear();
+    fireEvent.click(dialog().getByRole("button", { name: confirm }));
+    await dialog().findByRole("alert");
+    expect(refresh).not.toHaveBeenCalled();
+  });
+
   it("a failure does not follow the person to the next item", async () => {
     vi.spyOn(api, "deleteCycle").mockRejectedValue(blocked());
     mountCycle();
@@ -391,7 +408,7 @@ function mountPregnancy() {
   vi.spyOn(api, "listMeasurements").mockResolvedValue([] as never);
   vi.spyOn(api, "listEvents").mockResolvedValue([] as never);
   vi.spyOn(api, "listCycle").mockResolvedValue([] as never);
-  mount(<PregnancyPage />);
+  return mount(<PregnancyPage />);
 }
 
 it("ending a pregnancy keeps the chosen date and the dialog until it is saved", async () => {

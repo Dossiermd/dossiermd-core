@@ -26,7 +26,7 @@ import { Input, Textarea } from "@/components/ui/input";
 import { Field } from "@/components/ui/label";
 import { DividedList, ListRow, SectionCard, Segmented } from "@/components/ui/section";
 import { measurementForComputation } from "@/lib/units";
-import { deleteFailure } from "@/lib/deleteFailure";
+import { deleteFailure, deleteLanded } from "@/lib/deleteFailure";
 import { api, sessionEpoch } from "@/lib/api";
 import { historyWindow } from "@/lib/historyPage";
 import { HistoryContinuation, HistoryTotalsUnavailable } from "@/components/HistoryContinuation";
@@ -102,7 +102,7 @@ export function EpisodesPage() {
       setConfirm(null);
       toast.success("Episode removed");
     },
-    onSettled: () => void qc.invalidateQueries({ queryKey: ["episodes", familyId] }),
+    onSettled: (_done, error) => { if (deleteLanded(error)) void qc.invalidateQueries({ queryKey: ["episodes", familyId] }); },
   });
   const endNow = useMutation({
     mutationFn: (id: string) =>

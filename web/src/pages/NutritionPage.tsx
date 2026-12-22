@@ -24,7 +24,7 @@ import { Link } from "react-router-dom";
 import { type ReactNode, useMemo, useState, useId } from "react";
 import { toast } from "sonner";
 import { alreadyDeleted } from "@/lib/deleteFailure";
-import { outcomeUnknown } from "@/lib/writeOutcome";
+import { createOutcomeUnknown } from "@/lib/idempotency";
 import { AddFoodDialog } from "@/components/AddFoodDialog";
 import { MacroBar } from "@/components/MacroBar";
 import { NutrientsCard } from "@/components/NutrientsCard";
@@ -843,7 +843,8 @@ const log = useFormWrite<{ payload: Parameters<typeof api.createMeasurement>[1];
       return awaitOwnRefresh(qc, waterKey);
     },
     onError: (error, { scope, id }) => {
-      const unknown = outcomeUnknown(error);
+      // Includes a proxy's own 404, 409 or 408 page: DossierMD may have removed the drink anyway.
+      const unknown = createOutcomeUnknown(error) || (error as { status?: number }).status === 408;
       // A later refusal says nothing about the request that went unanswered: keep its drink.
       if (unknown) unconfirmedUndo.current.set(scope, id);
       if (alreadyDeleted(error)) {

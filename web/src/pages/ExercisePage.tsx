@@ -56,7 +56,7 @@ import { FormattedDateInput, Input, Select } from "@/components/ui/input";
 import { Switch } from "@/components/ui/switch";
 import { measurementForComputation } from "@/lib/units";
 import { expendedEnergyKcal } from "@/lib/nutrition";
-import { deleteFailure } from "@/lib/deleteFailure";
+import { deleteFailure, deleteLanded } from "@/lib/deleteFailure";
 import { ApiError, api, sessionEpoch } from "@/lib/api";
 import { historyWindow } from "@/lib/historyPage";
 import { HistoryContinuation, HistoryTotalsUnavailable } from "@/components/HistoryContinuation";
@@ -329,7 +329,7 @@ export function ExercisePage({ view = "overview" }: { view?: ExerciseView } = {}
       setPendingRoutine(null);
       toast.success("Routine deleted");
     },
-    onSettled: () => void qc.invalidateQueries({ queryKey: ["routines", familyId] }),
+    onSettled: (_done, error) => { if (deleteLanded(error)) void qc.invalidateQueries({ queryKey: ["routines", familyId] }); },
   });
   const toggleShare = useMutation({
     mutationFn: ({ id, shared }: { id: string; shared: boolean }) =>
@@ -381,7 +381,7 @@ export function ExercisePage({ view = "overview" }: { view?: ExerciseView } = {}
       setPendingPlan(null);
       toast.success("Plan deleted");
     },
-    onSettled: () => void qc.invalidateQueries({ queryKey: ["plans", familyId] }),
+    onSettled: (_done, error) => { if (deleteLanded(error)) void qc.invalidateQueries({ queryKey: ["plans", familyId] }); },
   });
   const [plansSaved, setPlansSaved] = useState(0);
   const createPlan = useFormWrite<WorkoutPlanCreate, WorkoutPlan>({
@@ -491,7 +491,7 @@ export function ExercisePage({ view = "overview" }: { view?: ExerciseView } = {}
         });
       }
     },
-    onSettled: () => void qc.invalidateQueries({ queryKey: ["workouts", familyId, activeMember] }),
+    onSettled: (_done, error) => { if (deleteLanded(error)) void qc.invalidateQueries({ queryKey: ["workouts", familyId, activeMember] }); },
   });
 
   // Sessions scoped to this sub-page's activity family (overview = all types). Everything below

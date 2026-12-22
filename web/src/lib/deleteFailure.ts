@@ -7,11 +7,20 @@ export function alreadyDeleted(error: unknown): boolean {
 }
 
 /**
+ * Whether the record is gone, so the host's list needs a refresh. Not after any other failure: with
+ * the connection down that read fails too, and a page that then shows its error state would take
+ * the open confirmation, or an unsaved draft beside it, off the screen.
+ */
+export function deleteLanded(error: unknown): boolean {
+  return !error || alreadyDeleted(error);
+}
+
+/**
  * What a delete that did not succeed says, inside the confirmation that sent it. Null when there
  * is no failure. A lost answer may have deleted the record anyway, and trying again is safe. A 404
  * from DossierMD means there is nothing left to delete: say so, and never report a success that the
  * server did not confirm. Any other refusal is DossierMD's own sentence (locked keys, view-only
- * access), because trying again alone would not help. Hosts refresh their list on failure too, so it shows what is stored.
+ * access), because trying again alone would not help.
  */
 export function deleteFailure(error: unknown, message: string): string | null {
   if (!error) return null;

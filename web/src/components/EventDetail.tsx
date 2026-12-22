@@ -41,7 +41,7 @@ import { Spinner } from "@/components/ui/feedback";
 import { Input } from "@/components/ui/input";
 import { Field } from "@/components/ui/label";
 import { IconTile, type Tone } from "@/components/ui/section";
-import { deleteFailure } from "@/lib/deleteFailure";
+import { deleteFailure, deleteLanded } from "@/lib/deleteFailure";
 import { api, ApiError, LOCAL_PHI_CLEARED_EVENT, sessionEpoch } from "@/lib/api";
 import { canRescheduleEvent, rescheduledEventCreate } from "@/lib/eventActions";
 import { newIdempotencyKey } from "@/lib/idempotency";
@@ -270,7 +270,7 @@ function EventDetailContent({
       toast.success("Event removed");
       onDone();
     },
-    onSettled: refresh,
+    onSettled: (_done, error) => { if (deleteLanded(error)) refresh(); },
   });
 
   // Cancelling the whole series stops all future occurrences. A recurring event is one row
@@ -282,7 +282,7 @@ function EventDetailContent({
       toast.success("Series cancelled — no more occurrences");
       onDone();
     },
-    onSettled: refresh,
+    onSettled: (_done, error) => { if (deleteLanded(error)) refresh(); },
   });
 
   const recur = recurrenceLabel(event.recurrence_interval, event.recurrence_unit);

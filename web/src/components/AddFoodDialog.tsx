@@ -37,7 +37,7 @@ import { Input, Select, Textarea } from "@/components/ui/input";
 import { Field } from "@/components/ui/label";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { FormError } from "@/components/ui/form-error";
-import { deleteFailure } from "@/lib/deleteFailure";
+import { deleteFailure, deleteLanded } from "@/lib/deleteFailure";
 import { api, sessionEpoch, ApiError, MALWARE_DETECTED_MESSAGE, MALWARE_SCANNER_UNAVAILABLE_MESSAGE } from "@/lib/api";
 import { SCAN_BLOCKED_ERROR, SCAN_PENDING_ERROR } from "@/lib/fileScan";
 import { useOperatorFlag } from "@/lib/featureFlags";
@@ -1009,7 +1009,7 @@ function SavedMealsTab({
   const remove = useMutation({
     mutationFn: (id: string) => api.deleteMealPreset(familyId, id),
     onSuccess: () => toast.success("Saved meal deleted"),
-    onSettled: () => void qc.invalidateQueries({ queryKey: ["meal-presets", familyId] }),
+    onSettled: (_done, error) => { if (deleteLanded(error)) void qc.invalidateQueries({ queryKey: ["meal-presets", familyId] }); },
   });
 
   function sendPresetLog(captured: PresetLog) {

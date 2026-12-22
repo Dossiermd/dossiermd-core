@@ -32,7 +32,7 @@ import { LogIntimacyDialog } from "@/components/LogIntimacyDialog";
 import { DividedList, SectionCard } from "@/components/ui/section";
 import { TimeRangeChips } from "@/components/TimeRangeChips";
 import { FormError } from "@/components/ui/form-error";
-import { deleteFailure } from "@/lib/deleteFailure";
+import { deleteFailure, deleteLanded } from "@/lib/deleteFailure";
 import { api, ApiError, sessionEpoch } from "@/lib/api";
 import { historyWindow } from "@/lib/historyPage";
 import { RequireFlag } from "@/lib/featureFlags";
@@ -390,7 +390,7 @@ export function CyclePage({ intimacy = false }: { intimacy?: boolean }) {
       setPendingDelete(null);
       toast.success("Entry removed");
     },
-    onSettled: () => void qc.invalidateQueries({ queryKey: ["cycle", familyId] }),
+    onSettled: (_done, error) => { if (deleteLanded(error)) void qc.invalidateQueries({ queryKey: ["cycle", familyId] }); },
   });
   const deleteError = deleteFailure(del.error, "Could not delete this day. Try again.");
 
@@ -1032,7 +1032,7 @@ function CycleReminderCard({ familyId, memberId }: { familyId: string; memberId:
     onSuccess: () => {
       toast.success("Reminder cleared");
     },
-    onSettled: invalidate,
+    onSettled: (_done, error) => { if (deleteLanded(error)) invalidate(); },
   });
 
   return (

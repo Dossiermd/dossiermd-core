@@ -26,7 +26,7 @@ import { Field } from "@/components/ui/label";
 import { DividedList, IconTile, SectionCard, SectionLabel, Segmented } from "@/components/ui/section";
 import { measurementForComputation } from "@/lib/units";
 import { FormError } from "@/components/ui/form-error";
-import { deleteFailure } from "@/lib/deleteFailure";
+import { deleteFailure, deleteLanded } from "@/lib/deleteFailure";
 import { api, ApiError } from "@/lib/api";
 import { historyWindow } from "@/lib/historyPage";
 import { useMemberRoute } from "@/lib/memberRoute";
@@ -818,7 +818,7 @@ function RecentLogs({
   const del = useMutation({
     mutationFn: (id: string) => api.deletePregnancyLog(familyId, id),
     onSuccess: () => setPending(null),
-    onSettled: onDeleted,
+    onSettled: (_done, error) => { if (deleteLanded(error)) onDeleted(); },
   });
   const logs = read.state === "known" ? read.value : [];
   const ks = kickStats(logs);
@@ -928,7 +928,7 @@ function ManageCard({
       setConfirmDelete(false);
       toast.success("Pregnancy removed");
     },
-    onSettled: onChanged,
+    onSettled: (_done, error) => { if (deleteLanded(error)) onChanged(); },
   });
 
   return (
