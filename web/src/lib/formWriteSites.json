@@ -30814,7 +30814,7 @@
       "editors": [
         "ios:ios/DossierMD/Screens/PersonSections.swift:PersonHealthSections:createRecord:1",
         "ios:ios/DossierMD/Screens/PersonSections.swift:PersonHealthSections:createRecord:2",
-        "ios:ios/DossierMD/Screens/PersonSections.swift:PersonHealthSections:repairCatalogRecord:1",
+        "ios:ios/DossierMD/Screens/PersonSections.swift:repairPersonRecord:repairCatalogRecord:1",
         "ios:ios/DossierMD/Screens/PersonSections.swift:PersonHealthSections:createLabPanel:1"
       ],
       "reason": "Saving host unlinkedContent / PersonHealthSections delegates to the explicitly listed create/protocol senders.",
@@ -30861,7 +30861,7 @@
       "editors": [
         "ios:ios/DossierMD/Screens/PersonSections.swift:PersonHealthSections:createRecord:1",
         "ios:ios/DossierMD/Screens/PersonSections.swift:PersonHealthSections:createRecord:2",
-        "ios:ios/DossierMD/Screens/PersonSections.swift:PersonHealthSections:repairCatalogRecord:1",
+        "ios:ios/DossierMD/Screens/PersonSections.swift:repairPersonRecord:repairCatalogRecord:1",
         "ios:ios/DossierMD/Screens/PersonSections.swift:PersonHealthSections:createLabPanel:1",
         "ios:ios/DossierMD/Screens/PersonSections.swift:DosesSection:logDose:2"
       ],
@@ -30880,7 +30880,7 @@
       "editors": [
         "ios:ios/DossierMD/Screens/PersonSections.swift:PersonHealthSections:createRecord:1",
         "ios:ios/DossierMD/Screens/PersonSections.swift:PersonHealthSections:createRecord:2",
-        "ios:ios/DossierMD/Screens/PersonSections.swift:PersonHealthSections:repairCatalogRecord:1",
+        "ios:ios/DossierMD/Screens/PersonSections.swift:repairPersonRecord:repairCatalogRecord:1",
         "ios:ios/DossierMD/Screens/PersonSections.swift:PersonHealthSections:createLabPanel:1"
       ],
       "reason": "Saving host PersonHealthSections / AddRecordDialog delegates to the explicitly listed create/protocol senders.",
@@ -30913,7 +30913,7 @@
       "editors": [
         "ios:ios/DossierMD/Screens/PersonSections.swift:PersonHealthSections:createRecord:1",
         "ios:ios/DossierMD/Screens/PersonSections.swift:PersonHealthSections:createRecord:2",
-        "ios:ios/DossierMD/Screens/PersonSections.swift:PersonHealthSections:repairCatalogRecord:1",
+        "ios:ios/DossierMD/Screens/PersonSections.swift:repairPersonRecord:repairCatalogRecord:1",
         "ios:ios/DossierMD/Screens/PersonSections.swift:PersonHealthSections:createLabPanel:1"
       ],
       "reason": "Saving host PersonHealthSections / AddRecordDialog delegates to the explicitly listed create/protocol senders.",
@@ -30935,28 +30935,28 @@
       "editor": "decl:ios:ios/DossierMD/Screens/WriteDialogs.swift:AddRecordDialog"
     },
     {
-      "id": "ios:ios/DossierMD/Screens/PersonSections.swift:PersonHealthSections:AddRecordDialog:3",
+      "id": "ios:ios/DossierMD/Screens/PersonSections.swift:editRecordDialog:AddRecordDialog:1",
       "platform": "ios",
       "file": "ios/DossierMD/Screens/PersonSections.swift",
-      "scope": "PersonHealthSections",
+      "scope": "editRecordDialog",
       "adapter": "AddRecordDialog",
-      "ordinal": 3,
+      "ordinal": 1,
       "operation": "HOST AddRecordDialog",
       "mode": "local-only",
       "editors": [
         "ios:ios/DossierMD/Screens/PersonSections.swift:PersonHealthSections:createRecord:1",
         "ios:ios/DossierMD/Screens/PersonSections.swift:PersonHealthSections:createRecord:2",
-        "ios:ios/DossierMD/Screens/PersonSections.swift:PersonHealthSections:repairCatalogRecord:1",
+        "ios:ios/DossierMD/Screens/PersonSections.swift:repairPersonRecord:repairCatalogRecord:1",
         "ios:ios/DossierMD/Screens/PersonSections.swift:PersonHealthSections:createLabPanel:1"
       ],
-      "reason": "Saving host PersonHealthSections / AddRecordDialog delegates to the explicitly listed create/protocol senders.",
-      "testCaseId": "ios:ios/DossierMD/Screens/PersonSections.swift:PersonHealthSections:AddRecordDialog:3"
+      "reason": "Saving host editRecordDialog / AddRecordDialog delegates to the explicitly listed create/protocol senders.",
+      "testCaseId": "ios:ios/DossierMD/Screens/PersonSections.swift:editRecordDialog:AddRecordDialog:1"
     },
     {
-      "id": "ios:ios/DossierMD/Screens/PersonSections.swift:PersonHealthSections:repairCatalogRecord:1",
+      "id": "ios:ios/DossierMD/Screens/PersonSections.swift:repairPersonRecord:repairCatalogRecord:1",
       "platform": "ios",
       "file": "ios/DossierMD/Screens/PersonSections.swift",
-      "scope": "PersonHealthSections",
+      "scope": "repairPersonRecord",
       "adapter": "repairCatalogRecord",
       "ordinal": 1,
       "operation": "POST /families/{}/records/{}/repair-catalog",
@@ -30964,7 +30964,7 @@
       "primitive": "runFormWrite",
       "presenter": "FormActionMessage",
       "testCaseId": "",
-      "reason": "R-compute: explicit catalogue repair action with status reconciliation; PersonHealthSections -> repairCatalogRecord"
+      "reason": "R-compute: explicit catalogue repair action with status reconciliation; repairPersonRecord -> repairCatalogRecord"
     },
     {
       "id": "ios:ios/DossierMD/Screens/PersonSections.swift:PersonHealthSections:AddMeasurementDialog:1",
@@ -30979,7 +30979,7 @@
         "ios:ios/DossierMD/Screens/PersonScreen.swift:AddMeasurementDialog:submitMeasurement:2",
         "ios:ios/DossierMD/Screens/PersonSections.swift:PersonHealthSections:createRecord:1",
         "ios:ios/DossierMD/Screens/PersonSections.swift:PersonHealthSections:createRecord:2",
-        "ios:ios/DossierMD/Screens/PersonSections.swift:PersonHealthSections:repairCatalogRecord:1",
+        "ios:ios/DossierMD/Screens/PersonSections.swift:repairPersonRecord:repairCatalogRecord:1",
         "ios:ios/DossierMD/Screens/PersonSections.swift:PersonHealthSections:createLabPanel:1"
       ],
       "reason": "Saving host PersonHealthSections / AddMeasurementDialog delegates to the explicitly listed create/protocol senders.",
@@ -30997,7 +30997,7 @@
       "editors": [
         "ios:ios/DossierMD/Screens/PersonSections.swift:PersonHealthSections:createRecord:1",
         "ios:ios/DossierMD/Screens/PersonSections.swift:PersonHealthSections:createRecord:2",
-        "ios:ios/DossierMD/Screens/PersonSections.swift:PersonHealthSections:repairCatalogRecord:1",
+        "ios:ios/DossierMD/Screens/PersonSections.swift:repairPersonRecord:repairCatalogRecord:1",
         "ios:ios/DossierMD/Screens/PersonSections.swift:PersonHealthSections:createLabPanel:1"
       ],
       "reason": "Saving host PersonHealthSections / AddLabPanelDialog delegates to the explicitly listed create/protocol senders.",
@@ -31015,7 +31015,7 @@
       "editors": [
         "ios:ios/DossierMD/Screens/PersonSections.swift:PersonHealthSections:createRecord:1",
         "ios:ios/DossierMD/Screens/PersonSections.swift:PersonHealthSections:createRecord:2",
-        "ios:ios/DossierMD/Screens/PersonSections.swift:PersonHealthSections:repairCatalogRecord:1",
+        "ios:ios/DossierMD/Screens/PersonSections.swift:repairPersonRecord:repairCatalogRecord:1",
         "ios:ios/DossierMD/Screens/PersonSections.swift:PersonHealthSections:createLabPanel:1"
       ],
       "reason": "Saving host PersonHealthSections / AddLabPanelDialog delegates to the explicitly listed create/protocol senders.",
@@ -31048,7 +31048,7 @@
       "editors": [
         "ios:ios/DossierMD/Screens/PersonSections.swift:PersonHealthSections:createRecord:1",
         "ios:ios/DossierMD/Screens/PersonSections.swift:PersonHealthSections:createRecord:2",
-        "ios:ios/DossierMD/Screens/PersonSections.swift:PersonHealthSections:repairCatalogRecord:1",
+        "ios:ios/DossierMD/Screens/PersonSections.swift:repairPersonRecord:repairCatalogRecord:1",
         "ios:ios/DossierMD/Screens/PersonSections.swift:PersonHealthSections:createLabPanel:1"
       ],
       "reason": "Saving host PersonHealthSections / NutrientsCard delegates to the explicitly listed create/protocol senders.",
@@ -32340,7 +32340,7 @@
         "ios:ios/DossierMD/Screens/MedicalHistoryScreen.swift:MedicalHistoryScreen:AddRecordDialog:1",
         "ios:ios/DossierMD/Screens/PersonSections.swift:PersonHealthSections:AddRecordDialog:1",
         "ios:ios/DossierMD/Screens/PersonSections.swift:PersonHealthSections:AddRecordDialog:2",
-        "ios:ios/DossierMD/Screens/PersonSections.swift:PersonHealthSections:AddRecordDialog:3"
+        "ios:ios/DossierMD/Screens/PersonSections.swift:editRecordDialog:AddRecordDialog:1"
       ],
       "testCaseId": "ios:ios/DossierMD/Screens/WriteDialogs.swift:AddRecordDialog:DialogSheet:1"
     },
@@ -32445,6 +32445,35 @@
       "presenter": "FormActionMessage",
       "testCaseId": "ios:ios/DossierMD/UI/HubPanels.swift:TriggersPanel:logEpisode:2",
       "reason": "Q episode; one-tap attack -> one retained keyed send (closure sender). TWIN: Android TriggersPanel episodeWrite."
+    },
+    {
+      "id": "ios:ios/DossierMD/Screens/SupplementsScreen.swift:MedChangeCard:logEpisode:1",
+      "platform": "ios",
+      "file": "ios/DossierMD/Screens/SupplementsScreen.swift",
+      "scope": "MedChangeCard",
+      "adapter": "logEpisode",
+      "ordinal": 1,
+      "operation": "POST /auth/refresh",
+      "mode": "protocol",
+      "primitive": "runFormWrite",
+      "presenter": "FormActionMessage",
+      "testCaseId": "",
+      "reason": "X-auth: the queued send's credential refresh (prepareQueuedSend -> refreshAccess) reached through the keyed quick-log wrapper; not a create"
+    },
+    {
+      "id": "ios:ios/DossierMD/Screens/SupplementsScreen.swift:MedChangeCard:logEpisode:2",
+      "platform": "ios",
+      "file": "ios/DossierMD/Screens/SupplementsScreen.swift",
+      "scope": "MedChangeCard",
+      "adapter": "logEpisode",
+      "ordinal": 2,
+      "operation": "POST /families/{}/episodes",
+      "mode": "queue",
+      "primitive": "runFormWrite",
+      "presenter": "FormActionMessage",
+      "testCaseId": "ios:ios/DossierMD/Screens/SupplementsScreen.swift:MedChangeCard:logEpisode:2",
+      "reason": "Q episode; dose-change dialog -> one retained keyed attempt per person (closure sender). TWIN: Android MedChangeCard changeWrite.",
+      "presentation": "decl:ios:ios/DossierMD/Screens/SupplementsScreen.swift:DoseChangeDialog"
     },
     {
       "id": "ios:ios/DossierMD/UI/HubPanels.swift:TriggersPanel:setReminder:1",

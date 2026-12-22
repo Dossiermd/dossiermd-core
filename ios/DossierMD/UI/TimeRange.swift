@@ -181,10 +181,15 @@ func clampMeasurementWindow(_ win: MeasurementWindow, maxDays: Int) -> Measureme
     return win.startDate >= floor ? win : measurementDates(floor, win.endDate, TimeZone(identifier: win.tz)!)
 }
 
+private func isMidnight(_ c: DateComponents) -> Bool {
+    let fields: [Int?] = [c.hour, c.minute, c.second, c.nanosecond]
+    return fields.allSatisfy { $0 == 0 }
+}
+
 func measurementBucketBounds(_ win: MeasurementWindow) -> (start: String, end: String)? {
     let start = rangeCalendar.dateComponents([.hour, .minute, .second, .nanosecond], from: win.startInstant)
     let end = rangeCalendar.dateComponents([.hour, .minute, .second, .nanosecond], from: win.endExclusiveInstant)
-    guard [start, end].allSatisfy({ $0.hour == 0 && $0.minute == 0 && $0.second == 0 && $0.nanosecond == 0 }) else { return nil }
+    guard isMidnight(start), isMidnight(end) else { return nil }
     return (civilIso(win.startInstant), minusDays(civilIso(win.endExclusiveInstant), 1))
 }
 

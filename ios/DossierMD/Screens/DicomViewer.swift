@@ -62,7 +62,7 @@ struct DicomViewer: View {
             // viewer left — then nothing here runs at all.
             guard let step = await loadDocumentPreview(
                 read: { [repo, familyId, doc] in try await documentBytes(repo: repo, familyId: familyId, doc: doc) },
-                decode: { bytes in
+                decode: { (bytes: Data) -> UIImage? in
                     guard classifyStoredFile(filename: doc.filename, declaredType: doc.content_type, head: Data(bytes.prefix(FILE_SIGNATURE_BYTES))).previewKind == "dicom" else { return nil }
                     return DicomDecoder.decode(bytes)
                 }
@@ -200,7 +200,7 @@ struct DicomSeriesViewer: View {
             // Moving to another slice or closing the viewer cancels it (nil: nothing changes).
             guard let step = await loadDocumentPreview(
                 read: { [repo, familyId, doc] in try await documentBytes(repo: repo, familyId: familyId, doc: doc) },
-                decode: { bytes in
+                decode: { (bytes: Data) -> UIImage? in
                     guard classifyStoredFile(filename: doc.filename, declaredType: doc.content_type, head: Data(bytes.prefix(FILE_SIGNATURE_BYTES))).previewKind == "dicom" else { return nil }
                     return DicomDecoder.decode(bytes)
                 }

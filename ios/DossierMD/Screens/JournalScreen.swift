@@ -4,10 +4,6 @@ import SwiftUI
 // private daily diary — one entry per person per day (the editor upserts today's in place);
 // NEVER in reports/shares, and all analytics here are computed ON-DEVICE and never leave the app.
 
-fileprivate extension String {
-    var trimmed: String { trimmingCharacters(in: .whitespacesAndNewlines) }
-    var isBlank: Bool { trimmed.isEmpty }
-}
 
 struct Mood {
     let value: Int

@@ -70,7 +70,7 @@ export function Sleep() {
   const summary = useMemo(() => summarise(nights), [nights]);
   const schedule = useMemo(() => sleepSchedule(nights), [nights, formatContext]);
   const metric = metricKey === "duration" ? sleepDurationMetric(nights) : SLEEP_METRICS.find((m) => m.key === metricKey) ?? SLEEP_METRICS[0];
-  const chart = useMemo(() => sleepChartData(nights, metric), [nights, metric]);
+  const chart = useMemo(() => sleepChartData(nights, metric), [nights, metric, formatContext]);
 
   // Regimen overlay over the nights on screen. The window comes from the plotted points
   // (this chart is uncontrolled), "now" is the archive's export date, and private items are
