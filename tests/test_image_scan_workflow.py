@@ -93,6 +93,21 @@ def test_the_compose_job_scans_every_image_the_compose_file_runs() -> None:
             assert service["image"] in refs
 
 
+def test_the_self_host_setups_pin_only_images_the_weekly_scan_reads() -> None:
+    # The scan reads docker-compose.yml alone, so a pin that differs here would go unscanned.
+    refs = [ref for _, ref in scan_images.compose_refs((REPO / "docker-compose.yml").read_text())]
+    for name in ("compose.selfhost.yml", "compose.quickstart.yml"):
+        services = yaml.safe_load((REPO / name).read_text())["services"].values()
+        pinned = [s["image"] for s in services if "@sha256:" in s.get("image", "")]
+        assert set(pinned) <= set(refs), name
+        # The rest are the project's own images; the quick start takes its pins by `extends`.
+        assert all(
+            s["image"].startswith("${DM_IMAGE_")
+            for s in services
+            if "image" in s and s["image"] not in pinned
+        )
+
+
 @pytest.mark.parametrize(
     "ref",
     [
