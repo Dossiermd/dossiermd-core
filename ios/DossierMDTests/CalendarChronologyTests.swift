@@ -125,6 +125,10 @@ final class CalendarChronologyTests: XCTestCase {
         XCTAssertTrue(canRescheduleEvent(event))
         event.event_type = "measurement"
         XCTAssertTrue(canRescheduleEvent(event))
+        XCTAssertNil(rescheduledEventCreate(event, "2026-12-01").is_reminder)
+        event.event_type = "other"
+        event.is_reminder = true
+        XCTAssertEqual(rescheduledEventCreate(event, "2026-12-01").is_reminder, true)
     }
 
     func testDetailUsesTheRescheduleRules() throws {

@@ -200,8 +200,7 @@ struct RouteView: View {
                 onChanged: notifChanged, unlocked: !vm.locked
             )
         case "reminders":
-            RemindersScreen(repo: vm.repo, session: session, onChanged: notifChanged,
-                onOpenCalendar: { navigate(memberScopedRoute(Dest.Calendar.route, memberId: $0, queryKey: "member")) }, onOpenRegimen: { navigate("medications/\($0)") }, unlocked: !vm.locked)
+            RemindersScreen(repo: vm.repo, session: session, onChanged: notifChanged, unlocked: !vm.locked)
         case "assistant":
             AssistantScreen(
                 repo: vm.repo,

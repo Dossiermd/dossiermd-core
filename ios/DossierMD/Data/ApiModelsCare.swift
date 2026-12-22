@@ -13,6 +13,8 @@ struct EventOut: Codable, Hashable, Identifiable {
     var treatment_cycle_id: String?
     @DefaultFalse var exclude_from_processing: Bool = false
     var event_type: String
+    // A custom reminder (type "other"); the other reminder kinds are known by their type.
+    @DefaultFalse var is_reminder: Bool = false
     var scheduled_for: String // YYYY-MM-DD
     var scheduled_time: String?
     // IANA zone scheduled_time is a wall time in; nil on a row that never named one.
@@ -86,6 +88,7 @@ struct NotificationOut: Codable, Hashable, Identifiable {
 struct EventCreate: Codable, Hashable {
     var member_id: String
     @DefaultEmptyString var event_type: String = "appointment"
+    var is_reminder: Bool? // true makes an "other" event a custom reminder
     var scheduled_for: String // YYYY-MM-DD
     var scheduled_time: String? // HH:MM
     var timezone: String? // IANA zone of scheduled_time

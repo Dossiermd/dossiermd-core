@@ -52,6 +52,19 @@ final class ReminderDueTests: XCTestCase {
         XCTAssertEqual(adoptZoneLabel(try XCTUnwrap(adopt["zone"])), adopt["label"])
     }
 
+    func testTellsRemindersFromAppointments() throws {
+        struct Kind: Decodable { var event_type: String; var is_reminder: Bool; var status: String; var reminder: Bool; var listed: Bool }
+        let json = try fixture()
+        var event = try XCTUnwrap(events(json).first)
+        let kinds = try JSONDecoder().decode([Kind].self, from: JSONSerialization.data(withJSONObject: XCTUnwrap(json["kinds"])))
+        XCTAssertFalse(kinds.isEmpty)
+        for kind in kinds {
+            event.event_type = kind.event_type; event.is_reminder = kind.is_reminder; event.status = kind.status
+            XCTAssertEqual(isReminderEvent(event), kind.reminder, "\(kind)")
+            XCTAssertEqual(showsInReminders(event), kind.listed, "\(kind)")
+        }
+    }
+
     func testTheEditorAdoptsAZoneOnlyWhenAsked() throws {
         let event = try XCTUnwrap(events(fixture()).first { $0.id == "h" })
         XCTAssertNil(eventTimezone(event.scheduled_time, existing: event))

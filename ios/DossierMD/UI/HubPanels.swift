@@ -969,7 +969,7 @@ struct HubAppointmentsBody: View {
     let events: [EventOut]
 
     var body: some View {
-        let upcoming = events.filter { !REMINDER_EVENT_TYPES.contains($0.event_type) }.sorted { $0.scheduled_for < $1.scheduled_for }
+        let upcoming = events.filter { !isReminderEvent($0) }.sorted { $0.scheduled_for < $1.scheduled_for }
         if upcoming.isEmpty {
             MutedText("Nothing booked in this period.")
         } else {

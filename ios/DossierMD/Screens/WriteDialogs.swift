@@ -232,6 +232,8 @@ struct AddEventDialog: View {
     var existing: EventOut? = nil
     var onDelete: (() -> Void)? = nil
     var defaultType: String = "appointment"
+    // A fresh reminder the person words themselves. Ignored in edit, which reads the event.
+    var customReminder: Bool = false
     // Book a fresh event for several people at once — the base event is created once per
     // selected member (each gets its own reminder + resolves separately). Ignored in edit.
     var allowMultipleMembers: Bool = false
@@ -248,6 +250,9 @@ struct AddEventDialog: View {
     @State private var memberId: String
     @State private var selectedMembers: Set<String>
     @State private var type: String
+    // A custom reminder: its type is fixed, and it needs a title.
+    // TWIN: web AddEventDialog.tsx ↔ Android ui/WriteDialogs.kt AddEventDialog.
+    @State private var custom: Bool
     @State private var metric: String
     @State private var customMetric: String
     @State private var date: String
@@ -298,6 +303,7 @@ struct AddEventDialog: View {
         existing: EventOut? = nil,
         onDelete: (() -> Void)? = nil,
         defaultType: String = "appointment",
+        customReminder: Bool = false,
         allowMultipleMembers: Bool = false,
         onSaveMembers: (@MainActor ([String: String], EventCreate) async throws -> Void)? = nil,
         draft: EventCreate? = nil,
@@ -318,6 +324,7 @@ struct AddEventDialog: View {
         self.existing = existing
         self.onDelete = onDelete
         self.defaultType = defaultType
+        self.customReminder = customReminder
         self.allowMultipleMembers = allowMultipleMembers
         self.onSaveMembers = onSaveMembers
         self.draft = draft
@@ -328,7 +335,11 @@ struct AddEventDialog: View {
         let mid = existing?.member_id ?? draftMember ?? defaultMemberId ?? members.first?.id ?? ""
         _memberId = State(initialValue: mid)
         _selectedMembers = State(initialValue: mid.isEmpty ? [] : [mid])
-        _type = State(initialValue: existing?.event_type ?? seedDraft?.event_type ?? defaultType)
+        let custom = existing.map { $0.event_type == "other" && $0.is_reminder } ?? (customReminder && draft == nil)
+        // A fresh reminder starts today, every day.
+        let daily = existing == nil && draft == nil && (custom || defaultType == "measurement")
+        _custom = State(initialValue: custom)
+        _type = State(initialValue: existing?.event_type ?? seedDraft?.event_type ?? (custom ? "other" : defaultType))
         _metric = State(initialValue: existing?.metric_type ?? "weight")
         _customMetric = State(initialValue: existing?.custom_metric ?? "")
         _date = State(initialValue: existing?.scheduled_for ?? seedDraft?.scheduled_for ?? today())
@@ -337,8 +348,8 @@ struct AddEventDialog: View {
         _notes = State(initialValue: existing?.notes ?? seedDraft?.notes ?? "")
         _location = State(initialValue: existing?.location ?? seedDraft?.location ?? "")
         _reminder = State(initialValue: String(existing?.reminder_days_before ?? seedDraft?.reminder_days_before ?? 7))
-        _repeatEvery = State(initialValue: (existing?.recurrence_interval).map(String.init) ?? "")
-        _repeatUnit = State(initialValue: existing?.recurrence_unit ?? "week")
+        _repeatEvery = State(initialValue: (existing?.recurrence_interval).map(String.init) ?? (daily ? "1" : ""))
+        _repeatUnit = State(initialValue: existing?.recurrence_unit ?? (daily ? "day" : "week"))
         _weekdays = State(initialValue: parseWeekdays(existing?.recurrence_weekdays))
         let mode: String
         if existing?.recurrence_until != nil {
@@ -356,8 +367,9 @@ struct AddEventDialog: View {
     // The base event is created once per selected member in multi mode.
     private var multiMember: Bool { allowMultipleMembers && existing == nil && !draftMode }
     private var isMeasurement: Bool { type == "measurement" && !draftMode }
-    // Opened from the Reminders screen: the type is fixed to a measurement reminder.
-    private var reminderMode: Bool { existing == nil && defaultType == "measurement" }
+    private var isReminder: Bool { isMeasurement || custom }
+    // Opened from the Reminders screen: the type is fixed.
+    private var reminderMode: Bool { existing == nil && defaultType == "measurement" && isMeasurement }
     // A measurement reminder can fall back to an auto title ("Measure Weight").
     private var hasMember: Bool { multiMember ? !selectedMembers.isEmpty : !memberId.isEmpty }
     private var valid: Bool {
@@ -368,7 +380,7 @@ struct AddEventDialog: View {
 
     private var dialogTitle: String {
         if draftMode { return "Edit event" }
-        switch (existing == nil, isMeasurement) {
+        switch (existing == nil, isReminder) {
         case (true, true): return "Add a reminder"
         case (true, false): return "Add event"
         case (false, true): return "Edit reminder"
@@ -391,6 +403,7 @@ struct AddEventDialog: View {
         let base = EventCreate(
             member_id: multiMember ? (selectedMembers.first ?? "") : memberId,
             event_type: type,
+            is_reminder: custom ? true : nil,
             scheduled_for: date.trimmed,
             scheduled_time: time.blankToNil,
             timezone: eventTimezone(time, existing: existing, adopt: adoptZone),
@@ -405,8 +418,8 @@ struct AddEventDialog: View {
                 : nil,
             recurrence_until: (repeats && endMode == "on") ? endDate.blankToNil : nil,
             recurrence_count: (repeats && endMode == "after") ? Int(endCount.trimmed) : nil,
-            // A measurement reminder fires on the day itself, so no days before.
-            reminder_days_before: isMeasurement ? 0 : (Int(reminder.trimmed) ?? 7),
+            // A reminder fires on the day itself, so no days before.
+            reminder_days_before: isReminder ? 0 : (Int(reminder.trimmed) ?? 7),
             metric_type: isMeasurement ? metric : nil,
             custom_metric: (isMeasurement && metric == "other") ? customMetric.blankToNil : nil
         )
@@ -488,7 +501,7 @@ struct AddEventDialog: View {
     private func reseed(from snapshot: WriteSnapshot) -> Bool {
         guard storeOwner != nil, let sent = try? snapshot.decoded(EventCreate.self) else { return false }
         memberId = sent.member_id; selectedMembers = sent.member_id.isEmpty ? [] : [sent.member_id]
-        type = sent.event_type; metric = sent.metric_type ?? "weight"; customMetric = sent.custom_metric ?? ""
+        type = sent.event_type; custom = sent.is_reminder == true; metric = sent.metric_type ?? "weight"; customMetric = sent.custom_metric ?? ""
         date = sent.scheduled_for; time = sent.scheduled_time ?? ""; title = sent.title
         notes = sent.notes ?? ""; location = sent.location ?? ""; reminder = String(sent.reminder_days_before)
         repeatEvery = sent.recurrence_interval.map(String.init) ?? ""; repeatUnit = sent.recurrence_unit ?? "week"
@@ -501,8 +514,9 @@ struct AddEventDialog: View {
     private func clearRetainedDraft() {
         submit.clear(); memberSubmits.removeAll(); childAttempts.removeAll(); frozenMembers = []; completedMembers = []; memberKeys.removeAll()
         memberId = defaultMemberId ?? members.first?.id ?? ""; selectedMembers = []
-        type = defaultType; metric = "weight"; customMetric = ""; date = isoDate(); time = ""; title = ""; notes = ""; location = ""
-        reminder = "7"; repeatEvery = ""; repeatUnit = "week"; weekdays = []; endMode = "never"; endDate = ""; endCount = ""
+        let daily = customReminder || defaultType == "measurement"
+        custom = customReminder; type = customReminder ? "other" : defaultType; metric = "weight"; customMetric = ""; date = isoDate(); time = ""; title = ""; notes = ""; location = ""
+        reminder = "7"; repeatEvery = daily ? "1" : ""; repeatUnit = daily ? "day" : "week"; weekdays = []; endMode = "never"; endDate = ""; endCount = ""
         isPresented?.wrappedValue = false
     }
 
@@ -556,9 +570,10 @@ struct AddEventDialog: View {
                     ) { memberId = $0 }
                 }
             }
-            if !reminderMode && !draftMode {
+            if !reminderMode && !draftMode && !custom {
                 MutedText("Type")
-                ChipRow(options: EVENT_TYPES, selected: type) { type = $0 }
+                // A medication's reminders come from its own schedule.
+                ChipRow(options: EVENT_TYPES.filter { $0.0 != "medication" || existing?.event_type == "medication" }, selected: type) { type = $0 }
             }
             if isMeasurement {
                 MutedText("What to record each time")
@@ -577,9 +592,9 @@ struct AddEventDialog: View {
             }
             Field(isMeasurement ? "Title (optional)" : "Title", text: $title)
             ClinicalTextError(value: title)
-            DateField(isMeasurement ? "Start date" : "Date", value: date) { date = $0 }
+            DateField(isReminder ? "Start date" : "Date", value: date) { date = $0 }
             TimeField("Time (optional)", value: time) { time = $0 }
-            if isMeasurement { MutedText("Without a time, it shows all day.") }
+            if isReminder { MutedText("Without a time, it shows all day.") }
             if let zoneNote = existing != nil
                 ? proposalZoneNote(existing?.timezone, displayZone().identifier) : draftTimeZoneNote {
                 MutedText(zoneNote)
@@ -590,7 +605,7 @@ struct AddEventDialog: View {
             Field("Location (optional)", text: $location)
             ClinicalTextError(value: location)
             if !draftMode { Field("Notes (optional)", text: $notes); ClinicalTextError(value: notes) }
-            if !isMeasurement && !draftMode { Field("Remind days before", text: $reminder) }
+            if !isReminder && !draftMode { Field("Remind days before", text: $reminder) }
             if !draftMode {
                 MutedText("Repeat (optional)")
                 Field("Every N (blank = no repeat)", text: $repeatEvery)

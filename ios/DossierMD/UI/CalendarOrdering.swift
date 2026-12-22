@@ -16,6 +16,18 @@ func eventChronologicalOrder(_ lhs: EventOut, _ rhs: EventOut) -> Bool {
     return eventTimeOrder(lhs, rhs)
 }
 
+/// A reminder by its type, or a custom one (type "other") the person made as a reminder.
+/// TWIN: web/src/lib/schedule.ts ↔ Android ui/CalendarOrdering.kt.
+func isReminderEvent(_ event: EventOut) -> Bool {
+    event.is_reminder || REMINDER_EVENT_TYPES.contains(event.event_type)
+}
+
+/// What the Reminders page lists: every reminder, and each appointment still to come. A custom
+/// appointment stays on the calendar. TWIN: as `isReminderEvent`.
+func showsInReminders(_ event: EventOut) -> Bool {
+    isReminderEvent(event) || (event.status == "scheduled" && event.event_type != "other")
+}
+
 // The server resolved the instant (`reminder_due_at`); without one, the start of its day (UTC).
 private func dueInstant(_ event: EventOut) -> Date {
     let raw = event.reminder_due_at ?? "\(event.scheduled_for)T00:00:00Z"
@@ -43,13 +55,13 @@ private func isBlank(_ value: String?) -> Bool {
 /// A timed reminder that never named its zone, so its time is a guess. A regimen's reminder takes
 /// its zone from the regimen's own schedule and is not reviewed here.
 func reminderZoneMissing(_ event: EventOut) -> Bool {
-    REMINDER_EVENT_TYPES.contains(event.event_type) && !isBlank(event.scheduled_time)
+    isReminderEvent(event) && !isBlank(event.scheduled_time)
         && (event.timezone ?? "").isEmpty && event.supplement_id == nil
 }
 
 /// What a reminder's row adds about its time; nil when the clock time says it all.
 func reminderTimeNote(_ event: EventOut, _ todayIso: String) -> String? {
-    guard event.status == "scheduled", REMINDER_EVENT_TYPES.contains(event.event_type) else { return nil }
+    guard event.status == "scheduled", isReminderEvent(event) else { return nil }
     if reminderZoneMissing(event) { return REMINDER_ZONE_MISSING }
     return isBlank(event.scheduled_time) && event.scheduled_for == todayIso ? ANY_TIME_TODAY : nil
 }

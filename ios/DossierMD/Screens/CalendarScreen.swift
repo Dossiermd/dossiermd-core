@@ -41,6 +41,7 @@ func rescheduledEventCreate(_ event: EventOut, _ date: String) -> EventCreate {
     return EventCreate(
         member_id: event.member_id,
         event_type: event.event_type,
+        is_reminder: event.is_reminder ? true : nil,
         scheduled_for: date,
         scheduled_time: event.scheduled_time,
         timezone: event.timezone,
@@ -304,6 +305,14 @@ struct EventAgenda<HeaderAction: View, TopContent: View>: View {
     @State private var editEvent: EventOut?
     @State private var addOpen = false
     @State private var addOpenRevision = 0
+    // Reminders: Add first asks what the reminder is for; its answer opens the event form once
+    // the chooser's sheet has gone.
+    @State private var chooserOpen = false
+    @State private var quickAdd: (memberId: String, kind: ReminderKind)?
+    @State private var chosen = false
+    private var addOwner: WriteOwner {
+        formWriteOwner(repo, session.activeFamilyId, addDefaultMemberId ?? "new-event", "events", userId: session.me.id)
+    }
     @State private var events: LoadState<[EventOut]> = .loading
     @State private var monthEvents = RetainedRead<MonthEvents?>()
     @State private var monthRetry = 0
@@ -431,7 +440,7 @@ struct EventAgenda<HeaderAction: View, TopContent: View>: View {
         // Hide past reminder occurrences (measurement/supplement/sleep) when the
         // unit's setting is on — mirrors the web CalendarWidget filter.
         let overdue = scheduled.filter(isDue)
-            .filter { !(hidePast && $0.scheduled_for < today && REMINDER_EVENT_TYPES.contains($0.event_type)) }
+            .filter { !(hidePast && $0.scheduled_for < today && isReminderEvent($0)) }
         let upcoming = scheduled.filter { !isDue($0) }
         let past = list
             .filter { $0.status != "scheduled" }
@@ -455,7 +464,12 @@ struct EventAgenda<HeaderAction: View, TopContent: View>: View {
             if let intro { MutedText(intro) }
             if editable {
                 Button {
-                    addOpen = true
+                    // An unresolved save reopens as it was left; it can't change its kind.
+                    if dueBuckets && CreateSubmitStore.shared.peek(addOwner)?.snapshot == nil {
+                        chooserOpen = true
+                    } else {
+                        addOpen = true
+                    }
                 } label: {
                     Text(addLabel).frame(maxWidth: .infinity)
                 }
@@ -577,7 +591,7 @@ struct EventAgenda<HeaderAction: View, TopContent: View>: View {
         .background {
             AddEventDialog(
                 members: members.value ?? [],
-                defaultMemberId: addDefaultMemberId,
+                defaultMemberId: quickAdd?.memberId ?? addDefaultMemberId,
                 onDismiss: { addOpen = false },
                 // Keyed: the sheet stays open as typed on a failure, and the retry replays its key.
                 onSave: { create, createKey in
@@ -586,11 +600,37 @@ struct EventAgenda<HeaderAction: View, TopContent: View>: View {
                     addOpen = false
                     bump()
                 },
-                defaultType: addDefaultType,
-                writeOwner: formWriteOwner(repo, fid, addDefaultMemberId ?? "new-event", "events", userId: session.me.id),
+                defaultType: quickAdd?.kind.eventType ?? addDefaultType,
+                customReminder: quickAdd?.kind == .custom,
+                writeOwner: addOwner,
                 isPresented: $addOpen,
                 onAcknowledged: { addOpenRevision += 1 }, tokens: repo.tokens)
             .id("\(session.me.id)|\(fid)|addOpen|\(addOpenRevision)")
+        }
+        .sheet(isPresented: $chooserOpen, onDismiss: {
+            guard chosen else { return }
+            chosen = false
+            addOpen = true
+        }) {
+            let people = (members.value ?? []).filter { $0.linked_unit_name == nil }
+            AddReminderDialog(
+                repo: repo,
+                session: session,
+                members: people,
+                defaultMemberId: ActivePerson.shared.memberId ?? addDefaultMemberId,
+                onEvent: { person, kind in
+                    quickAdd = (person, kind)
+                    addOpenRevision += 1 // a fresh form for this choice
+                    chosen = true
+                    chooserOpen = false
+                },
+                onMedicationSaved: {
+                    chooserOpen = false
+                    SupplementsRefresh.shared.bump()
+                    bump()
+                },
+                onDismiss: { chooserOpen = false }
+            )
         }
         .sheet(item: $editEvent) { e in
             AddEventDialog(
