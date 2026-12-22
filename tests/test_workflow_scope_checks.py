@@ -578,9 +578,9 @@ def _run_with_runs(tmp_path: Path, script: str, runs: list[dict], **env: str):
     return result, log.read_text()
 
 
-# Draft pull requests run no gate (Actions-minute cost, pre-launch): work in a draft, mark it
-# ready for the final checks. The skip is job-level so a draft push bills nothing; a draft cannot
-# be merged, so the check it leaves missing blocks nothing; `ready_for_review` re-runs the gate.
+# Draft pull requests run no lane (Actions-minute cost, pre-launch): work in a draft, mark it
+# ready for the final checks. The skip is job-level so a draft push bills only `CI passed`, which
+# fails on a draft; `ready_for_review` re-runs the gate.
 #
 # The core's one pull_request gate is ci.yml: every lane is a reusable workflow it calls, and its
 # `CI passed` job is the one required check.
@@ -698,10 +698,15 @@ def test_ci_passed_needs_every_job_and_fails_on_anything_but_success_or_skip() -
         assert any(listed), (
             f"{reason} is empty: add {lane} to CI passed and drop it from ADVISORY_LANES"
         )
-    # Runs after a failed lane (which would otherwise skip it, and a skipped required check
-    # passes); only a draft skips it.
-    assert passed["if"] == "${{ !cancelled() && (" + DRAFT_SKIP + ") }}"
-    (step,) = passed["steps"]
+    # A skipped required check passes, so it never skips: not after a failed lane, not in a
+    # cancelled run and not on a draft. A draft's skipped result stayed the latest `CI passed` on
+    # the head while the ready run's lanes ran, so the pull request was mergeable before any CI.
+    assert passed["if"] == "${{ always() }}"
+    draft, step = passed["steps"]
+    assert draft["if"] == "github.event_name == 'pull_request' && github.event.pull_request.draft"
+    out = subprocess.run(["bash", "-c", draft["run"]], capture_output=True, text=True, check=False)  # noqa: S603, S607
+    assert out.returncode == 1 and "::error::" in out.stdout, out
+    assert "if" not in step
     assert step["env"] == {"RESULTS": "${{ toJSON(needs) }}"}
     for results, code in (
         ({"a": "success", "b": "skipped"}, 0),
