@@ -8,7 +8,7 @@
  */
 import { formatDate, setUserTimeZone } from "@/lib/utils";
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { DatasetRows, MeasurementDailyBucket } from "~/data/datasets";
 import { bootOrNull, ingest } from "~/data/loader";
 import type { ViewerContext } from "~/data/contract";
@@ -18,7 +18,7 @@ import { FIXTURES } from "~/test/fixtures";
 import { renderSection as renderArchiveSection, showMember } from "~/test/render";
 import { MeasurementDetail, MeasurementsIndex } from "./Measurements";
 import registry from "../../../tests/fixtures/measurement_registry_v1.json";
-import { clinicalAppPolicy } from "~/test/clinical";
+import { clinicalAppPolicy, clinicalPolicyMetadata } from "~/test/clinical";
 
 type Reading = DatasetRows["measurements"];
 
@@ -709,6 +709,15 @@ describe("exact account days while raw shards arrive", () => {
     expect(screen.queryByText("400")).toBeNull();
   });
 
+  it("never seeds a custom range that ends before the last reading while readings load", () => {
+    deliverBoundaryBuckets();
+    showDetail("heart_rate");
+    expect(screen.getByText("Loading readings…")).toBeTruthy();
+    fireEvent.click(screen.getByRole("tab", { name: "Custom" }));
+    // The last reading, 18:15 UTC on the 16th, is already the 17th in the account's zone.
+    expect((screen.getByLabelText("To date") as HTMLInputElement).value).toBe("2026-10-17");
+  });
+
   it("loads a newly selected range after an earlier raw load finishes", () => {
     const rows = deliverBoundaryBuckets();
     const old = canonicalFixtureMeasurement(reading({ metric_type: "heart_rate", unit: "bpm", measured_at: "2026-09-15T12:00:00Z", value: 70 }));
@@ -874,4 +883,55 @@ describe("a child's BMI", () => {
     expect(screen.queryByRole("link", { name: NOTE })).toBeNull();
     expect(screen.queryByText("Underweight")).toBeNull();
   });
+});
+
+describe("the glucose view", () => {
+  const showGlucose = () => {
+    showMember(MAYA);
+    return showDetail("blood_glucose");
+  };
+
+  it("shows time in range, the A1c estimate and the daily pattern, as the app does", async () => {
+    deliverFixtureArchive(clinicalPolicyMetadata(MAYA));
+    const { container } = showGlucose();
+    expect(await screen.findByRole("heading", { name: "Glucose analytics" })).toBeTruthy();
+    expect(screen.getByText(/in target/).textContent).toBe("100% in target");
+    expect(screen.getByText("est. A1c")).toBeTruthy();
+    // Readings at 06:30 and 20:45 only, so the pattern is two half-hour slots.
+    const pattern = screen.getByRole("img", { name: /^Daily pattern: every day in this window/ });
+    expect(pattern.textContent).toContain("Time of day");
+    expect(pattern.textContent).toContain("Glucose (mmol/L)");
+    // The generic panel's figures are not repeated beside it.
+    expect(screen.queryByText("Distribution & patterns")).toBeNull();
+    await expectNoAxeViolations(container);
+  });
+
+  it("keeps an urgent latest reading on the page", async () => {
+    deliverFixtureArchive(clinicalPolicyMetadata(MAYA));
+    deliverSeries([canonicalFixtureMeasurement(
+      reading({ metric_type: "blood_glucose", unit: "mmol/L", measured_at: "2026-07-20T21:30:00+00:00", value: 2.4 }))]);
+    showGlucose();
+    expect((await screen.findByText(/^Latest .*2\.4 mmol\/L$/)).className).toContain("text-ochre");
+  });
+
+  it("leaves every other metric on the generic panel", () => {
+    showMember(MAYA);
+    showDetail("weight");
+    expect(screen.queryByRole("heading", { name: "Glucose analytics" })).toBeNull();
+  });
+});
+
+it("starts a custom range at the archive's last reading, not at today", () => {
+  // The fixtures end on 2026-07-20; the reader opens them 60 days later.
+  vi.useFakeTimers({ now: new Date("2026-09-18T12:00:00Z"), toFake: ["Date"] });
+  try {
+    showMember(MAYA);
+    showDetail("weight");
+    fireEvent.click(screen.getByRole("tab", { name: "Custom" }));
+    expect((screen.getByLabelText("From date") as HTMLInputElement).value).toBe("2026-07-06");
+    expect((screen.getByLabelText("To date") as HTMLInputElement).value).toBe("2026-07-20");
+    expect(screen.getByRole("img", { name: /^Weight over time\. \d+ points,/ })).toBeTruthy();
+  } finally {
+    vi.useRealTimers();
+  }
 });

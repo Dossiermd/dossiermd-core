@@ -9,6 +9,7 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
 import com.dossiermd.ui.theme.ThemeMode
+import okhttp3.MediaType.Companion.toMediaType
 import org.junit.After
 import org.junit.Before
 import org.junit.Rule
@@ -41,25 +42,53 @@ class AuthRedesignTest {
         compose.onNodeWithText("Your records are encrypted in storage.", substring = true).performScrollTo()
         compose.capture("screen-login-redesign-large-text-footer")
     }
-    /** The server's sign-up now needs an emailed code the app cannot
-     *  enter. "Create account" refuses up front with the exact copy and sends nothing; no form
-     *  opens, so no half-finished registration (or policy read) ever reaches the server. */
-    @Test fun createAccountRefusesUpFrontAndSendsNothing() {
-        assertEquals(
-            "Creating an account isn't available in the app yet. Use the DossierMD web app to create one, or ask someone who uses this server to invite you.",
-            SIGNUP_UNAVAILABLE,
-        )
+    private val policy = """{"minimum_age":16,"terms_version":"t1","privacy_version":"p1","health_consent_version":"h1",""" +
+        """"age_statement":"I am 16 or older","terms_statement":"I agree to the terms","health_consent_statement":"I consent to health data"}"""
+
+    /** "Create account" opens the sign-up form with the server's live terms. */
+    @Test fun createAccountOpensTheFormWithTheLiveTerms() {
+        api.on("auth/account-policy", policy)
         val vm = testViewModel(api.repository())
         compose.renderScreen { LoginScreen(vm) }
         compose.onNodeWithText("Create account", substring = false).performScrollTo().performClick()
-        compose.awaitText(SIGNUP_UNAVAILABLE)
-        assertEquals(SIGNUP_UNAVAILABLE, vm.loginError)
+        compose.awaitText("I agree to the terms")
+        assertTrue(vm.signupOpen)
+        assertNull(vm.loginError)
+        compose.onNodeWithText("Your name").assertIsDisplayed()
+        assertTrue(compose.onAllNodesWithText("Creating an account isn't available", substring = true).fetchSemanticsNodes().isEmpty())
+    }
+
+    /** A server that takes invitations only says so, and asks for nothing. */
+    @Test fun aClosedServerShowsItsMessageInsteadOfTheForm() {
+        api.on("auth/account-policy", policy.dropLast(1) + ""","signup_closed_message":"This server takes invitations only."}""")
+        val vm = testViewModel(api.repository())
+        compose.renderScreen { LoginScreen(vm) }
+        compose.onNodeWithText("Create account", substring = false).performScrollTo().performClick()
+        compose.awaitText("This server takes invitations only.")
         assertTrue(compose.onAllNodesWithText("Your name").fetchSemanticsNodes().isEmpty())
         compose.settleFakeApi()
-        assertTrue(
-            "nothing may be sent: ${api.requests}",
-            api.requests.none { "register" in it || "account-policy" in it || "vault-epoch" in it },
-        )
+        assertTrue("nothing registers: ${api.requests}", api.requests.none { "register" in it })
+    }
+
+    private fun refusal(status: Int, body: String) = retrofit2.HttpException(
+        retrofit2.Response.error<Any>(status, okhttp3.ResponseBody.create("application/json".toMediaType(), body)),
+    )
+
+    /** Each refusal reads by `detail.code`: a wrong code keeps the step, a replaced or spent
+     *  sign-up goes back to the form, and changed terms are read again. */
+    @Test fun signUpRefusalsMapByCode() {
+        val wrongCode = signUpFailure(refusal(400, """{"detail":{"code":"code_invalid","message":"x"}}"""), atCodeStep = true)
+        assertFalse(wrongCode.restart)
+        assertNotNull(wrongCode.message)
+        val replaced = signUpFailure(refusal(400, """{"detail":{"code":"password_mismatch","message":"x"}}"""), atCodeStep = true)
+        assertEquals(SIGNUP_REPLACED, replaced.message)
+        assertTrue(replaced.restart)
+        val spent = signUpFailure(refusal(400, """{"detail":{"code":"signup_unavailable","message":"Start again."}}"""), atCodeStep = true)
+        assertEquals("Start again.", spent.message)
+        assertTrue(spent.restart)
+        val changed = signUpFailure(refusal(400, """{"detail":{"code":"account_policy_changed","message":"Terms changed."}}"""), atCodeStep = false)
+        assertTrue(changed.reloadPolicy)
+        assertEquals(SIGNUP_FAILED, signUpFailure(refusal(409, """{}"""), atCodeStep = false).message)
     }
     @Test fun authErrorCopyOnlyMapsKnownStatuses() {
         assertEquals(INVALID_SIGNIN, authErrorMessage("HTTP 401 Client Error"))

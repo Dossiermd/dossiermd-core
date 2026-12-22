@@ -104,6 +104,17 @@ function TrendPill({
 
 const pct = (v: number | null | undefined) => (v == null ? null : Math.round(v));
 
+/** The summary's coded urgent latest reading, or nothing. `s` is already in the shown unit. */
+export function UrgentReading({ s, unit }: { s: SeriesSummary; unit: string }) {
+  if (!s.urgency) return null;
+  return (
+    <p className="text-sm font-medium text-ochre">
+      {latestReadingLabel(formatDateTime(s.urgency.observed_at))}:{" "}
+      {num(s.urgency.value)}{s.urgency.value2 != null ? `/${num(s.urgency.value2)}` : ""}{unit ? ` ${unit}` : ""}
+    </p>
+  );
+}
+
 /**
  * Below-the-chart analytics for a metric — rendered ONLY from the complete server
  * summary for the exact window on screen. Every figure, share, distribution, pattern and
@@ -165,12 +176,7 @@ export function MetricAnalyticsPanel({
     ) : null;
   }
   // A coded urgent latest fact is shown whatever the tier.
-  const urgent = s.urgency ? (
-    <p className="text-sm font-medium text-ochre">
-      {latestReadingLabel(formatDateTime(s.urgency.observed_at))}:{" "}
-      {num(s.urgency.value)}{s.urgency.value2 != null ? `/${num(s.urgency.value2)}` : ""}{u}
-    </p>
-  ) : null;
+  const urgent = <UrgentReading s={s} unit={unit} />;
   if (s.analytics_tier === "hidden") return urgent;
   const sparse = s.analytics_tier === "sparse";
   const band = drawableBand(s.resolved_range);

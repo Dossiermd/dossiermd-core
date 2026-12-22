@@ -290,7 +290,8 @@ class ChangePasswordSessionTest {
         assertEquals("user-1" to FAMILY_ID, vault.activeScope())
         assertEquals("[]", vault.read("user-1", FAMILY_ID, VaultDatasets.MEMBERS)?.first)
         assertEquals(1, runBlocking { repo.offlineQueue()!!.snapshot().size })
-        assertEquals(listOf("/auth/change-password"), synchronized(requests) { requests.toList() })
+        // The form reads the 2FA status once to know whether a passkey step is needed.
+        assertEquals(listOf("/auth/change-password"), synchronized(requests) { requests.filter { it != "/auth/2fa/status" } })
     }
 
     /** A server from before the pair was added answers 204: the password DID change, and this

@@ -3,6 +3,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react
 import { FormattedDateInput } from "@/components/ui/input";
 import { Segmented } from "@/components/ui/section";
 import { TIME_RANGE_PRESETS, type TimeRangeSel } from "@/lib/timeRange";
+import { addDays } from "@/lib/workouts";
 import { cn, localDaysAgo, today as todayIso } from "@/lib/utils";
 
 /**
@@ -49,13 +50,19 @@ export function TimeRangeChips({
   onChange,
   size = "sm",
   presets = TIME_RANGE_PRESETS,
+  anchor,
 }: {
   value: TimeRangeSel;
   onChange: (v: TimeRangeSel) => void;
   size?: "sm" | "md";
   presets?: { key: string; label: string }[];
+  /** The civil date a fresh custom range ends on, when that isn't today: the offline viewer
+   *  passes the series' last reading, because an old archive has nothing near the wall clock. */
+  anchor?: string;
 }) {
   const today = todayIso(); // TZ-safe device-local date (UTC toISOString rolled over near midnight)
+  const seedEnd = anchor ?? today;
+  const seedStart = anchor ? addDays(anchor, -14) : localDaysAgo(14);
   const isCustom = value.preset === "custom";
   const presetRow = useRef<HTMLDivElement>(null);
   const { edges, measure } = useEdgeOverflow(presetRow);
@@ -83,8 +90,8 @@ export function TimeRangeChips({
           08/24/2026 here and 24/08/2026 in a dialog. */}
       <FormattedDateInput
         type="date"
-        value={value.start ?? localDaysAgo(14)}
-        max={value.end ?? today}
+        value={value.start ?? seedStart}
+        max={value.end ?? seedEnd}
         onChange={(e) => onChange({ ...value, preset: "custom", start: e.target.value })}
         faceClassName={dateInput}
         aria-label="From date"
@@ -92,7 +99,7 @@ export function TimeRangeChips({
       <span className="text-xs text-muted-foreground">→</span>
       <FormattedDateInput
         type="date"
-        value={value.end ?? today}
+        value={value.end ?? seedEnd}
         min={value.start}
         onChange={(e) => onChange({ ...value, preset: "custom", end: e.target.value })}
         faceClassName={dateInput}
@@ -140,7 +147,7 @@ export function TimeRangeChips({
           onChange(
             key === "custom"
               ? // Default a fresh custom range to the last 2 weeks (not today→today, an empty range).
-                { preset: "custom", start: value.start ?? localDaysAgo(14), end: value.end ?? today }
+                { preset: "custom", start: value.start ?? seedStart, end: value.end ?? seedEnd }
               : { preset: key },
           )
         }

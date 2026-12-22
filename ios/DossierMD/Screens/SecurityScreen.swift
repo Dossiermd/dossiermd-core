@@ -233,6 +233,8 @@ struct SecurityScreen: View {
         .sheet(isPresented: $changePwOpen) {
             ChangePasswordDialog(
                 repo: repo,
+                familyId: session.activeFamilyId,
+                me: session.me,
                 onSignInAgain: { changePwOpen = false; vm.logout(message: PASSWORD_CHANGED_SIGN_IN_AGAIN) },
                 onDismiss: { changePwOpen = false }
             )
