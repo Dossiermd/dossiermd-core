@@ -2,7 +2,7 @@ import { useFeatureQuery } from "@/lib/useFeatureQuery";
 import { useQuery } from "@tanstack/react-query";
 import { ChevronRight, HeartPulse, Share2 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, type ReactNode } from "react";
-import { useNavigate, useSearchParams } from "react-router-dom";
+import { Link, useSearchParams } from "react-router-dom";
 import { FamilyHistoryCapture } from "@/components/FamilyHistoryCapture";
 import { HereditaryConditions } from "@/components/HereditaryConditions";
 import { PageHeader } from "@/components/PageHeader";
@@ -39,7 +39,6 @@ function patternLabel(p: string | null): string | null {
  *  `subjectLabel` names a degree-0 entry: a condition shared about the subject themself. */
 function EntryCard({ entry, subjectLabel, subjectId }: { entry: FamilyHistoryEntry; subjectLabel: string; subjectId: string }) {
   const pattern = patternLabel(entry.inheritance_pattern);
-  const navigate = useNavigate();
   // The source person lives in a connected unit; only link through when they're
   // identity-linked to one of our own people (a profile we can actually open). The link keeps
   // whose history this is, so inspecting them never changes the subject.
@@ -50,15 +49,9 @@ function EntryCard({ entry, subjectLabel, subjectId }: { entry: FamilyHistoryEnt
   const onsetYear = group.kind === "day" ? group.date.slice(0, 4) : group.kind === "year" ? String(group.year).padStart(4, "0") : null;
   const year = onsetYear ? `${entry.occurred_on_approximate ? "~" : ""}${onsetYear}` : null;
   const dotTone: Tone = entry.degree === 1 ? "clay" : entry.degree === 2 ? "plum" : "steel";
-  const Tag = href ? "button" : "div";
-  return (
-    <Tag
-      onClick={href ? () => navigate(href) : undefined}
-      className={cn(
-        "relative block w-full pb-4 text-left last:pb-0",
-        href && "cursor-pointer transition-opacity hover:opacity-80",
-      )}
-    >
+  const className = "relative block w-full pb-4 text-left last:pb-0";
+  const content = (
+    <>
       <span className="absolute -left-[62px] top-0 w-11 text-right text-[10.5px] font-semibold text-ink-3">
         {year ?? (
           <span role="img" aria-label="Date unknown">
@@ -89,7 +82,14 @@ function EntryCard({ entry, subjectLabel, subjectId }: { entry: FamilyHistoryEnt
         </div>
         {href && <ChevronRight className="size-4 shrink-0 text-muted-foreground" />}
       </div>
-    </Tag>
+    </>
+  );
+  return href ? (
+    <Link to={href} className={cn(className, "transition-opacity hover:opacity-80")}>
+      {content}
+    </Link>
+  ) : (
+    <div className={className}>{content}</div>
   );
 }
 

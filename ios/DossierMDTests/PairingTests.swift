@@ -3,13 +3,23 @@ import XCTest
 
 // Twins: web/src/lib/pairing.test.ts ↔ Android ui/PairingTest.kt.
 final class PairingTests: XCTestCase {
+    private struct Fixture: Decodable {
+        struct Vector: Decodable { let name: String; let input: String; let expected: String? }
+        let vectors: [Vector]
+        let canonical: String
+        let qr: String
+        let copy: [String: String]
+    }
+
     func testSharedConformance() throws {
         let url = try XCTUnwrap(Bundle(for: Self.self).url(forResource: "connection_codes_v1", withExtension: "json"))
-        let fixture = try JSONSerialization.jsonObject(with: Data(contentsOf: url)) as! [String: Any]
-        for v in fixture["vectors"] as! [[String: Any]] {
-            XCTAssertEqual(parsePairingCode(v["input"] as! String), v["expected"] as? String, v["name"] as! String)
+        // JSONDecoder, not JSONSerialization: the NSString bridge drops a leading U+FEFF, which is
+        // exactly what the "bom" vector is about.
+        let fixture = try JSONDecoder().decode(Fixture.self, from: Data(contentsOf: url))
+        for v in fixture.vectors {
+            XCTAssertEqual(parsePairingCode(v.input), v.expected, v.name)
         }
-        XCTAssertEqual(pairingQrValue(fixture["canonical"] as! String), fixture["qr"] as? String)
-        XCTAssertEqual(CONNECTION_COPY, fixture["copy"] as! [String: String])
+        XCTAssertEqual(pairingQrValue(fixture.canonical), fixture.qr)
+        XCTAssertEqual(CONNECTION_COPY, fixture.copy)
     }
 }

@@ -640,3 +640,51 @@ async def test_versioned_previews_keep_scan_gate(client, operation, scan, status
         f"/families/{family}/documents/{document_id}/{operation}", headers=_auth(token)
     )
     assert response.status_code == status
+
+
+@pytest.mark.asyncio
+async def test_portable_archive_leaves_review_out_and_relinks_both_panels(client):
+    """Review is an operational marker, not clinical data: the portable archive omits it and
+    an import starts review open, while two panels from one document re-link to its copy."""
+    import io
+    import json
+    import zipfile
+
+    from tests.recent_auth_cases import proof_headers
+
+    token, family, member, document_id = await review_document(client)
+    async with db.SessionLocal() as session:
+        document = await session.get(Document, uuid.UUID(document_id))
+        document.extraction_reviewed_at = STAMP
+        document.extraction_review_method = "explicit"
+        await session.commit()
+    for n in range(2):
+        saved = await client.post(
+            f"/families/{family}/lab-panels",
+            json=panel_body(member, document_id),
+            headers={**_auth(token), "Idempotency-Key": f"review-archive-panel-000{n}"},
+        )
+        assert saved.status_code == 201, saved.text
+
+    archive = await client.get(
+        f"/families/{family}/archive",
+        headers=await proof_headers(client, _auth(token), family),
+    )
+    assert archive.status_code == 200, archive.text
+    with zipfile.ZipFile(io.BytesIO(archive.content)) as z:
+        rows = json.loads(z.read("data/documents.json"))
+    assert [r["id"] for r in rows] == [document_id]
+    assert not {k for k in rows[0] if k.startswith("extraction_review")}
+
+    token2, family2, _ = await _ctx(client, f"review-dst-{uuid.uuid4()}@example.com")
+    imported = await client.post(
+        f"/families/{family2}/archive/import",
+        files={"file": ("archive.zip", archive.content, "application/zip")},
+        headers=_auth(token2),
+    )
+    assert imported.status_code == 200, imported.text
+    documents = (await client.get(f"/families/{family2}/documents", headers=_auth(token2))).json()
+    assert len(documents) == 1 and documents[0]["id"] != document_id
+    assert documents[0]["extraction_reviewed_at"] is None
+    panels = (await client.get(f"/families/{family2}/lab-panels", headers=_auth(token2))).json()
+    assert [p["document_id"] for p in panels] == [documents[0]["id"]] * 2

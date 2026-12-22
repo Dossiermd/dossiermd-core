@@ -144,21 +144,21 @@ class PersonHistoryRoutesTest {
         compose.onNodeWithContentDescription("Diastolic value").performTextInput("86")
         compose.awaitText("Personal target · 110–135 / 70–85")
         compose.onNodeWithText("Above your range", substring = false).assertIsDisplayed()
-        // Keep the real shell journey, but give its Taken row a stable time before capture.
+        // Keep the real shell journey, but give its Taken row a stable time before capture. Midnight is
+        // the one time of today that is never in the future, which the form refuses.
         // The row's "Today" is anchored to the form's captured day, even across midnight.
         compose.onNodeWithText("Taken", substring = false).performScrollTo().performClick()
         compose.onNodeWithContentDescription("Taken time picker").performClick()
         val twelveHour = DateFormatPrefs.context.hourCycle == "h12"
-        // The picker opens at the current time. In the 9 o'clock hour (09:xx or 21:xx) the header's hour
-        // chip carries the same "9 o'clock" description as the dial, so take the dial's (the last).
-        compose.onAllNodesWithContentDescription(if (twelveHour) "9 o'clock" else "9 hours").onLast().performClick()
-        compose.onNodeWithContentDescription("Select minutes").performClick()
-        // In minute :00 the header's minute chip also reads "0 minutes" (as the hour line above), so take the dial's (the last).
-        compose.onAllNodesWithContentDescription("0 minutes").onLast().performClick()
+        // The header's hour and minute chips can carry the same descriptions as the dial, so take
+        // the dial's (the last).
         if (twelveHour) compose.onNodeWithText("AM", substring = false).performClick()
+        compose.onAllNodesWithContentDescription(if (twelveHour) "12 o'clock" else "0 hours").onLast().performClick()
+        compose.onNodeWithContentDescription("Select minutes").performClick()
+        compose.onAllNodesWithContentDescription("0 minutes").onLast().performClick()
         compose.onNodeWithText("OK", substring = false).performClick()
         compose.onNodeWithText("Done", substring = false).performClick()
-        compose.onNodeWithText("Today, ${fmtTime("09:00")} ▾", substring = false).assertExists()
+        compose.onNodeWithText("Today, ${fmtTime("00:00")} ▾", substring = false).assertExists()
         compose.onNodeWithText("Taken", substring = false).assertIsDisplayed()
         compose.onNodeWithText("Note", substring = false).assertIsDisplayed()
         compose.onNodeWithText("Optional", substring = false).assertIsDisplayed()
@@ -169,24 +169,6 @@ class PersonHistoryRoutesTest {
         compose.onNodeWithText("Unit options", substring = true).performScrollTo().assertIsDisplayed()
         compose.onNodeWithText("More measurements", substring = true).performScrollTo().assertIsDisplayed()
         compose.onNodeWithText("Time zone:", substring = true).assertDoesNotExist()
-        // Set an evening time through the real picker. (An earlier version drove the 24-hour dial to
-        // 10:43 PM; the account hour cycle now gives en-US an AM/PM dial whose pointer snaps
-        // that geometry to :45, so the 45-minute label is chosen directly.)
-        compose.onNodeWithText("Taken", substring = false).performScrollTo().performClick()
-        compose.onNodeWithContentDescription("Taken time picker").performClick()
-        compose.onNodeWithContentDescription("Select hour").performClick()
-        // The dial follows the account's hour cycle (account format context), like the 09:00 step above.
-        val twelveHourDial = DateFormatPrefs.context.hourCycle == "h12"
-        compose.onAllNodesWithContentDescription(if (twelveHourDial) "10 o'clock" else "22 hours", useUnmergedTree = true)
-            .onLast().performClick()
-        if (twelveHourDial) compose.onNodeWithText("PM", substring = false).performClick()
-        compose.onNodeWithContentDescription("Select minutes").performClick()
-        compose.onNodeWithContentDescription("45 minutes", useUnmergedTree = true).performClick()
-        compose.onNodeWithText("OK", substring = false).performClick()
-        compose.onNodeWithText("Done", substring = false).performClick()
-        val taken = compose.onAllNodesWithText("Today, ", substring = true).fetchSemanticsNodes()
-            .map { it.config.toString() }
-        check(taken.any { "Today, ${fmtTime("22:45")}" in it }) { "Taken row reads $taken" }
         compose.capture("person-manual-reading-v3-reference")
     }
     @Test fun metricTabsStayInsideTheStandaloneEditorShell() {

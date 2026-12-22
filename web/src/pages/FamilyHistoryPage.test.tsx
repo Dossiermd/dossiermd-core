@@ -457,10 +457,10 @@ describe("pinned family-history subject", () => {
   });
 
   it("opens a linked relative with the subject pinned, leaving the global selection alone", async () => {
-    vi.mocked(api.familyHistory).mockResolvedValue({ entries: [entry({ linked_member_id: JAMIE, source_member_name: "Jamie" })] });
+    vi.mocked(api.familyHistory).mockResolvedValue({ entries: [entry({ title: "Asthma", degree: null, linked_member_id: JAMIE, source_member_name: "Jamie" })] });
     renderPage(`/family-history?member=${ROBIN}`);
     await waitFor(() => expect(activePerson()).toBe(ROBIN));
-    fireEvent.click(await screen.findByRole("button", { name: /Coeliac disease/ }));
+    fireEvent.click(await screen.findByRole("link", { name: /Asthma/ }));
     expect(await screen.findByText("Person page")).toBeTruthy();
     expect(location()).toBe(`/people/${JAMIE}?historySubject=${ROBIN}`);
     expect(activePerson()).toBe(ROBIN);
@@ -497,6 +497,19 @@ describe("pinned family-history subject", () => {
   it("offers Add a relative to a writer", async () => {
     renderPage(`/family-history?member=${ROBIN}`);
     expect(await screen.findByRole("button", { name: "Add a relative" })).toBeTruthy();
+  });
+
+  it("a timeline row is a link to the relative, and plain text when they have no profile here", async () => {
+    vi.mocked(api.familyHistory).mockResolvedValue({ entries: [
+      entry({ shared_id: "linked", title: "Asthma", linked_member_id: "relative-1", degree: null }),
+      entry({ shared_id: "unlinked", title: "Gout", linked_member_id: null, degree: null }),
+    ] });
+    renderPage(`/family-history?member=${ROBIN}`);
+    expect((await screen.findByRole("link", { name: /Asthma/ })).getAttribute("href")).toBe(
+      `/people/relative-1?historySubject=${ROBIN}`,
+    );
+    expect(screen.getByText("Gout").closest("a, button")).toBeNull();
+    expect(screen.queryByRole("button", { name: /Asthma/ })).toBeNull();
   });
 
   it("shows onset on a shared timeline row", async () => {

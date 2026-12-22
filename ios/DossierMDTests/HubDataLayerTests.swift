@@ -134,7 +134,10 @@ final class HubDataLayerTests: XCTestCase {
         do {
             _ = try await api.hubData("f1", "m1", custom)
             XCTFail("a custom window must never be served from the vault")
-        } catch { XCTAssertTrue(error is URLError) }
+        } catch {
+            // The cached read above marked the app offline, so this one may stop before dispatch.
+            XCTAssertTrue(error is URLError || error is KnownOfflineError, "\(error)")
+        }
     }
 
     func test_a_legacy_single_window_snapshot_is_never_served_offline() async throws {
@@ -530,11 +533,12 @@ final class HubDataLayerTests: XCTestCase {
         let source = try String(contentsOf: path, encoding: .utf8)
         let dialog = try XCTUnwrap(source.components(separatedBy: "struct NewHubDialog: View {").dropFirst().first)
             .components(separatedBy: "struct PersonHubsSection:")[0]
-        XCTAssertTrue(dialog.contains("@State private var submit = CreateSubmit()"))
-        XCTAssertTrue(dialog.contains("submit.begin()"))
-        XCTAssertTrue(dialog.contains("runFormWrite(key: key"))
-        XCTAssertTrue(dialog.contains("idempotencyKey: createKey"))
-        XCTAssertTrue(dialog.contains("submit.end(result)"))
+        // The attempt is frozen (body + key) in the session-wide store, so a retry resends it.
+        XCTAssertTrue(dialog.contains("submitStore[writeOwner, row: submitRow]"))
+        XCTAssertTrue(dialog.contains("let frozen = submit.begin(snapshot: proposal)"))
+        XCTAssertTrue(dialog.contains("runFormWrite(snapshot: frozen)"))
+        XCTAssertTrue(dialog.contains("bodyJson: snapshot.bodyJson, idempotencyKey: snapshot.key"))
+        XCTAssertTrue(dialog.contains("submitStore.settle(frozen, row: submitRow, attempt: attempt, result)"))
     }
 
     func test_hub_data_post_is_a_read_without_a_write_key() async throws {
@@ -680,11 +684,12 @@ final class HubDataLayerTests: XCTestCase {
         let state = continueReview(applyPreview(started, scope, started.generation, try reviewFixturePreview(hereditary: false)))
         XCTAssertEqual("fixture-review", currentReviewToken(state))
         XCTAssertFalse(canFinishReview(state, NATIVE_RENDERER_COMPLETE))
-        // The dialog only mints behind that same predicate.
+        // The hub share is a preset of the one doctor-sharing flow, which mints only behind that
+        // same predicate.
         let path = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
-            .appendingPathComponent("DossierMD/UI/HubShare.swift")
+            .appendingPathComponent("DossierMD/UI/DoctorSharingFlow.swift")
         let source = try String(contentsOf: path, encoding: .utf8)
-        XCTAssertTrue(source.contains("guard canFinishReview(review.state, NATIVE_RENDERER_COMPLETE), let token = review.token else { return }"))
+        XCTAssertTrue(source.contains("guard canFinishReview(review.state, NATIVE_RENDERER_COMPLETE), let token = review.token,"))
         XCTAssertTrue(source.contains("reviewToken: token"))
         XCTAssertTrue(source.contains("case .ReviewRequired: review.refuse(.reviewRequired)"))
         XCTAssertTrue(source.contains("case .ReportChanged: review.refuse(.reportChanged)"))
@@ -707,8 +712,8 @@ final class HubDataLayerTests: XCTestCase {
         }
         // A hub version change edits the review in the dialog itself.
         let path = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
-            .appendingPathComponent("DossierMD/UI/HubShare.swift")
-        XCTAssertTrue(try String(contentsOf: path, encoding: .utf8).contains(".onChange(of: hub.version) { _, _ in review.edit() }"))
+            .appendingPathComponent("DossierMD/UI/DoctorSharingFlow.swift")
+        XCTAssertTrue(try String(contentsOf: path, encoding: .utf8).contains(".onChange(of: hub?.version) { old, _ in if old != nil { review.edit() } }"))
     }
 
 }

@@ -327,6 +327,9 @@ describe("ReportShareDialog review", () => {
     await flow.review();
     const hold = screen.getByText(REPORT_REVIEW_COPY.WEB_RENDERER_HOLD);
     expect(hold.getAttribute("role")).toBe("status");
+    // The ids the Android and iOS doctor flows carry.
+    expect(screen.getByTestId("doctor.renderer-hold")).toBe(hold);
+    expect(screen.getByTestId("doctor.edit").textContent).toBe(REPORT_REVIEW_COPY.EDIT_SECTIONS);
     expect(hold.getAttribute("aria-live")).toBe("polite");
     expect(screen.queryByRole("button", { name: DOCTOR_SHARING_COPY.CONTINUE_TO_DELIVERY })).toBeNull();
     expect(screen.queryByRole("button", { name: DOCTOR_SHARING_COPY.CREATE_LINK })).toBeNull();

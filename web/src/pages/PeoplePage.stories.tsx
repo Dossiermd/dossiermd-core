@@ -139,6 +139,8 @@ export const BlendedFamily: Story = {
     // Directory.
     const iris = await canvas.findByRole("button", { name: /Iris Vale/ });
     await expect(iris).toHaveTextContent("Mother-in-law · 1938–2020");
+    // The avatar beside the visible name is decorative, so the row reads the name once.
+    await expect(iris).toHaveAccessibleName(/^(?!.*Iris Vale.*Iris Vale)/);
     for (const row of canvas.getAllByRole("button")) {
       await expect(row.textContent ?? "").not.toMatch(/Mother-in-law · \d+$/);
     }
