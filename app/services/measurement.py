@@ -2906,8 +2906,8 @@ async def refresh_mirror_rollups(
     """Recompute the ``mirror_rollup_keys`` buckets after their mirrors were deleted. The caller
     holds every family's rollup lock. A family whose keys this request lacks cannot be
     recomputed; its cache is marked stale, as when a mirror is written there without keys. So is
-    one that cannot be opened, or that holds a damaged reading (``MeasurementDataUnreadable`` is a
-    RuntimeError): neither may stop a delete made in another unit."""
+    one that cannot be opened (stale keys, a busy KMS) or that holds a damaged reading: nothing
+    wrong in this unit may stop a delete made in another one, which was authorised before."""
     for family_id in sorted(keys):
         if not keys[family_id]:
             continue
@@ -2929,8 +2929,12 @@ async def refresh_mirror_rollups(
                         keys=keys[family_id],
                         principal=principal,
                     )
-        except (InvalidTag, ValueError, KeyError, TypeError, RuntimeError):
-            logging.getLogger(__name__).warning("mirror_rollups_unreadable marked stale")
+        except SQLAlchemyError:
+            raise  # the transaction itself failed
+        except Exception as exc:
+            logging.getLogger(__name__).warning(
+                "mirror_rollups_not_refreshed marked stale error=%s", type(exc).__name__
+            )
             await mark_rollups_stale(session, family_id)
 
 

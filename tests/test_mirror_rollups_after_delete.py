@@ -9,12 +9,14 @@ from __future__ import annotations
 import uuid
 
 import pytest
+from fastapi import HTTPException
 from sqlalchemy import func, select
 from sqlalchemy.orm.attributes import set_committed_value
 
 from app import db
 from app.models.audit import AuditAction, AuditLog
 from app.models.measurement import Measurement
+from app.security.kms import KMSBusy
 from app.services import measurement as svc
 from tests.quota_cases import legacy_create_unit
 from tests.test_rollup_coverage import _auth, _ctx
@@ -198,14 +200,21 @@ async def test_a_damaged_reading_in_the_mirror_unit_does_not_stop_the_delete(rcl
         assert (await svc.rollup_coverage(session, uuid.UUID(dst)))["complete"] is False
 
 
-async def test_a_mirror_unit_that_cannot_be_opened_does_not_stop_the_delete(rclient, monkeypatch):
-    token, fid, mid, dst = await _two_units(rclient, "mirror-closed@example.com")
+@pytest.mark.parametrize(
+    "refusal",
+    [HTTPException(428, "stale keys"), KMSBusy(1), LookupError(), RuntimeError("unwrap refused")],
+    ids=lambda e: type(e).__name__,
+)
+async def test_a_mirror_unit_that_cannot_be_opened_does_not_stop_the_delete(
+    rclient, monkeypatch, refusal
+):
+    token, fid, mid, dst = await _two_units(rclient, f"closed-{type(refusal).__name__}@example.com")
     gone = await _log(rclient, token, fid, _reading(mid, 8, 61))
     real = svc.open_family_cipher
 
     def refuse(session, family_id, *args, **kwargs):
         if str(family_id) == dst:
-            raise RuntimeError("legacy KMS unwrap refused")
+            raise refusal
         return real(session, family_id, *args, **kwargs)
 
     monkeypatch.setattr(svc, "open_family_cipher", refuse)
