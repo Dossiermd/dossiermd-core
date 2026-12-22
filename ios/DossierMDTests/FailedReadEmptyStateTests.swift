@@ -48,10 +48,12 @@ import XCTest
 
     private func me() throws -> DecimalFormHost<AnyView> {
         let vm = MainViewModel(repo: fixture.repository, startBackgroundWork: false)
-        return DecimalFormHost(AnyView(MeScreen(vm: vm, session: try session(), onOpenPerson: { _ in },
+        let session = try session()
+        return DecimalFormHost(AnyView(MeScreen(vm: vm, session: session, onOpenPerson: { _ in },
             onOpenMedications: { _ in }, onOpenSupplements: { _ in }, onOpenAllergies: { _ in },
             onOpenCalendar: { _ in }, onOpenMeasurements: { _ in }, onOpenHistory: { _ in },
-            onOpenDocuments: { _ in }, onOpenImmunizations: { _ in }, onOpenDashboard: {})))
+            onOpenDocuments: { _ in }, onOpenImmunizations: { _ in }, onOpenDashboard: {})
+            .environment(\.currentFeatureSession, { session })))
     }
 
     func testMeNeverReportsAFailedReadAsNothingRecorded() async throws {
