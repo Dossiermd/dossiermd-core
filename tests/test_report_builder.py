@@ -65,6 +65,75 @@ async def test_report_summary_is_complete_before_drawing_is_thinned(client, monk
     assert s["resolved_range"]["high"] == 10
 
 
+# The same vectors as viewer/src/data/report.test.ts.
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "member,adult",
+    [
+        ({"birth_date": "2008-07-01", "birth_year": 2008}, True),
+        ({"birth_date": "2008-07-02", "birth_year": 2008}, False),
+        ({"birth_year": 2009}, False),
+        ({"birth_year": 2008}, True),
+        ({"birth_date": "1988-07-02", "birth_year": 2016}, False),
+        ({}, True),
+        (
+            {
+                "birth_date": "1980-01-01",
+                "birth_year": 1980,
+                "is_deceased": True,
+                "deceased_on": "1990-01-01",
+            },
+            False,
+        ),
+        ({"birth_date": "2016-01-01", "birth_year": 2016, "is_deceased": True}, False),
+    ],
+)
+async def test_report_says_when_adult_bmi_bands_do_not_apply(client, monkeypatch, member, adult):
+    token, fid, _ = await _ctx(client, "bmi-report@example.com")
+    created = await client.post(
+        f"/families/{fid}/members", headers=_auth(token), json={"display_name": "Robin", **member}
+    )
+    assert created.status_code == 201, created.text
+    member_id = created.json()["id"]
+    now = datetime.datetime(2026, 7, 1, 10, tzinfo=datetime.UTC)
+    monkeypatch.setattr(report_share, "_now", lambda: now)
+
+    async def add(metric: str, value: float, unit: str) -> None:
+        saved = await client.post(
+            f"/families/{fid}/measurements",
+            headers=_auth(token),
+            json={
+                "member_id": member_id,
+                "metric_type": metric,
+                "value": value,
+                "unit": unit,
+                "measured_at": "2026-06-30T08:00:00Z",
+            },
+        )
+        assert saved.status_code == 201, saved.text
+
+    async def bands(tz: str = "UTC") -> bool:
+        # The profile section, and so the birth year, is off.
+        response = await client.get(
+            f"/families/{fid}/members/{member_id}/report",
+            headers=_auth(token),
+            params={"sections": "measurements", "tz": tz},
+        )
+        assert response.status_code == 200, response.text
+        assert response.json()["profile"] is None
+        assert response.json()["measurements"]
+        return response.json()["adult_bmi_bands"]
+
+    await add("weight", 40, "kg")
+    assert await bands() is True  # no BMI reading: nothing is said about the person's age
+    await add("bmi", 16, "kg/m²")
+    assert await bands() is adult
+    if member.get("birth_date") == "2008-07-02":
+        now = datetime.datetime(2026, 7, 1, 22, 30, tzinfo=datetime.UTC)
+        assert await bands() is False
+        assert await bands("Pacific/Auckland") is True  # already the 2nd there
+
+
 def _auth(token: str) -> dict[str, str]:
     return {"Authorization": f"Bearer {token}"}
 

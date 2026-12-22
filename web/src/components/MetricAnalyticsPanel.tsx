@@ -134,6 +134,7 @@ export function MetricAnalyticsPanel({
   windowLabel,
   sex,
   ageYears,
+  adultBmiBands = true,
   growthHref = null,
   forPrint = false,
   sparseHint = true,
@@ -151,6 +152,8 @@ export function MetricAnalyticsPanel({
   // known age + sex.
   sex?: PctSex | null;
   ageYears?: number | null;
+  // False when a report says the person is under 18 without giving an age (its profile is off).
+  adultBmiBands?: boolean;
   // The person's Growth page, when reachable: a known child's BMI links there instead of
   // showing an adult category. (The adult-band gate itself needs only `ageYears`.)
   growthHref?: string | null;
@@ -237,7 +240,7 @@ export function MetricAnalyticsPanel({
         {excluded > 0 && <p>{excluded} excluded from calculations — Unit needs review.</p>}
 
         <Insights metric={metric} s={s} unit={unit} low={low} high={high} sparse={sparse}
-          ageYears={ageYears} growthHref={growthHref} />
+          ageYears={ageYears} adultBmiBands={adultBmiBands} growthHref={growthHref} />
 
         {bp ? (
           <>
@@ -579,6 +582,7 @@ function Insights({
   high,
   sparse,
   ageYears,
+  adultBmiBands,
   growthHref,
 }: {
   metric: MetricType;
@@ -588,6 +592,7 @@ function Insights({
   high: number | null;
   sparse: boolean;
   ageYears?: number | null;
+  adultBmiBands: boolean;
   growthHref?: string | null;
 }) {
   const u = unit ? ` ${unit}` : "";
@@ -651,7 +656,7 @@ function Insights({
 
   if (metric === "bmi" && latest != null) {
     // Adult cut-points only: a known child gets the Growth note in place of a category.
-    const cat = bmiCategory(latest, ageYears);
+    const cat = adultBmiBands ? bmiCategory(latest, ageYears) : null;
     return (
       <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
         <Stat label="Latest BMI" value={num(latest)} tone={cat?.tone} />

@@ -268,62 +268,34 @@ describe("ReportView measurements", () => {
   });
 });
 
-describe("measurements of several people in one report", () => {
-  const MAYA = "maya-id";
-  const THEO = "theo-id";
-  const reading = (member_id: string, value: number, hour: number) => ({
-    member_id, metric_type: "blood_glucose", custom_metric: null, unit: "mmol/L",
-    measured_at: `2026-10-16T0${hour}:00:00Z`, value, value2: null, canonical_value: value, canonical_value2: null,
-    canonical_unit: "mmol/L", canonical_status: "ready", canonical_version: 1,
-  }) as Report["measurements"][number];
-  const person = (name: string, age: number) => ({ name, age, sex: "female" as const });
-
-  it("gives each person their own named block, matched to their own summary", () => {
-    const s = summaryCase("complete");
-    // Interleaved, as the report's newest-first order delivers them.
-    const { container } = render(<ReportView showPrint={false} metaLine="" report={report({
-      sections: ["measurements"],
-      people: { [MAYA]: person("Maya", 46), [THEO]: person("Theo", 44) },
-      measurement_summaries: [{ ...s, member_id: MAYA, n: 41, n_total: 41, analytics_count: 41 },
-        { ...s, member_id: THEO, n: 73, n_total: 73, analytics_count: 73 }] as Report["measurement_summaries"],
-      measurements: [reading(MAYA, 5.137, 9), reading(THEO, 9.713, 8),
-        reading(MAYA, 5.237, 7), reading(THEO, 9.813, 6)],
-    })} />);
-    expect(container.querySelectorAll("h4")).toHaveLength(2);
-    const block = (name: string) => screen.getByRole("heading", { name, level: 4 }).parentElement!.textContent!;
-    expect(block("Maya")).toContain("41 readings");
-    expect(block("Maya")).not.toContain("73 readings");
-    expect(block("Maya")).toContain("5.237 mmol/L");
-    expect(block("Maya")).not.toMatch(/9\.[78]13/);
-    expect(block("Theo")).toContain("73 readings");
-    expect(block("Theo")).toContain("9.813 mmol/L");
-    expect(block("Theo")).not.toMatch(/5\.[12]37/);
+describe("a child's BMI on the report", () => {
+  const bmi = (over: Partial<Report>) => report({
+    sections: ["measurements"],
+    measurement_summaries: [{ ...summaryCase("complete"), metric_type: "bmi", unit: "kg/m²" }] as Report["measurement_summaries"],
+    measurements: [{ metric_type: "bmi", custom_metric: null, unit: "kg/m²", measured_at: "2026-10-16T08:00:00Z",
+      value: 16, value2: null, canonical_value: 16, canonical_value2: null, canonical_unit: "kg/m²",
+      canonical_status: "ready", canonical_version: 1 }],
+    ...over,
   });
 
-  it("reads each person against their own age, never the first person's", () => {
-    const s = summaryCase("complete");
-    render(<ReportView showPrint={false} metaLine="" report={report({
-      // The profile section is off: the child's age still decides, and no age or sex is printed.
-      sections: ["measurements"],
-      people: { [MAYA]: person("Maya", 46), [THEO]: person("Theo", 10) },
-      measurement_summaries: [MAYA, THEO].map((member_id) => ({ ...s, member_id, metric_type: "bmi", unit: "kg/m²" })) as Report["measurement_summaries"],
-      measurements: [MAYA, THEO].map((id) => ({ ...reading(id, 16, 8), metric_type: "bmi", unit: "kg/m²", canonical_unit: "kg/m²" }) as Report["measurements"][number]),
-    })} />);
-    const block = (name: string) => screen.getByRole("heading", { name, level: 4 }).parentElement!.textContent!;
-    expect(block("Maya")).toContain("Underweight");
-    expect(block("Theo")).not.toContain("Underweight");
-    expect(block("Theo")).toContain(BMI_CHILD_NOTE);
+  it("is never given an adult category when the profile, and so the age, is off", () => {
+    render(<ReportView showPrint={false} metaLine="" report={bmi({ adult_bmi_bands: false })} />);
+    expect(screen.getByText(BMI_CHILD_NOTE)).toBeTruthy();
+    expect(screen.queryByText("Underweight")).toBeNull();
     expect(document.body.textContent).not.toMatch(/year-old/);
   });
 
-  it("never borrows another person's summary", () => {
-    render(<ReportView showPrint={false} metaLine="" report={report({
-      sections: ["measurements"],
-      people: { [MAYA]: person("Maya", 46), [THEO]: person("Theo", 44) },
-      measurement_summaries: [{ ...summaryCase("complete"), member_id: MAYA }] as Report["measurement_summaries"],
-      measurements: [reading(THEO, 9.7, 8)],
+  it("is given one for an adult, or when the report doesn't know", () => {
+    render(<ReportView showPrint={false} metaLine="" report={bmi({})} />);
+    expect(screen.getByText("Underweight")).toBeTruthy();
+    expect(screen.queryByText(BMI_CHILD_NOTE)).toBeNull();
+  });
+
+  it("follows the age on the day of the report, not the day it is opened", () => {
+    render(<ReportView showPrint={false} metaLine="" report={bmi({
+      sections: ["profile", "measurements"], generated_at: "2016-07-01T10:00:00Z", profile: profile({ birth_year: 2000 }),
     })} />);
-    expect(screen.getByText("Measurement summary unavailable.")).toBeTruthy();
+    expect(screen.getByText(BMI_CHILD_NOTE)).toBeTruthy();
   });
 });
 
@@ -343,22 +315,11 @@ describe("documents on the report", () => {
     expect(screen.getByText("Lab report · 512 B")).toBeTruthy();
   });
 
-  it("gives an offline report's header age on the export date", () => {
+  it("gives the header age on the day of the report", () => {
     render(<ReportView showPrint={false} metaLine="" report={report({
       sections: ["profile"], generated_at: "2016-07-01T10:00:00Z", profile: profile({ birth_year: 2000 }),
-      people: { a: { name: "Maya", age: 16, sex: "female" } },
     })} />);
     expect(document.body.textContent).toContain("Age about 16 (b. 2000)");
-  });
-
-  it("says whose each document is when the report covers several people", () => {
-    render(<ReportView showPrint={false} metaLine="" report={report({
-      sections: ["documents"],
-      people: { a: { name: "Maya", age: 46, sex: "female" }, b: { name: "Theo", age: 10, sex: "male" } },
-      documents: [{ ...documents[0], member_id: "a" }, { ...documents[1], member_id: "b" }],
-    })} />);
-    expect(screen.getByText(/^Maya · Letter/)).toBeTruthy();
-    expect(screen.getByText("Theo · Lab report · 512 B")).toBeTruthy();
   });
 
   it.each([

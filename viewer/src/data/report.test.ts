@@ -9,7 +9,7 @@ import registry from "../../../tests/fixtures/measurement_registry_v1.json";
 import { CLINICAL_AS_OF, clinicalArchiveRows, clinicalPolicyMetadata } from "~/test/clinical";
 
 const report = (opts = {}) =>
-  buildReport(FIXTURES, { memberIds: [MAYA], generatedAt: "2026-07-21T09:15:00+00:00", ...opts });
+  buildReport(FIXTURES, { memberId: MAYA, generatedAt: "2026-07-21T09:15:00+00:00", ...opts });
 
 /** A regimen row as an archive written before `schedule` existed carries it. */
 const withoutSchedule = <T extends object>(row: T): T =>
@@ -25,7 +25,7 @@ it("retains original and checked lanes before thinning, with exact exclusion met
     canonical_unit: "mmol/L", canonical_status: "ready", canonical_version: 1,
   }));
   rows.push({ ...rows[0], id: "excluded", canonical_status: "unconvertible", canonical_value: null });
-  const r = buildReport({ members: FIXTURES.members, measurements: rows }, { archive, sections: ["measurements"] });
+  const r = buildReport({ members: FIXTURES.members, measurements: rows }, { archive, memberId: MAYA, sections: ["measurements"] });
   expect(r.measurements[0]).toMatchObject({ value: 90.091, unit: "mg/dL", canonical_value: 5, canonical_unit: "mmol/L" });
   expect(r.measurement_counts).toEqual({ total: 252, included: 251, excluded: 1 });
   expect(r.measurements.length).toBeLessThan(252);
@@ -98,7 +98,7 @@ describe("buildReport", () => {
     ];
     const r = buildReport(
       { ...FIXTURES, supplements },
-      { memberIds: [MAYA], generatedAt: "2026-07-21T09:15:00+00:00" },
+      { memberId: MAYA, generatedAt: "2026-07-21T09:15:00+00:00" },
     );
     expect(r.supplements.map((s) => s.frequency)).toEqual([
       "Mon, Wed, Fri · 08:00",
@@ -124,7 +124,7 @@ describe("buildReport", () => {
   it("carries each lab result's range source into the report", () => {
     const [panel] = FIXTURES.lab_panels.filter((p) => p.member_id === MAYA);
     const results = panel.results.map((r, i) => ({ ...r, ref_source: i === 0 ? "suggested" as const : undefined }));
-    const r = buildReport({ ...FIXTURES, lab_panels: [{ ...panel, results }] }, { memberIds: [MAYA], sections: ["labs"] });
+    const r = buildReport({ ...FIXTURES, lab_panels: [{ ...panel, results }] }, { memberId: MAYA, sections: ["labs"] });
     expect(r.labs[0].results.map((x) => x.ref_source)).toEqual(results.map((_, i) => (i === 0 ? "suggested" : null)));
   });
 
@@ -145,7 +145,7 @@ describe("buildReport", () => {
     ]);
     // A file removed by the security check never rides a report — the server's report filters
     // `scan_status != blocked` too (report_share.py). Theo's blocked insurance card is absent.
-    expect(report({ memberIds: [THEO] }).documents.map((d) => d.filename)).toEqual(["rash-2021-02.png"]);
+    expect(report({ memberId: THEO }).documents.map((d) => d.filename)).toEqual(["rash-2021-02.png"]);
   });
 
   it("summarises the diary sections from the archive's own rows", () => {
@@ -177,7 +177,7 @@ describe("buildReport", () => {
     const r = report({ sections: ["labs"] });
     const withPrivate = buildReport(
       { ...FIXTURES, lab_panels },
-      { memberIds: [MAYA], generatedAt: "2026-07-21T09:15:00+00:00", sections: ["labs"] },
+      { memberId: MAYA, generatedAt: "2026-07-21T09:15:00+00:00", sections: ["labs"] },
     );
     expect(withPrivate.labs).toHaveLength(r.labs.length - 1);
     expect(withPrivate.labs.map((p) => p.collected_on)).not.toContain(hidden.collected_on);
@@ -185,9 +185,42 @@ describe("buildReport", () => {
     const cycle_logs = FIXTURES.cycle_logs.map((c) => ({ ...c, exclude_from_processing: true }));
     const noCycle = buildReport(
       { ...FIXTURES, cycle_logs },
-      { memberIds: [MAYA], generatedAt: "2026-07-21T09:15:00+00:00", sections: VIEWER_REPORT_SECTIONS },
+      { memberId: MAYA, generatedAt: "2026-07-21T09:15:00+00:00", sections: VIEWER_REPORT_SECTIONS },
     );
     expect(noCycle.cycle).toBeNull();
+  });
+
+  describe("a lab panel read from a document", () => {
+    const panel = FIXTURES.lab_panels.find((p) => p.document_id)!;
+    const doc = { ...FIXTURES.documents.find((d) => d.id === panel.document_id)!, linked_record_ids: [] as string[] };
+    const record = { ...FIXTURES.records.find((r) => r.member_id === MAYA)!, id: "rec" };
+    const study = { ...FIXTURES.collections[0], id: "study", linked_record_ids: [] as string[] };
+    const panels = (rows: Partial<typeof FIXTURES>) => buildReport(
+      { ...FIXTURES, lab_panels: [panel], documents: [doc], collections: [study], records: [record], ...rows },
+      { memberId: MAYA, sections: ["labs"] }).labs.length;
+    const filed = { ...doc, collection_id: study.id };
+
+    it("is on the report while its document may leave", () => {
+      expect(panels({})).toBe(1);
+      expect(panels({ documents: [{ ...filed, linked_record_ids: ["rec"] }] })).toBe(1);
+      expect(panels({ documents: [{ ...doc, scan_status: "not_scanned" }] })).toBe(1);
+      expect(panels({ lab_panels: [{ ...panel, document_id: null }], documents: [] })).toBe(1);
+    });
+
+    it.each<[string, Partial<typeof FIXTURES>]>([
+      ["is private", { documents: [{ ...doc, exclude_from_processing: true }] }],
+      ["is linked to a private record", { documents: [{ ...doc, linked_record_ids: ["rec"] }], records: [{ ...record, exclude_from_processing: true }] }],
+      ["is in a study linked to a private record", { documents: [filed], records: [{ ...record, exclude_from_processing: true }],
+        collections: [{ ...study, linked_record_ids: ["rec"] }] }],
+      ["is in a study this copy can't find", { documents: [filed], collections: [] }],
+      ["is in someone else's study", { documents: [filed], collections: [{ ...study, member_id: THEO }] }],
+      ["is not in this copy", { documents: [] }],
+      ["is someone else's", { documents: [{ ...doc, member_id: THEO }] }],
+      ["is still being checked", { documents: [{ ...doc, scan_status: "pending" }] }],
+      ["was removed by the security check", { documents: [{ ...doc, scan_status: "blocked" }] }],
+    ])("stays out when that document %s", (_, rows) => {
+      expect(panels(rows)).toBe(0);
+    });
   });
 
   it("computes the cycle summary with the app's own maths", () => {
@@ -206,7 +239,7 @@ describe("buildReport", () => {
     const r = buildReport(
       { ...FIXTURES, workouts: [{ ...FIXTURES.workouts[0], source: "strava", duration_min: 0, moving_seconds: null,
         started_at: "2026-07-20T08:00:00Z", ended_at: "2026-07-20T09:00:00Z" }] },
-      { memberIds: [MAYA], generatedAt: "2026-07-21T09:15:00+00:00" },
+      { memberId: MAYA, generatedAt: "2026-07-21T09:15:00+00:00" },
     );
     expect(r.exercise[0].duration_minutes).toBe(0);
     expect(r.exercise[0].duration_seconds).toBe(0);
@@ -216,7 +249,7 @@ describe("buildReport", () => {
     const r = buildReport(
       { ...FIXTURES, workouts: [{ ...FIXTURES.workouts[0], source: "manual", moving_seconds,
         duration_min: null, started_at: null, ended_at: null, exercises: [] }] },
-      { memberIds: [MAYA], generatedAt: "2026-07-21T09:15:00+00:00" },
+      { memberId: MAYA, generatedAt: "2026-07-21T09:15:00+00:00" },
     );
     expect(r.exercise).toHaveLength(1);
     expect(r.exercise[0]).toMatchObject({ duration_seconds: moving_seconds, duration_minutes: moving_seconds === 0 ? 0 : 33 });
@@ -226,7 +259,7 @@ describe("buildReport", () => {
     const r = buildReport(
       { ...FIXTURES, workouts: [{ ...FIXTURES.workouts[0], source: "manual", moving_seconds: null,
         duration_min: 32.5, started_at: null, ended_at: null, total_distance_m, exercises: [] }] },
-      { memberIds: [MAYA], generatedAt: "2026-07-21T09:15:00+00:00" },
+      { memberId: MAYA, generatedAt: "2026-07-21T09:15:00+00:00" },
     );
     expect(r.exercise).toHaveLength(1);
     expect(r.exercise[0]).toMatchObject({ duration_seconds: 1950, duration_minutes: 33 });
@@ -237,7 +270,7 @@ describe("buildReport", () => {
     const r = buildReport(
       { ...FIXTURES, workouts: [{ ...FIXTURES.workouts[0], source: "strava", moving_seconds: 1950,
         duration_min: 40, started_at: "2026-07-20T08:00:00Z", ended_at: "2026-07-20T09:00:00Z" }] },
-      { memberIds: [MAYA], generatedAt: "2026-07-21T09:15:00+00:00" },
+      { memberId: MAYA, generatedAt: "2026-07-21T09:15:00+00:00" },
     );
     expect(r.exercise[0]).toMatchObject({ duration_seconds: 1950, duration_minutes: 33 });
   });
@@ -253,7 +286,7 @@ describe("buildReport", () => {
           ...template, weight: null, reps: null, duration_seconds, distance_m: i < 2 ? 2600 : null,
         })).concat([{ ...template, weight: null, reps: null, duration_seconds: 900, distance_m: 1000, completed: false }]) }],
       }] },
-      { memberIds: [MAYA], generatedAt: "2026-07-21T09:15:00+00:00" },
+      { memberId: MAYA, generatedAt: "2026-07-21T09:15:00+00:00" },
     );
     expect(r.exercise[0]).toMatchObject({ duration_seconds: 1950, duration_minutes: 33, distance_km: 5.2 });
     expect(r.exercise[0].exercises[0].sets).toEqual(["2.60 km · 31:40", "2.60 km · 0:50"]);
@@ -263,7 +296,7 @@ describe("buildReport", () => {
     const r = buildReport(
       { ...FIXTURES, workouts: [{ ...FIXTURES.workouts[0], source: "strava", moving_seconds: Infinity,
         duration_min: NaN, started_at: "not-a-date", ended_at: null, exercises: [] }] },
-      { memberIds: [MAYA], generatedAt: "2026-07-21T09:15:00+00:00" },
+      { memberId: MAYA, generatedAt: "2026-07-21T09:15:00+00:00" },
     );
     expect(r.exercise[0]).toMatchObject({ duration_seconds: null, duration_minutes: null });
   });
@@ -275,7 +308,7 @@ describe("buildReport", () => {
         workouts: [{ ...FIXTURES.workouts[0], source, duration_min: null,
           started_at: null, ended_at: null, moving_seconds: null, exercises: [] }],
       },
-      { memberIds: [MAYA], generatedAt: "2026-07-21T09:15:00+00:00" },
+      { memberId: MAYA, generatedAt: "2026-07-21T09:15:00+00:00" },
     );
     expect(r.exercise[0].duration_minutes).toBeNull();
     expect(r.exercise[0].duration_seconds).toBeNull();
@@ -306,14 +339,19 @@ describe("buildReport", () => {
     expect(r.labs).toHaveLength(3);
   });
 
-  it("covers everyone when no person is named", () => {
-    const r = buildReport(FIXTURES, { generatedAt: "2026-07-21T09:15:00+00:00" });
-    expect(r.member_name).toBe("Maya Rivera, Theo Rivera");
-    expect(r.records.map((x) => x.title)).toContain("Eczema");
+  it("never holds another person's rows, nor a row that names nobody", () => {
+    const nobody = { ...FIXTURES.records[0], id: "nobody", title: "Unfiled", member_id: null as unknown as string };
+    const theo = { ...FIXTURES, records: [...FIXTURES.records, nobody], social_histories: FIXTURES.social_histories };
+    const r = buildReport(theo, { memberId: THEO, sections: VIEWER_REPORT_SECTIONS, generatedAt: "2026-07-21T09:15:00+00:00" });
+    expect(r.member_name).toBe("Theo Rivera");
+    expect(r.records.map((x) => x.title)).toEqual(["Eczema"]);
+    expect(r.lifestyle).toBeNull();
+    expect(r.cycle).toBeNull();
+    expect(JSON.stringify(r)).not.toMatch(/Unfiled|Asthma|Metformin|Porridge/);
   });
 
   it("is empty, not broken, for a person with nothing recorded", () => {
-    const r = buildReport({ members: FIXTURES.members }, { memberIds: [THEO] });
+    const r = buildReport({ members: FIXTURES.members }, { memberId: THEO });
     expect(r.records).toEqual([]);
     expect(r.sleep).toBeNull();
     expect(r.cycle).toBeNull();
@@ -344,7 +382,7 @@ describe("measurement account-day report windows", () => {
     });
     // Two account dates at the following midnight resolve exactly to the selected day.
     const r = buildReport({ members: FIXTURES.members, measurements }, {
-      archive, memberIds: [MAYA], sections: ["measurements"], generatedAt: end, windowDays: 2,
+      archive, memberId: MAYA, sections: ["measurements"], generatedAt: end, windowDays: 2,
     });
     expect(r.measurements.map(m => Date.parse(m.measured_at)).sort()).toEqual(inside.map(Date.parse).sort());
     expect(r.measurements.map(m => m.canonical_value)).toEqual(inside.map(() => 5));
@@ -370,7 +408,7 @@ describe("measurement account-day report windows", () => {
       { ...measurement, measured_at: asOf, value: 100 },
       { ...measurement, measured_at: "2030-01-01T00:00:00Z", value: 101 },
     ];
-    const r = buildReport({ ...FIXTURES, measurements }, { memberIds: [MAYA], sections: ["measurements"], generatedAt: asOf, windowDays: 1 });
+    const r = buildReport({ ...FIXTURES, measurements }, { memberId: MAYA, sections: ["measurements"], generatedAt: asOf, windowDays: 1 });
     expect(r.measurements.map(m => m.value)).toEqual([81, 80]);
     expect(r).toHaveProperty("measurement_window", { start: new Date(start).toISOString(), end_exclusive: new Date(asOf).toISOString(), tz: zone, assumed_utc: false });
   });
@@ -387,7 +425,7 @@ describe("measurement account-day report windows", () => {
     ];
     const food_entries = [9, 10].map(day => ({ ...FIXTURES.food_entries[0], id: `food-${day}`, logged_on: `2026-10-${String(day).padStart(2, "0")}` }));
     // The food diary is opt-in, so it is selected explicitly here.
-    const r = buildReport({ ...FIXTURES, measurements, food_entries }, { memberIds: [MAYA], sections: ["measurements", "nutrition"], generatedAt: asOf, windowDays: 7 });
+    const r = buildReport({ ...FIXTURES, measurements, food_entries }, { memberId: MAYA, sections: ["measurements", "nutrition"], generatedAt: asOf, windowDays: 7 });
     expect(r.measurements.map(m => m.value)).toEqual([81, 80]);
     expect(r.nutrition.map(day => day.day)).toEqual(["2026-10-10", "2026-10-09"]);
     expect(r).toHaveProperty("measurement_window", { start: "2026-10-09T11:00:00.000Z", end_exclusive: "2026-10-16T10:00:00.000Z", tz: "Pacific/Auckland", assumed_utc: false });
@@ -401,7 +439,7 @@ describe("measurement account-day report windows", () => {
       { ...FIXTURES.measurements[0], measured_at: "2026-10-16T10:00:00.123456Z", value: 99 },
       { ...FIXTURES.measurements[0], measured_at: "2026-10-16T10:00:00.123457Z", value: 100 },
     ];
-    const r = buildReport({ ...FIXTURES, measurements }, { memberIds: [MAYA], sections: ["measurements"], generatedAt: asOf, windowDays: 1 });
+    const r = buildReport({ ...FIXTURES, measurements }, { memberId: MAYA, sections: ["measurements"], generatedAt: asOf, windowDays: 1 });
     expect(r.measurements.map(m => m.value).sort()).toEqual([80, 81]);
     expect(r.measurement_window?.start).toBe("2026-10-15T18:15:00.000Z");
     expect(r.measurement_window?.end_exclusive).toBe(asOf);
@@ -410,7 +448,7 @@ describe("measurement account-day report windows", () => {
   it("keeps all history when windowDays is omitted", () => {
     setUserTimeZone("Asia/Kathmandu");
     const measurements = ["2000-01-01T00:00:00Z", "2030-01-01T00:00:00Z"].map(measured_at => ({ ...FIXTURES.measurements[0], measured_at }));
-    const r = buildReport({ ...FIXTURES, measurements }, { memberIds: [MAYA], generatedAt: "2026-10-16T12:00:00Z" });
+    const r = buildReport({ ...FIXTURES, measurements }, { memberId: MAYA, generatedAt: "2026-10-16T12:00:00Z" });
     expect(r.measurements).toHaveLength(2);
     expect(r).toHaveProperty("measurement_window", { start: null, end_exclusive: null, tz: "Asia/Kathmandu", assumed_utc: false });
   });
@@ -418,7 +456,7 @@ describe("measurement account-day report windows", () => {
 
 it("normalizes unqualified archive sleep totals before report reduction",()=>{
  const rows=FIXTURES.sleep_entries.map(e=>({...e,duration_basis:undefined}));
- const r=buildReport({...FIXTURES,sleep_entries:rows},{memberIds:[MAYA],generatedAt:"2026-07-21T09:15:00+00:00"});
+ const r=buildReport({...FIXTURES,sleep_entries:rows},{memberId:MAYA,generatedAt:"2026-07-21T09:15:00+00:00"});
  expect(r.sleep?.avg_duration_min).toBeNull();
  expect(r.sleep?.nights?.every(n=>n.duration_min==null)).toBe(true);
  expect(rows[0].duration_min).toBe(460);
@@ -429,7 +467,7 @@ it("reports old archive totals conservatively and keeps the in-bed average", () 
     sleep_start: "2026-07-01T23:00:00Z", sleep_end: "2026-07-02T07:00:00Z" };
   const { duration_basis: _basis, in_bed_min: _inBed, ...legacy } = old;
   const r = buildReport({ ...FIXTURES, sleep_entries: [legacy] }, {
-    memberIds: [MAYA], generatedAt: "2026-07-21T09:15:00Z",
+    memberId: MAYA, generatedAt: "2026-07-21T09:15:00Z",
   });
   expect(r.sleep).toMatchObject({ nights_logged: 1, eligible_nights: 0,
     avg_duration_min: null, avg_in_bed_min: 480, in_bed_nights: 1 });
@@ -443,7 +481,7 @@ it("summarizes every eligible night before bounding the report table", () => {
     duration_min: i === 0 ? 600 : i === 63 ? 420 : i === 64 ? 390 : 480,
     duration_basis: i === 0 || i === 64 ? "device" as const : i === 63 ? "reported" as const : undefined,
   }));
-  const r = buildReport({ ...FIXTURES, sleep_entries: rows }, { memberIds: [MAYA], generatedAt: "2026-07-21T09:15:00Z" });
+  const r = buildReport({ ...FIXTURES, sleep_entries: rows }, { memberId: MAYA, generatedAt: "2026-07-21T09:15:00Z" });
   expect(r.sleep).toMatchObject({ nights_logged: 65, eligible_nights: 2, avg_duration_min: 405, avg_in_bed_min: 480, in_bed_nights: 65 });
   expect(r.sleep!.nights).toHaveLength(60);
   expect(r.sleep!.nights![0]).toMatchObject({ duration_min: 600, duration_basis: "device", in_bed_min: 480 });
@@ -457,18 +495,18 @@ it.each([
   ["2025-07-02", "2025-07-01T23:00:00+05:45", "2025-07-02T07:00:00+05:45", 480],
 ])("renders the server/archive interval vector %s with an explicit window", (night_of, sleep_start, sleep_end, span) => {
   const row = { ...FIXTURES.sleep_entries[0], night_of: String(night_of), sleep_start: String(sleep_start), sleep_end: String(sleep_end), duration_min: null, duration_basis: "unknown" as const };
-  const r = buildReport({ ...FIXTURES, sleep_entries: [row] }, { memberIds: [MAYA], generatedAt: "2025-10-27T09:15:00Z", windowDays: 365 });
+  const r = buildReport({ ...FIXTURES, sleep_entries: [row] }, { memberId: MAYA, generatedAt: "2025-10-27T09:15:00Z", windowDays: 365 });
   expect(r.sleep).toMatchObject({ avg_duration_min: null, eligible_nights: 0, avg_in_bed_min: span, in_bed_nights: 1 });
 });
 
-it("counts person-nights when a report includes multiple people on the same date", () => {
+it("counts and averages one person's nights when two people slept on the same date", () => {
   const row = { ...FIXTURES.sleep_entries[0], night_of: "2026-07-20", duration_basis: "reported" as const,
     sleep_start: "2026-07-19T23:00:00Z", sleep_end: "2026-07-20T07:00:00Z", duration_min: 420 };
-  const r = buildReport({ ...FIXTURES, sleep_entries: [row, { ...row, id: "theo-night", member_id: THEO, duration_min: 390 }] }, {
-    memberIds: [MAYA, THEO], generatedAt: "2026-07-21T09:15:00Z",
-  });
-  expect(r.sleep).toMatchObject({ nights_logged: 2, eligible_nights: 2, in_bed_nights: 2,
-    avg_duration_min: 405, avg_in_bed_min: 480 });
+  const rows = { ...FIXTURES, sleep_entries: [row, { ...row, id: "theo-night", member_id: THEO, duration_min: 390 }] };
+  for (const [memberId, avg_duration_min] of [[MAYA, 420], [THEO, 390]] as const) {
+    expect(buildReport(rows, { memberId, generatedAt: "2026-07-21T09:15:00Z" }).sleep)
+      .toMatchObject({ nights_logged: 1, eligible_nights: 1, in_bed_nights: 1, avg_duration_min });
+  }
 });
 
 it("rounds sleep averages half away from zero, like the live report", () => {
@@ -482,7 +520,7 @@ it("rounds sleep averages half away from zero, like the live report", () => {
     return { ...FIXTURES.sleep_entries[0], id: `round-${i}`, night_of: day, quality, duration_min,
       duration_basis, sleep_start: `${day}T00:00:00Z`, sleep_end: `${day}T08:0${extra}:00Z` };
   });
-  const r = buildReport({ ...FIXTURES, sleep_entries: rows }, { memberIds: [MAYA], generatedAt: "2026-07-21T09:15:00Z" });
+  const r = buildReport({ ...FIXTURES, sleep_entries: rows }, { memberId: MAYA, generatedAt: "2026-07-21T09:15:00Z" });
   expect(r.sleep).toMatchObject({ avg_duration_min: 451, avg_in_bed_min: 481, avg_quality: 3.3,
     eligible_nights: 2, in_bed_nights: 4 });
 });
@@ -497,7 +535,7 @@ describe("report-scoped measurement summaries", () => {
 
   it("reduces the five originals with the exported report policy", () => {
     const r = buildReport({ members: FIXTURES.members, measurements: clinicalArchiveRows(MAYA) }, {
-      archive: archiveWith(clinicalPolicyMetadata(MAYA)), memberIds: [MAYA], sections: ["measurements"], generatedAt: CLINICAL_AS_OF,
+      archive: archiveWith(clinicalPolicyMetadata(MAYA)), memberId: MAYA, sections: ["measurements"], generatedAt: CLINICAL_AS_OF,
     });
     expect(r.measurement_summaries).toHaveLength(1);
     const s = r.measurement_summaries![0];
@@ -510,7 +548,7 @@ describe("report-scoped measurement summaries", () => {
 
   it("has no summary without an exported policy, or for an incomplete dataset", () => {
     const rows = { members: FIXTURES.members, measurements: clinicalArchiveRows(MAYA) };
-    const opts = { memberIds: [MAYA], sections: ["measurements"], generatedAt: CLINICAL_AS_OF };
+    const opts = { memberId: MAYA, sections: ["measurements"], generatedAt: CLINICAL_AS_OF };
     expect(buildReport(rows, { ...opts, archive: archiveWith(null) }).measurement_summaries).toEqual([]);
     expect(buildReport(rows, { ...opts, archive: archiveWith(clinicalPolicyMetadata(MAYA)), measurementsComplete: false })
       .measurement_summaries).toEqual([]);
@@ -522,13 +560,13 @@ describe("report-scoped measurement summaries", () => {
     const both = { ...meta, resolved_measurement_ranges: { ...meta.resolved_measurement_ranges,
       app: [...meta.resolved_measurement_ranges.app, ...theo.app], report: [...meta.resolved_measurement_ranges.report, ...theo.report] } };
     const measurements = [...clinicalArchiveRows(MAYA), ...clinicalArchiveRows(THEO).slice(1).map((m) => ({ ...m, id: `t-${m.id}` }))];
-    const r = buildReport({ members: FIXTURES.members, measurements }, {
-      archive: archiveWith(both), memberIds: [MAYA, THEO], sections: ["measurements"], generatedAt: CLINICAL_AS_OF,
-    });
-    expect(r.measurement_summaries!.map((x) => [x.member_id, x.n_total]))
-      .toEqual([[MAYA, clinicalArchiveRows(MAYA).length], [THEO, clinicalArchiveRows(THEO).length - 1]]);
-    expect(r.measurements.filter((m) => m.member_id === THEO)).toHaveLength(clinicalArchiveRows(THEO).length - 1);
-    expect(r.people).toMatchObject({ [MAYA]: { name: "Maya Rivera" }, [THEO]: { name: "Theo Rivera" } });
+    for (const [memberId, count] of [[MAYA, clinicalArchiveRows(MAYA).length], [THEO, clinicalArchiveRows(THEO).length - 1]] as const) {
+      const r = buildReport({ members: FIXTURES.members, measurements }, {
+        archive: archiveWith(both), memberId, sections: ["measurements"], generatedAt: CLINICAL_AS_OF,
+      });
+      expect(r.measurement_summaries!.map((x) => [x.member_id, x.n_total])).toEqual([[memberId, count]]);
+      expect(r.measurements).toHaveLength(count);
+    }
   });
 });
 
@@ -536,9 +574,9 @@ it("lists a scan study once, not once per slice", () => {
   const slice = FIXTURES.documents.find((d) => d.collection_id)!;
   const study = FIXTURES.collections[0];
   const r = buildReport({ ...FIXTURES, documents: [slice, { ...slice, id: "slice-2", filename: "knee-mri-0002.dcm" }] },
-    { memberIds: [MAYA], sections: ["documents"] });
+    { memberId: MAYA, sections: ["documents"] });
   expect(r.documents).toEqual([{
-    member_id: MAYA, filename: slice.filename, display_name: `${study.name} (2 files)`, document_type: study.document_type,
+    filename: slice.filename, display_name: `${study.name} (2 files)`, document_type: study.document_type,
     document_date: study.collection_date, size_bytes: 2 * slice.size_bytes,
   }]);
 });
@@ -566,7 +604,7 @@ describe("a study or link that touches something private", () => {
   const study = { ...FIXTURES.collections[0], linked_record_ids: [] };
   const two = { ...slice, id: "slice-2", filename: "knee-mri-0002.dcm" };
   const listed = (rows: Partial<typeof FIXTURES>) => buildReport({ ...FIXTURES, ...rows },
-    { memberIds: [MAYA], sections: ["documents"] }).documents.map((d) => d.display_name || d.filename);
+    { memberId: MAYA, sections: ["documents"] }).documents.map((d) => d.display_name || d.filename);
 
   it("lists the open slices by file, never by the study's name, when one slice is private", () => {
     expect(listed({ documents: [slice, { ...two, exclude_from_processing: true }], collections: [study] }))
@@ -592,7 +630,7 @@ describe("a study or link that touches something private", () => {
 
   it("keeps the name and date the person gave one image", () => {
     const named = { ...two, display_name: "Best view", document_date: "2025-02-03" };
-    const r = buildReport({ ...FIXTURES, documents: [slice, named], collections: [study] }, { memberIds: [MAYA], sections: ["documents"] });
+    const r = buildReport({ ...FIXTURES, documents: [slice, named], collections: [study] }, { memberId: MAYA, sections: ["documents"] });
     expect(r.documents.map((d) => [d.display_name, d.document_date]))
       .toEqual([[study.name, slice.document_date], ["Best view", "2025-02-03"]]);
   });
@@ -600,7 +638,7 @@ describe("a study or link that touches something private", () => {
   it("gives images dated differently a line of their own, so no line shows a wrong date", () => {
     const later = { ...two, document_date: "2027-02-03" };
     const r = buildReport({ ...FIXTURES, documents: [slice, { ...slice, id: "slice-3" }, later], collections: [study] },
-      { memberIds: [MAYA], sections: ["documents"] });
+      { memberId: MAYA, sections: ["documents"] });
     expect(r.documents.map((d) => [d.display_name, d.document_date, d.size_bytes])).toEqual([
       [study.name, "2027-02-03", later.size_bytes], [`${study.name} (2 files)`, slice.document_date, 2 * slice.size_bytes],
     ]);
@@ -623,19 +661,38 @@ describe("a study or link that touches something private", () => {
   });
 });
 
-it("reads a person's age on the export date, not on the day the archive is opened", () => {
+describe("whether a BMI may be read against the adult bands", () => {
   const maya = FIXTURES.members.find((m) => m.id === MAYA)!;
-  const r = buildReport({ ...FIXTURES, members: [{ ...maya, birth_date: "2000-06-01", birth_year: 2000 }] },
-    { memberIds: [MAYA], sections: ["measurements"], generatedAt: "2016-07-01T10:00:00Z" });
-  expect(r.people?.[MAYA].age).toBe(16);
-});
+  const bmi = { ...FIXTURES.measurements[0], member_id: MAYA, metric_type: "bmi" as const, unit: "kg/m²", value: 16, value2: null };
+  const adult = (member: Partial<typeof maya> & { birth_date?: string | null }, generatedAt = "2026-07-01T10:00:00Z",
+    measurements: DatasetRows["measurements"][] = [bmi]) =>
+    buildReport({ members: [{ ...maya, ...member }], measurements }, { memberId: MAYA, sections: ["measurements"], generatedAt }).adult_bmi_bands;
 
-it("takes the export date in the account's zone when it reads an age", () => {
-  setUserTimeZone("Pacific/Auckland"); // 22:30 UTC on 1 July is already the 2nd there
-  const maya = FIXTURES.members.find((m) => m.id === MAYA)!;
-  const r = buildReport({ ...FIXTURES, members: [{ ...maya, birth_date: "2008-07-02", birth_year: 2008 }] },
-    { memberIds: [MAYA], sections: ["measurements"], generatedAt: "2026-07-01T22:30:00Z" });
-  expect(r.people?.[MAYA].age).toBe(18);
+  // The same vectors as tests/test_report_builder.py.
+  it.each<[string, Parameters<typeof adult>[0], boolean]>([
+    ["18 today", { birth_date: "2008-07-01", birth_year: 2008 }, true],
+    ["18 tomorrow", { birth_date: "2008-07-02", birth_year: 2008 }, false],
+    ["a child by year alone", { birth_date: null, birth_year: 2009 }, false],
+    ["18 this year by year alone", { birth_date: null, birth_year: 2008 }, true],
+    ["a corrected year beside a stale date", { birth_date: "1988-07-02", birth_year: 2016 }, false],
+    ["of unknown age", { birth_date: null, birth_year: null }, true],
+    ["who died as a child", { birth_date: "1980-01-01", birth_year: 1980, is_deceased: true, deceased_on: "1990-01-01" }, false],
+    ["who died as a child, on an unknown day", { birth_date: "2016-01-01", birth_year: 2016, is_deceased: true, deceased_on: null }, false],
+  ])("for someone %s", (_, member, expected) => {
+    expect(adult(member)).toBe(expected);
+  });
+
+  it("goes by the export date in the account's zone, not the day the archive is opened", () => {
+    expect(adult({ birth_date: "2000-06-01", birth_year: 2000 }, "2016-07-01T10:00:00Z")).toBe(false);
+    const eighteenOnTheSecond = { birth_date: "2008-07-02", birth_year: 2008 };
+    expect(adult(eighteenOnTheSecond, "2026-07-01T22:30:00Z")).toBe(false);
+    setUserTimeZone("Pacific/Auckland"); // 22:30 UTC on 1 July is already the 2nd there
+    expect(adult(eighteenOnTheSecond, "2026-07-01T22:30:00Z")).toBe(true);
+  });
+
+  it("says nothing about the person's age when there is no BMI reading", () => {
+    expect(adult({ birth_date: "2016-01-01", birth_year: 2016 }, undefined, [FIXTURES.measurements[0]])).toBe(true);
+  });
 });
 
 describe("section policy offline", () => {
@@ -683,9 +740,7 @@ describe("offline report nutrient reference", () => {
     expect(meta.days![0].assessments!.iron_mg!.reason).toBe("person_unknown");
   });
 
-  it("never assesses a household together, nor without the archive's reference", () => {
-    const everyone = buildReport(FIXTURES, { archive: fixtureBoot(), sections: ["nutrition"], generatedAt: "2026-07-21T09:15:00+00:00" });
-    expect(everyone.nutrition.every((d) => d.nutrient_interpretation == null)).toBe(true);
+  it("never assesses without the archive's reference", () => {
     const boot = fixtureBoot();
     const noReference = report({ archive: { ...boot, manifest: { ...boot.manifest, nutrient_reference: undefined } }, sections: ["nutrition"] });
     expect(noReference.nutrition.every((d) => d.nutrient_interpretation == null)).toBe(true);

@@ -97,10 +97,12 @@ export function ReportView({
   // Measurements → one time-series chart + analytics per metric (like the app's charts),
   // so the report has value beyond a single latest number.
   const measurementGroups = has("measurements") ? groupMeasurements(r.measurements) : [];
-  // An offline report speaks for its export date, like every age in `people`.
-  const asOf = r.people ? (isoDateInZone(r.generated_at, effectiveTimeZone()) ?? undefined) : undefined;
-  const personOf = (id: string | undefined) => (id ? r.people?.[id] : undefined);
-  const severalPeople = Object.keys(r.people ?? {}).length > 1;
+  // An age is the person's on the day the report speaks for, not the day it is opened: an
+  // offline report or a sealed copy can be read years later.
+  const asOf = isoDateInZone(r.generated_at, effectiveTimeZone()) ?? undefined;
+  const reportAge = r.profile ? (ageInYears(r.profile, asOf ?? today())?.years ?? null) : null;
+  const reportSex =
+    r.profile?.sex === "male" || r.profile?.sex === "female" ? r.profile.sex : null;
 
   return (
     <>
@@ -198,27 +200,17 @@ export function ReportView({
               </p>
             )}
             <div className="space-y-6">
-              {measurementGroups.map(({ memberId, series }) => {
-                // Several people in one (offline) report: each gets their own named group, read
-                // against their own age and sex, never the first person's.
-                const person = personOf(memberId);
-                const sex = has("profile") ? (person ?? r.profile)?.sex : null;
-                return (
-                  <div key={memberId ?? ""} className="space-y-6">
-                    {person && severalPeople && <h4 className="border-b pb-1 text-base font-semibold">{person.name}</h4>}
-                    {series.map((g, i) => (
-                      <ReportMeasurementBlock
-                        key={i}
-                        readings={g}
-                        summaries={r.measurement_summaries ?? []}
-                        sex={sex === "male" || sex === "female" ? sex : null}
-                        ageYears={person ? person.age : r.profile ? (ageInYears(r.profile, today())?.years ?? null) : null}
-                        forPrint={forPrint}
-                      />
-                    ))}
-                  </div>
-                );
-              })}
+              {measurementGroups.map((g, i) => (
+                <ReportMeasurementBlock
+                  key={i}
+                  readings={g}
+                  summaries={r.measurement_summaries ?? []}
+                  sex={reportSex}
+                  ageYears={reportAge}
+                  adultBmiBands={r.adult_bmi_bands !== false}
+                  forPrint={forPrint}
+                />
+              ))}
             </div>
           </Section>
         )}
@@ -473,7 +465,6 @@ export function ReportView({
                   <p className="break-words text-sm font-medium">{documentName(d)}</p>
                   <p className="text-xs text-muted-foreground">
                     {[
-                      severalPeople ? personOf(d.member_id)?.name : null,
                       documentTypeLabel(d.document_type),
                       d.document_date ? formatDate(d.document_date) : null,
                       formatBytes(d.size_bytes),
@@ -579,14 +570,10 @@ function measurementPeriod(window: NonNullable<Report["measurement_window"]>): s
   return `${period} · ${window.tz}${window.assumed_utc ? " (assumed)" : ""}`;
 }
 
-/** Group readings by person, then into one array per metric series (preserving arrival order). */
-function groupMeasurements(
-  ms: ReportMeasurement[],
-): { memberId: string | undefined; series: ReportMeasurement[][] }[] {
-  const people = new Map<string | undefined, Map<string, ReportMeasurement[]>>();
+/** Group readings into one array per metric series (preserving arrival order). */
+function groupMeasurements(ms: ReportMeasurement[]): ReportMeasurement[][] {
+  const groups = new Map<string, ReportMeasurement[]>();
   for (const m of ms) {
-    const groups = people.get(m.member_id) ?? new Map<string, ReportMeasurement[]>();
-    people.set(m.member_id, groups);
     // Via the shared helper, so a legacy `other:hrv` reading groups with a first-class
     // `hrv` one instead of splitting the same series across two rows of the report.
     const key = `${measurementSeriesKey(m)}|${m.metric_type === "other" ? m.unit ?? "" : ""}`;
@@ -594,7 +581,7 @@ function groupMeasurements(
     if (g) g.push(m);
     else groups.set(key, [m]);
   }
-  return [...people].map(([memberId, groups]) => ({ memberId, series: [...groups.values()] }));
+  return [...groups.values()];
 }
 
 /** One metric series in the report: a time-series chart + the shared analytics panel (like
@@ -603,12 +590,13 @@ function reportReading(m: ReportMeasurement, i = 0): Measurement {
   return { ...m, id:`report-${i}`, member_id:"", value:m.value ?? NaN, notes:null, source:"manual" };
 }
 
-function ReportMeasurementBlock({ readings, summaries, sex, ageYears, forPrint }: {
+function ReportMeasurementBlock({ readings, summaries, sex, ageYears, adultBmiBands, forPrint }: {
   readings: ReportMeasurement[];
   /** The report-scoped complete summaries (egress-neutralised policy). */
   summaries: SeriesSummary[];
   sex: "male" | "female" | null;
   ageYears: number | null;
+  adultBmiBands: boolean;
   forPrint?: boolean;
 }) {
   if (!readings.length) return null;
@@ -620,9 +608,7 @@ function ReportMeasurementBlock({ readings, summaries, sex, ageYears, forPrint }
   const cumulative = isCumulativeMetric(first.metric_type, first.custom_metric ?? undefined);
   // This series' report-scoped summary — figures, shares and the egress-resolved band.
   // An older payload without one reads as unavailable; there is no local fallback.
-  // A server report's readings name no person: every one of its summaries is the same person's.
   const state = egressSummaryState(summaries.find((s) => s.metric_type === first.metric_type &&
-    (first.member_id === undefined || s.member_id === first.member_id) &&
     (s.custom_metric ?? null) === (first.custom_metric ?? null) &&
     (first.metric_type !== "other" || (s.unit ?? "") === (first.unit ?? ""))));
   // The chart draws canonical values, the unit the policy is delivered in.
@@ -633,7 +619,7 @@ function ReportMeasurementBlock({ readings, summaries, sex, ageYears, forPrint }
       ref2Low={band.value2Low ?? null} ref2High={band.value2High ?? null} target={band.target ?? null}
       yLabel={`${label}${unit ? ` (${unit})` : ""}`} cumulative={cumulative} />}
     <MetricAnalyticsPanel summaryState={state} displayUnit={null} metric={first.metric_type} unit={unit}
-      cumulative={cumulative} sex={sex} ageYears={ageYears} forPrint={forPrint} sparseHint={false} />
+      cumulative={cumulative} sex={sex} ageYears={ageYears} adultBmiBands={adultBmiBands} forPrint={forPrint} sparseHint={false} />
     {readings.length > series.length && <p>{readings.length - series.length} excluded from calculations in the displayed readings — Unit needs review.</p>}
     {readings.map((m,i) => <VitalRow key={i} m={m} policy={state} />)}
   </div>;
@@ -753,7 +739,7 @@ function RecordMedRow({ rec }: { rec: ReportRecord }) {
 function VitalRow({ m, policy }: { m: ReportMeasurement; policy: SummaryState }) {
   useFormatPreferences();
   const checked = measurementForComputation(reportReading(m));
-  // The row's block matched the summary on person, so the reading is the summary's person's.
+  // A report row carries no member id: it belongs to the summary's person by construction.
   const status = policy.status === "ready"
     ? readingStatus({ ...reportReading(m), member_id: policy.summary.member_id ?? "" }, policy)
     : null;
