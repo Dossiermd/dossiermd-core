@@ -618,6 +618,18 @@ describe("JournalPage keeps typed words when the day holds another entry", () =>
     expect(sentBody(1).expected_updated_at).toBeNull();
   });
 
+  it("a refused save says so when the day reads the same as before", async () => {
+    state.listJournalEntries.mockResolvedValue([]);
+    renderPage();
+    await waitFor(() => expect(state.listJournalEntries).toHaveBeenCalled());
+    type("Mine");
+    state.putJournalEntry.mockRejectedValueOnce(conflict());
+    await waitFor(() => expect((saveButton() as HTMLButtonElement).disabled).toBe(false));
+    fireEvent.click(saveButton());
+    expect(await screen.findByText(JOURNAL_CONFLICT_COPY.refused)).toBeTruthy();
+    expect(field().value).toBe("Mine");
+  });
+
   it("when the day cannot be read again after a refusal, the text stays and Save stays off", async () => {
     state.listJournalEntries.mockResolvedValue([saved("First", "r1")]);
     renderPage();

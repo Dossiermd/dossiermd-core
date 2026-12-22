@@ -281,6 +281,18 @@ import XCTest
         XCTAssertFalse(editor.moved("r3"))
     }
 
+    func testWordsAddedToARestoredDraftFollowItsOwnSave() {
+        var editor = JournalEditorState()
+        editor.restore(JournalDraft(text: "restored"), "r1")
+        editor.follow(JournalDraft(text: "before"), "r1")
+        XCTAssertTrue(editor.restored)
+        editor.text = "restored, and more"
+        editor.keepMine(JournalDraft(text: "restored"), "r1") // the first words were sent
+        editor.follow(JournalDraft(text: "restored"), "r2")
+        XCTAssertFalse(editor.moved("r2"))
+        XCTAssertEqual(editor.text, "restored, and more")
+    }
+
     func testAConfirmedSaveIsReconciledByAnyNewerRevision() throws {
         let body = JournalEntryUpsert(member_id: "m1", entry_date: today, text: "Mine", expected_updated_at: "r1")
         var write = OfflineQueue.PendingWrite(idempotencyKey: "k", kind: "journal_entry", familyId: "family-1", pathSuffix: "journal-entries",
@@ -291,6 +303,10 @@ import XCTest
         }
         XCTAssertFalse(journalCaptureMatchesRead(write, try row("Before", "r1"), [write]))
         XCTAssertTrue(journalCaptureMatchesRead(write, try row("Changed again since", "r3"), [write]))
+        // An offline copy from before the version this save replaced.
+        XCTAssertFalse(journalCaptureMatchesRead(write, try row("Long before", "r0"), [write]))
+        XCTAssertTrue(isNewerRevision("2026-09-07T10:00:00.5Z", "2026-09-07T10:00:00Z"))
+        XCTAssertFalse(isNewerRevision("2026-09-07T10:00:00Z", "2026-09-07T10:00:00.5Z"))
     }
 
     func testOnlyDossierMDsOwnConflictIsOne() {

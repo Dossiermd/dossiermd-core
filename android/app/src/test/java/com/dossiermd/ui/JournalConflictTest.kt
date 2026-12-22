@@ -16,6 +16,7 @@ import com.dossiermd.data.JournalEntryUpsert
 import com.dossiermd.data.offline.OfflineQueue
 import com.dossiermd.data.offline.OfflineVault
 import com.dossiermd.data.offline.VaultDatasets
+import com.dossiermd.data.offline.isNewerRevision
 import com.dossiermd.data.offline.journalCaptureMatchesRead
 import com.dossiermd.security.VaultCustody
 import com.google.gson.Gson
@@ -354,6 +355,18 @@ class JournalConflictTest {
         assertFalse(editor.moved("r3"))
     }
 
+    @Test fun wordsAddedToARestoredDraftFollowItsOwnSave() {
+        val editor = JournalEditorState()
+        editor.restore(JournalDraft("restored"), "r1")
+        editor.follow(JournalDraft("before"), "r1")
+        assertTrue(editor.restored)
+        editor.text = "restored, and more"
+        editor.keepMine(JournalDraft("restored"), "r1") // the first words were sent
+        editor.follow(JournalDraft("restored"), "r2")
+        assertFalse(editor.moved("r2"))
+        assertEquals("restored, and more", editor.text)
+    }
+
     @Test fun aConfirmedSaveIsReconciledByAnyNewerRevision() {
         val body = JournalEntryUpsert("mem-1", today.toString(), "Mine", expected_updated_at = "r1")
         val write = OfflineQueue.PendingWrite("k", "journal_entry", FAMILY_ID, "journal-entries", Gson().toJson(body), 1, method = "PUT", confirmedId = "j1")
@@ -361,6 +374,10 @@ class JournalConflictTest {
         assertFalse(journalCaptureMatchesRead(write, listOf(row("Before", "r1")), listOf(write)))
         assertFalse(journalCaptureMatchesRead(write, listOf(row("Before", null)), listOf(write)))
         assertTrue(journalCaptureMatchesRead(write, listOf(row("Changed again since", "r3")), listOf(write)))
+        // An offline copy from before the version this save replaced.
+        assertFalse(journalCaptureMatchesRead(write, listOf(row("Long before", "r0")), listOf(write)))
+        assertTrue(isNewerRevision("2026-09-07T10:00:00.5Z", "2026-09-07T10:00:00Z"))
+        assertFalse(isNewerRevision("2026-09-07T10:00:00Z", "2026-09-07T10:00:00.5Z"))
     }
 
     @Test fun aFailedTopUpOfTheOfflineCopyIsTriedAgain() {

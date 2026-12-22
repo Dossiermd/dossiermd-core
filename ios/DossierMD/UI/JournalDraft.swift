@@ -77,6 +77,8 @@ struct JournalEditorState: Equatable {
     private(set) var saved = JournalDraft()
     private(set) var base: String? = nil
     private(set) var restored = false
+    /// False while `saved` is not what restored words were started from: only their revision was kept.
+    private var savedKnown = true
 
     var tags: [String] { tagsInput.split(separator: ",").map { String($0).trimmed }.filter { !$0.isEmpty } }
     var draft: JournalDraft { JournalDraft(text: text, mood: mood, tags: tags, conditions: conditions.sorted()) }
@@ -94,6 +96,7 @@ struct JournalEditorState: Equatable {
         saved = content
         base = revision
         restored = false
+        savedKnown = true
         fill(content)
     }
 
@@ -102,6 +105,7 @@ struct JournalEditorState: Equatable {
         fill(draft)
         base = startedFrom
         restored = true
+        savedKnown = false
     }
 
     /// What the day holds has landed or changed. An untouched form follows it; typed words stay, and
@@ -109,13 +113,14 @@ struct JournalEditorState: Equatable {
     mutating func follow(_ content: JournalDraft, _ revision: String?) {
         if content == saved && revision == base { return }
         if !dirty || draft.sameAs(content) { seed(content, revision) }
-        else if base == revision || (!restored && saved.sameAs(content)) { keepMine(content, revision) }
+        else if base == revision || (savedKnown && saved.sameAs(content)) { keepMine(content, revision) }
     }
 
     /// The typed words replace `content`, now that the person has seen it.
     mutating func keepMine(_ content: JournalDraft, _ revision: String?) {
         saved = content
         base = revision
+        savedKnown = true
     }
 
     /// Typed words were started from another version than the one saved now.

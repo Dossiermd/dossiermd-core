@@ -1030,6 +1030,10 @@ function EntryEditor({
               onUseSaved={useSaved}
             />
           )}
+          {/* Refused, yet the day reads the same as before: say so rather than nothing. */}
+          {resend && settled && dirty && !moved && (
+            <p role="alert" className="text-sm text-destructive">{JOURNAL_CONFLICT_COPY.refused}</p>
+          )}
           {restored && !moved && (
             <div className="flex items-center justify-between gap-3 rounded-md border border-primary/40 bg-accent px-3 py-2 text-sm">
               <span>{JOURNAL_CONFLICT_COPY.restored}</span>

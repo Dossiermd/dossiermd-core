@@ -101,6 +101,8 @@ internal class JournalEditorState {
         private set
     var restored by mutableStateOf(false)
         private set
+    /** False while [saved] is not what restored words were started from: only their revision was kept. */
+    private var savedKnown = true
 
     val tags: List<String> get() = tagsInput.split(",").map { it.trim() }.filter { it.isNotEmpty() }
     val draft: JournalDraft get() = JournalDraft(text, mood, tags, conditions.toList())
@@ -118,6 +120,7 @@ internal class JournalEditorState {
         saved = content
         base = revision
         restored = false
+        savedKnown = true
         fill(content)
     }
 
@@ -126,6 +129,7 @@ internal class JournalEditorState {
         fill(draft)
         base = startedFrom
         restored = true
+        savedKnown = false
     }
 
     /** What the day holds has landed or changed. An untouched form follows it; typed words stay, and
@@ -133,13 +137,14 @@ internal class JournalEditorState {
     fun follow(content: JournalDraft, revision: String?) {
         if (content == saved && revision == base) return
         if (!dirty || draft.sameAs(content)) seed(content, revision)
-        else if (base == revision || (!restored && saved.sameAs(content))) keepMine(content, revision)
+        else if (base == revision || (savedKnown && saved.sameAs(content))) keepMine(content, revision)
     }
 
     /** The typed words replace [content], now that the person has seen it. */
     fun keepMine(content: JournalDraft, revision: String?) {
         saved = content
         base = revision
+        savedKnown = true
     }
 
     /** Typed words were started from another version than the one saved now. */
