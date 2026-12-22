@@ -26,6 +26,7 @@ function log(logged_on: string, flow: CycleLog["flow"] = "medium"): CycleLog {
     cervical_mucus: null,
     sexual_activity: null,
     exclude_from_processing: false,
+    updated_at: `${logged_on}T08:00:00Z`,
   } as CycleLog;
 }
 

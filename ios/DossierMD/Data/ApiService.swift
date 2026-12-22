@@ -355,7 +355,10 @@ class ApiService: @unchecked Sendable {
         let path = request.url?.path ?? ""
         let rawPath = rawRequestPath(request.url)
         let isAuthPath = path.hasSuffix("/auth/login") || path.hasSuffix("/auth/refresh") ||
-            path.hasSuffix("/auth/vault-epoch") || path.contains("/auth/opaque/") ||
+            path.hasSuffix("/auth/vault-epoch") ||
+            // The ceremonies a signed-in login runs need its bearer, unlike sign-in and sign-up.
+            (path.contains("/auth/opaque/") && !path.contains("/auth/opaque/reauth/") &&
+                !path.contains("/auth/opaque/change-password/")) ||
             path.contains("/auth/recovery-escrow/") || path.hasSuffix(CLIENT_POLICY_PATH)
         // TWIN: Network.kt AuthInterceptor/TokenAuthenticator. Keep logout's bearer without refresh.
         let isLogout = path.hasSuffix("/auth/logout")
@@ -638,14 +641,27 @@ class ApiService: @unchecked Sendable {
     }
 
     /// Encodes a JSON body. A session opened by OPAQUE never sends the account password
-    /// (`AccountPasswordBody`): the request is refused here, before anything leaves the device,
-    /// as the "nothing was sent" refusal every re-auth form already shows.
-    private func encodeBody<B: Encodable>(_ body: B) throws -> Data {
-        if let password = (body as? AccountPasswordBody)?.accountPassword, !password.isEmpty,
-           VaultCustody.isZeroKnowledgeSession() {
-            throw ReauthPasskeyRefusal(message: ZERO_KNOWLEDGE_UNAVAILABLE)
+    /// (`AccountPasswordBody`): the password runs an OPAQUE exchange with
+    /// `POST /auth/opaque/reauth/start` on this device and the body carries the proof
+    /// (`opaque_ceremony_id` + `opaque_ke3`) where the password was, the field sent empty or left
+    /// out. A wrong password is found here and reads as the server's own 400. Nothing protected is
+    /// sent for the legacy password and email changes (the forms run `changeOpaquePassword` /
+    /// `opaqueEmailChange`) or a Secret Key account, which the app cannot ask for mid-form yet.
+    /// TWIN: Android data/Network.kt `OpaquePasswordProofInterceptor` ↔ web lib/opaqueAccount.ts
+    /// `passwordProofFields`.
+    private func encodeBody<B: Encodable>(_ body: B) async throws -> Data {
+        let encoded = try encoder.encode(body)
+        guard let carrier = body as? AccountPasswordBody, let password = carrier.accountPassword, !password.isEmpty,
+              VaultCustody.isZeroKnowledgeSession() else { return encoded }
+        if carrier is ChangePasswordRequest { throw OpaqueAccount.Refusal(message: OpaqueAccount.passwordChangeNotPrepared) }
+        if carrier is ChangeEmailRequest { throw OpaqueAccount.Refusal(message: OpaqueAccount.emailChangeNotPrepared) }
+        let keys = try await vaultKeys()
+        if keys.has_secret_key { throw OpaqueAccount.Refusal(message: OpaqueAccount.secretKeyUnavailable) }
+        let email = try await me().email
+        let proof = try await OpaqueAccount.reauthProof(email: email, password: password, secretKey: nil) { ke1 in
+            try await self.opaqueReauthStart(OpaqueProofStartIn(ke1: ke1))
         }
-        return try encoder.encode(body)
+        return try OpaqueAccount.provenBody(encoded, proof: proof, omit: carrier.omitsPasswordBesideProof)
     }
 
     private func decodeBody<T: Decodable>(_ data: Data) throws -> T {
@@ -672,7 +688,7 @@ class ApiService: @unchecked Sendable {
         _ method: String, _ path: String, query: [(String, String?)] = [], body: B, headers: [String: String] = [:],
         timeout: TimeInterval? = nil
     ) async throws -> T {
-        let encoded = try encodeBody(body)
+        let encoded = try await encodeBody(body)
         var request = makeRequest(method, path, query: query, bodyData: encoded, contentType: "application/json", headers: headers)
         if let timeout { request.timeoutInterval = timeout }
         let (data, _) = try await execute(request)
@@ -715,7 +731,7 @@ class ApiService: @unchecked Sendable {
     private func requestOptional<T: Decodable, B: Encodable>(
         _ method: String, _ path: String, query: [(String, String?)] = [], body: B
     ) async throws -> T? {
-        let encoded = try encodeBody(body)
+        let encoded = try await encodeBody(body)
         let (data, _) = try await execute(makeRequest(method, path, query: query, bodyData: encoded, contentType: "application/json", headers: [:]))
         return try decodeOptionalBody(data)
     }
@@ -729,7 +745,7 @@ class ApiService: @unchecked Sendable {
     private func requestVoid<B: Encodable>(
         _ method: String, _ path: String, query: [(String, String?)] = [], body: B
     ) async throws {
-        let encoded = try encodeBody(body)
+        let encoded = try await encodeBody(body)
         _ = try await execute(makeRequest(method, path, query: query, bodyData: encoded, contentType: "application/json", headers: [:]))
     }
 
@@ -948,12 +964,32 @@ class ApiService: @unchecked Sendable {
     func opaqueRegisterFinish(_ body: OpaqueRegisterFinishIn) async throws -> TokenPair {
         try await request("POST", "auth/opaque/register/finish", body: body)
     }
+    /// A new code for a sign-up waiting on one. TWIN: Android ApiService `resendSignup`.
+    func resendSignup(_ body: ResendSignupRequest) async throws -> VerificationSentOut {
+        try await request("POST", "auth/register/resend", body: body)
+    }
     func opaqueLoginStart(_ body: OpaqueLoginStartIn) async throws -> OpaqueLoginStartOut {
         try await request("POST", "auth/opaque/login/start", body: body)
     }
     func opaqueLoginFinish(_ body: OpaqueLoginFinishIn) async throws -> LoginResult {
         try await request("POST", "auth/opaque/login/finish", body: body)
     }
+    /// The proof of the current password for one sensitive request (`OpaqueAccount`).
+    func opaqueReauthStart(_ body: OpaqueProofStartIn) async throws -> OpaqueProofStartOut {
+        try await request("POST", "auth/opaque/reauth/start", body: body)
+    }
+    func opaqueChangePasswordStart(_ body: OpaqueChangePasswordStartIn) async throws -> OpaqueChangePasswordStartOut {
+        try await request("POST", "auth/opaque/change-password/start", body: body)
+    }
+    /// Answers with this device's replacement pair; every other session ends.
+    func opaqueChangePasswordFinish(_ body: OpaqueChangePasswordFinishIn) async throws -> TokenPair {
+        let encoded = try encoder.encode(body)
+        var request = makeRequest("POST", "auth/opaque/change-password/finish", query: [], bodyData: encoded, contentType: "application/json", headers: [:])
+        request.timeoutInterval = OfflinePolicy.formWriteDeadline
+        let (data, _) = try await execute(request)
+        return try decodeBody(data)
+    }
+
     func vaultKeys() async throws -> VaultKeysOut {
         try await request("GET", "auth/vault-keys")
     }
@@ -1015,7 +1051,7 @@ class ApiService: @unchecked Sendable {
 
     /// Enforce answers 200 with the caller's replacement session; prepare answers 204 (nil).
     func twofaDisable(_ body: TwoFACodeRequest) async throws -> TwoFADisableResponse? {
-        let encoded = try encodeBody(body)
+        let encoded = try await encodeBody(body)
         let (data, response) = try await execute(makeRequest("POST", "auth/2fa/disable", query: [], bodyData: encoded, contentType: "application/json", headers: [:]))
         if response.statusCode == 204 { return nil }
         let out: TwoFADisableResponse = try decodeBody(data)
@@ -1172,7 +1208,8 @@ class ApiService: @unchecked Sendable {
     }
 
     func createApiToken(_ body: ApiTokenCreate) async throws -> ApiTokenOut {
-        var request = makeRequest("POST", "me/api-tokens", query: [], bodyData: try encodeBody(body),
+        let encoded = try await encodeBody(body)
+        var request = makeRequest("POST", "me/api-tokens", query: [], bodyData: encoded,
                                   contentType: "application/json", headers: [:])
         request.timeoutInterval = OfflinePolicy.formWriteDeadline
         let (data, _) = try await execute(request)
@@ -2115,14 +2152,14 @@ class ApiService: @unchecked Sendable {
     /// throws `DecodingError`, and it is NOT a change: a reverse-proxy auth gate's 200 sign-in
     /// page is one, and the POST never reached DossierMD.
     func changePassword(_ body: ChangePasswordRequest) async throws -> TokenPair {
-        let encoded = try encodeBody(body)
+        let encoded = try await encodeBody(body)
         let (data, response) = try await execute(makeRequest("POST", "auth/change-password", query: [], bodyData: encoded, contentType: "application/json", headers: [:]))
         if response.statusCode == 204 { throw PasswordChangedWithoutTokens() }
         return try decodeBody(data)
     }
 
     func changeEmail(_ body: ChangeEmailRequest) async throws -> ChangeEmailStartOut? {
-        let encoded = try encodeBody(body)
+        let encoded = try await encodeBody(body)
         let (data, response) = try await execute(makeRequest("POST", "auth/change-email", query: [], bodyData: encoded, contentType: "application/json", headers: [:]))
         if response.statusCode == 204 { return nil }
         let out: ChangeEmailStartOut = try decodeBody(data)
@@ -3429,7 +3466,8 @@ class ApiService: @unchecked Sendable {
 
     /// A prepare answer decoded, plus its `report` member's exact bytes (`OutwardSeal.rawJsonMember`).
     private func prepareRequest<B: Encodable>(_ path: String, body: B?, headers: [String: String] = [:]) async throws -> OutwardPreparedResponse {
-        let encoded = try body.map { try encodeBody($0) }
+        var encoded: Data? = nil
+        if let body { encoded = try await encodeBody(body) }
         let (data, _) = try await execute(makeRequest("POST", path, query: [], bodyData: encoded,
                                                       contentType: encoded == nil ? nil : "application/json", headers: headers))
         let prepared: OutwardPrepared = try decodeBody(data)

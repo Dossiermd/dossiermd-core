@@ -404,6 +404,7 @@ export const demoCycleLogs: CycleLog[] = [
     flow: "medium",
     symptoms: ["cramps"],
     exclude_from_processing: false,
+    updated_at: `${addDaysIso(today(), -2)}T08:00:00Z`,
   },
   {
     id: "cl_2",
@@ -412,6 +413,7 @@ export const demoCycleLogs: CycleLog[] = [
     flow: "light",
     symptoms: [],
     exclude_from_processing: false,
+    updated_at: `${addDaysIso(today(), -1)}T08:00:00Z`,
   },
 ];
 

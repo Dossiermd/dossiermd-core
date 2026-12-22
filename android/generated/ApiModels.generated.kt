@@ -1301,6 +1301,7 @@ data class CycleLogCreate(
     val bbt: Double? = null,
     val cervical_mucus: String? = null,
     val exclude_from_processing: Boolean? = null,
+    val expected_updated_at: String? = null,
     val flow: String? = null,
     val lh_test: String? = null,
     val logged_on: String,
@@ -1324,12 +1325,14 @@ data class CycleLogOut(
     val notes: String? = null,
     val sexual_activity: String? = null,
     val symptoms: List<String>? = null,
+    val updated_at: String? = null,
 )
 
 data class CycleLogPatch(
     val bbt: Double? = null,
     val cervical_mucus: String? = null,
     val exclude_from_processing: Boolean? = null,
+    val expected_updated_at: String? = null,
     val flow: String? = null,
     val lh_test: String? = null,
     val logged_on: String,
@@ -3913,6 +3916,7 @@ data class MemberDataQuality(
     val is_deceased: Boolean? = null,
     val member_id: String,
     val missing_demographics: List<String>,
+    val problems: List<String>,
 )
 
 data class MemberDeleteRequest(

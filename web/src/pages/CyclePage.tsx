@@ -64,6 +64,8 @@ import {
   PHASE_LABEL,
   symptomPhasePatterns,
   todayIso,
+  CYCLE_DAY_CONFLICT,
+  isCycleDayConflict,
 } from "@/lib/cycle";
 import type { CycleLog, Measurement } from "@/lib/types";
 import { metricValueOrNull, tidyNumber } from "@/lib/units";
@@ -308,6 +310,9 @@ export function CyclePage({ intimacy = false }: { intimacy?: boolean }) {
     cervical_mucus: CervicalMucus | null;
     sexual_activity: SexualActivity | null;
     exclude_from_processing: boolean;
+    /** The saved day's revision this form was filled from (null: none was saved). It rides the
+     * draft, so a background refetch of a newer day never lends its revision to older edits. */
+    revision: string | null;
   } | null>(null);
   const form = draft ?? {
     flow: (current?.flow as Flow | null) ?? null,
@@ -323,6 +328,7 @@ export function CyclePage({ intimacy = false }: { intimacy?: boolean }) {
     cervical_mucus: (current?.cervical_mucus as CervicalMucus | null) ?? null,
     sexual_activity: (current?.sexual_activity as SexualActivity | null) ?? null,
     exclude_from_processing: current?.exclude_from_processing ?? defaultPrivate,
+    revision: current?.updated_at ?? null,
   };
   function setForm(patch: Partial<typeof form>) {
     if (!save.editsLocked) setDraft({ ...form, ...patch });
@@ -347,8 +353,34 @@ export function CyclePage({ intimacy = false }: { intimacy?: boolean }) {
   const saveErrorId = useId();
   const save = useFormWrite<Parameters<typeof api.logCycle>[1], Awaited<ReturnType<typeof api.logCycle>>>({
     owner: { epoch: sessionEpoch(), userId: useAuth().user?.id ?? "", familyId: familyId ?? "", subjectId: activeMember, endpoint: "cycle-logs" },
-    send: async ({ owner, body, key }) => ({ outcome: "confirmed", result: await api.logCycle(owner.familyId, body, { idempotencyKey: key }) }),
-    onAcknowledged: () => {
+    send: async ({ owner, body, key }) => {
+      try {
+        return { outcome: "confirmed", result: await api.logCycle(owner.familyId, body, { idempotencyKey: key }) };
+      } catch (err) {
+        // Another device saved this day after it was read: show the saved day again, so the
+        // person reviews it before saving rather than replacing it unseen.
+        if (isCycleDayConflict(err)) {
+          setDraft(null);
+          void qc.invalidateQueries({ queryKey: ["cycle", familyId] });
+        }
+        throw err;
+      }
+    },
+    failureMessage: (err) => (isCycleDayConflict(err) ? CYCLE_DAY_CONFLICT : null),
+    correctable: isCycleDayConflict,
+    onAcknowledged: (ack) => {
+      // Show the saved day (and its new revision) at once, so an edit made before the refetch
+      // lands is checked against this save, not the day as it was before it.
+      // A replayed key answers only {id, idempotent_replay}: that waits for the refetch.
+      if (ack.outcome === "confirmed" && "logged_on" in ack.result) {
+        qc.setQueryData<CycleLog[]>(["cycle", familyId, activeMember], (rows) =>
+          rows
+            ? [ack.result, ...rows.filter((r) => r.logged_on !== ack.result.logged_on)].sort((x, y) =>
+                y.logged_on.localeCompare(x.logged_on),
+              )
+            : rows,
+        );
+      }
       qc.invalidateQueries({ queryKey: ["cycle", familyId] });
       setDraft(null);
       setLogOpen(false);
@@ -376,6 +408,7 @@ export function CyclePage({ intimacy = false }: { intimacy?: boolean }) {
         cervical_mucus: form.cervical_mucus,
         sexual_activity: form.sexual_activity,
         exclude_from_processing: form.exclude_from_processing,
+        expected_updated_at: form.revision,
       };
     })();
     save.correct(capturedBody);
