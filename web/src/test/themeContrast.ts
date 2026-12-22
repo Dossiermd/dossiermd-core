@@ -35,11 +35,11 @@ export function declarations(element: Element, rules = stylesheet) {
   return values;
 }
 
-export function tokens(dark: boolean, highContrast: boolean, accent = "teal") {
+export function tokens(dark: boolean, highContrast: boolean, accent = "teal", rules = stylesheet) {
   document.documentElement.className = [dark && "dark", highContrast && "high-contrast"].filter(Boolean).join(" ");
   if (accent === "teal") document.documentElement.removeAttribute("data-accent");
   else document.documentElement.setAttribute("data-accent", accent);
-  const values = Object.fromEntries(Object.entries(declarations(document.documentElement))
+  const values = Object.fromEntries(Object.entries(declarations(document.documentElement, rules))
     .filter(([prop]) => prop.startsWith("--")).map(([prop, value]) => [prop.slice(2), value]));
   const resolve = (value: string): string => value.replace(/var\(--([\w-]+)\)/g, (_, name) => resolve(values[name]));
   return Object.fromEntries(Object.entries(values).map(([name, value]) => [name, resolve(value)]));
