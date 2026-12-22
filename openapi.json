@@ -94559,7 +94559,7 @@
     },
     "/health/ready": {
       "get": {
-        "description": "Readiness \u2014 the app can serve real traffic (DB reachable, and the key service when\none is configured). Container healthchecks / load balancers should gate on this; it\nstays unready while the process is still booting or running startup migrations.\n\nA KMS outage answers 503 here but leaves ``/healthz`` green: the platform should stop\nrouting to an instance that cannot open the crypto boundary, never restart it.",
+        "description": "Readiness \u2014 the app can serve real traffic (DB reachable, and the key service when\none is configured). Container healthchecks / load balancers should gate on this; it\nstays unready while the process is still booting or running startup migrations.\n\nA KMS outage answers 503 here but leaves ``/healthz`` green: the platform should stop\nrouting to an instance that cannot open the crypto boundary, never restart it.\n\nA Redis outage stays 200 with ``\"redis\": \"degraded\"``: the app is built to run through one\n(no live updates, background work inline, most rate limits open), so it only shows here.",
         "operationId": "readyz_health_ready_get",
         "responses": {
           "200": {
@@ -96719,7 +96719,7 @@
     },
     "/readyz": {
       "get": {
-        "description": "Readiness \u2014 the app can serve real traffic (DB reachable, and the key service when\none is configured). Container healthchecks / load balancers should gate on this; it\nstays unready while the process is still booting or running startup migrations.\n\nA KMS outage answers 503 here but leaves ``/healthz`` green: the platform should stop\nrouting to an instance that cannot open the crypto boundary, never restart it.",
+        "description": "Readiness \u2014 the app can serve real traffic (DB reachable, and the key service when\none is configured). Container healthchecks / load balancers should gate on this; it\nstays unready while the process is still booting or running startup migrations.\n\nA KMS outage answers 503 here but leaves ``/healthz`` green: the platform should stop\nrouting to an instance that cannot open the crypto boundary, never restart it.\n\nA Redis outage stays 200 with ``\"redis\": \"degraded\"``: the app is built to run through one\n(no live updates, background work inline, most rate limits open), so it only shows here.",
         "operationId": "readyz_readyz_get",
         "responses": {
           "200": {

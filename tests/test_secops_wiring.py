@@ -300,14 +300,12 @@ class _FakePool:
 @pytest.fixture
 def boot(client, monkeypatch):
     """The lifespan without a database or a real Redis, as `tests/test_main_resilience.py` boots."""
-    import arq
-
     from app import main
     from app.services.erasure import ledger
 
     settings = get_settings().model_copy(update={"auto_create_schema": False})
 
-    async def create_pool(*_args: Any, **_kwargs: Any) -> _FakePool:
+    async def open_redis(*_args: Any, **_kwargs: Any) -> _FakePool:
         return _FakePool()
 
     monkeypatch.setattr(main, "get_settings", lambda: settings)
@@ -315,7 +313,7 @@ def boot(client, monkeypatch):
     monkeypatch.setattr("app.services.authority_repair.startup_guard", AsyncMock())
     monkeypatch.setattr("app.services.sessions.startup_guard", AsyncMock())
     monkeypatch.setattr(main, "engine", SimpleNamespace(dispose=AsyncMock()))
-    monkeypatch.setattr(arq, "create_pool", create_pool)
+    monkeypatch.setattr(main, "open_redis", open_redis)
     return main
 
 
