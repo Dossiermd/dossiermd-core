@@ -850,6 +850,7 @@ struct HubGlucosePanel: View {
     @ObservedObject private var refresh = HubsRefresh.shared
     @ObservedObject private var offlineState = OfflineState.shared
     @State private var points: LoadState<[MeasurementOut]> = .loading
+    @State private var retry = 0
 
     var body: some View {
         // The hub answer's own zone; without a usable one, the account/device zone — never UTC.
@@ -875,6 +876,7 @@ struct HubGlucosePanel: View {
         ListState(
             state: points,
             empty: "",
+            onRetry: { retry += 1 },
             emptyContent: { SectionCard(tileKindLabel("glucose")) { MutedText("No glucose readings in this window yet.") } }
         ) { list in
             GlucoseAnalyticsCard(
@@ -886,7 +888,7 @@ struct HubGlucosePanel: View {
         }
         }
         }
-        .loadTask(id: ("\(ctx.familyId)|\(ctx.memberId)|\(requestStart ?? "")|\(requestEnd ?? "")|\(window.tz)|\(refresh.data)|\(offlineState.offline)|hub-glucose") + "|\(displayZone().identifier)", into: $points) {
+        .loadTask(id: ("\(ctx.familyId)|\(ctx.memberId)|\(requestStart ?? "")|\(requestEnd ?? "")|\(window.tz)|\(refresh.data)|\(offlineState.offline)|\(retry)|hub-glucose") + "|\(displayZone().identifier)", into: $points) {
             let offline = await MainActor.run { OfflineState.shared.offline }
             guard !offline else { throw URLError(.notConnectedToInternet) }
             guard let requestStart, let requestEnd else { throw MeasurementWindowError() }
@@ -1009,8 +1011,9 @@ struct HubEpisodesBody: View {
         }
         let displayed: LoadState<[EpisodeOut]> = saved != nil || !rows.isEmpty ? .loaded(rows) : read
         VStack(alignment: .leading, spacing: 4) {
-            if read.error != nil { Button("Try again") { retry += 1 } }
-            ListState(state: displayed, empty: "", emptyContent: { MutedText("No episodes in this window.") }) { list in
+            // Rows held from an earlier read or this device's queue stay under the failure.
+            if read.error != nil && displayed.error == nil { SectionReadError("episodes") { retry += 1 } }
+            ListState(state: displayed, empty: "", onRetry: { retry += 1 }, emptyContent: { MutedText("No episodes in this window.") }) { list in
                 let relevant = list.filter { kinds.isEmpty || kinds.contains($0.kind) }.sorted { $0.started_at > $1.started_at }
                 if relevant.isEmpty { MutedText("No episodes in this window.") }
                 ForEach(Array(relevant.prefix(5))) { e in
@@ -1046,6 +1049,7 @@ struct HubAssessmentsBody: View {
 
     @ObservedObject private var refresh = HubsRefresh.shared
     @State private var assessments: LoadState<[AssessmentOut]> = .loading
+    @State private var retry = 0
 
     var body: some View {
         let zone = TimeZone(identifier: ctx.tz ?? "UTC") ?? TimeZone(secondsFromGMT: 0)!
@@ -1054,6 +1058,7 @@ struct HubAssessmentsBody: View {
             ListState(
                 state: assessments,
                 empty: "",
+                onRetry: { retry += 1 },
                 emptyContent: { MutedText("Nothing taken yet — the \(questionnaireKey.uppercased()) fits this hub.") }
             ) { list in
                 ForEach(Array(list.sorted { $0.taken_on > $1.taken_on }.prefix(5))) { a in
@@ -1068,7 +1073,7 @@ struct HubAssessmentsBody: View {
             }
             Button("Open assessments") { ctx.nav.onOpenAssessments(ctx.memberId) }
         }
-        .loadTask(id: "\(ctx.familyId)|\(ctx.memberId)|\(questionnaireKey)|\(ctx.window)|\(refresh.data)|hub-assess", into: $assessments) {
+        .loadTask(id: "\(ctx.familyId)|\(ctx.memberId)|\(questionnaireKey)|\(ctx.window)|\(refresh.data)|\(retry)|hub-assess", into: $assessments) {
             try await ctx.repo.api.assessments(ctx.familyId, memberId: ctx.memberId, questionnaireKey: questionnaireKey, start: bounds.start, end: bounds.end)
         }
     }
@@ -1079,12 +1084,13 @@ struct HubDocumentsBody: View {
 
     @ObservedObject private var refresh = HubsRefresh.shared
     @State private var documents: LoadState<[DocumentOut]> = .loading
+    @State private var retry = 0
 
     var body: some View {
         if !ctx.session.flag("documents") {
             EmptyView()
         } else if let recordId = ctx.recordId {
-            ListState(state: documents, empty: "", emptyContent: { MutedText("No documents linked to this condition yet.") }) { list in
+            ListState(state: documents, empty: "", onRetry: { retry += 1 }, emptyContent: { MutedText("No documents linked to this condition yet.") }) { list in
                 let linked = list.filter { $0.linked_record_ids.contains(recordId) }
                 if linked.isEmpty { MutedText("No documents linked to this condition yet.") }
                 ForEach(Array(linked.prefix(6))) { d in
@@ -1097,7 +1103,7 @@ struct HubDocumentsBody: View {
                     Divider().overlay(Color.brandBorder)
                 }
             }
-            .loadTask(id: "\(ctx.familyId)|\(ctx.memberId)|\(recordId)|\(refresh.layout)|\(refresh.data)|hub-docs", session: ctx.session, flags: ["condition_hubs", "documents"], into: $documents) {
+            .loadTask(id: "\(ctx.familyId)|\(ctx.memberId)|\(recordId)|\(refresh.layout)|\(refresh.data)|\(retry)|hub-docs", session: ctx.session, flags: ["condition_hubs", "documents"], into: $documents) {
                 guard ctx.familyId == ctx.session.activeFamilyId else { throw CancellationError() }
                 return try await ctx.repo.api.documents(ctx.familyId, memberId: ctx.memberId)
             }
@@ -1125,7 +1131,7 @@ struct HubScreeningBody: View {
             if defs.isEmpty {
                 MutedText("Choose which checks to follow in this tile's settings.")
             } else if member.error != nil || events.error != nil {
-                MutedText("Couldn't load — pull again later.")
+                SectionReadError("these checks") { refresh += 1 }
             } else if let m = member.value, let ev = events.value {
                 ForEach(screeningPlan(m, ev, [], today(), defs), id: \.def.key) { p in
                     ScreeningRowItem(p: p, editable: canEdit(ctx.session)) { scheduling = p.def }
@@ -1135,7 +1141,7 @@ struct HubScreeningBody: View {
                 ProgressView().controlSize(.small)
             }
         }
-        .loadTask(id: "\(ctx.familyId)|\(ctx.memberId)|hub-scr-member", into: $member) {
+        .loadTask(id: "\(ctx.familyId)|\(ctx.memberId)|\(refresh)|hub-scr-member", into: $member) {
             try await ctx.repo.api.member(ctx.familyId, ctx.memberId)
         }
         .loadTask(id: "\(ctx.familyId)|\(ctx.memberId)|\(refresh)|\(hubsRefresh.data)|hub-scr-events", into: $events) {
@@ -1164,10 +1170,11 @@ struct HubMedicationsBody: View {
     @ObservedObject private var suppRefresh = SupplementsRefresh.shared
     @ObservedObject private var hubsRefresh = HubsRefresh.shared
     @State private var meds: LoadState<[SupplementOut]> = .loading
+    @State private var retry = 0
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
-            ListState(state: meds, empty: "", emptyContent: { MutedText("No current medications.") }) { list in
+            ListState(state: meds, empty: "", onRetry: { retry += 1 }, emptyContent: { MutedText("No current medications.") }) { list in
                 let shown = list.filter { s in ids.isEmpty ? (s.active && !s.course_complete) : ids.contains(s.id) }
                 if shown.isEmpty { MutedText("No current medications.") }
                 ForEach(shown) { s in
@@ -1185,7 +1192,7 @@ struct HubMedicationsBody: View {
             }
             Button("Open medications") { ctx.nav.onOpenMedications(ctx.memberId) }
         }
-        .loadTask(id: "\(ctx.familyId)|\(ctx.memberId)|\(suppRefresh.version)|\(hubsRefresh.data)|\(ids)|hub-meds", into: $meds) {
+        .loadTask(id: "\(ctx.familyId)|\(ctx.memberId)|\(suppRefresh.version)|\(hubsRefresh.data)|\(ids)|\(retry)|hub-meds", into: $meds) {
             try await ctx.repo.api.supplements(ctx.familyId, memberId: ctx.memberId, includeInactive: !ids.isEmpty, kind: "medication")
         }
     }

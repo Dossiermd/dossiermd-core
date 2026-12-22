@@ -25,7 +25,7 @@ from cryptography.hazmat.primitives.kdf.hkdf import HKDF
 from fastapi import APIRouter, Depends, Header, HTTPException, Request, Response, status
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, ValidationError, model_validator
-from sqlalchemy import delete, select, update
+from sqlalchemy import ColumnElement, delete, or_, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -503,6 +503,9 @@ class FamilyMemberKeyOut(BaseModel):
     key_epoch: int
     strict_tno: bool
     recovery_escrow_active: bool
+    # The owner's sign-in address changed since the copy was sealed: the owner's device seals
+    # it again under the current address (``POST /auth/opaque/strict-tno``).
+    recovery_escrow_stale: bool = False
     pub_vault: str | None = None
     pub_vault_private: str | None = None
     pub_vault_owner_sig: str | None = None
@@ -584,6 +587,7 @@ class StrictTnoOut(BaseModel):
     family_id: UUID
     strict_tno: bool
     recovery_escrow_active: bool
+    recovery_escrow_stale: bool = False
     has_secret_key: bool
     rebind_cred_version: int | None = None
     rebind_evaluated_element: str | None = None
@@ -1248,7 +1252,7 @@ async def get_vault_keys(
     user = current.user
     rows = (
         await session.execute(
-            select(FamilyMemberKey, FamilyKey)
+            select(FamilyMemberKey, FamilyKey, Membership.role)
             .join(FamilyKey, FamilyKey.family_id == FamilyMemberKey.family_id)
             .join(
                 Membership,
@@ -1259,7 +1263,7 @@ async def get_vault_keys(
         )
     ).all()
 
-    signer_ids = {fmk.signer_user_id for fmk, _ in rows if fmk.signer_user_id is not None}
+    signer_ids = {fmk.signer_user_id for fmk, _, _ in rows if fmk.signer_user_id is not None}
     signer_pubs: dict[UUID, bytes] = {}
     if signer_ids:
         signer_rows = (
@@ -1277,6 +1281,10 @@ async def get_vault_keys(
             key_epoch=fmk.key_epoch,
             strict_tno=fk.strict_tno,
             recovery_escrow_active=fk.recovery_hsm_wrapped is not None and not fk.strict_tno,
+            # Only an owner can seal the copy again, so only an owner is asked to.
+            recovery_escrow_stale=role == Role.owner
+            and _escrow_sealed_by(fk, fmk.user_id)
+            and _escrow_stale(fk),
             pub_vault=b64u_encode(fk.pub_vault) if fk.pub_vault else None,
             pub_vault_private=b64u_encode(fk.pub_vault_private) if fk.pub_vault_private else None,
             pub_vault_owner_sig=(
@@ -1298,14 +1306,14 @@ async def get_vault_keys(
             ),
             signature=b64u_encode(fmk.signature) if fmk.signature else "",
         )
-        for fmk, fk in rows
+        for fmk, fk, role in rows
         # A wrap kept through a reset is sealed to the replaced public key: not a held key.
         if password_reset_hold.wrap_is_usable(user, fmk)
     ]
 
     held = {
         (fmk.family_id, fmk.key_epoch)
-        for fmk, _ in rows
+        for fmk, _, _ in rows
         if password_reset_hold.wrap_is_usable(user, fmk)
     }
     pending = (
@@ -1472,6 +1480,7 @@ async def configure_strict_tno(
                 family_id=req.family_id,
                 strict_tno=fk.strict_tno,
                 recovery_escrow_active=fk.recovery_hsm_wrapped is not None and not fk.strict_tno,
+                recovery_escrow_stale=_escrow_stale(fk),
                 has_secret_key=current.user.has_secret_key,
                 rebind_cred_version=next_version,
                 rebind_evaluated_element=eval_out_elem,
@@ -1653,6 +1662,8 @@ async def configure_strict_tno(
         fk.strict_tno = next_strict
         if next_strict:
             fk.recovery_hsm_wrapped = None
+            fk.recovery_escrow_stale = False
+            fk.recovery_escrow_owner_id = None
             # No recovery-escrow hold, and no grant a released one left, outlives strict mode.
             await password_reset_hold.cancel_escrow_hold(session, locked_user)
             await session.execute(
@@ -1723,6 +1734,8 @@ async def configure_strict_tno(
                     status.HTTP_503_SERVICE_UNAVAILABLE, RECOVERY_ESCROW_SERVICE_DOWN
                 ) from exc
             fk.recovery_hsm_wrapped = escrow_blob
+            fk.recovery_escrow_owner_id = current.user_id
+            fk.recovery_escrow_stale = False
 
         await record_audit(
             session,
@@ -1760,6 +1773,7 @@ async def configure_strict_tno(
             family_id=req.family_id,
             strict_tno=fk.strict_tno,
             recovery_escrow_active=fk.recovery_hsm_wrapped is not None and not fk.strict_tno,
+            recovery_escrow_stale=_escrow_stale(fk),
             has_secret_key=locked_user.has_secret_key,
             tokens=fresh_tokens,
         )
@@ -1810,6 +1824,7 @@ async def start_recovery_escrow(
                 Membership.role == Role.owner,
                 FamilyKey.strict_tno.is_(False),
                 FamilyKey.recovery_hsm_wrapped.is_not(None),
+                *_usable_escrow_for(user.id),
             )
         )
     ).all()
@@ -1920,6 +1935,7 @@ async def _escrow_family_ids(session: AsyncSession, user_id: UUID) -> set[UUID]:
                 Membership.role == Role.owner,
                 FamilyKey.strict_tno.is_(False),
                 FamilyKey.recovery_hsm_wrapped.is_not(None),
+                *_usable_escrow_for(user_id),
             )
         )
     )
@@ -2204,6 +2220,50 @@ def email_rebind(data: dict[str, Any], user: User) -> EmailRebind:
             "wrapped_vk_journal must be re-wrapped when replacing OPAQUE credentials",
         )
     return rebind
+
+
+def _escrow_stale(fk: FamilyKey) -> bool:
+    return fk.recovery_hsm_wrapped is not None and not fk.strict_tno and fk.recovery_escrow_stale
+
+
+def _escrow_sealed_by(fk: FamilyKey, user_id: UUID) -> bool:
+    # A copy names the owner who sealed it; one from before that was recorded counts as anyone's.
+    return fk.recovery_escrow_owner_id is None or fk.recovery_escrow_owner_id == user_id
+
+
+def _usable_escrow_for(user_id: UUID) -> tuple[ColumnElement[bool], ...]:
+    """Filters for a copy the recovery service would open for this login: sealed for it, and
+    not under an address it has since changed."""
+    return (
+        or_(
+            FamilyKey.recovery_escrow_owner_id.is_(None),
+            FamilyKey.recovery_escrow_owner_id == user_id,
+        ),
+        FamilyKey.recovery_escrow_stale.is_(False),
+    )
+
+
+async def mark_owner_escrow_stale(session: AsyncSession, user_id: UUID) -> None:
+    """With an address change: every 72-hour recovery copy this login sealed, in a family it
+    owns, names the old address, which the recovery service checks a hold against. Mark them out
+    of date; the owner's device seals them again under the new address (``POST
+    /auth/strict-tno``), and a recovery start skips them until then. A copy another
+    owner sealed is left alone. The caller commits."""
+    owned = select(Membership.family_id).where(
+        Membership.user_id == user_id, Membership.role == Role.owner
+    )
+    await session.execute(
+        update(FamilyKey)
+        .where(
+            FamilyKey.family_id.in_(owned),
+            FamilyKey.recovery_hsm_wrapped.is_not(None),
+            or_(
+                FamilyKey.recovery_escrow_owner_id.is_(None),
+                FamilyKey.recovery_escrow_owner_id == user_id,
+            ),
+        )
+        .values(recovery_escrow_stale=True)
+    )
 
 
 def apply_email_rebind(user: User, rebind: EmailRebind) -> None:
@@ -3335,7 +3395,9 @@ async def opaque_reset_start(
                 recovery_salt=b64u_encode(fk.recovery_salt) if owner and fk.recovery_salt else None,
                 recovery_escrow=role == Role.owner
                 and not fk.strict_tno
-                and fk.recovery_hsm_wrapped is not None,
+                and fk.recovery_hsm_wrapped is not None
+                and not fk.recovery_escrow_stale
+                and _escrow_sealed_by(fk, user.id),
             )
         )
     ceremony_id = await _save_ceremony(
