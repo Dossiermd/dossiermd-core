@@ -1,6 +1,8 @@
 package com.dossiermd.ui.design
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -14,9 +16,12 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.autofill.ContentType
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.semantics.contentType
 import androidx.compose.ui.semantics.semantics
@@ -26,6 +31,7 @@ import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import com.dossiermd.ui.theme.ControlShape
+import com.dossiermd.ui.theme.LocalHighContrast
 import com.dossiermd.ui.theme.Space
 
 /**
@@ -37,6 +43,10 @@ import com.dossiermd.ui.theme.Space
  * the design system's own drawings — so this one is what the other three now render through, not
  * the reverse.
  *
+ * The outline says which field is active: 1dp at rest, 2dp in the accent while focused, and the error
+ * colour when [isError] (which only colours the outline; the caller states the error in words). A
+ * disabled field dims its label, outline and value together.
+ *
  * **Never pass [contentType] for a PIN or duress field.** A password manager offering to save or
  * autofill a PIN is not a convenience, and duress must never be reachable via a saved credential.
  */
@@ -47,6 +57,7 @@ fun DossierTextField(
     onChange: (String) -> Unit,
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
+    isError: Boolean = false,
     password: Boolean = false,
     placeholder: String? = null,
     keyboardType: KeyboardType = KeyboardType.Text,
@@ -54,34 +65,46 @@ fun DossierTextField(
     imeAction: ImeAction = ImeAction.Default,
     keyboardActions: KeyboardActions = KeyboardActions.Default,
 ) {
-    val textColor = if (enabled) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant
+    val scheme = MaterialTheme.colorScheme
+    val interactions = remember { MutableInteractionSource() }
+    val focused by interactions.collectIsFocusedAsState()
+    // Material 3's disabled emphasis. High contrast dims less, so a locked value still reads at AA.
+    val disabledAlpha = if (LocalHighContrast.current) 0.6f else 0.38f
+    val disabledContent = scheme.onSurface.copy(alpha = disabledAlpha)
+    val outline = when {
+        !enabled -> scheme.outlineVariant.copy(alpha = disabledAlpha)
+        isError -> scheme.error
+        focused -> scheme.primary
+        else -> scheme.outlineVariant
+    }
     BasicTextField(
         value = value,
         onValueChange = onChange,
         enabled = enabled,
         singleLine = true,
-        textStyle = MaterialTheme.typography.bodyMedium.copy(color = textColor),
+        textStyle = MaterialTheme.typography.bodyMedium.copy(color = if (enabled) scheme.onSurface else disabledContent),
         keyboardOptions = KeyboardOptions(keyboardType = keyboardType, imeAction = imeAction),
         keyboardActions = keyboardActions,
         visualTransformation = if (password) PasswordVisualTransformation() else VisualTransformation.None,
-        cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+        interactionSource = interactions,
+        cursorBrush = SolidColor(scheme.primary),
         modifier = modifier.fillMaxWidth().then(
             if (contentType != null) Modifier.semantics { this.contentType = contentType } else Modifier,
         ),
         decorationBox = { inner ->
             Column(verticalArrangement = Arrangement.spacedBy(Space.eyebrowToTitle)) {
-                Text(label, style = MaterialTheme.typography.labelMedium)
+                Text(label, style = MaterialTheme.typography.labelMedium, color = if (enabled) Color.Unspecified else disabledContent)
                 Surface(
                     shape = ControlShape,
-                    color = MaterialTheme.colorScheme.surface,
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                    color = scheme.surface,
+                    border = BorderStroke(if (enabled && focused) 2.dp else 1.dp, outline),
                 ) {
                     Box(
                         Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(horizontal = 12.dp, vertical = 10.dp),
                         contentAlignment = Alignment.CenterStart,
                     ) {
                         if (value.isEmpty() && placeholder != null) {
-                            Text(placeholder, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text(placeholder, style = MaterialTheme.typography.bodyMedium, color = if (enabled) scheme.onSurfaceVariant else disabledContent)
                         }
                         inner()
                     }
