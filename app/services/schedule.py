@@ -145,6 +145,23 @@ def next_occurrence_date(event: CalendarEvent | Row[Any]) -> datetime.date | Non
     return nxt
 
 
+def recurs_from(event: CalendarEvent, day: datetime.date) -> bool:
+    """Whether ``day`` is an earlier date of the recurrence that has reached the event's
+    ``scheduled_for``. Any count or end date is ignored: the row has already got there."""
+    interval, unit = event.recurrence_interval, event.recurrence_unit
+    if not interval or unit is None:
+        return False
+    weekdays = _parse_weekdays(event.recurrence_weekdays) if unit == RecurrenceUnit.week else []
+    if weekdays:
+        monday = day - datetime.timedelta(days=day.weekday())
+        now_monday = event.scheduled_for - datetime.timedelta(days=event.scheduled_for.weekday())
+        return day.weekday() in weekdays and (now_monday - monday).days // 7 % interval == 0
+    cur: datetime.date | None = day
+    while cur is not None and cur < event.scheduled_for:
+        cur = add_interval(cur, interval, unit)
+    return cur == event.scheduled_for
+
+
 def roll_reminder_forward(event: CalendarEvent, min_next: datetime.date) -> bool:
     """Advance a recurring reminder's single row forward (in place — no spawned
     occurrence rows) until ``scheduled_for >= min_next`` or the series ends. Resets

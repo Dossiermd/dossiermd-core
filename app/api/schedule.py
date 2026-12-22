@@ -65,6 +65,7 @@ from app.services.schedule import (
     is_stale_handover_nudge,
     lock_event,
     public_event_filters,
+    recurs_from,
     resolve_event,
     roll_reminder_forward,
     update_reminder_timing,
@@ -626,16 +627,14 @@ async def update_calendar_event(
 LATE_RESOLVE_DAYS = 30
 
 
-def _occurrence_resolvable(
-    scheduled_for: datetime.date, asked: datetime.date, *, is_living: bool
-) -> bool:
-    """Whether a resolve of the occurrence dated ``asked`` can apply to a row now on
-    ``scheduled_for``. Each occurrence of an appointment series is its own row, so only its
-    own date fits; a living reminder's single row may already have moved past the date."""
-    if asked == scheduled_for:
+def _occurrence_resolvable(event: CalendarEvent, asked: datetime.date, *, is_living: bool) -> bool:
+    """Whether a resolve of the occurrence dated ``asked`` can apply to the row as it stands.
+    Each occurrence of an appointment series is its own row, so only its own date fits; a
+    living reminder's single row may already have moved past one of its dates."""
+    if asked == event.scheduled_for:
         return True
     oldest = _today() - datetime.timedelta(days=LATE_RESOLVE_DAYS)
-    return is_living and oldest <= asked < scheduled_for
+    return is_living and oldest <= asked < event.scheduled_for and recurs_from(event, asked)
 
 
 async def _resolve(
@@ -695,7 +694,7 @@ async def _resolve(
                 )
         return await _read_event(session, family_id, reservation.resource_id, current.principal)
     is_open = event.status == EventStatus.scheduled and event.scheduled_for == occurrence_day
-    if not _occurrence_resolvable(event.scheduled_for, occurrence_day, is_living=is_living):
+    if not _occurrence_resolvable(event, occurrence_day, is_living=is_living):
         raise HTTPException(
             status.HTTP_409_CONFLICT,
             "This event has moved to another date. Refresh and check it before trying again.",

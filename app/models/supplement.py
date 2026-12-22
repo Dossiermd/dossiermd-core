@@ -107,6 +107,7 @@ class SupplementIntake(UUIDPrimaryKey, Timestamps, Base):
     __table_args__ = (
         Index(
             "uq_supplement_intakes_reminder_occurrence",
+            "family_id",
             "reminder_event_id",
             "reminder_on",
             unique=True,

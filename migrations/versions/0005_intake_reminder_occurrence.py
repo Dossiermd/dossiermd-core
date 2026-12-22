@@ -23,7 +23,7 @@ def upgrade() -> None:
     op.execute("ALTER TABLE supplement_intakes ADD COLUMN IF NOT EXISTS reminder_on DATE")
     op.execute(
         "CREATE UNIQUE INDEX IF NOT EXISTS uq_supplement_intakes_reminder_occurrence "
-        "ON supplement_intakes (reminder_event_id, reminder_on)"
+        "ON supplement_intakes (family_id, reminder_event_id, reminder_on)"
     )
 
 

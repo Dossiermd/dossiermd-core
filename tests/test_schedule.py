@@ -2162,6 +2162,53 @@ async def test_a_reminder_only_answers_for_a_recent_past_day(client, offset, acc
         assert await _intake_days(client, token, unit_id, supplement_id) == [_date(0)]
 
 
+@pytest.mark.parametrize(
+    ("unit", "interval", "weekdays", "current", "asked", "expected"),
+    [
+        ("day", 1, None, "2026-12-21", "2026-12-02", True),
+        ("day", 3, None, "2026-12-21", "2026-12-15", True),
+        ("day", 3, None, "2026-12-21", "2026-12-16", False),
+        ("week", 1, None, "2026-12-21", "2026-12-14", True),
+        ("week", 1, None, "2026-12-21", "2026-12-16", False),
+        ("week", 1, "0,3", "2026-12-21", "2026-12-17", True),
+        ("week", 1, "0,3", "2026-12-21", "2026-12-16", False),
+        ("week", 2, "0,3", "2026-12-21", "2026-12-10", True),
+        ("week", 2, "0,3", "2026-12-21", "2026-12-17", False),
+        ("month", 1, None, "2026-02-28", "2026-01-31", True),
+        ("month", 1, None, "2026-02-28", "2026-02-10", False),
+    ],
+)
+def test_only_the_dates_a_reminder_fell_on_count_as_earlier_ones(
+    unit, interval, weekdays, current, asked, expected
+):
+    from app.models.schedule import CalendarEvent, RecurrenceUnit
+    from app.services.schedule import recurs_from
+
+    event = CalendarEvent(
+        scheduled_for=datetime.date.fromisoformat(current),
+        recurrence_unit=RecurrenceUnit(unit),
+        recurrence_interval=interval,
+        recurrence_weekdays=weekdays,
+        recurrence_count=1,
+    )
+    assert recurs_from(event, datetime.date.fromisoformat(asked)) is expected
+
+
+@pytest.mark.asyncio
+async def test_a_day_the_reminder_never_fell_on_logs_nothing(client):
+    token, unit_id, self_id = await _ctx(client, "never-due@example.com")
+    supplement_id, event_id = await _supplement_reminder(client, token, unit_id, self_id)
+    await _move(
+        client, token, unit_id, event_id, _date(0), recurrence_unit="week", recurrence_interval=1
+    )
+    url = f"/families/{unit_id}/events/{event_id}/resolve"
+    r = await client.post(
+        url, json={"status": "completed", "scheduled_for": _date(-3)}, headers=_auth(token)
+    )
+    assert r.status_code == 409, r.text
+    assert await _intake_days(client, token, unit_id, supplement_id) == []
+
+
 @pytest.mark.asyncio
 async def test_an_appointment_moved_since_it_was_read_is_not_resolved(client):
     token, unit_id, self_id = await _ctx(client, "moved-visit@example.com")
