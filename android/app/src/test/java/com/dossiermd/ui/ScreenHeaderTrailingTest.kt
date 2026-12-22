@@ -119,6 +119,15 @@ class ScreenHeaderTrailingTest {
         assertEquals("the chip must not drop with a taller header", trackOffset, allergiesOffset, 0.5f)
     }
 
+    @Test fun theEyebrowIsDrawnInCapitalsButAnnouncedAsWritten() {
+        // Screen readers can spell out words written in capitals.
+        compose.renderScreen { ScreenHeader(title = "Allergies", eyebrow = "More · Records") }
+
+        compose.onNodeWithText("More · Records", substring = false).assertIsDisplayed()
+        compose.onAllNodesWithText("MORE · RECORDS", substring = false).assertCountEquals(0)
+        compose.onNodeWithText("MORE · RECORDS", substring = false, useUnmergedTree = true).assertExists()
+    }
+
     @Test fun aScreensOwnActionStillSitsOnTheBottomLine() {
         // Only the person slot is pinned: a screen's action stays level with the last line of text.
         compose.renderScreen {

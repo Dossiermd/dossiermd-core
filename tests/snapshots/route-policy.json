@@ -154,7 +154,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 508,
+        "registration_order": 513,
         "route_kind": "api"
       },
       "policy": {
@@ -247,6 +247,220 @@
           "reason": "bounded-db; missing closed-admission"
         },
         "limiter_ids": [],
+        "overlap_reasons": [],
+        "payload_bounds": [],
+        "realm": "operator-session",
+        "session_adapter": null,
+        "terminal_refusal": null
+      }
+    },
+    {
+      "observation": {
+        "cost_evidence": [],
+        "credential_response": false,
+        "dependencies": [
+          {
+            "marker": {
+              "arguments": [],
+              "callable": "app.deps.get_current_admin"
+            },
+            "order": 0,
+            "parent": {
+              "arguments": [],
+              "callable": "app.api.admin_auth.admin_passkey_remove"
+            }
+          },
+          {
+            "marker": {
+              "arguments": [],
+              "callable": "app.db.get_session"
+            },
+            "order": 1,
+            "parent": {
+              "arguments": [],
+              "callable": "app.deps.get_current_admin"
+            }
+          },
+          {
+            "marker": {
+              "arguments": [],
+              "callable": "app.db.get_session"
+            },
+            "order": 2,
+            "parent": {
+              "arguments": [],
+              "callable": "app.api.admin_auth.admin_passkey_remove"
+            }
+          },
+          {
+            "marker": {
+              "arguments": [],
+              "callable": "app.deps.get_redis"
+            },
+            "order": 3,
+            "parent": {
+              "arguments": [],
+              "callable": "app.api.admin_auth.admin_passkey_remove"
+            }
+          }
+        ],
+        "direct_calls": [
+          "app.api.admin_auth._now",
+          "app.api.admin_auth._spawn_security_email",
+          "app.services.admin_account.remove_passkey",
+          "app.services.cost_admission.admit_operator_step_up"
+        ],
+        "endpoint": "app.api.admin_auth.admin_passkey_remove",
+        "key": {
+          "method": "DELETE",
+          "path": "/admin/auth/passkeys/{passkey_id}"
+        },
+        "methods": [
+          "DELETE"
+        ],
+        "middleware": [
+          {
+            "arguments": [],
+            "callable": "app.main.GeneratedDocsDenialMiddleware"
+          },
+          {
+            "arguments": [
+              [
+                "allow_credentials",
+                true
+              ],
+              [
+                "allow_headers",
+                [
+                  "*"
+                ]
+              ],
+              [
+                "allow_methods",
+                [
+                  "*"
+                ]
+              ],
+              [
+                "allow_origins",
+                [
+                  "http://localhost:7401",
+                  "http://127.0.0.1:7401",
+                  "http://localhost:7402",
+                  "http://127.0.0.1:7402"
+                ]
+              ],
+              [
+                "expose_headers",
+                [
+                  "Retry-After"
+                ]
+              ]
+            ],
+            "callable": "starlette.middleware.cors.CORSMiddleware"
+          },
+          {
+            "arguments": [],
+            "callable": "app.services.secops.blocks.NetworkBlockMiddleware"
+          },
+          {
+            "arguments": [],
+            "callable": "app.api.restore_gate.RestoreGateMiddleware"
+          },
+          {
+            "arguments": [],
+            "callable": "app.main.SecurityHeadersMiddleware"
+          },
+          {
+            "arguments": [],
+            "callable": "app.services.client_signal.ClientSignalMiddleware"
+          },
+          {
+            "arguments": [],
+            "callable": "app.api.legacy_capabilities.RetiredLinkMiddleware"
+          },
+          {
+            "arguments": [],
+            "callable": "app.security.grant_context.VaultGrantMiddleware"
+          },
+          {
+            "arguments": [],
+            "callable": "app.main.PublicBodyCapMiddleware"
+          },
+          {
+            "arguments": [],
+            "callable": "app.observability.middleware.MetricsMiddleware"
+          },
+          {
+            "arguments": [],
+            "callable": "app.audit.context.AuditContextMiddleware"
+          }
+        ],
+        "mounts": [],
+        "registration_order": 492,
+        "route_kind": "api"
+      },
+      "policy": {
+        "absence_reasons": [
+          [
+            "family",
+            "No patient family authority or medical family binding is granted by this operation. Operator query selectors, where present, are described in subject_rule; the enum lacks query source."
+          ],
+          [
+            "capability",
+            "No FAMILY capability applies. Session, inline credential/provider proof, configuration or public admission semantics are described in authentication/subject_rule."
+          ],
+          [
+            "feature",
+            "No registered feature evaluator gates this operation. Demo and verification configuration checks, and operator flag configuration, are described in subject_rule where applicable."
+          ]
+        ],
+        "authentication": [
+          {
+            "arguments": [],
+            "call_chain": [],
+            "callable": "app.deps.get_current_admin",
+            "kind": "dependency",
+            "phase": "handler",
+            "regression_node": "tests/test_admin_issuer.py::test_security_notices_are_self_only"
+          }
+        ],
+        "authority": {
+          "enforcement": [
+            {
+              "arguments": [],
+              "call_chain": [
+                "app.api.admin_auth.admin_passkey_remove",
+                "app.services.admin_account.remove_passkey",
+                "app.services.admin_factors.consume_operator_step_up_locked"
+              ],
+              "callable": "app.services.admin_factors.consume_operator_step_up_locked",
+              "kind": "service-call",
+              "phase": "handler",
+              "regression_node": "tests/test_admin_account.py::test_removing_a_passkey_needs_another_one_and_signs_out"
+            }
+          ],
+          "reason": "Own passkey only, any role, and never the last one. Closed per-operator budget; a fresh own_passkey_remove receipt for exactly this passkey, confirmed with a DIFFERENT own passkey, is consumed with the effect: the passkey is deleted and every chain, pending proof and capability revoked with one version bump; a passkey_removed notice and an audit row commit together.",
+          "role": "support",
+          "scope": null,
+          "subject_rule": "Own passkey only, any role, and never the last one. Closed per-operator budget; a fresh own_passkey_remove receipt for exactly this passkey, confirmed with a DIFFERENT own passkey, is consumed with the effect: the passkey is deleted and every chain, pending proof and capability revoked with one version bump; a passkey_removed notice and an audit row commit together."
+        },
+        "capability": null,
+        "cost": [
+          "bounded-db",
+          "email"
+        ],
+        "exposure": "operator",
+        "family_source": "none",
+        "feature_actions": [],
+        "key": {
+          "method": "DELETE",
+          "path": "/admin/auth/passkeys/{passkey_id}"
+        },
+        "legacy_cost_debt": null,
+        "limiter_ids": [
+          "admin.step_up.user"
+        ],
         "overlap_reasons": [],
         "payload_bounds": [],
         "realm": "operator-session",
@@ -406,7 +620,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 513,
+        "registration_order": 518,
         "route_kind": "api"
       },
       "policy": {
@@ -680,7 +894,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 543,
+        "registration_order": 548,
         "route_kind": "api"
       },
       "policy": {
@@ -936,7 +1150,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 538,
+        "registration_order": 543,
         "route_kind": "api"
       },
       "policy": {
@@ -1121,7 +1335,7 @@
         "mounts": [
           "/api/v1"
         ],
-        "registration_order": 607,
+        "registration_order": 612,
         "route_kind": "api"
       },
       "policy": {
@@ -13785,7 +13999,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 583,
+        "registration_order": 588,
         "route_kind": "api"
       },
       "policy": {
@@ -20181,7 +20395,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 505,
+        "registration_order": 510,
         "route_kind": "api"
       },
       "policy": {
@@ -20409,7 +20623,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 516,
+        "registration_order": 521,
         "route_kind": "api"
       },
       "policy": {
@@ -20636,7 +20850,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 489,
+        "registration_order": 494,
         "route_kind": "api"
       },
       "policy": {
@@ -20860,7 +21074,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 495,
+        "registration_order": 500,
         "route_kind": "api"
       },
       "policy": {
@@ -21083,7 +21297,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 519,
+        "registration_order": 524,
         "route_kind": "api"
       },
       "policy": {
@@ -21371,6 +21585,204 @@
             "order": 0,
             "parent": {
               "arguments": [],
+              "callable": "app.api.admin_auth.admin_passkeys"
+            }
+          },
+          {
+            "marker": {
+              "arguments": [],
+              "callable": "app.db.get_session"
+            },
+            "order": 1,
+            "parent": {
+              "arguments": [],
+              "callable": "app.deps.get_current_admin"
+            }
+          },
+          {
+            "marker": {
+              "arguments": [],
+              "callable": "app.db.get_session"
+            },
+            "order": 2,
+            "parent": {
+              "arguments": [],
+              "callable": "app.api.admin_auth.admin_passkeys"
+            }
+          },
+          {
+            "marker": {
+              "arguments": [],
+              "callable": "app.deps.get_redis"
+            },
+            "order": 3,
+            "parent": {
+              "arguments": [],
+              "callable": "app.api.admin_auth.admin_passkeys"
+            }
+          }
+        ],
+        "direct_calls": [
+          "app.services.admin_account.list_passkeys",
+          "app.services.cost_admission.admit_operator_step_up"
+        ],
+        "endpoint": "app.api.admin_auth.admin_passkeys",
+        "key": {
+          "method": "GET",
+          "path": "/admin/auth/passkeys"
+        },
+        "methods": [
+          "GET"
+        ],
+        "middleware": [
+          {
+            "arguments": [],
+            "callable": "app.main.GeneratedDocsDenialMiddleware"
+          },
+          {
+            "arguments": [
+              [
+                "allow_credentials",
+                true
+              ],
+              [
+                "allow_headers",
+                [
+                  "*"
+                ]
+              ],
+              [
+                "allow_methods",
+                [
+                  "*"
+                ]
+              ],
+              [
+                "allow_origins",
+                [
+                  "http://localhost:7401",
+                  "http://127.0.0.1:7401",
+                  "http://localhost:7402",
+                  "http://127.0.0.1:7402"
+                ]
+              ],
+              [
+                "expose_headers",
+                [
+                  "Retry-After"
+                ]
+              ]
+            ],
+            "callable": "starlette.middleware.cors.CORSMiddleware"
+          },
+          {
+            "arguments": [],
+            "callable": "app.services.secops.blocks.NetworkBlockMiddleware"
+          },
+          {
+            "arguments": [],
+            "callable": "app.api.restore_gate.RestoreGateMiddleware"
+          },
+          {
+            "arguments": [],
+            "callable": "app.main.SecurityHeadersMiddleware"
+          },
+          {
+            "arguments": [],
+            "callable": "app.services.client_signal.ClientSignalMiddleware"
+          },
+          {
+            "arguments": [],
+            "callable": "app.api.legacy_capabilities.RetiredLinkMiddleware"
+          },
+          {
+            "arguments": [],
+            "callable": "app.security.grant_context.VaultGrantMiddleware"
+          },
+          {
+            "arguments": [],
+            "callable": "app.main.PublicBodyCapMiddleware"
+          },
+          {
+            "arguments": [],
+            "callable": "app.observability.middleware.MetricsMiddleware"
+          },
+          {
+            "arguments": [],
+            "callable": "app.audit.context.AuditContextMiddleware"
+          }
+        ],
+        "mounts": [],
+        "registration_order": 489,
+        "route_kind": "api"
+      },
+      "policy": {
+        "absence_reasons": [
+          [
+            "family",
+            "No patient family authority or medical family binding is granted by this operation. Operator query selectors, where present, are described in subject_rule; the enum lacks query source."
+          ],
+          [
+            "capability",
+            "No FAMILY capability applies. Session, inline credential/provider proof, configuration or public admission semantics are described in authentication/subject_rule."
+          ],
+          [
+            "feature",
+            "No registered feature evaluator gates this operation. Demo and verification configuration checks, and operator flag configuration, are described in subject_rule where applicable."
+          ]
+        ],
+        "authentication": [
+          {
+            "arguments": [],
+            "call_chain": [],
+            "callable": "app.deps.get_current_admin",
+            "kind": "dependency",
+            "phase": "handler",
+            "regression_node": "tests/test_admin_issuer.py::test_security_notices_are_self_only"
+          }
+        ],
+        "authority": {
+          "enforcement": [],
+          "reason": "Own passkeys only (row ID, name, added, last used; never a credential ID or key), at most ten. get_current_admin enforces a session-bound UV-assured admin access token; the closed admin.step_up.user budget (30/60 s) precedes the query.",
+          "role": null,
+          "scope": null,
+          "subject_rule": "Own passkeys only (row ID, name, added, last used; never a credential ID or key), at most ten. get_current_admin enforces a session-bound UV-assured admin access token; the closed admin.step_up.user budget (30/60 s) precedes the query."
+        },
+        "capability": null,
+        "cost": [
+          "bounded-db"
+        ],
+        "exposure": "operator",
+        "family_source": "none",
+        "feature_actions": [],
+        "key": {
+          "method": "GET",
+          "path": "/admin/auth/passkeys"
+        },
+        "legacy_cost_debt": null,
+        "limiter_ids": [
+          "admin.step_up.user"
+        ],
+        "overlap_reasons": [],
+        "payload_bounds": [],
+        "realm": "operator-session",
+        "session_adapter": null,
+        "terminal_refusal": null
+      }
+    },
+    {
+      "observation": {
+        "cost_evidence": [],
+        "credential_response": false,
+        "dependencies": [
+          {
+            "marker": {
+              "arguments": [],
+              "callable": "app.deps.get_current_admin"
+            },
+            "order": 0,
+            "parent": {
+              "arguments": [],
               "callable": "app.api.admin_auth.admin_security_notices"
             }
           },
@@ -21529,10 +21941,10 @@
         ],
         "authority": {
           "enforcement": [],
-          "reason": "Own operator security notices only (signin, refresh_reuse, factor_reset), keyset-paged by before_id with limit 1-50. get_current_admin enforces a session-bound UV-assured admin access token; the closed admin.notices.user budget (120/60 s) precedes the query.",
+          "reason": "Own operator security notices only (sign-ins, refresh reuse and account changes), keyset-paged by before_id with limit 1-50. get_current_admin enforces a session-bound UV-assured admin access token; the closed admin.notices.user budget (120/60 s) precedes the query.",
           "role": null,
           "scope": null,
-          "subject_rule": "Own operator security notices only (signin, refresh_reuse, factor_reset), keyset-paged by before_id with limit 1-50. get_current_admin enforces a session-bound UV-assured admin access token; the closed admin.notices.user budget (120/60 s) precedes the query."
+          "subject_rule": "Own operator security notices only (sign-ins, refresh reuse and account changes), keyset-paged by before_id with limit 1-50. get_current_admin enforces a session-bound UV-assured admin access token; the closed admin.notices.user budget (120/60 s) precedes the query."
         },
         "capability": null,
         "cost": [
@@ -21698,7 +22110,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 499,
+        "registration_order": 504,
         "route_kind": "api"
       },
       "policy": {
@@ -21933,7 +22345,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 491,
+        "registration_order": 496,
         "route_kind": "api"
       },
       "policy": {
@@ -22162,7 +22574,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 510,
+        "registration_order": 515,
         "route_kind": "api"
       },
       "policy": {
@@ -22387,7 +22799,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 496,
+        "registration_order": 501,
         "route_kind": "api"
       },
       "policy": {
@@ -22612,7 +23024,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 514,
+        "registration_order": 519,
         "route_kind": "api"
       },
       "policy": {
@@ -22856,7 +23268,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 522,
+        "registration_order": 527,
         "route_kind": "api"
       },
       "policy": {
@@ -23080,7 +23492,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 524,
+        "registration_order": 529,
         "route_kind": "api"
       },
       "policy": {
@@ -23304,7 +23716,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 523,
+        "registration_order": 528,
         "route_kind": "api"
       },
       "policy": {
@@ -23559,7 +23971,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 528,
+        "registration_order": 533,
         "route_kind": "api"
       },
       "policy": {
@@ -23802,7 +24214,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 529,
+        "registration_order": 534,
         "route_kind": "api"
       },
       "policy": {
@@ -24045,7 +24457,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 530,
+        "registration_order": 535,
         "route_kind": "api"
       },
       "policy": {
@@ -24289,7 +24701,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 535,
+        "registration_order": 540,
         "route_kind": "api"
       },
       "policy": {
@@ -24532,7 +24944,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 540,
+        "registration_order": 545,
         "route_kind": "api"
       },
       "policy": {
@@ -24786,7 +25198,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 541,
+        "registration_order": 546,
         "route_kind": "api"
       },
       "policy": {
@@ -25041,7 +25453,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 534,
+        "registration_order": 539,
         "route_kind": "api"
       },
       "policy": {
@@ -25284,7 +25696,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 532,
+        "registration_order": 537,
         "route_kind": "api"
       },
       "policy": {
@@ -25517,7 +25929,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 525,
+        "registration_order": 530,
         "route_kind": "api"
       },
       "policy": {
@@ -25766,7 +26178,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 526,
+        "registration_order": 531,
         "route_kind": "api"
       },
       "policy": {
@@ -26020,7 +26432,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 527,
+        "registration_order": 532,
         "route_kind": "api"
       },
       "policy": {
@@ -26263,7 +26675,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 536,
+        "registration_order": 541,
         "route_kind": "api"
       },
       "policy": {
@@ -26506,7 +26918,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 539,
+        "registration_order": 544,
         "route_kind": "api"
       },
       "policy": {
@@ -26718,7 +27130,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 488,
+        "registration_order": 493,
         "route_kind": "api"
       },
       "policy": {
@@ -26941,7 +27353,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 501,
+        "registration_order": 506,
         "route_kind": "api"
       },
       "policy": {
@@ -27167,7 +27579,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 490,
+        "registration_order": 495,
         "route_kind": "api"
       },
       "policy": {
@@ -27423,7 +27835,7 @@
         "mounts": [
           "/api/v1"
         ],
-        "registration_order": 598,
+        "registration_order": 603,
         "route_kind": "api"
       },
       "policy": {
@@ -27713,7 +28125,7 @@
         "mounts": [
           "/api/v1"
         ],
-        "registration_order": 599,
+        "registration_order": 604,
         "route_kind": "api"
       },
       "policy": {
@@ -27995,7 +28407,7 @@
         "mounts": [
           "/api/v1"
         ],
-        "registration_order": 596,
+        "registration_order": 601,
         "route_kind": "api"
       },
       "policy": {
@@ -28278,7 +28690,7 @@
         "mounts": [
           "/api/v1"
         ],
-        "registration_order": 601,
+        "registration_order": 606,
         "route_kind": "api"
       },
       "policy": {
@@ -28477,7 +28889,7 @@
         "mounts": [
           "/api/v1"
         ],
-        "registration_order": 608,
+        "registration_order": 613,
         "route_kind": "api"
       },
       "policy": {
@@ -28714,7 +29126,7 @@
         "mounts": [
           "/api/v1"
         ],
-        "registration_order": 589,
+        "registration_order": 594,
         "route_kind": "api"
       },
       "policy": {
@@ -28998,7 +29410,7 @@
         "mounts": [
           "/api/v1"
         ],
-        "registration_order": 590,
+        "registration_order": 595,
         "route_kind": "api"
       },
       "policy": {
@@ -29271,7 +29683,7 @@
         "mounts": [
           "/api/v1"
         ],
-        "registration_order": 588,
+        "registration_order": 593,
         "route_kind": "api"
       },
       "policy": {
@@ -29488,7 +29900,7 @@
         "mounts": [
           "/api/v1"
         ],
-        "registration_order": 603,
+        "registration_order": 608,
         "route_kind": "api"
       },
       "policy": {
@@ -29730,7 +30142,7 @@
         "mounts": [
           "/api/v1"
         ],
-        "registration_order": 593,
+        "registration_order": 598,
         "route_kind": "api"
       },
       "policy": {
@@ -30016,7 +30428,7 @@
         "mounts": [
           "/api/v1"
         ],
-        "registration_order": 594,
+        "registration_order": 599,
         "route_kind": "api"
       },
       "policy": {
@@ -30308,7 +30720,7 @@
         "mounts": [
           "/api/v1"
         ],
-        "registration_order": 587,
+        "registration_order": 592,
         "route_kind": "api"
       },
       "policy": {
@@ -30875,7 +31287,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 584,
+        "registration_order": 589,
         "route_kind": "api"
       },
       "policy": {
@@ -33033,7 +33445,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 585,
+        "registration_order": 590,
         "route_kind": "api"
       },
       "policy": {
@@ -60003,7 +60415,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 577,
+        "registration_order": 582,
         "route_kind": "api"
       },
       "policy": {
@@ -60263,7 +60675,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 576,
+        "registration_order": 581,
         "route_kind": "api"
       },
       "policy": {
@@ -60529,7 +60941,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 580,
+        "registration_order": 585,
         "route_kind": "api"
       },
       "policy": {
@@ -60825,7 +61237,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 578,
+        "registration_order": 583,
         "route_kind": "api"
       },
       "policy": {
@@ -61116,7 +61528,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 582,
+        "registration_order": 587,
         "route_kind": "api"
       },
       "policy": {
@@ -72151,7 +72563,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 569,
+        "registration_order": 574,
         "route_kind": "api"
       },
       "policy": {
@@ -72312,7 +72724,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 568,
+        "registration_order": 573,
         "route_kind": "api"
       },
       "policy": {
@@ -72472,7 +72884,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 567,
+        "registration_order": 572,
         "route_kind": "api"
       },
       "policy": {
@@ -72632,7 +73044,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 566,
+        "registration_order": 571,
         "route_kind": "api"
       },
       "policy": {
@@ -72792,7 +73204,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 565,
+        "registration_order": 570,
         "route_kind": "api"
       },
       "policy": {
@@ -72955,7 +73367,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 564,
+        "registration_order": 569,
         "route_kind": "api"
       },
       "policy": {
@@ -73115,7 +73527,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 563,
+        "registration_order": 568,
         "route_kind": "api"
       },
       "policy": {
@@ -73275,7 +73687,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 562,
+        "registration_order": 567,
         "route_kind": "api"
       },
       "policy": {
@@ -73435,7 +73847,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 575,
+        "registration_order": 580,
         "route_kind": "api"
       },
       "policy": {
@@ -73600,7 +74012,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 574,
+        "registration_order": 579,
         "route_kind": "api"
       },
       "policy": {
@@ -73760,7 +74172,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 573,
+        "registration_order": 578,
         "route_kind": "api"
       },
       "policy": {
@@ -73936,7 +74348,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 572,
+        "registration_order": 577,
         "route_kind": "api"
       },
       "policy": {
@@ -75721,7 +76133,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 507,
+        "registration_order": 512,
         "route_kind": "api"
       },
       "policy": {
@@ -75977,7 +76389,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 512,
+        "registration_order": 517,
         "route_kind": "api"
       },
       "policy": {
@@ -76219,7 +76631,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 494,
+        "registration_order": 499,
         "route_kind": "api"
       },
       "policy": {
@@ -85823,7 +86235,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 506,
+        "registration_order": 511,
         "route_kind": "api"
       },
       "policy": {
@@ -86091,7 +86503,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 509,
+        "registration_order": 514,
         "route_kind": "api"
       },
       "policy": {
@@ -86330,7 +86742,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 517,
+        "registration_order": 522,
         "route_kind": "api"
       },
       "policy": {
@@ -86574,7 +86986,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 521,
+        "registration_order": 526,
         "route_kind": "api"
       },
       "policy": {
@@ -87412,16 +87824,13 @@
         "direct_calls": [
           "app.api.admin_auth._admit",
           "app.api.admin_auth._now",
-          "app.api.admin_auth._spawn_admin_signin_email",
+          "app.api.admin_auth._spawn_security_email",
           "app.api.browser_sessions._binding",
           "app.api.browser_sessions._session_response",
           "app.services.admin_factors.ceremony_config",
           "app.services.admin_factors.complete_operator_signin",
           "app.services.admin_factors.verify_operator_factor",
-          "app.services.ratelimit.client_identity",
-          "app.services.ratelimit.identity_ip_line",
-          "app.services.secops.collector.emit",
-          "app.services.security_alerts.derive_label"
+          "app.services.secops.collector.emit"
         ],
         "endpoint": "app.api.admin_auth.admin_factor_complete",
         "key": {
@@ -88058,6 +88467,666 @@
           "operation": "logout",
           "realm": "admin"
         },
+        "terminal_refusal": null
+      }
+    },
+    {
+      "observation": {
+        "cost_evidence": [],
+        "credential_response": false,
+        "dependencies": [
+          {
+            "marker": {
+              "arguments": [],
+              "callable": "app.deps.get_current_admin"
+            },
+            "order": 0,
+            "parent": {
+              "arguments": [],
+              "callable": "app.api.admin_auth.admin_passkey_complete"
+            }
+          },
+          {
+            "marker": {
+              "arguments": [],
+              "callable": "app.db.get_session"
+            },
+            "order": 1,
+            "parent": {
+              "arguments": [],
+              "callable": "app.deps.get_current_admin"
+            }
+          },
+          {
+            "marker": {
+              "arguments": [],
+              "callable": "app.db.get_session"
+            },
+            "order": 2,
+            "parent": {
+              "arguments": [],
+              "callable": "app.api.admin_auth.admin_passkey_complete"
+            }
+          },
+          {
+            "marker": {
+              "arguments": [],
+              "callable": "app.deps.get_redis"
+            },
+            "order": 3,
+            "parent": {
+              "arguments": [],
+              "callable": "app.api.admin_auth.admin_passkey_complete"
+            }
+          }
+        ],
+        "direct_calls": [
+          "app.api.admin_auth._spawn_security_email",
+          "app.api.admin_auth._step_up_start",
+          "app.services.admin_account.complete_passkey_add",
+          "app.services.admin_factors.verify_operator_factor"
+        ],
+        "endpoint": "app.api.admin_auth.admin_passkey_complete",
+        "key": {
+          "method": "POST",
+          "path": "/admin/auth/passkeys/complete"
+        },
+        "methods": [
+          "POST"
+        ],
+        "middleware": [
+          {
+            "arguments": [],
+            "callable": "app.main.GeneratedDocsDenialMiddleware"
+          },
+          {
+            "arguments": [
+              [
+                "allow_credentials",
+                true
+              ],
+              [
+                "allow_headers",
+                [
+                  "*"
+                ]
+              ],
+              [
+                "allow_methods",
+                [
+                  "*"
+                ]
+              ],
+              [
+                "allow_origins",
+                [
+                  "http://localhost:7401",
+                  "http://127.0.0.1:7401",
+                  "http://localhost:7402",
+                  "http://127.0.0.1:7402"
+                ]
+              ],
+              [
+                "expose_headers",
+                [
+                  "Retry-After"
+                ]
+              ]
+            ],
+            "callable": "starlette.middleware.cors.CORSMiddleware"
+          },
+          {
+            "arguments": [],
+            "callable": "app.services.secops.blocks.NetworkBlockMiddleware"
+          },
+          {
+            "arguments": [],
+            "callable": "app.api.restore_gate.RestoreGateMiddleware"
+          },
+          {
+            "arguments": [],
+            "callable": "app.main.SecurityHeadersMiddleware"
+          },
+          {
+            "arguments": [],
+            "callable": "app.services.client_signal.ClientSignalMiddleware"
+          },
+          {
+            "arguments": [],
+            "callable": "app.api.legacy_capabilities.RetiredLinkMiddleware"
+          },
+          {
+            "arguments": [],
+            "callable": "app.security.grant_context.VaultGrantMiddleware"
+          },
+          {
+            "arguments": [],
+            "callable": "app.main.PublicBodyCapMiddleware"
+          },
+          {
+            "arguments": [],
+            "callable": "app.observability.middleware.MetricsMiddleware"
+          },
+          {
+            "arguments": [],
+            "callable": "app.audit.context.AuditContextMiddleware"
+          }
+        ],
+        "mounts": [],
+        "registration_order": 491,
+        "route_kind": "api"
+      },
+      "policy": {
+        "absence_reasons": [
+          [
+            "family",
+            "No patient family authority or medical family binding is granted by this operation. Operator query selectors, where present, are described in subject_rule; the enum lacks query source."
+          ],
+          [
+            "capability",
+            "No FAMILY capability applies. Session, inline credential/provider proof, configuration or public admission semantics are described in authentication/subject_rule."
+          ],
+          [
+            "feature",
+            "No registered feature evaluator gates this operation. Demo and verification configuration checks, and operator flag configuration, are described in subject_rule where applicable."
+          ]
+        ],
+        "authentication": [
+          {
+            "arguments": [],
+            "call_chain": [],
+            "callable": "app.deps.get_current_admin",
+            "kind": "dependency",
+            "phase": "handler",
+            "regression_node": "tests/test_admin_issuer.py::test_security_notices_are_self_only"
+          }
+        ],
+        "authority": {
+          "enforcement": [
+            {
+              "arguments": [],
+              "call_chain": [
+                "app.api.admin_auth.admin_passkey_complete",
+                "app.services.admin_account.complete_passkey_add"
+              ],
+              "callable": "app.services.admin_account.complete_passkey_add",
+              "kind": "service-call",
+              "phase": "handler",
+              "regression_node": "tests/test_admin_account.py::test_a_passkey_challenge_is_bound_to_its_session_and_used_once"
+            }
+          ],
+          "reason": "Own live UV-assured operator session only, any role. Closed per-operator budget, then a UV registration for the caller's own single-use passkey_add challenge; context, operator, chain and challenge are rechecked under lock before the passkey, a passkey_added notice and an audit row commit together. Grants no session and revokes none.",
+          "role": "support",
+          "scope": null,
+          "subject_rule": "Own live UV-assured operator session only, any role. Closed per-operator budget, then a UV registration for the caller's own single-use passkey_add challenge; context, operator, chain and challenge are rechecked under lock before the passkey, a passkey_added notice and an audit row commit together. Grants no session and revokes none."
+        },
+        "capability": null,
+        "cost": [
+          "bounded-db",
+          "email"
+        ],
+        "exposure": "operator",
+        "family_source": "none",
+        "feature_actions": [],
+        "key": {
+          "method": "POST",
+          "path": "/admin/auth/passkeys/complete"
+        },
+        "legacy_cost_debt": null,
+        "limiter_ids": [
+          "admin.step_up.user"
+        ],
+        "overlap_reasons": [],
+        "payload_bounds": [],
+        "realm": "operator-session",
+        "session_adapter": null,
+        "terminal_refusal": null
+      }
+    },
+    {
+      "observation": {
+        "cost_evidence": [],
+        "credential_response": false,
+        "dependencies": [
+          {
+            "marker": {
+              "arguments": [],
+              "callable": "app.deps.get_current_admin"
+            },
+            "order": 0,
+            "parent": {
+              "arguments": [],
+              "callable": "app.api.admin_auth.admin_passkey_options"
+            }
+          },
+          {
+            "marker": {
+              "arguments": [],
+              "callable": "app.db.get_session"
+            },
+            "order": 1,
+            "parent": {
+              "arguments": [],
+              "callable": "app.deps.get_current_admin"
+            }
+          },
+          {
+            "marker": {
+              "arguments": [],
+              "callable": "app.db.get_session"
+            },
+            "order": 2,
+            "parent": {
+              "arguments": [],
+              "callable": "app.api.admin_auth.admin_passkey_options"
+            }
+          },
+          {
+            "marker": {
+              "arguments": [],
+              "callable": "app.deps.get_redis"
+            },
+            "order": 3,
+            "parent": {
+              "arguments": [],
+              "callable": "app.api.admin_auth.admin_passkey_options"
+            }
+          }
+        ],
+        "direct_calls": [
+          "app.api.admin_auth._step_up_start",
+          "app.services.admin_account.begin_passkey_add"
+        ],
+        "endpoint": "app.api.admin_auth.admin_passkey_options",
+        "key": {
+          "method": "POST",
+          "path": "/admin/auth/passkeys/options"
+        },
+        "methods": [
+          "POST"
+        ],
+        "middleware": [
+          {
+            "arguments": [],
+            "callable": "app.main.GeneratedDocsDenialMiddleware"
+          },
+          {
+            "arguments": [
+              [
+                "allow_credentials",
+                true
+              ],
+              [
+                "allow_headers",
+                [
+                  "*"
+                ]
+              ],
+              [
+                "allow_methods",
+                [
+                  "*"
+                ]
+              ],
+              [
+                "allow_origins",
+                [
+                  "http://localhost:7401",
+                  "http://127.0.0.1:7401",
+                  "http://localhost:7402",
+                  "http://127.0.0.1:7402"
+                ]
+              ],
+              [
+                "expose_headers",
+                [
+                  "Retry-After"
+                ]
+              ]
+            ],
+            "callable": "starlette.middleware.cors.CORSMiddleware"
+          },
+          {
+            "arguments": [],
+            "callable": "app.services.secops.blocks.NetworkBlockMiddleware"
+          },
+          {
+            "arguments": [],
+            "callable": "app.api.restore_gate.RestoreGateMiddleware"
+          },
+          {
+            "arguments": [],
+            "callable": "app.main.SecurityHeadersMiddleware"
+          },
+          {
+            "arguments": [],
+            "callable": "app.services.client_signal.ClientSignalMiddleware"
+          },
+          {
+            "arguments": [],
+            "callable": "app.api.legacy_capabilities.RetiredLinkMiddleware"
+          },
+          {
+            "arguments": [],
+            "callable": "app.security.grant_context.VaultGrantMiddleware"
+          },
+          {
+            "arguments": [],
+            "callable": "app.main.PublicBodyCapMiddleware"
+          },
+          {
+            "arguments": [],
+            "callable": "app.observability.middleware.MetricsMiddleware"
+          },
+          {
+            "arguments": [],
+            "callable": "app.audit.context.AuditContextMiddleware"
+          }
+        ],
+        "mounts": [],
+        "registration_order": 490,
+        "route_kind": "api"
+      },
+      "policy": {
+        "absence_reasons": [
+          [
+            "family",
+            "No patient family authority or medical family binding is granted by this operation. Operator query selectors, where present, are described in subject_rule; the enum lacks query source."
+          ],
+          [
+            "capability",
+            "No FAMILY capability applies. Session, inline credential/provider proof, configuration or public admission semantics are described in authentication/subject_rule."
+          ],
+          [
+            "feature",
+            "No registered feature evaluator gates this operation. Demo and verification configuration checks, and operator flag configuration, are described in subject_rule where applicable."
+          ]
+        ],
+        "authentication": [
+          {
+            "arguments": [],
+            "call_chain": [],
+            "callable": "app.deps.get_current_admin",
+            "kind": "dependency",
+            "phase": "handler",
+            "regression_node": "tests/test_admin_issuer.py::test_security_notices_are_self_only"
+          }
+        ],
+        "authority": {
+          "enforcement": [
+            {
+              "arguments": [],
+              "call_chain": [
+                "app.api.admin_auth.admin_passkey_options",
+                "app.services.admin_account.begin_passkey_add",
+                "app.services.admin_factors.consume_operator_step_up_locked"
+              ],
+              "callable": "app.services.admin_factors.consume_operator_step_up_locked",
+              "kind": "service-call",
+              "phase": "handler",
+              "regression_node": "tests/test_admin_account.py::test_passkey_options_exclude_existing_keys_and_spend_the_receipt"
+            }
+          ],
+          "reason": "Own live UV-assured operator session only, any role. Closed per-operator budget, then the caller's exact browser context; a fresh own_passkey_add receipt for exactly the caller's account is consumed with one registration challenge bound to session and context, which expires with the receipt and excludes the passkeys already held (at most ten).",
+          "role": "support",
+          "scope": null,
+          "subject_rule": "Own live UV-assured operator session only, any role. Closed per-operator budget, then the caller's exact browser context; a fresh own_passkey_add receipt for exactly the caller's account is consumed with one registration challenge bound to session and context, which expires with the receipt and excludes the passkeys already held (at most ten)."
+        },
+        "capability": null,
+        "cost": [
+          "bounded-db"
+        ],
+        "exposure": "operator",
+        "family_source": "none",
+        "feature_actions": [],
+        "key": {
+          "method": "POST",
+          "path": "/admin/auth/passkeys/options"
+        },
+        "legacy_cost_debt": null,
+        "limiter_ids": [
+          "admin.step_up.user"
+        ],
+        "overlap_reasons": [],
+        "payload_bounds": [],
+        "realm": "operator-session",
+        "session_adapter": null,
+        "terminal_refusal": null
+      }
+    },
+    {
+      "observation": {
+        "cost_evidence": [
+          [
+            "kdf",
+            [
+              "app.api.admin_auth.admin_change_password",
+              "app.services.admin_account.change_password",
+              "app.security.passwords.hash_password_async"
+            ]
+          ],
+          [
+            "kdf",
+            [
+              "app.api.admin_auth.admin_change_password",
+              "app.services.admin_account.change_password",
+              "app.services.admin_factors.prove_operator_password",
+              "app.security.passwords.verify_password_async"
+            ]
+          ]
+        ],
+        "credential_response": false,
+        "dependencies": [
+          {
+            "marker": {
+              "arguments": [],
+              "callable": "app.deps.get_current_admin"
+            },
+            "order": 0,
+            "parent": {
+              "arguments": [],
+              "callable": "app.api.admin_auth.admin_change_password"
+            }
+          },
+          {
+            "marker": {
+              "arguments": [],
+              "callable": "app.db.get_session"
+            },
+            "order": 1,
+            "parent": {
+              "arguments": [],
+              "callable": "app.deps.get_current_admin"
+            }
+          },
+          {
+            "marker": {
+              "arguments": [],
+              "callable": "app.db.get_session"
+            },
+            "order": 2,
+            "parent": {
+              "arguments": [],
+              "callable": "app.api.admin_auth.admin_change_password"
+            }
+          },
+          {
+            "marker": {
+              "arguments": [],
+              "callable": "app.deps.get_redis"
+            },
+            "order": 3,
+            "parent": {
+              "arguments": [],
+              "callable": "app.api.admin_auth.admin_change_password"
+            }
+          }
+        ],
+        "direct_calls": [
+          "app.api.admin_auth._now",
+          "app.api.admin_auth._spawn_security_email",
+          "app.services.admin_account.change_password",
+          "app.services.cost_admission.admit_operator_password_change",
+          "app.services.password_screening.screen_new_password",
+          "app.services.secops.collector.emit"
+        ],
+        "endpoint": "app.api.admin_auth.admin_change_password",
+        "key": {
+          "method": "POST",
+          "path": "/admin/auth/password"
+        },
+        "methods": [
+          "POST"
+        ],
+        "middleware": [
+          {
+            "arguments": [],
+            "callable": "app.main.GeneratedDocsDenialMiddleware"
+          },
+          {
+            "arguments": [
+              [
+                "allow_credentials",
+                true
+              ],
+              [
+                "allow_headers",
+                [
+                  "*"
+                ]
+              ],
+              [
+                "allow_methods",
+                [
+                  "*"
+                ]
+              ],
+              [
+                "allow_origins",
+                [
+                  "http://localhost:7401",
+                  "http://127.0.0.1:7401",
+                  "http://localhost:7402",
+                  "http://127.0.0.1:7402"
+                ]
+              ],
+              [
+                "expose_headers",
+                [
+                  "Retry-After"
+                ]
+              ]
+            ],
+            "callable": "starlette.middleware.cors.CORSMiddleware"
+          },
+          {
+            "arguments": [],
+            "callable": "app.services.secops.blocks.NetworkBlockMiddleware"
+          },
+          {
+            "arguments": [],
+            "callable": "app.api.restore_gate.RestoreGateMiddleware"
+          },
+          {
+            "arguments": [],
+            "callable": "app.main.SecurityHeadersMiddleware"
+          },
+          {
+            "arguments": [],
+            "callable": "app.services.client_signal.ClientSignalMiddleware"
+          },
+          {
+            "arguments": [],
+            "callable": "app.api.legacy_capabilities.RetiredLinkMiddleware"
+          },
+          {
+            "arguments": [],
+            "callable": "app.security.grant_context.VaultGrantMiddleware"
+          },
+          {
+            "arguments": [],
+            "callable": "app.main.PublicBodyCapMiddleware"
+          },
+          {
+            "arguments": [],
+            "callable": "app.observability.middleware.MetricsMiddleware"
+          },
+          {
+            "arguments": [],
+            "callable": "app.audit.context.AuditContextMiddleware"
+          }
+        ],
+        "mounts": [],
+        "registration_order": 488,
+        "route_kind": "api"
+      },
+      "policy": {
+        "absence_reasons": [
+          [
+            "family",
+            "No patient family authority or medical family binding is granted by this operation. Operator query selectors, where present, are described in subject_rule; the enum lacks query source."
+          ],
+          [
+            "capability",
+            "No FAMILY capability applies. Session, inline credential/provider proof, configuration or public admission semantics are described in authentication/subject_rule."
+          ],
+          [
+            "feature",
+            "No registered feature evaluator gates this operation. Demo and verification configuration checks, and operator flag configuration, are described in subject_rule where applicable."
+          ]
+        ],
+        "authentication": [
+          {
+            "arguments": [],
+            "call_chain": [],
+            "callable": "app.deps.get_current_admin",
+            "kind": "dependency",
+            "phase": "handler",
+            "regression_node": "tests/test_admin_issuer.py::test_security_notices_are_self_only"
+          }
+        ],
+        "authority": {
+          "enforcement": [
+            {
+              "arguments": [],
+              "call_chain": [
+                "app.api.admin_auth.admin_change_password",
+                "app.services.admin_account.change_password",
+                "app.services.admin_factors.consume_operator_step_up_locked"
+              ],
+              "callable": "app.services.admin_factors.consume_operator_step_up_locked",
+              "kind": "service-call",
+              "phase": "handler",
+              "regression_node": "tests/test_admin_account.py::test_password_change_without_a_fresh_receipt_never_reaches_the_kdf"
+            }
+          ],
+          "reason": "Own active operator account only, any role. Closed admin.password.user budget (5/300 s), then the password policy, then a fresh own_password receipt for exactly the caller's account is spent in its own commit BEFORE the current-password KDF. Under the operator lock the proven password must still be the stored one; the new hash, one version bump, revocation of every chain, pending proof and capability, a password_change notice and an audit row commit together. A wrong current password is a 400 and keeps the session.",
+          "role": "support",
+          "scope": null,
+          "subject_rule": "Own active operator account only, any role. Closed admin.password.user budget (5/300 s), then the password policy, then a fresh own_password receipt for exactly the caller's account is spent in its own commit BEFORE the current-password KDF. Under the operator lock the proven password must still be the stored one; the new hash, one version bump, revocation of every chain, pending proof and capability, a password_change notice and an audit row commit together. A wrong current password is a 400 and keeps the session."
+        },
+        "capability": null,
+        "cost": [
+          "bounded-db",
+          "kdf",
+          "email"
+        ],
+        "exposure": "operator",
+        "family_source": "none",
+        "feature_actions": [],
+        "key": {
+          "method": "POST",
+          "path": "/admin/auth/password"
+        },
+        "legacy_cost_debt": null,
+        "limiter_ids": [
+          "admin.password.user",
+          "kdf.process"
+        ],
+        "overlap_reasons": [],
+        "payload_bounds": [],
+        "realm": "operator-session",
+        "session_adapter": null,
         "terminal_refusal": null
       }
     },
@@ -88869,7 +89938,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 500,
+        "registration_order": 505,
         "route_kind": "api"
       },
       "policy": {
@@ -89111,7 +90180,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 492,
+        "registration_order": 497,
         "route_kind": "api"
       },
       "policy": {
@@ -89365,7 +90434,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 511,
+        "registration_order": 516,
         "route_kind": "api"
       },
       "policy": {
@@ -89616,7 +90685,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 498,
+        "registration_order": 503,
         "route_kind": "api"
       },
       "policy": {
@@ -89866,7 +90935,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 497,
+        "registration_order": 502,
         "route_kind": "api"
       },
       "policy": {
@@ -90117,7 +91186,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 504,
+        "registration_order": 509,
         "route_kind": "api"
       },
       "policy": {
@@ -90378,7 +91447,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 503,
+        "registration_order": 508,
         "route_kind": "api"
       },
       "policy": {
@@ -90647,7 +91716,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 531,
+        "registration_order": 536,
         "route_kind": "api"
       },
       "policy": {
@@ -90918,7 +91987,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 542,
+        "registration_order": 547,
         "route_kind": "api"
       },
       "policy": {
@@ -91185,7 +92254,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 533,
+        "registration_order": 538,
         "route_kind": "api"
       },
       "policy": {
@@ -91442,7 +92511,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 537,
+        "registration_order": 542,
         "route_kind": "api"
       },
       "policy": {
@@ -91704,7 +92773,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 545,
+        "registration_order": 550,
         "route_kind": "api"
       },
       "policy": {
@@ -91980,7 +93049,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 544,
+        "registration_order": 549,
         "route_kind": "api"
       },
       "policy": {
@@ -92227,7 +93296,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 502,
+        "registration_order": 507,
         "route_kind": "api"
       },
       "policy": {
@@ -92480,7 +93549,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 493,
+        "registration_order": 498,
         "route_kind": "api"
       },
       "policy": {
@@ -93175,7 +94244,7 @@
         "mounts": [
           "/api/v1"
         ],
-        "registration_order": 600,
+        "registration_order": 605,
         "route_kind": "api"
       },
       "policy": {
@@ -93549,7 +94618,7 @@
         "mounts": [
           "/api/v1"
         ],
-        "registration_order": 597,
+        "registration_order": 602,
         "route_kind": "api"
       },
       "policy": {
@@ -93767,7 +94836,7 @@
         "mounts": [
           "/api/v1"
         ],
-        "registration_order": 606,
+        "registration_order": 611,
         "route_kind": "api"
       },
       "policy": {
@@ -94046,7 +95115,7 @@
         "mounts": [
           "/api/v1"
         ],
-        "registration_order": 591,
+        "registration_order": 596,
         "route_kind": "api"
       },
       "policy": {
@@ -94369,7 +95438,7 @@
         "mounts": [
           "/api/v1"
         ],
-        "registration_order": 592,
+        "registration_order": 597,
         "route_kind": "api"
       },
       "policy": {
@@ -94585,7 +95654,7 @@
         "mounts": [
           "/api/v1"
         ],
-        "registration_order": 602,
+        "registration_order": 607,
         "route_kind": "api"
       },
       "policy": {
@@ -94755,7 +95824,7 @@
         "mounts": [
           "/api/v1"
         ],
-        "registration_order": 605,
+        "registration_order": 610,
         "route_kind": "api"
       },
       "policy": {
@@ -94930,7 +95999,7 @@
         "mounts": [
           "/api/v1"
         ],
-        "registration_order": 604,
+        "registration_order": 609,
         "route_kind": "api"
       },
       "policy": {
@@ -95177,7 +96246,7 @@
         "mounts": [
           "/api/v1"
         ],
-        "registration_order": 595,
+        "registration_order": 600,
         "route_kind": "api"
       },
       "policy": {
@@ -109216,7 +110285,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 559,
+        "registration_order": 564,
         "route_kind": "api"
       },
       "policy": {
@@ -109482,7 +110551,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 558,
+        "registration_order": 563,
         "route_kind": "api"
       },
       "policy": {
@@ -109724,7 +110793,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 560,
+        "registration_order": 565,
         "route_kind": "api"
       },
       "policy": {
@@ -109958,7 +111027,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 553,
+        "registration_order": 558,
         "route_kind": "api"
       },
       "policy": {
@@ -110194,7 +111263,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 552,
+        "registration_order": 557,
         "route_kind": "api"
       },
       "policy": {
@@ -110440,7 +111509,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 554,
+        "registration_order": 559,
         "route_kind": "api"
       },
       "policy": {
@@ -110781,7 +111850,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 548,
+        "registration_order": 553,
         "route_kind": "api"
       },
       "policy": {
@@ -111023,7 +112092,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 547,
+        "registration_order": 552,
         "route_kind": "api"
       },
       "policy": {
@@ -111240,7 +112309,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 546,
+        "registration_order": 551,
         "route_kind": "api"
       },
       "policy": {
@@ -111497,7 +112566,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 556,
+        "registration_order": 561,
         "route_kind": "api"
       },
       "policy": {
@@ -111738,7 +112807,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 555,
+        "registration_order": 560,
         "route_kind": "api"
       },
       "policy": {
@@ -111975,7 +113044,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 557,
+        "registration_order": 562,
         "route_kind": "api"
       },
       "policy": {
@@ -112216,7 +113285,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 550,
+        "registration_order": 555,
         "route_kind": "api"
       },
       "policy": {
@@ -112447,7 +113516,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 561,
+        "registration_order": 566,
         "route_kind": "api"
       },
       "policy": {
@@ -112661,7 +113730,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 551,
+        "registration_order": 556,
         "route_kind": "api"
       },
       "policy": {
@@ -112900,7 +113969,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 549,
+        "registration_order": 554,
         "route_kind": "api"
       },
       "policy": {
@@ -135803,7 +136872,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 586,
+        "registration_order": 591,
         "route_kind": "api"
       },
       "policy": {
@@ -147091,7 +148160,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 579,
+        "registration_order": 584,
         "route_kind": "api"
       },
       "policy": {
@@ -159378,7 +160447,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 571,
+        "registration_order": 576,
         "route_kind": "api"
       },
       "policy": {
@@ -159542,7 +160611,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 570,
+        "registration_order": 575,
         "route_kind": "api"
       },
       "policy": {
@@ -162333,7 +163402,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 518,
+        "registration_order": 523,
         "route_kind": "api"
       },
       "policy": {
@@ -162587,7 +163656,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 520,
+        "registration_order": 525,
         "route_kind": "api"
       },
       "policy": {
@@ -162844,7 +163913,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 515,
+        "registration_order": 520,
         "route_kind": "api"
       },
       "policy": {
@@ -166304,7 +167373,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 581,
+        "registration_order": 586,
         "route_kind": "api"
       },
       "policy": {

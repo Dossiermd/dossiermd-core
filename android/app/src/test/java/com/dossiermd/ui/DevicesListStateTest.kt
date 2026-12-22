@@ -150,7 +150,8 @@ class DevicesListStateTest {
         compose.onNodeWithText("Try again", substring = false).performScrollTo().performClick()
 
         compose.awaitText("Pixel phone")
-        compose.onNodeWithText("THIS DEVICE", substring = false).assertExists()
+        // The section label; the row carries the same words as its tag.
+        compose.onNode(hasText("This device", substring = false) and hasClickAction().not()).assertExists()
         compose.onNode(hasText("Pixel phone") and hasText("This device")).assertExists()
         compose.onNodeWithText("Could not load devices", substring = false).assertDoesNotExist()
         assertReads(2)

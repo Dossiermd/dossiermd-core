@@ -1,6 +1,7 @@
 """Restore rejects hostile authority/graphs before recovery and keeps grants disconnected."""
 
 import copy
+import datetime
 from unittest.mock import AsyncMock, Mock
 
 import pytest
@@ -105,23 +106,41 @@ def test_restore_policy_classifies_every_column_and_fk():
         }
 
 
-@pytest.mark.parametrize("backup_case", ["v2"], indirect=True)
-@pytest.mark.parametrize("method", ["absent", None, "explicit", "legacy_unknown"])
-async def test_document_review_provenance_survives_bounded_restore(backup_case, method):
-    import datetime
+# (stamp, method) as written → (stamp kept?, method restored). Absent means the key is missing,
+# as in a backup written before the field existed.
+_REVIEW_STATES = {
+    "as_written": ("keep", "keep", True, "explicit"),
+    "legacy": ("keep", "legacy_unknown", True, "legacy_unknown"),
+    "stamp_method_absent": ("keep", "absent", True, "legacy_unknown"),
+    "stamp_method_null": ("keep", None, True, "legacy_unknown"),
+    "method_without_stamp": (None, "explicit", False, None),
+    "open": (None, None, False, None),
+    "fields_absent": ("absent", "absent", False, None),
+}
+
+
+@pytest.mark.parametrize("state", sorted(_REVIEW_STATES))
+async def test_document_review_state_survives_restore(backup_case, state):
+    """Both formats carry a document's review state; restore reads a stamp without a method
+    as ``legacy_unknown`` (never ``explicit``) and a method without a stamp as no review."""
     import uuid
 
     from app.backup.validation import restore_descriptor
     from app.models.document import Document
+    from tests.backup_cases import REVIEWED_AT
 
+    stamp, method, reviewed, expected = _REVIEW_STATES[state]
     manifest = copy.deepcopy(backup_case.manifest)
-    row = manifest["tables"]["documents"][0]
-    row["extraction_reviewed_at"] = "2026-10-16T10:00:00+00:00"
-    if method == "absent":
-        row.pop("extraction_review_method", None)
-    else:
-        row["extraction_review_method"] = method
-    # The isolated worker and the parent both need the new reviewed field policy.
+    tables = manifest.get("tables", manifest)
+    row = tables["documents"][0]
+    for field, value in (("extraction_reviewed_at", stamp), ("extraction_review_method", method)):
+        if value == "absent":
+            row.pop(field, None)
+        elif value != "keep":
+            row[field] = value
+    if state == "fields_absent":
+        row.pop("extracted_count", None)
+    # The isolated worker and the parent both need the reviewed field policy.
     assert restore_descriptor()["documents"]["fields"]["extraction_review_method"] == {
         "nullable": True,
         "required": False,
@@ -131,11 +150,24 @@ async def test_document_review_provenance_survives_bounded_restore(backup_case, 
     await backup_case.restore(manifest)
     await backup_case.destination.commit()
     restored = await backup_case.destination.get(Document, uuid.UUID(row["id"]))
-    assert restored.extraction_review_method == (None if method == "absent" else method)
-    assert restored.extraction_reviewed_at.replace(tzinfo=datetime.UTC) == (
-        datetime.datetime(2026, 10, 16, 10, tzinfo=datetime.UTC)
-    )
+    assert restored.extraction_review_method == expected
+    assert (
+        restored.extraction_reviewed_at
+        and restored.extraction_reviewed_at.replace(tzinfo=datetime.UTC)
+    ) == (REVIEWED_AT if reviewed else None)
+    assert restored.extracted_count == (0 if state == "fields_absent" else 2)
     assert await backup_case.medical_history_matches()
+
+
+async def test_document_review_method_unknown_is_refused(backup_case):
+    from app.backup.validation import BackupValidationError
+
+    manifest = copy.deepcopy(backup_case.manifest)
+    manifest.get("tables", manifest)["documents"][0]["extraction_review_method"] = "implicit"
+    before = await backup_case.snapshot_destination()
+    with pytest.raises(BackupValidationError):
+        await backup_case.restore(manifest)
+    await backup_case.rollback_and_assert_unchanged(before)
 
 
 @pytest.mark.parametrize(

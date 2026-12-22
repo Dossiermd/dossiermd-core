@@ -4344,8 +4344,65 @@ def _operator_ceremony_bindings(definitions: dict[str, LimiterDefinition]) -> No
         )
         for endpoint in ("admin_step_up_options", "admin_step_up_complete")
     )
+    # The operator's own passkeys share that budget; the own password has a tighter one.
+    account_node = "tests/test_admin_account.py::test_passkey_budget_denies_before_effects"
+    admit_step_up = "app.services.cost_admission.admit_operator_step_up"
+    step_up_refs += tuple(
+        ref(
+            admit_step_up,
+            (f"app.api.admin_auth.{endpoint}", *via, admit_step_up),
+            "handler",
+            account_node,
+        )
+        for endpoint, via in (
+            ("admin_passkeys", ()),
+            ("admin_passkey_options", ("app.api.admin_auth._step_up_start",)),
+            ("admin_passkey_complete", ("app.api.admin_auth._step_up_start",)),
+            ("admin_passkey_remove", ()),
+        )
+    )
     definitions["admin.step_up.user"] = LimiterDefinition(
         "admin.step_up.user", "user", 30, 60, None, 1.0, "closed", None, None, step_up_refs
+    )
+    from app.services.cost_admission import (
+        OPERATOR_PASSWORD_CHANGE_LIMIT,
+        OPERATOR_PASSWORD_CHANGE_WINDOW_SECONDS,
+    )
+
+    password_node = "tests/test_admin_account.py::test_password_change_budget_denies_before_effects"  # noqa: S105 - a test
+    password_chain = (
+        "app.api.admin_auth.admin_change_password",
+        "app.services.cost_admission.admit_operator_password_change",
+    )
+    definitions["admin.password.user"] = LimiterDefinition(
+        "admin.password.user",
+        "user",
+        OPERATOR_PASSWORD_CHANGE_LIMIT,
+        OPERATOR_PASSWORD_CHANGE_WINDOW_SECONDS,
+        None,
+        1.0,
+        "closed",
+        None,
+        None,
+        (ref(password_chain[-1], password_chain, "handler", password_node),),
+    )
+    change = (password_chain[0], "app.services.admin_account.change_password")
+    run_kdf = "app.services.cost_admission.run_kdf"
+    definitions["kdf.process"] = replace(
+        definitions["kdf.process"],
+        enforcement=(
+            *definitions["kdf.process"].enforcement,
+            *(
+                ref(run_kdf, (*change, *steps, run_kdf), "handler", password_node)
+                for steps in (
+                    (
+                        "app.services.admin_factors.prove_operator_password",
+                        "app.security.passwords.verify_password_async",
+                    ),
+                    ("app.security.passwords.hash_password_async",),
+                )
+            ),
+        ),
     )
     privileged_chain = (
         "app.api.admin.reset_admin_factor",

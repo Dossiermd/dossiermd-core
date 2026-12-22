@@ -3779,6 +3779,12 @@ share no table, no token, and no code path.
   bootstrap. Sign-in is password -> UV passkey (`POST /admin/auth/factor/complete`, the only
   issuer, `admin_factors.complete_operator_signin`); admin access is always session-bound
   with `AdminSessionAssurance`.
+- **An operator's own credentials** (`app/services/admin_account.py`, `POST /admin/auth/password`,
+  `/admin/auth/passkeys…`, console page Your account): each change spends its own step-up purpose
+  (`own_password`, `own_passkey_add`, `own_passkey_remove`; any role, own account only), writes an
+  `admin_account_update` audit row and a security notice, and is emailed. A password change and a
+  removal revoke every session; a removal is confirmed with a different passkey and never takes the
+  last one. `PATCH /admin/admins/{id}` refuses a password for the caller's own row.
 - **Instance settings (operator-tunable config)**: `InstanceSetting` (`app/models/
   instance_setting.py`) is a tiny `key→JSON` KV for config that shouldn't
   need an env change + restart, read via `app/services/instance_settings.py` (resilient: missing

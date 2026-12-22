@@ -270,17 +270,20 @@ fun ScreenHeader(
             Row(verticalAlignment = Alignment.Bottom) {
                 Column(Modifier.weight(1f)) {
                     if (eyebrow != null && !compact) {
-                        Text(
-                            if (eyebrowAsLabel) eyebrow.uppercase() else eyebrow,
-                            style = if (eyebrowAsLabel) {
-                                MaterialTheme.typography.labelSmall
-                            } else {
-                                MaterialTheme.typography.bodySmall
-                            },
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
+                        // Drawn in capitals, announced as written: a screen reader may spell capitals out.
+                        Box(if (eyebrowAsLabel) Modifier.announcedAs(eyebrow) else Modifier) {
+                            Text(
+                                if (eyebrowAsLabel) eyebrow.uppercase() else eyebrow,
+                                style = if (eyebrowAsLabel) {
+                                    MaterialTheme.typography.labelSmall
+                                } else {
+                                    MaterialTheme.typography.bodySmall
+                                },
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
                         Spacer(Modifier.height(Space.eyebrowToTitle))
                     }
                     val titleStyle = when (titleVariant) {

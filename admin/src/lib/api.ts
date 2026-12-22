@@ -120,6 +120,8 @@ export const apiRequest = request;
 export interface OperatorChallenge { challenge_id: string; options: unknown }
 export type OperatorPasswordStep = OperatorChallenge | SigninNoSession;
 export const PASSKEY_CANCELLED = "The passkey request was cancelled or timed out. Try again.";
+export const PASSKEY_ALREADY_HERE =
+  "This device or security key already holds a passkey for your account. Use a different one.";
 export type StepUpPurpose =
   | "operator_manage"
   | "operator_factor_reset"
@@ -127,7 +129,10 @@ export type StepUpPurpose =
   | "audit_prune"
   | "destructive"
   | "security_response"
-  | "patient_erase";
+  | "patient_erase"
+  | "own_password"
+  | "own_passkey_add"
+  | "own_passkey_remove";
 /** The server's fixed refusal for a missing, wrong, spent or expired step-up receipt. It is
  * never a session rejection: the session stays and a NEW assertion is required. */
 export const STEP_UP_REQUIRED = "operator_step_up_required";
@@ -163,6 +168,8 @@ async function ceremony(path: string, body: unknown, map: (result: unknown) => u
 }
 
 function passkeyRefused(e: unknown): never {
+  // `excludeCredentials` matched: only a registration can end this way.
+  if (e instanceof DOMException && e.name === "InvalidStateError") throw new OperatorFactorError(PASSKEY_ALREADY_HERE);
   throw e instanceof OperatorFactorError ? e : new OperatorFactorError(PASSKEY_CANCELLED);
 }
 function passkeyCredential(credential: Credential | null): Record<string, unknown> {
@@ -214,6 +221,27 @@ export const api = {
   /** The signed-in operator's own security notices (newest first, at most 20). */
   securityNotices: () =>
     request<Schemas["AdminSecurityNoticeOut"][]>("/admin/auth/security-notices?limit=20"),
+
+  // --- your account: the signed-in operator's own password and passkeys ---
+  /** Signs out every session, this one included. */
+  changePassword: (body: Schemas["AdminPasswordChangeRequest"], receipt: string) =>
+    request<void>("/admin/auth/password", { method: "POST", body, headers: stepUp(receipt) }),
+  passkeys: () => request<Schemas["AdminPasskeyOut"][]>("/admin/auth/passkeys"),
+  /** Spends the receipt for one registration challenge on this console's own context. */
+  passkeyAddOptions: (receipt: string) =>
+    request<unknown>("/admin/auth/passkeys/options", {
+      method: "POST",
+      headers: { ...browserProof(), ...stepUp(receipt) },
+    }).then(challengeOf),
+  passkeyAddComplete: (challenge: OperatorChallenge, credential: Record<string, unknown>, label: string) =>
+    request<Schemas["AdminPasskeyOut"]>("/admin/auth/passkeys/complete", {
+      method: "POST",
+      body: { challenge_id: challenge.challenge_id, credential, label },
+      headers: browserProof(),
+    }),
+  /** Confirmed with a different passkey. Signs out every session, this one included. */
+  removePasskey: (id: string, receipt: string) =>
+    request<void>(`/admin/auth/passkeys/${id}`, { method: "DELETE", headers: stepUp(receipt) }),
 
   // --- dashboard ---
   stats: () => request<AdminStats>("/admin/stats"),

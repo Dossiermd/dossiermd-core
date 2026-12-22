@@ -365,6 +365,16 @@ describe("the regimen's two doors", () => {
     expect(screen.getByText("Headache after the run.")).toBeTruthy();
   });
 
+  it("shows the dose recorded with an intake, and the usual dose otherwise", () => {
+    const [first, ...rest] = FIXTURES.supplement_intakes;
+    deliverRegimen(FIXTURES.supplements, [{ ...first, dose: "2.5 mg" }, ...rest]);
+    meds();
+    const taken = screen.getByRole("region", { name: "Taken" });
+    expect(within(taken).getByRole("columnheader", { name: "Dose" })).toBeTruthy();
+    expect(within(taken).getByText("2.5 mg")).toBeTruthy();
+    expect(within(taken).getAllByText("Usual dose").length).toBeGreaterThan(0);
+  });
+
   it("keeps the one-off dose log off the supplements door", () => {
     deliverFixtureArchive();
     supps();

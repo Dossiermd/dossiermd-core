@@ -3,8 +3,8 @@
 ``supplement_intakes.reminder_event_id`` and ``reminder_on`` name the reminder and the date a
 "taken" answered, so repeating that answer cannot log a second dose.
 
-Revision ID: 0007_intake_reminder_occurrence
-Revises: 0006_mcp_token_chains
+Revision ID: 0008_intake_reminder_occurrence
+Revises: 0007_operator_passkeys
 Create Date: 2026-12-22
 """
 
@@ -12,8 +12,8 @@ from __future__ import annotations
 
 from alembic import op
 
-revision = "0007_intake_reminder_occurrence"
-down_revision = "0006_mcp_token_chains"
+revision = "0008_intake_reminder_occurrence"
+down_revision = "0007_operator_passkeys"
 branch_labels = None
 depends_on = None
 

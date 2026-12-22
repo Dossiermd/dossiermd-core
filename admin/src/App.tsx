@@ -2,6 +2,7 @@ import { Navigate, Route, Routes } from "react-router-dom";
 import { AdminShell, ROLE_RANK } from "@/components/AdminShell";
 import { OperatorStepUpProvider } from "@/components/OperatorStepUp";
 import { Spinner } from "@/components/ui";
+import { AccountPage } from "@/pages/AccountPage";
 import { AdminsPage } from "@/pages/AdminsPage";
 import { AuditPage } from "@/pages/AuditPage";
 import { DashboardPage } from "@/pages/DashboardPage";
@@ -56,6 +57,7 @@ export function App() {
           path="/admins"
           element={isSuper ? <AdminsPage /> : <Navigate to="/" replace />}
         />
+        <Route path="/account" element={<AccountPage />} />
         {/* The hosted pages: none in a build without an extension, so their paths reach "*". */}
         {eeAdmin.routes.map(({ path, Page, minRole }) => (
           <Route
