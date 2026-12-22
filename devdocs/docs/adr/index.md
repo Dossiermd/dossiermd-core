@@ -118,13 +118,14 @@ or address.
 | 0010 | [Each family has a recovery phrase that can restore its backups](/adr/0010-recovery-phrase-for-backups) | 2026-06-29 |
 | 0018 | [OCR, speech and language models run inside the deployment by default](/adr/0018-ai-runs-inside-the-deployment) | 2026-06-29 |
 | 0025 | [Envelope v2 with per-record subkeys, and RAG vectors are encrypted too](/adr/0025-envelope-v2-and-encrypted-vectors) | 2026-07-07 |
-| 0032 | [The master key can live in a separate key service](/adr/0032-kms-sidecar) | 2026-07-29 |
+| 0032 | [The master key can live in a separate key service](/adr/0032-kms-sidecar) (the Vault option is gone since [ADR-0075](/adr/0075-remove-the-vault-key-backend)) | 2026-07-29 |
 | 0035 | [Apps self-host their assets; map tiles are the one third-party request](/adr/0035-no-third-party-requests-from-apps) | 2026-08-25 |
 | 0054 | [Family reads take the shared mode of the family crypto lock](/adr/0054-shared-crypto-read-locks) | 2026-11-13 |
 | 0059 | [A custody mode with no standing family key on the server](/adr/0059-tno-zero-standing-key) | 2026-11-30 |
 | 0060 | [What the no-standing-key custody still leaves readable, and connector dedup without value tags](/adr/0060-tno-metadata-and-connector-limits) | 2026-12-04 |
 | 0061 | [Outward shares are sealed on a member's device](/adr/0061-device-sealed-outward-sharing) | 2026-12-05 |
 | 0067 | [An encrypted field's associated data names its column](/adr/0067-column-bound-field-context) | 2026-12-14 |
+| 0075 | [Remove the HashiCorp Vault key backend](/adr/0075-remove-the-vault-key-backend) | 2026-12-22 |
 
 ### Accounts and access
 
@@ -223,7 +224,7 @@ or address.
 | 0029 | [A public /api/v1 with personal access tokens](/adr/0029-public-api-with-personal-access-tokens) | 2026-07-14 |
 | 0030 | [Release images are built once, signed by digest, and deployed by digest](/adr/0030-signed-digest-pinned-releases) | 2026-07-17 |
 | 0031 | [Phones keep an encrypted offline vault and a replay queue](/adr/0031-encrypted-offline-vault-on-phones) | 2026-07-18 |
-| 0032 | [The master key can live in a separate key service](/adr/0032-kms-sidecar) | 2026-07-29 |
+| 0032 | [The master key can live in a separate key service](/adr/0032-kms-sidecar) (the Vault option is gone since [ADR-0075](/adr/0075-remove-the-vault-key-backend)) | 2026-07-29 |
 | 0033 | [Every archive embeds an offline viewer, and its build is committed](/adr/0033-offline-viewer-in-every-archive) | 2026-08-17 |
 | 0034 | [Unready and higher-risk features ship switched off, and off is real on every install](/adr/0034-new-features-ship-switched-off) | 2026-08-24 |
 | 0035 | [Apps self-host their assets; map tiles are the one third-party request](/adr/0035-no-third-party-requests-from-apps) | 2026-08-25 |
@@ -265,3 +266,4 @@ or address.
 | 0071 | [A three-container quick start beside the full setup](/adr/0071-three-container-quick-start) | 2026-12-21 |
 | 0072 | [A Compose install checks a backup in a locked-down runner on the same server](/adr/0072-compose-restore-runner) | 2026-12-21 |
 | 0073 | [The operator console has its own port, closed to the network by default](/adr/0073-operator-console-off-the-public-ports) | 2026-12-22 |
+| 0075 | [Remove the HashiCorp Vault key backend](/adr/0075-remove-the-vault-key-backend) | 2026-12-22 |

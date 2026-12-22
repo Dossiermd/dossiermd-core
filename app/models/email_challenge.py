@@ -4,7 +4,8 @@ invitation-bound proof.
 
 Codes are stored as an HMAC keyed off the JWT secret and link tokens as SHA-256, never raw.
 At most one unconsumed row exists per (signup, email) and per (user, change|verify).
-app/services/email_verification.py enforces that by deleting the superseded row. Account-level
+app/services/email_verification.py enforces that by re-arming the live row for the same inbox
+and deleting any other superseded row. Account-level
 pre-account state: excluded from family backups (BACKUP_EXCLUDED_TABLES). Invitation purposes
 instead expire/clear superseded rows per invitation ID; their versioned JSON binds the offer
 and a keyed credential commitment, or the existing login's current identity.
@@ -33,6 +34,15 @@ class EmailChallenge(UUIDPrimaryKey, Timestamps, Base):
     )
     code_hmac: Mapped[str] = mapped_column(String(64))
     link_hash: Mapped[str] = mapped_column(String(64), unique=True)
+    # The code and link this row held before its last re-arm: they work until the relay accepts
+    # the mail carrying the new ones, and never past their own original expiry.
+    previous_code_hmac: Mapped[str | None] = mapped_column(String(64), default=None)
+    previous_link_hash: Mapped[str | None] = mapped_column(
+        String(64), unique=True, index=True, default=None
+    )
+    previous_expires_at: Mapped[datetime.datetime | None] = mapped_column(
+        DateTime(timezone=True), default=None
+    )
     attempts: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
     expires_at: Mapped[datetime.datetime] = mapped_column(DateTime(timezone=True))
     consumed_at: Mapped[datetime.datetime | None] = mapped_column(

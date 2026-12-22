@@ -345,6 +345,14 @@ class Invitation(UUIDPrimaryKey, Timestamps, Base):
     moveout_retention: Mapped[str | None] = mapped_column(String(20), default=None)
     moveout_connect: Mapped[bool] = mapped_column(Boolean, default=True, server_default="true")
     token: Mapped[str] = mapped_column(String(64), unique=True, index=True)
+    # The link a resend replaced: it works until the relay accepts the new link's mail, and
+    # never past its own original expiry. Every use still needs a pending ``status``.
+    previous_token: Mapped[str | None] = mapped_column(
+        String(64), unique=True, index=True, default=None
+    )
+    previous_expires_at: Mapped[datetime.datetime | None] = mapped_column(
+        DateTime(timezone=True), default=None
+    )
     status: Mapped[InvitationStatus] = mapped_column(
         Enum(InvitationStatus), default=InvitationStatus.pending
     )

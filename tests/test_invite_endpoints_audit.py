@@ -19,8 +19,10 @@ import logging
 import smtplib
 
 import pytest
+from fastapi import HTTPException
 
 from app.schemas import InvitationOut
+from app.services import email_budgets
 from app.services.email import ConsoleEmailSender, EmailSender
 from tests.capability_client import invite_preview
 from tests.test_graduation import _add_member, _auth, _ctx, _graduation_invite
@@ -180,10 +182,14 @@ async def test_resend_reports_email_delivery_and_returns_the_fresh_link(client, 
     fresh = body["token"]
     assert fresh and fresh != original
     assert (await _lookup(client, fresh))["valid"] is True
-    # The superseded link no longer opens: the uniform capability refusal.
     stale = await invite_preview(client, original)
-    assert stale.status_code == 404
-    assert stale.json() == {"detail": {"code": "capability_unavailable"}}
+    if expected == "failed":
+        # Nothing reached the invitee, so the link they already have still opens.
+        assert stale.status_code == 200, stale.text
+    else:
+        # The superseded link no longer opens: the uniform capability refusal.
+        assert stale.status_code == 404
+        assert stale.json() == {"detail": {"code": "capability_unavailable"}}
     if isinstance(sender, _CaptureSender):
         assert f"/accept-invite#token={fresh}" in sender.sent[0]["text"]
 
@@ -237,3 +243,97 @@ async def test_graduation_lookup_discloses_keep_connected(client):
     assert (await _lookup(client, join.json()["token"]))["keep_connected"] is False
     # The public lookup never carries the admin-only delivery claim.
     assert "email_delivery" not in looked
+
+
+async def _resend(client, owner, unit, invitation_id: str) -> dict:
+    resp = await client.post(
+        f"/units/{unit}/invitations/{invitation_id}/resend", headers=_auth(owner)
+    )
+    assert resp.status_code == 200, resp.text
+    return resp.json()
+
+
+@pytest.mark.asyncio
+async def test_invitation_resend_over_the_mail_budget_keeps_the_mailed_link(client, monkeypatch):
+    """An exhausted recipient budget sends nothing, says so, and leaves the mailed link alone."""
+    from app.services.email_budgets import MailIntent, reserve_email
+
+    owner, unit = await _ctx(client, "budget-owner@example.com")
+    invitee = "budget-invitee@example.com"
+    sender = _CaptureSender()
+    _install(monkeypatch, sender)
+    first = (await _invite(client, owner, unit, invitee)).json()
+    with pytest.raises(HTTPException):  # spend what is left of the recipient's pool
+        for i in range(20):
+            await reserve_email(MailIntent("invitation", invitee, f"spent-{i}", None, unit))
+
+    body = await _resend(client, owner, unit, first["id"])
+
+    assert body["email_delivery"] == "failed"
+    assert len(sender.sent) == 1
+    assert (await _lookup(client, first["token"]))["valid"] is True
+
+
+@pytest.mark.asyncio
+async def test_invitation_resend_keeps_at_most_two_links_until_one_is_sent(client, monkeypatch):
+    owner, unit = await _ctx(client, "two-links-owner@example.com")
+    _install(monkeypatch, _CaptureSender())
+    first = (await _invite(client, owner, unit, "two-links@example.com")).json()
+    _install(monkeypatch, _RaisingSender())
+    second = await _resend(client, owner, unit, first["id"])
+    third = await _resend(client, owner, unit, first["id"])
+    # The delivered link wins over the one nobody was sent.
+    assert (await invite_preview(client, first["token"])).status_code == 200
+    assert (await invite_preview(client, second["token"])).status_code == 404
+    assert (await invite_preview(client, third["token"])).status_code == 200
+
+    email_budgets._console_store.values.clear()  # the three mails above spent the hour's budget
+    _install(monkeypatch, _CaptureSender())
+    fourth = await _resend(client, owner, unit, first["id"])
+    assert fourth["email_delivery"] == "sent"
+    for dead in (first, second, third):
+        assert (await invite_preview(client, dead["token"])).status_code == 404
+    assert (await invite_preview(client, fourth["token"])).status_code == 200
+
+
+@pytest.mark.asyncio
+async def test_invitation_resend_never_extends_the_old_link(client, monkeypatch):
+    import datetime as dt
+    import uuid
+
+    import app.db as db
+    from app.models.family import Invitation
+
+    owner, unit = await _ctx(client, "old-expiry-owner@example.com")
+    _install(monkeypatch, _CaptureSender())
+    first = (await _invite(client, owner, unit, "old-expiry@example.com")).json()
+    _install(monkeypatch, _RaisingSender())
+    second = await _resend(client, owner, unit, first["id"])
+    async with db.SessionLocal() as session:
+        row = await session.get(Invitation, uuid.UUID(first["id"]))
+        kept_until = row.previous_expires_at.replace(tzinfo=dt.UTC)
+        assert kept_until == dt.datetime.fromisoformat(first["expires_at"])
+        row.previous_expires_at = dt.datetime.now(dt.UTC) - dt.timedelta(seconds=1)
+        await session.commit()
+    assert (await invite_preview(client, first["token"])).status_code == 404
+    assert (await invite_preview(client, second["token"])).status_code == 200
+
+
+@pytest.mark.asyncio
+async def test_invitation_resend_slow_mail_settles_only_its_own_link(client, monkeypatch):
+    """A mail that lands late never retires the link a newer resend is keeping."""
+    import uuid
+
+    from app.services.invitations import retire_previous_link
+    from app.services.share_link import hash_token
+
+    owner, unit = await _ctx(client, "late-owner@example.com")
+    _install(monkeypatch, _CaptureSender())
+    first = (await _invite(client, owner, unit, "late@example.com")).json()
+    _install(monkeypatch, _RaisingSender())
+    second = await _resend(client, owner, unit, first["id"])
+    third = await _resend(client, owner, unit, first["id"])
+    await retire_previous_link(uuid.UUID(first["id"]), hash_token(second["token"]))
+    assert (await invite_preview(client, first["token"])).status_code == 200
+    await retire_previous_link(uuid.UUID(first["id"]), hash_token(third["token"]))
+    assert (await invite_preview(client, first["token"])).status_code == 404

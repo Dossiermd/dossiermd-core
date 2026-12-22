@@ -2391,10 +2391,12 @@ async def opaque_invitation_start(
     blinded = _decode_b64_exact(req.blinded_element, 33, "blinded_element")
     offer = await auth_api.invitation_offer_input(redis, handle=x_capability_handle)
     invitation: Invitation | None = None
+    offer_hash: str | None = None
     display_name = req.display_name
     try:
         if offer is None:
             raise HTTPException(404, "invitation not found or already used")
+        offer_hash = offer.token_hash
         invitation = await get_valid_invitation_by_hash(
             session, offer.token_hash, invitation_id=offer.invitation_id, lock=False
         )
@@ -2429,6 +2431,7 @@ async def opaque_invitation_start(
                 "submitted_at": datetime.now(UTC).isoformat(),
             },
             admission_deadline=budget.deadline(),
+            offer_hash=offer_hash,
         )
     except HTTPException as exc:
         if exc.status_code not in (429, 503):

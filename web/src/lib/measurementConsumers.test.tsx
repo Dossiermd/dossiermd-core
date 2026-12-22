@@ -29,7 +29,7 @@ it("home_signals_and_daily_totals_ignore_excluded_values", async () => {
   const summary={metric_type:rows[0].metric_type,custom_metric:null,unit:rows[0].unit,member_id:"p",n:2,analytics_count:2,analytics_tier:"sparse",
     complete:true,policy_version:1,canonical_version:1,excluded_unconvertible:1,latest_observation_excluded:true,
     latest:{id:"mg",measured_at:"2026-10-16T09:00:00Z",value:5,value2:null},end:"2026-10-16T09:00:00Z",resolved_range:null,percentages:null} as unknown as SeriesSummary;
-  const signals=measurementSignals({members:[{id:"p",display_name:"Pat"} as Member],measurements:rows,measurementSummaries:[summary]},()=>"Pat");
+  const signals=measurementSignals({members:[{id:"p",display_name:"Pat"} as Member],measurementSummaries:[summary]},()=>"Pat");
   expect(signals.some(s=>s.headline.includes("latest unavailable"))).toBe(true);
   expect(signals.some(s=>s.severity==="good")).toBe(false);
 });

@@ -99,7 +99,7 @@ version prefix comes first, so the format can change without re-encrypting old d
 
 - [`app/security/envelope.py`](gh:app/security/envelope.py#L111-L169): `encrypt`, `decrypt`
   and `_aad`
-- [`app/security/kms.py`](gh:app/security/kms.py#L130): `LocalKMS` key wrapping with AAD
+- [`app/security/kms.py`](gh:app/security/kms.py#L129): `LocalKMS` key wrapping with AAD
 - [`app/security/recovery.py`](gh:app/security/recovery.py#L93): the recovery-wrap AAD
 - [`app/models/record.py`](gh:app/models/record.py): `aad_context()` for medical records
 - [`app/models/embedding.py`](gh:app/models/embedding.py): `vector_context` for embeddings
