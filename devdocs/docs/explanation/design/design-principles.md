@@ -53,8 +53,7 @@ family, and a solo account is a family of one. See
 
 We do not make a user invent a master key to get started. The local key backend is the default
 (`DM_KMS_BACKEND=local`), and `python -m app.cli gen-key` prints a key for the operator. The
-advanced paths, a separate [KMS sidecar](../architecture/sidecars.md) or HashiCorp Vault
-Transit (`service` and `vault`), sit behind the same key interface in
+advanced path, a separate [KMS sidecar](../architecture/sidecars.md) (`service`), sits behind the same key interface in
 [`app/security/kms.py`](gh:app/security/kms.py). The data path does not change with the
 backend. The shipped `.env.example` and Compose file also set `DM_TNO_MODE=enforce`, so on a
 default install a new family's keys are made and held by its members' apps, with nothing for the

@@ -646,20 +646,17 @@ async def tripwire_row(session, *, age=30, block=FULL_KEY_POSTURE):
     )
 
 
-@pytest.mark.parametrize(
-    ("backend", "status"), [("service", "ok"), ("vault", "ok"), ("local", "warn")]
-)
+@pytest.mark.parametrize(("backend", "status"), [("service", "ok"), ("local", "warn")])
 async def test_key_custody(db_session, settings, monkeypatch, backend, status):
     monkeypatch.setattr(settings, "kms_backend", backend)
 
     assert (await run(db_session))["key_custody"].status == status
 
 
-@pytest.mark.parametrize("backend", ["local", "vault"])
 async def test_key_tripwires_are_unknown_off_the_key_service(
-    db_session, settings, monkeypatch, webhook, backend
+    db_session, settings, monkeypatch, webhook
 ):
-    monkeypatch.setattr(settings, "kms_backend", backend)
+    monkeypatch.setattr(settings, "kms_backend", "local")
     await tripwire_row(db_session)
 
     assert (await run(db_session))["key_tripwires"].status == "unknown"
