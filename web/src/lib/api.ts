@@ -1847,7 +1847,7 @@ export const api = {
       body: { email },
       auth: false,
     }),
-  changeEmail: (new_email: string, current_password: string, proof?: Pick<Schemas["ChangeEmailRequest"], "preauth_nonce" | "attempt_grant" | "totp_code" | "passkey_handle" | "passkey_assertion">) =>
+  changeEmail: (new_email: string, current_password: string, proof?: Pick<Schemas["ChangeEmailRequest"], "preauth_nonce" | "attempt_grant" | "totp_code" | "passkey_handle" | "passkey_assertion" | "opaque_ceremony_id" | "opaque_ke3" | "opaque_rebind">) =>
     // 202 + body when this server verifies new addresses; 204 (undefined) when it doesn't.
     request<Schemas["ChangeEmailStartOut"] | undefined>("/auth/change-email", {
       method: "POST",

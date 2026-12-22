@@ -196,9 +196,9 @@ internal fun RecoveryPhraseResultDialog(
                 SectionLabel("Recovery phrase")
                 Text(title, style = MaterialTheme.typography.displaySmall)
                 Text(
-                    intro ?: "These ${words.size} words are your last-resort key. If you forget your " +
-                        "password we can email you a reset — but if you ever lose access to both your " +
-                        "password and your email, this phrase is what gets your record back.",
+                    intro ?: "Write these ${words.size} words down in order. If you forget your password and " +
+                        "have no other signed-in device, you need this phrase to reset it and keep your records. It also restores your data " +
+                        "from a backup or onto a new server.",
                     style = MaterialTheme.typography.bodyLarge,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )

@@ -21,7 +21,7 @@ import { Spinner } from "@/components/ui/feedback";
 import { api, ApiError, sessionEpoch } from "@/lib/api";
 import * as pendingUploads from "@/lib/pendingUploads";
 import { DOCUMENT_TYPES, oversizeMessage } from "@/lib/documents";
-import { isDefiniteRefusal, uploadRefusalCode, useFormWrite } from "@/lib/useFormWrite";
+import { isDefiniteUploadRefusal, uploadRefusalCode, useFormWrite } from "@/lib/useFormWrite";
 import { useAuth } from "@/providers/AuthProvider";
 import type { DocumentMeta, DocumentType, Member } from "@/lib/types";
 import { useUploadCapBytes } from "@/lib/useUploadCap";
@@ -124,12 +124,13 @@ export function UploadDocumentDialog({
         throw err;
       }
     },
-    // Nothing was stored for an unreadable, oversized or wrongly typed file, or a wrong password
-    // (a ZIP's is a 400): the form reopens for a correction under the same key.
-    correctable: isDefiniteRefusal,
+    // Nothing was stored for an unreadable, oversized or wrongly typed file, a wrong password
+    // (a ZIP's is a 400) or document processing being unavailable: the form reopens under the
+    // same key.
+    correctable: isDefiniteUploadRefusal,
     // Malware / scanner-unavailable are already remapped to a friendly message in api.ts.
     failureMessage: (err) => {
-      if (!(err instanceof ApiError) || err.status >= 500) return null;
+      if (!(err instanceof ApiError) || (err.status >= 500 && !isDefiniteUploadRefusal(err))) return null;
       const code = uploadRefusalCode(err);
       if (code === "password_required") return "This file is password-protected. Enter its password.";
       if (code === "password_incorrect" || code === "zip_password_invalid") return "Incorrect password.";

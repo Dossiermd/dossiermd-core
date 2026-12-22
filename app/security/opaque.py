@@ -35,7 +35,9 @@ import base64
 import hashlib
 import hmac
 import os
+import re
 import secrets
+import string
 import struct
 import unicodedata
 from dataclasses import dataclass, field
@@ -801,9 +803,25 @@ def opaque_server_finish_login(state: OpaqueServerAuthState, ke3: bytes) -> byte
 
 
 # --- Recovery Key Wrap 0x04 (Argon2id + AES-256-GCM) ------------------------
+# One rule for a typed or pasted recovery phrase on every platform (server, CLI, web,
+# Android, iOS; vectors in `recovery_phrase_normalization` of
+# tests/fixtures/tno_crypto_vectors_v1.json): NFKC, then split on this explicit separator
+# set and drop empty words, then lowercase ASCII A-Z only, words joined by one space.
+# The separators are Unicode White_Space plus the zero-width space and the byte-order mark
+# that pastes from files and web pages carry. The set is spelled out because each
+# language's own "whitespace" differs (Python's str.split takes U+001C-U+001F, JavaScript's
+# \s takes U+FEFF). The word lists are ASCII, so lowercasing only A-Z changes nothing for a
+# real phrase and keeps the rule byte-identical where Unicode case tables disagree.
+_RECOVERY_PHRASE_SEPARATORS = re.compile(
+    "[\t\n\v\f\r \u0085\u00a0\u1680\u2000-\u200b\u2028\u2029\u202f\u205f\u3000\ufeff]+"
+)
+_ASCII_LOWER = str.maketrans(string.ascii_uppercase, string.ascii_lowercase)
+
+
 def normalize_recovery_key(phrase: str) -> str:
-    """NFKC-normalize, strip, lowercase, and collapse whitespace in a Recovery Key."""
-    return " ".join(unicodedata.normalize("NFKC", phrase).strip().lower().split())
+    """The canonical form of a recovery phrase (the rule above)."""
+    words = _RECOVERY_PHRASE_SEPARATORS.split(unicodedata.normalize("NFKC", phrase))
+    return " ".join(word for word in words if word).translate(_ASCII_LOWER)
 
 
 def wrap_recovery_v4(

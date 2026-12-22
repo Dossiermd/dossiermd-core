@@ -140,8 +140,8 @@ Four sets of pages cannot drift from the code without a test failing:
 - The commands, paths and settings in the tutorials are checked against the repository by
   [`tests/test_devdocs_tutorials.py`](gh:tests/test_devdocs_tutorials.py). The check is static:
   it does not run the commands.
-- [Generate your configuration files](../self-hosting/generate-configuration.mdx) is checked
-  against the settings, the Compose file and the install guide by
+- The [quick-start builder](../self-hosting/generate-configuration.mdx) is checked against the
+  settings, the Compose file, the release workflow and the self-hosting guides by
   [`tests/test_devdocs_generator.py`](gh:tests/test_devdocs_generator.py).
 
 A new setting, command flag or tutorial step changes its page in the same pull request. The

@@ -1462,6 +1462,19 @@ Known residual: during a hold an attacker-added passkey still works for an owner
 their own. `/auth/recover-account` deletes a hold and stays immediate, with no cooling-off,
 because the recovery phrase is not an inbox proof.
 
+An OPAQUE account (the password is never sent) recovers with only its phrase through
+`/auth/opaque/reset/start|finish` with `recovery_phrase` as the one authority. The same holder rule
+applies: the phrase must open a family wrap the login is still the undisclosed
+`recovery_holder_user_id` of, checked by unwrapping it on the server at start and rechecked (owner,
+holder, undisclosed, same wrap) under the locks at finish. The phrase is never stored, but it does
+reach the server, once (the finish never carries it), and for that moment the server can open
+that family's key bundle. Every check runs at least three unwraps, so an unknown address and an
+owner of up to three families take the same time. The reset applies at
+once, cancels a pending hold, ends every session and mails the owner. An OPAQUE email change
+sends a new OPAQUE record built for the new address with the re-authentication proof
+(`opaque_rebind`); the record and the rewrapped user keys apply only when the email does, and a
+credential change before the code is confirmed voids it.
+
 **Audit evidence.** `AuditLog` carries `ip`, `client`, `subject_key` and `sink_pending`. The pure
 ASGI `AuditContextMiddleware` (`app/audit/context.py`) observes each request once and
 `record_audit` reads the result, so every row written during a request gets both. `ip` is set only

@@ -50,7 +50,7 @@ import {
   useReportDirty,
 } from "@/components/onboarding/contexts";
 import { DOCUMENT_TYPES, oversizeMessage } from "@/lib/documents";
-import { isDefiniteRefusal, uploadRefusalCode, useFormWrite } from "@/lib/useFormWrite";
+import { isDefiniteUploadRefusal, uploadRefusalCode, useFormWrite } from "@/lib/useFormWrite";
 import { CONDITION_EXISTS_MESSAGE, conditionExistsRecordId } from "@/lib/conditionIdentity";
 import { FormWriteError } from "@/components/FormWriteError";
 import { RecordForm } from "@/components/RecordForm";
@@ -853,7 +853,7 @@ export function DocumentForm({ familyId, self, onDone }: FormProps) {
       result: await api.uploadDocument(snapshot.owner.familyId, snapshot.body, { idempotencyKey: snapshot.key }),
     }),
     failureMessage: (err) => {
-      if (!(err instanceof ApiError) || err.status >= 500) return null;
+      if (!(err instanceof ApiError) || (err.status >= 500 && !isDefiniteUploadRefusal(err))) return null;
       // No password field in this step. TWIN: Android / iOS OnboardDocumentForm copy.
       const code = uploadRefusalCode(err);
       if (code === "password_required" || code === "password_incorrect" || code === "zip_password_invalid") {
@@ -862,7 +862,7 @@ export function DocumentForm({ familyId, self, onDone }: FormProps) {
       return err.message;
     },
     // A refused file stored nothing: choose another under the same key.
-    correctable: isDefiniteRefusal,
+    correctable: isDefiniteUploadRefusal,
     onAcknowledged: (ack, snapshot) => {
       qc.invalidateQueries({ queryKey: ["documents", snapshot.owner.familyId] });
       const first = ack.outcome === "confirmed" ? ack.result?.[0] : undefined;

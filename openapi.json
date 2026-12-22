@@ -4846,6 +4846,16 @@
             ],
             "title": "Opaque Ke3"
           },
+          "opaque_rebind": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/OpaqueRebindRequest"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "passkey_assertion": {
             "anyOf": [
               {
@@ -28206,6 +28216,18 @@
       "OpaqueProofStartIn": {
         "additionalProperties": false,
         "properties": {
+          "blinded_element": {
+            "anyOf": [
+              {
+                "maxLength": 128,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Blinded Element"
+          },
           "ke1": {
             "maxLength": 200,
             "title": "Ke1",
@@ -28224,9 +28246,42 @@
             "title": "Ceremony Id",
             "type": "string"
           },
+          "cred_version": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cred Version"
+          },
+          "evaluated_element": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Evaluated Element"
+          },
           "ke2": {
             "title": "Ke2",
             "type": "string"
+          },
+          "server_public_key": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Server Public Key"
           }
         },
         "required": [
@@ -28234,6 +28289,46 @@
           "ke2"
         ],
         "title": "OpaqueProofStartOut",
+        "type": "object"
+      },
+      "OpaqueRebindRequest": {
+        "additionalProperties": false,
+        "description": "The login record rebuilt on the device under the NEW address, for an account whose\npassword is never sent: the address is part of what the record proves, so it changes\nwith it. Built from the current password and the next-version OPRF evaluation that\n``POST /auth/opaque/reauth/start`` returns when it is sent a ``blinded_element``. The key\npair stays; its private keys (and the journal key) are wrapped again under the new\npassword-derived key, as in a password change.",
+        "properties": {
+          "cred_version": {
+            "minimum": 2.0,
+            "title": "Cred Version",
+            "type": "integer"
+          },
+          "opaque_record": {
+            "maxLength": 300,
+            "title": "Opaque Record",
+            "type": "string"
+          },
+          "wrapped_user_keys": {
+            "maxLength": 200,
+            "title": "Wrapped User Keys",
+            "type": "string"
+          },
+          "wrapped_vk_journal": {
+            "anyOf": [
+              {
+                "maxLength": 200,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Wrapped Vk Journal"
+          }
+        },
+        "required": [
+          "cred_version",
+          "opaque_record",
+          "wrapped_user_keys"
+        ],
+        "title": "OpaqueRebindRequest",
         "type": "object"
       },
       "OpaqueRegisterFinishIn": {
@@ -28608,7 +28703,7 @@
         "type": "object"
       },
       "OpaqueResetOut": {
-        "description": "``held``: nothing has changed yet; the new credential applies at ``release_at`` unless\nthe owner cancels. Not held (a released recovery escrow): it applies now.",
+        "description": "``held``: nothing has changed yet; the new credential applies at ``release_at`` unless\nthe owner cancels. Not held (a released recovery escrow, or the recovery phrase): it\napplies now.",
         "properties": {
           "held": {
             "title": "Held",
@@ -28635,7 +28730,7 @@
       },
       "OpaqueResetStartIn": {
         "additionalProperties": false,
-        "description": "Exactly one authority: the mailed reset link's token, or the one-time grant a released\n72-hour recovery escrow returned.",
+        "description": "Exactly one authority: the mailed reset link's token, the one-time grant a released\n72-hour recovery escrow returned, or the recovery phrase of a family this login owns and\nholds the phrase for (no inbox needed).",
         "properties": {
           "blinded_element": {
             "maxLength": 128,
@@ -28659,6 +28754,19 @@
               }
             ],
             "title": "Recovery Grant"
+          },
+          "recovery_phrase": {
+            "anyOf": [
+              {
+                "maxLength": 512,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Recovery Phrase"
           },
           "reset_token": {
             "anyOf": [
@@ -60247,7 +60355,7 @@
     },
     "/auth/opaque/reauth/start": {
       "post": {
-        "description": "Open a proof of the current password for ONE sensitive request (leave, erase, close\naccount, API key, claim permission, step-up, cancelling a held reset, ...). That request\nthen carries ``opaque_ceremony_id`` + ``opaque_ke3`` where it carried the password.",
+        "description": "Open a proof of the current password for ONE sensitive request (leave, erase, close\naccount, API key, claim permission, step-up, cancelling a held reset, ...). That request\nthen carries ``opaque_ceremony_id`` + ``opaque_ke3`` where it carried the password.\n\nWith ``blinded_element`` (an email change) it also returns the OPRF evaluation for the\nnext credential version, from which the device builds the record under the new address.",
         "operationId": "opaque_reauth_start_auth_opaque_reauth_start_post",
         "parameters": [
           {
@@ -60660,7 +60768,7 @@
     },
     "/auth/opaque/reset/start": {
       "post": {
-        "description": "Step 1 of an OPAQUE reset. The authority (reset link or recovery grant) is\nchecked but not spent. Returns the OPRF evaluation for the next credential version and,\nfor each family, what the device needs to prove it still holds that family's key: a\npossession challenge, and for an owner the recovery-phrase wrap (useless without the\n256-bit phrase).",
+        "description": "Step 1 of an OPAQUE reset. The authority (reset link or recovery grant) is\nchecked but not spent. Returns the OPRF evaluation for the next credential version and,\nfor each family, what the device needs to prove it still holds that family's key: a\npossession challenge, and for an owner the recovery-phrase wrap (useless without the\n256-bit phrase).\n\nWith the recovery phrase the phrase itself is checked here, against the wrap of a family\nthis login owns and holds the phrase for, under the stricter account-recovery budget.",
         "operationId": "opaque_reset_start_auth_opaque_reset_start_post",
         "requestBody": {
           "content": {

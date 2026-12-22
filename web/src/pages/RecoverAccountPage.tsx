@@ -2,6 +2,7 @@ import { ArrowLeft, ShieldCheck } from "lucide-react";
 import { useState } from "react";
 import { Link } from "react-router-dom";
 import { AuthLayout } from "@/components/AuthLayout";
+import { OpaqueResetFlow } from "@/components/OpaqueResetFlow";
 import { PasswordResetOutcome, passwordResetError } from "@/components/PasswordResetOutcome";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
@@ -15,23 +16,14 @@ import { api, ApiError, clearTokens } from "@/lib/api";
 import { useServerPasswordMode } from "@/lib/useServerPasswordMode";
 import { useAuthRetry } from "@/lib/useAuthRetry";
 
-export const PHRASE_ONLY_RECOVERY_UNAVAILABLE =
-  "Recovering with only your recovery phrase isn't available for this account. Request a reset link by email instead: the page it opens asks for your recovery phrase and a new password.";
-
-function PhraseOnlyUnavailable() {
-  return (
-    <div role="status" className="space-y-3 text-sm">
-      <p>{PHRASE_ONLY_RECOVERY_UNAVAILABLE}</p>
-      <Link to="/forgot" className="font-medium text-primary hover:underline">Email me a reset link</Link>
-    </div>
-  );
-}
-
 /** Last-resort password reset with the one-time recovery phrase shown at registration — for when
  *  the password is lost AND the email link is unreachable. The phrase authenticates you and
- *  sets a new password; the family key is unaffected (a phrase-wrapped copy already exists). */
+ *  sets a new password; the family key is unaffected (a phrase-wrapped copy already exists).
+ *  On a server whose logins never send their password (or for such an account on a server with
+ *  both kinds) it is the reset that never sends the password, with the phrase as its authority. */
 export function RecoverAccountPage() {
   const [done, setDone] = useState(false);
+  const [opaque, setOpaque] = useState(false);
   const [email, setEmail] = useState("");
   const [phrase, setPhrase] = useState("");
   const [password, setPassword] = useState("");
@@ -39,10 +31,9 @@ export function RecoverAccountPage() {
   const [passwordError, setPasswordError] = useState<string>();
   const [busy, setBusy] = useState(false);
   const retry = useAuthRetry();
-  // Read before the form exists. A server whose logins never send their password has no
-  // phrase-only recovery, and the new password must not be posted to find that out.
+  // Read before the form exists: on a server whose logins never send their password the new
+  // password must not be posted, so the form is the reset that never sends it.
   const server = useServerPasswordMode();
-  const [unavailable, setUnavailable] = useState(false);
 
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -70,7 +61,7 @@ export function RecoverAccountPage() {
         // This one account's password is never sent, on a server that still has both kinds.
         setPassword("");
         setPhrase("");
-        setUnavailable(true);
+        setOpaque(true);
       } else setError(passwordResetError(err, true));
     } finally {
       setBusy(false);
@@ -95,9 +86,12 @@ export function RecoverAccountPage() {
         </Link>
       }
     >
+      {server.mode === true || opaque ? (
+        <OpaqueResetFlow authority="phrase" retryScope="recover" onComplete={() => { clearTokens(); setDone(true); }} />
+      ) : (
       <Card>
         <CardContent className="pt-5">
-          {server.mode === true || unavailable ? <PhraseOnlyUnavailable /> : server.mode === undefined ? (
+          {server.mode === undefined ? (
             server.failed ? (
               <div className="space-y-3 text-sm text-muted-foreground">
                 <p role="alert">We couldn't check how this server handles passwords, so nothing was sent.</p>
@@ -144,6 +138,7 @@ export function RecoverAccountPage() {
           )}
         </CardContent>
       </Card>
+      )}
     </AuthLayout>
   );
 }

@@ -153,7 +153,7 @@
       "ksf": "argon2id",
       "context": "dossiermd-opaque-v2",
       "server_identity": "dossiermd-server",
-      "password": "café-horse-battery",
+      "password": "cafe\u0301-horse-battery",
       "secret_key": "DM3-234567-ABCDEF-GHJKLM-NPQRST",
       "user_identity": "patient@example.com",
       "oprf_scalar": "33a5812240195a6eb15684d63baccf064bb5f33e883dfbb0ecb74a41db9e9483",
@@ -179,7 +179,7 @@
       "user_ed25519_seed": "5555555555555555555555555555555555555555555555555555555555555555",
       "user_wrap_nonce": "666666666666666666666666",
       "wrapped_user_bundle": "016666666666666666666666660dc1b579febfb00cdccfd21dac5892d985e745a5640eaff01db5be611ef6e988d7b10277f8b17bd0d3285d20a5c6c74281fd9ba51f099453520e9e1eb429f4635a3a0a8057a371288c04d7fa637e86ff",
-      "nfkc_equivalent_password": "café-horse-battery"
+      "nfkc_equivalent_password": "caf\u00e9-horse-battery"
     }
   },
   "recovery_wrap_v4": {
@@ -224,6 +224,76 @@
       {
         "ciphertext": "v3_row_ciphertext",
         "context": "measurement:hr1|notes_ciphertext"
+      }
+    ]
+  },
+  "recovery_phrase_normalization": {
+    "rule": "NFKC; split on U+0009-U+000D, U+0020, U+0085, U+00A0, U+1680, U+2000-U+200B, U+2028, U+2029, U+202F, U+205F, U+3000, U+FEFF and drop empty words; lowercase ASCII A-Z only; join with one U+0020",
+    "cases": [
+      {
+        "name": "plain",
+        "input": "anchor autumn beacon",
+        "normalized": "anchor autumn beacon"
+      },
+      {
+        "name": "mixed case and runs of ASCII whitespace",
+        "input": "  ANCHOR\t\nAutumn   beacon\r\n",
+        "normalized": "anchor autumn beacon"
+      },
+      {
+        "name": "byte-order mark pasted from a file",
+        "input": "\ufeffanchor autumn beacon\n",
+        "normalized": "anchor autumn beacon"
+      },
+      {
+        "name": "zero-width space between words",
+        "input": "anchor\u200bautumn beacon",
+        "normalized": "anchor autumn beacon"
+      },
+      {
+        "name": "next line U+0085 separates",
+        "input": "anchor\u0085autumn beacon",
+        "normalized": "anchor autumn beacon"
+      },
+      {
+        "name": "no-break, ideographic, narrow and line-separator spaces",
+        "input": "anchor\u00a0autumn\u3000beacon\u202fcable\u2028dawn",
+        "normalized": "anchor autumn beacon cable dawn"
+      },
+      {
+        "name": "information separators U+001C-U+001F are not separators",
+        "input": "anchor\u001cautumn beacon\u001f",
+        "normalized": "anchor\u001cautumn beacon\u001f"
+      },
+      {
+        "name": "fullwidth letters fold through NFKC",
+        "input": "\uff21\uff2e\uff23\uff28\uff2f\uff32 autumn",
+        "normalized": "anchor autumn"
+      },
+      {
+        "name": "ligature folds through NFKC",
+        "input": "\ufb01eld autumn",
+        "normalized": "field autumn"
+      },
+      {
+        "name": "only ASCII A-Z is lowercased",
+        "input": "\u0130STANBUL \u00c9T\u00c9",
+        "normalized": "\u0130stanbul \u00c9t\u00c9"
+      },
+      {
+        "name": "a combining mark after a separator starts the next word",
+        "input": "anchor \u0301autumn",
+        "normalized": "anchor \u0301autumn"
+      },
+      {
+        "name": "only separators",
+        "input": " \ufeff\u200b\t\n",
+        "normalized": ""
+      },
+      {
+        "name": "empty",
+        "input": "",
+        "normalized": ""
       }
     ]
   }

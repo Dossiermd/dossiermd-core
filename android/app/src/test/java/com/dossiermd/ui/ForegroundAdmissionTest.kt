@@ -215,4 +215,20 @@ class ForegroundAdmissionTest {
             )
         for ((stored, copy) in vectors) assertEquals(stored, copy, exportJobErrorMessage(stored))
     }
+
+    // TWIN vectors: web useFormWrite.uploadRefusal.test.ts ↔ iOS ForegroundAdmissionTests.swift.
+    @Test
+    fun an_upload_refused_by_the_parser_lane_is_definite() {
+        val code = { c: String -> """{"detail":{"code":"$c","message":"Document processing is unavailable. Please try again."}}""" }
+        assertTrue(isDefiniteUploadRefusal(refusal(503, code("parser_unavailable"), retryAfter = "5")))
+        assertTrue(isDefiniteUploadRefusal(refusal(503, code("parser_busy"), retryAfter = "1")))
+        assertTrue(isDefiniteUploadRefusal(refusal(413, """{"detail":"too big"}""")))
+        // Read before the body is consumed: the friendly copy still finds the same refusal after.
+        val refused = refusal(503, code("parser_unavailable"), retryAfter = "5")
+        assertTrue(isDefiniteUploadRefusal(refused))
+        assertEquals("This is temporarily unavailable. Try again in 5 seconds.", friendlyWriteError(refused, "fallback"))
+        assertFalse(isDefiniteUploadRefusal(refusal(503, code("kms_busy"), retryAfter = "1")))
+        assertFalse(isDefiniteUploadRefusal(refusal(503, code("parser_unavailable"), mediaType = "text/html")))
+        assertFalse(isDefiniteUploadRefusal(java.io.IOException("lost")))
+    }
 }

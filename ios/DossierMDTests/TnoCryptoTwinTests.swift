@@ -82,6 +82,10 @@ final class TnoCryptoTwinTests: XCTestCase {
             let pub_recovery_hex: String; let pub_recovery_sha256_hex: String
             let fingerprint: String
         }
+        struct RecoveryPhraseNormalization: Decodable {
+            struct Case: Decodable { let name: String; let input: String; let normalized: String }
+            let cases: [Case]
+        }
         struct FieldContext: Decodable {
             struct Vector: Decodable { let label: String; let row_id: String; let column: String; let context: String }
             struct Swap: Decodable { let ciphertext: String; let context: String }
@@ -92,6 +96,7 @@ final class TnoCryptoTwinTests: XCTestCase {
         let field_context: FieldContext
         let opaque_rfc9807_v2: OpaqueRfc9807V2
         let recovery_wrap_v4: RecoveryWrapV4
+        let recovery_phrase_normalization: RecoveryPhraseNormalization
         let vault_grant: VaultGrant
         let envelope: Envelope
         let journal_v4: JournalV4
@@ -227,6 +232,17 @@ final class TnoCryptoTwinTests: XCTestCase {
             blob: wrapped
         )
         XCTAssertEqual(unwrapped, vkBundle)
+
+        // One recovery-phrase rule on every platform, and a BOM-pasted phrase opens the wrap.
+        XCTAssertFalse(f.recovery_phrase_normalization.cases.isEmpty)
+        for c in f.recovery_phrase_normalization.cases {
+            XCTAssertEqual(TnoCrypto.normalizeRecoveryKey(c.input), c.normalized, c.name)
+        }
+        let pasted = "\u{FEFF}" + rw.recovery_key.uppercased().replacingOccurrences(of: " ", with: "\u{00A0}") + "\r\n"
+        XCTAssertEqual(
+            try TnoCrypto.unwrapRecoveryKeyV4(recoveryKey: pasted, familyId: rw.family_id, blob: wrapped),
+            vkBundle
+        )
 
         // 3. Vault Grant
         let sealed = try TnoCrypto.sealVaultGrant(

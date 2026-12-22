@@ -24,7 +24,7 @@ import { FamilyAccessInventory, WAITING_FOR_ACCESS } from "@/components/FamilyAc
 import { FAMILY_KEY_WAITING_STILL, FAMILY_KEY_WAITING_TITLE, FamilyKeyGate } from "@/components/FamilyKeyGate";
 import { ReauthFields, useReauthForm } from "@/components/ReauthFields";
 import { SECRET_KEY_PROMPT_TITLE, SecretKeyPromptHost } from "@/components/SecretKeyPrompt";
-import { EMAIL_CHANGE_UNAVAILABLE, EmailCard, PasswordCard, ResetHoldBanner } from "@/components/SecurityCards";
+import { EmailCard, PasswordCard, ResetHoldBanner } from "@/components/SecurityCards";
 import { SHARE_KEY_LIMIT, SHARE_KEY_TITLE } from "@/components/ShareFamilyKeyDialog";
 import { api, clearTokens, type PendingOpaqueSignup } from "@/lib/api";
 import { json } from "@/lib/browserSession.fixtures";
@@ -206,17 +206,34 @@ describe("password and email cards", () => {
     expectNeverOnWire(server, PASSWORD);
   });
 
-  it("says plainly that the sign-in email can't be changed yet, and posts no password", async () => {
+  it("changes the sign-in email by rebuilding the login under the new address; the password is never on the wire", async () => {
     const user = userEvent.setup();
     render(wrap(<EmailCard />));
     await user.type(screen.getByLabelText("New email address"), "new@example.com");
     await user.type(screen.getByLabelText("Current password"), PASSWORD);
     await user.click(screen.getByRole("button", { name: "Change email" }));
-    expect(await screen.findByText(EMAIL_CHANGE_UNAVAILABLE)).toBeTruthy();
-    expect(screen.queryByLabelText("Current password")).toBeNull();
-    expect(paths()).toEqual(["/auth/vault-keys"]);
-    expect(paths()).not.toContain("/auth/change-email");
+    await waitFor(() => expect(toast.success).toHaveBeenCalledWith("Email changed — sign in with your new address."), { timeout: 8000 });
+    expect(paths()).toContain("/auth/opaque/reauth/start");
+    const body = sent("/auth/change-email");
+    expect(body.current_password).toBe("");
+    expect(body.opaque_rebind).toMatchObject({ cred_version: 2 });
     expectNeverOnWire(server, PASSWORD);
+    // The same password now signs in under the new address only, and opens the same keys.
+    expect(server.accounts.has(EMAIL)).toBe(false);
+    await clearVaultCustody();
+    await api.opaqueLogin({ email: "new@example.com", password: PASSWORD });
+    expect(await hasVaultBundle(familyId)).toBe(true);
+  });
+
+  it("changes nothing when the current password is wrong", async () => {
+    const user = userEvent.setup();
+    render(wrap(<EmailCard />));
+    await user.type(screen.getByLabelText("New email address"), "new@example.com");
+    await user.type(screen.getByLabelText("Current password"), "Not-The-Password-11!");
+    await user.click(screen.getByRole("button", { name: "Change email" }));
+    await waitFor(() => expect(toast.error).toHaveBeenCalled(), { timeout: 8000 });
+    expect(paths()).not.toContain("/auth/change-email");
+    expect(server.accounts.get(EMAIL)!.cred_version).toBe(1);
   });
 });
 

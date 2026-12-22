@@ -153,6 +153,30 @@ export const SCREENINGS: ScreeningDef[] = [
     aliases: ["urine acr", "albumin creatinine", "microalbumin", "acr test", "kidney check"],
     conditionOnly: true,
   },
+  // IBD (Crohn's, ulcerative colitis) reviews. The interval is a middle value: the IBD team
+  // sets 1, 3 or 5 years by risk, which the description says.
+  {
+    key: "ibd_surveillance_colonoscopy",
+    label: "IBD surveillance colonoscopy",
+    description: "For Crohn's or colitis affecting the large bowel, usually from 8 years after symptoms began. Your IBD team sets how often.",
+    sex: null,
+    minAge: 0,
+    maxAge: null,
+    intervalYears: 3,
+    aliases: ["colonoscopy", "chromoendoscopy", "ibd surveillance"],
+    conditionOnly: true,
+  },
+  {
+    key: "bone_density_scan",
+    label: "Bone density scan (DEXA)",
+    description: "Checks for thinning bones after long or repeated courses of steroids. Your IBD team decides if you need one.",
+    sex: null,
+    minAge: 0,
+    maxAge: null,
+    intervalYears: 0,
+    aliases: ["dexa", "dxa", "bone density"],
+    conditionOnly: true,
+  },
 ];
 
 /** The general Screening page's set — everything except condition-only reviews, which are

@@ -17,10 +17,11 @@ const ROUTES = [
   "passkeyRegisterBegin", "deletePasskey", "reissueRecoveryPhrase", "cancelResetHold", "stepUp",
 ];
 const HELPER = /\b(usePasswordProof|usePasswordProofOmitting|useReauthForm)\b|\.reauth\(/;
-// The password-era calls for a password-hash account, each behind a kind check that runs first.
+// The password-era calls for a password-hash account, each behind a kind check that runs first
+// (the email change also builds the rebind for an account whose password is never sent).
 const KIND_CHECKED: Record<string, RegExp> = {
   changePassword: /accountCredentialKind\(\)\)\.opaque[\s\S]{0,700}api\.changePassword\(/,
-  changeEmail: /accountCredentialKind\(\)\)\.opaque[\s\S]{0,400}api\.changeEmail\(/,
+  changeEmail: /accountCredentialKind\(\)\)\.opaque[\s\S]{0,700}api\.changeEmail\(/,
 };
 
 function sources(dir: string): string[] {
