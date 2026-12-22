@@ -269,7 +269,7 @@ private struct NutritionBody: View {
             // still empty (parity with the web page — keyed on entries, not the goal; the whole day
             // view is hidden during first-run). Also the fix for "goals unreachable until one exists":
             // the CTA opens the goal editor. Marks done on goal save OR first food logged.
-            if foodBaseline != nil && windowEntries.isEmpty && list.isEmpty && onboardingActive(session, "nutrition") {
+            if g != nil && foodBaseline != nil && windowEntries.isEmpty && list.isEmpty && onboardingActive(session, "nutrition") {
                 PageSetup(
                     session: session,
                     pageKey: "nutrition",
@@ -321,6 +321,12 @@ private struct NutritionBody: View {
                         .focusReturnTarget(mealsAnchor)
                         .accessibilityIdentifier("nutrition-meals")
                     }
+                    // Both editors save the whole record: opened on a goal that was never read, they
+                    // would write the defaults over the saved one.
+                    .disabled(g == nil)
+                }
+                if case .failed = goal {
+                    SectionReadError(message: "Couldn't load your targets. The defaults are shown.") { refresh += 1 }
                 }
 
                 CaptureRefusalNotice(writes: captureRead.writes, familyId: fid, kinds: ["food_entry", "meal_preset_log", "measurement"])

@@ -267,6 +267,26 @@ import XCTest
         XCTAssertEqual(keptConditionSelection(picked, records: .loaded([]), []), [])
     }
 
+    /// The targets editor saves the whole record, so it never opens on defaults over an unread goal.
+    func testTargetsCannotBeEditedUntilTheSavedOnesAreRead() async throws {
+        RecoveryURLProtocol.route("/food-entries", empty)
+        RecoveryURLProtocol.route("/nutrition-goal", refused)
+        let host = DecimalFormHost(ScrollView {
+            NutrientsCard(repo: fixture.repository, familyId: "family-1", memberId: "member-1", country: "GB",
+                          day: today(), zone: "UTC", imperial: false)
+        })
+        defer { host.close() }
+        func targetsUsable() -> Bool {
+            host.accessibleObjects.contains { $0.accessibilityLabel == "Targets" && $0.accessibilityTraits.contains(.button)
+                && !$0.accessibilityTraits.contains(.notEnabled) }
+        }
+        try await host.waitFor { host.accessibleObjects.contains { $0.accessibilityLabel?.contains("Couldn't load your targets.") == true } }
+        XCTAssertFalse(targetsUsable())
+        RecoveryURLProtocol.route("/nutrition-goal", .init(body: #"{"member_id":"member-1","calorie_target":1800}"#))
+        try await host.activate("Try again")
+        try await host.waitFor { targetsUsable() }
+    }
+
     // MARK: the read helpers
 
     func testAPairIsKnownOnlyWhenBothReadsLandedAndAFailureOutranksAPendingRead() {
