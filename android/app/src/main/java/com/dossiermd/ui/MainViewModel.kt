@@ -120,7 +120,7 @@ private const val CANNOT_CHECK_AVAILABILITY = "Couldn't check which pages are av
 
 /** Shown when DossierMD can't be reached and there's no offline snapshot to open instead.
  *  Deliberately a retry, not a sign-out: offline, a signed-out user can't sign back in. */
-private const val CANNOT_REACH =
+internal const val CANNOT_REACH =
     "Can't reach DossierMD. You may be offline — check your connection and try again."
 
 /** The plain "sign in again" message: a refused session with nothing kept for the next sign-in.
@@ -2474,11 +2474,35 @@ class MainViewModel(
         }
     }
 
-    /** "Create account": the app cannot finish the server's emailed-code sign-up yet, so it
-     *  refuses here, before anything is sent ([SIGNUP_UNAVAILABLE]). */
-    fun refuseSignup() {
+    /** Whether the sign-in screen shows the sign-up form ([SignUpScreen]). */
+    var signupOpen by mutableStateOf(false)
+
+    /** A sign-up waiting for its emailed code, and a finished one whose recovery phrase is on
+     *  screen. Kept here, not in the screen, so a rotation never loses the one-time phrase. */
+    var signupPending by mutableStateOf<com.dossiermd.data.PendingSignup?>(null)
+    var signupDone by mutableStateOf<com.dossiermd.data.RegisterOutcome?>(null)
+
+    fun openSignup() {
         if (loggingIn) return
-        loginError = SIGNUP_UNAVAILABLE
+        loginError = null
+        signupOpen = true
+    }
+
+    /** Leave the sign-up form; a sign-up waiting for its code is dropped and its keys wiped. */
+    fun closeSignup() {
+        signupPending?.wipe()
+        signupPending = null
+        signupOpen = false
+    }
+
+    /** The recovery phrase was acknowledged: sign in as on the sign-in form. When the session
+     *  could not be read just after the sign-up, it is read again the way a cold start does. */
+    fun signedUp(outcome: com.dossiermd.data.RegisterOutcome) {
+        signupDone = null
+        signupOpen = false
+        val session = outcome.session
+        if (session != null) viewModelScope.launch { onLoggedIn(session) }
+        else restoreJob = viewModelScope.launch { restore(consultPlatform = false) }
     }
 
     /** Complete the 2FA login step with a TOTP or recovery code. */

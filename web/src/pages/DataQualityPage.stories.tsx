@@ -18,6 +18,7 @@ const quality: Schemas["DataQualityOut"] = {
       member_id: "mem_self",
       is_deceased: false,
       missing_demographics: [],
+      problems: [],
       domains: {
         measurements: { count: 42, last: "2026-07-01" },
         records: { count: 3, last: "2025-02-14" },
@@ -27,12 +28,14 @@ const quality: Schemas["DataQualityOut"] = {
       member_id: "mem_partner",
       is_deceased: false,
       missing_demographics: ["sex"],
+      problems: [],
       domains: { documents: { count: 1, last: "2026-06-20" } },
     },
     {
       member_id: "mem_child",
       is_deceased: false,
       missing_demographics: [],
+      problems: [],
       domains: {},
     },
   ],

@@ -40350,7 +40350,9 @@
           "app.api.data_quality._as_date",
           "app.schemas.DataQualityOut",
           "app.schemas.DomainFreshness",
-          "app.schemas.MemberDataQuality"
+          "app.schemas.MemberDataQuality",
+          "app.services.life_dates.life_date_errors",
+          "app.services.tree.EdgeGuard"
         ],
         "endpoint": "app.api.data_quality.data_quality",
         "key": {
@@ -67129,6 +67131,7 @@
           "app.security.tno_metadata.hydrate_member_display_names",
           "app.services.family_tree.assemble_connected_tree",
           "app.services.family_tree.group_representations",
+          "app.services.family_tree.own_person",
           "app.services.family_tree.visible_logical_ids",
           "app.services.tree.relation_label"
         ],
@@ -77992,6 +77995,7 @@
           }
         ],
         "direct_calls": [
+          "app.api.cycle._conflict",
           "app.api.cycle._out",
           "app.deps.require_flag",
           "app.realtime.publish_change",
@@ -81861,7 +81865,6 @@
         ],
         "direct_calls": [
           "app.api.members._get_member",
-          "app.api.members._life_date_errors",
           "app.api.members._maybe_record_cause_of_death",
           "app.api.members._member_out",
           "app.audit.log.record_audit",
@@ -81870,6 +81873,7 @@
           "app.security.tno_metadata.open_tno_grant_cipher",
           "app.security.tno_metadata.persist_and_mask_member_name",
           "app.services.claim_grants.revoke_claim_grants_after_age_change",
+          "app.services.life_dates.life_date_errors",
           "app.services.schedule.silence_member_reminders",
           "app.tasks.commit_and_run_followups"
         ],
@@ -121356,6 +121360,7 @@
           }
         ],
         "direct_calls": [
+          "app.api.cycle._conflict",
           "app.api.cycle._out",
           "app.deps.require_flag",
           "app.realtime.publish_change",
@@ -140879,7 +140884,6 @@
           "app.api.members._add_relationship",
           "app.api.members._attach_link_info",
           "app.api.members._get_member",
-          "app.api.members._life_date_errors",
           "app.api.members._maybe_record_cause_of_death",
           "app.api.members._member_out",
           "app.audit.log.record_audit",
@@ -140892,6 +140896,7 @@
           "app.security.tno_metadata.open_tno_grant_cipher",
           "app.services.idempotency.form_endpoint",
           "app.services.idempotency.reserve",
+          "app.services.life_dates.life_date_errors",
           "app.services.quota.admit_person_creation",
           "app.services.quota.ensure_member_seat",
           "app.services.quota.get_family",

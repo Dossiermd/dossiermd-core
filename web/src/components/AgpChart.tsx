@@ -28,6 +28,20 @@ export function agpYAxisTitle(unit: string | null | undefined): string {
   return u ? `Glucose (${u})` : "Glucose";
 }
 
+/**
+ * Where a run's outline is drawn: each slot at its MIDPOINT, because the value describes the whole
+ * slot, not its edge. A slot with no neighbour spans its own width instead: one point draws nothing,
+ * and someone testing at fixed times of day would see an empty chart.
+ * TWIN: Android ui/AgpChart.kt ↔ iOS UI/AgpChart.swift `agpRunPoints`.
+ */
+export function agpRunPoints(run: AgpSlot[]): { slot: AgpSlot; minute: number }[] {
+  if (run.length === 1) {
+    const [slot] = run;
+    return [{ slot, minute: slot.from_minute }, { slot, minute: slot.to_minute }];
+  }
+  return run.map((slot) => ({ slot, minute: (slot.from_minute + slot.to_minute) / 2 }));
+}
+
 const W = 600;
 const H = 190;
 const PAD = { top: 12, right: 12, bottom: 30, left: 44 };
@@ -68,8 +82,7 @@ export function AgpChart({
 
     const plotW = W - PAD.left - PAD.right;
     const plotH = H - PAD.top - PAD.bottom;
-    // x is the MIDPOINT of the slot — the value describes the whole slot, not its edge.
-    const x = (p: AgpSlot) => PAD.left + ((p.from_minute + p.to_minute) / 2 / 1440) * plotW;
+    const x = (minute: number) => PAD.left + (minute / 1440) * plotW;
     const y = (v: number) => PAD.top + (1 - (v - min) / (max - min)) * plotH;
 
     // Break the envelope wherever a slot is missing, so a gap reads as a gap.
@@ -87,12 +100,13 @@ export function AgpChart({
     if (run.length) runs.push(run);
 
     const bandPath = (r: AgpSlot[], lo: keyof AgpSlot, hi: keyof AgpSlot): string => {
-      const top = r.map((p) => `${x(p)} ${y(p[hi] as number)}`);
-      const bottom = [...r].reverse().map((p) => `${x(p)} ${y(p[lo] as number)}`);
+      const points = agpRunPoints(r);
+      const top = points.map((p) => `${x(p.minute)} ${y(p.slot[hi] as number)}`);
+      const bottom = [...points].reverse().map((p) => `${x(p.minute)} ${y(p.slot[lo] as number)}`);
       return `M ${top.join(" L ")} L ${bottom.join(" L ")} Z`;
     };
     const line = (r: AgpSlot[]): string =>
-      r.map((p, i) => `${i === 0 ? "M" : "L"} ${x(p)} ${y(p.p50 as number)}`).join(" ");
+      agpRunPoints(r).map((p, i) => `${i === 0 ? "M" : "L"} ${x(p.minute)} ${y(p.slot.p50 as number)}`).join(" ");
 
     return { slots, runs, x, y, min, max, plotW, plotH, bandPath, line };
   }, [profile, low, high]);

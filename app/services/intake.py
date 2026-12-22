@@ -54,6 +54,7 @@ from app.security.principal import Principal
 from app.services.assessment import create_assessment
 from app.services.feature_flags import PolicyAction, PolicyActor, require_target_policy
 from app.services.integration_authority import subject_live
+from app.services.life_dates import life_date_errors
 from app.services.records import (
     active_duplicate_condition_id,
     create_record,
@@ -627,12 +628,27 @@ async def apply_intake(
         member.sex = BiologicalSex(sex)
         changed = True
     bdate = _parse_date(demo.get("birth_date"))
+    byear = demo.get("birth_year")
+    new_year: int | None = None
     if bdate is not None:
-        member.birth_date = bdate
-        member.birth_year = bdate.year
-        changed = True
-    elif isinstance(demo.get("birth_year"), int) and 1850 <= demo["birth_year"] <= 2200:
-        member.birth_year = demo["birth_year"]
+        new_year = bdate.year
+    elif isinstance(byear, int) and byear >= 1850:
+        new_year = byear
+    # An impossible birth is left out like any other malformed answer. Only the answer itself
+    # is judged: a bad date already on the person is not its fault.
+    if new_year is not None and not any(
+        error["loc"][1] != "deceased_on"
+        for error in life_date_errors(
+            birth_year=new_year,
+            birth_date=bdate,
+            is_deceased=member.is_deceased,
+            deceased_on=member.deceased_on,
+            deceased_on_approximate=member.deceased_on_approximate,
+            changed={"birth_date", "birth_year"},
+        )
+    ):
+        member.birth_date = bdate or member.birth_date
+        member.birth_year = new_year
         changed = True
     blood = demo.get("blood_type")
     if isinstance(blood, str) and blood.strip():
