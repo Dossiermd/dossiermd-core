@@ -294,7 +294,16 @@ it("a half-done sign-in whose cookie did land still keeps the demo out of that r
   const mint = vi.fn(async () => access(0));
   h.queue(json({ context_id: CONTEXT, epoch: 3 })); h.queue(json(access(0)));
   await expect(h.session.completeSignin(mint, { onlyWhenSignedOut: true })).rejects.toThrow("signed in to your record");
-  expect(mint).not.toHaveBeenCalled(); h.session.dispose();
+  expect(mint).not.toHaveBeenCalled(); expect(h.pending("signin")).toBeNull(); h.session.dispose();
+});
+
+it("a demo start refused by a broken network leaves the sign-in under way usable", async () => {
+  const h = sessionHarness(); h.noCookie();
+  await expect(h.session.completeSignin(() => Promise.reject(new Error("wrong password")))).rejects.toThrow("wrong password");
+  h.queue(() => Promise.reject(new TypeError("offline")));
+  await expect(h.session.completeSignin(async () => access(0), { onlyWhenSignedOut: true })).rejects.toThrow();
+  await h.session.completeSignin(async () => access(0));
+  expect(h.session.snapshot()).not.toBeNull(); h.session.dispose();
 });
 
 it("demo intent cannot replace an unverified cookie on a broken network", async () => {
