@@ -447,6 +447,14 @@ _VOICE_INTENT_PATH = re.compile(rf"{_FAMILY_PATH}/voice-intent/?")
 # access token (signature, type and expiry; no database read). Anyone else gets the JSON cap.
 _ARCHIVE_IMPORT_PATH = re.compile(rf"{_FAMILY_PATH}/(?:archive|exports)/import/?")
 _MULTIPART_ENVELOPE_BYTES = 1024 * 1024
+
+
+def _background_import_cap(settings: Settings) -> int:
+    from app.services.export_jobs import max_import_bytes
+
+    return max_import_bytes(settings)
+
+
 _UPLOAD_CAPS: tuple[tuple[re.Pattern[str], Callable[[Settings], int]], ...] = (
     # /api/v1/documents delegates to the same handler as the internal route.
     (
@@ -467,6 +475,8 @@ _UPLOAD_CAPS: tuple[tuple[re.Pattern[str], Callable[[Settings], int]], ...] = (
         re.compile(rf"{_FAMILY_PATH}/outward-blobs/[^/]+/?"),
         lambda s: s.max_upload_mb * 1024 * 1024 + 64 * 1024,
     ),
+    # The handler's own cap: a background import is stored whole before it runs.
+    (re.compile(rf"{_FAMILY_PATH}/exports/import/?"), _background_import_cap),
     (
         _ARCHIVE_IMPORT_PATH,
         lambda s: s.max_archive_mb * 1024 * 1024 * ARCHIVE_TOTAL_CAP_MULTIPLIER,

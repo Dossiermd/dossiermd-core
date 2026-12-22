@@ -150,7 +150,70 @@ final class HealthSyncCursorTests: XCTestCase {
         XCTAssertNotNil(tokens.lastSync())
     }
 
-    /// A night already on the record (the server's 409) is imported, not failed.
+    /// A phone that shares only sleep has no readings; its nights alone settle the window.
+    func testAPhoneThatSharesOnlySleepStillSettlesTheCursor() async throws {
+        health.samples = []
+        health.sleep = [Self.night]
+        RepoStubURLProtocol.respond(Self.server())
+
+        let result = try await repo.syncHealth(session())
+
+        XCTAssertEqual(result.count, 0)
+        XCTAssertEqual(result.sleepImported, 1)
+        XCTAssertNotNil(tokens.lastSync())
+    }
+
+    /// A short nap with stages must not take the place of a full night without them.
+    func testANapWithStagesDoesNotReplaceANightWithout() async throws {
+        let end = Calendar.current.startOfDay(for: Date().addingTimeInterval(-3 * 86_400)).addingTimeInterval(7 * 3_600)
+        let start = end.addingTimeInterval(-8 * 3_600)
+        let napEnd = end.addingTimeInterval(7 * 3_600), napStart = napEnd.addingTimeInterval(-1_500)
+        health.sleep = [
+            HcSleepSession(start: napStart, end: napEnd, stages: [HcSleepStage(stage: "light", start: napStart, end: napEnd)]),
+            HcSleepSession(start: start, end: end, stages: []),
+        ]
+        RepoStubURLProtocol.respond(Self.server(sleepPost: 503))
+
+        let result = try await repo.syncHealth(session())
+
+        XCTAssertTrue(result.sleepFound)
+        XCTAssertEqual(result.sleepFailed, 1, "the nap was tried in place of the night")
+        let req = try XCTUnwrap(RepoStubURLProtocol.requests(pathSuffix: "/sleep-entries", method: "POST").first)
+        let body = try JSONDecoder().decode(SleepEntryCreate.self, from: try XCTUnwrap(req.body))
+        XCTAssertEqual(ISO8601DateFormatter().string(from: end), body.sleep_end)
+    }
+
+    /// One entry per night: the session with recorded sleep wins over a longer one without stages.
+    /// The "last synced" bump failing does not fail a sync whose nights are stored.
+    func testTheNightWithStagesIsSentFirstAndAFailedBumpDoesNotFailTheSync() async throws {
+        let end = Self.night.end, start = Self.night.start
+        health.samples = []
+        health.sleep = [
+            HcSleepSession(start: start.addingTimeInterval(-3_600), end: end, stages: []),
+            HcSleepSession(start: start, end: end, stages: [HcSleepStage(stage: "light", start: start, end: end)]),
+        ]
+        RepoStubURLProtocol.respond(Self.server(batch: 503))
+
+        let result = try await repo.syncHealth(session())
+
+        XCTAssertEqual(result.sleepImported, 1)
+        XCTAssertEqual(sleepPosts(), 1)
+        XCTAssertNotNil(tokens.lastSync())
+    }
+
+    /// A background sync without the family's keys is answered 428: the next unlocked sync can send it.
+    func testANightRefusedForWantOfKeysHoldsTheCursor() async throws {
+        health.samples = []
+        health.sleep = [Self.night]
+        RepoStubURLProtocol.respond(Self.server(sleepPost: 428))
+
+        let result = try await repo.syncHealth(session())
+
+        XCTAssertEqual(result.sleepFailed, 1)
+        XCTAssertNil(tokens.lastSync())
+    }
+
+    /// A night already on the record (the server's 409) is neither new nor failed.
     func testANightAlreadyOnTheRecordStillAdvancesTheCursor() async throws {
         health.samples = [Self.reading]
         health.sleep = [Self.night]
@@ -158,7 +221,7 @@ final class HealthSyncCursorTests: XCTestCase {
 
         let result = try await repo.syncHealth(session())
 
-        XCTAssertEqual(result.sleepImported, 1)
+        XCTAssertEqual(result.sleepImported, 0)
         XCTAssertEqual(result.sleepFailed, 0)
         XCTAssertNotNil(tokens.lastSync())
     }

@@ -93,6 +93,18 @@ private data class EventSelection(
     val onOpen: (EventOut) -> Unit,
 )
 
+/** The read of a month older than the default event read: the last window that loaded stays while
+ *  the next one loads. */
+private data class MonthRead(
+    val events: List<EventOut>?,
+    val loading: Boolean,
+    val failed: Boolean,
+    val onRetry: () -> Unit,
+)
+
+private const val MONTH_LOADING = "Loading this month…"
+private const val MONTH_FAILED = "Couldn't load this month. Try again."
+
 private fun calendarOwner(
     repo: DossierMDRepository,
     session: Session,
@@ -148,6 +160,7 @@ fun CalendarScreen(
         // "" = everyone; otherwise show only one person's events (agenda + Today + month grid).
         var memberFilter by remember(preselectMemberId) { mutableStateOf(preselectMemberId.orEmpty()) }
         var monthView by remember { mutableStateOf(false) }
+        val gridMonth = remember(monthView) { mutableStateOf(java.time.YearMonth.from(gridToday)) }
         var optionsOpen by remember { mutableStateOf(false) }
         var selectionContext by remember { mutableStateOf(0) }
         val invalidateSelection: () -> Unit = { selectionContext++ }
@@ -162,6 +175,7 @@ fun CalendarScreen(
             addLabel = "Add an event",
             calendarLayout = true,
             monthView = monthView,
+            gridWindow = if (monthView) calendarGridWindow(gridMonth.value, gridToday) else null,
             selectionContext = selectionContext,
             onToggleMonth = {
                 invalidateSelection()
@@ -193,13 +207,12 @@ fun CalendarScreen(
             },
             // Today's agenda first, then the month grid — both share the agenda's stable-ID
             // selection and the same event-detail body.
-            topContent = { allEvents, members, hidePast, selection, _, _ ->
+            topContent = { allEvents, members, hidePast, selection, _, _, monthRead ->
                 if (monthView) {
                     val nameById = members.associate { it.id to it.display_name }
-                    val events =
-                        if (memberFilter.isBlank()) allEvents
-                        else allEvents.filter { it.member_id == memberFilter }
-                    val todays = events
+                    val shows: (EventOut) -> Boolean = { memberFilter.isBlank() || it.member_id == memberFilter }
+                    val todays = allEvents
+                        .filter(shows)
                         .filter { occurrencesInRange(it, gridToday, gridToday).isNotEmpty() }
                         .sortedWith(eventTimeOrder)
                     SectionCard("Today") {
@@ -220,8 +233,14 @@ fun CalendarScreen(
                         }
                     }
                     SectionCard {
+                        if (monthRead?.loading == true) {
+                            MutedText(MONTH_LOADING)
+                        } else if (monthRead?.failed == true) {
+                            Text(MONTH_FAILED, color = MaterialTheme.colorScheme.error)
+                            TextButton(onClick = monthRead.onRetry) { Text("Retry month") }
+                        }
                         MonthGrid(
-                            events = events,
+                            events = (monthRead?.events ?: allEvents).filter(shows),
                             members = members,
                             hidePast = hidePast,
                             today = gridToday,
@@ -231,6 +250,12 @@ fun CalendarScreen(
                             onDayOpen = invalidateSelection,
                             onWindowChange = invalidateSelection,
                             onFilterChange = invalidateSelection,
+                            month = gridMonth,
+                            readMessage = when {
+                                monthRead?.loading == true -> MONTH_LOADING
+                                monthRead?.failed == true -> MONTH_FAILED
+                                else -> null
+                            },
                         )
                     }
                 }
@@ -267,7 +292,8 @@ fun RemindersScreen(repo: DossierMDRepository, session: Session, onChanged: () -
         unlocked = unlocked,
         title = "Reminders", reminderLayout = true, todayDate = todayDate,
         intro = "Doses, readings and planned care",
-        topContent = { events, members, _, selection, authorizationGeneration, onAuthorizationError ->
+        topContent = { events, members, _, selection, authorizationGeneration, onAuthorizationError, _ ->
+            NotificationsOffBanner()
             val person = quickAddPerson(members, ActivePerson.memberId, session.selfMemberId)
             if (canEdit(session) && person != null) {
                 onOpenCalendar?.let { open -> TextButton(onClick = { open(person.id) }) {
@@ -327,6 +353,8 @@ private fun EventAgenda(
     calendarLayout: Boolean = false,
     reminderLayout: Boolean = false,
     monthView: Boolean = false,
+    // Set while the month grid shows a month the default event read does not reach.
+    gridWindow: CalendarGridWindow? = null,
     onToggleMonth: (() -> Unit)? = null,
     todayDate: java.time.LocalDate = java.time.LocalDate.now(displayZone()),
     selectionContext: Any? = Unit,
@@ -339,6 +367,7 @@ private fun EventAgenda(
         EventSelection,
         Int,
         (Throwable) -> Boolean,
+        MonthRead?,
     ) -> Unit)? = null,
     // Called after any event mutation so the caller can refresh app-global views — the
     // notifications bell (event changes add / cascade-delete / advance reminders) doesn't
@@ -378,6 +407,7 @@ private fun EventAgenda(
                 calendarLayout = calendarLayout,
                 reminderLayout = reminderLayout,
                 monthView = monthView,
+                gridWindow = gridWindow,
                 onToggleMonth = onToggleMonth,
                 todayDate = todayDate,
                 selectionContext = selectionContext,
@@ -456,6 +486,7 @@ private fun EventAgendaContent(
     calendarLayout: Boolean,
     reminderLayout: Boolean,
     monthView: Boolean,
+    gridWindow: CalendarGridWindow?,
     onToggleMonth: (() -> Unit)?,
     todayDate: java.time.LocalDate,
     selectionContext: Any?,
@@ -466,6 +497,7 @@ private fun EventAgendaContent(
         EventSelection,
         Int,
         (Throwable) -> Boolean,
+        MonthRead?,
     ) -> Unit)?,
     onChanged: () -> Unit,
 ) {
@@ -551,6 +583,22 @@ private fun EventAgendaContent(
             retryingEvents = false
         }
     }
+    var monthRetry by remember { mutableStateOf(0) }
+    val monthRead = gridWindow?.let { window ->
+        val state = scopedRead(
+            identity = listOf(owner, authorizationGeneration, "calendar-month"),
+            refresh = listOf(window, refresh, monthRetry),
+        ) {
+            calendarOwnedRequest(onAuthorizationError) {
+                // Never from the saved copy, which holds only the default read: it would show an
+                // old month as empty.
+                window to repo.rawApi.events(fid, start = window.start.toString(), end = window.end.toString())
+            }
+        }
+        // A month not read yet must not look empty; a reload of the one on screen says nothing.
+        val pending = state.data?.first != window
+        MonthRead(state.data?.second, state.loading && pending, state.error != null && pending) { monthRetry++ }
+    }
     val membersState = scopedRead(
         identity = listOf(owner, authorizationGeneration, "calendar-members"),
         refresh = Unit,
@@ -592,6 +640,7 @@ private fun EventAgendaContent(
     val selectedEvent = detailDrafts[selectedEventId]?.event?.takeIf {
         detailWrites[selectedEventId]?.snapshot != null
     } ?: eventsState.data?.firstOrNull { it.id == selectedEventId }
+        ?: monthRead?.events?.firstOrNull { it.id == selectedEventId }
     SideEffect {
         // Restore only the ID; every visible detail resolves from the latest successful list.
         if (eventsState.data != null && selectedEventId != selectedEvent?.id) {
@@ -662,6 +711,7 @@ private fun EventAgendaContent(
                         selection,
                         authorizationGeneration,
                         onAuthorizationError,
+                        monthRead,
                     )
                 }
             }
@@ -899,11 +949,13 @@ private fun EventGroup(
 ) {
     if (events.isEmpty()) return
     if (!calendarLayout) {
+        val blocked = rememberBlockedReminders()
         SectionCard(title) {
             events.forEach { e ->
+                val off = if (e.event_type == "supplement") blocked.doses else blocked.others
                 RowItem(
                     title = LocalRegimenEventDisplay.current(e).title,
-                    subtitle = listOfNotNull(if (LocalRegimenEventDisplay.current(e).keptPrivate) "Kept private" else null, eventStatusLabel(e.status), e.event_type.replaceFirstChar { it.uppercase() }, fmtDate(e.scheduled_for), e.scheduled_time?.let { raw -> fmtTime(raw) })
+                    subtitle = listOfNotNull(if (LocalRegimenEventDisplay.current(e).keptPrivate) "Kept private" else null, if (off && e.status == "scheduled") REMINDER_BLOCKED else eventStatusLabel(e.status), e.event_type.replaceFirstChar { it.uppercase() }, fmtDate(e.scheduled_for), e.scheduled_time?.let { raw -> fmtTime(raw) })
                         .joinToString(" · "),
                     onClick = { onOpen(e) },
                     selected = if (selectionEnabled) e.id == selectedEventId else null,

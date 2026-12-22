@@ -14,42 +14,6 @@ fileprivate extension String {
     }
 }
 
-/// Shared sheet chrome for the supplement form dialogs (the `AlertDialog` → `.sheet`
-/// substitution): inline title, Cancel, and a validity-gated confirm over a scrollable column.
-private struct SuppDialogSheet<Content: View>: View {
-    let title: String
-    var saveLabel: String = "Save"
-    let valid: Bool
-    let onDismiss: () -> Void
-    let onSave: () -> Void
-    @ViewBuilder let content: () -> Content
-
-    var body: some View {
-        NavigationStack {
-            ScrollView {
-                ContentColumn {
-                    VStack(alignment: .leading, spacing: 8) { content() }
-                        .padding(16)
-                }
-            }
-            .background(Color.brandBackground)
-            .navigationTitle(title)
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button("Cancel", action: onDismiss)
-                }
-                ToolbarItem(placement: .confirmationAction) {
-                    Button(saveLabel, action: onSave)
-                        .fontWeight(.semibold)
-                        .disabled(!valid)
-                }
-            }
-        }
-        .presentationDetents([.medium, .large])
-    }
-}
-
 // --- civil-date helpers (heatmap + course math; fixed UTC calendar, ISO in/out) -------------
 
 private let suppCivilCal: Calendar = {
@@ -76,7 +40,7 @@ private func suppCivilIso(_ date: Date) -> String {
     return String(format: "%04d-%02d-%02d", c.year ?? 0, c.month ?? 0, c.day ?? 0)
 }
 
-private func suppAddDaysIso(_ iso: String, _ days: Int) -> String {
+func suppAddDaysIso(_ iso: String, _ days: Int) -> String {
     guard let d = suppCivilDate(iso),
           let shifted = suppCivilCal.date(byAdding: .day, value: days, to: d)
     else { return iso }
@@ -109,7 +73,7 @@ private func monthShort(_ iso: String) -> String {
 
 /// A course's end = start + (length − 1) inclusive (so "7 days" from today ends on day 7).
 private func courseEnd(_ startIso: String, _ daysStr: String) -> String? {
-    guard let days = Int(daysStr), days > 0 else { return nil }
+    guard let days = parseCourseDays(daysStr) else { return nil }
     guard suppCivilDate(startIso) != nil else { return nil }
     return suppAddDaysIso(startIso, days - 1)
 }
@@ -172,15 +136,15 @@ private func amountError(_ text: String) -> String? {
 /// owns it now. Every optional field left empty (`timing` included) goes as an explicit null
 /// (`clear`): an omitted key reads as unchanged, so an emptied Notes, Brand, … would stay.
 ///
-/// Only an emptied dose clears it. Forms refuse invalid nonblank drafts before this adapter;
-/// its defensive omission remains unchanged.
+/// `dose` is the pair to save, two nils to clear it. Nil leaves both keys out: the dose is as it
+/// opened, so an old half-filled one stays as stored.
 /// Twins: web AddSupplementDialog `regimenBody` / `defaultRegimen`, android `supplementEditBody` /
 /// `legacyTiming`.
 func supplementEditUpdate(
     _ update: SupplementUpdate,
     _ s: SupplementOut,
     _ todayIso: String,
-    doseText: String,
+    dose: RegimenDose?,
     /// The Track supply switch went off on a tracked item: `"supply": null` stops tracking.
     stopSupply: Bool = false
 ) -> SupplementUpdate {
@@ -189,9 +153,9 @@ func supplementEditUpdate(
     // unrelated save never re-stamps a zone, re-sends a stored conflict or clears `timing`.
     let scheduleSent = update.schedule != nil
     next.timing = !scheduleSent || update.schedule.map(slotsCarryWhen) == true ? nil : legacyTiming(s, todayIso)
-    next.dose = parseAmount(doseText)
-    let unreadable = next.dose == nil && !doseText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-    var clear = unreadable ? EDIT_OPTIONAL_FIELDS.subtracting(["dose"]) : EDIT_OPTIONAL_FIELDS
+    next.dose = dose?.dose
+    next.dose_unit = dose?.dose_unit
+    var clear = dose == nil ? EDIT_OPTIONAL_FIELDS.subtracting(["dose", "dose_unit"]) : EDIT_OPTIONAL_FIELDS
     if !scheduleSent { clear.remove("timing") }
     // Supply: omitted while untouched (unchanged), an object when changed (SupplyIn writes all five
     // settings), an explicit null only on switch-off. TWIN: Android supplementEditPatch.
@@ -215,7 +179,7 @@ func legacyTiming(_ s: SupplementOut, _ todayIso: String) -> String? {
 /// (`normalizeForSave`); it then sends no legacy `timing` once a dose says when
 /// (`supplementEditUpdate`); and it trims its text fields, a blank one to nil — the name is trimmed
 /// but never nil (`EditSupplementFields.update`) — while Android keeps a keyboard's trailing space in
-/// the form, unit and notes. Every other field it manages goes back as stored, bar a zero nutrient,
+/// the form and notes. Every other field it manages goes back as stored, bar a zero nutrient,
 /// which Save drops (no editor writes one).
 /// Supply is not part of it: a draft host's editor hides Track supply and its body never
 /// carries `supply`, so the record as edited keeps its own (web `supplementAsEdited`), and
@@ -341,43 +305,6 @@ private struct DerivedNutrientHint: View {
     }
 }
 
-/// Dose-unit picker: chips of common units (not a free-text field) + an "Other…" chip that
-/// reveals a field for a rare unlisted unit.
-private struct DoseUnitPicker: View {
-    let value: String
-    let onChange: (String) -> Void
-    @State private var custom: Bool
-
-    init(_ value: String, onChange: @escaping (String) -> Void) {
-        self.value = value
-        self.onChange = onChange
-        self._custom = State(initialValue: !value.isEmpty && !DOSE_UNITS.contains(value))
-    }
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Text("Unit")
-                .font(.caption)
-                .foregroundStyle(Color.brandMutedFg)
-            ChipRow(
-                options: DOSE_UNITS.map { ($0, $0) } + [("__custom", "Other…")],
-                selected: custom ? "__custom" : value
-            ) { picked in
-                if picked == "__custom" {
-                    custom = true
-                    onChange("")
-                } else {
-                    custom = false
-                    onChange(picked)
-                }
-            }
-            if custom {
-                Field("Custom unit", text: Binding(get: { value }, set: onChange))
-            }
-        }
-    }
-}
-
 // --- supplement nutrient contributions (feeds the unified Nutrients view) ----
 
 private let SUPP_NUTRIENT_KEYS: [String] = ["protein_g", "fiber_g"] + MICRO_KEYS
@@ -471,13 +398,11 @@ struct AddSupplementDialog: View {
     // write itself stays on `submit`, so a corrected Save keeps the same create key.
     @StateObject private var submitState: RegimenSubmitState
     @State private var catalogParent: SupplementCatalogParent?
-    @State private var leaving = false
 
     // Shared supplement fields (prefilled from catalog or typed for custom).
     @State private var name = ""
     @State private var brand = ""
-    @State private var dose = ""
-    @State private var doseUnit = ""
+    @State private var dose = DoseDraft()
     @State private var form = ""
     // When it's taken + whether to remind — the shared schedule editor's value.
     @State private var schedule = defaultSchedule(resolvedTimeZone())
@@ -539,8 +464,8 @@ struct AddSupplementDialog: View {
             _picked = State(initialValue: true)
             _name = State(initialValue: d.name)
             _brand = State(initialValue: d.brand ?? "")
-            _dose = State(initialValue: d.dose.map { formatDecimalInput($0) } ?? "")
-            _doseUnit = State(initialValue: d.dose_unit ?? "")
+            // Saved from these fields, so one without a dose was saved as not known.
+            _dose = State(initialValue: doseDraft(d.dose, d.dose_unit, unknown: true))
             _form = State(initialValue: d.form ?? "")
             if let saved = d.schedule { _schedule = State(initialValue: saved) }
             _isCourse = State(initialValue: d.is_course)
@@ -564,30 +489,29 @@ struct AddSupplementDialog: View {
     /// The item's form, which suggests the supply unit until one is picked.
     private var supplyForm: String? { form.jsTrim().isEmpty ? nil : form.jsTrim() }
     private var asNeeded: Bool { schedule.pattern == "as_needed" }
-    private var canSave: Bool { !name.trimmed.isEmpty && privacyReady && !submit.editsLocked && (draftMode || !offline.offline) && amountError(dose) == nil && nutrientEdits.values.allSatisfy { amountError($0) == nil } && scheduleProblem(schedule) == nil && pendingRefusal(submitState.timingRefusal, schedule) == nil && (draftMode || !supplyBlocksSave(supply, form: supplyForm, asNeeded: asNeeded)) }
-
-    private func close() {
-        guard !submit.saving else { return }
-        if submit.snapshot != nil { leaving = true } else { onDismiss() }
-    }
+    private var canSave: Bool { !name.trimmed.isEmpty && privacyReady && !submit.editsLocked && (draftMode || !offline.offline) && dose.parsed != nil && (!isCourse || parseCourseDays(courseDays) != nil) && nutrientEdits.values.allSatisfy { amountError($0) == nil } && scheduleProblem(schedule) == nil && pendingRefusal(submitState.timingRefusal, schedule) == nil && (draftMode || !supplyBlocksSave(supply, form: supplyForm, asNeeded: asNeeded)) }
 
     var body: some View {
-        SuppDialogSheet(
+        DialogSheet(
             title: regimenVocabulary(kind).add,
-            saveLabel: submit.saving ? "Saving…" : regimenVocabulary(kind).add,
+            saveLabel: regimenVocabulary(kind).add,
             valid: canSave,
-            onDismiss: close,
-            onSave: save
-        ) {
             // A failed add keeps the sheet open with every field intact.
+            busy: submit.saving,
+            error: submit.error,
+            blockedReason: draftMode ? nil : networkFormBlockReason(offline: offline.offline),
+            editsLocked: submit.editsLocked,
+            unresolved: submit.snapshot != nil,
             // A typed timing refusal is answered by a choice in the editor, never a resend of the
             // refused bytes: no Retry while it is pending.
-            FormActionMessage(error: submit.error, blockedReason: networkFormBlockReason(offline: offline.offline),
-                onRetry: submit.canRetry && !submitState.lastFailureWasRefusal ? { if let snapshot = submit.snapshot { send(snapshot) } } : nil,
-                failureRevision: submit.failureRevision,
-                // Start new keeps the parked parent: the next Save reuses its key only for an
-                // identical body (nextCatalogParentKey).
-                onStartNewAfterReview: submit.phase == .PARKED ? { submit.startNewAfterReview() } : nil)
+            onRetry: submit.canRetry && !submitState.lastFailureWasRefusal ? { if let snapshot = submit.snapshot { send(snapshot) } } : nil,
+            failureRevision: submit.failureRevision,
+            // Start new keeps the parked parent: the next Save reuses its key only for an
+            // identical body (nextCatalogParentKey).
+            onStartNewAfterReview: submit.phase == .PARKED ? { submit.startNewAfterReview() } : nil,
+            onDismiss: onDismiss,
+            onSave: save
+        ) {
             Group {
                 if !reopened {
                     ChipRow(
@@ -607,11 +531,6 @@ struct AddSupplementDialog: View {
             }
             .disabled(submit.editsLocked)
         }
-        .confirmationDialog("This save hasn't been confirmed. Leave this form?", isPresented: $leaving, titleVisibility: .visible) {
-            Button("Leave form", role: .destructive, action: onDismiss)
-            Button("Keep editing", role: .cancel) {}
-        } message: { Text("Check your saved history before starting a new entry.") }
-        .interactiveDismissDisabled(submit.saving || submit.snapshot != nil)
         // Seed "Keep private" from the unit's default_private, bounded by the read deadline. Draft
         // mode has none to seed.
         .task(id: familyId) {
@@ -679,8 +598,7 @@ struct AddSupplementDialog: View {
                     .joined(separator: " · ")
                     RowItem(title: item.name, subtitle: subtitle, onClick: {
                         name = item.name
-                        dose = item.default_dose.map { formatDecimalInput($0) } ?? ""
-                        doseUnit = item.default_unit ?? ""
+                        dose = doseDraft(item.default_dose, item.default_unit)
                         form = item.form ?? ""
                         // Carry the catalog row's structured identity onto the regimen.
                         classOverride = item.category ?? ""
@@ -700,6 +618,7 @@ struct AddSupplementDialog: View {
             Button("‹ Back to search") {
                 picked = false
                 name = ""
+                dose = DoseDraft()
                 classOverride = ""
                 uniiCode = nil
                 uniiDisplay = nil
@@ -715,12 +634,11 @@ struct AddSupplementDialog: View {
                 uniiDisplay = nil
             }
         ))
-        DecimalField("Dose", text: $dose, error: amountError(dose)) { _, _ in }
-        DoseUnitPicker(doseUnit) { doseUnit = $0 }
+        RegimenDoseFields(value: $dose)
         // What one dose adds to the day's nutrients — a supplement's concern, never a
         // medication's (web and android hide it on the medication form too).
         if kind != "medication" {
-            SupplementNutrientFields(edits: $nutrientEdits, name: name, dose: dose, doseUnit: doseUnit)
+            SupplementNutrientFields(edits: $nutrientEdits, name: name, dose: dose.amount, doseUnit: dose.unit)
         }
 
         Text("Class").font(.subheadline)
@@ -740,11 +658,7 @@ struct AddSupplementDialog: View {
             selected: isCourse ? "true" : "false"
         ) { isCourse = $0 == "true" }
         if isCourse {
-            Field("Course length (days)", text: Binding(
-                get: { courseDays },
-                set: { courseDays = $0.filter(\.isNumber) }
-            ), keyboard: .numberPad)
-            MutedText("Reminders stop at the end of the course.")
+            CourseDaysField(text: $courseDays)
         }
 
         DoseScheduleEditor(value: schedule, onChange: { schedule = $0 },
@@ -808,13 +722,14 @@ struct AddSupplementDialog: View {
         // Twins: Android SupplementsScreen.kt AddSupplementDialog; web AddSupplementDialog.tsx.
         // A reopened draft keeps the day it started on, and so its course end: never re-dated to today.
         let startedOn = draftStartedOn ?? today()
+        let doseToSend = dose.asTyped
         let request = SupplementCreate(
             member_id: memberId,
             kind: kind,
             name: name.trimmed,
             brand: brand.blankToNil,
-            dose: parseAmount(dose),
-            dose_unit: doseUnit.blankToNil,
+            dose: doseToSend.dose,
+            dose_unit: doseToSend.dose_unit,
             form: form.blankToNil,
             intake_timing: intakeTiming.blankToNil,
             route: route.blankToNil,
@@ -1068,8 +983,7 @@ enum RegimenSubmitIntent: Equatable {
 struct EditSupplementFields: Hashable {
     var name: String
     var brand: String
-    var dose: String
-    var doseUnit: String
+    var dose: DoseDraft
     var form: String
     var schedule: DoseScheduleDto
     var isCourse: Bool
@@ -1087,12 +1001,11 @@ struct EditSupplementFields: Hashable {
     init(_ supplement: SupplementOut, _ todayIso: String) {
         name = supplement.name
         brand = supplement.brand ?? ""
-        dose = supplement.dose.map { formatDecimalInput($0) } ?? ""
-        doseUnit = supplement.dose_unit ?? ""
+        dose = doseDraft(supplement.dose, supplement.dose_unit, unknown: true)
         form = supplement.form ?? ""
         schedule = editSchedule(supplement, todayIso)
         isCourse = supplement.is_course
-        courseDays = supplement.is_course ? courseDaysBetween(supplement.started_on, supplement.ended_on) : ""
+        courseDays = supplement.is_course ? courseDaysBetween(courseStart(supplement.started_on, supplement.spans), supplement.ended_on) : ""
         intakeTiming = supplement.intake_timing ?? ""
         sourceUrl = supplement.source_url ?? ""
         storage = supplement.storage ?? ""
@@ -1106,9 +1019,10 @@ struct EditSupplementFields: Hashable {
 
     /// Save's PATCH for `supplement`, the item being edited. `baseline` is the schedule the form
     /// opened with: left untouched, it is omitted, so no legacy zone is stamped on it.
+    /// `openedDose` likewise; without one the dose always goes, an old half-filled pair as it stands.
     /// `supply` is the Track supply section's request (`supplyBody`); a draft passes `.Omit`.
     func update(_ supplement: SupplementOut, _ todayIso: String, baseline: DoseScheduleDto? = nil,
-                supply: SupplyBody = .Omit) -> SupplementUpdate {
+                openedDose: DoseDraft? = nil, supply: SupplyBody = .Omit) -> SupplementUpdate {
         // The schedule keeps its own zone — the item may be someone else's.
         let sched: DoseScheduleDto? = (baseline != nil && schedule == baseline)
             ? nil : normalizeForSave(schedule, scheduleZone(schedule, own: resolvedTimeZone()))
@@ -1116,8 +1030,6 @@ struct EditSupplementFields: Hashable {
             SupplementUpdate(
                 name: name.trimmed,
                 brand: brand.blankToNil,
-                // `dose` is read from the typed text by supplementEditUpdate.
-                dose_unit: doseUnit.blankToNil,
                 form: form.blankToNil,
                 intake_timing: intakeTiming.blankToNil,
                 route: route.blankToNil,
@@ -1129,7 +1041,7 @@ struct EditSupplementFields: Hashable {
                 supplement_class: classOverride == (supplement.supplement_class ?? "") ? nil : classOverride,
                 is_course: isCourse,
                 ended_on: isCourse
-                    ? courseEnd(supplement.started_on ?? todayIso, courseDays)
+                    ? courseEnd(courseStart(supplement.started_on, supplement.spans) ?? todayIso, courseDays)
                     : nil,
                 exclude_from_processing: keepPrivate,
                 // The whole schedule, reminders included — it replaces the stored one
@@ -1140,7 +1052,7 @@ struct EditSupplementFields: Hashable {
             ),
             supplement,
             todayIso,
-            doseText: dose,
+            dose: openedDose == nil ? dose.asTyped : dose == openedDose ? nil : dose.parsed,
             stopSupply: supply == .Stop
         )
     }
@@ -1172,6 +1084,8 @@ struct EditSupplementDialog: View {
     private var draftMode: Bool { onDraft != nil }
 
     @State private var fields: EditSupplementFields
+    /// The dose as it opened: left untouched, it is not sent or re-checked.
+    @State private var openedDose: DoseDraft
     @State private var confirmStop = false
     @State private var moreOpen = false
     // "Track supply" opens on the stored supply (UI/SupplyFields.swift). Hidden in draft mode, where
@@ -1199,6 +1113,7 @@ struct EditSupplementDialog: View {
         self._submitState = StateObject(wrappedValue: submitState ?? RegimenSubmitState())
         let opened = EditSupplementFields(supplement, today())
         self._fields = State(initialValue: opened)
+        self._openedDose = State(initialValue: opened.dose)
         self._baseline = State(initialValue: opened.schedule)
         self._supply = State(initialValue: supplyDraft(supplement.supply))
     }
@@ -1214,17 +1129,21 @@ struct EditSupplementDialog: View {
     private var supplyBlocked: Bool { !draftMode && supplyBlocksSave(supply, form: supplyForm, asNeeded: asNeeded) }
 
     private var valid: Bool {
-        !fields.name.trimmed.isEmpty && amountError(fields.dose) == nil &&
+        !fields.name.trimmed.isEmpty && (fields.dose == openedDose || fields.dose.parsed != nil) &&
+            (!fields.isCourse || parseCourseDays(fields.courseDays) != nil) &&
             fields.nutrientEdits.values.allSatisfy { amountError($0) == nil } &&
             (scheduleUntouched || scheduleProblem(fields.schedule) == nil) &&
             pendingRefusal(submitState.timingRefusal, fields.schedule) == nil && !submitState.busy && !supplyBlocked
     }
 
     var body: some View {
-        SuppDialogSheet(
+        DialogSheet(
             title: supplement.kind == "medication" ? "Edit medication" : "Edit supplement",
-            saveLabel: submitState.busy ? "Saving…" : "Save",
             valid: valid,
+            busy: submitState.busy,
+            // A typed timing refusal also targets its slot below.
+            error: submitState.error,
+            failureRevision: submitState.failureRevision,
             onDismiss: {
                 guard !submitState.busy else { return }
                 submitState.retire()
@@ -1238,6 +1157,7 @@ struct EditSupplementDialog: View {
                 // Supply: never in a draft; otherwise omitted while untouched, null on a
                 // switch-off, all five settings when a value changed.
                 let update = fields.update(supplement, today(), baseline: draftMode ? nil : baseline,
+                                           openedDose: draftMode ? nil : openedDose,
                                            supply: draftMode ? .Omit : supplyBody(supply, form: supplyForm, asNeeded: asNeeded))
                 // A draft is the Inbox's to file: it gets the same PATCH this Save would send.
                 if let onDraft { onDraft(update) } else {
@@ -1245,16 +1165,13 @@ struct EditSupplementDialog: View {
                 }
             }
         ) {
-            // The failure sits with the form; a typed timing refusal also targets its slot below.
-            FormActionMessage(error: submitState.error, failureRevision: submitState.failureRevision)
             Field("Name", text: $fields.name)
-            DecimalField("Dose", text: $fields.dose, error: amountError(fields.dose)) { _, _ in }
-            DoseUnitPicker(fields.doseUnit) { fields.doseUnit = $0 }
+            RegimenDoseFields(value: $fields.dose)
             // A supplement's question, not a medication's — as on the add form (web and android
             // hide it too). Hidden, not cleared: the stored values still ride the save.
             if supplement.kind != "medication" {
-                SupplementNutrientFields(edits: $fields.nutrientEdits, name: fields.name, dose: fields.dose,
-                                         doseUnit: fields.doseUnit)
+                SupplementNutrientFields(edits: $fields.nutrientEdits, name: fields.name, dose: fields.dose.amount,
+                                         doseUnit: fields.dose.unit)
             }
 
             Text("Class").font(.subheadline)
@@ -1277,10 +1194,7 @@ struct EditSupplementDialog: View {
                 selected: fields.isCourse ? "true" : "false"
             ) { fields.isCourse = $0 == "true" }
             if fields.isCourse {
-                Field("Course length (days)", text: Binding(
-                    get: { fields.courseDays },
-                    set: { fields.courseDays = $0.filter(\.isNumber) }
-                ), keyboard: .numberPad)
+                CourseDaysField(text: $fields.courseDays)
             }
 
             DoseScheduleEditor(value: fields.schedule, onChange: { fields.schedule = $0 }, originalSchedule: baseline,

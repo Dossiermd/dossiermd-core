@@ -25,6 +25,17 @@
     {
       "platform": "backend",
       "file": "app/api/admin.py",
+      "adapter": "admin_assign_family_owner",
+      "method": "POST",
+      "path": "/admin/families/{family_id}/memberships/{membership_id}/owner",
+      "mode": "protocol",
+      "kind": null,
+      "reason": "operator-only",
+      "receiptScope": null
+    },
+    {
+      "platform": "backend",
+      "file": "app/api/admin.py",
       "adapter": "admin_food_sync",
       "method": "POST",
       "path": "/admin/food-sources/{source}/sync",
@@ -9322,7 +9333,8 @@
         "web:web/src/components/ConnectionCard.tsx:ConnectionCard:acceptConnection:1",
         "web:web/src/components/ConnectionCard.tsx:ConnectionCard:rejectConnection:1",
         "web:web/src/components/DisconnectDialog.tsx:DisconnectDialog:revokeConnection:1",
-        "web:web/src/components/DisconnectDialog.tsx:DisconnectDialog:revokeConnection:2"
+        "web:web/src/components/DisconnectDialog.tsx:DisconnectDialog:revokeConnection:2",
+        "web:web/src/components/DisconnectDialog.tsx:DisconnectDialog:rejectConnection:1"
       ],
       "reason": "Saving host ConnectionCard / DisconnectDialog delegates to the explicitly listed create/protocol senders.",
       "testCaseId": "web:web/src/components/ConnectionCard.tsx:ConnectionCard:DisconnectDialog:1"
@@ -9507,6 +9519,20 @@
       "presenter": "FormWriteError",
       "testCaseId": "",
       "reason": "X-connection; DisconnectDialog -> revokeConnection"
+    },
+    {
+      "id": "web:web/src/components/DisconnectDialog.tsx:DisconnectDialog:rejectConnection:1",
+      "platform": "web",
+      "file": "web/src/components/DisconnectDialog.tsx",
+      "scope": "DisconnectDialog",
+      "adapter": "rejectConnection",
+      "ordinal": 1,
+      "operation": "POST /connections/{}/reject",
+      "mode": "protocol",
+      "primitive": "useFormWrite",
+      "presenter": "FormWriteError",
+      "testCaseId": "",
+      "reason": "X-connection; DisconnectDialog -> rejectConnection"
     },
     {
       "id": "web:web/src/components/DocumentLabPanelButton.tsx:DocumentLabPanelButton:AddLabPanelDialog:1",
@@ -11283,6 +11309,7 @@
       "editors": [
         "web:web/src/components/DisconnectDialog.tsx:DisconnectDialog:revokeConnection:1",
         "web:web/src/components/DisconnectDialog.tsx:DisconnectDialog:revokeConnection:2",
+        "web:web/src/components/DisconnectDialog.tsx:DisconnectDialog:rejectConnection:1",
         "web:web/src/components/SharingAccessCard.tsx:SharingAccessCard:revokeRecordShare:1",
         "web:web/src/components/SharingAccessCard.tsx:SharingAccessCard:clearShareHistory:1"
       ],
@@ -16903,10 +16930,22 @@
       "reason": "X-capability"
     },
     {
-      "id": "android:android/app/src/main/java/com/dossiermd/data/DossierMDRepository.kt:importCycleFromHealthConnect:logCycle:1",
+      "id": "android:android/app/src/main/java/com/dossiermd/data/DossierMDRepository.kt:importCycleFromHealthConnect:importCycleFromHealthConnectNow:1",
       "platform": "android",
       "file": "android/app/src/main/java/com/dossiermd/data/DossierMDRepository.kt",
       "scope": "importCycleFromHealthConnect",
+      "adapter": "importCycleFromHealthConnectNow",
+      "ordinal": 1,
+      "operation": "POST /families/{}/cycle-logs",
+      "mode": "headless",
+      "reason": "Headless health-store cycle import (no form, no Retry UI): each imported day's POST carries its own Idempotency-Key minted before the write, so a re-send of that request replays its receipt; a new import is a new attempt (the day is an upsert).",
+      "editor": "decl:android:android/app/src/main/java/com/dossiermd/data/DossierMDRepository.kt:importCycleFromHealthConnectNow"
+    },
+    {
+      "id": "android:android/app/src/main/java/com/dossiermd/data/DossierMDRepository.kt:importCycleFromHealthConnectNow:logCycle:1",
+      "platform": "android",
+      "file": "android/app/src/main/java/com/dossiermd/data/DossierMDRepository.kt",
+      "scope": "importCycleFromHealthConnectNow",
       "adapter": "logCycle",
       "ordinal": 1,
       "operation": "POST /families/{}/cycle-logs",
@@ -16914,10 +16953,10 @@
       "reason": "Headless health-store cycle import (no form, no Retry UI): each imported day's POST carries its own Idempotency-Key minted before the write, so a re-send of that request replays its receipt; a new import is a new attempt (the day is an upsert)."
     },
     {
-      "id": "android:android/app/src/main/java/com/dossiermd/data/DossierMDRepository.kt:resyncHealthFromScratch:ensureSource:1",
+      "id": "android:android/app/src/main/java/com/dossiermd/data/DossierMDRepository.kt:resyncHealthFromScratchNow:ensureSource:1",
       "platform": "android",
       "file": "android/app/src/main/java/com/dossiermd/data/DossierMDRepository.kt",
-      "scope": "resyncHealthFromScratch",
+      "scope": "resyncHealthFromScratchNow",
       "adapter": "ensureSource",
       "ordinal": 1,
       "operation": "POST /families/{}/health-sources",
@@ -16928,10 +16967,10 @@
       "reason": "X-ingest"
     },
     {
-      "id": "android:android/app/src/main/java/com/dossiermd/data/DossierMDRepository.kt:syncHealth:ensureSource:1",
+      "id": "android:android/app/src/main/java/com/dossiermd/data/DossierMDRepository.kt:syncHealthNow:ensureSource:1",
       "platform": "android",
       "file": "android/app/src/main/java/com/dossiermd/data/DossierMDRepository.kt",
-      "scope": "syncHealth",
+      "scope": "syncHealthNow",
       "adapter": "ensureSource",
       "ordinal": 1,
       "operation": "POST /families/{}/health-sources",
@@ -16942,10 +16981,10 @@
       "reason": "X-ingest"
     },
     {
-      "id": "android:android/app/src/main/java/com/dossiermd/data/DossierMDRepository.kt:syncHealth:batchDevice:1",
+      "id": "android:android/app/src/main/java/com/dossiermd/data/DossierMDRepository.kt:syncHealthNow:batchDevice:1",
       "platform": "android",
       "file": "android/app/src/main/java/com/dossiermd/data/DossierMDRepository.kt",
-      "scope": "syncHealth",
+      "scope": "syncHealthNow",
       "adapter": "batchDevice",
       "ordinal": 1,
       "operation": "POST /families/{}/measurements/batch",
@@ -16956,10 +16995,22 @@
       "reason": "Repository or headless producer using the existing capture/replay flow; no interactive form; syncHealth -> batchDevice"
     },
     {
-      "id": "android:android/app/src/main/java/com/dossiermd/data/DossierMDRepository.kt:syncHealth:createSleep:1",
+      "id": "android:android/app/src/main/java/com/dossiermd/data/DossierMDRepository.kt:syncHealth:syncHealthNow:3",
       "platform": "android",
       "file": "android/app/src/main/java/com/dossiermd/data/DossierMDRepository.kt",
       "scope": "syncHealth",
+      "adapter": "syncHealthNow",
+      "ordinal": 3,
+      "operation": "POST /families/{}/sleep-entries",
+      "mode": "headless",
+      "reason": "Headless health-store sync (no form, no Retry UI): each night's sleep POST carries its own Idempotency-Key minted before the write; a later sync is a new attempt and skips nights already stored (night_of read).",
+      "editor": "decl:android:android/app/src/main/java/com/dossiermd/data/DossierMDRepository.kt:syncHealthNow"
+    },
+    {
+      "id": "android:android/app/src/main/java/com/dossiermd/data/DossierMDRepository.kt:syncHealthNow:createSleep:1",
+      "platform": "android",
+      "file": "android/app/src/main/java/com/dossiermd/data/DossierMDRepository.kt",
+      "scope": "syncHealthNow",
       "adapter": "createSleep",
       "ordinal": 1,
       "operation": "POST /families/{}/sleep-entries",
@@ -16967,10 +17018,22 @@
       "reason": "Headless health-store sync (no form, no Retry UI): each night's sleep POST carries its own Idempotency-Key minted before the write; a later sync is a new attempt and skips nights already stored (night_of read)."
     },
     {
-      "id": "android:android/app/src/main/java/com/dossiermd/data/DossierMDRepository.kt:syncHealth:logWorkout:1",
+      "id": "android:android/app/src/main/java/com/dossiermd/data/DossierMDRepository.kt:syncHealth:syncHealthNow:4",
       "platform": "android",
       "file": "android/app/src/main/java/com/dossiermd/data/DossierMDRepository.kt",
       "scope": "syncHealth",
+      "adapter": "syncHealthNow",
+      "ordinal": 4,
+      "operation": "POST /families/{}/workout-sessions",
+      "mode": "headless",
+      "reason": "Headless health-store sync (no form, no Retry UI): each synced workout's POST carries its own Idempotency-Key minted before the write; a later sync is a new attempt and skips workouts already stored.",
+      "editor": "decl:android:android/app/src/main/java/com/dossiermd/data/DossierMDRepository.kt:syncHealthNow"
+    },
+    {
+      "id": "android:android/app/src/main/java/com/dossiermd/data/DossierMDRepository.kt:syncHealthNow:logWorkout:1",
+      "platform": "android",
+      "file": "android/app/src/main/java/com/dossiermd/data/DossierMDRepository.kt",
+      "scope": "syncHealthNow",
       "adapter": "logWorkout",
       "ordinal": 1,
       "operation": "POST /families/{}/workout-sessions",
@@ -17048,10 +17111,10 @@
       "reason": "Repository or headless producer using the existing capture/replay flow; no interactive form; ingestGlucose -> batch"
     },
     {
-      "id": "android:android/app/src/main/java/com/dossiermd/data/DossierMDRepository.kt:connectCgm:ingestGlucose:1",
+      "id": "android:android/app/src/main/java/com/dossiermd/data/DossierMDRepository.kt:connectCgmNow:ingestGlucose:1",
       "platform": "android",
       "file": "android/app/src/main/java/com/dossiermd/data/DossierMDRepository.kt",
-      "scope": "connectCgm",
+      "scope": "connectCgmNow",
       "adapter": "ingestGlucose",
       "ordinal": 1,
       "operation": "POST /families/{}/measurements/batch",
@@ -17062,10 +17125,10 @@
       "reason": "X-ingest"
     },
     {
-      "id": "android:android/app/src/main/java/com/dossiermd/data/DossierMDRepository.kt:syncCgm:ingestGlucose:1",
+      "id": "android:android/app/src/main/java/com/dossiermd/data/DossierMDRepository.kt:syncCgmNow:ingestGlucose:1",
       "platform": "android",
       "file": "android/app/src/main/java/com/dossiermd/data/DossierMDRepository.kt",
-      "scope": "syncCgm",
+      "scope": "syncCgmNow",
       "adapter": "ingestGlucose",
       "ordinal": 1,
       "operation": "POST /families/{}/measurements/batch",
@@ -17076,10 +17139,10 @@
       "reason": "X-ingest"
     },
     {
-      "id": "android:android/app/src/main/java/com/dossiermd/data/DossierMDRepository.kt:ingestBroadcastGlucose:ingestGlucose:1",
+      "id": "android:android/app/src/main/java/com/dossiermd/data/DossierMDRepository.kt:ingestBroadcastGlucoseNow:ingestGlucose:1",
       "platform": "android",
       "file": "android/app/src/main/java/com/dossiermd/data/DossierMDRepository.kt",
-      "scope": "ingestBroadcastGlucose",
+      "scope": "ingestBroadcastGlucoseNow",
       "adapter": "ingestGlucose",
       "ordinal": 1,
       "operation": "POST /families/{}/measurements/batch",
@@ -17104,10 +17167,10 @@
       "reason": "Repository or headless producer using the existing capture/replay flow; no interactive form; ensureCgmSource -> registerHealthSource"
     },
     {
-      "id": "android:android/app/src/main/java/com/dossiermd/data/DossierMDRepository.kt:enableScreenTime:syncScreenTime:1",
+      "id": "android:android/app/src/main/java/com/dossiermd/data/DossierMDRepository.kt:enableScreenTimeNow:syncScreenTime:1",
       "platform": "android",
       "file": "android/app/src/main/java/com/dossiermd/data/DossierMDRepository.kt",
-      "scope": "enableScreenTime",
+      "scope": "enableScreenTimeNow",
       "adapter": "syncScreenTime",
       "ordinal": 1,
       "operation": "POST /families/{}/measurements/batch",
@@ -17118,10 +17181,10 @@
       "reason": "X-ingest"
     },
     {
-      "id": "android:android/app/src/main/java/com/dossiermd/data/DossierMDRepository.kt:syncScreenTime:batch:1",
+      "id": "android:android/app/src/main/java/com/dossiermd/data/DossierMDRepository.kt:syncScreenTimeNow:batch:1",
       "platform": "android",
       "file": "android/app/src/main/java/com/dossiermd/data/DossierMDRepository.kt",
-      "scope": "syncScreenTime",
+      "scope": "syncScreenTimeNow",
       "adapter": "batch",
       "ordinal": 1,
       "operation": "POST /families/{}/measurements/batch",
@@ -17482,12 +17545,12 @@
       "reason": "X-auth"
     },
     {
-      "id": "android:android/app/src/main/java/com/dossiermd/notify/Reminders.kt:doWork:loadSession:2",
+      "id": "android:android/app/src/main/java/com/dossiermd/notify/Reminders.kt:syncHealthNow:loadSession:1",
       "platform": "android",
       "file": "android/app/src/main/java/com/dossiermd/notify/Reminders.kt",
-      "scope": "doWork",
+      "scope": "syncHealthNow",
       "adapter": "loadSession",
-      "ordinal": 2,
+      "ordinal": 1,
       "operation": "POST /auth/refresh",
       "mode": "protocol",
       "primitive": "runKeyed",
@@ -17496,10 +17559,10 @@
       "reason": "X-auth"
     },
     {
-      "id": "android:android/app/src/main/java/com/dossiermd/notify/Reminders.kt:doWork:syncCgm:1",
+      "id": "android:android/app/src/main/java/com/dossiermd/notify/Reminders.kt:syncGlucoseNow:syncCgm:1",
       "platform": "android",
       "file": "android/app/src/main/java/com/dossiermd/notify/Reminders.kt",
-      "scope": "doWork",
+      "scope": "syncGlucoseNow",
       "adapter": "syncCgm",
       "ordinal": 1,
       "operation": "POST /families/{}/measurements/batch",
@@ -17510,12 +17573,12 @@
       "reason": "X-ingest"
     },
     {
-      "id": "android:android/app/src/main/java/com/dossiermd/notify/Reminders.kt:doWork:loadSession:3",
+      "id": "android:android/app/src/main/java/com/dossiermd/notify/Reminders.kt:syncGlucoseNow:loadSession:1",
       "platform": "android",
       "file": "android/app/src/main/java/com/dossiermd/notify/Reminders.kt",
-      "scope": "doWork",
+      "scope": "syncGlucoseNow",
       "adapter": "loadSession",
-      "ordinal": 3,
+      "ordinal": 1,
       "operation": "POST /auth/refresh",
       "mode": "protocol",
       "primitive": "runKeyed",
@@ -17524,10 +17587,10 @@
       "reason": "X-auth"
     },
     {
-      "id": "android:android/app/src/main/java/com/dossiermd/notify/Reminders.kt:doWork:syncScreenTime:1",
+      "id": "android:android/app/src/main/java/com/dossiermd/notify/Reminders.kt:syncScreenTimeNow:syncScreenTime:1",
       "platform": "android",
       "file": "android/app/src/main/java/com/dossiermd/notify/Reminders.kt",
-      "scope": "doWork",
+      "scope": "syncScreenTimeNow",
       "adapter": "syncScreenTime",
       "ordinal": 1,
       "operation": "POST /families/{}/measurements/batch",
@@ -17538,12 +17601,12 @@
       "reason": "X-ingest"
     },
     {
-      "id": "android:android/app/src/main/java/com/dossiermd/notify/Reminders.kt:doWork:loadSession:4",
+      "id": "android:android/app/src/main/java/com/dossiermd/notify/Reminders.kt:syncScreenTimeNow:loadSession:1",
       "platform": "android",
       "file": "android/app/src/main/java/com/dossiermd/notify/Reminders.kt",
-      "scope": "doWork",
+      "scope": "syncScreenTimeNow",
       "adapter": "loadSession",
-      "ordinal": 4,
+      "ordinal": 1,
       "operation": "POST /auth/refresh",
       "mode": "protocol",
       "primitive": "runKeyed",
@@ -27482,31 +27545,31 @@
       "reason": "Repository or headless producer using the existing capture/replay flow; no interactive form; refreshMeasurements -> refresh"
     },
     {
-      "id": "ios:ios/DossierMD/Data/WidgetRefresh.swift:drainPendingActions:logMeasurement:2",
+      "id": "ios:ios/DossierMD/Data/WidgetRefresh.swift:sendPendingActions:logMeasurement:2",
       "platform": "ios",
       "file": "ios/DossierMD/Data/WidgetRefresh.swift",
-      "scope": "drainPendingActions",
+      "scope": "sendPendingActions",
       "adapter": "logMeasurement",
       "ordinal": 2,
       "operation": "POST /families/{}/measurements",
       "mode": "headless",
       "primitive": "runFormWrite",
       "presenter": "FormActionMessage",
-      "testCaseId": "ios:ios/DossierMD/Data/WidgetRefresh.swift:drainPendingActions:logMeasurement:2",
+      "testCaseId": "ios:ios/DossierMD/Data/WidgetRefresh.swift:sendPendingActions:logMeasurement:2",
       "reason": "Headless widget water drain -> logMeasurement under the tap's own stored key (explicit idempotencyKey); captures/sends through the existing repository."
     },
     {
-      "id": "ios:ios/DossierMD/Data/WidgetRefresh.swift:drainPendingActions:logSupplementIntake:2",
+      "id": "ios:ios/DossierMD/Data/WidgetRefresh.swift:sendPendingActions:logSupplementIntake:2",
       "platform": "ios",
       "file": "ios/DossierMD/Data/WidgetRefresh.swift",
-      "scope": "drainPendingActions",
+      "scope": "sendPendingActions",
       "adapter": "logSupplementIntake",
       "ordinal": 2,
       "operation": "POST /families/{}/supplements/{}/log",
       "mode": "headless",
       "primitive": "runFormWrite",
       "presenter": "FormActionMessage",
-      "testCaseId": "ios:ios/DossierMD/Data/WidgetRefresh.swift:drainPendingActions:logSupplementIntake:2",
+      "testCaseId": "ios:ios/DossierMD/Data/WidgetRefresh.swift:sendPendingActions:logSupplementIntake:2",
       "reason": "Headless widget dose drain -> logSupplementIntake under the tap's own stored key (explicit idempotencyKey); captures/sends through the existing repository."
     },
     {
@@ -33689,12 +33752,12 @@
       "scope": "TravelScreen",
       "adapter": "record",
       "ordinal": 1,
-      "operation": "POST /auth/refresh",
+      "operation": "POST /auth/opaque/reauth/start",
       "mode": "protocol",
       "primitive": "runFormWrite",
       "presenter": "FormActionMessage",
       "testCaseId": "",
-      "reason": "X-auth; record -> ApiService.record (same name) -> refresh"
+      "reason": "X-auth; record -> ApiService.record (same name) -> encodeBody -> opaqueReauthStart; not a create"
     },
     {
       "id": "ios:ios/DossierMD/Screens/TravelScreen.swift:TravelScreen:record:2",
@@ -33703,6 +33766,20 @@
       "scope": "TravelScreen",
       "adapter": "record",
       "ordinal": 2,
+      "operation": "POST /auth/refresh",
+      "mode": "protocol",
+      "primitive": "runFormWrite",
+      "presenter": "FormActionMessage",
+      "testCaseId": "",
+      "reason": "X-auth; record -> ApiService.record (same name) -> refresh"
+    },
+    {
+      "id": "ios:ios/DossierMD/Screens/TravelScreen.swift:TravelScreen:record:3",
+      "platform": "ios",
+      "file": "ios/DossierMD/Screens/TravelScreen.swift",
+      "scope": "TravelScreen",
+      "adapter": "record",
+      "ordinal": 3,
       "operation": "POST /families/{}/immunizations",
       "mode": "form",
       "primitive": "runFormWrite",
@@ -33885,10 +33962,10 @@
       "reason": "X-auth: the queued send's credential refresh (prepareQueuedSend -> refreshAccess) reached through the keyed quick-log wrapper; not a create"
     },
     {
-      "id": "ios:ios/DossierMD/Data/WidgetRefresh.swift:drainPendingActions:logMeasurement:1",
+      "id": "ios:ios/DossierMD/Data/WidgetRefresh.swift:sendPendingActions:logMeasurement:1",
       "platform": "ios",
       "file": "ios/DossierMD/Data/WidgetRefresh.swift",
-      "scope": "drainPendingActions",
+      "scope": "sendPendingActions",
       "adapter": "logMeasurement",
       "ordinal": 1,
       "operation": "POST /auth/refresh",
@@ -33899,10 +33976,10 @@
       "reason": "X-auth: the queued send's credential refresh (prepareQueuedSend -> refreshAccess) reached through the keyed quick-log wrapper; not a create"
     },
     {
-      "id": "ios:ios/DossierMD/Data/WidgetRefresh.swift:drainPendingActions:logSupplementIntake:1",
+      "id": "ios:ios/DossierMD/Data/WidgetRefresh.swift:sendPendingActions:logSupplementIntake:1",
       "platform": "ios",
       "file": "ios/DossierMD/Data/WidgetRefresh.swift",
-      "scope": "drainPendingActions",
+      "scope": "sendPendingActions",
       "adapter": "logSupplementIntake",
       "ordinal": 1,
       "operation": "POST /auth/refresh",
@@ -34237,10 +34314,22 @@
       "reason": "X-auth: the queued send's credential refresh (prepareQueuedSend -> refreshAccess) reached through the keyed quick-log wrapper; not a create"
     },
     {
-      "id": "android:android/app/src/main/java/com/dossiermd/data/DossierMDRepository.kt:resyncHealthFromScratch:syncHealth:3",
+      "id": "android:android/app/src/main/java/com/dossiermd/data/DossierMDRepository.kt:resyncHealthFromScratch:resyncHealthFromScratchNow:3",
       "platform": "android",
       "file": "android/app/src/main/java/com/dossiermd/data/DossierMDRepository.kt",
       "scope": "resyncHealthFromScratch",
+      "adapter": "resyncHealthFromScratchNow",
+      "ordinal": 3,
+      "operation": "POST /families/{}/sleep-entries",
+      "mode": "headless",
+      "reason": "Headless health-store sync (no form, no Retry UI): each night's sleep POST carries its own Idempotency-Key minted before the write; a later sync is a new attempt and skips nights already stored (night_of read).",
+      "editor": "decl:android:android/app/src/main/java/com/dossiermd/data/DossierMDRepository.kt:resyncHealthFromScratchNow"
+    },
+    {
+      "id": "android:android/app/src/main/java/com/dossiermd/data/DossierMDRepository.kt:resyncHealthFromScratchNow:syncHealth:3",
+      "platform": "android",
+      "file": "android/app/src/main/java/com/dossiermd/data/DossierMDRepository.kt",
+      "scope": "resyncHealthFromScratchNow",
       "adapter": "syncHealth",
       "ordinal": 3,
       "operation": "POST /families/{}/sleep-entries",
@@ -34357,10 +34446,22 @@
       "editor": "decl:ios:ios/DossierMD/Data/DossierMDRepository.swift:resyncHealthFromScratch"
     },
     {
-      "id": "android:android/app/src/main/java/com/dossiermd/notify/Reminders.kt:doWork:syncHealth:3",
+      "id": "android:android/app/src/main/java/com/dossiermd/notify/Reminders.kt:doWork:syncHealthNow:4",
       "platform": "android",
       "file": "android/app/src/main/java/com/dossiermd/notify/Reminders.kt",
       "scope": "doWork",
+      "adapter": "syncHealthNow",
+      "ordinal": 4,
+      "operation": "POST /families/{}/sleep-entries",
+      "mode": "headless",
+      "reason": "Headless health-store sync (no form, no Retry UI): each night's sleep POST carries its own Idempotency-Key minted before the write; a later sync is a new attempt and skips nights already stored (night_of read).",
+      "editor": "decl:android:android/app/src/main/java/com/dossiermd/notify/Reminders.kt:syncHealthNow"
+    },
+    {
+      "id": "android:android/app/src/main/java/com/dossiermd/notify/Reminders.kt:syncHealthNow:syncHealth:3",
+      "platform": "android",
+      "file": "android/app/src/main/java/com/dossiermd/notify/Reminders.kt",
+      "scope": "syncHealthNow",
       "adapter": "syncHealth",
       "ordinal": 3,
       "operation": "POST /families/{}/sleep-entries",
@@ -34465,6 +34566,44 @@
       "editor": "decl:ios:ios/DossierMD/Data/WidgetRefresh.swift:drainPendingActions"
     },
     {
+      "id": "ios:ios/DossierMD/Data/WidgetRefresh.swift:drainPendingActions:sendPendingActions:1",
+      "platform": "ios",
+      "file": "ios/DossierMD/Data/WidgetRefresh.swift",
+      "scope": "drainPendingActions",
+      "adapter": "sendPendingActions",
+      "ordinal": 1,
+      "operation": "POST /auth/refresh",
+      "mode": "protocol",
+      "primitive": "runFormWrite",
+      "presenter": "FormActionMessage",
+      "testCaseId": "",
+      "reason": "X-auth: the queued send's credential refresh (prepareQueuedSend -> refreshAccess) reached through the keyed quick-log wrapper; not a create"
+    },
+    {
+      "id": "ios:ios/DossierMD/Data/WidgetRefresh.swift:drainPendingActions:sendPendingActions:2",
+      "platform": "ios",
+      "file": "ios/DossierMD/Data/WidgetRefresh.swift",
+      "scope": "drainPendingActions",
+      "adapter": "sendPendingActions",
+      "ordinal": 2,
+      "operation": "POST /families/{}/measurements",
+      "mode": "headless",
+      "reason": "Headless widget forwarding edge (no form): the drain sends each queued tap under the tap's own stored key (explicit idempotencyKey), so a re-drain replays that tap.",
+      "editor": "decl:ios:ios/DossierMD/Data/WidgetRefresh.swift:sendPendingActions"
+    },
+    {
+      "id": "ios:ios/DossierMD/Data/WidgetRefresh.swift:drainPendingActions:sendPendingActions:3",
+      "platform": "ios",
+      "file": "ios/DossierMD/Data/WidgetRefresh.swift",
+      "scope": "drainPendingActions",
+      "adapter": "sendPendingActions",
+      "ordinal": 3,
+      "operation": "POST /families/{}/supplements/{}/log",
+      "mode": "headless",
+      "reason": "Headless widget forwarding edge (no form): the drain sends each queued tap under the tap's own stored key (explicit idempotencyKey), so a re-drain replays that tap.",
+      "editor": "decl:ios:ios/DossierMD/Data/WidgetRefresh.swift:sendPendingActions"
+    },
+    {
       "id": "ios:ios/DossierMD/Screens/PersonScreen.swift:AddMeasurementDialog:submitMeasurement:1",
       "platform": "ios",
       "file": "ios/DossierMD/Screens/PersonScreen.swift",
@@ -34505,10 +34644,22 @@
       "editor": "decl:android:android/app/src/main/java/com/dossiermd/ui/RouteImportState.kt:RouteImportState.retry"
     },
     {
-      "id": "android:android/app/src/main/java/com/dossiermd/data/DossierMDRepository.kt:resyncHealthFromScratch:syncHealth:4",
+      "id": "android:android/app/src/main/java/com/dossiermd/data/DossierMDRepository.kt:resyncHealthFromScratch:resyncHealthFromScratchNow:4",
       "platform": "android",
       "file": "android/app/src/main/java/com/dossiermd/data/DossierMDRepository.kt",
       "scope": "resyncHealthFromScratch",
+      "adapter": "resyncHealthFromScratchNow",
+      "ordinal": 4,
+      "operation": "POST /families/{}/workout-sessions",
+      "mode": "headless",
+      "reason": "Headless health-store sync (no form, no Retry UI): each synced workout's POST carries its own Idempotency-Key minted before the write; a later sync is a new attempt and skips workouts already stored.",
+      "editor": "decl:android:android/app/src/main/java/com/dossiermd/data/DossierMDRepository.kt:resyncHealthFromScratchNow"
+    },
+    {
+      "id": "android:android/app/src/main/java/com/dossiermd/data/DossierMDRepository.kt:resyncHealthFromScratchNow:syncHealth:4",
+      "platform": "android",
+      "file": "android/app/src/main/java/com/dossiermd/data/DossierMDRepository.kt",
+      "scope": "resyncHealthFromScratchNow",
       "adapter": "syncHealth",
       "ordinal": 4,
       "operation": "POST /families/{}/workout-sessions",
@@ -34565,10 +34716,22 @@
       "editor": "decl:android:android/app/src/main/java/com/dossiermd/data/DossierMDRepository.kt:resyncHealthFromScratch"
     },
     {
-      "id": "android:android/app/src/main/java/com/dossiermd/notify/Reminders.kt:doWork:syncHealth:4",
+      "id": "android:android/app/src/main/java/com/dossiermd/notify/Reminders.kt:doWork:syncHealthNow:5",
       "platform": "android",
       "file": "android/app/src/main/java/com/dossiermd/notify/Reminders.kt",
       "scope": "doWork",
+      "adapter": "syncHealthNow",
+      "ordinal": 5,
+      "operation": "POST /families/{}/workout-sessions",
+      "mode": "headless",
+      "reason": "Headless health-store sync (no form, no Retry UI): each synced workout's POST carries its own Idempotency-Key minted before the write; a later sync is a new attempt and skips workouts already stored.",
+      "editor": "decl:android:android/app/src/main/java/com/dossiermd/notify/Reminders.kt:syncHealthNow"
+    },
+    {
+      "id": "android:android/app/src/main/java/com/dossiermd/notify/Reminders.kt:syncHealthNow:syncHealth:4",
+      "platform": "android",
+      "file": "android/app/src/main/java/com/dossiermd/notify/Reminders.kt",
+      "scope": "syncHealthNow",
       "adapter": "syncHealth",
       "ordinal": 4,
       "operation": "POST /families/{}/workout-sessions",

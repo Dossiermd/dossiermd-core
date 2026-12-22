@@ -18,6 +18,7 @@ struct NotificationsScreen: View {
     @State private var takeReceipt: CaptureReceipt?
     @State private var actionError: String?
     @State private var markedCaptures: Set<String> = []
+    @StateObject private var actions = ActionWrites()
     @State private var refresh = 0
     @State private var notesRead = RetainedRead<[NotificationOut]>()
     // This State is scoped to the shell lifetime and is recreated even on same-user login.
@@ -47,11 +48,10 @@ struct NotificationsScreen: View {
     private func markRead(_ n: NotificationOut) {
         guard currentReady else { return }
         if !n.read {
-            Task { @MainActor in
-                try? await repo.api.markNotificationRead(session.activeFamilyId, n.id)
-                refresh += 1
-                onChanged()
-            }
+            let fid = session.activeFamilyId
+            actions.run("read|\(n.id)", "Could not mark this notification read. Try again.") {
+                try await repo.api.markNotificationRead(fid, n.id)
+            } onDone: { refresh += 1; onChanged() }
         }
     }
 
@@ -75,16 +75,16 @@ struct NotificationsScreen: View {
 
     private func snooze(_ n: NotificationOut) {
         guard currentReady else { return }
-        Task { @MainActor in
-            try? await repo.api.snoozeNotification(session.activeFamilyId, n.id, minutes: 60)
-            refresh += 1
-            onChanged()
-        }
+        let fid = session.activeFamilyId
+        actions.run("snooze|\(n.id)", "Could not snooze this notification. Try again.") {
+            try await repo.api.snoozeNotification(fid, n.id, minutes: 60)
+        } onLanded: { Reminders.snoozed(repo, n) } onDone: { refresh += 1; onChanged() }
     }
 
     var body: some View {
         let fid = session.activeFamilyId
 
+        NotificationsOffScreen {
         ScreenColumn("Notifications") {
             if let text = takeReceipt?.text(captures.current(repo).writes) { MutedText(text) }
             if let actionError {
@@ -209,6 +209,8 @@ struct NotificationsScreen: View {
                 }
             }
         }
+        }
+        .actionWriteErrors(actions)
         .observeCaptures(repo, captures, "\(session.me.id)|\(fid)")
         .onChange(of: captures.confirmations) { _, _ in markAcceptedCaptures() }
         .onChange(of: notes.value) { _, _ in markAcceptedCaptures() }

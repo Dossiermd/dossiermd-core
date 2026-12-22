@@ -69,4 +69,96 @@ import UIKit
         XCTAssertFalse(shows(keepPrivate: true))
         XCTAssertFalse(shows(symptoms: []))
     }
+
+    // #672: Save waits for the family's privacy default and for the day's own read; a late default
+    // seeds a new day's "Keep private", a failed read offers a retry, and the person's own choice wins.
+
+    /// Replies taken in order for each path suffix; the last one repeats.
+    private final class Script: @unchecked Sendable {
+        private let lock = NSLock()
+        private var queues: [String: [RepoStubURLProtocol.Reply]]
+        init(_ queues: [String: [RepoStubURLProtocol.Reply]]) { self.queues = queues }
+        func next(_ suffix: String) -> RepoStubURLProtocol.Reply? {
+            lock.lock(); defer { lock.unlock() }
+            guard var queue = queues[suffix], !queue.isEmpty else { return nil }
+            let reply = queue.count > 1 ? queue.removeFirst() : queue[0]
+            queues[suffix] = queue
+            return reply
+        }
+    }
+
+    private func ok(_ body: String, delay: TimeInterval = 0) -> RepoStubURLProtocol.Reply {
+        .init(status: 200, contentType: "application/json", body: body, delay: delay)
+    }
+    private var refused: RepoStubURLProtocol.Reply { .init(status: 404, contentType: "application/json", body: #"{"detail":"Not found"}"#) }
+
+    private func script(usage: [RepoStubURLProtocol.Reply], logs: [RepoStubURLProtocol.Reply]) {
+        let script = Script(["/usage": usage, "/cycle-logs": logs])
+        let saved = #"{"id":"c9","member_id":"m1","logged_on":"\#(cycleTodayIso())","symptoms":[],"exclude_from_processing":true,"updated_at":"r9"}"#
+        RepoStubURLProtocol.respond { request in
+            let path = request.url!.path
+            if path.hasSuffix("/cycle-logs"), request.httpMethod == "POST" {
+                return .init(status: 200, contentType: "application/json", body: saved)
+            }
+            for suffix in ["/usage", "/cycle-logs"] where path.hasSuffix(suffix) { if let reply = script.next(suffix) { return reply } }
+            if path.hasSuffix("/members") { return .init(status: 200, contentType: "application/json", body: #"[{"id":"m1","display_name":"Maya","is_self":true,"sex":"female"}]"#) }
+            if path.hasSuffix("/cycle-preference") { return .init(status: 200, contentType: "application/json", body: #"{"member_id":"m1"}"#) }
+            return .init(status: 200, contentType: "application/json", body: "[]")
+        }
+    }
+
+    private func button(_ label: String, in host: DecimalFormHost<CycleScreen>) -> NSObject? {
+        host.accessibleObjects.first { $0.accessibilityLabel == label && $0.accessibilityTraits.contains(.button) }
+    }
+    private func posted() throws -> [String: Any] {
+        let request = try XCTUnwrap(RepoStubURLProtocol.requests(pathSuffix: "/cycle-logs", method: "POST").last)
+        return try XCTUnwrap(JSONSerialization.jsonObject(with: XCTUnwrap(request.body)) as? [String: Any])
+    }
+
+    func testANewDayWaitsForASlowPrivacyDefaultAndTakesIt() async throws {
+        script(usage: [ok(#"{"default_private":true}"#, delay: 2)], logs: [ok("[]")])
+        let host = DecimalFormHost(CycleScreen(vm: MainViewModel(repo: repo, startBackgroundWork: false), session: session, preselectMemberId: "m1"))
+        defer { host.close() }
+        try await host.reveal("Save day")
+        try await host.waitFor { self.button("Save day", in: host)?.accessibilityTraits.contains(.notEnabled) == true }
+        XCTAssertTrue(host.accessibleObjects.contains { $0.accessibilityLabel == "Loading privacy default. You can choose privacy for this day." })
+        try await host.activate("Save day")
+        try await host.waitFor { RepoStubURLProtocol.requests(pathSuffix: "/cycle-logs", method: "POST").count == 1 }
+        XCTAssertEqual(try posted()["exclude_from_processing"] as? Bool, true)
+    }
+
+    func testAFailedPrivacyDefaultOffersARetryAndAChoiceWins() async throws {
+        script(usage: [refused, ok(#"{"default_private":false}"#)], logs: [ok("[]")])
+        let host = DecimalFormHost(CycleScreen(vm: MainViewModel(repo: repo, startBackgroundWork: false), session: session, preselectMemberId: "m1"))
+        defer { host.close() }
+        try await host.reveal("Retry privacy default")
+        XCTAssertEqual(button("Save day", in: host)?.accessibilityTraits.contains(.notEnabled), true)
+        // The person's own choice: private. A later default of "not private" never changes it.
+        try await host.toggle("Keep this day private")
+        try await host.toggle("Keep this day private")
+        try await host.activate("Retry privacy default")
+        try await host.waitFor { RepoStubURLProtocol.requests(pathSuffix: "/usage", method: "GET").count == 2 }
+        try await Task.sleep(nanoseconds: 300_000_000)
+        try await host.activate("Save day")
+        try await host.waitFor { RepoStubURLProtocol.requests(pathSuffix: "/cycle-logs", method: "POST").count == 1 }
+        XCTAssertEqual(try posted()["exclude_from_processing"] as? Bool, true)
+    }
+
+    func testAFailedDayReadHoldsSaveUntilARetryLands() async throws {
+        let day = #"{"id":"c1","member_id":"m1","logged_on":"\#(cycleTodayIso())","flow":"light","symptoms":[],"exclude_from_processing":true,"updated_at":"\#(revision)"}"#
+        script(usage: [ok(#"{"default_private":false}"#)], logs: [refused, ok("[" + day + "]")])
+        let host = DecimalFormHost(CycleScreen(vm: MainViewModel(repo: repo, startBackgroundWork: false), session: session, preselectMemberId: "m1"))
+        defer { host.close() }
+        try await host.reveal("Try again")
+        XCTAssertEqual(button("Save day", in: host)?.accessibilityTraits.contains(.notEnabled), true)
+        try await host.activate("Try again")
+        try await host.reveal("Update day")
+        try await Task.sleep(nanoseconds: 300_000_000)
+        try await host.activate("Update day")
+        try await host.waitFor { RepoStubURLProtocol.requests(pathSuffix: "/cycle-logs", method: "POST").count == 1 }
+        let saved = try posted()
+        XCTAssertEqual(saved["expected_updated_at"] as? String, revision)
+        // The stored day was private, and the editor kept it so.
+        XCTAssertEqual(saved["exclude_from_processing"] as? Bool, true)
+    }
 }

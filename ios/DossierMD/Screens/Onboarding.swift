@@ -293,13 +293,16 @@ struct GettingStartedCard: View {
                 // attempt's own step: its locked form and Retry. TWIN: Android `heldStep`.
                 if force {
                     closed = false; goals = nil; goalsError = nil; recapItems = []; formDirty = false
+                    leaving = false; pendingDiscard = nil
                     step = replayStartStep(wizard?.steps.map(\.key) ?? [], heldStep)
                 }
             }
             .sheet(
                 isPresented: Binding(
                     get: { wizard != nil && !closed },
-                    set: { presented in if !presented { requestDismiss() } }
+                    // Only a dismiss the person started asks first: the sheet closing after
+                    // `finish` reports here too, and must not leave a stale prompt for a reopen.
+                    set: { presented in if !presented && !closed { requestDismiss() } }
                 )
             ) {
                 if let data = wizard {
@@ -470,6 +473,7 @@ private struct OnboardProfileForm: View {
 
     @State private var birthYear: String
     @State private var sex: String
+    @State private var submit = CreateSubmit()
 
     init(repo: DossierMDRepository, fid: String, member: MemberDto, onDirty: @escaping (Bool) -> Void, onSaved: @escaping () -> Void) {
         self.repo = repo
@@ -482,6 +486,7 @@ private struct OnboardProfileForm: View {
     }
 
     var body: some View {
+        FormActionMessage(error: submit.error)
         Field("Birth year", text: $birthYear, keyboard: .numberPad)
             .onChange(of: birthYear) { _, value in
                 let digits = value.filter(\.isNumber)
@@ -495,20 +500,19 @@ private struct OnboardProfileForm: View {
         ) { sex = $0 }
         // Typed input not yet saved (the stored values are the defaults, not input).
         let dirty = birthYear != (member.birth_year.map(String.init) ?? "") || sex != (member.sex ?? "")
-        OnboardSaveButton(enabled: !birthYear.trimmed.isEmpty || !sex.trimmed.isEmpty) {
-            Task {
-                _ = try? await repo.api.updateMember(
-                    fid,
-                    member.id,
-                    FamilyMemberCreate(
-                        display_name: member.display_name,
-                        sex: sex.isEmpty ? nil : sex,
-                        birth_year: Int(birthYear)
-                    )
-                )
+        OnboardSaveButton(enabled: !submit.saving && (!birthYear.trimmed.isEmpty || !sex.trimmed.isEmpty),
+                          label: submit.saving ? "Saving…" : "Save") {
+            let update = FamilyMemberCreate(
+                display_name: member.display_name,
+                sex: sex.isEmpty ? nil : sex,
+                birth_year: Int(birthYear)
+            )
+            sendEdit($submit, failure: "Couldn't save this person.", {
+                _ = try await repo.api.updateMember(fid, member.id, update)
+            }, onSaved: {
                 MembersRefresh.shared.bump()
                 onSaved()
-            }
+            })
         }
         .onChange(of: dirty, initial: true) { _, isDirty in onDirty(isDirty) }
     }
@@ -862,6 +866,8 @@ private struct OnboardDocumentForm: View {
     // Save; a lost answer keeps them locked with Retry of the same upload and key.
     // TWIN: web GettingStartedWizard DocumentForm / Android OnboardDocumentForm.
     @State private var submit = CreateSubmit()
+    // The read or send in flight, cancelled when the step goes away (as UploadDocumentDialog).
+    @State private var uploadTask: Task<Void, Never>?
     @State private var reading = false
     @State private var readError: String?
 
@@ -898,7 +904,7 @@ private struct OnboardDocumentForm: View {
         .onChange(of: picked != nil, initial: true) { _, chosen in draft.chosen = chosen }
         // The step leaving the screen hides a send still on the wire: it becomes UNKNOWN and its
         // late answer is ignored (the canonical in-flight rule).
-        .onDisappear { draft.chosen = false; submit.parkForPersonSwitch() }
+        .onDisappear { draft.chosen = false; submit.parkForPersonSwitch(); uploadTask?.cancel() }
         // "Use mobile data?" — confirming uploads unchanged; cancelling closes the prompt and
         // nothing is queued or deferred.
         .confirmDialog(
@@ -932,10 +938,12 @@ private struct OnboardDocumentForm: View {
         readError = nil
         let name = docName.trimmingCharacters(in: .whitespacesAndNewlines)
         let fields = DocumentUploadFields(member_id: memberId, document_type: type, display_name: name.isEmpty ? nil : name)
-        Task { @MainActor in
-            let part = try? await Task.detached(priority: .userInitiated) { try readUploadPart(url, field: "file") }.value
+        let owner = vm.uploadWriteOwner(session, endpoint: "documents")
+        uploadTask = Task { @MainActor in
+            let part = try? await readUploadParts([url], field: "file").first
             reading = false
-            guard let part, let proposal = try? uploadSnapshot(submit, endpoint: "documents", fields: fields, parts: [part]) else {
+            guard !Task.isCancelled else { return }
+            guard let part, let proposal = try? uploadSnapshot(submit, owner: owner, fields: fields, parts: [part]) else {
                 readError = "We couldn't read that file. Choose it again."
                 return
             }
@@ -946,7 +954,7 @@ private struct OnboardDocumentForm: View {
     private func dispatch(_ proposal: WriteSnapshot) {
         guard let frozen = submit.begin(snapshot: proposal) else { return }
         let attempt = submit.attempt
-        Task { @MainActor in
+        uploadTask = Task { @MainActor in
             let result = await runFormWrite(snapshot: frozen) { [vm, session] sending in
                 switch await vm.uploadDocument(session: session, frozen: sending, idempotencyKey: sending.key) {
                 case .Success: return .SYNCED

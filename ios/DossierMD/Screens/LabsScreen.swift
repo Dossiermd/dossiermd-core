@@ -42,6 +42,7 @@ struct LabsScreen: View {
     @State private var abnormalOnly = false
     @State private var refresh = 0
     @State private var labLifetime = UUID()
+    @StateObject private var actions = ActionWrites()
     @State private var addOpen = false
     @State private var editPanel: LabPanelOut? = nil
     @State private var confirmDelete: LabPanelOut? = nil
@@ -136,6 +137,7 @@ struct LabsScreen: View {
                 }
             }
         }
+        .actionWriteErrors(actions)
         .loadTask(id: fid, session: session, flags: ["labs"], into: $members) { try await repo.api.members(fid) }
         .loadTask(id: fid, session: session, flags: ["labs"], into: $catalog) { try await repo.api.labCatalog(fid) }
         .loadTask(id: "\(fid)|\(memberId)|\(refresh)", session: session, flags: ["labs"], into: $panels) {
@@ -195,17 +197,9 @@ struct LabsScreen: View {
             presenting: confirmDelete
         ) { p in
             Button("Delete", role: .destructive) {
-                Task {
-                    do {
-                        try session.assertCurrentWrite(["labs"], currentSession: currentSession)
-                        guard labTicket == labLifetime else { throw CancellationError() }
-                        try await repo.api.deleteLabPanel(fid, p.id)
-                        try session.assertCurrentRead(["labs"], currentSession: currentSession)
-                        guard labTicket == labLifetime else { throw CancellationError() }
-                    } catch { return }
-                    confirmDelete = nil
-                    refresh += 1
-                }
+                actions.run("panel|\(p.id)", "Could not delete this panel. Try again.", deleting: true) {
+                    try await repo.api.deleteLabPanel(fid, p.id)
+                } onDone: { refresh += 1 }
             }
             Button("Cancel", role: .cancel) {}
         } message: { _ in
@@ -775,6 +769,8 @@ private struct LabRow {
     var refSource: String? = nil
     /// The "Flag on the report" choice; nil = Not marked. Sent as `flag`.
     var reportFlag: String? = nil
+    /// A review row only: the report prints a range or flag the parser couldn't read.
+    var rangeUnread = false
 
     /// A number row has a range when either bound parses; a text row when it has an expected text.
     var hasRange: Bool {
@@ -790,6 +786,7 @@ private struct LabRow {
         var next = self
         next.refLow = nextLow; next.refHigh = nextHigh; next.refText = nextText
         next.refSource = "user"
+        next.rangeUnread = false
         return next
     }
 
@@ -906,6 +903,9 @@ let LAB_DISCLAIMER =
 
 /// The report-flag choices after a leading "Not marked" (= nil), labelled by `flagLabel`.
 let REPORT_FLAG_OPTIONS: [String] = ["low", "high", "critical_low", "critical_high", "abnormal"]
+
+/// On a review row whose range or flag the parser couldn't read, until the person edits either.
+let RANGE_UNREAD_NOTE = "We couldn't read this line in full. Check the value, unit, range and flag against the report."
 
 /// " (suggested)" after a suggested range; a report's, a typed or an unknown source shows nothing.
 func refSourceSuffix(_ source: String?) -> String {
@@ -1147,7 +1147,9 @@ struct AddLabPanelDialog: View {
                 let a = map[r.analyte]
                 // Printed bounds win whole; the catalogue (converted) fills only an unprinted range.
                 let reported = r.unit ?? a?.unit
-                let suggested = a.flatMap { suggestedRangeIn(r.analyte, $0.ref_low, $0.ref_high, $0.unit, reported) }
+                // A report range we couldn't read stays blank: ours could call the value normal against it.
+                let suggested = r.range_unread == true
+                    ? nil : a.flatMap { suggestedRangeIn(r.analyte, $0.ref_low, $0.ref_high, $0.unit, reported) }
                 let range = seedRange(r.ref_low, r.ref_high, suggested?.low, suggested?.high)
                 return LabRow(
                     key: a != nil ? r.analyte : "",
@@ -1158,7 +1160,9 @@ struct AddLabPanelDialog: View {
                     refHigh: range.high.map { formatDecimalInput($0, keepDecimalZero: true) } ?? "",
                     loinc: a?.loinc,
                     custom: a == nil,
-                    refSource: range.source
+                    refSource: range.source,
+                    reportFlag: r.report_flag.flatMap { REPORT_FLAG_OPTIONS.contains($0) ? $0 : nil },
+                    rangeUnread: r.range_unread == true
                 )
             }
         } else if catalog != nil {
@@ -1485,6 +1489,7 @@ private struct LabRowEditor: View {
             onChange { current in
                 var r = current
                 r.reportFlag = choice.isEmpty ? nil : choice
+                r.rangeUnread = false
                 return r
             }
         })
@@ -1560,6 +1565,9 @@ private struct LabRowEditor: View {
                 // One visible hint per numeric row, associated with each field above.
                 // Twins: web AddLabPanelDialog.tsx ↔ Android ui/LabsScreen.kt.
                 Text(DECIMAL_HINT).font(.caption).foregroundStyle(Color.brandMutedFg).accessibilityHidden(true)
+            }
+            if row.rangeUnread {
+                Text(RANGE_UNREAD_NOTE).font(.caption)
             }
             // TWIN: web AddLabPanelDialog's select ↔ Android ReportFlagChoice. A menu picker outside
             // a Form shows only its value, so the visible label is its own (hidden) text; VoiceOver

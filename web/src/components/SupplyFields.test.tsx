@@ -270,6 +270,7 @@ describe("the add dialog's Track supply section", () => {
     wrap(<AddSupplementDialog familyId="family-1" memberId="person-1" kind="medication" open onOpenChange={() => {}} />);
     await userEvent.setup().click(screen.getByRole("tab", { name: "Custom" }));
     fireEvent.change(screen.getByLabelText("Name"), { target: { value: "Ibuprofen" } });
+    fireEvent.click(screen.getByRole("checkbox", { name: "Dose not known" }));
     fireEvent.click(screen.getByRole("button", { name: SUPPLY_COPY.section_title }));
     fireEvent.click(screen.getByRole("switch", { name: SUPPLY_COPY.switch_label }));
     const add = screen.getByRole("button", { name: "Add medication" }) as HTMLButtonElement;
@@ -284,6 +285,7 @@ describe("the add dialog's Track supply section", () => {
     wrap(<AddSupplementDialog familyId="family-1" memberId="person-1" kind="medication" open onOpenChange={() => {}} />);
     await userEvent.setup().click(screen.getByRole("tab", { name: "Custom" }));
     fireEvent.change(screen.getByLabelText("Name"), { target: { value: "Ibuprofen" } });
+    fireEvent.click(screen.getByRole("checkbox", { name: "Dose not known" }));
     fireEvent.click(screen.getByRole("button", { name: "Add medication" }));
     await waitFor(() => expect(state.addSupplement).toHaveBeenCalledOnce());
     expect("supply" in createBody()).toBe(false);

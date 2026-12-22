@@ -25,6 +25,8 @@ struct NutrientsCard: View {
     let imperial: Bool
     /// "cards" is not ported on iOS; rows only. Kept for mount parity with web/Android.
     var parentRefresh: Int = 0
+    /// Read-only viewers get no write affordance: no Targets button and no save.
+    let editable: Bool
 
     @State private var refresh = 0
     @State private var refOpen = false
@@ -46,7 +48,8 @@ struct NutrientsCard: View {
         day: String,
         zone: String,
         imperial: Bool,
-        parentRefresh: Int = 0
+        parentRefresh: Int = 0,
+        editable: Bool
     ) {
         self.repo = repo
         self.familyId = familyId
@@ -56,6 +59,7 @@ struct NutrientsCard: View {
         self.zone = zone
         self.imperial = imperial
         self.parentRefresh = parentRefresh
+        self.editable = editable
     }
 
     private var readKey: String { "\(familyId)|\(memberId)|\(day)|\(zone)|\(refresh)|\(parentRefresh)" }
@@ -142,11 +146,17 @@ struct NutrientsCard: View {
                 Text(NUTRIENT_COPY.recorded).font(.subheadline.weight(.semibold))
                     .accessibilityAddTraits(.isHeader)
                 Spacer()
-                Button("Targets") { refOpen = true }
-                    .buttonStyle(.borderless)
+                if editable {
+                    Button("Targets") { refOpen = true }
+                        .disabled(goal == nil)
+                        .buttonStyle(.borderless)
+                }
             }
             // Food / Supplements / Combined — combined by default.
             ChipRow(options: NUTRITION_SOURCES, selected: source, onSelect: { source = $0 })
+            if case .failed = goalRes {
+                SectionReadError(message: "Couldn't load your targets. The defaults are shown.") { refresh += 1 }
+            }
             if readFailed { MutedText(NUTRIENT_COPY.incompleteRead) }
             if foods.isLoading || supplements.isLoading || intakes.isLoading {
                 ProgressView().controlSize(.small)
@@ -213,6 +223,8 @@ struct NutrientsCard: View {
         .loadTask(id: "\(familyId)|\(memberId)|\(refresh)|\(parentRefresh)", into: $goalRes) { [api = repo.api, familyId, memberId] in
             try await api.nutritionGoal(familyId, memberId: memberId)
         }
+        // A role that drops to read-only while the editor is open closes it.
+        .onChange(of: editable) { _, _ in refOpen = false }
         .sheet(isPresented: $refOpen) {
             // One shared editor — opens on the micronutrients tab. Reused from the Nutrition screen.
             NutritionTargetsDialog(
@@ -221,12 +233,10 @@ struct NutrientsCard: View {
                 defaultTab: "micros",
                 imperial: imperial,
                 onDismiss: { refOpen = false },
-                onSave: { update in
+                onSave: { update in _ = try await repo.api.setNutritionGoal(familyId, memberId: memberId, update) },
+                onSaved: {
                     refOpen = false
-                    Task {
-                        _ = try? await repo.api.setNutritionGoal(familyId, memberId: memberId, update)
-                        refresh += 1
-                    }
+                    refresh += 1
                 }
             )
         }

@@ -30,7 +30,7 @@ describe("report review state", () => {
     expect(canContinueReview(s)).toBe(true);
     s = continueReview(s);
     expect(s.phase).toBe("delivery");
-    expect(canFinishReview(s, true)).toBe(true);
+    expect(canFinishReview(s)).toBe(true);
     expect(currentReviewToken(s)).toBe("fixture-review");
   });
 
@@ -69,9 +69,8 @@ describe("report review state", () => {
     expect(applyPreview(restarted, scope, s.generation, preview()).preview).toBeNull();
   });
 
-  it("partialRendererCannotFinish", () => {
-    let s = startReview(initialReviewState(), scope);
-    s = continueReview(applyPreview(s, scope, s.generation, preview()));
-    expect(canFinishReview(s, false)).toBe(false);
+  it("cannotFinishBeforeDelivery", () => {
+    const s = startReview(initialReviewState(), scope);
+    expect(canFinishReview(applyPreview(s, scope, s.generation, preview()))).toBe(false);
   });
 });

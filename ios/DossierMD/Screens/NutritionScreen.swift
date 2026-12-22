@@ -59,7 +59,11 @@ private struct NutritionBody: View {
     let memberId: String
 
     @State private var day = today()
+    @StateObject private var actions = ActionWrites()
     @State private var refresh = 0
+    /// Bumped when a water log is saved: the card empties its amount only then, so a failed or
+    /// unconfirmed log keeps what was typed (TWIN: Android WaterCard `write.receivedCount`).
+    @State private var waterLogged = 0
     // The shared range selector drives both the trend chart and how far back the
     // food-entries fetch reaches (presets → days; 1Y/All → 365; Custom → its span).
     @State private var trendRange = TimeRangeSel(preset: "14d")
@@ -158,7 +162,7 @@ private struct NutritionBody: View {
             }
             // A log hidden by a person switch became UNKNOWN: only its Retry's answer settles it.
             guard formWriteCurrent(frozen, repo: repo), submitStore.settle(frozen, row: row, attempt: attempt, result) else { return }
-            if result.outcome != nil { refresh += 1 }
+            if result.outcome != nil { refresh += 1; waterLogged += 1 }
         }
     } }
 
@@ -268,7 +272,7 @@ private struct NutritionBody: View {
             // still empty (parity with the web page — keyed on entries, not the goal; the whole day
             // view is hidden during first-run). Also the fix for "goals unreachable until one exists":
             // the CTA opens the goal editor. Marks done on goal save OR first food logged.
-            if foodBaseline != nil && windowEntries.isEmpty && list.isEmpty && onboardingActive(session, "nutrition") {
+            if g != nil && foodBaseline != nil && windowEntries.isEmpty && list.isEmpty && onboardingActive(session, "nutrition") {
                 PageSetup(
                     session: session,
                     pageKey: "nutrition",
@@ -320,6 +324,12 @@ private struct NutritionBody: View {
                         .focusReturnTarget(mealsAnchor)
                         .accessibilityIdentifier("nutrition-meals")
                     }
+                    // Both editors save the whole record: opened on a goal that was never read, they
+                    // would write the defaults over the saved one.
+                    .disabled(g == nil)
+                }
+                if case .failed = goal {
+                    SectionReadError(message: "Couldn't load your targets. The defaults are shown.") { refresh += 1 }
                 }
 
                 CaptureRefusalNotice(writes: captureRead.writes, familyId: fid, kinds: ["food_entry", "meal_preset_log", "measurement"])
@@ -346,6 +356,7 @@ private struct NutritionBody: View {
                     editable: editable,
                     targetMl: Double(g?.water_target_ml ?? 2000),
                     error: nil,
+                    logged: waterLogged,
                     onLog: { ml in
                         guard !waterSubmit.editsLocked else { return }
                         // Capture is durable before returning; the shared projection adds it.
@@ -366,10 +377,9 @@ private struct NutritionBody: View {
                         catch { waterSubmit.end(formWriteFailureMessage(error, "Couldn't log that water.")) }
                     },
                     onDelete: { id in
-                        Task {
-                            try? await repo.api.deleteMeasurement(fid, id)
-                            refresh += 1
-                        }
+                        actions.run("water|\(id)", "Couldn't delete this reading.", deleting: true) {
+                            try await repo.api.deleteMeasurement(fid, id)
+                        } onDone: { refresh += 1 }
                     }
                 )
                 .disabled(waterSubmit.editsLocked)
@@ -441,10 +451,12 @@ private struct NutritionBody: View {
                     day: day,
                     zone: displayZone().identifier,
                     imperial: usage.value?.nutrition_units == "imperial",
-                    parentRefresh: refresh
+                    parentRefresh: refresh,
+                    editable: editable
                 )
             }
         }
+        .actionWriteErrors(actions)
         // The bottom-bar "＋ → Log food" opens the food dialog straight away; it claims the shell's
         // Add launch, so the final close returns to Add.
         .consumeQuickAdd("food") { present(addFoodSheet, from: nil); addMeal = "snack" }
@@ -498,12 +510,12 @@ private struct NutritionBody: View {
                 imperial: imperial,
                 onDismiss: { goalsOpen = false },
                 onSave: { update in
-                    Task {
-                        _ = try? await repo.api.setNutritionGoal(fid, memberId: memberId, update)
-                        goalsOpen = false
-                        refresh += 1
-                        completeNutritionSetup()
-                    }
+                    _ = try await repo.api.setNutritionGoal(fid, memberId: memberId, update)
+                    completeNutritionSetup()
+                },
+                onSaved: {
+                    goalsOpen = false
+                    refresh += 1
                 }
             )
             .focusPresented(targetsSheet)
@@ -513,24 +525,24 @@ private struct NutritionBody: View {
                 goal: g,
                 onDismiss: { mealsOpen = false },
                 onSave: { slots in
-                    Task {
-                        _ = try? await repo.api.setNutritionGoal(
-                            fid,
-                            memberId: memberId,
-                            NutritionGoalUpdate(
-                                calorie_target: g?.calorie_target ?? 2000,
-                                protein_g: g?.protein_g ?? 100,
-                                carbs_g: g?.carbs_g ?? 250,
-                                fat_g: g?.fat_g ?? 67,
-                                water_target_ml: g?.water_target_ml ?? 2000,
-                                dri_preset: g?.dri_preset ?? "",
-                                nutrient_targets: g?.nutrient_targets ?? [:],
-                                meals: slots
-                            )
+                    _ = try await repo.api.setNutritionGoal(
+                        fid,
+                        memberId: memberId,
+                        NutritionGoalUpdate(
+                            calorie_target: g?.calorie_target ?? 2000,
+                            protein_g: g?.protein_g ?? 100,
+                            carbs_g: g?.carbs_g ?? 250,
+                            fat_g: g?.fat_g ?? 67,
+                            water_target_ml: g?.water_target_ml ?? 2000,
+                            dri_preset: g?.dri_preset ?? "",
+                            nutrient_targets: g?.nutrient_targets ?? [:],
+                            meals: slots
                         )
-                        mealsOpen = false
-                        refresh += 1
-                    }
+                    )
+                },
+                onSaved: {
+                    mealsOpen = false
+                    refresh += 1
                 }
             )
             .focusPresented(mealsSheet)
@@ -606,11 +618,9 @@ private struct NutritionBody: View {
             presenting: deleteEntry
         ) { e in
             Button("Delete", role: .destructive) {
-                Task {
-                    try? await repo.api.deleteFood(fid, e.id)
-                    deleteEntry = nil
-                    refresh += 1
-                }
+                actions.run("food|\(e.id)", "Couldn't remove this food.", deleting: true) {
+                    try await repo.api.deleteFood(fid, e.id)
+                } onDone: { refresh += 1 }
             }
             Button("Cancel", role: .cancel) { deleteEntry = nil }
         } message: { e in
@@ -625,11 +635,9 @@ private struct NutritionBody: View {
             presenting: deletePreset
         ) { p in
             Button("Delete", role: .destructive) {
-                Task {
-                    try? await repo.api.deleteMealPreset(fid, p.id)
-                    deletePreset = nil
-                    presetRefresh += 1
-                }
+                actions.run("preset|\(p.id)", "Couldn't delete this saved meal.", deleting: true) {
+                    try await repo.api.deleteMealPreset(fid, p.id)
+                } onDone: { presetRefresh += 1 }
             }
             Button("Cancel", role: .cancel) { deletePreset = nil }
         } message: { p in
@@ -900,6 +908,8 @@ struct WaterCard: View {
     let editable: Bool
     let targetMl: Double
     let error: String?
+    /// Changes when a log is saved; only then is the typed amount cleared.
+    var logged = 0
     let onLog: (Double) -> Void
     let onDelete: (String) -> Void
 
@@ -912,6 +922,7 @@ struct WaterCard: View {
         editable: Bool,
         targetMl: Double,
         error: String?,
+        logged: Int = 0,
         onLog: @escaping (Double) -> Void,
         onDelete: @escaping (String) -> Void
     ) {
@@ -921,6 +932,7 @@ struct WaterCard: View {
         self.editable = editable
         self.targetMl = targetMl
         self.error = error
+        self.logged = logged
         self.onLog = onLog
         self.onDelete = onDelete
     }
@@ -995,7 +1007,6 @@ struct WaterCard: View {
                     Button("Add") {
                         if let v = parseNumber(custom), v > 0 {
                             onLog(waterFromDisplay(v, imperial))
-                            custom = ""
                         }
                     }
                     .buttonStyle(.bordered)
@@ -1021,6 +1032,7 @@ struct WaterCard: View {
                 }
             }
         }
+        .onChange(of: logged) { custom = "" }
     }
 }
 
@@ -1542,12 +1554,12 @@ func formatMass(_ grams: Double, _ imperial: Bool) -> String {
 
 /// measured_at (ISO-8601 UTC) for a manual hydration log on [day] (YYYY-MM-DD): midday UTC,
 /// clamped to now so a morning log is never "in the future" (the server rejects future
-/// readings — the "water could not be logged" bug). TWIN: web hydrationMeasuredAt.
-func hydrationMeasuredAt(_ day: String) -> String {
+/// readings — the "water could not be logged" bug). TWIN: web hydrationMeasuredAt. A widget tap
+/// passes its own time as [now]: every send of one tap must carry the same body under its key.
+func hydrationMeasuredAt(_ day: String, now: Date = Date()) -> String {
     let fmt = ISO8601DateFormatter()
     fmt.formatOptions = [.withInternetDateTime]
-    let noonUtc = fmt.date(from: "\(day)T12:00:00Z") ?? Date()
-    let now = Date()
+    let noonUtc = fmt.date(from: "\(day)T12:00:00Z") ?? now
     return fmt.string(from: noonUtc > now ? now : noonUtc)
 }
 

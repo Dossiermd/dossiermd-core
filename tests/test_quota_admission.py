@@ -22,6 +22,7 @@ from app.models.exercise import WorkoutSession
 from app.models.family import Family, FamilyMember, Membership
 from app.models.quota import PersonCreationDaily
 from app.schemas.quota import QUOTA_MESSAGES
+from app.security.principal import Principal
 from app.services.quota import admit_person_creation, admit_quota
 from tests.test_quotas_taxonomy import _auth, _ctx, _set_quota
 
@@ -377,30 +378,44 @@ async def test_blob_mutation_savepoint_and_root_semantics(tmp_path):
 
 
 @pytest.mark.asyncio
-async def test_connector_quota_refusal_holds_the_cursor_and_counts_nothing():
+async def test_connector_quota_refusal_holds_the_cursor_and_counts_nothing(monkeypatch):
+    from app.services import oauth_health
     from app.services.connector_ingest import PulledCounts
-    from app.services.oauth_health import _persist_one
     from app.services.quota import quota_refusal
+    from tests.test_connector_activity import workout
 
     class _Result:
         failures: list[str] = []
 
-    async def refused():
+    async def persist(write):
+        monkeypatch.setattr(oauth_health, "upsert_pulled_workout", write)
+        async with db.SessionLocal() as s:
+            await oauth_health._persist_one(
+                s,
+                result,
+                counts,
+                workout(),
+                family_id=uuid.uuid4(),
+                member_id=uuid.uuid4(),
+                provider="oura",
+                principal=Principal.worker("test"),
+                cipher=None,
+            )
+
+    async def refused(*args, **kwargs):
         raise quota_refusal("storage_limit_reached")
 
     result, counts = _Result(), PulledCounts()
     result.failures = []
-    async with db.SessionLocal() as s:
-        await _persist_one(s, result, "workouts", counts, refused())
+    await persist(refused)
     assert result.failures == ["workouts:quota"]
     assert (counts.created, counts.updated, counts.unchanged, counts.skipped) == (0, 0, 0, 0)
 
-    async def other_http():
+    async def other_http(*args, **kwargs):
         raise HTTPException(409, "busy")
 
-    async with db.SessionLocal() as s:
-        with pytest.raises(HTTPException):
-            await _persist_one(s, result, "workouts", counts, other_http())
+    with pytest.raises(HTTPException):
+        await persist(other_http)
 
 
 # --- All-or-nothing bulk admission --------------------------------------------------

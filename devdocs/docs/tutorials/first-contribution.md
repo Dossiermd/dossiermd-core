@@ -259,7 +259,8 @@ The rule is about the inputs, not about your guess of the output: after a change
 ## 8. Open a draft pull request
 
 DossierMD opens every pull request as a draft first. The pre-merge gates skip drafts, so the
-draft is where review and fixes happen.
+draft is where review and fixes happen. A draft shows a failed `CI passed` check until it is
+marked ready.
 
 1. Push the branch to your fork:
 

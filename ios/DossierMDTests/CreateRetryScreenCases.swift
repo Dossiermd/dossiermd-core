@@ -315,13 +315,13 @@ import SwiftUI
             view: { AnyView(ImmunizationsScreen(repo: $0.repo, session: $0.session, preselectMemberId: "m")) }),
         Spec(ids: ["ios:ios/DossierMD/Screens/SupplementDialogs.swift:AddSupplementDialog:addSupplement:1"],
             group: "tracking", endpoint: "/supplements", response: supplement,
-            prepare: [.tap("Custom")], fill: [.text("Name", "Fixture supplement")], submit: "Add supplement",
+            prepare: [.tap("Custom")], fill: [.text("Name", "Fixture supplement"), .toggle(DOSE_NOT_KNOWN)], submit: "Add supplement",
             view: { supplementForm($0) }),
         Spec(ids: ["ios:ios/DossierMD/Screens/SupplementDialogs.swift:AddSupplementDialog:createSupplementCatalog:1"],
             group: "tracking", endpoint: "/supplement-catalog",
             response: #"{"id":"catalog-1","name":"Fixture supplement","kind":"supplement","is_custom":true}"#,
             precedingWrites: ["/supplements": supplement],
-            prepare: [.tap("Custom")], fill: [.text("Name", "Fixture supplement"), .toggle("Save to my supplements for next time")], submit: "Add supplement",
+            prepare: [.tap("Custom")], fill: [.text("Name", "Fixture supplement"), .toggle(DOSE_NOT_KNOWN), .toggle("Save to my supplements for next time")], submit: "Add supplement",
             view: { supplementForm($0) }),
         Spec(ids: ["ios:ios/DossierMD/Screens/NutritionDialogs.swift:AddFoodDialog:createFood:1"],
             group: "tracking", endpoint: "/food-catalog",
@@ -395,7 +395,7 @@ import SwiftUI
         AnyView(PersonScreen(vm: c.vm, session: c.session, memberId: "m", onBack: {}))
     }
     private static func personSections(_ c: Context) -> AnyView {
-        AnyView(PersonHealthSections(repo: c.repo, session: c.session, currentSession: { c.session }, memberId: "m", memberName: "Fixture Person", editable: true,
+        AnyView(PersonHealthSections(repo: c.repo, session: c.session, currentSession: { c.session }, memberId: "m", memberName: "Fixture Person", editable: true, actions: ActionWrites(),
             onOpenCollection: { _ in }, onOpenSleep: {}, onOpenCycle: {}, onOpenNutrition: {}, onOpenExercise: {}, onOpenMeasurements: {}, onOpenLabs: {}, labsEnabled: true))
     }
 
@@ -442,6 +442,8 @@ import SwiftUI
     private static var moreTracking: [Spec] { [
         Spec(ids: ["ios:ios/DossierMD/Screens/CycleScreen.swift:CycleScreen:logCycleDay:2"],
             group: "tracking", endpoint: "/cycle-logs", response: marker, responseStatus: 200,
+            // The day editor holds Save until the family's privacy default is known.
+            reads: ["/families/family-1/usage": #"{"members_used":1,"member_seats":10,"storage_used_bytes":0,"storage_quota_bytes":1000000,"preferred_taxonomy":"none","default_private":false}"#],
             fill: [.text("Notes", "Fixture cycle day")], submit: "Save day",
             view: { AnyView(CycleScreen(vm: $0.vm, session: $0.session, preselectMemberId: "m")) }),
         Spec(ids: ["ios:ios/DossierMD/Screens/CycleScreen.swift:createReminder:createEvent:1"],

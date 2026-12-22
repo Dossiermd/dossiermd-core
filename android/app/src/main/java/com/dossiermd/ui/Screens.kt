@@ -129,6 +129,7 @@ import com.dossiermd.ui.design.ListReadError
 import com.dossiermd.ui.design.ListReadLoading
 import com.dossiermd.ui.design.ListReadSkeletonSection
 import com.dossiermd.ui.design.StatusTag
+import com.dossiermd.ui.design.WriteError
 import com.dossiermd.ui.theme.Motion
 import com.dossiermd.ui.theme.ThemeMode
 import com.dossiermd.ui.theme.Tone
@@ -1042,7 +1043,20 @@ fun SecurityScreen(
         }
         ZeroKnowledgeCustodyCard(repo, session.activeFamilyId, session.me.email, canReissue, offline, session.me)
     }
-    if (changePwOpen) ChangePasswordDialog(repo, familyId = session.activeFamilyId, me = session.me) { changePwOpen = false }
+    // A change that ended this phone's sign-in signs out, asking first when entries are waiting to
+    // be sent. TWIN: iOS SecurityScreen.swift / ChangePasswordDialog.
+    val signOutQueue = remember(vm) { runCatching { repo.offlineQueue() }.getOrNull() }
+    val queuedOnSignOut = rememberQueuedWriteCount(signOutQueue)
+    var confirmSignInAgain by remember { mutableStateOf(false) }
+    val signInAgain = { changePwOpen = false; vm.logout(PASSWORD_CHANGED_SIGN_IN_AGAIN) }
+    if (changePwOpen) ChangePasswordDialog(
+        repo,
+        familyId = session.activeFamilyId,
+        me = session.me,
+        onSignInAgain = { if (queuedOnSignOut.needsSignOutConfirm) confirmSignInAgain = true else signInAgain() },
+    ) { changePwOpen = false }
+    if (confirmSignInAgain) SignOutConfirmDialog(vm, queuedOnSignOut,
+        onDismiss = { confirmSignInAgain = false }, onConfirm = signInAgain)
     if (changeEmailOpen) {
         ChangeEmailDialog(
             repo,
@@ -1235,6 +1249,7 @@ fun FeedbackDialog(repo: DossierMDRepository, page: String?, onDismiss: () -> Un
     var message by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
     var done by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf<String?>(null) }
     AlertDialog(
         onDismissRequest = onDismiss,
         confirmButton = {
@@ -1246,11 +1261,13 @@ fun FeedbackDialog(repo: DossierMDRepository, page: String?, onDismiss: () -> Un
                     onClick = {
                         scope.launch {
                             busy = true
+                            error = null
                             val r = runCatching {
                                 repo.api.submitFeedback(FeedbackCreate(category, message.trim(), page))
                             }
                             busy = false
                             if (r.isSuccess) done = true
+                            r.onFailure { error = friendlyWriteError(it, "Could not send your feedback. Try again.") }
                         }
                     },
                 ) { Text("Send") }
@@ -1280,6 +1297,7 @@ fun FeedbackDialog(repo: DossierMDRepository, page: String?, onDismiss: () -> Un
                         minLines = 3,
                         modifier = Modifier.fillMaxWidth(),
                     )
+                    WriteError(error)
                 }
             }
         },
@@ -1851,6 +1869,10 @@ fun RowItem(
 internal fun outcomeUnknown(e: Throwable): Boolean =
     authRetryMessage(e) == null && (!(e is retrofit2.HttpException && e.code() in 400..499) || OfflinePolicy.isUnreachable(e))
 
+/** TWIN: iOS AccountDialogs.swift `PASSWORD_CHANGED_SIGN_IN_AGAIN`. */
+internal const val PASSWORD_CHANGED_SIGN_IN_AGAIN =
+    "Your password was changed. Sign in again with your new password."
+
 /** What a failed password change says. "Check your current one" only
  *  when DossierMD refused the change; a lost answer may have changed the password. */
 internal fun changePasswordFailureMessage(e: Throwable, policyError: PasswordPolicyIssue? = AuthMessages.passwordPolicyError(e)): String = when {
@@ -1858,7 +1880,7 @@ internal fun changePasswordFailureMessage(e: Throwable, policyError: PasswordPol
     authRetryMessage(e) != null -> authRetryMessage(e)!!
     // An older server's 204: it changed the password and revoked this device's tokens.
     e is com.dossiermd.data.PasswordChangedWithoutTokens ->
-        "Your password was changed. Sign in again with your new password."
+        PASSWORD_CHANGED_SIGN_IN_AGAIN
     outcomeUnknown(e) ->
         "We couldn't confirm the change. If you get signed out, sign in with your new password; " +
             "otherwise try again."
@@ -1876,6 +1898,7 @@ fun ChangePasswordDialog(
     repo: DossierMDRepository,
     familyId: String? = null,
     me: com.dossiermd.data.Me? = null,
+    onSignInAgain: () -> Unit = {},
     onDismiss: () -> Unit,
 ) {
     val owner = rememberSigninCodeState(repo)
@@ -1883,7 +1906,10 @@ fun ChangePasswordDialog(
     // enrolled factor (a code, or the passkey) rides the finish.
     val totpStatus by load(Unit) { repo.api.twofaStatus() }
     val reauth = rememberReauthPasskey(repo.api, me = me, twoFactorEnabled = totpStatus?.getOrNull()?.enabled)
-    val dismissOwner: () -> Unit = { owner.clear(); onDismiss() }
+    // A 204: the change is done and nothing here can be sent again. Only signing in again is left.
+    var signInAgain by remember { mutableStateOf(false) }
+    val latestSignInAgain by rememberUpdatedState(onSignInAgain)
+    val dismissOwner: () -> Unit = { if (!signInAgain) { owner.clear(); onDismiss() } }
     val retries = rememberAuthRetryState(repo.tokens.sessionOwnerGeneration())
     val retryNow = authRetryNow()
     val scope = rememberCoroutineScope()
@@ -1907,7 +1933,8 @@ fun ChangePasswordDialog(
     com.dossiermd.ui.design.FormDialog(
         onDismissRequest = dismissOwner,
         confirmButton = {
-            TextButton(
+            if (signInAgain) TextButton(onClick = onSignInAgain) { Text("Sign in again") }
+            else TextButton(
                 enabled = valid && !busy && !owner.busy && (owner.ready || retries.canRetry("password", retryNow)),
                 onClick = {
                     if (busy || owner.busy || (!owner.ready && !retries.canRetry("password"))) return@TextButton
@@ -1929,7 +1956,12 @@ fun ChangePasswordDialog(
                         if (failure is kotlinx.coroutines.CancellationException) throw failure
                         busy = false
                         if (failure == null) dismissOwner()
-                        else {
+                        else if (failure is com.dossiermd.data.PasswordChangedWithoutTokens) {
+                            retries.clear("password")
+                            error = PASSWORD_CHANGED_SIGN_IN_AGAIN
+                            signInAgain = true
+                            latestSignInAgain()
+                        } else {
                             retries.record("password", failure)
                             reauth.learn(failure)
                             val issue = AuthMessages.passwordPolicyError(failure)
@@ -1943,7 +1975,7 @@ fun ChangePasswordDialog(
                 },
             ) { Text(retries.label("password", "Save", retryNow)) }
         },
-        dismissButton = { TextButton(onClick = dismissOwner) { Text("Cancel") } },
+        dismissButton = { if (!signInAgain) TextButton(onClick = dismissOwner) { Text("Cancel") } },
         title = { Text("Change password") },
         text = {
             // TWIN: iOS AccountDialogs.ChangePasswordDialog uses a ScrollView.

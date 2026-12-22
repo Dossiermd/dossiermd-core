@@ -15,11 +15,14 @@ from zoneinfo import ZoneInfo
 from pydantic import ValidationError
 
 from app.services.extract import (
+    REPORT_FLAGS,
     Candidate,
     CandidateResult,
     LabCandidate,
     SourceContextIndex,
+    _lab_unit_key,
     extract_candidates,
+    lab_marker,
 )
 from app.services.import_issues import (
     IMPORT_ISSUE_CODES,
@@ -615,6 +618,39 @@ def _lab_key(c: LabCandidate) -> tuple[str, float]:
     return (c.analyte, _num_key(c.value))
 
 
+def _compare_lab_details(r: LabCandidate, other: LabCandidate) -> tuple[LabCandidate, str | None]:
+    """Compare the printed range and marker of one result as each reader read it. The second reader
+    never supplies either: whatever it saw differently marks the row unread, so the review asks
+    the person to check and suggests no range of its own. A printed range that would then call
+    the value normal is left out."""
+    # A lower limit of 0 says the same as none.
+    theirs, ours = ((c.ref_low or None, c.ref_high) for c in (other, r))
+    new_range = theirs not in ((None, None), ours)
+    # Its "abnormal" agrees with any marker, but one from a "CRITICAL" without a side (also
+    # `range_unread`) says more than "high" or "low".
+    same_flags = (None, r.report_flag, "abnormal" if r.report_flag else None)
+    vague = other.report_flag == "abnormal" and other.range_unread
+    new_flag = other.report_flag not in same_flags or (vague and r.report_flag in ("high", "low"))
+    no_range = r.ref_low is None and r.ref_high is None
+    if new_range or new_flag or (other.range_unread and (no_range or r.report_flag is None)):
+        r = _replace(r, range_unread=True)
+        below = r.ref_low is not None and r.value < r.ref_low
+        above = r.ref_high is not None and r.value > r.ref_high
+        if r.report_flag is None and not below and not above:
+            r = _replace(r, ref_low=None, ref_high=None)
+    if not new_range and not new_flag:
+        return r, None
+    seen = [
+        f"{side} {bound:g}"
+        for side, bound in (("low", other.ref_low), ("high", other.ref_high))
+        if new_range and bound is not None
+    ]
+    parts = [f"range {', '.join(seen)}"] if seen else []
+    if new_flag:
+        parts.append(f"marker {str(other.report_flag).replace('_', ' ')}")
+    return r, f"second reader read {' and '.join(parts)}"
+
+
 def merge_labs(
     regex: list[LabCandidate], llm: list[LabCandidate], *, maximum: int = CANDIDATE_MAX
 ) -> list[LabCandidate]:
@@ -623,17 +659,25 @@ def merge_labs(
     _admit_candidates(regex, llm)
     out: list[LabCandidate] = []
     by_analyte: dict[str, deque[LabCandidate]] = {}
-    llm_by_key = {_lab_key(c): c for c in llm}
+    llm_by_key: dict[tuple[str, float], list[LabCandidate]] = {}
+    ours = {_lab_key(r) for r in regex}
     for c in llm:
-        by_analyte.setdefault(c.analyte, deque()).append(c)
+        llm_by_key.setdefault(_lab_key(c), []).append(c)
+        # One that is another row's result says nothing about this row.
+        if _lab_key(c) not in ours:
+            by_analyte.setdefault(c.analyte, deque()).append(c)
 
     matched: set[tuple[str, float]] = set()
     for r in regex:
         key = _lab_key(r)
         if key in llm_by_key:
             matched.add(key)
+            note = None
+            for c in llm_by_key[key]:
+                r, seen = _compare_lab_details(r, c)
+                note = note or seen
             _append_candidate(
-                out, r, source="both", confidence=AGREED_CONFIDENCE, conflict=None, maximum=maximum
+                out, r, source="both", confidence=AGREED_CONFIDENCE, conflict=note, maximum=maximum
             )
             continue
         others = by_analyte.get(r.analyte, deque())
@@ -643,6 +687,10 @@ def merge_labs(
             other = others[0]
             matched.add(_lab_key(other))
             note = f"second reader read {_fmt(other.value, other.unit)}"
+            # Its range and marker belong to its own value. They only show that this row's missing
+            # range may be printed after all.
+            if r.ref_low is None and r.ref_high is None:
+                r, _ = _compare_lab_details(r, other)
             _append_candidate(
                 out,
                 r,
@@ -704,10 +752,14 @@ def _candidate(value: object, lab: bool) -> Candidate | LabCandidate:
             "analyte_label",
             "confidence",
             "source",
+            "range_unread",
         }:
             continue
         if key in numbers:
             if type(item) not in (int, float) or not math.isfinite(item):
+                raise invalid()
+        elif lab and key == "range_unread":
+            if type(item) is not bool:
                 raise invalid()
         elif type(item) is not str or _utf8_size(item) > 65536:
             raise invalid()
@@ -721,14 +773,25 @@ def _candidate(value: object, lab: bool) -> Candidate | LabCandidate:
 
         if match_analyte(value["analyte"]) is None:
             raise invalid()
+        if value.get("report_flag") not in (None, *REPORT_FLAGS):
+            raise invalid()
     elif value["metric_type"] not in {m.value for m in MetricType}:
         raise invalid()
     return cls(**value)
 
 
+# What the second reader writes where the report prints no marker or no limit.
+_NOT_PRINTED = frozenset(
+    ("", "-", "–", "—", "n", "normal", "none", "null", "n/a", "na", "f", "final", "ok", "wnl")
+    + ("in range", "within range", "within limits", "within normal limits", "false")
+    + ("no", "normal range", "within normal range", "within reference range", "--", "unknown")
+    + ("not flagged", "unflagged", "within reference interval", "within reference limits")
+)
+
+
 def _coerce_optional(data: dict[str, Any], index: SourceContextIndex) -> CandidateResult:
     from app.services import lab_catalog
-    from app.services.parser_limits import finite_number
+    from app.services.parser_limits import NUMERIC_CHARS, finite_number
 
     measurements: list[Candidate] = []
     labs: list[LabCandidate] = []
@@ -741,6 +804,23 @@ def _coerce_optional(data: dict[str, Any], index: SourceContextIndex) -> Candida
         if result is None:
             raise ValueError("invalid_candidate")
         return result
+
+    def bound(value: object, comparators: str, unit: str) -> float | None:
+        # A bound copied as "< 41 U/L" is 41. "6.4 prediabetes", or a bound in another unit than the
+        # result's, is not one we can use. It must not cost every reading in the answer.
+        if value is None or isinstance(value, bool):
+            return None
+        text = str(value).strip(" ()[]").lstrip(comparators)
+        if len(text) > NUMERIC_CHARS:
+            return None
+        text = re.sub(r"^(\s*\d+),(?=\d{1,2}(?!\d))", r"\1.", text)  # "3,5" is 3.5
+        parts = re.fullmatch(r"\s*(-?\d+(?:\.\d+)?)\s*(.*)", text)
+        if parts is None or (parts[2] and _lab_unit_key(parts[2]) != _lab_unit_key(unit)):
+            return None
+        return finite_number(parts[1])
+
+    def marker(value: object) -> str | None:
+        return lab_marker(value.strip(" ()[]*!")) if isinstance(value, str) else None
 
     for row in data.get("measurements", []):
         if not isinstance(row, dict):
@@ -768,7 +848,7 @@ def _coerce_optional(data: dict[str, Any], index: SourceContextIndex) -> Candida
     for row in data.get("labs", []):
         if not isinstance(row, dict):
             continue
-        if set(row) - {"name", "value", "unit", "ref_low", "ref_high", "context"}:
+        if set(row) - {"name", "value", "unit", "ref_low", "ref_high", "flag", "context"}:
             raise ValueError("invalid_candidate")
         name = str(row.get("name") or "")
         key = lab_catalog.match_analyte(name)
@@ -778,14 +858,43 @@ def _coerce_optional(data: dict[str, Any], index: SourceContextIndex) -> Candida
         value = number(row["value"])
         if value is None:
             continue
+        # The whole range in one field: "3.5-5.1".
+        whole = {str(row[k]).strip(" ()[]") for k in ("ref_low", "ref_high") if row.get(k)}
+        if (
+            len(whole) == 1
+            and len(min(whole)) <= NUMERIC_CHARS
+            and (
+                both := re.fullmatch(
+                    r"(\d[\d.,]*)\s?(?:[-–—]|to)\s?(\d[\d.,]*(?:\s?[^\d\s].*)?)", whole.pop()
+                )
+            )
+        ):
+            row = {**row, "ref_low": both[1], "ref_high": both[2]}
+        unit = str(row.get("unit") or cat.get("unit") or "")
+        ref_low = bound(row.get("ref_low"), ">≥=", unit)
+        ref_high = bound(row.get("ref_high"), "<≤=", unit)
+        flag = marker(row.get("flag"))
+        printed_flag, printed_low, printed_high = (
+            str(row.get(k) or "").strip(" ()[].").lower() for k in ("flag", "ref_low", "ref_high")
+        )
+        half_read = (ref_low is None and printed_low not in _NOT_PRINTED) or (
+            ref_high is None and printed_high not in _NOT_PRINTED
+        )
+        if half_read:
+            ref_low = ref_high = None
         labs.append(
             LabCandidate(
                 key,
                 str(cat.get("label") or name or key),
                 value,
-                str(row.get("unit") or cat.get("unit") or ""),
-                number(row.get("ref_low")),
-                number(row.get("ref_high")),
+                unit,
+                ref_low,
+                ref_high,
+                report_flag="abnormal" if flag == "critical" else flag,
+                # A bound or marker we can't use still says that the report prints one.
+                range_unread=flag == "critical"
+                or (flag is None and printed_flag not in _NOT_PRINTED)
+                or half_read,
                 label=name,
                 source="llm",
                 confidence=LLM_ONLY_CONFIDENCE,
@@ -810,7 +919,7 @@ def _optional_candidates(
     if payload is None:
         return empty
     keys = (
-        {"measurements", "labs", "name"}
+        {"measurements", "labs", "name", "flag"}
         | set(Candidate.__dataclass_fields__)
         | set(LabCandidate.__dataclass_fields__)
     )
@@ -823,7 +932,7 @@ def _optional_candidates(
             if stored
             else {
                 "measurements": {"metric_type", "value", "value2", "unit", "context"},
-                "labs": {"name", "value", "unit", "ref_low", "ref_high", "context"},
+                "labs": {"name", "value", "unit", "ref_low", "ref_high", "flag", "context"},
             }
         )
         admit_json(
