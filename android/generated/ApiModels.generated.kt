@@ -6617,6 +6617,7 @@ data class SleepEntryCreate(
     val source: ObservationSource? = null,
     val source_app: String? = null,
     val stages: List<SleepStageIn>? = null,
+    val synced_night_of: String? = null,
     val tz_offset_min: Int? = null,
 )
 
@@ -6638,6 +6639,7 @@ data class SleepEntryOut(
     val source: ObservationSource,
     val source_app: String? = null,
     val stages: List<SleepStage>? = null,
+    val synced_night_of: String? = null,
     val tz_offset_min: Int? = null,
 )
 

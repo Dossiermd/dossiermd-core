@@ -1241,6 +1241,21 @@ internal fun isCycleDayConflict(e: Throwable): Boolean {
 // Twin: ios/DossierMD/Screens/CycleScreen.swift. New days can queue; existing-day edits need a connection.
 internal fun cycleDaySubmitAllowed(existing: Boolean, offline: Boolean): Boolean = !existing || !offline
 
+/** The editor's fields show `day`, allowing for what a save normalises: notes are trimmed and a
+ *  temperature is a number however it was typed ("36,5", "36.50"), converted back from the shown
+ *  unit (to the two decimals the editor shows). TWIN: iOS `DayFields.showsSameDay`. */
+internal fun showsSameCycleDay(
+    day: CycleLogOut, flow: String?, symptoms: Set<String>, mood: String?, notes: String, bbt: String,
+    lhTest: String?, mucus: String?, activity: String?, keepPrivate: Boolean,
+): Boolean {
+    val typed = parseNumber(bbt)
+    val saved = day.bbt?.let { metricValueOrNull("temperature", it, "°C", tempUnitLabel()) }
+    if ((typed == null) != (saved == null) || (typed != null && saved != null && kotlin.math.abs(typed - saved) >= 0.005)) return false
+    return flow == day.flow && symptoms == day.symptoms.toSet() && mood == day.mood &&
+        notes.trim() == (day.notes ?: "").trim() && lhTest == day.lh_test && mucus == day.cervical_mucus &&
+        activity == day.sexual_activity && keepPrivate == day.exclude_from_processing
+}
+
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun DayEditorCard(
@@ -1299,7 +1314,18 @@ private fun DayEditorCard(
         val from = seeded
         val source = listOf<Any?>(date, draft, prefill)
         val newer = reseed && current?.updated_at != revision
-        if (!newer && from != null && from.source == source && from.fields != fieldsNow()) return@LaunchedEffect
+        val edited = from != null && from.source == source && from.fields != fieldsNow()
+        if (!newer && edited) {
+            // Typed input stays. It takes the read's revision only when it shows exactly the
+            // saved day: its own save, sent from the offline queue, has landed. Anything else
+            // keeps the old revision, so a save is refused for review, never replacing a day
+            // changed elsewhere. TWIN: iOS DayEditorCard `followLandedRead`.
+            val keepPrivate = chosenPrivacy ?: seed?.exclude_from_processing ?: defaultPrivate ?: true
+            if (draft == null && current != null && current.updated_at != revision &&
+                showsSameCycleDay(current, flow, symptoms, mood, notes, bbt, lhTest, mucus, activity, keepPrivate)
+            ) revision = current.updated_at
+            return@LaunchedEffect
+        }
         memory.resetFields()
         seeded = CycleDaySeed(source, fieldsNow())
     }
