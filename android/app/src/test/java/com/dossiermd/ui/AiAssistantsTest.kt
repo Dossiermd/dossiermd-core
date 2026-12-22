@@ -46,7 +46,17 @@ class AiAssistantsTest {
 
     // Several Disconnect buttons can be told apart.
     @Test fun namesEachDisconnectButtonAfterItsGrant() {
-        assertEquals("Disconnect Claude (claude.ai)", disconnectLabel("Claude (claude.ai)"))
+        assertEquals("Disconnect Laptop", disconnectLabel("Laptop", null))
+        assertEquals(
+            "Disconnect Claude (claude.ai), signed in 3 Nov 2026, 9:00",
+            disconnectLabel("Claude (claude.ai)", "3 Nov 2026, 9:00"),
+        )
+        assertEquals("Signed in 3 Nov 2026, 9:00", signedInLabel("3 Nov 2026, 9:00"))
+        assertEquals(
+            "Signed in 3 Nov 2026, 9:00. It stops working at once. To use it again, connect it again.",
+            disconnectDescription("3 Nov 2026, 9:00"),
+        )
+        assertEquals("It stops working at once. To use it again, connect it again.", disconnectDescription(null))
         assertEquals("Disconnect “Laptop”?", disconnectTitle("Laptop"))
     }
 

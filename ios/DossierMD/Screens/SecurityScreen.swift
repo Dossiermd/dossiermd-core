@@ -1042,7 +1042,7 @@ private struct ZeroKnowledgeCustodyCard: View {
                                     defer { busy = false }
                                     do {
                                         let cleanEmail = userEmail.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-                                        let out = try await changeStrictMode(
+                                        _ = try await changeStrictMode(
                                             familyId: familyId,
                                             nextStrict: nextStrict,
                                             email: cleanEmail,
@@ -1074,14 +1074,11 @@ private struct ZeroKnowledgeCustodyCard: View {
                                                 return TnoCrypto.b64uEncode(sealed)
                                             },
                                             challenge: { try await repo.api.setStrictTno($0) },
-                                            apply: { try await repo.api.setStrictTno($0) },
+                                            apply: { try await repo.setStrictTno($0) },
                                             secondFactor: {
                                                 try await reauth.secondFactor(repo.api, familyId: familyId, totpCode: factorCode)
                                             }
                                         )
-                                        if let freshTokens = out.tokens {
-                                            try repo.tokens.save(freshTokens)
-                                        }
                                         strictConfirmPassword = ""
                                         strictConfirmSecretKey = ""
                                         factorCode = ""
@@ -1196,10 +1193,7 @@ private struct ZeroKnowledgeCustodyCard: View {
                                         rebindKe3: TnoCrypto.b64uEncode(fin.ke3)
                                     )
                                     let factor = try await reauth.secondFactor(repo.api, familyId: familyId, totpCode: factorCode)
-                                    let out = try await repo.api.setStrictTno(factor.on(rebindBody))
-                                    if let freshTokens = out.tokens {
-                                        try repo.tokens.save(freshTokens)
-                                    }
+                                    try await repo.setStrictTno(factor.on(rebindBody))
                                     confirmPassword = ""
                                     currentSecretKey = ""
                                     factorCode = ""

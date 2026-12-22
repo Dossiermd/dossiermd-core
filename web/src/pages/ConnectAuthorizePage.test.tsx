@@ -29,7 +29,7 @@ const ORIGIN = "https://health.example.org";
 function request(over: Partial<Schemas["McpAuthorizeRequestOut"]> = {}): Schemas["McpAuthorizeRequestOut"] {
   return {
     client_name: "Claude", client_kind: "metadata_document", client_host: "claude.ai", redirect_host: "claude.ai",
-    scope_requested: "write", families: [{ id: "f1", name: "Rivera family", can_write: true }], ...over,
+    scope_requested: "write", families: [{ id: "f1", name: "Rivera family", can_write: true, existing_connections: 0 }], ...over,
   };
 }
 
@@ -91,6 +91,20 @@ describe("ConnectAuthorizePage", () => {
     expect(screen.getByRole("note").textContent).toContain("Your data will be sent to evil.example.");
   });
 
+  it("says when this family is already connected to the same host", async () => {
+    vi.mocked(api.mcpAuthorizeRequest).mockResolvedValue(request({
+      families: [{ id: "f1", name: "Rivera family", can_write: true, existing_connections: 2 }],
+    }));
+    mount();
+    expect((await screen.findByTestId("consent-existing")).textContent).toMatch(/^You already have 2 connections to claude\.ai for Rivera family\./);
+  });
+
+  it("says nothing about earlier connections when there are none", async () => {
+    mount();
+    await screen.findByRole("button", { name: "Allow" });
+    expect(screen.queryByTestId("consent-existing")).toBeNull();
+  });
+
   // Never follow a redirect that is not https, or http on loopback.
   it.each(["javascript:alert(document.cookie)", "http://evil.example/cb", "/settings"])(
     "refuses to navigate to %s", async (redirect_to) => {
@@ -113,7 +127,7 @@ describe("ConnectAuthorizePage", () => {
   // With several families, Allow waits for a choice and never turns into a deny.
   it("Allow waits for a family to be chosen", async () => {
     vi.mocked(api.mcpAuthorizeRequest).mockResolvedValue(request({ families: [
-      { id: "f1", name: "Rivera family", can_write: true }, { id: "f2", name: "Okafor family", can_write: false },
+      { id: "f1", name: "Rivera family", can_write: true, existing_connections: 0 }, { id: "f2", name: "Okafor family", can_write: false, existing_connections: 0 },
     ] }));
     const user = userEvent.setup();
     mount();
@@ -149,7 +163,7 @@ describe("ConnectAuthorizePage", () => {
   });
 
   it("viewer family offers read only", async () => {
-    vi.mocked(api.mcpAuthorizeRequest).mockResolvedValue(request({ families: [{ id: "f1", name: "Rivera family", can_write: false }] }));
+    vi.mocked(api.mcpAuthorizeRequest).mockResolvedValue(request({ families: [{ id: "f1", name: "Rivera family", can_write: false, existing_connections: 0 }] }));
     mount();
     expect(await screen.findByRole("radio", { name: /Read only/ })).toBeTruthy();
     expect(screen.queryByRole("radio", { name: /Read and add entries/ })).toBeNull();
