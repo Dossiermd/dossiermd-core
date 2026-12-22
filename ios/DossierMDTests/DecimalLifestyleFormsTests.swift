@@ -108,7 +108,7 @@ import UIKit
                 if raw == valid[0].0 { try await reject(host, label, "Save", "sleep-entries") }
                 let before = count("sleep-entries")
                 try await host.paste(raw, into: host.field(label)); try await host.activate("Save")
-                try await host.waitFor { self.count("sleep-entries") == before + 1 }
+                try await host.waitFor { self.count("sleep-entries") == before + 1 && host.presentedController == nil }
                 let saved = try body("sleep-entries")
                 XCTAssertEqual(saved["duration_min"] as? Double, label == "Hours" ? expected * 60 : label == "Minutes" ? expected : 480)
                 if label == "Time to fall asleep (min)" { XCTAssertEqual(saved["latency_min"] as? Double, expected) }
@@ -196,7 +196,7 @@ import UIKit
                 let entry = try XCTUnwrap(captured)
                 saved = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(entry.bodyJson.utf8)) as? [String: Any])
             } else {
-                try await host.waitFor { self.count("sleep-entries") == before + 1 }
+                try await host.waitFor { self.count("sleep-entries") == before + 1 && host.presentedController == nil }
                 saved = try body("sleep-entries")
             }
             XCTAssertEqual(saved["duration_min"] as? Double, 1440)
@@ -216,7 +216,7 @@ import UIKit
             if raw == valid[0].0 { try await reject(host, "Volume (ml)", "Log", "newborn-logs") }
             let before = count("newborn-logs")
             try await host.paste(raw, into: host.field("Volume (ml)")); try await host.activate("Log")
-            try await host.waitFor { self.count("newborn-logs") == before + 1 }
+            try await host.waitFor { self.count("newborn-logs") == before + 1 && host.presentedController == nil }
             XCTAssertEqual(try body("newborn-logs")["volume_ml"] as? Double, expected)
             XCTAssertEqual(try body("newborn-logs")["kind"] as? String, kind)
             host.close()
@@ -232,7 +232,7 @@ import UIKit
             if raw == valid[0].0 { try await reject(host, "How long (hours)", "Save", "episodes") }
             let before = count("episodes")
             try await host.paste(raw, into: host.field("How long (hours)")); try await host.activate("Save")
-            try await host.waitFor { self.count("episodes") == before + 1 }
+            try await host.waitFor { self.count("episodes") == before + 1 && host.presentedController == nil }
             let saved = try body("episodes")
             let start = try XCTUnwrap(saved["started_at"] as? String), end = try XCTUnwrap(saved["ended_at"] as? String)
             XCTAssertEqual(measuredMillis(end) - measuredMillis(start), Int64(expected * 60) * 60_000)

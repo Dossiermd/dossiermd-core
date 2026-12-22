@@ -288,7 +288,9 @@ struct EpisodesScreen: View {
         .loadTask(id: ("factors|\(memberId)") + "|\(displayZone().identifier)", into: $factorReadings) {
             try await repo.api.measurements(fid, memberId: memberId, maxPoints: 1000)
         }
-        .sheet(isPresented: $addOpen) {
+        // Captured, so the sheet is built from the entry just chosen for review: read only inside the
+        // closure, it would open on the value from before the tap, a blank form.
+        .sheet(isPresented: $addOpen) { [reviewEpisode] in
             AddEpisodeDialog(
                 // An unresolved attempt reopens on exactly what was sent.
                 initial: (try? addSubmit.snapshot?.decoded(EpisodeCreate.self)) ?? reviewEpisode.flatMap { try? JSONDecoder().decode(EpisodeCreate.self, from: Data($0.bodyJson.utf8)) },
@@ -492,25 +494,28 @@ private func nowIso() -> String {
     return f.string(from: Date())
 }
 
-/// Current local time as "HH:MM" (Kotlin `LocalTime.now().toString().take(5)`).
+/// The time now as "HH:MM" in the zone the app shows times in.
 private func currentHHMM() -> String {
-    let c = Calendar.current.dateComponents([.hour, .minute], from: Date())
+    let c = Calendar(identifier: .gregorian).dateComponents(in: displayZone(), from: Date())
     return String(format: "%02d:%02d", c.hour ?? 12, c.minute ?? 0)
 }
 
-/// Add whole minutes to a "YYYY-MM-DDTHH:MM:SS" local datetime — Kotlin
-/// `LocalDateTime.parse(started).plusMinutes(n).toString()` parity (seconds stay zero, so
-/// the output drops them exactly like java.time's toString).
-private func plusMinutesIso(_ startedIso: String, _ minutes: Int) -> String {
-    let parts = startedIso.split(separator: "T", maxSplits: 1)
-    guard parts.count == 2, let d = LocalDate.parse(String(parts[0])) else { return startedIso }
-    let tp = parts[1].split(separator: ":")
-    let h = tp.count > 0 ? Int(tp[0]) ?? 0 : 0
-    let m = tp.count > 1 ? Int(tp[1]) ?? 0 : 0
-    let total = h * 60 + m + minutes
-    let date2 = d.plusDays(total / 1440)
-    let rem = total % 1440
-    return "\(date2.description)T" + String(format: "%02d:%02d", rem / 60, rem % 60)
+/// The instants a typed episode covers. The date and clock time are read in the zone the app shows
+/// times in and sent with their offset: the server reads a time without one as UTC. The end is added
+/// as elapsed time, so an episode across a clock change lasts what the person typed. No clock time
+/// means noon; no end when ongoing or the duration is not positive.
+/// TWIN: Android EpisodesScreen.kt `episodeWindow`.
+func episodeWindow(date: String, time: String, hours: Double?, zone: TimeZone = displayZone()) -> (started: String, ended: String?)? {
+    guard let day = LocalDate.parse(date) else { return nil }
+    let clock = time.split(separator: ":").compactMap { Int($0) }
+    let (hour, minute) = clock.count >= 2 ? (clock[0], clock[1]) : (12, 0)
+    var calendar = Calendar(identifier: .gregorian)
+    calendar.timeZone = zone
+    guard let start = calendar.date(from: DateComponents(year: day.year, month: day.month, day: day.day, hour: hour, minute: minute)) else { return nil }
+    let iso = ISO8601DateFormatter()
+    iso.timeZone = zone
+    let ended = hours.flatMap { $0 > 0 ? iso.string(from: start.addingTimeInterval(Double(Int($0 * 60)) * 60)) : nil }
+    return (iso.string(from: start), ended)
 }
 
 private struct AddEpisodeDialog: View {
@@ -549,10 +554,8 @@ private struct AddEpisodeDialog: View {
     }
 
     private func save() {
-        var started = "\(date)T\(time.isEmpty ? "12:00" : time):00"
         let hours = parseNumber(durationH)
-        var ended: String? = (!ongoing && hours != nil && hours! > 0)
-            ? plusMinutesIso(started, Int(hours! * 60)) : nil
+        guard var (started, ended) = episodeWindow(date: date, time: time, hours: ongoing ? nil : hours) else { return }
         if let initial {
             let instant = Date(timeIntervalSince1970: Double(measuredMillis(initial.started_at)) / 1000)
             let clock = DateFormatter(); clock.timeZone = displayZone(); clock.dateFormat = "HH:mm"

@@ -44,21 +44,22 @@ import UIKit
     private func json(_ seen: RepoStubURLProtocol.Seen) throws -> [String: Any] {
         try XCTUnwrap(JSONSerialization.jsonObject(with: XCTUnwrap(seen.body)) as? [String: Any])
     }
-    /// The dashboard's reads land after the card is on screen, so its sheet never opens in the first render.
+    /// Replays the setup from a button, as Settings does: a sheet that is already open in the first
+    /// render is presented before the window is on screen, and UIKit drops it.
     private struct SetupMount: View {
         let vm: MainViewModel
         let session: Session
-        @State private var loaded = false
+        @State private var open = false
         var body: some View {
-            GettingStartedCard(vm: vm, session: session, forceOpen: true,
-                members: loaded ? [MemberDto(id: "m1", display_name: "Alex", is_self: true)] : nil,
-                records: loaded ? [] : nil, measurements: loaded ? [] : nil, documents: loaded ? [] : nil)
-                .onAppear { loaded = true }
+            Button("Open setup") { open = true }
+            GettingStartedCard(vm: vm, session: session, forceOpen: open,
+                members: [MemberDto(id: "m1", display_name: "Alex", is_self: true)], records: [], measurements: [], documents: [])
         }
     }
     private func setupHost(_ metric: String) async throws -> DecimalFormHost<SetupMount> {
         let vm = MainViewModel(repo: repo, startBackgroundWork: false)
         let host = DecimalFormHost(SetupMount(vm: vm, session: session))
+        try await host.activate("Open setup")
         for _ in 0..<3 { try await host.activate("Skip step") }
         try await host.activate(metric)
         return host
@@ -411,6 +412,7 @@ import UIKit
         let vm = MainViewModel(repo: repo, startBackgroundWork: false)
         let host = DecimalFormHost(SetupMount(vm: vm, session: session))
         defer { host.close() }
+        try await host.activate("Open setup")
         for _ in 0..<3 { try await host.activate("Skip step") }
         try await host.activate("Blood glucose")
         try await host.waitFor { host.fields.contains { $0.accessibilityLabel == "Value (mmol/L)" } }

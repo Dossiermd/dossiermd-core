@@ -93,6 +93,17 @@ import UIKit
             try await Task.sleep(nanoseconds: 20_000_000)
         }
         window.layoutIfNeeded()
+        // A person cannot act on a sheet that is still opening or closing; UIKit drops what is presented then.
+        for _ in 0..<150 where transitioning { try await Task.sleep(nanoseconds: 20_000_000) }
+    }
+
+    private var transitioning: Bool {
+        var next = controller.presentedViewController
+        while let shown = next {
+            if shown.isBeingPresented || shown.isBeingDismissed { return true }
+            next = shown.presentedViewController
+        }
+        return false
     }
 
     func field(_ label: String, file: StaticString = #filePath, line: UInt = #line) throws -> UITextField {
@@ -124,7 +135,11 @@ import UIKit
     }
 
     func activate(_ label: String, file: StaticString = #filePath, line: UInt = #line) async throws {
-        try await waitFor(file: file, line: line) { self.accessibleObjects.contains { $0.accessibilityLabel == label && $0.accessibilityTraits.contains(.button) && !$0.accessibilityTraits.contains(.notEnabled) } }
+        try await settle()
+        if AlertActions.choose(label) { try await settle(); return }
+        try await waitFor(file: file, line: line) { AlertActions.presentedAlert()?.actions.contains { $0.title == label && $0.isEnabled } == true || self.accessibleObjects.contains { $0.accessibilityLabel == label && $0.accessibilityTraits.contains(.button) && !$0.accessibilityTraits.contains(.notEnabled) } }
+        try await settle()
+        if AlertActions.choose(label) { try await settle(); return }
         let matches = accessibleObjects.filter { $0.accessibilityLabel == label && $0.accessibilityTraits.contains(.button) }
         XCTAssertEqual(matches.count, 1, "Expected one button labelled \(label)\(where_(file, line))", file: file, line: line)
         guard matches.count == 1 else { throw NSError(domain: "DecimalFormHost.activate", code: 1) }

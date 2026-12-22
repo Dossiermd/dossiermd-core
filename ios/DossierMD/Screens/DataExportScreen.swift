@@ -472,6 +472,7 @@ func downloadZip(fileId: String, format: GeneratedFileFormat, tokens:TokenStore,
     guard ownerValid() else{throw RecentAuthCancelled()}
     do {
         try LocalPHI.write(data,to:out,generation:generation)
+        await presentationSettled()
         guard ownerValid() else{throw RecentAuthCancelled()}
         try tokens.withSessionGeneration(sessionGeneration) {
             try LocalPHI.withGeneration(generation){presentShareSheet(url:out)}
@@ -479,16 +480,35 @@ func downloadZip(fileId: String, format: GeneratedFileFormat, tokens:TokenStore,
     }catch{try? FileManager.default.removeItem(at:out);throw error}
 }
 
+/// Waits until no sheet is opening or closing. A small export is ready while the password prompt is
+/// still closing, and UIKit drops a share sheet presented on it. Bounded: about three seconds.
+@MainActor
+private func presentationSettled() async {
+    for _ in 0..<60 {
+        var moving = false
+        var next = foregroundRoot()?.presentedViewController
+        while let shown = next {
+            if shown.isBeingPresented || shown.isBeingDismissed { moving = true }
+            next = shown.presentedViewController
+        }
+        if !moving { return }
+        try? await Task.sleep(nanoseconds: 50_000_000)
+    }
+}
+
+@MainActor
+private func foregroundRoot() -> UIViewController? {
+    UIApplication.shared.connectedScenes
+        .compactMap { $0 as? UIWindowScene }
+        .first { $0.activationState == .foregroundActive }?
+        .keyWindow?.rootViewController
+}
+
 /// Present the system share sheet for a file URL (the Intent.createChooser substitution).
 /// Anchored as a centred popover on iPad (UIActivityViewController requires a source there).
 @MainActor
 private func presentShareSheet(url: URL) {
-    guard
-        let scene = UIApplication.shared.connectedScenes
-            .compactMap({ $0 as? UIWindowScene })
-            .first(where: { $0.activationState == .foregroundActive }),
-        let root = scene.keyWindow?.rootViewController
-    else { try? FileManager.default.removeItem(at: url); return }
+    guard let root = foregroundRoot() else { try? FileManager.default.removeItem(at: url); return }
     let controller = UIActivityViewController(activityItems: [url], applicationActivities: nil)
     controller.completionWithItemsHandler = { _, _, _, _ in
         try? FileManager.default.removeItem(at: url)
