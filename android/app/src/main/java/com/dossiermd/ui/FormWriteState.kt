@@ -215,7 +215,7 @@ internal class FormWriteState(
     /** Teardown cuts publication even when a non-cancellable enqueue is still finishing. */
     fun invalidate() {
         version++
-        busy = false; error = null; snapshot = null; phase = WritePhase.EDITING
+        busy = false; error = null; lastFailure = null; snapshot = null; phase = WritePhase.EDITING
         uncertain = false; correctable = false; lastWall = null
         keyedWrite = null; keyedSuccess = null
     }

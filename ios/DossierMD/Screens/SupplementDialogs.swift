@@ -1015,6 +1015,7 @@ enum RegimenSubmitIntent: Equatable {
             let confirmed = review ?? (attempt.key == editAttempt?.key ? confirmedReview : nil)
             editAttempt = attempt
             confirmedReview = confirmed
+            let mine = generation
             do {
                 try await sendRegimen(confirmingDuplicate(update, confirmed), unconfirmed: { update }) { body in
                     try await write(body, attempt.key)
@@ -1022,7 +1023,7 @@ enum RegimenSubmitIntent: Equatable {
                 editReview = nil
             } catch {
                 if !outcomeUnknown(error) { editAttempt = nil }
-                editReview = item.flatMap { duplicateReview(error, memberId: $0.member_id, kind: $0.kind) }
+                if mine == generation { editReview = item.flatMap { duplicateReview(error, memberId: $0.member_id, kind: $0.kind) } }
                 throw error
             }
             editAttempt = nil
