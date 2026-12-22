@@ -41,8 +41,8 @@ CLOUD_PRECEDENCE_DETAIL = {
 @dataclass(frozen=True)
 class CloudCoverage:
     kinds: dict[str, datetime.datetime]  # kind -> coverage start (aware UTC)
-    # kind -> the [from, to) in which a pull skipped a row that no later pull has read since.
-    gaps: dict[str, tuple[datetime.datetime, datetime.datetime]] = field(default_factory=dict)
+    # kind -> each [from, to) in which a pull skipped a row that no later pull has read since.
+    gaps: dict[str, list[tuple[datetime.datetime, datetime.datetime]]] = field(default_factory=dict)
 
 
 def _now() -> datetime.datetime:
@@ -71,16 +71,16 @@ def _kinds_of(definition: IntegrationDef, endpoints: Iterable[str]) -> set[str]:
     return {kind for name in endpoints for kind in definition.endpoint_kinds.get(name, ())}
 
 
-def _withheld_spans(
-    column: str | None,
-) -> dict[str, tuple[datetime.datetime, datetime.datetime | None]]:
-    """``Integration.coverage_withheld``: kind -> [from, to), ``to`` None while still open."""
+type _Spans = list[tuple[datetime.datetime, datetime.datetime | None]]
+
+
+def _withheld_spans(column: str | None) -> dict[str, _Spans]:
+    """``Integration.coverage_withheld``: kind -> its [from, to) periods in order. Only the last
+    can still be open (``to`` None)."""
+    parse = datetime.datetime.fromisoformat
     return {
-        kind: (
-            datetime.datetime.fromisoformat(first),
-            datetime.datetime.fromisoformat(end) if end else None,
-        )
-        for kind, (first, end) in json.loads(column or "{}").items()
+        kind: [(parse(first), parse(end) if end else None) for first, end in spans]
+        for kind, spans in json.loads(column or "{}").items()
     }
 
 
@@ -89,33 +89,36 @@ def next_withheld(
     *,
     skipped: set[str],
     since: datetime.datetime,
-    reach: datetime.datetime,
+    list_since: dict[str, datetime.datetime],
     complete: bool,
 ) -> str | None:
-    """The column after a pull that read everything from ``since`` on, and possibly rows as old
-    as ``reach``. A kind it skipped a row of is withheld from ``reach``, open-ended. A complete
-    pull that skipped nothing of a kind restores it, but only from ``since``: an earlier skipped
-    row was not read again, so only the phone can supply that period."""
-    spans = _withheld_spans(column)
+    """The column after a pull that read every row from ``since`` on (from ``list_since`` for a
+    kind whose list always reaches further back). A kind it skipped a row of is withheld from
+    there, open-ended. A complete pull that skipped nothing of a kind restores it, but only for
+    what it read: only the phone can supply a row skipped earlier than that."""
+    withheld = _withheld_spans(column)
     # A daily total is stamped at noon and a phone's day can start 14 hours before UTC's.
-    first = reach - datetime.timedelta(days=1)
+    margin = datetime.timedelta(days=1)
     for kind in skipped:
-        spans[kind] = (min(first, spans[kind][0]) if kind in spans else first, None)
+        first = list_since.get(kind, since) - margin
+        spans = withheld.setdefault(kind, [])
+        while spans and (spans[-1][1] is None or spans[-1][1] >= first):
+            first = min(first, spans.pop()[0])
+        spans.append((first, None))
     if complete:
-        for kind in spans.keys() - skipped:
-            start, end = spans[kind]
-            if since - datetime.timedelta(days=1) <= start:
-                del spans[kind]
-            else:
-                spans[kind] = (start, min(end or since, since))
-    if not spans:
-        return None
-    return json.dumps(
-        {
-            kind: [start.isoformat(), end.isoformat() if end else None]
-            for kind, (start, end) in sorted(spans.items())
-        }
-    )
+        for kind in withheld.keys() - skipped:
+            read = list_since.get(kind, since)
+            withheld[kind] = [
+                (first, min(end or read, read))
+                for first, end in withheld[kind]
+                if first < read - margin
+            ]
+    column_value = {
+        kind: [[first.isoformat(), end.isoformat() if end else None] for first, end in spans]
+        for kind, spans in sorted(withheld.items())
+        if spans
+    }
+    return json.dumps(column_value) if column_value else None
 
 
 def _covered_starts(
@@ -138,7 +141,9 @@ def _covered_starts(
     # A kind is withheld when ANY endpoint supplying it is unavailable to this grant.
     withheld = _kinds_of(definition, (unavailable or "").split(","))
     # ... or while the pulls skip a row of it: only the phone may have that one.
-    withheld |= {kind for kind, (_, end) in _withheld_spans(coverage_withheld).items() if not end}
+    withheld |= {
+        kind for kind, spans in _withheld_spans(coverage_withheld).items() if spans[-1][1] is None
+    }
     if last_error is not None:
         # Any sync error leaves optional capabilities uncertain until a complete pull clears
         # last_error and replaces the unavailable snapshot (controller U4 / T2-R1).
@@ -217,15 +222,15 @@ async def cloud_coverage(
             now=now,
             registration_confirmed_at=confirmed,
         )
-        spans = _withheld_spans(skipped)
+        gaps = _withheld_spans(skipped)
         for label in definition.device_origins:
             for kind, start in covered.items():
                 coverage = found.setdefault(label, CloudCoverage(kinds={}))
                 # Two rows for one provider (pre-phase-4 duplicates): the earlier start wins.
                 if kind not in coverage.kinds or start < coverage.kinds[kind]:
                     coverage.kinds[kind] = start
-                if kind in spans and (end := spans[kind][1]) is not None:
-                    coverage.gaps[kind] = (spans[kind][0], end)
+                if kind in gaps:
+                    coverage.gaps[kind] = [(first, end) for first, end in gaps[kind] if end]
     return found
 
 
@@ -241,8 +246,7 @@ def _covers(
     found = coverage.get(source_app) if source_app is not None else None
     if found is None or kind not in found.kinds or first < found.kinds[kind]:
         return False
-    gap = found.gaps.get(kind)
-    return gap is None or last < gap[0] or first >= gap[1]
+    return all(last < start or first >= end for start, end in found.gaps.get(kind, []))
 
 
 def cloud_covered(

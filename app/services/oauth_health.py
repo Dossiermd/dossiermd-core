@@ -1119,6 +1119,8 @@ def map_oura_vo2max(body: dict[str, Any]) -> list[ImportedSample]:
             skipped += 1
             continue
         stamp, day, value = r.get("timestamp"), r.get("day"), r.get("vo2_max")
+        if value is None:
+            continue  # no estimate that day: no data, not a malformed row
         ts = (_iso(stamp) if isinstance(stamp, str) else None) or (
             _day_noon(day) if isinstance(day, str) else None
         )
@@ -3890,8 +3892,12 @@ async def sync_oauth_integration(
         integration.coverage_withheld,
         skipped=_withheld_kinds(provider, result),
         since=since,
-        # Polar's lists reach back 30 days whatever `since` is, and so can a row they skipped.
-        reach=since - datetime.timedelta(days=30) if provider == "polar" else since,
+        # Polar lists the last 28 nights and 30 days of exercises whatever `since` is.
+        list_since=(
+            dict.fromkeys(("sleep", "workouts"), min(since, until - datetime.timedelta(days=27)))
+            if provider == "polar"
+            else {}
+        ),
         complete=not result.failures,
     )
     try:

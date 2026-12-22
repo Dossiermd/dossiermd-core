@@ -232,7 +232,7 @@ async def test_a_rejected_polar_workout_withholds_coverage_on_a_partial_pull(cli
         connected_at=ago(0.1),
         registration_confirmed_at=ago(0.1),
         last_synced_at=ago(0.05),
-        coverage_withheld='{"sleep": ["2026-10-01T00:00:00+00:00", null]}',
+        coverage_withheld='{"sleep": [["2026-10-01T00:00:00+00:00", null]]}',
     )
     _polar_fakes(monkeypatch)
     result = await run_workouts(
@@ -430,7 +430,7 @@ async def test_a_skipped_exercise_withholds_registered_workout_coverage(client):
     await set_row(
         row_id,
         registration_confirmed_at=_between(0.5),
-        coverage_withheld='{"workouts": ["2026-10-01T00:00:00+00:00", null]}',
+        coverage_withheld='{"workouts": [["2026-10-01T00:00:00+00:00", null]]}',
     )
     kinds = await covered_kinds(unit, member, "Polar")
     assert "workouts" not in kinds

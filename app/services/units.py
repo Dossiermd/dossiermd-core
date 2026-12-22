@@ -31,7 +31,7 @@ from app.models.base import Base
 from app.models.claim_grant import ClaimGrant
 from app.models.family import Family, FamilyMember, Invitation, InvitationStatus, Membership, Role
 from app.models.family_key import FamilyKey, FamilyMemberKey
-from app.models.integration import Integration
+from app.models.integration import ConnectorDeletion, Integration
 from app.models.mcp_connector import McpGrant, McpToken
 from app.models.member_link import LinkStatus, MemberLink
 from app.models.policy import SharingPolicy
@@ -502,6 +502,8 @@ async def _member_is_referenced(session: AsyncSession, member: FamilyMember) -> 
     for mapper in Base.registry.mappers:
         if "member_id" not in {c.key for c in mapper.columns}:
             continue
+        if mapper.class_ is ConnectorDeletion:
+            continue  # a note that something was removed: nothing the person has or can delete
         found = (
             await session.execute(
                 select(func.count())

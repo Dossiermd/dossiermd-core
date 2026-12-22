@@ -423,7 +423,7 @@ async def test_a_skipped_row_lets_the_phone_supply_the_kind(
     assert await upload() == 201
 
     row = await sync(monkeypatch, row_id)
-    assert all(end for _, end in json.loads(row.coverage_withheld or "{}").values())
+    assert all(spans[-1][1] for spans in json.loads(row.coverage_withheld or "{}").values())
     assert kind in await covered_kinds(unit, member, label)
 
 
@@ -455,26 +455,43 @@ def test_withheld_periods_follow_the_pulls():
     def at(day: int) -> dt.datetime:
         return dt.datetime(2026, 9, day, tzinfo=dt.UTC)
 
-    def after(column, day, skipped=(), complete=True):
+    def after(column, day, skipped=(), complete=True, listed=None):
         return next_withheld(
-            column, skipped=set(skipped), since=at(day), reach=at(day), complete=complete
+            column,
+            skipped=set(skipped),
+            since=at(day),
+            list_since={"sleep": at(listed)} if listed else {},
+            complete=complete,
         )
 
     def spans(column):
         return {
-            k: [v and dt.datetime.fromisoformat(v).day for v in span]
-            for k, span in json.loads(column or "{}").items()
+            k: [[v and dt.datetime.fromisoformat(v).day for v in span] for span in periods]
+            for k, periods in json.loads(column or "{}").items()
         }
 
     skipped = after(None, 10, ["sleep"])
-    assert spans(skipped) == {"sleep": [9, None]}
+    assert spans(skipped) == {"sleep": [[9, None]]}
     assert after(skipped, 10) is None  # read again in full
-    assert spans(after(skipped, 12, complete=False)) == {"sleep": [9, None]}
+    assert spans(after(skipped, 12, complete=False)) == {"sleep": [[9, None]]}
     trimmed = after(skipped, 12)
-    assert spans(trimmed) == {"sleep": [9, 12]}
-    assert spans(after(trimmed, 20)) == {"sleep": [9, 12]}  # never grows on a clean pull
-    assert spans(after(trimmed, 20, ["sleep"])) == {"sleep": [9, None]}
-    assert spans(after(trimmed, 20, ["workouts"])) == {"sleep": [9, 12], "workouts": [19, None]}
+    assert spans(trimmed) == {"sleep": [[9, 12]]}
+    assert spans(after(trimmed, 20)) == {"sleep": [[9, 12]]}  # never grows on a clean pull
+    # A second skip opens a period of its own: what was read in between stays the cloud's.
+    twice = after(trimmed, 20, ["sleep"])
+    assert spans(twice) == {"sleep": [[9, 12], [19, None]]}
+    assert spans(after(twice, 21, ["sleep"])) == {"sleep": [[9, 12], [19, None]]}
+    assert spans(after(twice, 22)) == {"sleep": [[9, 12], [19, 22]]}
+    assert spans(after(trimmed, 13, ["sleep"])) == {"sleep": [[9, None]]}  # they touch
+    assert spans(after(trimmed, 20, ["workouts"])) == {
+        "sleep": [[9, 12]],
+        "workouts": [[19, None]],
+    }
+    # A list that reaches further back than the window restores all it read.
+    listed = after(None, 20, ["sleep"], listed=5)
+    assert spans(listed) == {"sleep": [[4, None]]}
+    assert after(listed, 20, listed=5) is None
+    assert spans(after(listed, 21, listed=6)) == {"sleep": [[4, 6]]}
 
 
 def test_a_date_with_a_withheld_period_inside_it_is_the_phones():
@@ -484,7 +501,7 @@ def test_a_date_with_a_withheld_period_inside_it_is_the_phones():
     gap = (day + dt.timedelta(hours=6), day + dt.timedelta(hours=7))
     coverage = {
         "Oura": CloudCoverage(
-            kinds={"workouts": day - dt.timedelta(days=30)}, gaps={"workouts": gap}
+            kinds={"workouts": day - dt.timedelta(days=30)}, gaps={"workouts": [gap]}
         )
     }
     asked = {"source_app": "Oura", "kind": "workouts"}
@@ -591,6 +608,8 @@ async def test_the_fetchers_name_the_endpoint_that_skipped_a_row():
 async def test_a_row_without_a_value_is_no_data_not_a_skip():
     result = await oura_result("daily_spo2", {"day": "2024-01-15", "spo2_percentage": None})
     assert result.failures == [] and result.skipped == []
+    result = await oura_result("vO2_max", {"day": "2024-01-15", "vo2_max": None})
+    assert result.failures == [] and result.skipped == [] and result.samples == []
 
 
 async def test_the_api_never_returns_the_withheld_kinds(client, monkeypatch):
