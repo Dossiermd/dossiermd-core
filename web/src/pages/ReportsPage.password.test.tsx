@@ -90,7 +90,11 @@ function mountRouted(rows = [schedule]) {
   }], { initialEntries: ["/reports"] });
   render(<QueryClientProvider client={client}><RouterProvider router={router} /></QueryClientProvider>);
   return {
-    leave: async () => { await act(() => router.navigate("/elsewhere")); await screen.findByText("Another page"); },
+    leave: async (confirm = false) => {
+      await act(() => router.navigate("/elsewhere"));
+      if (confirm) fireEvent.click(await screen.findByRole("button", { name: SCHEDULE_PASSWORD_LEAVE.confirmLabel }));
+      await screen.findByText("Another page");
+    },
     back: () => act(() => router.navigate("/reports")),
   };
 }
@@ -263,23 +267,26 @@ it("replays a lost create with the same key and body after leaving the page and 
   expect(create.mock.calls[1]).toEqual(create.mock.calls[0]);
 });
 
-it("keeps a create that succeeded while the page was away replayable, never its password", async () => {
+it.each(["create", "replace"] as const)("asks before leaving while a %s is still on its way, and never shows its late password", async (action) => {
   let resolve!: (result: never) => void;
-  const create = vi.spyOn(api, "createReportSchedule")
-    .mockImplementationOnce(() => new Promise<never>((done) => { resolve = done; }))
-    .mockResolvedValue({ ...schedule, password: "reissued-password" } as never);
+  const write = vi.spyOn(api, action === "create" ? "createReportSchedule" : "replaceReportSchedulePassword")
+    .mockImplementation(() => new Promise<never>((done) => { resolve = done; }));
   const nav = mountRouted();
-  await submitSchedule();
-  await waitFor(() => expect(create).toHaveBeenCalledTimes(1));
-  await nav.leave();
+  if (action === "create") await submitSchedule();
+  else {
+    fireEvent.click(await screen.findByRole("button", { name: "New password for Weekly summary" }));
+    fireEvent.click(screen.getByRole("button", { name: "Replace password" }));
+  }
+  await waitFor(() => expect(write).toHaveBeenCalledTimes(1));
+  await nav.leave(true);
   await act(async () => resolve({ ...schedule, password: "unseen-password" } as never));
   await nav.back();
-  fireEvent.click(await screen.findByRole("button", { name: "Schedule Weekly summary by email" }));
+  expect(await screen.findByText("Email schedules")).toBeTruthy();
   expect(screen.queryByText("unseen-password")).toBeNull();
-  expect(screen.getByText(SCHEDULE_CREATE_RETRY_NOTE)).toBeTruthy();
-  fireEvent.click(screen.getByRole("button", { name: "Schedule" }));
-  expect(await screen.findByText("reissued-password")).toBeTruthy();
-  expect(create.mock.calls[1]).toEqual(create.mock.calls[0]);
+  // The create is confirmed, so Schedule starts a new one; New password recovers a password.
+  fireEvent.click(await screen.findByRole("button", { name: "Schedule Weekly summary by email" }));
+  expect(screen.queryByText(SCHEDULE_CREATE_RETRY_NOTE)).toBeNull();
+  expect(screen.getByLabelText("Send to")).toHaveProperty("value", "");
 });
 
 it.each([
@@ -897,7 +904,7 @@ it("preserves a later create's frozen retry after leaving the page mid-send", as
   fireEvent.click(screen.getByRole("button", { name: "Schedule" }));
   await waitFor(() => expect(create).toHaveBeenCalledTimes(1));
   const firstKey = create.mock.calls[0][2]?.idempotencyKey;
-  await nav.leave();
+  await nav.leave(true);
   await nav.back();
   fireEvent.click(await screen.findByRole("button", { name: "Schedule Weekly summary by email" }));
   const submit = screen.getByRole("button", { name: "Schedule" });
@@ -937,7 +944,7 @@ it("a reopened pending dialog cannot submit and recovers when the first create s
   await waitFor(() => expect(create).toHaveBeenCalledTimes(1));
   const firstBody = { ...create.mock.calls[0][1] };
   const firstKey = create.mock.calls[0][2]?.idempotencyKey;
-  await nav.leave();
+  await nav.leave(true);
   await nav.back();
   fireEvent.click(await screen.findByRole("button", { name: "Schedule Weekly summary by email" }));
   const submit = screen.getByRole("button", { name: "Schedule" });

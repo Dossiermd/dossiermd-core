@@ -13,10 +13,10 @@ export const SCHEDULE_CREATE_RETRY_NOTE =
 /** Web only: the attempt lives in this tab's memory, which a reload empties. */
 export const SCHEDULE_CREATE_RELOAD_NOTE =
   "You can visit other pages first. If you reload or close this tab, sign out or switch family, check your email schedules before you start again.";
-/** Web only: leaving the page inside the app while a schedule password is on screen. */
+/** Web only: leaving the page while a schedule password is on its way or on screen. */
 export const SCHEDULE_PASSWORD_LEAVE = {
   title: "Leave without the password?",
-  description: "This password won't be shown again. If you haven't copied it, you'll need to set a new one.",
+  description: "You won't be able to see this password later. If you haven't copied it, you'll need to set a new one.",
   cancelLabel: "Stay",
   confirmLabel: "Leave",
 };

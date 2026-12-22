@@ -113,7 +113,7 @@ type ScheduleAttempt = {
   capturedMonoMs?: number;
 };
 
-/** The attempt is over: its password was shown, or nothing can replay it. */
+/** The attempt is over: the server confirmed it, or nothing can replay it. */
 function retireAttempt(attempt: ScheduleAttempt) {
   attempt.key = attempt.firstRequest = attempt.email = attempt.cadence = undefined;
   attempt.capturedAtMs = attempt.capturedMonoMs = undefined;
@@ -276,7 +276,6 @@ export function ReportsPage() {
       () => ({ unknown: false }),
     )
     : undefined;
-  useLeaveGuard("schedule-password", visiblePassword !== null, SCHEDULE_PASSWORD_LEAVE, () => setSchedulePassword(null));
   const replacingPassword = useRef(false);
   // ADR-0061: a device-sealed family's schedule password is made on this device and only
   // its derived keys are sent, wrapped under that schedule's own id.
@@ -315,6 +314,8 @@ export function ReportsPage() {
   const templateRead = readState(templates);
   const scheduleRead = readState(schedules);
   const passwordBusy = creatingSchedule || replacePassword.isPending || visiblePassword !== null;
+  // From the send until Done: an answer that lands after the page is gone is never shown.
+  useLeaveGuard("schedule-password", passwordBusy, SCHEDULE_PASSWORD_LEAVE, () => setSchedulePassword(null));
 
   const removeTemplate = useMutation({
     mutationFn: (id: string) => api.deleteReportTemplate(familyId, id),
@@ -1016,9 +1017,7 @@ function ScheduleDialog({
         (created) => {
           if (attempt!.operation === operation) {
             qc.invalidateQueries({ queryKey: ["report-schedules", familyId] });
-            // Only the dialog that shows this answer retires the attempt. If the page is gone, the
-            // password is dropped here and a later Schedule replays the create to see one.
-            attempt!.unknown = true;
+            retireAttempt(attempt!);
           }
           return created;
         },
@@ -1103,7 +1102,6 @@ function ScheduleDialog({
     onPendingChange(true);
     void pendingCreate.result.then((result) => {
       if (!mounted || attempt!.operation !== pendingCreate.id) return;
-      retireAttempt(attempt!);
       setPendingCreate(undefined);
       setEmail("");
       onPendingChange(false);
