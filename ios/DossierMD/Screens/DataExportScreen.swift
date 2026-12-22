@@ -472,22 +472,11 @@ func downloadZip(fileId: String, format: GeneratedFileFormat, tokens:TokenStore,
     guard ownerValid() else{throw RecentAuthCancelled()}
     do {
         try LocalPHI.write(data,to:out,generation:generation)
-        await presentationClosed(in: scene())
         guard ownerValid() else{throw RecentAuthCancelled()}
         try tokens.withSessionGeneration(sessionGeneration) {
             try LocalPHI.withGeneration(generation){presentShareSheet(url:out,over:scene())}
         }
     }catch{try? FileManager.default.removeItem(at:out);throw error}
-}
-
-/// Waits until the password prompt (or "Use mobile data?") is gone. A small export can be ready before
-/// SwiftUI starts to close it; a share sheet presented on it then would close with it, unseen. Bounded:
-/// after about three seconds the share sheet opens over whatever the person has open.
-@MainActor
-private func presentationClosed(in scene: UIWindowScene?) async {
-    for _ in 0..<60 where scene?.keyWindow?.rootViewController?.presentedViewController != nil {
-        try? await Task.sleep(nanoseconds: 50_000_000)
-    }
 }
 
 /// The only scene a download is shared over: an inactive one may be about to lock.
