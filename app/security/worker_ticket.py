@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import asyncio
 import hashlib
+import logging
 import os
 import struct
 import time
@@ -45,6 +46,8 @@ from app.security.xwing import (
     xwing_encaps,
     xwing_keygen_derand,
 )
+
+logger = logging.getLogger(__name__)
 
 WORKER_EPOCH_TTL_SECONDS = 7200
 FILE_SCAN_TICKET_TTL_SECONDS = 900  # 15 minutes
@@ -742,6 +745,8 @@ async def worker_vault_ticket(
     job burns the ticket there (``wt_burned:<id>``), so a second worker replaying the stored
     payload is refused. In production and staging a missing or failing Redis refuses the open
     (``consume_ticket_slot_async``); elsewhere the process ledger stands in.
+    A Redis failure at the burn is logged, not raised: the open count and expiry then bound
+    the ticket in other processes.
 
     ``in_process=True`` is for a ticket that never left this process (an inline follow-up run
     by the dispatcher that sealed it): its process ledger is the whole ledger.
@@ -771,7 +776,17 @@ async def worker_vault_ticket(
         if in_process:
             burn_worker_ticket_id(tid, expires_at=exp)
         else:
-            await burn_worker_ticket_id_async(redis, tid, expires_at=exp)
+            try:
+                await burn_worker_ticket_id_async(redis, tid, expires_at=exp)
+            except WorkerTicketError:
+                # The work is done, so raising here would make the job run it again. This
+                # process already refuses the ticket; elsewhere its open count and expiry
+                # still bound it.
+                logger.warning(
+                    "worker ticket not burned after a finished job: purpose=%s family=%s",
+                    purpose,
+                    family_id,
+                )
 
 
 # Ephemeral Redis / in-RAM cache for pending scan, deferred-parse, and reindex tickets.

@@ -12880,6 +12880,8 @@ export interface components {
              * @default false
              */
             exclude_from_processing: boolean;
+            /** Expected Updated At */
+            expected_updated_at?: string | null;
             /** Flow */
             flow?: ("spotting" | "light" | "medium" | "heavy") | null;
             /** Lh Test */
@@ -12944,6 +12946,8 @@ export interface components {
              * @default []
              */
             symptoms: string[];
+            /** Updated At */
+            updated_at: string | null;
         };
         /**
          * CycleLogPatch
@@ -12958,6 +12962,8 @@ export interface components {
             cervical_mucus?: ("dry" | "sticky" | "creamy" | "eggwhite" | "watery") | null;
             /** Exclude From Processing */
             exclude_from_processing?: boolean | null;
+            /** Expected Updated At */
+            expected_updated_at?: string | null;
             /** Flow */
             flow?: ("spotting" | "light" | "medium" | "heavy") | null;
             /** Lh Test */
@@ -14590,6 +14596,11 @@ export interface components {
             pub_vault_private_owner_sig?: string | null;
             /** Recovery Escrow Active */
             recovery_escrow_active: boolean;
+            /**
+             * Recovery Escrow Stale
+             * @default false
+             */
+            recovery_escrow_stale: boolean;
             /**
              * Signature
              * @default
@@ -26619,6 +26630,11 @@ export interface components {
             rebind_server_public_key?: string | null;
             /** Recovery Escrow Active */
             recovery_escrow_active: boolean;
+            /**
+             * Recovery Escrow Stale
+             * @default false
+             */
+            recovery_escrow_stale: boolean;
             /** Strict Tno */
             strict_tno: boolean;
             /** Tokens */

@@ -214,6 +214,7 @@ struct SleepScreen: View {
             ListState(
                 state: projection.hasBaseline || !projectedEntries.isEmpty ? .loaded(projectedEntries) : entriesState,
                 empty: "No sleep entries yet.",
+                onRetry: { refresh += 1 },
                 emptyContent: {
                     BlurredPreview(
                         title: "No sleep logged yet",

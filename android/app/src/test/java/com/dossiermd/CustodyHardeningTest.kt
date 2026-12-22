@@ -681,6 +681,41 @@ class CustodyHardeningTest {
         )
     }
 
+    // An email change marks a family's 72-hour recovery copy out of date; the next unlock seals
+    // it again under the current address (twin of web vaultCustody.test.ts resealStaleRecoveryCopies).
+    @Test
+    fun anOutOfDateRecoveryCopyIsSealedAgainUnderThePinnedKey() {
+        val uid = "00000000-0000-4000-8000-0000000000f2"
+        val muk = ByteArray(32) { (it + 9).toByte() }
+        val origin = "https://reseal.example.test"
+        val issuer = TnoCrypto.b64uEncode(TnoCrypto.ed25519PublicKeyFromSeed(ByteArray(32) { 0x49 }))
+        val pubRec = TnoCrypto.xwingKeygenDerand(ByteArray(32) { 0x51 }).publicKey
+        val other = TnoCrypto.xwingKeygenDerand(ByteArray(32) { 0x52 }).publicKey
+        VaultCustody.confirmServerKeyPin(origin, issuer, TnoCrypto.b64uEncode(pubRec), app)
+        try {
+            val base = selfSignedVaultKeys(uid, keyEpochFamilyA, 1, muk)
+            assertEquals(1, VaultCustody.unlockFromVaultKeys(base, muk.copyOf(), app))
+            val stale = base.copy(family_keys = base.family_keys!!.map { it.copy(recovery_escrow_stale = true) })
+            val sent = mutableListOf<com.dossiermd.data.StrictTnoIn>()
+            runBlocking {
+                // Nothing out of date: nothing is asked or sent.
+                var asked = false
+                assertEquals(0, VaultCustody.resealStaleRecoveryCopies(base, origin, { "new@example.test" }, { asked = true; null }, { sent += it }, app))
+                assertFalse(asked)
+                // A recovery key the device has not pinned: nothing is sealed.
+                assertEquals(0, VaultCustody.resealStaleRecoveryCopies(stale, origin, { "new@example.test" }, { TnoCrypto.b64uEncode(other) }, { sent += it }, app))
+                assertTrue(sent.isEmpty())
+                assertEquals(1, VaultCustody.resealStaleRecoveryCopies(stale, origin, { "new@example.test" }, { TnoCrypto.b64uEncode(pubRec) }, { sent += it }, app))
+            }
+            assertEquals(1, sent.size)
+            assertEquals(keyEpochFamilyA, sent[0].family_id)
+            assertEquals(1286, TnoCrypto.b64uDecode(sent[0].recovery_hsm_wrapped!!).size)
+        } finally {
+            VaultCustody.clearAll(app)
+            VaultCustody.resetPinsForTest(app)
+        }
+    }
+
     @Test
     fun aSignInAfterSignOutRefusesAWrapOlderThanTheHighestEpochAdopted() {
         val uid = "00000000-0000-4000-8000-0000000000f1"

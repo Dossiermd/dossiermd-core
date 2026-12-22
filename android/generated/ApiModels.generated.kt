@@ -1301,6 +1301,7 @@ data class CycleLogCreate(
     val bbt: Double? = null,
     val cervical_mucus: String? = null,
     val exclude_from_processing: Boolean? = null,
+    val expected_updated_at: String? = null,
     val flow: String? = null,
     val lh_test: String? = null,
     val logged_on: String,
@@ -1324,12 +1325,14 @@ data class CycleLogOut(
     val notes: String? = null,
     val sexual_activity: String? = null,
     val symptoms: List<String>? = null,
+    val updated_at: String? = null,
 )
 
 data class CycleLogPatch(
     val bbt: Double? = null,
     val cervical_mucus: String? = null,
     val exclude_from_processing: Boolean? = null,
+    val expected_updated_at: String? = null,
     val flow: String? = null,
     val lh_test: String? = null,
     val logged_on: String,
@@ -1981,6 +1984,7 @@ data class FamilyMemberKeyOut(
     val pub_vault_private: String? = null,
     val pub_vault_private_owner_sig: String? = null,
     val recovery_escrow_active: Boolean,
+    val recovery_escrow_stale: Boolean? = null,
     val signature: String? = null,
     val signer_pub_user_sign: String? = null,
     val signer_user_id: String? = null,
@@ -6823,6 +6827,7 @@ data class StrictTnoOut(
     val rebind_ke2: String? = null,
     val rebind_server_public_key: String? = null,
     val recovery_escrow_active: Boolean,
+    val recovery_escrow_stale: Boolean? = null,
     val strict_tno: Boolean,
     val tokens: Any? = null,
 )
