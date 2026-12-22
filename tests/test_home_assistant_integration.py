@@ -317,3 +317,26 @@ def test_supplement_id_stays_one_path_segment():
     for bad in (".", ".."):
         with pytest.raises(api.DossierMDError):
             asyncio.run(client.log_dose(bad, {}))
+
+
+def test_measurement_idempotency_key_matches_the_server_key_pattern():
+    # The server keeps a durable receipt only for keys its own pattern accepts; a key with
+    # `:` or `.` fell back to the 24-hour Redis layer alone, and to nothing while Redis was down.
+    from app.services.idempotency import _KEY_RE
+
+    key_for = _load_const().measurement_idempotency_key
+    reading = {
+        "member_id": "0b6f3c1e-2d4a-4f5b-9c8d-7e6f5a4b3c2d",
+        "metric_type": "weight",
+        "measured_at": "2026-12-21T08:30:00.123456+00:00",
+        "value": 72.5,
+    }
+    key = key_for(reading)
+    assert _KEY_RE.fullmatch(key)
+    assert key_for(dict(reading)) == key
+    assert key_for({**reading, "source": "device", "source_app": "Home Assistant"}) == key
+    for change in ({"value": 72.6}, {"unit": "lb"}, {"notes": "after run"}, {"value2": 80}):
+        assert key_for({**reading, **change}) != key, change
+    assert key_for({**reading, "metric_type": "other", "custom_metric": "Grip"}) != key_for(
+        {**reading, "metric_type": "other", "custom_metric": "Reach"}
+    )

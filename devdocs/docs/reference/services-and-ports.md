@@ -209,6 +209,8 @@ With `DM_BLOB_BACKEND=fs`, encrypted files live under `DM_BLOB_FS_ROOT`, which t
 - **`migrate`** is a one-shot job that applies the database migrations. `api` and `worker` start only after it succeeds.
 - **Optional services are profiles**: `ai` (`ai` and `ollama`), `scan` (`clamav` and `clamav-update`), `recovery` (`recovery-hsm`) and `setup` (`ollama-pull`). Name the ones you want in `COMPOSE_PROFILES`.
 - **Every long-running service has `restart: unless-stopped`**, so the stack comes back after a reboot.
+- **Every long-running service has a health check** except `clamav-update`. Besides the checks above, `parser-runner` opens a connection to its port 8004 every 15 s; `worker` checks every 30 s that its Redis key `dossiermd:worker:heartbeat:<container id>` exists, which it rewrites every 20 s once start-up has finished and which lapses after 90 s (start-up may take up to 10 minutes when it replays an unfinished restore); and `edge` asks Caddy's admin endpoint, `http://127.0.0.1:2019/config/` inside the container, every 30 s. Setting `admin off` in `DM_EDGE_GLOBAL_OPTIONS` turns that endpoint off and the edge reads as unhealthy.
+- **Every service's log is rotated**: the `json-file` driver keeps five files of 10 MB.
 - **Images come from `DM_IMAGE_*` settings**, for example `DM_IMAGE_API` and `DM_IMAGE_EDGE`. Each one left empty is built from the checkout.
 - The `edge` volumes are `caddy_data` (certificates) and `caddy_config`.
 

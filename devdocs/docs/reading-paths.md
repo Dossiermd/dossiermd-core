@@ -53,7 +53,7 @@ For someone who will run DossierMD for their own family. Budget about two hours 
 4. [The encryption model](explanation/security/encryption-model.md) (10 minutes, the first half is enough): which keys exist and which ones you must never lose.
 5. [Keep your installation private](how-to/self-hosting/keep-your-installation-private.md) (10 minutes): decide who can reach it before you install. We recommend your home network or a private tunnel, not the internet.
 6. [Size your server](how-to/self-hosting/size-your-server.md) (5 minutes): what each container needs, before you choose a machine.
-7. [Install DossierMD on a server](how-to/self-hosting/install-on-a-server.md) (20 minutes): production settings, HTTPS through Caddy, the Compose override, the database and the first accounts.
+7. [Install DossierMD on a server](how-to/self-hosting/install-on-a-server.md) (20 minutes), with the [quick-start builder](how-to/self-hosting/generate-configuration.mdx) for your own files and commands: production settings, HTTPS through Caddy, the Compose override, the database and the first accounts.
 8. [Serve DossierMD over HTTPS](how-to/self-hosting/serve-over-https.md) (10 minutes): what the app needs from the proxy, if yours is not the Caddy example.
 9. [Configure your installation](how-to/self-hosting/configure.md) (15 minutes): the settings you are likely to change, grouped by task.
 10. [Keep the master key in the KMS sidecar](how-to/self-hosting/run-the-kms-sidecar.md) (10 minutes): check that only the `kms` container holds the master key, and set its tokens.
