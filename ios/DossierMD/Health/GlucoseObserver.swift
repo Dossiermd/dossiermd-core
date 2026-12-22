@@ -72,7 +72,8 @@ enum GlucoseObserver {
     private static var query: HKObserverQuery?
     // Resolved once per process. loadSession is four API calls; paying that per delivery would
     // cost more than the ingest it enables — WidgetRefresh.refreshMeasurements is documented as
-    // affordable at CGM cadence precisely because it is two. Cleared by [stop] (logout).
+    // affordable at CGM cadence precisely because it is two. Guarded by [bufferLock], and cleared
+    // with the buffer, so it never outlives the login it was loaded for.
     private static var session: Session?
 
     /// Whether background glucose updates are wanted on this device. Absent ⇒ ON.
@@ -144,7 +145,6 @@ enum GlucoseObserver {
     /// Dropping both is safe precisely because the windowed sync's three-day backfill re-imports
     /// anything left unposted.
     static func stop() {
-        session = nil
         if let q = query {
             store.stop(q)
             query = nil
@@ -218,7 +218,7 @@ enum GlucoseObserver {
             _ = try await ApiService.$backgroundWrite.withValue(true) {
                 try await repo.ingestHealthKitReadings(target.familyId, target.memberId, batch)
             }
-        }) else { return }
+        }), epoch == bufferEpoch() else { return }
 
         // 4. Reconcile against the server, rate-limited. Only after a successful flush: before one
         //    the server has nothing new, so refreshing would overwrite the local patch in (1) with
@@ -267,13 +267,15 @@ enum GlucoseObserver {
     }
 
     private static func resolveSession(_ repo: DossierMDRepository, epoch: Int) async -> Session? {
-        if let cached = session { return cached }
+        if let cached = bufferLock.withLock({ epoch == clears ? session : nil }) { return cached }
         // No vault refresh: see loadSession(refreshVault:) — it would cost ~11 requests and 11
         // encrypted file writes in a process woken to deliver one reading.
         guard let loaded = try? await repo.loadSession(refreshVault: false) else { return nil }
-        guard epoch == bufferEpoch() else { return nil } // signed out meanwhile: never cache it
-        session = loaded
-        return loaded
+        return bufferLock.withLock {
+            guard epoch == clears else { return nil } // signed out meanwhile: never cache it
+            session = loaded
+            return loaded
+        }
     }
 
     /// One-shot anchored read of everything new since [loadAnchor], mapped through the SAME
@@ -342,7 +344,8 @@ enum GlucoseObserver {
             .appendingPathComponent("glucose-pending.json")
     }
 
-    /// Two deliveries can overlap, so every read-change-write of the buffer holds this.
+    /// Two deliveries can overlap, so every read-change-write of the buffer holds this. Never taken
+    /// twice, and nothing under it may take another lock: a sign-out holds its own while clearing.
     private static let bufferLock = NSLock()
     /// How often the buffer was cleared for a sign-out, duress or the toggle. Guarded by [bufferLock].
     private static var clears = 0
@@ -398,6 +401,7 @@ enum GlucoseObserver {
 
     private static func removeBuffer() {
         clears += 1
+        session = nil // whoever signs in next must resolve their own
         deleteBuffer()
     }
 
