@@ -79,6 +79,8 @@ class MailReservation:
     outcome: MailOutcome = "failed"
     body_started: bool = False
     retry_after: int = 0
+    #: The relay permanently (5xx) refused this recipient or message; an outage is not a refusal.
+    refused: bool = False
 
 
 def _event_key(intent: MailIntent) -> str:

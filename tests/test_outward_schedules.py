@@ -22,7 +22,9 @@ from app.models.outward import BLOB_DELETED, OutwardBlob, ReportScheduleRun
 from app.models.report import ProfileShareLink, ReportSchedule
 from app.models.schedule import Notification
 from app.security import outward_seal as seal
+from app.services import report_schedule
 from app.services.report_schedule import (
+    MAX_DELIVERY_ATTEMPTS,
     NOT_PREPARED_STATUS,
     PASSWORD_REQUIRED_STATUS,
     SKIPPED_NOT_PREPARED_STATUS,
@@ -343,6 +345,40 @@ async def test_run_prepare_refuses_the_private_slot(client):
     refused = await dev.post(path, None)
     assert refused.status_code == 400
     assert refused.json()["detail"]["code"] == "grant_scope_too_wide"
+
+
+async def test_a_refused_sealed_run_is_retried_then_its_copy_is_retired(client, monkeypatch):
+    dev, mid = await device_member(client, "seal-sched-refused")
+    created, keys = await _schedule(dev, mid)
+    p = await _prepare(dev, created["id"], keys)
+
+    async def refuse(**kwargs):
+        kwargs["reservation"].refused = True
+        return False
+
+    monkeypatch.setattr(report_schedule, "send_link_email", refuse)
+    for attempt in range(1, MAX_DELIVERY_ATTEMPTS + 1):
+        if attempt == 1:
+            assert await _due(created["id"]) == 0
+        else:
+            async with db.SessionLocal() as session:
+                assert await send_due_report_schedules(session) == 0
+        async with db.SessionLocal() as session:
+            blob = await session.get(OutwardBlob, uuid.UUID(p["blob_id"]))
+            run = await session.get(ReportScheduleRun, uuid.UUID(p["run_id"]))
+            links = list(
+                await session.scalars(
+                    select(ProfileShareLink).where(ProfileShareLink.family_id == dev.fid)
+                )
+            )
+        assert len(links) == attempt and all(link.revoked_at for link in links)
+        assert blob is not None
+        if attempt < MAX_DELIVERY_ATTEMPTS:
+            assert run is not None and run.state == "prepared"
+        else:
+            assert run is None and blob.state == BLOB_DELETED
+    pending = (await dev.get(f"/families/{dev.fid}/outward/pending")).json()
+    assert [s["reason"] for s in pending["schedules"]] == ["not_prepared"]
 
 
 async def test_a_source_made_private_after_prepare_is_never_sent(client, mail):

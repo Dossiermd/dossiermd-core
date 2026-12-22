@@ -26,6 +26,7 @@ from parser_runner.contract import (
     metadata,
     result_failure,
 )
+from parser_runner.heif import heif_clean
 
 MAX_IMAGE_BYTES = 5 * MIB
 MAX_PREVIEW_BYTES = 4 * MIB
@@ -103,8 +104,9 @@ _BMP_HEADERS = frozenset({12, 40, 52, 56, 64, 108, 124})
 def image_format(head: bytes) -> str | None:
     """The image container these bytes start with, or None for anything that is not an image.
 
-    Formats outside ``STRIP_FORMATS`` (HEIC/HEIF/AVIF, JPEG 2000, JPEG XL) are still named, so a
-    caller can refuse them rather than serve their metadata. A DICOM file whose 128-byte preamble
+    Formats outside ``STRIP_FORMATS`` (JPEG 2000, JPEG XL) are still named, so a caller can
+    refuse them rather than serve their metadata. "heif" is the whole container family: HEIC is
+    cleaned, AVIF is refused by the cleaner. A DICOM file whose 128-byte preamble
     happens to hold a TIFF header is DICOM, not an image here.
     """
     if len(head) >= 132 and head[128:132] == b"DICM":
@@ -334,6 +336,7 @@ _CLEAN = {
     "gif": _gif_clean,
     "bmp": _bmp_clean,
     "tiff": _tiff_clean,
+    "heif": heif_clean,
 }
 
 
