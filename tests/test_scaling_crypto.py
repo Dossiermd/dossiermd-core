@@ -552,6 +552,65 @@ async def test_rotate_family_dek_reencrypts_fs_offloaded_blob(client, tmp_path, 
 
 
 @pytest.mark.asyncio
+async def test_rewrap_master_refuses_credentials_neither_key_opens(monkeypatch, client, capsys):
+    """Finishing would send the operator on to replace the only key that opens them, for
+    example after a second run with a different new key. What it moved is not saved either:
+    otherwise no single key would open everything."""
+    import app.db as _db
+    import app.security.kms as kms_mod
+    from app import cli
+    from app.config import get_settings
+    from app.security.kms import LocalKMS
+
+    await _register(client, "skipped@example.com")
+    uid = (await _user_by_email("skipped@example.com")).id
+    old_kms, other = kms_mod.get_kms(), LocalKMS(os.urandom(32))
+    aad = f"totp:{uid}".encode()
+    before = base64.b64encode(old_kms.wrap(b"T" * 20, aad=aad)).decode()
+    lost = base64.b64encode(other.wrap(b"P" * 20, aad=aad)).decode()
+    async with _db.SessionLocal() as s:
+        user = await s.get(User, uid)
+        user.totp_secret, user.totp_pending_secret = before, lost
+        await s.commit()
+
+    async def stored():
+        async with _db.SessionLocal() as s:
+            user = await s.get(User, uid)
+            return user.totp_secret, user.totp_pending_secret
+
+    async def family_wraps():
+        async with _db.SessionLocal() as s:
+            return list(await s.scalars(select(FamilyKey.wrapped_dek)))
+
+    families = await family_wraps()
+
+    monkeypatch.setattr(cli, "SessionLocal", _db.SessionLocal)
+    new_key = os.urandom(32)
+    command = ["rewrap-master", "--new-key", base64.b64encode(new_key).decode()]
+    with pytest.raises(SystemExit) as stopped:
+        await cli._rewrap_master(cli.build_parser().parse_args(command))
+    assert stopped.value.code == 1
+    assert '{"totp_skipped": 1}' in (err := capsys.readouterr().err) and "Done" not in err
+    assert await stored() == (before, lost)
+    assert families and await family_wraps() == families
+
+    # The current key as the "new" one would rotate nothing and look like success.
+    same = base64.b64encode(get_settings().master_key_bytes()).decode()
+    with pytest.raises(SystemExit):
+        await cli._rewrap_master(
+            cli.build_parser().parse_args(["rewrap-master", "--new-key", same, "--accept-skipped"])
+        )
+    assert "the new key is the current key" in capsys.readouterr().err
+    assert await stored() == (before, lost)
+
+    await cli._rewrap_master(cli.build_parser().parse_args([*command, "--accept-skipped"]))
+    assert "Done" in capsys.readouterr().err
+    moved, left = await stored()
+    assert LocalKMS(new_key).unwrap(base64.b64decode(moved), aad=aad) == b"T" * 20
+    assert left == lost
+
+
+@pytest.mark.asyncio
 async def test_rotate_family_dek_reads_large_columns_one_row_at_a_time(client, monkeypatch):
     """A family bigger than one batch is re-encrypted whole, and a column that can hold a file
     is never part of the batched read (that would hold a batch of files in memory)."""
@@ -860,7 +919,9 @@ async def test_rewrap_master_runs_once_the_khs_seed_is_pinned_and_moves_connecto
     monkeypatch.setattr(
         get_settings(), "khs_seed", SecretStr(base64.b64encode(os.urandom(32)).decode())
     )
-    await cli._rewrap_master(argparse.Namespace(new_key=base64.b64encode(new_key).decode()))
+    await cli._rewrap_master(
+        argparse.Namespace(new_key=base64.b64encode(new_key).decode(), accept_skipped=False)
+    )
 
     async with _db.SessionLocal() as s:
         blob = (await s.get(Integration, integ_id)).credentials_ciphertext
