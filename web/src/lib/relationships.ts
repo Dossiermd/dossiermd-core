@@ -128,14 +128,19 @@ export function siblingIdsOf(all: Relationship[], memberId: string): string[] {
     return group;
   };
   const recordedHalf = siblings(memberId, true);
-  const halfSide = withFullSiblings([...withFullSiblings([memberId])].flatMap((id) => siblings(id, true)));
+  const otherSide = (id: string) =>
+    withFullSiblings([...withFullSiblings([id])].flatMap((sib) => siblings(sib, true)));
+  const halfSide = otherSide(memberId);
   const out = new Set(siblings(memberId, false).filter((id) => !recordedHalf.includes(id)));
   const myParents = new Set(parentIdsOf(rels, memberId));
+  if (myParents.size >= 2) return [];  // a third parent is this child's own
   const guessed = rels
     .filter((r) => r.relation_type === "parent" && myParents.has(r.from_member_id)
       && r.to_member_id !== memberId && !halfSide.has(r.to_member_id))
     .map((r) => r.to_member_id);
-  for (const id of guessed) if (!siblings(id, true).some((sib) => guessed.includes(sib))) out.add(id);
+  for (const id of guessed) {
+    if (![...otherSide(id)].some((sib) => guessed.includes(sib))) out.add(id);
+  }
   const NEW = "";  // the parent being added, who has no id yet
   const stepParentsOf = (id: string) => all
     .filter((r) => r.relation_type === "parent" && r.biological === false && r.to_member_id === id)

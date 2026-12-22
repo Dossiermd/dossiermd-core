@@ -65,6 +65,11 @@ describe("siblingIdsOf", () => {
       edge("half", "kid2", "kid3", "sibling", { half: true })], "kid1")).toEqual(["kid2"]);
     // kid2 and kid3 are each other's half-siblings, so neither can be guessed.
     expect(siblingIdsOf([...dad, edge("half", "kid2", "kid3", "sibling", { half: true })], "kid1")).toEqual([]);
+    // Also when the half link runs through a guess's full sibling.
+    expect(siblingIdsOf([...dad, edge("d4", "dad", "kid4", "parent"), full,
+      edge("half", "kid3", "kid4", "sibling", { half: true })], "kid1")).toEqual([]);
+    // A third parent for kid1 is kid1's own.
+    expect(siblingIdsOf([...dad, edge("m", "mum", "kid1", "parent")], "kid1")).toEqual([]);
     // kid3's parents already disagree with kid2's: still no guess.
     expect(siblingIdsOf([...dad.slice(0, 2), full, edge("x", "x", "kid3", "parent"),
       edge("y", "y", "kid3", "parent")], "kid1")).toEqual([]);

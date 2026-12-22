@@ -260,15 +260,21 @@ def shared_parent_edges(
     if relation_type == RelationType.sibling:
         share(parents_of.get(new_from, set()), new_to)
         share(parents_of.get(new_to, set()), new_from)
-    elif relation_type == RelationType.parent:
-        # A half link on any of the child's full siblings speaks for the child too.
-        group = _reachable(new_to, full_siblings) | {new_to}
-        halves: set[uuid.UUID] = set().union(*(recorded_half.get(g, set()) for g in group))
-        half_side = halves.union(*(_reachable(h, full_siblings) for h in halves))
+    elif relation_type == RelationType.parent and len(parents_of[new_to] - {new_from}) < (
+        MAX_BLOOD_PARENTS  # a third parent is this child's own, not a shared one
+    ):
+
+        def other_side(m: uuid.UUID) -> set[uuid.UUID]:
+            """The recorded half-siblings of ``m`` and of their full siblings, each with
+            their own full siblings."""
+            group = _reachable(m, full_siblings) | {m}
+            halves: set[uuid.UUID] = set().union(*(recorded_half.get(g, set()) for g in group))
+            return halves.union(*(_reachable(h, full_siblings) for h in halves))
+
         recorded = full_siblings.get(new_to, set()) - recorded_half.get(new_to, set())
-        guessed = implicit_siblings.get(new_to, set()) - half_side
-        # Two guesses recorded as each other's half-siblings can't both be full ones.
-        guessed = {s for s in guessed if not recorded_half.get(s, set()) & guessed}
+        guessed = implicit_siblings.get(new_to, set()) - other_side(new_to)
+        # Guesses on two sides of a half link can't both be full siblings.
+        guessed = {s for s in guessed if not other_side(s) & guessed}
         for sib in recorded | guessed:
             share({new_from}, sib)
     known: list[Any] = [*relationships, ParentEdge(new_from, new_to, relation_type)]

@@ -111,6 +111,13 @@ def test_a_new_parent_reaches_siblings_unless_the_family_recorded_otherwise():
     # Two guesses recorded as each other's half-siblings: neither is taken.
     between = [*shared_dad, _rel(dad, kid3, P), _rel(kid2, kid3, S, half=True)]
     assert _reach(between, mum1, kid1) == set()
+    # Also when the half link runs through a guess's full sibling.
+    kid4 = uuid.uuid4()
+    through = [*three, _rel(dad, kid4, P), _rel(kid3, kid4, S, half=True)]
+    assert _reach(through, mum1, kid1) == set()
+    # A third parent is the child's own, even beside a recorded full sibling.
+    third = [*shared_dad, _rel(mum2, kid1, P), _rel(kid1, kid2, S)]
+    assert _reach(third, mum1, kid1) == set()
     # Nor is a guess added to a pair whose parents already disagree.
     other = uuid.uuid4()
     clash = [*shared_dad, _rel(kid2, kid3, S), _rel(mum2, kid3, P), _rel(other, kid3, P)]
