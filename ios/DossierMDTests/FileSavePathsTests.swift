@@ -61,6 +61,49 @@ final class FileSavePathsTests: XCTestCase {
         }
     }
 
+    @MainActor func testADownloadThatFinishesWhileTheAppIsInactiveWaitsForIt() async throws {
+        let share = try InactiveShare()
+        defer { share.close() }
+        let download = share.start()
+        try await share.finishFetching()
+        XCTAssertFalse(share.presented)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: share.target.path), "nothing readable is left while waiting")
+        share.front = true
+        try await download.value
+        XCTAssertTrue(share.presented)
+        XCTAssertEqual(try Data(contentsOf: share.target), share.bytes)
+    }
+
+    @MainActor func testAWaitingDownloadIsDroppedWhenItsOwnerEnds() async throws {
+        let share = try InactiveShare()
+        defer { share.close() }
+        let download = share.start()
+        try await share.finishFetching()
+        share.owned = false
+        do { try await download.value; XCTFail("the owner ended") } catch is RecentAuthCancelled {}
+        XCTAssertFalse(share.presented)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: share.target.path))
+    }
+
+    @MainActor func testAWaitingDownloadNeverOpensAfterAnAppLock() async throws {
+        let share = try InactiveShare()
+        defer { share.close() }
+        let download = share.start()
+        try await share.finishFetching()
+        share.tokens.clearMemory() // what the app lock does
+        share.front = true
+        do { try await download.value; XCTFail("the app locked") } catch is CancellationError {}
+        XCTAssertFalse(share.presented)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: share.target.path))
+    }
+
+    @MainActor func testNoSceneIsSharedOverBeforeTheLockIsDecided() {
+        let decided = AppFront.lockDecided
+        defer { AppFront.lockDecided = decided }
+        AppFront.lockDecided = false
+        XCTAssertNil(activeScene())
+    }
+
     func testAcceptedInboxFallbackRetainsOpaqueNameAndBytes() throws {
         let bytes = Data("<svg onload=\"alert('FS_EXEC')\"></svg>".utf8)
         for filename in ["result.svg", "result.html"] {
@@ -83,5 +126,52 @@ final class FileSavePathsTests: XCTestCase {
     override func present(_ viewControllerToPresent: UIViewController, animated flag: Bool, completion: (() -> Void)? = nil) {
         onPresent?(viewControllerToPresent)
         completion?()
+    }
+}
+
+/// One download into a scene that counts as inactive until [front] is set.
+@MainActor private final class InactiveShare {
+    let tokens = TokenStore()
+    let bytes = Data("Synthetic producer bytes".utf8)
+    let target = LocalPHI.exports.appendingPathComponent("00000000-0000-0000-0000-000000000036.zip")
+    var front = false
+    var owned = true
+    private(set) var presented = false
+    private var fetched = false
+    private let scene: UIWindowScene
+    private let window: UIWindow
+    private let previous: UIViewController?
+
+    init() throws {
+        scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        window = try XCTUnwrap(scene.keyWindow)
+        previous = window.rootViewController
+        try tokens.save(TokenPair(access_token: "access", refresh_token: "refresh", token_type: "bearer"))
+        let probe = FileShareProbeController()
+        probe.onPresent = { [weak self] in self?.presented = $0 is UIActivityViewController }
+        window.rootViewController = probe
+    }
+
+    func start() -> Task<Void, Error> {
+        Task {
+            try await downloadZip(fileId: "00000000-0000-0000-0000-000000000036", format: .zip, tokens: tokens,
+                                  ownerValid: { self.owned }, scene: { self.front ? self.scene : nil }) {
+                self.fetched = true
+                return self.bytes
+            }
+        }
+    }
+
+    /// Returns once the bytes are in and the download has had time to open a sheet it shouldn't.
+    func finishFetching() async throws {
+        for _ in 0..<500 where !fetched { try await Task.sleep(nanoseconds: 10_000_000) }
+        XCTAssertTrue(fetched)
+        try await Task.sleep(nanoseconds: 250_000_000)
+    }
+
+    func close() {
+        window.rootViewController = previous
+        tokens.clear()
+        try? FileManager.default.removeItem(at: target)
     }
 }

@@ -455,6 +455,10 @@ func mobileDataConfirmMessage(sizeBytes: Int64?, verb: String) -> String {
 /// temp file, and hand it to the system share/save sheet — the iOS twin of the Android
 /// `downloadZip` (FileProvider + ACTION_SEND). Maps the 429 export rate-limit to a plain
 /// sentence the callers surface verbatim.
+///
+/// A download that finishes while the app is inactive waits in memory for the app to be in front
+/// again, then opens the sheet. The wait ends, and the bytes go, when [ownerValid] does: an app
+/// lock, a sign-out, another family or leaving the page. No file exists until the sheet can open.
 @MainActor
 func downloadZip(fileId: String, format: GeneratedFileFormat, tokens:TokenStore, ownerValid:()->Bool, scene: @MainActor () -> UIWindowScene? = activeScene, fetch: () async throws -> Data) async throws {
     let generation = LocalPHI.generation
@@ -470,29 +474,36 @@ func downloadZip(fileId: String, format: GeneratedFileFormat, tokens:TokenStore,
     let dir = LocalPHI.exports
     let out = dir.appendingPathComponent(try safeFileName(fileId: fileId, safety: generatedFileSafety(format)))
     guard ownerValid() else{throw RecentAuthCancelled()}
+    var frontRoot = scene()?.keyWindow?.rootViewController
+    while frontRoot == nil {
+        try await Task.sleep(nanoseconds: 100_000_000)
+        guard ownerValid() else{throw RecentAuthCancelled()}
+        frontRoot = scene()?.keyWindow?.rootViewController
+    }
+    guard let root = frontRoot else { return }
+    // Nothing below suspends: the sheet opens over the scene just checked.
     do {
         try LocalPHI.write(data,to:out,generation:generation)
         guard ownerValid() else{throw RecentAuthCancelled()}
         try tokens.withSessionGeneration(sessionGeneration) {
-            try LocalPHI.withGeneration(generation){presentShareSheet(url:out,over:scene())}
+            try LocalPHI.withGeneration(generation){presentShareSheet(url:out,from:root)}
         }
     }catch{try? FileManager.default.removeItem(at:out);throw error}
 }
 
-/// The only scene a download is shared over: an inactive one may be about to lock.
+/// The only scene a file is shared over: an inactive one may be about to lock, and one that just
+/// came back from the background may not have decided its lock yet ([AppFront]).
 @MainActor
 func activeScene() -> UIWindowScene? {
-    UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+    guard AppFront.lockDecided else { return nil }
+    return UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
         .first { $0.activationState == .foregroundActive }
 }
 
 /// Present the system share sheet for a file URL (the Intent.createChooser substitution).
 /// Anchored as a centred popover on iPad (UIActivityViewController requires a source there).
 @MainActor
-private func presentShareSheet(url: URL, over scene: UIWindowScene?) {
-    guard
-        let root = scene?.keyWindow?.rootViewController
-    else { try? FileManager.default.removeItem(at: url); return }
+func presentShareSheet(url: URL, from root: UIViewController) {
     let controller = UIActivityViewController(activityItems: [url], applicationActivities: nil)
     controller.completionWithItemsHandler = { _, _, _, _ in
         try? FileManager.default.removeItem(at: url)

@@ -21,6 +21,13 @@ import UIKit
     #endif
 }
 
+/// Whether the app lock has been decided since the app last came back from the background. The scene
+/// turns active before `DossierMDApp` hears of it and locks, so an active scene alone is not enough
+/// to open something over the app. Written only by DossierMDApp.
+@MainActor enum AppFront {
+    static var lockDecided = true
+}
+
 @MainActor final class HubShortcutsAppDelegate: NSObject, UIApplicationDelegate {
     func application(_ application: UIApplication, configurationForConnecting session: UISceneSession,
                      options: UIScene.ConnectionOptions) -> UISceneConfiguration {

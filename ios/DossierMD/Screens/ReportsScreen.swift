@@ -361,6 +361,7 @@ struct ReportsScreen: View {
     @State private var previewRefusal: ReportRefusal? = nil
     @State private var previewRetryReady = true
     @State private var previewRefresh = 0
+    @State private var printFailed = false
     @State private var templates: LoadState<[ReportTemplateOut]> = .loading
     @State private var schedules: LoadState<[ReportScheduleOut]> = .loading
 
@@ -585,12 +586,13 @@ struct ReportsScreen: View {
                         // Print/PDF substitution for Android's chrome-free print route (see the
                         // renderReportPDF doc). Withheld while the native report body is
                         // partial (NATIVE_RENDERER_COMPLETE) — it cannot print what it doesn't show.
-                        Button { printReport(report) } label: {
+                        Button { printFailed = !printReport(report) } label: {
                             Label("Print / Save as PDF", systemImage: "printer")
                                 .frame(maxWidth: .infinity)
                         }
                         .buttonStyle(.bordered)
                         .disabled(!NATIVE_RENDERER_COMPLETE)
+                        if printFailed { WriteErrorText(message: "Couldn't share this report. Try again.") }
                         if !NATIVE_RENDERER_COMPLETE && !review.active { MutedText(ReportReviewCopy.NATIVE_RENDERER_HOLD) }
                         if editable {
                             ReportReview(review: review, repo: repo, scope: reviewScope, available: available)
@@ -1240,34 +1242,13 @@ private func renderReportPDF(_ report: ReportOut) -> URL? {
     }
 }
 
+/// False when the PDF couldn't be made or the app isn't in front; no file is left behind.
 @MainActor
-private func printReport(_ report: ReportOut) {
-    guard let url = renderReportPDF(report) else { return }
-    presentReportShareSheet(url: url)
-}
-
-/// Present the system share sheet for the generated PDF (iPad-safe centred popover), mirroring
-/// the export share flow in DataExportScreen.
-@MainActor
-private func presentReportShareSheet(url: URL) {
-    guard
-        let scene = UIApplication.shared.connectedScenes
-            .compactMap({ $0 as? UIWindowScene })
-            .first(where: { $0.activationState == .foregroundActive }),
-        let root = scene.keyWindow?.rootViewController
-    else { try? FileManager.default.removeItem(at: url); return }
-    let controller = UIActivityViewController(activityItems: [url], applicationActivities: nil)
-    controller.completionWithItemsHandler = { _, _, _, _ in
-        try? FileManager.default.removeItem(at: url)
-    }
-    if let popover = controller.popoverPresentationController {
-        popover.sourceView = root.view
-        popover.sourceRect = CGRect(x: root.view.bounds.midX, y: root.view.bounds.midY, width: 0, height: 0)
-        popover.permittedArrowDirections = []
-    }
-    var top = root
-    while let presented = top.presentedViewController { top = presented }
-    top.present(controller, animated: true)
+private func printReport(_ report: ReportOut) -> Bool {
+    guard let root = activeScene()?.keyWindow?.rootViewController,
+          let url = renderReportPDF(report) else { return false }
+    presentShareSheet(url: url, from: root)
+    return true
 }
 
 
