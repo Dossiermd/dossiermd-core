@@ -76,9 +76,10 @@ import XCTest
         try await host.waitFor { self.has(host, self.unread("your allergies")) && self.has(host, "No active medications.") }
         RecoveryURLProtocol.route("/records", empty)
         try await host.activate("Try again")
-        try await host.waitFor { self.has(host, "None recorded.") }
-        XCTAssertTrue(has(host, "No active supplements."))
-        XCTAssertTrue(has(host, "Nothing scheduled."))
+        // Every card reads again, and they answer in any order.
+        try await host.waitFor {
+            ["None recorded.", "No active supplements.", "Nothing scheduled."].allSatisfy { self.has(host, $0) }
+        }
         XCTAssertFalse(has(host, unread("your allergies")))
     }
 

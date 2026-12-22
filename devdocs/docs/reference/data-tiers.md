@@ -58,7 +58,7 @@ A row is treated as private when any of these is private ([`PARENTS`](gh:app/ser
 | Lab panel | the document it was read from |
 | Hub | its condition record |
 | Document | a record that it, or its collection, is attached to |
-| Document collection | any document in it; a record it is attached to |
+| Document collection | any document in it, including one an archive left out or an import had to skip; a record it is attached to |
 | Notification | the event, medication, document or record it is about |
 
 ## Plaintext (Tier 0) columns
@@ -86,7 +86,7 @@ Every other column in the table stays plaintext in both custody modes. Logins of
 | Compacted measurement chunks ([`MeasurementChunk`](gh:app/models/measurement.py)) | member, metric, custom metric name, unit and the unit as typed, source, source app, day, time window, count | the readings, including their individual times |
 | Measurement rollups ([`MeasurementDailyRollup`](gh:app/models/measurement.py)) | member, metric, custom metric name, day, grain, hour | the bucket statistics |
 | Documents ([`Document`](gh:app/models/document.py)) | file name, display name, content type, size, document type, document date, tags, collection, scan and parse state, private flag | file bytes, extracted text, extraction metadata, extraction candidates |
-| Document collections | name, type, date | n/a |
+| Document collections | name, type, date, whether an import is missing a private file | n/a |
 | Medications and supplements ([`Supplement`](gh:app/models/supplement.py)) | kind, frequency, dose schedule, active state, dates, coding system name, supply-tracking flag, private flag | name, brand, dose, ingredient or medication class and the rest of the payload |
 | Personal ranges and favourites ([`MetricRange`](gh:app/models/metric_range.py)) | member, metric type, custom metric name, unit, the range bounds and target, favourite flag | the custom metric name, in a zero-standing-key family |
 | Chart notes ([`MeasurementAnnotation`](gh:app/models/annotation.py)) | member, metric type, custom metric name, time | the note; the custom metric name, in a zero-standing-key family |

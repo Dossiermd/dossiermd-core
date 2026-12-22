@@ -25,11 +25,8 @@ enum ReportReviewCopy {
     static let EMPTY_REPORT = "No data in these sections"
     static let REVIEW_REQUIRED = "Review this report before sharing. Update the app if you cannot see a review step."
     static let REPORT_CHANGED = "This report changed. Review it again before sharing."
-    static let WEB_RENDERER_HOLD = "A complete preview is not available here yet. You can still manage existing links."
     static let NATIVE_RENDERER_HOLD =
         "Use the web app to review and share this report. You can still manage existing links here."
-    static let VIEWER_RENDERER_HOLD =
-        "A complete preview is not available here yet. Edit the sections to print a report without documents."
     static let LEGACY_LINK_REVIEW = "Review this link’s sections"
     static let EDIT_SECTIONS = "Edit sections"
     static let CONTINUE = "Continue"

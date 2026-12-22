@@ -78,12 +78,13 @@ struct NotificationsScreen: View {
         let fid = session.activeFamilyId
         actions.run("snooze|\(n.id)", "Could not snooze this notification. Try again.") {
             try await repo.api.snoozeNotification(fid, n.id, minutes: 60)
-        } onDone: { refresh += 1; onChanged() }
+        } onLanded: { Reminders.snoozed(repo, n) } onDone: { refresh += 1; onChanged() }
     }
 
     var body: some View {
         let fid = session.activeFamilyId
 
+        NotificationsOffScreen {
         ScreenColumn("Notifications") {
             if let text = takeReceipt?.text(captures.current(repo).writes) { MutedText(text) }
             if let actionError {
@@ -207,6 +208,7 @@ struct NotificationsScreen: View {
                 }
                 }
             }
+        }
         }
         .actionWriteErrors(actions)
         .observeCaptures(repo, captures, "\(session.me.id)|\(fid)")

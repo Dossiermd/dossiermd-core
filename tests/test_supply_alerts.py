@@ -576,6 +576,34 @@ async def _add_regimen(client, token, unit_id, member_id, name, kind):
     return resp.json()["id"]
 
 
+async def test_next_due_names_a_held_refill_alert(client):
+    """An alert held until 09:00 is what the Android wake is armed for, unless its item no longer
+    has a supply to alert on (the bell would not show it either)."""
+    token, unit_id, me, sid = await _tracked(client, "supply-next-due@example.com")
+    fid, member = uuid.UUID(unit_id), uuid.UUID(me)
+
+    async def next_due():
+        resp = await client.get(f"/families/{unit_id}/notifications/next-due", headers=_auth(token))
+        assert resp.status_code == 200, resp.text
+        raw = resp.json()["next_due_at"]
+        return raw and dt.datetime.fromisoformat(raw)
+
+    assert await next_due() is None
+    soon = dt.datetime.now(dt.UTC) + dt.timedelta(hours=2)
+    # Already visible, or already read: neither is a coming wake.
+    await _alert(fid, member, uuid.UUID(sid), due_at=soon - dt.timedelta(hours=3))
+    await _alert(fid, member, uuid.UUID(sid), due_at=soon, read_at=soon - dt.timedelta(hours=3))
+    assert await next_due() is None
+    await _alert(fid, member, uuid.UUID(sid), "supply_out", due_at=soon)
+    assert await next_due() == soon
+
+    async with _appdb.SessionLocal() as session:
+        item = await session.get(Supplement, uuid.UUID(sid))
+        item.exclude_from_processing = True
+        await session.commit()
+    assert await next_due() is None
+
+
 async def test_bell_renders_supply_alert_with_name_and_kind(client):
     token, unit_id, me, med = await _tracked(client, "supply-bell@example.com")
     fid, member = uuid.UUID(unit_id), uuid.UUID(me)
