@@ -633,6 +633,9 @@ class ApiService: @unchecked Sendable {
     /// quick-log was refused instead of queued, on every access-token expiry over a flaky link.
     /// The original request was dispatched: this must never become a pre-dispatch KnownOfflineError.
     private func bearerAfterRefresh(_ owner: TokenStore.RefreshOwner) async throws -> String? {
+        // TWIN: Android TokenAuthenticator.accessForOwner. An unreadable store fails this one request as
+        // offline; going on to the refresh would hold the session back until the next check.
+        _ = try checkedRefreshOwner()
         switch try await refreshSession(owner) {
         case .refreshed:
             guard let access = try tokens.accessForOwnerChecked(owner) else { throw URLError(.notConnectedToInternet) }
