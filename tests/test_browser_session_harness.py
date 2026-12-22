@@ -96,6 +96,8 @@ async def test_consecutive_release_cases_authenticate_without_resetting_totp_his
         assert swapped <= {(module.__name__, name) for module, name in restored}, sorted(
             swapped - {(module.__name__, name) for module, name in restored}
         )
+        # GET /events reads this one; without it every live-update stream is refused.
+        assert app.state.redis is store
         command = app.state.fixture_command
         user = User(
             email="release-totp@example.com", password_hash="unused", display_name="Fictional"

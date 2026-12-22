@@ -4,7 +4,7 @@ import { useEffect, useMemo, useState } from "react";
 import { NutrientAssessment, type UpperLimitMap } from "@/components/NutrientAssessment";
 import { NutrientGrid } from "@/components/NutrientGrid";
 import { NutrientSources } from "@/components/NutrientSources";
-import { NutritionGoalDialog } from "@/components/NutritionGoalDialog";
+import { editableGoal, NutritionGoalDialog, TargetsReadError } from "@/components/NutritionGoalDialog";
 import { WriteGate } from "@/components/WriteGate";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -186,9 +186,10 @@ export function NutrientsCard({
           <WriteGate>
             {/* One shared editor — opens on the micronutrients tab of the Targets dialog. */}
             <NutritionGoalDialog
+              key={member.id}
               familyId={familyId}
               memberId={member.id}
-              goal={goal.data}
+              goal={editableGoal(goal)}
               units={units}
               defaultTab="micros"
               trigger={
@@ -215,6 +216,7 @@ export function NutrientsCard({
             onChange={setSource}
           />
         </div>
+        <TargetsReadError query={goal} />
         {readFailed && <p className="text-xs text-muted-foreground">{NUTRIENT_COPY.incompleteRead}</p>}
 
         {isEmpty ? (
