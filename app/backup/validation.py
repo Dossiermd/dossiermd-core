@@ -77,8 +77,8 @@ _POLICY_FIELDS = {
         "content_version id created_at updated_at"
     ),
     "document_collections": (
-        "family_id=families.id member_id=family_members.id name document_type collection_date? id "
-        "created_at updated_at"
+        "family_id=families.id member_id=family_members.id name document_type collection_date? "
+        "files_left_out id created_at updated_at"
     ),
     "documents": (
         "family_id=families.id member_id=family_members.id collection_id?=document_collections.id "

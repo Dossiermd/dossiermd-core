@@ -57,6 +57,7 @@ from app.models.document import (
     ScanStatus,
 )
 from app.models.embedding import DocumentChunk
+from app.models.lab import ResultFlag
 from app.models.measurement import MetricType
 from app.models.record import MedicalRecord
 from app.realtime import publish_change
@@ -117,7 +118,11 @@ from app.services.link_revoke import link_revoke_rights, may_revoke_link, requir
 from app.services.malware import MalwareScanner, get_scanner
 from app.services.measurement import require_keys_to_replace
 from app.services.members import get_member
-from app.services.outward import retire_link_blobs, sealed_mint_required
+from app.services.outward import (
+    retire_link_blobs,
+    retire_sealed_for_sources,
+    sealed_mint_required,
+)
 from app.services.parser_algorithms import review_candidates_isolated
 from app.services.parser_client import preparation_reservation
 from app.services.private_egress import (
@@ -846,6 +851,11 @@ async def delete_collection(
             await delete_source_document(session, d)
         else:
             d.collection_id = None
+    await retire_sealed_for_sources(
+        session,
+        family_id=family_id,
+        refs=[SourceRef("document_collections", collection.id, collection.member_id)],
+    )
     await session.delete(collection)
     await record_audit(
         session,
@@ -1438,6 +1448,8 @@ async def lab_extract_document(
             unit=c.unit,
             ref_low=c.ref_low,
             ref_high=c.ref_high,
+            report_flag=ResultFlag(c.report_flag) if c.report_flag else None,
+            range_unread=c.range_unread,
             label=c.label,
             context=c.context,
             source=c.source,

@@ -275,6 +275,7 @@ describe("AddSupplementDialog catalogue search", () => {
 
     await userEvent.click(screen.getByRole("tab", { name: /custom/i }));
     await userEvent.type(screen.getByLabelText("Name"), "Grandma's tonic");
+    await userEvent.click(screen.getByLabelText("Dose not known"));
     await userEvent.click(screen.getByRole("button", { name: "Add supplement" }));
     await waitFor(() => expect(api.addSupplement).toHaveBeenCalledTimes(1));
     await pressRetry();
@@ -295,6 +296,7 @@ describe("AddSupplementDialog catalogue search", () => {
 
     await userEvent.click(screen.getByRole("tab", { name: /custom/i }));
     await userEvent.type(screen.getByLabelText("Name"), "Grandma's tonic");
+    await userEvent.click(screen.getByLabelText("Dose not known"));
     await userEvent.click(screen.getByLabelText(/save to my supplements/i));
     await userEvent.click(screen.getByRole("button", { name: "Add supplement" }));
     await waitFor(() => expect(api.addSupplement).toHaveBeenCalledTimes(1));

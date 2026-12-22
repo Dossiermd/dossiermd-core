@@ -1,5 +1,5 @@
 // The print route never opens the print dialog by itself; one deliberate click
-// prints a report this renderer shows completely, and document metadata (not rendered yet) holds it.
+// prints the report on the page.
 // A full-scope print URL re-reviews exactly its selection through the scoped preview POST
 // (real request()/fetch below) and never falls back to the broader authenticated report GET.
 import { vi } from "vitest";
@@ -72,16 +72,13 @@ it("presents the review and prints only on one deliberate click", async () => {
   }
 });
 
-it("holds printing while document metadata cannot be shown", async () => {
-  const print = mount({ documents: [{ id: "d1", filename: "scan.pdf" }] });
+const DOCUMENT = { filename: "scan.pdf", document_type: "lab_report", document_date: "2026-10-20", size_bytes: 2048 };
+
+it("prints a report that carries documents", async () => {
+  const print = mount({ documents: [DOCUMENT] });
   await waitFor(() => expect(screen.getByText("report body")).toBeTruthy());
-  const hold = screen.getByRole("status");
-  expect(hold.textContent).toBe(REPORT_REVIEW_COPY.WEB_RENDERER_HOLD);
-  expect(hold.getAttribute("aria-live")).toBe("polite");
-  const button = screen.getByRole("button", { name: "Print / Save PDF" }) as HTMLButtonElement;
-  expect(button.disabled).toBe(true);
-  fireEvent.click(button);
-  expect(print).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole("button", { name: "Print / Save PDF" }));
+  expect(print).toHaveBeenCalledTimes(1);
 });
 
 // --- Full-scope print -------------------------------------------------------------
@@ -294,15 +291,12 @@ describe("full-scope print", () => {
     expect(flow.previewBodies()).toHaveLength(1);
   });
 
-  it("holds a scoped print whose documents this renderer cannot show", async () => {
+  it("prints a scoped selection that carries documents", async () => {
     const flow = mountScopedPrint(CONDITION_SCOPE, "owner", {
-      overrides: { sections: ["records", "documents"], documents: [{ id: "d1", filename: "scan.pdf", document_type: "lab_report", uploaded_at: "2026-10-20T00:00:00Z" }] },
+      overrides: { sections: ["records", "documents"], documents: [DOCUMENT] },
     });
-    expect(await screen.findByText(REPORT_REVIEW_COPY.WEB_RENDERER_HOLD)).toBeTruthy();
-    const button = screen.getByRole("button", { name: "Print / Save PDF" }) as HTMLButtonElement;
-    expect(button.disabled).toBe(true);
-    fireEvent.click(button);
-    expect(flow.print).not.toHaveBeenCalled();
+    fireEvent.click(await screen.findByRole("button", { name: "Print / Save PDF" }));
+    expect(flow.print).toHaveBeenCalledTimes(1);
   });
 
   it("asks its own relatives acknowledgment before printing", async () => {

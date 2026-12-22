@@ -28,6 +28,12 @@ internal fun ReminderSchedules(repo: DossierMDRepository, session: Session, even
     onOpenSupplements: (String) -> Unit = onOpenRegimen) {
     val fid = session.activeFamilyId
     val names = members.associate { it.id to it.display_name }
+    val blocked = rememberBlockedReminders()
+    fun tag(state: String, active: Boolean, blocked: Boolean) = when {
+        !active -> RowTrail.Tag(state, Tone.MUTED)
+        blocked -> RowTrail.Tag(REMINDER_BLOCKED, Tone.MUTED)
+        else -> RowTrail.Tag(state, Tone.TEAL)
+    }
     val generation by repo.tokens.sessionBoundary.collectAsState()
     // The source-name rows refresh alongside the event-display adapter (web/iOS RegimenDisplayOwner).
     val doseOwner = listOf(repo, session.me.id, fid, session.selfMemberId, generation, authorizationGeneration, unlocked, SupplementsRefresh.version)
@@ -80,7 +86,7 @@ internal fun ReminderSchedules(repo: DossierMDRepository, session: Session, even
             preview(supplementId = dose.id),
         ).joinToString("\n")
         RecordRow(dose.name, subtitle,
-            RowTrail.Tag(state, if (state == "On" || state == "Scheduled") Tone.TEAL else Tone.MUTED),
+            tag(state, state == "On" || state == "Scheduled", blocked.doses),
             { if (dose.kind == "supplement") onOpenSupplements(dose.member_id) else onOpenRegimen(dose.member_id) })
     }
     if (doseRows.isNotEmpty()) sections.add(RecordSection("Doses", doseRows))
@@ -94,7 +100,7 @@ internal fun ReminderSchedules(repo: DossierMDRepository, session: Session, even
             preview(eventId = event.id),
         ).joinToString("\n")
         RecordRow(event.title, subtitle,
-            RowTrail.Tag("On", Tone.TEAL), { onOpenEvent(event) },
+            tag("On", true, blocked.others), { onOpenEvent(event) },
             selected = if (selectionEnabled) event.id == selectedEventId else null)
     }
     val measurements = eventRows(setOf("measurement"))
@@ -106,7 +112,7 @@ internal fun ReminderSchedules(repo: DossierMDRepository, session: Session, even
             preview(eventId = treatment.reminders_event_id),
         ).joinToString("\n")
         RecordRow(treatment.regimen, subtitle,
-            RowTrail.Tag(if (treatment.reminders_event_id != null) "On" else "Off", if (treatment.reminders_event_id != null) Tone.TEAL else Tone.MUTED), { onOpenTreatments(treatment.member_id) })
+            tag(if (treatment.reminders_event_id != null) "On" else "Off", treatment.reminders_event_id != null, blocked.others), { onOpenTreatments(treatment.member_id) })
     }
     if (care.isNotEmpty()) sections.add(RecordSection("Appointments & treatments", care))
     val others = eventRows(setOf("sleep", "assessment", "checkin"))

@@ -795,7 +795,7 @@ data class SleepMetric(
 
 /** Sleep instants are strict; legacy naive timestamps mean UTC, as in the server core.
  * TWIN: web sleep.ts sleepInstant ↔ iOS SleepScreen.swift sleepInstant. */
-private fun sleepInstant(iso: String): Long? = runCatching {
+internal fun sleepInstant(iso: String): Long? = runCatching {
     java.time.OffsetDateTime.parse(iso).toInstant().toEpochMilli()
 }.recoverCatching {
     java.time.LocalDateTime.parse(iso).toInstant(java.time.ZoneOffset.UTC).toEpochMilli()

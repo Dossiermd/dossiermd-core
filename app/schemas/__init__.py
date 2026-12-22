@@ -5000,6 +5000,11 @@ class ExtractedLabResult(BaseModel):
     unit: str | None = None
     ref_low: float | None = None
     ref_high: float | None = None
+    # The report's own marker beside the value ("H", "LL", …). Null when none could be read.
+    report_flag: ResultFlag | None = None
+    # The report prints a range or marker the parser could not read safely: leave the range
+    # blank for the reviewer instead of filling in a suggested one.
+    range_unread: bool = False
     label: str = ""  # the raw analyte name as printed
     context: str = ""  # the surrounding line
     # Same two-reader provenance as ExtractedMeasurement.
@@ -5032,7 +5037,9 @@ class MeasurementBatch(BaseModel):
     # Optional registered HealthDataSource this batch came from (the mobile
     # companion passes the source it registered); its sync stats are bumped.
     source_id: uuid.UUID | None = None
-    measurements: list[dict[str, Any]] = Field(min_length=1, max_length=2000)
+    # Empty only with a source: a sync that brought no readings (a phone that shares only
+    # sleep) still records itself against it.
+    measurements: list[dict[str, Any]] = Field(max_length=2000)
 
     @model_validator(mode="before")
     @classmethod
@@ -5040,6 +5047,12 @@ class MeasurementBatch(BaseModel):
         from app.schemas.measurement_reference import reject_measurement_canonical_fields
 
         return reject_measurement_canonical_fields(value)
+
+    @model_validator(mode="after")
+    def _empty_needs_a_source(self) -> MeasurementBatch:
+        if not self.measurements and self.source_id is None:
+            raise ValueError("measurements must not be empty without a source_id")
+        return self
 
 
 class MeasurementBatchOut(BaseModel):
@@ -7112,8 +7125,8 @@ class NotificationOut(BaseModel):
 
 
 class NextDueOut(BaseModel):
-    """Earliest upcoming timed reminder the bell would show once due — the Android
-    poller arms a one-shot wake for it."""
+    """Earliest upcoming timed reminder or held refill alert the bell would show once due —
+    the Android poller arms a one-shot wake for it."""
 
     next_due_at: datetime.datetime | None = None
 

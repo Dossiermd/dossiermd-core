@@ -39,7 +39,8 @@ import kotlinx.coroutines.withTimeoutOrNull
  * The server feed stays the authority on what is due: it is what clears a dose already logged. Only
  * when it can't be read does the alarm post something itself, one notice that names nothing.
  *
- * Android-only: iOS and web have no counterpart. Schedules without a time zone and measurement
+ * iOS hands the notices themselves to the system instead (Notify/DoseNotices.swift); web has no
+ * counterpart. Schedules without a time zone and measurement
  * reminders have no due instant, so they stay with the poll.
  */
 

@@ -4051,6 +4051,10 @@ data class ExtractedLabResult(
     val source: String = "regex",
     val confidence: Double = 1.0,
     val conflict: String? = null,
+    // The report's own marker (null when none could be read).
+    val report_flag: String? = null,
+    // The report prints a range or marker the parser couldn't read: suggest no range.
+    val range_unread: Boolean = false,
 )
 
 data class DocumentLabExtract(
