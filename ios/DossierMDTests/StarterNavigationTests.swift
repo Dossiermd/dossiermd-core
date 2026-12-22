@@ -312,9 +312,9 @@ final class StarterNavigationTests: XCTestCase {
         var confirmed = session.me
         confirmed.hidden_features = ["future_key"]
         // The save reads the profile fresh before it patches: the server still hides the page
-        // until the PATCH, which answers (and every read after it sees) the new list.
-        RecoveryURLProtocol.route("/me",
-            .init(body: String(decoding: try JSONEncoder().encode(session.me), as: UTF8.self)),
+        // until the PATCH, which answers (and every read after it sees) the new list. A background
+        // read of the profile can come first, so the change follows the PATCH, not a read count.
+        RecoveryURLProtocol.routeOncePatched("/me",
             .init(body: String(decoding: try JSONEncoder().encode(confirmed), as: UTF8.self)))
         try await h.activate("Journal")
         try await waitUntil { h.confirmedHidden == ["future_key"] }

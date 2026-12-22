@@ -23,6 +23,8 @@ enum CreateRetryFixtures {
 
     enum Action {
         case tap(String, Int = 0)
+        /// Wait for this text before going on: a wizard step's heading.
+        case see(String)
         case text(String, String)
         /// Typed into a search field that a pick then replaces: not part of the sent form.
         case search(String, String)
@@ -377,17 +379,11 @@ enum CreateRetryFixtures {
         }
 
         func perform(_ actions: [Action]) async throws {
-            for (position, action) in actions.enumerated() {
+            for action in actions {
                 switch action {
                 case let .tap(label, index):
-                    // The same button tapped twice running ("Skip step", "Skip step") must hit the
-                    // next screen's, so wait for the first tap to change what is on screen.
-                    var repeats = false
-                    if position + 1 < actions.count, case let .tap(next, _) = actions[position + 1], next == label { repeats = true }
-                    func onScreen() -> [String] { elements().compactMap { $0.isAccessibilityElement ? $0.accessibilityLabel : nil } }
-                    let before = repeats ? onScreen() : []
                     try await tap(label, index)
-                    if repeats { try await wait("a new screen after \(label)") { onScreen() != before } }
+                case let .see(label): try await wait("text \(label)") { self.elements().contains { $0.accessibilityLabel == label } }
                 case let .text(label, value): try await enter(label, value)
                 case let .search(label, value):
                     try await enter(label, value)
@@ -597,8 +593,12 @@ enum CreateRetryFixtures {
                 try await driver.wait("committed create at \(spec.endpoint)") { rows.count == 1 }
                 XCTAssertEqual(rows.unmatchedRequests, [], "\(id): fixture must answer every setup read/write")
                 do {
-                    try await driver.wait("canonical unknown-outcome message") {
-                        driver.elements().contains { $0.accessibilityLabel == KEYED_WRITE_UNKNOWN }
+                    // Its Retry can come a render later, still disabled while the attempt settles.
+                    try await driver.wait("canonical unknown-outcome message with its Retry") {
+                        let all = driver.elements()
+                        return all.contains { $0.accessibilityLabel == KEYED_WRITE_UNKNOWN } && all.contains {
+                            $0.accessibilityLabel == "Retry" && $0.accessibilityTraits.contains(.button) && !$0.accessibilityTraits.contains(.notEnabled)
+                        }
                     }
                 } catch {
                     // A second send of the lost create waits at the held acknowledgement: say so.
