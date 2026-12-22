@@ -13,6 +13,7 @@ import UIKit
     override init() {
         super.init()
         TestBundleSetup.enableAccessibilityAutomation()
+        XCTestObservationCenter.shared.addTestObserver(SceneDiag.shared)
         TestBundleSetup.attachSceneLessWindows()
     }
 
@@ -32,6 +33,26 @@ import UIKit
               let symbol = dlsym(handle, "_AXSSetAutomationEnabled") else { return }
         typealias SetEnabled = @convention(c) (Int32) -> Void
         unsafeBitCast(symbol, to: SetEnabled.self)(1)
+    }
+}
+
+final class SceneDiag: NSObject, XCTestObservation {
+    static let shared = SceneDiag()
+    var current = "launch", events: [String] = [], reported = 0
+    override init() {
+        super.init()
+        for name in [UIScene.willDeactivateNotification, UIScene.didEnterBackgroundNotification, UIScene.didActivateNotification] {
+            NotificationCenter.default.addObserver(forName: name, object: nil, queue: .main) { note in
+                self.events.append("\(name.rawValue) in \(self.current) object \(type(of: note.object ?? "nil"))")
+            }
+        }
+    }
+    func testCaseWillStart(_ testCase: XCTestCase) { current = testCase.name }
+    func testCaseDidFinish(_ testCase: XCTestCase) {
+        guard events.count > reported else { return }
+        reported = events.count
+        let text = events.joined(separator: " | ")
+        try? text.write(toFile: "/tmp/scene-diag-\(ProcessInfo.processInfo.processIdentifier).txt", atomically: true, encoding: .utf8)
     }
 }
 
