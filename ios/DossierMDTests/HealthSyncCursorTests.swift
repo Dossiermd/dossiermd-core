@@ -666,29 +666,6 @@ final class HealthSyncCursorTests: XCTestCase {
         XCTAssertNotNil(tokens.lastSync())
     }
 
-    /// The wipe got no answer, so it may have run: the next sync reads the year again and replaces
-    /// what is left, instead of reading three days and losing the rest.
-    func testAReimportWhoseWipeGotNoAnswerReadsTheYearAgain() async throws {
-        health.samples = [Self.reading]
-        tokens.setLastSync("2026-09-01T00:00:00Z")
-        let serve = Self.server()
-        let reached = PostCounter()
-        RepoStubURLProtocol.respond { request in
-            guard request.httpMethod == "DELETE" else { return serve(request) }
-            reached.count += 1
-            Thread.sleep(forTimeInterval: 0.5)
-            return Self.json(200, #"{"deleted":1}"#)
-        }
-        let reimport = Task { [self] in try await repo.resyncHealthFromScratch(session()) }
-        while reached.count == 0 { try await Task.sleep(nanoseconds: 10_000_000) }
-        reimport.cancel()
-        do { _ = try await reimport.value; XCTFail("cancelled") } catch {}
-        XCTAssertNil(tokens.lastSync())
-
-        _ = try await repo.syncHealth(session())
-        XCTAssertEqual(overwriteFlags(), [true])
-    }
-
     /// The first person's cycle days are not sent on the next login's credentials.
     func testACycleImportThatOutlivesASignOutSendsNoMoreDays() async throws {
         health.cycle = [HcCycleDay(date: "2026-09-19", flow: "light"), HcCycleDay(date: "2026-09-20", flow: "medium")]

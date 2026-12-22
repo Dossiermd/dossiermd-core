@@ -2319,26 +2319,10 @@ final class DossierMDRepository: @unchecked Sendable {
         // `resyncHealthFromScratch`): a nil source id made the delete UNSCOPED (file imports wiped
         // too), and a swallowed delete let the sync re-post a year over the rows still there.
         let hcSourceId = try await ensureSource(session.activeFamilyId, memberId)
-        // The cursor goes before the wipe: if this stops with the wipe unanswered, the next sync still
-        // reads the whole year back (replacing whatever was not wiped). Only a refusal restores it.
-        let cursor = tokens.lastSync()
-        try tokens.withLogin(login) {
-            tokens.clearLastSync()
-            UserDefaults.standard.set(true, forKey: Self.HEALTH_FIRST_SYNC_STARTED)
-        }
-        do {
-            try await api.deleteMeasurementsBySource(
-                session.activeFamilyId, memberId: memberId, source: "health_app", sourceId: hcSourceId
-            )
-        } catch {
-            if error is ApiError, let cursor {
-                try? tokens.withLogin(login) {
-                    tokens.setLastSync(cursor)
-                    UserDefaults.standard.removeObject(forKey: Self.HEALTH_FIRST_SYNC_STARTED)
-                }
-            }
-            throw error
-        }
+        try await api.deleteMeasurementsBySource(
+            session.activeFamilyId, memberId: memberId, source: "health_app", sourceId: hcSourceId
+        )
+        try tokens.withLogin(login) { tokens.clearLastSync() }
         return try await syncHealth(session, login: login)
     }
 
