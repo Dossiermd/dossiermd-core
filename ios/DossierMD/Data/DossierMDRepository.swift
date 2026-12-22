@@ -717,8 +717,10 @@ final class DossierMDRepository: @unchecked Sendable {
     /// would otherwise open with every family request locked and nothing saying why.
     private func unlockVault(muk: Data) async throws {
         let lockEnabled = tokens.biometricEnabled() || tokens.pinLockEnabled()
+        let keys: VaultKeysOut
         do {
             let vk = try await rawApi.vaultKeys()
+            keys = vk
             _ = try VaultCustody.unlockFromVaultKeys(
                 vk,
                 muk: muk,
@@ -730,6 +732,22 @@ final class DossierMDRepository: @unchecked Sendable {
             throw VaultUnlockError(underlying: error)
         }
         onVaultUnlocked()
+        // An email change left a 72-hour recovery copy under the old address: seal it again now
+        // the keys are open. Twin of Android `unlockVaultAfterSignIn` and web
+        // `resealRecoveryCopiesInBackground` (lib/api.ts).
+        if (keys.family_keys ?? []).contains(where: { $0.recovery_escrow_stale == true }) {
+            let api = rawApi
+            let baseURL = rawApi.resolvedBaseURL
+            Task.detached {
+                await VaultCustody.resealStaleRecoveryCopies(
+                    keys,
+                    baseURL: baseURL,
+                    email: { try await api.me().email },
+                    pubRecovery: { try await api.vaultEpoch().pub_recovery },
+                    send: { _ = try await api.setStrictTno($0) }
+                )
+            }
+        }
     }
 
     private func opaqueLogin(email: String, password: String, secretKey: String?) async throws -> LoginOutcome {
