@@ -189,6 +189,36 @@ describe("water Undo", () => {
     expect(del.mock.calls.map((c) => c[1])).toEqual(["undo", "undo", "undo"]);
   });
 
+  it("an Undo on another day does not forget the unanswered one", async () => {
+    const OTHER = "2026-10-18";
+    let stored = [drink("keep", "07:00", 250), drink("lost", "08:00", 500), { ...drink("other", "08:00", 300), measured_at: `${OTHER}T08:00:00Z` }];
+    vi.spyOn(api, "listMeasurements").mockImplementation(async () => stored as never);
+    const del = vi.spyOn(api, "deleteMeasurement").mockImplementation(async (_family, id) => {
+      stored = stored.filter((d) => d.id !== id);
+      if (id === "lost") throw lost();
+    });
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } });
+    const ui = (day: string) => <QueryClientProvider client={qc}><MemoryRouter>
+      <WaterCard familyId="f" memberId="m" day={day} units="metric" targetMl={2000} />
+    </MemoryRouter></QueryClientProvider>;
+    const undo = () => screen.getByRole("button", { name: "Undo last drink" }) as HTMLButtonElement;
+    const { rerender } = render(ui(DAY));
+    await screen.findByText(/^750/);
+    fireEvent.click(undo());
+    await screen.findByText(/^250/);
+    rerender(ui(OTHER));
+    await screen.findByText(/^300/);
+    await waitFor(() => expect(undo().disabled).toBe(false));
+    fireEvent.click(undo());
+    await waitFor(() => expect(del).toHaveBeenCalledTimes(2));
+    rerender(ui(DAY));
+    await screen.findByText(/^250/);
+    await waitFor(() => expect(undo().disabled).toBe(false));
+    fireEvent.click(undo());
+    await waitFor(() => expect(del).toHaveBeenCalledTimes(3));
+    expect(del.mock.calls.map((c) => c[1])).toEqual(["lost", "other", "lost"]);
+  });
+
   it("a drink logged after an unanswered Undo is the one the next Undo removes", async () => {
     let stored = [drink("old", "07:00", 250)];
     vi.spyOn(api, "listMeasurements").mockImplementation(async () => stored as never);

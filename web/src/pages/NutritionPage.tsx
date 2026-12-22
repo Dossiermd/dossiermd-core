@@ -803,13 +803,15 @@ export function WaterCard({
   };
   // A drink whose removal went unanswered: trying again sends the same one, because the refreshed
   // list may already be without it and the next newest is a drink the person meant to keep.
-  const unconfirmedUndo = useRef<{ scope: string; id: string } | null>(null);
-const log = useFormWrite<{ payload: Parameters<typeof api.createMeasurement>[1]; input: number }, Awaited<ReturnType<typeof api.createMeasurement>>>({
+  // One per person and day, because the card stays mounted while either changes.
+  const unconfirmedUndo = useRef(new Map<string, string>());
+  const undoScope = JSON.stringify(waterKey);
+const log = useFormWrite<{ payload: Parameters<typeof api.createMeasurement>[1]; input: number; scope: string }, Awaited<ReturnType<typeof api.createMeasurement>>>({
     owner: writeOwner,
     send: async ({ owner, body, key }) => ({ outcome: "confirmed", result: await ownWrite(qc, owner.familyId, "measurements", () => api.createMeasurement(owner.familyId, body.payload, { idempotencyKey: key }), (created) => !("idempotent_replay" in created && created.idempotent_replay === true), () => isCurrent(owner)) }),
-    onAcknowledged: async () => {
+    onAcknowledged: async (_ack, { body }) => {
       setCustom("");
-      unconfirmedUndo.current = null; // Undo now means this drink.
+      unconfirmedUndo.current.delete(body.scope); // Undo now means this drink.
       // The acknowledged glass is retired, but the buttons wait for the day's fresh list:
       // Undo removes the last drink in it.
       setRefreshing(true);
@@ -819,7 +821,7 @@ const log = useFormWrite<{ payload: Parameters<typeof api.createMeasurement>[1];
   const pending = log.busy || refreshing;
 
   function submitLog(ml: number) {
-    const capturedBody: { payload: Parameters<typeof api.createMeasurement>[1]; input: number } = { payload: {
+    const capturedBody: { payload: Parameters<typeof api.createMeasurement>[1]; input: number; scope: string } = { payload: {
             member_id: memberId,
             metric_type: "other",
             custom_metric: "hydration",
@@ -828,25 +830,24 @@ const log = useFormWrite<{ payload: Parameters<typeof api.createMeasurement>[1];
             // Midday-UTC of the viewed day, clamped to now so a morning log is never "in the future".
             measured_at: hydrationMeasuredAt(day),
             source: "manual",
-          }, input: ml };
+          }, input: ml, scope: undoScope };
     log.correct(capturedBody);
     void log.submit(capturedBody);
   }
-  const undoScope = JSON.stringify(waterKey);
   const undo = useMutation({
     mutationFn: async ({ id }: { scope: string; id: string }) => {
       await ownWrite(qc, familyId, "measurements", () => api.deleteMeasurement(familyId, id));
     },
-    onSuccess: () => {
-      unconfirmedUndo.current = null;
+    onSuccess: (_done, { scope }) => {
+      unconfirmedUndo.current.delete(scope);
       return awaitOwnRefresh(qc, waterKey);
     },
-    onError: (error, target) => {
+    onError: (error, { scope, id }) => {
       const unknown = outcomeUnknown(error);
       // A later refusal says nothing about the request that went unanswered: keep its drink.
-      if (unknown) unconfirmedUndo.current = target;
+      if (unknown) unconfirmedUndo.current.set(scope, id);
       if (alreadyDeleted(error)) {
-        unconfirmedUndo.current = null;
+        unconfirmedUndo.current.delete(scope);
         toast.info("That drink was already removed.");
       } else toast.error(unknown
         ? "DossierMD didn't answer, so the last drink may already be removed. You can safely try again."
@@ -855,10 +856,9 @@ const log = useFormWrite<{ payload: Parameters<typeof api.createMeasurement>[1];
     },
   });
   const undoLast = () => {
-    const unconfirmed = unconfirmedUndo.current;
     // Otherwise the most recently logged drink for the viewed day.
-    const id = unconfirmed?.scope === undoScope ? unconfirmed.id
-      : [...hydration].sort((a, b) => b.measured_at.localeCompare(a.measured_at))[0]?.id;
+    const id = unconfirmedUndo.current.get(undoScope)
+      ?? [...hydration].sort((a, b) => b.measured_at.localeCompare(a.measured_at))[0]?.id;
     if (id) undo.mutate({ scope: undoScope, id });
   };
 
