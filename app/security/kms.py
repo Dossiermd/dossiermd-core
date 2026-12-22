@@ -30,6 +30,10 @@ if TYPE_CHECKING:  # pragma: no cover - typing only
 
 _WRAP_NONCE_LEN = 12
 
+# The key service (uvicorn) closes a connection idle for 5 s, which is also httpx's default: a
+# request sent at that moment meets the close and fails. Our pools drop theirs well before it.
+KEY_SERVICE_IDLE_SECONDS = 2.0
+
 
 class KMSBusy(Exception):
     """The key service refused for want of budget: retry after the wait.
@@ -391,7 +395,11 @@ class ServiceKMS(KMS):
         if self._client is None:
             self._client = httpx.Client(
                 timeout=self._timeout,
-                limits=httpx.Limits(max_keepalive_connections=20, max_connections=100),
+                limits=httpx.Limits(
+                    max_keepalive_connections=20,
+                    max_connections=100,
+                    keepalive_expiry=KEY_SERVICE_IDLE_SECONDS,
+                ),
             )
         return self._client
 
@@ -404,7 +412,11 @@ class ServiceKMS(KMS):
         if self._aclient is None or self._aclient_loop is not loop:
             self._aclient = httpx.AsyncClient(
                 timeout=self._timeout,
-                limits=httpx.Limits(max_keepalive_connections=20, max_connections=100),
+                limits=httpx.Limits(
+                    max_keepalive_connections=20,
+                    max_connections=100,
+                    keepalive_expiry=KEY_SERVICE_IDLE_SECONDS,
+                ),
             )
             self._aclient_loop = loop
         return self._aclient

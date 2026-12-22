@@ -275,8 +275,12 @@ async def test_day_log_writes_publish_reminder_satisfaction(
     # may change its domain but must not invalidate the bell.
     for repeated_headers in (headers, _auth(token)):
         bus.events.clear()
+        repeated_body = body
+        if write == "cycle" and "Idempotency-Key" not in repeated_headers:
+            # A whole-day save replaces only the version it read.
+            repeated_body = {**body, "expected_updated_at": response.json()["updated_at"]}
         repeated = await client.request(
-            method, f"/families/{family}/{path}", json=body, headers=repeated_headers
+            method, f"/families/{family}/{path}", json=repeated_body, headers=repeated_headers
         )
         assert repeated.status_code in {200, 201}, repeated.text
         assert (family, "notifications") not in bus.events

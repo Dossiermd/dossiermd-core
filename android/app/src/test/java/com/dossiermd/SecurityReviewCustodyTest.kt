@@ -554,18 +554,25 @@ class SecurityReviewCustodyTest {
 
             VaultCustody.markZeroKnowledgeAccount(app)
             assertTrue(fx.repo.zeroKnowledgeAccount())
-            for ((path, body) in listOf(
-                "auth/change-password" to """{"current_password":"hunter2-hunter2","new_password":"new-secret-123"}""",
-                "families/$familyId/leave" to """{"password":"hunter2-hunter2","stays":true}""",
-                "auth/2fa/setup" to """{"current_password":"hunter2-hunter2"}""",
+            // The legacy change body is refused here; a password-confirmed form becomes the OPAQUE
+            // proof, which this server (no `has_secret_key: false`) declines before any exchange.
+            for ((path, body, detail) in listOf(
+                Triple("auth/change-password", """{"current_password":"hunter2-hunter2","new_password":"new-secret-123"}""",
+                    com.dossiermd.security.OpaqueAccount.PASSWORD_CHANGE_NOT_PREPARED),
+                Triple("families/$familyId/leave", """{"password":"hunter2-hunter2","stays":true}""",
+                    com.dossiermd.security.OpaqueAccount.SECRET_KEY_UNAVAILABLE),
+                Triple("auth/2fa/setup", """{"current_password":"hunter2-hunter2"}""",
+                    com.dossiermd.security.OpaqueAccount.SECRET_KEY_UNAVAILABLE),
             )) {
                 post(path, body).use { response ->
                     assertEquals("$path was not refused", 409, response.code)
-                    val detail = JsonParser.parseString(response.body.string()).asJsonObject.get("detail").asString
-                    assertEquals("This isn't available in the app yet. Use the DossierMD web app to do this.", detail)
+                    assertEquals(detail, JsonParser.parseString(response.body.string()).asJsonObject.get("detail").asString)
                 }
             }
-            assertTrue("a zero-knowledge password reached the server: ${fx.paths()}", fx.requests.isEmpty())
+            assertTrue("a zero-knowledge password reached the server: ${fx.requests}",
+                fx.requests.none { it.second.contains("hunter2") })
+            assertTrue("only the key read was sent: ${fx.paths()}", fx.paths().all { it == "GET /auth/vault-keys" })
+            fx.requests.clear()
 
             // A passkey-only proof carries no password and goes through as before.
             post("auth/step-up", """{"family_id":"$familyId","passkey_handle":"h","credential":{}}""").use {
