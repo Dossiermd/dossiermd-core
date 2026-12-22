@@ -318,6 +318,31 @@ class DoseAlarmsTest {
         }
     }
 
+    @Test fun aReadTheAppOvertookIsAskedAgainNotCalledOffline() = runTest {
+        ReminderPollFixture().use { f ->
+            f.regimen = listOf(dose("20:00")); f.feedEmpty = true
+            f.runLive()
+            f.overtaken = true
+            f.fireAt(evening)
+            assertEquals("the server says nothing is due", emptySet<Int>(), f.shadeIds())
+        }
+    }
+
+    @Test fun aNoticeFromBeforeTheProcessDiedStillTakesItsAction() = runTest {
+        for (headless in listOf(true, false)) ReminderPollFixture(adopted = false).use { f ->
+            val process = com.dossiermd.data.TokenStore(f.context, apiBase = { f.api.baseUrl }).also { it.loadCredentials() }
+            val publication = process.reminderPublication
+            val entry = publication.enter()!!
+            val scope = ReminderScope("user-1", FAMILY_ID)
+            if (headless) publication.bindBootstrap(scope, entry.identity, entry.generation) else publication.bind(scope, entry.identity)
+            val lease = publication.capture()!!
+            assertEquals(ReminderActionOwner.Bound(lease), publication.captureActionOwner(FAMILY_ID, "earlier process"))
+            assertEquals(ReminderActionOwner.Rejected, publication.captureActionOwner("family-2", "earlier process"))
+            publication.retire()
+            assertEquals(ReminderActionOwner.Rejected, publication.captureActionOwner(FAMILY_ID, "earlier process"))
+        }
+    }
+
     @Test fun aSentDoseEndsInAPoll() = runTest {
         ReminderPollFixture().use { f ->
             f.repo.offlineQueue()!!.enqueue(queuedDose("sup-1", evening.toEpochMilli()))

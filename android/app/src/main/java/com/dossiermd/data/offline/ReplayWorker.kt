@@ -116,7 +116,7 @@ class ReplayWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx
             // The dose alarms were saved before these doses reached the server. Also when this run is
             // replaced: its successor finds them sent.
             withContext(NonCancellable) {
-                if (queuedDoses(queue) < doses) pollForSession(applicationContext, repo)
+                if ((doses - queuedDoses(queue)).isNotEmpty()) pollForSession(applicationContext, repo)
             }
         }
         return when (outcome) {
@@ -126,9 +126,9 @@ class ReplayWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx
     }
 }
 
-private suspend fun queuedDoses(queue: OfflineQueue?): Int = runCatching {
-    queue?.snapshot()?.count { it.willReplay && it.kind == "supplement_intake" }
-}.getOrNull() ?: 0
+private suspend fun queuedDoses(queue: OfflineQueue?): Set<String> = runCatching {
+    queue?.snapshot()?.filter { it.willReplay && it.kind == "supplement_intake" }?.map { it.idempotencyKey }?.toSet()
+}.getOrNull().orEmpty()
 
 /** What one drain attempt asks of WorkManager — decided WITHOUT it, so the rules above are
  *  unit-testable (the `applyReplayResponse` precedent in ReplayDispatch.kt). */

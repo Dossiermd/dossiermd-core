@@ -406,6 +406,7 @@ internal class ReminderPollFixture(adopted: Boolean = true) : Closeable {
     @Volatile var offline = false
     @Volatile var stalled = false
     @Volatile var regimenStalled = false
+    @Volatile var overtaken = false
     @Volatile var feedEmpty = false
     var availableFamilies = testSession().me.units + UnitDto("family-2", "Other fictional family")
     private val dir = Files.createTempDirectory("reminder-poll-").toFile()
@@ -421,6 +422,7 @@ internal class ReminderPollFixture(adopted: Boolean = true) : Closeable {
         override suspend fun usage(familyId: String) = UsageOut()
         override suspend fun notifications(familyId: String): List<NotificationOut> {
             feeds += familyId; gate(ParkPoint.FEED)
+            if (overtaken) { overtaken = false; throw kotlinx.coroutines.CancellationException("Session changed") }
             if (stalled) kotlinx.coroutines.awaitCancellation()
             if (offline) throw java.io.IOException("fixture is offline")
             if (feedEmpty) return emptyList()

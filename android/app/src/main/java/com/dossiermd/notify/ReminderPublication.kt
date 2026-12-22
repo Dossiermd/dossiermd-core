@@ -71,6 +71,8 @@ class ReminderPublication internal constructor(
     private var teardownGeneration = 0L
     private var coldStartEligible = true
     private var bootstrapEligible = true
+    /** No owner has left in this process, so it has only had the session it started with. */
+    private var firstOwner = true
     private var retirement: ReminderRetirement? = null
     private val polls = mutableSetOf<Job>()
     // One retained operation, independent of the initiating caller's cancellation.
@@ -114,6 +116,7 @@ class ReminderPublication internal constructor(
     fun retire(): ReminderRetirement = synchronized(sessionLock) {
         retirement?.let { return@synchronized it }
         coldStartEligible = false
+        firstOwner = false
         invalidateIdentity()
         scope = null
         ownerStamp = null
@@ -196,7 +199,13 @@ class ReminderPublication internal constructor(
 
     fun captureActionOwner(familyId: String, ownerStamp: String?): ReminderActionOwner = synchronized(sessionLock) {
         capture()?.let { lease ->
-            return@synchronized if (familyId == lease.scope.familyId && ownerStamp == lease.requestOwnerStamp)
+            // While this process still has the session it started with, a stamp from another process is
+            // this owner's too: a retirement clears the shade, and the same tap on a cold start is
+            // accepted as Unbound. Without this, a poll, a second look or opening the app between the
+            // notice and the tap would make "✓ Taken" do nothing.
+            val ownNotice = ownerStamp == lease.requestOwnerStamp ||
+                (firstOwner && lease.identity == tokens.coldStartReminderIdentity)
+            return@synchronized if (familyId == lease.scope.familyId && ownNotice)
                 ReminderActionOwner.Bound(lease) else ReminderActionOwner.Rejected
         }
         val identity = tokens.reminderIdentity()

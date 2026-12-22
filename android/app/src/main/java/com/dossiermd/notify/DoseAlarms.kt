@@ -25,6 +25,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
@@ -186,12 +187,18 @@ internal suspend fun runDoseAlarm(
             if (past.isEmpty()) Reminders.pollNow(context)
         }
         if (due.isEmpty()) return
-        val feed = try {
-            withTimeoutOrNull(budgetMs) { publishFeed(context, repo, entry, clock) }
-        } catch (changed: CancellationException) {
-            // A session read the app itself overtook; only this run's own cancellation ends it.
-            currentCoroutineContext().ensureActive()
-            null
+        val feed = withTimeoutOrNull(budgetMs) {
+            var run: FeedRun? = null
+            while (run == null) run = try {
+                publishFeed(context, repo, entry, clock)
+            } catch (overtaken: CancellationException) {
+                // Another session read in the app overtook this one, which says nothing about the
+                // server: ask again. This run's own cancellation or budget still ends it.
+                currentCoroutineContext().ensureActive()
+                delay(250)
+                null
+            }
+            run
         }
         if (feed is FeedRun.Published || feed is FeedRun.Superseded) return
         // Unreachable: say only that something is due, unless its day is over (the phone was off; the
