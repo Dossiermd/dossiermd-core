@@ -22,6 +22,10 @@ vulnerabilities:
       exactly; the scanner's command line connects to no MCP server.
 misconfigurations:
   - id: DS-0002
+    paths: ["scripts/trivy/Dockerfile"]
+    statement: >-
+      The file only holds the scanner's version for Dependabot. Nothing builds an image from it.
+  - id: DS-0002
     paths: ["deploy/edge/Dockerfile"]
     statement: >-
       The edge image names no USER. Caddy binds ports 80 and 443 and writes its certificate

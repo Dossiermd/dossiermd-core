@@ -20,7 +20,8 @@ reference would not see them. One image per run, because the largest needs a run
 
 Per image, the pinned Trivy container runs twice over one shared cache: a REPORT of HIGH and
 CRITICAL findings that have a fix (it fails only for a base system past its end of support),
-then the GATE a release build applies (CRITICAL with a fix available). Exit 1
+then the GATE a release build applies (CRITICAL with a fix available, less the reviewed
+exceptions in scripts/trivy/image-exceptions.yaml). Exit 1
 when any image has a gated finding or an unsupported base system, when any scan could not run,
 or when there was nothing to scan: a run never passes without having scanned.
 
@@ -41,10 +42,11 @@ import sys
 import uuid
 from pathlib import Path
 
-# The same pinned scanner the release build runs (a test keeps the two in step).
-TRIVY = (
-    "aquasec/trivy:0.77.0@sha256:6c905f47039ccead7e05e9c452b9a880e02d5a410d7eb6b70fa71fd9f7f54a36"
-)
+_TRIVY_DIR = Path(__file__).resolve().parent / "trivy"
+# The same pinned scanner security.yml runs: both read this Dockerfile's FROM line.
+TRIVY = re.findall(r"^FROM (\S+)$", (_TRIVY_DIR / "Dockerfile").read_text(), re.MULTILINE)[0]
+# Reviewed findings the gate lets through, each with its reason.
+EXCEPTIONS = _TRIVY_DIR / "image-exceptions.yaml"
 # Released images are published under the repository owner on GHCR (the Actions variable), as
 # ghcr.io/<owner>/dossiermd-<name>. "example" is a placeholder outside Actions.
 _OWNER = os.environ.get("GITHUB_REPOSITORY_OWNER", "example").lower()
@@ -147,6 +149,7 @@ def build_archive(root: Path, out: Path, name: str) -> tuple[str, str]:
 def _trivy(ref: str, cache: Path, *flags: str, platform: str | None = None) -> int:
     name = f"image-scan-{uuid.uuid4().hex}"
     argv = ["docker", "run", "--rm", "--name", name, "-v", f"{cache}:/root/.cache/trivy"]
+    argv += ["-v", f"{EXCEPTIONS}:/exceptions.yaml:ro"]
     target = [ref]
     if ref.startswith(ARCHIVE_PREFIX):
         # A saved image: mounted read-only beside the cache and read with --input.
@@ -204,7 +207,17 @@ def scan(refs: list[tuple[str, str]], cache: Path, platform: str | None = None) 
         ran = report in (0, EOL_EXIT)
         # Exit code 3 marks a gated finding, so it cannot be mistaken for a scan that failed.
         gate = (
-            _trivy(ref, cache, "--severity", "CRITICAL", "--exit-code", "3", platform=platform)
+            _trivy(
+                ref,
+                cache,
+                "--severity",
+                "CRITICAL",
+                "--exit-code",
+                "3",
+                "--ignorefile",
+                "/exceptions.yaml",
+                platform=platform,
+            )
             if ran
             else 2
         )

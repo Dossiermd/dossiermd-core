@@ -1,0 +1,12 @@
+# Reviewed exceptions for the CRITICAL gate of scripts/scan_images.py. The report before the gate
+# still prints them. Each entry names one file and one package version, so a rebuilt file is
+# looked at again. .trivyignore.yaml holds the exceptions for the scan of the repository's files.
+vulnerabilities:
+  - id: CVE-2025-68121
+    paths: ["usr/local/bin/gosu"]
+    purls: ["pkg:golang/stdlib@v1.24.6"]
+    statement: >-
+      Go crypto/tls: a resumed TLS session can skip a certificate check. The Postgres image's
+      entry point uses gosu to switch from root to the postgres user. gosu opens no connection,
+      and its binary holds no crypto/tls code (govulncheck in binary mode, amd64 and arm64). The
+      newest gosu, 1.20, is built with the same Go release, so no newer image clears this.

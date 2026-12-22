@@ -242,6 +242,10 @@ def test_clean_images_pass_and_each_is_reported_then_gated(tmp_path) -> None:
     assert gate[gate.index("--severity") + 1] == "CRITICAL"
     # 3, not 1: Trivy itself exits 1 when a scan fails, and the two must stay apart.
     assert gate[gate.index("--exit-code") + 1] == "3"
+    # Reviewed exceptions apply to the gate only: the report still prints the finding.
+    assert gate[gate.index("--ignorefile") + 1] == "/exceptions.yaml"
+    assert f"{scan_images.EXCEPTIONS}:/exceptions.yaml:ro" in gate
+    assert "--ignorefile" not in report
     for call in calls:
         # Trivy's own limit is 5 minutes; the multi-gigabyte images need longer.
         assert call[call.index("--timeout") + 1] == "25m"
