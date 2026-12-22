@@ -167,6 +167,7 @@ from app.services.measurement import (
     delete_chunk_reading,
     delete_source_chunks,
     find_chunk_for_reading,
+    find_held_copies,
     find_keyless_duplicate,
     find_overwrite_measurements,
     lacks_keys_to_replace,
@@ -177,7 +178,6 @@ from app.services.measurement import (
     measurement_computation,
     measurement_writer_source,
     overwrite_chunk_readings,
-    overwrite_mirrored_copies,
     recompute_rollups,
     require_keys_to_replace,
     retire_sealed_mirror_series,
@@ -502,7 +502,17 @@ async def log_measurement(
 
     measured_at = req.measured_at or datetime.datetime.now(tz=datetime.UTC)
     reading = MeasurementValue(value=req.value, value2=req.value2, notes=req.notes)
-    copies: list[Measurement] = []
+    draft = MeasurementDraft(
+        member_id=req.member_id,
+        metric_type=req.metric_type,
+        unit=req.unit,
+        measured_at=measured_at,
+        reading=reading,
+        source=req.source,
+        source_app=req.source_app,
+        custom_metric=req.custom_metric,
+    )
+    held: Measurement | None = None
     if req.overwrite and keyless:
         # A reading already there is acknowledged, not replaced: a changed value waits for a
         # keyed write. Only a reading this same login wrote matches (``written_by_user_id``,
@@ -512,16 +522,7 @@ async def log_measurement(
             session,
             family_id=family_id,
             writer_user_id=current.user_id,
-            draft=MeasurementDraft(
-                member_id=req.member_id,
-                metric_type=req.metric_type,
-                unit=req.unit,
-                measured_at=measured_at,
-                reading=MeasurementValue(value=req.value, value2=req.value2, notes=req.notes),
-                source=req.source,
-                source_app=req.source_app,
-                custom_metric=req.custom_metric,
-            ),
+            draft=draft,
         )
         if existing is not None:
             if reservation is not None:
@@ -529,10 +530,10 @@ async def log_measurement(
             await session.commit()
             return MeasurementCreateReplayOut(id=existing, idempotent_replay=True)
     # Re-import overwrite: drop an existing reading at the same (member, metric, time) so a
-    # document re-parse replaces rather than duplicates. When all there is to replace is this
-    # writer's reading mirrored from another unit, that copy takes the value itself.
+    # document re-parse replaces rather than duplicates. A copy mirrored from another unit
+    # that already holds this reading stays: replacing it would mirror a duplicate back there.
     elif req.overwrite:
-        matches = await find_overwrite_measurements(
+        replacing = await find_overwrite_measurements(
             session,
             family_id=family_id,
             member_id=req.member_id,
@@ -541,14 +542,14 @@ async def log_measurement(
             measured_at=measured_at,
             principal=current.principal,
         )
-        replacing = [m for m in matches if m.origin_id is None]
-        if not replacing:
-            copies = [
-                m
-                for m in matches
-                if measurement_writer_source(m.source) == measurement_writer_source(req.source)
-                and m.source_app == req.source_app
-            ]
+        [held] = await find_held_copies(
+            session,
+            family_id=family_id,
+            items=[(replacing, draft)],
+            principal=current.principal,
+        )
+        if held is not None:
+            replacing = []
         await require_replaceable_mirrors(
             session, primaries=replacing, acting_user_id=current.user_id
         )
@@ -560,24 +561,8 @@ async def log_measurement(
             await session.execute(
                 delete(Measurement).where(Measurement.id.in_([r.id for r in replacing]))
             )
-    if copies:
-        draft = MeasurementDraft(
-            member_id=req.member_id,
-            metric_type=req.metric_type,
-            unit=req.unit,
-            measured_at=measured_at,
-            reading=reading,
-            source=req.source,
-            source_app=req.source_app,
-            custom_metric=req.custom_metric,
-        )
-        [held] = await overwrite_mirrored_copies(
-            session, family_id=family_id, items=[(copies, draft)], principal=current.principal
-        )
-        if held is None:
-            raise HTTPException(409, "measurement correction unavailable")
-        measurement = held
-        mirrored = 0
+    if held is not None:
+        measurement, mirrored = held, 0
     else:
         measurement = await create_measurement(
             session,
@@ -813,11 +798,10 @@ async def batch_log_measurements(
         else None,
     )
     # Match overwrite_chunk_readings' raw delete: another writer's untouched
-    # mirror must not prevent this write. An overwrite that finds only copies mirrored from
-    # another unit goes to those copies instead of inserting beside them.
-    copies_by_draft: dict[int, list[Measurement]] = {}
+    # mirror must not prevent this write.
+    matches: dict[int, list[Measurement]] = {}
     for draft in raw_overwrites:
-        matches = await find_overwrite_measurements(
+        replacing = await find_overwrite_measurements(
             session,
             family_id=family_id,
             member_id=draft.member_id,
@@ -829,46 +813,50 @@ async def batch_log_measurements(
             filter_source=True,
             principal=current.principal,
         )
-        replacing = [m for m in matches if m.origin_id is None]
+        matches[id(draft)] = replacing
         await require_replaceable_mirrors(
             session, primaries=replacing, acting_user_id=current.user_id
         )
-        if matches and not replacing:
-            copies_by_draft[id(draft)] = matches
-    inserts = [i for i, d in enumerate(drafts) if id(d) not in copies_by_draft]
-    updates = [i for i, d in enumerate(drafts) if id(d) in copies_by_draft]
+    # A copy mirrored from another unit that already holds the reading stays, and the reading
+    # is not stored again: that would mirror a duplicate back to the other unit.
+    held = await find_held_copies(
+        session,
+        family_id=family_id,
+        items=[(matches.get(id(d), []), d) for d in drafts],
+        principal=current.principal,
+    )
+    answers = [
+        _out(m, d.reading) if m is not None else None for m, d in zip(held, drafts, strict=True)
+    ]
+    new = [i for i, m in enumerate(held) if m is None]
+    held_ids = {m.id for m in held if m is not None}
     async with overwrite_chunk_readings(
         session,
         family_id=family_id,
-        drafts=drafts,
-        overwrites=draft_overwrites,
-        raw_overwrites=raw_overwrites,
+        drafts=[drafts[i] for i in new],
+        overwrites=[draft_overwrites[i] for i in new],
+        raw_overwrites=[
+            d for d in raw_overwrites if held_ids.isdisjoint(m.id for m in matches[id(d)])
+        ],
         principal=current.principal,
     ) as cipher:
         rows = await create_measurements_bulk(
             session,
             family_id=family_id,
-            drafts=[drafts[i] for i in inserts],
+            drafts=[drafts[i] for i in new],
             write_mode="ingest",
             principal=current.principal,
             cipher=cipher,
         )
-        updated = await overwrite_mirrored_copies(
-            session,
-            family_id=family_id,
-            items=[(copies_by_draft[id(drafts[i])], drafts[i]) for i in updates],
-            principal=current.principal,
-            cipher=cipher,
-        )
-    stored = dict(zip(updates, updated, strict=True)) | dict(zip(inserts, rows, strict=True))
-    # A cloud connection's differing copy is left alone, and its draft out of the answer.
-    out = [_out(m, d.reading) for i, d in enumerate(drafts) if (m := stored[i]) is not None]
+    for i, m in zip(new, rows, strict=True):
+        answers[i] = _out(m, drafts[i].reading)
+    out = [a for a in answers if a is not None]
     # Mirror into this person's selves in their other units — batched: one sibling
     # lookup for the whole batch, one boundary open per target family.
     mirrored = await mirror_measurements_bulk(
         session,
         primaries=[
-            (m, draft_members[i], drafts[i].reading) for i, m in zip(inserts, rows, strict=True)
+            (m, draft_members[i], drafts[i].reading) for i, m in zip(new, rows, strict=True)
         ],
         principal=current.principal,
         acting_user_id=current.user_id,

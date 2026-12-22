@@ -68,7 +68,6 @@ CORE = "app.services.measurement:write_measurement_value"
 CALLERS = {
     "app.services.measurement:create_measurement",
     "app.services.measurement:create_measurements_bulk._encrypt_all",
-    "app.services.measurement:overwrite_mirrored_copies._apply",
     "app.services.measurement:update_measurement_value",
     "app.services.measurement:extract_chunk_reading",
     "app.services.measurement:rewrite_chunk",
@@ -89,7 +88,6 @@ CONSTRUCTORS = CALLERS - {
     "app.backup.archive:apply_validated_backup",
     "app.services.measurement:update_measurement_value",
     "app.services.measurement:create_measurements_bulk._encrypt_all",
-    "app.services.measurement:overwrite_mirrored_copies._apply",
     # The fold rewrites existing rows in place; it constructs none.
     "app.security.boundary:_fold_vault_batches_with_cipher",
 }

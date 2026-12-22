@@ -21,7 +21,13 @@ from app.db import get_session
 from app.deps import OFFSET_MAX, ApiCaller, refresh_api_caller, require_scope
 from app.models.api_key import PersonalAccessToken
 from app.models.measurement import MetricType
-from app.schemas import MeasurementBatch, MeasurementBatchOut, MeasurementCreate, MeasurementOut
+from app.schemas import (
+    MeasurementBatch,
+    MeasurementBatchOut,
+    MeasurementCreate,
+    MeasurementCreateReplayOut,
+    MeasurementOut,
+)
 from app.schemas.measurement_reference import (
     PublicMeasurementRefusalResponse,
     PublicMeasurementValidationResponse,
@@ -220,9 +226,9 @@ async def create_measurement(
 ) -> MeasurementOut:
     redis = get_v1_redis()
 
-    async def write() -> MeasurementOut:
+    async def write() -> MeasurementOut | JSONResponse:
         fresh = await _prepare_writer(request, caller, session)
-        return await measurement_api.log_measurement(
+        result = await measurement_api.log_measurement(
             family_id=fresh.family_id,
             req=req,
             request=request,
@@ -230,6 +236,10 @@ async def create_measurement(
             session=session,
             redis=redis,
         )
+        if isinstance(result, MeasurementCreateReplayOut):
+            # Already stored: the same minimal body as an Idempotency-Key replay.
+            return JSONResponse(result.model_dump(mode="json"), status_code=201)
+        return result
 
     return await _idempotent(
         redis,

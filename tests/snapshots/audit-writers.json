@@ -2927,16 +2927,6 @@
   },
   {
     "path": "app/services/measurement.py",
-    "function": "overwrite_mirrored_copies",
-    "action": "AuditAction.measurement_update",
-    "arguments": {
-      "details": "AuditDetails(count=len(changed))"
-    },
-    "argument_class": "dynamic",
-    "classification": "D"
-  },
-  {
-    "path": "app/services/measurement.py",
     "function": "create_dose",
     "action": "AuditAction.dose_create",
     "arguments": {

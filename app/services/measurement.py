@@ -1380,9 +1380,7 @@ async def find_overwrite_measurements(
     principal: Principal | None = None,
 ) -> list[Measurement]:
     """Locate existing raw ``Measurement`` rows matching an ``overwrite=True`` write,
-    mirrored copies (``origin_id`` set) included: a caller replaces only its own rows and
-    hands the copies to ``overwrite_mirrored_copies``. Resolves blinded ``tno_v3`` and
-    ``h1:v3blind`` ``custom_metric`` rows safely.
+    resolving blinded ``tno_v3`` and ``h1:v3blind`` ``custom_metric`` rows safely.
 
     A custom series on a ``tno_v3`` family is stored under a keyed blind index, so matching it
     needs the family's keys: without them this raises the 428 the boundary raises (it never
@@ -1433,105 +1431,68 @@ async def find_overwrite_measurements(
             tc.close()
 
 
-async def overwrite_mirrored_copies(
+async def find_held_copies(
     session: AsyncSession,
     *,
     family_id: uuid.UUID,
     items: list[tuple[list[Measurement], MeasurementDraft]],
     principal: Principal,
-    cipher: FamilyCipher | None = None,
 ) -> list[Measurement | None]:
-    """Apply an overwrite that found only copies mirrored from another unit: no insert, no delete.
+    """For each overwrite draft and the rows it matches: the copy, mirrored from another unit,
+    that already holds the incoming reading, or None when the overwrite must go ahead.
 
-    The original stays with the other unit, so storing the reading here as well would list it
-    twice there. A copy already holding the incoming values keeps its bytes. Otherwise it takes
-    them in place, local to this unit like an edit of that copy. The copy of a cloud
-    connection's reading is never changed: the vendor corrects that one, and refuses to while a
-    copy differs. Copies are stamped with the login that sent them, so that login's later
-    keyless re-import finds them (``find_keyless_duplicate``).
-
-    Returns, for each item, a copy holding the incoming values, or None when only a cloud
-    connection's differing copy was found. Stored values are never returned: a write-only
-    caller may not read them."""
-    if not items:
-        return []
-    from app.models.measurement import HealthDataSource
-
-    copies = [m for found, _ in items for m in found]
-    connector_origins = set(
-        await session.scalars(
-            select(Measurement.id)
-            .join(HealthDataSource, Measurement.source_id == HealthDataSource.id)
-            .where(
-                Measurement.id.in_({m.origin_id for m in copies}),
-                HealthDataSource.external_id.startswith("server_pull:"),
-            )
+    Replacing such a copy with a reading of this unit would mirror it back beside the original.
+    It counts only when every match is a mirrored copy of the same writer's reading with equal
+    values. It is stamped with the login that sent the reading, so that login's later keyless
+    re-import finds it (``find_keyless_duplicate``)."""
+    same_writer = [
+        bool(matches)
+        and all(
+            m.origin_id is not None
+            and measurement_writer_source(m.source) == measurement_writer_source(d.source)
+            and m.source_app == d.source_app
+            for m in matches
         )
-    )
-    writer = _writer_user_id(principal, None)
+        for matches, d in items
+    ]
+    held: list[Measurement | None] = [None] * len(items)
+    if not any(same_writer):
+        return held
 
-    def _apply(active: FamilyCipher) -> tuple[list[Measurement | None], list[Measurement]]:
-        holding: list[Measurement | None] = []
-        changed = []
-        for found, d in items:
-            holds = None
+    def _compare(cipher: FamilyCipher) -> None:
+        for i, (matches, d) in enumerate(items):
+            if not same_writer[i]:
+                continue
             unit, _ = measurement_units.measurement_storage_unit(d.metric_type, d.unit)
-            for m in found:
-                try:
-                    stored = decrypt_measurement(active, m)
-                except MeasurementDataUnreadable:
-                    stored = None  # a damaged copy is replaced by the fresh reading
-                if (
-                    stored is None
-                    or (stored.value, stored.value2, m.unit)
-                    != (d.reading.value, d.reading.value2, unit)
-                    or d.reading.notes not in (None, stored.notes)
-                ):
-                    if m.origin_id in connector_origins:
-                        continue
-                    m.unit, m.original_unit = d.unit, None
-                    write_measurement_value(active, m, reading=d.reading, mode="ingest")
-                    changed.append(m)
-                m.written_by_user_id = writer
-                holds = holds or m
-            holding.append(holds)
-        return holding, changed
+            try:
+                stored = [decrypt_measurement(cipher, m) for m in matches]
+            except MeasurementDataUnreadable:
+                continue  # the overwrite replaces a damaged copy
+            if all(
+                (v.value, v.value2, m.unit) == (d.reading.value, d.reading.value2, unit)
+                and d.reading.notes in (None, v.notes)
+                for m, v in zip(matches, stored, strict=True)
+            ):
+                held[i] = matches[0]
+                # The answer shows the reading as sent, never the stored note.
+                d.reading.canonical_value = stored[0].canonical_value
+                d.reading.canonical_value2 = stored[0].canonical_value2
+                d.reading.canonical_unit = stored[0].canonical_unit
+                d.reading.canonical_status = stored[0].canonical_status
+                d.reading.canonical_version = stored[0].canonical_version
 
-    async with family_cipher_scope(
-        session, family_id, principal, reason="record measurements", cipher=cipher
-    ) as active:
-        holding, changed = await asyncio.to_thread(_apply, active)
-        if changed:
-            await retire_sealed_series(
-                session, family_id, [(m.member_id, m.metric_type, m.measured_at) for m in changed]
-            )
-        await session.flush()
-        await _refresh_rollups(
-            session,
-            family_id=family_id,
-            cipher=active,
-            # Every copy's day: the caller may just have dropped a packed sample from it.
-            keys={rollup_key(m) for m in copies},
-            principal=principal,
-        )
-        await session.flush()
+    async with open_family_cipher(
+        session, family_id, principal, reason="compare mirrored measurements"
+    ) as cipher:
+        await asyncio.to_thread(_compare, cipher)
     from sqlalchemy.orm.attributes import set_committed_value
 
-    # The rollup read reloads the day's rows, those the caller inserted just before included.
-    for m in [o for o in session.identity_map.values() if isinstance(o, Measurement)]:
-        raw_cm = getattr(m, "_raw_custom_metric", None)
-        if raw_cm:
-            set_committed_value(m, "custom_metric", raw_cm)
-    if changed:
-        await record_audit(
-            session,
-            actor_type=principal.actor_type,
-            actor_id=principal.actor_id,
-            action=AuditAction.measurement_update,
-            family_id=family_id,
-            details=AuditDetails(count=len(changed)),
-        )
-    return holding
+    for m in held:
+        if m is not None:
+            m.written_by_user_id = _writer_user_id(principal, None)
+            if raw_cm := getattr(m, "_raw_custom_metric", None):
+                set_committed_value(m, "custom_metric", raw_cm)
+    return held
 
 
 def _writer_user_id(principal: Principal, origin_id: uuid.UUID | None) -> uuid.UUID | None:
@@ -1585,22 +1546,21 @@ async def find_keyless_duplicate(
 ) -> uuid.UUID | None:
     """Tier-0 match for a keyless ``overwrite`` draft, which degrades to add-only with dedup.
 
-    Matches what the keyed overwrite would replace — same person, metric, instant, writer
-    source family and ``source_app`` — on columns readable without keys, and only a reading
-    the calling login itself wrote (``written_by_user_id``, stamped by the server from the
-    authenticated principal), or the mirrored copy of one. ``source`` and ``source_app`` come
-    from the request body, so on their own they let a write-only caller probe (person, metric,
-    instant, guessed app) for
-    other writers' readings and learn their row ids; the login binding is what a caller cannot
-    forge. A reading written before an earlier migration has no writer and is never matched: its
-    re-post is added once, and the next keyed overwrite collapses the pair. Readings still waiting
-    in an un-folded ``vault_batches`` batch are ordinary rows here, so they match too. A custom
-    series (``metric_type=other``) cannot be matched: its stored name is a keyed blind index (or
-    the ``h1:v3blind`` placeholder). Adding would file a duplicate on every re-post and skipping
-    could drop a different series that shares the instant, so it raises 428 ``vault_locked``
-    (as before): the phone keeps it for a keyed sync. Packed chunks are not consulted (their
-    samples need keys); ``read_series`` lets a row win an exact-instant collision with a chunk
-    sample, so a re-sent old reading does not show twice."""
+    Matches what the keyed overwrite would replace — same person, metric, instant, writer source
+    family and ``source_app`` — on columns readable without keys, and only a reading the calling
+    login itself wrote (``written_by_user_id``, stamped by the server from the authenticated
+    principal), or the mirrored copy of one. ``source`` and ``source_app`` come from the request
+    body, so on their own they let a write-only caller probe (person, metric, instant, guessed
+    app) for other writers' readings and learn their row ids; the login binding is what a caller
+    cannot forge. A reading written before an earlier migration has no writer and is never
+    matched: its re-post is added once, and the next keyed overwrite collapses the pair.
+    Readings still waiting in an un-folded ``vault_batches`` batch are ordinary rows here, so
+    they match too. A custom series (``metric_type=other``) cannot be matched: its stored name
+    is a keyed blind index (or the ``h1:v3blind`` placeholder). Adding would file a duplicate on
+    every re-post and skipping could drop a different series that shares the instant, so it
+    raises 428 ``vault_locked`` (as before): the phone keeps it for a keyed sync. Packed chunks
+    are not consulted (their samples need keys); ``read_series`` lets a row win an exact-instant
+    collision with a chunk sample, so a re-sent old reading does not show twice."""
     if draft.metric_type == MetricType.other:
         from app.security.grant_context import vault_locked_exception
 
@@ -1649,7 +1609,6 @@ async def overwrite_chunk_readings(
     principal: Principal,
 ) -> AsyncIterator[FamilyCipher | None]:
     """Apply same-writer (source family + origin) overwrite to raw and packed samples.
-    A mirrored copy is never deleted here (see ``overwrite_mirrored_copies``).
     Query only the overwrite members/metrics/UTC days, never history; refresh any
     touched days not covered by the caller's inserted drafts."""
     from app.services.measurement_compaction import _cutoffs
@@ -1701,7 +1660,7 @@ async def overwrite_chunk_readings(
     # Keep every validated overwrite's raw delete, including superseded in-batch drafts.
     await lock_rollup_families(session, [family_id])
     for d in raw_overwrites:
-        matches = await find_overwrite_measurements(
+        to_delete = await find_overwrite_measurements(
             session,
             family_id=family_id,
             member_id=d.member_id,
@@ -1713,7 +1672,6 @@ async def overwrite_chunk_readings(
             filter_source=True,
             principal=principal,
         )
-        to_delete = [m for m in matches if m.origin_id is None]
         if to_delete:
             await retire_sealed_series(
                 session, family_id, [(r.member_id, r.metric_type, r.measured_at) for r in to_delete]

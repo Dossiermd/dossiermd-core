@@ -125,7 +125,7 @@ async def test_mirror_into_a_second_tno_family_stays_one_way_under_the_first_fam
 @pytest.mark.asyncio
 async def test_an_overwrite_of_a_mirrored_copy_never_files_a_second_reading(client):
     """The reading was logged in the other family. Without keys a re-import finds the copy
-    stored and adds nothing; with keys it leaves an equal copy alone and updates another."""
+    stored and adds nothing; with keys it leaves the equal copy alone."""
     uid, fid, mid, tv, dk_std, _dkp, vault_kp, _vpkp = await _seed_tno_family(
         email="mirrored-overwrite@example.com"
     )
@@ -157,20 +157,19 @@ async def test_an_overwrite_of_a_mirrored_copy_never_files_a_second_reading(clie
 
     # The first request with keys folds the waiting batch, which re-seals its rows once.
     previous = None
-    for value, changed in ((68.0, None), (68.0, False), (71.0, True)):
+    for _ in range(2):
         r = await client.post(
             batch,
             headers={
                 **auth,
                 "X-Vault-Grant": _grant(fid, dk_std, token, "POST", batch, seed=vault_kp.seed),
             },
-            json={"measurements": [_reading(mid, at, overwrite=True) | {"value": value}]},
+            json={"measurements": [_reading(mid, at, overwrite=True)]},
         )
         assert r.status_code == 201, r.text
-        assert [(m["id"], m["value"]) for m in r.json()] == [(str(mirror.id), value)]
+        assert [(m["id"], m["value"]) for m in r.json()] == [(str(mirror.id), 68.0)]
         [stored] = await _rows(fid)
-        if previous is not None:
-            assert (stored.value_ciphertext != previous) is changed
+        assert previous in (None, stored.value_ciphertext)
         previous = stored.value_ciphertext
         assert stored.origin_id == primary.id
         [kept] = await _rows(other_fid)

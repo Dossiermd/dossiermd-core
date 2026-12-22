@@ -1988,12 +1988,11 @@ caregiver ingestion does not impersonate the subject. An eligible reading is
 DEK** (no key sharing — the per-family boundary holds; the mirror write is audited
 in the target family). A mirror carries `Measurement.origin_id` = its primary's id;
 only primaries are mirrored (loop guard) and deleting a primary
-cascades its mirrors (FK). An `overwrite` never deletes a mirror.
-When the same writer's mirrored copy is all it finds, it goes to that copy instead of inserting
-beside it (`overwrite_mirrored_copies`): equal values leave it alone, different ones update it in
-place, local to that unit like a PATCH, and the differing copy of a cloud connection's reading is
-left to the vendor. A unit that also holds its own row has that row replaced and re-mirrored as
-usual. ALL ingest paths mirror via `mirror_measurement*` — the three
+cascades its mirrors (FK). An `overwrite` whose
+only match is a mirrored copy already holding the same writer's equal reading keeps that copy and
+stores nothing (`find_held_copies`): a second primary here would mirror a duplicate back. A changed
+value replaces this unit's rows and is mirrored out like any new reading, so the unit that logged
+the original lists both values until it is corrected there. ALL ingest paths mirror via `mirror_measurement*` — the three
 manual/companion paths (`log`/`batch`/`import`) AND the server-pull connectors
 (`oauth_health.sync_oauth_integration` + `libreview.sync_integration`, mirrored on the
 stored `Integration.connected_by_user_id` actor, rechecked before credentials/vendor work

@@ -155,7 +155,7 @@ class Measurement(UUIDPrimaryKey, Timestamps, Base):
     origin_id: Mapped[uuid.UUID | None] = mapped_column(
         ForeignKey("measurements.id", ondelete="CASCADE"), default=None, index=True
     )
-    # The login that created this primary, or that last overwrote this mirror with keys (NULL
+    # The login that created this primary, or that re-sent this mirror's reading with keys (NULL
     # for workers, connectors, other mirrors and rows written before an earlier migration).
     # Tier-0 and server-stamped from the authenticated principal, never from the request body:
     # a keyless ``overwrite`` acknowledges only a reading this same login wrote

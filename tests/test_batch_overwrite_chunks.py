@@ -10,7 +10,7 @@ from sqlalchemy import select
 
 import app.db as _db
 from app.models.audit import AuditAction, AuditLog
-from app.models.measurement import HealthDataSource, Measurement, MeasurementChunk, SourceKind
+from app.models.measurement import Measurement, MeasurementChunk
 from tests.quota_cases import legacy_create_unit
 from tests.test_measurement_compaction import (
     _at,
@@ -338,43 +338,28 @@ async def _two_units(client, *, packed=False):
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("packed", [True, False], ids=["packed", "raw-only"])
 @pytest.mark.parametrize("endpoint", ["batch", "single"])
-async def test_overwrite_with_a_new_value_updates_the_mirrored_copy_in_place(
-    mirror_client, endpoint, packed
+async def test_overwrite_with_a_new_value_is_stored_and_reaches_the_other_unit(
+    mirror_client, endpoint
 ):
+    """The unit written to lists the new value alone; the other unit keeps its original too."""
     client = mirror_client
-    (
-        token,
-        (unit_id, member_id),
-        (second_id, sibling_id),
-        day,
-        primary_id,
-        mirror_id,
-    ) = await _two_units(client, packed=packed)
+    token, (unit_id, member_id), (second_id, sibling_id), day, primary_id, _ = await _two_units(
+        client
+    )
     item = _item(member_id, day, value=7.0)
     result = await _overwrite(client, token, unit_id, item, endpoint)
-    assert (result["id"], result["value"]) == (mirror_id, 7.0)
-
-    # The unit written to lists the new value once; the original is untouched.
     readings = await _fetch_all(client, token, unit_id, member_id)
-    matching = [r for r in readings if _norm_ts(r["measured_at"]) == _norm_ts(_at(day, 6))]
-    assert [(r["id"], r["value"]) for r in matching] == [(mirror_id, 7.0)]
-    assert len(readings) == (30 if packed else 1)
+    assert [(r["id"], r["value"]) for r in readings] == [(result["id"], 7.0)]
     siblings = await _fetch_all(client, token, second_id, sibling_id)
-    assert [(r["id"], r["value"]) for r in siblings] == [(primary_id, 5.0)]
-    daily = await _daily(client, token, unit_id, member_id, day)
-    assert daily["count"] == len(readings)
-    assert daily["mean"] == pytest.approx((175.5 + 2.0) / 30 if packed else 7.0)
-    daily = await _daily(client, token, second_id, sibling_id, day)
-    assert (daily["count"], daily["mean"]) == (1, pytest.approx(5.0))
-    async with _db.SessionLocal() as session:
-        mirror = await session.get(Measurement, uuid.UUID(mirror_id))
-        assert mirror.origin_id == uuid.UUID(primary_id)
+    assert sorted(r["value"] for r in siblings) == [5.0, 7.0]
+    assert next(r["value"] for r in siblings if r["id"] == primary_id) == 5.0
+    assert (await _daily(client, token, unit_id, member_id, day))["count"] == 1
+    assert (await _daily(client, token, second_id, sibling_id, day))["count"] == 2
 
 
 @pytest.mark.asyncio
-async def test_identical_overwrite_leaves_the_mirrored_copy_untouched(mirror_client):
+async def test_identical_batch_overwrite_leaves_the_mirrored_copy_untouched(mirror_client):
     client = mirror_client
     token, (unit_id, member_id), _, day, _, mirror_id = await _two_units(client)
     async with _db.SessionLocal() as session:
@@ -386,6 +371,7 @@ async def test_identical_overwrite_leaves_the_mirrored_copy_untouched(mirror_cli
         _norm_ts(_at(day, 6)),
         _norm_ts(_at(day, 7)),
     ]
+    assert result[0]["canonical_value"] == 5.0
     # The stored note stays, but a caller that may only write is not told of it.
     assert (result[0]["id"], result[0]["notes"]) == (mirror_id, None)
     [stored, _] = sorted(
@@ -397,12 +383,8 @@ async def test_identical_overwrite_leaves_the_mirrored_copy_untouched(mirror_cli
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("endpoint", ["batch", "single"])
-async def test_a_units_own_row_is_replaced_everywhere_beside_a_mirrored_copy(
-    mirror_client, endpoint
-):
-    """Each unit logged the reading itself: its own row takes the correction, which reaches the
-    other unit as usual, and neither unit loses the other's reading."""
+@pytest.mark.parametrize("packed", [True, False], ids=["packed", "raw-only"])
+async def test_identical_single_overwrite_keeps_one_reading_in_each_unit(mirror_client, packed):
     client = mirror_client
     (
         token,
@@ -411,64 +393,27 @@ async def test_a_units_own_row_is_replaced_everywhere_beside_a_mirrored_copy(
         day,
         primary_id,
         mirror_id,
-    ) = await _two_units(client)
+    ) = await _two_units(client, packed=packed)
+    result = await _overwrite(client, token, unit_id, _item(member_id, day), "single")
+    assert (result["id"], result["notes"]) == (mirror_id, None)
+    readings = await _fetch_all(client, token, unit_id, member_id)
+    assert len(readings) == (30 if packed else 1)
+    assert mirror_id in {r["id"] for r in readings}
+    assert [r["id"] for r in await _fetch_all(client, token, second_id, sibling_id)] == [primary_id]
+    assert (await _daily(client, token, unit_id, member_id, day))["count"] == len(readings)
+    assert (await _daily(client, token, second_id, sibling_id, day))["count"] == 1
+
+
+@pytest.mark.asyncio
+async def test_an_own_row_beside_a_mirrored_copy_is_replaced_as_usual(mirror_client):
+    """The unit's own row may be the only source of a third unit's copy, so it is not dropped
+    in favour of the mirrored one: the overwrite stores and mirrors the reading."""
+    client = mirror_client
+    token, (unit_id, member_id), (second_id, sibling_id), day, *_ = await _two_units(client)
     await _post(client, token, unit_id, [_item(member_id, day, overwrite=False)])
-    await _overwrite(client, token, unit_id, _item(member_id, day, value=7.0), endpoint)
-    for family, member, kept in (
-        (unit_id, member_id, mirror_id),
-        (second_id, sibling_id, primary_id),
-    ):
-        readings = {r["id"]: r["value"] for r in await _fetch_all(client, token, family, member)}
-        assert sorted(readings.values()) == [5.0, 7.0]
-        assert readings[kept] == 5.0
-
-
-@pytest.mark.asyncio
-async def test_a_single_overwrite_leaves_another_writers_mirrored_copy(mirror_client):
-    client = mirror_client
-    token, (unit_id, member_id), _, day, _, mirror_id = await _two_units(client)
-    item = _item(member_id, day, value=7.0, source="manual")
-    result = await _overwrite(client, token, unit_id, item, "single")
-    assert (result["value"], result["source"], result["notes"]) == (7.0, "manual", None)
-    readings = await _fetch_all(client, token, unit_id, member_id)
-    assert {r["id"]: r["value"] for r in readings} == {mirror_id: 5.0, result["id"]: 7.0}
-
-
-@pytest.mark.asyncio
-async def test_overwrite_never_changes_the_copy_of_a_cloud_connections_reading(mirror_client):
-    """The vendor corrects that reading, and is refused while a copy differs."""
-    client = mirror_client
-    (
-        token,
-        (unit_id, member_id),
-        (second_id, sibling_id),
-        day,
-        primary_id,
-        mirror_id,
-    ) = await _two_units(client)
-    async with _db.SessionLocal() as session:
-        source = HealthDataSource(
-            family_id=uuid.UUID(second_id),
-            member_id=uuid.UUID(sibling_id),
-            kind=SourceKind.device,
-            label="Oura",
-            external_id="server_pull:oura",
-        )
-        session.add(source)
-        await session.flush()
-        (await session.get(Measurement, uuid.UUID(primary_id))).source_id = source.id
-        await session.commit()
-    [same] = await _post(client, token, unit_id, [_item(member_id, day)])
-    assert same["id"] == mirror_id
-    assert await _post(client, token, unit_id, [_item(member_id, day, value=7.0)]) == []
-    response = await client.post(
-        f"/families/{unit_id}/measurements",
-        headers=_auth(token),
-        json={**_item(member_id, day, value=7.0), "source": "device"},
-    )
-    assert response.status_code == 409, response.text
-    readings = await _fetch_all(client, token, unit_id, member_id)
-    assert [(r["id"], r["value"]) for r in readings] == [(mirror_id, 5.0)]
+    [result] = await _post(client, token, unit_id, [_item(member_id, day)])
+    assert [r["id"] for r in await _fetch_all(client, token, unit_id, member_id)] == [result["id"]]
+    assert len(await _fetch_all(client, token, second_id, sibling_id)) == 2
 
 
 @pytest.mark.asyncio
@@ -478,24 +423,11 @@ async def test_overwrite_replaces_a_damaged_mirrored_copy(client):
         row = await session.get(Measurement, uuid.UUID(mirror_id))
         row.value_ciphertext = row.value_ciphertext[:-1] + bytes([row.value_ciphertext[-1] ^ 1])
         await session.commit()
-    await _post(client, token, unit_id, [_item(member_id, day)])
+    new = _item(member_id, day, measured_at=_at(day, 7))
+    await _post(client, token, unit_id, [_item(member_id, day), new])
     readings = await _fetch_all(client, token, unit_id, member_id)
-    assert [(r["id"], r["value"]) for r in readings] == [(mirror_id, 5.0)]
-
-
-@pytest.mark.asyncio
-async def test_an_updated_mirrored_copy_keeps_its_writers_label(mirror_client):
-    client = mirror_client
-    token, (unit_id, member_id), _, day, _, mirror_id = await _two_units(client)
-    async with _db.SessionLocal() as session:
-        before = await session.get(Measurement, uuid.UUID(mirror_id))
-        label = (before.source, before.source_id, before.source_app)
-    await _post(
-        client, token, unit_id, [_item(member_id, day, value=7.0) | {"source": "health_app"}]
-    )
-    async with _db.SessionLocal() as session:
-        after = await session.get(Measurement, uuid.UUID(mirror_id))
-        assert (after.source, after.source_id, after.source_app) == label
+    assert [r["value"] for r in readings] == [5.0, 5.0]
+    assert mirror_id not in {r["id"] for r in readings}
 
 
 @pytest.mark.asyncio
