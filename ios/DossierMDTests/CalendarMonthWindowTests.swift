@@ -50,6 +50,8 @@ import XCTest
                      "the agenda's read keeps the default window")
         for _ in 0..<24 { try await host.activate("Previous month") }
         try await host.waitFor { self.has("Couldn't load this month. Try again.", in: host) }
+        XCTAssertTrue(has("\(fmtDate("2024-09-10")) — Couldn't load this month. Try again.", in: host),
+                      "an unread day is not an empty one")
         reply.set(.init(status: 200, contentType: "application/json", body: oldMonth))
         try await host.activate("Retry month")
         // The weekly event stored on 3 September still repeats into the later weeks.

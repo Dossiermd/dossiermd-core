@@ -176,9 +176,11 @@ fun MonthGrid(
     onFilterChange: () -> Unit = {},
     // Hoisted by a caller that reads the visible month's events.
     month: MutableState<YearMonth> = remember { mutableStateOf(YearMonth.from(today)) },
+    // Why this month's events are not known yet; said in place of a day's count.
+    readMessage: String? = null,
 ) {
     var cursor by month
-    var dayList by remember { mutableStateOf<Pair<LocalDate, List<EventOut>>?>(null) }
+    var dayList by remember { mutableStateOf<LocalDate?>(null) }
     // The Reminders toggle hides every recurring "do this" nudge (measurement/supplement/sleep).
     var showReminders by remember { mutableStateOf(true) }
 
@@ -187,6 +189,7 @@ fun MonthGrid(
     val rangeStart = cells.first()
     val rangeEnd = cells.last()
     val focus = rememberDateGridFocus(rangeStart.toString(), rangeEnd.toString(), today.toString())
+    fun dayCount(rows: List<EventOut>) = readMessage ?: "${rows.size} event${if (rows.size == 1) "" else "s"}"
     fun closeDay() { dayList = null; focus.restore() }
 
     fun nameOf(id: String): String = members.firstOrNull { it.id == id }?.display_name ?: "Someone"
@@ -305,14 +308,12 @@ fun MonthGrid(
                                 accentFor = { e -> memberAccentColor(nameOf(e.member_id)) },
                                 selectedEventId = selectedEventId,
                                 selectionEnabled = selectionEnabled,
-                                // The cell hands back its own ordering (real events, then the
-                                // collapsed routine nudges) so the day list reads the same way.
-                                onMore = { ordered ->
+                                onMore = {
                                     focus.active = d.toString()
                                     onDayOpen()
-                                    dayList = d to ordered
+                                    dayList = d
                                 },
-                                description = "${fmtDate(d.toString())} — ${byDay[d].orEmpty().size} event${if (byDay[d].orEmpty().size == 1) "" else "s"}" +
+                                description = "${fmtDate(d.toString())} — ${dayCount(byDay[d].orEmpty())}" +
                                     byDay[d].orEmpty().joinToString(separator = "", transform = { "; ${nameOf(it.member_id)}: ${display(it).title}" }),
                                 modifier = Modifier.weight(1f)
                                     .dateGridTarget(focus, d.toString(), rangeStart.toString(), rangeEnd.toString(), "month", 1) { next ->
@@ -328,7 +329,9 @@ fun MonthGrid(
         }
     }
     // Every date opens the same inspection agenda, including dates with no events.
-    dayList?.let { (date, dayEvents) ->
+    dayList?.let { date ->
+        // Read from the current events: a day opened while its month loads fills in.
+        val dayEvents = dayListOrder(byDay[date].orEmpty())
         AlertDialog(
             onDismissRequest = ::closeDay,
             confirmButton = { TextButton(onClick = ::closeDay) { Text("Go back") } },
@@ -336,7 +339,7 @@ fun MonthGrid(
             text = {
                 Column(Modifier.verticalScroll(rememberScrollState())) {
                     Text(
-                        "${dayEvents.size} event${if (dayEvents.size == 1) "" else "s"}",
+                        dayCount(dayEvents),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -359,6 +362,10 @@ fun MonthGrid(
     }
 }
 
+/** A day's list in its cell's order: real events, then the collapsed routine nudges. */
+private fun dayListOrder(events: List<EventOut>): List<EventOut> =
+    events.filter { it.event_type !in REMINDER_EVENT_TYPES } + events.filter { it.event_type in REMINDER_EVENT_TYPES }
+
 @Composable
 private fun DayCell(
     date: LocalDate,
@@ -370,7 +377,7 @@ private fun DayCell(
     description: String,
     selectedEventId: String? = null,
     selectionEnabled: Boolean = false,
-    onMore: (List<EventOut>) -> Unit,
+    onMore: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     // Real events (appointments, tests, classes, vaccinations) render individually; the day's
@@ -378,7 +385,6 @@ private fun DayCell(
     // lines so the cell never grows.
     val routine = dayEvents.filter { it.event_type in REMINDER_EVENT_TYPES }
     val real = dayEvents.filter { it.event_type !in REMINDER_EVENT_TYPES }
-    val ordered = real + routine
     val shown = real.take(if (routine.isNotEmpty()) CELL_ROWS - 1 else CELL_ROWS)
     val extra = real.size - shown.size
     BoxWithConstraints(
@@ -386,7 +392,7 @@ private fun DayCell(
             .heightIn(min = 84.dp)
             .border(0.5.dp, MaterialTheme.colorScheme.outlineVariant)
             .background(if (inMonth) Color.Transparent else calendarOutsideColor)
-            .clickable(role = Role.Button) { onMore(ordered) }
+            .clickable(role = Role.Button) { onMore() }
             .semantics { contentDescription = description }
             .padding(2.dp),
     ) {

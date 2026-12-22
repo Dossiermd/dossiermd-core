@@ -221,7 +221,6 @@ func occurrencesInRange(_ event: EventOut, _ start: LocalDate, _ end: LocalDate)
 
 private struct DayListSelection: Identifiable {
     let date: LocalDate
-    let events: [EventOut]
     var id: String { date.description }
 }
 
@@ -267,6 +266,8 @@ struct MonthGrid: View {
     @State private var ownMonth: YearMonth
     // Hoisted by a caller that reads the visible month's events.
     private let month: Binding<YearMonth>?
+    // Why this month's events are not known yet; said in place of a day's count.
+    private let readMessage: String?
     private var cursor: YearMonth {
         get { month?.wrappedValue ?? ownMonth }
         nonmutating set {
@@ -286,6 +287,7 @@ struct MonthGrid: View {
         hidePast: Bool,
         today: LocalDate,
         month: Binding<YearMonth>? = nil,
+        readMessage: String? = nil,
         onEventClick: @escaping (EventOut) -> Void
     ) {
         self.events = events
@@ -294,8 +296,16 @@ struct MonthGrid: View {
         self.today = today
         self.onEventClick = onEventClick
         self.month = month
+        self.readMessage = readMessage
         _ownMonth = State(initialValue: YearMonth.from(today))
-        _activeDate = State(initialValue: today.description)
+        // The month can outlive this grid, so the date keys start from may not be today.
+        let start = calendarGridStart(month?.wrappedValue ?? YearMonth.from(today))
+        _activeDate = State(initialValue: dateGridFallback(
+            today.description, start.description, start.plusDays(41).description))
+    }
+
+    private func dayCount(_ rows: [EventOut]) -> String {
+        readMessage ?? "\(rows.count) event\(rows.count == 1 ? "" : "s")"
     }
 
     private func nameOf(_ id: String) -> String {
@@ -397,11 +407,9 @@ struct MonthGrid: View {
                             dayEvents: byDay[d] ?? [],
                             today: today,
                             accentFor: { e in memberAccentColor(nameOf(e.member_id)) },
-                            // The cell hands back its own ordering (real events, then the
-                            // collapsed routine nudges) so the day list reads the same way.
-                            onMore: { ordered in activeDate = d.description; dayList = DayListSelection(date: d, events: ordered) }
+                            onMore: { activeDate = d.description; dayList = DayListSelection(date: d) }
                         )
-                        .accessibilityLabel("\(fmtDate(d.description)) — \((byDay[d] ?? []).count) event\((byDay[d] ?? []).count == 1 ? "" : "s")" +
+                        .accessibilityLabel("\(fmtDate(d.description)) — \(dayCount(byDay[d] ?? []))" +
                             (byDay[d] ?? []).map { " · \(nameOf($0.member_id)): \(regimenDisplay($0).title)" }.joined())
                         .accessibilityIdentifier("date-\(d.description)")
                         .focusable(activeDate == d.description)
@@ -431,12 +439,14 @@ struct MonthGrid: View {
         }
         // All dates inspect without acting on an event; actions are in this agenda only.
         .sheet(item: $dayList, onDismiss: { focusedDate = activeDate; accessibleDate = activeDate }) { dl in
+            // Read from the current events: a day opened while its month loads fills in.
+            let dayEvents = dayListOrder(byDay[dl.date] ?? [])
             VStack(alignment: .leading, spacing: 8) {
                 Text(fmtDayHeading(dl.date.description, includeYear: true)).font(.headline)
-                MutedText("\(dl.events.count) event\(dl.events.count == 1 ? "" : "s")")
+                MutedText(dayCount(dayEvents))
                 ScrollView {
                     LazyVStack(alignment: .leading, spacing: 4) {
-                        ForEach(dl.events, id: \.id) { e in
+                        ForEach(dayEvents, id: \.id) { e in
                             Button {
                                 dayList = nil
                                 onEventClick(e)
@@ -495,6 +505,12 @@ struct DateGridDayNumber: View {
     }
 }
 
+/// A day's list in its cell's order: real events, then the collapsed routine nudges.
+private func dayListOrder(_ events: [EventOut]) -> [EventOut] {
+    events.filter { !REMINDER_EVENT_TYPES.contains($0.event_type) }
+        + events.filter { REMINDER_EVENT_TYPES.contains($0.event_type) }
+}
+
 private struct DayCell: View {
     @Environment(\.regimenDisplay) private var regimenDisplay
     let date: LocalDate
@@ -503,7 +519,7 @@ private struct DayCell: View {
     let dayEvents: [EventOut]
     let today: LocalDate
     let accentFor: (EventOut) -> Color
-    let onMore: ([EventOut]) -> Void
+    let onMore: () -> Void
     @ScaledMetric(relativeTo: .caption2) private var summaryMinimumWidth = 32.0
 
     var body: some View {
@@ -512,10 +528,9 @@ private struct DayCell: View {
         // lines so the cell never grows.
         let routine = dayEvents.filter { REMINDER_EVENT_TYPES.contains($0.event_type) }
         let real = dayEvents.filter { !REMINDER_EVENT_TYPES.contains($0.event_type) }
-        let ordered = real + routine
         let shown = Array(real.prefix(routine.isEmpty ? CELL_ROWS : CELL_ROWS - 1))
         let extra = real.count - shown.count
-        Button { onMore(ordered) } label: {
+        Button { onMore() } label: {
         VStack(alignment: .leading, spacing: 0) {
             DateGridDayNumber(dayOfMonth: date.dayOfMonth, isToday: isToday,
                 color: isToday ? calendarTodayNumberColor : (inMonth ? Color.primary : Color.brandMutedFg))
