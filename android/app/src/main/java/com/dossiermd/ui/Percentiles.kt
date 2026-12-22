@@ -129,6 +129,21 @@ fun memberAgeYears(
     return birthYear?.let { ref.year - it }?.takeIf { it >= 0 }
 }
 
+/** Whether the birth date or the birth year makes someone under 18 today, or at their death (today
+ *  when that date isn't recorded). Either one is enough, because an edit can leave the other stale.
+ *  TWIN: server `is_known_minor` (`app/services/measurement_summary.py`), iOS `isKnownMinor`. */
+fun isKnownMinor(
+    birthDate: String?,
+    birthYear: Int?,
+    isDeceased: Boolean = false,
+    deceasedOn: String? = null,
+    today: java.time.LocalDate = todayDate(),
+): Boolean {
+    val on = ageReferenceDay(isDeceased, deceasedOn, today) ?: today
+    return listOfNotNull(memberAgeYears(birthDate, null, today = on), memberAgeYears(null, birthYear, today = on))
+        .any { it < ADULT_BMI_MIN_AGE }
+}
+
 /** Ordinal suffix for a percentile ("70th", "1st", "22nd"). */
 fun ordinal(n: Int): String {
     val v = n % 100

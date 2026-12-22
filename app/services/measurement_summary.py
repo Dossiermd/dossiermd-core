@@ -31,6 +31,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.audit.log import record_audit
 from app.config import get_settings
 from app.models.audit import AuditAction
+from app.models.family import FamilyMember
 from app.models.measurement import MetricType
 from app.models.metric_range import MetricRange
 from app.models.record import MedicalRecord, RecordType
@@ -57,6 +58,8 @@ from app.security.boundary import open_family_cipher
 from app.security.envelope import FamilyCipher
 from app.security.principal import Principal
 from app.security.tno_metadata import hydrate_custom_metric_with_cipher
+from app.services.account_acceptance import is_underage
+from app.services.dose_schedule import local_today
 from app.services.measurement import (
     MeasurementReadTooLarge,
     SeriesResult,
@@ -451,11 +454,13 @@ def reduce_measurement_summary(
     hist_bins: int = 12,
     agp_slots: int = 0,
     legacy_bands: BandRequest | None = None,
+    minor: bool = False,
 ) -> SeriesSummaryOut:
     """Reduce every canonical/custom-checked observation in one resolved half-open window.
 
     No database, cipher, sampling or source-unit inference occurs here. The caller projects
     The read_series items with measurement_computation before calling this reducer.
+    ``minor`` withholds the adult blood-pressure stages and the below-130/80 share.
     """
     if not complete:
         raise MeasurementSummaryIncomplete()
@@ -645,12 +650,15 @@ def reduce_measurement_summary(
         )
         percentages = _range_percentages(counts, minimum=minimum)
         method = "per_reading" if counts else "unavailable"
-        numerator = sum(cast(float, r.value) < 130 and cast(float, r.value2) < 80 for r in pairs)
-        bp_below = BpBelowStage1Out(
-            numerator=numerator,
-            denominator=len(pairs),
-            percentage=100 * numerator / len(pairs) if len(pairs) >= minimum else None,
-        )
+        if not minor:
+            numerator = sum(
+                cast(float, r.value) < 130 and cast(float, r.value2) < 80 for r in pairs
+            )
+            bp_below = BpBelowStage1Out(
+                numerator=numerator,
+                denominator=len(pairs),
+                percentage=100 * numerator / len(pairs) if len(pairs) >= minimum else None,
+            )
     consensus = {}
     if glucose and len(values) >= minimum:
         for unit, definitions in policy.consensus_bands.items():
@@ -751,7 +759,9 @@ def reduce_measurement_summary(
 
     # Cumulative targets describe a logged day's total, never the newest increment.
     if latest and not policy.cumulative:
-        code = measurement_range_code(key.metric_type, latest.value, latest.value2, range_)
+        code = measurement_range_code(
+            key.metric_type, latest.value, latest.value2, range_, minor=minor
+        )
         if code:
             verdict(code, "latest_reading", latest.value, latest.value2, latest)
     if analytics_count >= minimum:
@@ -759,7 +769,7 @@ def reduce_measurement_summary(
         value2_mean = paired.mean if paired else None
         # ↔ web/Android/iOS bpMeanSufficient: both components need five readings.
         code = (
-            measurement_range_code(key.metric_type, mean, value2_mean, range_)
+            measurement_range_code(key.metric_type, mean, value2_mean, range_, minor=minor)
             if key.metric_type != MetricType.blood_pressure or (paired and paired.n >= minimum)
             else None
         )
@@ -878,6 +888,18 @@ def policy_for_egress(policy: ResolvedMeasurementPolicy) -> ResolvedMeasurementP
             "suggested_range": None,
             "prompts": [],
         }
+    )
+
+
+def is_known_minor(member: FamilyMember, tz: str | None, as_of: datetime.datetime) -> bool:
+    """Whether a stored birth date or year makes them under 18 on that day in ``tz``.
+
+    A deceased person is judged at their death. TWIN: ``isKnownMinor`` in
+    viewer/src/data/measurementSummary.ts and in Percentiles.kt / Percentiles.swift.
+    """
+    return is_underage(
+        member,
+        (member.deceased_on if member.is_deceased else None) or local_today(tz, as_of),
     )
 
 
@@ -1010,6 +1032,23 @@ async def summarise_with_cipher(
             as_of=generated_at.astimezone(ZoneInfo(window.tz)),
             charge=charge,
         )
+    # Only blood pressure is staged on adult cut-points here.
+    bp_people = {k.member_id for k in grouped if k.metric_type == MetricType.blood_pressure}
+    minors = (
+        {
+            person.id
+            for person in (
+                await session.execute(
+                    select(FamilyMember).where(
+                        FamilyMember.family_id == family_id, FamilyMember.id.in_(bp_people)
+                    )
+                )
+            ).scalars()
+            if is_known_minor(person, window.tz, generated_at)
+        }
+        if bp_people
+        else set()
+    )
     range_rows = (
         list(
             (
@@ -1047,6 +1086,7 @@ async def summarise_with_cipher(
                 hist_bins=hist_bins,
                 agp_slots=agp_slots,
                 legacy_bands=legacy_bands,
+                minor=key.member_id in minors,
             )
             for key, readings in grouped.items()
         ]

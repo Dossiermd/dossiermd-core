@@ -5383,6 +5383,22 @@ WORKOUT_SECONDS_VECTORS_V1_END */
         assertEquals(0, week[1].count) // Tuesday's reading had no diastolic
     }
 
+    // The same people as tests/test_report_builder.py and viewer report.test.ts.
+    @Test
+    fun a_known_minor_is_under_18_by_either_birth_field() {
+        val today = LocalDate.of(2026, 7, 1)
+        fun minor(date: String?, year: Int?, died: Boolean = false, on: String? = null) =
+            com.dossiermd.ui.isKnownMinor(date, year, died, on, today)
+        assertFalse(minor("2008-07-01", 2008))
+        assertTrue(minor("2008-07-02", 2008))
+        assertTrue(minor(null, 2009))
+        assertFalse(minor(null, 2008))
+        assertTrue(minor("1988-07-02", 2016))
+        assertFalse(minor(null, null))
+        assertTrue(minor("1980-01-01", 1980, true, "1990-01-01"))
+        assertTrue(minor("2016-01-01", 2016, true, null))
+    }
+
     @Test
     fun bp_insight_tiles_round_the_average_and_label_the_stage_1_share() {
         val five = bpSeries(119.0 to 79.0, 120.0 to 79.0, 119.0 to 79.0, 120.0 to 79.0, 119.5 to 79.0)
@@ -5394,6 +5410,11 @@ WORKOUT_SECONDS_VECTORS_V1_END */
         )
         // Fewer than five of each component: no mean category (bpMeanSufficient).
         val two = bpSeries(119.0 to 79.0, 120.0 to 79.0)
+        // The stages are adults' cut-points: a known child gets the average alone.
+        assertEquals(
+            listOf("Average BP" to "120/79"),
+            metricInsightTiles("blood_pressure", five, analyzeSeries(five, false)!!, "mmHg", 90.0, 120.0, false, 6, true),
+        )
         assertEquals(
             listOf("Average BP" to "120/79", "Below 130/80" to "100%"),
             metricInsightTiles("blood_pressure", two, analyzeSeries(two, false)!!, "mmHg", 90.0, 120.0, false),

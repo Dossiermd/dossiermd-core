@@ -755,7 +755,9 @@ struct MeasurementsScreen: View {
                             // the chart's "n = 4032 (showing 1000)", never the payload's 1000.
                             //Nil off a raw chart. Declared after high2.
                             readingCount: readingCount,
-                            onOpenGrowth: growthOpener
+                            onOpenGrowth: growthOpener,
+                            minor: isKnownMinor(activeMemberDto?.birth_date, activeMemberDto?.birth_year,
+                                                activeMemberDto?.is_deceased ?? false, activeMemberDto?.deceased_on)
                         )
                         MedicalDisclaimer(
                             "Categories and reference ranges (e.g. blood-pressure or BMI " +
