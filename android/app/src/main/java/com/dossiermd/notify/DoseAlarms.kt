@@ -45,13 +45,13 @@ import kotlinx.coroutines.withTimeoutOrNull
 
 /** One timed dose. Saved in the app's private preferences, so it carries an opaque item id and no
  *  name, dose or person. [day] is the dose's date in the schedule's own zone [tz], and [dosesLeft]
- *  how many doses that day still needed when the server was last read. */
+ *  how many doses that day still needed when the server was last read; 0 marks a dose's second look,
+ *  which reads the feed again but never posts the offline notice. */
 data class DoseSlot(val atMs: Long, val supplementId: String, val day: String, val tz: String, val dosesLeft: Int)
 
-/** The server adds a day's reminders to the feed on a five-minute tick once that day has begun, so an
- *  alarm for a dose just after midnight waits until they are there. */
-private const val REMINDERS_READY = "00:06"
-private const val SERVER_TICK_MS = 6 * 60 * 1000L
+/** The server lists a dose on a five-minute tick, once its schedule is saved and its day has begun. A
+ *  dose minutes after either isn't in the feed at its own time, so each is looked for once more. */
+private const val SECOND_LOOK_MS = 6 * 60 * 1000L
 
 /** Every timed dose in the 24 hours after [now], earliest first, by the server's own rules: an
  *  active item with reminders on and a zoned schedule, for a living person, inside its course, on a
@@ -71,12 +71,10 @@ fun upcomingDoseSlots(supplements: List<SupplementOut>, livingMemberIds: Set<Str
                 !isDoseDay(schedule, day)) return@day emptyList()
             val left = schedule.slots.size - if (date == today) item.doses_today else 0
             if (left <= 0) return@day emptyList()
-            val opens = doseDueAt(day, REMINDERS_READY, zone).toEpochMilli()
-            item.reminder_times.mapNotNull { time ->
-                val at = maxOf(doseDueAt(day, time, zone).toEpochMilli(), opens)
-                DoseSlot(at, item.id, day, zone, left)
-                    .takeIf { at > now.toEpochMilli() && at <= now.toEpochMilli() + WAKE_MAX_AHEAD_MS }
-            }
+            item.reminder_times.flatMap { time ->
+                val at = doseDueAt(day, time, zone).toEpochMilli()
+                listOf(DoseSlot(at, item.id, day, zone, left), DoseSlot(at + SECOND_LOOK_MS, item.id, day, zone, 0))
+            }.filter { it.atMs > now.toEpochMilli() && it.atMs <= now.toEpochMilli() + WAKE_MAX_AHEAD_MS }
         }
     }.sortedBy { it.atMs }
 
@@ -194,10 +192,6 @@ internal suspend fun runDoseAlarm(
             // A session read the app itself overtook; only this run's own cancellation ends it.
             currentCoroutineContext().ensureActive()
             null
-        }
-        if (feed is FeedRun.Published && due.any { it.supplementId !in feed.reminded }) {
-            // Logged already, or a schedule so new that the server hasn't listed it yet: look once more.
-            publication.withLease(feed.lease) { Reminders.pollAfter(context, SERVER_TICK_MS) }
         }
         if (feed is FeedRun.Published || feed is FeedRun.Superseded) return
         // Unreachable: say only that something is due, unless its day is over (the phone was off; the

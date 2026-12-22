@@ -482,8 +482,7 @@ class ReminderWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(c
 
 /** What reading and posting the feed came to. [Superseded]: the owner that started it has gone. */
 internal sealed interface FeedRun {
-    /** [reminded]: the items the feed holds a dose reminder for. */
-    data class Published(val session: Session, val lease: ReminderLease, val reminded: Set<String>) : FeedRun
+    data class Published(val session: Session, val lease: ReminderLease) : FeedRun
     data object Superseded : FeedRun
     data class Failed(val cause: Throwable) : FeedRun
 }
@@ -560,7 +559,7 @@ internal suspend fun publishFeed(
         }) return FeedRun.Superseded
     refreshDoseAlarms(context, repo, lease, java.time.Instant.ofEpochMilli(readAt))
     currentCoroutineContext().ensureActive()
-    if (publication.isCurrent(lease)) FeedRun.Published(session, lease, notes.mapNotNull { it.supplement_id }.toSet()) else FeedRun.Superseded
+    if (publication.isCurrent(lease)) FeedRun.Published(session, lease) else FeedRun.Superseded
 }
 
 /** The dose reminders among [notes] whose day is already covered once the doses waiting in the offline

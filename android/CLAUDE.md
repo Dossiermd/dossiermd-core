@@ -352,6 +352,8 @@ Calendar/Day, Reminders, Latest readings/Vitals, Readiness, **Water**, **Meds**,
   `pollNow`, so the saved counts follow it.
 - **Two alarms per moment.** `setWindow` is held back in Doze and `setAndAllowWhileIdle` can be an hour
   late outside it, so both are armed. No exact-alarm permission.
+- **Two looks per dose.** The server lists a dose on a five-minute tick, so a dose just added or just
+  after midnight may be missing at its own time; a second slot six minutes later reads the feed again.
 - **Ownership.** Saving slots and arming is one `ReminderPublication.commit`; `Reminders.cancelPolls`
   cancels the alarms and the retirement drain clears the slots, so sign-out, a family switch and an
   app lock leave nothing armed.

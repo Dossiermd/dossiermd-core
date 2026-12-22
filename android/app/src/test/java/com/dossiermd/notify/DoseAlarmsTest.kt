@@ -32,7 +32,7 @@ class DoseSlotsTest {
     private val now = Instant.parse("2026-10-19T11:00:00Z")
     private val living = setOf("mem-1")
     private fun times(item: SupplementOut, at: Instant = now) =
-        upcomingDoseSlots(listOf(item), living, at).map { Instant.ofEpochMilli(it.atMs).toString() }
+        upcomingDoseSlots(listOf(item), living, at).filter { it.dosesLeft > 0 }.map { Instant.ofEpochMilli(it.atMs).toString() }
 
     @Test fun `the next day of doses is listed earliest first`() {
         assertEquals(listOf("2026-10-19T20:00:00Z", "2026-10-20T08:00:00Z"), times(dose("08:00", "20:00")))
@@ -45,9 +45,15 @@ class DoseSlotsTest {
             times(dose("08:00", "18:00", tz = "Europe/Berlin"), at))
     }
 
-    @Test fun `a dose just after midnight waits for the server's own tick`() {
-        assertEquals(listOf("2026-10-20T00:06:00Z"), times(dose("00:01")))
-        assertEquals(listOf("2026-10-20T00:07:00Z"), times(dose("00:07")))
+    @Test fun `a dose just after midnight tomorrow is known today`() {
+        assertEquals(listOf("2026-10-20T00:05:00Z"), times(dose("00:05")))
+    }
+
+    @Test fun `each dose gets a second look, also when it has just passed`() {
+        fun looks(at: String) = upcomingDoseSlots(listOf(dose("20:00")), living, Instant.parse(at))
+            .map { Instant.ofEpochMilli(it.atMs).toString() to it.dosesLeft }.take(2)
+        assertEquals(listOf("2026-10-19T20:00:00Z" to 1, "2026-10-19T20:06:00Z" to 0), looks("2026-10-19T19:59:00Z"))
+        assertEquals("2026-10-19T20:06:00Z" to 0, looks("2026-10-19T20:02:00Z").first())
     }
 
     @Test fun `nothing is armed where the server would not remind`() {
@@ -170,6 +176,7 @@ class DoseAlarmsTest {
             f.tokens.clearShownNotificationIds()
             f.fireAt(evening)
             assertEquals(setOf("n-$FAMILY_ID".hashCode()), f.shadeIds())
+            f.fireAt(evening.plusSeconds(360)) // its second look
             assertEquals(List(2) { Instant.parse("2026-10-20T08:00:00Z") }, f.armed())
         }
     }
@@ -189,8 +196,32 @@ class DoseAlarmsTest {
             f.runLive()
             f.fireAt(evening)
             assertEquals(emptySet<Int>(), f.shadeIds())
-            // The feed also says nothing when the server hasn't listed a new schedule's dose yet.
-            assertEquals("one more look after the server's next tick", listOf(360_000L), f.armedWakeDelays())
+        }
+    }
+
+    @Test fun aDoseTheServerListsAFewMinutesLateIsFoundByTheSecondLook() = runTest {
+        ReminderPollFixture().use { f ->
+            f.regimen = listOf(dose("20:00")); f.feedEmpty = true
+            f.runLive()
+            f.fireAt(evening)
+            assertEquals(emptySet<Int>(), f.shadeIds())
+            val again = evening.plusSeconds(360)
+            assertEquals(listOf(again, again), f.armed())
+            f.feedEmpty = false
+            f.fireAt(again)
+            assertEquals(setOf("n-$FAMILY_ID".hashCode()), f.shadeIds())
+        }
+    }
+
+    @Test fun offlineTheSecondLookAddsNoNoticeOfItsOwn() = runTest {
+        ReminderPollFixture().use { f ->
+            f.regimen = listOf(dose("20:00")); f.feedEmpty = true
+            f.runLive()
+            f.offline = true
+            f.fireAt(evening)
+            f.context.getSystemService(NotificationManager::class.java).cancelAll() // dismissed
+            f.fireAt(evening.plusSeconds(360))
+            assertEquals(emptySet<Int>(), f.shadeIds())
         }
     }
 

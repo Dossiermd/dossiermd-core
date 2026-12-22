@@ -23,6 +23,8 @@ import com.dossiermd.notify.CHANNEL_STATUS
 import com.dossiermd.notify.ensureNotificationChannel
 import com.dossiermd.notify.pollForSession
 import java.io.IOException
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.withContext
 
 /**
  * Why a replay is being scheduled — which decides the unique-work policy.
@@ -101,16 +103,22 @@ class ReplayWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx
         val queue = repo.offlineQueue()
         val queueOwner = repo.offlineScope()
         val doses = queuedDoses(queue)
-        val outcome = drainOfflineQueue(repo) { count ->
-            if (noticeLease != null) publication.withLease(noticeLease) {
-                if (queue != null && repo.offlineQueue() === queue && repo.offlineScope() == queueOwner &&
-                    queueOwner == (noticeLease.scope.userId to noticeLease.scope.familyId)) {
-                    notifySyncFailed(applicationContext, count)
+        val outcome = try {
+            drainOfflineQueue(repo) { count ->
+                if (noticeLease != null) publication.withLease(noticeLease) {
+                    if (queue != null && repo.offlineQueue() === queue && repo.offlineScope() == queueOwner &&
+                        queueOwner == (noticeLease.scope.userId to noticeLease.scope.familyId)) {
+                        notifySyncFailed(applicationContext, count)
+                    }
                 }
             }
+        } finally {
+            // The dose alarms were saved before these doses reached the server. Also when this run is
+            // replaced: its successor finds them sent.
+            withContext(NonCancellable) {
+                if (queuedDoses(queue) < doses) pollForSession(applicationContext, repo)
+            }
         }
-        // The dose alarms were saved before these doses reached the server.
-        if (queuedDoses(queue) < doses) pollForSession(applicationContext, repo)
         return when (outcome) {
             ReplayOutcome.DONE -> Result.success()
             ReplayOutcome.RETRY_LATER -> Result.retry()
