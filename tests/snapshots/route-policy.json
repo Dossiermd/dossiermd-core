@@ -127797,7 +127797,7 @@
           "app.services.archive_import.check_duplicate_import",
           "app.services.archive_import.compute_archive_fingerprint",
           "app.services.export_jobs.create_export_job",
-          "app.services.export_jobs.max_artifact_bytes",
+          "app.services.export_jobs.max_import_bytes",
           "app.tasks.commit_and_run_followups"
         ],
         "endpoint": "app.api.data.request_import",
