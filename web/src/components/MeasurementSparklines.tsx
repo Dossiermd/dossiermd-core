@@ -85,24 +85,21 @@ export function MeasurementSparklines({
   });
   const source = buckets.isError ? "raw"
     : buckets.data ? tileReadSource({ coverage: buckets.data.coverage, days: buckets.data.days ?? [] }) : null;
-  const latestKey = tileLatestKey(familyId, memberId);
   const latestReadings = useQuery({
-    queryKey: latestKey,
-    // null: the server is too busy to answer, so a larger raw read must not follow. It stays null
-    // until an answer lands, whatever way the next tries fail.
-    queryFn: () => api.listLatestMeasurements(familyId, { member_id: memberId, active_days: TILE_WINDOW_DAYS })
-      .catch((error: unknown) => {
-        const held = queryClient.getQueryData(latestKey);
-        if (held === null || (held === undefined && isBusy(error))) return null;
-        throw error;
-      }),
+    queryKey: tileLatestKey(familyId, memberId),
+    queryFn: () => api.listLatestMeasurements(familyId, { member_id: memberId, active_days: TILE_WINDOW_DAYS }),
     enabled: on && source === "buckets",
-    refetchInterval: ({ state }) => state.data === null ? LATEST_RETRY_MS : false,
+    refetchInterval: ({ state }) => !state.data && isBusy(state.error) ? LATEST_RETRY_MS : false,
   });
+  // A busy server gets no raw read behind its refusal, unless raw rows are held already: those
+  // head the tiles, so they are kept up to date.
+  const rawKey = ["measurements", familyId, memberId];
+  const rawFallback = latestReadings.isError && !latestReadings.data
+    && (!isBusy(latestReadings.error) || !!queryClient.getQueryData<Measurement[]>(rawKey)?.length);
   const measurements = useQuery({
-    queryKey: ["measurements", familyId, memberId],
+    queryKey: rawKey,
     queryFn: () => api.listMeasurements(familyId, { member_id: memberId, max_points: 1000 }),
-    enabled: on && (source === "raw" || (latestReadings.isError && !latestReadings.data)),
+    enabled: on && (source === "raw" || rawFallback),
   });
   // Favourited metrics (starred) are pinned into the snapshot regardless of recency.
   const ranges = useQuery({
@@ -125,11 +122,10 @@ export function MeasurementSparklines({
   }, []);
   const cutoff = days > 0 ? Date.now() - days * 86_400_000 : 0;
 
-  // While the server is too busy, the tiles show the raw rows only where the page itself reads
-  // them, so both agree. Elsewhere the lines stay and each figure says it is unavailable.
-  const pageReadsRaw = !!measurements.data?.length
-    && !!queryClient.getQueryCache().find({ queryKey: ["measurements", familyId, memberId], exact: true })?.isActive();
-  const headlineRefused = source === "buckets" && latestReadings.data === null && !pageReadsRaw;
+  // With neither the newest readings nor raw rows, the lines stay and each figure says it is
+  // unavailable. Counted, because the next try clears the read's error.
+  const headlineRefused = source === "buckets" && !latestReadings.data && !measurements.data?.length
+    && latestReadings.errorUpdateCount > 0;
   const fromBuckets = source === "buckets" && (!!latestReadings.data || headlineRefused);
   const all = fromBuckets ? [] : measurements.data ?? [];
   const groups = new Map<string, Measurement[]>();
