@@ -646,6 +646,8 @@ import SwiftUI
         Spec(ids: ["ios:ios/DossierMD/Screens/ExerciseScreen.swift:dispatchRoute:importWorkoutRoute:1"],
             group: "exercise_uploads", endpoint: "/workout-sessions/import",
             response: #"{"id":"saved-1","member_id":"m","performed_on":"2026-10-20","activity_type":"walking","title":"Fixture walk","source":"file_import","duration_min":1,"exercises":[]}"#,
+            // The case before it (copying a shared routine) can still be re-reading its list.
+            reads: ["/connections/connection-1/shared-routines": "[]"],
             prepare: [.tap("Import route")], submit: "System file selection",
             submitActions: [.file("fixture.gpx", Data(#"<?xml version="1.0"?><gpx version="1.1" creator="Fixture"><trk><name>Fixture walk</name><trkseg><trkpt lat="51.5" lon="-0.1"><time>2026-10-20T12:00:00Z</time></trkpt><trkpt lat="51.5001" lon="-0.1001"><time>2026-10-20T12:01:00Z</time></trkpt></trkseg></trk></gpx>"#.utf8))],
             successLabel: "Import route",

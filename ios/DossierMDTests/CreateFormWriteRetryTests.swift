@@ -1044,11 +1044,11 @@ final class CreateFormWriteRetryTests: XCTestCase {
         XCTAssertEqual(sent.count, 2, site.id)
         XCTAssertFalse(try XCTUnwrap(sent.first).key.isEmpty, site.id)
         XCTAssertEqual(sent.first, sent.last, site.id); XCTAssertEqual(site.savedCount(), 1, site.id)
-        // What the screens send at a session boundary (a discarded upload, a reload) is answered
-        // by this case's fixture, before the stub is reset, rather than reaching the next case
+        guard !closingDeletes.isEmpty else { return }
+        // A clean-up the editor sends at a session boundary (a discarded upload) is answered by
+        // this case's fixture, before the stub is reset, rather than reaching the next case
         // unanswered. Clearing the tokens here is what this case's teardown does anyway.
         tokens.clear()
-        try await Task.sleep(nanoseconds: 300_000_000)
         for path in closingDeletes {
             try await stage("clean-up \(path)") { try await waitFor { !RepoStubURLProtocol.requests(pathSuffix: path, method: "DELETE").isEmpty } }
         }
