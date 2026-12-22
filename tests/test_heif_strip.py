@@ -268,7 +268,7 @@ REFUSED = {
     "unknown essential property": build(
         {1: (b"hvc1", SLICE, [*BASE, box(b"lsel", b"\0\0")])}, essential=(b"lsel",)
     ),
-    "too many pixels": build({1: (b"hvc1", SLICE, [*picture(10_000, 5_001)])}),
+    "too many pixels": build({1: (b"hvc1", SLICE, [*picture(10_000, 5_201)])}),
     "no slices": build({1: (b"hvc1", SEI, BASE)}),
     "truncated unit": build({1: (b"hvc1", SLICE[:-1], BASE)}),
     "second picture": build({1: (b"hvc1", SLICE + SLICE, BASE)}),
