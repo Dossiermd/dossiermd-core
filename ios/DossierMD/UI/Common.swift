@@ -1047,21 +1047,28 @@ private struct ToastModifier: ViewModifier {
 
 /// Loading/error/empty/content switch for a fetched list — the Android `ListState` twin over
 /// `LoadState` (nil-loading `Result` on Android). A caller can supply a richer empty (e.g. a
-/// blurred first-run preview); else the standard centered EmptyState.
+/// blurred first-run preview); else the standard centered EmptyState. `onRetry` is required, so
+/// no list can fail without a way to read it again; it must re-run the read behind `state`.
 struct ListState<T, Content: View, Empty: View>: View {
     let state: LoadState<T>
     let empty: String
+    let failed: String
+    let onRetry: () -> Void
     let emptyContent: Empty?
     @ViewBuilder let content: (T) -> Content
 
     init(
         state: LoadState<T>,
         empty: String,
+        failed: String = LIST_READ_ERROR,
+        onRetry: @escaping () -> Void,
         @ViewBuilder emptyContent: () -> Empty,
         @ViewBuilder content: @escaping (T) -> Content
     ) {
         self.state = state
         self.empty = empty
+        self.failed = failed
+        self.onRetry = onRetry
         self.emptyContent = emptyContent()
         self.content = content
     }
@@ -1072,7 +1079,7 @@ struct ListState<T, Content: View, Empty: View>: View {
             ProgressView()
                 .controlSize(.small)
         case .failed:
-            PollReadError(message: "This information couldn't be loaded. Try again.", checking: false, onRetry: nil)
+            PollReadError(message: failed, checking: false, retryLabel: "Try again", onRetry: onRetry)
         case .loaded(let value):
             if let collection = value as? any Collection, collection.isEmpty {
                 if let emptyContent {
@@ -1088,9 +1095,12 @@ struct ListState<T, Content: View, Empty: View>: View {
 }
 
 extension ListState where Empty == EmptyView {
-    init(state: LoadState<T>, empty: String, @ViewBuilder content: @escaping (T) -> Content) {
+    init(state: LoadState<T>, empty: String, failed: String = LIST_READ_ERROR, onRetry: @escaping () -> Void,
+         @ViewBuilder content: @escaping (T) -> Content) {
         self.state = state
         self.empty = empty
+        self.failed = failed
+        self.onRetry = onRetry
         self.emptyContent = nil
         self.content = content
     }

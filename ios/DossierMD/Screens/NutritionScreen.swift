@@ -18,6 +18,7 @@ struct NutritionScreen: View {
 
     @ObservedObject private var activePerson = ActivePerson.shared
     @State private var members: LoadState<[MemberDto]> = .loading
+    @State private var membersRetry = 0
 
     init(vm: MainViewModel, session: Session, preselectMemberId: String? = nil) {
         self.vm = vm
@@ -37,13 +38,13 @@ struct NutritionScreen: View {
                 NutritionBody(vm: vm, session: session, fid: fid, memberId: memberId)
             } else {
                 ScreenColumn("Nutrition") {
-                    ListState(state: members, empty: "Add a person first.") { (_: [MemberDto]) in
+                    ListState(state: members, empty: "Add a person first.", onRetry: { membersRetry += 1 }) { (_: [MemberDto]) in
                         CenteredLoader()
                     }
                 }
             }
         }
-        .loadTask(id: fid, into: $members) { [api = vm.repo.api] in
+        .loadTask(id: "\(fid)|\(membersRetry)", into: $members) { [api = vm.repo.api] in
             try await api.members(fid)
         }
     }

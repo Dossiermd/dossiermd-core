@@ -637,6 +637,49 @@ enum VaultCustody {
         }
     }
 
+    /// After an email change the server marks the owner's 72-hour recovery copies out of date
+    /// (`recovery_escrow_stale`): the recovery service checks a hold against the address a copy
+    /// was sealed with. Seal each one again under the current address from the keys this device
+    /// holds, and `send` it (`POST /auth/strict-tno` with only `recovery_hsm_wrapped`). A family
+    /// this device has not unlocked, or a recovery key that is not pinned, is skipped: the
+    /// Security screen says the copy needs updating. Never throws; returns how many copies were
+    /// sealed again.
+    /// TWIN: web `lib/vaultCustody.ts` `resealStaleRecoveryCopies`, Android `VaultCustody.resealStaleRecoveryCopies`.
+    @discardableResult
+    static func resealStaleRecoveryCopies(
+        _ vaultKeys: VaultKeysOut,
+        baseURL: URL,
+        email: () async throws -> String,
+        pubRecovery: () async throws -> String?,
+        send: (StrictTnoIn) async throws -> Void
+    ) async -> Int {
+        let stale = (vaultKeys.family_keys ?? []).filter { $0.recovery_escrow_stale == true }
+        if stale.isEmpty { return 0 }
+        var resealed = 0
+        do {
+            guard let pubRecB64 = try await pubRecovery(), !pubRecB64.isEmpty else { return 0 }
+            let pubRec = try TnoCrypto.b64uDecode(pubRecB64)
+            try verifyRecoveryKeyAgainstPin(pubRec, baseURL: baseURL)
+            let address = try await email()
+            for fk in stale {
+                guard let tier1 = getUnlockedTier1ForEscrow(fk.family_id) else { continue }
+                let sealed = try TnoCrypto.sealTier1ToRecovery(
+                    pubRecovery: pubRec,
+                    familyId: fk.family_id,
+                    ownerUserId: vaultKeys.user_id,
+                    ownerEmail: address,
+                    dkStandard: tier1.dkStandard,
+                    privVaultSeed: tier1.privVaultSeed
+                )
+                try await send(StrictTnoIn(family_id: fk.family_id, recovery_hsm_wrapped: TnoCrypto.b64uEncode(sealed)))
+                resealed += 1
+            }
+        } catch {
+            // Left out of date: the next sign-in tries again, and the Security screen says so.
+        }
+        return resealed
+    }
+
     /// The family keys a device-sealed outward share needs (ADR-0061): DK_Standard
     /// (and DK_Private when held) to seal schedule / emergency keys, and the vault seed whose
     /// X-Wing keypair opens a released emergency share. Nil when this device holds no bundle.

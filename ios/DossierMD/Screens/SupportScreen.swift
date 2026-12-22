@@ -90,7 +90,7 @@ struct SupportScreen: View {
             case .loading:
                 ProgressView().controlSize(.small)
             case .failed:
-                MutedText("Couldn't load — pull again later.")
+                SectionReadError("your tickets") { refresh += 1 }
             case .loaded(let list):
                 if list.isEmpty {
                     EmptyState(
@@ -240,7 +240,7 @@ struct SupportTicketScreen: View {
             case .loading:
                 ProgressView().controlSize(.small)
             case .failed:
-                MutedText("Couldn't load — pull again later.")
+                SectionReadError("this ticket") { refresh += 1 }
             case .loaded(let d):
                 // Twin: Android SupportTicketScreen gives metadata its own full-width row.
                 VStack(alignment: .leading, spacing: 8) {
