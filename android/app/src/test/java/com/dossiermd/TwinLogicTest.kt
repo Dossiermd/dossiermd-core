@@ -283,6 +283,7 @@ import com.dossiermd.ui.usualReadingsFit
 import com.dossiermd.ui.bandCaptions
 import com.dossiermd.ui.chartBand2
 import com.dossiermd.ui.episodeDay
+import com.dossiermd.ui.episodeTriggerCorrelations
 import com.dossiermd.ui.estimatedShare
 import com.dossiermd.ui.estimatedShareLine
 import com.dossiermd.ui.expenseCategoryLabel
@@ -4159,6 +4160,25 @@ WORKOUT_SECONDS_VECTORS_V1_END */
             // …and it is the ACCOUNT timezone that decides, not the JVM default.
             DateFormatPrefs.timeZone = "Europe/Berlin"
             assertEquals("2026-02-02", episodeDay(late))
+        } finally {
+            DateFormatPrefs.timeZone = prev
+        }
+    }
+
+    @Test
+    fun trigger_correlations_count_an_evening_episode_on_the_account_day() {
+        val prev = DateFormatPrefs.timeZone
+        try {
+            DateFormatPrefs.timeZone = "America/New_York"
+            // 21:00 in New York on 4, 7, 10 and 13 June, each the evening after a short night.
+            val episodes = listOf("05", "08", "11", "14").map {
+                EpisodeOut(id = it, member_id = "m-1", started_at = "2026-06-${it}T01:00:00Z", kind = "migraine")
+            }
+            val sleep = (1..12).associate { "2026-06-%02d".format(it) to if (it % 3 == 0) 5.0 else 8.0 }
+            val out = episodeTriggerCorrelations(episodes, listOf("Sleep" to sleep))
+            assertEquals(1, out.size)
+            assertEquals(-1.0, out[0].r, 1e-9)
+            assertEquals(4, out[0].episodeDays)
         } finally {
             DateFormatPrefs.timeZone = prev
         }

@@ -25,4 +25,21 @@ final class EpisodeWindowTests: XCTestCase {
         XCTAssertEqual(autumn.ended, "2026-10-25T02:30:00Z")
         XCTAssertEqual(try window("2026-09-07", "", nil, "Europe/London").started, "2026-09-07T12:00:00+01:00")
     }
+
+    /// TWIN: web episodes.test.ts, Android TwinLogicTest.kt.
+    func testAnEveningEpisodeCountsOnTheAccountDayInTheTriggerPatterns() {
+        let previous = DateFormatPrefs.timeZone
+        defer { DateFormatPrefs.timeZone = previous }
+        DateFormatPrefs.timeZone = "America/New_York"
+        // 21:00 in New York on 4, 7, 10 and 13 June, each the evening after a short night.
+        let episodes = ["05", "08", "11", "14"].map {
+            EpisodeOut(id: $0, member_id: "m-1", started_at: "2026-06-\($0)T01:00:00Z", kind: "migraine")
+        }
+        var sleep: [String: Double] = [:]
+        for day in 1...12 { sleep[String(format: "2026-06-%02d", day)] = day % 3 == 0 ? 5 : 8 }
+        let out = episodeTriggerCorrelations(episodes, [("Sleep", sleep)])
+        XCTAssertEqual(out.count, 1)
+        XCTAssertEqual(out.first?.r ?? 0, -1, accuracy: 1e-9)
+        XCTAssertEqual(out.first?.episodeDays, 4)
+    }
 }

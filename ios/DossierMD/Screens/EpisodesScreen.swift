@@ -98,7 +98,7 @@ func episodeTriggerCorrelations(
     _ episodes: [EpisodeOut],
     _ factors: [(String, [String: Double])]
 ) -> [TriggerCorrelation] {
-    let episodeDays = Set(episodes.map { String($0.started_at.prefix(10)) })
+    let episodeDays = Set(episodes.map(episodeDay))
     func nextDay(_ day: String) -> String {
         LocalDate.parse(day)?.plusDays(1).description ?? day
     }
