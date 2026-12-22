@@ -594,6 +594,7 @@ final class RecoveryURLProtocol: URLProtocol {
     private static var scripts: [String: [Reply]] = [:]
     private static var seen: [String] = []
     private static var captured: [URLRequest] = []
+    private static var sessions: [URLSession] = []
     private static var inFlight = 0
     private static var peak = 0
     private var completion: DispatchWorkItem?
@@ -608,7 +609,21 @@ final class RecoveryURLProtocol: URLProtocol {
     static func session() -> URLSession {
         let configuration = URLSessionConfiguration.ephemeral
         configuration.protocolClasses = [RecoveryURLProtocol.self]
-        return URLSession(configuration: configuration)
+        let session = URLSession(configuration: configuration)
+        lock.lock(); defer { lock.unlock() }
+        sessions.append(session)
+        return session
+    }
+
+    /// Cancel what a finished test left loading, so its requests are not counted in the next test.
+    static func cancelAll() async {
+        for session in takeSessions() { for task in await session.allTasks { task.cancel() } }
+    }
+
+    private static func takeSessions() -> [URLSession] {
+        lock.lock(); defer { lock.unlock() }
+        defer { sessions = [] }
+        return sessions
     }
 
     static func reset() {

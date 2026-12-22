@@ -81,6 +81,7 @@ final class ApiServiceAuthTests: XCTestCase {
             // A failed read holds the owner back until the stored record is checked again.
             guard case .present = tokens.credentialState() else { return XCTFail("the readable session did not come back") }
             XCTAssertEqual(tokens.refreshToken(), "old-refresh")
+            XCTAssertEqual(tokens.hasPendingRefresh(), afterRefresh)
         }
     }
 

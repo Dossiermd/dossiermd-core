@@ -30,6 +30,9 @@ final class UnlockTests: XCTestCase {
         await MainActor.run {
             vm?.onAppBackgrounded()
             fixture?.tearDown()
+        }
+        await RecoveryURLProtocol.cancelAll()
+        await MainActor.run {
             OfflineState.shared.markOnline()
             RecoveryURLProtocol.reset()
             RefreshGateURLProtocol.accept(nil)
