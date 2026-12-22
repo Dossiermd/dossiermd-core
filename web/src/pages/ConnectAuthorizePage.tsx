@@ -9,7 +9,7 @@ import { LoadError, Spinner } from "@/components/ui/feedback";
 import {
   AI_ASSISTANTS_TITLE, AI_ASSISTANTS_UNAVAILABLE, CONSENT_ACCESS_LABEL, CONSENT_APPROVE, CONSENT_CHOOSE_FAMILY,
   CONSENT_DENY, CONSENT_EXPIRED, CONSENT_FAILED, CONSENT_FAMILY_LABEL, CONSENT_LOAD_ERROR, consentClientHostLine,
-  consentDestinationLine, consentTitle, consentWarning, isAllowedRedirect, type McpScope,
+  consentDestinationLine, consentExistingLine, consentTitle, consentWarning, isAllowedRedirect, type McpScope,
 } from "@/lib/aiAssistants";
 import { McpAccessChoice } from "@/components/McpAccessChoice";
 import { api, ApiError, LOCAL_PHI_CLEARED_EVENT, sessionEpoch } from "@/lib/api";
@@ -133,6 +133,11 @@ function ConsentContent({ handle }: { handle: string | null }) {
         {family && (
           <p role="note" className="rounded-md border border-border bg-muted p-3 text-sm">
             {consentWarning(data.client_name, family.name, data.redirect_host, chosenScope === "write")}
+          </p>
+        )}
+        {family && family.existing_connections > 0 && (
+          <p data-testid="consent-existing" className="text-sm">
+            {consentExistingLine(data.redirect_host, family.name, family.existing_connections)}
           </p>
         )}
         {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
