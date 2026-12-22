@@ -227,6 +227,13 @@ def test_report_flags_and_one_sided_ranges_are_read():
         ("Glucose 2H <7.8 7.4 mmol/L", 7.4, None, None, None, True),
         ("TSH 2.1 mU/L 0.4-4.0 mIU/L", 2.1, 0.4, 4, None, False),
         ("WBC 6.1 x10E3/uL 3.4-10.8 x10^3/uL", 6.1, 3.4, 10.8, None, False),
+        ("Platelets 250 x1000/uL 150-400", 250, 150, 400, None, False),
+        ("Potassium 7.4 mmol/L 3.5-5.1 HH CRITICAL", 7.4, 3.5, 5.1, "critical_high", False),
+        ("Potassium 7.4 mmol/L 3.5-5.1 H ABNORMAL", 7.4, 3.5, 5.1, "high", False),
+        ("Potassium 7.4 mmol/L 3.5-5.1 H L", 7.4, None, None, None, True),
+        ("Haematocrit 0.38 L/L 0.40-0.50 L", 0.38, 0.4, 0.5, "low", False),
+        ("Potassium 4.2 mmol/L 3.5-5.1 Verified", 4.2, 3.5, 5.1, None, False),
+        ("Potassium 4.2 mmol/L Biological Ref Interval 3.5-5.1", 4.2, 3.5, 5.1, None, False),
         # A marker before the value.
         ("Potassium ↑ 5.0 mmol/L", 5.0, None, None, None, True),
         ("Potassium ↓↓ 5.0 mmol/L 3.5-5.1", 5.0, None, None, None, True),
@@ -377,10 +384,14 @@ def test_a_range_on_a_line_with_another_date_is_not_silently_lost():
         ("WBC 6100 cells/uL 4000-11000", "cells/uL"),
         ("WBC 6.1 K/uL 4-11", "10^9/L"),
         ("WBC 6.1 Thousand/uL", "10^9/L"),
+        ("WBC 6.1 x1000/uL", "10^9/L"),
+        ("WBC 6.1 x10^3", "10^9/L"),
+        ("WBC 6100 cells/mm3 4000-11000", "cells/mm3"),
+        ("Creatinine 1.2 mg/100mL 0.7-1.3", "mg/100mL"),
+        ("Haematocrit 0.38 L/L", "L/L"),
         ("WBC 6.1 x10E3/uL", "10^9/L"),
         ("WBC 6100 10*6/L 4000-11000", "10^6/L"),
         ("ALT 30 Units/L", "U/L"),
-        (f"Ferritin 50 {'x' * 60}/L", "ug/L"),
         ("Potassium 4.2 mEq/L 3.5-5.1", "mmol/L"),
         ("TSH 2.1 uIU/mL 0.4-4.0", "mIU/L"),
     ],
@@ -388,3 +399,10 @@ def test_a_range_on_a_line_with_another_date_is_not_silently_lost():
 def test_a_unit_that_is_not_the_catalogues_is_kept(line, unit):
     (c,) = extract_lab_results(line)
     assert (c.unit, c.range_unread) == (unit, False)
+
+
+def test_a_unit_that_cannot_be_read_marks_the_row() -> None:
+    for unit in ("lakh/zzz", "x" * 60 + "/L"):
+        (lab,) = extract_lab_results(f"WBC 6 {unit} 4-11")
+        assert (lab.unit, lab.ref_low, lab.ref_high) == ("10^9/L", None, None)
+        assert lab.range_unread

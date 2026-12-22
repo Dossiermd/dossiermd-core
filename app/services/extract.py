@@ -1010,20 +1010,21 @@ _LAB_TOKEN_RE = re.compile(
     rf"(?P<date>{_LAB_DATE}|\b\d{{1,2}}:\d{{2}}(?::\d{{2}})?(?:\s?[ap]m)?\b)"
     rf"|(?P<unit>(?:x\s?10[\s^*e]?\d{{1,2}}|10[\^*e]\d{{1,2}})(?:\s?/?\s?[uµμ]?L)?(?![\w/])"
     rf"|(?:mL/min/1\.73\s?m(?:2|²|\^2)|{_LAB_UNIT_PATTERN})(?![^\W\d]|/)|%"
-    r"|(?!(?:h|l|hh|ll|hi|lo|high|low|n|abn\w*|crit\w*|panic|above|below|out|pos\w*|neg\w*)/)"
+    r"|\bL/L(?![\w/])|(?!(?:h|l|hh|ll|hi|lo|high|low|n|abn\w*|crit\w*|panic|above|below|out|pos\w*|neg\w*)/)"
     r"[a-zµμ][\wµμ.^*]*(?:/[\wµμ.^*]+)+)"
     rf"|(?P<range>{_LAB_RANGE})|(?P<one_sided>{_LAB_BOUND})"
     rf"|(?P<comparison>{_LAB_COMPARATOR})|(?P<number>{_LAB_NUM}(?![^\s()\[\],;:]))"
     rf"|(?P<ignored>\bn/a\b|\b(?:reference|ref)\b\.?(?:\s?(?:range|interval|limits)\b)?"
     r"|\bnormal(?:\s(?:range|limits))?\b|\b(?:range|interval|flag)\b|(?-i:\bN\b)"
-    r"|\b(?:serum|plasma|blood|venous|(?:non-?)?fasting|random|final|secs?|seconds)\b"
+    r"|\b(?:serum|plasma|blood|venous|verified|results?|values?|biological|expected|(?:non-?)?fasting|random|final|secs?|seconds)\b"
     # "F" is a final result, unless it says whose range follows.
     rf"|(?-i:\bF\b)(?!\s?:?[\s(\[]*(?:{_LAB_RANGE_START}))"
     r"|\b(?:mon|tue|tues|wed|wednes|thu|thurs?|fri|sat|satur|sun)(?:day)?\b(?=[,.]?\s?\d)"
-    r"|\b(?:adults?|ok|in range|within (?:normal )?(?:range|limits)|jaffe|enzymatic"
+    r"|\b(?:adults?|ok|in range|within (?:(?:normal|reference) )?(?:range|limits|interval)"
+    r"|jaffe|enzymatic"
     r"|calc(?:ulated)?|method|collected|ISE|HPLC|ELISA|E?CLIA|CMIA|immunoassay|photometr\w+"
     r"|colou?rimetr\w+|turbidimetr\w+|nephelometr\w+)\b"
-    r"|[\s/()\[\],;:=\-–—.])"
+    r"|[†‡§\s/()\[\],;:=\-–—.])"
     r"|(?P<flag>\b(?:(?:high|low|(?-i:[HL]))\s)?(?:critical(?:ly)?|crit|panic)\b"
     r"(?:\s(?:(?:high|low)\b|(?-i:[HL])\b))?"
     rf"|{_LAB_LETTER_FLAG}|↑+|↓+"
@@ -1071,7 +1072,9 @@ _LAB_SPACED_UNIT_RE = re.compile(
 )
 
 
-_LAB_OTHER_UNIT_RE = re.compile(r"[a-zµμ]{1,12}/(?:[dcmuµμnpf]?L|m?mol|k?g|hr?)", re.I)
+_LAB_OTHER_UNIT_RE = re.compile(
+    r"[a-zµμ]{1,12}/(?:[dcmuµμnpf]?L|m?mol|k?g|hr?|mm3|cu?mm|100mL|[HL]PF)", re.I
+)
 # One name for each unit with several, as `_lab_unit_key` compares them.
 _LAB_UNIT_NAMES = {
     **dict.fromkeys(("k/ul", "thou/ul", "thousand/ul"), "10^9/l"),
@@ -1119,6 +1122,8 @@ def _read_lab_tail(key: str, value: float, tail: str) -> _LabTail:
     restated = _LAB_RESTATED_RE.search(tail)
     if restated:
         tail = f"{tail[: restated.start()]} {tail[restated.end() :]}"
+    from app.services import lab_catalog
+
     tokens = [
         (str(m.lastgroup), m)  # the outermost group: the token's kind
         for m in _LAB_TOKEN_RE.finditer(tail)
@@ -1126,16 +1131,18 @@ def _read_lab_tail(key: str, value: float, tail: str) -> _LabTail:
     ]
     units = [m[0] for kind, m in tokens if kind == "unit"]
     unit = None
+    unit_read = True
     if units:
-        same = _lab_unit_key(units[0])
+        same, own = _lab_unit_key(units[0]), _lab_unit_key(lab_catalog.CATALOG[key]["unit"] or "")
         known = _LAB_UNIT_RE.match(units[0])
         if re.fullmatch(r"10\^\d+/l", same):
             unit = same.replace("l", "L")
         elif known and not re.match(r"x?\s?10", units[0], re.I):
             unit = known[0]
         # "pg/mL" and "cells/uL" are not the catalogue's unit under another name: keep them.
-        elif _LAB_OTHER_UNIT_RE.fullmatch(units[0]) and same not in _lab_catalogue_units():
-            unit = units[0]
+        elif same != own:
+            unit_read = _LAB_OTHER_UNIT_RE.fullmatch(units[0]) is not None
+            unit = units[0] if unit_read else None
     marked = any(kind == "mark" for kind, _ in tokens)
     tokens = [t for t in tokens if t[0] != "mark"]
     kinds = [kind for kind, _ in tokens]
@@ -1144,7 +1151,8 @@ def _read_lab_tail(key: str, value: float, tail: str) -> _LabTail:
 
     ranges = [i for i, kind in enumerate(kinds) if kind in ("range", "one_sided")]
     if (
-        len(ranges) > 1
+        not unit_read
+        or len(ranges) > 1
         or "comparison" in kinds
         # "3,5-5,1" or "150,000": numbers we don't read, so not proof of a missing range.
         or any(kind == "word" and re.search(r"\d", m[0]) for kind, m in tokens)
@@ -1198,8 +1206,9 @@ def _read_lab_tail(key: str, value: float, tail: str) -> _LabTail:
     for i, (kind, m) in enumerate(tokens):
         if kind != "flag":
             continue
-        before = kinds[i - 1] if i else "unit"
-        after = kinds[i + 1] if i + 1 < len(kinds) else "date"
+        # Markers printed together ("HH CRITICAL") stand in one place.
+        before = next((k for k in reversed(kinds[:i]) if k != "flag"), "unit")
+        after = next((k for k in kinds[i + 1 :] if k != "flag"), "date")
         # "H Serum" after a range is still the marker; "high risk" is not.
         letter = ranges and re.fullmatch(r"(?:[HL]{1,2}|[↑↓]+)", m[0])
         if before in ("unit", "range", "one_sided", "date") and (
@@ -1211,6 +1220,12 @@ def _read_lab_tail(key: str, value: float, tail: str) -> _LabTail:
         else:
             stray = True
             critical = critical or str(lab_marker(m[0])).startswith("critical")
+    # Two markers that agree say what the stronger one says.
+    for side in ("low", "high"):
+        if f"critical_{side}" in markers:
+            markers -= {side, "critical"}
+    if len(markers) > 1 and ranges:  # "High/Abnormal" alone can be a column's heading
+        markers.discard("abnormal")
     if len(markers) > 1 or (markers and stray) or critical or _LAB_NORMAL_SIDE_RE.search(tail):
         return unread
     flag = markers.pop() if markers else None
@@ -1312,15 +1327,13 @@ def _lab_unit_key(unit: str) -> str:
     """One spelling for the ways a report writes the same unit: "µmol/L" and "umol/L",
     "x10E3/uL" and "10^9/L"."""
     key = re.sub(r"\s", "", unit.lower().translate({0xB5: "u", 0x3BC: "u"}))
-    if power := re.fullmatch(r"x?10[*^e]?(\d{1,2})/?(u?)l", key):
-        return f"10^{int(power[1]) + (6 if power[2] else 0)}/l"
+    key = re.sub(r"/(?:mm\^?3|cu?mm)$", "/ul", key).replace("²", "2").replace("^2", "2")
+    key = re.sub(r"^x1000(?=/)", "10^3", key)
+    if power := re.fullmatch(r"x?10[*^e]?([1-9]\d?)(?:/?(u?)l)?", key):
+        # "x10^3" alone is a count in a microlitre, "x10^9" one in a litre.
+        micro = power[2] or (power[2] is None and power[1] in ("3", "6"))
+        return f"10^{int(power[1]) + (6 if micro else 0)}/l"
     return _LAB_UNIT_NAMES.get(key, key)
-
-
-def _lab_catalogue_units() -> set[str]:
-    from app.services import lab_catalog
-
-    return {_lab_unit_key(str(a.get("unit") or "")) for a in lab_catalog.CATALOG.values()}
 
 
 def _settle_lab(c: LabCandidate, lines: list[tuple[_LabTail, str, str | None, bool]]) -> None:

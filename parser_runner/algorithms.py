@@ -780,7 +780,8 @@ def _candidate(value: object, lab: bool) -> Candidate | LabCandidate:
 _NOT_PRINTED = frozenset(
     ("", "-", "–", "—", "n", "normal", "none", "null", "n/a", "na", "f", "final", "ok", "wnl")
     + ("in range", "within range", "within limits", "within normal limits", "false")
-    + ("no", "normal range", "within normal range")
+    + ("no", "normal range", "within normal range", "within reference range", "--", "unknown")
+    + ("not flagged", "unflagged", "within reference interval", "within reference limits")
 )
 
 
@@ -805,6 +806,7 @@ def _coerce_optional(data: dict[str, Any], index: SourceContextIndex) -> Candida
         if value is None or isinstance(value, bool):
             return None
         text = str(value).strip(" ()[]").lstrip(comparators)
+        text = re.sub(r"^(\s*\d+),(?=\d{1,2}(?!\d))", r"\1.", text)  # "3,5" is 3.5
         if len(text) > NUMERIC_CHARS:
             return None
         return finite_number(
@@ -855,6 +857,12 @@ def _coerce_optional(data: dict[str, Any], index: SourceContextIndex) -> Candida
         value = number(row["value"])
         if value is None:
             continue
+        # The whole range in one field: "3.5-5.1".
+        whole = {str(row[k]).strip(" ()[]") for k in ("ref_low", "ref_high") if row.get(k)}
+        if len(whole) == 1 and (
+            both := re.fullmatch(r"(\d[\d.,]*)\s?[-–—]\s?(\d[\d.,]*)", whole.pop())
+        ):
+            row = {**row, "ref_low": both[1], "ref_high": both[2]}
         ref_low, ref_high = bound(row.get("ref_low"), ">≥="), bound(row.get("ref_high"), "<≤=")
         flag = marker(row.get("flag"))
         printed_flag, printed_low, printed_high = (
