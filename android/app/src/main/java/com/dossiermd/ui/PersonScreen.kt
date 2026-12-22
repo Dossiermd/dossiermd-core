@@ -1643,8 +1643,11 @@ private fun PersonHealthSections(
             if (records?.isFailure == true) {
                 SectionReadError(sectionReadError("this person's conditions"), onRetry = { recRefresh++ })
             }
-            if (conditions.isNotEmpty()) {
-                MutedText("Conditions")
+            if (conditions.isNotEmpty() || effectiveConditions.isNotEmpty()) {
+                MutedText(
+                    if (conditions.isNotEmpty()) "Conditions"
+                    else "Showing only documents for the conditions you picked.",
+                )
                 Row(
                     Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),

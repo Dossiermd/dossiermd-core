@@ -145,6 +145,11 @@ class FailedReadSectionsTest {
         compose.awaitText(sectionReadError("this person's conditions"))
         compose.awaitText("Share these with a physician")
         absent("Share documents with a physician")
+
+        // The filter still applies, so it is named and can be cleared.
+        compose.awaitText("Showing only documents for the conditions you picked.")
+        compose.onNodeWithText("All").performScrollTo().performClick()
+        compose.awaitText("Share documents with a physician")
     }
 
     @Test fun caregiverOverviewSeparatesFailedReadsFromNone() {
@@ -240,6 +245,7 @@ class FailedReadSectionsTest {
         cycle()
         compose.awaitText(basisFailed)
         absent("Cycle insights")
+        absent("Your last logged period started")
         api.on("$base/pregnancies", "[]")
         compose.onAllNodesWithText("Try again").onFirst().performScrollTo().performClick()
         compose.waitUntilGone(basisFailed)
@@ -256,6 +262,14 @@ class FailedReadSectionsTest {
         absent("Likely")
         compose.onNodeWithText("Cycle tools").performScrollTo().performClick()
         compose.awaitText(sectionReadError("your cycle settings"))
+    }
+
+    @Test fun cycleDayStaysHiddenInPregnancyWhenTheSettingsFail() {
+        api.on("$base/pregnancies", """[{"id":"p1","member_id":"mem-1","active":true}]""")
+        api.on("$base/cycle-preference", "{}", 503)
+        cycle()
+        compose.awaitText(basisFailed)
+        absent("Your last logged period started")
     }
 
     @Test fun cycleHistoryFailureNeverSaysNoEntries() {
