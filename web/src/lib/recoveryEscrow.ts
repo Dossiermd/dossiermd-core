@@ -83,6 +83,8 @@ export const RECOVERY_ESCROW_COPY = {
   ready_now: "Ready now",
   start_unconfirmed:
     "We couldn't confirm that the 72-hour recovery started. Try again. If the reset link no longer works, request a new one and start again on this device: a new request replaces any earlier one, and its 72 hours start again.",
+  escrow_stale:
+    "Your sign-in email changed, so your 72-hour recovery needs updating before it can be used. It updates by itself the next time you sign in or unlock your vault.",
 } as const;
 
 export type RecoveryEscrowCopyKey = keyof typeof RECOVERY_ESCROW_COPY;
