@@ -204,7 +204,7 @@ shared collection ZIP, and from the public API's document download
   rounds up to its block size. A crop that small is not detected. Photo apps do not crop that way.
 - An image that cannot be cleaned is never sent with its metadata. That covers AVIF, HEIC photos
   with transparency or with a crop that leaves the hidden pixels in the file, animated images,
-  images over 20 MB or 50 megapixels, and files that cannot be read. A link answers the same `404` as any unavailable link, and a
+  images over 20 MB or 52 megapixels, and files that cannot be read. A link answers the same `404` as any unavailable link, and a
   collection ZIP that holds such an image is refused whole. The public API answers `409`
   (`image_metadata_unremovable`). If the runner is busy, both answer `503` with `Retry-After`. If
   it cannot be reached or does not answer in time, a link answers `404` and the public API `503`.

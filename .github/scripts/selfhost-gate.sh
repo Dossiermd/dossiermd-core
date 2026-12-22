@@ -79,6 +79,30 @@ for request in "admin.dossier.test /" "admin.dossier.test /api/health" "app.doss
   if [ -n "$answer" ]; then echo "https://$host$path answered on the web app's port" >&2; exit 1; fi
 done
 
+# Both apps' scripts arrive compressed and are kept by the browser, the page is checked every
+# time, a missing script is a 404, and the API's own answers pass through as they are.
+headers() {
+  curl --silent --show-error --insecure --max-time 10 --output /dev/null --dump-header - \
+    --header 'Accept-Encoding: gzip' --resolve "$1:127.0.0.1" "https://$1$2" | tr -d '\r' | tr '[:upper:]' '[:lower:]'
+}
+expect() {
+  grep -q -- "$3" <<< "$(headers "$1" "$2")" || { echo "https://$1$2 did not answer with: $3" >&2; exit 1; }
+}
+for address in app.dossier.test:443 admin.dossier.test:7402; do
+  script="$(curl --silent --show-error --insecure --max-time 10 --resolve "$address:127.0.0.1" "https://$address/" \
+    | grep -oE '/assets/[A-Za-z0-9_-]+\.js' | head -n 1)"
+  expect "$address" "$script" '^content-encoding: gzip$'
+  expect "$address" "$script" '^cache-control: public, max-age=31536000, immutable$'
+  expect "$address" / '^cache-control: no-cache$'
+  expect "$address" /assets/missing-00000000.js '^http/[0-9.]* 404'
+  expect "$address" /assets/missing-00000000.js '^cache-control: no-cache$'
+  expect "$address" /api/health '^http/[0-9.]* 200'
+  api="$(headers "$address" /api/health)"
+  if grep -qE '^(content-encoding:|cache-control: .*immutable)' <<< "$api"; then
+    echo "the edge changed the API's answer on $address" >&2; exit 1
+  fi
+done
+
 npm --prefix web/e2e ci --ignore-scripts
 (cd web/e2e && npx playwright install --with-deps chromium)
 

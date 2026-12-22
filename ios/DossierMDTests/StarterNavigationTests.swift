@@ -62,6 +62,8 @@ final class StarterNavigationTests: XCTestCase {
             return h
         } catch { h.close(); throw error }
     }
+    /// The alert repeats its action's label on nested views, so the action itself is chosen.
+    @MainActor private func chooseCancelRequest() { XCTAssertTrue(AlertActions.choose("Cancel request")) }
     private func connection(_ status: String) -> String {
         #"[{"id":"con-1","status":"\#(status)","direction":"outgoing","other_family_id":"other-1","other_family_name":"Other family"}]"#
     }
@@ -99,7 +101,7 @@ final class StarterNavigationTests: XCTestCase {
                 try await h.assertText(title)
                 let reads = RecoveryURLProtocol.count("/shares/overview")
                 RecoveryURLProtocol.route("/revoke", .init(failure: failure, gate: gate))
-                try await h.activate(status == "pending" ? "Cancel request" : "Keep & disconnect")
+                if status == "pending" { chooseCancelRequest() } else { try await h.activate("Keep & disconnect") }
                 try await waitUntil { gate.isPending }
                 // The server committed; only the response is lost. The next read is authoritative.
                 RecoveryURLProtocol.route("/shares/overview", .init(body: #"{"items":[],"report_schedules":[]}"#))
@@ -143,10 +145,24 @@ final class StarterNavigationTests: XCTestCase {
         defer { h.close() }
         try await h.assertText("Cancel this connection request?")
         RecoveryURLProtocol.route("/connections", .init(body: connection("accepted")))
-        try await h.activate("Cancel request")
+        chooseCancelRequest()
         // The choice reads the connection fresh before it acts on it.
         try await waitUntil { RecoveryURLProtocol.count("/connections") == 2 }
         try await h.assertText("Disconnect from Other family?")
+        XCTAssertTrue(h.recordedMethods.allSatisfy { $0 == "GET" })
+    }
+
+    @MainActor func testGoingOfflineDuringTheCancellationCheckSaysNothingWasSent() async throws {
+        let h = try await openConnection("pending")
+        let gate = RecoveryResponseGate()
+        defer { gate.release(); h.close(); OfflineState.shared.markOnline() }
+        try await h.assertText("Cancel this connection request?")
+        RecoveryURLProtocol.route("/connections", .init(body: connection("pending"), gate: gate))
+        chooseCancelRequest()
+        try await waitUntil { gate.isPending }
+        OfflineState.shared.markOffline(nil)
+        gate.release()
+        try await h.assertText(OFFLINE_WRITE_MESSAGE)
         XCTAssertTrue(h.recordedMethods.allSatisfy { $0 == "GET" })
     }
 
@@ -214,7 +230,7 @@ final class StarterNavigationTests: XCTestCase {
         defer { h.close() }
         try await h.assertText("Cancel this connection request?")
         RecoveryURLProtocol.route("/revoke", .init(body: String(connection("revoked").dropFirst().dropLast())))
-        try await h.activate("Cancel request")
+        chooseCancelRequest()
         try await waitUntil { h.requests.contains { $0.httpMethod == "POST" } }
         let request = try XCTUnwrap(h.requests.first { $0.httpMethod == "POST" })
         let query = URLComponents(url: try XCTUnwrap(request.url), resolvingAgainstBaseURL: false)?.queryItems
@@ -243,7 +259,11 @@ final class StarterNavigationTests: XCTestCase {
             let h = try await SettingsShellHarness.open(usageCase: "family", hidden: [])
             defer { h.close() }
             let steps = try XCTUnwrap(row["ios_steps"] as? [String], "Journey for \(row["id"] ?? "")")
-            for step in steps { try await h.activate(step) }
+            for step in steps {
+                try await h.activate(step)
+                // The menu has its own "Your data": wait until Settings has replaced it.
+                if step == "Settings" { try await h.assertText("Appearance"); try await h.assertAbsent("Help") }
+            }
             try await h.assertText(try XCTUnwrap(row["ios_text"] as? String))
             h.assertSelectedPerson("member-1")
             XCTAssertTrue(h.recordedMethods.allSatisfy { $0 == "GET" }, "Navigation must not write: \(row["id"] ?? "")")

@@ -93,9 +93,10 @@ from app.security.tno_metadata import (
 )
 from app.services import assessment as assessment_service
 from app.services import questionnaire_catalog as qcatalog
+from app.services.account_acceptance import is_underage
 from app.services.condition_pack_catalog import CATALOG
 from app.services.day_total_sources import counted_in_day_total
-from app.services.dose_schedule import describe_schedule, effective_schedule
+from app.services.dose_schedule import describe_schedule, effective_schedule, local_today
 from app.services.erasure.guard import subject_erasure_pending
 from app.services.feature_flags import (
     PolicyAction,
@@ -1886,6 +1887,16 @@ async def assemble_report(
         measurement_summaries=measurement_summaries,
         measurement_excluded_unconvertible=measurement_excluded,
         measurement_unavailable_reason=measurement_unavailable,
+        # A deceased person is judged at their death. TWIN: `isKnownMinor` in
+        # viewer/src/data/report.ts.
+        adult_bmi_bands=not (
+            any(m.metric_type == "bmi" for m in measurements)
+            and is_underage(
+                member,
+                (member.deceased_on if member.is_deceased else None)
+                or local_today(measurement_tz, as_of),
+            )
+        ),
         labs=labs,
         immunizations=immunizations,
         hereditary=hereditary,

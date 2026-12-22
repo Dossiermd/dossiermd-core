@@ -23075,6 +23075,11 @@ export interface components {
          * @description The decrypted, read-only report a physician sees via a share link.
          */
         ReportOut: {
+            /**
+             * Adult Bmi Bands
+             * @default true
+             */
+            adult_bmi_bands: boolean;
             /** Assessments */
             assessments?: components["schemas"]["ReportAssessmentItem"][];
             cycle?: components["schemas"]["ReportCycleSummary"] | null;
@@ -26131,6 +26136,8 @@ export interface components {
             source_app?: string | null;
             /** Stages */
             stages?: components["schemas"]["SleepStageIn"][] | null;
+            /** Synced Night Of */
+            synced_night_of?: string | null;
             /** Tz Offset Min */
             tz_offset_min?: number | null;
         };
@@ -26182,6 +26189,8 @@ export interface components {
             source_app?: string | null;
             /** Stages */
             stages?: components["schemas"]["SleepStage"][] | null;
+            /** Synced Night Of */
+            synced_night_of?: string | null;
             /** Tz Offset Min */
             tz_offset_min?: number | null;
         };

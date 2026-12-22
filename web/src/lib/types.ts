@@ -746,6 +746,9 @@ export interface ReportProfile {
   deceased_on: string | null;
   deceased_on_approximate: boolean;
   blood_type: string | null;
+  /** The age from the full birth date, which only the offline report holds; a server report leaves
+   *  it out and the age is estimated from the birth year. */
+  age_years?: number | null;
 }
 export interface ReportRecord {
   record_type: RecordType;
@@ -770,9 +773,6 @@ export interface ReportMeasurement extends Pick<Measurement, "canonical_value" |
   /** False: another source supplies that day's total (ADR-0076), so the chart leaves this
    *  reading out of it. Absent on an older payload. */
   counted_in_day_total?: boolean;
-  /** Whose reading it is. Only the offline viewer's report covers several people; a server
-   *  report is about one person and leaves this out. */
-  member_id?: string;
 }
 export interface ReportLabResult {
   analyte: string;
@@ -806,8 +806,6 @@ export interface ReportSupplement {
   prescriber: string | null;
 }
 export interface ReportDocument {
-  /** Whose document it is, on the offline report only (see `ReportMeasurement.member_id`). */
-  member_id?: string;
   filename: string;
   display_name?: Schemas["ReportDocumentItem"]["display_name"];
   document_type: DocumentType;
@@ -944,10 +942,9 @@ export interface Report {
   measurement_unavailable_reason?: string | null;
   /** Exact counts supplied only by a complete offline measurement dataset. */
   measurement_counts?: { total:number; included:number; excluded:number };
-  /** Who each row's `member_id` is, supplied only by the offline report. The age picks the bands
-   *  a reading is read against even when the profile section is off (a child's BMI is never read
-   *  as an adult's); nothing prints it then. */
-  people?: Record<string, { name: string; age: number | null; sex: BiologicalSex | null }>;
+  /** False when the report holds BMI readings of someone under 18, whose BMI is never read
+   *  against the adult bands. Set even when the profile section, and so the age, is off. */
+  adult_bmi_bands?: boolean;
   labs: ReportLabPanel[];
   immunizations: ReportImmunizationItem[];
   hereditary: HereditaryRiskItem[];

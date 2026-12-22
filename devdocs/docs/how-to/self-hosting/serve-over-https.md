@@ -86,6 +86,9 @@ well as `default`.
 addresses come from `DM_APP_HOST` and `DM_ADMIN_HOST` (with port 7402), so you do not edit it to use your own
 names. Caddy tries each site's `handle` blocks in order and uses the first that matches.
 
+It also compresses the two apps' files and lets browsers keep the ones with a content hash in their
+name. API answers pass through as they are.
+
 To change it, for example for a proxy in front of the edge, copy it beside `compose.selfhost.yml`,
 edit the copy, and mount it over the one in the image with an override file:
 

@@ -24,7 +24,9 @@ META_MAX = 64 * 1024
 STRIP_FORMATS = frozenset({"jpeg", "png", "webp", "gif", "bmp", "tiff", "heif"})
 STRIP_MAX_INPUT_BYTES = 20 * MIB
 STRIP_MAX_OUTPUT_BYTES = 15 * MIB
-STRIP_MAX_PIXELS = 50_000_000
+#: Just over the largest "50-megapixel" sensors (8192 x 6144, 8272 x 6200). The ceiling is what
+#: keeps a decompression bomb small: at this size a JPEG job peaks near 700 MiB of its 2 GiB.
+STRIP_MAX_PIXELS = 52_000_000
 STRIP_MAX_PAGES = 64
 STRIP_WALL_SECONDS = 60
 FRAME_MAX = MIB

@@ -828,9 +828,11 @@ async def test_sleep_hub_print_and_shared_link_keep_unknown_asleep_and_drop_note
             journal="Private sleep note",
             latency_min=60,
             awakenings=4,
+            synced_night_of="2001-02-03",
         ),
     )
     assert created.status_code == 201, created.text
+    assert created.json()["synced_night_of"] == "2001-02-03"
     hub = await make_hub(client, token, fid, me, [{"id": "sleep", "kind": "sleep"}])
     printed = await client.post(
         f"/families/{fid}/members/{me}/hub-data",
@@ -841,11 +843,12 @@ async def test_sleep_hub_print_and_shared_link_keep_unknown_asleep_and_drop_note
     row = printed.json()["tiles"][0]["sleep_entries"][0]
     assert (row["duration_basis"], row["duration_min"], row["in_bed_min"]) == ("unknown", None, 480)
     assert row["journal"] is None and "Private sleep note" not in printed.text
+    assert "2001-02-03" not in printed.text
     minted = await mint(client, token, fid, me, hub["id"])
     assert minted.status_code == 201, minted.text
     link = minted.json()
     shared = await fetch_shared(client, link_token(link["url"]), link["password"])
     assert shared.status_code == 200, shared.text
     assert "no-store" in shared.headers["cache-control"]
-    assert "Private sleep note" not in shared.text
+    assert "Private sleep note" not in shared.text and "2001-02-03" not in shared.text
     assert shared.json()["hub"]["data"]["tiles"][0]["sleep_entries"][0]["duration_min"] is None

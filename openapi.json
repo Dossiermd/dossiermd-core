@@ -9071,6 +9071,7 @@
           "amount": {
             "anyOf": [
               {
+                "exclusiveMinimum": 0.0,
                 "type": "number"
               },
               {
@@ -34517,6 +34518,11 @@
       "ReportOut": {
         "description": "The decrypted, read-only report a physician sees via a share link.",
         "properties": {
+          "adult_bmi_bands": {
+            "default": true,
+            "title": "Adult Bmi Bands",
+            "type": "boolean"
+          },
           "assessments": {
             "items": {
               "$ref": "#/components/schemas/ReportAssessmentItem"
@@ -42427,6 +42433,18 @@
             ],
             "title": "Stages"
           },
+          "synced_night_of": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Synced Night Of"
+          },
           "tz_offset_min": {
             "anyOf": [
               {
@@ -42615,6 +42633,18 @@
               }
             ],
             "title": "Stages"
+          },
+          "synced_night_of": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Synced Night Of"
           },
           "tz_offset_min": {
             "anyOf": [
@@ -49549,6 +49579,7 @@
           "dose_amount": {
             "anyOf": [
               {
+                "exclusiveMinimum": 0.0,
                 "type": "number"
               },
               {

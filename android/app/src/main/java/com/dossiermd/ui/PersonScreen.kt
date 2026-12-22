@@ -4063,6 +4063,10 @@ internal fun LogDoseDialog(
                         modifier = Modifier.weight(1f),
                     )
                 }
+                MutedText(
+                    "Leave the amount blank for the usual dose." +
+                        if (kind == "insulin") " Insulin with no amount is left out of charts and totals." else "",
+                )
                 OutlinedTextField(
                     value = notes,
                     onValueChange = { notes = it },

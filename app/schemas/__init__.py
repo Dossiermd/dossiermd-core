@@ -1716,7 +1716,8 @@ class VoiceApplyRequest(BaseModel):
     night_of: datetime.date | None = None
     dose_kind: str | None = Field(default=None, max_length=20)
     dose_name: str | None = Field(default=None, max_length=120)
-    dose_amount: float | None = None
+    # The same rule as ``DoseLogCreate.amount``.
+    dose_amount: float | None = Field(default=None, gt=0, allow_inf_nan=False)
     dose_unit: str | None = Field(default=None, max_length=20)
     taken_on: datetime.date | None = None
     notes: str | None = Field(default=None, max_length=500)
@@ -3745,6 +3746,10 @@ class ReportOut(BaseModel):
     records: list[ReportRecordItem] = Field(default_factory=list)
     measurements: list[ReportMeasurementItem] = Field(default_factory=list)
     measurement_summaries: list[SeriesSummaryOut] = Field(default_factory=list)
+    # False when `measurements` holds BMI readings of someone under 18, whose BMI is never read
+    # against the adult bands. Sent even when the profile section, and so the age, is off; a
+    # report with no BMI reading says nothing about the person's age here.
+    adult_bmi_bands: bool = True
     labs: list[ReportLabPanelItem] = Field(default_factory=list)
     immunizations: list[ReportImmunizationItem] = Field(default_factory=list)
     hereditary: list[HereditaryRiskItem] = Field(default_factory=list)
@@ -4763,7 +4768,8 @@ class DoseLogCreate(BaseModel):
 
     member_id: uuid.UUID
     name: str = Field(min_length=1, max_length=120)
-    amount: float | None = None
+    # Blank means the usual dose, never zero.
+    amount: float | None = Field(default=None, gt=0, allow_inf_nan=False)
     unit: str | None = Field(default=None, max_length=20)
     kind: str = Field(default="other", max_length=20)  # insulin | medication | other
     notes: str | None = Field(default=None, max_length=1000)
@@ -5165,6 +5171,8 @@ class SleepNightConflictResponse(BaseModel):
 class SleepEntryCreate(BaseModel):
     member_id: uuid.UUID
     night_of: datetime.date  # the date you woke up
+    # Undo of a synced night that was moved: its ``SleepEntryOut.synced_night_of``.
+    synced_night_of: datetime.date | None = None
     sleep_start: datetime.datetime | None = None
     sleep_end: datetime.datetime | None = None
     duration_min: float | None = Field(default=None, gt=0, le=1440, allow_inf_nan=False)
@@ -5212,6 +5220,8 @@ class SleepEntryOut(BaseModel):
     id: uuid.UUID
     member_id: uuid.UUID
     night_of: datetime.date
+    # The vendor's own date of a synced night the person moved to another one, else null.
+    synced_night_of: datetime.date | None = None
     source: ObservationSource
     source_app: str | None = Field(default=None, max_length=120)
     sleep_start: datetime.datetime | None

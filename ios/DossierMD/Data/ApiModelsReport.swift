@@ -332,4 +332,6 @@ struct ReportOut: Codable, Hashable {
     @DefaultEmptyString var nutrition_note: String = ""
     // TWIN: Android ApiModels.kt; absent on older servers/vault snapshots.
     @DefaultEmptyList var measurement_summaries: [SeriesSummaryOut] = []
+    // False for a report with BMI readings of someone under 18. The phones show no BMI category.
+    @DefaultTrue var adult_bmi_bands: Bool = true
 }
