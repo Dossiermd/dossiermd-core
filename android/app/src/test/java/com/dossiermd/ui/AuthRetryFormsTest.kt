@@ -82,6 +82,7 @@ class AuthRetryFormsTest {
     @Test fun passwordChangeWaitRetainsBothFieldsAndAllowsCancel() {
         waits("auth/change-password")
         val repo = api.repository()
+        kotlinx.coroutines.runBlocking { repo.tokens.save(com.dossiermd.data.TokenPair("access", "refresh")) }
         compose.renderScreen { ChangePasswordDialog(repo) {} }
         compose.onNodeWithText("Current password").performTextInput("current-password")
         compose.onNodeWithText("New password").performTextInput("replacement-password")

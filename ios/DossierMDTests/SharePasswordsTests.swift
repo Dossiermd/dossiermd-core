@@ -1,5 +1,6 @@
 import XCTest
 #if canImport(UIKit)
+import SwiftUI
 import UIKit
 import UniformTypeIdentifiers
 #endif
@@ -82,6 +83,29 @@ final class SharePasswordsTests: XCTestCase {
         XCTAssertFalse(hub.contains("UIPasteboard"))
         XCTAssertFalse(person.contains("struct ReportLinkDialog"))
     }
+
+    func testEveryShareAndReportLinkIsCopiedAsSensitive() throws {
+        let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+            .appendingPathComponent("DossierMD")
+        let helper = try String(contentsOf: root.appendingPathComponent("UI/SharePasswords.swift"), encoding: .utf8)
+        XCTAssertTrue(helper.contains("func copyShareLink(_ url: String) { copyShareText(url, sensitive: true) }"))
+        for file in ["DocumentRows", "PersonScreen", "IntakeWizard"] {
+            let source = try String(contentsOf: root.appendingPathComponent("Screens/\(file).swift"), encoding: .utf8)
+            XCTAssertTrue(source.contains("onClick: { copyShareLink(url); "), file)
+        }
+    }
+
+#if canImport(UIKit)
+    @MainActor
+    func testACreatedLinkRowGrowsToShowTheWholeLink() {
+        func height(_ title: String) -> CGFloat {
+            UIHostingController(rootView: RowItem(title: title, subtitle: "Tap to copy link", onClick: {}))
+                .sizeThatFits(in: CGSize(width: 328, height: CGFloat.greatestFiniteMagnitude)).height
+        }
+        let link = "https://app.example.test/share#token=" + String(repeating: "a1B2c3D4", count: 12)
+        XCTAssertGreaterThan(height(link), height("Link") + 2 * UIFont.preferredFont(forTextStyle: .body).lineHeight)
+    }
+#endif
 
     func testApiKeyRevealUsesLocalOnlyCopyWithoutSystemSelection() throws {
         let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
