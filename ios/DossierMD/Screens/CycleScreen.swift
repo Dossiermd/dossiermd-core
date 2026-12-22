@@ -640,8 +640,7 @@ struct CycleScreen: View {
         let logs = logsRead ?? []
         let isPregnant = (pregnanciesState.value ?? []).contains { $0.active == true }
         let pref = prefState.value ?? nil
-        // An unread or failed default is private, as on Android: never share a day by accident.
-        let defaultPrivate = usageState.value?.default_private ?? true
+        let defaultPrivate = usageState.value?.default_private ?? false
         // The most recent pregnancy that has ENDED. Until a period is logged after it, cycles
         // have not restarted — predicting from the pre-pregnancy period start would be most of a
         // year stale. `analyzeCycles` lifts the suspension itself once a later period appears.

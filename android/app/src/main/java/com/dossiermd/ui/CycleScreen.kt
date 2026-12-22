@@ -742,7 +742,8 @@ private fun CycleContent(vm: MainViewModel, session: Session, preselectMemberId:
 
     // Days captured on this device and not yet sent. The editor and the calendar both read
     // them so a logged day is visible where it was logged.
-    val pending = rememberPendingCaptures(repo, fid, session.me.id).writes
+    val pendingRead = rememberPendingCaptures(repo, fid, session.me.id)
+    val pending = pendingRead.writes
     OnCaptureConfirmed(pending, fid, setOf("cycle_log")) { refresh++ }
     val queuedByDay = remember(pending, fid, memberId, logs) {
         if (memberId == null) {
@@ -779,12 +780,19 @@ private fun CycleContent(vm: MainViewModel, session: Session, preselectMemberId:
     var dayReseed by dayMemory.state("reseed") { false }
     // A save of the shown day captured offline that has now been sent: the open editor adopts
     // the day's new revision from the next read, or its next save would name the old one and be
-    // refused. TWIN: iOS CycleScreen `.onChange(of: captures.confirmations)`.
-    val shownDayCaptures = remember(pending, fid, memberId, date) {
-        if (memberId == null) emptySet()
-        else queuedCycleLogs(pending, fid, memberId).filter { it.body.logged_on == date }.map { it.idempotencyKey }.toSet()
+    // refused. Receipts already sent when this screen first read the queue are not news, and a
+    // change of day is not a confirmation. TWIN: iOS CycleScreen `.onChange(of: captures.confirmations)`.
+    val sentCycleDays = pending.filter { it.familyId == fid && it.kind == "cycle_log" && it.confirmedId != null }
+        .map { it.idempotencyKey }.toSet()
+    var knownSentCycleDays by remember(fid) { mutableStateOf<Set<String>?>(null) }
+    LaunchedEffect(pendingRead.ready, sentCycleDays) {
+        if (!pendingRead.ready) return@LaunchedEffect
+        val known = knownSentCycleDays
+        knownSentCycleDays = sentCycleDays
+        if (known == null || memberId == null) return@LaunchedEffect
+        val fresh = sentCycleDays - known
+        if (queuedCycleLogs(pending, fid, memberId).any { it.idempotencyKey in fresh && it.body.logged_on == date }) dayReseed = true
     }
-    OnCaptureConfirmed(pending.filter { it.idempotencyKey in shownDayCaptures }, fid, setOf("cycle_log")) { dayReseed = true }
     val reminderWrite = rememberCreateFormWrite(repo, fid, "cycle-reminder/$memberId")
     val settingsWrite = rememberFormWrite("cycle-settings/$memberId")
     // The add sheet's "Cycle day" (and Today's way in) lands here with PendingAdd.target = "cycle":
