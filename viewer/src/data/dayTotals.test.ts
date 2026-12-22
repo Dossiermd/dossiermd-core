@@ -41,7 +41,7 @@ it.each(shared.cases)("$id", ({ readings, counted, totals }) => {
   });
   expect(summary.daily_totals?.total).toBe(Object.values(totals).reduce((n, t) => n + t, 0));
 
-  const report = buildReport({ members: FIXTURES.members, measurements: rows }, { memberIds: [MAYA], sections: ["measurements"] });
+  const report = buildReport({ members: FIXTURES.members, measurements: rows }, { memberId: MAYA, sections: ["measurements"] });
   // Every reading is listed; the ones the chart must not add are marked.
   expect(report.measurements.map((m) => [m.measured_at, m.value, m.counted_in_day_total]).sort()).toEqual(
     rows.map((r) => [r.measured_at, r.value, counted.includes(r.id)]).sort());
