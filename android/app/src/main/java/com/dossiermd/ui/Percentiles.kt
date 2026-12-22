@@ -144,6 +144,11 @@ fun isKnownMinor(
         .any { it < ADULT_BMI_MIN_AGE }
 }
 
+/** [isKnownMinor], and true while the person's row hasn't been read: no adult category until their
+ *  age can be checked. TWIN: iOS `mayBeMinor`. */
+fun mayBeMinor(member: com.dossiermd.data.MemberDto?): Boolean =
+    member == null || isKnownMinor(member.birth_date, member.birth_year, member.is_deceased, member.deceased_on)
+
 /** Ordinal suffix for a percentile ("70th", "1st", "22nd"). */
 fun ordinal(n: Int): String {
     val v = n % 100

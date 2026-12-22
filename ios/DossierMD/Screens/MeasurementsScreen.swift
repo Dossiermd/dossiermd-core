@@ -756,8 +756,7 @@ struct MeasurementsScreen: View {
                             //Nil off a raw chart. Declared after high2.
                             readingCount: readingCount,
                             onOpenGrowth: growthOpener,
-                            minor: isKnownMinor(activeMemberDto?.birth_date, activeMemberDto?.birth_year,
-                                                activeMemberDto?.is_deceased ?? false, activeMemberDto?.deceased_on)
+                            minor: mayBeMinor(activeMemberDto)
                         )
                         MedicalDisclaimer(
                             "Categories and reference ranges (e.g. blood-pressure or BMI " +
