@@ -202,11 +202,13 @@ class SMTPEmailSender(EmailSender):
                     smtp.login(self._username, self._password)
                 try:
                     smtp.send_message(msg)
-                except (
-                    smtplib.SMTPRecipientsRefused,
-                    smtplib.SMTPDataError,
-                    smtplib.SMTPNotSupportedError,  # an address needing SMTPUTF8
-                ):
+                except smtplib.SMTPRecipientsRefused as exc:
+                    refused = all(code >= 500 for code, _ in exc.recipients.values())
+                    raise
+                except smtplib.SMTPDataError as exc:
+                    refused = exc.smtp_code >= 500
+                    raise
+                except smtplib.SMTPNotSupportedError:  # an address the relay cannot take
                     refused = True
                     raise
         except Exception as exc:

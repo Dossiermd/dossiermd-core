@@ -79,7 +79,7 @@ class MailReservation:
     outcome: MailOutcome = "failed"
     body_started: bool = False
     retry_after: int = 0
-    #: The relay answered and refused this recipient or message (not an outage or bad settings).
+    #: The relay permanently (5xx) refused this recipient or message; an outage is not a refusal.
     refused: bool = False
 
 

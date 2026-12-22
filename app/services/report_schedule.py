@@ -67,7 +67,8 @@ PASSWORD_REQUIRED_STATUS = "Set a password to resume sending this schedule."  # 
 TEMPLATE_MISSING_STATUS = "template or person no longer exists"
 DELIVERY_RETRY_STATUS = "Email couldn't be delivered; no link was sent. Retrying later."
 DELIVERY_SKIPPED_STATUS = (
-    "The mail server kept refusing this email, so this report was skipped. Check the address."
+    "The mail server kept refusing this email, so this report was skipped. "
+    "Check the address. If it's right, the server's email settings may need fixing."
 )
 #: Refusals of one run's email before the schedule moves to its next date.
 MAX_DELIVERY_ATTEMPTS = 3
@@ -281,7 +282,7 @@ async def send_due_report_schedules(
     A definitely failed email is retried on the next sweeps. Once the relay has refused it
     ``MAX_DELIVERY_ATTEMPTS`` times the schedule moves to its next date (surfaced in
     ``last_status``) — a broken address must not be retried, minting a link each time, forever.
-    A relay outage or bad mail settings say nothing about the address and are not counted."""
+    An outage or a temporary (4xx) answer is not a refusal and keeps retrying."""
     now = now or _now()
     demo_ids = await demo_family_ids(session)
     due = list(

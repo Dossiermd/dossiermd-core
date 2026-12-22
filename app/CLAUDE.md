@@ -3680,7 +3680,7 @@ SMTP runs without locks; outcome writes reacquire the family lock and preserve l
 replacement/access-loss/erasure status. Delivered mail remains counted if outcome persistence
 fails. There is no durable mail outbox: a crash can lose a send or its recorded outcome.
 A definite failure revokes its link and retries the same run on the next sweep. Only the relay's
-refusals (`MailReservation.refused`, never an outage or bad mail settings) count in
+permanent refusals (`MailReservation.refused`, 5xx; never an outage or a 4xx) count in
 `delivery_failures`; at `MAX_DELIVERY_ATTEMPTS` (3) the schedule moves to its next date. Any edit
 of the schedule starts the count again.
 Password hashing runs off the event loop before the schedule row lock. Recipient changes clear
