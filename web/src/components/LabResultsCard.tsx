@@ -383,6 +383,7 @@ export function LabTrendBox({
         <>
           <SinglePointCard
             point={chartData[0]}
+            collectedOn={plot.points[0].point.collected_on}
             analyte={activeAnalyte}
             flag={chartData[0].flag}
             numberLocale={numberLocale}
@@ -459,15 +460,21 @@ function UnitNote({
   return note ? <p className="mt-1 text-center text-xs text-muted-foreground">{note}</p> : null;
 }
 
-/** Centred value card for one included reading; the server-resolved flag travels with it. */
+/**
+ * Centred value card for one included reading; the server-resolved flag travels with it.
+ * The date is the civil `collected_on`: the chart point's `measured_at` is a zoneless
+ * `T00:00:00` datetime, which the strict formatter refuses ("Date unavailable").
+ */
 function SinglePointCard({
   analyte,
   point,
+  collectedOn,
   flag,
   numberLocale,
 }: {
   analyte: string;
   point: Measurement;
+  collectedOn: string;
   flag: ResultFlag;
   numberLocale?: string;
 }) {
@@ -479,7 +486,7 @@ function SinglePointCard({
         {formatLabValue(analyte, point.value, point.unit, numberLocale)}
         {point.unit ? <span className="ml-1 text-lg text-muted-foreground">{point.unit}</span> : null}
       </div>
-      <div className="text-xs text-muted-foreground">on {formatDate(point.measured_at)}</div>
+      <div className="text-xs text-muted-foreground">on {formatDate(collectedOn)}</div>
       {showBadge && (
         <Badge variant={flagVariant(flag)} className="mt-1">
           {FLAG_LABEL[flag]}
