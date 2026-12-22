@@ -1,7 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { useMemo } from "react";
 import { api } from "@/lib/api";
-import { isRawWindowRefusal } from "@/lib/rollup";
 import {
   TILE_WINDOW_DAYS,
   indexFromLatest,
@@ -10,6 +9,7 @@ import {
   tileLatestKey,
   tileReadSource,
 } from "@/lib/tileSeries";
+import { listMeasurementIndex } from "@/lib/useMeasurementSeries";
 import type { Measurement, MetricType } from "@/lib/types";
 
 /**
@@ -39,12 +39,12 @@ export function useTileReads(familyId: string | undefined, memberId: string | un
   };
 }
 
-/** Every reading of the last 90 days, thinned to 1,000 points: what the tiles and pages share when
- *  the buckets cannot answer. */
+/** Every reading of the last 90 days, thinned to 1,000 points (or the newest 50 when that is too
+ *  much to read): what the tiles and pages share when the buckets cannot answer. */
 export function rawIndexQuery(familyId: string | undefined, memberId: string | undefined) {
   return {
     queryKey: ["measurements", familyId, memberId],
-    queryFn: () => api.listMeasurements(familyId!, { member_id: memberId, max_points: 1000 }),
+    queryFn: () => listMeasurementIndex(familyId!, memberId!),
   };
 }
 
@@ -62,18 +62,8 @@ export function useMeasurementIndex(familyId: string | undefined, memberId: stri
   // A write refetches both reads and either can land first: compare them once both have.
   const readRaw = source === "raw" || latestRefused || (source === "buckets" && !newest && !!latest.data && settled);
   const raw = useQuery({ ...rawIndexQuery(familyId, memberId), enabled: on && readRaw });
-  // Over 100,000 readings in 90 days (a 5-second heart-rate device) are refused as one read. The
-  // index only names series, so the newest readings answer instead. TWIN: Android
-  // MeasurementsRead ↔ iOS MeasurementsScreen (the same fallback read).
-  const refused = readRaw && isRawWindowRefusal(raw.error);
-  const bounded = useQuery({
-    queryKey: ["measurements", familyId, memberId, "newest"],
-    queryFn: () => api.listMeasurements(familyId!, { member_id: memberId, limit: 50 }),
-    enabled: on && refused,
-  });
-  const read = refused ? bounded : raw;
-  const answered = newest ?? read.data;
-  const failed = readRaw && read.isError;
+  const answered = newest ?? raw.data;
+  const failed = readRaw && raw.isError;
   // While a raw read is on its way the newest readings stay on screen, marked as only that. A
   // failed one is said, never covered by them.
   const held = !answered && !failed && latest.data?.length ? latest.data : undefined;
@@ -83,8 +73,10 @@ export function useMeasurementIndex(familyId: string | undefined, memberId: stri
     newestOnly: !!newest || !!held,
     isError: !newest && failed,
     isSuccess: answered !== undefined && (!!newest || !failed),
-    error: !newest && failed ? read.error : null,
-    refetch: () => read.refetch(),
+    error: !newest && failed ? raw.error : null,
+    refetch: () => raw.refetch(),
+    /** When the newest readings were read: a later read of one series knows better which exist. */
+    newestAt: latest.dataUpdatedAt,
   };
 }
 

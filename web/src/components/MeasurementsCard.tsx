@@ -127,14 +127,15 @@ export function MeasurementsCard({ familyId, member }: { familyId: string; membe
   const activeMetric = (isOther ? "other" : activeKey) as MetricType;
   const activeCustom = isOther ? activeKey.slice(6) : null;
   // An index of newest readings names the series but cannot fill its list, so the active one is
-  // read by itself, cut to the index's own window. The two reads can land apart, so the index's
-  // newest reading stays in.
+  // read by itself, cut to the index's own window. The two reads can land apart: an index read
+  // later adds its newest reading, and one read earlier may still hold a deleted reading.
   const recentQuery = useRecentReadings(familyId, member.id, activeMetric, activeCustom, measurements.newestOnly);
   const recentSince = Date.parse(tileFetchWindow().start);
   const recentRows = (measurements.newestOnly && recentQuery.data) || [];
   const listed = [
     ...recentRows.filter((m) => Date.parse(m.measured_at) >= recentSince),
-    ...all.filter((m) => !recentRows.some((r) => r.id === m.id)),
+    ...(measurements.newestOnly && recentQuery.dataUpdatedAt >= measurements.newestAt
+      ? [] : all.filter((m) => !recentRows.some((r) => r.id === m.id))),
   ];
   const series = listed.filter((m) => seriesKey(m) === activeKey);
   const recent = [...series].sort(

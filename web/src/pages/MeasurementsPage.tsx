@@ -371,10 +371,11 @@ export function MeasurementsPage() {
     return best;
   }, [all, activeKey, activeMetric, chart.selectedUnit]);
   // ...or from the all-time probe when the 90-day index lacks it (a series last logged longer
-  // ago), whichever is later.
+  // ago), whichever is later. A probe that landed after an index of newest readings decides alone:
+  // that index may still hold a deleted reading.
   const recentNewest = recent.find(m => activeMetric !== "other" || chart.selectedUnit === undefined || (m.unit ?? "") === chart.selectedUnit) ?? null;
   const newestOriginal =
-    latest && (!recentNewest || Date.parse(latest.measured_at) >= Date.parse(recentNewest.measured_at))
+    latest && !(measurements.newestOnly && recentQuery.isSuccess && recentQuery.dataUpdatedAt >= measurements.newestAt) && (!recentNewest || Date.parse(latest.measured_at) >= Date.parse(recentNewest.measured_at))
       ? latest : recentNewest;
   const newest = newestOriginal ? shown(newestOriginal) : null;
   const newestMs = newestOriginal ? Date.parse(newestOriginal.measured_at) : null;

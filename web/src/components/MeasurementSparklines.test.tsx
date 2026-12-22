@@ -3,7 +3,7 @@
 // updates the chart band + analytics but leaves the sparkline chip frozen on the default
 // (the reported "insights don't update" bug). blood_glucose default is 3.9–7.8 mmol/L, so a
 // reading of 7.0 is "Normal" by default but "High" under a 4–6.5 override — the chip must say High.
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { QueryClient, QueryClientProvider, QueryObserver } from "@tanstack/react-query";
 import { render, screen, waitFor } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -396,6 +396,23 @@ describe("MeasurementSparklines over rollup buckets", () => {
     void qc.invalidateQueries({ queryKey: tileLatestKey(FAM, MEM) });
     await waitFor(() => expect(qc.getQueryState(tileLatestKey(FAM, MEM))?.status).toBe("pending"));
     expect(screen.getByText("Latest reading unavailable")).toBeTruthy();
+  });
+
+  it("shows the raw rows the page around it reads, through a refused refresh of the newest readings", async () => {
+    const { qc, listLatest } = renderBuckets({ days: [bucket("weight", "kg")], latest: null, latestRefused: true });
+    expect(await screen.findByText("Latest reading unavailable")).toBeTruthy();
+
+    const page = new QueryObserver(qc, {
+      queryKey: ["measurements", FAM, MEM],
+      queryFn: async () => [reading("weight", "kg", 82)],
+    });
+    const leave = page.subscribe(() => {});
+    await waitFor(() => expect(document.body.textContent).toContain("82"));
+
+    await qc.invalidateQueries({ queryKey: tileLatestKey(FAM, MEM) });
+    expect(listLatest).toHaveBeenCalledTimes(2);
+    expect(screen.queryByText("Latest reading unavailable")).toBeNull();
+    leave();
   });
 
   it("keeps the raw tiles and skips the latest read while the cache is incomplete", () => {

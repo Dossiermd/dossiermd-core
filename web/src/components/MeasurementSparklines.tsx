@@ -1,6 +1,6 @@
 import { measurementForComputation, measurementForDisplay } from "@/lib/units";
 import { useFormatPreferences } from "@/lib/formatPreferences";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { FavoriteMetricButton } from "@/components/FavoriteMetricButton";
@@ -20,7 +20,7 @@ import {
 import { classifyRange, readingStatus } from "@/lib/measurementSummary";
 import { useReadingPolicies } from "@/lib/useMeasurementSummary";
 import { bucketTileLine, lastBucketPerSeries, tileSeriesKey } from "@/lib/tileSeries";
-import { rawIndexQuery, useTileReads } from "@/lib/useMeasurementIndex";
+import { RECENT_LIMIT, rawIndexQuery, useTileReads } from "@/lib/useMeasurementIndex";
 import type { Measurement } from "@/lib/types";
 import { useAuth } from "@/providers/AuthProvider";
 import { Sparkline } from "@/components/ui/sparkline";
@@ -63,6 +63,7 @@ export function MeasurementSparklines({
   // Buckets answer first; lib/tileSeries.ts decides whether they can carry these tiles. Until
   // they land, any raw readings another card already holds show straight away.
   const { on, source, days: buckets = [], latest: latestReadings, latestRefused } = useTileReads(familyId, memberId);
+  const queryClient = useQueryClient();
   const measurements = useQuery({
     ...rawIndexQuery(familyId, memberId),
     enabled: on && source === "raw",
@@ -89,10 +90,14 @@ export function MeasurementSparklines({
   const cutoff = days > 0 ? Date.now() - days * 86_400_000 : 0;
 
   // Refused newest readings keep the lines, and each figure says it is unavailable, unless the page
-  // around the tiles has read the raw rows since.
-  const headlineRefused = latestRefused && !(measurements.dataUpdatedAt > latestReadings.errorUpdatedAt);
+  // around the tiles is reading the raw rows itself, which also keeps them fresh.
+  const { queryKey } = rawIndexQuery(familyId, memberId);
+  const rawHeld = measurements.dataUpdatedAt > 0 && !!queryClient.getQueryCache().find({ queryKey })?.isActive();
+  const headlineRefused = latestRefused && !rawHeld;
   const fromBuckets = source === "buckets" && (!!latestReadings.data || headlineRefused);
   const all = fromBuckets ? [] : measurements.data ?? [];
+  // Rows that may be only the newest 50 cannot say a series has a single reading.
+  const wholeWindow = all.length !== RECENT_LIMIT;
   const groups = new Map<string, Measurement[]>();
   for (const m of all) {
     const k = tileSeriesKey(m);
@@ -284,7 +289,7 @@ export function MeasurementSparklines({
           // what left the series short. The year only when it isn't this year (in the
           // account's zone) — TWIN: Android/iOS `fmtShortDay`.
           <p className="h-8 truncate text-[10px] leading-8 text-muted-foreground">
-            {`${s.count === 1 ? "1 reading" : "Latest"} · ${formatShortDay(s.latestT, Date.now())}`}          </p>
+            {`${s.count === 1 && (fromBuckets || wholeWindow) ? "1 reading" : "Latest"} · ${formatShortDay(s.latestT, Date.now())}`}          </p>
         ) : panel ? (
           <Sparkline
             values={s.values}
