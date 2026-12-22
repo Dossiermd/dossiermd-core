@@ -3226,6 +3226,12 @@ Two complementary mechanisms, each the right tool for its case:
   `MembersRefresh` (local person edits only). Confirmation/decline also publishes the invitee's
   user-scoped `profile`, so their role updates via `/me` without changing the selected person.
   Shell selection is invalidated only by a successfully loaded roster, never loading/failure.
+  **Gaps:** pub/sub has no replay, so after the subscriber loses Redis and is subscribed again it
+  ENDS every stream that was open across the gap (`RealtimeSubscriber._end_missed`); each client
+  reconnects with its jittered backoff and resyncs. The heartbeat is a real `event: ping` frame
+  (`data: {}`, no `resource`), because EventSource hides comments from the page: web closes and
+  reopens a stream that delivers nothing for `STREAM_LIVENESS_MS` (three heartbeats); the phones
+  have a read timeout for that and ignore the ping.
   Events carry NO sensitive data — clients refetch through
   the normal audited endpoints. Best-effort: a publish failure never breaks the triggering request.
 - **Cross-family changes (connections, links, tree, shares, emergency access).** Server rules:

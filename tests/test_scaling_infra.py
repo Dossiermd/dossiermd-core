@@ -165,7 +165,7 @@ class FakePubSub:
     async def psubscribe(self, *patterns: str) -> None:
         self.patterns.extend(patterns)
 
-    async def get_message(self, ignore_subscribe_messages=True, timeout=None):
+    async def get_message(self, timeout=None):
         if self.script:
             item = self.script.pop(0)
             if isinstance(item, Exception):
