@@ -2289,7 +2289,9 @@ final class DossierMDRepository: @unchecked Sendable {
                         sexual_activity: d.sexualActivity ?? prev?.sexual_activity,
                         // The upsert rewrites the whole day, so carry the "Keep private" flag over
                         // or an imported day would silently lose its Tier-2 opt-out.
-                        exclude_from_processing: prev?.exclude_from_processing
+                        exclude_from_processing: prev?.exclude_from_processing,
+                        // Replace only the version read above; a day changed since is refused.
+                        expected_updated_at: prev?.updated_at
                     )
                 )
                 imported += 1

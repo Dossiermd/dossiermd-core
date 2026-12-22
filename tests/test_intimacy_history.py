@@ -37,6 +37,7 @@ async def test_history_projection_unit(monkeypatch):
         member_id=member_id,
         logged_on=datetime.date(2026, 10, 1),
         exclude_from_processing=True,
+        updated_at=datetime.datetime(2026, 10, 1, tzinfo=datetime.UTC),
     )
 
     async def rows(*args, **kwargs):
