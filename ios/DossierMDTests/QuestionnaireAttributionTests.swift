@@ -21,34 +21,21 @@ import UIKit
             from: JSONSerialization.data(withJSONObject: json))
     }
 
-    private func renderedLabels<V: View>(in view: V) -> [String] {
+    private func renderedLabels<V: View>(in view: V, awaiting text: String) -> [String] {
         let host = UIHostingController(rootView: view)
         let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 390, height: 1000))
         window.rootViewController = host
         window.makeKeyAndVisible()
         host.view.layoutIfNeeded()
-        RunLoop.main.run(until: Date().addingTimeInterval(0.1))
-        var labels: [String] = []
-        var visited = Set<ObjectIdentifier>()
-        func collect(_ object: NSObject) {
-            guard visited.insert(ObjectIdentifier(object)).inserted else { return }
-            if let label = object.accessibilityLabel { labels.append(label) }
-            if let view = object as? UIView { view.subviews.forEach(collect) }
-            let count = object.accessibilityElementCount()
-            if count > 0 && count != NSNotFound {
-                for index in 0..<count {
-                    if let element = object.accessibilityElement(at: index) as? NSObject { collect(element) }
-                }
-            }
-        }
-        collect(host.view)
+        AccessibilityTree.settle { AccessibilityTree.labels(host.view).contains { $0.contains(text) } }
+        let labels = AccessibilityTree.labels(host.view)
         window.isHidden = true
         return labels
     }
 
     private func assertSource<V: View>(_ source: String, in view: V,
         file: StaticString = #filePath, line: UInt = #line) {
-        XCTAssertTrue(renderedLabels(in: view).contains { $0.contains("Source: \(source)") },
+        XCTAssertTrue(renderedLabels(in: view, awaiting: "Source: \(source)").contains { $0.contains("Source: \(source)") },
             "Rendered questionnaire must expose its Source line", file: file, line: line)
     }
 
@@ -65,7 +52,7 @@ import UIKit
         var use10Def = try definition("use10", "Use screen")
         use10Def.available_for_new = true
         let labels = renderedLabels(in: TakeAssessmentDialog(catalog: [retired, use10Def], defaultKey: "mem8",
-            onDismiss: {}, onSave: { _, _ in XCTFail("Unavailable MEM8 must not save") }))
+            onDismiss: {}, onSave: { _, _ in XCTFail("Unavailable MEM8 must not save") }), awaiting: "USE10")
         XCTAssertFalse(labels.contains { $0.contains("MEM8") || $0.contains("mem8 question") })
         XCTAssertFalse(labels.contains { $0 == "Save" })
         XCTAssertTrue(labels.contains { $0.contains("USE10") })
@@ -104,7 +91,7 @@ import UIKit
                 from: JSONSerialization.data(withJSONObject: json))
         }
         assertSource(mem8, in: PerQuestionTrend(def: def, rows: rows, expanded: true))
-        XCTAssertTrue(renderedLabels(in: PerQuestionTrend(def: def, rows: rows, expanded: true))
+        XCTAssertTrue(renderedLabels(in: PerQuestionTrend(def: def, rows: rows, expanded: true), awaiting: "mem8 question")
             .contains { $0.contains("mem8 question") })
     }
 }

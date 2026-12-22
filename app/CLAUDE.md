@@ -1947,7 +1947,8 @@ inlined in `app/api/measurement.py`, all crypto via `open_family_cipher`:
 - **`DoseLog`** (`app/models/dose.py`) — a one-off dose taken at a time (insulin units, a
   painkiller, a rescue inhaler), distinct from the supplement regimen. Tier-0: `taken_at`, `kind`
   (insulin/medication/other), `source`. Tier-1 payload `{name, amount, unit, notes}`. `GET/POST/DELETE
-  .../doses` (realtime `doses`, audited). The person page **`DosesCard`** (web) / Doses section
+  .../doses` (realtime `doses`, audited). `amount` is above zero, or absent: blank means the
+  usual dose and is never stored as zero (the form, the voice card and both endpoints agree). The person page **`DosesCard`** (web) / Doses section
   (Android `DosesBody`+`LogDoseDialog`) logs + lists doses and **charts insulin** (kind=insulin,
   amount over time) by mapping into the shared chart. `source` is the seam for a future connected
   insulin-pen / CGM import (insulin pens report to CGM apps) — the insulin chart aggregates *all*
@@ -3459,6 +3460,8 @@ Two complementary mechanisms, each the right tool for its case:
   offline vault and queue for the same user — and an expired
   token never stamps its device (`last_seen_at`/`last_ip`). `POST /auth/change-password`
   answers 200 with a fresh `TokenPair` (N7; an older server's 204 is handled by the clients).
+  A client whose answer was lost refreshes with the `change_id` it sent and gets that session
+  again for 24 h, or rules the change out (`_recover_change_locked`, ADR-0074).
   The password-reset mail (`/auth/request-reset`) and the recover-account notice
   (`/auth/recover-account`) are spawned (`spawn_email`, labelled with the recipient), never
   awaited.
@@ -3672,7 +3675,7 @@ size with orientation applied and no EXIF/GPS/XMP/IPTC/comments, and the parent 
 (`parser_runner.file_previews.metadata_free`). HEIC is not decoded (the HEVC codec wheels are GPL):
 `parser_runner/heif.py` copies the primary picture's coded data into a new, bare container, and the
 parent accepts only its canonical bytes. Fail closed: an uncleanable image (AVIF, HEIC with alpha,
-animated, over 20 MiB/50 MP, undecodable) is never served — link 404 (503 when the runner is busy),
+animated, over 20 MiB/52 MP, undecodable) is never served — link 404 (503 when the runner is busy),
 whole ZIP refused, PAT 409 `image_metadata_unremovable` (parser 503 when busy/unavailable).
 Non-images pass byte for byte; own downloads, archive and backups keep the original. Any NEW
 third-party egress of document bytes must call `clean_image_for_egress` (route policy: cost

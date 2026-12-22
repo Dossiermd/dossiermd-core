@@ -23,6 +23,7 @@ import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
 import com.google.gson.JsonObject
 import com.google.gson.JsonParser
+import okhttp3.mockwebserver.MockResponse
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -302,6 +303,30 @@ class RegimenSaveFlowTest {
 
     private fun awaitEditClosed() =
         compose.waitUntil(10_000) { compose.onAllNodes(inDialog("Edit medication")).fetchSemanticsNodes().isEmpty() }
+
+    @Test fun aLostConfirmationIsSentAgainUnderItsKey() {
+        val review = """{"detail":{"code":"regimen_duplicate_review_required","message":"Review.","member_id":"mem-1","kind":"medication",""" +
+            """"candidates":[{"id":"s1","member_id":"mem-1","kind":"medication","name":"Test medicine","is_course":false}],"review_version":"v1"}}"""
+        var n = 0
+        api.onMethodResponse(itemPath, "PATCH") {
+            when (n++) {
+                0 -> MockResponse().setResponseCode(409).setHeader("Content-Type", "application/json").setBody(review)
+                1 -> MockResponse().setResponseCode(504).setHeader("Content-Type", "text/html").setBody("<html>Gateway Timeout</html>")
+                else -> MockResponse().setResponseCode(200).setHeader("Content-Type", "application/json").setBody(EXISTING)
+            }
+        }
+        render()
+        openEdit()
+        saveEdit(1)
+        compose.awaitText("Start taking again?")
+        compose.onNode(inDialog("Start taking again") and hasClickAction() and isEnabled()).performClick()
+        compose.waitUntil(10_000) { writes("PATCH", itemPath).size == 2 }
+        saveEdit(3)
+        awaitEditClosed()
+        assertEquals("v1", writes("PATCH", itemPath)[2]["review_version"].asString)
+        assertEquals(rawEdits()[1], rawEdits()[2])
+        assertEquals(editKeys()[1], editKeys()[2])
+    }
 
     @Test fun aLostEditReplaysUnderItsKeyAndASuccessStartsAfresh() {
         api.loseResponses(itemPath, "PATCH", times = 1).onMethod(itemPath, "PATCH", EXISTING, statusCode = 200)

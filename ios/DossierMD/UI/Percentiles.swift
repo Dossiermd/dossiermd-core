@@ -132,6 +132,15 @@ func medianOf(_ values: [Double]) -> Double? {
     return sorted.count % 2 == 1 ? sorted[mid] : (sorted[mid - 1] + sorted[mid]) / 2.0
 }
 
+/// The day an age is measured on: `today`, or the date of death. Nil for a deceased person whose
+/// date of death isn't recorded, who has no age. TWIN: web `ageReferenceDay` (`lib/age.ts`), Android.
+func ageReferenceDay(_ isDeceased: Bool, _ deceasedOn: String?, _ today: LocalDate) -> LocalDate? {
+    isDeceased ? deceasedOn.flatMap { LocalDate.parse(String($0.prefix(10))) } : today
+}
+
+/// The line shown in place of a plan. TWIN: web/Android `hasDiedLine`.
+func hasDiedLine(_ name: String) -> String { "\(name) has died." }
+
 /// Whole-years age from a birth date (preferred) or birth year — measured at death for the
 /// deceased, who have no age without a date of death (never today's). TWIN: web `lib/age.ts`
 /// `ageInYears`, which the BMI adult-band gate and percentiles read on web. The ONE age
@@ -140,13 +149,7 @@ func medianOf(_ values: [Double]) -> Double? {
 func memberAgeYears(_ birthDate: String?, _ birthYear: Int?,
                     _ isDeceased: Bool = false, _ deceasedOn: String? = nil,
                     _ today: LocalDate = LocalDate.now()) -> Int? {
-    let ref: LocalDate
-    if isDeceased {
-        guard let deceasedOn, let d = LocalDate.parse(String(deceasedOn.prefix(10))) else { return nil }
-        ref = d
-    } else {
-        ref = today
-    }
+    guard let ref = ageReferenceDay(isDeceased, deceasedOn, today) else { return nil }
     if let birthDate, !birthDate.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
        let b = LocalDate.parse(birthDate) {
         // An impossible life date (born after the reference) has no age, as on web.

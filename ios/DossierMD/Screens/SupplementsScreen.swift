@@ -18,7 +18,7 @@ struct SupplementsScreen: View {
     var preselectItemId: String? = nil
     var onOpenTreatments: (() -> Void)? = nil
     /// Opens a regimen of the OTHER kind (its "logged today" rows). TWIN: Android `onOpenItem`.
-    var onOpenItem: (SupplementOut) -> Void = { _ in }
+    var onOpenItem: OpenRegimen = { _, _, _ in }
     @ObservedObject private var activePerson = ActivePerson.shared
     @State private var boundary = 0
 
@@ -41,7 +41,7 @@ private struct RegimenScreenContent: View {
     var preselectMemberId: String?
     var preselectItemId: String?
     var onOpenTreatments: (() -> Void)?
-    var onOpenItem: (SupplementOut) -> Void
+    var onOpenItem: OpenRegimen
 
     @ObservedObject private var activePerson = ActivePerson.shared
     // Include the global SupplementsRefresh signal so a change made elsewhere (e.g. a reminder
@@ -93,7 +93,7 @@ private struct RegimenScreenContent: View {
         preselectMemberId: String? = nil,
         preselectItemId: String? = nil,
         onOpenTreatments: (() -> Void)? = nil,
-        onOpenItem: @escaping (SupplementOut) -> Void = { _ in }
+        onOpenItem: @escaping OpenRegimen = { _, _, _ in }
     ) {
         self.vm = vm
         self.session = session
@@ -308,7 +308,7 @@ private struct RegimenScreenContent: View {
                 LoggedElsewhereSection(
                     label: isMed ? "Supplements logged today" : "Medications logged today",
                     rows: loggedElsewhere,
-                    onOpen: onOpenItem
+                    onOpen: { onOpenItem($0.kind, $0.member_id, $0.id) }
                 )
             }
 
@@ -322,7 +322,8 @@ private struct RegimenScreenContent: View {
             if !inactive.isEmpty {
                 StoppedRegimensSection(
                     repo: repo, session: session, familyId: fid, noun: noun,
-                    editable: editable, inactive: inactive, onSaved: { refresh += 1 }, selectedItemId: preselectItemId
+                    editable: editable, inactive: inactive, onSaved: { refresh += 1 }, selectedItemId: preselectItemId,
+                    personOf: { id in members.value?.first { $0.id == id }?.display_name }, onOpenItem: onOpenItem
                 )
                 .id("\(session.me.id)|\(fid)|\(memberId)|\(kind)")
             }
@@ -389,6 +390,11 @@ private struct RegimenScreenContent: View {
                     refresh += 1
                     // First item added → the setup step is complete (synced, so it never reappears).
                     if session.onboarding[onboardKey] == nil { vm.markOnboarding(onboardKey, "done") }
+                },
+                personName: members.value?.first { $0.id == memberId }?.display_name,
+                onOpenItem: { kind, member, id in
+                    addOpen = false
+                    onOpenItem(kind, member, id)
                 }
             )
             .focusPresented(addSheet)
@@ -428,6 +434,11 @@ private struct RegimenScreenContent: View {
                         try? await Task.sleep(nanoseconds: 350_000_000)
                         deleteTarget = s
                     }
+                },
+                personOf: { id in members.value?.first { $0.id == id }?.display_name },
+                onOpenItem: { kind, member, id in
+                    editTarget = nil
+                    onOpenItem(kind, member, id)
                 }
             )
         }
@@ -567,21 +578,36 @@ struct StoppedRegimensSection: View {
     let inactive: [SupplementOut]
     let onSaved: () -> Void
     var selectedItemId: String? = nil
+    var personOf: (String) -> String? = { _ in nil }
+    var onOpenItem: OpenRegimen? = nil
+    // A restart that would make a second active entry of one name asks first; never confirmed by itself.
+    @State private var restartReview: RegimenRestartReview?
     @State private var submit = CreateSubmit()
     @State private var writeTask: Task<Void, Never>?
 
     // Twin: Android reactivateRegimen/detailWrite retains the item and the server's reason.
     @MainActor
-    private func reactivateRegimen(_ id: String) {
+    private func reactivateRegimen(_ item: SupplementOut, review: RegimenDuplicateReviewDetail? = nil) {
         guard let createKey = submit.begin() else { return }
         let repo = self.repo
-        let fid = familyId
+        let fid = familyId, id = item.id
         writeTask = Task { @MainActor in
+            let asked = RestartRefusal()
             let failure = await runFormWrite(key: createKey, failure: "Could not reactivate.") { _ in
-                _ = try await repo.api.updateSupplement(fid, id, SupplementUpdate(active: true))
+                let restart = SupplementUpdate(active: true)
+                do {
+                    _ = try await sendRegimen(confirmingDuplicate(restart, review), unconfirmed: { restart }) { body in
+                        try await repo.api.updateSupplement(fid, id, body)
+                    }
+                } catch {
+                    let found = duplicateReview(error, memberId: item.member_id, kind: item.kind)
+                    await MainActor.run { asked.review = found }
+                    throw error
+                }
             }
             guard !Task.isCancelled else { return }
-            submit.end(failure)
+            restartReview = asked.review.map { RegimenRestartReview(item: item, review: $0) }
+            submit.end(asked.review == nil ? failure : nil)
             if failure == nil { onSaved() }
         }
     }
@@ -606,7 +632,7 @@ struct StoppedRegimensSection: View {
                             title: s.name,
                             subtitle: subtitle,
                             trailing: {
-                                Button(regimenVocabulary(s.kind).start) { reactivateRegimen(s.id) }
+                                Button(regimenVocabulary(s.kind).start) { reactivateRegimen(s) }
                                 .disabled(submit.saving)
                                 .font(.subheadline)
                             }
@@ -624,8 +650,28 @@ struct StoppedRegimensSection: View {
         .onDisappear {
             writeTask?.cancel()
             submit = CreateSubmit()
+            restartReview = nil
+        }
+        .sheet(isPresented: Binding(get: { restartReview != nil }, set: { if !$0 && !submit.saving { restartReview = nil } })) {
+            if let asked = restartReview {
+                RegimenDuplicateReview(
+                    review: asked.review, person: personOf(asked.review.member_id), restart: true, busy: submit.saving,
+                    onConfirm: { reactivateRegimen(asked.item, review: asked.review) },
+                    onBack: { restartReview = nil },
+                    onView: onOpenItem.map { open -> OpenRegimen in { kind, member, id in restartReview = nil; open(kind, member, id) } }
+                )
+            }
         }
     }
+}
+
+/// What a refused restart asks for, handed out of its bounded write.
+@MainActor private final class RestartRefusal { var review: RegimenDuplicateReviewDetail? }
+
+/// A restart waiting for the person's answer, with the entries it would sit beside.
+private struct RegimenRestartReview {
+    let item: SupplementOut
+    let review: RegimenDuplicateReviewDetail
 }
 
 /// Pick a past date + time and log a forgotten/backdated dose.
@@ -1260,19 +1306,20 @@ private struct TodayControl: View {
         }()
         VStack(alignment: .leading, spacing: 8) {
             // Progress pill (sage-tint + ✓ when the day's target is met) + today's dose chips.
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 6) {
-                    Text((met ? "✓ " : "") + progress)
-                        .font(.footnote)
-                        .fontWeight(.medium)
-                        .foregroundStyle(met ? toneColor(.SAGE) : Color.brandMutedFg)
-                        .padding(.horizontal, 10)
-                        .padding(.vertical, 5)
-                        .background(Capsule().fill(met ? toneTint(.SAGE) : Color.brandMuted))
-                    ForEach(todayDoses) { d in
-                        DoseChip(label: (d.id.hasPrefix("pending:") ? "Pending · " : "") + doseChipLabel(doseChipTime(d), d.dose), time: doseChipTime(d)) { onRemoveDose(d.id) }
-                            .disabled(d.id.hasPrefix("pending:"))
-                    }
+            // They wrap: a row that scrolled sideways hid the end of the line at large text sizes.
+            FlowLayout(spacing: 6) {
+                Text((met ? "✓ " : "") + progress)
+                    .font(.footnote)
+                    .fontWeight(.medium)
+                    .foregroundStyle(met ? toneColor(.SAGE) : Color.brandMutedFg)
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 5)
+                    .background(Capsule().fill(met ? toneTint(.SAGE) : Color.brandMuted))
+                    // As tall as a dose chip, so the two line up in a row.
+                    .frame(minHeight: todayDoses.isEmpty ? nil : ACCESSIBLE_TARGET_PT)
+                ForEach(todayDoses) { d in
+                    DoseChip(label: (d.id.hasPrefix("pending:") ? "Pending · " : "") + doseChipLabel(doseChipTime(d), d.dose), time: doseChipTime(d)) { onRemoveDose(d.id) }
+                        .disabled(d.id.hasPrefix("pending:"))
                 }
             }
             // Primary "Log dose" filled (design) + a quiet "Earlier…" backdate.

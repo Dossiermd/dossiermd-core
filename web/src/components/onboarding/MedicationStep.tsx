@@ -1,12 +1,13 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Check } from "lucide-react";
-import { useContext, useEffect, useState } from "react";
+import { useContext, useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Combobox } from "@/components/ui/combobox";
 import { Spinner } from "@/components/ui/feedback";
 import { Select } from "@/components/ui/input";
 import { Field } from "@/components/ui/label";
 import { FormWriteError } from "@/components/FormWriteError";
+import { createDuplicateReview, RegimenDuplicateReview, regimenConflictMessage } from "@/components/RegimenDuplicateReview";
 import { doseDraft, doseOf } from "@/components/RegimenDoseFields";
 import { api, ApiError, LOCAL_PHI_CLEARED_EVENT, sessionEpoch } from "@/lib/api";
 import {
@@ -17,6 +18,7 @@ import {
   SCHEDULE_PRESETS,
   type PresetKey,
 } from "@/lib/doseSchedule";
+import { sendRegimen } from "@/lib/regimenCreation";
 import { isDefiniteRefusal, useFormWrite } from "@/lib/useFormWrite";
 import { CatalogueScopeNote, CatalogueSearchNotice, CATALOGUE_MIN_QUERY, useCatalogueSearch } from "@/lib/useCatalogueSearch";
 import { today } from "@/lib/utils";
@@ -93,10 +95,10 @@ export function MedicationStep({ familyId, self, onDone }: FollowUpProps) {
   const write = useFormWrite<MedicationBody, Awaited<ReturnType<typeof api.addSupplement>>>({
     owner: { epoch: sessionEpoch(), userId: user?.id ?? "", familyId, subjectId: self.id, endpoint: "addSupplement" },
     correctable: isDefiniteRefusal,
-    failureMessage: (e) => (e instanceof ApiError && e.status >= 400 && e.status < 500 ? e.message : null),
+    failureMessage: (e) => regimenConflictMessage(e) ?? (e instanceof ApiError && e.status >= 400 && e.status < 500 ? e.message : null),
     send: async (snapshot) => ({
       outcome: "confirmed",
-      result: await api.addSupplement(snapshot.owner.familyId, snapshot.body, { idempotencyKey: snapshot.key }),
+      result: await sendRegimen(snapshot.body, (body) => api.addSupplement(snapshot.owner.familyId, body, { idempotencyKey: snapshot.key })),
     }),
     onAcknowledged: (ack, snapshot) => {
       void qc.invalidateQueries({ queryKey: ["supplements", familyId] });
@@ -125,6 +127,8 @@ export function MedicationStep({ familyId, self, onDone }: FollowUpProps) {
   }, [write.snapshot]);
 
   const errorId = "onboard-medication-write-error";
+  const addButton = useRef<HTMLButtonElement>(null);
+  const duplicate = createDuplicateReview(write, (body) => body, (_, body) => body);
   const submit = () => {
     if (write.editsLocked || !typed) return;
     const body = buildBody();
@@ -154,11 +158,13 @@ export function MedicationStep({ familyId, self, onDone }: FollowUpProps) {
             ))}
           </Select>
         </Field>
-        <Button className="w-full" onClick={submit} disabled={write.busy || write.editsLocked || !typed}>
+        <Button ref={addButton} className="w-full" onClick={submit} disabled={write.busy || write.editsLocked || !typed}>
           {write.busy ? <Spinner className="size-4 text-primary-foreground" /> : <Check />} Add medication
         </Button>
       </fieldset>
-      <FormWriteError id={errorId} write={write} onRetry={write.retry} onStartNewAfterReview={write.startNewAfterReview} />
+      {!duplicate.review && <FormWriteError id={errorId} write={write} onRetry={write.retry} onStartNewAfterReview={write.startNewAfterReview} />}
+      <RegimenDuplicateReview familyId={familyId} review={duplicate.review} returnFocus={addButton}
+        onConfirm={duplicate.confirm} onBack={duplicate.back} />
     </div>
   );
 }

@@ -79,7 +79,7 @@
     },
     {
       "change": "operation-removed POST /admin/measurement-compaction/run",
-      "reason": "The operator console never called it. Compaction runs on its schedule and from the compact-measurements command.",
+      "reason": "The operator console never called it. Compaction runs on its schedule and from the compact command.",
       "added": "2026-12-22"
     },
     {
@@ -90,6 +90,21 @@
     {
       "change": "operation-removed POST /families/{family_id}/records/{record_id}/shares",
       "reason": "No client called it. Hereditary conditions are shared automatically with connected relatives.",
+      "added": "2026-12-22"
+    },
+    {
+      "change": "request-constraint-tightened POST /families/{family_id}/doses body.amount exclusiveMinimum none->0.0",
+      "reason": "A one-off dose is above zero, or has no amount, which means the usual dose. Released phone apps already refuse zero and below in this form, so only a mistaken entry is refused.",
+      "added": "2026-12-22"
+    },
+    {
+      "change": "request-constraint-tightened POST /families/{family_id}/voice-intent/apply body.dose_amount exclusiveMinimum none->0.0",
+      "reason": "The same rule for a dose logged by voice. A released app sends zero or less only when the person confirms such an amount; it now gets a 422 and nothing is stored.",
+      "added": "2026-12-22"
+    },
+    {
+      "change": "request-constraint-tightened POST /families/{family_id}/voice-intent/apply-batch body.actions[].dose_amount exclusiveMinimum none->0.0",
+      "reason": "The same rule for a dose logged by voice. A released app sends zero or less only when the person confirms such an amount; it now gets a 422 and nothing is stored.",
       "added": "2026-12-22"
     }
   ]

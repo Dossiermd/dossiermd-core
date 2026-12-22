@@ -1,9 +1,9 @@
-import { useQuery, useQueryClient, type QueryClient, type QueryKey } from "@tanstack/react-query";
-import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useSyncExternalStore, type ReactNode } from "react";
+import { hashKey, useQuery, useQueryClient, type QueryClient, type QueryKey } from "@tanstack/react-query";
+import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { Navigate } from "react-router-dom";
 import { FeatureOffPage } from "@/components/FeatureOffPage";
 import { LoadError } from "@/components/ui/feedback";
-import { api, sessionEpoch } from "@/lib/api";
+import { api, LOCAL_PHI_CLEARED_EVENT, sessionEpoch } from "@/lib/api";
 import { withAbortSignals } from "@/lib/abortSignals";
 import { useAuth } from "@/providers/AuthProvider";
 import { useUnit } from "@/providers/UnitProvider";
@@ -20,7 +20,11 @@ export type FeatureFlagState = {
 };
 
 type Scope = { key: FeatureFlagState["scopeKey"]; hidden: readonly string[] };
-type FlagContextValue = { state: FeatureFlagState; current: () => Scope | null; hiddenKey: string };
+type FlagContextValue = {
+  state: FeatureFlagState; current: () => Scope | null; hiddenKey: string;
+  /** Calls back whenever a read admitted under this scope may have to retire. */
+  watchScope: (changed: () => void) => () => void;
+};
 const FlagContext = createContext<FlagContextValue | null>(null);
 
 /** Only explicit true in the resolved server map enables a flag; absence denies.
@@ -83,6 +87,23 @@ export function FeatureFlagProvider({ children }: { children: ReactNode }) {
   const committed = useRef<Scope | null>(null);
   const previous = useRef(scopeKey);
   const previousHidden = useRef(JSON.stringify([...(user?.hidden_features ?? [])].sort()));
+  const [watchers] = useState(() => new Set<() => void>());
+  // Everything a gate's assertScope reads changes through one of these three signals: the flags
+  // query itself, a session boundary, or the committed scope and hidden list below. Listening to
+  // every cache event instead ran each mounted gate for every unrelated read on the page.
+  const watchScope = useCallback((changed: () => void) => {
+    const flagsHash = hashKey(scopeKey);
+    const unsubscribe = client.getQueryCache().subscribe(event => {
+      if (event.query.queryHash === flagsHash) changed();
+    });
+    window.addEventListener(LOCAL_PHI_CLEARED_EVENT, changed);
+    watchers.add(changed);
+    return () => {
+      unsubscribe();
+      window.removeEventListener(LOCAL_PHI_CLEARED_EVENT, changed);
+      watchers.delete(changed);
+    };
+  }, [client, scopeKey, watchers]);
   useLayoutEffect(() => {
     committed.current = { key: scopeKey, hidden: user?.hidden_features ?? [] };
     if (previous.current !== scopeKey) {
@@ -95,8 +116,10 @@ export function FeatureFlagProvider({ children }: { children: ReactNode }) {
     if (previous.current === scopeKey && previousHidden.current !== hidden) {
       void client.cancelQueries({ predicate: query => query.queryKey[0] !== "feature-flags" && belongsToScope(query.queryKey, scopeKey) });
     }
+    const scopeChanged = previous.current !== scopeKey || previousHidden.current !== hidden;
     previous.current = scopeKey;
     previousHidden.current = hidden;
+    if (scopeChanged) for (const changed of [...watchers]) changed();
   });
   useLayoutEffect(() => () => { committed.current = null; }, []);
   const current = useCallback(() => committed.current, []);
@@ -111,7 +134,7 @@ export function FeatureFlagProvider({ children }: { children: ReactNode }) {
       if (committed.current?.key === scopeKey && sessionEpoch() === scopeKey[2] && user) await query.refetch();
     },
   };
-  return <FlagContext.Provider value={{ state, current, hiddenKey: JSON.stringify([...(user?.hidden_features ?? [])].sort()) }}>
+  return <FlagContext.Provider value={{ state, current, watchScope, hiddenKey: JSON.stringify([...(user?.hidden_features ?? [])].sort()) }}>
     <FeatureAvailabilityNotice />
     {children}
   </FlagContext.Provider>;
@@ -143,7 +166,7 @@ export function useFeatureFlagResolution() {
 /** Live read admission, checked both before transport and before publishing its result.
  * Local retirement is cancellation, never an API denial or a session-ending error. */
 export function useFeatureReadGate(requiredFlags: readonly string[], identity?: string) {
-  const { state, current, hiddenKey } = useFlagContext();
+  const { state, current, watchScope, hiddenKey } = useFlagContext();
   const client = useQueryClient();
   const requiredKey = JSON.stringify(requiredFlags);
   const visibility = JSON.stringify(requiredFlags.map(state.flag));
@@ -169,11 +192,11 @@ export function useFeatureReadGate(requiredFlags: readonly string[], identity?: 
     lifetime.active = allowed;
     const retire = () => { lifetime.active = false; lifetime.controller.abort(); };
     // See real denials synchronously, including off→on batched into one render.
-    const unsubscribe = client.getQueryCache().subscribe(() => {
+    const unsubscribe = watchScope(() => {
       try { assertScope(); } catch { if (lifetime.active) { retire(); renew(); } }
     });
     return () => { unsubscribe(); retire(); };
-  }, [client, lifetime, assertScope, allowed]);
+  }, [watchScope, lifetime, assertScope, allowed]);
   const assertCurrent = useCallback(() => {
     if (!lifetime.active) throw new DOMException("Read superseded", "AbortError");
     assertScope();
@@ -205,7 +228,7 @@ export function useFeatureReadGate(requiredFlags: readonly string[], identity?: 
   const readQuery = useCallback(async <Result,>(signal: AbortSignal, read: (signal: AbortSignal) => Result | Promise<Result>) => {
     assertScope();
     const controller = new AbortController();
-    const unsubscribe = client.getQueryCache().subscribe(() => {
+    const unsubscribe = watchScope(() => {
       try { assertScope(); } catch { controller.abort(); }
     });
     try {
@@ -214,7 +237,7 @@ export function useFeatureReadGate(requiredFlags: readonly string[], identity?: 
       assertScope();
       return result;
     } finally { unsubscribe(); }
-  }, [client, assertScope]);
+  }, [watchScope, assertScope]);
   return { allowed, canWrite: allowed && state.status === "resolved", assertCurrent, assertAvailable, guard, guardRead, readQuery,
     get signal() { return lifetime.controller.signal; }, scopeKey: state.scopeKey };
 }

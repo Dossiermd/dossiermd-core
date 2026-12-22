@@ -64,10 +64,11 @@ test("Person page and header reflow at 200% text from 320 to 768 px", async ({ p
 });
 
 async function expectRouteHeading(page: Page, name?: string) {
+  // First wait for the page itself: while it loads, the temporary heading is focused and would pass.
+  await expect(page.getByRole("heading", { name: "Health record", exact: true })).toHaveCount(0);
   const heading = page.locator("main").getByRole("heading", { level: 1, ...(name ? { name, exact: true } : {}) });
   await expect(heading).toHaveCount(1);
   await expect(heading).toBeFocused();
-  await expect(page.getByRole("heading", { name: "Health record", exact: true })).toHaveCount(0);
 }
 
 test("target floors, long dialog title clearance and no-write Earlier across widths and appearances", async ({ page, request }) => {
