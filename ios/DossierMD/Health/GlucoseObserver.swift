@@ -149,10 +149,10 @@ enum GlucoseObserver {
             store.stop(q)
             query = nil
         }
-        for key in [anchorKey, floorKey, legacyBufferKey, bufferSinceKey, reconcileKey] {
-            defaults.removeObject(forKey: key)
+        bufferLock.withLock {
+            removeBuffer()
+            for key in [anchorKey, floorKey, reconcileKey] { defaults.removeObject(forKey: key) }
         }
-        try? FileManager.default.removeItem(at: bufferFile)
         guard let type = HealthKitManager.bloodGlucoseType() else { return }
         store.disableBackgroundDelivery(for: type) { _, _ in }
     }
@@ -178,11 +178,12 @@ enum GlucoseObserver {
     /// once the batch is due.
     private static func ingest() async {
         let repo = repository()
+        let epoch = bufferEpoch()
         // Cheap gate first: loadSession is four API calls and must not run for a locked or
         // signed-out app. The authoritative decision is [glucoseIngestTarget] below — pure and
         // unit-tested, which is why it re-asks the same question rather than trusting this one.
         guard repo.hasSession() else { return }
-        guard let session = await resolveSession(repo) else { return }
+        guard let session = await resolveSession(repo, epoch: epoch) else { return }
         guard let target = glucoseIngestTarget(
             hasSession: repo.hasSession(),
             canEdit: canEdit(session),
@@ -197,9 +198,13 @@ enum GlucoseObserver {
         guard !drafts.isEmpty else {
             // Nothing to ingest, but the anchor still moved (HealthKit fires on writes the floor
             // filters out) — persist it or we re-read them on every delivery.
-            if let newAnchor { saveAnchor(newAnchor) }
+            if let newAnchor {
+                bufferLock.withLock { if epoch == clears { saveAnchor(newAnchor) } }
+            }
             return
         }
+
+        guard epoch == bufferEpoch() else { return }
 
         // 1. The wrist and the home screen, immediately and LOCALLY — no network. This is what
         //    makes a debounced path still feel live.
@@ -207,7 +212,7 @@ enum GlucoseObserver {
 
         // 2. + 3. Buffer them, and POST once the batch is due.
         let now = nowMillis()
-        guard await bufferAndFlush(drafts, anchor: newAnchor, now: now, post: { batch in
+        guard await bufferAndFlush(drafts, anchor: newAnchor, now: now, epoch: epoch, post: { batch in
             // HealthKit background delivery: the upload (and a first-run source registration)
             // goes out with no vault keys. TWIN: Reminders.handleSync ↔ Android Network.kt.
             _ = try await ApiService.$backgroundWrite.withValue(true) {
@@ -226,14 +231,18 @@ enum GlucoseObserver {
 
     /// Buffer one delivery's readings, then POST the whole buffer if it is due. True when a POST
     /// succeeded. [post] is a parameter so the overlap of two deliveries is unit-testable.
+    ///
+    /// [epoch] is `bufferEpoch()` from when the delivery began. A sign-out since then means these
+    /// readings belong to a login that ended: they are dropped, never left for the next person.
     static func bufferAndFlush(
-        _ drafts: [MeasurementCreate], anchor: HKQueryAnchor?, now: Int64,
+        _ drafts: [MeasurementCreate], anchor: HKQueryAnchor?, now: Int64, epoch: Int,
         post: ([MeasurementCreate]) async throws -> Void
     ) async -> Bool {
         // Buffer BEFORE advancing the anchor: from here on the buffer is the durable store, and
         // a crash between the two must not lose readings. (Once buffered, re-reading them from
         // HealthKit would double-count rather than protect.)
         let batch: [MeasurementCreate]? = bufferLock.withLock {
+            guard epoch == clears else { return nil }
             let since = bufferSince() ?? now
             let buffered = loadBuffer() + drafts
             saveBuffer(buffered, since: since)
@@ -257,11 +266,12 @@ enum GlucoseObserver {
         return true
     }
 
-    private static func resolveSession(_ repo: DossierMDRepository) async -> Session? {
+    private static func resolveSession(_ repo: DossierMDRepository, epoch: Int) async -> Session? {
         if let cached = session { return cached }
         // No vault refresh: see loadSession(refreshVault:) — it would cost ~11 requests and 11
         // encrypted file writes in a process woken to deliver one reading.
         guard let loaded = try? await repo.loadSession(refreshVault: false) else { return nil }
+        guard epoch == bufferEpoch() else { return nil } // signed out meanwhile: never cache it
         session = loaded
         return loaded
     }
@@ -334,6 +344,9 @@ enum GlucoseObserver {
 
     /// Two deliveries can overlap, so every read-change-write of the buffer holds this.
     private static let bufferLock = NSLock()
+    /// How often the buffer was cleared for a sign-out, duress or the toggle. Guarded by [bufferLock].
+    private static var clears = 0
+    static func bufferEpoch() -> Int { bufferLock.withLock { clears } }
 
     private static func loadBuffer() -> [MeasurementCreate] {
         defaults.removeObject(forKey: legacyBufferKey)
@@ -376,7 +389,7 @@ enum GlucoseObserver {
     private static func clearBuffer(sent: [MeasurementCreate], now: Int64) {
         bufferLock.withLock {
             let remaining = glucoseRemainingAfterFlush(loadBuffer(), sent: sent)
-            if remaining.isEmpty { removeBuffer() } else { saveBuffer(remaining, since: now) }
+            if remaining.isEmpty { deleteBuffer() } else { saveBuffer(remaining, since: now) }
         }
     }
 
@@ -384,6 +397,11 @@ enum GlucoseObserver {
     static func clearBuffer() { bufferLock.withLock { removeBuffer() } }
 
     private static func removeBuffer() {
+        clears += 1
+        deleteBuffer()
+    }
+
+    private static func deleteBuffer() {
         defaults.removeObject(forKey: legacyBufferKey)
         try? FileManager.default.removeItem(at: bufferFile)
         defaults.removeObject(forKey: bufferSinceKey)

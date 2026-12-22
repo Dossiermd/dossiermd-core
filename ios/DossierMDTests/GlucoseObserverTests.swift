@@ -400,12 +400,12 @@ final class GlucoseObserverTests: XCTestCase {
             let late = drafts([sample("2024-03-01T09:06:00Z", 6.1)])
             var posts: [[MeasurementCreate]] = []
 
-            let held = await GlucoseObserver.bufferAndFlush(first, anchor: nil, now: t0) { posts.append($0) }
+            let held = await GlucoseObserver.bufferAndFlush(first, anchor: nil, now: t0, epoch: GlucoseObserver.bufferEpoch()) { posts.append($0) }
             XCTAssertFalse(held)
-            let flushed = await GlucoseObserver.bufferAndFlush(second, anchor: nil, now: due) { batch in
+            let flushed = await GlucoseObserver.bufferAndFlush(second, anchor: nil, now: due, epoch: GlucoseObserver.bufferEpoch()) { batch in
                 posts.append(batch)
                 // Another delivery lands while this POST waits: it is held, not a second POST.
-                let overlapping = await GlucoseObserver.bufferAndFlush(late, anchor: nil, now: due + 60_000) {
+                let overlapping = await GlucoseObserver.bufferAndFlush(late, anchor: nil, now: due + 60_000, epoch: GlucoseObserver.bufferEpoch()) {
                     posts.append($0)
                 }
                 XCTAssertFalse(overlapping)
@@ -415,7 +415,7 @@ final class GlucoseObserverTests: XCTestCase {
             XCTAssertEqual(pending(), late, "a reading delivered during the upload was dropped")
 
             let now = Int64(Date().timeIntervalSince1970 * 1000)
-            _ = await GlucoseObserver.bufferAndFlush([], anchor: nil, now: now + GLUCOSE_FLUSH_DEBOUNCE_MS) {
+            _ = await GlucoseObserver.bufferAndFlush([], anchor: nil, now: now + GLUCOSE_FLUSH_DEBOUNCE_MS, epoch: GlucoseObserver.bufferEpoch()) {
                 posts.append($0)
             }
             XCTAssertEqual(posts.last, late)
@@ -429,17 +429,32 @@ final class GlucoseObserverTests: XCTestCase {
             let due = t0 + GLUCOSE_FLUSH_DEBOUNCE_MS
             let first = drafts([sample("2024-03-01T09:00:00Z", 5.6)])
             let late = drafts([sample("2024-03-01T09:06:00Z", 6.1)])
-            _ = await GlucoseObserver.bufferAndFlush(first, anchor: nil, now: t0) { _ in }
-            let failed = await GlucoseObserver.bufferAndFlush([], anchor: nil, now: due) { _ in
-                _ = await GlucoseObserver.bufferAndFlush(late, anchor: nil, now: due + 1) { _ in XCTFail("sent twice") }
+            _ = await GlucoseObserver.bufferAndFlush(first, anchor: nil, now: t0, epoch: GlucoseObserver.bufferEpoch()) { _ in }
+            let failed = await GlucoseObserver.bufferAndFlush([], anchor: nil, now: due, epoch: GlucoseObserver.bufferEpoch()) { _ in
+                _ = await GlucoseObserver.bufferAndFlush(late, anchor: nil, now: due + 1, epoch: GlucoseObserver.bufferEpoch()) { _ in XCTFail("sent twice") }
                 throw PostFailed()
             }
             XCTAssertFalse(failed)
             XCTAssertEqual(pending(), first + late)
-            _ = await GlucoseObserver.bufferAndFlush([], anchor: nil, now: due + 60_000) { _ in XCTFail("retried too soon") }
+            _ = await GlucoseObserver.bufferAndFlush([], anchor: nil, now: due + 60_000, epoch: GlucoseObserver.bufferEpoch()) { _ in XCTFail("retried too soon") }
             var retried: [MeasurementCreate] = []
-            _ = await GlucoseObserver.bufferAndFlush([], anchor: nil, now: due + GLUCOSE_FLUSH_DEBOUNCE_MS) { retried = $0 }
+            _ = await GlucoseObserver.bufferAndFlush([], anchor: nil, now: due + GLUCOSE_FLUSH_DEBOUNCE_MS, epoch: GlucoseObserver.bufferEpoch()) { retried = $0 }
             XCTAssertEqual(retried, first + late)
+        }
+    }
+
+    /// A delivery that was still reading HealthKit when the person signed out must not leave their
+    /// readings on disk, where the next login's flush would send them.
+    func testADeliveryThatOutlivesASignOutWritesNothing() async {
+        await withEmptyBuffer {
+            let epoch = GlucoseObserver.bufferEpoch()
+            GlucoseObserver.clearBuffer()
+            let late = drafts([sample("2024-03-01T09:00:00Z", 5.6)])
+            let sent = await GlucoseObserver.bufferAndFlush(late, anchor: nil, now: 1_700_000_000_000, epoch: epoch) { _ in
+                XCTFail("sent after sign-out")
+            }
+            XCTAssertFalse(sent)
+            XCTAssertFalse(FileManager.default.fileExists(atPath: GlucoseObserver.bufferFile.path))
         }
     }
 
