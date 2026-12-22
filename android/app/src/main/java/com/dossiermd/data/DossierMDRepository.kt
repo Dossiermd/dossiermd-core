@@ -128,6 +128,8 @@ data class HealthSyncResult(
     val submitted: Int = count,
     val sleepImported: Int = 0,
     val sleepFailed: Int = 0,
+    /** The health store held sleep in this window, whether or not any of it was new. */
+    val sleepFound: Boolean = false,
     val workoutsFailed: Int = 0,
     val skippedCloud: Int = 0,
     /** Readings left on the phone because replacing them needs the family's keys and this device
@@ -2769,13 +2771,10 @@ class DossierMDRepository(
             },
         ))
         // The server keeps one entry per night, so of several sessions ending on one day the most
-        // recorded sleep is offered first (then the longest): neither a broken night's short first
-        // part nor another app's record without stages may take its place.
+        // sleep is offered first. A session without stages counts for half its length: a similar one
+        // with stages wins over it, a nap with stages does not.
         val sessions = health.readSleepSessions(since, until, grantedPermissions)
-            .sortedWith(
-                compareByDescending<com.dossiermd.health.HcSleepSession> { asleepMinutes(it) ?: 0.0 }
-                    .thenByDescending { java.time.Duration.between(it.start, it.end) },
-            )
+            .sortedByDescending { asleepMinutes(it) ?: (java.time.Duration.between(it.start, it.end).seconds / 120.0) }
         if (sessions.isNotEmpty()) {
             // A failed duplicate check sends no night: read as "none on the server yet" it
             // re-POSTed every night in the window (a whole year on a first sync) as a burst of
@@ -2934,6 +2933,7 @@ class DossierMDRepository(
             submitted = measurements.size - readingsSkippedCloud - heldForKeys,
             sleepImported = sleepImported,
             sleepFailed = sleepFailed,
+            sleepFound = sessions.isNotEmpty(),
             workoutsFailed = workoutsFailed,
             skippedCloud = skippedCloud + readingsSkippedCloud,
             heldForKeys = heldForKeys,

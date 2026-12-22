@@ -1013,6 +1013,18 @@ class HealthSyncCursorTest {
         assertEquals(480.0, sleepBodies.single().duration_min)
     }
 
+    @Test fun aNapWithStagesDoesNotReplaceANightWithout() = runBlocking {
+        val napEnd = nightEnd.plus(Duration.ofMinutes(60))
+        val napStart = napEnd.minus(Duration.ofMinutes(25))
+        sleepRecords = listOf(
+            SleepSessionRecord(napStart, null, napEnd, null, originMetadata("com.sec.android.app.shealth"),
+                stages = listOf(SleepSessionRecord.Stage(napStart, napEnd, SleepSessionRecord.STAGE_TYPE_LIGHT))),
+            SleepSessionRecord(nightStart, null, nightEnd, null, originMetadata("fi.polar.polarflow")),
+        )
+        repo.syncHealth(session)
+        assertEquals(nightEnd, Instant.parse(sleepBodies.first().sleep_end))
+    }
+
     @Test fun aFailedSourceBumpDoesNotFailASleepOnlySync() = runBlocking {
         grantedPermissions = setOf(HealthPermission.getReadPermission(SleepSessionRecord::class))
         batchFailure = httpError(503)

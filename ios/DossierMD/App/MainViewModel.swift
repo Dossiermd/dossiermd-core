@@ -2764,7 +2764,7 @@ final class MainViewModel: ObservableObject {
                 let r = try await repo.syncHealth(session)
                 if healthSyncHasFigure(r) {
                     syncMessage = "Synced \(healthSyncFigure(r)) from Apple Health."
-                } else if r.incremental {
+                } else if r.incremental || r.sleepFound {
                     syncMessage = "Up to date — no new readings since your last sync."
                 } else {
                     syncMessage = "Apple Health has no data yet for the selected types. " +

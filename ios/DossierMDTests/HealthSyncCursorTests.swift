@@ -163,6 +163,24 @@ final class HealthSyncCursorTests: XCTestCase {
         XCTAssertNotNil(tokens.lastSync())
     }
 
+    /// A short nap with stages must not take the place of a full night without them.
+    func testANapWithStagesDoesNotReplaceANightWithout() async throws {
+        let end = Self.night.end, start = Self.night.start
+        let napEnd = end.addingTimeInterval(3_600), napStart = napEnd.addingTimeInterval(-1_500)
+        health.sleep = [
+            HcSleepSession(start: napStart, end: napEnd, stages: [HcSleepStage(stage: "light", start: napStart, end: napEnd)]),
+            HcSleepSession(start: start, end: end, stages: []),
+        ]
+        RepoStubURLProtocol.respond(Self.server())
+
+        let result = try await repo.syncHealth(session())
+
+        XCTAssertTrue(result.sleepFound)
+        let req = try XCTUnwrap(RepoStubURLProtocol.requests(pathSuffix: "/sleep-entries", method: "POST").first)
+        let body = try JSONDecoder().decode(SleepEntryCreate.self, from: try XCTUnwrap(req.body))
+        XCTAssertEqual(ISO8601DateFormatter().string(from: end), body.sleep_end)
+    }
+
     /// One entry per night: the session with recorded sleep wins over a longer one without stages.
     /// The "last synced" bump failing does not fail a sync whose nights are stored.
     func testTheNightWithStagesIsSentFirstAndAFailedBumpDoesNotFailTheSync() async throws {

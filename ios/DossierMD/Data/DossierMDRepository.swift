@@ -93,6 +93,8 @@ struct HealthSyncResult {
     let incremental: Bool
     var sleepImported: Int = 0
     var sleepFailed: Int = 0
+    /// The health store held sleep in this window, whether or not any of it was new.
+    var sleepFound: Bool = false
     /// Readings and nights a connected cloud account supplies instead; neither failed nor unsent.
     var skippedCloud: Int = 0
 }
@@ -2560,11 +2562,11 @@ final class DossierMDRepository: @unchecked Sendable {
             ))
         }
         // The server keeps one entry per night, so of several sessions ending on one day the most
-        // recorded sleep is offered first (then the longest): neither a broken night's short first
-        // part nor another app's record without stages may take its place.
+        // sleep is offered first. A session without stages counts for half its length: a similar one
+        // with stages wins over it, a nap with stages does not.
         let sessions = try await health.readSleepSessions(since: since, until: until)
-            .map { (session: $0, asleep: asleepMinutes($0) ?? 0, span: $0.end.timeIntervalSince($0.start)) }
-            .sorted { ($0.asleep, $0.span) > ($1.asleep, $1.span) }
+            .map { (session: $0, rank: asleepMinutes($0) ?? $0.end.timeIntervalSince($0.start) / 120) }
+            .sorted { $0.rank > $1.rank }
             .map(\.session)
         if !sessions.isEmpty {
             // The only duplicate check a night has on this side, so a lookup that failed is not "none
@@ -2643,7 +2645,7 @@ final class DossierMDRepository: @unchecked Sendable {
         }
         return HealthSyncResult(
             count: accepted, incremental: incremental,
-            sleepImported: sleepImported, sleepFailed: sleepFailed,
+            sleepImported: sleepImported, sleepFailed: sleepFailed, sleepFound: !sessions.isEmpty,
             skippedCloud: skippedCloud
         )
     }

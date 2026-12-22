@@ -3473,7 +3473,7 @@ class MainViewModel(
                     recordHealthSync(session, r.count, r.incremental, nights = r.sleepImported)
                     syncMessage = when {
                         healthSyncHasFigure(r) -> "Synced ${healthSyncFigure(r)} from Health Connect."
-                        r.incremental ->
+                        r.incremental || r.sleepFound ->
                             "Up to date — no new readings since your last sync."
                         else ->
                             "Health Connect has no data yet — no app has written to it. In your " +
