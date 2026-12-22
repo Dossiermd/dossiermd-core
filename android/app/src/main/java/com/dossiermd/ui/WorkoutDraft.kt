@@ -11,6 +11,8 @@ import com.dossiermd.data.offline.VaultCodec
 import com.dossiermd.notify.RouteRecorder
 import com.google.gson.Gson
 import com.google.gson.reflect.TypeToken
+import java.security.GeneralSecurityException
+import java.security.ProviderException
 import java.util.Base64
 import javax.crypto.SecretKey
 import kotlinx.coroutines.Dispatchers
@@ -249,13 +251,19 @@ object PendingTrackStore {
 
     /** Keep a finished track. It replaces whatever is stored, so a key that will not seal has nothing
      *  left to protect: it is replaced too, rather than making the recording impossible to finish. */
-    suspend fun save(context: Context, t: PendingTrackData) =
+    suspend fun save(context: Context, t: PendingTrackData) {
+        val generation = LocalPhi.generation
         try {
-            write(context, t) { true }
-        } catch (_: java.security.GeneralSecurityException) {
+            write(context, t, generation) { true }
+        } catch (e: Exception) {
+            // The Keystore reports a broken key as either kind.
+            if (e !is GeneralSecurityException && e !is ProviderException) throw e
+            // A sign-out deletes the key too: never seal the route again under a new one after it.
+            if (LocalPhi.generation != generation) throw e
             TrackKey.delete()
-            write(context, t) { true }
+            write(context, t, generation) { true }
         }
+    }
 
     /** Keep the running recording. Skipped once Finish, Discard or a sign-out has begun, checked
      *  inside the edit (edits run one at a time), so a late one never replaces the finished track
@@ -272,13 +280,12 @@ object PendingTrackStore {
             memberId = RouteRecorder.memberId,
             interrupted = true,
         )
-        write(context, track) {
+        write(context, track, LocalPhi.generation) {
             RouteRecorder.recording && !RouteRecorder.closing && RouteRecorder.startedAtMs == startMs
         }
     }
 
-    private suspend fun write(context: Context, t: PendingTrackData, stillWanted: () -> Boolean) {
-        val generation = LocalPhi.generation
+    private suspend fun write(context: Context, t: PendingTrackData, generation: Long, stillWanted: () -> Boolean) {
         withContext(Dispatchers.IO) {
             val blob = VaultCodec.sealWith(VaultCodec.KEYSTORE_VERSION, key(), gson.toJson(t).toByteArray(), AAD)
             val sealed = Base64.getEncoder().encodeToString(blob)

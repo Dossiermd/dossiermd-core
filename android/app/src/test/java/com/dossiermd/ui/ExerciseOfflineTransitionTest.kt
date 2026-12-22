@@ -226,6 +226,37 @@ class ExerciseOfflineTransitionTest {
         Assert.assertEquals(finished, PendingTrackStore.load(context))
     }
 
+    @Test fun aSignOutWhileAFinishedTrackIsSealedLeavesNothingBehind() = runBlocking {
+        val good = PendingTrackStore.key
+        PendingTrackStore.key = {
+            PendingTrackStore.key = good
+            runBlocking { LocalPhi.clearAll(context) }
+            throw java.security.ProviderException("the key is gone")
+        }
+        val saved = runCatching { PendingTrackStore.save(context, PendingTrackData(runPoints, 1L, "2026-08-29T10:42:00Z", memberId = "mem-1")) }
+        Assert.assertTrue(saved.exceptionOrNull() is java.security.ProviderException)
+        Assert.assertNull(PendingTrackStore.load(context))
+    }
+
+    @Test fun aRouteThePhoneCannotKeepIsStillUploadedOnFinish() {
+        RouteRecorder.begin("mem-1")
+        RouteRecorder.points.addAll(runPoints)
+        PendingTrackStore.key = { throw java.security.ProviderException("no Keystore") }
+        val uploads = java.util.concurrent.atomic.AtomicInteger()
+        api.onMethodResponse("$base/workout-sessions", "POST") {
+            uploads.incrementAndGet()
+            okhttp3.mockwebserver.MockResponse().setResponseCode(500)
+        }
+        val repo = api.repository()
+        runBlocking { repo.tokens.save(com.dossiermd.data.TokenPair("access", "refresh")) }
+        compose.renderScreen { ExerciseScreen(repo, testSession(), view = "cardio", todayDate = day) }
+        compose.awaitText("Finish & save")
+        compose.onNodeWithText("Finish & save", substring = false).performScrollTo().performClick()
+        // The upload failed too: the route is still on screen to retry.
+        compose.awaitText("Save track")
+        compose.waitUntil(10_000) { uploads.get() == 1 }
+    }
+
     /** A checkpoint starts on Main but must finish without it: a sign-out can hold Main up while it
      *  waits for the same store. */
     @Test fun aCheckpointIsWrittenWhileTheMainThreadIsBusy() {

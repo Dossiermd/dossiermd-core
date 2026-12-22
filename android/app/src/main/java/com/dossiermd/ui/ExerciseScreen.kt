@@ -1419,7 +1419,12 @@ private fun GpsRecorderCard(
                         saveError = null
                         scope.launch {
                             try {
-                                PendingTrackStore.save(context, t)
+                                try {
+                                    PendingTrackStore.save(context, t)
+                                } catch (e: Exception) {
+                                    // Online, a phone that can't keep the route can still upload it.
+                                    if (e is kotlinx.coroutines.CancellationException || OfflineState.offline) throw e
+                                }
                                 GpsRecorderService.stop(context)
                                 RouteRecorder.finish()
                                 justFinished = t
