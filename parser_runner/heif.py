@@ -12,9 +12,8 @@ The output is canonical: stripping it again gives the same bytes. ``heif_clean``
 file passes only when every byte in it is one this module would have written.
 
 Refused (``ValueError``), never passed on: AVIF and other codecs, image sequences, pictures with
-transparency, crops that keep the hidden pixels in the file, and anything malformed. A crop made
-inside the HEVC stream itself (its conformance window) is not seen: that needs a decoder, and
-photo apps do not crop that way. The picture size is likewise the one the container declares.
+transparency, crops that keep the hidden pixels in the file, and anything malformed. The size the
+container declares must be the size the HEVC stream declares.
 """
 
 from __future__ import annotations
@@ -48,7 +47,6 @@ _PROPERTY_SIZES = {
     b"clli": 4,
     b"mdcv": 24,
 }
-_CODED = (b"hvc1", b"hev1")
 #: The auxiliary types that mean transparency (ISO/IEC 23008-12 and 23091-2).
 _ALPHA = (
     b"urn:mpeg:hevc:2015:auxid:1",
@@ -248,10 +246,12 @@ def _decoder_config(body: bytes) -> bytes:
 
 
 def _coded_picture(data: bytes, length_size: int, limit: int) -> tuple[bytes, int]:
-    """The coded slices and parameter sets of the base layer, and how many units were read.
-    Every other unit is dropped; a second picture, or a second layer, is refused."""
-    kept, at, units, slices = [], 0, 0, 0
-    while at < len(data):
+    """The coded slices of the base layer, and how many units were read. Every other unit is
+    dropped (an ``hvc1`` item has its parameter sets in ``hvcC``); a second picture, or a second
+    layer, is refused."""
+    kept, at, units = [], 0, 0
+    kept: list[bytes] = []
+    at, units = 0, 0
         size = _uint(data, at, length_size)
         unit = _cut(data, at, length_size + size)
         at += length_size + size
@@ -264,60 +264,121 @@ def _coded_picture(data: bytes, length_size: int, limit: int) -> tuple[bytes, in
             raise ValueError("heif coded data")
         if layer and kind < 32:  # a second layer can be transparency
             raise ValueError("heif layered picture")
-        if layer == 0 and (kind <= 9 or 16 <= kind <= 21 or 32 <= kind <= 34):
+        if kind <= 9 or 16 <= kind <= 21:
+            # The first bit of a slice says "first slice of a picture".
+            if (_uint(unit, length_size + 2, 1) >> 7) != (not kept):
+                raise ValueError("heif coded data")
             kept.append(unit)
-            if kind < 32:
-                # The first bit of a slice says "first slice of a picture".
-                if (_uint(unit, length_size + 2, 1) >> 7) != (slices == 0):
-                    raise ValueError("heif coded data")
-                slices += 1
-    if not slices:
+    if not kept:
         raise ValueError("heif coded data")
     return b"".join(kept), units
 
 
+def _property(kind: bytes, body: bytes) -> bytes | None:
+    """The body to keep, or None for a property this module does not know."""
+    if kind == b"hvcC":
+        return _decoder_config(body)
+    if kind == b"pixi":
+        channels = body[5:]
+        if len(channels) != _uint(body, 4, 1) or not 1 <= len(channels) <= 4 or max(channels) > 16:
+            raise ValueError("heif property")
+        return bytes(4) + body[4:]
+    if kind == b"colr" and len(body) > _MAX_PROFILE_BYTES:
+        raise ValueError("heif property size")
+    if kind == b"colr" and body[:4] in (b"prof", b"rICC"):
+        profile = _uint(body, 4, 4)
+        if body[40:44] != b"acsp" or not 128 <= profile <= len(body) - 4:
+            return b""  # not an ICC profile: viewers ignore it, and it could be any text
+        return body[: 4 + profile]
+    if kind == b"colr" and body[:4] == b"nclx" and len(body) == 11:
+        return body
+    if kind == b"auxC":
+        raise ValueError("heif transparency")
+    if kind not in _PROPERTY_SIZES:
+        return None
+    if _PROPERTY_SIZES[kind] != len(body):
+        raise ValueError("heif property")
+    if kind in (b"irot", b"imir"):
+        return bytes([body[0] & (3 if kind == b"irot" else 1)])
+    return bytes(4) + body[4:] if kind == b"ispe" else body
+
+
 def _kept_properties(
-    found: list[tuple[bool, bytes, bytes]],
+    found: list[tuple[bool, bytes, bytes]], seen: dict[tuple[bytes, bytes], bytes | None]
 ) -> list[tuple[bool, bytes, bytes]]:
+    """``seen`` holds the result for every property met so far: tiles share theirs, and a copy
+    of a large colour profile for each of them would not fit in memory."""
     kept = []
     for essential, kind, body in found:
-        if kind == b"hvcC":
-            body = _decoder_config(body)
-        elif kind == b"pixi":
-            channels = body[5:]
-            if (
-                len(channels) != _uint(body, 4, 1)
-                or not 1 <= len(channels) <= 4
-                or max(channels) > 16
-            ):
-                raise ValueError("heif property")
-            body = bytes(4) + body[4:]
-        elif kind == b"colr" and len(body) > _MAX_PROFILE_BYTES:
-            raise ValueError("heif property size")
-        elif kind == b"colr" and body[:4] in (b"prof", b"rICC"):
-            profile = _uint(body, 4, 4)
-            if body[40:44] != b"acsp" or not 128 <= profile <= len(body) - 4:
-                continue  # not an ICC profile: viewers ignore it, and it could be any text
-            body = body[: 4 + profile]
-        elif kind == b"colr" and body[:4] == b"nclx" and len(body) == 11:
-            pass
-        elif kind == b"auxC":
-            raise ValueError("heif transparency")
-        elif _PROPERTY_SIZES.get(kind) == len(body):
-            if kind in (b"irot", b"imir"):
-                body = bytes([body[0] & (3 if kind == b"irot" else 1)])
-            elif kind == b"ispe":
-                body = bytes(4) + body[4:]
-        elif essential or kind in _PROPERTY_SIZES:
+        if (kind, body) not in seen:
+            seen[kind, body] = _property(kind, body)
+        clean = seen[kind, body]
+        if clean is None and essential:
             raise ValueError("heif property")
-        else:
-            continue
-        kept.append((essential, kind, body))
+        if clean:
+            kept.append((essential, kind, clean))
     names = [kind for _, kind, _ in kept]
     # A picture may carry two colour descriptions (an ICC profile and nclx); never two others.
     if any(names.count(kind) > (2 if kind == b"colr" else 1) for kind in names):
         raise ValueError("heif duplicate property")
     return kept
+
+
+def _stream_size(config: bytes) -> tuple[int, int]:
+    """The picture size the HEVC stream itself declares, from the one sequence parameter set of
+    a cleaned ``hvcC`` (ITU-T H.265, 7.3.2.2). Its crop may hide only encoder padding."""
+    sets, at = [], 23
+    for _ in range(config[22]):
+        kind, count = config[at] & 63, _uint(config, at + 1, 2)
+        at += 3
+        for _ in range(count):
+            size = _uint(config, at, 2)
+            if kind == 33:
+                sets.append(config[at + 2 : at + 2 + size])
+            at += 2 + size
+    if len(sets) != 1 or sets[0][0] & 1 or sets[0][1] >> 3:
+        raise ValueError("heif sequence parameters")
+    # The size is near the front: 256 bytes is far more than the fields before it can take.
+    body = sets[0][2:258].replace(b"\0\0\3", b"\0\0")
+    bits, at = "".join(f"{byte:08b}" for byte in body), 0
+
+    def read(count: int) -> int:
+        nonlocal at
+        at += count
+        if at > len(bits):
+            raise ValueError("heif sequence parameters")
+        return int(bits[at - count : at], 2)
+
+    def number() -> int:  # ue(v)
+        zeros = 0
+        while not read(1):
+            zeros += 1
+        return (1 << zeros) - 1 + (read(zeros) if zeros else 0)
+
+    read(4)
+    layers = read(3)
+    read(1 + 96)  # nesting flag, general profile, tier and level
+    present = [(read(1), read(1)) for _ in range(layers)]
+    if layers:
+        read(2 * (8 - layers))
+    for profile, level in present:
+        if profile:
+            read(88)
+        if level:
+            read(8)
+    number()
+    chroma = number()
+    if chroma > 3 or (chroma == 3 and read(1)):  # separate colour planes: not a photo
+        raise ValueError("heif sequence parameters")
+    coded = number(), number()
+    crop = [number() for _ in range(4)] if read(1) else [0, 0, 0, 0]
+    hidden = (
+        (crop[0] + crop[1]) * (2 if chroma in (1, 2) else 1),
+        (crop[2] + crop[3]) * (2 if chroma == 1 else 1),
+    )
+    if max(hidden) >= 64:
+        raise ValueError("heif crop")
+    return coded[0] - hidden[0], coded[1] - hidden[1]
 
 
 def _size(item: _Item) -> tuple[int, int]:
@@ -337,6 +398,11 @@ def _check_crop(item: _Item) -> None:
             for full, at in zip(_size(item), (0, 8), strict=True):
                 shown, unit = _uint(body, at, 4), _uint(body, at + 4, 4)
                 if not unit or not max(full - 64, full / 2) * unit < shown <= full * unit:
+                    raise ValueError("heif crop")
+                # The offset of the crop's centre is signed, and stays inside the picture.
+                offset = int.from_bytes(body[at + 16 : at + 20], "big", signed=True)
+                scale = _uint(body, at + 20, 4)
+                if not scale or 2 * abs(offset) * unit > (full * unit - shown) * scale:
                     raise ValueError("heif crop")
 
 
@@ -441,7 +507,7 @@ def strip_heif(data: bytes) -> tuple[bytes, int, int]:
             raise ValueError("heif grid")
         sources = derived[0]
     kept = list(dict.fromkeys([primary, *sources]))
-    if any(kinds.get(item_id) not in _CODED for item_id in sources or kept):
+    if any(kinds.get(item_id) != b"hvc1" for item_id in sources or kept):
         raise ValueError("heif codec")
     auxiliary = {
         item_id
@@ -459,14 +525,17 @@ def strip_heif(data: bytes) -> tuple[bytes, int, int]:
 
     payloads = _item_data(data, iloc, meta.get(b"idat", b""), set(kept))
     items, units = [], 0
+    seen: dict[tuple[bytes, bytes], bytes | None] = {}
     for item_id in kept:
         item = _Item(
-            kinds[item_id], payloads[item_id], _kept_properties(associations.get(item_id, []))
+            kinds[item_id], payloads[item_id], _kept_properties(associations.get(item_id, []), seen)
         )
         if item.kind != b"grid":
             config = item.body(b"hvcC")
             item.data, read = _coded_picture(item.data, (config[21] & 3) + 1, _MAX_UNITS - units)
             units += read
+            if _stream_size(config) != _size(item):
+                raise ValueError("heif picture size")
         _check_crop(item)
         items.append(item)
     width, height = _size(items[0])

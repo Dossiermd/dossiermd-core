@@ -10,7 +10,7 @@ from pathlib import Path
 
 import pytest
 
-from parser_runner.heif import heif_clean, strip_heif
+from parser_runner.heif import _kept_properties, heif_clean, strip_heif
 
 FIXTURE = (Path(__file__).parent / "fixtures" / "phone_photo_gps.heic").read_bytes()
 SECRET = b"51.5007N 0.1246W taken at home"
@@ -51,8 +51,38 @@ def ispe(width: int, height: int) -> bytes:
     return box(b"ispe", bytes(4), u32(width), u32(height))
 
 
-HVCC = hvcc((32, b"vps"), (33, b"sps"), (34, b"pps"))
-BASE = [HVCC, ispe(64, 32)]
+def sps(width: int, height: int, *crop: int, layers: int = 0) -> bytes:
+    """A sequence parameter set, up to its crop: ``crop`` is left, right, top, bottom in units
+    of two pixels, and ``layers`` adds temporal layers with their own profile and level."""
+
+    def ue(value: int) -> str:
+        code = f"{value + 1:b}"
+        return "0" * (len(code) - 1) + code
+
+    bits = f"0000{layers:03b}1" + "0" * 96
+    if layers:
+        bits += "11" * layers + "00" * (8 - layers) + "0" * 96 * layers
+    bits += ue(0) + ue(1) + ue(width) + ue(height)
+    bits += "1" + "".join(map(ue, crop)) if crop else "0"
+    bits += "1" * (1 + -(len(bits) + 1) % 8)
+    raw, out = int(bits, 2).to_bytes(len(bits) // 8, "big"), bytearray()
+    for byte in raw:
+        if out[-2:] == b"\0\0" and byte <= 3:
+            out.append(3)
+        out.append(byte)
+    return bytes(out)
+
+
+def picture(width: int, height: int) -> list[bytes]:
+    """The two properties of a coded picture: its decoder configuration and its size."""
+    return [
+        hvcc((32, b"vps"), (33, sps(width, height)), (34, b"pps")),
+        ispe(width, height),
+    ]
+
+
+BASE = picture(64, 32)
+SPS = (33, sps(64, 32))
 
 
 def build(items, *, primary=1, refs=(), extra=(), brand=b"heic", essential=()) -> bytes:
@@ -117,17 +147,15 @@ def test_a_real_encoder_file_keeps_only_its_coded_picture():
 
 
 def test_an_iphone_style_grid_keeps_its_tiles_and_drops_everything_else():
-    tiles = {
-        n: (b"hvc1", nal(20, FIRST + b"tile %d" % n), [HVCC, ispe(64, 64)]) for n in range(1, 5)
-    }
+    tiles = {n: (b"hvc1", nal(20, FIRST + b"tile %d" % n), [*picture(64, 64)]) for n in range(1, 5)}
     gain = box(b"auxC", bytes(4), b"urn:com:apple:photo:2020:aux:hdrgainmap\0")
     items = tiles | {
         10: (b"grid", grid(2, 2, 100, 120), [ispe(100, 120), box(b"irot", b"\x01")]),
-        11: (b"hvc1", nal(20, FIRST + SECRET), [HVCC, ispe(32, 32)]),
-        12: (b"hvc1", nal(20, FIRST + SECRET), [HVCC, ispe(32, 32), gain]),
+        11: (b"hvc1", nal(20, FIRST + SECRET), [*picture(32, 32)]),
+        12: (b"hvc1", nal(20, FIRST + SECRET), [*picture(32, 32), gain]),
         13: (b"Exif", SECRET, []),
         14: (b"mime", SECRET, []),
-        15: (b"hvc1", nal(20, FIRST + SECRET), [HVCC, ispe(64, 32)]),
+        15: (b"hvc1", nal(20, FIRST + SECRET), [*picture(64, 32)]),
     }
     refs = [
         (b"dimg", 10, [1, 2, 3, 4]),
@@ -145,17 +173,25 @@ def test_an_iphone_style_grid_keeps_its_tiles_and_drops_everything_else():
 
 
 def test_free_text_units_and_unknown_properties_are_dropped():
-    config = hvcc((32, b"vps"), (33, b"sps"), (34, b"pps"), (39, SECRET))
+    config = hvcc((32, b"vps"), SPS, (34, b"pps"), (39, SECRET))
     description = box(b"udes", bytes(4), SECRET)
-    data = build({1: (b"hvc1", SEI + SLICE + nal(48, SECRET), [config, ispe(64, 32), description])})
+    data = build(
+        {
+            1: (
+                b"hvc1",
+                SEI + nal(34, SECRET) + SLICE + nal(48, SECRET),
+                [config, ispe(64, 32), description],
+            )
+        }
+    )
     output, _, _ = stripped(data)
     assert output.endswith(b"mdat" + SLICE)
-    assert HVCC in output
+    assert BASE[0] in output
 
 
 def test_colour_and_ten_bit_brand_are_kept():
     icc = box(b"colr", b"prof", u32(140), bytes(32), b"acsp", bytes(100))
-    config = hvcc((33, b"sps"), profile=2)
+    config = hvcc(SPS, profile=2)
     output, _, _ = stripped(
         build({1: (b"hvc1", SLICE, [config, ispe(64, 32), icc])}, brand=b"heix")
     )
@@ -173,7 +209,23 @@ def test_a_small_encoder_crop_is_kept():
     assert clap in output
 
 
-WIDE = [HVCC, ispe(640, 320)]
+def test_encoder_padding_inside_the_stream_is_kept():
+    for coded in (sps(64, 48, 0, 0, 0, 8), sps(72, 40, 1, 3, 2, 2, layers=2)):
+        stripped(build({1: (b"hvc1", SLICE, [hvcc((33, coded)), ispe(64, 32)])}))
+
+
+def test_a_large_profile_shared_by_many_tiles_is_copied_once():
+    """A photo can have 1024 tiles, and a copy of the profile for each would fill the memory."""
+    icc = box(b"colr", b"prof", u32(1 << 19), bytes(32), b"acsp", bytes((1 << 19) - 39))
+    tiles = {n: (b"hvc1", nal(20, FIRST), [*picture(64, 64), icc]) for n in range(1, 9)}
+    seen: dict[tuple[bytes, bytes], bytes | None] = {}
+    for _, _, own in tiles.values():
+        found = [(False, prop[4:8], prop[8:]) for prop in own]
+        kept = _kept_properties(found, seen)
+        assert kept[2][2] is seen[b"colr", icc[8:]] and len(kept[2][2]) == 4 + (1 << 19)
+
+
+WIDE = [*picture(640, 320)]
 CROP = box(b"clap", *map(u32, (100, 1, 320, 1, 0, 2, 0, 2)))
 PAIR = {1: (b"hvc1", SLICE, BASE), 2: (b"hvc1", SLICE, BASE)}
 
@@ -199,7 +251,7 @@ REFUSED = {
     "auxiliary picture of no stated type": build(PAIR, refs=[(b"auxl", 2, [1])]),
     "crop by grid size": build(
         {
-            1: (b"hvc1", SLICE, [HVCC, ispe(512, 512)]),
+            1: (b"hvc1", SLICE, [*picture(512, 512)]),
             3: (b"grid", grid(1, 1, 200, 100), [ispe(200, 100)]),
         },
         primary=3,
@@ -208,7 +260,7 @@ REFUSED = {
     "unknown essential property": build(
         {1: (b"hvc1", SLICE, [*BASE, box(b"lsel", b"\0\0")])}, essential=(b"lsel",)
     ),
-    "too many pixels": build({1: (b"hvc1", SLICE, [HVCC, ispe(10_000, 5_001)])}),
+    "too many pixels": build({1: (b"hvc1", SLICE, [*picture(10_000, 5_001)])}),
     "no slices": build({1: (b"hvc1", SEI, BASE)}),
     "truncated unit": build({1: (b"hvc1", SLICE[:-1], BASE)}),
     "second picture": build({1: (b"hvc1", SLICE + SLICE, BASE)}),
@@ -222,7 +274,7 @@ REFUSED = {
     ),
     "grid hiding most of one large tile": build(
         {
-            1: (b"hvc1", SLICE, [HVCC, ispe(4032, 3024)]),
+            1: (b"hvc1", SLICE, [*picture(4032, 3024)]),
             3: (b"grid", grid(1, 1, 99, 99), [ispe(99, 99)]),
         },
         primary=3,
@@ -233,6 +285,25 @@ REFUSED = {
     ),
     "text as channel depths": build(
         {1: (b"hvc1", SLICE, [*BASE, box(b"pixi", bytes(4), bytes([len(SECRET)]), SECRET)])}
+    ),
+    "crop centred outside the picture": build(
+        {1: (b"hvc1", SLICE, [*BASE, box(b"clap", *map(u32, (63, 1, 31, 1, 7, 2, 0, 2)))])}
+    ),
+    "crop without a scale": build(
+        {1: (b"hvc1", SLICE, [*BASE, box(b"clap", *map(u32, (63, 1, 31, 1, 0, 0, 0, 2)))])}
+    ),
+    "smaller declared size": build({1: (b"hvc1", SLICE, [picture(4032, 3024)[0], ispe(200, 100)])}),
+    "crop inside the stream": build(
+        {1: (b"hvc1", SLICE, [hvcc((33, sps(640, 32, 0, 288, 0, 0))), ispe(64, 32)])}
+    ),
+    "two sequence parameter sets": build(
+        {1: (b"hvc1", SLICE, [hvcc(SPS, (33, sps(640, 320))), ispe(64, 32)])}
+    ),
+    "parameter sets outside the configuration": build(
+        {1: (b"hvc1", nal(*SPS) + SLICE, [hvcc((34, b"pps")), ispe(64, 32)])}
+    ),
+    "unreadable sequence parameters": build(
+        {1: (b"hvc1", SLICE, [hvcc((33, bytes(40))), ispe(64, 32)])}
     ),
     "missing primary": build({1: (b"hvc1", SLICE, BASE)}, primary=9),
     "overlay": build(
@@ -272,6 +343,13 @@ REASONS = {
     "oversized decoder configuration": "decoder configuration",
     "grid of itself": "codec",
     "grid hiding most of one large tile": "heif grid",
+    "crop centred outside the picture": "crop",
+    "crop without a scale": "crop",
+    "smaller declared size": "picture size",
+    "crop inside the stream": "crop",
+    "two sequence parameter sets": "sequence parameters",
+    "parameter sets outside the configuration": "sequence parameters",
+    "unreadable sequence parameters": "sequence parameters",
     "missing primary": "codec",
     "overlay": "codec",
     "grid hiding whole tiles": "heif grid",
