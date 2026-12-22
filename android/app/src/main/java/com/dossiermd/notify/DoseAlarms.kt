@@ -193,9 +193,10 @@ internal suspend fun runDoseAlarm(
                 publishFeed(context, repo, entry, clock)
             } catch (overtaken: CancellationException) {
                 // Another session read in the app overtook this one, which says nothing about the
-                // server: ask again. This run's own cancellation or budget still ends it.
+                // server: ask again, but only once that read has had its time, since asking sooner would
+                // overtake it in turn. This run's own cancellation or budget still ends it.
                 currentCoroutineContext().ensureActive()
-                delay(250)
+                delay(OfflinePolicy.SESSION_DEADLINE_MS)
                 null
             }
             run
