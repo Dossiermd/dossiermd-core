@@ -27,7 +27,7 @@ export const createRetryRegimenCases = [
     responses: { [`POST ${familyPath}/supplements`]: supplement },
     expectedAuxiliaryWrites: adapter === "createCustomSupplement" ? { [`POST ${familyPath}/supplements`]: 1 } : undefined,
     view: () => <AddSupplementDialog familyId="f1" memberId="m1" open hideTrigger />,
-    fill: async () => { fireEvent.mouseDown(screen.getByRole("tab", { name: "Custom" })); input("Name", "Fictional supplement"); input("Dose", "1.5"); if (adapter === "createCustomSupplement") fireEvent.click(screen.getByRole("checkbox", { name: /Save to my supplements/ })); }, submit: () => click("Add supplement"), result: () => adapter === "createCustomSupplement" ? catalogItem : supplement,
+    fill: async () => { fireEvent.mouseDown(screen.getByRole("tab", { name: "Custom" })); input("Name", "Fictional supplement"); input("Dose", "1.5"); input("Dose unit", "mg"); if (adapter === "createCustomSupplement") fireEvent.click(screen.getByRole("checkbox", { name: /Save to my supplements/ })); }, submit: () => click("Add supplement"), result: () => adapter === "createCustomSupplement" ? catalogItem : supplement,
   })),
   createRenderedCase({ id: cid("QuickDoseDialog", "QuickDoseDialog", "logSupplement"), group: "tracking", path: `${familyPath}/supplements/s1/log`, fullReplay: false, reads,
     view: () => <QuickDoseDialog familyId="f1" members={[person]} defaultMemberId="m1" open onOpenChange={() => {}} />,

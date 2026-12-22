@@ -229,16 +229,11 @@ final class QuickDoseRowsTests: XCTestCase {
     private func editBody(
         _ timing: String?,
         _ stored: DoseSlotDto,
-        saving slot: DoseSlotDto,
-        doseText: String = ""
+        saving slot: DoseSlotDto
     ) throws -> [String: Any] {
         let s = legacyItem(timing, stored)
         let update = SupplementUpdate(name: "Metformin", schedule: oneDose(slot))
-        return try sent(supplementEditUpdate(update, s, today, doseText: doseText))
-    }
-
-    private func doseBody(_ text: String) throws -> [String: Any] {
-        try editBody(nil, DoseSlotDto(time: "08:00"), saving: DoseSlotDto(time: "08:00"), doseText: text)
+        return try sent(supplementEditUpdate(update, s, today, dose: RegimenDose(dose: nil, dose_unit: nil)))
     }
 
     func testOnceADoseSaysWhenTheStoredTimeOfDayIsClearedWithAnExplicitNull() throws {
@@ -292,7 +287,7 @@ final class QuickDoseRowsTests: XCTestCase {
             notes: "with food",
             schedule: oneDose(DoseSlotDto(time: "08:00"))
         )
-        let body = try sent(supplementEditUpdate(update, s, today, doseText: "500"))
+        let body = try sent(supplementEditUpdate(update, s, today, dose: RegimenDose(dose: 500, dose_unit: "mg")))
         XCTAssertEqual("Metformin", body["name"] as? String)
         XCTAssertEqual("Acme", body["brand"] as? String)
         XCTAssertEqual(500.0, body["dose"] as? Double)
@@ -318,7 +313,7 @@ final class QuickDoseRowsTests: XCTestCase {
 
     func testSwitchingTrackSupplyOffSendsAnExplicitSupplyNull() throws {
         let s = legacyItem(nil, DoseSlotDto(time: "08:00"))
-        let body = try sent(supplementEditUpdate(SupplementUpdate(name: "Metformin"), s, today, doseText: "", stopSupply: true))
+        let body = try sent(supplementEditUpdate(SupplementUpdate(name: "Metformin"), s, today, dose: RegimenDose(dose: nil, dose_unit: nil), stopSupply: true))
         XCTAssertTrue(body.keys.contains("supply"), "supply is sent")
         XCTAssertTrue(body["supply"] is NSNull, "supply is null")
     }
@@ -326,7 +321,7 @@ final class QuickDoseRowsTests: XCTestCase {
     func testAnUntouchedTrackSupplySectionSendsNoSupplyAtAll() throws {
         // Omitted means unchanged: a null here would stop tracking on every unrelated edit.
         let s = legacyItem(nil, DoseSlotDto(time: "08:00"))
-        let body = try sent(supplementEditUpdate(SupplementUpdate(name: "Metformin"), s, today, doseText: ""))
+        let body = try sent(supplementEditUpdate(SupplementUpdate(name: "Metformin"), s, today, dose: RegimenDose(dose: nil, dose_unit: nil)))
         XCTAssertFalse(body.keys.contains("supply"))
     }
 
@@ -334,7 +329,7 @@ final class QuickDoseRowsTests: XCTestCase {
         let s = legacyItem(nil, DoseSlotDto(time: "08:00"))
         var update = SupplementUpdate(name: "Metformin")
         update.supply = SupplyIn(unit: "tablet", per_dose: 0.5, warn_days: 10)
-        let supply = try XCTUnwrap(try sent(supplementEditUpdate(update, s, today, doseText: ""))["supply"] as? [String: Any])
+        let supply = try XCTUnwrap(try sent(supplementEditUpdate(update, s, today, dose: RegimenDose(dose: nil, dose_unit: nil)))["supply"] as? [String: Any])
         XCTAssertEqual(Set(supply.keys), ["unit", "per_dose", "pack_size", "warn_days", "warn_left"])
         XCTAssertEqual(supply["unit"] as? String, "tablet")
         XCTAssertEqual((supply["per_dose"] as? NSNumber)?.doubleValue, 0.5)
@@ -345,7 +340,7 @@ final class QuickDoseRowsTests: XCTestCase {
         // the person changed the number). A value always beats a switch-off's clear.
         update.supply?.on_hand = 30
         update.supply?.pack_size = 30
-        let counted = try XCTUnwrap(try sent(supplementEditUpdate(update, s, today, doseText: "", stopSupply: true))["supply"] as? [String: Any])
+        let counted = try XCTUnwrap(try sent(supplementEditUpdate(update, s, today, dose: RegimenDose(dose: nil, dose_unit: nil), stopSupply: true))["supply"] as? [String: Any])
         XCTAssertEqual((counted["on_hand"] as? NSNumber)?.doubleValue, 30)
         XCTAssertEqual((counted["pack_size"] as? NSNumber)?.doubleValue, 30)
     }
@@ -360,7 +355,7 @@ final class QuickDoseRowsTests: XCTestCase {
         XCTAssertEqual((try sent(fields.update(s, today, supply: .Track(changed)))["supply"] as? [String: Any])?["per_dose"] as? Double, 2)
     }
 
-    // --- edit dialog body: the Dose field (a comma-decimal keyboard types "2,5") -----------------
+    // --- edit dialog body: the dose -----------------
 
     func testAmountGrammarIsIndependentOfTheDeviceSeparator() throws {
         // No locale parameter remains: the real hosted forms also run in both environments.
@@ -369,19 +364,18 @@ final class QuickDoseRowsTests: XCTestCase {
             XCTAssertEqual(parseAmount("1,234"), 1.234, locale.identifier)
             XCTAssertNil(parseAmount("1,234,567"), locale.identifier)
             XCTAssertNil(parseAmount("1e3"), locale.identifier)
-            XCTAssertEqual(try doseBody("1,234")["dose"] as? Double, 1.234)
+            XCTAssertEqual(regimenDose("1,234", "mg", unknown: false), RegimenDose(dose: 1.234, dose_unit: "mg"))
         }
     }
 
-    func testADoseThatDoesntReadAsANumberIsNeverSentAsANullOnlyAnEmptiedOne() throws {
-        // An explicit null CLEARS the stored dose, so unreadable text leaves the key out (the
-        // PATCH reads omitted as unchanged) — the old dose stays instead of being wiped.
-        let body = try doseBody("two")
+    func testAnUntouchedDoseIsLeftOutSoAnOldHalfFilledOneStaysAsStored() throws {
+        // An explicit null CLEARS the stored dose; an omitted key reads as unchanged.
+        let s = legacyItem(nil, DoseSlotDto(time: "08:00"))
+        let body = try sent(supplementEditUpdate(SupplementUpdate(name: "Metformin"), s, today, dose: nil))
         XCTAssertFalse(body.keys.contains("dose"))
+        XCTAssertFalse(body.keys.contains("dose_unit"))
         // Every other emptied field still clears.
         XCTAssertTrue(body["notes"] is NSNull)
-        XCTAssertTrue(try doseBody("")["dose"] is NSNull)
-        XCTAssertTrue(try doseBody("  ")["dose"] is NSNull)
     }
 
     // --- below: cases twinned with android QuickDoseRowsTest.kt (parity) --------------

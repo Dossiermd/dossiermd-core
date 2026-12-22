@@ -127,6 +127,7 @@ class RegimenEntryPointsTest {
                 SemanticsMatcher.keyIsDefined(SemanticsProperties.EditableText) and
                 hasAnyAncestor(isDialog()),
         ).performTextInput(name)
+        compose.toggleDoseNotKnown()
         compose.waitUntil(10_000) {
             compose.onAllNodes(addButton(noun) and isEnabled()).fetchSemanticsNodes().isNotEmpty()
         }

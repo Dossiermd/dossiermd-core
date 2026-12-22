@@ -1794,7 +1794,7 @@ class CreateFormWriteRetryTest {
         fixture = { api.on("$base/supplement-catalog", "[]").onMethod("$base/supplements", "POST", supplementJson, 201) },
         host = { AddSupplementDialog(repo, FAMILY_ID, "mem-1", listOf(onboardingSelf), {}, kind = "medication",
             defaultPrivate = false, onAuthorizationError = { false }, onDismiss = {}, onSaved = { completed++ }) },
-        fill = { tap("Custom"); text("Name", "Fictional medicine"); if (catalog) description("Save to my medications for next time") }, save = { tap("Add medication") },
+        fill = { tap("Custom"); text("Name", "Fictional medicine"); compose.toggleDoseNotKnown(); if (catalog) description("Save to my medications for next time") }, save = { tap("Add medication") },
         locked = { locked("Name", "Fictional medicine") },
         afterReplay = { if (catalog) assertWriteCount("supplements", 1) })
 

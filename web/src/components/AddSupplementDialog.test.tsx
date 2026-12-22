@@ -142,6 +142,9 @@ const openAdd = (kind: "medication" | "supplement") =>
 
 const pressed = (el: HTMLElement) => el.getAttribute("aria-pressed");
 
+// "Dose not known", for a case that isn't about the dose.
+const noDose = () => fireEvent.click(screen.getByRole("checkbox", { name: "Dose not known" }));
+
 // The request body: addSupplement(familyId, body) · updateSupplement(familyId, id, body).
 const createBody = () => state.addSupplement.mock.calls[0][1];
 const updateBody = () => state.updateSupplement.mock.calls[0][2];
@@ -170,6 +173,7 @@ describe("custom regimen catalogue parent", () => {
     const view = render(dialog("family-1"));
     await userEvent.setup().click(screen.getByRole("tab", { name: "Custom" }));
     fireEvent.change(screen.getByLabelText("Name"), { target: { value: "Vitamin C" } });
+    noDose();
     fireEvent.click(screen.getByRole("checkbox", { name: "Save to my supplements for next time" }));
     return view;
   }
@@ -223,6 +227,7 @@ describe("regimen decimal real saves", () => {
     openAdd(kind);
     await userEvent.setup().click(screen.getByRole("tab", { name: "Custom" }));
     fireEvent.change(screen.getByLabelText("Name"), { target: { value: "Vitamin C" } });
+    fireEvent.change(screen.getByLabelText("Dose"), { target: { value: "1" } });
     fireEvent.change(screen.getByLabelText("Dose unit"), { target: { value: "mg" } });
     fireEvent.click(screen.getByRole("checkbox", { name: `Save to my ${kind}s for next time` }));
   }
@@ -257,8 +262,8 @@ describe("regimen decimal real saves", () => {
     await waitFor(() => expect(state.createCustomSupplement).toHaveBeenCalledOnce());
     const amount = screen.getByLabelText("Dose");
     const unit = screen.getByLabelText("Dose unit");
-    expect(amount.closest("fieldset")?.disabled).toBe(true);
-    expect(unit.closest("fieldset")?.disabled).toBe(true);
+    expect(amount.matches("fieldset:disabled *")).toBe(true);
+    expect(unit.matches("fieldset:disabled *")).toBe(true);
     // Deliver queued edits even though the actual controls are disabled.
     fireEvent.change(amount, { target: { value: "0.5" } });
     fireEvent.change(unit, { target: { value: "g" } });
@@ -291,7 +296,7 @@ describe("regimen decimal real saves", () => {
         if (mode === "custom") await custom(kind);
         else openEdit(supplement({ kind, name: "Vitamin C" }));
         const field = screen.getByLabelText("Dose");
-        for (const raw of [...INVALID_DECIMAL_FORMS, "-0.1"]) {
+        for (const raw of [...INVALID_DECIMAL_FORMS, "-0.1", "0"]) {
           fireEvent.change(field, { target: { value: raw } }); fireEvent.blur(field);
           fireEvent.click(screen.getByRole("button", { name: mode === "custom" ? `Add ${kind}` : "Save changes" }));
           expect(field).toHaveProperty("value", raw);
@@ -300,10 +305,10 @@ describe("regimen decimal real saves", () => {
           expect(state.addSupplement).not.toHaveBeenCalled(); expect(state.updateSupplement).not.toHaveBeenCalled();
           expect(state.createCustomSupplement).not.toHaveBeenCalled();
         }
-        fireEvent.change(field, { target: { value: "0" } });
+        fireEvent.change(field, { target: { value: "0.5" } });
         fireEvent.click(screen.getByRole("button", { name: mode === "custom" ? `Add ${kind}` : "Save changes" }));
         await waitFor(() => expect(mode === "custom" ? state.addSupplement : state.updateSupplement).toHaveBeenCalledTimes(1));
-        expect((mode === "custom" ? createBody() : updateBody()).dose).toBe(0);
+        expect((mode === "custom" ? createBody() : updateBody()).dose).toBe(0.5);
       });
     }
   }
@@ -344,23 +349,25 @@ describe("regimen decimal real saves", () => {
       expect(screen.getByLabelText(label)).toHaveProperty("value", formatDecimalInput(value));
     fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
     await waitFor(() => expect(state.updateSupplement).toHaveBeenCalledTimes(1));
-    expect(updateBody().dose).toBe(value);
+    // Left as it opened, the dose isn't sent.
+    expect(updateBody()).not.toHaveProperty("dose");
     expect(updateBody().nutrients).toEqual(Object.fromEntries(keys.map((k) => [k, value])));
   });
   it("blankKeepsExistingMeaning: clears edited dose and blank/zero nutrients", async () => {
     openEdit(supplement({ kind: "supplement", nutrients: { protein_g: 3, fiber_g: 4 } }));
-    for (const label of ["Dose", "Protein per dose"]) fireEvent.change(screen.getByLabelText(label), { target: { value: " " } });
+    noDose();
+    fireEvent.change(screen.getByLabelText("Protein per dose"), { target: { value: " " } });
     fireEvent.change(screen.getByLabelText("Fiber per dose"), { target: { value: "0" } });
     fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
     await waitFor(() => expect(state.updateSupplement).toHaveBeenCalledTimes(1));
-    expect(updateBody()).toMatchObject({ dose: null, nutrients: {} });
+    expect(updateBody()).toMatchObject({ dose: null, dose_unit: null, nutrients: {} });
   });
   it.each((["medication", "supplement"] as const).flatMap((kind) => [1e-7, 1e20].map((dose) => ({ kind, dose }))))
-  ("catalog $kind keeps its numeric default $dose (no editable dose)", async ({ kind, dose }) => {
+  ("catalog $kind keeps its numeric default $dose", async ({ kind, dose }) => {
     state.searchSupplementCatalog.mockResolvedValue({ items: [{ ...magnesium, default_dose: dose }], scope: "full" as const });
     openAdd(kind);
     await userEvent.setup().click(await screen.findByRole("button", { name: /Magnesium/ }));
-    expect(screen.queryByLabelText("Dose")).toBeNull();
+    expect(screen.getByLabelText("Dose")).toHaveProperty("value", formatDecimalInput(dose));
     fireEvent.click(screen.getByRole("button", { name: `Add ${kind}` }));
     await waitFor(() => expect(state.addSupplement).toHaveBeenCalledTimes(1));
     expect(createBody()).toMatchObject({ dose, kind, member_id: "person-1" });
@@ -375,6 +382,7 @@ describe("AddSupplementDialog", () => {
     openAdd("medication");
     await user.click(screen.getByRole("tab", { name: "Custom" }));
     await user.type(screen.getByLabelText("Name"), "Metformin");
+    noDose();
     await user.click(screen.getByRole("button", { name: "Twice a day" }));
     await user.click(screen.getByRole("switch", { name: "Remind me" }));
     await user.click(screen.getByRole("button", { name: "Add medication" }));
@@ -639,6 +647,7 @@ describe("AddSupplementDialog", () => {
     const custom = openAdd("supplement");
     await user.click(screen.getByRole("tab", { name: "Custom" }));
     await user.type(screen.getByLabelText("Name"), "Zinc");
+    noDose();
     const addCustom = screen.getByRole("button", { name: "Add supplement" }) as HTMLButtonElement;
     expect(addCustom.disabled).toBe(false);
     await user.click(screen.getByRole("button", { name: "Specific days" }));
@@ -674,6 +683,7 @@ describe("kind-aware add and legacy edit", () => {
     openAdd(kind);
     await user.click(screen.getByRole("tab", { name: "Custom" }));
     await user.type(screen.getByLabelText("Name"), "Vitamin D");
+    noDose();
     await user.click(screen.getByText("More details (optional)"));
     const field = screen.getByLabelText("Class") as HTMLSelectElement;
     expect(field.value).toBe(kind === "medication" ? "other" : "vitamin");
@@ -798,8 +808,9 @@ describe("timing refusal recovery (422 schedule_label_time_conflict)", () => {
     const retry = state.updateSupplement.mock.calls[1][2];
     expect(retry.schedule.slots).toEqual(slots);
     expect(retry.schedule.tz).toBe("Europe/London");
-    expect([retry.name, retry.dose, retry.notes, retry.exclude_from_processing])
-      .toEqual(["Test medicine", 2.5, "Keep this draft", true]);
+    expect([retry.name, retry.notes, retry.exclude_from_processing])
+      .toEqual(["Test medicine", "Keep this draft", true]);
+    expect(retry).not.toHaveProperty("dose");
     await waitFor(() => expect(success).toHaveBeenCalledTimes(1));
     success.mockRestore();
     failure.mockRestore();
@@ -813,6 +824,7 @@ describe("timing refusal recovery (422 schedule_label_time_conflict)", () => {
     openAdd("medication");
     await user.click(screen.getByRole("tab", { name: "Custom" }));
     await user.type(screen.getByLabelText("Name"), "Test medicine");
+    noDose();
     await user.click(screen.getByRole("button", { name: "Twice a day" }));
     fireEvent.change(time(2), { target: { value: "12:00" } });
     const add = () => screen.getAllByRole("button", { name: "Add medication" }).slice(-1)[0] as HTMLButtonElement;
@@ -1006,6 +1018,7 @@ describe("Keep private while the family's default loads", () => {
   const fillCustom = async (user: ReturnType<typeof userEvent.setup>) => {
     await user.click(screen.getByRole("tab", { name: "Custom" }));
     await user.type(screen.getByLabelText("Name"), "Metformin");
+    noDose();
   };
   const pickFromCatalogue = async (user: ReturnType<typeof userEvent.setup>) => {
     await user.click(await screen.findByRole("button", { name: /Magnesium/ }));
@@ -1077,6 +1090,122 @@ describe("Keep private while the family's default loads", () => {
 // Draft mode: the
 // Inbox opens these same dialogs to collect a medication for its filing request. The body handed
 // over is exactly what the dialog would have sent to the API; nothing is written.
+// TWIN: Android RegimenCreationTest, iOS RegimenCreationTests.
+describe("dose and course choices", () => {
+  const PROMPT = "Enter an amount and unit, or choose Dose not known.";
+  const checkbox = () => screen.getByRole("checkbox", { name: "Dose not known" }) as HTMLInputElement;
+  const dose = () => screen.getByLabelText("Dose") as HTMLInputElement;
+  const unit = () => screen.getByLabelText("Dose unit") as HTMLSelectElement;
+  const type = (el: HTMLElement, value: string) => fireEvent.change(el, { target: { value } });
+  const button = (name: string) => screen.getByRole("button", { name }) as HTMLButtonElement;
+  const add = () => button("Add medication");
+  const save = () => button("Save changes");
+  const openCustom = async () => {
+    openAdd("medication");
+    await userEvent.setup().click(screen.getByRole("tab", { name: "Custom" }));
+    type(screen.getByLabelText("Name"), "Metformin");
+    await waitFor(() => expect(screen.getByRole("switch", { name: "Keep private" })).toHaveProperty("disabled", false));
+  };
+
+  it("holds Add until the dose is whole or marked not known", async () => {
+    await openCustom();
+    expect(checkbox().checked).toBe(false);
+    expect(screen.getByText(PROMPT)).toBeTruthy();
+    expect(add().disabled).toBe(true);
+    type(dose(), "500");
+    expect(add().disabled).toBe(true);
+    type(dose(), "");
+    type(unit(), "mg");
+    expect(add().disabled).toBe(true);
+    type(dose(), "500");
+    expect(add().disabled).toBe(false);
+    expect(screen.queryByText(PROMPT)).toBeNull();
+    // Choosing "not known" clears and holds both fields.
+    fireEvent.click(checkbox());
+    expect([dose().value, unit().value, dose().disabled, unit().disabled]).toEqual(["", "", true, true]);
+    fireEvent.click(add());
+    await waitFor(() => expect(state.addSupplement).toHaveBeenCalledTimes(1));
+    expect(createBody()).toMatchObject({ dose: null, dose_unit: null });
+  });
+
+  it("lets a catalogue dose be corrected before the first save", async () => {
+    state.searchSupplementCatalog.mockResolvedValue({ items: [magnesium], scope: "full" as const });
+    openAdd("medication");
+    fireEvent.click(await screen.findByRole("button", { name: /Magnesium/ }));
+    expect([dose().value, unit().value]).toEqual(["200", "mg"]);
+    type(dose(), "400");
+    type(unit(), "mcg");
+    fireEvent.click(add());
+    await waitFor(() => expect(state.addSupplement).toHaveBeenCalledTimes(1));
+    expect(createBody()).toMatchObject({ dose: 400, dose_unit: "mcg" });
+  });
+
+  it("asks for the missing half of a catalogue dose", async () => {
+    state.searchSupplementCatalog.mockResolvedValue({ items: [{ ...magnesium, default_dose: null }], scope: "full" as const });
+    openAdd("medication");
+    fireEvent.click(await screen.findByRole("button", { name: /Magnesium/ }));
+    await waitFor(() => expect(screen.getByRole("switch", { name: "Keep private" })).toHaveProperty("disabled", false));
+    expect(unit().value).toBe("mg");
+    expect(checkbox().checked).toBe(false);
+    expect(add().disabled).toBe(true);
+    type(dose(), "200");
+    expect(add().disabled).toBe(false);
+  });
+
+  it("clears a known dose with two nulls on edit", async () => {
+    openEdit(supplement({}));
+    fireEvent.click(checkbox());
+    fireEvent.click(save());
+    await waitFor(() => expect(state.updateSupplement).toHaveBeenCalledTimes(1));
+    expect(updateBody()).toMatchObject({ dose: null, dose_unit: null });
+  });
+
+  it.each([[500, null], [null, "mg"], [0, "mg"]] as const)(
+    "leaves an untouched old dose (%s, %s) out of an unrelated edit", async (amount, stored) => {
+      openEdit(supplement({ dose: amount, dose_unit: stored }));
+      expect(save().disabled).toBe(false);
+      type(screen.getByLabelText("Name"), "Renamed");
+      expect(save().disabled).toBe(false);
+      fireEvent.click(save());
+      await waitFor(() => expect(state.updateSupplement).toHaveBeenCalledTimes(1));
+      expect(updateBody()).not.toHaveProperty("dose");
+      expect(updateBody()).not.toHaveProperty("dose_unit");
+    },
+  );
+
+  it("opens an item saved without a dose as not known", () => {
+    openEdit(supplement({ dose: null, dose_unit: null }));
+    expect(checkbox().checked).toBe(true);
+    expect(save().disabled).toBe(false);
+  });
+
+  it("needs a whole number of days for a course", async () => {
+    await openCustom();
+    fireEvent.click(checkbox());
+    fireEvent.click(screen.getByRole("button", { name: "Course" }));
+    for (const raw of ["", "0", "7.5", "1e1", "10000"]) {
+      type(screen.getByLabelText("Course length (days)"), raw);
+      expect(screen.getByText("Enter how many days the course lasts.")).toBeTruthy();
+      expect(add().disabled).toBe(true);
+    }
+    type(screen.getByLabelText("Course length (days)"), "7");
+    expect(screen.queryByText("Enter how many days the course lasts.")).toBeNull();
+    fireEvent.click(add());
+    await waitFor(() => expect(state.addSupplement).toHaveBeenCalledTimes(1));
+    const { is_course, started_on, ended_on } = createBody();
+    expect(is_course).toBe(true);
+    expect((Date.parse(ended_on) - Date.parse(started_on)) / 86_400_000).toBe(6);
+  });
+
+  it("holds an old course without an end until it gets a length or becomes ongoing", () => {
+    openEdit(supplement({ is_course: true, ended_on: null }));
+    expect(screen.getByText("Enter how many days the course lasts.")).toBeTruthy();
+    expect(save().disabled).toBe(true);
+    fireEvent.click(screen.getByRole("button", { name: "Ongoing" }));
+    expect(save().disabled).toBe(false);
+  });
+});
+
 describe("AddSupplementDialog draft / collect mode (email in)", () => {
   const coded: SupplementCatalogItem = { ...magnesium, category: "mineral", unii: "I38ZP9992A" };
 
@@ -1146,6 +1275,7 @@ describe("AddSupplementDialog draft / collect mode (email in)", () => {
       await user.click(screen.getByRole("tab", { name: "Custom" }));
       await user.type(screen.getByLabelText("Name"), "Metformin");
       await user.type(screen.getByLabelText("Dose"), "500");
+      await user.selectOptions(screen.getByLabelText("Dose unit"), "mg");
       await user.click(screen.getByRole("button", { name: "Add medication" }));
     };
     // What the page sends …
@@ -1166,6 +1296,7 @@ describe("AddSupplementDialog draft / collect mode (email in)", () => {
     expect(screen.queryByRole("checkbox", { name: "Save to my medications for next time" })).toBeNull();
     await user.type(screen.getByLabelText("Name"), "Metformin");
     await user.type(screen.getByLabelText("Dose"), "500");
+    await user.selectOptions(screen.getByLabelText("Dose unit"), "mg");
     await user.click(screen.getByRole("button", { name: "Add medication" }));
 
     expect(onSubmitDraft).toHaveBeenCalledTimes(1);
@@ -1279,6 +1410,7 @@ describe("AddSupplementDialog draft / collect mode (email in)", () => {
     await user.click(screen.getByRole("tab", { name: "Custom" }));
     expect(screen.queryByRole("switch", { name: "Keep private" })).toBeNull();
     await user.type(screen.getByLabelText("Name"), "Estradiol");
+    noDose();
     await user.click(screen.getByRole("button", { name: "Add medication" }));
     custom.unmount();
 
@@ -1328,6 +1460,7 @@ describe("AddSupplementDialog draft / collect mode (email in)", () => {
     expect(screen.getByRole("tab", { name: "Search" }).getAttribute("aria-selected")).toBe("true");
     await user.click(screen.getByRole("tab", { name: "Custom" }));
     await user.type(screen.getByLabelText("Name"), "Amoxicillin");
+    noDose();
     await user.click(screen.getByRole("button", { name: "Add medication" }));
     expect(onSubmitDraft.mock.calls[0][0]).toMatchObject({ name: "Amoxicillin", started_on: "2026-10-01" });
   });
