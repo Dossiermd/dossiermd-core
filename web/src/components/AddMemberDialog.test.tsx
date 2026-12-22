@@ -367,6 +367,33 @@ describe("AddMemberDialog", () => {
     });
   });
 
+  it("names only blood parents a new sibling will share, and none when more than two are recorded", async () => {
+    const people = ["p1", "p2", "p3"].map((id) => ({ id, display_name: id.toUpperCase(), is_self: false }) as Member);
+    const parent = (id: string, biological = true) =>
+      ({ id: `r-${id}`, from_member_id: id, to_member_id: "me", relation_type: "parent", biological });
+    const addSister = (dialog: HTMLElement) => {
+      fireEvent.change(within(dialog).getByLabelText("Relationship"), { target: { value: "Sister" } });
+      chooseAnchor(dialog);
+    };
+    state.listRelationships.mockResolvedValue([parent("p1"), parent("p2", false)]);
+    const first = openDialog(vi.fn(), [me, ...people]);
+    addSister(first.dialog);
+    expect(await within(first.dialog).findByRole("switch", { name: "Also a child of P1" })).toBeTruthy();
+    cleanup();
+
+    state.listRelationships.mockResolvedValue(["p1", "p2", "p3"].map((id) => parent(id)));
+    const second = openDialog(vi.fn(), [me, ...people]);
+    addSister(second.dialog);
+    expect(await within(second.dialog).findByRole("switch", { name: "Full sibling" })).toBeTruthy();
+    cleanup();
+
+    // Adoptive parents only: a half-sibling can still be recorded.
+    state.listRelationships.mockResolvedValue([parent("p1", false)]);
+    const third = openDialog(vi.fn(), [me, ...people]);
+    addSister(third.dialog);
+    expect(await within(third.dialog).findByRole("switch", { name: "Full sibling" })).toBeTruthy();
+  });
+
   it("accepts an explicit Unknown birth and sends no birth date or year", async () => {
     state.createMember.mockResolvedValue(created({ birth_date: null, birth_year: null }));
     const { dialog, onCreated } = openDialog();
