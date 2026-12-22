@@ -17,7 +17,9 @@ docker compose logs api
 Use `worker`, `kms`, `ai` or `clamav` in place of `api` for the other services.
 
 Once the API starts, `docker compose exec api python -m app.cli doctor` checks the settings,
-database, storage, proxy and HTTPS address in one go and says what to fix for each failure.
+database, storage, proxy and HTTPS address in one go and says what to fix for each failure. If Caddy
+signs its own certificates, [give the check its root
+certificate](install-on-a-server.md#4-start-dossiermd) first, or the HTTPS checks fail.
 
 ## The API does not start
 

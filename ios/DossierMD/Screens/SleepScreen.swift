@@ -16,6 +16,7 @@ struct SleepScreen: View {
     var openLogger: Bool = false
 
     @ObservedObject private var activePerson = ActivePerson.shared
+    @StateObject private var actions = ActionWrites()
     @State private var refresh = 0
     // Reminders use the calendar/events infra; bump to refetch after create/clear.
     @State private var reminderRefresh = 0
@@ -255,15 +256,15 @@ struct SleepScreen: View {
                     onStartNewAfterReview: { submitStore[reminderOwner(memberId), row: Self.reminderRow].startNewAfterReview() },
                     onCreate: { create in createReminder(create, memberId: memberId) },
                     onClear: { event in
-                        Task {
-                            try? await repo.api.deleteEvent(fid, event.id)
-                            reminderRefresh += 1
-                        }
+                        actions.run("reminder|\(event.id)", "Could not clear the sleep reminder. Try again.", deleting: true) {
+                            try await repo.api.deleteEvent(fid, event.id)
+                        } onDone: { reminderRefresh += 1 }
                     },
                     memberId: memberId
                 )
             }
         }
+        .actionWriteErrors(actions)
         .observeCaptures(repo, captures, "\(session.me.id)|\(fid)|\(memberId ?? "")")
         // A person switch hides the reminder attempt; returning restores it (CreateSubmitStore).
         .retainsCreateSubmit(owner: reminderOwner(memberId ?? ""), row: Self.reminderRow)

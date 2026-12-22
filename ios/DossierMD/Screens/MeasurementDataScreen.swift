@@ -13,6 +13,7 @@ struct MeasurementDataScreen: View {
     // Driven by the top-bar person switcher (ActivePerson) instead of an in-body picker.
     @ObservedObject private var activePerson = ActivePerson.shared
 
+    @StateObject private var actions = ActionWrites()
     @State private var refresh = 0
     @State private var metricFilter = ""
     @State private var visible = 50
@@ -123,6 +124,7 @@ struct MeasurementDataScreen: View {
                 }
             }
         }
+        .actionWriteErrors(actions)
         .loadTask(id: fid, into: $members) {
             try await vm.repo.api.members(fid)
         }
@@ -181,11 +183,9 @@ struct MeasurementDataScreen: View {
             presenting: deleting
         ) { m in
             Button("Delete", role: .destructive) {
-                Task {
-                    try? await vm.repo.api.deleteMeasurement(fid, m.id)
-                    deleting = nil
-                    refresh += 1
-                }
+                actions.run("delete|\(m.id)", "Couldn't delete this reading.", deleting: true) {
+                    try await vm.repo.api.deleteMeasurement(fid, m.id)
+                } onDone: { refresh += 1 }
             }
             Button("Cancel", role: .cancel) {}
         } message: { m in

@@ -375,10 +375,13 @@ def _guide_blocks() -> list[dict[str, str]]:
 
 
 def test_generated_production_output_is_what_the_install_guide_writes() -> None:
-    settings_block, terms_block, no_smtp_block = _guide_blocks()
+    settings_block, terms_block, no_smtp_block, private_block = _guide_blocks()
     smtp = next(c for c in FIXTURE["cases"] if c["id"] == "server-production")
     console = next(c for c in FIXTURE["cases"] if c["id"] == "server-production-no-smtp")
-    for case, blocks in ((smtp, (settings_block, terms_block)), (console, (no_smtp_block,))):
+    for case, blocks in (
+        (smtp, (settings_block, terms_block, private_block)),
+        (console, (no_smtp_block, private_block)),
+    ):
         for block in blocks:
             for key, value in block.items():
                 assert key in case["env"], (case["id"], key)

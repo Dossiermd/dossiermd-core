@@ -108,6 +108,36 @@ function Questions({
         {server ? (
           <>
             <fieldset className={styles.group}>
+              <legend>Access</legend>
+              <Segmented
+                label="Who can open the web app?"
+                value={a.access}
+                onChange={(v) => set("access", v)}
+                options={[
+                  { value: "private", label: "Only my home network or VPN" },
+                  { value: "internet", label: "Anyone on the internet" },
+                ]}
+              />
+              {a.access === "private" ? (
+                <>
+                  {text("privateAddress", "The server's private address", undefined, { placeholder: "192.168.1.20" })}
+                  <p className={styles.note}>
+                    On a rented server, use its VPN address, not the one the provider gave it. The server signs its own certificates, so each
+                    device must trust its root certificate.
+                  </p>
+                </>
+              ) : (
+                <div className={styles.warning} role="alert">
+                  <Status tone="warn">We strongly advise against this</Status>
+                  <p>
+                    Anyone can then try the sign-in page of a server that holds your family's health records, and use any fault found in it.{" "}
+                    <Link to="/how-to/self-hosting/keep-your-installation-private">Keep your installation private</Link> shows how a VPN gives
+                    your family the same access from anywhere.
+                  </p>
+                </div>
+              )}
+            </fieldset>
+            <fieldset className={styles.group}>
               <legend>Addresses</legend>
               <div className={styles.grid}>
                 {text("appAddress", "Web app address", "Where your family opens DossierMD.")}

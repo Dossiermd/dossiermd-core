@@ -148,11 +148,15 @@ struct NutrientsCard: View {
                 Spacer()
                 if editable {
                     Button("Targets") { refOpen = true }
+                        .disabled(goal == nil)
                         .buttonStyle(.borderless)
                 }
             }
             // Food / Supplements / Combined — combined by default.
             ChipRow(options: NUTRITION_SOURCES, selected: source, onSelect: { source = $0 })
+            if case .failed = goalRes {
+                SectionReadError(message: "Couldn't load your targets. The defaults are shown.") { refresh += 1 }
+            }
             if readFailed { MutedText(NUTRIENT_COPY.incompleteRead) }
             if foods.isLoading || supplements.isLoading || intakes.isLoading {
                 ProgressView().controlSize(.small)
@@ -229,12 +233,10 @@ struct NutrientsCard: View {
                 defaultTab: "micros",
                 imperial: imperial,
                 onDismiss: { refOpen = false },
-                onSave: { update in
+                onSave: { update in _ = try await repo.api.setNutritionGoal(familyId, memberId: memberId, update) },
+                onSaved: {
                     refOpen = false
-                    Task {
-                        _ = try? await repo.api.setNutritionGoal(familyId, memberId: memberId, update)
-                        refresh += 1
-                    }
+                    refresh += 1
                 }
             )
         }

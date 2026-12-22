@@ -14,47 +14,6 @@ private extension String {
     var trimmedIns: String { trimmingCharacters(in: .whitespacesAndNewlines) }
 }
 
-/// Shared sheet chrome for the insurance form dialogs (the `AlertDialog` → `.sheet`
-/// substitution): inline title, Cancel, and a validity-gated Save over a scrollable column.
-/// Named apart from the shared `DialogSheet` (UI/DialogSheet.swift) so the two never
-/// collide in type lookup; this chrome differs and is not yet consolidated (tracked as an issue).
-private struct InsuranceDialogSheet<Content: View>: View {
-    let title: String
-    var saveLabel: String = "Save"
-    let valid: Bool
-    var locked = false
-    var busy = false
-    let onDismiss: () -> Void
-    let onSave: () -> Void
-    @ViewBuilder let content: () -> Content
-
-    var body: some View {
-        NavigationStack {
-            ScrollView {
-                ContentColumn {
-                    VStack(alignment: .leading, spacing: 8) { content() }
-                        .padding(16)
-                }
-                .disabled(locked)
-            }
-            .background(Color.brandBackground)
-            .navigationTitle(title)
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button("Cancel", action: onDismiss).disabled(busy)
-                }
-                ToolbarItem(placement: .confirmationAction) {
-                    Button(saveLabel, action: onSave)
-                        .fontWeight(.semibold)
-                        .disabled(!valid)
-                }
-            }
-        }
-        .presentationDetents([.medium, .large])
-    }
-}
-
 // --- shared dialog bits ------------------------------------------------------
 
 private struct MoneyField: View {
@@ -94,7 +53,6 @@ struct PolicyDialog: View {
     let isPresented: Binding<Bool>?
     @ObservedObject private var offline = OfflineState.shared
     @State private var submit = CreateSubmit()
-    @State private var leaving = false
     let existing: InsurancePolicyOut?
     let members: [MemberDto]
     let onDismiss: () -> Void
@@ -184,24 +142,20 @@ struct PolicyDialog: View {
             }
         }
     }
-    private func close() {
-        guard !submit.saving else { return }
-        if submit.snapshot != nil { leaving = true } else { onDismiss() }
-    }
-    private var recovery: some View {
-        FormActionMessage(error: submit.error, blockedReason: networkFormBlockReason(offline: offline.offline),
-            onRetry: submit.canRetry ? { if let snapshot = submit.snapshot { dispatch(snapshot) } } : nil,
-            failureRevision: submit.failureRevision,
-            onStartNewAfterReview: submit.phase == .PARKED ? { submit.startNewAfterReview() } : nil)
-            .padding(.horizontal, 16)
-    }
     var body: some View {
-        InsuranceDialogSheet(
+        DialogSheet(
             title: existing != nil ? "Edit policy" : "Add a policy",
             saveLabel: existing != nil ? "Save changes" : "Add policy",
-            valid: valid && !submit.editsLocked && !offline.offline,
-            locked: submit.editsLocked, busy: submit.saving,
-            onDismiss: close,
+            valid: valid,
+            busy: submit.saving,
+            error: submit.error,
+            blockedReason: networkFormBlockReason(offline: offline.offline),
+            editsLocked: submit.editsLocked,
+            unresolved: submit.snapshot != nil,
+            onRetry: submit.canRetry ? { if let snapshot = submit.snapshot { dispatch(snapshot) } } : nil,
+            failureRevision: submit.failureRevision,
+            onStartNewAfterReview: submit.phase == .PARKED ? { submit.startNewAfterReview() } : nil,
+            onDismiss: onDismiss,
             onSave: {
                 prepare(
                     InsurancePolicyCreate(
@@ -239,12 +193,6 @@ struct PolicyDialog: View {
             MemberPicker(members: members, value: memberId) { memberId = $0 }
             MultilineField("Coverage notes (optional — exclusions, excess)", text: $notes, minLines: 2)
         }
-        .safeAreaInset(edge: .bottom) { recovery }
-        .confirmationDialog("This save hasn't been confirmed. Leave this form?", isPresented: $leaving, titleVisibility: .visible) {
-            Button("Leave form", role: .destructive, action: onDismiss)
-            Button("Keep editing", role: .cancel) {}
-        } message: { Text("Check your saved history before starting a new entry.") }
-        .interactiveDismissDisabled(submit.editsLocked)
         .formPresentation(isPresented)
         .onChange(of: writeOwner) { _, _ in submit.clear(); insurer = ""; planName = ""; coverageType = ""; policyNumber = ""; memberNumber = ""; deductible = ""; oopMax = ""; premium = ""; currency = ""; renewalDate = ""; memberId = ""; notes = "" }
         .onReceive(NotificationCenter.default.publisher(for: TokenStore.sessionBoundaryChanged, object: repo.tokens).receive(on: DispatchQueue.main)) { _ in
@@ -327,7 +275,6 @@ struct ClaimDialog: View {
     let isPresented: Binding<Bool>?
     @ObservedObject private var offline = OfflineState.shared
     @State private var submit = CreateSubmit()
-    @State private var leaving = false
     let existing: InsuranceClaimOut?
     let policies: [InsurancePolicyOut]
     let members: [MemberDto]
@@ -390,25 +337,20 @@ struct ClaimDialog: View {
             }
         }
     }
-    private func close() {
-        guard !submit.saving else { return }
-        if submit.snapshot != nil { leaving = true } else { onDismiss() }
-    }
-    private var recovery: some View {
-        FormActionMessage(error: submit.error, blockedReason: networkFormBlockReason(offline: offline.offline),
-            onRetry: submit.canRetry ? { if let snapshot = submit.snapshot { dispatch(snapshot) } } : nil,
-            failureRevision: submit.failureRevision,
-            onStartNewAfterReview: submit.phase == .PARKED ? { submit.startNewAfterReview() } : nil)
-            .padding(.horizontal, 16)
-    }
     var body: some View {
-        InsuranceDialogSheet(
+        DialogSheet(
             title: existing != nil ? "Edit claim" : "Add a claim",
             saveLabel: existing != nil ? "Save changes" : "Add claim",
-            valid: !submit.editsLocked && (draftMode || !offline.offline) &&
-                [fields.billed, fields.allowed, fields.insurerPaid, fields.owes].allSatisfy { $0.trimmedIns.isEmpty || num($0) != nil },
-            locked: submit.editsLocked, busy: submit.saving,
-            onDismiss: close,
+            valid: [fields.billed, fields.allowed, fields.insurerPaid, fields.owes].allSatisfy { $0.trimmedIns.isEmpty || num($0) != nil },
+            busy: submit.saving,
+            error: submit.error,
+            blockedReason: draftMode ? nil : networkFormBlockReason(offline: offline.offline),
+            editsLocked: submit.editsLocked,
+            unresolved: submit.snapshot != nil,
+            onRetry: submit.canRetry ? { if let snapshot = submit.snapshot { dispatch(snapshot) } } : nil,
+            failureRevision: submit.failureRevision,
+            onStartNewAfterReview: submit.phase == .PARKED ? { submit.startNewAfterReview() } : nil,
+            onDismiss: onDismiss,
             onSave: {
                 let claim = fields.body(editing: existing != nil, draftMode: draftMode)
                 if let onDraft { onDraft(claim) } else { prepare(claim) }
@@ -438,12 +380,6 @@ struct ClaimDialog: View {
             }
             MultilineField("Notes (optional)", text: $fields.notes, minLines: 2)
         }
-        .safeAreaInset(edge: .bottom) { recovery }
-        .confirmationDialog("This save hasn't been confirmed. Leave this form?", isPresented: $leaving, titleVisibility: .visible) {
-            Button("Leave form", role: .destructive, action: onDismiss)
-            Button("Keep editing", role: .cancel) {}
-        } message: { Text("Check your saved history before starting a new entry.") }
-        .interactiveDismissDisabled(submit.editsLocked)
         .formPresentation(isPresented)
         .onChange(of: writeOwner) { _, _ in submit.clear(); fields = ClaimFields(existing: nil, draft: nil, policies: policies) }
         .onReceive(NotificationCenter.default.publisher(for: TokenStore.sessionBoundaryChanged, object: repo.tokens).receive(on: DispatchQueue.main)) { _ in
@@ -523,7 +459,6 @@ struct ExpenseDialog: View {
     let isPresented: Binding<Bool>?
     @ObservedObject private var offline = OfflineState.shared
     @State private var submit = CreateSubmit()
-    @State private var leaving = false
     let existing: MedicalExpenseOut?
     let policies: [InsurancePolicyOut]
     let claims: [InsuranceClaimOut]
@@ -589,24 +524,20 @@ struct ExpenseDialog: View {
             }
         }
     }
-    private func close() {
-        guard !submit.saving else { return }
-        if submit.snapshot != nil { leaving = true } else { onDismiss() }
-    }
-    private var recovery: some View {
-        FormActionMessage(error: submit.error, blockedReason: networkFormBlockReason(offline: offline.offline),
-            onRetry: submit.canRetry ? { if let snapshot = submit.snapshot { dispatch(snapshot) } } : nil,
-            failureRevision: submit.failureRevision,
-            onStartNewAfterReview: submit.phase == .PARKED ? { submit.startNewAfterReview() } : nil)
-            .padding(.horizontal, 16)
-    }
     var body: some View {
-        InsuranceDialogSheet(
+        DialogSheet(
             title: existing != nil ? "Edit expense" : "Add an expense",
             saveLabel: existing != nil ? "Save changes" : "Add expense",
-            valid: fields.valid && !submit.editsLocked && (draftMode || !offline.offline),
-            locked: submit.editsLocked, busy: submit.saving,
-            onDismiss: close,
+            valid: fields.valid,
+            busy: submit.saving,
+            error: submit.error,
+            blockedReason: draftMode ? nil : networkFormBlockReason(offline: offline.offline),
+            editsLocked: submit.editsLocked,
+            unresolved: submit.snapshot != nil,
+            onRetry: submit.canRetry ? { if let snapshot = submit.snapshot { dispatch(snapshot) } } : nil,
+            failureRevision: submit.failureRevision,
+            onStartNewAfterReview: submit.phase == .PARKED ? { submit.startNewAfterReview() } : nil,
+            onDismiss: onDismiss,
             onSave: {
                 let expense = fields.body(editing: existing != nil, draftMode: draftMode)
                 if let onDraft { onDraft(expense) } else { prepare(expense) }
@@ -643,12 +574,6 @@ struct ExpenseDialog: View {
             }
             MultilineField("Notes (optional)", text: $fields.notes, minLines: 2)
         }
-        .safeAreaInset(edge: .bottom) { recovery }
-        .confirmationDialog("This save hasn't been confirmed. Leave this form?", isPresented: $leaving, titleVisibility: .visible) {
-            Button("Leave form", role: .destructive, action: onDismiss)
-            Button("Keep editing", role: .cancel) {}
-        } message: { Text("Check your saved history before starting a new entry.") }
-        .interactiveDismissDisabled(submit.editsLocked)
         .formPresentation(isPresented)
         .onChange(of: writeOwner) { _, _ in
             submit.clear(); fields = ExpenseFields(existing: nil, draft: nil, policies: policies, claims: claims, defaultDate: today())

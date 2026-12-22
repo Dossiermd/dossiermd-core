@@ -250,7 +250,7 @@ import XCTest
 }
 
 // URLProtocol reads on its own queue; fixture changes happen on the main actor.
-private final class RegimenRefreshReply: @unchecked Sendable {
+final class RegimenRefreshReply: @unchecked Sendable {
     private let lock = NSLock()
     private var reply: RepoStubURLProtocol.Reply
     init(_ reply: RepoStubURLProtocol.Reply) { self.reply = reply }
