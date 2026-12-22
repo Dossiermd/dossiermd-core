@@ -6,7 +6,7 @@ import SwiftUI
 // their sources. Streams the answer token-by-token off `repo.assistantStream`. Kotlin names
 // verbatim (ios/PORTING.md). Mirrors the web AssistantPage.
 
-private struct ChatTurn: Hashable {
+struct ChatTurn: Hashable {
     let role: String // "user" | "assistant"
     var content: String
     var citations: [AssistantCitation] = []
@@ -93,7 +93,7 @@ private struct AssistantContent: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             header
-            MutedText("Answers come only from your records and cite their sources. Not medical advice.")
+            MutedText(ASSISTANT_DISCLAIMER)
             if showsAiDisclosure(aiStatus) {
                 Text(AI_ANSWER_DISCLOSURE)
                     .font(.footnote)
@@ -182,11 +182,7 @@ private struct AssistantContent: View {
                 }
                 Button("New") { newChat() }
                 if !turns.isEmpty {
-                    let text = turns.map {
-                        ($0.role == "user" ? "You: " : "Assistant: ") + $0.content
-                    }.joined(separator: "\n\n")
-                    let disclosure = showsAiDisclosure(aiStatus) ? "\n\n\(AI_ANSWER_DISCLOSURE)" : ""
-                    ShareLink(item: "DossierMD assistant conversation\n\n\(text)\(disclosure)") {
+                    ShareLink(item: assistantShareText(turns, generative: showsAiDisclosure(aiStatus))) {
                         Text("Share")
                     }
                 }
@@ -411,6 +407,22 @@ private struct AssistantContent: View {
 
 // TWIN: Android AssistantScreen.kt / web api.ts. Never classify errors by their message text.
 let ASSISTANT_UNAVAILABLE_MESSAGE = "This conversation is no longer available. Start a new conversation."
+
+/// Shown under the screen title and carried in the shared text. TWIN: Android `ASSISTANT_DISCLAIMER`.
+let ASSISTANT_DISCLAIMER =
+    "Answers come only from your records and cite their sources. Not medical advice."
+
+/// The plain text the Share action sends: every turn, each answer's sources, then the
+/// disclaimer, so a shared answer never reads as an unsourced claim. TWIN: Android
+/// `assistantShareText`.
+func assistantShareText(_ turns: [ChatTurn], generative: Bool = false) -> String {
+    let body = turns.map { turn in
+        (turn.role == "user" ? "You: " : "Assistant: ") + turn.content
+            + turn.citations.map { "\nSource: \($0.source)" }.joined()
+    }.joined(separator: "\n\n")
+    let disclosure = generative ? "\n\(AI_ANSWER_DISCLOSURE)" : ""
+    return "DossierMD assistant conversation\n\n\(body)\n\n\(ASSISTANT_DISCLAIMER)\(disclosure)"
+}
 
 /// The plain-words disclosure that a generative provider's answers are machine-written.
 /// TWIN, byte-identical: web `lib/assistantDisclosure.ts` ↔ Android `ui/AssistantScreen.kt`

@@ -1,8 +1,13 @@
 import { describe, expect, it } from "vitest";
 
+import fixture from "../../../tests/fixtures/immunization_schedule_v1.json";
+import { hasDiedLine } from "./age";
 import type { Immunization } from "./types";
 import {
+  ADULT_AGE_MONTHS,
   ageInMonths,
+  doseStatusLabel,
+  HAD_IT_DATE_UNKNOWN,
   scheduleStatus,
   STATUS_LABEL,
   summarize,
@@ -56,32 +61,28 @@ describe("vaccineName", () => {
   });
 });
 
-describe("ageInMonths", () => {
-  it("returns null with no birth date", () => {
-    expect(ageInMonths(null, "2026-01-01")).toBeNull();
-    expect(ageInMonths(undefined, "2026-01-01")).toBeNull();
-    expect(ageInMonths("", "2026-01-01")).toBeNull();
+// TWIN: the same vectors run in Android ImmunizationScheduleTest.kt and iOS
+// ImmunizationScheduleTests.swift.
+describe("shared vectors", () => {
+  it.each(fixture.ages)("age in months: $name", ({ months, today, ...person }) => {
+    expect(ageInMonths(person, today)).toBe(months);
   });
 
-  it("counts whole months exactly on a month boundary", () => {
-    expect(ageInMonths("2026-01-15", "2026-04-15")).toBe(3);
+  it.each(fixture.schedules)("$name", ({ age_months, records, summary, expect: rows }) => {
+    const recs = records.map((r) => rec(r.code, r.given_on, r.dose));
+    const schedule = scheduleStatus(recs, age_months);
+    expect(summarize(schedule, recs)).toEqual(summary);
+    for (const row of rows) {
+      const s = schedule.find((x) => x.vaccine.code === row.code && x.dose.dose === row.dose)!;
+      expect({ code: row.code, dose: row.dose, status: s.status, given_on: s.givenOn, label: doseStatusLabel(s) }).toEqual(row);
+    }
   });
 
-  it("subtracts a month when the day-of-month hasn't been reached", () => {
-    // From Jan 15 to Apr 10: not yet the 15th, so 2 whole months, not 3.
-    expect(ageInMonths("2026-01-15", "2026-04-10")).toBe(2);
-  });
-
-  it("does not subtract when the day-of-month is past", () => {
-    expect(ageInMonths("2026-01-15", "2026-04-20")).toBe(3);
-  });
-
-  it("clamps negative ages (future birth date) to 0", () => {
-    expect(ageInMonths("2026-06-01", "2026-01-01")).toBe(0);
-  });
-
-  it("spans multiple years", () => {
-    expect(ageInMonths("2020-01-01", "2026-01-01")).toBe(72);
+  it("shares the adult age and the copy", () => {
+    expect(ADULT_AGE_MONTHS).toBe(fixture.adult_age_months);
+    expect(STATUS_LABEL).toEqual(fixture.labels);
+    expect(HAD_IT_DATE_UNKNOWN).toBe(fixture.had_it_date_unknown);
+    expect(hasDiedLine(fixture.has_died.name)).toBe(fixture.has_died.line);
   });
 });
 

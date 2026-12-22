@@ -77,10 +77,14 @@ struct FormWriteResult {
     /// The form's own sentence for a failure that has no better words ("Could not save this provider.
     /// Your details are still here."). TWIN: Android `FormWriteState.run(message, …)`.
     var fallback: String? = nil
+    /// The form's own reading of a definite refusal, given the error and `fallback` (the lab panel
+    /// names each refused field). TWIN: Android `FormWriteState(failureMessage = …)`.
+    var failureMessage: ((Error, String) -> String)? = nil
 }
 
 /// Typed overload of the same bounded runner; classification happens before display mapping.
 func runFormWrite(snapshot: WriteSnapshot, deadline: TimeInterval? = nil, failure: String? = nil,
+    failureMessage: ((Error, String) -> String)? = nil,
     _ write: @escaping @Sendable (WriteSnapshot) async throws -> QuickLogOutcome) async -> FormWriteResult {
     do {
         let outcome = try await boundedFormWrite(deadline: deadline ?? (snapshot.upload == nil ? OfflinePolicy.formWriteDeadline : OfflinePolicy.longRequestDeadline)) {
@@ -99,7 +103,7 @@ func runFormWrite(snapshot: WriteSnapshot, deadline: TimeInterval? = nil, failur
             }
         }
         return FormWriteResult(outcome: outcome, error: nil)
-    } catch { return FormWriteResult(outcome: nil, error: error, fallback: failure) }
+    } catch { return FormWriteResult(outcome: nil, error: error, fallback: failure, failureMessage: failureMessage) }
 }
 
 /// The one measurement submit adapter, used by every canonical editor launcher.
