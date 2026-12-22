@@ -60,9 +60,15 @@ SETTINGS
 "${compose[@]}" build
 "${compose[@]}" up -d --wait --wait-timeout 300
 
-# The edge answers over HTTPS with its local authority's certificate.
-curl --silent --fail --insecure --max-time 10 \
-  --resolve app.dossier.test:443:127.0.0.1 https://app.dossier.test/api/health > /dev/null
+# The edge answers over HTTPS with its local authority's certificates: the web app on its port
+# and the operator console on its own. "Healthy" does not mean both certificates exist, and
+# Caddy tries again 60 seconds after a failed attempt, so these two requests wait for them, for
+# a bounded time. The checks below can then rely on both names completing a TLS handshake.
+for address in app.dossier.test:443 admin.dossier.test:7402; do
+  curl --silent --show-error --fail --insecure --max-time 10 \
+    --retry 30 --retry-delay 5 --retry-max-time 150 --retry-all-errors \
+    --resolve "$address:127.0.0.1" "https://$address/api/health" > /dev/null
+done
 
 # The operator console: by default only this server can open its port, and the web app's port
 # serves neither the console nor its API, whatever name is asked for.
@@ -72,8 +78,6 @@ for request in "admin.dossier.test /" "admin.dossier.test /api/health" "app.doss
   answer="$(curl --silent --insecure --max-time 10 --resolve "$host:443:127.0.0.1" "https://$host$path")"
   if [ -n "$answer" ]; then echo "https://$host$path answered on the web app's port" >&2; exit 1; fi
 done
-curl --silent --fail --insecure --max-time 10 \
-  --resolve admin.dossier.test:7402:127.0.0.1 https://admin.dossier.test:7402/api/health > /dev/null
 
 npm --prefix web/e2e ci --ignore-scripts
 (cd web/e2e && npx playwright install --with-deps chromium)
