@@ -2389,6 +2389,7 @@ private fun TodayControl(
 
 /** Progress pill (sage-tint + ✓ when the day's target is met) + today's dose chips, each
  *  removable. Shared by the two-pane control and the phone detail page. */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun DoseChips(
     supplement: SupplementOut,
@@ -2408,10 +2409,11 @@ private fun DoseChips(
         count > 0 -> "$count logged today"
         else -> "none logged today"
     }
-    Row(
-        Modifier.horizontalScroll(rememberScrollState()),
+    // They wrap: a row that scrolled sideways hid the end of the line at large text sizes.
+    FlowRow(
         horizontalArrangement = Arrangement.spacedBy(6.dp),
-        verticalAlignment = Alignment.CenterVertically,
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+        itemVerticalAlignment = Alignment.CenterVertically,
     ) {
         Surface(
             shape = RoundedCornerShape(50),
@@ -2445,7 +2447,8 @@ private fun DoseChip(label: String, time: String, enabled: Boolean = true, onRem
             Text(
                 label,
                 style = MaterialTheme.typography.labelMedium,
-                modifier = Modifier.padding(start = 10.dp),
+                // A long label wraps and leaves the ✕ its full size.
+                modifier = Modifier.weight(1f, fill = false).padding(start = 10.dp),
             )
             IconButton(
                 enabled = enabled,

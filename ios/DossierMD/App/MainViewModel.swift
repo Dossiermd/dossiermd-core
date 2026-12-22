@@ -785,8 +785,7 @@ final class MainViewModel: ObservableObject {
             auth = .Loading
             return
         }
-        biometricEnabled = repo.tokens.biometricMode
-        pinLockEnabled = repo.tokens.pinMode
+        showSavedLock()
         biometricCapability = AppLock.capability()
         lockTimeoutMinutes = repo.tokens.lockTimeoutMinutes()
         // Lock armed + no live session → show the lock screen; we restore the session only
@@ -860,6 +859,7 @@ final class MainViewModel: ObservableObject {
     /// the second must land exactly where a cold start with those tokens would. Twin: Android
     /// `openWithoutLiveSession`.
     private func openWithoutLiveSession(_ error: Error? = nil) async {
+        showSavedLock()
         // Sign out ONLY when the token store no longer holds a session — i.e. the 401-retry in
         // ApiService asked to refresh and the SERVER rejected the refresh token. A bare 401 out
         // of /me is NOT enough: a refresh that could not reach DossierMD now surfaces as
@@ -1923,7 +1923,15 @@ final class MainViewModel: ObservableObject {
         return true
     }
 
+    /// The lock switches show what the credential store holds: a fresh sign-in saves its tokens
+    /// with no app lock. TWIN: Android `showSavedLock`.
+    private func showSavedLock() {
+        biometricEnabled = repo.tokens.biometricMode
+        pinLockEnabled = repo.tokens.pinMode
+    }
+
     private func onLoggedIn(_ session: Session) async {
+        showSavedLock()
         authRetries.clearAll()
         clearLeaveRecovery()
         stopRecovery()

@@ -119,8 +119,10 @@ async function hashedAssets(dist, directory = "assets") {
     const path = `${directory}/${entry.name}`;
     if (entry.isDirectory()) paths.push(...await hashedAssets(dist, path));
     // Vite's default content hash is eight URL-safe characters. Directory alone is
-    // never approval: copied public assets, model weights and HTML stay no-cache.
-    else if (entry.isFile() && /^[\w./-]+-[\w-]{8}\.(?:js|css|wasm|woff2?|ttf|otf|png|jpe?g|svg|gif|webp|avif|ico)$/.test(path)) {
+    // never approval: copied public assets, model weights and HTML stay no-cache. So do worker
+    // scripts: a worker runs under the CSP its own script arrived with, so a kept copy would
+    // keep an old CSP.
+    else if (entry.isFile() && !/worker/i.test(entry.name) && /^[\w./-]+-[\w-]{8}\.(?:js|css|wasm|woff2?|ttf|otf|png|jpe?g|svg|gif|webp|avif|ico)$/.test(path)) {
       paths.push(`/${path}`);
     }
   }

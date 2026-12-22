@@ -1,0 +1,165 @@
+import XCTest
+import SwiftUI
+import UIKit
+@testable import DossierMD
+
+/// The day editor is made before the day's first read lands (a read shows no logs until then).
+/// It seeds again when that read lands, so saving a saved day names its revision instead of
+/// being refused as changed on another device. TWIN: Android CycleScreen DayEditorCard, which
+/// keeps the previous read on screen while a read runs.
+@MainActor final class CycleDayEditorSeedTests: XCTestCase {
+    private var repo: DossierMDRepository!
+    private var session: Session!
+    private var tokens: TokenStore!
+    private let revision = "2026-10-01T08:00:00.000001Z"
+
+    override func setUp() async throws {
+        RepoStubURLProtocol.reset(); tokens = TokenStore(); OfflineState.shared.markOnline()
+        let api = ApiService(tokens: tokens, session: RepoStubURLProtocol.session(), baseURL: { URL(string: "https://fixture.invalid/")! })
+        repo = DossierMDRepository(api: api, tokens: tokens)
+        let me = try JSONDecoder().decode(Me.self, from: Data(#"{"id":"u1","email":"synthetic@example.com","display_name":"Maya","country":"GB","onboarding":{}}"#.utf8))
+        session = Session(me: me, activeFamilyId: "f1", selfMemberId: "m1", featureFlags: [:], role: "owner", flagResolution: .resolved)
+        let day = #"{"id":"c1","member_id":"m1","logged_on":"\#(cycleTodayIso())","flow":"light","symptoms":[],"exclude_from_processing":false,"updated_at":"\#(revision)"}"#
+        RepoStubURLProtocol.respond { request in
+            let path = request.url!.path
+            let body: String
+            if path.hasSuffix("/members") { body = #"[{"id":"m1","display_name":"Maya","is_self":true,"sex":"female"}]"# }
+            else if path.hasSuffix("/cycle-preference") { body = #"{"member_id":"m1"}"# }
+            else if path.hasSuffix("/usage") { body = #"{"default_private":false}"# }
+            else if path.hasSuffix("/cycle-logs") { body = request.httpMethod == "POST" ? day : "[" + day + "]" }
+            else { body = "[]" }
+            return .init(status: 200, contentType: "application/json", body: body)
+        }
+    }
+
+    override func tearDown() async throws { tokens?.clear(); RepoStubURLProtocol.reset(); OfflineState.shared.markOnline(); repo = nil; tokens = nil }
+
+    func testASavedDaySavesUnderItsRevisionOnceTheReadLands() async throws {
+        let vm = MainViewModel(repo: repo, startBackgroundWork: false)
+        let host = DecimalFormHost(CycleScreen(vm: vm, session: session, preselectMemberId: "m1"))
+        defer { host.close() }
+        // "Update day" is offered once the saved day's read has landed.
+        try await host.waitFor { !RepoStubURLProtocol.requests(pathSuffix: "/cycle-logs", method: "GET").isEmpty }
+        try await host.reveal("Update day")
+        try await Task.sleep(nanoseconds: 300_000_000)
+        try await host.activate("Update day")
+        try await host.waitFor { RepoStubURLProtocol.requests(pathSuffix: "/cycle-logs", method: "POST").count == 1 }
+        let request = try XCTUnwrap(RepoStubURLProtocol.requests(pathSuffix: "/cycle-logs", method: "POST").last)
+        let saved = try XCTUnwrap(JSONSerialization.jsonObject(with: XCTUnwrap(request.body)) as? [String: Any])
+        XCTAssertEqual(saved["expected_updated_at"] as? String, revision)
+        // The fields came from the saved day too, not the blank editor made before the read.
+        XCTAssertEqual(saved["flow"] as? String, "light")
+    }
+
+    /// An edited editor takes a landed revision only when it shows that day, allowing for what a
+    /// save normalises (trimmed notes, how a temperature was typed). TWIN: Android `showsSameCycleDay`.
+    func testAnEditedEditorShowsTheSavedDayOnlyWhenItsFieldsMatch() {
+        let saved = DayFields(flow: "light", symptoms: ["cramps"], mood: nil, notes: "tired", bbt: "36.5",
+                              lhTest: nil, mucus: nil, activity: nil, keepPrivate: false)
+        func shows(notes: String = "tired ", bbt: String = "36,50", keepPrivate: Bool = false,
+                   symptoms: Set<String> = ["cramps"]) -> Bool {
+            DayFields(flow: "light", symptoms: symptoms, mood: nil, notes: notes, bbt: bbt, lhTest: nil,
+                      mucus: nil, activity: nil, keepPrivate: keepPrivate).showsSameDay(as: saved)
+        }
+        XCTAssertTrue(shows())
+        XCTAssertFalse(shows(notes: "tired, later"))
+        XCTAssertFalse(shows(bbt: "36.7"))
+        XCTAssertFalse(shows(bbt: "36.48"))
+        XCTAssertFalse(shows(bbt: ""))
+        XCTAssertFalse(shows(keepPrivate: true))
+        XCTAssertFalse(shows(symptoms: []))
+    }
+
+    // #672: Save waits for the family's privacy default and for the day's own read; a late default
+    // seeds a new day's "Keep private", a failed read offers a retry, and the person's own choice wins.
+
+    /// Replies taken in order for each path suffix; the last one repeats.
+    private final class Script: @unchecked Sendable {
+        private let lock = NSLock()
+        private var queues: [String: [RepoStubURLProtocol.Reply]]
+        init(_ queues: [String: [RepoStubURLProtocol.Reply]]) { self.queues = queues }
+        func next(_ suffix: String) -> RepoStubURLProtocol.Reply? {
+            lock.lock(); defer { lock.unlock() }
+            guard var queue = queues[suffix], !queue.isEmpty else { return nil }
+            let reply = queue.count > 1 ? queue.removeFirst() : queue[0]
+            queues[suffix] = queue
+            return reply
+        }
+    }
+
+    private func ok(_ body: String, delay: TimeInterval = 0) -> RepoStubURLProtocol.Reply {
+        .init(status: 200, contentType: "application/json", body: body, delay: delay)
+    }
+    private var refused: RepoStubURLProtocol.Reply { .init(status: 404, contentType: "application/json", body: #"{"detail":"Not found"}"#) }
+
+    private func script(usage: [RepoStubURLProtocol.Reply], logs: [RepoStubURLProtocol.Reply]) {
+        let script = Script(["/usage": usage, "/cycle-logs": logs])
+        let saved = #"{"id":"c9","member_id":"m1","logged_on":"\#(cycleTodayIso())","symptoms":[],"exclude_from_processing":true,"updated_at":"r9"}"#
+        RepoStubURLProtocol.respond { request in
+            let path = request.url!.path
+            if path.hasSuffix("/cycle-logs"), request.httpMethod == "POST" {
+                return .init(status: 200, contentType: "application/json", body: saved)
+            }
+            for suffix in ["/usage", "/cycle-logs"] where path.hasSuffix(suffix) { if let reply = script.next(suffix) { return reply } }
+            if path.hasSuffix("/members") { return .init(status: 200, contentType: "application/json", body: #"[{"id":"m1","display_name":"Maya","is_self":true,"sex":"female"}]"#) }
+            if path.hasSuffix("/cycle-preference") { return .init(status: 200, contentType: "application/json", body: #"{"member_id":"m1"}"#) }
+            return .init(status: 200, contentType: "application/json", body: "[]")
+        }
+    }
+
+    private func button(_ label: String, in host: DecimalFormHost<CycleScreen>) -> NSObject? {
+        host.accessibleObjects.first { $0.accessibilityLabel == label && $0.accessibilityTraits.contains(.button) }
+    }
+    private func posted() throws -> [String: Any] {
+        let request = try XCTUnwrap(RepoStubURLProtocol.requests(pathSuffix: "/cycle-logs", method: "POST").last)
+        return try XCTUnwrap(JSONSerialization.jsonObject(with: XCTUnwrap(request.body)) as? [String: Any])
+    }
+
+    func testANewDayWaitsForASlowPrivacyDefaultAndTakesIt() async throws {
+        script(usage: [ok(#"{"default_private":true}"#, delay: 2)], logs: [ok("[]")])
+        let host = DecimalFormHost(CycleScreen(vm: MainViewModel(repo: repo, startBackgroundWork: false), session: session, preselectMemberId: "m1"))
+        defer { host.close() }
+        try await host.reveal("Save day")
+        try await host.waitFor { self.button("Save day", in: host)?.accessibilityTraits.contains(.notEnabled) == true }
+        XCTAssertTrue(host.accessibleObjects.contains { $0.accessibilityLabel == "Loading privacy default. You can choose privacy for this day." })
+        try await host.activate("Save day")
+        try await host.waitFor { RepoStubURLProtocol.requests(pathSuffix: "/cycle-logs", method: "POST").count == 1 }
+        XCTAssertEqual(try posted()["exclude_from_processing"] as? Bool, true)
+    }
+
+    func testAFailedPrivacyDefaultOffersARetryAndAChoiceWins() async throws {
+        script(usage: [refused, ok(#"{"default_private":false}"#, delay: 2)], logs: [ok("[]")])
+        let host = DecimalFormHost(CycleScreen(vm: MainViewModel(repo: repo, startBackgroundWork: false), session: session, preselectMemberId: "m1"))
+        defer { host.close() }
+        try await host.reveal("Retry privacy default")
+        XCTAssertEqual(button("Save day", in: host)?.accessibilityTraits.contains(.notEnabled), true)
+        try await host.activate("Retry privacy default")
+        // While the retried default is on its way, the person chooses private themselves. The
+        // late default of "not private" never changes it.
+        try await host.toggle("Keep this day private")
+        try await host.toggle("Keep this day private")
+        try await host.waitFor { RepoStubURLProtocol.requests(pathSuffix: "/usage", method: "GET").count == 2 }
+        try await Task.sleep(nanoseconds: 2_500_000_000)
+        try await host.activate("Save day")
+        try await host.waitFor { RepoStubURLProtocol.requests(pathSuffix: "/cycle-logs", method: "POST").count == 1 }
+        XCTAssertEqual(try posted()["exclude_from_processing"] as? Bool, true)
+    }
+
+    func testAFailedDayReadHoldsSaveUntilARetryLands() async throws {
+        let day = #"{"id":"c1","member_id":"m1","logged_on":"\#(cycleTodayIso())","flow":"light","symptoms":[],"exclude_from_processing":true,"updated_at":"\#(revision)"}"#
+        script(usage: [ok(#"{"default_private":false}"#)], logs: [refused, ok("[" + day + "]")])
+        let host = DecimalFormHost(CycleScreen(vm: MainViewModel(repo: repo, startBackgroundWork: false), session: session, preselectMemberId: "m1"))
+        defer { host.close() }
+        try await host.reveal("Load this day again")
+        XCTAssertEqual(button("Save day", in: host)?.accessibilityTraits.contains(.notEnabled), true)
+        try await host.activate("Load this day again")
+        try await host.reveal("Update day")
+        try await Task.sleep(nanoseconds: 300_000_000)
+        try await host.activate("Update day")
+        try await host.waitFor { RepoStubURLProtocol.requests(pathSuffix: "/cycle-logs", method: "POST").count == 1 }
+        let saved = try posted()
+        XCTAssertEqual(saved["expected_updated_at"] as? String, revision)
+        // The stored day was private, and the editor kept it so.
+        XCTAssertEqual(saved["exclude_from_processing"] as? Bool, true)
+    }
+}

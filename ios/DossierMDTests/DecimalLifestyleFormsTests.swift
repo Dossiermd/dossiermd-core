@@ -27,6 +27,8 @@ import UIKit
             else if path.hasSuffix("/members") { body = #"[{"id":"m1","display_name":"Maya","is_self":true,"sex":"female"}]"# }
             else if path.hasSuffix("/weight-goal") { body = #"{"member_id":"m1","target_value":0.0000001,"unit":"lb","start_value":90,"start_date":"2026-10-01","active":true}"# }
             else if path.hasSuffix("/cycle-preference") { body = #"{"member_id":"m1"}"# }
+            // The cycle day editor holds Save until the family's privacy default is known.
+            else if path.hasSuffix("/usage") { body = #"{"default_private":false}"# }
             else if request.httpMethod == "POST" || request.httpMethod == "PUT" { body = #"{"id":"row","member_id":"m1","night_of":"2026-10-01","logged_on":"2026-10-01","kind":"bottle","started_at":"2026-10-01T08:05:00Z","symptoms":[],"source":"manual"}"# }
             else { body = "[]" }
             return .init(status: 200, contentType: "application/json", body: body)

@@ -456,7 +456,7 @@ func mobileDataConfirmMessage(sizeBytes: Int64?, verb: String) -> String {
 /// `downloadZip` (FileProvider + ACTION_SEND). Maps the 429 export rate-limit to a plain
 /// sentence the callers surface verbatim.
 @MainActor
-func downloadZip(fileId: String, format: GeneratedFileFormat, tokens:TokenStore, ownerValid:()->Bool, fetch: () async throws -> Data) async throws {
+func downloadZip(fileId: String, format: GeneratedFileFormat, tokens:TokenStore, ownerValid:()->Bool, scene: @MainActor () -> UIWindowScene? = activeScene, fetch: () async throws -> Data) async throws {
     let generation = LocalPHI.generation
     let sessionGeneration = tokens.refreshOwner()?.generation ?? -1
     guard ownerValid() else{throw RecentAuthCancelled()}
@@ -472,10 +472,10 @@ func downloadZip(fileId: String, format: GeneratedFileFormat, tokens:TokenStore,
     guard ownerValid() else{throw RecentAuthCancelled()}
     do {
         try LocalPHI.write(data,to:out,generation:generation)
-        await presentationClosed()
+        await presentationClosed(in: scene())
         guard ownerValid() else{throw RecentAuthCancelled()}
         try tokens.withSessionGeneration(sessionGeneration) {
-            try LocalPHI.withGeneration(generation){presentShareSheet(url:out)}
+            try LocalPHI.withGeneration(generation){presentShareSheet(url:out,over:scene())}
         }
     }catch{try? FileManager.default.removeItem(at:out);throw error}
 }
@@ -484,25 +484,26 @@ func downloadZip(fileId: String, format: GeneratedFileFormat, tokens:TokenStore,
 /// SwiftUI starts to close it; a share sheet presented on it then would close with it, unseen. Bounded:
 /// after about three seconds the share sheet opens over whatever the person has open.
 @MainActor
-private func presentationClosed() async {
-    for _ in 0..<60 where foregroundRoot()?.presentedViewController != nil {
+private func presentationClosed(in scene: UIWindowScene?) async {
+    for _ in 0..<60 where scene?.keyWindow?.rootViewController?.presentedViewController != nil {
         try? await Task.sleep(nanoseconds: 50_000_000)
     }
 }
 
+/// The only scene a download is shared over: an inactive one may be about to lock.
 @MainActor
-private func foregroundRoot() -> UIViewController? {
-    UIApplication.shared.connectedScenes
-        .compactMap { $0 as? UIWindowScene }
-        .first { $0.activationState == .foregroundActive }?
-        .keyWindow?.rootViewController
+func activeScene() -> UIWindowScene? {
+    UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+        .first { $0.activationState == .foregroundActive }
 }
 
 /// Present the system share sheet for a file URL (the Intent.createChooser substitution).
 /// Anchored as a centred popover on iPad (UIActivityViewController requires a source there).
 @MainActor
-private func presentShareSheet(url: URL) {
-    guard let root = foregroundRoot() else { try? FileManager.default.removeItem(at: url); return }
+private func presentShareSheet(url: URL, over scene: UIWindowScene?) {
+    guard
+        let root = scene?.keyWindow?.rootViewController
+    else { try? FileManager.default.removeItem(at: url); return }
     let controller = UIActivityViewController(activityItems: [url], applicationActivities: nil)
     controller.completionWithItemsHandler = { _, _, _, _ in
         try? FileManager.default.removeItem(at: url)
