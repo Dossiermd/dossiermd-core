@@ -24,7 +24,7 @@ async function noOverflow(page: Page) {
 async function keyboardPlanLink(page: Page) {
   const link = page.getByRole("link", { name: "Plan & limits", exact: true });
   await expect(link).toBeVisible();
-  // Start at the document and reach the real link with Tab, rather than calling its handler.
+  // Reach the real link with Tab from the current keyboard position, rather than calling its handler.
   await page.evaluate(() => (document.activeElement as HTMLElement)?.blur());
   for (let n = 0; n < 100; n += 1) {
     await page.keyboard.press("Tab");
@@ -46,6 +46,8 @@ test("the self-hosted plan exposes plan and recovery without billing or restore 
     await page.goto("/settings");
     await page.getByRole("navigation", { name: "Settings sections" }).getByRole("link", { name: "Plan", exact: true }).click();
     await expect(page).toHaveURL(/\/settings#plan$/);
+    // Choosing a section moves focus to its heading, so Tab goes on from there.
+    await expect(page.getByRole("heading", { name: "Plan", exact: true })).toBeFocused();
     await keyboardPlanLink(page);
     await expect(page.getByText("Self-hosted", { exact: true })).toBeVisible();
     await expect(page.getByRole("button", { name: "Upgrade", exact: true })).toHaveCount(0);

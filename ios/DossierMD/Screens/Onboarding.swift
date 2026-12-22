@@ -135,7 +135,9 @@ struct GettingStartedCard: View {
         if key == RECAP_KEY { finish("done") } else { finish(nil) }
     }
     private func requestDismiss() {
-        guard !busy else { return }
+        // SwiftUI can report the sheet's dismissal after `finish` closed it: asking then would leave
+        // the prompt armed, to pop up over the next replay.
+        guard !busy, !closed else { return }
         if unresolved { leaving = true; return }
         let key = currentKey
         guarded(key) { dismissFrom(key) }

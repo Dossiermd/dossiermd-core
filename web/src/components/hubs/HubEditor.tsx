@@ -262,6 +262,7 @@ export function HubEditor({
             recordId={hub.record_id ?? null}
             subject={member}
             timeZone={data.data?.tz}
+            generatedAt={data.data?.generated_at}
             inApp={available ? inApp : undefined}
             onPresentation={report}
             actions={toolbar(tile, tiles.findIndex((t) => t.id === tile.id))}

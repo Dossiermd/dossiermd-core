@@ -93,6 +93,9 @@ if (!window.matchMedia) {
 if (!Element.prototype.scrollIntoView) {
   Element.prototype.scrollIntoView = vi.fn();
 }
+if (!Element.prototype.scrollBy) {
+  Element.prototype.scrollBy = vi.fn();
+}
 // Pointer capture: sonner's swipe-to-dismiss calls setPointerCapture from its pointerdown
 // handler, so ANY click inside a toast throws in jsdom — an unhandled error that fails the whole
 // run, not just the story. `setPointerCapture` is the only one anything installed here calls
