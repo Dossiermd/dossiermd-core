@@ -29,6 +29,8 @@ import com.dossiermd.ui.theme.DossierMDTheme
 import java.io.ByteArrayOutputStream
 import java.io.DataOutputStream
 import java.io.File
+import java.io.IOException
+import java.nio.ByteBuffer
 import java.util.zip.CRC32
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -65,18 +67,17 @@ class DocumentImagePreviewTest {
         return ByteArrayOutputStream().also { bitmap.compress(format, 95, it) }.toByteArray()
     }
 
-    /** A valid PNG signature and header that declare [side] × [side], with no pixels behind them. */
-    private fun pngHeader(side: Int): ByteArray {
-        val chunk = ByteArrayOutputStream().also { out ->
-            DataOutputStream(out).apply { writeBytes("IHDR"); writeInt(side); writeInt(side); write(byteArrayOf(8, 6, 0, 0, 0)) }
-        }.toByteArray()
-        return ByteArrayOutputStream().also { out ->
-            DataOutputStream(out).apply {
-                write(byteArrayOf(0x89.toByte(), 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A))
-                writeInt(13); write(chunk); writeInt(CRC32().apply { update(chunk) }.value.toInt())
-            }
-        }.toByteArray()
-    }
+    /** A valid PNG that declares [side] × [side] and holds no pixels: its data chunk is empty. */
+    private fun pngHeader(side: Int): ByteArray = ByteArrayOutputStream().also { out ->
+        fun chunk(type: String, data: ByteArray) = DataOutputStream(out).run {
+            val body = type.toByteArray() + data
+            writeInt(data.size); write(body); writeInt(CRC32().apply { update(body) }.value.toInt())
+        }
+        out.write(byteArrayOf(0x89.toByte(), 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A))
+        chunk("IHDR", ByteBuffer.allocate(13).putInt(side).putInt(side).put(byteArrayOf(8, 6, 0, 0, 0)).array())
+        chunk("IDAT", ByteArray(0))
+        chunk("IEND", ByteArray(0))
+    }.toByteArray()
 
     private fun file(bytes: ByteArray): File = folder.newFile().apply { writeBytes(bytes) }
 
@@ -172,6 +173,11 @@ class DocumentImagePreviewTest {
         compose.waitForIdle()
         assertEquals(0 to true, renders[1])
         compose.onNode(zoomState).assert(hasStateDescription("Zoom 150%"))
+        // Back to 1× and in again keeps the same sharper render.
+        compose.onNodeWithContentDescription("Zoom out").performClick()
+        compose.onNodeWithContentDescription("Zoom in").performClick()
+        compose.waitForIdle()
+        assertEquals(2, renders.size)
 
         // The next page starts whole again, from its own render.
         compose.onNodeWithContentDescription("Next page").performClick()
@@ -192,15 +198,19 @@ class DocumentImagePreviewTest {
         compose.onNodeWithText("Retry preview").assertDoesNotExist()
     }
 
-    @Test fun aFileThatIsNotTheImageItClaimsIsRefused() {
-        api.on(path, "not a png")
+    @Test fun aFileThatIsNotTheImageItClaimsIsNeverDrawnAndCanBeReadAgain() {
+        api.on(path, "<html>a sign-in page</html>")
         show()
         compose.onNodeWithText("Load image preview").performClick()
-        compose.awaitText(UNSUPPORTED_PREVIEW_COPY)
+        compose.awaitText("Retry preview")
+        compose.onNodeWithText("View full screen").assertDoesNotExist()
+        api.onBytes(path, encoded(400, 300))
+        compose.onNodeWithText("Retry preview").performClick()
+        compose.awaitText("View full screen")
     }
 
     @Test fun goingOfflineNeverTurnsARefusedPhotoIntoOneWaitingForAConnection() {
-        api.on(path, "not a png")
+        api.onBytes(path, pngHeader(40_000))
         show()
         compose.onNodeWithText("Load image preview").performClick()
         compose.awaitText(UNSUPPORTED_PREVIEW_COPY)
@@ -269,9 +279,9 @@ class DocumentImagePreviewTest {
     }
 
     @Test fun theSizeIsReadFromTheHeaderBeforeAnyPixel() {
-        // Neither header has pixel data, so only the declared size can be what refuses the first.
+        // Neither file has pixel data, so only the declared size can be what refuses the first.
         assertThrows(UnsupportedPreviewException::class.java) { renderDocumentImage(file(pngHeader(10_001))) }
-        assertThrows(UnsupportedPreviewException::class.java) { renderDocumentImage(file("not an image".toByteArray())) }
+        assertThrows(IOException::class.java) { renderDocumentImage(file("not an image".toByteArray())) }
     }
 
     @Test fun aLargePhotoIsDecodedToThePixelCapAndInDetailWhenZoomed() {
@@ -300,6 +310,21 @@ class DocumentImagePreviewTest {
         // The stored red strip along the top left becomes the top of the right edge.
         val pixel = upright.getPixel(190, 20)
         assertTrue("expected red, was ${Integer.toHexString(pixel)}", Color.red(pixel) > 200 && Color.green(pixel) < 80)
+    }
+
+    @Test fun aTransparentImageIsDrawnOnWhite() {
+        val clear = Bitmap.createBitmap(20, 20, Bitmap.Config.ARGB_8888).apply { setPixel(3, 4, Color.BLACK) }
+        val png = ByteArrayOutputStream().also { clear.compress(Bitmap.CompressFormat.PNG, 100, it) }.toByteArray()
+        val page = renderDocumentImage(file(png)).bitmap
+        assertEquals(Color.WHITE, page.getPixel(10, 10))
+        assertEquals(Color.BLACK, page.getPixel(3, 4))
+    }
+
+    @Test fun aSixteenBitImageIsDrawnAtFourBytesAPixel() {
+        val deep = Bitmap.createBitmap(20, 20, Bitmap.Config.RGBA_F16).apply { eraseColor(Color.RED) }
+        val png = ByteArrayOutputStream().also { deep.compress(Bitmap.CompressFormat.PNG, 100, it) }.toByteArray()
+        assertEquals("the fixture is 16-bit", 16, png[24].toInt())
+        assertEquals(Bitmap.Config.ARGB_8888, renderDocumentImage(file(png)).bitmap.config)
     }
 
     @Test fun scaleStaysInRangeAndThePanStopsAtTheContentEdge() {

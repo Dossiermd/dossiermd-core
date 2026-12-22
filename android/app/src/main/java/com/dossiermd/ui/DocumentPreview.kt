@@ -2,8 +2,10 @@ package com.dossiermd.ui
 
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Matrix
+import android.graphics.RectF
 import android.graphics.pdf.PdfRenderer
 import android.os.ParcelFileDescriptor
 import androidx.compose.foundation.Image
@@ -44,13 +46,13 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
-import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.asImageBitmap
@@ -67,11 +69,13 @@ import com.dossiermd.ui.theme.ControlShape
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.io.IOException
 import java.io.InputStream
+import kotlin.math.roundToInt
 import kotlin.math.sqrt
 
 internal data class RenderedDocumentPage(val bitmap: Bitmap, val pageCount: Int)
@@ -89,7 +93,7 @@ internal const val DOCUMENT_PREVIEW_PIXEL_BUDGET = 100_000_000L
 internal const val PREVIEW_IMAGE_PIXELS = 4_000_000L
 internal const val PREVIEW_DETAIL_PIXELS = 4 * PREVIEW_IMAGE_PIXELS
 
-/** The file cannot be shown at all, so the preview says so instead of offering a retry. */
+/** The image is too large to show at all, so the preview says so instead of offering a retry. */
 internal class UnsupportedPreviewException : Exception(UNSUPPORTED_PREVIEW_COPY)
 
 /** What [DocumentPreview] can draw; every other kind has its own viewer or none. */
@@ -122,22 +126,28 @@ internal fun renderDocumentImage(file: File, detail: Boolean = false): RenderedD
     BitmapFactory.decodeFile(file.path, bounds)
     val width = bounds.outWidth.toLong()
     val height = bounds.outHeight.toLong()
-    if (width <= 0 || height <= 0 || width * height > DOCUMENT_PREVIEW_PIXEL_BUDGET) throw UnsupportedPreviewException()
+    if (width <= 0 || height <= 0) throw IOException("Unreadable image")
+    if (width * height > DOCUMENT_PREVIEW_PIXEL_BUDGET) throw UnsupportedPreviewException()
     val cap = if (detail) PREVIEW_DETAIL_PIXELS else PREVIEW_IMAGE_PIXELS
     var sample = 1
     while ((width / sample) * (height / sample) > cap) sample *= 2
-    val bitmap = BitmapFactory.decodeFile(file.path, BitmapFactory.Options().apply { inSampleSize = sample })
-        ?: throw UnsupportedPreviewException()
+    val decoded = BitmapFactory.decodeFile(file.path, BitmapFactory.Options().apply { inSampleSize = sample })
+        ?: throw IOException("Unreadable image")
     // A phone stores a portrait photo sideways and records the turn in EXIF, which BitmapFactory ignores.
     val turn = Matrix().apply {
         val exif = try { ExifInterface(file) } catch (_: IOException) { return@apply }
         if (exif.isFlipped) postScale(-1f, 1f)
         postRotate(exif.rotationDegrees.toFloat())
     }
-    if (turn.isIdentity) return RenderedDocumentPage(bitmap, 1)
-    val upright = Bitmap.createBitmap(bitmap, 0, 0, bitmap.width, bitmap.height, turn, true)
-    if (upright !== bitmap) bitmap.recycle()
-    return RenderedDocumentPage(upright, 1)
+    if (turn.isIdentity && !decoded.hasAlpha() && decoded.config == Bitmap.Config.ARGB_8888) return RenderedDocumentPage(decoded, 1)
+    // Redrawn on white, like a PDF page: dark text on a transparent image would vanish on a dark
+    // screen, and a 16-bit image decodes to eight bytes a pixel, which can be too large to draw.
+    val frame = RectF(0f, 0f, decoded.width.toFloat(), decoded.height.toFloat()).also { turn.mapRect(it) }
+    val page = Bitmap.createBitmap(frame.width().roundToInt(), frame.height().roundToInt(), Bitmap.Config.ARGB_8888)
+    page.eraseColor(Color.WHITE)
+    Canvas(page).apply { translate(-frame.left, -frame.top); drawBitmap(decoded, turn, null) }
+    decoded.recycle()
+    return RenderedDocumentPage(page, 1)
 }
 
 /** Closing cannot race a late response into recreating the removed private file. */
@@ -238,8 +248,6 @@ private fun ScopedDocumentPreview(repo: DossierMDRepository, familyId: String, d
         // A completed private preview remains usable when connectivity drops. Waiting below
         // is foreground-only: closing/changing this preview cancels it and removes the file.
         if (value?.isSuccess == true && completedRetry == retry) return@produceState
-        // A file that is not the image it claims stays refused; asking again cannot change it.
-        if (value?.exceptionOrNull() is UnsupportedPreviewException) return@produceState
         value = null
         if (requested && (!offline || manualAttempt > handledManualAttempt)) {
             handledManualAttempt = manualAttempt
@@ -254,7 +262,6 @@ private fun ScopedDocumentPreview(repo: DossierMDRepository, familyId: String, d
                             body.byteStream().use { cache.write(it) }
                             val head = cache.file.inputStream().use(::readFileSignature)
                             val stored = classifyStoredFile(doc.filename, if (load != null) body.contentType()?.let { "${it.type}/${it.subtype}" } ?: "application/octet-stream" else doc.content_type, head).previewKind
-                            if (isImage && stored != kind) throw UnsupportedPreviewException()
                             check(stored == kind) { UNSUPPORTED_PREVIEW_COPY }
                         }
                     }
@@ -293,7 +300,7 @@ private fun ScopedDocumentPreview(repo: DossierMDRepository, familyId: String, d
     }
     var fullScreen by rememberSaveable(familyId, doc.id) { mutableStateOf(false) }
     val pageName = if (isImage) doc.displayName else "Document page ${page + 1}"
-    val unsupported = (download?.exceptionOrNull() ?: rendered?.exceptionOrNull()) is UnsupportedPreviewException
+    val unsupported = rendered?.exceptionOrNull() is UnsupportedPreviewException
     val unavailableOffline = offline && !renderedSuccessfully && !unsupported &&
         (download?.isSuccess != true || (offlineMinHeight > 0.dp && rendered?.isFailure == true))
     SideEffect { onOfflineUnavailable(unavailableOffline) }
@@ -379,11 +386,12 @@ private fun DocumentFullScreen(
     onDismiss: () -> Unit,
 ) {
     val zoom = remember { ZoomState() }
-    val zoomed by remember { derivedStateOf { zoom.scale > 1f } }
-    // The sharper render of exactly this page, made the first time it is zoomed.
-    val detail by produceState<Pair<Bitmap, Bitmap>?>(null, base, zoomed) {
-        if (value?.first !== base) value = null
-        if (zoomed && base != null && value == null) value = renderDetail()?.let { base to it }
+    // The sharper render of exactly this page, made once, the first time it is zoomed.
+    val detail by produceState<Pair<Bitmap, Bitmap>?>(null, base) {
+        value = null
+        if (base == null) return@produceState
+        snapshotFlow { zoom.scale > 1f }.first { it }
+        value = renderDetail()?.let { base to it }
     }
     Dialog(onDismissRequest = onDismiss, properties = fullScreenDialog()) {
         ViewerScaffold(title = title, subtitle = if (pageCount > 1) "Page ${page + 1} of $pageCount" else null, onDismiss = onDismiss) {
