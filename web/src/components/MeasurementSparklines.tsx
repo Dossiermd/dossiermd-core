@@ -1,10 +1,10 @@
 import { measurementForComputation, measurementForDisplay } from "@/lib/units";
 import { useFormatPreferences } from "@/lib/formatPreferences";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { FavoriteMetricButton } from "@/components/FavoriteMetricButton";
-import { api } from "@/lib/api";
+import { ApiError, api } from "@/lib/api";
 import { getSparklineDays } from "@/lib/prefs";
 import {
   drawableBand,
@@ -70,6 +70,7 @@ export function MeasurementSparklines({
   // The signed-in account's /me: its unit system re-renders the tiles when Settings changes it.
   const { user } = useAuth();
   useFormatPreferences();
+  const queryClient = useQueryClient();
   const on = !!familyId && !!memberId;
   // Buckets answer first; lib/tileSeries.ts decides whether they can carry these tiles. Until
   // they land, any raw readings another card already holds show straight away.
@@ -85,8 +86,9 @@ export function MeasurementSparklines({
     queryKey: tileLatestKey(familyId, memberId),
     queryFn: () => api.listLatestMeasurements(familyId, { member_id: memberId, active_days: TILE_WINDOW_DAYS }),
     enabled: on && source === "buckets",
-    // No raw read stands behind a refusal, so ask again until the figures land.
-    refetchInterval: ({ state }) => !state.data && state.errorUpdateCount > 0 ? LATEST_RETRY_MS : false,
+    // No raw read stands behind a refusal, so ask again until the figures land. A lost connection
+    // is left to the offline banner, which a timer would raise again and again.
+    refetchInterval: ({ state }) => !state.data && state.error instanceof ApiError ? LATEST_RETRY_MS : false,
   });
   const measurements = useQuery({
     queryKey: ["measurements", familyId, memberId],
@@ -114,11 +116,15 @@ export function MeasurementSparklines({
   }, []);
   const cutoff = days > 0 ? Date.now() - days * 86_400_000 : 0;
 
-  // Refused newest readings: raw rows the page already holds keep heading the tiles. Without them
-  // the lines stay and each figure says it is unavailable. A refetch clears the read's error, so
-  // the refusal stands until an answer lands.
-  const headlineRefused = source === "buckets" && !latestReadings.data && !measurements.data
-    && latestReadings.errorUpdateCount > 0;
+  // Refused newest readings: current raw rows that the page holds keep heading the tiles, but not
+  // rows that a write made old and no page is reading again. Without them the lines stay and each
+  // figure says it is unavailable. A refetch clears the read's error, so the refusal stands until
+  // an answer lands.
+  const rawHeld = !!measurements.data?.length
+    && (measurements.isFetching || !queryClient.getQueryState(["measurements", familyId, memberId])?.isInvalidated);
+  // The error count comes before the rows: the tiles redraw only for the query fields they read.
+  const headlineRefused = source === "buckets" && !latestReadings.data
+    && latestReadings.errorUpdateCount > 0 && !rawHeld;
   const fromBuckets = source === "buckets" && (!!latestReadings.data || headlineRefused);
   const all = fromBuckets ? [] : measurements.data ?? [];
   const groups = new Map<string, Measurement[]>();

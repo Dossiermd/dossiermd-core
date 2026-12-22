@@ -8,7 +8,7 @@ import { render, screen, waitFor } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { MeasurementSparklines } from "./MeasurementSparklines";
-import { api } from "@/lib/api";
+import { ApiError, api } from "@/lib/api";
 import { tileBucketsKey, tileFetchWindow, tileLatestKey } from "@/lib/tileSeries";
 import type { Me, Measurement, MeasurementDaily, MeasurementDailyResponse, MetricRange, SeriesSummary } from "@/lib/types";
 import type { ResolvedRange } from "@/lib/measurementSummary";
@@ -337,7 +337,7 @@ describe("MeasurementSparklines over rollup buckets", () => {
     days: MeasurementDaily[];
     /** null: the read has not landed yet. */
     latest?: Measurement[] | null;
-    latestRefused?: boolean;
+    latestRefused?: boolean | Error;
     coverage?: MeasurementDailyResponse["coverage"];
     raw?: Measurement[];
     policy?: [Measurement, Partial<SeriesSummary>];
@@ -347,7 +347,7 @@ describe("MeasurementSparklines over rollup buckets", () => {
     const qc = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity, retry: false } } });
     qc.setQueryData(tileBucketsKey(FAM, MEM, tileFetchWindow()), { coverage, days });
     if (latest) qc.setQueryData(tileLatestKey(FAM, MEM), latest);
-    else if (latestRefused) listLatest.mockRejectedValue(new Error("refused"));
+    else if (latestRefused) listLatest.mockRejectedValue(latestRefused === true ? new ApiError(429, "refused") : latestRefused);
     else listLatest.mockReturnValue(new Promise(() => {}));
     if (raw) qc.setQueryData(["measurements", FAM, MEM], raw);
     qc.setQueryData(["metric-ranges", FAM, MEM], []);
@@ -402,14 +402,36 @@ describe("MeasurementSparklines over rollup buckets", () => {
   });
 
   it("keeps the raw figures a page already holds when the newest readings are refused", async () => {
-    const { listRaw, listLatest } = renderBuckets({
+    const { qc, listRaw, listLatest } = renderBuckets({
       days: [bucket("weight", "kg")], latest: null, latestRefused: true, raw: [reading("weight", "kg", 71.5)],
     });
     await waitFor(() => expect(listLatest).toHaveBeenCalled());
     await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
     expect(screen.getByText("71.5")).toBeTruthy();
     expect(screen.queryByText("Latest reading unavailable")).toBeNull();
+
+    // A write makes the held rows old, so they no longer count as the latest.
+    vi.spyOn(api, "getMeasurementsDaily").mockResolvedValue({ coverage: covered, days: [bucket("weight", "kg")] } as Awaited<ReturnType<typeof api.getMeasurementsDaily>>);
+    act(() => { void qc.invalidateQueries({ queryKey: ["measurements", FAM, MEM] }); });
+    expect(await screen.findByText("Latest reading unavailable")).toBeTruthy();
+    expect(screen.queryByText("71.5")).toBeNull();
     expect(listRaw).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["asks again after a minute when the server refused", new ApiError(503, "busy"), 2],
+    ["leaves a lost connection to the offline banner", new Error("offline"), 1],
+  ])("%s", async (_name, error, calls) => {
+    vi.useFakeTimers();
+    try {
+      const { listLatest } = renderBuckets({ days: [bucket("weight", "kg")], latest: null, latestRefused: error });
+      await act(async () => { await vi.advanceTimersByTimeAsync(0); });
+      expect(screen.getByText("Latest reading unavailable")).toBeTruthy();
+      await act(async () => { await vi.advanceTimersByTimeAsync(60_100); });
+      expect(listLatest).toHaveBeenCalledTimes(calls);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("states no date for a one-day line when the newest readings are refused", async () => {
