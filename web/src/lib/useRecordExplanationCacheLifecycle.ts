@@ -12,21 +12,26 @@ export function useRecordExplanationCacheLifecycle(userId: string | undefined, f
   const scope = `${userId ?? ""}:${familyId ?? ""}`;
   const previous = useRef({ scope, familyId });
   useLayoutEffect(() => {
-    const clear = (departingFamily?: string) => {
-      const owned = (key: QueryKey | undefined) => explanationOwned(key) &&
-        (departingFamily === undefined || key?.[1] === departingFamily);
-      const predicate = (query: { queryKey: QueryKey }) => owned(query.queryKey);
-      // Cancellation fences ignored/late network responses before removing their cache objects.
-      void client.cancelQueries({ predicate });
-      client.removeQueries({ predicate });
+    const removeMutations = (owned: (key: QueryKey | undefined) => boolean) => {
       for (const mutation of client.getMutationCache().getAll()) {
         if (owned(mutation.options.mutationKey)) client.getMutationCache().remove(mutation);
       }
     };
-    if (previous.current.scope !== scope && previous.current.familyId) clear(previous.current.familyId);
+    const departing = previous.current.familyId;
+    if (previous.current.scope !== scope && departing) {
+      const owned = (key: QueryKey | undefined) => explanationOwned(key) && key?.[1] === departing;
+      const predicate = (query: { queryKey: QueryKey }) => owned(query.queryKey);
+      // Cancellation fences ignored/late network responses before removing their cache objects.
+      void client.cancelQueries({ predicate });
+      client.removeQueries({ predicate });
+      removeMutations(owned);
+    }
     previous.current = { scope, familyId };
-    const clearAll = () => clear();
-    window.addEventListener(LOCAL_PHI_CLEARED_EVENT, clearAll);
-    return () => window.removeEventListener(LOCAL_PHI_CLEARED_EVENT, clearAll);
+    // Mutations only. clearQueriesOnSessionBoundary empties the queries, and skips a session that
+    // is already dead: clearing them here as well restarted an in-flight read on each of its own
+    // 401s, without end.
+    const onBoundary = () => removeMutations(explanationOwned);
+    window.addEventListener(LOCAL_PHI_CLEARED_EVENT, onBoundary);
+    return () => window.removeEventListener(LOCAL_PHI_CLEARED_EVENT, onBoundary);
   }, [client, scope, familyId]);
 }

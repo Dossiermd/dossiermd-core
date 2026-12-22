@@ -1,4 +1,5 @@
 import { act, fireEvent, screen, waitFor } from "@testing-library/react";
+import { toast } from "sonner";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { api, ApiError } from "@/lib/api";
 import { cleanupFlagHarness, renderFlagHarness } from "@/test/featureFlagHarness";
@@ -51,6 +52,25 @@ beforeEach(() => {
   vi.setSystemTime(new Date("2026-10-20T12:00:00Z"));
 });
 afterEach(cleanupFlagHarness);
+
+describe("DocumentsPage delete", () => {
+  it("removes the document from plain and paginated lists and says so", async () => {
+    stub();
+    const remove = vi.spyOn(api, "deleteDocument").mockResolvedValue(undefined as never);
+    const success = vi.spyOn(toast, "success");
+    const picker = ["documents", "family-a", "alex", "explanation-picker"];
+    const { client } = renderFlagHarness(<DocumentsPage />, { domains: true, path: "/documents?member=alex",
+      seed: (qc) => qc.setQueryData(picker, { pages: [[letters[1]], [letters[0]]], pageParams: [0, 200] }) });
+    fireEvent.click(await screen.findByRole("button", { name: "Delete Alex letter" }));
+    vi.mocked(api.listDocuments).mockReturnValue(new Promise(() => {}));
+    fireEvent.click(await screen.findByRole("button", { name: "Delete" }));
+    await waitFor(() => expect(success).toHaveBeenCalledWith("Document deleted"));
+    expect(remove).toHaveBeenCalledWith("family-a", "d-alex");
+    expect(client.getQueryData(picker)).toEqual({ pages: [[letters[1]], []], pageParams: [0, 200] });
+    await waitFor(() => expect(screen.queryByText("Alex letter")).toBeNull());
+    expect(screen.getByText("Alex asthma letter")).toBeTruthy();
+  });
+});
 
 describe("DocumentsPage condition chips", () => {
   it("filters the addressed person's documents by record ID", async () => {
