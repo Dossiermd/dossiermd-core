@@ -10,10 +10,11 @@ from dataclasses import dataclass
 from datetime import date, datetime, timedelta, timezone
 from typing import Any, Literal
 
-from sqlalchemy import select
+from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.exercise import WorkoutSession
+from app.models.integration import ConnectorDeletion
 from app.models.measurement import ObservationSource
 from app.models.sleep import SleepEntry
 from app.schemas import SleepEntryCreate, SleepStageIn
@@ -136,7 +137,9 @@ async def upsert_pulled_night(
     # Cloud-owned only when this provider wrote it as a device night. A manual night, the
     # phone's health_app sync of the same ring, or any other source wins.
     if entry is not None and not (
-        entry.source == ObservationSource.device and entry.source_app == label
+        entry.source == ObservationSource.device
+        and entry.source_app == label
+        and entry.synced_night_of is None  # another night, which the person moved here
     ):
         return "skipped"
     fingerprint = _fingerprint(provider, night)
@@ -288,6 +291,126 @@ async def upsert_pulled_workout(
         session, family_id=family_id, ws=existing, data=data, principal=principal, cipher=cipher
     )
     return "updated"
+
+
+_NIGHT_PREFIX = "night:"
+
+
+def _night_key(day: date) -> str:
+    return _NIGHT_PREFIX + day.isoformat()
+
+
+def connector_identity(row: SleepEntry | WorkoutSession) -> dict[str, Any] | None:
+    """The vendor item a cloud connector's row stands for. None for a manual, phone or
+    imported row."""
+    from app.services.oauth_health import PROVIDER_LABELS
+
+    provider: str | None = None
+    if isinstance(row, WorkoutSession):
+        if row.source in PROVIDER_LABELS and row.external_id:
+            provider, key = row.source, row.external_id
+    elif row.source == ObservationSource.device:
+        provider = next(
+            (p for p, label in PROVIDER_LABELS.items() if label == row.source_app), None
+        )
+        key = _night_key(row.synced_night_of or row.night_of)
+    if provider is None:
+        return None
+    return {
+        "family_id": row.family_id,
+        "member_id": row.member_id,
+        "provider": provider,
+        "item_key": key,
+    }
+
+
+async def remember_deleted(session: AsyncSession, identity: dict[str, Any] | None) -> None:
+    """The person removed this item (``connector_identity``), so no later sync writes it again.
+    Called under the family crypto lock a sync also writes under, once the row itself is gone,
+    moved or relabelled: a vendor night still on that date (an import or a claim can bring in a
+    record beside one) is not deleted, and corrections must keep reaching it."""
+    if identity is None or await _is_live_night(session, identity):
+        return
+    if await session.scalar(select(ConnectorDeletion.id).filter_by(**identity)) is None:
+        session.add(ConnectorDeletion(**identity))
+
+
+async def _is_live_night(session: AsyncSession, identity: dict[str, Any]) -> bool:
+    if not identity["item_key"].startswith(_NIGHT_PREFIX):
+        return False
+    row = select(SleepEntry.id).where(
+        SleepEntry.family_id == identity["family_id"],
+        SleepEntry.member_id == identity["member_id"],
+        SleepEntry.night_of == date.fromisoformat(identity["item_key"][len(_NIGHT_PREFIX) :]),
+        SleepEntry.source == ObservationSource.device,
+        SleepEntry.source_app == _provider_label(identity["provider"]),
+        SleepEntry.synced_night_of.is_(None),
+    )
+    return await session.scalar(row.limit(1)) is not None
+
+
+async def deleted_night(
+    session: AsyncSession,
+    *,
+    family_id: uuid.UUID,
+    member_id: uuid.UUID,
+    source_app: str | None,
+    day: date,
+) -> bool:
+    """Whether the person deleted this provider's synced night: the phone holds the same one."""
+    from app.services.oauth_health import PROVIDER_LABELS
+
+    provider = next((p for p, label in PROVIDER_LABELS.items() if label == source_app), None)
+    return provider is not None and (
+        await session.scalar(
+            select(ConnectorDeletion.id).filter_by(
+                family_id=family_id,
+                member_id=member_id,
+                provider=provider,
+                item_key=_night_key(day),
+            )
+        )
+        is not None
+    )
+
+
+async def settle_live_night(session: AsyncSession, entry: SleepEntry) -> None:
+    """Called when a night is written by hand (Undo recreates one under its original source). On
+    the vendor's date, syncs own it again; moved to another, the vendor's date stays empty."""
+    identity = connector_identity(entry)
+    if entry.synced_night_of is not None:
+        await remember_deleted(session, identity)
+    elif identity is not None:
+        await session.execute(delete(ConnectorDeletion).filter_by(**identity))
+
+
+async def drop_deleted(
+    session: AsyncSession,
+    *,
+    family_id: uuid.UUID,
+    member_id: uuid.UUID,
+    provider: str,
+    nights: list[PulledNight],
+    workouts: list[PulledWorkout],
+) -> tuple[list[PulledNight], list[PulledWorkout]]:
+    """Drop pulled items the person deleted (``remember_deleted``). One Tier-0 query."""
+    if not nights and not workouts:
+        return nights, workouts
+    deleted = set(
+        (
+            await session.scalars(
+                select(ConnectorDeletion.item_key).where(
+                    ConnectorDeletion.family_id == family_id,
+                    ConnectorDeletion.member_id == member_id,
+                    ConnectorDeletion.provider == provider,
+                )
+            )
+        ).all()
+    )
+    return (
+        [n for n in nights if _night_key(night_of(n)) not in deleted],
+        [w for w in workouts if w.external_id not in deleted],
+    )
 
 
 async def drop_stored_before(

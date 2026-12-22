@@ -1583,8 +1583,10 @@ GitHub issues, which are the source of truth.
   bug silently skipped them under `DM_BLOB_BACKEND=fs`), and reissues the recovery copy.
   Field encryption is now **envelope v2**: each write derives an HKDF per-record subkey from
   the DEK (cryptographic domain separation + a per-subkey nonce budget); v1/legacy blobs still
-  read via the dual-read seam. The 256-bit recovery phrase has an in-app **redemption path**
-  (`POST …/recovery-phrase/verify`) and the encrypted backup is downloadable from both clients.
+  read via the dual-read seam. The recovery phrase has an in-app **redemption path**: a
+  zero-standing-key family's phrase is checked on the device against the family's recovery wrap
+  (`GET …/recovery-phrase/wrap`) and is never sent; a legacy family's goes to
+  `POST …/recovery-phrase/verify`. The encrypted backup is downloadable from both clients.
   **Self-service account-recovery is wired end-to-end**: `POST /auth/recover-account` (web
   `/recover`) resets the password for a user locked out of BOTH password and email — the phrase
   only *authenticates* the request: it must unwrap a family DEK, name this login as

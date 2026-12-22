@@ -19,9 +19,12 @@ import androidx.work.WorkerParameters
 import com.dossiermd.DossierMDApp
 import com.dossiermd.MainActivity
 import com.dossiermd.R
-import com.dossiermd.notify.CHANNEL_REMINDERS
+import com.dossiermd.notify.CHANNEL_STATUS
 import com.dossiermd.notify.ensureNotificationChannel
+import com.dossiermd.notify.pollForSession
 import java.io.IOException
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.withContext
 
 /**
  * Why a replay is being scheduled — which decides the unique-work policy.
@@ -99,19 +102,33 @@ class ReplayWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx
         val noticeLease = publication.capture()
         val queue = repo.offlineQueue()
         val queueOwner = repo.offlineScope()
-        return when (drainOfflineQueue(repo) { count ->
-            if (noticeLease != null) publication.withLease(noticeLease) {
-                if (queue != null && repo.offlineQueue() === queue && repo.offlineScope() == queueOwner &&
-                    queueOwner == (noticeLease.scope.userId to noticeLease.scope.familyId)) {
-                    notifySyncFailed(applicationContext, count)
+        val doses = queuedDoses(queue)
+        val outcome = try {
+            drainOfflineQueue(repo) { count ->
+                if (noticeLease != null) publication.withLease(noticeLease) {
+                    if (queue != null && repo.offlineQueue() === queue && repo.offlineScope() == queueOwner &&
+                        queueOwner == (noticeLease.scope.userId to noticeLease.scope.familyId)) {
+                        notifySyncFailed(applicationContext, count)
+                    }
                 }
             }
-        }) {
+        } finally {
+            // The dose alarms were saved before these doses reached the server. Also when this run is
+            // replaced: its successor finds them sent.
+            withContext(NonCancellable) {
+                if ((doses - queuedDoses(queue)).isNotEmpty()) pollForSession(applicationContext, repo)
+            }
+        }
+        return when (outcome) {
             ReplayOutcome.DONE -> Result.success()
             ReplayOutcome.RETRY_LATER -> Result.retry()
         }
     }
 }
+
+private suspend fun queuedDoses(queue: OfflineQueue?): Set<String> = runCatching {
+    queue?.snapshot()?.filter { it.willReplay && it.kind == "supplement_intake" }?.map { it.idempotencyKey }?.toSet()
+}.getOrNull().orEmpty()
 
 /** What one drain attempt asks of WorkManager — decided WITHOUT it, so the rules above are
  *  unit-testable (the `applyReplayResponse` precedent in ReplayDispatch.kt). */
@@ -325,7 +342,7 @@ internal fun refusedSyncNotificationBody(count: Int): String = if (count == 1) {
 }
 
 /** ONE collapsed notification for entries the server rejected during replay (fixed id, so
- *  repeated failures update rather than stack). Reuses the reminders channel. */
+ *  repeated failures update rather than stack). */
 private fun notifySyncFailed(context: Context, count: Int) {
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
         ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) !=
@@ -347,7 +364,8 @@ private fun notifySyncFailed(context: Context, count: Int) {
         PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
     )
     val body = refusedSyncNotificationBody(count)
-    val notification = NotificationCompat.Builder(context, CHANNEL_REMINDERS)
+    val notification = NotificationCompat.Builder(context, CHANNEL_STATUS)
+        .setCategory(NotificationCompat.CATEGORY_ERROR)
         .setSmallIcon(R.drawable.ic_stat_notify)
         .setContentTitle(refusedSyncNotificationTitle(count))
         .setContentText(body)

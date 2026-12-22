@@ -789,6 +789,7 @@ fun LabTrendSection(
         // A series may span units — a lab switching HbA1c from % (DCCT) to mmol/mol (IFCC) is the
         // common real case — so normalise into ONE canonical unit, name it on the axis, and
         // EXCLUDE (never coerce) a point we can't convert, saying so underneath.
+        // Read-safe: the trend card shows its own read state.
         val series = trend?.getOrNull().orEmpty()
             .filter { it.value != null }
         val plot = labTrendSeries(active, series)

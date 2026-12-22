@@ -218,11 +218,11 @@ You restored from the portable archive. The encrypted backup, `first-backup.zip`
 half of the safety net: it restores a family with its original record ids, using only the
 family's recovery phrase, even onto a server with a different master key.
 
-:::note[Restoring an encrypted backup needs a restore runner]
-The `restore` command checks an untrusted backup file inside a separate, isolated container
-before it writes anything. The Compose file does not provide that runner, so on this stack
-`restore` stops with `error: backup restore failed.` [Back up and
-restore](../how-to/self-hosting/back-up-and-restore.md) lists what the runner needs.
+:::note[Restoring an encrypted backup]
+The `restore` command checks an untrusted backup file in a separate, locked-down container
+before it writes anything. The Compose file runs it with the `restore` profile: [Back up and
+restore](../how-to/self-hosting/back-up-and-restore.md#restore-a-family-from-an-encrypted-backup)
+gives the commands.
 :::
 
 If you want to keep the encrypted backup, keep `first-backup.zip` together with the recovery

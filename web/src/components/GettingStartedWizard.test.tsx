@@ -214,7 +214,7 @@ describe("GettingStartedWizard quick-add keys", () => {
 
   it("aDefinitiveAnswerDropsTheMemberStepKey", async () => {
     api.createMember
-      .mockRejectedValueOnce(new ApiError(404, "not found"))
+      .mockRejectedValueOnce(new ApiError(404, "not found", undefined, true))
       .mockResolvedValue({ id: "m-new", display_name: "Jamie" });
     await openAtStep(2);
     await fillMember("Jamie");
@@ -293,7 +293,7 @@ describe("GettingStartedWizard quick-add keys", () => {
   });
 
   it("aDefinitiveAnswerDropsTheRecordStepKey", async () => {
-    api.createRecord.mockRejectedValueOnce(new ApiError(404, "not found")).mockResolvedValue({ id: "r1" });
+    api.createRecord.mockRejectedValueOnce(new ApiError(404, "not found", undefined, true)).mockResolvedValue({ id: "r1" });
     await openAtStep(3);
     await fillRecord("Asthma");
     save();
@@ -376,7 +376,7 @@ describe("GettingStartedWizard quick-add keys", () => {
 
   it("aDefinitiveAnswerDropsTheMeasurementStepKey", async () => {
     api.createMeasurement
-      .mockRejectedValueOnce(new ApiError(404, "not found"))
+      .mockRejectedValueOnce(new ApiError(404, "not found", undefined, true))
       .mockResolvedValue({ id: "x1" });
     await openAtStep(4);
     await fillReading("70");
@@ -394,7 +394,7 @@ describe("GettingStartedWizard quick-add keys", () => {
   });
 
   it("aDefinitiveAnswerDropsTheDocumentStepKey", async () => {
-    api.uploadDocument.mockRejectedValueOnce(new ApiError(404, "not found")).mockResolvedValue([]);
+    api.uploadDocument.mockRejectedValueOnce(new ApiError(404, "not found", undefined, true)).mockResolvedValue([]);
     await openAtStep(5);
     fireEvent.change(screen.getByLabelText("File"), {
       target: { files: [new File(["x"], "letter.pdf")] },

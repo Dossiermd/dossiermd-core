@@ -116,6 +116,7 @@ internal fun CarbsPanel(repo: DossierMDRepository, fid: String, memberId: String
     val entries by load(listOf(fid, memberId, HubsRefresh.data, "hub-carbs")) {
         repo.api.foodEntryHistory(fid, memberId, start.toString(), end.toString()).completeOrThrow()
     }
+    // Read-safe: the pending and failed cases return just below.
     val list = entries?.getOrNull().orEmpty()
     if (entries == null) { CenteredLoader(); return }
     if (entries?.isFailure == true) { MutedText("This tile couldn't be loaded."); return }
@@ -166,6 +167,7 @@ internal fun StandTestPanel(
     OnCaptureConfirmed(captures, fid, setOf("stand_test")) { refresh++ }
     val standRows by load(listOf(fid, memberId, refresh, HubsRefresh.data, "stand-rows")) { repo.api.standTests(fid, memberId) }
     val standProjection = remember(fid, memberId) { com.dossiermd.data.offline.PendingProjection<StandTestOut>() }
+    // Read-safe: ids already synced; none known keeps every queued row.
     val queued = queuedStandTests(standProjection.update(pending.ifEmpty { captures }, standRows?.getOrNull().orEmpty().map { it.id }.toSet()), fid, memberId)
     val summaryState by load(listOf(fid, memberId, refresh, HubsRefresh.data, "orthostatic")) {
         repo.api.orthostaticSummary(fid, memberId)
@@ -465,6 +467,7 @@ internal fun TriggersPanel(
     OnCaptureConfirmed(captures, fid, setOf("checkin", "episode")) { refresh++ }
     val checkinRows by load(listOf(fid, memberId, refresh, HubsRefresh.data, "checkin-rows")) { repo.api.dailyCheckins(fid, memberId) }
     val checkinProjection = remember(fid, memberId) { com.dossiermd.data.offline.PendingProjection<DailyCheckinOut>() }
+    // Read-safe: ids already synced; none known keeps every queued row.
     val queuedHubCheckins = queuedCheckins(checkinProjection.update(pending.ifEmpty { captures }, checkinRows?.getOrNull().orEmpty().map { it.id }.toSet()), fid, memberId)
     // Deep-link from a check-in reminder opens the logger (mirrors web ?do=checkin).
     LaunchedEffect(openCheckin) {

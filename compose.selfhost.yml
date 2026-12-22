@@ -22,6 +22,7 @@
 #             and DM_EMBEDDING_BACKEND=remote)
 #   scan      malware scanning of uploads (also set DM_CLAMAV_HOST=clamav)
 #   recovery  the 72-hour recovery service (also set its token, seed and SMTP)
+#   restore   restoring a family from an encrypted backup; run by hand, never left on
 
 x-hardened: &hardened
   read_only: true
@@ -309,6 +310,56 @@ services:
       retries: 3
       start_period: 10s
 
+  # --- Optional: restoring a family from an encrypted backup (profile "restore") ---
+  # One-shot, run by hand (devdocs: "Back up and restore"):
+  #   docker compose --profile restore run --rm restore --in /restore/family-backup.zip
+  # restore-runner checks the untrusted backup file before any key is derived (ADR-0072):
+  # no network, no keys, no database, a read-only root, a non-root user and memory, CPU and
+  # process caps. It serves one connection on a socket in the restore-socket volume, then exits,
+  # taking every process in it along, so each restore gets a fresh one.
+  restore-runner:
+    image: ${DM_IMAGE_RESTORE_RUNNER:-dossiermd/restore-runner:local}
+    logging: *logging
+    build:
+      context: .
+      dockerfile: restore_runner/Dockerfile
+    profiles: ["restore"]
+    network_mode: none
+    <<: *hardened
+    entrypoint: ["/usr/local/bin/python", "-I", "/runner/restore_runner/sidecar.py"]
+    # The same caps as the per-restore container: one CPU, no swap, no shared IPC. The worker
+    # holds itself to 2 GiB of address space and 256 MiB of scratch.
+    cpus: 1
+    mem_limit: 2560m
+    memswap_limit: 2560m
+    pids_limit: 32
+    ipc: none
+    tmpfs:
+      - /tmp:size=256m,noexec,nosuid,nodev
+    volumes:
+      - restore-socket:/run/dossiermd-restore-runner
+
+  # The operator side: the worker's settings, with the backup folder (DM_RESTORE_DIR, default
+  # ./restore) read-only at /restore and a disk-backed spool (needs 10 GiB free) in a volume of
+  # its own, which `run --rm` removes with the job.
+  restore:
+    extends: worker
+    profiles: ["restore"]
+    logging: *logging
+    restart: "no"
+    entrypoint: ["python", "-m", "app.cli", "restore"]
+    command: ["--help"]
+    environment:
+      DM_RESTORE_RUNNER_SOCKET: /run/dossiermd-restore-runner/runner.sock
+      DM_RESTORE_SPOOL_DIR: /var/lib/dossiermd/restore
+    volumes:
+      - restore-socket:/run/dossiermd-restore-runner
+      - /var/lib/dossiermd/restore
+      - ${DM_RESTORE_DIR:-./restore}:/restore:ro
+    depends_on:
+      restore-runner:
+        condition: service_started
+
   # --- Optional: the 72-hour recovery service (profile "recovery") ---
   recovery-hsm:
     image: ${DM_IMAGE_RECOVERY_HSM:-dossiermd/recovery-hsm:local}
@@ -480,3 +531,9 @@ volumes:
   caddy_config:
   ollama_models:
   clamav_db:
+  # The restore runner's socket only: memory-backed, tiny, owned by the one non-root user.
+  restore-socket:
+    driver_opts:
+      type: tmpfs
+      device: tmpfs
+      o: size=64k,uid=10001,gid=10001,mode=0700

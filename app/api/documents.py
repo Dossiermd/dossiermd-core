@@ -35,6 +35,7 @@ from app.audit.log import record_audit
 from app.config import get_settings
 from app.db import get_session
 from app.deps import (
+    OFFSET_MAX,
     CurrentUser,
     get_current_user,
     get_dispatcher,
@@ -365,7 +366,12 @@ async def upload_document(
     # its reservation back. Still before the storage quota, which the first attempt's own
     # bytes may now fill.
     reservation = await reserve(
-        session, request, current.user.id, form_endpoint("document", family_id)
+        session,
+        request,
+        current.user.id,
+        form_endpoint("document", family_id),
+        # The receipt names only the first file: with several, the others may still be stored.
+        resource=Document if len(files) == 1 else None,
     )
     if isinstance(reservation, Replayed):
         return await _replayed_upload(session, family_id, reservation.resource_id)
@@ -882,7 +888,9 @@ async def list_documents(
         le=100000,
         description="Cap rows returned (use with offset to page).",
     ),
-    offset: int | None = Query(default=None, ge=0, description="Skip rows (use with limit)."),
+    offset: int | None = Query(
+        default=None, ge=0, le=OFFSET_MAX, description="Skip rows (use with limit)."
+    ),
     current: CurrentUser = Depends(require_family_access),
     session: AsyncSession = Depends(get_session),
 ) -> list[DocumentOut]:

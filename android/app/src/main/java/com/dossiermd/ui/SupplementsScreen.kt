@@ -410,6 +410,7 @@ private fun RegimenContent(
     val members by load(listOf(owner, authorizationGeneration, MembersRefresh.version)) {
         regimenOwnedRequest(onAuthorizationError) { repo.api.members(fid) }
     }
+    // Read-safe: people's names and the picker; a failed roster only drops names.
     val memberList = members?.getOrNull().orEmpty().filter { it.linked_unit_name == null }
     val memberId = selectedScope.takeIf { it.isNotBlank() }
     if (members == null) {
@@ -483,6 +484,7 @@ private fun RegimenContent(
             repo.api.supplements(fid, memberId, kind = otherKind)
         } else emptyList()
     }
+    // Read-safe: only widens the days of doses to read.
     val otherActive = otherRegimens?.getOrNull().orEmpty().filter { it.kind == otherKind && it.active && !it.course_complete }
     // Every active regimen's OWN day (doseReadWindow): the account's day for the common case, widened
     // when a schedule in another zone is already on another date — its doses are filed on that day.
@@ -528,6 +530,7 @@ private fun RegimenContent(
     val selfId = session.selfMemberId
     fun inScope(regimen: SupplementOut) = regimen.member_id in eligibleIds && (memberId == null || regimen.member_id == memberId) &&
         (memberId != null || !regimen.exclude_from_processing || regimen.member_id == selfId)
+    // Read-safe: the list shows its own read state.
     val all = supplements?.getOrNull().orEmpty().filter { it.kind == kind && inScope(it) }
     val otherInScope = otherActive.filter(::inScope)
     val linkedItem = all.firstOrNull { it.id == preselectItemId && it.member_id == memberId }
@@ -633,6 +636,7 @@ private fun RegimenContent(
     // One person's own scope counts their private regimens (as the per-row ring does); Everyone
     // keeps the caregiver overview's exclusion.
     val adherence = if(history?.isSuccess == true && supplements?.isSuccess == true)
+        // Read-safe: computed only when both reads landed.
         regimenAdherence(active, history?.getOrNull().orEmpty(), day, window, includePrivate = memberId != null) else null
     fun selectRegimen(id: String) {
         val next = if (!twoPane && detailId == id) null else id
@@ -969,6 +973,7 @@ private fun RegimenContent(
         },
         contentSpacing = 9.dp,
     ) {
+        // Read-safe: names for refused doses kept on this device.
         RefusedIntakeReceipts(repo, pendingWrites, supplements?.getOrNull().orEmpty(), fid, memberId)
         message?.let { MutedText(it) }
         if (missingTarget) MutedText("This item is no longer available.")
@@ -3870,6 +3875,7 @@ internal fun SupplementHistoryDialog(
     }
     val intakes = historyRead.result
     val coverage = intakes?.getOrNull()?.coverage
+    // Read-safe: the history shows its own read state.
     val list = intakes?.getOrNull()?.rows.orEmpty()
     val countByDay = list.groupingBy { it.taken_on }.eachCount()
     val timesByDay = list.groupBy { it.taken_on }

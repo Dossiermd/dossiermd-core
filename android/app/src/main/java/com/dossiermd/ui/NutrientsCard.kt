@@ -124,6 +124,7 @@ fun NutrientsCard(
     // row for an item the regimen read does not know (a stale list, a new private item) makes the
     // day incomplete instead of counting as "could not be quantified". Twin: web NutrientsCard.
     val evidence = remember(foods, supplements, intakes, member, day, zone) {
+        // Read-safe: a failed read marks the card incomplete.
         val all = supplements?.getOrNull().orEmpty()
         val visible = all.filter { member?.is_self == true || !it.exclude_from_processing }
         val visibleIds = visible.map { it.id }.toSet()
@@ -139,6 +140,7 @@ fun NutrientsCard(
         }
         nutrientIntake(
             day, zone,
+            // Read-safe: a failed read marks the card incomplete.
             foods?.getOrNull().orEmpty().map { FoodEvidence(it.member_id, it.logged_on, it.nutrients.byKey()) },
             visible,
             rows.map { IntakeEvidenceRow(it.id, it.supplement_id, it.member_id, it.taken_on, it.taken_at, it.dose) },
@@ -482,6 +484,7 @@ private fun LowNutrientChips(
 @Composable
 private fun FoodSources(repo: DossierMDRepository, familyId: String, nutrient: String) {
     val rows by load(nutrient) { repo.api.nutrientSources(familyId, nutrient) }
+    // Read-safe: an optional list that hides itself.
     val list = rows?.getOrNull().orEmpty()
     if (list.isEmpty()) return
     Column(Modifier.fillMaxWidth().padding(top = 8.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
