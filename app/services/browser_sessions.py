@@ -144,7 +144,12 @@ async def read_context(
     now = core._utc(now)
     try:
         async with session.begin_nested():
-            if secret is None:
+            row = await _context(session, secret, realm)
+            if row is None or core._utc(row.expires_at) <= now:
+                # A cookie whose context is gone (a reset or restored database, or expiry) can
+                # authorise nothing, and it is HttpOnly: refusing the read would lock this browser
+                # out of every sign-in until its owner cleared the site's cookies. Start afresh,
+                # never adopting the presented secret.
                 secret = core._SecretString(secrets.token_urlsafe(32))
                 row = BrowserAuthContext(
                     id=uuid4(),
@@ -157,7 +162,6 @@ async def read_context(
                 session.add(row)
                 result = ContextResult(row.id, row.epoch, secret, True)
             else:
-                row = _live(await _context(session, secret, realm), now)
                 result = ContextResult(row.id, row.epoch, None, False)
             await session.commit()
             return result

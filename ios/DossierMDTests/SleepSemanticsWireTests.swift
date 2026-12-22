@@ -80,8 +80,8 @@ final class SleepSemanticsWireTests: XCTestCase {
         XCTAssertTrue(source.contains("summary.eligibleNights > 0 ? summary.duration : summary.inBedDuration"))
         XCTAssertTrue(source.contains("sleepWrite.end(failure)"))
         XCTAssertTrue(source.contains("if failure == nil { showAdd = false; refresh += 1 }"))
-        XCTAssertTrue(source.contains("if let error = write.error"))
-        XCTAssertTrue(source.contains("write.saving || (mode =="))
+        XCTAssertTrue(source.contains("FormActionMessage(error: write.error, onRetry: write.canRetry ? onRetry : nil"))
+        XCTAssertTrue(source.contains(".disabled(write?.editsLocked == true || write?.saving == true || latencyProblem != nil || (mode == \"duration\" && durationTotal == nil))"))
     }
 
     func testBasisAndNullPatchAndOldCache() throws {

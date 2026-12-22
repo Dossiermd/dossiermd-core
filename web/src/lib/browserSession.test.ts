@@ -264,12 +264,54 @@ it("demo intent rechecks a later cookie under the mutation lock before any bound
   h.session.dispose();
 });
 
+const OLD_CONTEXT = "33333333-3333-4333-8333-333333333333";
+it("work left over from a context the server no longer knows does not block the demo", async () => {
+  // What a browser keeps across a reset or restored database: a refresh and a sign-in cut off mid-flight.
+  const h = sessionHarness(); h.noCookie(); h.session.dispose();
+  h.storage.setItem("dm-auth-refresh-pending", JSON.stringify({ realm: "user", context_id: OLD_CONTEXT, epoch: 7,
+    session_id: null, generation: null, request_id: newBrowserOperationId() }));
+  h.storage.setItem("dm-auth-signin-pending", JSON.stringify({ realm: "user", context_id: OLD_CONTEXT, expected_epoch: 7,
+    operation_id: newBrowserOperationId(), reason: "signin", reserved_epoch: 8, boundary_nonce: null }));
+  const a = h.make(); await a.bootstrap();
+  expect(a.state()).toBe("signed_out");
+  expect(h.pending("signin")).toBeNull(); expect(h.pending("refresh")).toBeNull();
+  await a.completeSignin(async () => access(0), { onlyWhenSignedOut: true });
+  expect(a.snapshot()).not.toBeNull(); a.dispose();
+});
+
+it("a demo start cut off half way can be started again", async () => {
+  const h = sessionHarness(); h.noCookie();
+  await expect(h.session.completeSignin(() => Promise.reject(new TypeError("closed")), { onlyWhenSignedOut: true })).rejects.toThrow();
+  expect(h.pending("signin")).not.toBeNull(); h.session.dispose();
+  const a = h.make(); await a.bootstrap();
+  await a.completeSignin(async () => access(0), { onlyWhenSignedOut: true });
+  expect(a.snapshot()).not.toBeNull(); a.dispose();
+});
+
+it("a half-done sign-in whose cookie did land still keeps the demo out of that record", async () => {
+  const h = sessionHarness(); h.noCookie();
+  await expect(h.session.completeSignin(() => Promise.reject(new TypeError("lost")))).rejects.toThrow();
+  const mint = vi.fn(async () => access(0));
+  h.queue(json({ context_id: CONTEXT, epoch: 3 })); h.queue(json(access(0)));
+  await expect(h.session.completeSignin(mint, { onlyWhenSignedOut: true })).rejects.toThrow("signed in to your record");
+  expect(mint).not.toHaveBeenCalled(); expect(h.pending("signin")).toBeNull(); h.session.dispose();
+});
+
+it("a demo start refused by a broken network leaves the sign-in under way usable", async () => {
+  const h = sessionHarness(); h.noCookie();
+  await expect(h.session.completeSignin(() => Promise.reject(new Error("wrong password")))).rejects.toThrow("wrong password");
+  h.queue(() => Promise.reject(new TypeError("offline")));
+  await expect(h.session.completeSignin(async () => access(0), { onlyWhenSignedOut: true })).rejects.toThrow();
+  await h.session.completeSignin(async () => access(0));
+  expect(h.session.snapshot()).not.toBeNull(); h.session.dispose();
+});
+
 it("demo intent cannot replace an unverified cookie on a broken network", async () => {
   const h = sessionHarness(); h.noCookie(); await h.session.bootstrap();
   h.queue(json({ context_id: CONTEXT, epoch: 2 }));
   h.queue(() => Promise.reject(new TypeError("offline")));
   const mint = vi.fn(async () => access(0));
-  await expect(h.session.completeSignin(mint, { onlyWhenSignedOut: true })).rejects.toThrow();
+  await expect(h.session.completeSignin(mint, { onlyWhenSignedOut: true })).rejects.toThrow("We couldn't check whether you're signed in");
   expect(mint).not.toHaveBeenCalled();
   expect(h.sent.filter((r) => r.body.action === "begin_signin")).toHaveLength(0);
   h.session.dispose();

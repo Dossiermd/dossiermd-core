@@ -294,8 +294,15 @@ def test_compose_copy_matches_docker_compose() -> None:
 
 def test_local_key_override_is_the_one_the_kms_guide_gives() -> None:
     guide = (ROOT / "devdocs/docs/how-to/self-hosting/run-the-kms-sidecar.md").read_text()
-    assert "`DM_KMS_BACKEND: local` and `DM_MASTER_KEY: ${DM_MASTER_KEY}` on both services" in guide
-    expected = {"DM_KMS_BACKEND": "local", "DM_MASTER_KEY": "${DM_MASTER_KEY}"}
+    override = guide.split("## Use another backend")[1].split("```yaml\n")[1].split("```")[0]
+    services = yaml.safe_load(override)["services"]
+    # Without the seed, sign-in breaks for an installation that has changed its master key.
+    expected = {
+        "DM_KMS_BACKEND": "local",
+        "DM_MASTER_KEY": "${DM_MASTER_KEY}",
+        "DM_KHS_SEED": "${DM_KHS_SEED:-}",
+    }
+    assert services["api"]["environment"] == services["worker"]["environment"] == expected
     assert COMPOSE["localKeyOverride"] == {"api": expected, "worker": expected}
 
 

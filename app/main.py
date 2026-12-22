@@ -40,7 +40,7 @@ from app.db import SessionLocal, engine
 from app.export.portable import ARCHIVE_TOTAL_CAP_MULTIPLIER
 from app.extensions import log_loaded_extensions, run_queue_ready
 from app.observability.middleware import AccessLogMiddleware, MetricsMiddleware
-from app.route_freeze import freeze_routes
+from app.route_freeze import build_routes, freeze_routes
 from app.schemas.sessions import register_session_schemas
 from app.security import exec_guard
 from app.security.password_policy import common_password_hashes
@@ -126,12 +126,13 @@ async def _apply_migrations() -> None:
 
 def _verify_master_key_loadable(settings: Settings) -> None:
     """Fail fast (before the first request needs it) if the LOCAL backend's master key
-    is missing or malformed. Only `local` holds the key in THIS process — with
-    `service`/`vault` it lives outside by design (validate_for_production even refuses
-    DM_MASTER_KEY here), so an unconditional check crashes every correctly-configured
-    service-backend deploy at startup."""
+    is missing or malformed, or a DM_KHS_SEED that is set is malformed. Only `local` holds
+    the keys in THIS process — with `service` they live outside by design
+    (validate_for_production even refuses DM_MASTER_KEY here), so an unconditional check
+    crashes every correctly-configured service-backend deploy at startup."""
     if settings.kms_backend.strip().lower() == "local":
         settings.master_key_bytes()
+        settings.khs_seed_bytes()
 
 
 # Redis re-arm after a boot-time outage: the first retry comes after this long, and the gap
@@ -282,6 +283,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         background_tasks.append(asyncio.create_task(app.state.client_proxy_peers.run()))
 
         freeze_routes(app)
+        build_routes(app)
         yield
     finally:
         for task in background_tasks:

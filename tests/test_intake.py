@@ -9,6 +9,7 @@ PHI, always bound server-side to one person by the token.
 from __future__ import annotations
 
 import datetime
+from zoneinfo import ZoneInfo
 
 import pytest
 from sqlalchemy import select
@@ -384,6 +385,34 @@ async def test_custom_medication_frequency_falls_back_to_as_needed(client):
     warfarin = next(m for m in meds if m["name"] == "Warfarin")
     assert warfarin["frequency"] == "as_needed"
     assert warfarin["schedule"]["pattern"] == "as_needed"
+
+
+@pytest.mark.asyncio
+async def test_intake_medication_starts_on_the_account_day(client):
+    token, unit_id, _ = await _ctx(client, "intake-day@example.com")
+    person = await _member(client, token, unit_id, "Uncle Ray")
+    # A zone whose date differs from UTC's right now, whatever the time of day.
+    now = datetime.datetime.now(datetime.UTC)
+    zone, day = next(
+        (z, d)
+        for z in ("Pacific/Kiritimati", "Etc/GMT+12")
+        if (d := now.astimezone(ZoneInfo(z)).date()) != now.date()
+    )
+    r = await client.patch("/me", headers=_auth(token), json={"timezone": zone})
+    assert r.status_code == 200, r.text
+    r = await client.post(
+        f"/families/{unit_id}/members/{person}/intake-submissions",
+        json={"answers": {"medications": [{"name": "Warfarin"}]}},
+        headers=_auth(token),
+    )
+    assert r.status_code == 201, r.text
+    (med,) = (
+        await client.get(
+            f"/families/{unit_id}/supplements?member_id={person}&kind=medication",
+            headers=_auth(token),
+        )
+    ).json()
+    assert med["started_on"] == day.isoformat()
 
 
 # --- capability link + public write path ------------------------------------------

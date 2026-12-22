@@ -111,7 +111,7 @@ from app.security.envelope import (
 )
 from app.security.field_aad import field_aad
 from app.security.key_commitment import commit_private, commit_standard
-from app.security.kms import KMS, KMSBusy, get_kms
+from app.security.kms import KMS, KMSBusy, get_kms, is_integrity_failure
 from app.security.kms_preparation import OperatorPacer
 from app.security.locks import (
     _LEASES,
@@ -1351,7 +1351,7 @@ async def _rewrap_family(
     try:
         await new_kms.unwrap_async(row.wrapped_dek, aad=aad)
         already_rewrapped = True
-    except (InvalidTag, UnicodeDecodeError):
+    except InvalidTag:
         pass
     except httpx.HTTPStatusError as exc:
         if exc.response.status_code != 400:
@@ -1422,6 +1422,26 @@ async def _call(pacer: OperatorPacer | None, operation: Callable[[], Any]) -> An
     return await (pacer.call(operation) if pacer is not None else operation())
 
 
+async def _unwrap_or_none(
+    kms: KMS, pacer: OperatorPacer | None, wrapped: bytes, **context: Any
+) -> bytes | None:
+    """The key or secret, or None when this KMS says the bytes are not one of its wraps. Any
+    other failure is an outage or a misconfiguration, and propagates."""
+    # Every wrap starts with a 12-byte nonce. Reject truncation before a remote KMS call.
+    if len(wrapped) < 12:
+        return None
+    try:
+        return bytes(await _call(pacer, partial(kms.unwrap_async, wrapped, **context)))
+    except Exception as exc:
+        if not is_integrity_failure(exc):
+            raise
+        return None
+
+
+async def opens_wrap(kms: KMS, wrapped: bytes, *, aad: bytes) -> bool:
+    return await _unwrap_or_none(kms, None, wrapped, aad=aad) is not None
+
+
 async def _totp_snapshot(session: AsyncSession) -> _Snapshot:
     rows = await session.execute(
         select(User.id, User.totp_secret, User.totp_pending_secret)
@@ -1439,8 +1459,6 @@ async def _totp_snapshot(session: AsyncSession) -> _Snapshot:
 async def _prepare_totp(
     session: AsyncSession, old_kms: KMS, new_kms: KMS, pacer: OperatorPacer | None
 ) -> _Prepared:
-    import httpx
-
     snapshot = await _totp_snapshot(session)
     # The read ends here: every KMS call (and every wait) below runs with no transaction.
     await session.commit()
@@ -1453,21 +1471,10 @@ async def _prepare_totp(
         except (binascii.Error, ValueError):
             skipped += 1
             continue
-        # Every supported KMS envelope is at least a 12-byte nonce; reject truncation
-        # before a remote KMS call.
-        if len(wrapped) < 12:
-            skipped += 1
-            continue
-        try:
-            secret = await _call(pacer, partial(old_kms.unwrap_async, wrapped, aad=aad))
-        except InvalidTag:
-            skipped += 1
-            continue
-        except httpx.HTTPStatusError as exc:
-            # The key service answers an undecryptable wrap with 400; anything else
-            # (401, 5xx, …) is an outage or misconfiguration, not a legacy secret.
-            if exc.response.status_code != 400:
-                raise
+        if await _unwrap_or_none(new_kms, pacer, wrapped, aad=aad) is not None:
+            continue  # moved by an earlier run
+        secret = await _unwrap_or_none(old_kms, pacer, wrapped, aad=aad)
+        if secret is None:
             skipped += 1
             continue
         rewrapped = await _call(pacer, partial(new_kms.wrap_async, secret, aad=aad))
@@ -1547,18 +1554,15 @@ async def _prepare_inbound(
         except (binascii.Error, ValueError):
             skipped += 1
             continue
-        # Every supported KMS envelope is at least a 12-byte nonce (Vault's ASCII
-        # envelope is longer). Reject truncation before a remote KMS call.
-        if len(wrapped) < 12:
+        if await _unwrap_or_none(new_kms, pacer, wrapped, aad=aad, owner_id=owner) is not None:
+            continue  # moved by an earlier run
+        frame = await _unwrap_or_none(old_kms, pacer, wrapped, aad=aad, owner_id=owner)
+        if frame is None:
             skipped += 1
             continue
         try:
-            frame = await _call(
-                pacer,
-                partial(old_kms.unwrap_async, wrapped, aad=aad, owner_id=owner),
-            )
             token_from_frame(frame)
-        except (InvalidTag, InvalidTokenFrame):
+        except InvalidTokenFrame:
             skipped += 1
             continue
         rewrapped = await _call(pacer, partial(new_kms.wrap_async, frame, aad=aad, owner_id=owner))
@@ -1631,11 +1635,16 @@ async def _prepare_integrations(
         aad = kms_credential_aad(row_id)
         try:
             wrapped, sealed = split_kms_credential(blob)
-            key = await _call(pacer, partial(old_kms.unwrap_async, wrapped, aad=aad))
-        except (ValueError, InvalidTag):
+        except ValueError:
             skipped += 1
             continue
-        rewrapped = await _call(pacer, partial(new_kms.wrap_async, bytes(key), aad=aad))
+        if await _unwrap_or_none(new_kms, pacer, wrapped, aad=aad) is not None:
+            continue  # moved by an earlier run
+        key = await _unwrap_or_none(old_kms, pacer, wrapped, aad=aad)
+        if key is None:
+            skipped += 1
+            continue
+        rewrapped = await _call(pacer, partial(new_kms.wrap_async, key, aad=aad))
         new_values[row_id] = join_kms_credential(rewrapped, sealed)
     return snapshot, new_values, skipped
 
@@ -1662,24 +1671,47 @@ async def _apply_integrations(
         await session.flush()
 
 
+class SkippedCredentials(Exception):
+    """Some credentials open under neither key. Raised before anything is saved."""
+
+    def __init__(self, counts: dict[str, int]) -> None:
+        super().__init__(f"credentials open under neither key: {counts}")
+        self.counts = counts
+
+
 async def rewrap_all(
-    session: AsyncSession, old_kms: KMS, new_kms: KMS, *, pacer: OperatorPacer | None = None
+    session: AsyncSession,
+    old_kms: KMS,
+    new_kms: KMS,
+    *,
+    pacer: OperatorPacer | None = None,
+    accept_skipped: bool = True,
 ) -> dict[str, int]:
     """Rotate the KMS master key: re-wrap EVERYTHING the master key protects — family DEKs
     AND stored TOTP secrets AND Email-in address tokens AND the keys of TNO v3 connector
     credentials — from ``old_kms`` to ``new_kms``. Keys DERIVED from the KHS seed are not
     here: ``rewrap-master`` refuses unless ``DM_KHS_SEED`` pins them.
-    Family DEKs commit individually and resume on retry. TOTP and address tokens are BOTH
-    prepared outside any transaction first (a paced wait never holds a lock), then
-    applied in the one remaining transaction with zero KMS calls; the caller commits it,
-    then swaps ``DM_MASTER_KEY`` and restarts. Keep ingress and workers stopped and retain
-    both keys until completion. Returns per-kind counts."""
-    families = await rewrap_all_families(session, old_kms, new_kms, pacer=pacer)
+    TOTP secrets, address tokens and connector keys are prepared first, outside any
+    transaction (a paced wait never holds a lock), so a key service that fails on one, or a
+    credential that opens under neither key without ``accept_skipped``, stops the change
+    before anything is saved. Family DEKs then commit individually and resume on retry. The
+    prepared values are applied in the one remaining transaction with zero KMS calls; the
+    caller commits it, then swaps ``DM_MASTER_KEY`` and restarts. Keep ingress and workers
+    stopped and retain both keys until completion. Returns per-kind counts: ``skipped`` opens
+    under neither key and is left as it is; what an earlier run moved is not counted."""
     totp = await _prepare_totp(session, old_kms, new_kms, pacer)
     inbound = await _prepare_inbound(session, old_kms, new_kms, pacer)
     integ_snapshot, integ_values, integ_skipped = await _prepare_integrations(
         session, old_kms, new_kms, pacer
     )
+    skipped = {
+        "totp_skipped": totp.skipped,
+        "inbound_skipped": inbound.skipped,
+        "integrations_skipped": integ_skipped,
+    }
+    if any(skipped.values()) and not accept_skipped:
+        raise SkippedCredentials({kind: count for kind, count in skipped.items() if count})
+    families = await rewrap_all_families(session, old_kms, new_kms, pacer=pacer)
     await _apply_totp(session, totp)
     await _apply_inbound(session, inbound)
     await _apply_integrations(session, integ_snapshot, integ_values)

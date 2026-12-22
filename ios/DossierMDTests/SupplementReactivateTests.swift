@@ -25,7 +25,7 @@ final class SupplementReactivateTests: XCTestCase {
     func testReactivateStateBelongsToTheAccountFamilyPersonAndKind() throws {
         let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
         let source = try String(contentsOf: root.appendingPathComponent("DossierMD/Screens/SupplementsScreen.swift"), encoding: .utf8)
-        let start = try XCTUnwrap(source.range(of: "private struct StoppedRegimensSection: View"))
+        let start = try XCTUnwrap(source.range(of: "struct StoppedRegimensSection: View"))
         let section = String(source[start.lowerBound...])
         XCTAssertFalse(source[..<start.lowerBound].contains("@State private var reactivateSubmit"))
         XCTAssertTrue(source.contains(".id(\"\\(session.me.id)|\\(fid)|\\(memberId)|\\(kind)\")"))

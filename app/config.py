@@ -431,15 +431,13 @@ class Settings(BaseSettings):
         return [o.strip() for o in self.webauthn_origins.split(",") if o.strip()]
 
     # --- Crypto / KMS -------------------------------------------------------
-    # KMS wraps each family's data-encryption key (DEK). Swap the backend for
-    # Vault / AWS KMS / HSM in production without touching application code.
+    # KMS wraps each family's data-encryption key (DEK).
     # local   = master key in THIS process (self-host only; see validate_for_production)
     # service = the in-deployment key service (kms/), reached over the deployment's private
     #           network. It keeps the key out of the API and worker processes without a public
     #           hop or a managed KMS. Wrap format is identical to `local`, so switching needs
     #           no re-wrap.
-    # vault    = HashiCorp Vault transit (needs Vault infrastructure of your own)
-    kms_backend: str = "local"  # local | service | vault
+    kms_backend: str = "local"  # local | service
     # 32-byte master key for the local KMS backend, as base64 or hex. SecretStr so it can't
     # leak via a Settings repr / traceback. Generate one with:
     #   python -c "import os,base64;print(base64.b64encode(os.urandom(32)).decode())"
@@ -464,25 +462,6 @@ class Settings(BaseSettings):
     # the API needs it; the worker, CLI and migrate jobs never hold it.
     kms_probe_token: SecretStr = SecretStr("")
 
-    # --- Vault Transit KMS (kms_backend="vault") ----------------------------
-    # Where there is no managed KMS, a deployment can front the master key with
-    # HashiCorp Vault's **transit** engine: the key material lives in Vault and never enters
-    # an application process. The app only ever asks Vault to wrap/unwrap a family DEK, which
-    # (a) means an RCE in the API/worker yields at most the DEKs unwrapped during the
-    # attacker's window rather than the root key, and (b) gives a throttle + audit log outside
-    # the application's control.
-    vault_addr: str = ""  # e.g. https://vault.example.com:8200
-    vault_token: SecretStr = SecretStr("")  # static token, or leave blank to use AppRole
-    vault_role_id: SecretStr = SecretStr("")  # AppRole auth (preferred over a static token)
-    vault_secret_id: SecretStr = SecretStr("")
-    vault_namespace: str = ""  # Vault Enterprise / HCP namespaces only
-    vault_transit_mount: str = "transit"
-    # The transit key MUST be created with derived=true — that's what lets us pass the
-    # per-family AAD as Vault's `context`, so a wrapped DEK stolen from one family's row
-    # cannot be unwrapped against another. Without derivation Vault rejects `context` and the
-    # binding we rely on would be silently absent. Enforced at startup.
-    vault_transit_key: str = "dossiermd-dek"
-    vault_timeout_seconds: float = 5.0
     # Escape hatch for single-tenant self-hosting, where the operator IS the data subject and
     # `local` is the sensible default. Hosted deployments should leave this false.
     allow_local_kms_in_prod: bool = False
@@ -1226,8 +1205,14 @@ class Settings(BaseSettings):
             return False
         return key == base64.b64decode(PUBLISHED_TEST_MASTER_KEY)
 
+    def _kms_backend_problem(self) -> str | None:
+        if self.kms_backend.strip().lower() in ("local", "service"):
+            return None
+        return f"DM_KMS_BACKEND={self.kms_backend!r} is not implemented (local|service)."
+
     def validate_startup_secrets(self) -> None:
-        """Refuse published or degenerate secrets in EVERY environment, development included.
+        """Refuse published or degenerate secrets, and a key backend that doesn't exist, in
+        EVERY environment, development included.
 
         Runs from validate_for_production, so the API lifespan and the worker startup both
         reach it. It is a startup check, not a Settings validator, on purpose: operator tools
@@ -1249,6 +1234,9 @@ class Settings(BaseSettings):
         master = self._degenerate_master_key_problem()
         if master:
             problems.append(master)
+        kms_backend = self._kms_backend_problem()
+        if kms_backend:
+            problems.append(kms_backend)
         if problems:
             raise RuntimeError(
                 f"Insecure {self.environment.lower()} configuration:\n- " + "\n- ".join(problems)
@@ -1489,13 +1477,6 @@ class Settings(BaseSettings):
                 "DM_KMS_BACKEND=local cannot run with DM_TNO_MODE=enforce in production/staging; "
                 "use DM_KMS_BACKEND=service so KHS/OPRF and worker epoch seeds live outside app."
             )
-        elif backend == "vault":
-            # The OPAQUE sign-in keys and worker key epochs live only in the key service;
-            # Vault transit wraps keys but cannot serve them.
-            problems.append(
-                "DM_KMS_BACKEND=vault cannot run with DM_TNO_MODE=enforce in production/staging; "
-                "use DM_KMS_BACKEND=service."
-            )
         # A blank token leaves 72-hour recovery off (recovery_hsm_client.recovery_hsm_enabled).
         recovery_token = self.recovery_hsm_token.get_secret_value().strip()
         if recovery_token and (len(recovery_token) < 32 or recovery_token.startswith("dev-only")):
@@ -1511,10 +1492,9 @@ class Settings(BaseSettings):
                 "set: the ai service refuses every call without it. Generate it with: "
                 "python3 scripts/make_env.py"
             )
-        if backend not in ("local", "service", "vault"):
-            problems.append(
-                f"DM_KMS_BACKEND={self.kms_backend!r} is not implemented (local|service|vault)."
-            )
+        kms_backend = self._kms_backend_problem()
+        if kms_backend:
+            problems.append(kms_backend)
         elif backend == "service":
             if not self.kms_service_url:
                 problems.append("DM_KMS_SERVICE_URL is required when DM_KMS_BACKEND=service.")
@@ -1556,21 +1536,6 @@ class Settings(BaseSettings):
                 problems.append(
                     "DM_KHS_SEED must NOT be set on the app when DM_KMS_BACKEND=service — like "
                     "the master key, it belongs only to the kms component."
-                )
-        elif backend == "vault":
-            if not self.vault_addr:
-                problems.append("DM_VAULT_ADDR is required when DM_KMS_BACKEND=vault.")
-            if not self.vault_token.get_secret_value() and not (
-                self.vault_role_id.get_secret_value() and self.vault_secret_id.get_secret_value()
-            ):
-                problems.append(
-                    "DM_KMS_BACKEND=vault needs DM_VAULT_TOKEN, or DM_VAULT_ROLE_ID + "
-                    "DM_VAULT_SECRET_ID (AppRole is preferred — static tokens don't rotate)."
-                )
-            if self.vault_addr and not self.vault_addr.lower().startswith("https://"):
-                problems.append(
-                    "DM_VAULT_ADDR must be https:// — the unwrapped DEK comes back over this "
-                    "connection, so plaintext http would hand every key to the network."
                 )
         elif backend == "local" and not self.allow_local_kms_in_prod:
             # Self-hosting on `local` is legitimate and documented — but on a HOSTED deployment
@@ -1617,8 +1582,8 @@ class Settings(BaseSettings):
             )
         elif blob == "fs" and not self.blob_fs_root:
             problems.append("DM_BLOB_BACKEND=fs requires DM_BLOB_FS_ROOT.")
-        # Only the `local` backend needs a master key in THIS process. With `service` or
-        # `vault` the key lives elsewhere by design — demanding it here would force operators to
+        # Only the `local` backend needs a master key in THIS process. With `service`
+        # the key lives elsewhere by design — demanding it here would force operators to
         # put the very secret we're trying to remove back into the app's environment.
         if backend == "local":
             try:
