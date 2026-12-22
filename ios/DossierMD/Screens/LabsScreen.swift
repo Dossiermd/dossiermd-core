@@ -774,6 +774,8 @@ private struct LabRow {
     var refSource: String? = nil
     /// The "Flag on the report" choice; nil = Not marked. Sent as `flag`.
     var reportFlag: String? = nil
+    /// A review row only: the report prints a range or flag the parser couldn't read.
+    var rangeUnread = false
 
     /// A number row has a range when either bound parses; a text row when it has an expected text.
     var hasRange: Bool {
@@ -905,6 +907,9 @@ let LAB_DISCLAIMER =
 
 /// The report-flag choices after a leading "Not marked" (= nil), labelled by `flagLabel`.
 let REPORT_FLAG_OPTIONS: [String] = ["low", "high", "critical_low", "critical_high", "abnormal"]
+
+/// On a review row whose range or flag the parser couldn't read, until the person fills one in.
+let RANGE_UNREAD_NOTE = "The report prints a range or flag we couldn't read. Check the report."
 
 /// " (suggested)" after a suggested range; a report's, a typed or an unknown source shows nothing.
 func refSourceSuffix(_ source: String?) -> String {
@@ -1160,7 +1165,8 @@ struct AddLabPanelDialog: View {
                     loinc: a?.loinc,
                     custom: a == nil,
                     refSource: range.source,
-                    reportFlag: r.report_flag.flatMap { REPORT_FLAG_OPTIONS.contains($0) ? $0 : nil }
+                    reportFlag: r.report_flag.flatMap { REPORT_FLAG_OPTIONS.contains($0) ? $0 : nil },
+                    rangeUnread: r.range_unread == true
                 )
             }
         } else if catalog != nil {
@@ -1552,6 +1558,9 @@ private struct LabRowEditor: View {
                 // One visible hint per numeric row, associated with each field above.
                 // Twins: web AddLabPanelDialog.tsx ↔ Android ui/LabsScreen.kt.
                 Text(DECIMAL_HINT).font(.caption).foregroundStyle(Color.brandMutedFg).accessibilityHidden(true)
+            }
+            if row.rangeUnread && row.refLow.isEmpty && row.refHigh.isEmpty {
+                Text(RANGE_UNREAD_NOTE).font(.caption)
             }
             // TWIN: web AddLabPanelDialog's select ↔ Android ReportFlagChoice. A menu picker outside
             // a Form shows only its value, so the visible label is its own (hidden) text; VoiceOver

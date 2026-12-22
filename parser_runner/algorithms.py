@@ -618,11 +618,13 @@ def _lab_key(c: LabCandidate) -> tuple[str, float]:
 
 
 def _compare_lab_details(r: LabCandidate, other: LabCandidate) -> tuple[LabCandidate, str | None]:
-    """The readers agree on the value; compare the printed range and marker. The second reader
+    """Compare the printed range and marker of one result as each reader read it. The second reader
     never supplies or removes either. A range or marker only it saw leaves a missing range
     blank, so a suggested range cannot call the value normal against the report."""
     new_range = (other.ref_low, other.ref_high) not in ((None, None), (r.ref_low, r.ref_high))
     new_flag = other.report_flag is not None and other.report_flag != r.report_flag
+    if (new_range or new_flag or other.range_unread) and r.ref_low is None and r.ref_high is None:
+        r = _replace(r, range_unread=True)
     if not new_range and not new_flag:
         return r, None
     seen = [
@@ -633,8 +635,6 @@ def _compare_lab_details(r: LabCandidate, other: LabCandidate) -> tuple[LabCandi
     parts = [f"range {', '.join(seen)}"] if seen else []
     if new_flag:
         parts.append(f"marker {str(other.report_flag).replace('_', ' ')}")
-    if r.ref_low is None and r.ref_high is None:
-        r = _replace(r, range_unread=True)
     return r, f"second reader read {' and '.join(parts)}"
 
 
@@ -667,6 +667,7 @@ def merge_labs(
             other = others[0]
             matched.add(_lab_key(other))
             note = f"second reader read {_fmt(other.value, other.unit)}"
+            r, _ = _compare_lab_details(r, other)
             _append_candidate(
                 out,
                 r,
@@ -773,7 +774,7 @@ def _coerce_optional(data: dict[str, Any], index: SourceContextIndex) -> Candida
         return result
 
     def bound(value: object) -> float | None:
-        # A bound copied as "< 41" costs that bound, not every reading in the answer.
+        # A bound copied as "< 41" must not cost every reading in the answer.
         return None if value is None or isinstance(value, bool) else finite_number(str(value))
 
     def marker(value: object) -> str | None:
@@ -816,15 +817,19 @@ def _coerce_optional(data: dict[str, Any], index: SourceContextIndex) -> Candida
         value = number(row["value"])
         if value is None:
             continue
+        ref_low, ref_high = bound(row.get("ref_low")), bound(row.get("ref_high"))
         labs.append(
             LabCandidate(
                 key,
                 str(cat.get("label") or name or key),
                 value,
                 str(row.get("unit") or cat.get("unit") or ""),
-                bound(row.get("ref_low")),
-                bound(row.get("ref_high")),
+                ref_low,
+                ref_high,
                 report_flag=marker(row.get("flag")),
+                # A bound we can't use still says that the report prints a range.
+                range_unread=(ref_low is None and bool(row.get("ref_low")))
+                or (ref_high is None and bool(row.get("ref_high"))),
                 label=name,
                 source="llm",
                 confidence=LLM_ONLY_CONFIDENCE,

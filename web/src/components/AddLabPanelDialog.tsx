@@ -34,6 +34,7 @@ import {
   type RefSource,
   REPORT_FLAG_LABEL,
   REPORT_FLAG_NOT_MARKED,
+  RANGE_UNREAD_NOTE,
   REPORT_FLAG_OPTIONS,
   rowFlag,
   seedRange,
@@ -77,6 +78,8 @@ interface Row {
   /** The flag printed on the report, recorded by the person; null = "Not marked".
    *  Sent as `flag`. TWIN: Android/iOS AddLabPanelDialog row `reportFlag`. */
   reportFlag: ResultFlag | null;
+  /** A review row only: the report prints a range or flag the parser couldn't read. */
+  rangeUnread: boolean;
 }
 
 const emptyRow = (kind: Row["kind"] = "number"): Row => ({
@@ -93,6 +96,7 @@ const emptyRow = (kind: Row["kind"] = "number"): Row => ({
   originalAnalyte: "",
   refSource: null,
   reportFlag: null,
+  rangeUnread: false,
 });
 
 /** A stored report flag outside the dialog's choices (`normal`/`indeterminate`, only a raw API
@@ -262,6 +266,7 @@ export function AddLabPanelDialog({
           originalAnalyte: r.analyte,
           refSource: r.ref_source ?? null,
           reportFlag: reportFlagChoice(r.report_flag),
+          rangeUnread: false,
         };
       }),
     );
@@ -297,6 +302,7 @@ export function AddLabPanelDialog({
           custom: !known,
           refSource: range.source,
           reportFlag: reportFlagChoice(r.report_flag),
+          rangeUnread: r.range_unread,
         };
       }),
     );
@@ -586,6 +592,9 @@ export function AddLabPanelDialog({
                       {/* One hint per numeric row; twins: Android/iOS LabsScreen. */}
                       <p id={`${decimalHintId}-${i}`} className="col-span-2 text-xs text-muted-foreground">{DECIMAL_HINT}</p>
                       </>
+                      )}
+                      {r.rangeUnread && !r.refLow.trim() && !r.refHigh.trim() && (
+                        <p className="col-span-2 text-xs text-foreground">{RANGE_UNREAD_NOTE}</p>
                       )}
                       {/* The report's own flag: "critical" comes only from
                           here. The visible label is the shared copy; the accessible name adds the

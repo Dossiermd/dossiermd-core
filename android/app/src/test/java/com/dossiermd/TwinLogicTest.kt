@@ -146,6 +146,7 @@ import com.dossiermd.ui.autoFlag
 import com.dossiermd.ui.LAB_DIALOG_INTRO
 import com.dossiermd.ui.LAB_DISCLAIMER
 import com.dossiermd.ui.REPORT_FLAG_LABEL
+import com.dossiermd.ui.RANGE_UNREAD_NOTE
 import com.dossiermd.ui.REPORT_FLAG_NOT_MARKED
 import com.dossiermd.ui.REPORT_FLAG_OPTIONS
 import com.dossiermd.ui.SUGGESTED_SUFFIX
@@ -4197,6 +4198,7 @@ WORKOUT_SECONDS_VECTORS_V1_END */
         assertEquals(copy["suggested_suffix"].asString, SUGGESTED_SUFFIX)
         assertEquals(copy["report_flag_label"].asString, REPORT_FLAG_LABEL)
         assertEquals(copy["report_flag_not_marked"].asString, REPORT_FLAG_NOT_MARKED)
+        assertEquals(copy["range_unread_note"].asString, RANGE_UNREAD_NOTE)
         assertEquals(copy["lab_dialog_intro"].asString, LAB_DIALOG_INTRO)
         assertEquals(copy["lab_disclaimer"].asString, LAB_DISCLAIMER)
         assertEquals(fixture["report_flag_options"].asJsonArray.map { it.asString }, REPORT_FLAG_OPTIONS)

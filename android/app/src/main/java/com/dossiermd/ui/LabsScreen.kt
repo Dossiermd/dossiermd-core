@@ -862,6 +862,8 @@ private data class LabRow(
     val refSource: String? = null,
     /** The "Flag on the report" choice; null = Not marked. Sent as `flag`. */
     val reportFlag: String? = null,
+    /** A review row only: the report prints a range or flag the parser couldn't read. */
+    val rangeUnread: Boolean = false,
 ) {
     /** A number row has a range when either bound parses; a text row when it has an expected text. */
     fun hasRange(parse: (String) -> Double?): Boolean =
@@ -973,6 +975,9 @@ const val LAB_DISCLAIMER =
 
 /** The report-flag choices after a leading "Not marked" (= null), labelled by [flagLabel]. */
 val REPORT_FLAG_OPTIONS: List<String> = listOf("low", "high", "critical_low", "critical_high", "abnormal")
+
+/** On a review row whose range or flag the parser couldn't read, until the person fills one in. */
+const val RANGE_UNREAD_NOTE = "The report prints a range or flag we couldn't read. Check the report."
 
 /** " (suggested)" after a suggested range; a report's, a typed or an unknown source shows nothing. */
 fun refSourceSuffix(source: String?): String = if (source == "suggested") SUGGESTED_SUFFIX else ""
@@ -1151,6 +1156,7 @@ internal fun AddLabPanelDialog(
                         custom = a == null,
                         refSource = range.source,
                         reportFlag = r.report_flag?.takeIf { it in REPORT_FLAG_OPTIONS },
+                        rangeUnread = r.range_unread,
                     )
                 },
             )
@@ -1467,6 +1473,9 @@ private fun LabRowEditor(
             Text(DECIMAL_HINT, style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.clearAndSetSemantics {})
+        }
+        if (row.rangeUnread && row.refLow.isBlank() && row.refHigh.isBlank()) {
+            Text(RANGE_UNREAD_NOTE, style = MaterialTheme.typography.bodySmall)
         }
         ReportFlagChoice(row.label, row.reportFlag, enabled) { onChange(row.copy(reportFlag = it)) }
         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)

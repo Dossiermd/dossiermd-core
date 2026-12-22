@@ -124,12 +124,43 @@ def test_report_flags_and_one_sided_ranges_are_read():
         ("Sodium 142 mmol/L 145-135", 142, None, None, None, True),
         ("Sodium 135-145 142 mmol/L", 142, None, None, None, True),
         ("Potassium 5.6 mmol/L 3,5-5,1", 5.6, None, None, None, True),
+        ("Potassium 5.6 mmol/L 3.5-5.1 Flag: H", 5.6, 3.5, 5.1, "high", False),
+        ("Potassium 5.6 mmol/L 3.5-5.1 H Serum", 5.6, 3.5, 5.1, "high", False),
+        ("Potassium 5.6 mmol/L 3.5-5.1 H 5 Jun 2025", 5.6, 3.5, 5.1, "high", False),
+        ("ALT 52 U/L 10-40 H 48", 52, 10, 40, "high", False),
+        # A marker we can't read: the range stays only when it already puts the value outside.
+        ("CRP 10 mg/L <5 HIGH see comment 3", 10, None, 5, None, False),
+        ("CRP 4 mg/L <5 HIGH see comment 3", 4, None, None, None, True),
+        # A number in the name is not the result, and neither is a previous one.
+        ("Vitamin D 25(OH) 45 nmol/L 50-125", 45, 50, 125, None, False),
+        ("Vitamin D 25 - OH 45 nmol/L", 45, None, None, None, False),
+        ("Vitamin D 25 45 nmol/L", 45, None, None, None, False),
+        ("Vitamin D 25 nmol/L 50-125 L", 25, 50, 125, "low", False),
+        ("Glucose 2 (h) 7.4 mmol/L", 7.4, None, None, None, False),
+        ("Potassium 5.6 (prev 4.1 mmol/L)", 5.6, None, None, None, True),
+        # A dash or a slash between the result and what follows.
+        ("TSH 2.1 - 0.4 - 4.0", 2.1, 0.4, 4.0, None, False),
+        ("| TSH | 2.1 | - | 0.4 - 4.0 | mIU/L |", 2.1, 0.4, 4.0, None, False),
+        ("ALT 52 - 10 - 40 H", 52, 10, 40, "high", False),
+        ("HbA1c 42 - 5 Jun 2025", 42, None, None, None, False),
+        ("Sodium 142 / 135-145", 142, 135, 145, None, False),
+        ("Cholesterol 5.4 / <5.0", 5.4, None, 5.0, None, False),
+        ("Haemoglobin 13.5 g / dL 13-17", 13.5, 13, 17, None, False),
+        # The ways a blood count's unit is printed.
+        ("WBC 13.1 ×10⁹/L 4.0-11.0 H", 13.1, 4, 11, "high", False),
+        ("WBC 6.1 10⁹/L 4.0-11.0", 6.1, 4, 11, None, False),
+        ("Platelets 250 ×10^9/L 150-400", 250, 150, 400, None, False),
+        ("Platelets 250 10³/µL 150-400", 250, 150, 400, None, False),
         # Words that only look like a marker.
         ("LDL 2.9 mmol/L low risk < 3.0", 2.9, None, None, None, True),
         ("Cholesterol 5.4 mmol/L high risk", 5.4, None, None, None, True),
         # A date is not a range.
         ("Sodium 142 mmol/L 27-05-2025", 142, None, None, None, False),
         ("Sodium 142 mmol/L 135-145 27/05/2025 10:30", 142, 135, 145, None, False),
+        ("Sodium 151 mmol/L 27 May 2025", 151, None, None, None, False),
+        ("Sodium 151 mmol/L May 27, 2025", 151, None, None, None, False),
+        ("Sodium 151 mmol/L 27-May-2025", 151, None, None, None, False),
+        ("Sodium 27/05/2025 142 mmol/L 135-145", 142, 135, 145, None, False),
         # Nothing printed beside the value.
         ("Vitamin D 72 nmol/L", 72, None, None, None, False),
     ],
@@ -151,8 +182,19 @@ def test_a_result_we_cannot_read_is_not_a_number(line):
     assert extract_lab_results(line) == []
 
 
-def test_a_repeated_value_takes_the_line_that_prints_the_range():
-    text = "ALT 52 U/L\nALT 52 U/L < 41 H\n"
-    for ordered in (text, "\n".join(reversed(text.splitlines()))):
-        (c,) = extract_lab_results(ordered)
-        assert (c.ref_high, c.report_flag, c.context) == (41, "high", "ALT 52 U/L < 41 H")
+@pytest.mark.parametrize(
+    ("first", "second", "low", "high", "flag", "unread"),
+    [
+        ("ALT 52 U/L", "ALT 52 U/L < 41 H", None, 41, "high", False),
+        ("ALT 52 H", "ALT 52 U/L < 41", None, 41, "high", False),
+        ("ALT 52 H", "ALT 52 U/L < 41 H", None, 41, "high", False),
+        ("ALT 52 H", "ALT 52 U/L < 60", None, None, None, True),
+        ("ALT 52 H", "ALT 52 U/L LL", None, None, None, True),
+        ("ALT 52 H", "ALT 52 U/L 10 40", None, None, "high", True),
+        ("ALT 52 U/L 7 9", "ALT 52 U/L 10-40", 10, 40, None, False),
+    ],
+)
+def test_a_repeated_value_keeps_what_either_line_prints(first, second, low, high, flag, unread):
+    for text in (f"{first}\n{second}", f"{second}\n{first}"):
+        (c,) = extract_lab_results(text)
+        assert (c.ref_low, c.ref_high, c.report_flag, c.range_unread) == (low, high, flag, unread)

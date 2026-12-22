@@ -2493,7 +2493,7 @@ unit, one range ("3.5 - 5.1") or one-sided bound ("< 41", "≥ 90", "up to 5"), 
 marker ("H", "LL", "CRITICAL", "↑") as `ExtractedLabResult.report_flag`, which seeds "Flag on the
 report". It never returns "normal". Two ranges, a second bare number, a marker that contradicts
 the range, or a value equal to an exclusive bound return neither, with `range_unread: true`: the
-seeded row then keeps a BLANK range on every client, because a suggested one could call the value
+seeded row then shows `RANGE_UNREAD_NOTE` and keeps a BLANK range on every client, because a suggested one could call the value
 normal against the report. A result printed only as a limit ("< 0.5") is not a candidate. **The report's own flag** is recorded per
 result ("Flag on the report": low/high/critical low/critical high/abnormal) through the
 existing `flag` input (`flag_source: "user"`) and read back as `LabResultOut.report_flag`
