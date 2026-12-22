@@ -3460,8 +3460,8 @@ Two complementary mechanisms, each the right tool for its case:
   awaited.
 - **Other degraded-network rules (backend).** Break-glass keeps one pending request per
   grant by locking the grant row (`FOR UPDATE` in `app/services/breakglass.py`
-  `create_request`); the lookup takes the OLDEST pending row, so legacy duplicates cannot
-  500. The assistant stream (`chat_stream`, `app/api/assistant.py`) creates a new thread
+  `create_request`), and the unique index `uq_break_glass_requests_pending_grant` holds the
+  same rule. The assistant stream (`chat_stream`, `app/api/assistant.py`) creates a new thread
   only just before it persists an answer, so a stopped or failed stream leaves no empty
   "New conversation".
 
