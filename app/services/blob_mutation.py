@@ -47,9 +47,10 @@ _DELETE_ALARM_AFTER = datetime.timedelta(days=1)
 
 # How long a new file may take to be written before the worker takes it for abandoned.
 _STAGE_HOLD = datetime.timedelta(hours=1)
-# Connections of their own, a few at a time: a request that holds one from the pool must not
-# wait there for a second, or enough uploads at once would block each other.
-_HOLD_SLOTS = asyncio.Semaphore(4)
+# A connection of their own, one at a time: a request that holds one from the pool must not wait
+# there for a second, or enough uploads at once would block each other. It comes on top of the
+# pool in every process (size-your-server.md counts it).
+_HOLD_SLOTS = asyncio.Semaphore(1)
 
 
 @lru_cache(maxsize=1)
