@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import uuid
 
 import pytest
 from sqlalchemy import func, select
@@ -16,7 +17,9 @@ pytestmark = [pytest.mark.pg, pytest.mark.asyncio]
 
 
 async def test_concurrent_assignments_make_one_owner(pg_client):
-    family = await _ownerless(pg_client)
+    # The PostgreSQL suites share one database, so the addresses are this run's own.
+    run = uuid.uuid4().hex
+    family = await _ownerless(pg_client, f"anna-{run}@example.com", f"ben-{run}@example.com")
 
     async def assign(membership_id) -> str:
         async with appdb.SessionLocal() as session:

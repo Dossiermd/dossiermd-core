@@ -52,7 +52,8 @@ REFUSALS = {
     "member_demo": "A demo login can't own a family.",
     "member_email_unverified": "This member has to verify their email address first.",
     "member_has_no_key": "This member can't open the family's records yet, so they can't be "
-    "its owner.",
+    "its owner. An owner or admin of the family can share its keys with them. If there is none, "
+    "the archive command with the family's recovery phrase saves the records.",
 }
 
 
@@ -207,7 +208,8 @@ async def assign_owner(
         await authorize()
 
     chosen.membership.role = Role.owner
-    # Their sessions were issued to someone who was not an owner: sign in again.
+    # Their sessions were issued to someone who was not an owner: sign in again. A phone treats
+    # this like any revocation and drops entries it has not sent, so both surfaces warn first.
     chosen.user.token_version += 1
     await record_audit(
         session,

@@ -196,7 +196,8 @@ ledger.
    those families have no owner after the replay. For each one, list its members with
    `docker compose run --rm worker python -m app.cli assign-owner --family <id>`, then run the
    command again with `--user <id>` to make one of them the owner. See
-   [`assign-owner`](../../reference/cli.md#assign-owner).
+   [`assign-owner`](../../reference/cli.md#assign-owner). If no member qualifies, save the
+   family's records with [`archive`](../../reference/cli.md#archive) before you consider erasing it.
 
 8. Tell security operations about the restore:
 

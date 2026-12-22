@@ -112,3 +112,19 @@ it("says when the check failed instead of looking clear", async () => {
   await render();
   expect(container.querySelector('[role="alert"]')?.textContent).toContain("Try again.");
 });
+
+it("pages past the first 50 families, so stuck ones never hide a newer one", async () => {
+  const full = Array.from({ length: 50 }, (_, i) => ({ family_id: `stuck-${i}`, members: [] }));
+  const list = vi
+    .spyOn(api, "ownerlessFamilies")
+    .mockImplementation(async (_limit, offset) => (offset === 0 ? full : [family]));
+  await render();
+  const named = (name: string) =>
+    [...container.querySelectorAll("button")].find((b) => b.textContent === name)!;
+  await act(async () => named("Next families").click());
+  expect(list).toHaveBeenLastCalledWith(50, 50);
+  expect(container.textContent).toContain("Family family-1");
+  expect(named("Next families").disabled).toBe(true);
+  await act(async () => named("Previous families").click());
+  expect(container.textContent).toContain("Family stuck-0");
+});

@@ -79,10 +79,10 @@ async def _login(client, email) -> tuple[str, uuid.UUID, uuid.UUID]:
     return token, uuid.UUID(family_id), user_id
 
 
-async def _ownerless(client) -> SimpleNamespace:
+async def _ownerless(client, anna_email=ANNA, ben_email=BEN) -> SimpleNamespace:
     """Anna's family, where Anna is only an admin now and Ben is a member."""
-    anna_token, family_id, anna = await _login(client, ANNA)
-    ben_token, ben_family, ben = await _login(client, BEN)
+    anna_token, family_id, anna = await _login(client, anna_email)
+    ben_token, ben_family, ben = await _login(client, ben_email)
     async with appdb.SessionLocal() as session:
         own = await session.scalar(select(Membership.id).where(Membership.family_id == family_id))
     await _update(Membership, own, role=Role.admin)
@@ -209,7 +209,9 @@ async def test_a_login_that_cannot_own_is_refused_and_the_confirmation_kept(
     else:
         await _update(User, family.ben, **change)
     listed = (await client.get("/admin/ownerless-families", headers=headers)).json()
-    assert {m["email"]: m["blocker"] for m in listed[0]["members"]} == {ANNA: None, BEN: code}
+    # Ben's own family is listed too while his login is being erased.
+    [members] = [row["members"] for row in listed if row["family_id"] == str(family.id)]
+    assert {m["email"]: m["blocker"] for m in members} == {ANNA: None, BEN: code}
 
     confirmed = await with_step_up(client, headers, "destructive", family.ben_membership)
     path = _path(family.id, family.ben_membership)
@@ -411,9 +413,11 @@ async def test_cli_lists_then_assigns(client, capsys):
     family = await _ownerless(client)
     await _update(User, family.anna, is_active=False)
     await _cli(family.id)
-    lines = capsys.readouterr().out.splitlines()
-    assert lines[0].startswith(f"{family.anna}\t{ANNA}\tadmin\tcan't be the owner")
-    assert lines[1] == f"{family.ben}\t{BEN}\tmember\t"
+    listed = capsys.readouterr()
+    lines = {line.split("\t")[1]: line for line in listed.out.splitlines()}
+    assert lines[ANNA].startswith(f"{family.anna}\t{ANNA}\tadmin\tcan't be the owner")
+    assert lines[BEN] == f"{family.ben}\t{BEN}\tmember\t"
+    assert "has not sent yet" in listed.err
     assert (await _get(Membership, family.ben_membership)).role == Role.member
 
     await _cli(family.id, family.ben)

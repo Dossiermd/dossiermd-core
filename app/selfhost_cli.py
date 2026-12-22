@@ -154,7 +154,12 @@ async def assign_owner(args: argparse.Namespace) -> None:
                     f"can't be the owner: {family_owner.REFUSALS[e.blocker]}" if e.blocker else ""
                 )
                 print("\t".join((str(e.user.id), e.user.email, e.membership.role.value, note)))
-            print("Run again with --user <id> to make that member the owner.", file=sys.stderr)
+            print(
+                "Run again with --user <id> to make that member the owner. It signs them out, and "
+                "a phone then deletes entries it has not sent yet, so first ask them to open the "
+                "app while it is online.",
+                file=sys.stderr,
+            )
             return
         entry = next((e for e in roster if e.user.id == user_id), None)
         if entry is None:

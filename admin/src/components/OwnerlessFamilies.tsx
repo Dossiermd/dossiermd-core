@@ -6,6 +6,8 @@ import { api, ApiError } from "@/lib/api";
 import type { Schemas } from "@/lib/schema";
 import { useLoad } from "@/lib/useLoad";
 
+const PAGE = 50;
+
 type Member = Schemas["AdminOwnerCandidateOut"];
 
 const BLOCKERS: Record<NonNullable<Member["blocker"]>, string> = {
@@ -20,7 +22,8 @@ const BLOCKERS: Record<NonNullable<Member["blocker"]>, string> = {
  * owner. Super admins only; draws nothing while every family has an owner. */
 export function OwnerlessFamilies({ refresh }: { refresh: unknown }) {
   const stepUp = useStepUp();
-  const { data, error, reload } = useLoad(() => api.ownerlessFamilies(), [refresh]);
+  const [offset, setOffset] = useState(0);
+  const { data, error, reload } = useLoad(() => api.ownerlessFamilies(PAGE, offset), [refresh, offset]);
   const [busy, setBusy] = useState(false);
 
   async function assign(familyId: string, member: Member) {
@@ -50,7 +53,7 @@ export function OwnerlessFamilies({ refresh }: { refresh: unknown }) {
       </p>
     );
   }
-  if (!data?.length) return null;
+  if (!data || (!data.length && offset === 0)) return null;
   return (
     <Card className="mb-4 space-y-4 text-sm">
       <div>
@@ -59,6 +62,10 @@ export function OwnerlessFamilies({ refresh }: { refresh: unknown }) {
           Nobody in these families can manage them. Make one of their members the owner. You get no
           access to their records. The change is recorded in the audit log, the new owner has to
           sign in again, and the family is told by email if this server sends email.
+        </p>
+        <p className="mt-2">
+          First ask the new owner to open the app on their phone while it is online. Signing them
+          out deletes entries their phone has not sent yet.
         </p>
       </div>
       {data.map((family) => (
@@ -90,6 +97,24 @@ export function OwnerlessFamilies({ refresh }: { refresh: unknown }) {
           </ul>
         </section>
       ))}
+      {(offset > 0 || data.length === PAGE) && (
+        <div className="flex items-center gap-2">
+          <Button
+            variant="outline"
+            disabled={busy || offset === 0}
+            onClick={() => setOffset(offset - PAGE)}
+          >
+            Previous families
+          </Button>
+          <Button
+            variant="outline"
+            disabled={busy || data.length < PAGE}
+            onClick={() => setOffset(offset + PAGE)}
+          >
+            Next families
+          </Button>
+        </div>
+      )}
     </Card>
   );
 }

@@ -134,7 +134,8 @@ members the owner, on the **Patient users** page or with
 - The console asks for a fresh passkey assertion for that exact member. The change is written to the
   audit log with the operator, the family and the member, and the family sees it in its own activity
   log.
-- The new owner has to sign in again, and every active login of the family is told by email when
+- The new owner has to sign in again. A phone that is signed out this way deletes entries it has not
+  sent yet, so ask them to open the app while it is online first. Every active login of the family is told by email when
   email is set up.
 
 What remains is trust in a `super_admin`, who can also erase an owner's account. When an owner is

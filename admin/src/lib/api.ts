@@ -254,7 +254,8 @@ export const api = {
   erasePatient: (id: string, body: Schemas["AdminEraseRequest"], receipt: string) =>
     request<Schemas["AdminEraseOut"]>(`/admin/users/${id}/erase`, { method: "POST", body, headers: stepUp(receipt) }),
   /** Families whose logins have no owner among them (super admins only). */
-  ownerlessFamilies: () => request<Schemas["AdminOwnerlessFamilyOut"][]>("/admin/ownerless-families"),
+  ownerlessFamilies: (limit: number, offset: number) =>
+    request<Schemas["AdminOwnerlessFamilyOut"][]>(`/admin/ownerless-families?limit=${limit}&offset=${offset}`),
   assignFamilyOwner: (familyId: string, membershipId: string, receipt: string) =>
     request<Schemas["AdminOwnerAssignedOut"]>(
       `/admin/families/${familyId}/memberships/${membershipId}/owner`,
