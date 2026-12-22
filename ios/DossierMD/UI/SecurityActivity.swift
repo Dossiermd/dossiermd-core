@@ -92,12 +92,10 @@ struct SecurityActivityCard: View {
     var body: some View {
         SectionCard("Recent activity") {
             MutedText("Sign-ins and changes to your account. If you don't recognise one, change your password and review your devices.")
-            if first.error != nil {
-                Text("Couldn't load your account activity.").accessibilityAddTraits(.isHeader)
-                MutedText("Nothing has been lost — this only reads what is already saved.")
-                Button("Try again") { retryRead { retry += 1 } }
-            } else {
-                ListState(state: first, empty: "No activity recorded yet.") { rows in
+            Group {
+                ListState(state: first, empty: "No activity recorded yet.",
+                          failed: "Couldn't load your account activity. Nothing has been lost — this only reads what is already saved.",
+                          onRetry: { retry += 1 }) { rows in
                     ForEach(rows + more) { row in
                         RowItem(title: securityActivityLabel(row.action),
                                 subtitle: securityActivityLines(row).joined(separator: "\n"))
