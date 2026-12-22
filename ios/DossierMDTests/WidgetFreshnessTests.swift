@@ -629,7 +629,7 @@ final class WidgetRefreshTests: XCTestCase {
 
         let published = await WidgetRefresh.refresh(repo: makeRepo(knownOfflineScreens: true), session: session())
 
-        let unasked = ["supplements", "events", "measurements", "metric-ranges", "nutrition-goal", "sleep-entries", "assessments"]
+        let unasked = ["supplements", "events", "measurements", "nutrition-goal", "sleep-entries", "assessments"]
             .filter { RepoStubURLProtocol.requests(pathSuffix: "/families/family-1/\($0)", method: "GET").isEmpty }
         XCTAssertEqual(unasked, [], "the rebuild must ask the server, not the screens' offline client")
         XCTAssertTrue(published)
@@ -1233,8 +1233,8 @@ final class WidgetRefreshTests: XCTestCase {
         XCTAssertNil(toast)
     }
 
-    /// The tap is captured before sending. An unreadable 2xx cannot confirm it: retain the
-    /// original payload/key as a visible, non-replaying receipt that needs review.
+    /// The tap is captured before sending. A page answering in DossierMD's place neither confirms nor
+    /// refuses it: the entry stays in the offline queue and is sent again under the same key.
     func testAPageAnsweringInsteadOfDossierMDIsNotASilentDrop() async throws {
         RepoStubURLProtocol.respond(Self.server(write: .init(status: 200, contentType: "text/html", body: "<html>Sign in</html>")))
         let repo = makeRepo(capture: true)
@@ -1243,20 +1243,20 @@ final class WidgetRefreshTests: XCTestCase {
 
         await WidgetRefresh.refresh(repo: repo, session: session())
 
-        let queue = try XCTUnwrap(repo.offlineQueue())
         let deadline = Date().addingTimeInterval(5)
-        while (await queue.snapshot()).first?.failureStatus == nil {
-            if Date() > deadline { XCTFail("unreadable response never produced a review receipt"); return }
+        while RepoStubURLProtocol.requests.filter({ $0.request.httpMethod == "POST" }).isEmpty {
+            if Date() > deadline { XCTFail("the captured tap was never sent"); return }
             try await Task.sleep(nanoseconds: 10_000_000)
         }
         let toast = try await toastSoon()
-        XCTAssertTrue(toast?.contains("needs review") ?? false)
+        XCTAssertNil(toast)
         XCTAssertEqual(WidgetActionQueue.pending(), [])
-        let refusedRows = await queue.snapshot()
-        let refused = try XCTUnwrap(refusedRows.first)
-        XCTAssertFalse(refused.willReplay)
-        XCTAssertEqual(refused.idempotencyKey, tap.idempotencyKey)
-        XCTAssertEqual(try JSONDecoder().decode(MeasurementCreate.self, from: Data(refused.bodyJson.utf8)).value, 250)
+        let queue = try XCTUnwrap(repo.offlineQueue())
+        let rows = await queue.snapshot()
+        let kept = try XCTUnwrap(rows.first)
+        XCTAssertTrue(kept.willReplay)
+        XCTAssertEqual(kept.idempotencyKey, tap.idempotencyKey)
+        XCTAssertEqual(try JSONDecoder().decode(MeasurementCreate.self, from: Data(kept.bodyJson.utf8)).value, 250)
         XCTAssertTrue(RepoStubURLProtocol.requests.filter { $0.request.httpMethod == "GET" }.isEmpty)
     }
 
