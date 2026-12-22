@@ -990,6 +990,7 @@ final class WidgetRefreshTests: XCTestCase {
         let fresh = PendingWidgetAction(kind: .water, amountMl: 250)
         WidgetActionQueue.enqueue(stuck)
         WidgetActionQueue.enqueue(fresh)
+        WidgetSnapshotStore.write(cachedSnapshot())
         for _ in 0 ..< WidgetActionQueue.STUCK_AFTER { WidgetActionQueue.recordUndelivered(stuck) }
         StuckWidgetTaps.shared.reload()
 
@@ -997,6 +998,8 @@ final class WidgetRefreshTests: XCTestCase {
 
         XCTAssertEqual(WidgetActionQueue.pending(), [fresh])
         XCTAssertTrue(StuckWidgetTaps.shared.taps.isEmpty)
+        XCTAssertEqual(widgetFreshness(WidgetSnapshotStore.read(), nowMs: widgetEpochMs(Date()), zone: displayZone()),
+                       WidgetFreshness(day: false, water: false), "the discarded dose is not shown as taken")
     }
 
     /// A tap that stays queued used to stop every rebuild, so all the widgets froze behind it. The
@@ -1059,6 +1062,95 @@ final class WidgetRefreshTests: XCTestCase {
         XCTAssertEqual(snap.doses, DosesSnap(taken: 1, target: 1))
         XCTAssertEqual(snap.meds.first?.taken, true)
         XCTAssertEqual(snap.measurementsTotal, 2, "the readings are patched in")
+    }
+
+    /// The full rebuild read the doses, then another refresh's drain handed the tap to the offline
+    /// queue: neither read nor held any more, the dose was published un-ticked.
+    func testADoseSettledDuringARebuildKeepsItsTick() async throws {
+        let answer = Self.server(write: Self.badGateway)
+        RepoStubURLProtocol.respond { request in
+            var reply = answer(request)
+            if request.httpMethod == "GET", request.url?.path.hasSuffix("/measurements") == true { reply.delay = 0.8 }
+            return reply
+        }
+        var cached = cachedSnapshot()
+        cached.meds = [MedSnap(id: "s-1", time: "08:00", name: "Metformin", taken: false, dosesToday: 0, perDay: 1)]
+        WidgetSnapshotStore.write(cached)
+        let repo = makeRepo(capture: true)
+
+        async let rebuilding: Bool = WidgetRefresh.refresh(repo: repo, session: session())
+        try await Task.sleep(nanoseconds: 400_000_000)
+        XCTAssertTrue(WidgetActionQueue.enqueue(PendingWidgetAction(kind: .dose, supplementId: "s-1")))
+        WidgetSnapshotStore.write(WidgetSnapshotStore.read().withDoseLogged("s-1"))
+        await WidgetRefresh.refreshMeasurements(repo: repo, session: session())
+        _ = await rebuilding
+
+        XCTAssertTrue(WidgetActionQueue.pending().isEmpty, "the offline queue has it")
+        XCTAssertEqual(WidgetSnapshotStore.read().meds.first?.taken, true)
+    }
+
+    /// Overlapping refreshes both publish, so a slow one must not put its older readings back.
+    func testASlowRefreshDoesNotReplaceNewerReadings() async throws {
+        let answer = Self.server()
+        RepoStubURLProtocol.respond { request in
+            var reply = answer(request)
+            if request.httpMethod == "GET", request.url?.path.hasSuffix("/measurements") == true { reply.delay = 0.6 }
+            return reply
+        }
+        WidgetSnapshotStore.write(cachedSnapshot())
+
+        async let refreshing: Void = WidgetRefresh.refreshMeasurements(repo: makeRepo(), session: session())
+        try await Task.sleep(nanoseconds: 300_000_000)
+        var newer = WidgetSnapshotStore.read()
+        newer.measurements = [WidgetItem(title: "Blood glucose", sub: "9.9 mmol/L")]
+        newer.readingsSyncedAt = widgetEpochMs(Date())
+        WidgetSnapshotStore.write(newer)
+        await refreshing
+
+        XCTAssertEqual(WidgetSnapshotStore.read().measurements, newer.measurements)
+        XCTAssertEqual(WidgetSnapshotStore.read().readingsSyncedAt, newer.readingsSyncedAt)
+    }
+
+    /// The drain works from a copy of the queue, and sent taps the user had discarded meanwhile.
+    func testATapDiscardedDuringADrainIsNotSent() async throws {
+        RepoStubURLProtocol.respond(Self.server(write: .init(
+            status: 201, contentType: Self.json,
+            body: #"{"id":"m-9","member_id":"member-1","metric_type":"other","measured_at":"2026-09-23T12:00:00Z","value":250}"#,
+            delay: 0.6
+        )))
+        let discarded = PendingWidgetAction(kind: .dose, supplementId: "s-1")
+        WidgetActionQueue.enqueue(PendingWidgetAction(kind: .water, amountMl: 250))
+        WidgetActionQueue.enqueue(discarded)
+
+        async let refreshing: Bool = WidgetRefresh.refresh(repo: makeRepo(), session: session())
+        try await Task.sleep(nanoseconds: 300_000_000)
+        WidgetActionQueue.remove(discarded)
+        _ = await refreshing
+
+        XCTAssertTrue(RepoStubURLProtocol.requests(pathSuffix: "/supplements/s-1/log", method: "POST").isEmpty)
+    }
+
+    /// Cancelling one refresh stopped the drain another was waiting on, and its taps went unsent.
+    func testACancelledRefreshDoesNotStopAnothersDrain() async throws {
+        RepoStubURLProtocol.respond(Self.server(write: .init(
+            status: 201, contentType: Self.json,
+            body: #"{"id":"m-9","member_id":"member-1","metric_type":"other","measured_at":"2026-09-23T12:00:00Z","value":250}"#,
+            delay: 0.6
+        )))
+        let repo = makeRepo()
+        let owner = session()
+        WidgetActionQueue.enqueue(PendingWidgetAction(kind: .water, amountMl: 250))
+
+        let cancelled = Task { await WidgetRefresh.refresh(repo: repo, session: owner) }
+        try await Task.sleep(nanoseconds: 200_000_000)
+        async let live: Bool = WidgetRefresh.refresh(repo: repo, session: owner)
+        try await Task.sleep(nanoseconds: 100_000_000)
+        cancelled.cancel()
+        let published = await live
+        _ = await cancelled.value
+
+        XCTAssertTrue(published)
+        XCTAssertTrue(WidgetActionQueue.pending().isEmpty)
     }
 
     /// A key re-sent with another body is refused (409). A morning glass carried the time of the

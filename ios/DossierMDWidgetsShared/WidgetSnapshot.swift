@@ -387,6 +387,17 @@ private func standsAt(_ deadline: Int64?, _ nowMs: Int64) -> Bool {
 }
 
 public extension WidgetSnapshot {
+    /// Every reading-derived figure, with its stamps, from [other].
+    mutating func takeReadings(from other: WidgetSnapshot) {
+        measurements = other.measurements
+        measurementsTotal = other.measurementsTotal
+        vitals = other.vitals
+        water = other.water
+        readingsSyncedAt = other.readingsSyncedAt
+        latestReadingAt = other.latestReadingAt
+        latestReadingMetric = other.latestReadingMetric
+    }
+
     /// Extensions cannot read a live token. An armed persisted session requires clock/boot proof.
     /// Android can trust a live in-process token without a record (widget/WidgetData.kt).
     func mode(at nowMs: Int64, clock: LockClock = .now()) -> WidgetMode {
@@ -495,9 +506,9 @@ public enum WidgetSnapshotStore {
         WidgetSessionStore.access { state, dir in readFile(dir, generation: state.generation) } ?? WidgetSnapshot()
     }
 
-    @discardableResult
     /// [merging] gets the new snapshot, the stored one and the taps still queued, in the same
     /// transaction, so a tap made while the figures were being read is not lost from the tile.
+    @discardableResult
     public static func write(_ snapshot: WidgetSnapshot, ifCurrent: @escaping () -> Bool = { true },
                              merging: @escaping (WidgetSnapshot, WidgetSnapshot, [PendingWidgetAction]) -> WidgetSnapshot = { snap, _, _ in snap }) -> Bool {
         WidgetSessionStore.access { state, dir in

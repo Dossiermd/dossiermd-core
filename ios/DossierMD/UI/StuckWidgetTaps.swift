@@ -1,4 +1,5 @@
 import SwiftUI
+import WidgetKit
 
 /// The widget taps that keep failing to reach DossierMD (`PendingWidgetAction.isStuck`), for the shell.
 /// iOS only: an Android widget tap writes in the app's own process and says so when it fails.
@@ -15,7 +16,15 @@ import SwiftUI
     func discard() {
         taps.forEach(WidgetActionQueue.remove)
         reload()
-        // Rebuild, or the widget keeps showing the discarded taps as logged.
+        // The tiles still count the discarded taps, and the rebuild may not get through either:
+        // until one does, today's doses and water are withheld rather than shown as logged.
+        WidgetSnapshotStore.write(WidgetSnapshotStore.read(), merging: { _, current, _ in
+            var out = current
+            out.syncedAt = nil
+            out.readingsSyncedAt = nil
+            return out
+        })
+        WidgetCenter.shared.reloadAllTimelines()
         Reminders.pollNow()
     }
 }

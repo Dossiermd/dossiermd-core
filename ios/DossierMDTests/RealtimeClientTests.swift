@@ -477,6 +477,23 @@ final class RealtimeClientTests: XCTestCase {
         XCTAssertEqual(RealtimeClient.RESYNC_RESOURCES, received.values)
     }
 
+    func testAnAttemptReplacedBeforeItOpenedStillResyncs() async throws {
+        let received = Received()
+        let tickets = TicketStub { call in
+            if call == 1 { try await Task.sleep(nanoseconds: 5_000_000_000) }
+            return "t\(call)"
+        }
+        let client = RealtimeClient(api: tickets, session: stubbedStreams(), sleep: Waits().endAfter(1))
+        client.pause()
+        client.resume(active: true) { received.append($0) }
+        while tickets.calls == 0 { try await Task.sleep(nanoseconds: 10_000_000) }
+
+        client.connect { received.append($0) }
+        try await settle(client)
+
+        XCTAssertEqual(RealtimeClient.RESYNC_RESOURCES, received.values)
+    }
+
     func testAnEventReachesTheCallback() async throws {
         // The reconnect loop must not have lost the stream's one job: a `data:` frame's resource
         // reaches the shell; comments (the heartbeat) and frames without one do not.
