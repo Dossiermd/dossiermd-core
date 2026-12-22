@@ -426,6 +426,30 @@ def test_envelope_slots_v3_batches_and_file_dek_rewrap():
     assert full_cipher.decrypt_str(row_ct, context=b"measurement:bp1") == "120/80"
 
 
+@pytest.mark.parametrize("private", [False, True])
+def test_v2_1_blob_cannot_be_relabelled_to_another_slot_or_epoch(private):
+    """One key fills both slots and both epochs, so only the authenticated header can refuse."""
+    fid, key = str(uuid.uuid4()), generate_dek()
+
+    def cipher(epoch: int) -> FamilyCipher:
+        return FamilyCipher(
+            family_id=fid,
+            _dek=bytearray(key),
+            _dk_private=bytearray(key),
+            key_epoch=epoch,
+            strict_versioned=True,
+        )
+
+    slot, other = (2, 1) if private else (1, 2)
+    blob = cipher(2).encrypt(b"note", context=b"record:1", private=private)
+    assert blob[:4] == bytes([0x21, slot, 0, 2])
+    assert cipher(2).decrypt(blob, context=b"record:1") == b"note"
+    with pytest.raises(InvalidTag):
+        cipher(2).decrypt(bytes([0x21, other, 0, 2]) + blob[4:], context=b"record:1")
+    with pytest.raises(InvalidTag):
+        cipher(1).decrypt(bytes([0x21, slot, 0, 1]) + blob[4:], context=b"record:1")
+
+
 def test_mlkem768_seed_expansion_matches_project_fixture_and_oprf_blinding_is_consistent():
     # No published vector is checked here (the RFC 9497 one is the next test): this pins the
     # project's own fixture and the algebra of blinding.
