@@ -35,7 +35,7 @@ import XCTest
             let path = request.url?.path ?? ""
             let query = request.url?.query ?? ""
             if path.hasSuffix("/events"), query.contains("start=2024-08-26"), query.contains("end=2024-10-06") { return reply.get() }
-            let body = path.hasSuffix("/members") ? #"[{"id":"mem-1","display_name":"Maya","is_self":true}]"#
+            let body = path.hasSuffix("/members") ? #"[{"id":"mem-1","display_name":"Maya","is_self":true,"journal_visibility":"private"}]"#
                 : path.hasSuffix("/usage") ? #"{"hide_past_reminders":true}"# : "[]"
             return .init(status: 200, contentType: "application/json", body: body)
         }
