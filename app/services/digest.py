@@ -26,7 +26,7 @@ from sqlalchemy.sql.elements import ColumnElement
 
 from app.models.schedule import CalendarEvent, EventStatus, EventType, Notification
 from app.services.private_egress import source_predicate
-from app.services.schedule import SELF_LOG_REMINDER_TYPES
+from app.services.schedule import reminder_event_sql
 
 #: How far ahead "coming up" looks. A week matches the cadence, so a fortnightly appointment
 #: is mentioned once rather than in every digest until it happens.
@@ -74,7 +74,7 @@ def overdue_events(today: datetime.date) -> ColumnElement[bool]:
         CalendarEvent.status == EventStatus.scheduled,
         CalendarEvent.scheduled_for < today,
         # Living reminders use per-day missed semantics, not an overdue backlog.
-        CalendarEvent.event_type.not_in(SELF_LOG_REMINDER_TYPES),
+        ~reminder_event_sql(),
     )
 
 

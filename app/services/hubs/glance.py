@@ -764,7 +764,7 @@ def egress_event(event: EventOut, title: str | None = None) -> EventOut:
 
 async def resolve_appointments(ctx: ResolveContext, tile: Any, win: Win) -> TileResult:
     from app.api.schedule import _out as event_out
-    from app.services.schedule import SELF_LOG_REMINDER_TYPES, decrypt_event
+    from app.services.schedule import decrypt_event, reminder_event_sql
 
     fwd = forward_window(ctx.now, ctx.tz, tile.days_ahead)
     start_d, end_d = fwd.dates(ctx.tz)
@@ -774,7 +774,7 @@ async def resolve_appointments(ctx: ResolveContext, tile: Any, win: Win) -> Tile
         CalendarEvent.status == EventStatus.scheduled,
         CalendarEvent.scheduled_for >= start_d,
         CalendarEvent.scheduled_for <= end_d,
-        CalendarEvent.event_type.not_in(SELF_LOG_REMINDER_TYPES),
+        ~reminder_event_sql(),
     )
     if ctx.mode == "egress":
         from app.services.private_egress import SourceRef, sources_eligible

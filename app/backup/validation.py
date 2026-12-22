@@ -175,7 +175,7 @@ _POLICY_FIELDS = {
     "calendar_events": (
         "family_id=families.id member_id=family_members.id record_id?=medical_records.id "
         "supplement_id?=supplements.id treatment_cycle_id?=treatment_cycles.id "
-        "exclude_from_processing event_type metric_type? custom_metric? "
+        "exclude_from_processing event_type is_reminder metric_type? custom_metric? "
         "questionnaire_key? schedule_active "
         "scheduled_for scheduled_time? timezone? status completed_on? recurrence_interval? "
         "recurrence_unit? recurrence_weekdays? recurrence_until? recurrence_count? "

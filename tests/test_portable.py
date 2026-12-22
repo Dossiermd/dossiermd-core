@@ -996,6 +996,19 @@ async def test_event_recurrence_detail_round_trips(client):
         headers=h,
     )
     assert retake.status_code == 201, retake.text
+    for title, is_reminder in (("Do the stretches", True), ("Support group", False)):
+        r = await client.post(
+            f"/families/{unit_id}/events",
+            json={
+                "member_id": self_id,
+                "event_type": "other",
+                "is_reminder": is_reminder,
+                "title": title,
+                "scheduled_for": start.isoformat(),
+            },
+            headers=h,
+        )
+        assert r.status_code == 201, r.text
 
     archive = (
         await client.get(
@@ -1010,9 +1023,15 @@ async def test_event_recurrence_detail_round_trips(client):
         headers=h2,
     )
     assert imp.status_code == 200, imp.text
-    assert imp.json()["counts"]["events"] == 2
+    assert imp.json()["counts"]["events"] == 4
 
     events = (await client.get(f"/families/{unit2}/events", headers=h2)).json()
+    assert {e["title"]: e["is_reminder"] for e in events} == {
+        "Physio": False,
+        "Re-take PHQ-9": True,
+        "Do the stretches": True,
+        "Support group": False,
+    }
     physio = next(e for e in events if e["title"] == "Physio")  # decrypts under the new key
     assert physio["recurrence_weekdays"] == "0,2,4"
     assert physio["recurrence_until"] == (start + datetime.timedelta(days=60)).isoformat()

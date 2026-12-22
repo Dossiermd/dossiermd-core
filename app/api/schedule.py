@@ -55,7 +55,6 @@ from app.services.measurement import require_keys_to_replace, satisfied_measurem
 from app.services.members import get_member
 from app.services.private_egress import source_predicate
 from app.services.schedule import (
-    SELF_LOG_REMINDER_TYPES,
     EventContent,
     _encrypt_into,
     canonical_event_content,
@@ -63,6 +62,7 @@ from app.services.schedule import (
     decrypt_event,
     event_local_day,
     has_reminder_notifications,
+    is_reminder_event,
     is_stale_handover_nudge,
     lock_event,
     public_event_filters,
@@ -139,6 +139,7 @@ def _out(
         exclude_from_processing=event.exclude_from_processing,
         effective_private=effective_private,
         event_type=event.event_type,
+        is_reminder=is_reminder_event(event),
         scheduled_for=event.scheduled_for,
         scheduled_time=event.scheduled_time,
         timezone=event.timezone,
@@ -313,6 +314,7 @@ async def _create_calendar_event(
         recurrence_weekdays=req.recurrence_weekdays,
         recurrence_until=req.recurrence_until,
         recurrence_count=req.recurrence_count,
+        is_reminder=req.is_reminder,
         reminder_days_before=req.reminder_days_before,
         record_id=req.record_id,
         metric_type=req.metric_type,
@@ -615,6 +617,9 @@ async def update_calendar_event(
     ):
         if field in data:
             setattr(event, field, data[field])
+    event.is_reminder = event.event_type == EventType.other and data.get(
+        "is_reminder", event.is_reminder
+    )
     if upcoming is not None:
         event.recurrence_count = upcoming.remaining
         event.recurrence_until = upcoming.until
@@ -720,16 +725,14 @@ async def _resolve(
     # and the dose's own record of it (``reminder_event_id``, ``reminder_on``) tell a repeat
     # from a new resolve, so it can never log or silence the next occurrence.
     #
-    # Self-logging *recurring* reminders (supplement doses / measurement readings) are a
+    # *Recurring* reminders (supplement doses, measurement readings, custom ones) are a
     # living schedule, never "consumed": completing a supplement reminder logs a dose for
     # its occurrence day, then any outcome rolls the single row forward so the nudge
     # re-appears next occurrence (no spawned per-day rows, no cross-day completion).
     # Explicitly resolving the last occurrence records its outcome instead of rolling.
     # Per-day doneness is computed from the logged data elsewhere. One-off events (and
     # appointments/tests) fall through to the normal resolve path that spawns/marks done.
-    is_living = (
-        event.event_type in SELF_LOG_REMINDER_TYPES and event.recurrence_interval is not None
-    )
+    is_living = is_reminder_event(event) and event.recurrence_interval is not None
     reservation = await reserve(
         session,
         request,
@@ -1522,6 +1525,8 @@ async def _surfacing_reminders(
             asmt_key = (event.member_id, event.questionnaire_key, n.due_on)
             if past or asmt_key in satisfied_assessment:
                 continue
+        if event.is_reminder and past:
+            continue
         live.append((n, event))
     return live
 

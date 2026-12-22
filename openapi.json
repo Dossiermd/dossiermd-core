@@ -10073,6 +10073,12 @@
             "$ref": "#/components/schemas/EventType",
             "default": "appointment"
           },
+          "is_reminder": {
+            "default": false,
+            "description": "For event_type 'other': a custom reminder, not an appointment. Ignored for other types.",
+            "title": "Is Reminder",
+            "type": "boolean"
+          },
           "location": {
             "anyOf": [
               {
@@ -10319,6 +10325,12 @@
             "format": "uuid",
             "title": "Id",
             "type": "string"
+          },
+          "is_reminder": {
+            "default": false,
+            "description": "A reminder (a self-logging type or a custom one), not an appointment.",
+            "title": "Is Reminder",
+            "type": "boolean"
           },
           "location": {
             "anyOf": [
@@ -10622,6 +10634,18 @@
                 "type": "null"
               }
             ]
+          },
+          "is_reminder": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "For event_type 'other': a custom reminder, not an appointment. Ignored for other types.",
+            "title": "Is Reminder"
           },
           "location": {
             "anyOf": [
@@ -100774,6 +100798,12 @@
                 "$ref": "#/components/schemas/EventType",
                 "default": "appointment"
               },
+              "is_reminder": {
+                "default": false,
+                "description": "For event_type 'other': a custom reminder, not an appointment. Ignored for other types.",
+                "title": "Is Reminder",
+                "type": "boolean"
+              },
               "location": {
                 "anyOf": [
                   {
@@ -101020,6 +101050,12 @@
                 "format": "uuid",
                 "title": "Id",
                 "type": "string"
+              },
+              "is_reminder": {
+                "default": false,
+                "description": "A reminder (a self-logging type or a custom one), not an appointment.",
+                "title": "Is Reminder",
+                "type": "boolean"
               },
               "location": {
                 "anyOf": [

@@ -13828,6 +13828,12 @@ export interface components {
             custom_metric?: string | null;
             /** @default appointment */
             event_type: components["schemas"]["EventType"];
+            /**
+             * Is Reminder
+             * @description For event_type 'other': a custom reminder, not an appointment. Ignored for other types.
+             * @default false
+             */
+            is_reminder: boolean;
             /** Location */
             location?: string | null;
             /**
@@ -13902,6 +13908,12 @@ export interface components {
              * Format: uuid
              */
             id: string;
+            /**
+             * Is Reminder
+             * @description A reminder (a self-logging type or a custom one), not an appointment.
+             * @default false
+             */
+            is_reminder: boolean;
             /** Location */
             location: string | null;
             /**
@@ -13978,6 +13990,11 @@ export interface components {
             /** Custom Metric */
             custom_metric?: string | null;
             event_type?: components["schemas"]["EventType"] | null;
+            /**
+             * Is Reminder
+             * @description For event_type 'other': a custom reminder, not an appointment. Ignored for other types.
+             */
+            is_reminder?: boolean | null;
             /** Location */
             location?: string | null;
             metric_type?: components["schemas"]["MetricType"] | null;

@@ -1475,7 +1475,8 @@ measurement reminder's per-day doneness is computed from the readings
 day, cut in the reminder's own `timezone`, else the UTC day), `list_notifications` suppresses it once satisfied (or past), and the recurring
 row rolls itself forward via `app.services.schedule.advance_due_reminders`
 (`SELF_LOG_REMINDER_TYPES` = measurement + supplement + sleep + cycle + assessment +
-checkin) from the cron + lazy gen. The "log your sleep" reminder (`event_type=sleep`)
+checkin + journal, plus a custom reminder: an `other` event with `is_reminder`; ask
+`is_reminder_event` / `reminder_event_sql`) from the cron + lazy gen. The "log your sleep" reminder (`event_type=sleep`)
 is decoupled the same way
 (`satisfied_sleep_days` — a sleep entry whose `night_of` == the reminder day).
 Completing a measurement reminder from the calendar (`_resolve`) just rolls the row

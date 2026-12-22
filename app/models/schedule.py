@@ -108,6 +108,9 @@ class CalendarEvent(UUIDPrimaryKey, Timestamps, Base):
         Boolean, default=False, server_default=text("false")
     )
     event_type: Mapped[EventType] = mapped_column(Enum(EventType), index=True)
+    # For event_type=other: a reminder the person wrote themselves, not an appointment. The
+    # self-logging types are reminders by type (``schedule.is_reminder_event`` reads both).
+    is_reminder: Mapped[bool] = mapped_column(Boolean, default=False, server_default=text("false"))
     # For event_type=measurement: which metric this reminder is to record.
     metric_type: Mapped[MetricType | None] = mapped_column(
         Enum(MetricType, native_enum=False, length=40), default=None

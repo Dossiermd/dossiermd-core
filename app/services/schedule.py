@@ -297,7 +297,6 @@ async def advance_due_reminders(
     session: AsyncSession,
     family_id: uuid.UUID,
     today: datetime.date,
-    event_types: tuple[EventType, ...],
     *,
     now: datetime.datetime | None = None,
 ) -> bool:
@@ -311,7 +310,6 @@ async def advance_due_reminders(
         Principal.worker("reminders"),
         now=now or datetime.datetime.now(tz=datetime.UTC),
         phase="roll",
-        event_types=event_types,
     )
     return batch.advanced
 
@@ -416,8 +414,8 @@ async def generate_teen_handover_nudges(
 async def silence_member_reminders(
     session: AsyncSession, family_id: uuid.UUID, member_id: uuid.UUID
 ) -> int:
-    """Cancel a member's scheduled recurring self-log reminders (measurement /
-    supplement / sleep / cycle nudges). Called when a member is marked deceased —
+    """Cancel a member's scheduled recurring reminders (measurement / supplement /
+    sleep / cycle nudges, custom ones). Called when a member is marked deceased —
     the supplement-deactivate pattern: reminders stop (calendar + notifications),
     while history and one-off appointments stay untouched. Returns how many
     events were cancelled."""
@@ -427,7 +425,7 @@ async def silence_member_reminders(
                 select(CalendarEvent).where(
                     CalendarEvent.family_id == family_id,
                     CalendarEvent.member_id == member_id,
-                    CalendarEvent.event_type.in_(SELF_LOG_REMINDER_TYPES),
+                    reminder_event_sql(),
                     CalendarEvent.status == EventStatus.scheduled,
                     CalendarEvent.recurrence_interval.isnot(None),
                 )
@@ -451,6 +449,19 @@ SELF_LOG_REMINDER_TYPES: tuple[EventType, ...] = (
     EventType.checkin,
     EventType.journal,
 )
+
+
+def is_reminder_event(event: CalendarEvent) -> bool:
+    """A reminder rather than an appointment: a self-logging type, or an ``other`` event the
+    person made as a custom reminder. When it repeats it is a living schedule."""
+    return event.event_type in SELF_LOG_REMINDER_TYPES or event.is_reminder
+
+
+def reminder_event_sql() -> ColumnElement[bool]:
+    """``is_reminder_event`` in SQL."""
+    return or_(
+        CalendarEvent.event_type.in_(SELF_LOG_REMINDER_TYPES), CalendarEvent.is_reminder.is_(True)
+    )
 
 
 @dataclass
@@ -524,6 +535,7 @@ async def create_event(
     recurrence_weekdays: str | None = None,
     recurrence_until: datetime.date | None = None,
     recurrence_count: int | None = None,
+    is_reminder: bool = False,
     principal: Principal,
     cipher: FamilyCipher | None = None,
 ) -> CalendarEvent:
@@ -542,6 +554,7 @@ async def create_event(
         member_id=member_id,
         record_id=record_id,
         event_type=event_type,
+        is_reminder=is_reminder and event_type == EventType.other,
         scheduled_for=scheduled_for,
         scheduled_time=scheduled_time,
         timezone=timezone,
@@ -803,6 +816,7 @@ def _next_occurrence(event: CalendarEvent, next_date: datetime.date) -> Calendar
         treatment_cycle_id=event.treatment_cycle_id,
         exclude_from_processing=event.exclude_from_processing,
         event_type=event.event_type,
+        is_reminder=event.is_reminder,
         scheduled_for=next_date,
         scheduled_time=event.scheduled_time,
         timezone=event.timezone,
@@ -958,7 +972,7 @@ def _stale_reminder_sql(today: datetime.date, ack_cutoff: datetime.datetime) -> 
         Notification.kind == "reminder",
         or_(
             and_(
-                CalendarEvent.event_type.in_(SELF_LOG_REMINDER_TYPES),
+                reminder_event_sql(),
                 or_(
                     and_(CalendarEvent.timezone.is_(None), Notification.due_on < today),
                     and_(
@@ -1089,6 +1103,7 @@ _REMINDER_METADATA = (
     CalendarEvent.family_id,
     CalendarEvent.member_id,
     CalendarEvent.event_type,
+    CalendarEvent.is_reminder,
     CalendarEvent.status,
     CalendarEvent.scheduled_for,
     CalendarEvent.scheduled_time,
@@ -1105,9 +1120,9 @@ _REMINDER_METADATA = (
 )
 
 
-def _roll_scope(event_types: tuple[EventType, ...]) -> tuple[ColumnElement[bool], ...]:
+def _roll_scope() -> tuple[ColumnElement[bool], ...]:
     return (
-        CalendarEvent.event_type.in_(event_types),
+        reminder_event_sql(),
         CalendarEvent.status == EventStatus.scheduled,
         CalendarEvent.recurrence_interval.isnot(None),
     )
@@ -1152,7 +1167,6 @@ async def process_reminder_batch(
     *,
     now: datetime.datetime,
     phase: Literal["roll", "generate"],
-    event_types: tuple[EventType, ...] = SELF_LOG_REMINDER_TYPES,
     created_out: list[Notification] | None = None,
 ) -> ReminderBatch:
     """One bounded reminder step for one family.
@@ -1169,7 +1183,7 @@ async def process_reminder_batch(
     cursor = await _lock_cursor(session, family_id, phase)
     scope: tuple[ColumnElement[bool], ...]
     if phase == "roll":
-        scope = (*_roll_scope(event_types), _overdue_roll_predicate(today, now))
+        scope = (*_roll_scope(), _overdue_roll_predicate(today, now))
     else:
         scope = _generate_scope(today)
     stmt = (
@@ -1190,7 +1204,7 @@ async def process_reminder_batch(
     advanced = False
     created: list[Notification] = []
     for event in events:
-        self_log = event.event_type in SELF_LOG_REMINDER_TYPES and bool(event.recurrence_interval)
+        self_log = is_reminder_event(event) and bool(event.recurrence_interval)
         local = event_local_day(event.timezone, today, now)
         if (phase == "roll" or self_log) and roll_reminder_forward(event, local):
             advanced = True
@@ -1259,7 +1273,7 @@ async def iter_reminder_family_batches(
     ack_cutoff = now - datetime.timedelta(hours=24)
     roll_bounds = (
         _living_member_sql(),
-        *_roll_scope(SELF_LOG_REMINDER_TYPES),
+        *_roll_scope(),
         _overdue_roll_predicate(today, now),
     )
     after: uuid.UUID | None = None

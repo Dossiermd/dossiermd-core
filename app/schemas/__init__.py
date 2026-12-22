@@ -3805,6 +3805,11 @@ _EVENT_TIMEZONE_NOTE = (
 )
 
 
+_EVENT_IS_REMINDER_NOTE = (
+    "For event_type 'other': a custom reminder, not an appointment. Ignored for other types."
+)
+
+
 def _check_recurrence_interval(interval: int | None, unit: RecurrenceUnit | None) -> None:
     if interval is None:
         return
@@ -3839,6 +3844,7 @@ class EventCreate(BaseModel):
     custom_metric: str | None = Field(default=None, max_length=60)
     # For event_type=assessment: which questionnaire this reminder re-takes (catalog key).
     questionnaire_key: str | None = Field(default=None, max_length=40)
+    is_reminder: bool = Field(default=False, description=_EVENT_IS_REMINDER_NOTE)
 
     @model_validator(mode="after")
     def _bound_recurrence(self) -> EventCreate:
@@ -3864,8 +3870,11 @@ class EventUpdate(BaseModel):
     metric_type: MetricType | None = None
     custom_metric: str | None = Field(default=None, max_length=60)
     questionnaire_key: str | None = Field(default=None, max_length=40)
+    is_reminder: bool | None = Field(default=None, description=_EVENT_IS_REMINDER_NOTE)
 
-    @field_validator("event_type", "scheduled_for", "title", "reminder_days_before", "status")
+    @field_validator(
+        "event_type", "scheduled_for", "title", "reminder_days_before", "status", "is_reminder"
+    )
     @classmethod
     def _required_fields_not_null(
         cls, value: EventType | EventStatus | datetime.date | str | int | None
@@ -3897,6 +3906,10 @@ class EventOut(BaseModel):
     # surfaces (widgets, watch) show a neutral title when true.
     effective_private: bool = Field(default=False, json_schema_extra={"readOnly": True})
     event_type: EventType
+    is_reminder: bool = Field(
+        default=False,
+        description="A reminder (a self-logging type or a custom one), not an appointment.",
+    )
     scheduled_for: datetime.date
     scheduled_time: str | None
     timezone: str | None = Field(default=None, description=_EVENT_TIMEZONE_NOTE)

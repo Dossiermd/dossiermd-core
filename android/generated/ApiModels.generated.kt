@@ -1659,6 +1659,7 @@ data class EstimatedItemOut(
 data class EventCreate(
     val custom_metric: String? = null,
     val event_type: EventType? = null,
+    val is_reminder: Boolean? = null,
     val location: String? = null,
     val member_id: String,
     val metric_type: MetricType? = null,
@@ -1687,6 +1688,7 @@ data class EventOut(
     val exclude_from_processing: Boolean? = null,
     val external_uid_hash: String? = null,
     val id: String,
+    val is_reminder: Boolean? = null,
     val location: String? = null,
     val member_id: String,
     val metric_type: MetricType? = null,
@@ -1722,6 +1724,7 @@ typealias EventType = String // enum: appointment | test | screening | vaccinati
 data class EventUpdate(
     val custom_metric: String? = null,
     val event_type: EventType? = null,
+    val is_reminder: Boolean? = null,
     val location: String? = null,
     val metric_type: MetricType? = null,
     val notes: String? = null,
