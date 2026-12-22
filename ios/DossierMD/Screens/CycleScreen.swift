@@ -1361,7 +1361,12 @@ private struct DayEditorCard: View {
     }
 
     // TWIN: Android `privacyReady`: a chosen, stored or reviewed privacy, or a known default.
-    private var privacyReady: Bool { chosenPrivacy != nil || current != nil || shownDay != nil || draft != nil || defaultPrivate != nil }
+    // Offline before any read: a new day saves private (the fallback) and the server refuses it
+    // as create-only if the day was saved elsewhere.
+    private var privacyReady: Bool {
+        chosenPrivacy != nil || current != nil || shownDay != nil || draft != nil || defaultPrivate != nil ||
+            (offlineState.offline && landed == nil)
+    }
 
     /// The fields the person types, as seeded. Privacy is not one of them: it is derived, and a
     /// choice made before the read landed stays on top of the saved day.
@@ -1458,11 +1463,13 @@ private struct DayEditorCard: View {
                 // "Keep private" — the same Tier-2 opt-out medications have. A private day is
                 // filtered from the physician report, the caregiver digest and the assistant's
                 // context; it still rides your own archive.
-                ToggleRow(label: "Keep this day private", checked: keepPrivate) { chosenPrivacy = $0 }
+                // Chosen only once the day's read has landed, so a choice never lands on a stored
+                // day the person had not seen (the lock the medication form has too).
+                ToggleRow(label: "Keep this day private", checked: keepPrivate, enabled: landed != nil) { chosenPrivacy = $0 }
                 if !privacyReady {
                     MutedText(privacyFailed ? "Couldn't load the privacy default. Choose privacy for this day or retry."
                         : "Loading privacy default. You can choose privacy for this day.")
-                    if privacyFailed { Button("Retry privacy default", action: onRetryPrivacy).frame(minHeight: 44) }
+                    if privacyFailed && !offlineState.offline { Button("Retry privacy default", action: onRetryPrivacy).frame(minHeight: 44) }
                 }
                 if dayFailed && !offlineState.offline {
                     MutedText("Couldn't load this day, so it can't be saved yet.")
@@ -1522,6 +1529,7 @@ private struct DayEditorCard: View {
             confirmLabel: "Delete day"
         ) {
             guard !offlineState.offline else { return }
+            chosenPrivacy = nil
             onClear()
         }
         .onChange(of: landed) { _, _ in followLandedRead() }
