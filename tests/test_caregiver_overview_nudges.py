@@ -10,7 +10,11 @@ import pytest
 from app.models.family import Family, FamilyMember
 from app.models.supplement import Supplement, SupplementIntake
 from app.security.principal import Principal
-from app.services.caregiver import caregiver_overview, find_adherence_drops
+from app.services.caregiver import (
+    caregiver_overview,
+    find_adherence_drops,
+    members_needing_attention,
+)
 from app.services.supplement import compute_adherence
 from tests.account_acceptance import valid_acceptance
 
@@ -360,7 +364,7 @@ def test_adherence_is_unknown_until_there_is_enough_history():
 
 @pytest.mark.asyncio
 async def test_unscored_regimen_is_tracked_and_finished_course_is_not(db_session):
-    """A monthly medication has at most 2 expected doses in the overview's 30 days, under
+    """A monthly medication has at most 2 expected doses in the overview's widest window, under
     compute_adherence's minimum-history floor -- so it has no figure. It must still be COUNTED:
     the tile reads `supplements_tracked == 0` as "no regimen", which is a false claim about
     someone who takes a monthly medication. "Tracked" is whether we are tracking it, not
@@ -402,42 +406,71 @@ async def test_unscored_regimen_is_tracked_and_finished_course_is_not(db_session
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize(
-    "taken_days_ago, adherence, behind",
-    [((22, 15, 8, 1), 1.0, 0), ((22, 15, 1), 0.75, 1)],
-    ids=["every-dose", "missed-one"],
+    "every, started, taken, expected",
+    [
+        # (adherence, window, behind); offsets are days ago.
+        (7, 22, (22, 15, 8, 1), (1.0, 30, 0)),
+        (7, 22, (22, 15, 1), (0.75, 30, 1)),
+        # A dose due today and not yet taken is not a missed one; a taken one counts.
+        (7, 21, (21, 14, 7), (1.0, 30, 0)),
+        (7, 21, (21, 14, 7, 0), (1.0, 30, 0)),
+        (7, 14, (14, 7), (None, None, 0)),
+        (14, 28, (28, 14), (None, None, 0)),
+        (14, 29, (29, 15, 1), (1.0, 30, 0)),
+        # A regimen 14 days can score keeps that window, so a recent lapse still shows.
+        (1, 60, tuple(range(3, 61)), (11 / 14, 14, 1)),
+    ],
+    ids=[
+        "weekly",
+        "weekly-missed-one",
+        "weekly-due-today",
+        "weekly-taken-today",
+        "weekly-too-new",
+        "fortnightly-due-today",
+        "fortnightly",
+        "daily-just-stopped",
+    ],
 )
-async def test_weekly_regimen_is_scored_like_the_medication_page(
-    client, taken_days_ago, adherence, behind
+async def test_sparse_regimen_is_scored_over_the_wider_window(
+    db_session, every, started, taken, expected
 ):
-    """Four weeks of a weekly medication get a figure on the overview, over the window it
-    reports, and the same one the medication page shows. Over 14 days it never had one."""
-    token, unit, me = await _ctx(client, "weekly@example.com")
-    created = await client.post(
-        f"/families/{unit}/supplements",
-        json={
-            "member_id": me,
-            "kind": "medication",
-            "name": "Weekly tablet",
-            "frequency": "weekly",
-            "started_on": _date(-22),
-        },
-        headers=_auth(token),
-    )
-    assert created.status_code == 201, created.text
-    for days_ago in taken_days_ago:
-        r = await client.post(
-            f"/families/{unit}/supplements/{created.json()['id']}/log",
-            json={"taken_on": _date(-days_ago)},
-            headers=_auth(token),
+    """14 days hold 2 weekly doses, under the 3-dose minimum, so a weekly medication never got a
+    figure on the overview. It is now scored over 30 days, and the row says so."""
+    today = datetime.date.today()
+    fam = Family(name="Unit", is_personal=True)
+    db_session.add(fam)
+    await db_session.flush()
+    member = FamilyMember(family_id=fam.id, display_name="Gran")
+    db_session.add(member)
+    await db_session.flush()
+    supp = _supp(fam.id, member.id, freq="daily", started_days_ago=started)
+    if every > 1:
+        supp.frequency = "custom"
+        supp.schedule = {
+            "pattern": "interval",
+            "every": every,
+            "anchor_date": supp.started_on.isoformat(),
+            "slots": [{"time": "09:00", "label": None}],
+        }
+    db_session.add(supp)
+    await db_session.flush()
+    db_session.add_all(
+        SupplementIntake(
+            family_id=fam.id,
+            supplement_id=supp.id,
+            member_id=member.id,
+            taken_on=today - datetime.timedelta(days=days_ago),
         )
-        assert r.status_code == 201, r.text
+        for days_ago in taken
+    )
+    await db_session.flush()
 
-    r = await client.get(f"/families/{unit}/caregiver/overview", headers=_auth(token))
-    assert r.status_code == 200, r.text
-    overview = r.json()
-    row = next(m for m in overview["members"] if m["member_id"] == me)
-    listed = (await client.get(f"/families/{unit}/supplements", headers=_auth(token))).json()
-    assert overview["adherence_window_days"] == 30
-    assert row["supplement_adherence"] == listed[0]["adherence_30d"] == adherence
-    assert (row["supplements_assessed"], row["supplements_unassessed"]) == (1, 0)
-    assert row["supplements_behind"] == behind
+    principal = Principal.worker("caregiver-test")
+    overview = await caregiver_overview(db_session, fam.id, principal, today=today)
+    row = overview.members[0]
+    adherence, window, behind = expected
+    assert row.supplement_adherence == pytest.approx(adherence)
+    assert row.supplement_adherence_window_days == window
+    assert (row.supplements_tracked, row.supplements_behind) == (1, behind)
+    # The weekly digest email counts the same people.
+    assert await members_needing_attention(db_session, fam.id, today) == behind

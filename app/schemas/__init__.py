@@ -7008,12 +7008,14 @@ class CaregiverMemberRow(BaseModel):
     supplements_unassessed: int = Field(default=0, ge=0)
     supplements_behind: int = 0  # of those, how many are below the adherence target
     supplement_adherence: float | None = None  # worst-case (min) recent adherence, 0..1
+    # The days that figure covers: the overview's window, or 30 for a regimen too sparse for it.
+    supplement_adherence_window_days: int | None = Field(default=None, gt=0)
 
 
 class CaregiverOverviewOut(BaseModel):
     members: list[CaregiverMemberRow] = Field(default_factory=list)
     generated_on: datetime.date
-    adherence_window_days: int = Field(default=30, gt=0)
+    adherence_window_days: int = Field(default=14, gt=0)
 
 
 class NotificationOut(BaseModel):

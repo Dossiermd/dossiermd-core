@@ -164,7 +164,7 @@ def test_caregiver_coverage_contract():
             assert row[field]["minimum"] == 0
         window = schemas["CaregiverOverviewOut"]["properties"]["adherence_window_days"]
         assert window["type"] == "integer"
-        assert window["default"] == 30
+        assert window["default"] == 14
         assert window["exclusiveMinimum"] == 0
 
 

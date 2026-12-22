@@ -175,7 +175,7 @@ async def test_caregiver_overview_reports_coverage(client):
     assert row["supplements_tracked"] == 0
     assert row["supplements_assessed"] == row["supplements_unassessed"] == 0
     response = await client.get(f"/families/{unit}/caregiver/overview", headers=_auth(token))
-    assert response.json()["adherence_window_days"] == 30
+    assert response.json()["adherence_window_days"] == 14
 
     # An in-range lab result is coverage, not a flag.
     await _lab_panel(client, token, unit, me, private=False)
@@ -247,7 +247,7 @@ async def _coverage_fixture(session, *, daily=4, monthly=3, family=None, member=
                         supplement_id=supplement.id,
                         taken_on=TODAY - datetime.timedelta(days=offset),
                     )
-                    for offset in range(30)
+                    for offset in range(14)
                 ]
             )
     await session.flush()
@@ -261,7 +261,7 @@ async def test_caregiver_seven_tracked_four_assessed_two_behind(db_session):
         db_session, family.id, Principal.worker("coverage"), today=TODAY, now=NOW
     )
     row = next(row for row in overview.members if row.member_id == member.id)
-    assert overview.adherence_window_days == 30
+    assert overview.adherence_window_days == 14
     assert (
         row.supplements_tracked,
         row.supplements_assessed,
@@ -466,7 +466,7 @@ async def test_caregiver_fully_assessed_zero_behind(db_session):
                     supplement_id=supp.id,
                     taken_on=TODAY - datetime.timedelta(days=offset),
                 )
-                for offset in range(30)
+                for offset in range(14)
             ]
         )
     await db_session.flush()
@@ -498,6 +498,7 @@ async def test_caregiver_window_even_when_no_members(db_session):
         Principal.worker("coverage"),
         today=TODAY,
         now=NOW,
+        adherence_window=30,
     )
     assert overview.adherence_window_days == 30
 

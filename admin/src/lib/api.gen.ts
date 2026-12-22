@@ -11552,6 +11552,8 @@ export interface components {
             overdue_reminders: number;
             /** Supplement Adherence */
             supplement_adherence?: number | null;
+            /** Supplement Adherence Window Days */
+            supplement_adherence_window_days?: number | null;
             /**
              * Supplements Assessed
              * @default 0
@@ -11582,7 +11584,7 @@ export interface components {
         CaregiverOverviewOut: {
             /**
              * Adherence Window Days
-             * @default 30
+             * @default 14
              */
             adherence_window_days: number;
             /**

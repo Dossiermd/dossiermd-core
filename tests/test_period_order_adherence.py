@@ -441,7 +441,7 @@ async def test_api_and_caregiver_bound_intakes_to_effective_course_dates(
         overview = await caregiver_overview(
             session, uuid.UUID(family), Principal.worker("test"), today=today
         )
-        assert overview.adherence_window_days == 30
+        assert overview.adherence_window_days == 14
         row = next(row for row in overview.members if row.member_id == uuid.UUID(member))
         assert (
             row.supplements_tracked,

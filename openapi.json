@@ -4591,6 +4591,18 @@
             ],
             "title": "Supplement Adherence"
           },
+          "supplement_adherence_window_days": {
+            "anyOf": [
+              {
+                "exclusiveMinimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Supplement Adherence Window Days"
+          },
           "supplements_assessed": {
             "default": 0,
             "minimum": 0.0,
@@ -4629,7 +4641,7 @@
       "CaregiverOverviewOut": {
         "properties": {
           "adherence_window_days": {
-            "default": 30,
+            "default": 14,
             "exclusiveMinimum": 0.0,
             "title": "Adherence Window Days",
             "type": "integer"
