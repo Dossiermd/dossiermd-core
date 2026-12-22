@@ -47,7 +47,8 @@ import {
 } from "@/lib/vaultCustody";
 import { deviceIpLine, deviceRowReference, deviceSoftwareLine } from "@/lib/deviceIdentity";
 import { authRetryFromError } from "@/lib/authMessages";
-import { useFeatureFlags } from "@/lib/featureFlags";
+import { SIGN_OUT_EVERYWHERE_ASSISTANTS_NOTE } from "@/lib/aiAssistants";
+import { useFeatureFlags, useOperatorFlag } from "@/lib/featureFlags";
 import { canVerify, changeCodeSentCopy, emailBadge, PENDING_COPY, RESEND_COPY } from "@/lib/emailVerification";
 import { readState, type ReadState } from "@/lib/readState";
 import { securityActivityLabel } from "@/lib/securityActivity";
@@ -1736,6 +1737,7 @@ function DevicesCardContent({ owner, session, logout }: { owner: string; session
   };
   const flag = useFeatureFlags();
   const apiKeysAvailable = flag("public_api");
+  const assistantsAvailable = useOperatorFlag()("mcp_connector");
   const apiTokens = useQuery({
     queryKey: ["api-tokens", owner],
     queryFn: api.listApiTokens,
@@ -1844,7 +1846,8 @@ function DevicesCardContent({ owner, session, logout }: { owner: string; session
         onOpenChange={setConfirmAll}
         title="Sign out everywhere?"
         description={"Every device — including this one — is signed out immediately. You'll need to sign in again." +
-          (hasLiveApiKey ? " This doesn't revoke your API keys — you can revoke them in Settings." : "")}
+          (hasLiveApiKey ? " This doesn't revoke your API keys — you can revoke them in Settings." : "") +
+          (assistantsAvailable ? ` ${SIGN_OUT_EVERYWHERE_ASSISTANTS_NOTE}` : "")}
         confirmLabel="Sign out everywhere"
         destructive
         loading={revokeAll.isPending}

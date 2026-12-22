@@ -164,14 +164,6 @@ lists every service.
      ]}
    />
 
-   :::warning[The page may say "Could not create your account."]
-   On the current code, the page can show this message after the next step although the server
-   accepted the sign-up. If it does, run `docker compose logs api | grep "verify-email"` in the
-   second terminal and open the newest link it prints. Select **Confirm**, type your password
-   when the page asks, and select **Confirm** again. You then see **One last thing**: continue
-   at [Save the recovery phrase](#save-the-recovery-phrase).
-   :::
-
 3. Tick the three confirmations under the form, then select **Create account**.
 
    A **Verify server security keys** dialog opens. Your browser is about to send your family's
@@ -305,6 +297,8 @@ uses it.
 - To stop the stack and keep your data, press **Ctrl+C** in the first terminal, or run
   `docker compose down`.
 - To start it again, run `docker compose up`. You do not need `--build` unless the code changed.
+- Every new browser tab asks you to **Unlock your encrypted vault** with your password. Your
+  family's keys are opened in that tab only, and the password never leaves the browser.
 
 :::warning
 `docker compose down -v` also deletes the Docker volumes, which hold the database. Use it only

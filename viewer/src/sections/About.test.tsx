@@ -1,7 +1,7 @@
 import { cleanup, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { COVERAGE } from "~/coverage";
-import { deliverFixtureArchive, resetArchive } from "~/test/archive";
+import { deliverFixtureArchive, fixtureBoot, resetArchive } from "~/test/archive";
 import { renderSection } from "~/test/render";
 import { About } from "./About";
 
@@ -74,4 +74,13 @@ it("names device formatting when no legacy context was captured", () => {
   deliverFixtureArchive({ viewer_context: null });
   show();
   expect(screen.getByText("Using this device's date and time format")).toBeTruthy();
+});
+
+it("names the owner's format when a CLI archive carries one", () => {
+  const manifest = { ...fixtureBoot().manifest, viewer_context: null,
+    display_format: { country: "GB", timezone: "Europe/London" } };
+  deliverFixtureArchive({ viewer_context: null, manifest });
+  show();
+  expect(screen.getByText("Using the family owner's date and time format")).toBeTruthy();
+  expect(screen.getByText("Europe/London")).toBeTruthy();
 });

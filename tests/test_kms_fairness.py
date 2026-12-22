@@ -268,7 +268,7 @@ async def test_readiness_reserve_survives_patient_and_identity_saturation(
     assert counts == {"patient": 5400, "identity": 540}
     assert request_wrap(service_client, SERVICE_TOKEN, family_aad(10)).status_code == 503
     health, seen = _readiness_over(service, monkeypatch)
-    assert health._KMS_PROBE_TTL_S == 10.0
+    assert health._PROBE_TTL_S == 10.0
     assert health._KMS_PROBE_TIMEOUT_S == 3.0
     assert await health.kms_ready() is True
     assert seen == [(f"Bearer {PROBE_TOKEN}", b"readyz")]

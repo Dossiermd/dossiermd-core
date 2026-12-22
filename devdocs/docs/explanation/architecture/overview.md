@@ -161,10 +161,11 @@ over plain HTTP.
 </Detail>
 <Detail part="dev" title="Development servers">
 
-With a plain `docker compose up`, two Vite development servers take the proxy's place: `web`
-on port 7401 and `admin` on 7402. Both pass `/api` to `api:8000`. They send none of the security headers that a public
-installation needs, and the install guide's override moves them to a `dev` profile so that a
-server never starts them.
+A plain `docker compose up` runs `edge` on ports 7401 and 7402, serving the built apps with the
+same security headers as a server install. For live reload, the `dev` profile starts two Vite
+development servers in its place: `web` on 7401 and `admin` on 7402. Both pass `/api` to
+`api:8000`. They send none of the security headers that a public installation needs, so only
+use them on your own computer.
 
 <Facts>
 
@@ -310,7 +311,7 @@ outgoing email.
 
 - **Holds:** the escrow's private key, derived from `DM_RECOVERY_HSM_SEED`, and its own SQLite file of holds and timers. The API and the worker hold a token for it, not the seed.
 - **Port:** 8003, not published on the host.
-- **Networks:** `recovery_hsm_internal`, where only the API and the worker call it; `recovery_cancel_internal`, where the `web` dev server passes it only `/recovery-hsm/public/`, the cancel links from its emails; and `recovery_hsm_egress`, its one route out, used for SMTP. On a server, your reverse proxy must pass that prefix in the dev server's place.
+- **Networks:** `recovery_hsm_internal`, where only the API and the worker call it; `recovery_cancel_internal`, where `edge` (or the `web` dev server) passes it only `/recovery-hsm/public/`, the cancel links from its emails; and `recovery_hsm_egress`, its one route out, used for SMTP. On a server, your reverse proxy must pass that prefix in the dev server's place.
 - **Read more:** [Sidecars and isolated runners](sidecars.md#recovery-hsm-the-recovery-service), [Recovery service settings](../../reference/configuration.md#72-hour-recovery-service)
 
 </Facts>
@@ -519,8 +520,8 @@ flowchart TB
 ```
 
 - **`web`** serves the patient single-page app, and **`admin`** serves the operator console.
-  Both are static React builds in production. In the compose file they run as Vite development
-  servers that pass `/api` through to the API. Both sign in through the browser session
+  Both are static React builds, served by `edge` in the compose file too. With the `dev` profile
+  they run as Vite development servers instead, which pass `/api` through to the API. Both sign in through the browser session
   transport, which the API accepts only with `DM_SESSION_MODE=enforce`. The compose file and
   `.env.example` default to `prepare`, where the API refuses browser sign-in with a 503
   `session_not_enabled`; the phone apps are not affected.

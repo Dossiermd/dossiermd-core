@@ -595,6 +595,17 @@ private struct DevicesCardContent: View {
         }
     }
 
+    /// The "Sign out everywhere?" message: what survives a sign-out, said only when it applies.
+    private var signOutAllMessage: String {
+        var message = "Every device — including this one — is signed out immediately. You'll need to sign in again."
+        if session.flag("public_api"),
+           state.apiTokens?.contains(where: { $0.revoked_at == nil && !isApiTokenExpired($0) }) == true {
+            message += " This doesn't revoke your API keys — you can revoke them in Settings."
+        }
+        if session.flag("mcp_connector") { message += " " + SIGN_OUT_EVERYWHERE_ASSISTANTS_NOTE }
+        return message
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             MutedText(
@@ -637,10 +648,7 @@ private struct DevicesCardContent: View {
             .disabled(state.busy)
             .confirmDialog(
                 "Sign out everywhere?", isPresented: $state.confirmAll,
-                message: "Every device — including this one — is signed out immediately. " +
-                    "You'll need to sign in again." +
-                    (session.flag("public_api") && state.apiTokens?.contains(where: { $0.revoked_at == nil && !isApiTokenExpired($0) }) == true
-                        ? " This doesn't revoke your API keys — you can revoke them in Settings." : ""),
+                message: signOutAllMessage,
                 confirmLabel: "Sign out everywhere", onConfirm: revokeAll
             )
         }

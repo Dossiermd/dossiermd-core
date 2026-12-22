@@ -202,6 +202,7 @@ describe("instrument picker helpers", () => {
       "function",
       "falls",
       "respiratory",
+      "digestive",
       "risk",
       "fitness",
     ]) {

@@ -145,3 +145,33 @@ def test_the_api_starts_only_after_the_migrations() -> None:
     assert SERVICES["api"]["depends_on"]["migrate"]["condition"] == (
         "service_completed_successfully"
     )
+
+
+def test_every_service_rotates_its_log() -> None:
+    for name, service in SERVICES.items():
+        assert service.get("logging") == {
+            "driver": "json-file",
+            "options": {"max-size": "10m", "max-file": "5"},
+        }, name
+
+
+def test_every_long_running_service_reports_its_health() -> None:
+    # The clamav image brings its own health check; freshclam has nothing to answer with.
+    for name, service in SERVICES.items():
+        if name in ONE_SHOT or name in {"clamav", "clamav-update"}:
+            continue
+        assert service.get("healthcheck", {}).get("test"), name
+
+
+def test_the_worker_health_check_reads_the_key_the_worker_refreshes() -> None:
+    from app.worker.main import (
+        WORKER_HEARTBEAT_KEY,
+        WORKER_HEARTBEAT_SECONDS,
+        WORKER_HEARTBEAT_TTL_SECONDS,
+    )
+
+    check = SERVICES["worker"]["healthcheck"]
+    prefix = WORKER_HEARTBEAT_KEY.removesuffix("{host}")
+    assert f"'{prefix}' + socket.gethostname()" in " ".join(check["test"])
+    # A key that outlives several beats: one slow write never reads as down.
+    assert WORKER_HEARTBEAT_TTL_SECONDS >= 4 * WORKER_HEARTBEAT_SECONDS

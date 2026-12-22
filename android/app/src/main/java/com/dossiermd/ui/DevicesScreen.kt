@@ -173,6 +173,7 @@ private fun DevicesContent(
     }
     var confirmAll by remember { mutableStateOf(false) }
     val apiKeysAvailable = (vm.auth as? AuthState.LoggedIn)?.session?.flag("public_api") == true
+    val assistantsAvailable = (vm.auth as? AuthState.LoggedIn)?.session?.flag("mcp_connector") == true
     val apiTokens by key(confirmAll, apiKeysAvailable) {
         load(confirmAll to apiKeysAvailable) {
             if (confirmAll && apiKeysAvailable) owner.repository.api.apiTokens()
@@ -308,6 +309,7 @@ private fun DevicesContent(
                 Column {
                     Text("Every device — including this one — is signed out immediately. You'll need to sign in again.")
                     if (hasLiveApiKey) Text("This doesn't revoke your API keys — you can revoke them in Settings.")
+                    if (assistantsAvailable) Text(SIGN_OUT_EVERYWHERE_ASSISTANTS_NOTE)
                     signOutAllError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
                 }
             },
