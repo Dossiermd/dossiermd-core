@@ -464,7 +464,9 @@ import SwiftUI
             reads: packReads, submit: "Log headache", view: { triggers($0) }),
         Spec(ids: ["ios:ios/DossierMD/UI/HubPanels.swift:TriggersPanel:logCheckin:2"],
             group: "tracking", endpoint: "/daily-checkins", response: marker, responseStatus: 200,
-            reads: packReads, prepare: [.tap("Check in")], fill: [.tap("3")], submit: "Save", view: { triggers($0) }),
+            reads: packReads, prepare: [.tap("Check in")], fill: [.tap("3")], submit: "Save",
+            // The check-in finishes by closing; its toolbar Save can read as enabled for a moment.
+            successWhenGone: "Today's check-in", view: { triggers($0) }),
         Spec(ids: [
             "ios:ios/DossierMD/UI/HubPanels.swift:TriggersPanel:setReminder:1",
             "ios:ios/DossierMD/UI/HubPanels.swift:setReminder:createEvent:1",
