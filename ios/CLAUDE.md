@@ -73,8 +73,8 @@ Degraded-network rules (twin: Android `widget/WidgetRefresh.kt`, same rules):
   queue, a lock or a session change skips the rebuild; a tap still held is counted into the rebuilt
   figures (`withHeldTaps`), in the same transaction as the write. A refresh never publishes over a
   later one's figures (`isNewer`), and a tap saved during its reads keeps the larger of the two counts
-  (`keepingTapCounts`). Discarding a stuck dose counts it out of the tile; a discarded glass withholds
-  the water total until its next read. A captured tap keeps its
+  (`keepingTapCounts`). Discarding a stuck dose withholds the day's figures, and a glass the water
+  total, until their next read. A captured tap keeps its
   tap-time `measured_at`/`taken_at`. Widget writes are headless (`headless: true`, no known-offline
   latch). A dose tap is guarded against repeats (`WidgetActionQueue.enqueueDoseIfNotRepeat`,
   10 s) and bumps the tile only by `withDoseLogged` (`dosesToday`/`perDay`, counted as the rebuild

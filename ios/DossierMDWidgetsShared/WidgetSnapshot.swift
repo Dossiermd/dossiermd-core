@@ -441,21 +441,6 @@ public extension WidgetSnapshot {
         }
         return out
     }
-
-    /// [withDoseLogged] undone, for a tap the user discarded.
-    func withDoseDiscarded(_ supplementId: String) -> WidgetSnapshot {
-        guard let i = meds.firstIndex(where: { $0.id == supplementId }),
-              let before = meds[i].dosesToday, before > 0 else { return self }
-        var out = self
-        let perDay = meds[i].perDay
-        out.meds[i].dosesToday = before - 1
-        out.meds[i].taken = before - 1 >= (perDay ?? 1)
-        if var doses = out.doses, before - 1 < (perDay ?? 0) {
-            doses.taken -= 1
-            out.doses = doses
-        }
-        return out
-    }
 }
 
 /// App-side twin: android/app/…/widget/WidgetData.kt. A live token permits foreground work

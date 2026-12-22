@@ -97,7 +97,7 @@ enum WidgetRefresh {
         if !drained {
             guard await drainPendingActions(repo: repo, session: session) else { return false }
         }
-        let drainedAt = widgetEpochMs(Date())
+        let savedBefore = savedCount()
 
         // Taken BEFORE `today`, so the stamp can never fall on a later day than the one every
         // figure below is computed for.
@@ -273,8 +273,11 @@ enum WidgetRefresh {
             // their stamps. Only with nothing of this person's cached does the placeholder go in.
             let keepReadings = samePerson && (!readReadings || isNewer(current.readingsSyncedAt, than: startedAt))
             if keepReadings { out.takeReadings(from: current) }
-            out = withHeldTaps(out, held, day: today, zone: zone, doses: true, water: readReadings && !keepReadings, imperial: imperial)
-            return samePerson ? keepingTapCounts(out, of: savedTaps(since: drainedAt), in: current, zone: zone, imperial: imperial) : out
+            let saved = savedTaps(after: savedBefore)
+            // Between the save and its removal a tap is in both lists; it is counted by the second.
+            let owed = held.filter { tap in !saved.contains { $0.idempotencyKey == tap.idempotencyKey } }
+            out = withHeldTaps(out, owed, day: today, zone: zone, doses: true, water: readReadings && !keepReadings, imperial: imperial)
+            return samePerson ? keepingTapCounts(out, of: saved, in: current, zone: zone, imperial: imperial) : out
         }) else { return false }
         WidgetCenter.shared.reloadAllTimelines()
         return true
@@ -359,7 +362,7 @@ enum WidgetRefresh {
         // The full rebuild can fall back to patching old-day readings; stop BEFORE either path
         // when a widget tap was just handed to the encrypted queue.
         guard await drainPendingActions(repo: repo, session: session) else { return }
-        let drainedAt = widgetEpochMs(Date())
+        let savedBefore = savedCount()
         guard let memberId = session.selfMemberId else { return }
         let cached = WidgetSnapshotStore.read()
         if cached.familyId.isEmpty || !widgetFreshness(cached, nowMs: widgetEpochMs(Date()), zone: zone).day {
@@ -416,8 +419,11 @@ enum WidgetRefresh {
             var out = current
             out.takeReadings(from: snap)
             out.zone = snap.zone
-            out = withHeldTaps(out, held, day: today, zone: zone, doses: false, water: true, imperial: imperial)
-            return keepingTapCounts(out, of: savedTaps(since: drainedAt), in: current, zone: zone, imperial: imperial)
+            let saved = savedTaps(after: savedBefore)
+            // Between the save and its removal a tap is in both lists; it is counted by the second.
+            let owed = held.filter { tap in !saved.contains { $0.idempotencyKey == tap.idempotencyKey } }
+            out = withHeldTaps(out, owed, day: today, zone: zone, doses: false, water: true, imperial: imperial)
+            return keepingTapCounts(out, of: saved, in: current, zone: zone, imperial: imperial)
         }) else { return }
         WidgetCenter.shared.reloadAllTimelines()
     }
@@ -769,22 +775,30 @@ enum WidgetRefresh {
 
     private static let drainLock = NSLock()
     private static var runningDrain: Task<Bool, Never>?
-    private static var saved: [(tap: PendingWidgetAction, at: Int64)] = []
+    private static var savedTotal = 0
+    private static var recentlySaved: [(tap: PendingWidgetAction, number: Int)] = []
 
-    /// The taps the drains have saved since [since].
-    private static func savedTaps(since: Int64) -> [PendingWidgetAction] {
+    /// How many taps the drains have saved: taken before a refresh's reads, for [savedTaps].
+    private static func savedCount() -> Int {
         drainLock.lock()
         defer { drainLock.unlock() }
-        return saved.filter { $0.at >= since }.map(\.tap)
+        return savedTotal
+    }
+
+    /// The taps saved after [count] was taken. Numbered, not timed: a clock set back would miss one.
+    private static func savedTaps(after count: Int) -> [PendingWidgetAction] {
+        drainLock.lock()
+        defer { drainLock.unlock() }
+        return recentlySaved.filter { $0.number > count }.map(\.tap)
     }
 
     /// Call BEFORE the tap leaves the queue, so no write can see it neither held nor saved.
     private static func noteSaved(_ action: PendingWidgetAction) {
-        let now = widgetEpochMs(Date())
         drainLock.lock()
-        // Far longer than any refresh runs.
-        saved.removeAll { $0.at < now - 3_600_000 }
-        saved.append((action, now))
+        savedTotal += 1
+        // The queue holds at most 32 taps: more than one refresh can overlap.
+        if recentlySaved.count >= 64 { recentlySaved.removeFirst() }
+        recentlySaved.append((action, savedTotal))
         drainLock.unlock()
     }
 

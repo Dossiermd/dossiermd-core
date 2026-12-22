@@ -985,27 +985,28 @@ final class WidgetRefreshTests: XCTestCase {
         XCTAssertEqual(keys.count, 3, "every send of one tap carries that tap's key")
     }
 
+    /// Whether DossierMD has a discarded tap is unknown, so only the figures it is in are withheld.
     @MainActor func testDiscardRemovesOnlyTheStuckTaps() {
-        let stuck = [PendingWidgetAction(kind: .dose, supplementId: "s-1"), PendingWidgetAction(kind: .water, amountMl: 500)]
-        let fresh = PendingWidgetAction(kind: .water, amountMl: 250)
-        stuck.forEach { WidgetActionQueue.enqueue($0) }
-        WidgetActionQueue.enqueue(fresh)
-        var cached = cachedSnapshot()
-        cached.readingsSyncedAt = cached.syncedAt
-        cached.meds = [MedSnap(id: "s-1", time: "08:00", name: "Metformin", taken: false, dosesToday: 0, perDay: 1)]
-        WidgetSnapshotStore.write(cached.withDoseLogged("s-1"))
-        for tap in stuck { for _ in 0 ..< WidgetActionQueue.STUCK_AFTER { WidgetActionQueue.recordUndelivered(tap) } }
-        StuckWidgetTaps.shared.reload()
+        for (stuck, freshness) in [
+            (PendingWidgetAction(kind: .dose, supplementId: "s-1"), WidgetFreshness(day: false, water: true)),
+            (PendingWidgetAction(kind: .water, amountMl: 500), WidgetFreshness(day: true, water: false)),
+        ] {
+            WidgetActionQueue.clear()
+            let fresh = PendingWidgetAction(kind: .water, amountMl: 250)
+            WidgetActionQueue.enqueue(stuck)
+            WidgetActionQueue.enqueue(fresh)
+            var cached = cachedSnapshot()
+            cached.readingsSyncedAt = cached.syncedAt
+            WidgetSnapshotStore.write(cached)
+            for _ in 0 ..< WidgetActionQueue.STUCK_AFTER { WidgetActionQueue.recordUndelivered(stuck) }
+            StuckWidgetTaps.shared.reload()
 
-        StuckWidgetTaps.shared.discard()
+            StuckWidgetTaps.shared.discard()
 
-        XCTAssertEqual(WidgetActionQueue.pending(), [fresh])
-        XCTAssertTrue(StuckWidgetTaps.shared.taps.isEmpty)
-        let snap = WidgetSnapshotStore.read()
-        XCTAssertEqual(snap.meds, cached.meds, "the discarded dose is not shown as taken")
-        XCTAssertEqual(snap.doses, cached.doses)
-        XCTAssertEqual(widgetFreshness(snap, nowMs: widgetEpochMs(Date()), zone: displayZone()),
-                       WidgetFreshness(day: true, water: false), "only the water total waits for a new read")
+            XCTAssertEqual(WidgetActionQueue.pending(), [fresh])
+            XCTAssertTrue(StuckWidgetTaps.shared.taps.isEmpty)
+            XCTAssertEqual(widgetFreshness(WidgetSnapshotStore.read(), nowMs: widgetEpochMs(Date()), zone: displayZone()), freshness)
+        }
     }
 
     /// A tap that stays queued used to stop every rebuild, so all the widgets froze behind it. The

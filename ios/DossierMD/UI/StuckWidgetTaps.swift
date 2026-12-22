@@ -17,20 +17,13 @@ import WidgetKit
         let discarded = taps
         discarded.forEach(WidgetActionQueue.remove)
         reload()
-        // The tiles still count the discarded taps, and the rebuild may not get through either. A
-        // dose is counted out; the water total is withheld until its next read.
+        // The tiles still count the discarded taps, and the rebuild may not get through either.
+        // Whether DossierMD has them is unknown, so the figures they are in are withheld, not
+        // corrected, until the next read: shown as not taken, a dose could be taken twice.
         WidgetSnapshotStore.write(WidgetSnapshotStore.read(), merging: { _, current, _ in
             var out = current
-            let zone = current.zone.flatMap(TimeZone.init(identifier:)) ?? displayZone()
-            func isOf(_ stamp: Int64?, _ tap: PendingWidgetAction) -> Bool {
-                stamp.map { isoDate(Date(timeIntervalSince1970: Double($0) / 1000), in: zone) } == isoDate(tap.at, in: zone)
-            }
-            for tap in discarded {
-                switch tap.kind {
-                case .dose: if isOf(current.syncedAt, tap) { out = out.withDoseDiscarded(tap.supplementId) }
-                case .water: if isOf(current.readingsSyncedAt, tap) { out.readingsSyncedAt = nil }
-                }
-            }
+            if discarded.contains(where: { $0.kind == .dose }) { out.syncedAt = nil }
+            if discarded.contains(where: { $0.kind == .water }) { out.readingsSyncedAt = nil }
             return out
         })
         WidgetCenter.shared.reloadAllTimelines()
