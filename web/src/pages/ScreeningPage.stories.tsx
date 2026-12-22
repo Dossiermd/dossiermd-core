@@ -25,7 +25,7 @@ const meta = {
   decorators: [
     withApp((qc) => {
       qc.setQueryData(["members", "fam_demo"], demoMembers);
-      qc.setQueryData(["events", "fam_demo", "mem_self"], demoEvents);
+      qc.setQueryData(["events", "fam_demo", "mem_self", "screening"], demoEvents);
       qc.setQueryData(["hereditary-risk", "fam_demo", "mem_self"], []);
     }),
   ],

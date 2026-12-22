@@ -573,6 +573,7 @@ KEY_CHANGE_RULE = {
     "family_member_keys": "replaced by the new member copies",
     "users": "each person's own login keys, not the family's",
     "webauthn_credentials": "each person's own login, not the family's",
+    "auth_sessions": "a login session, not the family's",
     "legacy_refresh_exchanges": "a login session, not the family's",
     "refresh_credentials": "a login session, not the family's",
     "admin_webauthn_credentials": "operators' own login",

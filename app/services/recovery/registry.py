@@ -294,7 +294,10 @@ TABLE_POLICIES: dict[str, Policy] = {
         _bump_admin_versions,
     ),
     "auth_sessions": _P(
-        "invalidate", frozenset({"admin_install_hash"}), "every chain revoked", _revoke_sessions
+        "invalidate",
+        frozenset({"admin_install_hash", "change_id_hash"}),
+        "every chain revoked",
+        _revoke_sessions,
     ),
     "refresh_credentials": _P(
         "invalidate",

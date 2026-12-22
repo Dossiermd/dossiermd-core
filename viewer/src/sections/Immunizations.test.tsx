@@ -1,7 +1,8 @@
 import { cleanup, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { ingest } from "~/data/loader";
 import { deliverFixtureArchive, resetArchive } from "~/test/archive";
-import { MAYA, THEO } from "~/test/fixtures";
+import { FIXTURES, MAYA, THEO } from "~/test/fixtures";
 import { renderSection, showMember } from "~/test/render";
 import { Immunizations } from "./Immunizations";
 
@@ -75,5 +76,33 @@ describe("immunisations", () => {
     showMember(THEO);
     show();
     expect(screen.queryByText("Pharmacy Bahnhof")).toBeNull();
+  });
+
+  it("shows someone who has died their doses, and no schedule", () => {
+    deliverFixtureArchive();
+    ingest(["members", 0, { rows: FIXTURES.members.map((m) =>
+      m.id === THEO ? { ...m, is_deceased: true, deceased_on: "2025-01-01" } : m) }]);
+    showMember(THEO);
+    show();
+    expect(screen.getByText("MM-2291 · left arm")).toBeTruthy();
+    expect(screen.getByText(/^Theo.* has died\.$/)).toBeTruthy();
+    expect(screen.queryByRole("heading", { name: "Routine schedule" })).toBeNull();
+    expect(screen.queryByText("Overdue")).toBeNull();
+    expect(screen.queryByText(/ due · /)).toBeNull();
+  });
+
+  it("never calls an adult overdue, and says when a dose has no date", () => {
+    deliverFixtureArchive();
+    ingest(["members", 0, { rows: FIXTURES.members.map((m) =>
+      m.id === MAYA ? { ...m, birth_date: "1988-03-01" } : m) }]);
+    ingest(["immunizations", 0, { rows: [{ ...FIXTURES.immunizations[0], id: "u", member_id: MAYA,
+      vaccine_code: "mmr", dose_number: 1, given_on: null }] }]);
+    showMember(MAYA);
+    show();
+    expect(screen.getByText("Given, date unknown")).toBeTruthy();
+    expect(screen.getByText("Date unknown")).toBeTruthy();
+    expect(screen.getAllByText("No record").length).toBeGreaterThan(0);
+    expect(screen.getByText(/ 0 due · 0 overdue/)).toBeTruthy();
+    expect(screen.queryByText("Overdue")).toBeNull();
   });
 });

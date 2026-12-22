@@ -1,8 +1,8 @@
 import SwiftUI
 
 // What the medication and supplement forms check before they save: the dose pair and a course's
-// length, with the one field group for each. TWIN: web lib/regimenCreation.ts and
-// components/RegimenDoseFields.tsx ↔ Android ui/RegimenCreation.kt, on the same literal vectors
+// length, with the one field group for each, and the review of an entry the person already has.
+// TWIN: web lib/regimenCreation.ts and components/RegimenDoseFields.tsx ↔ Android ui/RegimenCreation.kt, on the same literal vectors
 // (RegimenCreationTests). The dose rule is the server's `validate_regimen_dose`
 // (app/services/supplement.py).
 
@@ -37,6 +37,109 @@ func parseCourseDays(_ raw: String) -> Int? {
 /// counts from that day and not from its first start. ISO dates; nil when none is known.
 func courseStart(_ startedOn: String?, _ spans: [SupplementSpanOut]?) -> String? {
     (spans ?? []).map(\.started_on).max() ?? startedOn
+}
+
+// MARK: - a possible duplicate
+
+/// The fixed copy of the duplicate review. TWIN: web `DUPLICATE_REVIEW_COPY` ↔ Android `DuplicateReviewCopy`.
+enum DuplicateReviewCopy {
+    static func createTitle(_ what: String) -> String { "You already have \(what). Add another?" }
+    static let restartTitle = "Start taking again?"
+    static func person(_ name: String) -> String { "For \(name)" }
+    static let personUnavailable = "Person unavailable. Try again."
+    static let support = "Use another entry for a different strength or course."
+    static let view = "View existing"
+    static let add = "Add another"
+    static let restart = "Start taking again"
+    static let back = "Go back"
+}
+/// The server's 409 `regimen_intent_changed`: this attempt was already saved, with other details.
+let REGIMEN_INTENT_CHANGED = "This entry was already saved with different details."
+
+/// `detail` of DossierMD's own JSON 409; nil for anything else.
+private func conflictDetail(_ error: Error?) -> [String: Any]? {
+    guard OfflinePolicy.isApiRejection(error, statusCodes: [409]) else { return nil }
+    return (error as? ApiError)?.httpError.structuredDetail
+}
+private let duplicateChanged = "regimen_duplicate_review_changed"
+private let duplicateCodes: Set<String> = ["regimen_duplicate_review_required", duplicateChanged]
+
+/// The server compared the entry with the person's list before it stored anything: the write's key
+/// is not spent, and the same key sends the confirmation.
+func isDuplicateRefusal(_ error: Error?) -> Bool {
+    (conflictDetail(error)?["code"] as? String).map(duplicateCodes.contains) ?? false
+}
+
+/// The review a duplicate refusal asks for. Nil when it is something else, carries no version to
+/// confirm with (an automated caller), or answers for another person or kind than was sent.
+func duplicateReview(_ error: Error?, memberId: String, kind: String) -> RegimenDuplicateReviewDetail? {
+    guard let detail = conflictDetail(error), isDuplicateRefusal(error),
+          let data = try? JSONSerialization.data(withJSONObject: detail),
+          let review = try? JSONDecoder().decode(RegimenDuplicateReviewDetail.self, from: data),
+          review.member_id == memberId, review.kind == kind, review.review_version != nil else { return nil }
+    return review
+}
+
+/// The entry a 409 `regimen_intent_changed` names.
+func savedRegimenEntry(_ error: Error?) -> RegimenIntentChangedDetail? {
+    guard let detail = conflictDetail(error), detail["code"] as? String == "regimen_intent_changed",
+          let id = detail["resource_id"] as? String, let member = detail["member_id"] as? String else { return nil }
+    return RegimenIntentChangedDetail(code: "regimen_intent_changed", resource_id: id, member_id: member)
+}
+
+/// A body that can carry the person's confirmation of a review.
+protocol DuplicateConfirmable {
+    var confirm_duplicate: Bool? { get set }
+    var review_version: String? { get set }
+}
+extension SupplementCreate: DuplicateConfirmable {}
+extension SupplementUpdate: DuplicateConfirmable {}
+
+/// `body` with the person's confirmation of `review`, or without any.
+func confirmingDuplicate<B: DuplicateConfirmable>(_ body: B, _ review: RegimenDuplicateReviewDetail?) -> B {
+    var out = body
+    out.confirm_duplicate = review == nil ? nil : true
+    out.review_version = review?.review_version
+    return out
+}
+
+/// Sends a create or restart. When the entries it was confirmed against are gone there is nothing
+/// left to review, so it goes once more as an ordinary one (`unconfirmed`).
+func sendRegimen<B, R>(_ body: B, unconfirmed: () throws -> B, _ send: (B) async throws -> R) async throws -> R {
+    do { return try await send(body) } catch {
+        guard let detail = conflictDetail(error), detail["code"] as? String == duplicateChanged,
+              (detail["candidates"] as? [Any])?.isEmpty == true else { throw error }
+        return try await send(try unconfirmed())
+    }
+}
+
+/// `sendRegimen` for a frozen create.
+func sendRegimen<R>(_ snapshot: WriteSnapshot, _ send: (String) async throws -> R) async throws -> R {
+    try await sendRegimen(snapshot.bodyJson, unconfirmed: {
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = .sortedKeys
+        return String(decoding: try encoder.encode(confirmingDuplicate(snapshot.decoded(SupplementCreate.self), nil)), as: UTF8.self)
+    }, send)
+}
+
+/// "5 mg", or "Dose not known" for a missing or half-filled one.
+func candidateAmount(_ c: RegimenDuplicateCandidate) -> String {
+    guard let dose = c.dose, dose > 0, let unit = c.dose_unit, !unit.isEmpty else { return DOSE_NOT_KNOWN }
+    return "\(formatDecimalInput(dose)) \(unit)"
+}
+
+/// What the title says the person already has: the name, with the amount when it is known.
+func candidateTitle(_ c: RegimenDuplicateCandidate) -> String {
+    let amount = candidateAmount(c)
+    return amount == DOSE_NOT_KNOWN ? c.name : "\(c.name) \(amount)"
+}
+
+/// A course's dates in the account's format; nil for an ongoing entry.
+func candidateCourse(_ c: RegimenDuplicateCandidate, _ format: (String) -> String) -> String? {
+    guard c.is_course else { return nil }
+    guard let start = c.started_on, !start.isEmpty else { return "Course" }
+    guard let end = c.ended_on, !end.isEmpty else { return "Course from \(format(start))" }
+    return "Course, \(format(start)) to \(format(end))"
 }
 
 /// The dose as the form holds it.

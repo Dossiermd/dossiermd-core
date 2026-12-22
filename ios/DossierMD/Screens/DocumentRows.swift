@@ -789,7 +789,7 @@ struct ShareLinkDialog: View {
                                 RowItem(
                                     title: url,
                                     subtitle: "Tap to copy link",
-                                    onClick: { copy(url, "Link copied") }
+                                    onClick: { copyShareLink(url); toast = "Link copied" }
                                 )
                                 ShareLink(item: url) { Text("Share") }
                                     .font(.subheadline)

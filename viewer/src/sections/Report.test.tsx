@@ -50,7 +50,7 @@ function datasetsReadBy(sections: readonly string[]): DatasetKey[] {
       return target[prop as keyof typeof target];
     },
   }) as LoadedRows;
-  buildReport(spy, { sections: [...sections], memberIds: [] });
+  buildReport(spy, { sections: [...sections], memberId: MAYA });
   return [...touched];
 }
 
@@ -99,7 +99,7 @@ describe("printing the offline report", () => {
     show();
     expect((screen.getByRole("checkbox", { name: "Documents" }) as HTMLInputElement).checked).toBe(true);
     expect(screen.getByRole("heading", { name: "Documents" })).toBeTruthy();
-    const { documents } = buildReport(FIXTURES, { memberIds: [MAYA], sections: ["documents"] });
+    const { documents } = buildReport(FIXTURES, { memberId: MAYA, sections: ["documents"] });
     expect(documents).toHaveLength(3);
     for (const d of documents) expect(screen.getByText(d.display_name ?? d.filename)).toBeTruthy();
     // The ONE print action: ReportView's built-in button is suppressed.
@@ -200,7 +200,7 @@ describe("the offline report", () => {
   });
   it.each([undefined, null])("shows legacy report minutes without inferring pace (seconds %s)", (duration_seconds) => {
     const report = buildReport(Object.fromEntries(DATASET_KEYS.map((key) => [key, []])) as LoadedRows,
-      { sections: ["exercise"], memberIds: [] });
+      { sections: ["exercise"], memberId: MAYA });
     report.exercise = [{ performed_on: "2026-10-16", activity_type: "running", title: "Old run",
       duration_seconds, duration_minutes: 33, distance_km: 5.2, exercises: [] }];
     render(<ReportView report={report} showPrint={false} metaLine="" />);
@@ -250,7 +250,13 @@ describe("the offline report", () => {
     expect(theo.checked).toBe(false);
     fireEvent.click(theo);
     fireEvent.click(screen.getByRole("button", { name: "Build report" }));
-    expect(screen.getAllByText(/Maya Rivera, Theo Rivera/).length).toBeGreaterThan(0);
+    // Each person's report stands on its own: their name, then only their rows.
+    const [maya, his] = screen.getAllByRole("heading", { level: 1 }).slice(-2);
+    expect([maya.textContent, his.textContent]).toEqual(["Maya Rivera", "Theo Rivera"]);
+    const isAfter = (a: Element, b: Element) => !!(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING);
+    const asthma = screen.getByText("Asthma");
+    const eczema = screen.getByText("Eczema");
+    expect(isAfter(maya, asthma) && isAfter(asthma, his) && isAfter(his, eczema)).toBe(true);
   });
 
   it("opens with the safe sections ticked and every sensitive one unticked", () => {

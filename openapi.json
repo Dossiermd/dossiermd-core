@@ -3712,6 +3712,19 @@
         "additionalProperties": false,
         "description": "One persisted browser refresh flight; never carries a refresh credential.",
         "properties": {
+          "change_id": {
+            "anyOf": [
+              {
+                "pattern": "^[A-Za-z0-9_-]{43}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "ID of a password change whose answer this client never got, once the client has given that request up. Returns the session that change issued; if the change has not committed, it never will.",
+            "title": "Change Id"
+          },
           "request_id": {
             "description": "Persisted operation ID: canonical unpadded base64url of 32 random bytes.",
             "pattern": "^[A-Za-z0-9_-]{43}$",
@@ -5159,6 +5172,19 @@
               }
             ],
             "title": "Attempt Grant"
+          },
+          "change_id": {
+            "anyOf": [
+              {
+                "pattern": "^[A-Za-z0-9_-]{43}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Fresh random ID of this attempt, stored by the client before it sends the change. A refresh carrying it recovers the new session if this answer is lost.",
+            "title": "Change Id"
           },
           "current_password": {
             "title": "Current Password",
@@ -9071,6 +9097,7 @@
           "amount": {
             "anyOf": [
               {
+                "exclusiveMinimum": 0.0,
                 "type": "number"
               },
               {
@@ -27264,6 +27291,19 @@
       "NativeRefreshRequest": {
         "description": "One persisted native refresh flight.",
         "properties": {
+          "change_id": {
+            "anyOf": [
+              {
+                "pattern": "^[A-Za-z0-9_-]{43}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "ID of a password change whose answer this client never got, once the client has given that request up. Returns the session that change issued; if the change has not committed, it never will.",
+            "title": "Change Id"
+          },
           "refresh_token": {
             "description": "Opaque refresh credential presented by the native adapter.",
             "title": "Refresh Token",
@@ -28592,6 +28632,19 @@
             "minLength": 16,
             "title": "Ceremony Id",
             "type": "string"
+          },
+          "change_id": {
+            "anyOf": [
+              {
+                "pattern": "^[A-Za-z0-9_-]{43}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Fresh random ID of this attempt, stored by the client before it sends the change. A refresh carrying it recovers the new session if this answer is lost.",
+            "title": "Change Id"
           },
           "cred_version": {
             "minimum": 2.0,
@@ -34775,6 +34828,11 @@
       "ReportOut": {
         "description": "The decrypted, read-only report a physician sees via a share link.",
         "properties": {
+          "adult_bmi_bands": {
+            "default": true,
+            "title": "Adult Bmi Bands",
+            "type": "boolean"
+          },
           "assessments": {
             "items": {
               "$ref": "#/components/schemas/ReportAssessmentItem"
@@ -49831,6 +49889,7 @@
           "dose_amount": {
             "anyOf": [
               {
+                "exclusiveMinimum": 0.0,
                 "type": "number"
               },
               {
