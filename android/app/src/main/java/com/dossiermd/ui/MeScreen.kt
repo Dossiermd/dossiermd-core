@@ -18,6 +18,7 @@ import com.dossiermd.ui.design.ValueUnit
 import com.dossiermd.ui.design.map
 import com.dossiermd.ui.design.readFact
 import com.dossiermd.ui.design.zipKnown
+import com.dossiermd.ui.design.WriteError
 import com.dossiermd.ui.theme.CardShape
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -36,9 +37,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
-import kotlinx.coroutines.launch
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
@@ -189,7 +188,6 @@ private fun MeScreenContent(
     }
     val checkins by load(meId to today) { if(session.flag("assessments")) repo.api.assessments(fid, memberId = meId, questionnaireKey = "readiness_checkin", limit = 10) else emptyList() }
     var expanded by remember(meId) { mutableStateOf(false) }
-    val scope = rememberCoroutineScope()
     var favRefresh by remember { mutableStateOf(0) }
     val ranges by load(meId to favRefresh) { repo.api.metricRanges(fid, meId) }
     fun List<SupplementOut>.taking() = filter { it.active && !it.course_complete && aggregateRegimenVisible(it, session.selfMemberId, !vm.locked, false) }
@@ -248,14 +246,19 @@ private fun MeScreenContent(
         TextButton(onClick = { expanded = !expanded }, modifier = Modifier.fillMaxWidth()) { Text(if(expanded) "Less on Me" else "More about your health") }
         if(expanded) {
             val measurements by load(listOf(Triple(meId, "all-metrics", readRefresh), displayZone().id)) { repo.measurements(fid, meId) }
+            val favoriteWrite = rememberFormWrite(listOf(repo, fid, meId, "favorite"))
             SectionCard("Pinned & recent metrics") {
+                WriteError(favoriteWrite.error)
                 ListState(measurements, empty = "No readings yet.", onRetry = { readRefresh++ }) { readings -> MeasurementSparklines(readings,
                     me = session.me, repo = repo, familyId = fid,
                     // Read-safe: without ranges a tile shows its value and no verdict.
                     onPick = { onOpenMeasurements(meId) }, overrides = ranges?.getOrNull().orEmpty(),
-                    onToggleFavorite = if(canEdit(session)) { mt, cm, fav -> scope.launch {
-                        runCatching { repo.api.setMetricFavorite(fid, com.dossiermd.data.MetricRangeFavorite(meId, mt, cm, fav)) }; favRefresh++
-                    } } else null)
+                    onToggleFavorite = if(canEdit(session)) { mt, cm, fav ->
+                        favoriteWrite.run(FAVORITE_FAILED,
+                            write = { repo.api.setMetricFavorite(fid, com.dossiermd.data.MetricRangeFavorite(meId, mt, cm, fav)) },
+                            onSuccess = { favRefresh++ })
+                    } else null,
+                    favoriteBusy = favoriteWrite.busy)
                 }
             }
             if(medsEnabled) TakingCard("Medications", medsFact, "No active medications.", openMedications,
