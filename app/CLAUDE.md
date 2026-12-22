@@ -2798,8 +2798,10 @@ workout diary mirroring nutrition, unified across **strength and cardio** by a s
 `weighted_bodyweight` / `assisted_bodyweight` / `duration` / `distance_duration` /
 `reps_only`, stored `native_enum=False`) — it decides which set fields are meaningful and
 how volume/e1RM/pace compute. The **catalog** (seeded common exercises + a family's custom
-ones; `family_id IS NULL` = global) is Tier-0 reference data, searched server-side like the
-food catalog. The **diary** is a session hierarchy: `WorkoutSession` (Tier-0: member,
+ones; `family_id IS NULL` = global) is Tier-0 reference data, searched server-side with
+accents folded and the best name match first (whole name → whole words → start of a word →
+letters inside a word, then custom, verified, name). The **diary** is a session hierarchy:
+`WorkoutSession` (Tier-0: member,
 `performed_on`, `activity_type`, `status`, `source`, ordering) → `WorkoutExercise` (Tier-0:
 `catalog_item_id`, `measurement_type` snapshot, `position`, `superset_group`, `rest_seconds`)
 → `WorkoutSet` (Tier-0: `position`, `set_type` warmup/working/drop/failure/amrap,
