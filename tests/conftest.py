@@ -373,6 +373,19 @@ def _enforce_sqlite_fks(engine) -> None:
         cursor.close()
 
 
+def _add_sqlite_translate(engine) -> None:  # noqa: ANN001
+    """PostgreSQL's ``translate``, which SQLite lacks: map characters one to one and delete
+    those with no counterpart. The exercise search folds names with it."""
+
+    def translate(value: str | None, chars: str, replacements: str) -> str | None:
+        n = len(replacements)
+        return value and value.translate(str.maketrans(chars[:n], replacements, chars[n:]))
+
+    @event.listens_for(engine.sync_engine, "connect")
+    def _translate(dbapi_conn, _record):  # pragma: no cover - trivial
+        dbapi_conn.create_function("translate", 3, translate, deterministic=True)
+
+
 _INVITATION_PATHS = frozenset(
     {
         "/invitations/lookup",
@@ -444,6 +457,7 @@ async def _sqlite_engine(db_file=None):
         poolclass=StaticPool,
     )
     _enforce_sqlite_fks(engine)
+    _add_sqlite_translate(engine)
     if db_file is not None:
         # create_all runs each CREATE as its own autocommit, so a file database fsyncs ~530
         # times per test (1.4 s idle, 4 s on a busy disk; 0.2 s in memory). These files are
