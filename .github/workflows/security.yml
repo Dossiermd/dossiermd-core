@@ -195,13 +195,13 @@ jobs:
         with:
           persist-credentials: false
       # The image itself, by digest, not aquasecurity/trivy-action: the action installs Trivy by
-      # a tag. Same image as scripts/scan_images.py (a test keeps the two equal).
+      # a tag. scripts/trivy/Dockerfile holds the pin, for scripts/scan_images.py too.
       # No GHAS, so we can't upload SARIF to the Security tab — fail the job directly on a
       # HIGH/CRITICAL finding and print it in the run log instead.
       - name: Trivy filesystem scan
         run: |
-          docker run --rm -v "$PWD:/repo:ro" -w /repo \
-            aquasec/trivy:0.77.0@sha256:6c905f47039ccead7e05e9c452b9a880e02d5a410d7eb6b70fa71fd9f7f54a36 \
+          trivy="$(sed -n 's/^FROM //p' scripts/trivy/Dockerfile)"
+          docker run --rm -v "$PWD:/repo:ro" -w /repo "$trivy" \
             fs --scanners vuln,misconfig,secret --severity HIGH,CRITICAL --ignore-unfixed \
             --ignorefile .trivyignore.yaml --exit-code 1 .
 
