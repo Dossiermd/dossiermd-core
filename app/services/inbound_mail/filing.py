@@ -754,6 +754,7 @@ async def file_item(
                 event_type=EventType.appointment,
                 scheduled_for=appt.date,
                 scheduled_time=appt.time,
+                timezone=current.user.timezone if appt.time else None,
                 content=EventContent(
                     title=appt.title.strip() or "Appointment", notes=None, location=appt.location
                 ),

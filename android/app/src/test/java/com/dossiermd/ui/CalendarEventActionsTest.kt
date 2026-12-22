@@ -69,6 +69,35 @@ class CalendarEventActionsTest {
         }
     }
 
+    // Same vectors as web eventActions.test.ts ↔ iOS CalendarChronologyTests.
+    @Test fun aClockTimeNamesItsZoneOnlyWhenItIsNotTheAccounts() {
+        val previous = DateFormatPrefs.context
+        val account = DateFormatPrefs.timeZone
+        try {
+            DateFormatPrefs.apply(AccountFormatPreferences("GB", null, "h24", "Europe/London"), DisplayRuntime("en-GB", "UTC"))
+            fun label(time: String?, zone: String?) = eventTimeLabel(event.copy(scheduled_time = time, timezone = zone))
+            assertEquals("09:00 · Tokyo time", label("09:00", "Asia/Tokyo"))
+            assertEquals("09:00 · New York time", label("09:00", "America/New_York"))
+            assertEquals("09:00", label("09:00", "Europe/London"))
+            assertEquals("09:00", label("09:00", null))
+            assertNull(label(null, "Asia/Tokyo"))
+            assertNull(eventZoneNote(event.copy(scheduled_time = null, timezone = "Asia/Tokyo")))
+
+            assertEquals("Europe/London", eventTimezone("09:00"))
+            assertEquals("Asia/Tokyo", eventTimezone("09:00", "Asia/Tokyo"))
+            assertEquals("Asia/Tokyo", eventTimezone("", "Asia/Tokyo"))
+            assertNull(eventTimezone(""))
+            assertNull(eventTimezone(null))
+        } finally {
+            DateFormatPrefs.apply(AccountFormatPreferences(previous.country, previous.dateStyle, previous.timeStyle, account))
+        }
+    }
+
+    @Test fun rescheduleStaysInTheEventsOwnZone() {
+        val clone = rescheduledEventCreate(event.copy(timezone = "Asia/Tokyo"), "2026-12-01")
+        assertEquals("09:30" to "Asia/Tokyo", clone.scheduled_time to clone.timezone)
+    }
+
     @Test fun absentAndNullTreatmentLinksStillAllowReschedule() {
         for (link in listOf("", """, "treatment_cycle_id":null""")) {
             val decoded = Gson().fromJson("""{"id":"event-1","member_id":"person-1","event_type":"appointment","scheduled_for":"2026-10-12","status":"scheduled","title":"Visit"$link}""", EventOut::class.java)

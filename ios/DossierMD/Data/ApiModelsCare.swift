@@ -15,6 +15,8 @@ struct EventOut: Codable, Hashable, Identifiable {
     var event_type: String
     var scheduled_for: String // YYYY-MM-DD
     var scheduled_time: String?
+    // IANA zone scheduled_time is a wall time in; nil on a row that never named one.
+    var timezone: String?
     var status: String
     var completed_on: String?
     var recurrence_interval: Int?
@@ -81,6 +83,7 @@ struct EventCreate: Codable, Hashable {
     @DefaultEmptyString var event_type: String = "appointment"
     var scheduled_for: String // YYYY-MM-DD
     var scheduled_time: String? // HH:MM
+    var timezone: String? // IANA zone of scheduled_time
     var title: String
     var notes: String?
     var location: String?

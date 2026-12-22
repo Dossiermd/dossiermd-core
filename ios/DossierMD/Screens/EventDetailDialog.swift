@@ -106,7 +106,7 @@ struct EventDetailDialog: View {
                             [eventStatusLabel(e.status), e.event_type.replaceFirstCharUppercase()]
                                 .joined(separator: " · ")
                         )
-                        MutedText("When: \(fmtDate(e.scheduled_for))\(e.scheduled_time.flatMap { $0.isEmpty ? nil : " \(fmtTime($0))" } ?? "")")
+                        MutedText("When: \(fmtDate(e.scheduled_for))\(eventTimeLabel(e).map { " \($0)" } ?? "")")
                         if let location = e.location, !location.isEmpty {
                             MutedText("Where: \(location)")
                         }

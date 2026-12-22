@@ -24,7 +24,7 @@ from dataclasses import dataclass, replace
 from typing import Any, Literal, cast
 
 from cryptography.exceptions import InvalidTag
-from sqlalchemy import Select, and_, delete, func, or_, select, text, tuple_
+from sqlalchemy import Select, and_, case, delete, func, literal, or_, select, text, tuple_
 from sqlalchemy import inspect as sa_inspect
 from sqlalchemy.exc import DBAPIError, SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -53,6 +53,7 @@ from app.security.locks import acquire_family_crypto_lock, acquire_family_crypto
 from app.security.principal import Principal
 from app.services import measurement_units
 from app.services.cost_admission import thread_work_to_completion
+from app.services.dose_schedule import due_at
 from app.services.measurement_codec import (
     ChunkCodecError,
     ChunkSample,
@@ -3987,6 +3988,8 @@ async def satisfied_measurement_days(
     session: AsyncSession,
     quads: set[tuple[uuid.UUID, MetricType, str | None, datetime.date]],
     family_id: uuid.UUID | None = None,
+    *,
+    tz: str | None = None,
 ) -> set[tuple[uuid.UUID, MetricType, str | None, datetime.date]]:
     """Of the given ``(member_id, metric_type, custom_metric, date)`` quads, the subset
     where a matching reading already exists on that date — i.e. the measurement reminder
@@ -3994,32 +3997,34 @@ async def satisfied_measurement_days(
     custom_metric) is satisfied ONLY by readings of that exact series — logging water
     never clears an INR reminder; a NULL custom_metric keeps the legacy any-custom
     behaviour. Decoupled model: doneness comes from the logged readings, never from
-    completing the reminder event (mirrors ``satisfied_supplement_days``)."""
+    completing the reminder event (mirrors ``satisfied_supplement_days``). A day runs from
+    midnight to midnight in ``tz``, the reminder's zone (UTC when it has none)."""
     if not quads:
         return set()
     members = {m for m, _, _, _ in quads}
     metrics = {mt for _, mt, _, _ in quads}
     days = {d for _, _, _, d in quads}
-    # Sargable range bound first (func.date(...) alone can't use the measured_at
-    # index, so a dense series would be scanned on every notifications poll); the
-    # func.date() check then does the exact per-day match within the bounded slice.
-    range_lo = datetime.datetime.combine(min(days), datetime.time.min, tzinfo=datetime.UTC)
-    range_hi = datetime.datetime.combine(
-        max(days) + datetime.timedelta(days=1), datetime.time.min, tzinfo=datetime.UTC
-    )
+    # One index-friendly range per day, so a dense series is never scanned on a poll. The
+    # matched day comes back as its position in ``ordered``: SQL needs no timezone support.
+    ordered = sorted(days)
+    in_day = [
+        and_(
+            Measurement.measured_at >= due_at(day, "00:00", tz),
+            Measurement.measured_at < due_at(day + datetime.timedelta(days=1), "00:00", tz),
+        )
+        for day in ordered
+    ]
     stmt = (
         select(
             Measurement.member_id,
             Measurement.metric_type,
             Measurement.custom_metric,
-            func.date(Measurement.measured_at),
+            case(*((cond, literal(i)) for i, cond in enumerate(in_day))).label("day"),
         )
         .where(
             Measurement.member_id.in_(members),
             Measurement.metric_type.in_(metrics),
-            Measurement.measured_at >= range_lo,
-            Measurement.measured_at < range_hi,
-            func.date(Measurement.measured_at).in_(days),
+            or_(*in_day),
         )
         .distinct()
     )
@@ -4027,16 +4032,11 @@ async def satisfied_measurement_days(
         stmt = stmt.where(Measurement.family_id == family_id)
     rows = (await session.execute(stmt)).all()
 
-    # ``func.date(...)`` returns a Python date on Postgres but a 'YYYY-MM-DD' string on
-    # SQLite; normalise so the membership test works on either dialect.
-    def _as_date(v: object) -> datetime.date:
-        return v if isinstance(v, datetime.date) else datetime.date.fromisoformat(str(v))
-
     def _norm(c: str | None) -> str | None:
         return c.strip().lower() if c else None
 
-    have = {(mid, mt, _norm(cm), _as_date(day)) for mid, mt, cm, day in rows}
-    have_any = {(mid, mt, _as_date(day)) for mid, mt, _cm, day in rows}
+    have = {(mid, mt, _norm(cm), ordered[day]) for mid, mt, cm, day in rows}
+    have_any = {(mid, mt, ordered[day]) for mid, mt, _cm, day in rows}
     out: set[tuple[uuid.UUID, MetricType, str | None, datetime.date]] = set()
     for q in quads:
         mid, mt, cm, day = q

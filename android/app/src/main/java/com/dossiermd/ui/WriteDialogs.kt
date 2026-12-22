@@ -407,8 +407,8 @@ internal fun AddEventDialog(
                             member_id = if (multiMember) selectedMembers.firstOrNull().orEmpty() else memberId,
                             event_type = type,
                             scheduled_for = date.trim(),
-                            // Reminders are day-granular: no time, fire on the day (0 days before).
-                            scheduled_time = if (isMeasurement) null else time.trim().ifBlank { null },
+                            scheduled_time = time.trim().ifBlank { null },
+                            timezone = eventTimezone(time, existing?.timezone),
                             title = finalTitle,
                             notes = notes.trim().ifBlank { null },
                             location = location.trim().ifBlank { null },
@@ -425,6 +425,7 @@ internal fun AddEventDialog(
                                 if (repeats && endMode == "on") endDate.trim().ifBlank { null } else null,
                             recurrence_count =
                                 if (repeats && endMode == "after") endCount.trim().toIntOrNull() else null,
+                            // A measurement reminder fires on the day itself, so no days before.
                             reminder_days_before = if (isMeasurement) 0 else (reminder.trim().toIntOrNull() ?: 7),
                             metric_type = if (isMeasurement) metric else null,
                             custom_metric =
@@ -501,9 +502,10 @@ internal fun AddEventDialog(
                 field(title, if (isMeasurement) "Title (optional)" else "Title", enabled = !locked) { if (!locked) title = it }
                 ClinicalTextError(title)
                 DateField(if (isMeasurement) "Start date" else "Date", date, enabled = !locked) { if (!locked) date = it }
-                // Reminders are day-granular and fire on the day — no time, no "days before".
-                if (!isMeasurement) TimeField("Time (optional)", time, enabled = !locked) { if (!locked) time = it }
-                if (draftMode) draftTimeZoneNote?.let { MutedText(it) }
+                TimeField("Time (optional)", time, enabled = !locked) { if (!locked) time = it }
+                if (isMeasurement) MutedText("Without a time, it shows all day.")
+                (if (existing != null) proposalZoneNote(existing.timezone, displayZone().id) else draftTimeZoneNote)
+                    ?.let { MutedText(it) }
                 field(location, "Location (optional)", enabled = !locked) { if (!locked) location = it }
                 ClinicalTextError(location)
                 if (!draftMode) field(notes, "Notes (optional)", enabled = !locked) { if (!locked) notes = it }

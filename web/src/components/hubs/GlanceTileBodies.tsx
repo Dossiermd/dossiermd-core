@@ -12,7 +12,8 @@ import { REMINDER_EVENT_TYPES } from "@/lib/schedule";
 import { fmtDuration, normalizeSleepEntry, sleepDurationMetric, sleepChartData, summarise } from "@/lib/sleep";
 import { adherenceOver, rowSchedule } from "@/lib/supplements";
 import type { EventType, Measurement, SleepEntry } from "@/lib/types";
-import { civilNoonIso, formatClock, formatDate } from "@/lib/utils";
+import { eventTimeLabel } from "@/lib/eventActions";
+import { civilNoonIso, formatDate } from "@/lib/utils";
 
 /**
  * Bodies for the glance kinds that reuse the app's existing client twins (sleep,
@@ -243,7 +244,7 @@ export function AppointmentsTileBody({ events }: { events: EventRow[] }) {
         <ListRow
           key={e.id}
           title={e.title}
-          subtitle={[formatDate(e.scheduled_for), e.scheduled_time ? formatClock(e.scheduled_time) : null].filter(Boolean).join(" · ")}
+          subtitle={[formatDate(e.scheduled_for), eventTimeLabel(e)].filter(Boolean).join(" · ")}
         />
       ))}
     </DividedList>

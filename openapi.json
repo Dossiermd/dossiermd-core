@@ -10220,6 +10220,19 @@
             ],
             "title": "Scheduled Time"
           },
+          "timezone": {
+            "anyOf": [
+              {
+                "maxLength": 64,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "IANA timezone `scheduled_time` is in, e.g. 'Europe/London'. Null: no stored zone, so a reminder is delivered by day, not at its time.",
+            "title": "Timezone"
+          },
           "title": {
             "title": "Title",
             "type": "string",
@@ -10457,6 +10470,18 @@
             ],
             "readOnly": true,
             "title": "Supplement Id"
+          },
+          "timezone": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "IANA timezone `scheduled_time` is in, e.g. 'Europe/London'. Null: no stored zone, so a reminder is delivered by day, not at its time.",
+            "title": "Timezone"
           },
           "title": {
             "title": "Title",
@@ -10724,6 +10749,19 @@
                 "type": "null"
               }
             ]
+          },
+          "timezone": {
+            "anyOf": [
+              {
+                "maxLength": 64,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "IANA timezone `scheduled_time` is in, e.g. 'Europe/London'. Null: no stored zone, so a reminder is delivered by day, not at its time.",
+            "title": "Timezone"
           },
           "title": {
             "anyOf": [
@@ -100828,6 +100866,19 @@
                 ],
                 "title": "Scheduled Time"
               },
+              "timezone": {
+                "anyOf": [
+                  {
+                    "maxLength": 64,
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "description": "IANA timezone `scheduled_time` is in, e.g. 'Europe/London'. Null: no stored zone, so a reminder is delivered by day, not at its time.",
+                "title": "Timezone"
+              },
               "title": {
                 "title": "Title",
                 "type": "string",
@@ -101065,6 +101116,18 @@
                 ],
                 "readOnly": true,
                 "title": "Supplement Id"
+              },
+              "timezone": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "description": "IANA timezone `scheduled_time` is in, e.g. 'Europe/London'. Null: no stored zone, so a reminder is delivered by day, not at its time.",
+                "title": "Timezone"
               },
               "title": {
                 "title": "Title",

@@ -450,7 +450,7 @@ struct MonthGrid: View {
                                             [
                                                 nameOf(e.member_id),
                                                 e.event_type.replaceFirstCharUppercase(),
-                                                e.scheduled_time.flatMap { $0.isEmpty ? nil : fmtTime($0) },
+                                                eventTimeLabel(e),
                                             ]
                                             .compactMap { $0 }
                                             .joined(separator: " · ")

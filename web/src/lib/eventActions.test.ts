@@ -1,6 +1,9 @@
-import { describe, expect, it } from "vitest";
-import { canRescheduleEvent, rescheduledEventCreate } from "./eventActions";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import {
+  canRescheduleEvent, eventTimeLabel, eventTimezone, eventZoneNote, rescheduledEventCreate,
+} from "./eventActions";
 import type { CalendarEvent } from "./types";
+import { clearUserFormatPreferences, setUserFormatPreferences } from "./utils";
 
 const event: CalendarEvent = {
   id: "event-1", member_id: "person-1", event_type: "assessment",
@@ -57,5 +60,35 @@ describe("rescheduledEventCreate", () => {
       member_id: "person-1", event_type: "appointment", scheduled_for: "2026-12-01",
       title: "Retake assessment", reminder_days_before: 0,
     });
+  });
+});
+
+// Same vectors as Android CalendarEventActionsTest ↔ iOS CalendarChronologyTests.
+describe("an event's clock time and its zone", () => {
+  beforeEach(() => setUserFormatPreferences({
+    country: "GB", date_style: null, time_style: "h24", timezone: "Europe/London",
+  }));
+  afterEach(() => clearUserFormatPreferences());
+
+  it("names the zone only when it is not the account's, and never converts the time", () => {
+    expect(eventTimeLabel({ scheduled_time: "09:00", timezone: "Asia/Tokyo" })).toBe("09:00 · Tokyo time");
+    expect(eventTimeLabel({ scheduled_time: "09:00", timezone: "America/New_York" })).toBe("09:00 · New York time");
+    expect(eventTimeLabel({ scheduled_time: "09:00", timezone: "Europe/London" })).toBe("09:00");
+    expect(eventTimeLabel({ scheduled_time: "09:00", timezone: null })).toBe("09:00");
+    expect(eventTimeLabel({ scheduled_time: null, timezone: "Asia/Tokyo" })).toBeNull();
+    expect(eventZoneNote({ scheduled_time: null, timezone: "Asia/Tokyo" })).toBeNull();
+  });
+
+  it("sends the zone an event has, else the account's once it has a time", () => {
+    expect(eventTimezone("09:00")).toBe("Europe/London");
+    expect(eventTimezone("09:00", "Asia/Tokyo")).toBe("Asia/Tokyo");
+    expect(eventTimezone("", "Asia/Tokyo")).toBe("Asia/Tokyo");
+    expect(eventTimezone("")).toBeNull();
+    expect(eventTimezone(null)).toBeNull();
+  });
+
+  it("reschedules in the event's own zone", () => {
+    expect(rescheduledEventCreate({ ...event, timezone: "Asia/Tokyo" }, "2026-12-01"))
+      .toMatchObject({ scheduled_time: "09:30", timezone: "Asia/Tokyo" });
   });
 });

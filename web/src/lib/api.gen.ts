@@ -13862,6 +13862,11 @@ export interface components {
             scheduled_for: string;
             /** Scheduled Time */
             scheduled_time?: string | null;
+            /**
+             * Timezone
+             * @description IANA timezone `scheduled_time` is in, e.g. 'Europe/London'. Null: no stored zone, so a reminder is delivered by day, not at its time.
+             */
+            timezone?: string | null;
             /** Title */
             title: string;
         };
@@ -13931,6 +13936,11 @@ export interface components {
             status: components["schemas"]["EventStatus"];
             /** Supplement Id */
             readonly supplement_id?: string | null;
+            /**
+             * Timezone
+             * @description IANA timezone `scheduled_time` is in, e.g. 'Europe/London'. Null: no stored zone, so a reminder is delivered by day, not at its time.
+             */
+            timezone?: string | null;
             /** Title */
             title: string;
             /** Treatment Cycle Id */
@@ -13986,6 +13996,11 @@ export interface components {
             /** Scheduled Time */
             scheduled_time?: string | null;
             status?: components["schemas"]["EventStatus"] | null;
+            /**
+             * Timezone
+             * @description IANA timezone `scheduled_time` is in, e.g. 'Europe/London'. Null: no stored zone, so a reminder is delivered by day, not at its time.
+             */
+            timezone?: string | null;
             /** Title */
             title?: string | null;
         };

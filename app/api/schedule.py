@@ -48,7 +48,6 @@ from app.services import questionnaire_catalog as qcatalog
 from app.services.assessment import satisfied_assessment_days
 from app.services.checkin import satisfied_checkin_days
 from app.services.cycle import satisfied_cycle_days
-from app.services.dose_schedule import local_today
 from app.services.idempotency import Replayed, form_endpoint, reserve
 from app.services.journal import satisfied_journal_days
 from app.services.measurement import require_keys_to_replace, satisfied_measurement_days
@@ -61,6 +60,7 @@ from app.services.schedule import (
     canonical_event_content,
     create_event,
     decrypt_event,
+    event_local_day,
     has_reminder_notifications,
     is_stale_handover_nudge,
     lock_event,
@@ -129,6 +129,7 @@ def _out(event: CalendarEvent, content: EventContent, effective_private: bool = 
         event_type=event.event_type,
         scheduled_for=event.scheduled_for,
         scheduled_time=event.scheduled_time,
+        timezone=event.timezone,
         status=event.status,
         completed_on=event.completed_on,
         recurrence_interval=event.recurrence_interval,
@@ -287,6 +288,7 @@ async def _create_calendar_event(
         event_type=req.event_type,
         scheduled_for=req.scheduled_for,
         scheduled_time=req.scheduled_time,
+        timezone=req.timezone,
         content=content,
         recurrence_interval=req.recurrence_interval,
         recurrence_unit=req.recurrence_unit,
@@ -558,7 +560,7 @@ async def update_calendar_event(
         event,
         scheduled_for=data.get("scheduled_for", event.scheduled_for),
         scheduled_time=data.get("scheduled_time", event.scheduled_time),
-        timezone=event.timezone,
+        timezone=data.get("timezone", event.timezone),
         reminder_days_before=data.get("reminder_days_before", event.reminder_days_before),
         status=data.get("status", event.status),
     )
@@ -729,6 +731,8 @@ async def _resolve(
             status.HTTP_409_CONFLICT,
             "This event has moved to another date. Refresh and check it before trying again.",
         )
+    # The day it is where the event happens; the UTC day for one without a zone.
+    event_day = event_local_day(event.timezone, _today(), _now())
     notifications_changed = is_open and await has_reminder_notifications(session, event)
     is_supplement = event.event_type == EventType.supplement and event.supplement_id is not None
     if is_living:
@@ -782,14 +786,14 @@ async def _resolve(
             ):
                 # The last occurrence was recorded as missed or cancelled, then taken.
                 event.status = EventStatus.completed
-                event.completed_on = _today()
+                event.completed_on = event_day
         # An occurrence the row has already left, or whose outcome is recorded, rolls nothing.
         if is_open:
             if not roll_reminder_forward(
-                event, max(occurrence_day + datetime.timedelta(days=1), _today())
+                event, max(occurrence_day + datetime.timedelta(days=1), event_day)
             ):
                 event.status = new_status
-                event.completed_on = _today() if new_status == EventStatus.completed else None
+                event.completed_on = event_day if new_status == EventStatus.completed else None
             await record_audit(
                 session,
                 actor_type=current.principal.actor_type,
@@ -803,7 +807,7 @@ async def _resolve(
     else:
         result = (
             await resolve_event(
-                session, event, current.principal, status=new_status, today=_today()
+                session, event, current.principal, status=new_status, today=event_day
             )
             or event
         )
@@ -1348,7 +1352,7 @@ async def _surfacing_reminders(
     day is past or already covered by the logged data, and any resolved event's reminder.
     Assessment reminders with non-null unknown/unavailable questionnaire keys
     stay dormant; key-less reminders keep their
-    legacy behaviour. A timed row (``due_at`` set) judges "past" by its event's local date,
+    legacy behaviour. An event with a timezone judges "past" by its local date,
     so a 21:00 Los Angeles dose survives UTC midnight.
     Plain Tier-0 reads: no decryption, no cipher."""
     reminders = [n for n in reminders if n.member_id not in deceased]
@@ -1376,13 +1380,16 @@ async def _surfacing_reminders(
         and ev.event_type == EventType.supplement
         and ev.supplement_id is not None
     }
-    meas_triples = {
-        (ev.member_id, ev.metric_type, ev.custom_metric, n.due_on)
-        for n in reminders
-        if (ev := events.get(n.event_id)) is not None
-        and ev.event_type == EventType.measurement
-        and ev.metric_type is not None
-    }
+    # A reading's day is judged in the reminder's own zone, so keep the zones apart.
+    meas_by_zone: dict[
+        str | None, set[tuple[uuid.UUID, MetricType, str | None, datetime.date]]
+    ] = {}
+    for n in reminders:
+        ev = events.get(n.event_id)
+        if ev is not None and ev.event_type == EventType.measurement and ev.metric_type is not None:
+            meas_by_zone.setdefault(ev.timezone, set()).add(
+                (ev.member_id, ev.metric_type, ev.custom_metric, n.due_on)
+            )
     sleep_pairs = {
         (ev.member_id, n.due_on)
         for n in reminders
@@ -1411,7 +1418,10 @@ async def _surfacing_reminders(
         and ev.questionnaire_key is not None
     }
     satisfied_supp = await satisfied_supplement_days(session, supp_pairs)
-    satisfied_meas = await satisfied_measurement_days(session, meas_triples, family_id=family_id)
+    satisfied_meas = {
+        zone: await satisfied_measurement_days(session, quads, family_id=family_id, tz=zone)
+        for zone, quads in meas_by_zone.items()
+    }
     satisfied_sleep = await satisfied_sleep_days(session, sleep_pairs)
     satisfied_journal = await satisfied_journal_days(session, journal_pairs)
     satisfied_cycle = await satisfied_cycle_days(session, cycle_pairs)
@@ -1436,7 +1446,7 @@ async def _surfacing_reminders(
         event = events.get(n.event_id)
         if event is None:
             continue
-        past = n.due_on < (local_today(event.timezone, now) if n.due_at is not None else today)
+        past = n.due_on < event_local_day(event.timezone, today, now)
         if event.event_type == EventType.supplement and event.supplement_id is not None:
             if event.supplement_id not in active_supp_ids:
                 continue  # deactivated/deleted supplement — no reminder
@@ -1444,7 +1454,7 @@ async def _surfacing_reminders(
                 continue
         if event.event_type == EventType.measurement and event.metric_type is not None:
             meas_key = (event.member_id, event.metric_type, event.custom_metric, n.due_on)
-            if past or meas_key in satisfied_meas:
+            if past or meas_key in satisfied_meas[event.timezone]:
                 continue
         if event.event_type == EventType.sleep:
             if past or (event.member_id, n.due_on) in satisfied_sleep:

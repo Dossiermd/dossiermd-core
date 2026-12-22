@@ -87,9 +87,7 @@ internal fun ReminderSchedules(repo: DossierMDRepository, session: Session, even
     fun eventRows(types: Set<String>) = events.filter {
         it.event_type in types && isReminderScheduleSourceEvent(it)
     }.map { event ->
-        val time = event.scheduled_time?.let { raw ->
-            fmtTime(raw)
-        }
+        val time = eventTimeLabel(event)
         val subtitle = listOfNotNull(
             listOfNotNull(names[event.member_id], recurrenceSummary(event), time, fmtDate(event.scheduled_for))
                 .joinToString(" · ").takeIf { it.isNotBlank() },

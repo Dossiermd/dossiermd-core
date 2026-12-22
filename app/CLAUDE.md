@@ -1381,9 +1381,12 @@ manual dismissal. **Snooze:**
 `POST /notifications/{id}/snooze?minutes=` sets `Notification.snoozed_until`; the list
 hides a notification until that time, then it re-surfaces (snooze action in the web bell +
 Android notifications). **Timed delivery:**
-`CalendarEvent.timezone` (Tier-0 IANA zone, copied from a supplement schedule's `tz`) makes the
-event's `scheduled_time` a wall-clock time in that zone; an event without one keeps the old
-day-granular path exactly (the UTC day). For a timezone event "today" is its zone's date
+`CalendarEvent.timezone` (Tier-0 IANA zone) makes the event's `scheduled_time` a wall-clock time in
+that zone. It is a supplement schedule's `tz`, a forwarded invitation's zone, or what the client
+sent with the time: every form sends the account zone for a new time and an existing event's own
+zone on edit and reschedule (`eventTimezone`), `EventOut` returns it, and an unknown zone is a 422.
+Clients never convert the time; `eventTimeLabel` adds "Tokyo time" when the zone is not the
+account's. An event without a zone keeps the day-granular path exactly (the UTC day). For a timezone event "today" is its zone's date
 (`dose_schedule.local_today`): it rolls forward when `scheduled_for` is before that LOCAL today,
 it is generated when `scheduled_for − reminder_days_before` ≤ local today, and a same-day timed
 reminder gets **`Notification.due_at`** (Tier-0, `ix_notifications_due_at`) = the slot's instant in
@@ -1406,8 +1409,7 @@ reminder poll finishes
 (`notify/ReminderWake.kt` `nextWakeDelayMs`: at most 24 h ahead, +30 s slack; `Reminders.pollAfter`,
 unique work `reminder-next-due`) with the periodic poll's CONNECTED constraint — deliberately not
 Wi-Fi-gated, the reminder poll's medical-safety exemption. iOS has no background poll (so no
-wake), and measurement reminders carry no timezone (still day-granular) — both
-tracked as issues. For a **supplement**
+wake; tracked as an issue). For a **supplement**
 reminder, `NotificationOut` carries `supplement_id` so the client shows the exact
 regimen/dose and offers "taken as prescribed" or "taken (adjust)" — the latter logs
 an intake with an overridden `dose` (Tier-1 `SupplementIntake.dose_ciphertext`) and/or `taken_at`. A **`sleep`** event type
@@ -1463,7 +1465,7 @@ with `event_type=measurement` + a `metric_type` (and the `day` recurrence unit f
 daily). Logging a reading **never** completes/advances the reminder; instead a
 measurement reminder's per-day doneness is computed from the readings
 (`satisfied_measurement_days` — any reading of that metric for that member on the
-day), `list_notifications` suppresses it once satisfied (or past), and the recurring
+day, cut in the reminder's own `timezone`, else the UTC day), `list_notifications` suppresses it once satisfied (or past), and the recurring
 row rolls itself forward via `app.services.schedule.advance_due_reminders`
 (`SELF_LOG_REMINDER_TYPES` = measurement + supplement + sleep + cycle + assessment +
 checkin) from the cron + lazy gen. The "log your sleep" reminder (`event_type=sleep`)

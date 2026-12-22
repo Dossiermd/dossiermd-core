@@ -1505,7 +1505,7 @@ private func nextMatchingDate(_ weekdays: Set<Int>) -> String {
 
 /// Human-readable schedule line for an existing sleep reminder.
 private func sleepReminderLine(_ e: EventOut) -> String {
-    let time = e.scheduled_time.flatMap { $0.isEmpty ? nil : fmtTime($0) }
+    let time = eventTimeLabel(e)
     let days = (e.recurrence_weekdays ?? "")
         .split(separator: ",")
         .compactMap { Int($0.trimmingCharacters(in: .whitespaces)) }
@@ -1590,6 +1590,7 @@ struct SleepReminderCard: View {
                     event_type: "sleep",
                     scheduled_for: nextMatchingDate(days),
                     scheduled_time: time.trimmingCharacters(in: .whitespaces),
+                    timezone: eventTimezone(time),
                     title: "Log your sleep",
                     recurrence_interval: 1,
                     // Every day → daily recurrence; specific days → weekly + CSV weekdays.

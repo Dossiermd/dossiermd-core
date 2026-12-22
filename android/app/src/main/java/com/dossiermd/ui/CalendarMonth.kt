@@ -347,7 +347,7 @@ fun MonthGrid(
                                 if (LocalRegimenEventDisplay.current(e).keptPrivate) "Kept private" else null,
                                 nameOf(e.member_id),
                                 e.event_type.replaceFirstChar { it.uppercase() },
-                                e.scheduled_time?.takeIf { it.isNotEmpty() }?.let { fmtTime(it) },
+                                eventTimeLabel(e),
                             ).joinToString(" · "),
                             onClick = { dayList = null; onEventClick(e) },
                             leading = { Dot(memberAccentColor(nameOf(e.member_id))) },

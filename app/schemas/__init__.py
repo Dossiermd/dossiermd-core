@@ -3791,6 +3791,20 @@ _MAX_RECURRENCE_INTERVAL_DAYS = 366
 _MAX_RECURRENCE_INTERVAL_OTHER = 120
 
 
+def _event_timezone(value: str | None) -> str | None:
+    if value is not None and not is_valid_timezone(value):
+        raise ValueError("unknown timezone")
+    return value
+
+
+# The zone an event's ``scheduled_time`` is a wall clock in.
+EventTimezone = Annotated[str | None, AfterValidator(_event_timezone)]
+_EVENT_TIMEZONE_NOTE = (
+    "IANA timezone `scheduled_time` is in, e.g. 'Europe/London'. Null: no stored zone, so a "
+    "reminder is delivered by day, not at its time."
+)
+
+
 def _check_recurrence_interval(interval: int | None, unit: RecurrenceUnit | None) -> None:
     if interval is None:
         return
@@ -3810,6 +3824,7 @@ class EventCreate(BaseModel):
     event_type: EventType = EventType.appointment
     scheduled_for: datetime.date
     scheduled_time: str | None = Field(default=None, pattern=r"^\d{2}:\d{2}$")
+    timezone: EventTimezone = Field(default=None, max_length=64, description=_EVENT_TIMEZONE_NOTE)
     title: ClinicalText
     notes: ClinicalText | None = None
     location: ClinicalText | None = None
@@ -3835,6 +3850,7 @@ class EventUpdate(BaseModel):
     event_type: EventType | None = None
     scheduled_for: datetime.date | None = None
     scheduled_time: str | None = Field(default=None, pattern=r"^\d{2}:\d{2}$")
+    timezone: EventTimezone = Field(default=None, max_length=64, description=_EVENT_TIMEZONE_NOTE)
     title: ClinicalText | None = None
     notes: ClinicalText | None = None
     location: ClinicalText | None = None
@@ -3883,6 +3899,7 @@ class EventOut(BaseModel):
     event_type: EventType
     scheduled_for: datetime.date
     scheduled_time: str | None
+    timezone: str | None = Field(default=None, description=_EVENT_TIMEZONE_NOTE)
     status: EventStatus
     completed_on: datetime.date | None
     recurrence_interval: int | None

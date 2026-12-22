@@ -15,9 +15,10 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { api } from "@/lib/api";
+import { eventTimeLabel } from "@/lib/eventActions";
 import { eventTypeLabel, isReminderEvent, occurrencesInRange } from "@/lib/schedule";
 import type { CalendarEvent } from "@/lib/types";
-import { addDaysIso, cn, formatClock, formatDate } from "@/lib/utils";
+import { addDaysIso, cn, formatDate } from "@/lib/utils";
 
 // Per-member accent dots so you can tell whose event is whose at a glance.
 const MEMBER_DOTS = [
@@ -268,7 +269,7 @@ function CalendarWidgetContent({
                       {display(e).keptPrivate && <Badge variant="outline">Kept private</Badge>}
                       <span className="block text-xs text-muted-foreground">
                         {nameOf(e.member_id)} · {eventTypeLabel(e.event_type)}
-                        {e.scheduled_time ? ` · ${formatClock(e.scheduled_time)}` : ""}
+                        {e.scheduled_time ? ` · ${eventTimeLabel(e)}` : ""}
                       </span>
                     </span>
                   </button>

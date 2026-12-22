@@ -534,9 +534,7 @@ internal fun EventDetailBody(
         )
         MutedText(
             "When: ${fmtDate(e.scheduled_for)}" +
-                (e.scheduled_time?.takeIf { it.isNotEmpty() }?.let { raw ->
-                    " " + fmtTime(raw)
-                } ?: ""),
+                (eventTimeLabel(e)?.let { " $it" } ?: ""),
         )
         e.location?.takeIf { it.isNotBlank() }?.let { MutedText("Where: $it") }
         e.notes?.takeIf { it.isNotBlank() }?.let { MutedText(it) }

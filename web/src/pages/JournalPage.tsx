@@ -43,6 +43,7 @@ import { Field } from "@/components/ui/label";
 import { DividedList, ListRow, SectionCard, Segmented } from "@/components/ui/section";
 import { deleteFailure, deleteLanded } from "@/lib/deleteFailure";
 import { api, sessionEpoch, LOCAL_PHI_CLEARED_EVENT } from "@/lib/api";
+import { eventTimeLabel, eventTimezone } from "@/lib/eventActions";
 import { clinicalTextError } from "@/lib/clinicalText";
 import { currentRead } from "@/lib/readState";
 import {
@@ -67,7 +68,7 @@ import { useUnitRole } from "@/lib/roles";
 import { useMemberRoute } from "@/lib/memberRoute";
 import { eligibleAsleepMinutes, shortNightThreshold } from "@/lib/sleep";
 import type { CalendarEvent, JournalEntry, MedicalRecord, SleepEntry } from "@/lib/types";
-import { cn, formatClock, formatDate, localDaysAgo, today } from "@/lib/utils";
+import { cn, formatDate, localDaysAgo, today } from "@/lib/utils";
 import { useUnit } from "@/providers/UnitProvider";
 
 /**
@@ -1462,7 +1463,7 @@ function MoodCalendar({
  *  the day (decoupled self-log model), so the nudge never double-fires. */
 function JournalReminderCard({ familyId, memberId }: { familyId: string; memberId: string }) {
   const errorId = `event-create-error-${useId()}`;
-  const formatContext = useFormatPreferences();
+  useFormatPreferences();
   const qc = useQueryClient();
   const [time, setTime] = useState("21:00");
 
@@ -1483,6 +1484,7 @@ function JournalReminderCard({ familyId, memberId }: { familyId: string; memberI
           title: "Write your journal",
           scheduled_for: today(),
           scheduled_time: time,
+          timezone: eventTimezone(time),
           reminder_days_before: 0,
           recurrence_interval: 1,
           recurrence_unit: "day",
@@ -1524,7 +1526,7 @@ function JournalReminderCard({ familyId, memberId }: { familyId: string; memberI
                 <div key={r.id} className="flex items-center justify-between gap-2 text-sm">
                   <span className="flex items-center gap-2">
                     <AlarmClock className="size-4 text-muted-foreground" aria-hidden />
-                    Every day{r.scheduled_time ? ` at ${formatClock(r.scheduled_time, formatContext)}` : ""}
+                    Every day{r.scheduled_time ? ` at ${eventTimeLabel(r)}` : ""}
                   </span>
                   <Button variant="ghost" size="sm" onClick={() => clear.mutate(r.id)} disabled={!ready || clear.isPending}>
                     Clear

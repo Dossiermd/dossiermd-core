@@ -47,6 +47,23 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 
+/** "Tokyo time" when the event's clock time is in a zone other than the account's; the time itself
+ *  is never converted. TWIN: web/src/lib/eventActions.ts ↔ iOS Screens/CalendarScreen.swift. */
+internal fun eventZoneNote(event: EventOut, context: FormatContext = DateFormatPrefs.context): String? =
+    if (event.scheduled_time.isNullOrEmpty()) null else proposalZoneNote(event.timezone, context.timezone)
+
+/** An event's clock time with its zone note, null when it has none.
+ *  TWIN: web/src/lib/eventActions.ts ↔ iOS Screens/CalendarScreen.swift. */
+internal fun eventTimeLabel(event: EventOut, context: FormatContext = DateFormatPrefs.context): String? {
+    val time = event.scheduled_time?.takeIf { it.isNotEmpty() } ?: return null
+    return listOfNotNull(fmtTime(time, context), eventZoneNote(event, context)).joinToString(" · ")
+}
+
+/** The zone to send with an event: the one it has, else the account's once it has a time.
+ *  TWIN: web/src/lib/eventActions.ts ↔ iOS Screens/CalendarScreen.swift. */
+internal fun eventTimezone(time: String?, stored: String? = null): String? =
+    stored ?: if (time.isNullOrBlank()) null else displayZone().id
+
 // TWIN: web/src/lib/eventActions.ts ↔ iOS Screens/CalendarScreen.swift.
 internal fun rescheduledEventCreate(event: EventOut, date: String): EventCreate {
     // Leave recurrence on the original: copying it would start a second series.
@@ -58,6 +75,7 @@ internal fun rescheduledEventCreate(event: EventOut, date: String): EventCreate 
         location = event.location,
         scheduled_for = date,
         scheduled_time = event.scheduled_time,
+        timezone = event.timezone,
         reminder_days_before = event.reminder_days_before,
         record_id = event.record_id,
         metric_type = event.metric_type,
@@ -219,7 +237,7 @@ fun CalendarScreen(
                             todays.forEach { e ->
                                 RowItem(
                                     title = LocalRegimenEventDisplay.current(e).title,
-                                    subtitle = listOfNotNull(if (LocalRegimenEventDisplay.current(e).keptPrivate) "Kept private" else null, e.scheduled_time?.takeIf { it.isNotEmpty() }?.let { fmtTime(it) }, nameById[e.member_id])
+                                    subtitle = listOfNotNull(if (LocalRegimenEventDisplay.current(e).keptPrivate) "Kept private" else null, eventTimeLabel(e), nameById[e.member_id])
                                         .joinToString(" · ").ifBlank { "All day" },
                                     onClick = { selection.onOpen(e) },
                                     selected = selection.enabled.takeIf { it }?.let {
@@ -942,7 +960,7 @@ private fun EventGroup(
             events.forEach { e ->
                 RowItem(
                     title = LocalRegimenEventDisplay.current(e).title,
-                    subtitle = listOfNotNull(if (LocalRegimenEventDisplay.current(e).keptPrivate) "Kept private" else null, eventStatusLabel(e.status), e.event_type.replaceFirstChar { it.uppercase() }, fmtDate(e.scheduled_for), e.scheduled_time?.let { raw -> fmtTime(raw) })
+                    subtitle = listOfNotNull(if (LocalRegimenEventDisplay.current(e).keptPrivate) "Kept private" else null, eventStatusLabel(e.status), e.event_type.replaceFirstChar { it.uppercase() }, fmtDate(e.scheduled_for), eventTimeLabel(e))
                         .joinToString(" · "),
                     onClick = { onOpen(e) },
                     selected = if (selectionEnabled) e.id == selectedEventId else null,
@@ -975,7 +993,7 @@ private fun EventGroup(
                     if (LocalRegimenEventDisplay.current(event).keptPrivate) MutedText("Kept private")
                     MutedText(listOfNotNull(
                         memberNames[event.member_id], event.location?.takeIf { it.isNotBlank() },
-                        event.scheduled_time?.let { raw -> fmtTime(raw) },
+                        eventTimeLabel(event),
                     ).joinToString(" · ").ifBlank { fmtDate(event.scheduled_for) })
                     // Tags move under the text when enlarged, so the event title retains usable width.
                     if (fontScale > 1.3f && (overdue || event.status != "scheduled")) {

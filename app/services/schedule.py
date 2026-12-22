@@ -205,7 +205,7 @@ def _known_zone(tz: str | None) -> bool:
     return True
 
 
-def _local_day(tz: str | None, today: datetime.date, now: datetime.datetime) -> datetime.date:
+def event_local_day(tz: str | None, today: datetime.date, now: datetime.datetime) -> datetime.date:
     """The "today" a reminder event lives by: its zone's date at ``now`` when it carries a
     known timezone (a timed schedule), else the caller's UTC ``today`` (legacy events)."""
     return local_today(tz, now) if _known_zone(tz) else today
@@ -226,7 +226,7 @@ def _due_instant(event: CalendarEvent, zone: str | None) -> datetime.datetime | 
 def reminder_local_day_sql(
     zone_column: Any, today: datetime.date, now: datetime.datetime
 ) -> ColumnElement[datetime.date]:
-    """SQL for each event's own "today" (``_local_day``) WITHOUT a database timezone call or
+    """SQL for each event's own "today" (``event_local_day``) WITHOUT a database timezone call or
     a DISTINCT scan of stored zones: every pinned IANA zone's local date at ``now``
     is computed here, grouped by date (at most three groups at one instant) and emitted as a
     bounded CASE. NULL zones use ``today`` (legacy UTC day); a stored name outside the pinned
@@ -496,6 +496,7 @@ async def create_event(
     event_type: EventType,
     scheduled_for: datetime.date,
     scheduled_time: str | None,
+    timezone: str | None = None,
     content: EventContent,
     recurrence_interval: int | None,
     recurrence_unit: RecurrenceUnit | None,
@@ -528,6 +529,7 @@ async def create_event(
         event_type=event_type,
         scheduled_for=scheduled_for,
         scheduled_time=scheduled_time,
+        timezone=timezone,
         status=EventStatus.scheduled,
         recurrence_interval=recurrence_interval,
         recurrence_unit=recurrence_unit,
@@ -934,18 +936,18 @@ def _stale_reminder_sql(today: datetime.date, ack_cutoff: datetime.datetime) -> 
     reminder. Deleting them preserves visibility. Shared by
     ``expire_stale_reminder_notifications`` and the tick's
     instance-wide pre-filter so the two always agree. Unread non-reminder notifications
-    (family_history, link_request, …) never match — they must not be auto-deleted. A timed
-    reminder (``due_at`` set) is judged by its zone's date, which can trail the UTC one by a
-    day, so it gets a one-day grace: a 21:00 Los Angeles dose survives UTC midnight."""
+    (family_history, link_request, …) never match — they must not be auto-deleted. A reminder
+    with a timezone is judged by its zone's date, which can trail the UTC one by a day, so it
+    gets a one-day grace: a 21:00 Los Angeles dose survives UTC midnight."""
     return (
         Notification.kind == "reminder",
         or_(
             and_(
                 CalendarEvent.event_type.in_(SELF_LOG_REMINDER_TYPES),
                 or_(
-                    and_(Notification.due_at.is_(None), Notification.due_on < today),
+                    and_(CalendarEvent.timezone.is_(None), Notification.due_on < today),
                     and_(
-                        Notification.due_at.isnot(None),
+                        CalendarEvent.timezone.isnot(None),
                         Notification.due_on < today - datetime.timedelta(days=1),
                     ),
                 ),
@@ -1174,7 +1176,7 @@ async def process_reminder_batch(
     created: list[Notification] = []
     for event in events:
         self_log = event.event_type in SELF_LOG_REMINDER_TYPES and bool(event.recurrence_interval)
-        local = _local_day(event.timezone, today, now)
+        local = event_local_day(event.timezone, today, now)
         if (phase == "roll" or self_log) and roll_reminder_forward(event, local):
             advanced = True
         if phase == "roll" or event.reminder_generated:
@@ -1195,7 +1197,7 @@ async def process_reminder_batch(
             continue
         zone = event.timezone if _known_zone(event.timezone) else None
         window_start = event.scheduled_for - datetime.timedelta(days=event.reminder_days_before)
-        if window_start <= _local_day(zone, today, now):
+        if window_start <= event_local_day(zone, today, now):
             notification = Notification(
                 id=uuid.uuid4(),
                 family_id=family_id,

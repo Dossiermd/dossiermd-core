@@ -609,6 +609,7 @@ struct TriggersPanel: View {
         }
         do {
             let create = EventCreate(member_id: memberId, event_type: "checkin", scheduled_for: today(), scheduled_time: "20:00",
+                timezone: eventTimezone("20:00"),
                 title: "Daily check-in", recurrence_interval: 1, recurrence_unit: "day", reminder_days_before: 0, record_id: recordId)
             let proposal = try formWriteSnapshot(create, owner: owner, submit: reminderWrite)
             dispatchReminder(proposal)
@@ -973,7 +974,7 @@ struct HubAppointmentsBody: View {
             ForEach(upcoming) { e in
                 VStack(alignment: .leading, spacing: 2) {
                     Text(e.title).font(.body).fontWeight(.medium)
-                    MutedText([fmtDate(e.scheduled_for), e.scheduled_time.map { fmtTime($0) }].compactMap { $0 }.joined(separator: " · "))
+                    MutedText([fmtDate(e.scheduled_for), eventTimeLabel(e)].compactMap { $0 }.joined(separator: " · "))
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(.vertical, 4)

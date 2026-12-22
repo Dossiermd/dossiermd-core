@@ -136,7 +136,7 @@ enum WidgetRefresh {
 
         func toItems(_ list: [EventOut]) -> [WidgetItem] {
             list.prefix(rows).map { e in
-                let sub = [fmtDate(e.scheduled_for, context: formatContext), e.scheduled_time.flatMap { $0.isEmpty ? nil : fmtTime($0, context: formatContext) }, e.event_type.replacingOccurrences(of: "_", with: " ")]
+                let sub = [fmtDate(e.scheduled_for, context: formatContext), eventTimeLabel(e, context: formatContext), e.event_type.replacingOccurrences(of: "_", with: " ")]
                     .compactMap { $0 }
                     .joined(separator: " · ")
                 return WidgetItem(
@@ -170,7 +170,8 @@ enum WidgetRefresh {
         snap.agenda = upcoming.filter { $0.scheduled_for == today }.prefix(rows).map { e in
             WidgetItem(
                 title: widgetEventTitle(e),
-                sub: e.event_type.replacingOccurrences(of: "_", with: " "),
+                sub: [e.event_type.replacingOccurrences(of: "_", with: " "), eventZoneNote(e, context: formatContext)]
+                    .compactMap { $0 }.joined(separator: " · "),
                 time: e.scheduled_time.map { fmtTime($0, context: formatContext) } ?? "",
                 tone: eventTone(e.event_type)
             )

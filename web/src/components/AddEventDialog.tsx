@@ -24,8 +24,10 @@ import { FormWriteError } from "@/components/FormWriteError";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { useAuth } from "@/providers/AuthProvider";
 import type { Schemas } from "@/lib/schema";
+import { eventTimezone } from "@/lib/eventActions";
+import { proposalZoneNote } from "@/lib/zoneNote";
 import { EVENT_TYPES, METRICS, metricLabel } from "@/lib/schedule";
-import { cn } from "@/lib/utils";
+import { cn, effectiveTimeZone } from "@/lib/utils";
 import type { CalendarEvent, EventDraft, EventType, Member, MetricType, RecurrenceUnit } from "@/lib/types";
 
 // Mon=0 … Sun=6 (Python/back-end weekday convention).
@@ -179,6 +181,10 @@ export function AddEventDialog({
     wasOpen.current = open;
   }, [open, draft, isEdit]);
 
+  // A reading reminder, as opposed to an appointment or a forwarded-email proposal.
+  const reading = !collect && type === "measurement";
+  const zoneNote = event ? proposalZoneNote(event.timezone ?? null, effectiveTimeZone()) : timeNote;
+
   const [attempts, setAttempts] = useState<EventCreateAttempt[]>([]);
   const [writes, setWrites] = useState<Record<string, EventCreateHandle>>({});
   const acknowledged = useRef(new Set<string>());
@@ -228,9 +234,9 @@ export function AddEventDialog({
         ? `Measure ${metric === "other" ? customMetric.trim() || "reading" : metricLabel(metric).toLowerCase()}`
         : title),
     scheduled_for: date,
-    // Measurement reminders are day-granular (no specific time) and fire on the day
-    // itself — no appointment-style advance notice.
-    scheduled_time: type === "measurement" ? null : time || null,
+    scheduled_time: time || null,
+    timezone: eventTimezone(time, event?.timezone),
+    // A measurement reminder fires on the day itself — no appointment-style advance notice.
     reminder_days_before: type === "measurement" ? 0 : Number(reminderDays),
     recurrence_interval: repeats ? Number(interval) : null,
     recurrence_unit: repeats ? unit : null,
@@ -369,7 +375,7 @@ export function AddEventDialog({
               {isEdit || collect
                 ? "Update the details, schedule, or repeats."
                 : reminderMode
-                  ? "A recurring nudge to log a reading (weight, blood pressure, …). We’ll notify you on the day each one is due."
+                  ? "A recurring nudge to log a reading (weight, blood pressure, …). We’ll remind you on each day it’s due, from the time you set."
                   : "An appointment, test, or vaccination — set it to repeat and we’ll remind you."}
             </DialogDescription>
           </DialogHeader>
@@ -495,22 +501,19 @@ export function AddEventDialog({
                 }
               />
             </Field>
-            {!collect && type === "measurement" ? (
-              // Reminders are day-granular — no time field (and no time picker to fight).
-              <Field label="Start date" htmlFor="ev-date" hint="When the reminder series begins.">
+            <div className="grid grid-cols-2 gap-3">
+              <Field
+                label={reading ? "Start date" : "Date"}
+                htmlFor="ev-date"
+                hint={reading ? "When the reminder series begins." : undefined}
+              >
                 <Input id="ev-date" type="date" required value={date} onChange={(e) => setDate(e.target.value)} />
               </Field>
-            ) : (
-              <div className="grid grid-cols-2 gap-3">
-                <Field label="Date" htmlFor="ev-date">
-                  <Input id="ev-date" type="date" required value={date} onChange={(e) => setDate(e.target.value)} />
-                </Field>
-                <Field label="Time" htmlFor="ev-time" hint="Optional.">
-                  <Input id="ev-time" type="time" value={time} onChange={(e) => setTime(e.target.value)} aria-describedby={timeNote ? "ev-time-note" : undefined} />
-                  {timeNote && <p id="ev-time-note" className="text-xs text-muted-foreground">{timeNote}</p>}
-                </Field>
-              </div>
-            )}
+              <Field label="Time" htmlFor="ev-time" hint={reading ? "Optional. Without one, it shows all day." : "Optional."}>
+                <Input id="ev-time" type="time" value={time} onChange={(e) => setTime(e.target.value)} aria-describedby={zoneNote ? "ev-time-note" : undefined} />
+                {zoneNote && <p id="ev-time-note" className="text-xs text-muted-foreground">{zoneNote}</p>}
+              </Field>
+            </div>
 
             {collect ? (
               <Field label="Location" htmlFor="ev-loc" error={textErrors.location}>

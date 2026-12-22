@@ -37,6 +37,36 @@ final class CalendarChronologyTests: XCTestCase {
         }
     }
 
+    // Same vectors as web eventActions.test.ts ↔ Android CalendarEventActionsTest.
+    @MainActor func testAClockTimeNamesItsZoneOnlyWhenItIsNotTheAccounts() throws {
+        defer { DateFormatPrefs.clear() }
+        DateFormatPrefs.apply(AccountFormatPreferences(country: "GB", time_style: "h24", timezone: "Europe/London"))
+        let fixture = """
+        {"id":"event-1","member_id":"person-1","event_type":"appointment","scheduled_for":"2026-10-12","scheduled_time":"09:00","timezone":"Asia/Tokyo","status":"scheduled","title":"Visit"}
+        """
+        var event = try JSONDecoder().decode(EventOut.self, from: Data(fixture.utf8))
+        XCTAssertEqual(eventTimeLabel(event), "09:00 · Tokyo time")
+        let clone = rescheduledEventCreate(event, "2026-12-01")
+        XCTAssertEqual(clone.scheduled_time, "09:00")
+        XCTAssertEqual(clone.timezone, "Asia/Tokyo")
+        event.timezone = "America/New_York"
+        XCTAssertEqual(eventTimeLabel(event), "09:00 · New York time")
+        event.timezone = "Europe/London"
+        XCTAssertEqual(eventTimeLabel(event), "09:00")
+        event.timezone = nil
+        XCTAssertEqual(eventTimeLabel(event), "09:00")
+        event.timezone = "Asia/Tokyo"
+        event.scheduled_time = nil
+        XCTAssertNil(eventTimeLabel(event))
+        XCTAssertNil(eventZoneNote(event))
+
+        XCTAssertEqual(eventTimezone("09:00"), "Europe/London")
+        XCTAssertEqual(eventTimezone("09:00", stored: "Asia/Tokyo"), "Asia/Tokyo")
+        XCTAssertEqual(eventTimezone("", stored: "Asia/Tokyo"), "Asia/Tokyo")
+        XCTAssertNil(eventTimezone(""))
+        XCTAssertNil(eventTimezone(nil))
+    }
+
     func testAbsentAndNullTreatmentLinksStillAllowReschedule() throws {
         for link in ["", ", \"treatment_cycle_id\":null"] {
             let fixture = """

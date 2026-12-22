@@ -9,6 +9,29 @@ import SwiftUI
 
 // --- Calendar (read-only) -------------------------------------------------
 
+/// "Tokyo time" when the event's clock time is in a zone other than the account's; the time itself
+/// is never converted. TWIN: web/src/lib/eventActions.ts ↔ Android ui/CalendarScreen.kt.
+func eventZoneNote(_ event: EventOut, context: FormatContext = DateFormatPrefs.context) -> String? {
+    guard let time = event.scheduled_time, !time.isEmpty else { return nil }
+    return proposalZoneNote(event.timezone, context.timezone)
+}
+
+/// An event's clock time with its zone note, nil when it has none.
+/// TWIN: web/src/lib/eventActions.ts ↔ Android ui/CalendarScreen.kt.
+func eventTimeLabel(_ event: EventOut, context: FormatContext = DateFormatPrefs.context) -> String? {
+    guard let time = event.scheduled_time, !time.isEmpty else { return nil }
+    return [fmtTime(time, context: context), eventZoneNote(event, context: context)]
+        .compactMap { $0 }.joined(separator: " · ")
+}
+
+/// The zone to send with an event: the one it has, else the account's once it has a time.
+/// TWIN: web/src/lib/eventActions.ts ↔ Android ui/CalendarScreen.kt.
+func eventTimezone(_ time: String?, stored: String? = nil) -> String? {
+    if let stored { return stored }
+    guard let time, !time.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return nil }
+    return displayZone().identifier
+}
+
 // TWIN: web/src/lib/eventActions.ts ↔ Android ui/CalendarScreen.kt.
 func rescheduledEventCreate(_ event: EventOut, _ date: String) -> EventCreate {
     // Leave recurrence on the original: copying it would start a second series.
@@ -17,6 +40,7 @@ func rescheduledEventCreate(_ event: EventOut, _ date: String) -> EventCreate {
         event_type: event.event_type,
         scheduled_for: date,
         scheduled_time: event.scheduled_time,
+        timezone: event.timezone,
         title: event.title,
         notes: event.notes,
         location: event.location,
@@ -176,7 +200,7 @@ struct CalendarScreen: View {
                         MutedText("Nothing scheduled today.")
                     } else {
                         ForEach(todays, id: \.id) { e in
-                            let sub = [e.scheduled_time.flatMap { $0.isEmpty ? nil : fmtTime($0) }, nameById[e.member_id]]
+                            let sub = [eventTimeLabel(e), nameById[e.member_id]]
                                 .compactMap { $0 }
                                 .joined(separator: " · ")
                             RegimenEventRow(
@@ -614,7 +638,7 @@ private struct EventGroup: View {
                         subtitle: [
                             eventStatusLabel(e.status),
                             e.event_type.replaceFirstCharUppercase(),
-                            fmtDate(e.scheduled_for) + (e.scheduled_time.flatMap { $0.isEmpty ? nil : " \(fmtTime($0))" } ?? ""),
+                            fmtDate(e.scheduled_for) + (eventTimeLabel(e).map { " \($0)" } ?? ""),
                         ].joined(separator: " · "),
                         onClick: { onOpen(e) }
                     )

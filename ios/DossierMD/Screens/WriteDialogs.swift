@@ -391,8 +391,8 @@ struct AddEventDialog: View {
             member_id: multiMember ? (selectedMembers.first ?? "") : memberId,
             event_type: type,
             scheduled_for: date.trimmed,
-            // Reminders are day-granular: no time, fire on the day (0 days before).
-            scheduled_time: isMeasurement ? nil : time.blankToNil,
+            scheduled_time: time.blankToNil,
+            timezone: eventTimezone(time, stored: existing?.timezone),
             title: finalTitle,
             notes: notes.blankToNil,
             location: location.blankToNil,
@@ -404,6 +404,7 @@ struct AddEventDialog: View {
                 : nil,
             recurrence_until: (repeats && endMode == "on") ? endDate.blankToNil : nil,
             recurrence_count: (repeats && endMode == "after") ? Int(endCount.trimmed) : nil,
+            // A measurement reminder fires on the day itself, so no days before.
             reminder_days_before: isMeasurement ? 0 : (Int(reminder.trimmed) ?? 7),
             metric_type: isMeasurement ? metric : nil,
             custom_metric: (isMeasurement && metric == "other") ? customMetric.blankToNil : nil
@@ -576,9 +577,12 @@ struct AddEventDialog: View {
             Field(isMeasurement ? "Title (optional)" : "Title", text: $title)
             ClinicalTextError(value: title)
             DateField(isMeasurement ? "Start date" : "Date", value: date) { date = $0 }
-            // Reminders are day-granular and fire on the day — no time, no "days before".
-            if !isMeasurement { TimeField("Time (optional)", value: time) { time = $0 } }
-            if draftMode, let draftTimeZoneNote { MutedText(draftTimeZoneNote) }
+            TimeField("Time (optional)", value: time) { time = $0 }
+            if isMeasurement { MutedText("Without a time, it shows all day.") }
+            if let zoneNote = existing != nil
+                ? proposalZoneNote(existing?.timezone, displayZone().identifier) : draftTimeZoneNote {
+                MutedText(zoneNote)
+            }
             Field("Location (optional)", text: $location)
             ClinicalTextError(value: location)
             if !draftMode { Field("Notes (optional)", text: $notes); ClinicalTextError(value: notes) }

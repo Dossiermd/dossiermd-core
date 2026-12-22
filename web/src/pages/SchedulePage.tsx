@@ -47,7 +47,8 @@ import {
   relativeDay,
 } from "@/lib/schedule";
 import type { CalendarEvent, EventType } from "@/lib/types";
-import { formatClock, formatDate, today } from "@/lib/utils";
+import { formatDate, today } from "@/lib/utils";
+import { eventTimeLabel } from "@/lib/eventActions";
 import { useUnit } from "@/providers/UnitProvider";
 
 // Per-type accent tone for the row's icon tile (overdue rows override to destructive).
@@ -140,7 +141,7 @@ function EventRow({
   const subtitle = [
     eventTypeLabel(event.event_type),
     `${formatDate(event.scheduled_for, { month: "short", day: "numeric" })}${
-      event.scheduled_time ? ` ${formatClock(event.scheduled_time)}` : ""
+      event.scheduled_time ? ` ${eventTimeLabel(event)}` : ""
     }`,
     memberName,
     event.status === "scheduled" ? relativeDay(event.scheduled_for) : null,

@@ -1,5 +1,28 @@
 import type { Schemas } from "./schema";
 import type { CalendarEvent } from "./types";
+import { effectiveTimeZone, formatClock } from "./utils";
+import { proposalZoneNote } from "./zoneNote";
+
+type Clocked = Pick<CalendarEvent, "scheduled_time" | "timezone">;
+
+/** "Tokyo time" when the event's clock time is in a zone other than the account's; the time
+ *  itself is never converted. TWIN: Android ui/CalendarScreen.kt ↔ iOS Screens/CalendarScreen.swift. */
+export function eventZoneNote(event: Clocked): string | null {
+  return event.scheduled_time ? proposalZoneNote(event.timezone ?? null, effectiveTimeZone()) : null;
+}
+
+/** An event's clock time with its zone note, null when it has none.
+ *  TWIN: Android ui/CalendarScreen.kt ↔ iOS Screens/CalendarScreen.swift. */
+export function eventTimeLabel(event: Clocked): string | null {
+  if (!event.scheduled_time) return null;
+  return [formatClock(event.scheduled_time), eventZoneNote(event)].filter(Boolean).join(" · ");
+}
+
+/** The zone to send with an event: the one it has, else the account's once it has a time.
+ *  TWIN: Android ui/CalendarScreen.kt ↔ iOS Screens/CalendarScreen.swift. */
+export function eventTimezone(time: string | null | undefined, stored?: string | null): string | null {
+  return stored ?? (time ? effectiveTimeZone() : null);
+}
 
 // TWIN: Android ui/CalendarScreen.kt ↔ iOS Screens/CalendarScreen.swift.
 export function rescheduledEventCreate(event: CalendarEvent, date: string): Schemas["EventCreate"] {
@@ -12,6 +35,7 @@ export function rescheduledEventCreate(event: CalendarEvent, date: string): Sche
     location: event.location ?? undefined,
     scheduled_for: date,
     scheduled_time: event.scheduled_time ?? undefined,
+    timezone: event.timezone ?? undefined,
     reminder_days_before: event.reminder_days_before,
     record_id: event.record_id ?? undefined,
     metric_type: event.metric_type ?? undefined,

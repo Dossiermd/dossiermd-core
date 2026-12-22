@@ -1072,6 +1072,7 @@ export interface CalendarEvent {
   event_type: EventType;
   scheduled_for: string; // YYYY-MM-DD
   scheduled_time: string | null;
+  timezone?: string | null; // IANA zone scheduled_time is in
   status: EventStatus;
   completed_on: string | null;
   recurrence_interval: number | null;

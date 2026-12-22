@@ -1917,6 +1917,8 @@ data class EventOut(
     val event_type: String,
     val scheduled_for: String, // YYYY-MM-DD
     val scheduled_time: String? = null,
+    // IANA zone scheduled_time is a wall time in; null on a row that never named one.
+    val timezone: String? = null,
     val status: String,
     val completed_on: String? = null,
     val recurrence_interval: Int? = null,
@@ -2473,6 +2475,7 @@ data class EventCreate(
     val event_type: String = "appointment",
     val scheduled_for: String, // YYYY-MM-DD
     val scheduled_time: String? = null, // HH:MM
+    val timezone: String? = null, // IANA zone of scheduled_time
     val title: String,
     val notes: String? = null,
     val location: String? = null,

@@ -43,7 +43,7 @@ import { Field } from "@/components/ui/label";
 import { IconTile, type Tone } from "@/components/ui/section";
 import { deleteFailure, deleteLanded } from "@/lib/deleteFailure";
 import { api, ApiError, LOCAL_PHI_CLEARED_EVENT, sessionEpoch } from "@/lib/api";
-import { canRescheduleEvent, rescheduledEventCreate } from "@/lib/eventActions";
+import { canRescheduleEvent, eventTimeLabel, rescheduledEventCreate } from "@/lib/eventActions";
 import { newIdempotencyKey } from "@/lib/idempotency";
 import { useFormWrite } from "@/lib/useFormWrite";
 import { FormWriteError } from "@/components/FormWriteError";
@@ -51,7 +51,7 @@ import { useAuth } from "@/providers/AuthProvider";
 import type { Schemas } from "@/lib/schema";
 import { eventStatusBadge, eventTypeLabel, isOverdue, recurrenceLabel, relativeDay } from "@/lib/schedule";
 import type { CalendarEvent, EventType } from "@/lib/types";
-import { cn, formatClock, formatDate, today } from "@/lib/utils";
+import { cn, formatDate, today } from "@/lib/utils";
 
 /** Per-event-type tinted tile tone + glyph for the detail header (mirrors the
  *  category colour-coding used across list rows). */
@@ -326,7 +326,7 @@ function EventDetailContent({
         </Row>
         <Row label="When">
           {formatDate(event.scheduled_for)}
-          {event.scheduled_time ? ` · ${formatClock(event.scheduled_time)}` : ""}
+          {event.scheduled_time ? ` · ${eventTimeLabel(event)}` : ""}
           {event.completed_on ? ` · attended ${formatDate(event.completed_on)}` : ""}
         </Row>
         {recur && (

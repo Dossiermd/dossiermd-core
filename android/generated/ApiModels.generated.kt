@@ -1673,6 +1673,7 @@ data class EventCreate(
     val reminder_days_before: Int? = null,
     val scheduled_for: String,
     val scheduled_time: String? = null,
+    val timezone: String? = null,
     val title: String,
 )
 
@@ -1702,6 +1703,7 @@ data class EventOut(
     val scheduled_time: String? = null,
     val status: EventStatus,
     val supplement_id: String? = null,
+    val timezone: String? = null,
     val title: String,
     val treatment_cycle_id: String? = null,
 )
@@ -1731,6 +1733,7 @@ data class EventUpdate(
     val scheduled_for: String? = null,
     val scheduled_time: String? = null,
     val status: EventStatus? = null,
+    val timezone: String? = null,
     val title: String? = null,
 )
 

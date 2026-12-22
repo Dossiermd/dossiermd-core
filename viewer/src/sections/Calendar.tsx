@@ -28,8 +28,9 @@ import {
   occurrencesInRange,
   recurrenceLabel,
 } from "@/lib/schedule";
+import { eventTimeLabel } from "@/lib/eventActions";
 import type { CalendarEvent, EventStatus, EventType, RecurrenceUnit } from "@/lib/types";
-import { formatClock, formatDate } from "@/lib/utils";
+import { formatDate } from "@/lib/utils";
 import { Badge } from "@dossiermd/shared/ui/badge";
 import { Card } from "@dossiermd/shared/ui/card";
 import { CalendarDays } from "lucide-react";
@@ -185,7 +186,7 @@ function EventCard({
       <p className="mt-1 text-sm text-muted-foreground">
         {[
           formatDate(event.scheduled_for),
-          formatClock(event.scheduled_time),
+          eventTimeLabel(event),
           recurrence,
           event.completed_on ? `done ${formatDate(event.completed_on)}` : null,
           event.location,
