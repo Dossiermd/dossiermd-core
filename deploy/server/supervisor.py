@@ -74,6 +74,8 @@ def edge_env(env: Mapping[str, str]) -> dict[str, str]:
         **_pick(env, BASE),
         **_pick(env, EDGE_SETTINGS),
         "HOME": "/home/edge",
+        # No admin endpoint: the API shares this loopback (deploy/edge/Caddyfile).
+        "DM_EDGE_ADMIN": "off",
         "XDG_DATA_HOME": "/data",
         "XDG_CONFIG_HOME": "/config",
     }

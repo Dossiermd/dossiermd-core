@@ -105,7 +105,8 @@ def test_only_the_key_service_gets_the_master_key() -> None:
     assert not [
         name
         for name in edge
-        if name.startswith("DM_") and name not in ("DM_APP_ADDRESS", "DM_ADMIN_ADDRESS")
+        if name.startswith("DM_")
+        and name not in ("DM_APP_ADDRESS", "DM_ADMIN_ADDRESS", "DM_EDGE_ADMIN")
     ]
 
 
@@ -129,7 +130,8 @@ def test_the_worker_takes_no_proxy_requests() -> None:
 def test_caddy_has_no_admin_api() -> None:
     # The API shares the server's loopback; Caddy's admin endpoint would let it swap the config.
     caddyfile = (ROOT / "deploy" / "edge" / "Caddyfile").read_text()
-    assert re.search(r"^\{\n(?:\t#[^\n]*\n)*\tadmin off\n", caddyfile, re.M)
+    assert re.search(r"^\{\n(?:\t#[^\n]*\n)*\tadmin \{\$DM_EDGE_ADMIN:", caddyfile, re.M)
+    assert supervisor.edge_env({**ENV, "DM_EDGE_ADMIN": "localhost:2019"})["DM_EDGE_ADMIN"] == "off"
 
 
 def test_the_api_and_the_worker_cannot_read_each_other() -> None:

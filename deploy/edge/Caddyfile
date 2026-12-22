@@ -8,9 +8,10 @@
 # against this file, so a change here makes tests/snapshots/route-policy.json stale.
 
 {
-	# No admin API: nothing reloads the config, and in the quick start the API shares this
-	# container's loopback, where the admin endpoint would let it replace the config.
-	admin off
+	# The admin endpoint answers only inside the container (the full setup's health check). The
+	# quick-start server turns it off: there the API shares this loopback, and the endpoint
+	# would let it replace the config.
+	admin {$DM_EDGE_ADMIN:localhost:2019}
 	{$DM_EDGE_GLOBAL_OPTIONS}
 }
 
