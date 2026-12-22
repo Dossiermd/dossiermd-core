@@ -39,6 +39,8 @@ export interface MeasurementReads {
   latest: Measurement[] | null;
   /** The raw 90-day rows, null when the two above answered. */
   raw: Measurement[] | null;
+  /** Why the raw rows an index needs are missing. The tiles do not need them. */
+  rawError?: unknown;
 }
 
 export function tileFetchWindow(now: Date = new Date()): { start: string; end: string } {

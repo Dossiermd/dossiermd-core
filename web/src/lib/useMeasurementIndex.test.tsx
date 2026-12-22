@@ -3,6 +3,7 @@ import { cleanup, renderHook, waitFor } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { api } from "@/lib/api";
+import { measurementReadsKey } from "@/lib/tileSeries";
 import type { Measurement, MeasurementDaily, MeasurementDailyResponse } from "@/lib/types";
 import { useMeasurementIndex, useMeasurementReads } from "@/lib/useMeasurementIndex";
 
@@ -78,7 +79,7 @@ describe("useMeasurementIndex", () => {
   });
 
   it("shows a failed raw read as failed, never the newest readings as the whole history", async () => {
-    const { result, listRaw } = mount({
+    const { qc, result, listRaw } = mount({
       days: [bucket("weight", { excluded_unconvertible: 1 })],
       latest: [reading("w", "weight")],
       raw: new Error("failed"),
@@ -87,6 +88,20 @@ describe("useMeasurementIndex", () => {
     await waitFor(() => expect(result.current.isError).toBe(true));
     expect(listRaw).toHaveBeenCalled();
     expect(result.current.data).toBeUndefined();
+    // The tiles beside it need no raw rows, so they keep theirs.
+    expect(qc.getQueryData(measurementReadsKey(FAM, MEM, true))).toMatchObject({ latest: [reading("w", "weight")], raw: null });
+  });
+
+  it("keeps every series when only the newest 50 rows answer a refresh", async () => {
+    const latest = [reading("w", "weight"), reading("h", "heart_rate")];
+    const { qc, result, listRaw, listLatest } = mount({ days: [bucket("weight"), bucket("heart_rate")], latest });
+    await waitFor(() => expect(result.current.isSuccess).toBe(true));
+
+    listLatest.mockRejectedValue(new Error("refused"));
+    listRaw.mockResolvedValue(Array.from({ length: 50 }, (_, i) => reading(`h${i}`, "heart_rate")));
+    await qc.invalidateQueries({ queryKey: ["measurements", FAM] });
+    await waitFor(() => expect(result.current.isError).toBe(true));
+    expect(result.current.data).toEqual(latest);
   });
 
   it("changes nothing on screen until a write's refresh has every answer", async () => {
@@ -174,6 +189,17 @@ describe("useMeasurementReads for tiles alone", () => {
     await qc.invalidateQueries({ queryKey: ["measurements", FAM] });
     await waitFor(() => expect(result.current.isError).toBe(true));
     expect(result.current.data?.latest).toEqual([reading("w", "weight")]);
+  });
+
+  it("keeps the figures a page read raw when Home's refresh is refused", async () => {
+    const { qc, result, listLatest } = mountTiles(new Error("refused"));
+    await waitFor(() => expect(result.current.isSuccess).toBe(true));
+    const held = { days: [bucket("weight")], latest: null, raw: [reading("w", "weight")] };
+    qc.setQueryData(measurementReadsKey(FAM, MEM, false), held);
+    await qc.invalidateQueries({ queryKey: ["measurements", FAM] });
+    expect(listLatest).toHaveBeenCalledTimes(2);
+    await waitFor(() => expect(result.current.isError).toBe(true));
+    expect(result.current.data).toEqual(held);
   });
 
   it("reads raw, and skips the newest readings, while the cache is incomplete", async () => {

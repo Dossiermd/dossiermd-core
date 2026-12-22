@@ -29,11 +29,19 @@ async function readMeasurements(familyId: string, memberId: string, index: boole
   const latest = await api.listLatestMeasurements(familyId, { member_id: memberId, active_days: TILE_WINDOW_DAYS })
     .catch((error: unknown) => {
       // Figures already on screen outlive a failed refresh.
-      if (!index && held?.latest) throw error;
+      if (!index && (held?.latest || held?.raw)) throw error;
       return null;
     });
-  const answers = !index || (latest !== null && indexFromLatest(days, latest) !== null);
-  return { days, latest, raw: answers ? null : await listMeasurementIndex(familyId, memberId) };
+  if (!index || (latest && indexFromLatest(days, latest))) return { days, latest, raw: null };
+  try {
+    const raw = await listMeasurementIndex(familyId, memberId);
+    // The newest 50 rows alone never replace an index that names every series.
+    if (!latest && held?.latest && isNewestOnlyFallback(raw)) throw new Error("newest readings refused");
+    return { days, latest, raw };
+  } catch (rawError) {
+    if (held) throw rawError;
+    return { days, latest, raw: null, rawError };
+  }
 }
 
 /** The reads behind a person's tiles, shared with the page's index when `index` is set. */
@@ -59,15 +67,16 @@ export function useMeasurementReads(familyId: string | undefined, memberId: stri
  * 90 days of readings to fill its picker. Everything else keeps the raw 90-day read.
  */
 export function useMeasurementIndex(familyId: string | undefined, memberId: string | undefined) {
-  const { data: reads, isError, isSuccess, error, dataUpdatedAt, refetch } = useMeasurementReads(familyId, memberId, true);
+  const { data: reads, dataUpdatedAt, refetch, error: readError } = useMeasurementReads(familyId, memberId, true);
+  const error = readError ?? reads?.rawError ?? null;
   const data = useMemo(() => {
-    if (!reads) return undefined;
+    if (!reads || reads.rawError) return undefined;
     // The newest 50 rows may name fewer series than the newest readings do.
     if (reads.raw && !(reads.latest?.length && isNewestOnlyFallback(reads.raw))) return reads.raw;
     const latest = reads.latest ?? [];
     return indexFromLatest(reads.days, latest) ?? latest;
   }, [reads]);
-  return { data, newestOnly: !!data && data !== reads?.raw, isError, isSuccess, error, dataUpdatedAt, refetch };
+  return { data, newestOnly: !!data && data !== reads?.raw, isError: !!error, isSuccess: !!reads && !error, error, dataUpdatedAt, refetch };
 }
 
 /** The recent-readings probe's row limit. A probe that returns fewer holds the series' whole
