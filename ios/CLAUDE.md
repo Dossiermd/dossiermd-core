@@ -94,7 +94,16 @@ changed delivered and pending server notices passively, with no sound/banner. It
 use neutral copy; fixed notices retain their titles, and support/security/API-token/file-blocked
 bodies stay fixed. Family-history/adherence/inbox member-name bodies become "Open DossierMD to see it."
 Requests already matching armed copy and local notifications are untouched. Disarming leaves
-neutral copy neutral.
+neutral copy neutral. A dose still waiting for its time keeps its sound and banner, with neutral copy.
+
+- **Doses scheduled ahead.** `Notify/DoseNotices.swift` (pure, `DoseNoticesTests`): after each feed read,
+  `Reminders.poll` reads the regimen and `reconcileDoses` schedules the next 7 days of timed doses (at
+  most 48, soonest first) and removes the ones no longer due. The id is item + day + time, so scheduling
+  again replaces. `TokenStore.scheduledDoses` records what was handed over: when the feed later lists a
+  dose that was already shown, it is not shown twice. The feed stays the authority on what is on screen.
+  A failed regimen read leaves what is waiting. Sign-out, a family switch and a session end remove
+  everything; an app lock keeps the waiting doses only when all of them carry the neutral copy, and those
+  have no "✓ Taken". Every add goes through `ReminderPublication`.
 
 - **Refusal codes.** `Data/SessionEnd.swift` `RefreshRefusal` ↔ Android `data/SessionEnd.kt`: the
   `detail.code` of `/auth/refresh`'s JSON 401/403 (`refresh_expired`, `revoked`,

@@ -46,6 +46,8 @@ struct ReminderDelivery: Sendable {
     var add: @Sendable (UNNotificationRequest, @escaping @Sendable (Error?) -> Void) -> Void
     var remove: @Sendable ([String]) -> Void
     var clear: @Sendable () -> Void
+    /// Take down what is on screen and leave what is still to come.
+    var clearDelivered: @Sendable () -> Void
     var deliveredRequests: @Sendable (@escaping @Sendable ([UNNotificationRequest]) -> Void) -> Void
     var pendingRequests: @Sendable (@escaping @Sendable ([UNNotificationRequest]) -> Void) -> Void
     /// Optional delivery observer for deterministic contention fixtures; never controls admission.
@@ -59,6 +61,7 @@ struct ReminderDelivery: Sendable {
             center.removePendingNotificationRequests(withIdentifiers: $0)
         },
         clear: { Reminders.clearShade() },
+        clearDelivered: { UNUserNotificationCenter.current().removeAllDeliveredNotifications() },
         deliveredRequests: { completion in
             UNUserNotificationCenter.current().getDeliveredNotifications { completion($0.map(\.request)) }
         },
@@ -80,6 +83,11 @@ final class ReminderPublication: @unchecked Sendable {
     private var retirement: ReminderRetirement?
     private var polls: [String: Task<Void, Never>] = [:]
     private var coldStartEligible = true
+    /// No sign-out, lock or family change since this process started: a notice an earlier process
+    /// posted still belongs to this login. TWIN: Android `firstOwner`.
+    private var firstOwner = true
+    /// The current retirement is an app lock that left the scheduled doses waiting.
+    private var keptDoses = false
 
     var currentRetirement: ReminderRetirement? {
         sessionLock.lock(); defer { sessionLock.unlock() }
@@ -109,6 +117,7 @@ final class ReminderPublication: @unchecked Sendable {
         if self.scope == nil {
             coldStartEligible = false
             retirement = nil
+            keptDoses = false
             self.scope = scope
             ownerStamp = UUID().uuidString
         }
@@ -137,12 +146,25 @@ final class ReminderPublication: @unchecked Sendable {
 
     /// Token boundaries join an already-started UI retirement, including a finished barrier
     /// retained until adoption. Never introduce a second clear owner after a suspension.
-    func retireIdentity() { _ = retire() }
+    func retireIdentity(keepingNeutralDoses: Bool = false) { _ = retire(keepingNeutralDoses: keepingNeutralDoses) }
 
-    func retire() -> ReminderRetirement {
+    /// [keepingNeutralDoses]: an app lock, not the end of the session. Scheduled doses stay pending so
+    /// they arrive while the app is locked, but only when every one carries the neutral lock copy.
+    /// Any session end that follows takes them down.
+    func retire(keepingNeutralDoses: Bool = false) -> ReminderRetirement {
         sessionLock.lock()
-        if let retirement { sessionLock.unlock(); return retirement }
+        if let retirement {
+            if keptDoses, !keepingNeutralDoses {
+                keptDoses = false
+                clearNotices()
+            }
+            sessionLock.unlock()
+            return retirement
+        }
         coldStartEligible = false
+        firstOwner = false
+        let scheduled = tokens?.scheduledDoses() ?? [:]
+        keptDoses = keepingNeutralDoses && !scheduled.isEmpty && scheduled.values.allSatisfy(\.neutral)
         invalidateIdentity()
         scope = nil
         ownerStamp = nil
@@ -152,12 +174,22 @@ final class ReminderPublication: @unchecked Sendable {
         // discards its coalesced rerun when it observes cancellation.
         polls.values.forEach { $0.cancel() }
         polls.removeAll()
-        tokens?.clearShownNotificationIds()
-        delivery.clear()
+        clearNotices()
         // With no accepted add, the initial clear is also the final clear (exactly one).
         if additions.isEmpty { retirement.finished = true }
         sessionLock.unlock()
         return retirement
+    }
+
+    /// Under sessionLock.
+    private func clearNotices() {
+        tokens?.clearShownNotificationIds()
+        if keptDoses {
+            delivery.clearDelivered()
+        } else {
+            tokens?.setScheduledDoses([:])
+            delivery.clear()
+        }
     }
 
     func registerPoll(_ task: Task<Void, Never>, lease: ReminderLease) {
@@ -177,7 +209,9 @@ final class ReminderPublication: @unchecked Sendable {
     func captureActionOwner(familyId: String, ownerStamp: String?) -> ReminderActionOwner {
         sessionLock.lock(); defer { sessionLock.unlock() }
         if let lease = capture() {
-            guard familyId == lease.scope.familyId, ownerStamp == lease.requestOwnerStamp else { return .rejected }
+            let ownNotice = ownerStamp == lease.requestOwnerStamp ||
+                (firstOwner && ownerStamp != nil && lease.identity == tokens?.coldStartReminderIdentity)
+            guard familyId == lease.scope.familyId, ownNotice else { return .rejected }
             return .bound(lease)
         }
         guard coldStartEligible, retirement == nil, scope == nil,
@@ -214,15 +248,51 @@ final class ReminderPublication: @unchecked Sendable {
         return tokens?.shownNotificationIds()
     }
 
+    func scheduledDoses(lease: ReminderLease) -> [String: ScheduledDose]? {
+        sessionLock.lock(); defer { sessionLock.unlock() }
+        guard isCurrent(lease) else { return nil }
+        return tokens?.scheduledDoses()
+    }
+
+    /// Count a feed row as shown without posting it: its scheduled notice already was.
+    func markShown(_ id: String, lease: ReminderLease) {
+        sessionLock.lock(); defer { sessionLock.unlock() }
+        if isCurrent(lease) { tokens?.addShownNotificationIds([id]) }
+    }
+
+    /// Take notices down, on screen or still pending, and forget they were scheduled.
+    func remove(_ ids: [String], lease: ReminderLease) {
+        sessionLock.lock(); defer { sessionLock.unlock() }
+        guard !ids.isEmpty, isCurrent(lease), let tokens else { return }
+        delivery.remove(ids)
+        forgetDoses(ids, tokens)
+    }
+
+    func forgetDoses(before: Date, lease: ReminderLease) {
+        sessionLock.lock(); defer { sessionLock.unlock() }
+        guard isCurrent(lease), let tokens else { return }
+        let limit = Int64(before.timeIntervalSince1970 * 1000)
+        forgetDoses(tokens.scheduledDoses().filter { $0.value.atMs < limit }.map { $0.key }, tokens)
+    }
+
+    /// Under sessionLock.
+    private func forgetDoses(_ ids: [String], _ tokens: TokenStore) {
+        let scheduled = tokens.scheduledDoses()
+        let left = scheduled.filter { !ids.contains($0.key) }
+        if left.count != scheduled.count { tokens.setScheduledDoses(left) }
+    }
+
     private enum Submission {
         case refused
         case waiting(Addition)
         case submitted(Addition)
     }
 
-    func publish(_ request: UNNotificationRequest, lease: ReminderLease, recordShown: Bool) async -> Bool {
+    /// [dose]: recorded once the system accepts a dose scheduled ahead of time.
+    func publish(_ request: UNNotificationRequest, lease: ReminderLease, recordShown: Bool,
+                 dose: ScheduledDose? = nil) async -> Bool {
         while !Task.isCancelled {
-            switch submit(request, lease: lease, recordShown: recordShown) {
+            switch submit(request, lease: lease, recordShown: recordShown, dose: dose) {
             case .refused: return false
             case .waiting(let earlier):
                 _ = await completion(of: earlier)
@@ -234,7 +304,8 @@ final class ReminderPublication: @unchecked Sendable {
         return false
     }
 
-    private func submit(_ request: UNNotificationRequest, lease: ReminderLease, recordShown: Bool) -> Submission {
+    private func submit(_ request: UNNotificationRequest, lease: ReminderLease, recordShown: Bool,
+                        dose: ScheduledDose?) -> Submission {
         sessionLock.lock(); defer { sessionLock.unlock() }
         guard let tokens, isCurrent(lease) else { return .refused }
         if let stamp = request.content.userInfo["mm_reminder_owner"] as? String,
@@ -250,7 +321,8 @@ final class ReminderPublication: @unchecked Sendable {
                 additions[request.identifier] = addition
                 // Keep the store alive until acceptance settles, even if the caller cancels.
                 delivery.add(request) { [self, tokens] error in
-                    settle(addition, request: request, lease: lease, recordShown: recordShown, tokens: tokens, error: error)
+                    settle(addition, request: request, lease: lease, recordShown: recordShown, dose: dose,
+                           tokens: tokens, error: error)
                 }
             }
         } catch { return .refused }
@@ -275,7 +347,7 @@ final class ReminderPublication: @unchecked Sendable {
     }
 
     private func settle(_ addition: Addition, request: UNNotificationRequest, lease: ReminderLease,
-                        recordShown: Bool, tokens: TokenStore, error: Error?) {
+                        recordShown: Bool, dose: ScheduledDose?, tokens: TokenStore, error: Error?) {
         sessionLock.lock()
         guard additions[request.identifier]?.id == addition.id else { sessionLock.unlock(); return }
         var accepted = false
@@ -283,12 +355,19 @@ final class ReminderPublication: @unchecked Sendable {
             do {
                 try LocalPHI.withGeneration(lease.localPHIGeneration) {
                     if recordShown { tokens.addShownNotificationIds([request.identifier]) }
+                    if let dose {
+                        var scheduled = tokens.scheduledDoses()
+                        scheduled[request.identifier] = dose
+                        tokens.setScheduledDoses(scheduled)
+                    }
                     accepted = true
                 }
             } catch { /* LocalPHI retired after the ownership check. */ }
         }
         if !isCurrent(lease) || (error == nil && !accepted) {
             delivery.remove([request.identifier])
+            // Not waiting any more: a record of it would hide the feed's own notice.
+            forgetDoses([request.identifier], tokens)
         }
         // Same-id work cannot submit until late cleanup is complete.
         additions.removeValue(forKey: request.identifier)
@@ -299,8 +378,7 @@ final class ReminderPublication: @unchecked Sendable {
         if additions.isEmpty, let retirement, !retirement.finished {
             // Admission stays closed through both clears. No old callback can clear a
             // newly adopted owner's same-ID request: binding is impossible before here.
-            delivery.clear()
-            tokens.clearShownNotificationIds()
+            clearNotices()
             retirement.finished = true
             drained = retirement.waiting
             retirement.waiting.removeAll()

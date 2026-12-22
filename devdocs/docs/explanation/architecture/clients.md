@@ -169,6 +169,13 @@ WidgetKit and read a snapshot the app writes into the shared App Group. WidgetKi
 families cover the lock screen and Apple Watch complications, so there is no separate watchOS
 app.
 
+iOS decides when a closed app may run, so timed doses are handed to the system ahead of time. After
+each poll the app schedules a local notification for each dose of the next seven days, at most 48
+([`DoseNotices.swift`](gh:ios/DossierMD/Notify/DoseNotices.swift)), and removes the ones already
+logged, paused or changed. A dose logged on another device is removed at the next poll, so until then
+its notification can still arrive. If the app stays closed for seven days, the reminders stop until it
+is opened. Signing out removes them. With an app lock on, they name no medication and no person.
+
 :::note
 The iOS port is newer than the other two clients. Its compile check is a manually started
 workflow rather than a check on every change, and its full test suite does not run in CI.

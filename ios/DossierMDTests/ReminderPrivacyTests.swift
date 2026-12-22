@@ -63,7 +63,8 @@ final class ReminderPrivacyTests: XCTestCase {
         XCTAssertTrue(publication.bind(previous.scope, identity: try XCTUnwrap(restarted.reminderIdentity())))
         let current = try XCTUnwrap(publication.capture())
         XCTAssertNotEqual(current.requestOwnerStamp, previous.requestOwnerStamp)
-        XCTAssertFalse(publication.isCurrent(publication.captureActionOwner(
+        // Same login, nothing ended since: the earlier process's notice still works, until arming.
+        XCTAssertTrue(publication.isCurrent(publication.captureActionOwner(
             familyId: "family-1", ownerStamp: previous.requestOwnerStamp)))
         restarted.setMemoryTokens(restarted.accessToken(), restarted.refreshToken())
         try! restarted.enablePinLock(PinLock.seal("246810", Data("sealed.refresh.token".utf8)), PinLock.sealFillerDuress())

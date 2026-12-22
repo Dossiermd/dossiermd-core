@@ -85,6 +85,7 @@ struct NotificationsScreen: View {
     var body: some View {
         let fid = session.activeFamilyId
 
+        NotificationsOffScreen {
         ScreenColumn("Notifications") {
             if let text = takeReceipt?.text(captures.current(repo).writes) { MutedText(text) }
             if let actionError {
@@ -208,6 +209,7 @@ struct NotificationsScreen: View {
                 }
                 }
             }
+        }
         }
         .observeCaptures(repo, captures, "\(session.me.id)|\(fid)")
         .onChange(of: captures.confirmations) { _, _ in markAcceptedCaptures() }
