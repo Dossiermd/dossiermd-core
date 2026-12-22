@@ -1459,13 +1459,13 @@ struct DayFields: Equatable {
 
     /// The same day as `saved`, allowing for what a save normalises: notes are trimmed and a
     /// temperature is a number however it was typed ("36,5", "36.50"), converted back from the
-    /// shown unit with rounding.
+    /// shown unit (to the two decimals the editor shows).
     func showsSameDay(as saved: DayFields) -> Bool {
         var mine = self, theirs = saved
         mine.notes = mine.notes.trimmingCharacters(in: .whitespacesAndNewlines)
         theirs.notes = theirs.notes.trimmingCharacters(in: .whitespacesAndNewlines)
         let a = parseNumber(mine.bbt), b = parseNumber(theirs.bbt)
-        guard (a == nil) == (b == nil), a.map({ abs($0 - b!) < 0.05 }) ?? true else { return false }
+        guard (a == nil) == (b == nil), a.map({ abs($0 - b!) < 0.005 }) ?? true else { return false }
         mine.bbt = ""; theirs.bbt = ""
         return mine == theirs
     }

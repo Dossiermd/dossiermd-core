@@ -49,6 +49,7 @@ class CycleDayConflictTest {
         assertTrue(shows())
         assertFalse(shows(notes = "tired, later"))
         assertFalse(shows(bbt = "36.7"))
+        assertFalse(shows(bbt = "36.48"))
         assertFalse(shows(bbt = ""))
         assertFalse(shows(private = true))
         assertFalse(shows(symptoms = emptySet()))

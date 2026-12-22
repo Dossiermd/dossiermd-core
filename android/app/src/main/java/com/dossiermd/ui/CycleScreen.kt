@@ -1243,14 +1243,14 @@ internal fun cycleDaySubmitAllowed(existing: Boolean, offline: Boolean): Boolean
 
 /** The editor's fields show `day`, allowing for what a save normalises: notes are trimmed and a
  *  temperature is a number however it was typed ("36,5", "36.50"), converted back from the shown
- *  unit with rounding. TWIN: iOS `DayFields.showsSameDay`. */
+ *  unit (to the two decimals the editor shows). TWIN: iOS `DayFields.showsSameDay`. */
 internal fun showsSameCycleDay(
     day: CycleLogOut, flow: String?, symptoms: Set<String>, mood: String?, notes: String, bbt: String,
     lhTest: String?, mucus: String?, activity: String?, keepPrivate: Boolean,
 ): Boolean {
     val typed = parseNumber(bbt)
     val saved = day.bbt?.let { metricValueOrNull("temperature", it, "°C", tempUnitLabel()) }
-    if ((typed == null) != (saved == null) || (typed != null && saved != null && kotlin.math.abs(typed - saved) >= 0.05)) return false
+    if ((typed == null) != (saved == null) || (typed != null && saved != null && kotlin.math.abs(typed - saved) >= 0.005)) return false
     return flow == day.flow && symptoms == day.symptoms.toSet() && mood == day.mood &&
         notes.trim() == (day.notes ?: "").trim() && lhTest == day.lh_test && mucus == day.cervical_mucus &&
         activity == day.sexual_activity && keepPrivate == day.exclude_from_processing

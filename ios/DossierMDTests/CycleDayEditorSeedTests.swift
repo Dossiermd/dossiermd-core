@@ -64,6 +64,7 @@ import UIKit
         XCTAssertTrue(shows())
         XCTAssertFalse(shows(notes: "tired, later"))
         XCTAssertFalse(shows(bbt: "36.7"))
+        XCTAssertFalse(shows(bbt: "36.48"))
         XCTAssertFalse(shows(bbt: ""))
         XCTAssertFalse(shows(keepPrivate: true))
         XCTAssertFalse(shows(symptoms: []))
