@@ -11,6 +11,15 @@ import XCTest
         host.accessibleObjects.contains { $0.accessibilityLabel?.contains(label) == true }
     }
 
+    /// Types over the field without the pasteboard, which a CI simulator can hold behind a permission prompt.
+    private func retype<V: View>(_ text: String, in field: UITextField, _ host: DecimalFormHost<V>) async throws {
+        XCTAssertTrue(field.becomeFirstResponder())
+        field.selectedTextRange = field.textRange(from: field.beginningOfDocument, to: field.endOfDocument)
+        field.insertText(text)
+        try await host.waitFor { field.text == text }
+        field.resignFirstResponder()
+    }
+
     override func setUp() async throws { OfflineState.shared.markOnline() }
 
     func testARefusedPersonEditKeepsTheTypedName() async throws {
@@ -23,7 +32,7 @@ import XCTest
         }, onSaved: { saved += 1 }))
         defer { host.close() }
         try await host.waitFor { host.fields.contains { $0.accessibilityLabel == "Name" } }
-        try await host.paste("Robert Ellison", into: host.field("Name"))
+        try await retype("Robert Ellison", in: host.field("Name"), host)
         try await host.activate("Save")
         try await host.waitFor { self.has(host, "Couldn't save this person.") }
         XCTAssertEqual(0, saved)
@@ -63,7 +72,7 @@ import XCTest
         }, onSaved: { readAgain += 1 }))
         defer { host.close() }
         try await host.waitFor { host.fields.contains { $0.accessibilityLabel == "Name" } }
-        try await host.paste("Robert Ellison", into: host.field("Name"))
+        try await retype("Robert Ellison", in: host.field("Name"), host)
         try await host.activate("Save")
         try await host.waitFor { names.count == 1 && host.accessibleObjects.contains { $0.accessibilityLabel == "Save" } }
         XCTAssertFalse(try host.field("Name").isEnabled)
