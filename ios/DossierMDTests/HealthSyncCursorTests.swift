@@ -561,6 +561,48 @@ final class HealthSyncCursorTests: XCTestCase {
         XCTAssertNil(tokens.healthSourceId())
     }
 
+    // MARK: - a sign-out while the server is still answering
+
+    /// Another person signs in on this phone.
+    private func switchLogin() {
+        tokens.clear()
+        try! tokens.save(TokenPair(access_token: "access-2", refresh_token: "refresh-2", token_type: "bearer"))
+    }
+
+    /// The upload was answered after the sign-out: its cursor would make the next login's first sync
+    /// read only the last few days, and never import their year of history.
+    func testASyncThatOutlivesASignOutLeavesTheNextLoginNoCursor() async throws {
+        health.samples = [Self.reading]
+        let serve = Self.server()
+        RepoStubURLProtocol.respond { [self] request in
+            if request.url?.path.hasSuffix("/measurements/batch") == true { switchLogin() }
+            return serve(request)
+        }
+
+        _ = try? await repo.syncHealth(session())
+
+        XCTAssertEqual(batches(), 1)
+        XCTAssertNil(tokens.lastSync())
+        XCTAssertFalse(UserDefaults.standard.bool(forKey: "health_first_sync_started"))
+    }
+
+    /// The source lookup was answered after the sign-out: the id is not the next login's, and the
+    /// readings are not sent on their credentials.
+    func testAGlucoseUploadThatOutlivesASignOutSendsNothing() async throws {
+        tokens.clearHealthSourceId()
+        RepoStubURLProtocol.respond { [self] request in
+            guard request.url?.path.hasSuffix("/health-sources") == true else { return Self.server()(request) }
+            switchLogin()
+            return Self.json(200, #"[{"id":"source-9","member_id":"member-1","kind":"apple_health","label":"iOS · HealthKit"}]"#)
+        }
+        let drafts = DossierMDRepository.buildHealthDrafts(samples: [Self.reading], memberId: "member-1", overwrite: true)
+
+        _ = try? await repo.ingestHealthKitReadings("family-1", "member-1", drafts)
+
+        XCTAssertEqual(batches(), 0)
+        XCTAssertNil(tokens.healthSourceId())
+    }
+
     // MARK: - cycle import outcome
 
     private static func cycleDay(_ date: String) -> String {
