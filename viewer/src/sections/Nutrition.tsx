@@ -168,14 +168,14 @@ const TREND_WINDOWS = [
  */
 export function NutritionTrends() {
   const boot = useBoot();
-  const { memberId, members } = useMemberScope();
+  const { memberId, members, status: membersStatus } = useMemberScope();
   const { rows: entries, status } = useMemberRows("food_entries", memberId);
   const { rows: goals } = useMemberRows("nutrition_goals", memberId);
   const [windowDays, setWindowDays] = useState(30);
   const [metric, setMetric] = useState<keyof Nutrients>("calories");
   // Every figure below is one person's diary against that person's own targets, so "Everyone"
   // asks for a person instead of adding several people's food together.
-  const everyone = memberId == null && members.length !== 1;
+  const everyone = memberId == null && members.length > 1;
 
   const goal = goals[0] as NutritionGoal | undefined;
   const country = boot?.viewer_context?.user.country ?? null;
@@ -228,6 +228,14 @@ export function NutritionTrends() {
           loading="Loading the diary…"
           title="No food diary in this archive"
           description="Log food in the app to see calorie and macro trends here."
+        />
+      ) : members.length === 0 ? (
+        <SectionEmpty
+          status={membersStatus}
+          icon={<TrendingUp />}
+          loading="Loading the diary…"
+          title="No people in this archive"
+          description="Trends belong to one person, and this archive lists nobody."
         />
       ) : everyone ? (
         <EmptyState

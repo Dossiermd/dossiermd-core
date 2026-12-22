@@ -709,6 +709,15 @@ describe("exact account days while raw shards arrive", () => {
     expect(screen.queryByText("400")).toBeNull();
   });
 
+  it("never seeds a custom range that ends before the last reading while readings load", () => {
+    deliverBoundaryBuckets();
+    showDetail("heart_rate");
+    expect(screen.getByText("Loading readings…")).toBeTruthy();
+    fireEvent.click(screen.getByRole("tab", { name: "Custom" }));
+    // The last reading, 18:15 UTC on the 16th, is already the 17th in the account's zone.
+    expect((screen.getByLabelText("To date") as HTMLInputElement).value).toBe("2026-10-17");
+  });
+
   it("loads a newly selected range after an earlier raw load finishes", () => {
     const rows = deliverBoundaryBuckets();
     const old = canonicalFixtureMeasurement(reading({ metric_type: "heart_rate", unit: "bpm", measured_at: "2026-09-15T12:00:00Z", value: 70 }));

@@ -180,6 +180,7 @@ import com.dossiermd.ui.unitNote
 import com.dossiermd.ui.addDaysIso
 import com.dossiermd.ui.agpProfile
 import com.dossiermd.ui.agpQuantile
+import com.dossiermd.ui.agpRunPoints
 import com.dossiermd.ui.agpRuns
 import com.dossiermd.ui.analyzeCycles
 import com.dossiermd.ui.avatarHue
@@ -5635,6 +5636,15 @@ WORKOUT_SECONDS_VECTORS_V1_END */
         assertEquals(2, runs.size)
         assertEquals(listOf(1, 2, 3), runs[0].map { it.slot })
         assertEquals(listOf(14, 15), runs[1].map { it.slot })
+    }
+
+    @Test
+    fun agpRunPoints_draws_a_slot_with_no_neighbours_across_its_own_width() {
+        // Finger-sticks at fixed times fill slots that never touch: one point per run paints nothing.
+        val rows = listOf(6, 20, 21).map { glucoseAt("2026-03-01T%02d:00:00Z".format(it), 5.0) }
+        val runs = agpRuns(agpProfile(rows, 24, java.time.ZoneOffset.UTC))
+        assertEquals(listOf(360f, 420f), agpRunPoints(runs[0]).map { it.second })
+        assertEquals(listOf(1230f, 1290f), agpRunPoints(runs[1]).map { it.second })
     }
 
     // --- assessments: item-level risk flags ----------

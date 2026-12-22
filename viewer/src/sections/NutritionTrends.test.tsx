@@ -1,5 +1,6 @@
-import { cleanup, fireEvent, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { setDatasetState } from "~/data/store";
 import { deliverFixtureArchive, resetArchive } from "~/test/archive";
 import { THEO } from "~/test/fixtures";
 import { expectNoAxeViolations } from "~/test/axe";
@@ -80,6 +81,14 @@ describe("nutrition trends", () => {
     expect(screen.queryByText(/Avg calories|within calorie target/)).toBeNull();
     expect(screen.queryByRole("heading", { name: "Trend" })).toBeNull();
     expect(screen.queryByRole("img")).toBeNull();
+  });
+
+  it("never asks for a person when the list of people can't be read", () => {
+    deliverFixtureArchive({}, ["members"]);
+    show();
+    act(() => setDatasetState("members", { status: "error", rows: [] }));
+    expect(screen.queryByText("Choose one person")).toBeNull();
+    expect(screen.getByText("Couldn’t read part of this archive")).toBeTruthy();
   });
 
   it("says so plainly when the archive holds no food diary", () => {

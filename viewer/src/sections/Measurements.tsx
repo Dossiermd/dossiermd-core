@@ -234,7 +234,8 @@ export function MeasurementDetail() {
     return times.length ? times.reduce((latest, at) => Math.max(latest, at)) : null;
   }, [needsObservationAnchor, anchorComplete, anchorRead.rows, extent, memberId, id, customUnit]);
   // A custom range starts on the series' last reading, like the presets: "today" is long after it.
-  const anchorDate = observedAtMs != null ? isoDateInZone(observedAtMs, effectiveTimeZone() || "UTC") : finalUtcDay;
+  // Until that reading is loaded, the end of its UTC day stands in: never earlier than the reading.
+  const anchorDate = extent ? isoDateInZone(observedAtMs ?? extent.lastMs - 1, effectiveTimeZone() || "UTC") ?? undefined : undefined;
   const validSelection = validMeasurementRange(sel);
   const win = useMemo(() => (extent && validSelection && observedAtMs != null ? seriesWindow(sel, extent, observedAtMs) : null), [extent, sel, validSelection, observedAtMs]);
   const measurementWindow = useMemo(() => {
@@ -317,7 +318,7 @@ export function MeasurementDetail() {
               {customUnits.map(u=><Button key={u} variant={u===customUnit ? "default" : "outline"} aria-pressed={u===customUnit} onClick={()=>setParams(previous=>{const next=new URLSearchParams(previous);next.set("unit",u);return next;})}>{u || "No unit"}</Button>)}
             </div>
           )}
-          <TimeRangeChips value={sel} onChange={setSel} anchor={anchorDate ?? undefined} />
+          <TimeRangeChips value={sel} onChange={setSel} anchor={anchorDate} />
           {win && domain && measurementWindow ? <SeriesBody
             id={id}
             win={win}
