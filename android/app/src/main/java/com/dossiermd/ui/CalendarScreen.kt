@@ -781,7 +781,8 @@ private fun EventAgendaContent(
             // Each target retains its own attempt and draft above the conditional detail pane.
             // Only acknowledgement retires it, so the next occurrence gets a fresh key.
             val resolve: (String) -> Unit = { status ->
-                detailWrite.runKeyed(repo, fid, event.id, "events/${event.id}/resolve", EventResolve(status),
+                draft.event = event
+                detailWrite.runKeyed(repo, fid, event.id, "events/${event.id}/resolve", EventResolve(status, event.scheduled_for),
                     write = { frozen -> repo.api.resolveEvent(frozen.owner.familyId, frozen.owner.subjectId, frozen.requestBody(), frozen.key) },
                     onSuccess = { clearExactSelection(); detailDrafts.remove(event.id); bump() })
             }
@@ -797,6 +798,7 @@ private fun EventAgendaContent(
             }
             val reschedule: (String) -> Unit = { date ->
                 // Clone the same details onto a new date (mirrors the web reschedule).
+                draft.event = event
                 detailWrite.runKeyed(repo, fid, event.member_id, "events", rescheduledEventCreate(event, date),
                     write = { frozen -> repo.api.createEvent(frozen.owner.familyId, frozen.requestBody(), frozen.key) },
                     onSuccess = { clearExactSelection(); detailDrafts.remove(event.id); bump() })
@@ -813,6 +815,7 @@ private fun EventAgendaContent(
                     onEdit = edit,
                     onDelete = delete,
                     onReschedule = reschedule,
+                    onReviewed = { bump() },
                     onDismiss = { if (!mutating) clearExactSelection() },
                 )
             } else {
@@ -828,6 +831,7 @@ private fun EventAgendaContent(
                         onEdit = edit,
                         onDelete = delete,
                         onReschedule = reschedule,
+                        onReviewed = { bump() },
                     )
                 }
             }
