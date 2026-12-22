@@ -14,6 +14,7 @@ import { AuthContext } from "@/providers/AuthProvider";
 import { LabTrendBox } from "./LabResultsCard";
 import { MeasurementChart } from "./MeasurementChart";
 import { completeHistoryOf } from "@/lib/historyPage";
+import { formatDate } from "@/lib/utils";
 
 afterEach(() => { cleanup(); localStorage.clear(); });
 
@@ -180,6 +181,13 @@ function renderTrend(items: Record<string, unknown>[], range: TimeRangeSel | nul
 }
 const bandRects = (container: HTMLElement) => container.querySelectorAll('rect[class="fill-success/10"]');
 const whiskers = (container: HTMLElement) => container.querySelectorAll('[data-testid="point-range"]');
+
+// A lone result shows its collection date, never "on Date unavailable".
+it("dates a single result's value card", () => {
+  renderTrend([{ value: 4.1, ref_low: 3.5, ref_high: 5.1, ref_source: "report" }]);
+  expect(screen.getByText(`on ${formatDate("2026-10-14")}`)).toBeTruthy();
+  expect(screen.queryByText(/Date unavailable/)).toBeNull();
+});
 
 it("shows each result with its own range when the reports' ranges differ", () => {
   const { container } = renderTrend([
