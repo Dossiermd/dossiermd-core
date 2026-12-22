@@ -134,6 +134,8 @@ export function createBrowserSession(config: BrowserSessionConfig): BrowserSessi
   let reservation: SigninReservation | null = null;
   let retryFailure: { path: string; identity: number; epoch: number | null; owner: BrowserOwner | null; error: BrowserSessionError } | null = null;
   const controllers = new Set<AbortController>();
+  /** This tab's sign-out while it holds the lock, so its request may be on the wire. */
+  let signingOut: AbortSignal | undefined;
   const seen = new Set<string>();
   const publicationWaiters = new Set<() => void>();
   const setState = (s: BrowserState) => { status = s === "active" && recoveryPending ? "recovery_pending" : s; config.onStateChange?.(); };
@@ -194,7 +196,12 @@ export function createBrowserSession(config: BrowserSessionConfig): BrowserSessi
     try {
       const durable = storage.getItem(config.boundaryKey);
       if (!nonce(durable)) throw new Error("Invalid boundary");
-      if (durable !== boundary) { boundary = durable; legacy = null; clear(); retireCompleted(); setState("signed_out"); }
+      if (durable !== boundary) {
+        // A sibling signing out too would repeat a request aborted here. Let this one finish, but
+        // briefly: a stalled request must leave the sibling time for its own attempt.
+        for (const c of controllers) if (c.signal === signingOut) setTimeout(() => c.abort(), 1_000);
+        boundary = durable; legacy = null; clear(signingOut); retireCompleted(); setState("signed_out");
+      }
       return true;
     } catch { blocked(); return false; }
   }
@@ -212,9 +219,8 @@ export function createBrowserSession(config: BrowserSessionConfig): BrowserSessi
   function check(mine: string | null, localIdentity: number) {
     if (!syncBoundary() || disposed || boundary !== mine || localIdentity !== identity || logoutPending()) throw new Error("Session changed");
   }
-  /** Unfenced work outlives a session boundary; only its own deadline ends it. */
-  async function bounded<T>(ms: number, run: (signal: AbortSignal) => Promise<T>, fenced = true): Promise<T> {
-    const c = new AbortController(); if (fenced) controllers.add(c);
+  async function bounded<T>(ms: number, run: (signal: AbortSignal) => Promise<T>): Promise<T> {
+    const c = new AbortController(); controllers.add(c);
     let timer: ReturnType<typeof setTimeout> | undefined;
     const cancelled = new Promise<never>((_resolve, reject) => {
       c.signal.addEventListener("abort", () => reject(new DOMException("Aborted", "AbortError")), { once: true });
@@ -223,7 +229,7 @@ export function createBrowserSession(config: BrowserSessionConfig): BrowserSessi
     try { return await Promise.race([run(c.signal), cancelled]); }
     finally { clearTimeout(timer); controllers.delete(c); }
   }
-  async function locked<T>(run: (signal: AbortSignal, waited: boolean) => Promise<T>, ms = 30_000, detectContention = false, fenced = true): Promise<T> {
+  async function locked<T>(run: (signal: AbortSignal, waited: boolean) => Promise<T>, ms = 30_000, detectContention = false): Promise<T> {
     if (typeof locks?.request !== "function") blocked();
     if (!syncBoundary() || disposed) throw new Error("Session unavailable");
     try { return await bounded(ms, async (signal) => {
@@ -239,7 +245,7 @@ export function createBrowserSession(config: BrowserSessionConfig): BrowserSessi
         if (result.acquired) return result.value;
       }
       return locks.request(config.lock, { signal }, () => enter(detectContention));
-    }, fenced); } catch (e) {
+    }); } catch (e) {
       if (e instanceof DOMException && e.name === "SecurityError") blocked();
       // Storage failure is a capability boundary; HTTP/network refusal is not.
       try { storage.getItem(config.boundaryKey); } catch { blocked(); }
@@ -520,9 +526,12 @@ export function createBrowserSession(config: BrowserSessionConfig): BrowserSessi
       if (!existing && !owner && status === "signed_out") return;
       if (!existing) put("logout", { realm: config.realm, context_id: context?.context_id ?? null, target_epoch: context?.epoch ?? null, operation_id: newBrowserOperationId() } satisfies LogoutPending);
       if (!existing || owner) end();
+      if (status === "capability_blocked") return;
       setState("logout_pending");
-      // A sibling's boundary must not abort a sign-out already on the wire: the sibling would send it again.
-      await locked(drainLogout, 4_000, false, false);
+      await locked(async (signal) => {
+        signingOut = signal;
+        try { await drainLogout(signal); } finally { signingOut = undefined; }
+      }, 4_000);
     } catch { if (status !== "capability_blocked") setState("logout_pending"); }
   }
   async function credentialChange<T>(send: (o: BrowserOwner, signal: AbortSignal) => Promise<T>, session: (result: T) => unknown = (r) => r) {
