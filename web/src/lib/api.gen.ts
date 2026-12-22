@@ -5418,7 +5418,8 @@ export interface paths {
         /**
          * Oauth Complete
          * @description Finish an OAuth connect: exchange the authorization code for tokens, store them
-         *     encrypted, and run an initial sync. The signed state must match this request.
+         *     encrypted, and run an initial sync. The signed state must match this request. Answers 201
+         *     both for a new connection and for a reconnect that replaces an existing one.
          */
         post: operations["oauth_complete_families__family_id__integrations_oauth__provider__complete_post"];
         delete?: never;
@@ -14261,10 +14262,16 @@ export interface components {
              * @default
              */
             label: string;
+            /**
+             * Range Unread
+             * @default false
+             */
+            range_unread: boolean;
             /** Ref High */
             ref_high?: number | null;
             /** Ref Low */
             ref_low?: number | null;
+            report_flag?: components["schemas"]["ResultFlag"] | null;
             /**
              * Source
              * @default regex

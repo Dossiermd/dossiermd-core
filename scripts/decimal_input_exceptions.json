@@ -1464,20 +1464,6 @@
   },
   {
     "path": "android/app/src/main/java/com/dossiermd/ui/SupplementsScreen.kt",
-    "symbol": "AddSupplementDialog",
-    "expression": "it . filter { c -> c . isDigit ( ) }",
-    "count": 1,
-    "reason": "E01: Integer birth year, recurrence count/course days or share expiry; not a decimal amount."
-  },
-  {
-    "path": "android/app/src/main/java/com/dossiermd/ui/SupplementsScreen.kt",
-    "symbol": "EditSupplementDialog",
-    "expression": "it . filter { c -> c . isDigit ( ) }",
-    "count": 1,
-    "reason": "E01: Integer birth year, recurrence count/course days or share expiry; not a decimal amount."
-  },
-  {
-    "path": "android/app/src/main/java/com/dossiermd/ui/SupplementsScreen.kt",
     "symbol": "trimNum",
     "expression": "v . toLong ( ) . toDouble ( )",
     "count": 1,
@@ -1856,10 +1842,24 @@
   },
   {
     "path": "ios/DossierMD/Data/WidgetRefresh.swift",
-    "symbol": "WidgetRefresh.drainPendingActions.outcome",
+    "symbol": "WidgetRefresh.withHeldTaps",
+    "expression": "Double ( total . loggedMl )",
+    "count": 1,
+    "reason": "E10: Typed numeric arithmetic/cast in WidgetRefresh.withHeldTaps; no editable string input."
+  },
+  {
+    "path": "ios/DossierMD/Data/WidgetRefresh.swift",
+    "symbol": "WidgetRefresh.keepingTapCounts",
+    "expression": "Double ( kept )",
+    "count": 1,
+    "reason": "E10: Typed numeric arithmetic/cast in WidgetRefresh.keepingTapCounts; no editable string input."
+  },
+  {
+    "path": "ios/DossierMD/Data/WidgetRefresh.swift",
+    "symbol": "WidgetRefresh.sendPendingActions.outcome",
     "expression": "Double ( action . amountMl )",
     "count": 1,
-    "reason": "E10: Typed numeric arithmetic/cast in WidgetRefresh.drainPendingActions.outcome; no editable string input."
+    "reason": "E10: Typed numeric arithmetic/cast in WidgetRefresh.sendPendingActions.outcome; no editable string input."
   },
   {
     "path": "ios/DossierMD/Screens/AssessmentsScreen.swift",
@@ -3073,20 +3073,6 @@
     "reason": "E10: Typed numeric arithmetic/cast in summarise.mean; typed sample count for a mean, no editable string input."
   },
   {
-    "path": "ios/DossierMD/Screens/SupplementDialogs.swift",
-    "symbol": "AddSupplementDialog.formSection",
-    "expression": "$0 . filter ( \\ . isNumber )",
-    "count": 1,
-    "reason": "E01: Integer birth year, recurrence count/course days or share expiry; not a decimal amount."
-  },
-  {
-    "path": "ios/DossierMD/Screens/SupplementDialogs.swift",
-    "symbol": "EditSupplementDialog.body",
-    "expression": "$0 . filter ( \\ . isNumber )",
-    "count": 1,
-    "reason": "E01: Integer birth year, recurrence count/course days or share expiry; not a decimal amount."
-  },
-  {
     "path": "ios/DossierMD/Screens/SupplementsScreen.swift",
     "symbol": "doseChipTime.date",
     "expression": "Double ( millis )",
@@ -4191,20 +4177,6 @@
     "expression": "< Input id = \"sl-noct\" type = \"number\" min = { 0 } value = { nocturia } onChange = { ( e ) => set ( \"nocturia\" , e . target . value ) } / >",
     "count": 1,
     "reason": "E03: Integer awakenings/nocturia counter, not hours/minutes/latency."
-  },
-  {
-    "path": "web/src/components/AddSupplementDialog.tsx",
-    "symbol": "RegimenFields",
-    "expression": "< Input id = { ( \"\" ( idPrefix ) \"-coursedays\" ) } type = \"number\" min = \"1\" inputMode = \"numeric\" placeholder = \"e.g. 7\" value = { state . courseDays } onChange = { ( e ) => onChange ( { . . . state , courseDays : e . target . value } ) } / >",
-    "count": 1,
-    "reason": "E01: Integer course length in days, not dose."
-  },
-  {
-    "path": "web/src/components/AddSupplementDialog.tsx",
-    "symbol": "regimenBody.days",
-    "expression": "Number . parseInt ( regimen . courseDays , 10 )",
-    "count": 1,
-    "reason": "E01: Integer course length in days, not dose."
   },
   {
     "path": "web/src/components/AddWorkoutDialog.tsx",
@@ -5360,6 +5332,13 @@
     "expression": "viewport . height . toFloat ( )",
     "count": 1,
     "reason": "E10: Typed numeric arithmetic/cast in ZoomState.clamped.fit; no editable string input."
+  },
+  {
+    "path": "web/src/lib/regimenCreation.ts",
+    "symbol": "parseCourseDays",
+    "expression": "Number ( text )",
+    "count": 2,
+    "reason": "E01: Integer course length in days, checked as 1 to 4 ASCII digits first; not dose."
   },
   {
     "path": "web/src/lib/reportPrint.ts",
