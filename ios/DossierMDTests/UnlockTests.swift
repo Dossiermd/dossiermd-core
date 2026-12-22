@@ -411,7 +411,7 @@ final class UnlockTests: XCTestCase {
     @MainActor func testWarmUnlockFinalDeviceLockKeepsLockRetryAndQueuedEntries() async throws { try await warmUnlockFinalReadFailure(true) }
 
     @MainActor private func warmUnlockFinalReadFailure(_ deviceLocked: Bool) async throws {
-        let queue = try await lockedWithAQueuedEntry()
+        Diag.reset(); let queue = try await lockedWithAQueuedEntry()
         try await unlock()
         guard case .LoggedIn(let session) = vm.auth else { return XCTFail("initial unlock failed") }
         XCTAssertFalse(vm.locked)
@@ -421,7 +421,7 @@ final class UnlockTests: XCTestCase {
         vm.onAppForegrounded()
         XCTAssertTrue(vm.locked)
         guard case .LoggedIn = vm.auth else { return XCTFail("idle lock lost the warm session") }
-        let meReads = RecoveryURLProtocol.count("/me")
+        Diag.log("locked again"); let meReads = RecoveryURLProtocol.count("/me")
         let queueFile = fixture.directory.appendingPathComponent("user-1/queue.bin")
         let ciphertext = try Data(contentsOf: queueFile)
         let key = try XCTUnwrap(fixture.vault.key()).withUnsafeBytes { Data($0) }
@@ -437,7 +437,7 @@ final class UnlockTests: XCTestCase {
             }
         }
         defer { tokens.beforeSessionAdoptionRead = {}; tokens.beforeCredentialRead = {} }
-        vm.unlockWithPin(VMFixture.pin)
+        Diag.log("failing unlock"); vm.unlockWithPin(VMFixture.pin)
         try await waitUntil(timeout: 30) { attempted > 0 && (self.vm.pinError != nil || self.vm.restoreError != nil) }
         XCTAssertEqual(attempted, 1)
         XCTAssertTrue(vm.locked, "A failed final read must keep the lock screen")
@@ -455,14 +455,14 @@ final class UnlockTests: XCTestCase {
         XCTAssertEqual(queued, 1)
         tokens.beforeSessionAdoptionRead = {}
         tokens.beforeCredentialRead = {}
-        try await unlock()
+        Diag.log("last unlock"); try await unlock(); Diag.log("unlocked")
         XCTAssertFalse(vm.locked)
         XCTAssertNil(vm.pinError)
         XCTAssertNil(vm.restoreError)
         guard case .LoggedIn(let restored) = vm.auth else { return XCTFail("lock retry did not restore the same session") }
         XCTAssertEqual(restored.me.id, session.me.id)
         XCTAssertEqual(restored.activeFamilyId, session.activeFamilyId)
-        XCTAssertEqual(RecoveryURLProtocol.count("/me"), meReads)
+        if RecoveryURLProtocol.count("/me") != meReads { XCTFail(Diag.text) }
         XCTAssertTrue(try Data(contentsOf: queueFile) == ciphertext)
         XCTAssertTrue(fixture.vault.key()?.withUnsafeBytes { Data($0) } == key)
         XCTAssertNotNil(tokens.pinSealedRefresh())

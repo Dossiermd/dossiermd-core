@@ -1426,6 +1426,7 @@ final class MainViewModel: ObservableObject {
     /// inside one, so a link that came back stayed "offline" behind it. Twin: Android
     /// `requestRecovery`.
     private func requestRecovery() {
+        Diag.log("requestRecovery offline=\(OfflineState.shared.offline) state=\(String(describing: repo.tokens.credentialState()).prefix(14)) identity=\(recoveryIdentity != nil)")
         guard let owner = recoveryIdentity else { return }
         if leaveSessionFamilyId != nil { refreshAfterLeave(); return }
         if recoveryJob != nil, recoveryOwner == owner, !attemptOverdue {

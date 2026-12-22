@@ -706,6 +706,7 @@ final class RecoveryURLProtocol: URLProtocol {
             client?.urlProtocol(self, didFailWithError: URLError(.cancelled))
             return
         }
+        Diag.log("req \(request.url!.path)")
         Self.seen.append(path)
         Self.captured.append(request)
         var reply = Reply()
