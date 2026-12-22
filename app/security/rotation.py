@@ -111,7 +111,7 @@ from app.security.envelope import (
 )
 from app.security.field_aad import field_aad
 from app.security.key_commitment import commit_private, commit_standard
-from app.security.kms import KMS, KMSBusy, VaultKMS, get_kms, is_integrity_failure
+from app.security.kms import KMS, KMSBusy, get_kms, is_integrity_failure
 from app.security.kms_preparation import OperatorPacer
 from app.security.locks import (
     _LEASES,
@@ -1351,7 +1351,7 @@ async def _rewrap_family(
     try:
         await new_kms.unwrap_async(row.wrapped_dek, aad=aad)
         already_rewrapped = True
-    except (InvalidTag, UnicodeDecodeError):
+    except InvalidTag:
         pass
     except httpx.HTTPStatusError as exc:
         if exc.response.status_code != 400:
@@ -1427,12 +1427,9 @@ async def _unwrap_or_none(
 ) -> bytes | None:
     """The key or secret, or None when this KMS says the bytes are not one of its wraps. Any
     other failure is an outage or a misconfiguration, and propagates."""
-    # Every supported KMS envelope is at least a 12-byte nonce (Vault's ASCII envelope is
-    # longer). Reject truncation before a remote KMS call.
+    # Every wrap starts with a 12-byte nonce. Reject truncation before a remote KMS call.
     if len(wrapped) < 12:
         return None
-    if isinstance(kms, VaultKMS) and not wrapped.isascii():
-        return None  # Vault's own wraps are ASCII; it can't be offered any other
     try:
         return bytes(await _call(pacer, partial(kms.unwrap_async, wrapped, **context)))
     except Exception as exc:

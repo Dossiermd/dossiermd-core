@@ -132,6 +132,8 @@ function webRead(file: string, source: string) {
   const calls: Call[] = [], declarations: Declaration[] = [];
   const aliases: {name: string; target: string; start: number; end: number}[] = [];
   const imports = new Map<string, {path: string; name: string}>();
+  // A page App.tsx loads on first visit is an import too: const X = lazyPage(() => import("path").then((m) => m.Y));
+  for (const [, name, path, target] of source.matchAll(/^const (\w+) = lazyPage\(\(\) => import\("([^"]+)"\)\.then\(\(m\) => m\.(\w+)\)\);$/gm)) imports.set(name, {path, name: target});
   for (const node of sf.statements) {
     if (!ts.isImportDeclaration(node) || !ts.isStringLiteral(node.moduleSpecifier)) continue;
     const bindings = node.importClause?.namedBindings;

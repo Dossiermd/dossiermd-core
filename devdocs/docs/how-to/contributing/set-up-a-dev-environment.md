@@ -192,7 +192,8 @@ python scripts/lock_python.py --check   # what CI runs: fails on a stale lock
 moves it, to seven days before the current time, so a release published in the last week is
 never locked ([scripts/lock_python.py](gh:scripts/lock_python.py)). A fix that cannot wait gets
 a dated exception in `[tool.uv.exclude-newer-package]`, which `--upgrade` drops once the
-cutoff passes it.
+cutoff passes it. The weekly security workflow fails when a cutoff is more than 45 days old:
+run `--upgrade` then, and raise the exact pins in the project files too.
 
 ## Set up the frontends outside Docker
 

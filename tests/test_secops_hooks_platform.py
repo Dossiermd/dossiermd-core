@@ -32,7 +32,7 @@ from app.observability.middleware import AccessLogMiddleware
 from app.security import boundary, kms
 from app.security.boundary import open_family_cipher, reissue_recovery_phrase
 from app.security.envelope import FamilyCipher, generate_dek
-from app.security.kms import KMS, ServiceKMS, VaultKMS
+from app.security.kms import KMS, ServiceKMS
 from app.services.proxy_peers import ProxyPeerSet
 from app.services.secops import SignalKind, collector, emit, flusher, pseudonym
 from app.services.secops.collector import swap_buffer
@@ -516,19 +516,10 @@ async def test_tampered_regimen_review_token_is_silent(creation_case, secops_on)
 def test_kms_400_and_invalid_tag_are_integrity():
     assert kms.is_integrity_failure(InvalidTag())
     assert kms.is_integrity_failure(status_error(400))
-    assert kms.is_integrity_failure(status_error(400, "http://vault:8200/v1/transit/decrypt/dek"))
 
 
-@pytest.mark.parametrize(
-    "url",
-    [
-        "http://vault:8200/v1/auth/approle/login",
-        "http://vault:8200/v1/transit/encrypt/dek",
-        "http://kms:8002/wrap",
-    ],
-)
-def test_a_400_from_any_other_call_is_not_integrity(url):
-    assert not kms.is_integrity_failure(status_error(400, url))
+def test_a_400_from_any_other_call_is_not_integrity():
+    assert not kms.is_integrity_failure(status_error(400, "http://kms:8002/wrap"))
 
 
 @pytest.mark.parametrize("code", [401, 403, 404, 429, 500, 502, 503])
@@ -550,43 +541,8 @@ def test_kms_transport_failure_is_not(error):
     assert not kms.is_integrity_failure(error)
 
 
-def vault_kms(handler, *, mount: str = "transit") -> VaultKMS:
-    """AppRole mode, with a leased token already cached so the first call re-logs in on a 403."""
-    remote = VaultKMS(
-        addr="http://vault:8200", key_name="dek", mount=mount, role_id="role", secret_id="secret"
-    )
-    remote._cached_token = "lapsed"
-    remote._aclient = httpx.AsyncClient(transport=httpx.MockTransport(handler))
-    remote._aclient_loop = asyncio.get_running_loop()
-    return remote
-
-
-def expired_approle(request: httpx.Request) -> httpx.Response:
-    if request.url.path == "/v1/auth/approle/login":
-        return httpx.Response(400, json={"errors": ["invalid role or secret ID"]})
-    return httpx.Response(403, json={"errors": ["permission denied"]})
-
-
 def refused_ciphertext(_request: httpx.Request) -> httpx.Response:
     return httpx.Response(400, json={"errors": ["invalid ciphertext: unable to decrypt"]})
-
-
-async def test_vault_login_400_is_an_outage():
-    with pytest.raises(httpx.HTTPStatusError) as caught:
-        await vault_kms(expired_approle).unwrap_async(b"vault:v1:abc", aad=b"family:x")
-
-    assert caught.value.response.status_code == 400
-    assert not kms.is_integrity_failure(caught.value)
-
-
-@pytest.mark.parametrize("mount", ["transit", "secrets/dm-transit"])
-async def test_vault_decrypt_400_is_integrity(mount):
-    with pytest.raises(httpx.HTTPStatusError) as caught:
-        await vault_kms(refused_ciphertext, mount=mount).unwrap_async(
-            b"vault:v1:abc", aad=b"family:x"
-        )
-
-    assert kms.is_integrity_failure(caught.value)
 
 
 async def test_service_unwrap_400_is_integrity():
@@ -656,22 +612,6 @@ async def test_service_kms_400_reports_integrity(db_session, seeded, secops_on, 
         await _open(db_session, seeded.family_id)
 
     assert [row.kind for row in swap_buffer()] == [K.KMS_INTEGRITY.value]
-
-
-@pytest.mark.parametrize("site", [_open, _reissue])
-async def test_expired_approle_reports_nothing(db_session, seeded, secops_on, monkeypatch, site):
-    await db_session.execute(
-        update(FamilyKey)
-        .where(FamilyKey.family_id == seeded.family_id)
-        .values(wrapped_dek=b"vault:v1:abc")
-    )
-    await db_session.commit()
-    monkeypatch.setattr(boundary, "get_kms", lambda: vault_kms(expired_approle))
-
-    with pytest.raises(httpx.HTTPStatusError):
-        await site(db_session, seeded.family_id)
-
-    assert swap_buffer() == []
 
 
 @pytest.mark.parametrize(

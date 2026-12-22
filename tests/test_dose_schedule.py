@@ -665,15 +665,22 @@ def test_unchanged_legacy_schedule_is_not_a_changed_write():
 
     current = S(pattern="daily", slots=[slot("08:00", "night")], remind=True, tz="Europe/London")
     supp = SimpleNamespace(started_on=A)
+    now = dt.datetime(2026, 9, 7, 12, tzinfo=dt.UTC)
     # Unrelated edits and a full echo leave the stored contradiction alone.
-    assert apply_schedule_write(supp, {"name": "Renamed"}, current, A) is None
-    echo = apply_schedule_write(supp, {"schedule": current.model_dump(mode="json")}, current, A)
+    assert apply_schedule_write(supp, {"name": "Renamed"}, current, now, A) is None
+    echo = apply_schedule_write(
+        supp, {"schedule": current.model_dump(mode="json")}, current, now, A
+    )
     assert echo == current
     # An old client's `custom` + [] and an unchanged derived frequency/time echo.
     custom = {"frequency": "custom", "reminder_times": []}
-    assert apply_schedule_write(supp, custom, current, A) is None
+    assert apply_schedule_write(supp, custom, current, now, A) is None
     derived = {"frequency": "daily", "reminder_times": ["08:00"]}
-    assert apply_schedule_write(supp, derived, current, A) is None
+    assert apply_schedule_write(supp, derived, current, now, A) is None
+    # An unchanged schedule without a zone is not a change just because the account has one.
+    zoneless = current.model_copy(update={"tz": None})
+    body = {"schedule": zoneless.model_dump(mode="json")}
+    assert apply_schedule_write(supp, body, zoneless, now, A, "Pacific/Auckland") == zoneless
     # An explicit change that keeps the mismatch must reconcile.
     detail = {
         "code": "schedule_label_time_conflict",
@@ -690,16 +697,16 @@ def test_unchanged_legacy_schedule_is_not_a_changed_write():
     ):
         body = {**current.model_dump(mode="json"), **change}
         with pytest.raises(ds.ScheduleLabelTimeConflict) as exc:
-            apply_schedule_write(supp, {"schedule": body}, current, A)
+            apply_schedule_write(supp, {"schedule": body}, current, now, A)
         assert exc.value.detail == detail
     # Either explicit reconciliation is accepted.
     for slots in ([slot("21:00", "night")], [slot("08:00")]):
         body = {**current.model_dump(mode="json"), "slots": slots}
-        assert apply_schedule_write(supp, {"schedule": body}, current, A) is not None
+        assert apply_schedule_write(supp, {"schedule": body}, current, now, A) is not None
     # An old client changing the reminder times keeps a label whose index and time still
     # match, so a retained mismatch refuses there too.
     with pytest.raises(ds.ScheduleLabelTimeConflict):
-        apply_schedule_write(supp, {"reminder_times": ["08:00", "12:00"]}, current, A)
+        apply_schedule_write(supp, {"reminder_times": ["08:00", "12:00"]}, current, now, A)
 
 
 # Schedule-aware history availability (vectors H1–H7).

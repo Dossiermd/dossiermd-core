@@ -88,6 +88,7 @@ from app.services.supplement import (
     RegimenDoseInvalid,
     RegimenDuplicateReviewRequired,
     ScheduleLabelTimeConflict,
+    account_day,
     create_supplement,
     schedule_rejected,
     update_supplement,
@@ -626,7 +627,7 @@ async def file_item(
         # Medications first: their services can still refuse (schedule ValidationError,
         # CurrentPeriodConflict) and nothing external has been written yet.
         supplement_ids: list[uuid.UUID] = []
-        today = datetime.date.today()
+        today = account_day(current.user.timezone, datetime.datetime.now(datetime.UTC))
         for med in req.medications:
             try:
                 if med.create is not None:
@@ -636,6 +637,7 @@ async def file_item(
                         req=med.create,
                         principal=principal,
                         today=today,
+                        account_tz=current.user.timezone,
                         cipher=cipher,
                     )
                 else:
@@ -646,6 +648,7 @@ async def file_item(
                         fields=cast(SupplementUpdate, med.update).model_dump(exclude_unset=True),
                         principal=principal,
                         today=today,
+                        account_tz=current.user.timezone,
                         cipher=cipher,
                     )
             except RegimenDuplicateReviewRequired as exc:
