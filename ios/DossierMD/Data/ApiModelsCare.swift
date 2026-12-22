@@ -73,6 +73,7 @@ struct NotificationOut: Codable, Hashable, Identifiable {
     var regimen_kind: String?
     var title: String?
     var scheduled_for: String?
+    var scheduled_time: String?
     var connection_id: String?
     var link_id: String?
     @DefaultFalse var shared: Bool = false

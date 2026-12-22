@@ -1037,7 +1037,7 @@ final class InboxFilingScreenTests: XCTestCase {
         XCTAssertEqual(medicationChanges(legacy, legacyUpdate), [:])
     }
 
-    /// Android keeps a keyboard's trailing space in the form, unit and notes, and the edit form trims
+    /// Android keeps a keyboard's trailing space in the form and notes, and the edit form trims
     /// every text field it sends. Untouched, that is no change the person made.
     func testAnUntouchedMedicationStoredWithSpacesInItsTextChangesNothing() {
         var medication = fullMedication()
@@ -1100,14 +1100,14 @@ final class InboxFilingScreenTests: XCTestCase {
         XCTAssertNil(untouched.supply)
         XCTAssertFalse(untouched.clear.contains("supply"))
         XCTAssertEqual(medicationChanges(medication, untouched), [:])
-        fields.dose = "1000"
+        fields.dose.amount = "1000"
         XCTAssertEqual(medicationChanges(medication, fields.update(medication, today())), ["dose": .number(1000)])
     }
 
     func testADoseChangeLeavesTheStoredTimeOfDayAlone() {
         let medication = atBedtime()
         var fields = EditSupplementFields(medication, today())
-        fields.dose = "1000"
+        fields.dose.amount = "1000"
         XCTAssertEqual(medicationChanges(medication, fields.update(medication, today())), ["dose": .number(1000)])
     }
 

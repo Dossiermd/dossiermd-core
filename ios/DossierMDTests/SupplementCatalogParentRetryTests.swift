@@ -57,6 +57,7 @@ import XCTest
         try await waitFor { self.nameField() != nil }
         let name = try XCTUnwrap(nameField())
         name.becomeFirstResponder(); UIPasteboard.general.string = "Fictional medicine"; name.paste(nil); name.resignFirstResponder()
+        try await activate(DOSE_NOT_KNOWN)
         try await activate("Save to my medications for next time")
     }
     // Built off the main actor: the stub answers on URLProtocol's own thread.

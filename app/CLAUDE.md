@@ -1404,12 +1404,13 @@ reads the distinct zones in play and bounds each at its own local date), and aft
 The same publish covers `supply_low`/`supply_out` refill alerts (also `due_at`-gated, see "supplements"),
 so an overnight alert appears at 09:00 on open clients.
 **`GET /families/{id}/notifications/next-due`** → `NextDueOut {next_due_at}`: the earliest
-`due_at > now` among reminders the bell would show once due (same user scoping, snooze and
-inactive/satisfied/deceased and non-null unknown/unavailable questionnaire filters — both
-endpoints share `_surfacing_reminders`; key-less assessment reminders keep their legacy
-behaviour; no cipher opened). **Android** arms a one-shot poll just after it once every
+`due_at > now` among reminders and refill alerts the bell would show once due (same user scoping,
+snooze and inactive/satisfied/deceased and non-null unknown/unavailable questionnaire filters — both
+endpoints share `_surfacing_reminders` and `_surfacing_supply_alerts`; key-less assessment reminders
+keep their legacy behaviour; no cipher opened). **Android** arms a one-shot poll just after it once every
 reminder poll finishes
-(`notify/ReminderWake.kt` `nextWakeDelayMs`: at most 24 h ahead, +30 s slack; `Reminders.pollAfter`,
+(`notify/ReminderWake.kt` `nextWakeDelayMs`: at most 24 h ahead, +30 s slack, counted from the
+answer's own `Date` header so a phone clock that runs ahead can't lose it; `Reminders.pollAfter`,
 unique work `reminder-next-due`) with the periodic poll's CONNECTED constraint — deliberately not
 Wi-Fi-gated, the reminder poll's medical-safety exemption. iOS has no background poll (so no
 wake; tracked as an issue). For a **supplement**
@@ -2316,7 +2317,8 @@ lines up) plus `source`/`source_app`; everything else — `sleep_start`, `sleep_
 portable archive silently drops it**; the mapper-walk drift tests in
 `tests/test_scaling_backup.py` + `tests/test_viewer_emit.py` enforce it). Sensor-derived
 sleep (a Health Connect / HealthKit `SleepSession`, stages included) and a self-reported
-morning check-in share the row.
+morning check-in share the row. The phones send a night ONLY here, never also as a custom
+`sleep` reading.
 
 **Cloud connector seam:** `app/services/connector_activity.py` writes through the canonical
 sleep services. Night ownership requires `source=device` and `source_app` equal to the
@@ -2553,7 +2555,14 @@ twin, `tests/fixtures/lab_reference_ranges_v1.json`) so our number is never read
 the lab's. A parsed report's printed bounds win WHOLE (`seedRange` twin): one printed
 side is never completed from the catalogue, and a suggestion holds only in a unit it can be
 stated in (`suggestedRangeIn`): a row whose range is still ours re-derives it when its unit
-changes, or blanks its bounds (it stays ours, so restoring the unit restores it). **The report's own flag** is recorded per
+changes, or blanks its bounds (it stays ours, so restoring the unit restores it).
+**What the parser reads after a value** (`_read_lab_tail` in `app/services/extract.py`): the
+unit, one range ("3.5 - 5.1") or one-sided bound ("< 41", "≥ 90", "up to 5"), and the report's
+marker ("H", "LL", "CRITICAL", "↑") as `ExtractedLabResult.report_flag`, which seeds "Flag on the
+report". It never returns "normal". Two ranges, a second bare number, a marker that contradicts
+the range, words that make it a cut-off ("<25 deficient"), or a value equal to an exclusive bound return neither, with `range_unread: true`: the
+seeded row then shows `RANGE_UNREAD_NOTE` and keeps a BLANK range on every client, because a suggested one could call the value
+normal against the report. A result printed only as a limit ("< 0.5") is not a candidate. **The report's own flag** is recorded per
 result ("Flag on the report": low/high/critical low/critical high/abnormal) through the
 existing `flag` input (`flag_source: "user"`) and read back as `LabResultOut.report_flag`
 so editors round-trip it. A panel edit still REPLACES its results (a row sent without
@@ -3527,7 +3536,9 @@ regex+OCR result):
 - **The LLM second reader** (`app/services/extract_llm.py`, `POST /extract-entities`) — a
   schema-constrained model reads the same text and its candidates are MERGED with the regexes,
   stamping `source` (`regex`/`llm`/`both`) + `confidence` + `conflict`. **It can never drop or
-  demote a regex candidate** (unit-tested invariant); every field is re-validated locally
+  demote a regex candidate** (unit-tested invariant); for labs it also never supplies a range or
+  flag: one it saw differently becomes a `conflict` note plus `range_unread`, and a range that would then
+  call the value normal is left out; every field is re-validated locally
   against `MetricType`/`lab_catalog`, and `context` is located in the document rather than
   taken from the model. Stored encrypted (`llm_candidates_ciphertext`,
   rotation-registered, rides backup) because the pass is far too slow for the interactive
@@ -3704,8 +3715,8 @@ share dialog (`ReportShareDialog`, incl. hub mode), the Reports builder (reviewe
 a non-`doctor-v1` template routes to a review + PATCH) and the native link/hub/builder entry points go
 selection → "Review what your doctor will see" (POST preview) → Continue → one explicit final action
 carrying the receipt; any scope/owner/format change or a 409 `report_review_required`/`report_changed`
-drops it (never an auto-retry). Staged renderer holds: `reportRendererComplete` (web `lib/report.ts`, also
-the offline viewer's Print hold) is false for any document metadata; native `NATIVE_RENDERER_COMPLETE =
+drops it (never an auto-retry). Web's `ReportView` draws every section, documents metadata
+included, so web and the offline viewer have no renderer hold; native `NATIVE_RENDERER_COMPLETE =
 false` holds every final native action until row 3. Native `mintHubShare`/`shareHub` take a REQUIRED
 `reviewToken`, map 409 codes to `ReviewRequired`/`ReportChanged`/`Blocked`. `/reports/print` never
 auto-prints.
