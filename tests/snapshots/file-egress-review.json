@@ -1288,6 +1288,12 @@
     "reason": "JSON/status metadata only; no file response. Exact resolved edges are sealed for this operation.",
     "regression": "tests/test_file_egress_inventory.py::test_non_file_exclusions_reject_new_byte_sinks"
   },
+  "GET /families/{family_id}/key-change": {
+    "edges": [],
+    "endpoint": "app.api.family_key_change.get_family_key_change",
+    "reason": "JSON/status metadata only; no file response. Exact resolved edges are sealed for this operation.",
+    "regression": "tests/test_file_egress_inventory.py::test_non_file_exclusions_reject_new_byte_sinks"
+  },
   "GET /families/{family_id}/lab-panels": {
     "edges": [],
     "endpoint": "app.api.lab.list_lab_panels",
@@ -3460,6 +3466,12 @@
       "app.services.idempotency.reserve_idempotent -> response-shape:JSONResponse:035f8de1743d4fb3"
     ],
     "endpoint": "app.api.cycle.log_intimacy",
+    "reason": "JSON/status metadata only; no file response. Exact resolved edges are sealed for this operation.",
+    "regression": "tests/test_file_egress_inventory.py::test_non_file_exclusions_reject_new_byte_sinks"
+  },
+  "POST /families/{family_id}/key-change": {
+    "edges": [],
+    "endpoint": "app.api.family_key_change.request_family_key_change",
     "reason": "JSON/status metadata only; no file response. Exact resolved edges are sealed for this operation.",
     "regression": "tests/test_file_egress_inventory.py::test_non_file_exclusions_reject_new_byte_sinks"
   },

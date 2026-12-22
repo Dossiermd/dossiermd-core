@@ -1982,6 +1982,36 @@ data class FamilyHistoryResponse(
     val entries: List<FamilyHistoryEntry>,
 )
 
+data class FamilyKeyChangeAttempt(
+    val attempt_id: String,
+    val error: String? = null,
+    val status: String,
+    val status_at: String,
+)
+
+data class FamilyKeyChangeIn(
+    val attempt_grant: String? = null,
+    val attempt_id: String,
+    val member_copies: List<KeyChangeMemberCopy>,
+    val new_keys: String,
+    val new_pub_vault_private_sig: String,
+    val new_pub_vault_sig: String,
+    val opaque_ceremony_id: String? = null,
+    val opaque_ke3: String? = null,
+    val passkey_assertion: Map<String, Any?>? = null,
+    val passkey_handle: String? = null,
+    val password: String? = null,
+    val preauth_nonce: String? = null,
+    val recovery_hsm_wrapped: String? = null,
+    val recovery_wrapped: String,
+    val totp_code: String? = null,
+)
+
+data class FamilyKeyChangeOut(
+    val attempt: FamilyKeyChangeAttempt? = null,
+    val recommended: Boolean,
+)
+
 data class FamilyMemberCreate(
     val birth_date: String? = null,
     val birth_year: Int? = null,
@@ -3316,6 +3346,12 @@ data class JournalVisibilityOut(
 
 data class JournalVisibilityUpdate(
     val journal_visibility: JournalVisibility,
+)
+
+data class KeyChangeMemberCopy(
+    val signature: String,
+    val user_id: String,
+    val wrapped_vk: String,
 )
 
 data class LabPanelCreate(

@@ -80,7 +80,7 @@ A path out of a family is any code that sends family data somewhere other than t
 
 `processing` and `public_share` exclude private rows in the same way; the purpose records why the data is leaving.
 
-Filtered paths build their query with one SQL predicate, [`source_predicate`](gh:app/services/private_egress.py#L556-L567), applied **before** any ciphertext is selected, before any limit or count, and before anything is decrypted. Because it runs before limits and counts, a page of results or a count never includes private items, even as a number. Because it runs before decryption, private plaintext never enters memory on a processing path. The encrypted backup is the one copy that needs no filter: it never decrypts anything.
+Filtered paths build their query with one SQL predicate, [`source_predicate`](gh:app/services/private_egress.py#L558-L569), applied **before** any ciphertext is selected, before any limit or count, and before anything is decrypted. Because it runs before limits and counts, a page of results or a count never includes private items, even as a number. Because it runs before decryption, private plaintext never enters memory on a processing path. The encrypted backup is the one copy that needs no filter: it never decrypts anything.
 
 The predicate also follows links between items, because privacy has to be inherited to be meaningful:
 
@@ -94,7 +94,7 @@ The predicate also excludes a family or a person whose erasure is pending, so no
 
 ### Making an item private later
 
-Report links, digests and the assistant read live data, so an item made private drops out of them on the next read. For a medical record, which can also have standing outward copies, turning on "Keep private" retires those copies at once, in the same transaction ([`retire_source_egress`](gh:app/services/private_egress.py#L882)):
+Report links, digests and the assistant read live data, so an item made private drops out of them on the next read. For a medical record, which can also have standing outward copies, turning on "Keep private" retires those copies at once, in the same transaction ([`retire_source_egress`](gh:app/services/private_egress.py#L884)):
 
 - every share of the record with another family is revoked and the recipient's key wrap is deleted,
 - report links that name the record or a hub built on it are revoked, and the hub is marked `inherited_private`,

@@ -19611,6 +19611,62 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
             session_adapter=None,
             terminal_refusal=None,
         ),
+        OperationKey(method="GET", path="/families/{family_id}/key-change"): OperationPolicy(
+            key=OperationKey(method="GET", path="/families/{family_id}/key-change"),
+            realm="patient-session",
+            authentication=(
+                EnforcementRef(
+                    callable="app.deps.get_current_user",
+                    arguments=(),
+                    kind="dependency",
+                    phase="handler",
+                    call_chain=(),
+                    regression_node="",
+                ),
+            ),
+            authority=AuthorityPolicy(
+                role="owner",
+                scope=None,
+                subject_rule=(
+                    "An owner of the path family reads whether a key change"
+                    " is recommended and the state of the latest attempt: i"
+                    "ds, times and fixed codes, no key material."
+                ),
+                enforcement=(
+                    EnforcementRef(
+                        callable="app.api.family_erase.require_family_owner",
+                        arguments=(),
+                        kind="dependency",
+                        phase="handler",
+                        call_chain=(),
+                        regression_node="",
+                    ),
+                    EnforcementRef(
+                        callable="app.deps.require_flag.<locals>._dep",
+                        arguments=(("key", "family_key_change"),),
+                        kind="dependency",
+                        phase="handler",
+                        call_chain=(),
+                        regression_node="",
+                    ),
+                ),
+                reason=(
+                    "Closed security_read admission precedes two rows read by the path family_id."
+                ),
+            ),
+            family_source="path",
+            capability=None,
+            feature_actions=(FeatureAction(flag="family_key_change", action="use"),),
+            cost=("bounded-db",),
+            limiter_ids=("auth.security_read.user",),
+            exposure="public",
+            absence_reasons=(("capability", "No FAMILY capability applies."),),
+            legacy_cost_debt=None,
+            overlap_reasons=(),
+            payload_bounds=(),
+            session_adapter=None,
+            terminal_refusal=None,
+        ),
         OperationKey(method="GET", path="/families/{family_id}/lab-catalog"): OperationPolicy(
             key=OperationKey(method="GET", path="/families/{family_id}/lab-catalog"),
             realm="patient-session",
@@ -51354,6 +51410,88 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
                 owner_package="admission-domain-records",
                 reason="bounded-db, decrypt; missing closed-admission",
             ),
+            overlap_reasons=(),
+            payload_bounds=(),
+            session_adapter=None,
+            terminal_refusal=None,
+        ),
+        OperationKey(method="POST", path="/families/{family_id}/key-change"): OperationPolicy(
+            key=OperationKey(method="POST", path="/families/{family_id}/key-change"),
+            realm="patient-session",
+            authentication=(
+                EnforcementRef(
+                    callable="app.deps.get_current_user",
+                    arguments=(),
+                    kind="dependency",
+                    phase="handler",
+                    call_chain=(),
+                    regression_node="",
+                ),
+            ),
+            authority=AuthorityPolicy(
+                role="owner",
+                scope=None,
+                subject_rule=(
+                    "An owner of the path family, past the new-device hold,"
+                    " proves the password and second factor and sends the c"
+                    "urrent keys (X-Vault-Grant) and the new ones. Owner, c"
+                    "redential and session are checked again under the fami"
+                    "ly crypto lock before one row is written."
+                ),
+                enforcement=(
+                    EnforcementRef(
+                        callable="app.api.family_erase.require_family_owner",
+                        arguments=(),
+                        kind="dependency",
+                        phase="handler",
+                        call_chain=(),
+                        regression_node="",
+                    ),
+                    EnforcementRef(
+                        callable="app.deps.require_flag.<locals>._dep",
+                        arguments=(("key", "family_key_change"),),
+                        kind="dependency",
+                        phase="handler",
+                        call_chain=(),
+                        regression_node="",
+                    ),
+                    EnforcementRef(
+                        callable="app.api.family_erase.require_family_owner",
+                        arguments=(),
+                        kind="service-call",
+                        phase="post-proof",
+                        call_chain=(
+                            "app.api.family_key_change.request_family_key_change",
+                            "app.api.family_erase.require_family_owner",
+                        ),
+                        regression_node=(
+                            "tests/test_family_key_change.py::test_only_an_owner_wi"
+                            "th_the_password_may_ask"
+                        ),
+                    ),
+                ),
+                reason=(
+                    "Closed recovery_reissue admission precedes the proof. "
+                    "The new keys must be whole, new, one epoch on and sign"
+                    "ed by this owner, with a copy for exactly the current "
+                    "key holders. The re-encryption runs once in a worker j"
+                    "ob, one attempt per family at a time."
+                ),
+            ),
+            family_source="path",
+            capability=None,
+            feature_actions=(FeatureAction(flag="family_key_change", action="use"),),
+            cost=("bounded-db", "decrypt", "kdf"),
+            limiter_ids=(
+                "kdf.process",
+                "kdf.family",
+                "auth.recovery_reissue.account",
+                "auth.recovery_reissue.user",
+                "auth.recovery_reissue.session",
+            ),
+            exposure="public",
+            absence_reasons=(("capability", "No FAMILY capability applies."),),
+            legacy_cost_debt=None,
             overlap_reasons=(),
             payload_bounds=(),
             session_adapter=None,

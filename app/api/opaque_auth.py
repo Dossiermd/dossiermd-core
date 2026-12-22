@@ -1394,6 +1394,26 @@ async def _factor_enrolled(session: AsyncSession, user: User) -> bool:
     return user.totp_enabled or await passkey_is_only_factor(session, user)
 
 
+async def require_valid_escrow(owner: User, family_id: UUID, blob: bytes) -> None:
+    """The recovery service can read this 72-hour copy and it names ``owner``, or a refusal."""
+    try:
+        await get_recovery_hsm_client().validate_escrow(
+            user_id=owner.id, email=owner.email, families=[(family_id, blob)]
+        )
+    except httpx.HTTPStatusError as exc:
+        if exc.response.status_code == 422:
+            raise HTTPException(
+                status.HTTP_422_UNPROCESSABLE_CONTENT, "invalid recovery escrow blob"
+            ) from None
+        raise HTTPException(
+            status.HTTP_503_SERVICE_UNAVAILABLE, RECOVERY_ESCROW_SERVICE_DOWN
+        ) from exc
+    except httpx.HTTPError as exc:
+        raise HTTPException(
+            status.HTTP_503_SERVICE_UNAVAILABLE, RECOVERY_ESCROW_SERVICE_DOWN
+        ) from exc
+
+
 @router.post(
     "/strict-tno",
     response_model=StrictTnoOut,
@@ -1715,24 +1735,7 @@ async def configure_strict_tno(
             escrow_blob = _decode_b64_exact(
                 req.recovery_hsm_wrapped, _ESCROW_V4_BLOB_LEN, "recovery_hsm_wrapped"
             )
-            try:
-                await get_recovery_hsm_client().validate_escrow(
-                    user_id=current.user_id,
-                    email=locked_user.email,
-                    families=[(req.family_id, escrow_blob)],
-                )
-            except httpx.HTTPStatusError as exc:
-                if exc.response.status_code == 422:
-                    raise HTTPException(
-                        status.HTTP_422_UNPROCESSABLE_CONTENT, "invalid recovery escrow blob"
-                    ) from None
-                raise HTTPException(
-                    status.HTTP_503_SERVICE_UNAVAILABLE, RECOVERY_ESCROW_SERVICE_DOWN
-                ) from exc
-            except httpx.HTTPError as exc:
-                raise HTTPException(
-                    status.HTTP_503_SERVICE_UNAVAILABLE, RECOVERY_ESCROW_SERVICE_DOWN
-                ) from exc
+            await require_valid_escrow(locked_user, req.family_id, escrow_blob)
             fk.recovery_hsm_wrapped = escrow_blob
             fk.recovery_escrow_owner_id = current.user_id
             fk.recovery_escrow_stale = False

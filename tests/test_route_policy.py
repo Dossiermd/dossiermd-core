@@ -1796,6 +1796,10 @@ def test_measurement_reference_sealed_input_amendment():
     # family-erase re-auth (no baseline or debt row).
     family_claim_operations = {("POST", "/family-claims/start"), ("POST", "/family-claims/finish")}
     assert family_claim_operations <= reviewed_keys
+    # An owner's change of the family's keys: closed-admitted, the request under the
+    # recovery-phrase re-auth (no baseline or debt row).
+    key_change_operations = {("GET", family + "/key-change"), ("POST", family + "/key-change")}
+    assert key_change_operations <= reviewed_keys
     assert len(reviewed_keys) == (
         # The core alone lacks the 47 operations of moved handlers with sealed rows (and the
         # agent MCP routes).
@@ -1827,6 +1831,7 @@ def test_measurement_reference_sealed_input_amendment():
         + len(outward_operations)
         + len(client_policy_operations)
         + len(family_claim_operations)
+        + len(key_change_operations)
         # One hosted operation reviewed without a baseline row.
         + (1 if hosted() else 0)
     )

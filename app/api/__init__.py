@@ -27,6 +27,7 @@ from app.api import (
     events,
     exercise,
     family_erase,
+    family_key_change,
     genetics,
     health,
     history,
@@ -91,6 +92,7 @@ api_router.include_router(wellknown_oauth.router)
 api_router.include_router(devices.router)
 api_router.include_router(units.router)
 api_router.include_router(family_erase.router)
+api_router.include_router(family_key_change.router)
 api_router.include_router(connections.router)
 api_router.include_router(links.router)
 api_router.include_router(members.router)

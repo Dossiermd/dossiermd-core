@@ -340,7 +340,7 @@ async def test_an_entry_that_cannot_be_opened_stops_the_change(client):
         row.value_ciphertext = row.value_ciphertext[:-1] + bytes([row.value_ciphertext[-1] ^ 1])
         await session.commit()
     _, args = new_keys(dev.reg)
-    with pytest.raises(RuntimeError, match="cannot be opened"):
+    with pytest.raises(rotation.KeyChangeRefused, match="cannot be opened"):
         await change_keys(dev.reg, args)
 
 

@@ -521,15 +521,13 @@ async def run_invite_race(
         session: AsyncSession, statement: Any, *args: Any, **kwargs: Any
     ) -> Any:
         name = session.info.get("invite_race_actor")
-        params = args[0] if args else kwargs.get("params")
         # Graduation takes its complete source/destination set before the final
         # invitation lookup. Coordinate at the actual source advisory-lock SQL,
         # so the waiter announces its attempt before either path can block.
         source_lock = (
             name is not None
-            and getattr(statement, "text", None) == "SELECT pg_advisory_xact_lock(hashtext(:key))"
-            and isinstance(params, dict)
-            and params.get("key") == f"dm_family_crypto:{case['family_id']}"
+            and "pg_advisory_xact_lock(hashtext(" in str(statement)
+            and f"dm_family_crypto:{case['family_id']}" in statement.compile().params.values()
         )
         if source_lock:
             assert isinstance(name, str)

@@ -85,6 +85,8 @@ from app.services.integrations import (
     provider_enabled,
     sync_integration,
 )
+from app.services.key_change import TRIES as KEY_CHANGE_TRIES
+from app.services.key_change import KeyChangeBusy, run_key_change_job, sweep_key_changes
 from app.services.measurement import backfill_rollups, families_needing_rollups
 from app.services.measurement_compaction import compact_family, families_with_compaction_work
 from app.services.oauth_health import STATUS_DISCONTINUED, fitbit_connect_retired, sync_resources
@@ -2012,6 +2014,25 @@ async def build_export_job(ctx: dict[str, Any], job_id: str) -> int:
     return 1
 
 
+async def change_family_keys(ctx: dict[str, Any], family_id: str, attempt_id: str) -> int:
+    """Carry out an owner's key change (app/services/key_change.py)."""
+    last_try = ctx.get("job_try", 1) >= KEY_CHANGE_TRIES
+    try:
+        await run_key_change_job(
+            uuid.UUID(family_id), uuid.UUID(attempt_id), redis=ctx.get("redis"), last_try=last_try
+        )
+    except KeyChangeBusy:
+        raise Retry(defer=60) from None
+    # Stored exports of the family expired with its old keys: delete them now, not tonight.
+    await prune_export_jobs_job(ctx)
+    return 1
+
+
+async def sweep_key_changes_job(ctx: dict[str, Any]) -> int:
+    """End key changes whose worker stopped, so no family stays locked out of its data."""
+    return await sweep_key_changes()
+
+
 async def prune_export_jobs_job(ctx: dict[str, Any]) -> int:
     """Cron (daily): delete the transient at-rest copies of finished exports past their TTL and
     mark those jobs expired (see app/models/export_job.py for the storage/privacy tradeoff)."""
@@ -2494,6 +2515,7 @@ class WorkerSettings:
         arq_func(cast(WorkerCoroutine, instrument(condition_catalog_repair)), keep_result=0),
         # Async archive/backup/import — one job per request, no coalescing (each is distinct).
         arq_func(instrument(build_export_job), keep_result=0, max_tries=EXPORT_BUILD_TRIES),
+        arq_func(instrument(change_family_keys), keep_result=0, max_tries=KEY_CHANGE_TRIES),
         # Jobs of the extensions named in DM_EXTENSIONS (app/extensions.py).
         *_EXTENSION_JOBS.functions,
     ]
@@ -2598,6 +2620,7 @@ class WorkerSettings:
         cron(instrument(api_usage_rollup_job), hour=4, minute=55),
         # Persist worker metrics for the observability console, every minute.
         cron(capture_worker_metrics, minute=set(range(0, 60, 1))),
+        cron(instrument(sweep_key_changes_job), minute=set(range(60)), max_tries=1),
         # Security operations (no-ops unless DM_SECOPS_ENABLED).
         cron(instrument(secops_tick), minute=set(range(60)), timeout=55, max_tries=1),
         cron(instrument(secops_notify), minute=set(range(60)), timeout=55, max_tries=1),

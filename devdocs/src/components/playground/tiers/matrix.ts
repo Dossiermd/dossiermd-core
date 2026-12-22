@@ -119,7 +119,7 @@ export const EXITS: readonly Exit[] = [
     },
     cites: [
       { path: "app/backup/archive.py", from: 9, to: 11, contains: "never opens the crypto boundary" },
-      { path: "app/backup/archive.py", from: 475, to: 491, contains: "return select(model).where(model.family_id == family_id)" },
+      { path: "app/backup/archive.py", from: 476, to: 492, contains: "return select(model).where(model.family_id == family_id)" },
       { path: "app/api/data.py", from: 303, to: 307, contains: "Depends(require_family_admin)" },
     ],
   },
@@ -188,7 +188,7 @@ export const EXITS: readonly Exit[] = [
     cites: [
       { path: "app/services/report_share.py", from: 965, to: 971, contains: "EgressPurpose.COPY_OF_RECORD if include_tier2 else EgressPurpose.PUBLIC_SHARE" },
       { path: "app/services/report_share.py", from: 1018, to: 1028, contains: '_original_filter("medical_records"),' },
-      { path: "app/services/private_egress.py", from: 459, to: 462, contains: "if purpose != EgressPurpose.COPY_OF_RECORD:" },
+      { path: "app/services/private_egress.py", from: 461, to: 464, contains: "if purpose != EgressPurpose.COPY_OF_RECORD:" },
     ],
   },
   {
@@ -240,7 +240,7 @@ export const EXITS: readonly Exit[] = [
       { path: "app/services/sharing.py", from: 86, to: 87, contains: "if record.exclude_from_processing:" },
       { path: "app/services/sharing.py", from: 150, to: 168, contains: '"record_type": record.record_type.value' },
       { path: "app/services/records.py", from: 499, to: 505, contains: "retire_source_egress(" },
-      { path: "app/services/private_egress.py", from: 939, to: 946, contains: "values(status=ShareStatus.revoked, cek_wrapped_recipient=None)" },
+      { path: "app/services/private_egress.py", from: 941, to: 948, contains: "values(status=ShareStatus.revoked, cek_wrapped_recipient=None)" },
     ],
   },
   {
@@ -342,9 +342,9 @@ export const OPERATOR: { cells: Record<StateKey, string>; cites: Cite[] } = {
     { path: "app/models/record.py", from: 109, to: 145, contains: "exclude_from_processing: Mapped[bool]" },
     { path: "app/security/envelope.py", from: 334, to: 338, contains: "if not self.strict_versioned:" },
     { path: "app/security/boundary.py", from: 1174, to: 1180, contains: "legacy KMS unwrap refused while DM_TNO_MODE=enforce" },
-    { path: "app/security/grant_context.py", from: 725, contains: "raise vault_locked_exception(family_id=family_id)" },
-    { path: "app/security/worker_ticket.py", from: 54, contains: "VAULT_TICKET_TTL_SECONDS = 1800" },
-    { path: "app/security/worker_ticket.py", from: 547, contains: "allow_private is restricted exclusively to export jobs" },
+    { path: "app/security/grant_context.py", from: 747, contains: "raise vault_locked_exception(family_id=family_id)" },
+    { path: "app/security/worker_ticket.py", from: 55, contains: "VAULT_TICKET_TTL_SECONDS = 1800" },
+    { path: "app/security/worker_ticket.py", from: 555, contains: "allow_private is restricted to exports and key changes" },
     { path: "app/cli.py", from: 2016, contains: 'sub.add_parser("export"' },
   ],
 };
