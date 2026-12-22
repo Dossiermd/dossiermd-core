@@ -154,6 +154,8 @@ final class CreateFormWriteRetryTests: XCTestCase {
             let draft = try XCTUnwrap(logEarlierDraft(JSONDecoder().decode(SupplementIntakeCreate.self, from: sent.body)))
             try await self.activate("Cancel", in: window)
             try await self.activate("Leave form", in: window)
+            // The left sheet must be gone first: its Retry would otherwise pass for the reopened one.
+            try await self.waitFor { window.rootViewController?.presentedViewController == nil }
             try await self.activate("Switch person", in: window)
             try await self.activate("Return to person", in: window)
             try await self.activate("Earlier…", in: window)
