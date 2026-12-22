@@ -65,6 +65,9 @@ import okhttp3.RequestBody.Companion.toRequestBody
 // TWIN: web/src/components/TwoFactorCodeStep.tsx ↔ iOS App/MainViewModel.swift TwofaSignInFailure / twofaSignInFailure.
 internal data class TwofaSignInFailure(val message: String, val restart: Boolean = false)
 
+/** A sign-up finish the server or this device refused, and the sign-up it was for. */
+class SignupFinishFailure(val step: com.dossiermd.data.PendingSignup, val error: Exception)
+
 /**
  * A second step that could not end in an unlocked vault: the server's keys were refused, or this
  * account's keys could not be unlocked (security review: both used to pass silently). The session
@@ -2533,8 +2536,38 @@ class MainViewModel(
         signupDone = null
         signupOpen = false
         val session = outcome.session
-        if (session != null) viewModelScope.launch { onLoggedIn(session) }
+        if (outcome.signInRequired) loginError = outcome.keyProblem ?: SIGNUP_SIGN_IN_AFTER
+        else if (session != null) viewModelScope.launch { onLoggedIn(session) }
         else restoreJob = viewModelScope.launch { restore(consultPlatform = false) }
+    }
+
+    /** Whether a sign-up's finish is in flight; the form waits while it is. */
+    var signupFinishing by mutableStateOf(false)
+        private set
+
+    /** A refused finish, for the sign-up screen to show and clear; kept here so it survives a
+     *  rotation too. */
+    var signupFinishFailure by mutableStateOf<SignupFinishFailure?>(null)
+
+    /** Send a sign-up's finish here, not in the screen's scope, so a rotation while it is in
+     *  flight cannot drop the answer that carries the one-time recovery phrase. A refusal lands in
+     *  [signupFinishFailure]; [step] stays usable for another try unless it says to restart. */
+    fun finishSignup(step: com.dossiermd.data.PendingSignup, emailCode: String?) {
+        if (signupFinishing) return
+        signupFinishing = true
+        viewModelScope.launch {
+            try {
+                val outcome = repo.finishSignup(step, emailCode)
+                if (signupPending === step) signupPending = null
+                signupDone = outcome
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                signupFinishFailure = SignupFinishFailure(step, e)
+            } finally {
+                signupFinishing = false
+            }
+        }
     }
 
     /** Complete the 2FA login step with a TOTP or recovery code. */
