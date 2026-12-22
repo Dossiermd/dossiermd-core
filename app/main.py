@@ -40,7 +40,7 @@ from app.db import SessionLocal, engine
 from app.export.portable import ARCHIVE_TOTAL_CAP_MULTIPLIER
 from app.extensions import log_loaded_extensions, run_queue_ready
 from app.observability.middleware import AccessLogMiddleware, MetricsMiddleware
-from app.route_freeze import freeze_routes
+from app.route_freeze import build_routes, freeze_routes
 from app.schemas.sessions import register_session_schemas
 from app.security import exec_guard
 from app.security.password_policy import common_password_hashes
@@ -282,6 +282,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         background_tasks.append(asyncio.create_task(app.state.client_proxy_peers.run()))
 
         freeze_routes(app)
+        build_routes(app)
         yield
     finally:
         for task in background_tasks:
