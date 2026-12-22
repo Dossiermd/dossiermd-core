@@ -2316,6 +2316,13 @@ pull restores only the period it read (`next_withheld`), so an older skipped row
 A measurement without a value is no data, not a skip; an Oura night without a sleep total is a
 skip, because the phone may have it. Never put a skip in `unavailable`: the clients read
 that as "reconnect".
+**One bad row costs only itself:** a mapper goes through `_map_rows`; only a wrong top-level shape
+fails its endpoint. A pulled reading whose stored one can't be corrected safely (another unit, two
+stored readings, a copy in another family that was edited or is read-only) is counted in
+`PulledCounts.conflicts`, stays as stored and never holds the cursor. A batch is refused, and the
+cursor held, only when a retry can help: an incomplete dedup read, or a copy's family that can't be
+opened now. A night or workout whose stored row can't be decrypted marks `<kind>:persist`. LibreView
+leaves out and counts malformed, future-dated and out-of-range points.
 
 **Endpoints:** `POST` / `GET` / `PATCH` / `DELETE /families/{id}/sleep-entries`. `PATCH`
 (`SleepEntryUpdate`, all-optional, no `member_id` — a night can't change person) is a
