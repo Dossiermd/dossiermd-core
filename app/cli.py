@@ -27,7 +27,7 @@ import sys
 import uuid
 from collections.abc import Callable, Coroutine
 from functools import wraps
-from typing import IO, Any
+from typing import IO, Any, NoReturn
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -97,11 +97,21 @@ def _private_file(out: str, mode: str) -> IO[Any]:
     return os.fdopen(fd, mode, encoding="utf-8" if "b" not in mode else None)
 
 
+def _write_failed(out: str, exc: OSError) -> NoReturn:
+    """One plain line, never a traceback, when the output file cannot be written (inside
+    the containers everything but /tmp is read-only)."""
+    print(f"error: cannot write {out}: {exc.strerror or exc}", file=sys.stderr)
+    raise SystemExit(1) from None
+
+
 def _emit(payload: dict[str, Any], out: str | None) -> None:
     text = json.dumps(payload, indent=2)
     if out:
-        with _private_file(out, "w") as fh:
-            fh.write(text)
+        try:
+            with _private_file(out, "w") as fh:
+                fh.write(text)
+        except OSError as exc:
+            _write_failed(out, exc)
         print(f"wrote {out}", file=sys.stderr)
     else:
         print(text)
@@ -152,6 +162,8 @@ def _write_spool(spool: IO[bytes], out: str) -> int:
         with _private_file(out, "wb") as fh:
             shutil.copyfileobj(spool, fh)
             return fh.tell()
+    except OSError as exc:
+        _write_failed(out, exc)
     finally:
         spool.close()
 

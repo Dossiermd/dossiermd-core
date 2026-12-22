@@ -251,8 +251,10 @@ portable archives to move a family. The design is in
 
 What the command does, and refuses:
 
-- It checks the phrase's built-in checksum first. A mistyped word exits with code 2 and a message
-  about the phrase, before anything else happens.
+- It checks the file in the restore runner first. For a legacy family's backup it then checks the
+  phrase's built-in checksum, before any key work: a mistyped word exits with code 2 and a
+  message about the phrase. A zero-standing-key family's phrase has no checksum, so a mistyped
+  word there ends with `error: backup restore failed.`, like any other wrong phrase.
 - It refuses a family that was erased on this installation. There is no override.
 - It never merges into an existing family. A family with the same id must not exist.
 - The restored family gets this installation's default limits, and is refused if it does not fit
