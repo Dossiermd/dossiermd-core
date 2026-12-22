@@ -443,6 +443,11 @@ from another of the person's signed-in devices, from the family's recovery phras
   hold is cancelled by the owner's notice link, by a signed-in cancel in Settings → Security
   (`/me` reports `reset_hold_kind` as `recovery`, or `recovery_ready` once released), and by any
   change of password or sign-in email. Android and iOS do not offer it yet.
+  Each escrow copy names the owner's sign-in email at the time it was sealed, and the service
+  opens a hold only for that address. A change of sign-in email therefore marks the owner's copies
+  out of date (`recovery_escrow_stale` on `/auth/vault-keys`), and a recovery started meanwhile is
+  refused before the reset link is spent. The owner's next sign-in or vault unlock, on any client,
+  seals each copy again under the new address; Settings → Security says when one is waiting.
 - **Strict mode.** An owner can turn on strict mode (`/auth/strict-tno`), which deletes the
   family's escrow copy, cancels a pending escrow hold, switches off report schedules, revokes assistant
   connector grants and clears emergency-access key shares. Strict mode does not remove the
