@@ -157,6 +157,11 @@ final class MainViewModel: ObservableObject {
 
     @Published var pendingServerKeyConfirmation: PendingServerKeyConfirmation?
     @Published private(set) var syncing = false
+    /// The running health, LibreView or cycle upload, cancelled when the session ends: an upload may wait
+    /// minutes, and until it returned the next login could not sync.
+    private var healthSyncTask: Task<Void, Never>?
+    private var cgmSyncTask: Task<Void, Never>?
+    private var cycleImportTask: Task<Void, Never>?
     @Published var syncMessage: String?
     // Cycle import from HealthKit (the Cycle screen) — kept separate from the vitals sync.
     @Published private(set) var cycleImporting = false
@@ -423,6 +428,12 @@ final class MainViewModel: ObservableObject {
             // A wearable connect begun by this login never finishes for the next one.
             PendingOAuth.shared.clear()
             self?.stopRecovery()
+            self?.healthSyncTask?.cancel()
+            self?.cgmSyncTask?.cancel()
+            self?.cycleImportTask?.cancel()
+            self?.syncMessage = nil
+            self?.cgmMessage = nil
+            self?.cycleImportMessage = nil
             self?.clearLeaveRecovery()
             self?.clearAccountFormatState()
         }
@@ -2691,7 +2702,7 @@ final class MainViewModel: ObservableObject {
         if cgmSyncing { return }
         cgmSyncing = true
         cgmMessage = nil
-        Task {
+        cgmSyncTask = Task {
             let trimmedRegion = region.trimmingCharacters(in: .whitespaces)
             let r: CgmSyncResult
             do {
@@ -2704,6 +2715,7 @@ final class MainViewModel: ObservableObject {
                 r = CgmSyncResult(created: 0, error: friendlyWriteError(error, "Could not connect."))
             }
             cgmSyncing = false
+            if Task.isCancelled { return }
             if r.error == nil {
                 Reminders.scheduleCgmSync()
                 cgmMessage = "Connected — pulled \(r.created) reading(s)."
@@ -2719,10 +2731,11 @@ final class MainViewModel: ObservableObject {
         if cgmSyncing { return }
         cgmSyncing = true
         cgmMessage = nil
-        Task {
+        cgmSyncTask = Task {
             let r = await repo.syncCgm(session)
-            cgmMessage = r.error ?? "Synced — \(r.created) new reading(s)."
             cgmSyncing = false
+            if Task.isCancelled { return }
+            cgmMessage = r.error ?? "Synced — \(r.created) new reading(s)."
             onDone()
         }
     }
@@ -2747,8 +2760,11 @@ final class MainViewModel: ObservableObject {
     /// launch the permission request (the result handler then calls `syncHealth`).
     func startSync(session: Session, requestPermissions: @escaping () -> Void) {
         if syncing { return }
+        let login = repo.tokens.loginGeneration()
         Task {
-            if await repo.health.hasAllPermissions() {
+            let granted = await repo.health.hasAllPermissions()
+            guard repo.tokens.loginGeneration() == login else { return }
+            if granted {
                 syncHealth(session: session)
             } else {
                 requestPermissions()
@@ -2760,9 +2776,11 @@ final class MainViewModel: ObservableObject {
         if syncing { return }
         syncing = true
         syncMessage = nil
-        Task {
+        healthSyncTask = Task {
+            defer { syncing = false }
             do {
                 let r = try await repo.syncHealth(session)
+                if Task.isCancelled { return }
                 if healthSyncHasFigure(r) {
                     syncMessage = "Synced \(healthSyncFigure(r)) from Apple Health."
                 } else if r.incremental {
@@ -2773,9 +2791,9 @@ final class MainViewModel: ObservableObject {
                         "then sync here again."
                 }
             } catch {
+                if Task.isCancelled { return }
                 syncMessage = friendlyWriteError(error, "Sync failed.")
             }
-            syncing = false
         }
     }
 
@@ -2784,14 +2802,16 @@ final class MainViewModel: ObservableObject {
         if syncing { return }
         syncing = true
         syncMessage = nil
-        Task {
+        healthSyncTask = Task {
+            defer { syncing = false }
             do {
                 let r = try await repo.resyncHealthFromScratch(session)
+                if Task.isCancelled { return }
                 syncMessage = "Re-imported \(healthSyncFigure(r)), de-duplicated."
             } catch {
+                if Task.isCancelled { return }
                 syncMessage = friendlyWriteError(error, "Re-import failed.")
             }
-            syncing = false
         }
     }
 
@@ -2810,14 +2830,18 @@ final class MainViewModel: ObservableObject {
         else { return }
         // A read-only viewer can't post readings (the batch endpoint 403s) — skip.
         if syncing || session.selfMemberId == nil || !canEdit(session) { return }
+        let login = repo.tokens.loginGeneration()
         Task {
-            if await repo.health.hasAllPermissions() {
-                repo.tokens.setHealthGranted(true)
-                syncing = true
-                if let r = try? await repo.syncHealth(session), healthSyncHasFigure(r) {
+            guard await repo.health.hasAllPermissions() else { return }
+            // Another sync, or a sign-out, may have come first while the permission was read.
+            if syncing || repo.tokens.loginGeneration() != login { return }
+            repo.tokens.setHealthGranted(true)
+            syncing = true
+            healthSyncTask = Task {
+                defer { syncing = false }
+                if let r = try? await repo.syncHealth(session), healthSyncHasFigure(r), !Task.isCancelled {
                     syncMessage = "Synced \(healthSyncFigure(r))."
                 }
-                syncing = false
             }
         }
     }
@@ -2826,8 +2850,11 @@ final class MainViewModel: ObservableObject {
     /// already granted; otherwise ask the caller to launch the request (mirrors `startSync`).
     func startCycleImport(session: Session, memberId: String, requestPermissions: @escaping () -> Void) {
         if cycleImporting { return }
+        let login = repo.tokens.loginGeneration()
         Task {
-            if await repo.health.hasCyclePermissions() {
+            let granted = await repo.health.hasCyclePermissions()
+            guard repo.tokens.loginGeneration() == login else { return }
+            if granted {
                 importCycle(session: session, memberId: memberId)
             } else {
                 requestPermissions()
@@ -2840,11 +2867,13 @@ final class MainViewModel: ObservableObject {
         if cycleImporting { return }
         cycleImporting = true
         cycleImportMessage = nil
-        Task {
+        cycleImportTask = Task {
+            defer { cycleImporting = false }
             let until = Date()
             let since = until.addingTimeInterval(-Double(days) * 86_400)
             do {
                 let result = try await repo.importCycleFromHealthConnect(familyId: session.activeFamilyId, memberId: memberId, since: since, until: until)
+                if Task.isCancelled { return }
                 // Found days are never "no data": the repository throws when none of them saved.
                 // Twin: Android `importCycle`.
                 if result.found == 0 {
@@ -2855,9 +2884,9 @@ final class MainViewModel: ObservableObject {
                     cycleImportMessage = "Imported \(result.imported) of \(result.found) day(s) from Apple Health. The rest could not be saved — try again."
                 }
             } catch {
+                if Task.isCancelled { return }
                 cycleImportMessage = friendlyWriteError(error, "Import failed.")
             }
-            cycleImporting = false
         }
     }
 }

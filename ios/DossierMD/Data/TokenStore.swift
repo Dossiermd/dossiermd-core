@@ -194,6 +194,7 @@ final class TokenStore: @unchecked Sendable {
     }
     private let sessionMutationLock = NSRecursiveLock()
     private var sessionGeneration = 0
+    private var loginCount = 0
     private var formatRevision = 0
     private var rejectedGeneration: Int?
     private var rejectedOwnerGeneration: Int?
@@ -334,6 +335,18 @@ final class TokenStore: @unchecked Sendable {
         sessionMutationLock.lock(); defer { sessionMutationLock.unlock() }
         guard sessionGeneration == generation, revision == nil || revision == formatRevision else { return false }
         publish(); return true
+    }
+
+    /// Which login this phone holds: it moves when one ends. Unlike [displayGeneration] it survives an
+    /// app lock and new tokens for the same person, so a long health upload still finishes for them.
+    func loginGeneration() -> Int { mutation { loginCount } }
+
+    /// Runs [publish] only while [expected] is still the login; throws once it has ended.
+    func withLogin(_ expected: Int, _ publish: () throws -> Void = {}) throws {
+        try mutation {
+            guard loginCount == expected else { throw CancellationError() }
+            try publish()
+        }
     }
 
     // TWIN: Android TokenStore.withSessionGeneration. TokenStore → LocalPHI lock order.
@@ -1195,6 +1208,7 @@ final class TokenStore: @unchecked Sendable {
     private func clearValue() {
         reminderPublication.retireIdentity()
         bumpGeneration()
+        loginCount += 1
         // The device-local copies of DECRYPTED content go with the session — the twin of web
         // `clearTokens()` → `clearLocalPHI()` and of Android `TokenStore.clear()`. Signing out
         // (or a rejected session, via `clearBlocking()`) must not leave an in-progress workout
@@ -1449,6 +1463,7 @@ final class TokenStore: @unchecked Sendable {
         mutation {
             reminderPublication.retireIdentity(keepingNeutralDoses: !sessionEnding)
             bumpGeneration()
+            if sessionEnding { loginCount += 1 }
             record = nil
             VaultCustody.lockInMemory()
         }

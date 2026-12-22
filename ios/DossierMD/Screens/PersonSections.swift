@@ -97,6 +97,8 @@ struct PersonHealthSections: View {
     @State private var editRecord: RecordOut? = nil
     @State private var deleteReading: MeasurementOut? = nil
     @State private var labRefresh = 0
+    @State private var hereditaryRetry = 0
+    @State private var hubsRetry = 0
     @State private var labLifetime = UUID()
     @State private var addLabOpen = false
     @State private var confirmDeletePanel: LabPanelOut? = nil
@@ -201,9 +203,10 @@ struct PersonHealthSections: View {
                     session: explanationSession,
                     onOpenHub: onOpenHub,
                     onOpenAll: { onOpenHubs(memberId) },
+                    onRetry: { hubsRetry += 1 },
                     memberName: memberName
                 )
-                .loadTask(id: "\(fid)|\(memberId)|\(hubsRefresh.layout)|hubs", into: $memberHubs) {
+                .loadTask(id: "\(fid)|\(memberId)|\(hubsRefresh.layout)|\(hubsRetry)|hubs", into: $memberHubs) {
                     try await repo.api.memberHubs(fid, memberId)
                 }
             }
@@ -282,7 +285,7 @@ struct PersonHealthSections: View {
         .loadTask(id: "\(fid)|labcat", session: session, flags: ["labs"], currentSession: currentSession, into: $labCatalog) {
             try await repo.api.labCatalog(fid)
         }
-        .loadTask(id: "\(memberId)|\(relRefresh)|hered", session: session, flags: ["family_history"], currentSession: currentSession, into: $hereditaryRisk) {
+        .loadTask(id: "\(memberId)|\(relRefresh)|\(hereditaryRetry)|hered", session: session, flags: ["family_history"], currentSession: currentSession, into: $hereditaryRisk) {
             try await repo.api.hereditaryRisk(fid, memberId)
         }
         .loadTask(id: "\(memberId)|\(suppRefresh.version)|supps", into: $supplements) {
@@ -524,7 +527,7 @@ struct PersonHealthSections: View {
             } else {
                 MutedText("General clinical history.")
             }
-            ListState(state: records, empty: "No records recorded.") { list in
+            ListState(state: records, empty: "No records recorded.", onRetry: { recRefresh += 1 }) { list in
                 let general = list.filter { !dedicatedTypes.contains($0.record_type) || $0.ended_on != nil }
                 if general.isEmpty {
                     MutedText("No records yet.")
@@ -561,7 +564,7 @@ struct PersonHealthSections: View {
                 }
                 .buttonStyle(.bordered)
             }
-            ListState(state: records, empty: "None recorded.") { list in
+            ListState(state: records, empty: "None recorded.", onRetry: { recRefresh += 1 }) { list in
                 let allergies = list
                     .filter { ["allergy", "intolerance"].contains($0.record_type) && $0.ended_on == nil }
                     .sorted { allergySeverityRank($0.details?["severity"]) > allergySeverityRank($1.details?["severity"]) }
@@ -824,7 +827,7 @@ struct PersonHealthSections: View {
                 }
                 .buttonStyle(.bordered)
             }
-            ListState(state: measurements, empty: "No measurements yet.") { list in
+            ListState(state: measurements, empty: "No measurements yet.", onRetry: { measRefresh += 1 }) { list in
                 MeasurementsBody(
                     list: list,
                     overrides: metricRanges.value ?? [],
@@ -859,7 +862,7 @@ struct PersonHealthSections: View {
                 }
                 .buttonStyle(.bordered)
             }
-            ListState(state: panels, empty: "No lab results yet.") { list in
+            ListState(state: panels, empty: "No lab results yet.", onRetry: { labRefresh += 1 }) { list in
                 // Per-analyte trend across panels (mirrors the web LabResultsCard chart).
                 LabTrendSection(
                     repo: repo,
@@ -900,7 +903,7 @@ struct PersonHealthSections: View {
     private var hereditaryCard: some View {
         SectionCard("Hereditary risk") {
             MutedText("Hereditary conditions among this person's blood relatives.")
-            ListState(state: hereditaryRisk, empty: "No hereditary conditions among blood relatives.") { list in
+            ListState(state: hereditaryRisk, empty: "No hereditary conditions among blood relatives.", onRetry: { hereditaryRetry += 1 }) { list in
                 ForEach(Array(list.enumerated()), id: \.offset) { _, risk in
                     HereditaryRiskRow(risk: risk)
                 }
@@ -1216,7 +1219,7 @@ private struct SupplementStackSection: View {
 
     var body: some View {
         SectionCard(title) {
-            ListState(state: data, empty: "No \(title.lowercased()) yet.") { list in
+            ListState(state: data, empty: "No \(title.lowercased()) yet.", onRetry: { SupplementsRefresh.shared.bump() }) { list in
                 let stack = list.filter { $0.active && !$0.course_complete }
                 if stack.isEmpty {
                     MutedText("No active \(title.lowercased()). Add them on the \(title) page.")
@@ -1665,7 +1668,7 @@ struct DosesSection: View {
                 "Insulin, a painkiller, a rescue inhaler — one-off doses." +
                     (editable ? " Tap a dose to delete." : "")
             )
-            ListState(state: displayed, empty: "No doses logged.") { list in
+            ListState(state: displayed, empty: "No doses logged.", onRetry: { refresh += 1 }) { list in
                 DosesBody(
                     list: list,
                     onDelete: !editable ? nil : { d in

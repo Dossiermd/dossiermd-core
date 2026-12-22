@@ -818,7 +818,7 @@ func hubWriteError(_ e: Error) -> String {
 
 func hubReadError(_ e: Error?) -> String {
     if let api = e as? ApiError, api.status == 404 { return "This hub no longer exists." }
-    return "Couldn't load this hub — pull again later."
+    return "Couldn't load this hub. Nothing has been lost."
 }
 
 /// Exact saved local dates, rather than a relative preset evaluated on reopening. TWIN P6.

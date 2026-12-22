@@ -126,7 +126,7 @@ struct FamilyHistoryScreen: View {
 
                 // The shared-history feed as a dated timeline (newest first; dates in the gutter).
                 SectionCard("Shared family history") {
-                    ListState(state: history, empty: "No shared family history yet.") { list in
+                    ListState(state: history, empty: "No shared family history yet.", onRetry: { refresh += 1 }) { list in
                         // Newest first (stable, like Kotlin sortedByDescending).
                         let sorted = list.enumerated()
                             .sorted { a, b in

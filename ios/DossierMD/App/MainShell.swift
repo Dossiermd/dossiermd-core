@@ -626,9 +626,8 @@ struct MainShell: View {
                                     .accessibilityLabel(dest == Dest.Inbox && inboxWaiting > 0
                                         ? "Inbox, \(waitingLabel(inboxWaiting))"
                                         : (dest == Dest.People && soloPeople ? "My profile" : dest.label))
-                                    .accessibilityValue(dest == Dest.Inbox && inboxCountFailed
-                                        ? "Couldn't load — pull again later." : "")
                                     .tag(dest.route)
+                                if dest == Dest.Inbox && inboxCountFailed { InboxCountError() }
                             } else {
                                 DisclosureGroup {
                                     ForEach(dest.hub.filter { session.flag($0.flag) }, id: \.route) { child in
@@ -715,6 +714,14 @@ struct MainShell: View {
     }
 }
 
+/// The menu's failed Inbox count: a missing badge would read as "nothing waiting".
+private struct InboxCountError: View {
+    var body: some View {
+        PollReadError(message: "Couldn't load your Inbox count.", checking: false, retryLabel: "Try again",
+                      onRetry: { InboxRefresh.shared.bump() })
+    }
+}
+
 /// The grouped destination menu — compact-width stand-in for the Android drawer.
 private struct MenuSheet: View {
     let groups: [NavGroup]
@@ -734,6 +741,8 @@ private struct MenuSheet: View {
                         ForEach(group.dests) { dest in
                             if dest.hub.isEmpty {
                                 menuRow(dest)
+                                // Its own row: a Retry inside the Inbox button would open the Inbox.
+                                if dest == Dest.Inbox && inboxCountFailed { InboxCountError() }
                             } else {
                                 MenuHubGroup(dest: dest, route: route, flagOn: flagOn, onNavigate: onNavigate)
                             }
@@ -776,9 +785,6 @@ private struct MenuSheet: View {
                         .padding(.vertical, 2)
                         .background(Color.brandDestructive, in: Capsule())
                         .accessibilityLabel(waitingLabel(inboxWaiting))
-                }
-                if dest == Dest.Inbox && inboxCountFailed {
-                    MutedText("Couldn't load — pull again later.")
                 }
             }
         }

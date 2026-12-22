@@ -141,6 +141,7 @@ struct MeasurementsScreen: View {
     @ObservedObject private var connection = OfflineState.shared
 
     @State private var members: LoadState<[MemberDto]> = .loading
+    @State private var membersRetry = 0
     @State private var measurements: LoadState<[MeasurementOut]> = .loading
     @State private var ranges: LoadState<[MetricRangeOut]> = .loading
     @State private var annotations: LoadState<[MeasurementAnnotationOut]> = .loading
@@ -263,13 +264,13 @@ struct MeasurementsScreen: View {
                 content(memberId: memberId, memberList: memberList)
             } else {
                 ScreenColumn("Measurements") {
-                    ListState(state: members, empty: "Add a person first.") { (_: [MemberDto]) in
+                    ListState(state: members, empty: "Add a person first.", onRetry: { membersRetry += 1 }) { (_: [MemberDto]) in
                         CenteredLoader()
                     }
                 }
             }
         }
-        .loadTask(id: session.activeFamilyId, into: $members) {
+        .loadTask(id: "\(session.activeFamilyId)|\(membersRetry)", into: $members) {
             try await vm.repo.api.members(session.activeFamilyId)
         }
     }

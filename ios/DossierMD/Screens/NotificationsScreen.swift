@@ -106,7 +106,7 @@ struct NotificationsScreen: View {
                         checking: visibleRead.loading, failure: failure, includeReason: true, succeededAt: visibleRead.succeededAt, onRetry: { refresh += 1 })
                 }
                 if visibleRead.failure == nil || notes.value != nil {
-                ListState(state: notes, empty: "Nothing to see here") { list in
+                ListState(state: notes, empty: "Nothing to see here", onRetry: { refresh += 1 }) { list in
                     let sorted = list.sorted {
                         ($0.due_on ?? $0.scheduled_for ?? "") > ($1.due_on ?? $1.scheduled_for ?? "")
                     }

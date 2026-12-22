@@ -26,6 +26,7 @@ from typing import Any, Final
 
 from fastapi import HTTPException
 from sqlalchemy import Result, event, text
+from sqlalchemy.exc import DBAPIError
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession
 from sqlalchemy.orm import ORMExecuteState, Session, SessionTransaction
 
@@ -97,6 +98,26 @@ class FamilyBusy(HTTPException):
         super().__init__(
             409, "Your family is busy. Please try again.", headers={"Retry-After": "1"}
         )
+
+
+# deadlock_detected, and lock_not_available (a NOWAIT refusal or lock_timeout).
+_LOCK_CLASH_SQLSTATES: Final = frozenset({"40P01", "55P03"})
+
+
+@asynccontextmanager
+async def lock_clash_as(session: AsyncSession, refusal: HTTPException) -> AsyncIterator[None]:
+    """Answer ``refusal`` when the block loses a row or advisory lock to another request.
+
+    The transaction is rolled back first, so nothing was written and a retry is safe. The
+    block must include its commit. Any other database error passes through unchanged.
+    """
+    try:
+        yield
+    except DBAPIError as exc:
+        if getattr(exc.orig, "sqlstate", None) not in _LOCK_CLASH_SQLSTATES:
+            raise
+        await session.rollback()
+        raise refusal from None
 
 
 _HELD = "family_crypto_locks"

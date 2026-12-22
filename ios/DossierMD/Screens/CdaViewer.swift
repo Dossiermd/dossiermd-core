@@ -205,11 +205,7 @@ struct CdaViewer: View {
                     CenteredLoader()
                 case .Failed:
                     // Twin: Android CdaViewer's `CdaState.Failed`.
-                    VStack(spacing: 12) {
-                        Text("Couldn't load this document.")
-                            .font(.subheadline)
-                        Button("Retry") { retryRead { retry += 1 } }
-                    }
+                    PollReadError(message: "Couldn't load this document.", checking: false, onRetry: { retry += 1 })
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                 case .Unsupported:
                     VStack { Text(UNSUPPORTED_PREVIEW_COPY)
