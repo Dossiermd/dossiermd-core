@@ -1728,8 +1728,11 @@ async def _rewrap_master(args: argparse.Namespace) -> None:
 
     Stop ingress and workers first. Run while DM_MASTER_KEY is still the OLD key, then
     swap to the NEW key and restart only after the entire command succeeds."""
+    from functools import partial
+
     from app.security.kms import LocalKMS, get_kms, master_key_from_string
-    from app.security.rotation import rewrap_all
+    from app.security.rotation import SkippedCredentials, opens_wrap, rewrap_all
+    from app.services.oauth_health import kms_credential_aad
 
     raw = args.new_key
     if raw.startswith("@"):  # read the key from a file rather than the argv/shell history
@@ -1751,9 +1754,32 @@ async def _rewrap_master(args: argparse.Namespace) -> None:
         if await _holds_master_derived_keys(session) and not await _khs_seed_pinned(old_kms):
             print(f"error: {REWRAP_MASTER_REFUSED}", file=sys.stderr)
             raise SystemExit(1)
+        await session.rollback()  # nothing is held while the key service is asked
+        pacer = OperatorPacer()
+        aad = kms_credential_aad(uuid.uuid4())
+        probe = await pacer.call(partial(old_kms.wrap_async, os.urandom(32), aad=aad))
+        if await opens_wrap(new_kms, probe, aad=aad):
+            print("error: the new key is the current key. Nothing was changed.", file=sys.stderr)
+            raise SystemExit(1)
         # A busy key service is waited out with no transaction or lock held, up to
         # the one-hour preparation deadline; only then does the command fail (exit 1).
-        counts = await rewrap_all(session, old_kms, new_kms, pacer=OperatorPacer())
+        try:
+            counts = await rewrap_all(
+                session,
+                old_kms,
+                new_kms,
+                pacer=pacer,
+                accept_skipped=args.accept_skipped,
+            )
+        except SkippedCredentials as refused:
+            print(
+                "error: these open under neither the current key nor the new one: "
+                f"{json.dumps(refused.counts)}. This run changed nothing. If an earlier run used "
+                "another new key, run this again with that key. Otherwise run this again with "
+                "--accept-skipped to leave them as they are.",
+                file=sys.stderr,
+            )
+            raise SystemExit(1) from None
         await session.commit()  # Remaining TOTP/address-token transaction.
     print(json.dumps(counts, indent=2))
     print(
@@ -2222,6 +2248,11 @@ def build_parser() -> argparse.ArgumentParser:
         required=True,
         dest="new_key",
         help="the NEW 32-byte master key (base64 or hex), or @path to read it from a file",
+    )
+    p_rewrap.add_argument(
+        "--accept-skipped",
+        action="store_true",
+        help="finish although some credentials open under neither key; they are left as they are",
     )
 
     p_rotate = sub.add_parser(

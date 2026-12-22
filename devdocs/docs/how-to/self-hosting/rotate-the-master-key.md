@@ -15,7 +15,7 @@ authenticator-app secret, each Email-in address token and the key of each connec
 sign-in for a zero-standing-key family. The `rewrap-master` command unwraps
 each of these with the old key and wraps it again with the new key. The records themselves stay
 as they are, so the command touches only these small wrapped keys. The code is
-[`rewrap_all`](gh:app/security/rotation.py#L1665) and the command is
+[`rewrap_all`](gh:app/security/rotation.py#L1682) and the command is
 [`_rewrap_master`](gh:app/cli.py#L1722).
 
 :::danger[Pin the sign-in key seed first]
@@ -111,6 +111,15 @@ the `kms` container only.
 
 3. If the command fails, do not change `.env`. Fix the cause, then run the command again with the
    same new key. If it says `DM_KHS_SEED` is not set, go back to step 1. Families that are already re-wrapped are checked and skipped.
+
+   If the command finished but you didn't see the result, run it again with the same
+   new key. Everything is already moved, so every count is 0.
+
+4. If the command says that some credentials open under neither key, it has changed nothing. If you
+   ran it earlier with a different new key, run it again with that one. Otherwise run it again with
+   `--accept-skipped`: they were already unreadable, or are authenticator secrets stored before
+   those were encrypted, which keep working. To replace an unreadable one, sign in to that connector
+   again, make a new Email-in address, or set up the authenticator app again.
 
 ## 5. Switch to the new key
 

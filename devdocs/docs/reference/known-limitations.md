@@ -995,10 +995,7 @@ item says what does not work or is simplified and, where there is one, the worka
   can be rotated on an installation that has such families only after `DM_KHS_SEED` is pinned. The operator commands that take
   no recovery phrase, such as `reindex`, `compact` and `import-archive`, cannot open such a family. See [Rotate a family key](../how-to/self-hosting/rotate-a-family-key.md) and
   [Rotate the master key](../how-to/self-hosting/rotate-the-master-key.md).
-- Keys wrapped by HashiCorp Vault and keys wrapped locally use different formats. Moving between
-  them needs a `rewrap-master` run with both reachable. If you use Vault, it becomes a hard
-  dependency for reading data and must stay available. The key service sidecar runs as a single
-  instance. See [Run the KMS sidecar](../how-to/self-hosting/run-the-kms-sidecar.md).
+- The key service sidecar runs as a single instance. See [Run the KMS sidecar](../how-to/self-hosting/run-the-kms-sidecar.md).
 - Nothing updates an installation by itself. Each release publishes signed images for amd64 and
   arm64, and the Compose file in the repository still builds its images from the checkout. See
   [Upgrade](../how-to/self-hosting/upgrade.md) and
