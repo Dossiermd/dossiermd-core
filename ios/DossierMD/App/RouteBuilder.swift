@@ -305,7 +305,8 @@ struct RouteView: View {
         case "labs":
             LabsScreen(repo: vm.repo, session: session, preselectMemberId: args.first)
         case "immunizations":
-            ImmunizationsScreen(repo: vm.repo, session: session, preselectMemberId: args.first)
+            ImmunizationsScreen(repo: vm.repo, session: session, preselectMemberId: args.first,
+                                onMarkOnboarding: { vm.markOnboarding(IMMUNIZATIONS_ONBOARDING_KEY, $0) })
         case "journal":
             JournalScreen(repo: vm.repo, session: session, preselectMemberId: args.first)
         case "travel":

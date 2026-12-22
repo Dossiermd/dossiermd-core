@@ -31,7 +31,7 @@ const policies = [
 vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
 vi.mock("@/providers/AuthProvider", async (importOriginal) => ({
   ...await importOriginal<typeof import("@/providers/AuthProvider")>(),
-  useAuth: () => ({ user: { id: "u1" } }),
+  useAuth: () => ({ user: { id: "u1", onboarding: { immunizations: "done" } } }),
 }));
 vi.mock("@/providers/UnitProvider", () => ({
   useUnit: () => ({ activeUnit: { id: "f1", role: "owner" } }),
