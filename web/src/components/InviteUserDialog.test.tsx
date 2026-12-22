@@ -213,6 +213,8 @@ describe("InviteUserDialog", () => {
       new ApiError(
         409,
         "person_reserved: this person kept a private journal under their previous login, so only that login can be linked to them again",
+        undefined,
+        true,
       ),
     );
     openDialog([jamie]);

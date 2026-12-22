@@ -49,6 +49,7 @@ fun TravelScreen(
     var vaccineTargets by vaccineMemory.state("targets") { emptySet<String>() }
 
     val membersState by load(fid) { repo.api.members(fid) }
+    // Read-safe: who is on screen; the screen shows its own error when people fail to load.
     val members = membersState?.getOrNull().orEmpty()
     val memberId = preselectMemberId ?: ActivePerson.memberId ?: session.selfMemberId ?: members.firstOrNull()?.id
 
@@ -72,6 +73,7 @@ fun TravelScreen(
             if (memberId == null) emptyList() else repo.immunizations(fid, memberId)
         }
     }
+    // Read-safe: Record is offered only once the read landed.
     val recordedCodes = immsState?.getOrNull().orEmpty().map { it.vaccine_code }.toSet()
 
     var destKey by remember { mutableStateOf<String?>(null) }
@@ -84,6 +86,7 @@ fun TravelScreen(
                 // TWIN: iOS TravelScreen / web TravelPage label the frozen target, not the selected person.
                 val pending = com.google.gson.Gson().fromJson(frozen.bodyJson, ImmunizationCreate::class.java)
                 val person = members.firstOrNull { it.id == pending.member_id }?.display_name ?: "Person unavailable"
+                // Read-safe: a name for a pending save; its code is the fallback.
                 val vaccine = catalogState?.getOrNull()?.destinations.orEmpty().flatMap { it.vaccines }
                     .firstOrNull { it.code == pending.vaccine_code }?.name ?: pending.vaccine_code
                 Text("$person · $vaccine")
