@@ -132,12 +132,18 @@ enum CreateRetryFixtures {
         var menuNote = ""
         /// The control tapped last: the opener of a menu on screen.
         var lastTapped: String?
+        /// What was on screen just before the last tap, to tell a dropped tap from one that worked.
+        var beforeLastTap: [String]?
+        func shownLabels() -> [String] {
+            elements().compactMap { $0.isAccessibilityElement ? $0.accessibilityLabel : nil }
+        }
         init(_ window: UIWindow, _ id: String) { self.window = window; self.id = id }
         deinit { for url in pickedFiles { try? FileManager.default.removeItem(at: url.deletingLastPathComponent()) } }
         enum Failure: Error { case missingControl(String), activation(String) }
 
         func wait(_ description: String, _ condition: () -> Bool) async throws {
-            for attempt in 0..<500 {
+            // Up to 30 s: a slow hosted runner can take several seconds to render a sheet.
+            for attempt in 0..<1500 {
                 if condition() { return }
                 // A lazy list or stack builds only the rows near its visible part, as on a phone:
                 // walk every scroll view down a half page at a time, from the top every 40 tries.
@@ -257,7 +263,14 @@ enum CreateRetryFixtures {
                     try await tap(opener)
                 }
             }
+            // A tap made while a sheet was still coming up can be dropped by SwiftUI. When the
+            // screen is exactly as it was before the last tap, that tap did nothing: tap it again.
+            if !found(), let opener = lastTapped, let before = beforeLastTap {
+                for _ in 0..<150 where !found() { try await Task.sleep(nanoseconds: 20_000_000) }
+                if !found(), shownLabels() == before { lastTapped = nil; try await tap(opener) }
+            }
             try await wait("enabled button \(label) [\(index)]") { found() }
+            beforeLastTap = shownLabels()
             lastTapped = label
             // A plain control on the page wins over a menu row of the same name.
             let plain = controls().count > index && !inContextMenu(controls()[index])

@@ -312,7 +312,7 @@ jobs:
             -parallel-testing-enabled YES \
             -parallel-testing-worker-count 2 \
             -test-timeouts-enabled YES \
-            -default-test-execution-time-allowance 60 \
+            -default-test-execution-time-allowance 180 \
             -maximum-test-execution-time-allowance 900 \
             -enableCodeCoverage YES \
             -resultBundlePath UnitTests.xcresult \

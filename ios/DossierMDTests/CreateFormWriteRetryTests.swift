@@ -1066,7 +1066,7 @@ final class CreateFormWriteRetryTests: XCTestCase {
         XCTAssertEqual(Set(ids), expected, "Missing real editor fixtures must stay visible until domain adoption")
     }
     @MainActor private func waitFor(_ condition: () -> Bool) async throws {
-        for _ in 0..<250 { if condition() { return }; try await Task.sleep(nanoseconds: 20_000_000) }
+        for _ in 0..<750 { if condition() { return }; try await Task.sleep(nanoseconds: 20_000_000) }
         throw NSError(domain: "CreateFormWriteRetryTests", code: 1,
             userInfo: [NSLocalizedDescriptionKey: "Timed out waiting for the real editor"])
     }
