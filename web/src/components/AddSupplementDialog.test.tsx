@@ -989,9 +989,6 @@ describe("private regimen disclosure", () => {
 });
 
 
-// Draft mode: the
-// Inbox opens these same dialogs to collect a medication for its filing request. The body handed
-// over is exactly what the dialog would have sent to the API; nothing is written.
 // TWIN: Android RegimenSaveFlowTest / RegimenActionReceiptTest, iOS RegimenSaveFlowTests.
 describe("Keep private while the family's default loads", () => {
   const deferred = () => {
@@ -1077,6 +1074,9 @@ describe("Keep private while the family's default loads", () => {
   });
 });
 
+// Draft mode: the
+// Inbox opens these same dialogs to collect a medication for its filing request. The body handed
+// over is exactly what the dialog would have sent to the API; nothing is written.
 describe("AddSupplementDialog draft / collect mode (email in)", () => {
   const coded: SupplementCatalogItem = { ...magnesium, category: "mineral", unii: "I38ZP9992A" };
 
