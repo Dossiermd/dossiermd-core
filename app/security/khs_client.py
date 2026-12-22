@@ -14,6 +14,7 @@ from __future__ import annotations
 import base64
 import hashlib
 import hmac
+import logging
 from dataclasses import dataclass
 from typing import Any
 from uuid import UUID
@@ -26,6 +27,7 @@ from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
 from fastapi import HTTPException
 
 from app.config import get_settings
+from app.security.kms import KEY_SERVICE_IDLE_SECONDS
 from app.security.opaque import (
     hash_to_p256_scalar,
     oprf_evaluate,
@@ -39,6 +41,8 @@ from app.security.vault_grant import (
     verify_grant_epoch,
 )
 from app.security.xwing import XWingKeyPair, xwing_keygen_derand
+
+logger = logging.getLogger(__name__)
 
 
 def _hkdf32(ikm: bytes, info: bytes) -> bytes:
@@ -97,7 +101,14 @@ class KhsClient:
 
         loop = asyncio.get_running_loop()
         if self._aclient is None or self._aclient_loop is not loop:
-            self._aclient = httpx.AsyncClient(timeout=5.0)
+            self._aclient = httpx.AsyncClient(
+                timeout=5.0,
+                limits=httpx.Limits(
+                    max_keepalive_connections=20,
+                    max_connections=100,
+                    keepalive_expiry=KEY_SERVICE_IDLE_SECONDS,
+                ),
+            )
             self._aclient_loop = loop
         return self._aclient
 
@@ -112,6 +123,26 @@ class KhsClient:
     def _base_url(self) -> str:
         return get_settings().kms_service_url.rstrip("/")
 
+    async def _call(
+        self, method: str, path: str, body: dict[str, object] | None = None
+    ) -> dict[str, Any]:
+        """One request to the key service; any failure is the same 503. The log line carries the
+        error type and status only: an httpx message can quote the URL."""
+        client = await self._http()
+        try:
+            resp = await client.request(
+                method, f"{self._base_url()}{path}", json=body, headers=self._headers()
+            )
+            resp.raise_for_status()
+        except httpx.HTTPError as exc:
+            code = exc.response.status_code if isinstance(exc, httpx.HTTPStatusError) else None
+            logger.warning(
+                "key_service.failed path=%s error=%s status=%s", path, type(exc).__name__, code
+            )
+            raise HTTPException(503, "key service temporarily unavailable") from exc
+        data: dict[str, Any] = resp.json()
+        return data
+
     async def evaluate_oprf(
         self,
         *,
@@ -122,7 +153,6 @@ class KhsClient:
         is_dummy: bool = False,
     ) -> OprfEvaluation:
         if self._is_service():
-            client = await self._http()
             payload: dict[str, object] = {
                 "user_ref": user_ref,
                 "cred_version": cred_version,
@@ -131,16 +161,7 @@ class KhsClient:
             }
             if client_eph_pub is not None:
                 payload["client_eph_pub"] = base64.b64encode(client_eph_pub).decode("ascii")
-            try:
-                resp = await client.post(
-                    f"{self._base_url()}/oprf/evaluate",
-                    json=payload,
-                    headers=self._headers(),
-                )
-                resp.raise_for_status()
-            except httpx.HTTPError as exc:
-                raise HTTPException(503, "key service temporarily unavailable") from exc
-            data = resp.json()
+            data = await self._call("POST", "/oprf/evaluate", payload)
             return OprfEvaluation(
                 evaluated_element=base64.b64decode(data["evaluated_element"]),
                 server_public_key=base64.b64decode(data["server_public_key"]),
@@ -186,22 +207,17 @@ class KhsClient:
             eff_pub = bytes(raw_pk)
 
         if self._is_service():
-            client = await self._http()
-            try:
-                resp = await client.post(
-                    f"{self._base_url()}/pub-vault/mac",
-                    json={
-                        "family_id": str(family_id),
-                        "key_epoch": eff_epoch,
-                        "slot": int(slot),
-                        "pub_key": base64.b64encode(eff_pub).decode("ascii"),
-                    },
-                    headers=self._headers(),
-                )
-                resp.raise_for_status()
-            except httpx.HTTPError as exc:
-                raise HTTPException(503, "key service temporarily unavailable") from exc
-            return base64.b64decode(resp.json()["mac"])
+            data = await self._call(
+                "POST",
+                "/pub-vault/mac",
+                {
+                    "family_id": str(family_id),
+                    "key_epoch": eff_epoch,
+                    "slot": int(slot),
+                    "pub_key": base64.b64encode(eff_pub).decode("ascii"),
+                },
+            )
+            return base64.b64decode(data["mac"])
 
         master = get_settings().khs_seed_bytes()
         mac_key = _hkdf32(master, b"dossiermd-khs-pub-vault-mac-v1")
@@ -240,23 +256,18 @@ class KhsClient:
         if len(eff_expected) != 32:
             return False
         if self._is_service():
-            client = await self._http()
-            try:
-                resp = await client.post(
-                    f"{self._base_url()}/pub-vault/mac",
-                    json={
-                        "family_id": str(family_id),
-                        "key_epoch": eff_epoch,
-                        "slot": eff_slot,
-                        "pub_key": base64.b64encode(eff_pub).decode("ascii"),
-                        "expected_mac": base64.b64encode(eff_expected).decode("ascii"),
-                    },
-                    headers=self._headers(),
-                )
-                resp.raise_for_status()
-            except httpx.HTTPError as exc:
-                raise HTTPException(503, "key service temporarily unavailable") from exc
-            return bool(resp.json()["valid"])
+            data = await self._call(
+                "POST",
+                "/pub-vault/mac",
+                {
+                    "family_id": str(family_id),
+                    "key_epoch": eff_epoch,
+                    "slot": eff_slot,
+                    "pub_key": base64.b64encode(eff_pub).decode("ascii"),
+                    "expected_mac": base64.b64encode(eff_expected).decode("ascii"),
+                },
+            )
+            return bool(data["valid"])
 
         actual = await self.compute_pub_vault_mac(family_id, eff_epoch, eff_slot, eff_pub)
         return hmac.compare_digest(actual, eff_expected)
@@ -267,13 +278,7 @@ class KhsClient:
         """Fetch and verify cluster-shared grant epoch seeds without expanding known keys."""
         if not self._is_service():
             return None
-        client = await self._http()
-        try:
-            resp = await client.get(f"{self._base_url()}/grant-epochs", headers=self._headers())
-            resp.raise_for_status()
-        except httpx.HTTPError as exc:
-            raise HTTPException(503, "key service temporarily unavailable") from exc
-        return parse_grant_epochs_payload(resp.json(), now=now)
+        return parse_grant_epochs_payload(await self._call("GET", "/grant-epochs"), now=now)
 
     async def sync_cluster_grant_epochs(
         self,
@@ -302,13 +307,7 @@ class KhsClient:
         """Fetch cluster-shared ``Priv_Worker_Epoch`` seeds for the background worker."""
         if not self._is_service():
             return None
-        client = await self._http()
-        try:
-            resp = await client.get(f"{self._base_url()}/worker-epochs", headers=self._headers())
-            resp.raise_for_status()
-        except httpx.HTTPError as exc:
-            raise HTTPException(503, "key service temporarily unavailable") from exc
-        data = resp.json()
+        data = await self._call("GET", "/worker-epochs")
         out: list[tuple[str, int, XWingKeyPair]] = []
         for slot_name in ("current", "previous"):
             slot = data[slot_name]
@@ -320,15 +319,7 @@ class KhsClient:
         """Fetch ``Pub_Worker_Epoch`` for ``api`` sealing without exposing worker private seeds."""
         if not self._is_service():
             return None
-        client = await self._http()
-        try:
-            resp = await client.get(
-                f"{self._base_url()}/worker-epochs/public", headers=self._headers()
-            )
-            resp.raise_for_status()
-        except httpx.HTTPError as exc:
-            raise HTTPException(503, "key service temporarily unavailable") from exc
-        data = resp.json()
+        data = await self._call("GET", "/worker-epochs/public")
         if not data.get("public_key"):
             return None
         return (
