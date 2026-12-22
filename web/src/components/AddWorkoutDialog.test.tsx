@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { api } from "@/lib/api";
@@ -324,4 +324,29 @@ it("a live workout with nothing logged leaves another workout's draft alone", ()
   fireEvent.click(button("Cancel"));
   fireEvent.click(button("Discard workout"));
   expect(loadWorkoutDraft()).toEqual(crashed);
+});
+
+it("a live workout a minute in is drafted, whatever draft was there before", () => {
+  vi.useFakeTimers({ toFake: ["Date", "setInterval", "clearInterval"], now: Date.now() });
+  workout(true);
+  const crashed = loadWorkoutDraft()!;
+  cleanup();
+  editor({ live: true, initialActivity: "yoga" });
+  vi.setSystemTime(crashed.startedAtMs! + 60_000);
+  act(() => vi.advanceTimersByTime(1000));
+  expect(loadWorkoutDraft()).toMatchObject({ activity: "yoga", exercises: [], startedAtMs: crashed.startedAtMs });
+});
+
+it("removing the last exercise keeps the live workout and asks before discarding it", () => {
+  editor({
+    live: true,
+    initialActivity: "strength_training",
+    initialExercises: [{ name: "Row", measurement_type: "weight_reps", sets: [emptySet()] }] as WorkoutExercise[],
+  });
+  fireEvent.click(button("Remove exercise"));
+  expect(loadWorkoutDraft()).toMatchObject({ exercises: [] });
+  fireEvent.click(button("Cancel"));
+  expect(screen.getByText("Discard this workout?")).toBeTruthy();
+  fireEvent.click(button("Discard workout"));
+  expect(loadWorkoutDraft()).toBeNull();
 });

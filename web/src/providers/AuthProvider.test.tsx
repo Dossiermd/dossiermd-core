@@ -609,6 +609,7 @@ describe("the cold-start session probe", () => {
 describe("a session the server ends mid-use", () => {
   it("aRequestLevelSignOutRoutesToLogin", async () => {
     vi.mocked(api.me).mockResolvedValue({ id: "u1" } as Me);
+    localStorage.removeItem(WORKOUT_DRAFT_KEY);
     renderApp();
     await screen.findByText("the app");
 
@@ -621,29 +622,36 @@ describe("a session the server ends mid-use", () => {
 
     await screen.findByText("login page");
     expect(storedSession()).toBeNull();
-    expect(toast.warning).toHaveBeenCalledWith("You've been signed out", expect.anything());
-    expect(toast.warning).toHaveBeenCalledTimes(1); // no workout was open, so none is mentioned
+    expect(toast.warning).toHaveBeenCalledWith("You've been signed out", {
+      id: "session-ended",
+      description: "Sign in again to continue.", // no workout was open, so none is mentioned
+    });
   });
 
-  // The sign-in page replaces the live workout dialog, so the notice has to outlive it.
-  it("says the workout in progress was not kept, until dismissed", async () => {
+  // The sign-in page replaces the live workout, open or minimized, so the notice has to outlive it.
+  // A second tab finds the stored draft already cleared and has only its own open workout to go by.
+  it.each([
+    ["a stored draft", true, false],
+    ["a workout open in this tab", false, true],
+  ])("says a workout in progress was not kept, until dismissed: %s", async (_, stored, open) => {
     vi.mocked(api.me).mockResolvedValue({ id: "u1" } as Me);
+    if (!stored) localStorage.removeItem(WORKOUT_DRAFT_KEY);
     renderApp();
     await screen.findByText("the app");
-    setLiveWorkoutOpen(true);
+    if (open) setLiveWorkoutOpen(true);
     vi.stubGlobal("fetch", vi.fn(async () => jsonResp(401, { detail: "Not authenticated" })));
     try {
       await act(async () => {
         await api.listMembers("fam-1").catch(() => {});
       });
       await screen.findByText("login page");
-      expect(toast.warning).toHaveBeenCalledWith("Your workout in progress was closed", {
-        id: "workout-not-kept",
-        description: "You've been signed out, so it wasn't kept. Sign in again to log it.",
+      expect(toast.warning).toHaveBeenCalledExactlyOnceWith("You've been signed out", {
+        id: "session-ended",
+        description: "Your workout in progress was closed and not kept. Sign in again to log it.",
         duration: Infinity,
       });
     } finally {
-      setLiveWorkoutOpen(false);
+      if (open) setLiveWorkoutOpen(false);
     }
   });
 

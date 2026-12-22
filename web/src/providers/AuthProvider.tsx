@@ -16,6 +16,7 @@ import {
   useState,
   type ReactNode,
 } from "react";
+import { liveWorkoutRunning } from "@/lib/liveWorkout";
 import { toast } from "sonner";
 import {
   api,
@@ -348,7 +349,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   // looking signed in while every save failed with "missing bearer token" and lost what was typed.
   // Dropping the user sends ProtectedRoute to the sign-in page; the notice says why.
   useEffect(() => {
-    const onEnded = () => {
+    const onEnded = (event: Event) => {
+      // The draft is stored once per browser, so a second tab finds it already cleared.
+      const workoutLost = (event as CustomEvent<boolean>).detail || liveWorkoutRunning();
       probe.current++;
       clearUserFormatPreferences();
       resetVaultUnlockModal();
@@ -358,7 +361,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       if (!signingOut.current) {
         toast.warning("You've been signed out", {
           id: "session-ended",
-          description: "Sign in again to continue.",
+          // Someone mid-set may not look at the screen for minutes, so that notice waits for them.
+          ...(workoutLost
+            ? {
+                description: "Your workout in progress was closed and not kept. Sign in again to log it.",
+                duration: Infinity,
+              }
+            : { description: "Sign in again to continue." }),
         });
       }
     };

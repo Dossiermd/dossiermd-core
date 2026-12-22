@@ -386,25 +386,23 @@ export function AddWorkoutDialog({
     setFavs(getFavExercises());
   }
 
-  // Outside the strength view a live session's clock alone can be saved, so it is work to protect;
-  // a resumed one stays protected even once emptied, until it is saved or discarded.
-  const dirty = exercises.length > 0 || (liveMode && (!!draft || activityView(activity) !== "strength"));
+  // Whether this dialog wrote (or resumed) the persisted draft. Until it has, the stored draft is
+  // another session's, and must not be cleared or lost to one that was only just started.
+  const ownsDraftRef = useRef(!!draft);
+  // Outside the strength view a live session's clock alone can be saved, so it is work to protect.
+  // Once drafted it stays protected even when emptied, until it is saved or discarded.
+  const dirty =
+    exercises.length > 0 || (liveMode && (ownsDraftRef.current || activityView(activity) !== "strength"));
+  const elapsed = startedAtMs !== null ? Math.max(0, Math.floor((nowMs - startedAtMs) / 1000)) : 0;
+  const underway = exercises.length > 0 || elapsed >= 60;
 
   // Draft persistence: every editor mutation while live serialises the state, so a
   // crash/reload resumes exactly where you were. Cleared on save or explicit discard.
-  // `ownsDraft` = this dialog wrote (or resumed) the persisted draft, so emptying the
-  // editor also clears it — otherwise removing every exercise and closing (no discard
-  // confirm fires when clean) resurrects the deleted content in the resume banner. A
-  // fresh dialog that never wrote anything must NOT clear a crashed session's draft.
-  const ownsDraftRef = useRef(!!draft);
   useEffect(() => {
-    if (!open || !liveMode) return;
-    if (!dirty) {
-      if (ownsDraftRef.current) clearWorkoutDraft();
-      return;
-    }
-    // A session with nothing logged yet leaves a crashed session's draft for the resume banner.
-    if (!ownsDraftRef.current && exercises.length === 0 && loadWorkoutDraft()) return;
+    if (!open || !liveMode || !dirty) return;
+    // Opened by accident, a session leaves an earlier draft for the resume banner; once underway
+    // it is the workout to keep.
+    if (!ownsDraftRef.current && !underway && loadWorkoutDraft()) return;
     ownsDraftRef.current = true;
     saveWorkoutDraft({
       familyId,
@@ -420,7 +418,7 @@ export function AddWorkoutDialog({
       routineId: fromRoutine?.id ?? draft?.routineId ?? null,
       savedAt: Date.now(),
     });
-  }, [open, liveMode, dirty, familyId, memberId, loggedOn, startedAtMs, activity, title, notes, studio, instructor, exercises, fromRoutine?.id, draft?.routineId]);
+  }, [open, liveMode, dirty, underway, familyId, memberId, loggedOn, startedAtMs, activity, title, notes, studio, instructor, exercises, fromRoutine?.id, draft?.routineId]);
 
   function handleOpenChange(o: boolean) {
     if (o) {
@@ -769,7 +767,6 @@ export function AddWorkoutDialog({
   const logErrorId = useId();
   const customErrorId = useId();
   const requirementId = useId();
-  const elapsed = startedAtMs !== null ? Math.max(0, Math.floor((nowMs - startedAtMs) / 1000)) : 0;
   const setCounts = exercises.map((ex) => ex.sets.length);
   const saveRequirement = invalidDraft
     ? "Correct the highlighted numbers before saving."

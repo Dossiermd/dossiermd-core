@@ -7,9 +7,9 @@
 
 import { Timer } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
-import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
-import { LOCAL_PHI_CLEARED_EVENT, SESSION_ENDED_EVENT, WORKOUT_DRAFT_KEY as DRAFT_KEY } from "@/lib/api";
+import { LOCAL_PHI_CLEARED_EVENT, WORKOUT_DRAFT_KEY as DRAFT_KEY } from "@/lib/api";
+import { countLiveWorkout, liveWorkoutRunning } from "@/lib/liveWorkout";
 import type { WorkoutExercise, WorkoutSet } from "@/lib/types";
 import { useFormatPreferences } from "@/lib/formatPreferences";
 import { formatTime } from "@/lib/utils";
@@ -31,17 +31,6 @@ if (typeof window !== "undefined") {
   window.addEventListener(LOCAL_PHI_CLEARED_EVENT, () => {
     draftVoided = true;
     window.dispatchEvent(new Event(DRAFT_EVENT)); // banner/pill re-read the now-empty key
-  });
-  // Signing out also takes the whole app to the sign-in page, so the live dialog is gone before it
-  // could say anything itself. This notice outlives it (the Toaster is a polite live region) and
-  // stays until dismissed: someone mid-set may not look at the screen for minutes.
-  window.addEventListener(SESSION_ENDED_EVENT, () => {
-    if (liveOpenCount === 0) return;
-    toast.warning("Your workout in progress was closed", {
-      id: "workout-not-kept",
-      description: "You've been signed out, so it wasn't kept. Sign in again to log it.",
-      duration: Infinity,
-    });
   });
 }
 
@@ -106,7 +95,6 @@ export function clearWorkoutDraft(): void {
 // and resuming there makes two editors clobber the single draft key last-writer-wins.
 const LIVE_OPEN_EVENT = "dm-workout-live-open";
 const LIVE_CHANNEL = "dm-workout-live";
-let liveOpenCount = 0;
 let remoteAliveAt = 0; // last time ANOTHER tab confirmed a running live session
 let bc: BroadcastChannel | null | undefined;
 
@@ -118,7 +106,7 @@ function liveChannel(): BroadcastChannel | null {
   }
   bc = new BroadcastChannel(LIVE_CHANNEL);
   bc.addEventListener("message", (e: MessageEvent) => {
-    if (e.data === "ping" && liveOpenCount > 0) bc?.postMessage("alive");
+    if (e.data === "ping" && liveWorkoutRunning()) bc?.postMessage("alive");
     if (e.data === "alive") {
       remoteAliveAt = Date.now();
       window.dispatchEvent(new Event(LIVE_OPEN_EVENT));
@@ -129,16 +117,16 @@ function liveChannel(): BroadcastChannel | null {
 
 export function setLiveWorkoutOpen(open: boolean): void {
   if (open) draftVoided = false; // a live session opened inside THIS session may persist again
-  liveOpenCount = Math.max(0, liveOpenCount + (open ? 1 : -1));
+  countLiveWorkout(open);
   if (open) liveChannel()?.postMessage("alive"); // announce to other tabs immediately
   window.dispatchEvent(new Event(LIVE_OPEN_EVENT));
 }
 
 export function useLiveWorkoutOpen(): boolean {
-  const [open, setOpen] = useState(liveOpenCount > 0);
+  const [open, setOpen] = useState(liveWorkoutRunning);
   useEffect(() => {
     // "Open" = this tab, or another tab that answered a ping within the last cycle+slack.
-    const refresh = () => setOpen(liveOpenCount > 0 || Date.now() - remoteAliveAt < 7_000);
+    const refresh = () => setOpen(liveWorkoutRunning() || Date.now() - remoteAliveAt < 7_000);
     refresh();
     window.addEventListener(LIVE_OPEN_EVENT, refresh);
     liveChannel()?.postMessage("ping");
