@@ -16,7 +16,7 @@ import uuid
 import httpx
 import pytest
 from cryptography.exceptions import InvalidTag
-from sqlalchemy import select
+from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
 from app.models.family_key import FamilyKey
@@ -125,8 +125,9 @@ async def _seed(session, local: LocalKMS, *, families: int, users: int):
 
 @pytest.mark.asyncio
 async def test_master_rewrap_can_run_again_after_it_finished(scaled_service):
-    """The key service answers 400 for a wrap that is not under the old key. That is a wrap
-    to leave alone, for every kind of credential, not a reason to stop the command."""
+    """The key service answers 400 for a wrap that is not under the old key. That never stops
+    the command: what an earlier run moved is left alone, and what opens under neither key is
+    counted as skipped, so a second run with a different new key is not mistaken for success."""
     clock, old, local_old, _ = scaled_service
     new = LocalKMS(secrets.token_bytes(32))
     engine = await _engine()
@@ -165,20 +166,35 @@ async def test_master_rewrap_can_run_again_after_it_finished(scaled_service):
             assert (first["inbound_rewrapped"], first["integrations_rewrapped"]) == (2, 1)
             moved = await stored(session)
 
-            again = await rewrap_all(
-                session, old, new, pacer=OperatorPacer(clock=clock, sleep=sleep)
+            for key, skipped in ((new, (0, 0, 0)), (LocalKMS(secrets.token_bytes(32)), (2, 2, 1))):
+                # A family's own key still stops a wrong new key; these have none to stop it.
+                if key is not new:
+                    await session.execute(delete(FamilyKey))
+                again = await rewrap_all(
+                    session, old, key, pacer=OperatorPacer(clock=clock, sleep=sleep)
+                )
+                await session.commit()
+                assert again == {
+                    "families": 0,
+                    "totp_rewrapped": 0,
+                    "totp_skipped": skipped[0],
+                    "inbound_rewrapped": 0,
+                    "inbound_skipped": skipped[1],
+                    "integrations_rewrapped": 0,
+                    "integrations_skipped": skipped[2],
+                }
+                assert (await stored(session))[1:] == moved[1:]
+
+            # A credential too short to be a wrap is skipped without asking the key service.
+            row = await session.get(Integration, connector)
+            row.credentials_ciphertext = join_kms_credential(b"", b"s" * 40)
+            await session.commit()
+            _, values, skipped_rows = await rotation._prepare_integrations(session, old, new, None)
+            assert (values, skipped_rows) == ({}, 1)
+            row.credentials_ciphertext = join_kms_credential(
+                local_old.wrap(b"K" * 32, aad=kms_credential_aad(connector)), b"s" * 40
             )
             await session.commit()
-            assert again == {
-                "families": 0,
-                "totp_rewrapped": 0,
-                "totp_skipped": 2,
-                "inbound_rewrapped": 0,
-                "inbound_skipped": 2,
-                "integrations_rewrapped": 0,
-                "integrations_skipped": 1,
-            }
-            assert await stored(session) == moved
 
             # An answer that is no verdict on the wrap still stops the command.
             async def unreadable(*_args, **_kwargs):

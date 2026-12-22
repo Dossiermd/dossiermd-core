@@ -1381,6 +1381,23 @@ async def _call(pacer: OperatorPacer | None, operation: Callable[[], Any]) -> An
     return await (pacer.call(operation) if pacer is not None else operation())
 
 
+async def _unwrap_or_none(
+    kms: KMS, pacer: OperatorPacer | None, wrapped: bytes, **context: Any
+) -> bytes | None:
+    """The key or secret, or None when this KMS says the bytes are not one of its wraps. Any
+    other failure is an outage or a misconfiguration, and propagates."""
+    # Every supported KMS envelope is at least a 12-byte nonce (Vault's ASCII envelope is
+    # longer). Reject truncation before a remote KMS call.
+    if len(wrapped) < 12:
+        return None
+    try:
+        return bytes(await _call(pacer, partial(kms.unwrap_async, wrapped, **context)))
+    except Exception as exc:
+        if not is_integrity_failure(exc):
+            raise
+        return None
+
+
 async def _totp_snapshot(session: AsyncSession) -> _Snapshot:
     rows = await session.execute(
         select(User.id, User.totp_secret, User.totp_pending_secret)
@@ -1410,16 +1427,10 @@ async def _prepare_totp(
         except (binascii.Error, ValueError):
             skipped += 1
             continue
-        # Every supported KMS envelope is at least a 12-byte nonce; reject truncation
-        # before a remote KMS call.
-        if len(wrapped) < 12:
-            skipped += 1
-            continue
-        try:
-            secret = await _call(pacer, partial(old_kms.unwrap_async, wrapped, aad=aad))
-        except Exception as exc:
-            if not is_integrity_failure(exc):
-                raise  # an outage or misconfiguration, not a legacy secret
+        if await _unwrap_or_none(new_kms, pacer, wrapped, aad=aad) is not None:
+            continue  # moved by an earlier run
+        secret = await _unwrap_or_none(old_kms, pacer, wrapped, aad=aad)
+        if secret is None:
             skipped += 1
             continue
         rewrapped = await _call(pacer, partial(new_kms.wrap_async, secret, aad=aad))
@@ -1499,20 +1510,15 @@ async def _prepare_inbound(
         except (binascii.Error, ValueError):
             skipped += 1
             continue
-        # Every supported KMS envelope is at least a 12-byte nonce (Vault's ASCII
-        # envelope is longer). Reject truncation before a remote KMS call.
-        if len(wrapped) < 12:
+        if await _unwrap_or_none(new_kms, pacer, wrapped, aad=aad, owner_id=owner) is not None:
+            continue  # moved by an earlier run
+        frame = await _unwrap_or_none(old_kms, pacer, wrapped, aad=aad, owner_id=owner)
+        if frame is None:
             skipped += 1
             continue
         try:
-            frame = await _call(
-                pacer,
-                partial(old_kms.unwrap_async, wrapped, aad=aad, owner_id=owner),
-            )
             token_from_frame(frame)
-        except Exception as exc:
-            if not isinstance(exc, InvalidTokenFrame) and not is_integrity_failure(exc):
-                raise
+        except InvalidTokenFrame:
             skipped += 1
             continue
         rewrapped = await _call(pacer, partial(new_kms.wrap_async, frame, aad=aad, owner_id=owner))
@@ -1588,14 +1594,13 @@ async def _prepare_integrations(
         except ValueError:
             skipped += 1
             continue
-        try:
-            key = await _call(pacer, partial(old_kms.unwrap_async, wrapped, aad=aad))
-        except Exception as exc:
-            if not is_integrity_failure(exc):
-                raise
+        if await _unwrap_or_none(new_kms, pacer, wrapped, aad=aad) is not None:
+            continue  # moved by an earlier run
+        key = await _unwrap_or_none(old_kms, pacer, wrapped, aad=aad)
+        if key is None:
             skipped += 1
             continue
-        rewrapped = await _call(pacer, partial(new_kms.wrap_async, bytes(key), aad=aad))
+        rewrapped = await _call(pacer, partial(new_kms.wrap_async, key, aad=aad))
         new_values[row_id] = join_kms_credential(rewrapped, sealed)
     return snapshot, new_values, skipped
 
@@ -1633,7 +1638,8 @@ async def rewrap_all(
     prepared outside any transaction first (a paced wait never holds a lock), then
     applied in the one remaining transaction with zero KMS calls; the caller commits it,
     then swaps ``DM_MASTER_KEY`` and restarts. Keep ingress and workers stopped and retain
-    both keys until completion. Returns per-kind counts."""
+    both keys until completion. Returns per-kind counts: ``skipped`` opens under neither key and
+    is left as it is; what an earlier run moved is not counted."""
     families = await rewrap_all_families(session, old_kms, new_kms, pacer=pacer)
     totp = await _prepare_totp(session, old_kms, new_kms, pacer)
     inbound = await _prepare_inbound(session, old_kms, new_kms, pacer)

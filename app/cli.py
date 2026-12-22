@@ -1756,6 +1756,13 @@ async def _rewrap_master(args: argparse.Namespace) -> None:
         counts = await rewrap_all(session, old_kms, new_kms, pacer=OperatorPacer())
         await session.commit()  # Remaining TOTP/address-token transaction.
     print(json.dumps(counts, indent=2))
+    if any(counts[kind] for kind in ("totp_skipped", "inbound_skipped", "integrations_skipped")):
+        print(
+            "Warning: the skipped credentials open under neither the current key nor this new "
+            "one. If an earlier run used another new key, run this again with that key before "
+            "you change DM_MASTER_KEY.",
+            file=sys.stderr,
+        )
     print(
         "Done. Now set DM_MASTER_KEY to the new key and restart the app/worker.",
         file=sys.stderr,

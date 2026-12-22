@@ -112,8 +112,14 @@ the `kms` container only.
 3. If the command fails, do not change `.env`. Fix the cause, then run the command again with the
    same new key. If it says `DM_KHS_SEED` is not set, go back to step 1. Families that are already re-wrapped are checked and skipped.
 
-   If the command finished but you didn't see the result, run it again. It counts everything that
-   the old key can't open as skipped, and leaves it as it is.
+   If the command finished but you didn't see the result, run it again with the same
+   new key. Everything is already moved, so every count is 0 unless a credential opens under
+   neither key.
+
+4. If the command warns about skipped credentials, they open under neither key and were left as they
+   are. If you ran it earlier with a different new key, run it again with that one. Otherwise they
+   didn't work before the change either: sign in to that connector again, or make a new Email-in
+   address.
 
 ## 5. Switch to the new key
 

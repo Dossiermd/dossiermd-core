@@ -552,6 +552,35 @@ async def test_rotate_family_dek_reencrypts_fs_offloaded_blob(client, tmp_path, 
 
 
 @pytest.mark.asyncio
+async def test_rewrap_master_warns_about_credentials_neither_key_opens(monkeypatch, client, capsys):
+    """Finishing with "Done" alone would send the operator on to replace the only key that
+    opens them, for example after a second run with a different new key."""
+    import app.db as _db
+    from app import cli
+
+    skipped = 0
+
+    async def rewrap(*_args, **_kwargs):
+        return {
+            "families": 0,
+            "totp_skipped": 0,
+            "inbound_skipped": 0,
+            "integrations_skipped": skipped,
+        }
+
+    monkeypatch.setattr(cli, "SessionLocal", _db.SessionLocal)
+    monkeypatch.setattr("app.security.rotation.rewrap_all", rewrap)
+    new_key = base64.b64encode(os.urandom(32)).decode()
+    args = cli.build_parser().parse_args(["rewrap-master", "--new-key", new_key])
+
+    await cli._rewrap_master(args)
+    assert "Warning" not in capsys.readouterr().err
+    skipped = 1
+    await cli._rewrap_master(args)
+    assert "Warning: the skipped credentials open under neither" in capsys.readouterr().err
+
+
+@pytest.mark.asyncio
 async def test_rotate_family_dek_missing_family_raises(client):
     import app.db as _db
     from app.security.rotation import rotate_family_dek
