@@ -79,7 +79,7 @@ def test_every_image_scan_exception_names_one_file_one_version_and_a_reason() ->
         assert entry["statement"].strip()
 
 
-def test_gradle_downloads_no_jdk_and_ci_checks_the_signature_of_the_one_it_installs() -> None:
+def test_gradle_downloads_no_jdk_and_ci_checks_the_signature_of_one_it_downloads() -> None:
     properties = (ROOT / "android/gradle.properties").read_text().splitlines()
     assert "org.gradle.java.installations.auto-download=false" in properties
     daemon = (ROOT / "android/gradle/gradle-daemon-jvm.properties").read_text()
