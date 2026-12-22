@@ -247,6 +247,34 @@ final class FamilyKeyChangeTests: XCTestCase {
         XCTAssertNil(FamilyKeyChange.shared.ended)
     }
 
+    /// Another owner's later attempt, or a refused status read, says nothing about this one: the
+    /// family's keys do.
+    func testTheFamilysKeysDecideWhenTheServerNoLongerTellsOfTheAttempt() async throws {
+        let replies: [RecoveryURLProtocol.Reply] = [
+            try status("another-attempt", "failed"), .init(status: 403, body: #"{"detail":"owners only"}"#),
+        ]
+        for reply in replies {
+            var keys = try signIn()
+            RecoveryURLProtocol.route("/key-change", try status(nil))
+            try await change()
+            let seed = try XCTUnwrap(FamilyKeyChange.shared.pending?.bundle.privVaultSeed)
+            keys.family_keys?[0].pub_vault = TnoCrypto.b64uEncode(try TnoCrypto.xwingKeygenDerand(seed).publicKey)
+            RecoveryURLProtocol.route("/auth/vault-keys", .init(body: try json(keys)))
+            RecoveryURLProtocol.route("/key-change", reply)
+            try await wait("done") { FamilyKeyChange.shared.pending?.done == true }
+            FamilyKeyChange.shared.forget()
+            VaultCustody.clearAll()
+            UserDefaults.standard.removeObject(forKey: VaultCustody.keyEpochFloorKey)
+        }
+        // Accepted, replaced by another attempt, and the family does not use the new keys.
+        try signIn()
+        RecoveryURLProtocol.route("/key-change", try status(nil))
+        try await change()
+        RecoveryURLProtocol.route("/key-change", try status("another-attempt"))
+        try await wait("ended") { FamilyKeyChange.shared.ended != nil }
+        XCTAssertEqual(FamilyKeyChange.shared.ended?.message, KeyChangeCopy.FAILED["failed"])
+    }
+
     func testARefusalOrAWrongPasswordLeavesNothingBehind() async throws {
         try signIn()
         do {

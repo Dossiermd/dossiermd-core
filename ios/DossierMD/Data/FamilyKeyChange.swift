@@ -16,6 +16,9 @@ final class FamilyKeyChange: ObservableObject, @unchecked Sendable {
     static let pollSeconds: TimeInterval = 3
     /// A request whose answer was lost may still arrive at the server.
     static let lostAnswerGraceSeconds: TimeInterval = 60
+    /// The server refuses the status read (the role or the feature is gone), but the change may
+    /// still be running.
+    static let refusedReadsSeconds: TimeInterval = 60 * 60
 
     /// What only this phone knows until the attempt has ended. Compared by identity.
     final class Pending: CustomStringConvertible, CustomReflectable, Sendable {
@@ -40,6 +43,13 @@ final class FamilyKeyChange: ObservableObject, @unchecked Sendable {
         func finished() -> Pending {
             Pending(familyId: familyId, attemptId: attemptId, recoveryPhrase: recoveryPhrase, done: true,
                     userId: userId, bundle: bundle)
+        }
+
+        /// Whether the family's keys in `keys` are the ones this phone made.
+        func isUsed(_ keys: VaultKeysOut) throws -> Bool {
+            guard let seed = bundle.privVaultSeed,
+                  let family = keys.family_keys?.first(where: { $0.family_id == familyId }) else { return false }
+            return family.pub_vault == TnoCrypto.b64uEncode(try TnoCrypto.xwingKeygenDerand(seed).publicKey)
         }
 
         var description: String { "Pending([redacted])" }

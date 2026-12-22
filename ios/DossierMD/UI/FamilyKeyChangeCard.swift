@@ -49,6 +49,13 @@ private struct Announced: View {
     }
 }
 
+/// SwiftUI drops a sheet asked for while another is up and leaves its flag on, so asking again has
+/// to turn the flag off first.
+private func presentAgain(_ show: @escaping (Bool) -> Void) {
+    show(false)
+    DispatchQueue.main.async { show(true) }
+}
+
 /// One strip under the header with its one action, like `UpdateRequiredOfflineBanner`.
 private struct KeyBanner: View {
     let text: String
@@ -88,7 +95,7 @@ struct FamilyKeyBanners: View {
         VStack(spacing: 0) {
             if prompt.familyId != nil {
                 KeyBanner(text: KeyChangeCopy.PROMPT_BANNER, action: KeyChangeCopy.PROMPT_BANNER_ACTION,
-                          id: "keys.prompt.banner") { prompt.show() }
+                          id: "keys.prompt.banner") { presentAgain { $0 ? prompt.show() : prompt.later() } }
             }
             if change.pending?.done == true, !onSecurity {
                 KeyBanner(text: KeyChangeCopy.PHRASE_READY, action: KeyChangeCopy.OFFER_ACTION,
@@ -242,13 +249,14 @@ private struct OwnFamilyKeyChange: View {
     @State private var state: FamilyKeyChangeOut?
     @State private var asked = 0
     @State private var open = false
+    @State private var phraseOpen = false
 
     private var familyId: String { session.activeFamilyId }
     private var mine: FamilyKeyChange.Pending? { change.pending }
     private var ended: FamilyKeyChange.Ended? { change.ended.flatMap { $0.familyId == familyId ? $0 : nil } }
     /// Only a family whose keys live on its members' devices can change them here.
     private var heldHere: Bool { vaultKeys.value?.family_keys?.contains { $0.family_id == familyId } == true }
-    private var working: Bool { WORKING.contains(state?.attempt?.status ?? "") || mine?.done == false }
+    private var working: Bool { mine.map { !$0.done } ?? WORKING.contains(state?.attempt?.status ?? "") }
     private var refresh: String {
         "\(asked)|\(mine?.attemptId ?? "")|\(mine?.done == true)|\(ended?.message ?? "")"
     }
@@ -270,15 +278,23 @@ private struct OwnFamilyKeyChange: View {
                 asked += 1
             }
         }
-        .sheet(isPresented: Binding(get: { mine?.done == true && !open }, set: { _ in })) {
+        .sheet(isPresented: $phraseOpen) {
             if let phrase = mine?.recoveryPhrase { NewFamilyPhraseSheet(phrase: phrase) }
         }
+        .onChange(of: mine?.done == true, initial: true) { _, done in phraseOpen = done }
     }
 
     private var card: some View {
         SectionCard(KeyChangeCopy.TITLE) {
             if working {
                 Announced(mine != nil ? KeyChangeCopy.RUNNING : KeyChangeCopy.RUNNING_ELSEWHERE)
+            } else if mine != nil {
+                Announced(KeyChangeCopy.DONE)
+                Button { presentAgain { phraseOpen = $0 } } label: {
+                    Text("Show new recovery phrase").frame(maxWidth: .infinity)
+                }
+                .buttonStyle(.bordered)
+                .accessibilityIdentifier("keys.phrase")
             } else {
                 MutedText(KeyChangeCopy.INTRO)
                 if state?.recommended == true { Announced(KeyChangeCopy.RECOMMENDED) }
@@ -289,7 +305,7 @@ private struct OwnFamilyKeyChange: View {
                 if offline.offline { MutedText("Connect to the internet to change the keys.") }
                 Button { open = true } label: { Text(KeyChangeCopy.START).frame(maxWidth: .infinity) }
                     .buttonStyle(.bordered)
-                    .disabled(offline.offline || state == nil || mine != nil)
+                    .disabled(offline.offline || state == nil)
                     .accessibilityIdentifier("keys.change")
             }
         }

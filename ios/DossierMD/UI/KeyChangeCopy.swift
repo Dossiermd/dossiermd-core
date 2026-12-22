@@ -40,7 +40,7 @@ enum KeyChangeCopy {
         "entries_unreadable": "Some entries could not be opened with the current keys, so nothing has changed. Please ask the person who runs this server for help.",
         "failed": "Something went wrong, so nothing has changed. Please try again.",
     ]
-    static func failure(_ error: String?): String { error.flatMap { FAILED[$0] } ?? FAILED["failed"]! }
+    static func failure(_ error: String?) -> String { error.flatMap { FAILED[$0] } ?? FAILED["failed"]! }
 
     static let NOTICE_TITLE = "Your family's keys have changed"
     static let NOTICE = "Enter your password once on each device to open your family's records again."

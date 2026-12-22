@@ -897,7 +897,7 @@ final class DossierMDRepository: @unchecked Sendable {
         // Detached: leaving the screen must not lose the phrase of a change the server may
         // already be making.
         try await Task.detached { [self] in
-            var knownBy: TimeInterval = 0
+            var knownBy: TimeInterval?
             do {
                 _ = try await rawApi.requestFamilyKeyChange(familyId, grant: grant, body)
             } catch {
@@ -912,34 +912,54 @@ final class DossierMDRepository: @unchecked Sendable {
     }
 
     /// Follow the attempt to its end, whichever screen is showing. The phrase is dropped only on the
-    /// server's word: the attempt failed, or a read that began after `knownBy` doesn't know it.
+    /// server's word: the attempt failed, or the server no longer tells about it and the family's
+    /// keys are not the ones made here. `knownBy` is set when the request's answer was lost.
     /// Nothing is read or adopted while the app is locked.
-    private func followFamilyKeyChange(_ mine: FamilyKeyChange.Pending, login: Int, knownBy: TimeInterval) async {
+    private func followFamilyKeyChange(_ mine: FamilyKeyChange.Pending, login: Int, knownBy: TimeInterval?) async {
         let state = FamilyKeyChange.shared
+        var refusedSince: TimeInterval?
         while state.pending === mine {
             try? await Task.sleep(nanoseconds: UInt64(FamilyKeyChange.pollSeconds * 1_000_000_000))
             guard tokens.loginGeneration() == login else { state.advance(mine, nil); return }
             let generation = tokens.displayGeneration()
             let readAt = ProcessInfo.processInfo.systemUptime
-            guard tokens.accessToken() != nil, let read = try? await rawApi.familyKeyChange(mine.familyId) else { continue }
             func end(_ message: String) { state.advance(mine, nil, .init(familyId: mine.familyId, message: message)) }
-            guard let attempt = read.attempt, attempt.attempt_id == mine.attemptId else {
-                if readAt >= knownBy { end(KeyChangeCopy.NOT_RECEIVED) }
+            guard tokens.accessToken() != nil else { continue }
+            var attempt: FamilyKeyChangeAttempt?
+            do {
+                attempt = try await rawApi.familyKeyChange(mine.familyId).attempt
+                refusedSince = nil
+            } catch {
+                guard OfflinePolicy.isApiRejection(error, statusCodes: [403, 404]) else { continue }
+                refusedSince = refusedSince ?? readAt
+            }
+            let own = attempt?.attempt_id == mine.attemptId ? attempt : nil
+            if own?.status == "failed" { end(KeyChangeCopy.failure(own?.error)); return }
+            if own == nil {
+                // Another attempt may have replaced a finished one: the keys themselves tell.
+                guard let used = try? mine.isUsed(try await rawApi.vaultKeys()) else { continue }
+                if !used {
+                    if let refusedSince {
+                        if readAt - refusedSince >= FamilyKeyChange.refusedReadsSeconds { end(KeyChangeCopy.failure("owner_changed")) }
+                    } else if let knownBy {
+                        if readAt >= knownBy { end(KeyChangeCopy.NOT_RECEIVED) }
+                    } else {
+                        end(KeyChangeCopy.failure(nil))
+                    }
+                    continue
+                }
+            } else if own?.status != "done" {
                 continue
             }
-            if attempt.status == "failed" {
-                end(KeyChangeCopy.failure(attempt.error))
-            } else if attempt.status == "done" {
-                do {
-                    try tokens.withSessionGeneration(generation) {
-                        // This phone then doesn't ask for the password again; if it fails, the prompt does.
-                        try? VaultCustody.adoptChangedFamilyKeys(
-                            userId: mine.userId, bundle: mine.bundle, appLockEnabled: appLockArmed,
-                            baseURL: rawApi.resolvedBaseURL)
-                    }
-                } catch { continue } // locked meanwhile: again once it is open
-                if state.advance(mine, mine.finished()) { await keepNewVaultKeys() }
-            }
+            do {
+                try tokens.withSessionGeneration(generation) {
+                    // This phone then doesn't ask for the password again; if it fails, the prompt does.
+                    try? VaultCustody.adoptChangedFamilyKeys(
+                        userId: mine.userId, bundle: mine.bundle, appLockEnabled: appLockArmed,
+                        baseURL: rawApi.resolvedBaseURL)
+                }
+            } catch { continue } // locked meanwhile: again once it is open
+            if state.advance(mine, mine.finished()) { await keepNewVaultKeys() }
         }
     }
 
