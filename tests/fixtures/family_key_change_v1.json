@@ -1,0 +1,46 @@
+{
+  "copy": {
+    "title": "Change your family's keys",
+    "intro": "Everything your family has saved is encrypted again with new keys. Do this if somebody who has left could have kept a copy of the old ones.",
+    "recommended": "Somebody who could open your family's records has left. We suggest changing the keys.",
+    "effects_heading": "What happens",
+    "effects": [
+      "It can take several minutes. Your family can't open its records until it has finished.",
+      "You get a new recovery phrase, and the old one stops working.",
+      "Everyone else has to enter their password once on each device.",
+      "AI assistants and API tokens are disconnected, and scheduled reports with a sealed link stop until you set them up again.",
+      "Emergency access has to be confirmed again.",
+      "Files keep the key they were saved with. Only the way to that key is locked again."
+    ],
+    "start": "Change the keys",
+    "confirm_title": "Change your family's keys?",
+    "confirm_body": "Keep this page open until the new recovery phrase appears.",
+    "preparing": "Making the new keys. This takes a few seconds.",
+    "running": "Your family's keys are being changed. Keep this page open until the new recovery phrase appears.",
+    "running_elsewhere": "Your family's keys are being changed. This was started on another page or device.",
+    "done": "Your family's keys have changed.",
+    "done_elsewhere": "If you didn't save the new recovery phrase, make a new one with Reissue recovery phrase.",
+    "not_received": "We couldn't reach the server, so nothing has changed. Please try again.",
+    "not_prepared": "We couldn't make the new keys on this device, so nothing has changed. Please try again.",
+    "offer_action": "Go to Security"
+  },
+  "failed": {
+    "busy": "The server was busy, so nothing has changed. Please try again.",
+    "expired": "The change took too long to start, so nothing has changed. Please try again.",
+    "owner_changed": "Your sign-in or your role changed while the change was waiting, so nothing has changed. Please try again.",
+    "members_changed": "The people in your family changed, so the keys have not. Please try again.",
+    "keys_changed": "Your family's keys had already been changed. Please reload the page.",
+    "entries_unreadable": "Some entries could not be opened with the current keys, so nothing has changed. Please ask the person who runs this server for help.",
+    "failed": "Something went wrong, so nothing has changed. Please try again."
+  },
+  "notices": {
+    "key_change": {
+      "title": "Your family's keys have changed",
+      "body": "Enter your password once on each device to open your family's records again."
+    },
+    "emergency_key_change": {
+      "title": "Confirm a new safety code",
+      "body": "A family with emergency access to yours has new keys. The access works again once you confirm their new safety code in Connections."
+    }
+  }
+}

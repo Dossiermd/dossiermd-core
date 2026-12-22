@@ -55,11 +55,12 @@ import {
   unlockFromVaultKeys,
   markDemoSession,
   updateVaultClockSkew,
+  sealNewFamilyKeys,
   vaultClockSkewSec,
   wipeVaultBundle,
   withPendingTwofaMuk,
 } from "./vaultCustody";
-import type { SignedGrantEpochWire } from "./tnoCrypto";
+import type { SignedGrantEpochWire, VaultKeyBundle } from "./tnoCrypto";
 import type { EpisodeItem } from "@/lib/episodes";
 import { HISTORY_PAGE_LIMIT, type HistoryPage, type HistoryPageRequest } from "@/lib/historyPage";
 import type { CatalogueAnswer } from "@/lib/useCatalogueSearch";
@@ -1541,6 +1542,31 @@ export const api = {
       { method: "POST", body, auth: false, read: true },
     ),
   vaultKeys: () => request<Schemas["VaultKeysOut"]>("/auth/vault-keys"),
+  familyKeyChange: (familyId: string) =>
+    request<Schemas["FamilyKeyChangeOut"]>(`/families/${familyId}/key-change`),
+  /** The new keys travel sealed to the server like the current ones in `X-Vault-Grant`, which has
+   *  to carry all of them from the start: a second try would find the password proof spent. */
+  requestFamilyKeyChange: async (
+    familyId: string,
+    body: Omit<Schemas["FamilyKeyChangeIn"], "new_keys">,
+    keys: { bundle: VaultKeyBundle; epoch: SignedGrantEpochWire },
+  ) => {
+    const path = `/families/${familyId}/key-change`;
+    const tokens = browserSession.snapshot();
+    if (!tokens) throw new NetworkError(SESSION_CHANGED);
+    const newKeys = await sealNewFamilyKeys({ ...keys, bearerToken: tokens.access_token, method: "POST", path });
+    return requestWithin<Schemas["FamilyKeyChangeOut"]>(
+      path,
+      {
+        method: "POST",
+        body: { ...body, new_keys: newKeys },
+        retry: false,
+        _grantIncludePrivate: true,
+        _grantIncludeBlindSeeds: true,
+      },
+      FORM_WRITE_TIMEOUT_MS,
+    );
+  },
   setStrictTno: async (body: Schemas["StrictTnoIn"]) => {
     const out = await requestWithin<Schemas["StrictTnoOut"]>(
       "/auth/strict-tno",

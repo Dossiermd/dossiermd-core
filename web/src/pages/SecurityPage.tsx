@@ -1,3 +1,4 @@
+import { FamilyKeyChangeCard } from "@/components/FamilyKeyChangeCard";
 import { PageHeader } from "@/components/PageHeader";
 import {
   DevicesCard,
@@ -30,6 +31,7 @@ export function SecurityPage() {
         <DevicesCard />
         <SecurityActivityCard />
         <RecoveryPhraseCard />
+        <FamilyKeyChangeCard />
         <EncryptionKeysCard />
         <ZeroKnowledgeCustodyCard />
       </div>

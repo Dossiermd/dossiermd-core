@@ -1957,6 +1957,31 @@ function raiseKeyEpochFloors(userId: string, bundles: VaultKeyBundle[]): void {
   }
 }
 
+/** Hold the keys this page made for a key change, once the server says the family has them. */
+export async function adoptChangedFamilyKeys(userId: string, bundle: VaultKeyBundle): Promise<void> {
+  await storeVaultBundles([bundle]);
+  raiseKeyEpochFloors(userId, [bundle]);
+}
+
+/**
+ * Seal new family keys for the one request that carries them (`new_keys`), like the grant header
+ * of that same request: bound to its bearer token, method and path.
+ */
+export async function sealNewFamilyKeys(params: {
+  epoch: SignedGrantEpochWire;
+  bundle: VaultKeyBundle;
+  bearerToken: string;
+  method: string;
+  path: string;
+}): Promise<string> {
+  const { issuerPk } = await ensureServerKeysPinned({ epoch: params.epoch });
+  return sealVaultGrant({
+    ...params,
+    timestamp: Math.max(0, Math.floor(Date.now() / 1000) + fallbackClockSkewSec),
+    pinnedIssuerPublicKey: issuerPk,
+  });
+}
+
 /**
  * Open this login's family keys from `GET /auth/vault-keys` and hold them. With `onlyFamily` it
  * refreshes that ONE family (the answer to a 428 `vault_key_epoch_mismatch`, `api.ts`): every

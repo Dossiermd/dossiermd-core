@@ -1,3 +1,4 @@
+import { FamilyKeyChangeOffer } from "@/components/FamilyKeyChangeCard";
 import { useFormatPreferences } from "@/lib/formatPreferences";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Mail, RotateCcw, Users, X } from "lucide-react";
@@ -150,6 +151,7 @@ function InventoryBody({ familyId, role, owner, isCurrent }: {
       <h2 className="mb-3 text-[11px] font-semibold uppercase tracking-[0.12em] text-ink-3">
         {DOCTOR_SHARING_COPY.INVENTORY_HEADING}
       </h2>
+      <FamilyKeyChangeOffer />
       {/* Group 1 — logins (everyone in the family may read them). */}
       {memberships.isLoading ? (
         <PageSkeleton kind="list" rows={4} />
@@ -382,6 +384,7 @@ function MembershipRow({
     onSuccess: (_, v) => {
       void refresh(v.familyId);
       qc.invalidateQueries({ queryKey: ["members", v.familyId] });
+      qc.invalidateQueries({ queryKey: ["family-key-change", v.familyId] });
       if (!isCurrent(v.owner)) return;
       setConfirmRemove(false);
       toast.success("Access removed");
