@@ -28,6 +28,7 @@ from app.security.principal import Principal
 from app.services import caregiver
 from app.services.caregiver import caregiver_overview, members_needing_attention
 from tests.account_acceptance import valid_acceptance
+from tests.event_helpers import resolve_body
 
 TODAY = datetime.date(2026, 10, 19)
 NOW = datetime.datetime(2026, 10, 19, 12, tzinfo=datetime.UTC)
@@ -158,7 +159,7 @@ async def _event(client, token, unit, member, event_type: str, offset: int, **ex
 async def _resolve(client, token, unit, event_id: str, outcome: str) -> None:
     r = await client.post(
         f"/families/{unit}/events/{event_id}/resolve",
-        json={"status": outcome},
+        json=await resolve_body(event_id, outcome),
         headers=_auth(token),
     )
     assert r.status_code == 200, r.text

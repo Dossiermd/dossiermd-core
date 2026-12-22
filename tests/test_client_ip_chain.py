@@ -657,7 +657,7 @@ def test_backend_workflow_requires_real_redis_with_pinned_service():
     service = security["services"]["redis"]
     assert (
         service["image"]
-        == "redis:7-alpine@sha256:6ab0b6e7381779332f97b8ca76193e45b0756f38d4c0dcda72dbb3c32061ab99"
+        == "redis:7-alpine@sha256:7f7d30b7fdd09467bac58198a1f166dd69789d348d4fe859cccb20e0cf287fbe"
     )
     assert "redis-cli ping" in service["options"] and "--health-retries" in service["options"]
     assert any("foundation_redis" in step.get("run", "") for step in security["steps"])

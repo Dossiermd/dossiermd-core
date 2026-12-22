@@ -50,7 +50,7 @@ jobs:
       fail-fast: false
       # Every name of BUILT in scripts/scan_images.py (a test keeps the two in step).
       matrix:
-        image: [ai, api, edge, kms, parser-broker, parser-runner, parser-sidecar, recovery-hsm, restore-runner]
+        image: [ai, api, edge, kms, parser-broker, parser-runner, parser-sidecar, recovery-hsm, restore-runner, server]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

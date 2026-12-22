@@ -30,5 +30,7 @@ def test_setup_android_never_requests_the_retired_tools_package():
 
 def test_api_image_carries_the_operator_security_marker():
     dockerfile = (_WORKFLOWS.parents[1] / "Dockerfile").read_text()
-    final_stage = dockerfile.rsplit("\nFROM ", 1)[1]
-    assert 'LABEL org.dossiermd.operator-security="1"' in final_stage
+    # The default (last) target is the api stage itself, named at the end of the file.
+    assert dockerfile.rsplit("\nFROM ", 1)[1].strip() == "api"
+    api_stage = dockerfile.split(" AS api\n", 1)[1].split("\nFROM ", 1)[0]
+    assert 'LABEL org.dossiermd.operator-security="1"' in api_stage

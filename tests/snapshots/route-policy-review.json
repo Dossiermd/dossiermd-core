@@ -6111,23 +6111,6 @@
         "bounded-db",
         "decrypt"
       ],
-      "endpoint": "app.api.schedule.complete_calendar_event",
-      "key": {
-        "method": "POST",
-        "path": "/families/{family_id}/events/{event_id}/complete"
-      },
-      "missing_controls": [
-        "closed-admission"
-      ],
-      "owner_finding": "admission-reads",
-      "owner_package": "admission-reads",
-      "reason": "bounded-db, decrypt; missing closed-admission"
-    },
-    {
-      "cost": [
-        "bounded-db",
-        "decrypt"
-      ],
       "endpoint": "app.api.schedule.resolve_calendar_event",
       "key": {
         "method": "POST",
@@ -42689,6 +42672,142 @@
     {
       "absence_reasons": [
         [
+          "family",
+          "No patient family authority applies: the restored family has no memberships; the operator-issued one-time claim token stands for it."
+        ],
+        [
+          "capability",
+          "No FAMILY capability applies."
+        ],
+        [
+          "feature",
+          "No registered feature evaluator gates vault key custody."
+        ]
+      ],
+      "authentication": [
+        {
+          "arguments": [],
+          "call_chain": [],
+          "callable": "app.deps.get_current_user",
+          "kind": "dependency",
+          "phase": "handler",
+          "regression_node": ""
+        }
+      ],
+      "authority": {
+        "enforcement": [
+          {
+            "arguments": [],
+            "call_chain": [],
+            "callable": "app.deps.get_current_user",
+            "kind": "dependency",
+            "phase": "handler",
+            "regression_node": ""
+          }
+        ],
+        "reason": "Validated session and closed credential_change admission precede the one-time operator claim link check under the family crypto lock and row lock; the link is not spent. Returns the family's phrase-wrapped keys and an X-Wing possession challenge bound to this login.",
+        "role": null,
+        "scope": null,
+        "subject_rule": "Any signed-in login with enrolled pub_user_kem/pub_user_sign that holds the live operator-issued claim token for a tno_v3 family with no memberships."
+      },
+      "capability": null,
+      "cost": [
+        "bounded-db"
+      ],
+      "endpoint": "app.api.units.start_family_claim",
+      "exposure": "public",
+      "family_source": "none",
+      "feature_actions": [],
+      "key": {
+        "method": "POST",
+        "path": "/family-claims/start"
+      },
+      "legacy_cost_debt": null,
+      "limiter_ids": [
+        "auth.credential_change.account",
+        "auth.credential_change.user",
+        "auth.credential_change.session"
+      ],
+      "overlap_reasons": [],
+      "payload_bounds": [],
+      "realm": "patient-session",
+      "session_adapter": null,
+      "terminal_refusal": null
+    },
+    {
+      "absence_reasons": [
+        [
+          "family",
+          "No patient family authority applies: the restored family has no memberships; the operator-issued one-time claim token stands for it."
+        ],
+        [
+          "capability",
+          "No FAMILY capability applies."
+        ],
+        [
+          "feature",
+          "No registered feature evaluator gates vault key custody."
+        ]
+      ],
+      "authentication": [
+        {
+          "arguments": [],
+          "call_chain": [],
+          "callable": "app.deps.get_current_user",
+          "kind": "dependency",
+          "phase": "handler",
+          "regression_node": ""
+        }
+      ],
+      "authority": {
+        "enforcement": [
+          {
+            "arguments": [],
+            "call_chain": [],
+            "callable": "app.deps.get_current_user",
+            "kind": "dependency",
+            "phase": "handler",
+            "regression_node": ""
+          }
+        ],
+        "reason": "Validated session, then the family-erase re-auth (password or OPAQUE KE3, enrolled second factor, typed DELETE) precede the claim link check, the possession-proof HMAC against the challenge issued to this login and canonical Ed25519 signature verification; under both families' crypto locks the replaced family must be this login's only one, owned and held alone. One owner Membership and FamilyMemberKey are added, the link is deleted and the replaced family is cut in the same transaction.",
+        "role": null,
+        "scope": null,
+        "subject_rule": "Any signed-in login holding the live claim token, the challenge issued to it and proof of the family's vault private key, re-authenticated, whose only family it owns alone; the restored family must still have no memberships."
+      },
+      "capability": null,
+      "cost": [
+        "bounded-db",
+        "kdf",
+        "decrypt",
+        "vendor",
+        "email"
+      ],
+      "endpoint": "app.api.units.finish_family_claim",
+      "exposure": "public",
+      "family_source": "none",
+      "feature_actions": [],
+      "key": {
+        "method": "POST",
+        "path": "/family-claims/finish"
+      },
+      "legacy_cost_debt": null,
+      "limiter_ids": [
+        "kdf.process",
+        "kdf.family",
+        "auth.family_erase.account",
+        "auth.family_erase.user",
+        "auth.family_erase.session"
+      ],
+      "overlap_reasons": [],
+      "payload_bounds": [],
+      "realm": "patient-session",
+      "session_adapter": null,
+      "terminal_refusal": null
+    },
+    {
+      "absence_reasons": [
+        [
           "feature",
           "No registered feature evaluator gates this operation. Demo and verification configuration checks, and operator flag configuration, are described in subject_rule where applicable."
         ]
@@ -47714,84 +47833,6 @@
         ],
         "owner_finding": "admission-domain-records",
         "owner_package": "admission-domain-records",
-        "reason": "bounded-db, decrypt; missing closed-admission"
-      },
-      "limiter_ids": [],
-      "overlap_reasons": [],
-      "payload_bounds": [],
-      "realm": "patient-session",
-      "session_adapter": null,
-      "terminal_refusal": null
-    },
-    {
-      "absence_reasons": [
-        [
-          "capability",
-          "Bearer patient access-token session only; no public capability token/hash resolver or PAT is accepted on this reviewed operation."
-        ],
-        [
-          "feature",
-          "No require_flag dependency or inline registered feature check on this operation; catalog/classification enums, data filters and input validation do not count as feature gates."
-        ],
-        [
-          "limiter",
-          "No registered request-admission limiter executes on this handler/service path; physical body, SQL/page and algorithm bounds are recorded in legacy_cost_debt.reason."
-        ]
-      ],
-      "authentication": [
-        {
-          "arguments": [],
-          "call_chain": [],
-          "callable": "app.deps.get_current_user",
-          "kind": "dependency",
-          "phase": "handler",
-          "regression_node": ""
-        }
-      ],
-      "authority": {
-        "enforcement": [
-          {
-            "arguments": [],
-            "call_chain": [],
-            "callable": "app.deps.require_family_member",
-            "kind": "dependency",
-            "phase": "handler",
-            "regression_node": ""
-          }
-        ],
-        "reason": "",
-        "role": "member",
-        "scope": null,
-        "subject_rule": "Current active access-token login must hold member/admin/owner role in the path family. _resolve loads/family-checks and locks one event, reserves idempotency, resolves/advances its recurrence or logs a dose and reads/decrypts the resulting event. Treatment recurrence uses guarded next-infusion search; no worker batch enumeration. Conditional treatment path: next_unresolved_infusion materializes all matching resolved CalendarEvent dates with no SQL LIMIT, then loops up to MAX_RECURRENCE_COUNT + len(resolved) + 1. The recurrence step/end-date guards do not cap metadata row density; the read-bounds work owns this history fan-out."
-      },
-      "capability": null,
-      "cost": [
-        "bounded-db",
-        "decrypt"
-      ],
-      "endpoint": "app.api.schedule.complete_calendar_event",
-      "exposure": "public",
-      "family_source": "path",
-      "feature_actions": [],
-      "key": {
-        "method": "POST",
-        "path": "/families/{family_id}/events/{event_id}/complete"
-      },
-      "legacy_cost_debt": {
-        "cost": [
-          "bounded-db",
-          "decrypt"
-        ],
-        "endpoint": "app.api.schedule.complete_calendar_event",
-        "key": {
-          "method": "POST",
-          "path": "/families/{family_id}/events/{event_id}/complete"
-        },
-        "missing_controls": [
-          "closed-admission"
-        ],
-        "owner_finding": "admission-reads",
-        "owner_package": "admission-reads",
         "reason": "bounded-db, decrypt; missing closed-admission"
       },
       "limiter_ids": [],

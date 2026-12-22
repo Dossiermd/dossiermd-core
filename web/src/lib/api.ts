@@ -36,6 +36,7 @@ import {
   familyIdFromApiPath,
   finishOpaqueLoginClient,
   hasVaultBundle,
+  holdForVaultOpening,
   heldKeyEpoch,
   holdsPasswordNeverSentEvidence,
   journalKeyLockedError,
@@ -1596,6 +1597,10 @@ export const api = {
     request<Schemas["MemberPublicKeyOut"][]>(`/units/${seg(familyId)}/member-keys/public`),
   shareMemberKey: (familyId: string, body: Schemas["MemberKeyWrapIn"]) =>
     request<Schemas["MemberKeyWrapOut"]>(`/units/${seg(familyId)}/member-keys`, { method: "POST", body, retry: false }),
+  familyClaimStart: (body: Schemas["FamilyClaimStartIn"]) =>
+    request<Schemas["FamilyClaimStartOut"]>("/family-claims/start", { method: "POST", body, retry: false }),
+  familyClaimFinish: (body: Schemas["FamilyClaimFinishIn"]) =>
+    request<Schemas["FamilyClaimFinishOut"]>("/family-claims/finish", { method: "POST", body, retry: false }),
   opaqueRegister: async (params: {
     email: string;
     password: string;
@@ -1709,6 +1714,7 @@ export const api = {
       // A wrong password is detected here, in the browser; it reads as any refused sign-in.
       throw new ApiError(401, "Invalid email, password, or Secret Key", undefined, true);
     }
+    const release = holdForVaultOpening();
     try {
       const res = await api.opaqueLoginFinish({ ceremony_id: startOut.ceremony_id, ke3: ke3B64 });
       if (
@@ -1721,6 +1727,7 @@ export const api = {
       }
       return res;
     } finally {
+      release();
       muk.fill(0);
     }
   },
@@ -1731,11 +1738,25 @@ export const api = {
    * rather than opening a session with a locked vault. A challenge that never had a key (a
    * passkey sign-in asking for a code) is untouched.
    */
-  completeOpaqueFactor: async <T>(challenge: string, round: () => Promise<T>): Promise<T> => {
-    const { result, muk, lapsed } = await withPendingTwofaMuk(challenge, round);
-    if (muk) await unlockAfterOpaqueSignin(muk);
-    else if (lapsed) throw await abandonSignin(null);
-    return result;
+  completeOpaqueFactor: async <T>(
+    challenge: string,
+    round: () => Promise<T>,
+    /** What the person does first (the passkey prompt): keeps the key, never holds the app. */
+    prompt?: () => Promise<void>,
+  ): Promise<T> => {
+    let release = () => {};
+    try {
+      const { result, muk, lapsed } = await withPendingTwofaMuk(challenge, async () => {
+        await prompt?.();
+        release = holdForVaultOpening();
+        return round();
+      });
+      if (muk) await unlockAfterOpaqueSignin(muk);
+      else if (lapsed) throw await abandonSignin(null);
+      return result;
+    } finally {
+      release();
+    }
   },
   unlockVaultInPlace: async (params: {
     email: string;
@@ -2536,17 +2557,18 @@ export const api = {
     }),
   updateEvent: (familyId: string, eventId: string, body: Record<string, unknown>) =>
     request<CalendarEvent>(`/families/${seg(familyId)}/events/${seg(eventId)}`, { method: "PATCH", body }),
-  // Keyed per resolve INTENT: a living reminder's resolve logs an intake and rolls the reminder
-  // forward, so a retry after a lost response used to log a phantom dose for the next day.
+  // `scheduledFor` is the occurrence the person answered for: a living reminder's row rolls
+  // forward, and the server must never log the dose for the day it has moved on to.
   resolveEvent: (
     familyId: string,
     eventId: string,
     status: "completed" | "cancelled" | "missed",
+    scheduledFor: string,
     opts?: CreateOptions,
   ) =>
     request<CalendarEvent>(`/families/${seg(familyId)}/events/${seg(eventId)}/resolve`, {
       method: "POST",
-      body: { status },
+      body: { status, scheduled_for: scheduledFor } satisfies Schemas["EventResolve"],
       headers: idempotencyHeader(opts),
     }),
   deleteEvent: (familyId: string, eventId: string) =>
