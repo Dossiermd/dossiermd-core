@@ -127,6 +127,8 @@ def test_lanes_add_up_over_a_pull_request():
         ["README.md", "scripts/ci_changes.py"],
         ["scripts/load_extension_env.py"],
         ["scripts/select_backend_tests.py"],
+        # Its DM_EXTENSION_CLIENT_ROOTS could call app/ client code and skip the security lane.
+        ["plugin/extension.env", "app/main.py"],
     ],
 )
 def test_an_unknown_list_or_a_change_to_the_decision_itself_runs_everything(changed):

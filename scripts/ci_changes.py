@@ -31,13 +31,13 @@ import sys
 
 from scripts.select_backend_tests import select
 
-# What makes the decision. A change here can wrongly skip any lane, so it runs them all.
-DECIDERS = {
-    ".github/workflows/ci.yml",
-    "scripts/ci_changes.py",
-    "scripts/load_extension_env.py",
-    "scripts/select_backend_tests.py",
-}
+# What makes the decision. A change here can wrongly skip any lane, so it runs them all. That
+# includes an extension tree's settings, which name the folders that count as client code.
+DECIDERS = (
+    r"\.github/workflows/ci\.yml$",
+    r"scripts/(ci_changes|load_extension_env|select_backend_tests)\.py$",
+    r"[^/]+/extension\.env$",
+)
 
 INERT = re.compile(
     r"^(devdocs/"
@@ -166,7 +166,7 @@ def touches(patterns: tuple[str, ...], changed: list[str]) -> bool:
 
 def decide(changed: list[str] | None, env: dict[str, str]) -> dict[str, str]:
     """The answers for these changed paths; None means run everything."""
-    if not changed or DECIDERS & set(changed):
+    if not changed or touches(DECIDERS, changed):
         return {
             **dict.fromkeys(("app", *LANES, "backend_locks"), "true"),
             "backend_tests": "",
