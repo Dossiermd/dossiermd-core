@@ -131,6 +131,20 @@ final class FileSavePathsTests: XCTestCase {
         }
     }
 
+    @MainActor func testALockAlsoClosesWhatTheShareSheetIsJustOpening() async throws {
+        let share = try InactiveShare()
+        defer { share.close() }
+        let root = UIViewController()
+        share.window.rootViewController = root
+        share.front = true
+        try await share.start().value
+        try await wait { root.presentedViewController is FileShareSheet && FileShareSheet.opening == nil }
+        root.presentedViewController?.present(UIViewController(), animated: true)
+        share.tokens.clearMemory() // what the app lock does
+        try await wait { sharePresenter(over: share.scene) === root }
+        XCTAssertFalse(FileManager.default.fileExists(atPath: share.target.path))
+    }
+
     @MainActor private func wait(line: UInt = #line, until done: () -> Bool) async throws {
         for _ in 0..<200 where !done() { try await Task.sleep(nanoseconds: 50_000_000) }
         XCTAssertTrue(done(), line: line)

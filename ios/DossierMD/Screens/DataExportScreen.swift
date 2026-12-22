@@ -523,12 +523,18 @@ final class FileShareSheet: UIActivityViewController {
     private var appeared = false
     private var ended = false
 
+    /// UIKit ignores a dismissal while this sheet, or one it opened (Mail, Save to Files), is still on
+    /// its way, so this asks again until the sheet is gone.
     fileprivate func end() {
         ended = true
         presentingViewController?.dismiss(animated: false)
+        Task { [weak self] in
+            try? await Task.sleep(nanoseconds: 200_000_000)
+            if let self, self.presentingViewController != nil { self.end() }
+        }
     }
 
-    // UIKit ignores a dismissal while the sheet is still opening.
+    // A lock can come before UIKit has set `presentingViewController`.
     override func viewDidAppear(_ animated: Bool) {
         super.viewDidAppear(animated)
         appeared = true
@@ -541,6 +547,7 @@ final class FileShareSheet: UIActivityViewController {
     fileprivate func dropIfRefused() {
         guard !appeared, presentingViewController == nil, let file else { return }
         try? FileManager.default.removeItem(at: file)
+        self.file = nil
         if Self.opening === self { Self.opening = nil }
         ended = true
     }
