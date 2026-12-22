@@ -93,7 +93,7 @@ internal const val DOCUMENT_PREVIEW_PIXEL_BUDGET = 100_000_000L
 internal const val PREVIEW_IMAGE_PIXELS = 4_000_000L
 internal const val PREVIEW_DETAIL_PIXELS = 4 * PREVIEW_IMAGE_PIXELS
 
-/** The image is too large to show at all, so the preview says so instead of offering a retry. */
+/** The file cannot be shown at all, so the preview says so instead of offering a retry. */
 internal class UnsupportedPreviewException : Exception(UNSUPPORTED_PREVIEW_COPY)
 
 /** What [DocumentPreview] can draw; every other kind has its own viewer or none. */
@@ -248,6 +248,7 @@ private fun ScopedDocumentPreview(repo: DossierMDRepository, familyId: String, d
         // A completed private preview remains usable when connectivity drops. Waiting below
         // is foreground-only: closing/changing this preview cancels it and removes the file.
         if (value?.isSuccess == true && completedRetry == retry) return@produceState
+        if (value?.exceptionOrNull() is UnsupportedPreviewException) return@produceState
         value = null
         if (requested && (!offline || manualAttempt > handledManualAttempt)) {
             handledManualAttempt = manualAttempt
@@ -261,7 +262,10 @@ private fun ScopedDocumentPreview(repo: DossierMDRepository, familyId: String, d
                         (load?.invoke() ?: documentBody(repo, familyId, doc)).use { body ->
                             body.byteStream().use { cache.write(it) }
                             val head = cache.file.inputStream().use(::readFileSignature)
-                            val stored = classifyStoredFile(doc.filename, if (load != null) body.contentType()?.let { "${it.type}/${it.subtype}" } ?: "application/octet-stream" else doc.content_type, head).previewKind
+                            val storedType = if (load != null) body.contentType()?.let { "${it.type}/${it.subtype}" } ?: "application/octet-stream" else doc.content_type
+                            // The server found no known type in this file, so a retry cannot help.
+                            if (storedType == "application/octet-stream") throw UnsupportedPreviewException()
+                            val stored = classifyStoredFile(doc.filename, storedType, head).previewKind
                             check(stored == kind) { UNSUPPORTED_PREVIEW_COPY }
                         }
                     }
@@ -300,7 +304,7 @@ private fun ScopedDocumentPreview(repo: DossierMDRepository, familyId: String, d
     }
     var fullScreen by rememberSaveable(familyId, doc.id) { mutableStateOf(false) }
     val pageName = if (isImage) doc.displayName else "Document page ${page + 1}"
-    val unsupported = rendered?.exceptionOrNull() is UnsupportedPreviewException
+    val unsupported = (download?.exceptionOrNull() ?: rendered?.exceptionOrNull()) is UnsupportedPreviewException
     val unavailableOffline = offline && !renderedSuccessfully && !unsupported &&
         (download?.isSuccess != true || (offlineMinHeight > 0.dp && rendered?.isFailure == true))
     SideEffect { onOfflineUnavailable(unavailableOffline) }

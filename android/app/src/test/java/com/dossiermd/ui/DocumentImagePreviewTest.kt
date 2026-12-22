@@ -209,6 +209,14 @@ class DocumentImagePreviewTest {
         compose.awaitText("View full screen")
     }
 
+    @Test fun aFileTheServerFoundNoTypeForIsRefusedWithoutARetry() {
+        api.on(path, "a HEIC photo named .png")
+        show(photo.copy(content_type = "application/octet-stream"))
+        compose.onNodeWithText("Load image preview").performClick()
+        compose.awaitText(UNSUPPORTED_PREVIEW_COPY)
+        compose.onNodeWithText("Retry preview").assertDoesNotExist()
+    }
+
     @Test fun goingOfflineNeverTurnsARefusedPhotoIntoOneWaitingForAConnection() {
         api.onBytes(path, pngHeader(40_000))
         show()
