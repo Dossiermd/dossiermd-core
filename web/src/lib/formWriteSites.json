@@ -9333,7 +9333,8 @@
         "web:web/src/components/ConnectionCard.tsx:ConnectionCard:acceptConnection:1",
         "web:web/src/components/ConnectionCard.tsx:ConnectionCard:rejectConnection:1",
         "web:web/src/components/DisconnectDialog.tsx:DisconnectDialog:revokeConnection:1",
-        "web:web/src/components/DisconnectDialog.tsx:DisconnectDialog:revokeConnection:2"
+        "web:web/src/components/DisconnectDialog.tsx:DisconnectDialog:revokeConnection:2",
+        "web:web/src/components/DisconnectDialog.tsx:DisconnectDialog:rejectConnection:1"
       ],
       "reason": "Saving host ConnectionCard / DisconnectDialog delegates to the explicitly listed create/protocol senders.",
       "testCaseId": "web:web/src/components/ConnectionCard.tsx:ConnectionCard:DisconnectDialog:1"
@@ -9518,6 +9519,20 @@
       "presenter": "FormWriteError",
       "testCaseId": "",
       "reason": "X-connection; DisconnectDialog -> revokeConnection"
+    },
+    {
+      "id": "web:web/src/components/DisconnectDialog.tsx:DisconnectDialog:rejectConnection:1",
+      "platform": "web",
+      "file": "web/src/components/DisconnectDialog.tsx",
+      "scope": "DisconnectDialog",
+      "adapter": "rejectConnection",
+      "ordinal": 1,
+      "operation": "POST /connections/{}/reject",
+      "mode": "protocol",
+      "primitive": "useFormWrite",
+      "presenter": "FormWriteError",
+      "testCaseId": "",
+      "reason": "X-connection; DisconnectDialog -> rejectConnection"
     },
     {
       "id": "web:web/src/components/DocumentLabPanelButton.tsx:DocumentLabPanelButton:AddLabPanelDialog:1",
@@ -11294,6 +11309,7 @@
       "editors": [
         "web:web/src/components/DisconnectDialog.tsx:DisconnectDialog:revokeConnection:1",
         "web:web/src/components/DisconnectDialog.tsx:DisconnectDialog:revokeConnection:2",
+        "web:web/src/components/DisconnectDialog.tsx:DisconnectDialog:rejectConnection:1",
         "web:web/src/components/SharingAccessCard.tsx:SharingAccessCard:revokeRecordShare:1",
         "web:web/src/components/SharingAccessCard.tsx:SharingAccessCard:clearShareHistory:1"
       ],

@@ -4204,11 +4204,13 @@ export const api = {
     request<Connection>(`/connections/${seg(connectionId)}/reject`, { method: "POST" }),
   revokeConnection: (
     connectionId: string,
+    /** The status on screen. If it changed meanwhile the server answers 409 and does nothing. */
+    expected_status: "pending" | "accepted",
     mode: "preserve" | "remove" = "remove",
     revoke_shares = false,
   ) =>
     request<Connection>(
-      `/connections/${seg(connectionId)}/revoke?mode=${mode}&revoke_shares=${revoke_shares}`,
+      `/connections/${seg(connectionId)}/revoke?expected_status=${expected_status}&mode=${mode}&revoke_shares=${revoke_shares}`,
       { method: "POST" },
     ),
 
