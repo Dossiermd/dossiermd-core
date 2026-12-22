@@ -69,5 +69,5 @@ value is derived on every read.
 
 - [`app/services/measurement.py`](gh:app/services/measurement.py): `derive_canonical`, `decrypt_measurement`, `explode_chunk`
 - [`app/services/measurement_units.py`](gh:app/services/measurement_units.py): the registry
-- [`migrations/versions/0018_one_stored_reading_value.py`](gh:migrations/versions/0018_one_stored_reading_value.py): drops the columns
+- [`migrations/versions/0016_one_stored_reading_value.py`](gh:migrations/versions/0016_one_stored_reading_value.py): drops the columns
 - [`tests/test_measurement_canonical_storage.py`](gh:tests/test_measurement_canonical_storage.py), [`tests/test_measurement_canonical_readers.py`](gh:tests/test_measurement_canonical_readers.py)

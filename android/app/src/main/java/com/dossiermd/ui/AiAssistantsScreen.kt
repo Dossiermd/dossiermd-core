@@ -178,8 +178,9 @@ private fun GrantRow(repo: DossierMDRepository, grant: McpGrantOut, onTapped: ()
     DisposableEffect(Unit) { onDispose { visible = false } }
     val label = grantLabel(grant)
     val host = grantHostLine(grant)
+    val signedIn = if (grant.kind == "oauth") fmtDateTime(grant.created_at) else null
     val details = listOfNotNull(
-        if (grant.kind == "oauth") SIGNED_IN_KIND_LABEL else TOKEN_KIND_LABEL,
+        signedIn?.let { signedInLabel(it) } ?: TOKEN_KIND_LABEL,
         scopeLabel(grant.scope),
         grant.family_name,
         lastUsedLabel(grant.last_used_at?.let { fmtDateTime(it) }),
@@ -194,13 +195,13 @@ private fun GrantRow(repo: DossierMDRepository, grant: McpGrantOut, onTapped: ()
         OutlinedButton(
             enabled = !busy,
             onClick = { error = null; onTapped(); confirm = true },
-            modifier = Modifier.semantics { contentDescription = disconnectLabel(label) },
+            modifier = Modifier.semantics { contentDescription = disconnectLabel(label, signedIn) },
         ) { Text(DISCONNECT, color = MaterialTheme.colorScheme.error) }
     }
     if (confirm) {
         ConfirmDialog(
             title = disconnectTitle(label),
-            body = DISCONNECT_DESCRIPTION,
+            body = disconnectDescription(signedIn),
             confirmLabel = DISCONNECT,
             destructive = true,
             busy = busy,

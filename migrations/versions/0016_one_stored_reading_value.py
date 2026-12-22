@@ -1,10 +1,11 @@
 """one stored measurement value
 
 A reading keeps only the value as entered; its canonical value is worked out on read, so the
-stored copy, its metadata and the job that maintained it go away.
+stored copy, its metadata and the job that maintained it go away. The dropped candidate index was
+also what served every read of ``measurements`` by family alone, so ``family_id`` gets its own.
 
-Revision ID: 0018_one_stored_reading_value
-Revises: 0013_password_change_recovery
+Revision ID: 0016_one_stored_reading_value
+Revises: 0015_mcp_grant_per_sign_in
 Create Date: 2026-12-22
 """
 
@@ -12,8 +13,8 @@ from __future__ import annotations
 
 from alembic import op
 
-revision = "0018_one_stored_reading_value"
-down_revision = "0013_password_change_recovery"
+revision = "0016_one_stored_reading_value"
+down_revision = "0015_mcp_grant_per_sign_in"
 branch_labels = None
 depends_on = None
 
@@ -30,6 +31,7 @@ def _repair_key(old: str, new: str) -> None:
 
 
 def upgrade() -> None:
+    op.execute("CREATE INDEX IF NOT EXISTS ix_measurements_family_id ON measurements (family_id)")
     # Dropping a column drops the index and check constraint that name it.
     op.execute(
         "ALTER TABLE measurements "
@@ -62,3 +64,4 @@ def downgrade() -> None:
         "ON measurement_chunks (family_id, canonical_version, id)"
     )
     _repair_key("measurement_rollup_v1", "measurement_canonical_v1")
+    op.execute("DROP INDEX IF EXISTS ix_measurements_family_id")

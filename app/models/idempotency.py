@@ -23,7 +23,7 @@ from __future__ import annotations
 
 import uuid
 
-from sqlalchemy import ForeignKey, Integer, String, UniqueConstraint
+from sqlalchemy import ForeignKey, Index, Integer, String, UniqueConstraint, text
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.models.base import Base, Timestamps, UUIDPrimaryKey
@@ -32,9 +32,8 @@ from app.models.base import Base, Timestamps, UUIDPrimaryKey
 class IdempotencyKey(UUIDPrimaryKey, Timestamps, Base):
     __tablename__ = "idempotency_keys"
 
-    user_id: Mapped[uuid.UUID] = mapped_column(
-        ForeignKey("users.id", ondelete="CASCADE"), index=True
-    )
+    # No index of its own: the unique constraint below starts with it.
+    user_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"))
     key: Mapped[str] = mapped_column(String(64))
     # Which create the key was used against, as "<kind>:<family hex>" ("measurement:0f…").
     # A key reused against a DIFFERENT endpoint — or the same kind in a different unit —
@@ -45,4 +44,21 @@ class IdempotencyKey(UUIDPrimaryKey, Timestamps, Base):
     resource_id: Mapped[uuid.UUID] = mapped_column()
     response_status: Mapped[int] = mapped_column(Integer, default=201)
 
-    __table_args__ = (UniqueConstraint("user_id", "key", name="uq_idempotency_user_key"),)
+    __table_args__ = (
+        UniqueConstraint("user_id", "key", name="uq_idempotency_user_key"),
+        # One per statement of ``prune_idempotency_keys``. The last one's WHERE is the
+        # statement's own predicate, word for word, which is what lets PostgreSQL use it.
+        Index("ix_idempotency_keys_created_at", "created_at"),
+        Index(
+            "ix_idempotency_keys_endpoint_created_at",
+            "endpoint",
+            "created_at",
+            postgresql_ops={"endpoint": "varchar_pattern_ops"},
+        ),
+        Index(
+            "ix_idempotency_keys_legacy_created_at",
+            "created_at",
+            postgresql_where=text("endpoint NOT LIKE '%:%'"),
+            sqlite_where=text("endpoint NOT LIKE '%:%'"),
+        ),
+    )

@@ -126,16 +126,16 @@ The API checks the caller's session, that the caller may write to this family an
 <Key wrapped>family DEK</Key>
 </Carries>
 
-The request commits one row in `measurements`. Its Tier 0 columns are plaintext: the metric type, a custom metric's name, the unit, the time measured, the source and the source app. The value, note and standard-unit value are ciphertext. The day's rollup rows in `measurement_daily_rollups` keep the person, metric, day and hour in plaintext and their statistics as ciphertext. The audit log gains a `measurement_create` row, which holds no value.
+The request commits one row in `measurements`. Its Tier 0 columns are plaintext: the metric type, a custom metric's name, the unit, the time measured, the source and the source app. The value and the note are ciphertext. The day's rollup rows in `measurement_daily_rollups` keep the person, metric, day and hour in plaintext and their statistics as ciphertext. The audit log gains a `measurement_create` row, which holds no value.
 
 After the commit, the API publishes `{"resource": "measurements", "family_id": …}` to Redis so the family's open apps refresh. The message names what changed, not the value. If the person also belongs to another family, a copy of the reading is written there, encrypted under that family's own DEK.
 
 <Facts>
 
 - **Plaintext:** the Tier 0 columns.
-- **Ciphertext:** the value, the second value, the note and the standard-unit value; the rollup statistics.
+- **Ciphertext:** the value, the second value and the note; the rollup statistics.
 - **Key:** none in the clear. `family_keys` holds the DEK twice, wrapped by the master key and by the key derived from the family's recovery phrase.
-- **Code:** [`Measurement`](gh:app/models/measurement.py#L110-L180), [`MeasurementDailyRollup`](gh:app/models/measurement.py#L183-L244), [`publish_change`](gh:app/realtime.py#L56-L78)
+- **Code:** [`Measurement`](gh:app/models/measurement.py#L110-L178), [`MeasurementDailyRollup`](gh:app/models/measurement.py#L181-L242), [`publish_change`](gh:app/realtime.py#L56-L78)
 
 </Facts>
 

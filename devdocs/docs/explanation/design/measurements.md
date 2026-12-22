@@ -109,7 +109,7 @@ of the conversion logic are listed in the
 High-rate device data would mean one encrypted row, and one decryption, per reading for ever.
 **Compaction** packs it. A nightly job, `compact_measurements`, takes device and health-app
 readings older than a watermark and packs each series-day into one immutable
-[`MeasurementChunk`](gh:app/models/measurement.py#L277): one chunk per person, metric, custom name,
+[`MeasurementChunk`](gh:app/models/measurement.py#L275): one chunk per person, metric, custom name,
 unit, source, originating app and UTC day. The chunk is a delta-encoded, zstd-compressed sample document
 ([`app/services/measurement_codec.py`](gh:app/services/measurement_codec.py)), encrypted under the
 family key and bound to its own id through associated data. The packed rows are then deleted. This
@@ -148,7 +148,7 @@ leaves that family's readings as ordinary rows
 
 A 90-day chart of glucose-monitor data read raw would decrypt about 26,000 readings. Instead,
 wide charts read **rollup buckets** from `measurement_daily_rollups`
-([`MeasurementDailyRollup`](gh:app/models/measurement.py#L183)). There are two grains in one table:
+([`MeasurementDailyRollup`](gh:app/models/measurement.py#L181)). There are two grains in one table:
 
 | Grain | One row per |
 | --- | --- |
