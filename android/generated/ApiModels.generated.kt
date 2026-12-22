@@ -5062,6 +5062,11 @@ data class RecoveryVerifyResponse(
     val well_formed: Boolean,
 )
 
+data class RecoveryWrapOut(
+    val pub_vault: String? = null,
+    val recovery_wrapped: String? = null,
+)
+
 typealias RecurrenceUnit = String // enum: day | week | month | year
 
 data class RedisHealth(

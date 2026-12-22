@@ -126,7 +126,7 @@ const reviewNewEntry = async () => {
 
 /** A definitive 404 parks the attempt until the user reviews history and starts anew. */
 async function expectAnAnswerDropsTheKey(fn: Mock, submit: () => void, refill?: () => void) {
-  fn.mockRejectedValueOnce(new ApiError(404, "not found"));
+  fn.mockRejectedValueOnce(new ApiError(404, "not found", undefined, true));
   submit();
   await calledTimes(fn, 1);
   if (refill) {
@@ -230,7 +230,7 @@ describe("AddRecordDialog", () => {
   /** A non-definitive 4xx, then a successful retry: both calls carry the same key. */
   async function expectStatusKeepsTheRecordKey(status: number) {
     creates.createRecord
-      .mockRejectedValueOnce(new ApiError(status, "bad"))
+      .mockRejectedValueOnce(new ApiError(status, "bad", undefined, true))
       .mockResolvedValue({ id: "r1" });
     renderWith(ui);
     open();
@@ -621,7 +621,7 @@ describe("AddLabPanelDialog", () => {
     creates.createLabPanel.mockResolvedValue({ id: "p1" });
     renderWith(ui);
     open();
-    creates.createLabPanel.mockRejectedValueOnce(new ApiError(404, "not found"));
+    creates.createLabPanel.mockRejectedValueOnce(new ApiError(404, "not found", undefined, true));
     submitPanel(); await calledTimes(creates.createLabPanel, 1);
     fireEvent.click(await screen.findByRole("button", { name: "Start a new entry" }));
     fireEvent.click(screen.getByRole("button", { name: "Start new entry" }));

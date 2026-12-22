@@ -33,7 +33,7 @@ import { withSharingAuth } from "@/lib/useRecentAuth";
 import { resealSchedule } from "@/lib/outwardFlows";
 import { useSealsOutward } from "@/lib/useOutwardRefresh";
 import { PASSWORD_ONCE, RESEAL_REQUIRED, sealedScheduleStatus } from "@/lib/outwardSharing";
-import { dropsCreateKey, newIdempotencyKey } from "@/lib/idempotency";
+import { createOutcomeUnknown, dropsCreateKey, newIdempotencyKey } from "@/lib/idempotency";
 import { retainedAttempt, useFormWrite } from "@/lib/useFormWrite";
 import { useAvailableReportSections } from "@/lib/useReportSections";
 import {
@@ -1030,7 +1030,7 @@ function ScheduleDialog({
               attempt!.unknown = false;
               attempt!.email = refused.recipient_email;
               attempt!.cadence = refused.cadence;
-            } else if (outcomeUnknown(error)) {
+            } else if (createOutcomeUnknown(error)) {
               attempt!.unknown = true;
               void qc.invalidateQueries({ queryKey: ["report-schedules", familyId] });
             }

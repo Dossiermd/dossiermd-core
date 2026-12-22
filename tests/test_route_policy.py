@@ -1745,6 +1745,8 @@ def test_measurement_reference_sealed_input_amendment():
         ("POST", "/auth/recovery-escrow/release"),
         ("GET", "/units/{family_id}/member-keys/public"),
         ("POST", "/units/{family_id}/member-keys"),
+        # The recovery wrap a device opens to check a phrase without sending it.
+        ("GET", "/units/{family_id}/recovery-phrase/wrap"),
         # The password-never-sent invitation, re-auth, password-change and reset ceremonies,
         # each closed-admitted on its own call path (no baseline or debt row).
         ("POST", "/auth/opaque/invitations/start"),
@@ -3338,6 +3340,7 @@ def test_job_b_registry_pins_purpose_budgets_and_strict_regressions():
                     or ref.call_chain[0]
                     in (
                         "app.api.units.list_member_public_keys",
+                        "app.api.units.get_unit_recovery_wrap",
                         "app.api.units.wrap_family_key_for_member",
                         "app.api.units.start_family_claim",
                     )

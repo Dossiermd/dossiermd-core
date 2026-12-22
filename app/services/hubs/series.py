@@ -563,7 +563,7 @@ async def load_measurement(ctx: ResolveContext, ref: SeriesRef, win: Win) -> Mea
 
 def decimate(readings: list[Reading], threshold: int) -> list[Reading]:
     """Min/max decimation (keeps every bucket's extremes) — the chart path's own decimator."""
-    # The canonical decimator only reads .value; Reading implements that same interface.
+    # The canonical decimator only reads .value/.value2; Reading implements that interface.
     kept = cast(Any, _minmax_decimate)([(r, r) for r in readings], threshold)
     return [r for r, _ in cast(list[tuple[Reading, Reading]], kept)]
 

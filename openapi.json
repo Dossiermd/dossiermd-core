@@ -32736,6 +32736,38 @@
         "title": "RecoveryVerifyResponse",
         "type": "object"
       },
+      "RecoveryWrapOut": {
+        "description": "A zero-standing-key family's recovery wrap (base64url), for checking a phrase on the\ndevice, with the family's published vault key (base64url) the opened bundle must match;\nboth null for a legacy family, whose phrase the server checks.",
+        "properties": {
+          "pub_vault": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pub Vault"
+          },
+          "recovery_wrapped": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Recovery Wrapped"
+          }
+        },
+        "required": [
+          "recovery_wrapped"
+        ],
+        "title": "RecoveryWrapOut",
+        "type": "object"
+      },
       "RecurrenceUnit": {
         "enum": [
           "day",
@@ -52141,6 +52173,7 @@
             "required": false,
             "schema": {
               "default": 0,
+              "maximum": 1000000000,
               "minimum": 0,
               "title": "Offset",
               "type": "integer"
@@ -56741,6 +56774,7 @@
             "required": false,
             "schema": {
               "default": 0,
+              "maximum": 1000000000,
               "minimum": 0,
               "title": "Offset",
               "type": "integer"
@@ -67798,6 +67832,7 @@
             "required": false,
             "schema": {
               "default": 0,
+              "maximum": 1000000000,
               "minimum": 0,
               "title": "Offset",
               "type": "integer"
@@ -71101,6 +71136,7 @@
             "schema": {
               "anyOf": [
                 {
+                  "maximum": 1000000000,
                   "minimum": 0,
                   "type": "integer"
                 },
@@ -88296,6 +88332,7 @@
             "schema": {
               "anyOf": [
                 {
+                  "maximum": 1000000000,
                   "minimum": 0,
                   "type": "integer"
                 },
@@ -92632,6 +92669,7 @@
             "required": false,
             "schema": {
               "default": 0,
+              "maximum": 1000000000,
               "minimum": 0,
               "title": "Offset",
               "type": "integer"
@@ -99042,7 +99080,7 @@
     },
     "/units/{family_id}/recovery-phrase/verify": {
       "post": {
-        "description": "Check that a saved recovery phrase actually unwraps this unit's key \u2014 read-only, it\nchanges nothing. This is the phrase's redemption path in-app: it lets a user confirm the\nwords they wrote down are correct (and current) instead of discovering a typo only during\na real disaster restore. Rate-limited so it can't be used to grind guesses (moot at 144 or\n256 bits of entropy, but defence in depth).",
+        "description": "Check that a saved recovery phrase actually unwraps a LEGACY unit's key \u2014 read-only, it\nchanges nothing. A zero-standing-key family's phrase is checked on the device against\n``GET \u2026/recovery-phrase/wrap`` instead, so this refuses one (409 ``check_on_device``)\nwithout touching the phrase. Rate-limited so it can't be used to grind guesses (moot at\n256 bits of entropy, but defence in depth).",
         "operationId": "verify_unit_recovery_phrase_units__family_id__recovery_phrase_verify_post",
         "parameters": [
           {
@@ -99132,6 +99170,93 @@
           }
         },
         "summary": "Verify Unit Recovery Phrase",
+        "tags": [
+          "units"
+        ]
+      }
+    },
+    "/units/{family_id}/recovery-phrase/wrap": {
+      "get": {
+        "description": "The recovery-phrase wrap of a zero-standing-key family, so \"Check your recovery phrase\"\nruns on the device and the phrase never reaches the server. The wrap is an Argon2id-sealed\ncopy of the family keys: without the phrase it opens nothing. The family's published vault\nkey comes with it, so a phrase that opens a stale wrap is not reported as correct. A legacy\nfamily answers null: its phrase is a BIP39 mnemonic the server checks\n(``POST \u2026/recovery-phrase/verify``), because the server already holds that family's key.",
+        "operationId": "get_unit_recovery_wrap_units__family_id__recovery_phrase_wrap_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "family_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Family Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "default": "",
+              "title": "Authorization",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RecoveryWrapOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "description": "The credential or ceremony could not be verified."
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PayloadError"
+                }
+              }
+            },
+            "description": "The request or decoded credential exceeds its size limit."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RateLimitError"
+                }
+              }
+            },
+            "description": "Wait for Retry-After before retrying."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SecurityStoreError"
+                }
+              }
+            },
+            "description": "Security admission is temporarily unavailable; retry after Retry-After."
+          }
+        },
+        "summary": "Get Unit Recovery Wrap",
         "tags": [
           "units"
         ]
@@ -102155,6 +102280,7 @@
                 "schema": {
                   "anyOf": [
                     {
+                      "maximum": 1000000000,
                       "minimum": 0,
                       "type": "integer"
                     },
@@ -103171,6 +103297,7 @@
                 "schema": {
                   "anyOf": [
                     {
+                      "maximum": 1000000000,
                       "minimum": 0,
                       "type": "integer"
                     },

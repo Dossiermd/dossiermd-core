@@ -544,13 +544,45 @@ export async function recoverFamilyBundleFromPhrase(family: ResetFamily, phrase:
   return bundle;
 }
 
+/**
+ * "Check your recovery phrase". A zero-standing-key family's phrase is checked HERE, against the
+ * family's recovery wrap, and never sent; only a legacy family (no wrap served) asks the server,
+ * which already holds that family's key. Twins: Android `security/RecoveryCheck.kt` ↔ iOS
+ * `Security/RecoveryCheck.swift`.
+ */
+export async function checkRecoveryPhrase(
+  familyId: string,
+  phrase: string,
+): Promise<{ valid: boolean; well_formed: boolean }> {
+  const { recovery_wrapped, pub_vault } = await api.recoveryPhraseWrap(familyId);
+  if (recovery_wrapped == null) return api.verifyRecoveryPhrase(familyId, phrase);
+  const wrapped = b64uDecode(recovery_wrapped);
+  if (wrapped.length !== RECOVERY_WRAP_V4_BLOB_LEN || wrapped[0] !== RECOVERY_WRAP_V4_VERSION) {
+    throw new Error(RECOVERY_PHRASE_UNSUPPORTED);
+  }
+  let bundle: Uint8Array;
+  try {
+    bundle = await unwrapVaultFromRecoveryKey({ recoveryKey: phrase, familyId, wrapped });
+  } catch {
+    return { valid: false, well_formed: true };
+  }
+  // A phrase that opens a stale wrap would not restore this family's keys: not "correct".
+  const valid = vaultSeedMatches(bundle, pub_vault ?? null);
+  bundle.fill(0);
+  return { valid, well_formed: true };
+}
+
 /** Whether a recovered bundle's vault seed is the one behind the family's published vault key. */
 export function bundleMatchesVault(bundle: Uint8Array, family: ResetFamily): boolean {
-  if (!family.pub_vault || (bundle.length !== 64 && bundle.length !== 128)) return false;
+  return vaultSeedMatches(bundle, family.pub_vault ?? null);
+}
+
+function vaultSeedMatches(bundle: Uint8Array, pubVault: string | null): boolean {
+  if (!pubVault || (bundle.length !== 64 && bundle.length !== 128)) return false;
   const seed = bundle.slice(32, 64);
   try {
     const kp = xwingKeygenDerand(seed);
-    const ok = constantTimeEqual(kp.publicKey, b64uDecode(family.pub_vault));
+    const ok = constantTimeEqual(kp.publicKey, b64uDecode(pubVault));
     zeroizeBytes(kp.seed);
     zeroizeBytes(kp.dkM);
     zeroizeBytes(kp.skX);

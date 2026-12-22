@@ -100,6 +100,7 @@ internal fun EstimateTab(
         failureMessage = { e, fallback ->
             val http = e as? retrofit2.HttpException
             if (http == null) friendlyWriteError(e, fallback)
+            // Read-safe: an error body, not a read; blank falls back to the general message.
             else estimateErrorMessage(http.code(), runCatching { http.response()?.errorBody()?.string() }.getOrNull().orEmpty())
         })
     var description by memory.state("estimate-description") { "" }
@@ -138,6 +139,7 @@ internal fun EstimateTab(
                 },
                 onFailure = { e ->
                     val http = e as? retrofit2.HttpException
+                    // Read-safe: an error body, not a read; blank falls back to the general message.
                     val body = runCatching { http?.response()?.errorBody()?.string() }.getOrNull().orEmpty()
                     if (http?.code() == 409 && body.contains("ai_photo_consent_required")) {
                         consentOpen = true
@@ -182,6 +184,7 @@ internal fun EstimateTab(
                     // stays editable under the same key. TWIN: iOS uploadPhoto / web EstimateTab upload.
                     if (!isDefiniteRefusal(refused)) throw refused
                     throw LocalWriteRefusal(estimateErrorMessage(refused.code(),
+                        // Read-safe: an error body, not a read; blank falls back to the general message.
                         runCatching { refused.response()?.errorBody()?.string() }.getOrNull().orEmpty()))
                 }
                 validateFormReceipt(photo)

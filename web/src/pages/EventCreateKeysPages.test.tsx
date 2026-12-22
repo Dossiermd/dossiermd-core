@@ -228,7 +228,7 @@ it.each([
   ["Cycle", () => <CyclePage />, /^Remind me daily$/],
   ["Policy", () => <InsurancePage />, /renewal reminder for Acme/],
 ] as const)("%s reminder starts a new attempt only after review and another save", async (name, page, submitName) => {
-  api.createEvent.mockRejectedValueOnce(new ApiError(409, "spent")).mockResolvedValue({ id: "new-event" });
+  api.createEvent.mockRejectedValueOnce(new ApiError(409, "spent", undefined, true)).mockResolvedValue({ id: "new-event" });
   renderPage(page());
   if (name === "Policy") fireEvent.mouseDown(await screen.findByRole("tab", { name: "Policies" }));
   await clickWhenEnabled(submitName);
@@ -243,7 +243,7 @@ it.each([
 
 
 it("starts a reviewed vaccination booking only after another Schedule", async () => {
-  api.createEvent.mockRejectedValueOnce(new ApiError(409, "spent")).mockResolvedValue({ id: "new-event" });
+  api.createEvent.mockRejectedValueOnce(new ApiError(409, "spent", undefined, true)).mockResolvedValue({ id: "new-event" });
   renderPage(<ImmunizationsPage />);
   fireEvent.click((await screen.findAllByRole("button", { name: /^Schedule / }))[0]);
   fireEvent.change(screen.getByLabelText("Date"), { target: { value: "2030-01-15" } });
@@ -262,7 +262,7 @@ it("starts a reviewed calendar row resolve only after another Mark done", async 
   const event = { id: "reviewed-row", member_id: "m1", event_type: "appointment", title: "Appointment", scheduled_for: today(),
     status: "scheduled", recurrence_interval: null, recurrence_unit: null };
   api.listEvents.mockResolvedValue([event]);
-  api.resolveEvent.mockRejectedValueOnce(new ApiError(409, "spent")).mockResolvedValue(event);
+  api.resolveEvent.mockRejectedValueOnce(new ApiError(409, "spent", undefined, true)).mockResolvedValue(event);
   renderPage(<SchedulePage />);
   fireEvent.click(await screen.findByRole("button", { name: "Mark done" }));
   await screen.findByRole("alert");
