@@ -458,7 +458,11 @@ async def create_food(
     session: AsyncSession = Depends(get_session),
 ) -> FoodCatalogItemOut:
     reservation = await reserve(
-        session, request, current.user_id, form_endpoint("food_catalog", family_id)
+        session,
+        request,
+        current.user_id,
+        form_endpoint("food_catalog", family_id),
+        resource=FoodCatalogItem,
     )
     if isinstance(reservation, Replayed):
         row = await session.get(FoodCatalogItem, reservation.resource_id, populate_existing=True)
@@ -570,7 +574,11 @@ async def add_meal_preset(
     if req.member_id is not None:
         await _require_family_member(session, family_id, req.member_id)
     reservation = await reserve(
-        session, request, current.user_id, form_endpoint("meal_preset", family_id)
+        session,
+        request,
+        current.user_id,
+        form_endpoint("meal_preset", family_id),
+        resource=MealPreset,
     )
     if isinstance(reservation, Replayed):
         row = await session.get(MealPreset, reservation.resource_id, populate_existing=True)

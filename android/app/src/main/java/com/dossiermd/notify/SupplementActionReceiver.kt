@@ -8,6 +8,8 @@ import com.dossiermd.DossierMDApp
 import com.dossiermd.data.SupplementIntakeCreate
 import com.dossiermd.widget.RepeatTapGuard
 import com.dossiermd.widget.canWriteFromWidget
+import java.time.Instant
+import java.time.ZoneId
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -39,6 +41,12 @@ class SupplementActionReceiver : BroadcastReceiver() {
         val familyId = intent.getStringExtra(EXTRA_FAMILY_ID).orEmpty()
         val supplementId = intent.getStringExtra(EXTRA_SUPPLEMENT_ID).orEmpty()
         if (familyId.isBlank() || supplementId.isBlank()) return
+        val now = Instant.now()
+        // The dose is filed on the day the notice was for, so a tap on yesterday's is not one more today;
+        // when it was taken is then not known. A notice shown ahead of its day is a dose taken now.
+        val today = now.atZone(ZoneId.systemDefault()).toLocalDate().toString()
+        val dueOn = intent.getStringExtra(EXTRA_DUE_ON)?.takeIf { it <= today }
+        val takenAt = if (dueOn != null && dueOn < today) null else now.toString()
         val app = context.applicationContext as? DossierMDApp ?: return
         val repo = app.repository
         // TWIN: iOS NotificationDelegate captures bound/cold-start/rejected ownership BEFORE Task
@@ -79,7 +87,7 @@ class SupplementActionReceiver : BroadcastReceiver() {
                     repo.logSupplementIntake(
                         familyId,
                         supplementId,
-                        SupplementIntakeCreate(source = "manual"),
+                        SupplementIntakeCreate(taken_on = dueOn, taken_at = takenAt, source = "manual"),
                         confirmOffline = true,
                         headless = true,
                         idempotencyKey = idempotencyKey,
@@ -88,6 +96,8 @@ class SupplementActionReceiver : BroadcastReceiver() {
             } finally {
                 if (recorded) publication.withActionOwner(owner) {
                     NotificationManagerCompat.from(context).cancel(notifId)
+                    // The day's later alarms were saved before this dose.
+                    runCatching { Reminders.pollNow(context) }
                 }
                 // Released on EVERY path, served or not — an id held forever is a tap that one
                 // day does nothing at all (see [TakenActionGuard]).
@@ -101,6 +111,7 @@ class SupplementActionReceiver : BroadcastReceiver() {
         const val ACTION_LOG_SUPPLEMENT = "com.dossiermd.LOG_SUPPLEMENT"
         const val EXTRA_FAMILY_ID = "family_id"
         const val EXTRA_SUPPLEMENT_ID = "supplement_id"
+        const val EXTRA_DUE_ON = "due_on"
         const val EXTRA_OWNER = "mm_reminder_owner"
         const val EXTRA_NOTIF_ID = "notif_id"
     }

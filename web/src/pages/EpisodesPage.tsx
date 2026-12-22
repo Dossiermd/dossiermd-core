@@ -26,6 +26,7 @@ import { Input, Textarea } from "@/components/ui/input";
 import { Field } from "@/components/ui/label";
 import { DividedList, ListRow, SectionCard, Segmented } from "@/components/ui/section";
 import { measurementForComputation } from "@/lib/units";
+import { deleteFailure, deleteLanded } from "@/lib/deleteFailure";
 import { api, sessionEpoch } from "@/lib/api";
 import { historyWindow } from "@/lib/historyPage";
 import { HistoryContinuation, HistoryTotalsUnavailable } from "@/components/HistoryContinuation";
@@ -98,10 +99,10 @@ export function EpisodesPage() {
   const del = useMutation({
     mutationFn: (id: string) => api.deleteEpisode(familyId, id),
     onSuccess: () => {
-      qc.invalidateQueries({ queryKey: ["episodes", familyId] });
+      setConfirm(null);
       toast.success("Episode removed");
     },
-    onError: () => toast.error("Could not remove episode."),
+    onSettled: (_done, error) => { if (deleteLanded(error)) void qc.invalidateQueries({ queryKey: ["episodes", familyId] }); },
   });
   const endNow = useMutation({
     mutationFn: (id: string) =>
@@ -314,14 +315,15 @@ export function EpisodesPage() {
 
       <ConfirmDialog
         open={!!confirm}
-        onOpenChange={(o) => !o && setConfirm(null)}
+        onOpenChange={(o) => { if (!o) { setConfirm(null); del.reset(); } }}
+        error={deleteFailure(del.error, "Could not delete the episode. Try again.")}
         destructive
         title={confirm ? `Delete this ${episodeKindLabel(confirm.kind).toLowerCase()}?` : ""}
         description="This removes the episode from the diary. This can't be undone."
         confirmLabel="Delete"
         loading={del.isPending}
         onConfirm={() => {
-          if (confirm) del.mutate(confirm.id, { onSuccess: () => setConfirm(null) });
+          if (confirm) del.mutate(confirm.id);
         }}
       />
     </div>

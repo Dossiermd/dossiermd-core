@@ -1,10 +1,10 @@
 """A tno_v3 family's recovery phrase is not a BIP39 mnemonic, and the pre-checks accept it.
 
 The apps make a zero-standing-key family's phrase from their own 64-word list
-(`web/src/lib/vaultCustody.ts` `generateRecoveryPhrase24`, and its Android/iOS twins). The
-in-app "Check your recovery phrase" and CLI `restore` ran the BIP39 checksum first, so they
-called the exact phrase shown at sign-up malformed before its unwrap was ever tried. The BIP39
-check now applies only to a legacy family or backup.
+(`web/src/lib/vaultCustody.ts` `generateRecoveryPhrase24`, and its Android/iOS twins). CLI
+`restore` ran the BIP39 checksum first, so it called the exact phrase shown at sign-up malformed
+before its unwrap was ever tried. The BIP39 check now applies only to a legacy family or backup.
+The in-app "Check your recovery phrase" opens such a family's wrap on the device.
 """
 
 from __future__ import annotations
@@ -19,7 +19,7 @@ from sqlalchemy import select
 import app.db as _appdb
 from app import cli
 from app.models.family_key import FamilyKey
-from app.security.opaque import wrap_recovery_v4
+from app.security.opaque import b64u_decode, b64u_encode, unwrap_recovery_v4, wrap_recovery_v4
 from app.security.recovery import generate_recovery_code
 from app.security.tokens import create_token
 from tests.test_tno_backup_key_commitments import _register
@@ -54,19 +54,39 @@ async def _family_with_v3_phrase(client: Any, email: str) -> tuple[dict[str, Any
     return reg, phrase
 
 
-async def test_the_in_app_check_accepts_the_apps_own_phrase(client):
+async def test_the_in_app_check_runs_on_the_device(client, monkeypatch):
+    """A tno_v3 family's phrase never reaches the server: the app reads the wrap and opens it
+    itself, and the server's check refuses such a family without running a KDF."""
     reg, phrase = await _family_with_v3_phrase(client, "v3-phrase-verify@example.com")
     token = create_token(str(reg["user_id"]), "access", token_version=0)
-    url = f"/units/{reg['family_id']}/recovery-phrase/verify"
     headers = {"Authorization": f"Bearer {token}"}
 
-    right = await client.post(url, json={"phrase": phrase}, headers=headers)
-    assert right.status_code == 200, right.text
-    assert right.json() == {"valid": True, "well_formed": True}
+    served = await client.get(f"/units/{reg['family_id']}/recovery-phrase/wrap", headers=headers)
+    assert served.status_code == 200, served.text
+    wrapped = b64u_decode(served.json()["recovery_wrapped"])
+    raw = reg["dk_std"] + reg["pv_seed"] + reg["dk_priv"] + reg["pvp_seed"]
+    assert unwrap_recovery_v4(reg["family_id"], phrase, wrapped) == raw
+    # The published vault key comes with it, so the app can tell a stale wrap from the live one.
+    async with _appdb.SessionLocal() as session:
+        row = await session.scalar(select(FamilyKey).where(FamilyKey.family_id == reg["family_id"]))
+        assert row is not None and row.pub_vault
+        assert served.json()["pub_vault"] == b64u_encode(row.pub_vault)
 
-    wrong = await client.post(url, json={"phrase": _v3_phrase()}, headers=headers)
-    assert wrong.status_code == 200, wrong.text
-    assert wrong.json() == {"valid": False, "well_formed": True}
+    import app.security.opaque as opaque
+    import app.security.recovery as recovery
+
+    def no_kdf(*_args, **_kwargs):  # type: ignore[no-untyped-def]
+        raise AssertionError("the server ran a KDF over a tno_v3 phrase")
+
+    monkeypatch.setattr(opaque, "unwrap_recovery_v4", no_kdf)
+    monkeypatch.setattr(recovery, "unwrap_dek_async", no_kdf)
+    refused = await client.post(
+        f"/units/{reg['family_id']}/recovery-phrase/verify",
+        json={"phrase": phrase},
+        headers=headers,
+    )
+    assert refused.status_code == 409, refused.text
+    assert refused.json()["detail"]["code"] == "check_on_device"
 
 
 def _fake_prepare(monkeypatch, *, tno: bool) -> None:

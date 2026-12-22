@@ -63,6 +63,7 @@ fun ClaimGrantDialog(repo: DossierMDRepository, session: Session, familyId: Stri
         val roster by load(listOf(familyId, refresh), inFlight = rosterInFlight) { repo.api.memberships(familyId) }
         val factor by load(refresh, inFlight = factorInFlight) { repo.api.twofaStatus() }
         val reauth = rememberReauthPasskey(repo.api, me = session.me, twoFactorEnabled = factor?.getOrNull()?.enabled)
+        // Read-safe: the dialog shows its own error when logins fail to load.
         val candidates = roster?.getOrNull().orEmpty().filter { claimGrantEligible(it, session.me.id, memberId) }
         var login by remember { mutableStateOf("") }
         var password by remember { mutableStateOf("") }

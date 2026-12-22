@@ -1,6 +1,7 @@
 import { cleanup, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
 import { convertLabValue } from "@/lib/labs";
+import { formatDate } from "@/lib/utils";
 import { SleepTileBody, AdherenceTileBody, AppointmentsTileBody, LabTrendTileBody, MoodTileBody, NoteTileBody } from "./GlanceTileBodies";
 
 afterEach(cleanup);
@@ -16,6 +17,7 @@ describe("MoodTileBody (journal text never reaches a hub — only date, mood, ta
     expect(screen.getByText(/Average 3\.5 of 5/)).toBeTruthy();
     expect(screen.getByText(/Brighter days: exercise/)).toBeTruthy();
     expect(screen.getByRole("img", { name: /Mood/ })).toBeTruthy();
+    expect(document.body.innerHTML).not.toContain("Date unavailable");
   });
 
   it("accepts a mood point with no tags", () => {
@@ -26,6 +28,16 @@ describe("MoodTileBody (journal text never reaches a hub — only date, mood, ta
   it("says so when nothing is rated", () => {
     render(<MoodTileBody points={[{ entry_date: "2026-09-01", mood: null, tags: [] }]} />);
     expect(screen.getByText("No mood ratings in this window.")).toBeTruthy();
+  });
+});
+
+describe("SleepTileBody chart", () => {
+  it("captions the chart with the latest night's date", () => {
+    const night = (id: string, night_of: string) =>
+      ({ id, member_id: "m", night_of, source: "manual", duration_min: 444, duration_basis: "reported" }) as never;
+    const { container } = render(<SleepTileBody entries={[night("a", "2026-09-01"), night("b", "2026-09-02")]} />);
+    expect(container.textContent).toContain(`Latest 7h 24m · ${formatDate("2026-09-02")}`);
+    expect(container.innerHTML).not.toContain("Date unavailable");
   });
 });
 

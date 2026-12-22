@@ -334,7 +334,7 @@ def offline_inventory_startup():
             main,
             get_settings=lambda: settings,
             engine=SimpleNamespace(dispose=AsyncMock()),
-            _open_redis=AsyncMock(return_value=AsyncMock()),
+            open_redis=AsyncMock(return_value=AsyncMock()),
             _snapshot_loop=AsyncMock(),
         ),
         patch.object(authority_repair, "startup_guard", AsyncMock()),

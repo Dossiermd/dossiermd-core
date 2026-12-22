@@ -9,6 +9,8 @@
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <!-- Local reminder/notification posting (Android 13+ asks at runtime). -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <!-- Dose alarms do not survive a restart (notify/DoseAlarms). Normal permission, no prompt. -->
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <!-- Rest-timer-end + PR-moment vibration nudges in the workout logger (normal
          permission, no runtime prompt — without it Vibrator.vibrate throws and the
          nudges silently never fire). -->
@@ -188,6 +190,19 @@
         <receiver
             android:name=".notify.SupplementActionReceiver"
             android:exported="false" />
+
+        <!-- Timed dose reminders: our own alarm, plus the system events after which the alarms have
+             to be armed again. -->
+        <receiver
+            android:name=".notify.DoseAlarmReceiver"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+                <action android:name="android.intent.action.TIME_SET" />
+                <action android:name="android.intent.action.TIMEZONE_CHANGED" />
+            </intent-filter>
+        </receiver>
 
         <!-- Home-screen widgets (Glance): a Calendar widget + a Reminders widget. -->
         <receiver

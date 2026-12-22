@@ -968,13 +968,19 @@ class DossierMDRepository(
     private val flagGeneration = java.util.concurrent.atomic.AtomicLong()
     fun invalidateFeatureFlags() { flagGeneration.incrementAndGet() }
 
-    suspend fun loadSession(refreshVault: Boolean = true, applyPreferences: Boolean = true, callDeadlineMs: Long? = null, preferredFamilyId: String? = null): Session {
+    /** With no app lock, a new process gets its family keys back from the device's own wrap. A read the
+     *  server must decrypt for (the reminder feed too) is refused without them. */
+    internal suspend fun restoreBackgroundKeys() {
         val appLockOn = tokens.biometricEnabled() || tokens.pinLockEnabled()
         if (!appLockOn && appContext != null &&
             com.dossiermd.security.VaultCustody.restoreHardwareBackgroundWrap(appContext)
         ) {
             onVaultUnlocked()
         }
+    }
+
+    suspend fun loadSession(refreshVault: Boolean = true, applyPreferences: Boolean = true, callDeadlineMs: Long? = null, preferredFamilyId: String? = null): Session {
+        restoreBackgroundKeys()
         val flagsRequest = flagGeneration.incrementAndGet()
         val preferenceGeneration = tokens.displayGeneration()
         val preferenceRevision = if (applyPreferences) tokens.reserveFormatRevision(preferenceGeneration) else null

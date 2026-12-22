@@ -228,14 +228,18 @@ item says what does not work or is simplified and, where there is one, the worka
 
 - Only questionnaires whose terms allow free use are bundled: PHQ-9, PHQ-15 and GAD-7 in their
   original wording, AUDIT-C in the US Department of Veterans Affairs wording, the MRC Dyspnoea
-  Scale (grades 1 to 5), Katz ADL and CDC STEADI Stay Independent. `NOTICE` lists
-  their terms. Instruments with other copyright terms are not included, and no freely usable
-  asthma-control questionnaire was found. AUDIT-C's different thresholds by sex are stated in the
+  Scale (grades 1 to 5), the Harvey-Bradshaw Index for Crohn's disease, Katz ADL and CDC STEADI
+  Stay Independent. `NOTICE` lists their terms. Instruments with other copyright terms are not
+  included, and no freely usable asthma-control questionnaire was found. AUDIT-C's different thresholds by sex are stated in the
   band labels, because bands do not depend on sex.
 - The MRC Dyspnoea Scale shows the 1959 grades as first-person statements, so one choice gives
   the grade. The 0 to 4 modified scale (mMRC) is not bundled: the Medical Research Council's
   terms do not cover modified versions. The VA AUDIT-C form's "None, I do not drink" answer is
   left out, because "Never" on the first question already covers it.
+- The Harvey-Bradshaw Index's abdominal mass item needs an examination, so it asks what a
+  clinician last found, and "No, or not checked" scores 0. It is the IBD hub's activity score for
+  Crohn's disease; there is no ulcerative colitis score yet. The IBD quality-of-life questionnaires
+  (IBDQ, SIBDQ) are licensed and not bundled.
 - PHQ-9 and GAD-7 leave out the paper form's last question, which asks how difficult the problems
   have made daily life. It is not part of the score.
 - Every PHQ-15 question needs an answer, so men answer the periods question with "Not bothered at
@@ -268,9 +272,9 @@ item says what does not work or is simplified and, where there is one, the worka
   multi-planar reconstruction, multi-pane layout or saved annotations. The phone apps draw
   uncompressed DICOM and offer compressed DICOM as a download. The phone viewers have no
   window/level controls and show no scanner, anatomy or series details.
-- The iOS app refuses to preview images over 100 megapixels, and DICOM images over 4 megapixels.
-- On Android, a PDF preview downloads only when you open it, moves page by page and is deleted
-  when you close it. Document scanning uses the system document scanner, so its screens do not
+- The phone apps refuse to preview images over 100 megapixels, and DICOM images over 4 megapixels.
+- On Android, a PDF or image preview downloads only when you open it and is deleted when you close
+  it. Zooming is in its full-screen view, one page at a time. Document scanning uses the system document scanner, so its screens do not
   match the app's look.
 - Document extraction proposes measurements and lab results only. It does not propose conditions
   or other records.
@@ -434,6 +438,13 @@ item says what does not work or is simplified and, where there is one, the worka
   one, and measurement reminders, arrive by date, when the app next checks. Items saved before dose
   schedules existed have no time zone, show no "next due" label and stay that way until you save
   them again.
+- On Android a timed dose reminder normally arrives within about ten minutes of its time. On a phone
+  that has been idle for long it can take up to about an hour, because the app does not ask for the
+  exact-alarm permission. Battery restrictions set for the app can delay it further. A dose in the
+  last minutes before midnight gets no reminder if the alarm runs after midnight, because a reminder
+  does not carry over to the next day.
+- On Android an offline dose reminder says only "1 reminder due". It uses the schedule from the last
+  time the app reached the server, so it can appear for a dose logged on another device.
 - Calendar occurrences have no on/off switch. A cancelled or completed occurrence stays in the
   history. Treatment-cycle reminders are created by the server only.
 - Without an account time zone, the server uses its own date while the apps use the device's.
@@ -599,6 +610,9 @@ item says what does not work or is simplified and, where there is one, the worka
   were taken.
 - Scheduled report emails carry a revocable, expiring, password-protected link, never a PDF. A
   compromised mailbox then holds a link, not the health data.
+- A scheduled report whose email the mail server refuses is tried three times in all, on daily
+  runs, and then skipped until its next date. A temporary failure is retried daily for as long as
+  it lasts. Only the schedule's status says so; nobody is emailed about it.
 - A report link's label is stored unencrypted. Do not put health details in it.
 - Report sharing needs `DM_SESSION_MODE=enforce`.
 - Reports keeps saved templates, schedules and links, but no list of earlier generated reports. A
@@ -703,7 +717,14 @@ item says what does not work or is simplified and, where there is one, the worka
   sources are not de-duplicated. The connection card lists every kind it might cover. Daily totals
   that mix sources, LibreLinkUp pulls on the phone and glucose broadcasts are never skipped. A
   connection revoked after a successful pull can keep phone readings of its kinds skipped for up to
-  the 90-day window.
+  the 90-day window. When a pull skips a malformed row, phone copies of that kind are accepted until
+  a pull that reads every row. Later pulls read only recent days, so phone copies from the rest of
+  the period the first pull read, up to 90 days, are still accepted until you reconnect.
+- A night or workout from a cloud connection stays deleted once you delete it, including after you
+  reconnect. DossierMD keeps the night's date or the provider's workout ID, and nothing else from
+  the entry, so it can skip that item. The encrypted backup carries this list; the portable archive
+  does not. Entries that the phone uploads have no such list, so a phone re-import can bring a
+  deleted one back, including its own copy of a workout you deleted.
 - Readings imported before sources were recorded cannot be attributed to a provider, and readings
   from a file imported before then show the generic "Health app" label. Newer file imports show the
   file format as their source. Unattributed readings can overlap newer readings from the same
@@ -762,7 +783,8 @@ item says what does not work or is simplified and, where there is one, the worka
   content, a medication name or a reading is visible without unlocking unless you turn lock-screen
   detail off or turn on the app lock, which always hides them.
 - With the Android app lock on, reminder checks cannot sign in after the app was closed by the
-  system, because the tokens are sealed until unlock. Reminders catch up at the next unlock.
+  system, because the tokens are sealed until unlock. This includes timed dose
+  reminders. Reminders catch up at the next unlock.
 - Biometric unlock on Android needs a strong (Class 3) biometric. Weak face unlock counts as
   unavailable.
 - On Android phones with StrongBox secure hardware, the first offline open of a large dataset is

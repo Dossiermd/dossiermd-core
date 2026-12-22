@@ -138,6 +138,7 @@ fun ImportDataScreen(vm: MainViewModel, session: Session, onOpenDocuments: () ->
             uploadBlockedReason = uploadBlocked,
             // Non-null even while the page's own roster read is in flight, so the card never
             // fires a second members request of its own.
+            // Read-safe: people's names and the picker; a failed roster only drops names.
             cachedMembers = members?.getOrNull().orEmpty(),
             // The header's person chip is this page's one picker.
             choosePerson = false,

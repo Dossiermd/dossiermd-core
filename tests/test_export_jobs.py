@@ -26,6 +26,7 @@ from app.models.family import Family, FamilyMember
 from app.models.feature_flag import FeatureFlag
 from app.models.record import MedicalRecord
 from app.security.kms import KMSBusy
+from app.security.worker_ticket import WorkerTicketError
 from app.services import export_jobs
 from app.services.archive_import import InvalidPeriodArchive, UnsupportedArchive
 from app.services.blobstore import BlobNotFound, FsBlobStore, S3BlobStore
@@ -1020,6 +1021,79 @@ async def test_an_import_over_the_person_limit_stores_the_quota_code(client):
         assert (stored.status, stored.error) == ("failed", "member_limit_reached")
     members = (await client.get(f"/families/{family_id}/members", headers=_auth(token))).json()
     assert len(members) == 1  # the refusal rolled the whole import back
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("kind", "step"),
+    [("import", "prepare_portable_import"), ("backup", "create_backup_archive")],
+)
+async def test_a_job_queued_twice_runs_once(client, monkeypatch, kind, step):
+    """A lost Redis answer can leave a job queued AND running inline. The second run leaves
+    the live one alone; only a worker retry takes over a job that is already running."""
+    token, family_id, _ = await _ctx(client, f"twice-{kind}@example.com")
+    if kind == "import":
+        await _allow_archive_import(family_id)
+    steps: list[str] = []
+
+    async def another_run_starts(*_args, **_kwargs):
+        steps.append("work")
+        if len(steps) == 1:
+            async with db.SessionLocal() as other:
+                job_id = await other.scalar(select(ExportJob.id))
+                await export_jobs.run_export_job(other, job_id)
+                steps.append(await other.scalar(select(ExportJob.status)))
+                if kind == "import":
+                    await export_jobs.run_export_job(other, job_id, resume=True)
+        raise RuntimeError("stop here")
+
+    monkeypatch.setattr(export_jobs, step, another_run_starts)
+    if kind == "import":
+        await _queue_import(client, token, family_id, b"synthetic-source")
+        assert steps == ["work", "running", "work"]
+    else:
+        posted = await client.post(
+            f"/families/{family_id}/exports",
+            json={"kind": kind},
+            headers=await proof_headers(client, _auth(token), family_id),
+        )
+        assert posted.status_code == 202, posted.text
+        assert steps == ["work", "running"]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(("status", "after"), [("pending", "failed"), ("running", "running")])
+async def test_a_busy_run_never_fails_a_job_another_run_has_claimed(client, status, after):
+    _, family_id, _ = await _ctx(client, f"busy-{status}@example.com")
+    async with db.SessionLocal() as session:
+        job = ExportJob(family_id=uuid.UUID(family_id), kind="backup", status=status)
+        session.add(job)
+        await session.commit()
+        await export_jobs.mark_export_busy_failed(session, job.id)
+        assert (await _stored_job(session, job.id)).status == after
+
+
+@pytest.mark.asyncio
+async def test_a_run_that_cannot_open_its_ticket_leaves_the_job_unclaimed(client):
+    """The inline fallback may lack the worker's key; the queued copy must still find the job."""
+    token, family_id, _ = await _ctx(client, "no-ticket-key@example.com")
+    me = (await client.get("/me", headers=_auth(token))).json()
+    async with db.SessionLocal() as session:
+        job = await export_jobs.create_export_job(
+            session,
+            family_id=uuid.UUID(family_id),
+            requested_by=uuid.UUID(me["id"]),
+            kind="import",
+            source=b"synthetic-source",
+        )
+        job_id = job.id
+        await session.commit()
+    async with db.SessionLocal() as session:
+        with pytest.raises(WorkerTicketError):
+            await export_jobs.run_export_job(session, job_id, worker_ticket="not-a-ticket")
+    async with db.SessionLocal() as session:
+        stored = await _stored_job(session, job_id)
+        assert stored.status == "pending"
 
 
 @pytest.mark.asyncio

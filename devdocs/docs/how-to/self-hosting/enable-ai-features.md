@@ -25,7 +25,8 @@ DM_EMBEDDING_BACKEND=remote
 ```
 
 If `COMPOSE_PROFILES` is already set, add `ai` to its list, for example `COMPOSE_PROFILES=ai,scan`.
-Then start them:
+If you run the published images, the `DM_IMAGE_AI` line that the install guide wrote from the
+release map already names the `ai` image. Then start them:
 
 ```bash
 docker compose up -d --wait

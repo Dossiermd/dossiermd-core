@@ -98,12 +98,16 @@ describe("dropsCreateKey", () => {
       { status: 422 },
       { status: 403 },
       { status: 500 },
+      // A proxy's page with these statuses is not DossierMD's answer about the write.
+      { status: 404 },
+      { status: 409 },
+      { status: 409, isApiResponse: false },
       new TypeError("Failed to fetch"),
       null,
     ];
     for (const err of keeps) expect(dropsCreateKey(err)).toBe(false);
-    expect(dropsCreateKey({ status: 404 })).toBe(true);
-    expect(dropsCreateKey({ status: 409 })).toBe(true);
+    expect(dropsCreateKey({ status: 404, isApiResponse: true })).toBe(true);
+    expect(dropsCreateKey({ status: 409, isApiResponse: true })).toBe(true);
   });
 });
 

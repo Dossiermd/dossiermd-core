@@ -9,10 +9,12 @@ Run with:  arq app.worker.main.WorkerSettings
 
 from __future__ import annotations
 
+import asyncio
 import datetime
 import functools
 import itertools
 import logging
+import socket
 import time
 import uuid
 from collections.abc import AsyncIterator, Awaitable, Callable, Sequence
@@ -835,7 +837,7 @@ def _digest_dispatch_callbacks(
     from app.models.family import Family
     from app.models.supplement import Supplement, SupplementIntake
     from app.services.caregiver import (
-        DIGEST_ADHERENCE_WINDOW,
+        WIDEST_ADHERENCE_WINDOW,
         adherence_intakes,
         adherence_schedules,
         attention_events,
@@ -944,7 +946,7 @@ def _digest_dispatch_callbacks(
                         select(SupplementIntake.id)
                         .where(
                             SupplementIntake.family_id == family_id,
-                            adherence_intakes(day_of, DIGEST_ADHERENCE_WINDOW),
+                            adherence_intakes(day_of, WIDEST_ADHERENCE_WINDOW),
                         )
                         .order_by(SupplementIntake.id)
                         .with_for_update(read=True)
@@ -1990,7 +1992,13 @@ async def build_export_job(ctx: dict[str, Any], job_id: str) -> int:
     ticket = await fetch_job_ticket(redis, "export", job_uuid)
     try:
         async with SessionLocal() as session:
-            await run_export_job(session, job_uuid, redis=redis, worker_ticket=ticket)
+            await run_export_job(
+                session,
+                job_uuid,
+                redis=redis,
+                worker_ticket=ticket,
+                resume=ctx.get("job_try", 1) > 1,
+            )
     except ExportBuildBusy:
         # ZIP admission refused the build; the job is pending with fixed copy.
         if ctx.get("job_try", 1) < EXPORT_BUILD_TRIES:
@@ -2153,6 +2161,28 @@ async def prune_orphan_meal_photos_job(ctx: dict[str, Any]) -> int:
         return n
 
 
+# The Compose health check (compose.selfhost.yml) reads this key, named after the container so
+# that each worker answers for itself. A task of its own writes it, not arq's poll loop, which
+# waits for a free job slot and would read as down while busy.
+WORKER_HEARTBEAT_KEY = "dossiermd:worker:heartbeat:{host}"
+WORKER_HEARTBEAT_SECONDS = 20
+WORKER_HEARTBEAT_TTL_SECONDS = 90
+
+
+def _heartbeat_key() -> str:
+    return WORKER_HEARTBEAT_KEY.format(host=socket.gethostname())
+
+
+async def _worker_heartbeat(redis: Any) -> None:
+    key = _heartbeat_key()
+    while True:
+        try:
+            await redis.set(key, b"1", ex=WORKER_HEARTBEAT_TTL_SECONDS)
+        except Exception as exc:  # noqa: BLE001 - a missed beat is what the check reports
+            logging.getLogger("mm.worker").warning("heartbeat failed (%s)", type(exc).__name__)
+        await asyncio.sleep(WORKER_HEARTBEAT_SECONDS)
+
+
 async def on_startup(ctx: dict[str, Any]) -> None:
     """Fail fast on the same insecure-production checks the API's `lifespan` runs
     (`app/main.py`), before this process claims a single job. Without this, a worker with
@@ -2273,7 +2303,18 @@ async def on_startup(ctx: dict[str, Any]) -> None:
     ctx["kms_alarm"] = kms_alarm.start("worker")
 
 
+async def on_worker_startup(ctx: dict[str, Any]) -> None:
+    """`on_startup`, then the heartbeat: a worker still starting up, or one that refused to
+    start, never reads as healthy."""
+    # A restarted container keeps its name: drop the last run's beat until this one starts.
+    await ctx["redis"].delete(_heartbeat_key())
+    await on_startup(ctx)
+    ctx["heartbeat"] = asyncio.create_task(_worker_heartbeat(ctx["redis"]))
+
+
 async def on_shutdown(ctx: dict[str, Any]) -> None:
+    if heartbeat := ctx.get("heartbeat"):
+        heartbeat.cancel()
     await kms_alarm.stop(ctx.get("kms_alarm"))
     await flusher.stop_loop(ctx.get("secops_loop"))
     await flusher.final_flush()
@@ -2286,6 +2327,13 @@ async def on_shutdown(ctx: dict[str, Any]) -> None:
         logging.getLogger("mm.worker").warning(
             "blob settlement drain failed (%s)", type(exc).__name__
         )
+    if heartbeat:
+        try:
+            await ctx["redis"].delete(_heartbeat_key())
+        except Exception as exc:  # noqa: BLE001 - the key lapses on its own
+            logging.getLogger("mm.worker").warning(
+                "heartbeat delete failed (%s)", type(exc).__name__
+            )
 
 
 async def ledger_fence_resume(ctx: dict[str, Any]) -> int:
@@ -2391,7 +2439,7 @@ _EXTENSION_JOBS = extension_worker_jobs(instrument)
 class WorkerSettings:
     job_serializer = serialize_job
     job_deserializer = deserialize_job
-    on_startup = on_startup
+    on_startup = on_worker_startup
     on_shutdown = on_shutdown
     functions = [
         instrument(erasure_wake),

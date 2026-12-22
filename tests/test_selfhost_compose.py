@@ -18,7 +18,7 @@ TEXT = (ROOT / "compose.selfhost.yml").read_text(encoding="utf-8")
 COMPOSE = yaml.safe_load(TEXT)
 SERVICES = COMPOSE["services"]
 NETWORKS = COMPOSE["networks"]
-ONE_SHOT = {"migrate", "ollama-pull"}
+ONE_SHOT = {"migrate", "ollama-pull", "restore", "restore-runner"}
 
 
 def test_only_the_edge_publishes_ports() -> None:
@@ -36,7 +36,9 @@ def test_every_long_running_service_comes_back_after_a_reboot() -> None:
             assert service.get("restart") == "unless-stopped", name
 
 
-@pytest.mark.parametrize("name", ["api", "worker", "migrate", "kms", "parser-runner", "edge"])
+@pytest.mark.parametrize(
+    "name", ["api", "worker", "migrate", "kms", "parser-runner", "edge", "restore-runner"]
+)
 def test_the_built_containers_are_hardened(name: str) -> None:
     service = SERVICES[name]
     assert service["read_only"] is True
@@ -69,6 +71,46 @@ def test_the_parser_sidecar_runs_the_process_runtime_as_a_non_root_user() -> Non
     assert re.search(r"^USER 10001:10001$", runtime, re.M)
     assert "USER" not in sidecar
     assert "ENV DM_PARSER_RUNTIME=process" in sidecar
+
+
+def test_the_restore_runner_has_no_network_and_no_secrets() -> None:
+    runner = SERVICES["restore-runner"]
+    assert runner["network_mode"] == "none"
+    assert "networks" not in runner
+    assert "env_file" not in runner and "environment" not in runner
+    assert runner["pids_limit"] and runner["mem_limit"]
+    # The per-restore container's caps: one CPU, no swap, no shared IPC.
+    assert runner["cpus"] == 1
+    assert runner["memswap_limit"] == runner["mem_limit"]
+    assert runner["ipc"] == "none"
+    assert "init" not in runner, "the sidecar must be the first process, so its exit ends the job"
+    assert runner["profiles"] == ["restore"]
+    # The socket volume is the one thing it shares, and only with the restore job.
+    assert runner["volumes"] == ["restore-socket:/run/dossiermd-restore-runner"]
+    sharers = {
+        name
+        for name, s in SERVICES.items()
+        if any(str(v).startswith("restore-socket:") for v in s.get("volumes") or [])
+    }
+    assert sharers == {"restore-runner", "restore"}
+    socket_volume = COMPOSE["volumes"]["restore-socket"]["driver_opts"]
+    assert socket_volume["type"] == "tmpfs"
+    assert "uid=10001" in socket_volume["o"] and "mode=0700" in socket_volume["o"]
+
+
+def test_the_restore_job_uses_the_runner_and_never_starts_on_its_own() -> None:
+    job = SERVICES["restore"]
+    assert job["extends"] == "worker"
+    assert job["profiles"] == ["restore"]
+    assert job["restart"] == "no"
+    assert job["entrypoint"] == ["python", "-m", "app.cli", "restore"]
+    assert job["environment"]["DM_RESTORE_RUNNER_SOCKET"] == (
+        "/run/dossiermd-restore-runner/runner.sock"
+    )
+    assert "${DM_RESTORE_DIR:-./restore}:/restore:ro" in job["volumes"]
+    # The spool is an unnamed volume, removed with the job, never left holding a backup.
+    assert "/var/lib/dossiermd/restore" in job["volumes"]
+    assert job["depends_on"]["restore-runner"]["condition"] == "service_started"
 
 
 def test_the_api_and_worker_reach_the_sidecar() -> None:
@@ -121,6 +163,7 @@ def test_no_secret_has_a_published_fallback() -> None:
         ("parser-runner", "DM_IMAGE_PARSER_SIDECAR"),
         ("recovery-hsm", "DM_IMAGE_RECOVERY_HSM"),
         ("ai", "DM_IMAGE_AI"),
+        ("restore-runner", "DM_IMAGE_RESTORE_RUNNER"),
     ],
 )
 def test_every_built_image_can_be_a_published_one(name: str, variable: str) -> None:
@@ -131,7 +174,7 @@ def test_every_built_image_can_be_a_published_one(name: str, variable: str) -> N
 
 def test_pulled_images_are_pinned_by_digest() -> None:
     for name, service in SERVICES.items():
-        if "build" not in service:
+        if "build" not in service and "extends" not in service:
             assert "@sha256:" in service["image"], name
 
 
@@ -145,3 +188,33 @@ def test_the_api_starts_only_after_the_migrations() -> None:
     assert SERVICES["api"]["depends_on"]["migrate"]["condition"] == (
         "service_completed_successfully"
     )
+
+
+def test_every_service_rotates_its_log() -> None:
+    for name, service in SERVICES.items():
+        assert service.get("logging") == {
+            "driver": "json-file",
+            "options": {"max-size": "10m", "max-file": "5"},
+        }, name
+
+
+def test_every_long_running_service_reports_its_health() -> None:
+    # The clamav image brings its own health check; freshclam has nothing to answer with.
+    for name, service in SERVICES.items():
+        if name in ONE_SHOT or name in {"clamav", "clamav-update"}:
+            continue
+        assert service.get("healthcheck", {}).get("test"), name
+
+
+def test_the_worker_health_check_reads_the_key_the_worker_refreshes() -> None:
+    from app.worker.main import (
+        WORKER_HEARTBEAT_KEY,
+        WORKER_HEARTBEAT_SECONDS,
+        WORKER_HEARTBEAT_TTL_SECONDS,
+    )
+
+    check = SERVICES["worker"]["healthcheck"]
+    prefix = WORKER_HEARTBEAT_KEY.removesuffix("{host}")
+    assert f"'{prefix}' + socket.gethostname()" in " ".join(check["test"])
+    # A key that outlives several beats: one slow write never reads as down.
+    assert WORKER_HEARTBEAT_TTL_SECONDS >= 4 * WORKER_HEARTBEAT_SECONDS

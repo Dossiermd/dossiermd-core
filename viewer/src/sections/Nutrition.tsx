@@ -15,7 +15,6 @@ import { FoodNutrientReference } from "@/components/FoodNutrientReference";
 import { MacroBar } from "@/components/MacroBar";
 import { MeasurementChart } from "@/components/MeasurementChart";
 import { StatCard } from "@/components/StatCard";
-import { EmptyState } from "@/components/ui/feedback";
 import { effectiveTargets } from "@/lib/dri";
 import {
   ALL_NUTRIENT_KEYS,
@@ -50,6 +49,7 @@ import { Table, TBody, TD, TH, THead, TR } from "@dossiermd/shared/ui/table";
 import { TrendingUp, UtensilsCrossed } from "lucide-react";
 import { useMemo, useState } from "react";
 import { PageHeader } from "~/components/PageHeader";
+import { SectionEmpty } from "~/components/SectionEmpty";
 import type { DatasetRows } from "~/data/datasets";
 import { useBoot, useMemberRows } from "~/data/hooks";
 import { archivedReference, foodInterpretationFor } from "~/data/nutrientReference";
@@ -95,9 +95,11 @@ export function Nutrition() {
         </p>
       )}
       {entries.length === 0 ? (
-        <EmptyState
+        <SectionEmpty
+          status={status}
           icon={<UtensilsCrossed />}
-          title={status === "loading" ? "Loading the diary…" : "No food diary in this archive"}
+          loading="Loading the diary…"
+          title="No food diary in this archive"
           description="Meals logged in the app appear here with their totals against your targets."
         />
       ) : (
@@ -216,9 +218,11 @@ export function NutritionTrends() {
         subtitle="Calorie and macro patterns over the diary, windowed from its own last entry."
       />
       {entries.length === 0 ? (
-        <EmptyState
+        <SectionEmpty
+          status={status}
           icon={<TrendingUp />}
-          title={status === "loading" ? "Loading the diary…" : "No food diary in this archive"}
+          loading="Loading the diary…"
+          title="No food diary in this archive"
           description="Log food in the app to see calorie and macro trends here."
         />
       ) : (

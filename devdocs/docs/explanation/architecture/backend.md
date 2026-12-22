@@ -295,7 +295,8 @@ Phones replay writes that were queued offline, and any client can retry a form a
 answer. To make both safe, keyed creates accept an `Idempotency-Key` header (8 to 64 letters,
 digits, `-` or `_`). [`app/services/idempotency.py`](gh:app/services/idempotency.py) reserves the
 key in the same transaction as the write, before anything is written. A replay with the same key
-gets the original result instead of a second row. The same key used against a different endpoint
+gets the original result instead of a second row. For most forms, when that row was deleted in the
+meantime, the same key creates it again. The same key used against a different endpoint
 or family is a client bug and answers 409. The table stores the key, the endpoint and the new
 row's ID, never the request or response content. The worker prunes old keys.
 

@@ -301,9 +301,12 @@ processes, means a malformed file fails there rather than in a process that hold
 database connection.
 
 **How it is called.** Restore is an operator action, `python -m app.cli restore`. The CLI
-([`app/backup/runner.py`](gh:app/backup/runner.py)) starts the container from the image named by
-`DM_RESTORE_RUNNER_IMAGE`, streams the backup into it and spools the validated result to a
-private directory. Only then does it decrypt with the recovery phrase and write to the database.
+([`app/backup/runner.py`](gh:app/backup/runner.py)) streams the backup to the runner and spools
+the validated result to a private directory. Only then does it decrypt with the recovery phrase
+and write to the database. On a Compose install the `restore` job reaches the `restore-runner`
+service, which has no network and serves one restore over a Unix socket before it exits
+([ADR-0072](/adr/0072-compose-restore-runner)). Elsewhere the CLI starts a fresh container from
+the image named by `DM_RESTORE_RUNNER_IMAGE` on an engine of its own.
 
 **Without it.** A restore refuses with `runner_unavailable`. There is no unchecked path. See
 [back up and restore](../../how-to/self-hosting/back-up-and-restore.md).

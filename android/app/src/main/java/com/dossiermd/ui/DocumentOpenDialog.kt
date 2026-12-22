@@ -17,7 +17,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import okhttp3.ResponseBody
 
-/** Default Open keeps PDFs in the canonical actionless renderer; external handoff is explicit. */
+/** Default Open keeps PDFs and images in the canonical actionless renderer; external handoff is explicit. */
 @Composable
 internal fun DocumentOpenDialog(
     repo: DossierMDRepository,
@@ -39,7 +39,7 @@ internal fun DocumentOpenDialog(
         Surface(shape = MaterialTheme.shapes.large) {
             Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(16.dp)) {
                 Text(doc.displayName, style = MaterialTheme.typography.titleMedium)
-                if (fileMetadata(doc.filename, doc.content_type).previewKind == "pdf") {
+                if (hasDocumentPreview(doc)) {
                     DocumentPreview(repo, "", familyId, doc, onReadFailure = onReadFailure, autoLoad = true, load = load, inboundApproved = inboundApproved)
                 } else { Text(UNSUPPORTED_PREVIEW_COPY) }
                 error?.let { Text(it, color = MaterialTheme.colorScheme.error) }

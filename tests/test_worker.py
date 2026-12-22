@@ -13,6 +13,8 @@ Settings-mutation pattern used in `tests/test_security_hardening.py` /
 
 from __future__ import annotations
 
+import asyncio
+
 import pytest
 from pydantic import SecretStr
 
@@ -51,8 +53,32 @@ async def test_legacy_document_job_retries_candidate_refusal(client, monkeypatch
         assert (await session.get(Document, uuid.UUID(doc_id))).parse_status == ParseStatus.parsed
 
 
-def test_on_startup_is_registered_on_the_worker() -> None:
-    assert WorkerSettings.on_startup is on_startup
+def test_on_startup_is_registered_on_the_worker(monkeypatch) -> None:
+    from app.worker import main as worker
+
+    calls: list[str] = []
+
+    class Redis:
+        async def delete(self, key):
+            calls.append("delete")
+
+        async def set(self, key, value, ex):
+            calls.append("beat")
+
+    async def fake_on_startup(ctx):
+        calls.append("on_startup")
+
+    monkeypatch.setattr(worker, "on_startup", fake_on_startup)
+
+    async def run() -> None:
+        ctx = {"redis": Redis()}
+        await WorkerSettings.on_startup(ctx)
+        await asyncio.sleep(0)
+        ctx["heartbeat"].cancel()
+
+    asyncio.run(run())
+    # The last run's beat goes first; the new one starts only after on_startup.
+    assert calls == ["delete", "on_startup", "beat"]
 
 
 async def test_on_startup_does_not_break_the_dev_worker(client, monkeypatch) -> None:

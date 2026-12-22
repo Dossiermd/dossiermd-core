@@ -130,6 +130,7 @@ private fun MeasurementsContent(
     val editable = canEdit(session) // read-only viewers get no write affordances
 
     val members = measurementSupplement(listOf(session.me.id, fid, "members"), 0) { repo.api.members(fid) }
+    // Read-safe: people's names and the picker; a failed roster only drops names.
     val memberList = members?.getOrNull().orEmpty()
 
     // The active person comes from the top-bar switcher (ActivePerson); a deep-link arg wins.
@@ -272,7 +273,9 @@ private fun MeasurementsContent(
             repo.rawApi.episodeHistory(fid, memberId = memberId, start = fetchStartIso, end = endIso).completeOrThrow()
         }
     }
+    // Read-safe: the chart shows its own read state.
     val readings = measurements?.getOrNull().orEmpty()
+    // Read-safe: ranges arrive with the snapshot, which fails as a whole.
     val overrides = ranges?.getOrNull().orEmpty()
 
     // The metric picker offers every standard metric (so a range is settable before any
@@ -289,6 +292,7 @@ private fun MeasurementsContent(
     val isOther = activeKey.startsWith("other:")
     val activeMetric = if (isOther) "other" else activeKey
     val activeCustom = if (isOther) activeKey.removePrefix("other:") else null
+    // Read-safe: unit choices, joined with the readings already loaded.
     val customUnits = measurementCustomUnits(readings + snapshot?.promoted.orEmpty() + snapshot?.recent.orEmpty(),snapshot?.rollup?.getOrNull()?.days.orEmpty(),activeKey)
     var chosenCustomUnit by remember(memberId, activeKey, preselectCustomUnit) {
         mutableStateOf(if (activeKey == preselectMetric) preselectCustomUnit else null)
@@ -377,6 +381,7 @@ private fun MeasurementsContent(
     // reading-level detail, 15–90 days reads exact hour buckets and a wider window exact day
     // buckets — an all-time view never decrypts raw rows.
     val dailyRollup = snapshot?.rollup
+    // Read-safe: the chart shows its own read state.
     val seriesDays = dailyRollup?.getOrNull()?.days.orEmpty().filter { activeCustom == null || it.custom_metric == activeCustom }
     // Canonical buckets converted once into the display unit; a mixed-scale day (an older
     // server's single unitless row) belongs to no scale and sends the window to raw below.
@@ -462,6 +467,7 @@ private fun MeasurementsContent(
     val recent = snapshot?.let { Result.success(it.recent) }
     val recentFeed = snapshot?.let { Result.success(it.feed) }
     // By instant, oldest first — `latestReading` (the hero's figure and tag) is the last of these.
+    // Read-safe: the chart shows its own read state.
     val recentRows = recent?.getOrNull().orEmpty()
     val recentReadings = remember(recentRows, activeKey, computationUnit) {
         recentRows.filter { inSelectedScale(it) }.sortedByInstant()
@@ -481,6 +487,7 @@ private fun MeasurementsContent(
         else measurementRequestBounds(start = analyticsStartIso, end = endIso, tz = query.tz).let { measurementBounds -> repo.rawApi.measurements(fid, memberId, activeMetric, start = measurementBounds.start, end = measurementBounds.end, customMetric=activeCustom, tz = measurementBounds.tz) }
     }
     // A CGM holds thousands of these in a fortnight: sort (each parsed once) only when the read lands.
+    // Read-safe: the chart shows its own read state.
     val analyticsRows = analyticsRaw?.getOrNull().orEmpty()
     val analyticsOriginals = (promotedRows ?: analyticsRows).filter { inSelectedScale(it) }
     val rawAnalytics = remember(analyticsRows, activeKey, promotedRows, computationUnit) {
@@ -527,6 +534,7 @@ private fun MeasurementsContent(
     val suggestedRange = (policy as? SummaryState.Ready)?.summary?.suggested_range
     val eff = drawableBand(resolved)
     val personal = resolved?.label == "Personal target"
+    // Read-safe: the notes button shows a count only from a landed read.
     val seriesAnnotations = (if (!contextAvailable) emptyList() else annotations?.getOrNull().orEmpty()).filter {
         it.metric_type == activeMetric &&
             (activeMetric != "other" || (it.custom_metric ?: "") == (activeCustom ?: ""))
@@ -539,6 +547,7 @@ private fun MeasurementsContent(
     } else {
         buildRegimenLanes(
             RegimenInput(
+                // Read-safe: drawn only when all four reads landed.
                 supplements = regimenSupps?.getOrNull().orEmpty(),
                 intakes = regimenIntakes?.getOrNull().orEmpty(),
                 doses = regimenDoses?.getOrNull().orEmpty(),
@@ -559,6 +568,7 @@ private fun MeasurementsContent(
         repo.api.workoutSessionHistory(fid, memberId, start = workoutStart, end = currentDay.toString()).completeOrThrow()
     }
     val activityRanges = if (!contextAvailable || activeMetric != "heart_rate") emptyList() else
+        // Read-safe: shading on the chart; none is drawn without the read.
         workouts?.getOrNull().orEmpty().mapNotNull { w ->
             val s = w.started_at?.let { runCatching { java.time.OffsetDateTime.parse(it).toInstant().toEpochMilli() }.getOrNull() }
             val e = w.ended_at?.let { runCatching { java.time.OffsetDateTime.parse(it).toInstant().toEpochMilli() }.getOrNull() }

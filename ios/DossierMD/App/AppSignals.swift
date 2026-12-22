@@ -14,6 +14,11 @@ import UIKit
         get { destination }
         set { destination = newValue.flatMap { pendingNavDestination($0) } }
     }
+    #if DEBUG
+    /// Tests only: a route the shell opens the way its own menus do. The `route` allowlist
+    /// guards payloads that arrive from outside the app (notifications, links) and stays as is.
+    @Published var inAppRoute: String?
+    #endif
 }
 
 @MainActor final class HubShortcutsAppDelegate: NSObject, UIApplicationDelegate {

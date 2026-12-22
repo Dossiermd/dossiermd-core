@@ -56,7 +56,7 @@ object LocalPhi {
      *
      * `docs/` and `exports/` are the two roots `res/xml/file_paths.xml` exposes to the
      * FileProvider — opened documents, camera captures, meal photos, archive/backup ZIPs and the
-     * audit JSON; `previews/` holds the PDF preview temp files. NOTHING prunes any of them, so
+     * audit JSON; `previews/` holds the document preview temp files. NOTHING prunes any of them, so
      * before this list they survived sign-out, session rejection AND the duress decoy. That is the
      * on-device half of the rule `SECURITY.md` states for HTTP caches: a copy of decrypted content
      * outliving its session is the exact failure the encryption model exists to prevent. The
@@ -66,7 +66,7 @@ object LocalPhi {
      */
     val CACHE_DIR_NAMES = listOf("docs", "exports", "previews")
 
-    /** The PDF-preview directory. Named so the one caller cannot spell it differently. */
+    /** The document-preview directory. Named so the one caller cannot spell it differently. */
     const val PREVIEWS_DIR = "previews"
 
     /** A registered cache subdirectory, created if absent. The ONE way to reach one, so a new
@@ -243,6 +243,7 @@ object ExerciseFavourites {
     suspend fun load(context: Context): List<FavouriteExercise> =
         runCatching {
             gson.fromJson<List<FavouriteExercise>>(context.workoutStore.data.first()[FAVS_KEY], listType)
+        // Read-safe: this device's own starred list; unreadable means nothing is starred.
         }.getOrNull().orEmpty()
 
     /** Star/unstar by name (case-insensitive) — returns the new list. */
