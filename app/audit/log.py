@@ -85,6 +85,10 @@ _FIXED_REASON_TEMPLATES: dict[AuditAction, tuple[str, ...]] = {
         "offline_factor_reset",
         # Another super_admin's step-up-confirmed reset (app/api/admin.py).
         "online_factor_reset",
+        # The operator's own step-up-confirmed changes (app/services/admin_account.py).
+        "own_password_change",
+        "own_passkey_add",
+        "own_passkey_remove",
         # Invalidate-operator-auth --after-db-restore (app/operator_cli.py).
         "restored_operator_auth_invalidated",
     ),
