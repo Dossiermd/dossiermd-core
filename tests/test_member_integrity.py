@@ -25,7 +25,7 @@ from app.services.tree import (
     PARENT_IS_SIBLING,
     SIBLING_IS_ANCESTOR,
     EdgeGuard,
-    importable_edges,
+    edges_that_fit,
 )
 from app.tasks import InlineDispatcher
 from tests.account_acceptance import valid_acceptance
@@ -467,23 +467,26 @@ def test_edge_guard_refuses_blood_siblings_who_are_ancestor_and_descendant():
     assert EdgeGuard([_edge(a, b)]).add(_edge(a, b, sibling, biological=False)) is None
 
 
-def test_importable_edges_keeps_what_fits():
+def test_edges_that_fit_keeps_what_fits():
     a, b, c = (uuid.uuid4() for _ in range(3))
     sibling = _edge(a, b, RelationType.sibling)  # listed first, judged after the parents
     first, second, closing = _edge(a, b), _edge(b, c), _edge(c, a)
-    kept, refused = importable_edges([sibling, first, second, closing, _edge(a, b), _edge(a, a)])
+    kept, refused = edges_that_fit([sibling, first, second, closing, _edge(a, b), _edge(a, a)])
     assert kept == [first, second]
     assert refused == 3  # the loop, the sibling and the self edge; a repeat isn't a problem
 
 
-def test_importable_edges_keeps_the_strongest_repeat():
+def test_edges_that_fit_keeps_the_strongest_repeat():
     a, b = uuid.uuid4(), uuid.uuid4()
     adoptive = _edge(a, b, RelationType.sibling, biological=False)
     half = _edge(b, a, RelationType.sibling)
     half.half = True
     # Whole edges are compared: the two must never merge into full blood siblings.
     for order in ([adoptive, half], [half, adoptive]):
-        assert importable_edges(order) == ([half], 0)
+        assert edges_that_fit(order) == ([half], 0)
+    # The blood version contradicts the parent edge: the adoptive one still fits.
+    parent, blood = _edge(a, b), _edge(b, a, RelationType.sibling)
+    assert edges_that_fit([parent, blood, adoptive]) == ([parent, adoptive], 0)
 
 
 @pytest.mark.asyncio

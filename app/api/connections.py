@@ -32,7 +32,7 @@ from app.models.connection import (
     UnitConnection,
 )
 from app.models.family import Family, FamilyMember
-from app.models.relationship import MemberRelationship, RelationType
+from app.models.relationship import MemberRelationship
 from app.models.schedule import Notification
 from app.realtime import publish_change
 from app.schemas import (
@@ -69,7 +69,7 @@ from app.services.ratelimit import connection_admit
 from app.services.recent_auth import require_sharing_auth
 from app.services.retry_errors import AUTH_RESPONSES
 from app.services.sharing import revoke_outgoing_shares
-from app.services.tree import EdgeGuard, edge_key, edge_strength
+from app.services.tree import EdgeGuard, edge_key, edges_that_fit
 
 router = APIRouter(tags=["connections"])
 
@@ -502,7 +502,7 @@ async def _preserve_other_unit_members(
         ).scalars()
     )
     known = {edge_key(r) for r in mine}
-    new: dict[object, MemberRelationship] = {}
+    offered = []
     for edge in tree.relationships:
         a = logical_to_member.get(edge.from_member_id)
         b = logical_to_member.get(edge.to_member_id)
@@ -516,15 +516,9 @@ async def _preserve_other_unit_members(
             half=edge.half,
             biological=edge.biological,
         )
-        key = edge_key(rel)
-        if key in known:
-            continue
-        if edge_strength(rel) > edge_strength(new.setdefault(key, rel)):
-            new[key] = rel
-    guard = EdgeGuard(mine)
-    for rel in sorted(new.values(), key=lambda r: r.relation_type != RelationType.parent):
-        if guard.add(rel) is None:
-            session.add(rel)
+        if edge_key(rel) not in known:
+            offered.append(rel)
+    session.add_all(edges_that_fit(offered, EdgeGuard(mine))[0])
     return copied
 
 

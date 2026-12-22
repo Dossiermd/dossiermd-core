@@ -322,28 +322,35 @@ def edge_strength(r: Any) -> tuple[bool, bool]:
     return _bio(r), not r.half
 
 
-def importable_edges[E](relationships: Iterable[E]) -> tuple[list[E], int]:
-    """An imported file's edges that make sense together, and how many contradicted the rest.
+def edges_that_fit[E](
+    relationships: Iterable[E], guard: EdgeGuard | None = None
+) -> tuple[list[E], int]:
+    """The edges from elsewhere (an import, another household) that make sense together and
+    with the ``guard``'s family, and how many contradicted the rest.
 
     Parent edges are judged first, so a sibling edge that disagrees with them is the one left
-    out; otherwise file order decides. Repeats of an edge count as one, the strongest, before
-    the ancestry walk, so a file can't buy one walk per repeat."""
-    strongest: dict[tuple[RelationType, Any], E] = {}
-    for r in relationships:
-        seen = strongest.setdefault(edge_key(r), r)
-        if edge_strength(r) > edge_strength(seen):
-            strongest[edge_key(r)] = r
-    guard = EdgeGuard()
-    kept: list[E] = []
-    refused = 0
-    for r in sorted(
-        strongest.values(), key=lambda r: cast(Any, r).relation_type != RelationType.parent
-    ):
+    out; then the strongest, then the given order. Repeats of an edge count as one: the
+    strongest version that fits. An exact repeat is dropped before the ancestry walk, so a
+    file can't buy one walk per repeat."""
+    guard = guard or EdgeGuard()
+    tried: set[Any] = set()
+    kept: dict[Any, E] = {}
+    refused: set[Any] = set()
+
+    def rank(r: Any) -> tuple[bool, bool, bool]:
+        blood, full = edge_strength(r)
+        return r.relation_type != RelationType.parent, not blood, not full
+
+    for r in sorted(relationships, key=rank):
+        key = edge_key(r)
+        if key in kept or (key, rank(r)) in tried:
+            continue
+        tried.add((key, rank(r)))
         if cast(Any, r).from_member_id == cast(Any, r).to_member_id or guard.add(r):
-            refused += 1
+            refused.add(key)
         else:
-            kept.append(r)
-    return kept, refused
+            kept[key] = r
+    return list(kept.values()), len(refused - kept.keys())
 
 
 @dataclass

@@ -30,7 +30,7 @@ from app.security.principal import Principal
 from app.security.tno_metadata import persist_and_mask_member_name
 from app.services.life_dates import drop_impossible_life_dates
 from app.services.quota import PersonActorRequired, admit_person_creation, admit_quota
-from app.services.tree import EdgeGuard, ParentEdge, closure_parent_edges, importable_edges
+from app.services.tree import EdgeGuard, ParentEdge, closure_parent_edges, edges_that_fit
 
 EXPORT_FORMAT = "dossiermd.export.v1"
 
@@ -202,7 +202,7 @@ async def _import_rows(
                 biological=bool(rel.get("biological", True)),
             )
         )
-    imported_rels, rels_skipped = importable_edges(file_rels)
+    imported_rels, rels_skipped = edges_that_fit(file_rels)
     session.add_all(imported_rels)
     rel_count = len(imported_rels)
 

@@ -194,7 +194,7 @@ from app.services.supply import (
     _write_event,
     unit_now,
 )
-from app.services.tree import importable_edges
+from app.services.tree import edges_that_fit
 from app.services.zip_build import AsyncZipWriter, ZipBuildSlot, build_entrance
 
 if TYPE_CHECKING:
@@ -3705,7 +3705,7 @@ async def apply_portable_import(
                     biological=bool(rel.get("biological", True)),
                 )
             )
-        kept_rels, counts["relationships_skipped"] = importable_edges(file_rels)
+        kept_rels, counts["relationships_skipped"] = edges_that_fit(file_rels)
         for kept in kept_rels:
             session.add(kept)
             counts["relationships"] += 1
