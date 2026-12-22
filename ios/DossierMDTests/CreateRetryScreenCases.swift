@@ -601,6 +601,8 @@ import SwiftUI
             group: "exercise_uploads", endpoint: "/meal-photos",
             response: #"{"id":"photo-1","member_id":"m","logged_on":"2026-10-20","meal":"breakfast","content_type":"image/jpeg","size_bytes":4}"#,
             precedingWrites: ["/food-estimate": #"{"items":[],"ai_disclosure":"Fixture disclosure"}"#],
+            // Closing the editor with the photo unsaved discards the uploaded plate.
+            followingDeletes: ["/meal-photos/photo-1"],
             submit: "Estimate", successLabel: "Start over",
             view: { c in AnyView(FoodEstimateRetryHost(context: c, photo: fixtureMealPhoto())) }),
     ] }

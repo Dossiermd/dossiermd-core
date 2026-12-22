@@ -337,15 +337,35 @@ struct LiveSettingsShell: View {
     }
     return walk(root)
 }
-/// The menus the context-menu views on screen are showing, read through their own properties.
+/// The menus the context-menu views on screen are showing: any UIMenu held by such a view, or by
+/// an object one of them holds (its list or presentation), found through their instance variables.
 @MainActor func shownMenus() -> [UIMenu] {
-    var menus: [UIMenu] = []
-    func walk(_ view: UIView) {
-        if NSStringFromClass(type(of: view)).contains("ContextMenu") {
-            for key in ["displayedMenu", "menu"] where view.responds(to: NSSelectorFromString(key)) {
-                if let menu = view.value(forKey: key) as? UIMenu { menus.append(menu) }
+    func objects(_ object: AnyObject) -> [AnyObject] {
+        var found: [AnyObject] = []
+        var cls: AnyClass? = object_getClass(object)
+        while let current = cls, current != NSObject.self, current != UIView.self, current != UIResponder.self {
+            var count: UInt32 = 0
+            if let ivars = class_copyIvarList(current, &count) {
+                defer { free(ivars) }
+                for index in 0..<Int(count) {
+                    guard let encoding = ivar_getTypeEncoding(ivars[index]), encoding.pointee == UInt8(ascii: "@") else { continue }
+                    if let value = object_getIvar(object, ivars[index]) as AnyObject? { found.append(value) }
+                }
             }
+            cls = class_getSuperclass(current)
         }
+        return found
+    }
+    var menus: [UIMenu] = []
+    var seen = Set<ObjectIdentifier>()
+    func visit(_ object: AnyObject, depth: Int) {
+        guard seen.insert(ObjectIdentifier(object)).inserted else { return }
+        if let menu = object as? UIMenu { menus.append(menu); return }
+        guard depth < 2, NSStringFromClass(type(of: object)).contains("ContextMenu") else { return }
+        objects(object).forEach { visit($0, depth: depth + 1) }
+    }
+    func walk(_ view: UIView) {
+        visit(view, depth: 0)
         view.subviews.forEach(walk)
     }
     for scene in UIApplication.shared.connectedScenes {

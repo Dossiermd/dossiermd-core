@@ -120,15 +120,22 @@ import XCTest
         throw NSError(domain: "SupplementCatalogParentRetryTests", code: 1,
             userInfo: [NSLocalizedDescriptionKey: "Timed out waiting for the real dialog"])
     }
-    /// The enabled ELEMENT so named: a toolbar button's host view shares its label but does not
-    /// activate.
+    /// A toolbar button's text label and the button share the name; only the button activates, so
+    /// buttons go first, then the nearest UIControl takes the tap (as CreateFormWriteRetryTests does).
     private func activate(_ label: String) async throws {
         func controls() -> [NSObject] {
             accessible(window).filter { $0.accessibilityLabel == label && $0.isAccessibilityElement && !$0.accessibilityTraits.contains(.notEnabled) }
         }
         try await waitFor { !controls().isEmpty }
-        let control = try XCTUnwrap(controls().first)
-        XCTAssertTrue(control.accessibilityActivate(), label)
+        let matches = controls()
+        let ordered = matches.filter { $0.accessibilityTraits.contains(.button) } + matches.filter { !$0.accessibilityTraits.contains(.button) }
+        var activated = ordered.contains { $0.accessibilityActivate() }
+        if !activated, let view = ordered.compactMap({ $0 as? UIView }).first {
+            var ancestor: UIView? = view
+            while let current = ancestor, !(current is UIControl) { ancestor = current.superview }
+            if let control = ancestor as? UIControl { control.sendActions(for: .touchUpInside); activated = true }
+        }
+        XCTAssertTrue(activated, label)
     }
     private func accessible(_ root: NSObject) -> [NSObject] {
         var seen = Set<ObjectIdentifier>(), result: [NSObject] = []

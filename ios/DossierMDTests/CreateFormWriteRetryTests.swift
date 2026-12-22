@@ -973,14 +973,14 @@ final class CreateFormWriteRetryTests: XCTestCase {
 
     @MainActor private func run(_ group: String) async throws {
         executionTimeAllowance = Self.groupAllowance
-        let factories: [(String, (UIWindow, DossierMDRepository) -> CreateRetryCase)] =
+        let factories: [(String, [String], (UIWindow, DossierMDRepository) -> CreateRetryCase)] =
             CreateRetryFixtures.specs.filter { $0.group == group }.flatMap { spec in
-                spec.ids.map { id in (id, { window, repo in CreateRetryFixtures.make(spec, id: id, window: window, repo: repo) }) }
+                spec.ids.map { id in (id, spec.followingDeletes, { window, repo in CreateRetryFixtures.make(spec, id: id, window: window, repo: repo) }) }
             } + (group == "tracking" ? Self.measurementIds.map { id in
-                (id, { window, repo in self.measurementCase(id: id, window: window, repo: repo) })
+                (id, [], { window, repo in self.measurementCase(id: id, window: window, repo: repo) })
             } : [])
-        for (id, factory) in factories {
-            do { try await runCase(factory) }
+        for (id, deletes, factory) in factories {
+            do { try await runCase(closingDeletes: deletes, factory) }
             catch { XCTFail("\(id): \(error)") }
         }
     }
@@ -994,6 +994,7 @@ final class CreateFormWriteRetryTests: XCTestCase {
     }
 
     @MainActor private func runCase(reopen: String? = nil, close: String = "Cancel", beforeReopen: String? = nil,
+        closingDeletes: [String] = [],
         journey: ((UIWindow, DossierMDRepository, CreateRetryCase) async throws -> Void)? = nil,
         _ factory: (UIWindow, DossierMDRepository) -> CreateRetryCase) async throws {
         let tokens = TokenStore()
@@ -1045,6 +1046,13 @@ final class CreateFormWriteRetryTests: XCTestCase {
         XCTAssertEqual(sent.count, 2, site.id)
         XCTAssertFalse(try XCTUnwrap(sent.first).key.isEmpty, site.id)
         XCTAssertEqual(sent.first, sent.last, site.id); XCTAssertEqual(site.savedCount(), 1, site.id)
+        guard !closingDeletes.isEmpty else { return }
+        // A clean-up the closed editor sends (a discarded upload) is answered by this case's
+        // fixture, before the stub is reset, rather than reaching the next case unanswered.
+        window.rootViewController = nil
+        for path in closingDeletes {
+            try await stage("clean-up \(path)") { try await waitFor { !RepoStubURLProtocol.requests(pathSuffix: path, method: "DELETE").isEmpty } }
+        }
     }
     @MainActor func testRegistryCoversEveryAdoptedSourceSite() throws {
         let source = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
@@ -1072,12 +1080,15 @@ final class CreateFormWriteRetryTests: XCTestCase {
         func enabled() -> [NSObject] {
             accessible(root).filter { named($0) && !$0.accessibilityTraits.contains(.notEnabled) }
         }
-        func usable() -> Bool { enabled().contains { $0.isAccessibilityElement } || AlertActions.presentedAlert()?.actions.contains { $0.title == label && $0.isEnabled } == true }
+        // A row of a menu on screen runs from the menu itself: activated in place it does nothing.
+        func menuRow() -> UIAction? { shownMenus().isEmpty ? nil : buttonMenuAction(label, in: root) }
+        func usable() -> Bool { menuRow() != nil || enabled().contains { $0.isAccessibilityElement } || AlertActions.presentedAlert()?.actions.contains { $0.title == label && $0.isEnabled } == true }
         do { try await waitFor { usable() } } catch {
             let all = accessible(root).filter(named)
             XCTFail("\(label) never became an enabled control: \(all.map { "\(type(of: $0)) element \($0.isAccessibilityElement) traits \($0.accessibilityTraits.rawValue)" })")
             throw error
         }
+        if let action = menuRow() { await performMenuAction(action); return }
         // An alert or confirmation dialog's action is chosen as UIKit chooses it.
         if AlertActions.choose(label) { await Task.yield(); return }
         // A toolbar button's text label and the button itself share the name; only the button
