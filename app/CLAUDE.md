@@ -2298,7 +2298,8 @@ lines up) plus `source`/`source_app`; everything else — `sleep_start`, `sleep_
 portable archive silently drops it**; the mapper-walk drift tests in
 `tests/test_scaling_backup.py` + `tests/test_viewer_emit.py` enforce it). Sensor-derived
 sleep (a Health Connect / HealthKit `SleepSession`, stages included) and a self-reported
-morning check-in share the row.
+morning check-in share the row. The phones send a night ONLY here, never also as a custom
+`sleep` reading.
 
 **Cloud connector seam:** `app/services/connector_activity.py` writes through the canonical
 sleep services. Night ownership requires `source=device` and `source_app` equal to the

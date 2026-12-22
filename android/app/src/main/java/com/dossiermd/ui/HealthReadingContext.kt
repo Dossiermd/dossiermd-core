@@ -2,6 +2,7 @@ package com.dossiermd.ui
 
 import com.dossiermd.data.ApiService
 import com.dossiermd.data.MeasurementOut
+import com.dossiermd.data.SleepEntryOut
 import java.time.Instant
 import kotlinx.coroutines.withTimeout
 
@@ -23,13 +24,29 @@ internal suspend fun readHealthContext(api: ApiService, family: String, member: 
     result
 }
 
+/** The person's newest night from a phone's health store that ended in the same seven days, or null.
+ *  A night is a sleep entry, never a measurement. */
+internal suspend fun readLatestHealthNight(api: ApiService, family: String, member: String, now: Instant): SleepEntryOut? = withTimeout(20_000) {
+    val startAt = now.minusSeconds(7 * 24 * 60 * 60)
+    // `night_of` is a civil date in the sleeper's zone: ask a day wider, then keep by the wake time.
+    val day = now.atZone(java.time.ZoneOffset.UTC).toLocalDate()
+    api.sleepEntries(family, member, start = day.minusDays(8).toString(), end = day.plusDays(1).toString())
+        .filter { it.member_id == member && it.source == "health_app" }
+        .mapNotNull { night -> nightEnd(night)?.let { night to it } }
+        .filter { (_, end) -> !end.isBefore(startAt) && end.isBefore(now) }
+        .maxByOrNull { it.second }?.first
+}
+
+internal fun nightEnd(night: SleepEntryOut): Instant? = runCatching { Instant.parse(night.sleep_end) }.getOrNull()
+
+internal fun isSleepLabel(label: String): Boolean = label.lowercase(java.util.Locale.ROOT) in setOf("sleep", "sleep session")
+
 internal fun healthContextMetric(label: String): String? = when (label.lowercase(java.util.Locale.ROOT)) {
         "blood pressure" -> "blood_pressure"
         "heart rate" -> "heart_rate"
         "weight" -> "weight"
         "steps" -> "steps"
         "resting heart rate" -> "other:resting_heart_rate"
-        "sleep", "sleep session" -> "other:sleep"
         "blood glucose" -> "blood_glucose"
         "oxygen saturation" -> "oxygen_saturation"
         "body temperature" -> "temperature"

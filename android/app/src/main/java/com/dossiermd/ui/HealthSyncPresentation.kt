@@ -59,7 +59,9 @@ internal fun HealthSyncHero(
  *
  * Sleep sessions and workouts upload one at a time and can fail on their own, so the figure also
  * names any that did not upload — "Synced 42 readings" over an import that lost a month of nights
- * is the same lie. A parenthesis, so it reads inside every sentence the figure is placed in.
+ * is the same lie. A parenthesis, so it reads inside every sentence the figure is placed in. New
+ * nights are named beside the readings, or alone when a sync brought no reading: a night is stored
+ * only as a sleep entry, never as a reading.
  * Rows a connected cloud account supplies are excluded from [submitted] by the sync and named
  * in their own clause, so a skip never reads as a partial import.
  */
@@ -70,6 +72,13 @@ internal fun healthSyncFigure(result: com.dossiermd.data.HealthSyncResult): Stri
     } else {
         "${result.count} ${if (result.count == 1) "reading" else "readings"}"
     }
+    val nights = result.sleepImported.takeIf { it > 0 }
+        ?.let { "$it ${if (it == 1) "sleep session" else "sleep sessions"}" }
+    val synced = when {
+        nights == null -> readings
+        result.count == 0 && result.submitted <= 0 -> nights
+        else -> "$readings and $nights"
+    }
     val missing = listOfNotNull(
         result.sleepFailed.takeIf { it > 0 }?.let { "$it ${if (it == 1) "sleep session" else "sleep sessions"}" },
         result.workoutsFailed.takeIf { it > 0 }?.let { "$it ${if (it == 1) "workout" else "workouts"}" },
@@ -79,16 +88,17 @@ internal fun healthSyncFigure(result: com.dossiermd.data.HealthSyncResult): Stri
         missing.takeIf { it.isNotEmpty() }?.let { "${it.joinToString(" and ")} did not upload" },
         result.skippedCloud.takeIf { it > 0 }?.let { "$it skipped — a cloud connection supplies them" },
     )
-    return if (clauses.isEmpty()) readings else "$readings (${clauses.joinToString("; ")})"
+    return if (clauses.isEmpty()) synced else "$synced (${clauses.joinToString("; ")})"
 }
 
 /**
  * True when a sync has something for [healthSyncFigure] to report: readings the server took, readings
- * it skipped, or a sleep session or workout that did not upload. The receipts used to key on
+ * it skipped, a new sleep session, or a sleep session or workout that did not upload. The receipts
+ * used to key on
  * [com.dossiermd.data.HealthSyncResult.count] alone, so a sync that stored nothing but lost a night
  * said "Up to date", or on a first sync that no app had written to Health Connect, and the automatic
  * sync said nothing at all.
  */
 internal fun healthSyncHasFigure(result: com.dossiermd.data.HealthSyncResult): Boolean =
     result.count > 0 || result.submitted > result.count ||
-        result.sleepFailed + result.workoutsFailed + result.skippedCloud > 0
+        result.sleepImported + result.sleepFailed + result.workoutsFailed + result.skippedCloud > 0

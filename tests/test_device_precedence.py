@@ -1884,6 +1884,24 @@ def test_client_precedence_copy_matches_the_registry(platform):
     assert "Readings skipped meanwhile can be restored with Re-import." in text
 
 
+@pytest.mark.parametrize(
+    "path",
+    [
+        "android/app/src/main/java/com/dossiermd/health/HealthConnectManager.kt",
+        "ios/DossierMD/Health/HealthKitManager.swift",
+    ],
+)
+def test_phones_never_send_a_night_as_a_reading(path):
+    """A night goes up once, as a sleep entry. The iOS HealthKit reads have no test seam, so the
+    source is the pin: no custom "sleep" reading beside the entry."""
+    text = (ROOT / path).read_text()
+    assert "readSleepSessions" in text
+    assert re.search(
+        r'(?:custom\(\s*|customMetric\s*[:=]\s*)"exercise"', text
+    )  # the shape is right
+    assert not re.search(r'(?:custom\(\s*|customMetric\s*[:=]\s*)"sleep"', text)
+
+
 def test_phone_cloud_origin_label_sets_match_the_registry():
     expected = set(REGISTRY_LABELS.values())
     kotlin = (

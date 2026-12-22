@@ -150,7 +150,20 @@ final class HealthSyncCursorTests: XCTestCase {
         XCTAssertNotNil(tokens.lastSync())
     }
 
-    /// A night already on the record (the server's 409) is imported, not failed.
+    /// A phone that shares only sleep has no readings; its nights alone settle the window.
+    func testAPhoneThatSharesOnlySleepStillSettlesTheCursor() async throws {
+        health.samples = []
+        health.sleep = [Self.night]
+        RepoStubURLProtocol.respond(Self.server())
+
+        let result = try await repo.syncHealth(session())
+
+        XCTAssertEqual(result.count, 0)
+        XCTAssertEqual(result.sleepImported, 1)
+        XCTAssertNotNil(tokens.lastSync())
+    }
+
+    /// A night already on the record (the server's 409) is neither new nor failed.
     func testANightAlreadyOnTheRecordStillAdvancesTheCursor() async throws {
         health.samples = [Self.reading]
         health.sleep = [Self.night]
@@ -158,7 +171,7 @@ final class HealthSyncCursorTests: XCTestCase {
 
         let result = try await repo.syncHealth(session())
 
-        XCTAssertEqual(result.sleepImported, 1)
+        XCTAssertEqual(result.sleepImported, 0)
         XCTAssertEqual(result.sleepFailed, 0)
         XCTAssertNotNil(tokens.lastSync())
     }

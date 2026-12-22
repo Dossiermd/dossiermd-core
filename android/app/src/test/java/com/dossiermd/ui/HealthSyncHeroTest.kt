@@ -92,4 +92,15 @@ class HealthSyncHeroTest {
         assertTrue(healthSyncHasFigure(result(0, 0, 5)))
         assertFalse(healthSyncHasFigure(result(0, 0, 0)))
     }
+
+    // A night is stored only as a sleep entry, so the receipt names it. Twin vectors:
+    // HealthSyncFigureTests.swift testTheFigureNamesNewNights.
+    @Test fun newNightsAreNamedBesideTheReadingsOrAlone() {
+        fun result(count: Int, nights: Int, failed: Int = 0) =
+            com.dossiermd.data.HealthSyncResult(count, true, sleepImported = nights, sleepFailed = failed)
+        assertEquals("42 readings and 3 sleep sessions", healthSyncFigure(result(42, 3)))
+        assertEquals("1 sleep session", healthSyncFigure(result(0, 1)))
+        assertEquals("42 readings and 3 sleep sessions (1 sleep session did not upload)", healthSyncFigure(result(42, 3, failed = 1)))
+        assertTrue(healthSyncHasFigure(result(0, 1)))
+    }
 }

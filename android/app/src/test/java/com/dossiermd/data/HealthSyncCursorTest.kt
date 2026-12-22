@@ -219,7 +219,7 @@ class HealthSyncCursorTest {
         // Skipped readings are not "offered but lost" — no "0 of N readings".
         assertEquals(0, result.submitted)
         assertTrue(result.skippedCloud > 0)
-        assertEquals(5, result.skippedCloud)
+        assertEquals(4, result.skippedCloud)
         assertEquals(batches.sumOf { it.measurements.size } + 2, result.skippedCloud)
         assertEquals(0, result.sleepFailed)
         assertEquals(0, result.workoutsFailed)
@@ -388,8 +388,8 @@ class HealthSyncCursorTest {
             writerHeartRate("com.sec.android.app.shealth", 5),
         ))
         val result = repo.syncHealth(session)
-        assertEquals(4, result.count) // one valid HR + weight + sleep hours + exercise minutes
-        assertEquals(5, result.submitted) // the unreadable HR stays offered; Oura is cloud-skipped
+        assertEquals(3, result.count) // one valid HR + weight + exercise minutes
+        assertEquals(4, result.submitted) // the unreadable HR stays offered; Oura is cloud-skipped
         assertEquals(1, result.skippedCloud)
         assertEquals(listOf("Samsung Health"), filedMeasurements.filter { it.metric_type == "heart_rate" }.map { it.source_app })
         assertNotNull(repo.tokens.lastSync())
@@ -413,11 +413,11 @@ class HealthSyncCursorTest {
         })
         assertTrue("a keyless batch carried a custom-series replacement: $keyless", keyless.none(::replacesACustomSeries))
         assertEquals(listOf("weight"), keyless.map { it.metric_type })
-        assertEquals(setOf("sleep", "exercise"), keyed.map { it.custom_metric }.toSet())
+        assertEquals(setOf("exercise"), keyed.map { it.custom_metric }.toSet())
         assertTrue(keyed.all(::replacesACustomSeries))
         assertEquals(0, result.heldForKeys)
-        assertEquals(3, result.count)
-        assertEquals(3, result.submitted)
+        assertEquals(2, result.count)
+        assertEquals(2, result.submitted)
     }
 
     /** With no keys on the device (an app-locked phone's worker) the keyed write is refused 428.
@@ -428,7 +428,7 @@ class HealthSyncCursorTest {
         repo.tokens.setLastSync(cursor)
         keyedBatchFailure = httpError(428)
         val held = repo.syncHealth(session)
-        assertEquals(2, held.heldForKeys)
+        assertEquals(1, held.heldForKeys)
         assertEquals(1, held.count)
         assertEquals(1, held.submitted)
         assertEquals(listOf("weight"), filedMeasurements.map { it.metric_type })
@@ -437,7 +437,7 @@ class HealthSyncCursorTest {
         keyedBatchFailure = null
         val sent = repo.syncHealth(session)
         assertEquals(0, sent.heldForKeys)
-        assertEquals(setOf("sleep", "exercise"), filedMeasurements.mapNotNull { it.custom_metric }.toSet())
+        assertEquals(setOf("exercise"), filedMeasurements.mapNotNull { it.custom_metric }.toSet())
         assertTrue("the cursor moves once nothing is held", repo.tokens.lastSync() != cursor)
     }
 
@@ -464,10 +464,10 @@ class HealthSyncCursorTest {
         // More than 2,000 measurements: the last chunk cannot replace the earlier receipt.
         heartRatePages = (0 until 2001).map { heartRate(weighedAt.plusSeconds(it.toLong())) }.chunked(1000)
         val result = repo.syncHealth(session)
-        assertEquals(listOf(2000, 4), batches.map { it.measurements.size })
+        assertEquals(listOf(2000, 3), batches.map { it.measurements.size })
         assertEquals(0, result.count)
         assertEquals(0, result.submitted)
-        assertEquals(2004, result.skippedCloud)
+        assertEquals(2003, result.skippedCloud)
         assertEquals(0, result.sleepFailed)
         assertEquals(0, result.workoutsFailed)
         assertNotNull(repo.tokens.lastSync())
@@ -697,7 +697,7 @@ class HealthSyncCursorTest {
     @Test fun invalidDuplicateNeverDiscardsAValidHeartRateReading() = runBlocking {
         heartRatePages = listOf(listOf(heartRate(weighedAt, 75), heartRate(weighedAt, 5)))
         val result = repo.syncHealth(session)
-        assertEquals("valid HR, weight, sleep and exercise readings must all be stored", 4, result.count)
+        assertEquals("valid HR, weight and exercise readings must all be stored", 3, result.count)
         assertTrue(batches.flatMap { it.measurements }.filter { it.metric_type == "heart_rate" }.all { it.overwrite })
         assertNotNull(repo.tokens.lastSync())
     }
@@ -962,6 +962,24 @@ class HealthSyncCursorTest {
         val result = repo.syncHealth(session)
         assertNotNull(repo.tokens.lastSync())
         assertEquals(0, result.sleepFailed)
+        assertEquals("nothing new was stored", 0, result.sleepImported)
+    }
+
+    @Test fun aSyncedNightIsOneSleepEntryAndNeverAReading() = runBlocking {
+        val result = repo.syncHealth(session)
+        assertEquals(1, sleepBodies.size)
+        assertEquals(1, result.sleepImported)
+        assertTrue("the night was stored a second time, as a reading",
+            batches.flatMap { it.measurements }.none { it.custom_metric == "sleep" })
+        assertTrue("the sleep writer still counts as a source", "fi.polar.polarflow" in repo.health.lastSources)
+    }
+
+    @Test fun aPhoneThatSharesOnlySleepStillSettlesTheCursor() = runBlocking {
+        grantedPermissions = setOf(HealthPermission.getReadPermission(SleepSessionRecord::class))
+        val result = repo.syncHealth(session)
+        assertEquals(0, result.count)
+        assertEquals(1, result.sleepImported)
+        assertNotNull(repo.tokens.lastSync())
     }
 
     @Test fun anItemDossierMDRefusesIsReportedButDoesNotHoldTheWindowOpen() = runBlocking {

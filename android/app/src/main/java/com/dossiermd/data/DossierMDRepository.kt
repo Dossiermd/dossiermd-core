@@ -118,14 +118,15 @@ private fun legacyOfflineFeatureFlags(flags: Map<String, Boolean>): Map<String, 
  * device-side figure, so a partial import read as a complete one and the user had no reason to
  * re-run it.
  *
- * [sleepFailed] / [workoutsFailed] count the sleep sessions and workouts that did not upload — sent
- * one item at a time, so each fails on its own. A night already on the record (the server's 409)
- * is not a failure.
+ * [sleepImported] counts the nights this sync added. [sleepFailed] / [workoutsFailed] count the
+ * sleep sessions and workouts that did not upload — sent one item at a time, so each fails on its
+ * own. A night already on the record (the server's 409) is neither new nor a failure.
  */
 data class HealthSyncResult(
     val count: Int,
     val incremental: Boolean,
     val submitted: Int = count,
+    val sleepImported: Int = 0,
     val sleepFailed: Int = 0,
     val workoutsFailed: Int = 0,
     val skippedCloud: Int = 0,
@@ -2564,6 +2565,7 @@ class DossierMDRepository(
         // alone — BACKFILL_LOOKBACK_DAYS behind it, a night that failed a week ago was never re-read.
         // So both loops count what did not upload, and any item a later sync could still send holds
         // the cursor (UNSENT, below).
+        var sleepImported = 0
         var sleepFailed = 0
         var workoutsFailed = 0
         var unsent = 0
@@ -2622,7 +2624,8 @@ class DossierMDRepository(
                     )
                 }
                 when (upload) {
-                    HealthItemUpload.STORED -> existingNights += night
+                    HealthItemUpload.STORED -> { existingNights += night; sleepImported++ }
+                    HealthItemUpload.ALREADY_STORED -> existingNights += night
                     HealthItemUpload.SKIPPED_CLOUD -> skippedCloud++
                     HealthItemUpload.REFUSED -> sleepFailed++
                     HealthItemUpload.UNSENT -> { sleepFailed++; unsent++ }
@@ -2695,7 +2698,7 @@ class DossierMDRepository(
                     )
                 }
                 when (upload) {
-                    HealthItemUpload.STORED -> existing += k
+                    HealthItemUpload.STORED, HealthItemUpload.ALREADY_STORED -> existing += k
                     HealthItemUpload.SKIPPED_CLOUD -> skippedCloud++
                     HealthItemUpload.REFUSED -> workoutsFailed++
                     HealthItemUpload.UNSENT -> { workoutsFailed++; unsent++ }
@@ -2704,13 +2707,13 @@ class DossierMDRepository(
         }
         // Only advance the cursor once we've actually imported something. An empty sync
         // must NOT pin the window to "now", or backfilled history (older timestamps) is
-        // never seen on later syncs.
+        // never seen on later syncs. Nights count: a phone that shares only sleep has no readings.
         // A successful batch commits every valid row; omitted rows are permanent validation
         // skips or validated duplicate merges (app/api/measurement.py), not transient failures.
         // Failed uploads throw; incomplete Health Connect reads, unsent sleep/workouts and
         // readings held for the family's keys keep the window open, so the cursor never moves
         // past data still eligible for retry.
-        if (measurements.isNotEmpty() && read.complete && unsent == 0 && heldForKeys == 0) {
+        if ((measurements.isNotEmpty() || sessions.isNotEmpty()) && read.complete && unsent == 0 && heldForKeys == 0) {
             tokens.setLastSync(DateTimeFormatter.ISO_INSTANT.format(until))
             // The cursor now covers this window, so a later run is incremental by definition and
             // the resume flag has done its job.
@@ -2720,6 +2723,7 @@ class DossierMDRepository(
             count = accepted,
             incremental = incremental,
             submitted = measurements.size - readingsSkippedCloud - heldForKeys,
+            sleepImported = sleepImported,
             sleepFailed = sleepFailed,
             workoutsFailed = workoutsFailed,
             skippedCloud = skippedCloud + readingsSkippedCloud,
@@ -2729,10 +2733,13 @@ class DossierMDRepository(
 
     /** How one Health Connect sleep session's or workout's POST ended. */
     private enum class HealthItemUpload {
-        /** On the server: created, or a 409 — the night was already on the record (the documented
-         *  case is a connector re-syncing a night the user typed in, app/api/sleep.py). A
-         *  cloud-precedence 409 is SKIPPED_CLOUD instead. */
+        /** Created on the server by this request. */
         STORED,
+
+        /** A 409: the night was already on the record (the documented case is a connector
+         *  re-syncing a night the user typed in, app/api/sleep.py), so nothing new was stored. A
+         *  cloud-precedence 409 is SKIPPED_CLOUD instead. */
+        ALREADY_STORED,
 
         /** A connected cloud account supplies this item for this period (409 cloud_precedence).
          *  Terminal for this attempt: neither failed nor unsent. */
@@ -2761,7 +2768,7 @@ class DossierMDRepository(
                     com.google.gson.JsonParser.parseString(e.response()?.errorBody()?.string())
                         .asJsonObject.getAsJsonObject("detail")?.get("code")?.asString == "cloud_precedence"
                 }.getOrDefault(false)
-                if (cloud) HealthItemUpload.SKIPPED_CLOUD else HealthItemUpload.STORED
+                if (cloud) HealthItemUpload.SKIPPED_CLOUD else HealthItemUpload.ALREADY_STORED
             }
             401, 403, 408, 429 -> HealthItemUpload.UNSENT
             in 400..499 -> HealthItemUpload.REFUSED
