@@ -1,0 +1,211 @@
+import SwiftUI
+import XCTest
+@testable import DossierMD
+
+/// A read that failed is never shown as "none", as a start form or as a prediction, on any screen
+/// that states a fact about a person. TWIN: Android FailedReadEmptyStateTest.kt.
+@MainActor final class FailedReadEmptyStateTests: XCTestCase {
+    private var fixture: VMFixture!
+
+    // A refusal, not a 5xx: an unreachable server would mark the whole app offline.
+    private let refused = RecoveryURLProtocol.Reply(status: 400, body: #"{"detail":"Not now"}"#)
+    private let empty = RecoveryURLProtocol.Reply(body: "[]")
+
+    override func setUp() async throws {
+        RecoveryURLProtocol.reset()
+        OfflineState.shared.markOnline()
+        fixture = VMFixture.make()
+        try fixture.tokens.save(TokenPair(access_token: "access", refresh_token: "refresh"))
+        RecoveryURLProtocol.route("/members", .init(body: #"""
+        [{"id":"member-1","display_name":"Robert Ellison","is_self":true,"user_id":"user-1","sex":"male","birth_date":"2024-03-01","journal_visibility":"private"}]
+        """#))
+        for path in ["/supplements", "/supplement-intakes", "/records", "/events", "/measurements", "/sleep", "/assessments",
+                     "/metric-ranges", "/cycle-logs", "/pregnancies", "/pregnancy-logs", "/candidate-members", "/links"] {
+            RecoveryURLProtocol.route(path, empty)
+        }
+        RecoveryURLProtocol.route("/cycle-preference", .init(body: #"{"member_id":"member-1"}"#))
+    }
+
+    override func tearDown() async throws {
+        fixture?.tearDown()
+        RecoveryURLProtocol.reset()
+        OfflineState.shared.markOnline()
+    }
+
+    private func session() throws -> Session {
+        let me = try JSONDecoder().decode(Me.self, from: Data(RecoveryURLProtocol.me("Robert Ellison").utf8))
+        return Session(me: me, activeFamilyId: "family-1", selfMemberId: "member-1",
+                       featureFlags: ["pregnancy": true], role: "owner", flagResolution: .resolved)
+    }
+
+    private func has(_ host: DecimalFormHost<AnyView>, _ text: String) -> Bool {
+        host.accessibleObjects.contains { ($0.accessibilityLabel ?? "").contains(text) }
+    }
+
+    private func unread(_ subject: String) -> String { "We can't tell you about \(subject) yet" }
+
+    // MARK: Me
+
+    private func me() throws -> DecimalFormHost<AnyView> {
+        let vm = MainViewModel(repo: fixture.repository, startBackgroundWork: false)
+        let session = try session()
+        return DecimalFormHost(AnyView(MeScreen(vm: vm, session: session, onOpenPerson: { _ in },
+            onOpenMedications: { _ in }, onOpenSupplements: { _ in }, onOpenAllergies: { _ in },
+            onOpenCalendar: { _ in }, onOpenMeasurements: { _ in }, onOpenHistory: { _ in },
+            onOpenDocuments: { _ in }, onOpenImmunizations: { _ in }, onOpenDashboard: {})
+            .environment(\.currentFeatureSession, { session })))
+    }
+
+    func testMeNeverReportsAFailedReadAsNothingRecorded() async throws {
+        for path in ["/supplements", "/records", "/events", "/measurements"] { RecoveryURLProtocol.route(path, refused) }
+        let host = try me()
+        defer { host.close() }
+        try await host.waitFor {
+            ["your medications", "your supplements", "your calendar", "your allergies"].allSatisfy { self.has(host, self.unread($0)) }
+                && self.has(host, LIST_READ_ERROR)
+        }
+        for claim in ["No active medications.", "No active supplements.", "Nothing scheduled.", "None recorded.", "No readings yet."] {
+            XCTAssertFalse(has(host, claim), claim)
+        }
+    }
+
+    func testMeRetryReadsAgainAndAnEmptyAnswerKeepsItsCopy() async throws {
+        RecoveryURLProtocol.route("/records", refused)
+        let host = try me()
+        defer { host.close() }
+        try await host.waitFor { self.has(host, self.unread("your allergies")) && self.has(host, "No active medications.") }
+        RecoveryURLProtocol.route("/records", empty)
+        try await host.activate("Try again")
+        try await host.waitFor { self.has(host, "None recorded.") }
+        XCTAssertTrue(has(host, "No active supplements."))
+        XCTAssertTrue(has(host, "Nothing scheduled."))
+        XCTAssertFalse(has(host, unread("your allergies")))
+    }
+
+    func testMeFailedRosterDoesNotInviteAFirstPerson() async throws {
+        RecoveryURLProtocol.route("/members", refused)
+        let host = try me()
+        defer { host.close() }
+        try await host.waitFor { self.has(host, LIST_READ_ERROR) }
+        XCTAssertFalse(has(host, "Add a person to get started."))
+    }
+
+    // MARK: Cycle
+
+    private let period = RecoveryURLProtocol.Reply(body: #"[{"id":"c1","member_id":"member-1","logged_on":"\#(dayFromNow(-5))","flow":"medium"}]"#)
+
+    private func cycle() throws -> DecimalFormHost<AnyView> {
+        let vm = MainViewModel(repo: fixture.repository, startBackgroundWork: false)
+        return DecimalFormHost(AnyView(CycleScreen(vm: vm, session: try session(), preselectMemberId: "member-1")))
+    }
+
+    func testCycleFailedHistoryWithholdsTheStatusAndItsRetryReads() async throws {
+        RecoveryURLProtocol.route("/cycle-logs", refused, empty)
+        let host = try cycle()
+        defer { host.close() }
+        try await host.waitFor { self.has(host, "Your cycle history could not be loaded") }
+        for claim in ["Log your most recent period", "Log a few periods", "No entries yet"] { XCTAssertFalse(has(host, claim), claim) }
+        try await host.activate("Try again")
+        try await host.waitFor { self.has(host, "Log your most recent period") && self.has(host, "No entries yet") }
+    }
+
+    func testCycleFailedSettingsWithholdsThePredictionAndTheForm() async throws {
+        RecoveryURLProtocol.route("/cycle-logs", period)
+        RecoveryURLProtocol.route("/cycle-preference", refused)
+        let host = try cycle()
+        defer { host.close() }
+        try await host.waitFor { self.has(host, "Your pregnancies or cycle settings could not be loaded") }
+        try await host.waitFor { self.has(host, "Your last logged period started") }
+        try await host.waitFor { self.has(host, self.unread("your cycle settings")) }
+        XCTAssertFalse(has(host, "Cycle insights"))
+    }
+
+    func testCycleFailedPregnanciesGivesNoCycleDay() async throws {
+        RecoveryURLProtocol.route("/cycle-logs", period)
+        RecoveryURLProtocol.route("/pregnancies", refused)
+        let host = try cycle()
+        defer { host.close() }
+        try await host.waitFor { self.has(host, "Your pregnancies or cycle settings could not be loaded") }
+        XCTAssertFalse(has(host, "Your last logged period started"))
+    }
+
+    func testCycleFailedRemindersDoNotOfferANewOne() async throws {
+        RecoveryURLProtocol.route("/events", refused)
+        let host = try cycle()
+        defer { host.close() }
+        try await host.waitFor { self.has(host, self.unread("your cycle reminders")) }
+        XCTAssertFalse(has(host, "Remind me daily"))
+    }
+
+    // MARK: Growth, Pregnancy
+
+    func testGrowthFailedReadingsDoNotClaimNoneInRange() async throws {
+        RecoveryURLProtocol.route("/measurements", refused, empty)
+        let host = DecimalFormHost(AnyView(GrowthScreen(repo: fixture.repository, session: try session(), preselectMemberId: "member-1")))
+        defer { host.close() }
+        try await host.waitFor { self.has(host, "This person's growth readings could not be loaded") }
+        XCTAssertFalse(has(host, "readings in range yet"))
+        try await host.activate("Try again")
+        try await host.waitFor { self.has(host, "readings in range yet") }
+    }
+
+    func testGrowthFailedRosterDoesNotAskForABirthDate() async throws {
+        RecoveryURLProtocol.route("/members", refused)
+        let host = DecimalFormHost(AnyView(GrowthScreen(repo: fixture.repository, session: try session(), preselectMemberId: "member-1")))
+        defer { host.close() }
+        try await host.waitFor { self.has(host, LIST_READ_ERROR) }
+        XCTAssertFalse(has(host, "Add this person's date of birth"))
+    }
+
+    func testPregnancyFailedReadDoesNotOfferTheStartForm() async throws {
+        RecoveryURLProtocol.route("/pregnancies", refused, empty)
+        let host = DecimalFormHost(AnyView(PregnancyScreen(repo: fixture.repository, session: try session(), preselectMemberId: "member-1")))
+        defer { host.close() }
+        try await host.waitFor { self.has(host, "This person's pregnancy record could not be read") }
+        XCTAssertFalse(has(host, "Start tracking"))
+        try await host.activate("Try again")
+        try await host.waitFor { self.has(host, "Start tracking") }
+    }
+
+    func testPregnancyFailedLogsAreNotNoLogsYet() async throws {
+        RecoveryURLProtocol.route("/pregnancies", .init(body: #"[{"id":"p1","member_id":"member-1","due_date":"\#(dayFromNow(100))","started_on":"\#(dayFromNow(-180))","active":true}]"#))
+        RecoveryURLProtocol.route("/pregnancy-logs", refused, empty)
+        let host = DecimalFormHost(AnyView(PregnancyScreen(repo: fixture.repository, session: try session(), preselectMemberId: "member-1")))
+        defer { host.close() }
+        try await host.waitFor { self.has(host, "Recent logs could not be loaded.") }
+        XCTAssertFalse(has(host, "No logs yet."))
+        try await host.activate("Try again")
+        try await host.waitFor { self.has(host, "No logs yet.") }
+    }
+
+    // MARK: Connections
+
+    func testConnectionFailedLinksAreNotNoPeopleLinked() async throws {
+        RecoveryURLProtocol.route("/connection-code", .init(body: #"{"exists":false}"#))
+        RecoveryURLProtocol.route("/connections", .init(body: #"[{"id":"conn-1","status":"accepted","direction":"outgoing","other_family_id":"family-2","other_family_name":"The Lowes"}]"#))
+        RecoveryURLProtocol.route("/links", refused, empty)
+        RecoveryURLProtocol.route("/candidate-members", refused)
+        let host = DecimalFormHost(AnyView(ConnectionsScreen(repo: fixture.repository, session: try session())))
+        defer { host.close() }
+        try await host.waitFor { self.has(host, "The people linked on this connection could not be loaded.") }
+        XCTAssertFalse(has(host, "No people linked yet."))
+        try await host.activate("Try again")
+        try await host.waitFor { self.has(host, "No people linked yet.") }
+        try await host.activate("Manage links")
+        try await host.waitFor { self.has(host, self.unread("who can be linked")) }
+    }
+
+    // MARK: the read helpers
+
+    func testAPairIsKnownOnlyWhenBothReadsLandedAndAFailureOutranksAPendingRead() {
+        let known = LoadState<Int>.loaded(1), pending = LoadState<Int>.loading, failed = LoadState<Int>.failed("no")
+        XCTAssertEqual(zipKnown(known, known).value.map { $0.0 + $0.1 }, 2)
+        XCTAssertTrue(zipKnown(known, pending).isLoading)
+        XCTAssertEqual(zipKnown(pending, failed).error, "no")
+        XCTAssertEqual(zipKnown(failed, pending).error, "no")
+        XCTAssertEqual(known.map { "\($0)" }.value, "1")
+        XCTAssertEqual(failed.map { "\($0)" }.error, "no")
+    }
+}
+
+private func dayFromNow(_ offset: Int64) -> String { addDays(today(), offset) }

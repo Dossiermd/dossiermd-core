@@ -10,6 +10,7 @@ import {
   relationshipChoiceReady,
   relationshipPreview,
   sharedParentLinks,
+  siblingIdsOf,
   UNSELECTED_RELATIONSHIP,
   type RelationOption,
 } from "@/lib/relationships";
@@ -36,6 +37,44 @@ const edge = (
 });
 
 const ids = (rels: Relationship[]) => rels.map((r) => r.id);
+
+// The "Also a parent of …" preview must name exactly who the server will touch
+// (tests/test_tree_service.py pins the same cases on shared_parent_edges).
+describe("siblingIdsOf", () => {
+  const sharedDad = [edge("1", "dad", "kid1", "parent"), edge("2", "dad", "kid2", "parent")];
+
+  it("names a sibling through one shared parent and a recorded full sibling", () => {
+    expect(siblingIdsOf(sharedDad, "kid1")).toEqual(["kid2"]);
+    expect(siblingIdsOf([edge("1", "a", "b", "sibling")], "b")).toEqual(["a"]);
+  });
+
+  it("leaves out a recorded half-sibling, an adoptive one and anyone with two parents", () => {
+    expect(siblingIdsOf([...sharedDad, edge("3", "kid1", "kid2", "sibling", { half: true })], "kid1")).toEqual([]);
+    expect(siblingIdsOf([edge("1", "a", "b", "sibling", { biological: false })], "a")).toEqual([]);
+    expect(siblingIdsOf([...sharedDad, edge("3", "mum1", "kid1", "parent")], "kid2")).toEqual([]);
+  });
+
+  it("leaves out a half-sibling's own full siblings and anyone it would split from a full sibling", () => {
+    const dad = ["kid1", "kid2", "kid3"].map((kid) => edge(`d-${kid}`, "dad", kid, "parent"));
+    const full = edge("full", "kid2", "kid3", "sibling");
+    expect(siblingIdsOf([...dad, full, edge("half", "kid1", "kid2", "sibling", { half: true })], "kid1")).toEqual([]);
+    // kid3 has Mum too, so a new parent of kid1 can't also be kid2's.
+    expect(siblingIdsOf([...dad, full, edge("m", "mum", "kid3", "parent")], "kid1")).toEqual([]);
+    // The half link recorded on kid1's full sibling speaks for kid1.
+    expect(siblingIdsOf([...dad, edge("f", "kid1", "kid2", "sibling"),
+      edge("half", "kid2", "kid3", "sibling", { half: true })], "kid1")).toEqual(["kid2"]);
+    // kid2 and kid3 are each other's half-siblings, so neither can be guessed.
+    expect(siblingIdsOf([...dad, edge("half", "kid2", "kid3", "sibling", { half: true })], "kid1")).toEqual([]);
+    // Also when the half link runs through a guess's full sibling.
+    expect(siblingIdsOf([...dad, edge("d4", "dad", "kid4", "parent"), full,
+      edge("half", "kid3", "kid4", "sibling", { half: true })], "kid1")).toEqual([]);
+    // A third parent for kid1 is kid1's own.
+    expect(siblingIdsOf([...dad, edge("m", "mum", "kid1", "parent")], "kid1")).toEqual([]);
+    // kid3's parents already disagree with kid2's: still no guess.
+    expect(siblingIdsOf([...dad.slice(0, 2), full, edge("x", "x", "kid3", "parent"),
+      edge("y", "y", "kid3", "parent")], "kid1")).toEqual([]);
+  });
+});
 
 describe("sharedParentLinks", () => {
   it("is empty when the two people have no parent in common", () => {
