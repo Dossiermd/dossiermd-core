@@ -24,7 +24,7 @@ from app.api.auth import (
     recheck_reauth,
 )
 from app.api.family_erase import require_family_owner
-from app.api.opaque_auth import require_valid_escrow
+from app.api.opaque_auth import _ESCROW_V4_BLOB_LEN, _decode_b64_exact, require_valid_escrow
 from app.db import get_session
 from app.deps import (
     CurrentUser,
@@ -131,7 +131,9 @@ async def request_family_key_change(
         },
         "recovery_wrapped": _decode(req.recovery_wrapped),
         "recovery_escrow": (
-            _decode(req.recovery_hsm_wrapped) if req.recovery_hsm_wrapped is not None else None
+            _decode_b64_exact(req.recovery_hsm_wrapped, _ESCROW_V4_BLOB_LEN, "recovery_hsm_wrapped")
+            if req.recovery_hsm_wrapped is not None
+            else None
         ),
     }
     proof = await prepare_reauth(

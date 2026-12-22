@@ -515,3 +515,12 @@ async def test_files_that_could_not_be_deleted_are_returned(monkeypatch):
     store.delete.side_effect = [None, OSError("disk"), None]
     monkeypatch.setattr(rotation, "get_blob_store", lambda: store)
     assert await rotation.delete_blob_refs(["a", "b", "c"]) == ["b"]
+
+
+async def test_a_72_hour_copy_of_the_wrong_length_is_refused(client):
+    dev = await _owner(client)
+    body = await _body(dev, new_keys(dev.reg)[1])
+    body["recovery_hsm_wrapped"] = b64u_encode(bytes(1285))
+    response = await dev.post(_path(dev), body)
+    assert response.status_code == 422, response.text
+    assert await _epoch(dev) == 1

@@ -137059,6 +137059,7 @@
           "app.api.family_key_change._refusal",
           "app.api.family_key_change._require_replacement",
           "app.api.family_key_change._status",
+          "app.api.opaque_auth._decode_b64_exact",
           "app.api.opaque_auth.require_valid_escrow",
           "app.models.family_key_change.FamilyKeyChange",
           "app.security.grant_context.open_new_keys_grant",
