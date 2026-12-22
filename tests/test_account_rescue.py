@@ -1390,3 +1390,33 @@ async def test_an_address_reserved_between_signup_start_and_finish_is_refused(cl
     body, _ = register_finish_body(started.json(), blind, email=EMAIL, password="Squatter-Pass-1!")
     finished = await client.post("/auth/opaque/register/finish", json=body)
     assert finished.status_code == 409, finished.text
+
+
+async def test_restoring_the_address_marks_the_72_hour_recovery_copy_out_of_date(
+    client,
+    mail,
+    session_mode,  # noqa: F811
+):
+    """The copy names the address it was sealed under: a rescue that puts the old address
+    back leaves it naming the attacker's, so it must be sealed again like after any change."""
+    from app.models.family_key import FamilyKey
+
+    registered, token = await _taken_over(client, mail)
+    user = await account(ATTACKER)
+    async with db.SessionLocal() as session:
+        family_id = await session.scalar(
+            select(Membership.family_id).where(Membership.user_id == user.id)
+        )
+        await session.execute(
+            update(FamilyKey)
+            .where(FamilyKey.family_id == family_id)
+            .values(recovery_hsm_wrapped=b"\x00" * 1286, recovery_escrow_stale=False)
+        )
+        await session.commit()
+    reply = await _redeem(client, token)
+    assert reply.status_code == 200, reply.text
+    async with db.SessionLocal() as session:
+        stale = await session.scalar(
+            select(FamilyKey.recovery_escrow_stale).where(FamilyKey.family_id == family_id)
+        )
+    assert stale is True

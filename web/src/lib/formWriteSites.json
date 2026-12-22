@@ -33725,12 +33725,12 @@
       "scope": "TravelScreen",
       "adapter": "record",
       "ordinal": 1,
-      "operation": "POST /auth/refresh",
+      "operation": "POST /auth/opaque/reauth/start",
       "mode": "protocol",
       "primitive": "runFormWrite",
       "presenter": "FormActionMessage",
       "testCaseId": "",
-      "reason": "X-auth; record -> ApiService.record (same name) -> refresh"
+      "reason": "X-auth; record -> ApiService.record (same name) -> encodeBody -> opaqueReauthStart; not a create"
     },
     {
       "id": "ios:ios/DossierMD/Screens/TravelScreen.swift:TravelScreen:record:2",
@@ -33739,6 +33739,20 @@
       "scope": "TravelScreen",
       "adapter": "record",
       "ordinal": 2,
+      "operation": "POST /auth/refresh",
+      "mode": "protocol",
+      "primitive": "runFormWrite",
+      "presenter": "FormActionMessage",
+      "testCaseId": "",
+      "reason": "X-auth; record -> ApiService.record (same name) -> refresh"
+    },
+    {
+      "id": "ios:ios/DossierMD/Screens/TravelScreen.swift:TravelScreen:record:3",
+      "platform": "ios",
+      "file": "ios/DossierMD/Screens/TravelScreen.swift",
+      "scope": "TravelScreen",
+      "adapter": "record",
+      "ordinal": 3,
       "operation": "POST /families/{}/immunizations",
       "mode": "form",
       "primitive": "runFormWrite",

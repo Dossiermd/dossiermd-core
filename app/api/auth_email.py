@@ -331,7 +331,7 @@ async def _apply_user_challenge(
             raise HTTPException(status.HTTP_400_BAD_REQUEST, _EMAIL_UNAVAILABLE)
         # An account whose password is never sent switches its login record with the address
         # (``ChangeEmailRequest.opaque_rebind``); the epoch check above kept it current.
-        from app.api.opaque_auth import apply_email_rebind, email_rebind
+        from app.api.opaque_auth import apply_email_rebind, email_rebind, mark_owner_escrow_stale
 
         if (user.opaque_record is not None) != (rebind_payload is not None):
             await session.commit()
@@ -349,6 +349,7 @@ async def _apply_user_challenge(
             from app.services.breakglass import mark_creator_grants_for_rekey
 
             await mark_creator_grants_for_rekey(session, user.id)
+            await mark_owner_escrow_stale(session, user.id)
             user.email = ch.email
             if rebind is not None:
                 apply_email_rebind(user, rebind)

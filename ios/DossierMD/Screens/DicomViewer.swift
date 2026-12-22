@@ -286,14 +286,7 @@ private struct FetchFailed: View {
     let onRetry: () -> Void
 
     var body: some View {
-        VStack(spacing: 12) {
-            Text("Couldn't load this slice.")
-                .foregroundStyle(.white)
-                .font(.body)
-                .multilineTextAlignment(.center)
-            Button("Retry") { retryRead { onRetry() } }
-                .foregroundStyle(.white)
-        }
+        PollReadError(message: "Couldn't load this slice.", checking: false, onDark: true, onRetry: onRetry)
         .padding(24)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }

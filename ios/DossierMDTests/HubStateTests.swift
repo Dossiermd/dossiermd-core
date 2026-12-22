@@ -691,7 +691,7 @@ final class HubStateTests: XCTestCase {
         XCTAssertEqual("Too many tiles", hubWriteError(ApiError.http(status: 422, body: #"{"detail":"Too many tiles"}"#, contentType: nil, requestId: nil, retryAfterSeconds: nil)))
         XCTAssertEqual("That didn't save — try again.", hubWriteError(Boom()))
         XCTAssertEqual("This hub no longer exists.", hubReadError(ApiError.http(status: 404, body: "{}", contentType: nil, requestId: nil, retryAfterSeconds: nil)))
-        XCTAssertEqual("Couldn't load this hub — pull again later.", hubReadError(URLError(.timedOut)))
+        XCTAssertEqual("Couldn't load this hub. Nothing has been lost.", hubReadError(URLError(.timedOut)))
         // Size menu + stat labels come from HubCopy.
         XCTAssertEqual([HubCopy.WIDTH_QUARTER, HubCopy.WIDTH_HALF, HubCopy.WIDTH_FULL], HUB_WIDTH_OPTIONS.map(\.1))
         XCTAssertEqual([HubCopy.HEIGHT_SHORT, HubCopy.HEIGHT_TALL], HUB_HEIGHT_OPTIONS.map(\.1))

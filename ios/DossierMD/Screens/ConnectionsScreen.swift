@@ -124,7 +124,7 @@ private struct ConnectionsContent: View {
             case .loading:
                 ProgressView().controlSize(.small)
             case .failed:
-                MutedText("Couldn't load — pull again later.")
+                SectionReadError("your connections") { refresh += 1 }
             case .loaded(let list):
                 if list.isEmpty {
                     EmptyState(icon: "tray", title: "No connections yet.")
