@@ -93,6 +93,21 @@ def test_the_compose_job_scans_every_image_the_compose_file_runs() -> None:
             assert service["image"] in refs
 
 
+def test_the_self_host_setups_pin_only_images_the_weekly_scan_reads() -> None:
+    # The scan reads docker-compose.yml alone, so a pin that differs here would go unscanned.
+    refs = [ref for _, ref in scan_images.compose_refs((REPO / "docker-compose.yml").read_text())]
+    for name in ("compose.selfhost.yml", "compose.quickstart.yml"):
+        services = yaml.safe_load((REPO / name).read_text())["services"].values()
+        pinned = [s["image"] for s in services if "@sha256:" in s.get("image", "")]
+        assert set(pinned) <= set(refs), name
+        # The rest are the project's own images; the quick start takes its pins by `extends`.
+        assert all(
+            s["image"].startswith("${DM_IMAGE_")
+            for s in services
+            if "image" in s and s["image"] not in pinned
+        )
+
+
 @pytest.mark.parametrize(
     "ref",
     [
@@ -242,6 +257,10 @@ def test_clean_images_pass_and_each_is_reported_then_gated(tmp_path) -> None:
     assert gate[gate.index("--severity") + 1] == "CRITICAL"
     # 3, not 1: Trivy itself exits 1 when a scan fails, and the two must stay apart.
     assert gate[gate.index("--exit-code") + 1] == "3"
+    # Reviewed exceptions apply to the gate only: the report still prints the finding.
+    assert gate[gate.index("--ignorefile") + 1] == "/exceptions.yaml"
+    assert f"{scan_images.EXCEPTIONS}:/exceptions.yaml:ro" in gate
+    assert "--ignorefile" not in report
     for call in calls:
         # Trivy's own limit is 5 minutes; the multi-gigabyte images need longer.
         assert call[call.index("--timeout") + 1] == "25m"
