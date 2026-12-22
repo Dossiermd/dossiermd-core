@@ -54,4 +54,11 @@ func copyShareText(_ value: String, sensitive: Bool = false,
 /// fragment), so it is copied like a password. TWIN: Android ui/SharePasswords.kt `copyShareLink`.
 @MainActor
 func copyShareLink(_ url: String) { copyShareText(url, sensitive: true) }
+
+/// Send a secret to a person's own computer. The sheet's own Copy is left out, because it would
+/// neither expire nor stay on this device; `copyShareText` is the only copy.
+@MainActor
+func shareSensitiveText(_ value: String) -> UIViewController? {
+    presentShareSheet([value], over: activeScene(), excluding: [.copyToPasteboard])
+}
 #endif
