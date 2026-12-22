@@ -9,7 +9,7 @@ import { createQueryClient } from "@/lib/queryClient";
 import { AddLabPanelDialog } from "./AddLabPanelDialog";
 import { MemoryRouter } from "react-router-dom";
 import type { LabCatalog, LabPanel, Member } from "@/lib/types";
-import { FLAG_LABEL, LAB_DIALOG_INTRO, REPORT_FLAG_NOT_MARKED, REPORT_FLAG_OPTIONS } from "@/lib/labs";
+import { FLAG_LABEL, LAB_DIALOG_INTRO, RANGE_UNREAD_NOTE, REPORT_FLAG_LABEL, REPORT_FLAG_NOT_MARKED, REPORT_FLAG_OPTIONS } from "@/lib/labs";
 import { DECIMAL_HINT, formatDecimalInput } from "@/lib/utils";
 import { INVALID_DECIMAL_FORMS, VALID_DECIMAL_FORMS } from "@/test/decimalForms";
 
@@ -122,7 +122,7 @@ describe("lab panel optional text", () => {
     const create = vi.spyOn(api, "createLabPanel").mockResolvedValue(demoLabPanels[0]);
     render(<QueryClientProvider client={createQueryClient()}><ResolvedFlagFixture familyId="fam_demo"><AddLabPanelDialog
       familyId="fam_demo" member={demoMembers[0]} catalog={{ analytes: [], panels: [] }} open
-      seed={{ panelType: "other", results: [{ analyte: "synthetic", analyte_label: "Synthetic", value: 1, confidence: 1, context: "", label: "", source: "regex" }] }}
+      seed={{ panelType: "other", results: [{ analyte: "synthetic", analyte_label: "Synthetic", value: 1, confidence: 1, context: "", range_unread: false, label: "", source: "regex" }] }}
     /></ResolvedFlagFixture></QueryClientProvider>);
     fireEvent.click(screen.getByRole("button", { name: "Save results" }));
     await waitFor(() => expect(create).toHaveBeenCalledTimes(1));
@@ -157,7 +157,7 @@ describe("lab decimal prefills", () => {
     const seed = source === "extraction" ? {
       panelType: "lipid",
       results: [{ analyte: "synthetic", analyte_label: "Synthetic", value: 1e-7,
-        confidence: 1, context: "", label: "", source: "regex" }],
+        confidence: 1, context: "", range_unread: false, label: "", source: "regex" }],
     } : undefined;
     render(<QueryClientProvider client={createQueryClient()}><MemoryRouter>
       <ResolvedFlagFixture familyId="f1"><AddLabPanelDialog familyId="f1" member={demoMembers[0]} catalog={catalog}
@@ -188,7 +188,7 @@ describe("lab decimal real saves", () => {
         { ...demoLabPanels[0].results[0], analyte: "synthetic", value, ref_low: value, ref_high: value },
       ] } : undefined}
       seed={source === "extraction" ? { panelType: "lipid", results: [
-        { analyte: "synthetic", analyte_label: "Synthetic", value, confidence: 1, context: "", label: "", source: "regex" },
+        { analyte: "synthetic", analyte_label: "Synthetic", value, confidence: 1, context: "", range_unread: false, label: "", source: "regex" },
       ] } : undefined}
     /></ResolvedFlagFixture></QueryClientProvider>);
     return { create, update, save: () => fireEvent.click(screen.getByRole("button", { name: source === "edit" ? "Save changes" : "Save results" })) };
@@ -493,6 +493,35 @@ describe("lab review range sources", () => {
     const [row] = JSON.parse(JSON.stringify(create.mock.calls[0][1])).results;
     expect(row).toMatchObject({ ref_high: 41, ref_source: "report" });
     expect(row).not.toHaveProperty("ref_low");
+  });
+
+  it.each([
+    // The report's own marker is recorded; a printed range we couldn't read is never replaced by ours.
+    { name: "a read flag", extra: { ref_high: 41, report_flag: "high" }, high: "41", flag: "high", source: "report" },
+    { name: "an unread range", extra: { range_unread: true }, high: "", flag: undefined, source: null },
+  ])("seeds $name from the report", async ({ extra, high, flag, source }) => {
+    const create = vi.spyOn(api, "createLabPanel").mockResolvedValue({} as never);
+    render(<QueryClientProvider client={createQueryClient()}><MemoryRouter>
+      <ResolvedFlagFixture familyId="f1"><AddLabPanelDialog familyId="f1" member={{ id: "m1" } as Member}
+        catalog={{ analytes: [{ key: "alt", label: "ALT", unit: "U/L", ref_low: 7, ref_high: 56, category: "Liver" }],
+          panels: [{ key: "custom", label: "Test results", analytes: [] }] } as LabCatalog}
+        seed={{ panelType: "custom", documentId: "d1", results: [{ analyte: "alt", analyte_label: "ALT",
+          value: 52, unit: "U/L", ...extra }] as never }}
+        open onOpenChange={() => {}} /></ResolvedFlagFixture>
+    </MemoryRouter></QueryClientProvider>);
+    expect((screen.getByLabelText("ALT reference low") as HTMLInputElement).value).toBe("");
+    expect((screen.getByLabelText("ALT reference high") as HTMLInputElement).value).toBe(high);
+    expect(screen.queryAllByText(RANGE_UNREAD_NOTE)).toHaveLength(extra.range_unread ? 1 : 0);
+    if (extra.range_unread) {
+      fireEvent.change(screen.getByLabelText(`ALT: ${REPORT_FLAG_LABEL}`), { target: { value: "low" } });
+      expect(screen.queryByText(RANGE_UNREAD_NOTE)).toBeNull();
+      fireEvent.change(screen.getByLabelText(`ALT: ${REPORT_FLAG_LABEL}`), { target: { value: "" } });
+    }
+    fireEvent.click(screen.getByRole("button", { name: "Save results" }));
+    await waitFor(() => expect(create).toHaveBeenCalledTimes(1));
+    const [row] = JSON.parse(JSON.stringify(create.mock.calls[0][1])).results;
+    expect(row.flag ?? undefined).toBe(flag);
+    expect(row.ref_source).toBe(source);
   });
 
   it("sends no source when neither the report nor a convertible catalogue range filled the row", async () => {

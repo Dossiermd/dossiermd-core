@@ -1,0 +1,9 @@
+Example Pathology — synthetic report
+Collected: 05/06/2025
+Test                         Result    Unit       Reference range   Flag
+ALT                          52        U/L        < 41              H
+eGFR                         85        mL/min/1.73m2   >= 90        L
+Potassium                    6.9       mmol/L     3.5 - 5.1         HH
+Creatinine                   82        umol/L     60 to 110
+CRP                          3         mg/L       up to 5
+White blood cell count       6.1       10^9 L     4 - 11

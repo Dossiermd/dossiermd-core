@@ -3,7 +3,7 @@ import { ReportView } from "@/components/ReportView";
 import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/feedback";
 import { api, ApiError, LOCAL_PHI_CLEARED_EVENT } from "@/lib/api";
-import { reportIsEmpty, reportRendererComplete, reportSectionLabel, REPORT_SECTION_KEYS } from "@/lib/report";
+import { reportIsEmpty, reportSectionLabel, REPORT_SECTION_KEYS } from "@/lib/report";
 import {
   acknowledgeHereditary,
   applyPreview,
@@ -134,8 +134,7 @@ export function useReportReview(scope: ReviewScope | null, onStateChange?: (stat
     proceed: () => update(continueReview),
     token: currentReviewToken(state),
     active: state.phase !== "selection" || refusal !== null,
-    rendererComplete: state.preview ? reportRendererComplete(state.preview.report) : false,
-    canFinish: canFinishReview(state, state.preview ? reportRendererComplete(state.preview.report) : false),
+    canFinish: canFinishReview(state),
   };
 }
 
@@ -146,9 +145,9 @@ function previewErrorMessage(error: unknown): string {
 
 /**
  * The canonical review panel: what the doctor will see, the explicit exclusions, the relatives
- * acknowledgment (only when the report really carries relatives' rows), the renderer hold and the
- * announced 409 recovery. `children` is the delivery step (link options / template name), shown
- * only once Continue was chosen AND this renderer shows everything the preview returned.
+ * acknowledgment (only when the report really carries relatives' rows) and the announced 409
+ * recovery. `children` is the delivery step (link options / template name), shown only once
+ * Continue was chosen.
  */
 export function ReportReview({
   review,
@@ -166,8 +165,7 @@ export function ReportReview({
   /** The review → delivery button (the doctor flow says "Continue to delivery").
    *  Twin: Android ui/ReportReview.kt ↔ iOS UI/ReportReview.swift continue label. */
   continueLabel?: string;
-  /** The doctor flow passes "doctor": the test ids `doctor.edit` / `doctor.renderer-hold` its
-   *  Android and iOS twins carry. */
+  /** The doctor flow passes "doctor": the test id `doctor.edit` its Android and iOS twins carry. */
   testIdPrefix?: string;
   children?: ReactNode;
 }) {
@@ -206,7 +204,6 @@ export function ReportReview({
   const included = report ? report.sections : [];
   const excluded = REPORT_SECTION_KEYS.filter((k) => available.includes(k) && !included.includes(k));
   const needsAck = reviewNeedsAcknowledgment(state);
-  const complete = review.rendererComplete;
 
   return (
     <section className="space-y-4" aria-labelledby={`${ackId}-heading`}>
@@ -248,12 +245,7 @@ export function ReportReview({
               <ReportView report={report} metaLine={`Preview · ${formatDate(report.generated_at)}`} forPrint showPrint={false} />
             )}
           </div>
-          {!complete && (
-            <p role="status" aria-live="polite" data-testid={testIdPrefix && `${testIdPrefix}.renderer-hold`} className="rounded-md border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900 dark:border-amber-900/50 dark:bg-amber-950/40 dark:text-amber-200">
-              {REPORT_REVIEW_COPY.WEB_RENDERER_HOLD}
-            </p>
-          )}
-          {complete && needsAck && (
+          {needsAck && (
             <label htmlFor={`${ackId}-ack`} className="flex items-start gap-2 rounded-md border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900 dark:border-amber-900/50 dark:bg-amber-950/40 dark:text-amber-200">
               <input
                 id={`${ackId}-ack`}
@@ -265,12 +257,12 @@ export function ReportReview({
               <span>{REPORT_REVIEW_COPY.HEREDITARY_ACK}</span>
             </label>
           )}
-          {complete && state.phase === "review" && (
+          {state.phase === "review" && (
             <Button className="w-full" disabled={!canContinueReview(state)} onClick={review.proceed}>
               {continueLabel}
             </Button>
           )}
-          {complete && state.phase === "delivery" && canFinishReview(state, complete) && children}
+          {canFinishReview(state) && children}
         </>
       )}
     </section>

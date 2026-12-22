@@ -180,6 +180,13 @@ final class NativeCredentialsTests: XCTestCase {
         XCTAssertThrowsError(try challenge.tokenPair())
     }
 
+    /// The unlock compares two encodings of one record: a varying key order refused a right PIN.
+    func testOneRecordAlwaysEncodesTheSame() throws {
+        let record = try NativeRefreshFixtures.record()
+        let encodings = try (0..<200).map { _ in try record.encode(includeAccess: false) }
+        XCTAssertEqual(1, Set(encodings).count)
+    }
+
     func testDeadlinesAreInformationalAndLegacyRecordsRoundTrip() throws {
         var old = NativeRefreshFixtures.pair()
         old.session_expires_at = "2000-01-01T00:00:00Z"

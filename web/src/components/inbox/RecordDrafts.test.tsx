@@ -454,6 +454,7 @@ describe("RecordDrafts — new records", () => {
     const dialog = await screen.findByRole("dialog", { name: "Add medication" });
     await user.click(within(dialog).getByRole("tab", { name: "Custom" }));
     await user.type(within(dialog).getByLabelText("Name"), "Amoxicillin");
+    await user.click(within(dialog).getByRole("checkbox", { name: "Dose not known" }));
     expect(within(dialog).queryByRole("switch", { name: "Keep private" })).toBeNull();
     await user.click(within(dialog).getByRole("button", { name: "Add medication" }));
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
@@ -525,10 +526,11 @@ describe("RecordDrafts — new records", () => {
     await user.click(within(dialog).getByRole("tab", { name: "Custom" }));
     await user.type(within(dialog).getByLabelText("Name"), "Amoxicillin");
     await user.type(within(dialog).getByLabelText("Dose"), "500");
+    await user.selectOptions(within(dialog).getByLabelText("Dose unit"), "mg");
     await user.click(within(dialog).getByRole("button", { name: "Add medication" }));
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     const [first] = latest();
-    expect(screen.getByText("Amoxicillin · 500")).toBeTruthy();
+    expect(screen.getByText("Amoxicillin · 500 mg")).toBeTruthy();
 
     await user.click(screen.getByRole("button", { name: "Edit New medication" }));
     dialog = await screen.findByRole("dialog", { name: "Add medication" });
@@ -538,7 +540,7 @@ describe("RecordDrafts — new records", () => {
     await user.click(within(dialog).getByRole("button", { name: "Add medication" }));
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     expect(latest()).toHaveLength(1);
-    expect(latest()[0]).toMatchObject({ key: first.key, body: { name: "Amoxicillin", dose: 500 } });
+    expect(latest()[0]).toMatchObject({ key: first.key, body: { name: "Amoxicillin", dose: 500, dose_unit: "mg" } });
   });
 
   it("reopens a new appointment on its saved body", async () => {

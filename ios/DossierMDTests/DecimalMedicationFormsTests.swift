@@ -244,7 +244,8 @@ import UIKit
                 XCTAssertEqual(try host.field(label).text, formatDecimalInput(value))
             }
             try await host.activate("Save"); try await host.waitFor { saved != nil }
-            XCTAssertEqual(saved?.dose, value)
+            let body = try json(XCTUnwrap(saved))
+            XCTAssertNil(body["dose"], "an untouched dose is not sent"); XCTAssertNil(body["dose_unit"])
             for key in nutrientKeys { XCTAssertEqual(saved?.nutrients?[key], value) }
             host.close()
         }
@@ -255,10 +256,11 @@ import UIKit
             onSave: { update, _ in saved = update }, onDeactivate: {}, onDelete: {}))
         defer { host.close() }
         try await host.waitFor { host.fields.contains { $0.placeholder == "Dose" || $0.accessibilityLabel == "Dose" } }
-        for label in ["Dose"] + nutrientKeys.map({ "\(NUTRIENT_LABELS[$0]!) per dose" }) { try await host.paste("", into: host.field(label)) }
+        try await host.toggle(DOSE_NOT_KNOWN)
+        for label in nutrientKeys.map({ "\(NUTRIENT_LABELS[$0]!) per dose" }) { try await host.paste("", into: host.field(label)) }
         try await host.activate("Save"); try await host.waitFor { saved != nil }
         let body = try json(XCTUnwrap(saved))
-        XCTAssertTrue(body["dose"] is NSNull); XCTAssertEqual(saved?.nutrients, [:]); XCTAssertNil(body["unii_code"])
+        XCTAssertTrue(body["dose"] is NSNull); XCTAssertTrue(body["dose_unit"] is NSNull); XCTAssertEqual(saved?.nutrients, [:]); XCTAssertNil(body["unii_code"])
     }
 
     // DECIMAL_FORM_CASE D07.defaultDose

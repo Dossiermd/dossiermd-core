@@ -3036,6 +3036,8 @@
           "app.realtime.publish_change",
           "app.services.documents.delete_document",
           "app.services.measurement.require_keys_to_replace",
+          "app.services.outward.retire_sealed_for_sources",
+          "app.services.private_egress.SourceRef",
           "app.services.private_egress.lock_source_egress_families"
         ],
         "endpoint": "app.api.documents.delete_collection",
@@ -58783,14 +58785,13 @@
         "direct_calls": [
           "app.api.schedule._now",
           "app.api.schedule._surfacing_reminders",
+          "app.api.schedule._surfacing_supply_alerts",
           "app.api.schedule._today",
           "app.schemas.NotificationOut",
           "app.security.boundary.open_family_cipher",
           "app.security.tno_metadata.hydrate_member_display_names",
           "app.services.schedule.decrypt_event",
           "app.services.schedule.is_stale_handover_nudge",
-          "app.services.supplement.account_day",
-          "app.services.supplement.course_complete",
           "app.services.supplement.decrypt_payload"
         ],
         "endpoint": "app.api.schedule.list_notifications",
@@ -59025,6 +59026,7 @@
         "direct_calls": [
           "app.api.schedule._now",
           "app.api.schedule._surfacing_reminders",
+          "app.api.schedule._surfacing_supply_alerts",
           "app.api.schedule._today",
           "app.schemas.NextDueOut"
         ],
@@ -123587,6 +123589,7 @@
           "app.api.documents._read_review_snapshot",
           "app.api.documents._recheck_review_snapshot",
           "app.deps.require_flag",
+          "app.models.lab.ResultFlag",
           "app.schemas.DocumentLabExtractOut",
           "app.schemas.ExtractedLabResult",
           "app.services.feature_flags.PolicyAction",

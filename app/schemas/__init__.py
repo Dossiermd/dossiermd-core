@@ -4975,6 +4975,11 @@ class ExtractedLabResult(BaseModel):
     unit: str | None = None
     ref_low: float | None = None
     ref_high: float | None = None
+    # The report's own marker beside the value ("H", "LL", …). Null when none could be read.
+    report_flag: ResultFlag | None = None
+    # The report prints a range or marker the parser could not read safely: leave the range
+    # blank for the reviewer instead of filling in a suggested one.
+    range_unread: bool = False
     label: str = ""  # the raw analyte name as printed
     context: str = ""  # the surrounding line
     # Same two-reader provenance as ExtractedMeasurement.
@@ -7087,8 +7092,8 @@ class NotificationOut(BaseModel):
 
 
 class NextDueOut(BaseModel):
-    """Earliest upcoming timed reminder the bell would show once due — the Android
-    poller arms a one-shot wake for it."""
+    """Earliest upcoming timed reminder or held refill alert the bell would show once due —
+    the Android poller arms a one-shot wake for it."""
 
     next_due_at: datetime.datetime | None = None
 
