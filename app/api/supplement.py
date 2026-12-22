@@ -311,6 +311,7 @@ async def edit_supplement(
             principal=principal,
             today=account_day(account_tz, at),
             now=at,
+            account_tz=account_tz,
             disclosure="direct",
         )
     except RegimenDuplicateReviewRequired as exc:

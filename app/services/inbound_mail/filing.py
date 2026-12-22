@@ -648,6 +648,7 @@ async def file_item(
                         fields=cast(SupplementUpdate, med.update).model_dump(exclude_unset=True),
                         principal=principal,
                         today=today,
+                        account_tz=current.user.timezone,
                         cipher=cipher,
                     )
             except RegimenDuplicateReviewRequired as exc:

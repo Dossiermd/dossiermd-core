@@ -677,6 +677,10 @@ def test_unchanged_legacy_schedule_is_not_a_changed_write():
     assert apply_schedule_write(supp, custom, current, now, A) is None
     derived = {"frequency": "daily", "reminder_times": ["08:00"]}
     assert apply_schedule_write(supp, derived, current, now, A) is None
+    # An unchanged schedule without a zone is not a change just because the account has one.
+    zoneless = current.model_copy(update={"tz": None})
+    body = {"schedule": zoneless.model_dump(mode="json")}
+    assert apply_schedule_write(supp, body, zoneless, now, A, "Pacific/Auckland") == zoneless
     # An explicit change that keeps the mismatch must reconcile.
     detail = {
         "code": "schedule_label_time_conflict",

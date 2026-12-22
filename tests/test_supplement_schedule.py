@@ -1691,6 +1691,45 @@ async def test_reminder_times_sent_without_a_zone_are_in_the_account_zone(client
 
 
 @pytest.mark.asyncio
+async def test_an_edit_without_a_zone_keeps_its_reminders_in_the_persons_zone(client, monkeypatch):
+    """Reminders switched on by an edit are in the account's zone, and an edit that echoes the
+    schedule as first sent (no zone) keeps the item's own zone, even after the account moves."""
+    import app.db as db
+    from app.models.schedule import CalendarEvent
+
+    async def reminders(sid: str) -> list[tuple]:
+        async with db.SessionLocal() as session:
+            rows = await session.execute(
+                select(CalendarEvent.id, CalendarEvent.timezone, CalendarEvent.scheduled_for).where(
+                    CalendarEvent.supplement_id == uuid.UUID(sid)
+                )
+            )
+            return [tuple(r) for r in rows]
+
+    _freeze_at(monkeypatch, datetime.datetime(2026, 9, 8, 1, tzinfo=datetime.UTC))
+    token, unit, me = await _ctx(client, "zoneless-edit@example.com")
+    h = _auth(token)
+    zone = "America/Los_Angeles"
+    r = await client.patch("/me", headers=h, json={"timezone": zone})
+    assert r.status_code == 200, r.text
+    added = await _create(client, unit, h, {"member_id": me, "name": "Iron", "frequency": "weekly"})
+    assert added["schedule"]["tz"] is None
+    edited = await _patch(client, unit, h, added["id"], {"reminder_times": ["21:00"]})
+    assert edited["schedule"]["tz"] == zone
+    assert [r[1] for r in await reminders(added["id"])] == [zone]
+
+    sent = {"pattern": "daily", "slots": [{"time": "21:00", "label": None}], "remind": True}
+    item = await _create(client, unit, h, {"member_id": me, "name": "Zinc", "schedule": sent})
+    before = await reminders(item["id"])
+    r = await client.patch("/me", headers=h, json={"timezone": "Pacific/Auckland"})
+    assert r.status_code == 200, r.text
+    echoed = await _patch(client, unit, h, item["id"], {"name": "Zinc 2", "schedule": sent})
+    assert echoed["schedule"] == item["schedule"]
+    assert echoed["schedule"]["tz"] == zone
+    assert await reminders(item["id"]) == before
+
+
+@pytest.mark.asyncio
 async def test_a_resumed_item_anchors_its_new_schedule_on_the_day_it_resumes(client, monkeypatch):
     _freeze_at(monkeypatch, datetime.datetime(2026, 9, 8, 2, tzinfo=datetime.UTC))
     token, unit, me = await _ctx(client, "resume-anchor@example.com")

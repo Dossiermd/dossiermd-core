@@ -3019,7 +3019,7 @@ date when the account has no zone, as `count_day_zone` reads it (the clients the
 which the server cannot know). Server-side jobs with no caller (reminders, the caregiver digest, the adherence-drop cron)
 keep the server date for a tz-less row.
 An item added, resumed or stopped with no date of its own is dated on the same day, so its first dose never precedes its period.
-Reminder times sent without a zone when an item is added are stored in the account's zone, so the reminder worker is on that day too.
+Reminder times sent without a zone, when an item is added or its schedule changes, are stored in the item's own zone, else the account's, so the reminder worker is on that day too.
 `list_supplements` computes `doses_today`, `taken_today`, `due_today`, a course's end and the adherence
 window per row on it, the bell and the refill-alert scan judge a course's end on it too, the caregiver overview / digest trigger / adherence-drop cron judge each item's window
 on it, and every "log now" path — `POST …/supplements/{id}/log`, the public API's

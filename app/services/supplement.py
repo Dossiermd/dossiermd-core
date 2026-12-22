@@ -853,10 +853,8 @@ async def create_supplement(
     schedule = with_anchor(
         req.schedule or legacy_schedule(req.frequency, started, req.reminder_times), started
     )
-    if schedule.remind and not schedule.tz and account_tz and is_valid_timezone(account_tz):
-        # Else the reminder worker would judge the first one on the UTC date, and skip it for
-        # an item added in the evening west of UTC.
-        schedule = schedule.model_copy(update={"tz": account_tz})
+    # Else an item added in the evening west of UTC would lose its first reminder.
+    schedule = _with_reminder_zone(schedule, account_tz)
     supp = Supplement(
         family_id=family_id,
         member_id=req.member_id,
@@ -1163,12 +1161,21 @@ async def set_reminders(
                 )
 
 
+def _with_reminder_zone(schedule: DoseSchedule, tz: str | None) -> DoseSchedule:
+    """``schedule`` in ``tz`` when it reminds without a zone of its own: the reminder worker
+    would be on the UTC date for it, not the day the person is on."""
+    if schedule.remind and not schedule.tz and tz and is_valid_timezone(tz):
+        return schedule.model_copy(update={"tz": tz})
+    return schedule
+
+
 def apply_schedule_write(
     supp: Supplement,
     fields: dict[str, Any],
     current: DoseSchedule,
     now: datetime.datetime,
     today: datetime.date,
+    account_tz: str | None = None,
 ) -> DoseSchedule | None:
     """The schedule an edit asks for, or None when it leaves the schedule alone. Old clients
     re-send ``frequency`` + ``reminder_times`` on every save, so those count only when they
@@ -1191,9 +1198,12 @@ def apply_schedule_write(
     Raises pydantic ``ValidationError`` when legacy fields can't form a schedule (a malformed
     clock time) — the API's 422. Raises ``ScheduleLabelTimeConflict`` when the result differs
     from ``current`` and still pairs a label with another time: an
-    unchanged contradictory schedule, echoed by an unrelated edit, stays accepted."""
+    unchanged contradictory schedule, echoed by an unrelated edit, stays accepted.
+
+    A changed schedule that reminds without a zone gets the caller's ``account_tz``."""
     new = _schedule_write(supp, fields, current, now, today)
     if new is not None and new != current:
+        new = _with_reminder_zone(new, account_tz)
         require_consistent_timing(new)
     return new
 
@@ -1206,7 +1216,8 @@ def _schedule_write(
     today: datetime.date,
 ) -> DoseSchedule | None:
     if fields.get("schedule") is not None:
-        new = DoseSchedule.model_validate(fields["schedule"])
+        # A client that sends no zone keeps the item's own.
+        new = _with_reminder_zone(DoseSchedule.model_validate(fields["schedule"]), current.tz)
         return with_anchor(new, supp.started_on or schedule_today(new, now, today))
     times = fields.get("reminder_times")
     freq = fields.get("frequency")
@@ -1248,10 +1259,11 @@ async def update_supplement(
     principal: Principal,
     today: datetime.date,
     now: datetime.datetime | None = None,
+    account_tz: str | None = None,
     disclosure: Literal["direct", "automated"] = "automated",
     cipher: FamilyCipher | None = None,
 ) -> Supplement:
-    """``cipher``: as for ``create_supplement``."""
+    """``cipher`` and ``account_tz``: as for ``create_supplement``."""
     from app.schemas.record_explanations import SourceRef
     from app.security.locks import acquire_family_crypto_lock
     from app.services.record_explanations.lifecycle import invalidate_source
@@ -1301,7 +1313,7 @@ async def update_supplement(
     # Checked here, before any write: a changed schedule that still pairs a label with
     # another time raises ScheduleLabelTimeConflict (the API's typed 422).
     proposed_schedule = apply_schedule_write(
-        supp, write, effective_schedule(supp, today=today), now, today
+        supp, write, effective_schedule(supp, today=today), now, today, account_tz
     )
     # The day this item's doses are filed on (``intake_day``): a period opened or closed by
     # this edit is dated on it, so a dose logged right after is never outside its period.
@@ -1392,7 +1404,7 @@ async def update_supplement(
     ):
         if k in fields and (k in {"started_on", "ended_on"} or fields[k] is not None):
             setattr(supp, k, fields[k])
-    new_schedule = apply_schedule_write(supp, write, current_schedule, now, today)
+    new_schedule = apply_schedule_write(supp, write, current_schedule, now, today, account_tz)
     if "started_on" in fields and fields["started_on"] is None and not supp.schedule:
         # A legacy schedule derives its anchor from started_on: retain its dose days when
         # that bound is cleared instead of silently moving them to the creation date.
