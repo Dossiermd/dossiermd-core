@@ -22,7 +22,6 @@ import { useFormatPreferences } from "@/lib/formatPreferences";
  * measured. So the page says what it needs rather than inventing a birthday.
  */
 import { MeasurementChart } from "@/components/MeasurementChart";
-import { EmptyState } from "@/components/ui/feedback";
 import {
   bandAt,
   estimatePercentile,
@@ -39,13 +38,14 @@ import { Table, TBody, TD, TH, THead, TR } from "@dossiermd/shared/ui/table";
 import { Ruler } from "lucide-react";
 import { useMemo } from "react";
 import { PageHeader } from "~/components/PageHeader";
+import { combinedStatus, SectionEmpty } from "~/components/SectionEmpty";
 import type { MeasurementDailyBucket, MemberRow } from "~/data/datasets";
 import { useMeasurementBuckets } from "~/data/hooks";
 import { useMemberScope } from "~/data/scope";
 import { bucketAsDaily } from "~/data/series";
 
 export function Growth() {
-  const { memberId, member, members } = useMemberScope();
+  const { memberId, member, members, status: membersStatus } = useMemberScope();
   const { rows: buckets, status } = useMeasurementBuckets(memberId);
   // "Everyone" has no single date of birth, so the page is per-person: whoever the shell is
   // showing, else every child the archive can actually chart.
@@ -58,8 +58,13 @@ export function Growth() {
         subtitle="Weight, length and head circumference against the WHO and CDC reference curves."
       />
       {buckets.some(b => (b.excluded_unconvertible ?? 0) > 0) && <p className="mb-3 text-sm text-muted-foreground">Unit needs review — {buckets.reduce((n,b) => n+(b.excluded_unconvertible ?? 0),0)} readings excluded from growth calculations.</p>}
-      {status === "loading" && buckets.length === 0 ? (
-        <EmptyState icon={<Ruler />} title="Loading readings…" />
+      {subjects.length === 0 || (buckets.length === 0 && combinedStatus(status) !== "settled") ? (
+        <SectionEmpty
+          status={[membersStatus, status]}
+          icon={<Ruler />}
+          loading="Loading readings…"
+          title="This archive lists no people"
+        />
       ) : (
         <div className="space-y-10">
           {subjects.map((subject) => (
@@ -70,9 +75,6 @@ export function Growth() {
               showName={subjects.length > 1}
             />
           ))}
-          {subjects.length === 0 && (
-            <EmptyState icon={<Ruler />} title="This archive lists no people" />
-          )}
         </div>
       )}
     </div>

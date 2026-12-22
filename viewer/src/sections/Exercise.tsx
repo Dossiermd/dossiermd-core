@@ -31,7 +31,6 @@ import { ActivityProvenance } from "~/components/ActivityProvenance";
 import { LoadGauge } from "@/components/exercise/LoadGauge";
 import { OneRepMaxBoard } from "@/components/exercise/OneRepMaxBoard";
 import { StatCard } from "@/components/StatCard";
-import { EmptyState } from "@/components/ui/feedback";
 import {
   acwr,
   acwrLabel,
@@ -66,10 +65,12 @@ import { Table, TBody, TD, TH, THead, TR } from "@dossiermd/shared/ui/table";
 import { Dumbbell } from "lucide-react";
 import { useMemo } from "react";
 import { PageHeader } from "~/components/PageHeader";
+import { SectionEmpty } from "~/components/SectionEmpty";
 import type { DatasetRows } from "~/data/datasets";
 import { toWorkoutSession } from "~/data/datasets";
 import { useBoot, useMemberRows } from "~/data/hooks";
 import { useMemberScope } from "~/data/scope";
+import type { DatasetStatus } from "~/data/store";
 import { useUnitSystem } from "~/shell/units";
 
 /** The app defaults to metric when an account states no preference; so does the archive. */
@@ -99,11 +100,13 @@ function useExercise(view: ExerciseView) {
   return { sessions, all, status, system, exportedOn, memberId };
 }
 
-function Empty({ what, loading }: { what: string; loading: boolean }) {
+function Empty({ what, status }: { what: string; status: DatasetStatus }) {
   return (
-    <EmptyState
+    <SectionEmpty
+      status={status}
       icon={<Dumbbell />}
-      title={loading ? "Loading workouts…" : `No ${what} in this archive`}
+      loading="Loading workouts…"
+      title={`No ${what} in this archive`}
       description="Sessions logged in the app appear here with their exercises, sets and totals."
     />
   );
@@ -134,7 +137,7 @@ export function ExerciseOverview() {
         subtitle="Every session in this archive, and how training stood on the day it was exported."
       />
       {sessions.length === 0 ? (
-        <Empty what="workouts" loading={status === "loading"} />
+        <Empty what="workouts" status={status} />
       ) : (
         <div className="space-y-8">
           <section aria-labelledby="exercise-consistency">
@@ -260,7 +263,7 @@ export function ExerciseStrength() {
         back={{ to: "/exercise", label: "Exercise overview" }}
       />
       {sessions.length === 0 ? (
-        <Empty what="strength sessions" loading={status === "loading"} />
+        <Empty what="strength sessions" status={status} />
       ) : (
         <div className="space-y-8">
           <OneRepMaxBoard sessions={sessions} unitSystem={system} />
@@ -449,7 +452,7 @@ export function ExerciseCardio() {
         back={{ to: "/exercise", label: "Exercise overview" }}
       />
       {sessions.length === 0 ? (
-        <Empty what="cardio sessions" loading={status === "loading"} />
+        <Empty what="cardio sessions" status={status} />
       ) : (
         <div className="space-y-8">
           <section aria-labelledby="cardio-prs">
@@ -564,7 +567,7 @@ export function ExerciseClasses() {
         back={{ to: "/exercise", label: "Exercise overview" }}
       />
       {sessions.length === 0 ? (
-        <Empty what="classes" loading={status === "loading"} />
+        <Empty what="classes" status={status} />
       ) : (
         <Table>
           <THead>
@@ -615,7 +618,7 @@ export function ExerciseSport() {
         back={{ to: "/exercise", label: "Exercise overview" }}
       />
       {sessions.length === 0 ? (
-        <Empty what="sport sessions" loading={status === "loading"} />
+        <Empty what="sport sessions" status={status} />
       ) : (
         <div className="space-y-8">
           <section aria-labelledby="sport-breakdown">

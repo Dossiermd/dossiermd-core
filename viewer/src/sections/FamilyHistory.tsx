@@ -12,11 +12,11 @@
  * so a person with no degree is left out. Tier-2 records are excluded: a record kept out of
  * every report and agent stays out here too.
  *
- * Both shards must have loaded before this page says anything: an unreadable `records` or
- * `relationships` shard is reported as such, never as "nothing marked hereditary".
+ * Every shard must have loaded before this page says anything: an unreadable `members`,
+ * `records` or `relationships` shard is reported as such, never as "nothing marked hereditary".
  */
 import { HereditaryConditions, type HereditaryItem } from "@/components/HereditaryConditions";
-import { EmptyState, LoadError } from "@/components/ui/feedback";
+import { EmptyState } from "@/components/ui/feedback";
 import type { Relationship } from "@/lib/types";
 import { degreeLabel } from "@/lib/utils";
 import { Card } from "@dossiermd/shared/ui/card";
@@ -25,13 +25,14 @@ import { useMemo } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { rosterSelector } from "@/lib/familyHistoryNavigation";
 import { PageHeader } from "~/components/PageHeader";
+import { combinedStatus, SectionEmpty } from "~/components/SectionEmpty";
 import type { DatasetRows, MemberRow } from "~/data/datasets";
 import { useDataset } from "~/data/hooks";
 import { useMemberScope } from "~/data/scope";
 import { buildTreeResponse } from "~/data/tree";
 
 export function FamilyHistory() {
-  const { member, members } = useMemberScope();
+  const { member, members, status: membersStatus } = useMemberScope();
   // `?member=<id>` pins the subject locally, validated against THIS archive's roster;
   // it never changes the shell's picker. An invalid selector is unavailable, not someone else.
   const [search] = useSearchParams();
@@ -50,10 +51,7 @@ export function FamilyHistory() {
   // say who is a blood relative: keep every hereditary record and say why there are no degrees,
   // rather than hide records that may be the reader's family history.
   const relatednessKnown = relationshipsStatus !== "missing";
-  const failed = recordsStatus === "error" || relationshipsStatus === "error";
-  const pending = [recordsStatus, relationshipsStatus].some(
-    (s) => s === "idle" || s === "loading",
-  );
+  const statuses = [membersStatus, recordsStatus, relationshipsStatus];
 
   const items = useMemo(
     () =>
@@ -76,23 +74,19 @@ export function FamilyHistory() {
               : "Conditions recorded for blood relatives, closest first."
         }
       />
-      {pinned.state === "invalid" && members.length > 0 ? (
+      {combinedStatus(...statuses) !== "settled" || members.length === 0 ? (
+        <SectionEmpty
+          status={statuses}
+          icon={<Heart />}
+          loading="Working out the family history…"
+          title="This archive lists no people"
+        />
+      ) : !root ? (
         <EmptyState
           icon={<Heart />}
           title="This family history isn’t in this archive"
           description="The link names someone this archive doesn’t list."
         />
-      ) : !root ? (
-        <EmptyState icon={<Heart />} title="This archive lists no people" />
-      ) : failed ? (
-        // No retry: the viewer is offline, and reading the same file again won't change it.
-        <LoadError
-          icon={<Heart />}
-          title="Couldn’t read part of this archive"
-          description="Some of the files this family history is built from couldn’t be opened, so it can’t be shown completely."
-        />
-      ) : pending ? (
-        <EmptyState icon={<Heart />} title="Working out the family history…" />
       ) : items.length === 0 ? (
         <EmptyState
           icon={<Heart />}
