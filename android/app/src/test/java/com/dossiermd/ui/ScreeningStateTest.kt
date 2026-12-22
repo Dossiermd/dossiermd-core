@@ -52,4 +52,18 @@ class ScreeningStateTest {
         // The sex/age gate is correct and is the precedent NO_RECORD copies. Do not regress it.
         assertEquals(ScreeningState.NOT_APPLICABLE, state("psa_discussion"))
     }
+
+    @Test fun `the IBD reviews are condition-only and match the web catalog`() {
+        val ibd = SCREENINGS.filter { it.key in setOf("ibd_surveillance_colonoscopy", "bone_density_scan") }
+        assertEquals(
+            listOf(
+                listOf("ibd_surveillance_colonoscopy", "IBD surveillance colonoscopy", 3,
+                    listOf("colonoscopy", "chromoendoscopy", "ibd surveillance")),
+                listOf("bone_density_scan", "Bone density scan (DEXA)", 0, listOf("dexa", "dxa", "bone density")),
+            ),
+            ibd.map { listOf(it.key, it.label, it.intervalYears, it.aliases) },
+        )
+        assertTrue(ibd.all { it.conditionOnly })
+        assertTrue(GENERAL_SCREENINGS.none { it.key == "bone_density_scan" })
+    }
 }

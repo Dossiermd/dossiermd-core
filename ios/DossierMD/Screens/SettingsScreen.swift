@@ -63,7 +63,9 @@ struct SettingsScreen: View {
         }
         .background(SettingsDraftPrompt(guardState: vm.settingsDraftGuard))
         .toast(message: $toastMessage)
-        .task(id: initialPanel) { panel = settingsSectionForArg(initialPanel)?.id }
+        // Only a deep link opens a section: the task runs after the first frame, so resetting
+        // to nil here would undo a section the person already tapped.
+        .task(id: initialPanel) { if let id = settingsSectionForArg(initialPanel)?.id { panel = id } }
         .task(id: "\(owner)|\(usageRefresh)|\(offline.recoveryVersion)") { await planRead.refresh(repo, session) }
         .onDisappear { vm.settingsDraftGuard.clear() }
         .sheet(isPresented: $closeAccountOpen) {

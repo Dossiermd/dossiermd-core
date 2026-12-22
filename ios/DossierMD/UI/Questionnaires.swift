@@ -112,7 +112,7 @@ func canStartQuestionnaire(_ def: QuestionnaireDefOut) -> Bool { def.available_f
 /// adds that is not listed sorts to the end. TWIN: web/Android `CATEGORY_ORDER`.
 private let CATEGORY_ORDER = [
     "mental_health", "substance_use", "risk", "respiratory",
-    "cognition", "function", "falls", "urology", "fitness",
+    "digestive", "cognition", "function", "falls", "urology", "fitness",
 ]
 
 /// TWIN: web/Android `CATEGORY_LABELS`.
@@ -121,6 +121,7 @@ let CATEGORY_LABELS: [String: String] = [
     "substance_use": "Alcohol & drugs",
     "risk": "Long-term risk",
     "respiratory": "Breathing",
+    "digestive": "Gut & digestion",
     "cognition": "Memory & thinking",
     "function": "Daily living",
     "falls": "Falls & balance",

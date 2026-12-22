@@ -7,7 +7,7 @@ regression anywhere between the page and the database shows up as a failed journ
 a passing unit test.
 
 A separate npm package from `web/` on purpose, like the marketing site's e2e package: `web/node_modules` on the host
-is a container named-volume stub, and the `node:20-alpine` web container can't run browsers.
+is a container named-volume stub, and the `node:24-alpine` web container can't run browsers.
 This package installs on the host and points a browser at the served SPA.
 
 ## Flag-readiness viewer fixture
