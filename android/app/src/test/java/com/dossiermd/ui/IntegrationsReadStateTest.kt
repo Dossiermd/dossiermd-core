@@ -37,6 +37,7 @@ import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.ResponseBody.Companion.toResponseBody
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
@@ -819,6 +820,43 @@ class IntegrationsReadStateTest {
             assertEquals("Re-import failed.", vm.syncMessage)
             assertEquals("no reading may be re-sent over rows that were never deleted", 0, uploads.get())
         } finally {
+            runBlocking { repo.tokens.clearLastSync(); repo.tokens.clear() }
+        }
+    }
+
+    @Test fun aSignOutDuringASyncLeavesNoSpinnerOrMessage() {
+        val repo = newApi().onMethod("auth/logout", "POST", "{}").repository()
+        val vm = testViewModel(repo)
+        compose.waitUntil(20_000) { idleMainLooper(); vm.auth == AuthState.LoggedOut }
+        val asked = java.util.concurrent.CountDownLatch(1)
+        val answer = java.util.concurrent.CountDownLatch(1)
+        runBlocking {
+            repo.tokens.setHealthSourceId("src-1")
+            repo.tokens.clearLastSync()
+        }
+        try {
+            val raw = repo.rawApi
+            repo.rebindApi(object : ApiService by raw {
+                override suspend fun batchDevice(familyId: String, body: MeasurementBatch, backgroundWrite: String?): MeasurementBatchOut {
+                    asked.countDown()
+                    answer.await(10, java.util.concurrent.TimeUnit.SECONDS)
+                    return MeasurementBatchOut(emptyList(), 0)
+                }
+            })
+            useHealthConnect(repo, night = false, weighed = true)
+            compose.runOnIdle { vm.syncHealth(session()) }
+            compose.waitUntil(10_000) { idleMainLooper(); asked.count == 0L }
+            assertTrue(vm.syncing)
+            compose.runOnIdle { vm.logout() }
+            compose.waitUntil(10_000) { idleMainLooper(); !vm.syncing }
+            answer.countDown()
+            compose.waitUntil(10_000) { idleMainLooper(); vm.auth == AuthState.LoggedOut }
+            repeat(20) { Thread.sleep(25); idleMainLooper() }
+            assertNull("the ended sync left a message for the next person", vm.syncMessage)
+            assertEquals(false, vm.syncing)
+            assertNull(runBlocking { repo.tokens.lastSync() })
+        } finally {
+            answer.countDown()
             runBlocking { repo.tokens.clearLastSync(); repo.tokens.clear() }
         }
     }

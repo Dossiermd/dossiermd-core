@@ -7,6 +7,7 @@ import { Spinner } from "@/components/ui/feedback";
 import { Select } from "@/components/ui/input";
 import { Field } from "@/components/ui/label";
 import { FormWriteError } from "@/components/FormWriteError";
+import { doseDraft, doseOf } from "@/components/RegimenDoseFields";
 import { api, ApiError, LOCAL_PHI_CLEARED_EVENT, sessionEpoch } from "@/lib/api";
 import {
   applyPreset,
@@ -68,8 +69,8 @@ export function MedicationStep({ familyId, self, onDone }: FollowUpProps) {
       kind: "medication",
       name: typed,
       brand: null,
-      dose: picked?.default_dose ?? null,
-      dose_unit: picked?.default_unit ?? null,
+      // Only a whole suggestion: half a dose would be refused.
+      ...(doseOf(doseDraft(picked?.default_dose, picked?.default_unit)) ?? { dose: null, dose_unit: null }),
       form: picked?.form ?? null,
       route: null,
       prescriber: null,

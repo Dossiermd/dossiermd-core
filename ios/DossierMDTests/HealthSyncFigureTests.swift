@@ -14,12 +14,23 @@ final class HealthSyncFigureTests: XCTestCase {
     func testTheFigureNamesTheSleepSessionsThatDidNotUpload() {
         XCTAssertEqual(
             healthSyncFigure(HealthSyncResult(count: 42, incremental: true, sleepImported: 3, sleepFailed: 1)),
-            "42 readings (1 sleep session did not upload)"
+            "42 readings and 3 sleep sessions (1 sleep session did not upload)"
         )
         XCTAssertEqual(
             healthSyncFigure(HealthSyncResult(count: 0, incremental: true, sleepFailed: 30)),
             "0 readings (30 sleep sessions did not upload)"
         )
+    }
+
+    /// A night is stored only as a sleep entry, so the receipt names it. Twin vectors: Android
+    /// `HealthSyncHeroTest.newNightsAreNamedBesideTheReadingsOrAlone`.
+    func testTheFigureNamesNewNights() {
+        XCTAssertEqual(
+            healthSyncFigure(HealthSyncResult(count: 42, incremental: true, sleepImported: 3)),
+            "42 readings and 3 sleep sessions"
+        )
+        XCTAssertEqual(healthSyncFigure(HealthSyncResult(count: 0, incremental: true, sleepImported: 1)), "1 sleep session")
+        XCTAssertTrue(healthSyncHasFigure(HealthSyncResult(count: 0, incremental: true, sleepImported: 1)))
     }
 
     /// A sync that stored nothing but lost a night has something to say — it is not "Up to date".

@@ -1,17 +1,17 @@
 [
   {
     "path": "android/app/src/main/java/com/dossiermd/data/DossierMDRepository.kt",
-    "symbol": "DossierMDRepository.syncHealth.upload",
+    "symbol": "DossierMDRepository.syncHealthNow.upload",
     "expression": "minutes . toDouble ( )",
     "count": 1,
-    "reason": "E10: Typed numeric arithmetic/cast in DossierMDRepository.syncHealth.upload; no editable string input."
+    "reason": "E10: Typed numeric arithmetic/cast in DossierMDRepository.syncHealthNow.upload; no editable string input."
   },
   {
     "path": "android/app/src/main/java/com/dossiermd/data/DossierMDRepository.kt",
-    "symbol": "DossierMDRepository.syncHealth.upload",
+    "symbol": "DossierMDRepository.syncHealthNow.upload",
     "expression": "it . t . epochSecond . toDouble ( )",
     "count": 1,
-    "reason": "E10: Typed numeric arithmetic/cast in DossierMDRepository.syncHealth.upload; no editable string input."
+    "reason": "E10: Typed numeric arithmetic/cast in DossierMDRepository.syncHealthNow.upload; no editable string input."
   },
   {
     "path": "android/app/src/main/java/com/dossiermd/data/DossierMDRepository.kt",
@@ -1464,20 +1464,6 @@
   },
   {
     "path": "android/app/src/main/java/com/dossiermd/ui/SupplementsScreen.kt",
-    "symbol": "AddSupplementDialog",
-    "expression": "it . filter { c -> c . isDigit ( ) }",
-    "count": 1,
-    "reason": "E01: Integer birth year, recurrence count/course days or share expiry; not a decimal amount."
-  },
-  {
-    "path": "android/app/src/main/java/com/dossiermd/ui/SupplementsScreen.kt",
-    "symbol": "EditSupplementDialog",
-    "expression": "it . filter { c -> c . isDigit ( ) }",
-    "count": 1,
-    "reason": "E01: Integer birth year, recurrence count/course days or share expiry; not a decimal amount."
-  },
-  {
-    "path": "android/app/src/main/java/com/dossiermd/ui/SupplementsScreen.kt",
     "symbol": "trimNum",
     "expression": "v . toLong ( ) . toDouble ( )",
     "count": 1,
@@ -2703,10 +2689,10 @@
   },
   {
     "path": "ios/DossierMD/Screens/PersonSections.swift",
-    "symbol": "CaregiverSection.body.avgAdherence",
+    "symbol": "CaregiverSection.medicationRows.average",
     "expression": "Double ( adherences . count )",
     "count": 1,
-    "reason": "E10: Typed numeric arithmetic/cast in CaregiverSection.body.avgAdherence; no editable string input."
+    "reason": "E10: Typed numeric arithmetic/cast in CaregiverSection.medicationRows.average; no editable string input."
   },
   {
     "path": "ios/DossierMD/Screens/PersonSections.swift",
@@ -3085,20 +3071,6 @@
     "expression": "Double ( xs . count )",
     "count": 1,
     "reason": "E10: Typed numeric arithmetic/cast in summarise.mean; typed sample count for a mean, no editable string input."
-  },
-  {
-    "path": "ios/DossierMD/Screens/SupplementDialogs.swift",
-    "symbol": "AddSupplementDialog.formSection",
-    "expression": "$0 . filter ( \\ . isNumber )",
-    "count": 1,
-    "reason": "E01: Integer birth year, recurrence count/course days or share expiry; not a decimal amount."
-  },
-  {
-    "path": "ios/DossierMD/Screens/SupplementDialogs.swift",
-    "symbol": "EditSupplementDialog.body",
-    "expression": "$0 . filter ( \\ . isNumber )",
-    "count": 1,
-    "reason": "E01: Integer birth year, recurrence count/course days or share expiry; not a decimal amount."
   },
   {
     "path": "ios/DossierMD/Screens/SupplementsScreen.swift",
@@ -4205,20 +4177,6 @@
     "expression": "< Input id = \"sl-noct\" type = \"number\" min = { 0 } value = { nocturia } onChange = { ( e ) => set ( \"nocturia\" , e . target . value ) } / >",
     "count": 1,
     "reason": "E03: Integer awakenings/nocturia counter, not hours/minutes/latency."
-  },
-  {
-    "path": "web/src/components/AddSupplementDialog.tsx",
-    "symbol": "RegimenFields",
-    "expression": "< Input id = { ( \"\" ( idPrefix ) \"-coursedays\" ) } type = \"number\" min = \"1\" inputMode = \"numeric\" placeholder = \"e.g. 7\" value = { state . courseDays } onChange = { ( e ) => onChange ( { . . . state , courseDays : e . target . value } ) } / >",
-    "count": 1,
-    "reason": "E01: Integer course length in days, not dose."
-  },
-  {
-    "path": "web/src/components/AddSupplementDialog.tsx",
-    "symbol": "regimenBody.days",
-    "expression": "Number . parseInt ( regimen . courseDays , 10 )",
-    "count": 1,
-    "reason": "E01: Integer course length in days, not dose."
   },
   {
     "path": "web/src/components/AddWorkoutDialog.tsx",
@@ -5374,6 +5332,13 @@
     "expression": "viewport . height . toFloat ( )",
     "count": 1,
     "reason": "E10: Typed numeric arithmetic/cast in ZoomState.clamped.fit; no editable string input."
+  },
+  {
+    "path": "web/src/lib/regimenCreation.ts",
+    "symbol": "parseCourseDays",
+    "expression": "Number ( text )",
+    "count": 2,
+    "reason": "E01: Integer course length in days, checked as 1 to 4 ASCII digits first; not dose."
   },
   {
     "path": "web/src/lib/reportPrint.ts",

@@ -171,7 +171,10 @@ struct CredentialRecord: CustomStringConvertible, CustomDebugStringConvertible {
             try validate(api_base)
             var record = self
             if !includeAccess { record.access_token = nil }
-            let encoded = String(decoding: try JSONEncoder().encode(record), as: UTF8.self)
+            // Sorted: the unlock compares two encodings, and JSONEncoder's own key order varies.
+            let encoder = JSONEncoder()
+            encoder.outputFormatting = .sortedKeys
+            let encoded = String(decoding: try encoder.encode(record), as: UTF8.self)
             try credentialSize(encoded, CREDENTIAL_ITEM_MAX_BYTES)
             return encoded
         } catch { throw CredentialStorageError() }
