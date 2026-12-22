@@ -511,7 +511,6 @@ async def duplicate_candidates(
     name: str,
     exclude_id: uuid.UUID | None,
     now: datetime.datetime,
-    today: datetime.date,
     principal: Principal,
     disclosure: Literal["direct", "automated"],
     cipher: FamilyCipher | None = None,
@@ -524,6 +523,8 @@ async def duplicate_candidates(
     )
     if exclude_id is not None:
         stmt = stmt.where(Supplement.id != exclude_id)
+    # Judged at ``now``, never on the caller's start day: a voice log may be back-dated.
+    utc_today = now.astimezone(datetime.UTC).date()
     if disclosure == "automated":
         # A hidden possible collision refuses creation without reading its payload.
         private_stmt = stmt.where(Supplement.exclude_from_processing.is_(True)).options(
@@ -556,7 +557,7 @@ async def duplicate_candidates(
             )
             if not private:
                 break
-            if any(_live_on(s, now, today) for s in private):
+            if any(_live_on(s, now, utc_today) for s in private):
                 raise RegimenDuplicateReviewRequired(
                     RegimenDuplicateReviewDetail(
                         code="regimen_duplicate_review_required",
@@ -585,7 +586,7 @@ async def duplicate_candidates(
         )
         if not rows:
             break
-        eligible = [s for s in rows if _live_on(s, now, today)]
+        eligible = [s for s in rows if _live_on(s, now, utc_today)]
         if eligible:
             async with family_cipher_scope(
                 session, family_id, principal, reason=AUDIT_FIXED_REASON, cipher=cipher
@@ -629,7 +630,6 @@ async def check_duplicate_review(
     review_version: str | None,
     principal: Principal,
     now: datetime.datetime,
-    today: datetime.date,
     disclosure: Literal["direct", "automated"],
     cipher: FamilyCipher | None = None,
 ) -> None:
@@ -643,7 +643,6 @@ async def check_duplicate_review(
         name=name,
         exclude_id=exclude_id,
         now=now,
-        today=today,
         principal=principal,
         disclosure=disclosure,
         cipher=cipher,
@@ -833,7 +832,6 @@ async def create_supplement(
         review_version=req.review_version,
         principal=principal,
         now=now,
-        today=today,
         disclosure=disclosure,
         cipher=cipher,
     )
@@ -1325,7 +1323,6 @@ async def update_supplement(
             review_version=review_version,
             principal=principal,
             now=now,
-            today=today,
             disclosure=disclosure,
             cipher=cipher,
         )

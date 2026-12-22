@@ -10,6 +10,7 @@ import re
 import uuid
 import zipfile
 from email.message import EmailMessage
+from zoneinfo import ZoneInfo
 
 import pytest
 from pydantic import ValidationError
@@ -744,6 +745,30 @@ async def test_new_medication_and_dose_change(client, monkeypatch):
     by_name = {m["name"]: m for m in meds}
     assert by_name["Metformin"]["dose"] == 1000
     assert by_name["Amoxicillin"]["frequency"] == "thrice_daily"
+
+
+@pytest.mark.asyncio
+async def test_new_medication_starts_on_the_account_day(client, monkeypatch):
+    ctx, msg = await _ready(client, monkeypatch, "rec-med-day@example.com")
+    # A zone whose date differs from UTC's right now, whatever the time of day.
+    now = datetime.datetime.now(datetime.UTC)
+    zone, day = next(
+        (z, d)
+        for z in ("Pacific/Kiritimati", "Etc/GMT+12")
+        if (d := now.astimezone(ZoneInfo(z)).date()) != now.date()
+    )
+    r = await client.patch("/me", headers=auth(ctx.token), json={"timezone": zone})
+    assert r.status_code == 200, r.text
+    med = {"member_id": ctx.self_id, "kind": "medication", "name": "Amoxicillin"}
+    resp = await _file(client, ctx, msg, keep_email=False, medications=[{"create": med}])
+    assert resp.status_code == 200, resp.text
+    (stored,) = (
+        await client.get(
+            f"/families/{ctx.unit_id}/supplements?member_id={ctx.self_id}&kind=medication",
+            headers=auth(ctx.token),
+        )
+    ).json()
+    assert stored["started_on"] == day.isoformat()
 
 
 @pytest.mark.asyncio

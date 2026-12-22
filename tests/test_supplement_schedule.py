@@ -1633,3 +1633,39 @@ async def test_an_item_added_or_resumed_in_the_evening_starts_on_its_dose_day(
     assert resumed["spans"]
     days = {d for s in resumed["spans"] for d in (s["started_on"], s["ended_on"]) if d}
     assert days == {"2026-09-07"}
+
+
+@pytest.mark.asyncio
+async def test_a_back_dated_new_item_ignores_a_course_that_has_ended(client):
+    """Voice starts a new item on the spoken day, up to 30 days back. A course is judged as
+    live or ended at the real time, so one that ended since does not refuse the item."""
+    import app.db as db
+    from app.schemas import SupplementCreate
+    from app.security.principal import Principal
+    from app.services.supplement import create_supplement
+
+    token, unit, me = await _ctx(client, "back-dated@example.com")
+    today = datetime.datetime.now(datetime.UTC).date()
+    spoken = today - datetime.timedelta(days=10)
+    await _create(
+        client,
+        unit,
+        _auth(token),
+        {
+            "member_id": me,
+            "name": "Course",
+            "is_course": True,
+            "started_on": (today - datetime.timedelta(days=20)).isoformat(),
+            "ended_on": (today - datetime.timedelta(days=5)).isoformat(),
+            "exclude_from_processing": True,
+        },
+    )
+    async with db.SessionLocal() as session:
+        supp = await create_supplement(
+            session,
+            family_id=uuid.UUID(unit),
+            req=SupplementCreate(member_id=uuid.UUID(me), name="Vitamin D"),
+            principal=Principal.worker("test"),
+            today=spoken,
+        )
+        assert supp.started_on == spoken

@@ -84818,6 +84818,7 @@
           "app.services.idempotency.form_endpoint",
           "app.services.idempotency.reserve",
           "app.services.members.get_member",
+          "app.services.supplement.account_day",
           "app.services.supplement.schedule_rejected",
           "app.services.supplement.update_supplement"
         ],
@@ -153608,6 +153609,7 @@
           "app.services.idempotency.form_endpoint",
           "app.services.idempotency.reserve",
           "app.services.members.get_member",
+          "app.services.supplement.account_day",
           "app.services.supplement.assert_create_replay",
           "app.services.supplement.create_supplement",
           "app.services.supplement.schedule_rejected"
