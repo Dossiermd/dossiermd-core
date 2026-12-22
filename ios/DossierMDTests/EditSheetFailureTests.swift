@@ -4,7 +4,8 @@ import XCTest
 
 /// A refused edit keeps its sheet open with the fields and the reason; Save sends it again.
 @MainActor final class EditSheetFailureTests: XCTestCase {
-    private struct Refused: Error {}
+    /// An answer with no sentence of its own, so each form says its own line.
+    private let refused = ApiError.http(status: 400, body: "", contentType: "text/html", requestId: nil, retryAfterSeconds: nil)
 
     private func has<V: View>(_ host: DecimalFormHost<V>, _ label: String) -> Bool {
         host.accessibleObjects.contains { $0.accessibilityLabel?.contains(label) == true }
@@ -13,12 +14,12 @@ import XCTest
     override func setUp() async throws { OfflineState.shared.markOnline() }
 
     func testARefusedPersonEditKeepsTheTypedName() async throws {
-        let member = try JSONDecoder().decode(MemberDto.self, from: Data(#"{"id":"m1","display_name":"Robert"}"#.utf8))
+        let member = try JSONDecoder().decode(MemberDto.self, from: Data(#"{"id":"m1","display_name":"Robert","journal_visibility":"private"}"#.utf8))
         var names: [String] = []
         var saved = 0
         let host = DecimalFormHost(EditMemberDialog(member: member, onDismiss: {}, onSave: { update in
             names.append(update.display_name)
-            if names.count == 1 { throw Refused() }
+            if names.count == 1 { throw self.refused }
         }, onSaved: { saved += 1 }))
         defer { host.close() }
         try await host.waitFor { host.fields.contains { $0.accessibilityLabel == "Name" } }
@@ -36,14 +37,14 @@ import XCTest
     func testRefusedNutritionTargetsAndMealsStayOpen() async throws {
         var saved = 0
         let targets = DecimalFormHost(NutritionTargetsDialog(goal: nil, country: "GB", onDismiss: {},
-            onSave: { _ in throw Refused() }, onSaved: { saved += 1 }))
+            onSave: { _ in throw self.refused }, onSaved: { saved += 1 }))
         defer { targets.close() }
         try await targets.activate("Save targets")
         try await targets.waitFor { self.has(targets, "Couldn't save nutrition targets.") }
         targets.close()
 
         let meals = DecimalFormHost(MealsEditorDialog(goal: nil, onDismiss: {},
-            onSave: { _ in throw Refused() }, onSaved: { saved += 1 }))
+            onSave: { _ in throw self.refused }, onSaved: { saved += 1 }))
         defer { meals.close() }
         try await meals.activate("Save")
         try await meals.waitFor { self.has(meals, "Couldn't save meal slots.") }
