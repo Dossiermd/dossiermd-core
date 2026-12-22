@@ -705,6 +705,9 @@ console access. Operators sign in with a password plus a user-verified passkey; 
 issuer is the passkey step. Provisioning and recovery are the audited CLI commands
 `create-admin` (one-shot first operator), `issue-admin-enrollment` and `reset-admin-factor`,
 which write a one-use enrollment code to a private file; there is no env bootstrap.
+A signed-in operator changes their own password and adds or removes passkeys in the console,
+each behind a fresh step-up; a password change or a removal ends all of their sessions, and
+the last passkey can't be removed.
 The console is a smaller surface but a
 real one — it can read instance-wide metadata (counts, the global audit log) and
 toggle features; it does **not** get family DEKs, so it still cannot read Tier-1/2
