@@ -46,6 +46,7 @@ import {
   prepareOpaqueRegistration,
   prepareVaultRequestHeaders,
   requireClientJournalCiphertext,
+  resealStaleRecoveryCopies,
   restoreVaultCustodyFromReloadShare,
   startOpaqueLoginClient,
   stashPendingTwofaMuk,
@@ -1379,6 +1380,17 @@ export function signinAbandoned(err: unknown): err is ApiError {
     (err.detail as { code?: unknown } | undefined)?.code === SIGNIN_ABANDONED;
 }
 
+/** After an unlock: seal again any 72-hour recovery copy an email change left out of date.
+ *  It runs on its own; nothing waits for it, and it never fails the unlock. */
+function resealRecoveryCopiesInBackground(vk: Schemas["VaultKeysOut"]): void {
+  void resealStaleRecoveryCopies({
+    vaultKeys: vk,
+    email: async () => (await api.me()).email,
+    pubRecovery: async () => (await api.vaultEpoch()).pub_recovery,
+    send: (body) => api.setStrictTno(body),
+  });
+}
+
 /** Unlock the vault with the key the OPAQUE flow derived in the browser, and mark the session as
  *  one that flow opened. A vault that stays locked fails the sign-in: never a signed-in app that
  *  silently cannot read or seal. Zeroizes `muk`. */
@@ -1387,6 +1399,7 @@ async function unlockAfterOpaqueSignin(muk: Uint8Array): Promise<void> {
     const vk = await api.vaultKeys();
     await unlockFromVaultKeys(vk, muk);
     markOpaqueSession(vk.user_id);
+    resealRecoveryCopiesInBackground(vk);
   } catch (err) {
     throw await abandonSignin(err);
   } finally {
@@ -1758,6 +1771,7 @@ export const api = {
       const vk = await api.vaultKeys();
       const unlocked = await unlockFromVaultKeys(vk, muk);
       markOpaqueSession(vk.user_id);
+      resealRecoveryCopiesInBackground(vk);
       return { unlocked, settled };
     } catch (err) {
       // The password was right; the keys could not be opened here. Never a raw crypto error.

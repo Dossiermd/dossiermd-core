@@ -619,12 +619,10 @@ private struct DevicesCardContent: View {
                 "in — if one of these isn't yours, sign it out and change your password."
             )
             if let message = state.message { MutedText(message) }
-            if let error = state.devices.error {
-                Text("Could not load devices").accessibilityAddTraits(.isHeader)
-                MutedText(error)
-                Button("Try again") { retryRead { state.refresh += 1 } }
-            } else {
-                ListState(state: state.devices, empty: "No signed-in devices recorded yet.") { list in
+            Group {
+                ListState(state: state.devices, empty: "No signed-in devices recorded yet.",
+                          failed: "Could not load devices. \(state.devices.error ?? "")",
+                          onRetry: { state.refresh += 1 }) { list in
                     ForEach(list) { d in
                         RowItem(
                             title: d.label,
@@ -1010,6 +1008,11 @@ private struct ZeroKnowledgeCustodyCard: View {
                                 ? "A 72-hour email-warned recovery is active. If nobody cancels it, it can restore access to standard records (not private records or your personal diary). 72-hour recovery does not restore sealed diary text."
                                 : "No 72-hour server-assisted recovery is stored on this server. Your self-custodied 24-word recovery-phrase backup stays because only the phrase holder can open it."
                     )
+                    if fk.recovery_escrow_stale == true {
+                        Text(RECOVERY_ESCROW_COPY.escrow_stale)
+                            .font(.footnote)
+                            .fontWeight(.medium)
+                    }
                     if vk.has_secret_key {
                         MutedText("31-character Client Secret Key active.")
                     }
