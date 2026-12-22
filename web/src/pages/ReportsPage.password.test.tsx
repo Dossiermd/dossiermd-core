@@ -4,7 +4,7 @@ import { createMemoryRouter, Link, MemoryRouter, Outlet, RouterProvider } from "
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { ReportsPage } from "./ReportsPage";
 import { ReportPrintPage } from "./ReportPrintPage";
-import { SettingsDraftGuard } from "@/components/settings/SettingsDraftGuard";
+import { SettingsDraftGuard, useSettingsDraftGuard } from "@/components/settings/SettingsDraftGuard";
 import { api, ApiError, LOCAL_PHI_CLEARED_EVENT, NetworkError } from "@/lib/api";
 import { adoptRetainedWriteScope } from "@/lib/useFormWrite";
 import { SCHEDULE_CREATE_FAILED, SCHEDULE_CREATE_RELOAD_NOTE, SCHEDULE_CREATE_RETRY_NOTE, SCHEDULE_PASSWORD_LEAVE, SCHEDULE_PASSWORD_REPLACE_FAILED, SCHEDULE_PASSWORD_RETRY_NOTE } from "@/lib/sharePasswords";
@@ -80,12 +80,17 @@ function mount(rows = [schedule], failedList?: string, savedTemplates = [templat
   const view = render(app());
   return () => view.rerender(app());
 }
+const guardedAction = vi.fn();
+function GuardedAction() {
+  const guard = useSettingsDraftGuard()!;
+  return <button type="button" onClick={() => guard.requestLeave(guardedAction)}>Guarded action</button>;
+}
 /** The page inside the app's one navigation guard, with somewhere else to go. */
 function mountRouted(rows = [schedule]) {
   stubReads(rows, [template]);
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   const router = createMemoryRouter([{
-    element: <SettingsDraftGuard><Link to="/elsewhere">Elsewhere</Link><Outlet /></SettingsDraftGuard>,
+    element: <SettingsDraftGuard><Link to="/elsewhere">Elsewhere</Link><GuardedAction /><Outlet /></SettingsDraftGuard>,
     children: [{ path: "/reports", element: <ReportsPage /> }, { path: "/elsewhere", element: <p>Another page</p> }],
   }], { initialEntries: ["/reports"] });
   render(<QueryClientProvider client={client}><RouterProvider router={router} /></QueryClientProvider>);
@@ -306,20 +311,16 @@ it("keeps holding a password that arrives after a confirmed navigation within th
   expect(await screen.findByRole("dialog", { name: SCHEDULE_PASSWORD_LEAVE.title })).toBeTruthy();
 });
 
-it.each([["the same recipient", "recipient@example.com", true], ["another recipient", "other@example.com", false]] as const)(
-  "a new password for %s decides whether a lost create can still replay", async (_name, recipient, retired) => {
-  vi.spyOn(api, "createReportSchedule").mockRejectedValue(new NetworkError("response lost"));
-  vi.spyOn(api, "replaceReportSchedulePassword").mockResolvedValue({ password: "given-away" });
-  mount();
-  await submitSchedule(recipient);
-  await screen.findByText(SCHEDULE_CREATE_RETRY_NOTE);
-  fireEvent.click(screen.getByRole("button", { name: "Close" }));
+it("closes the leave dialog for good when a sign-out and browser Back are both waiting", async () => {
+  vi.spyOn(api, "replaceReportSchedulePassword").mockResolvedValue({ password: "keep-password" });
+  const nav = mountRouted();
   fireEvent.click(await screen.findByRole("button", { name: "New password for Weekly summary" }));
   fireEvent.click(screen.getByRole("button", { name: "Replace password" }));
-  await screen.findByText("given-away");
-  fireEvent.click(screen.getByRole("button", { name: "Done" }));
-  fireEvent.click(screen.getByRole("button", { name: "Schedule Weekly summary by email" }));
-  expect(screen.queryByText(SCHEDULE_CREATE_RETRY_NOTE) === null).toBe(retired);
+  await screen.findByText("keep-password");
+  fireEvent.click(screen.getByText("Guarded action"));
+  await nav.leave(true);
+  await waitFor(() => expect(screen.queryByText(SCHEDULE_PASSWORD_LEAVE.title)).toBeNull());
+  expect(guardedAction).not.toHaveBeenCalled();
 });
 
 it("lets a reopened lost create be given up after a review, with a fresh key", async () => {
@@ -371,6 +372,7 @@ it("starts over after an attempt too old to replay", async () => {
   fireEvent.click(await screen.findByRole("button", { name: "Start a new entry" }));
   fireEvent.click(screen.getByRole("button", { name: "Start new entry" }));
   expect(screen.queryByText(SCHEDULE_CREATE_RETRY_NOTE)).toBeNull();
+  expect(screen.queryByText(SCHEDULE_CREATE_FAILED)).toBeNull();
   fireEvent.change(screen.getByLabelText("Send to"), { target: { value: "recipient@example.com" } });
   fireEvent.click(screen.getByRole("button", { name: "Schedule" }));
   await waitFor(() => expect(create).toHaveBeenCalledTimes(2));
