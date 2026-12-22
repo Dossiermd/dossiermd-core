@@ -539,11 +539,6 @@ internal suspend fun publishFeed(
             return FeedRun.Failed(it)
         }
     currentCoroutineContext().ensureActive()
-    // The feed answers for itself now, so an earlier alarm's stand-in goes.
-    if (!publication.withLease(lease) {
-            publication.feedReadAtMs = readAt
-            NotificationManagerCompat.from(context).cancel(DOSE_FALLBACK_NOTIF_ID)
-        }) return FeedRun.Superseded
     val shown = repo.tokens.shownNotificationIds()
     val unseen = notes.filter { !it.read && it.id !in shown }
     val fresh = unseen - coveredDoseReminders(repo, session.activeFamilyId, unseen, queuedBefore, clock.instant())
@@ -556,6 +551,12 @@ internal suspend fun publishFeed(
             }
         }
     }
+    // The feed has answered for itself now, so an earlier alarm's stand-in goes. Not sooner: a run cut
+    // off before it posted must leave the alarm free to post one.
+    if (!publication.withLease(lease) {
+            publication.feedReadAtMs = readAt
+            NotificationManagerCompat.from(context).cancel(DOSE_FALLBACK_NOTIF_ID)
+        }) return FeedRun.Superseded
     refreshDoseAlarms(context, repo, lease, java.time.Instant.ofEpochMilli(readAt))
     currentCoroutineContext().ensureActive()
     if (publication.isCurrent(lease)) FeedRun.Published(session, lease) else FeedRun.Superseded

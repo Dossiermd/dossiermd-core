@@ -768,7 +768,10 @@ class MainViewModel(
             // view model; on a true cold start there is nothing to forget. [finishUnlock] unseals.
             repo.sealOfflineVaultPlaintext()
             viewModelScope.launch(start = CoroutineStart.UNDISPATCHED) {
-                withContext(NonCancellable + Dispatchers.IO) { repo.forgetOfflineVaultPlaintext() }
+                withContext(NonCancellable + Dispatchers.IO) {
+                    repo.forgetOfflineVaultPlaintext()
+                    repo.tokens.clearDoseSlots() // the lock that should have cleared them never ran
+                }
             }
             val epoch = reminderLifecycleEpoch
             awaitReminderTeardown()

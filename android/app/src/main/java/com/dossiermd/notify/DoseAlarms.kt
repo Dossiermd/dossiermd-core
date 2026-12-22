@@ -48,6 +48,10 @@ import kotlinx.coroutines.withTimeoutOrNull
  *  how many doses that day still needed when the server was last read. */
 data class DoseSlot(val atMs: Long, val supplementId: String, val day: String, val tz: String, val dosesLeft: Int)
 
+/** The server adds a day's reminders to the feed on a five-minute tick once that day has begun, so an
+ *  alarm for a dose just after midnight waits until they are there. */
+private const val REMINDERS_READY = "00:06"
+
 /** Every timed dose in the 24 hours after [now], earliest first, by the server's own rules: an
  *  active item with reminders on and a zoned schedule, for a living person, inside its course, on a
  *  dose day whose target is not met yet. The times are the item's live reminders, not its schedule's
@@ -66,8 +70,9 @@ fun upcomingDoseSlots(supplements: List<SupplementOut>, livingMemberIds: Set<Str
                 !isDoseDay(schedule, day)) return@day emptyList()
             val left = schedule.slots.size - if (date == today) item.doses_today else 0
             if (left <= 0) return@day emptyList()
+            val opens = doseDueAt(day, REMINDERS_READY, zone).toEpochMilli()
             item.reminder_times.mapNotNull { time ->
-                val at = doseDueAt(day, time, zone).toEpochMilli()
+                val at = maxOf(doseDueAt(day, time, zone).toEpochMilli(), opens)
                 DoseSlot(at, item.id, day, zone, left)
                     .takeIf { at > now.toEpochMilli() && at <= now.toEpochMilli() + WAKE_MAX_AHEAD_MS }
             }
@@ -178,6 +183,8 @@ internal suspend fun runDoseAlarm(
             if (past.isNotEmpty()) tokens.setDoseSlots(encodeDoseSlots(ahead))
             DoseAlarms.arm(context, ahead)
             due = past
+            // A restart, an update or a clock change: the saved times may be too few or wrong.
+            if (past.isEmpty()) Reminders.pollNow(context)
         }
         if (due.isEmpty()) return
         val feed = try {
@@ -195,7 +202,9 @@ internal suspend fun runDoseAlarm(
         val missed = due.filter { it.day >= todayIn(it.tz, clock.instant()) && !coveredByQueue(it, queued) }
         val disclosure = currentDisclosure(tokens)
         publication.commit(owned) {
-            if (missed.isNotEmpty() && publication.feedReadAtMs < missed.last().atMs) {
+            if (missed.isNotEmpty() && 
+                // Read since the dose fell due? A stamp ahead of now is from before the clock went back.
+                publication.feedReadAtMs !in missed.last().atMs..clock.millis()) {
                 postDoseFallback(context, disclosure)
             }
             Reminders.pollNow(context)

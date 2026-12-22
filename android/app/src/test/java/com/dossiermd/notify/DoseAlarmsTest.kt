@@ -45,8 +45,9 @@ class DoseSlotsTest {
             times(dose("08:00", "18:00", tz = "Europe/Berlin"), at))
     }
 
-    @Test fun `a dose just after midnight tomorrow is known today`() {
-        assertEquals(listOf("2026-10-20T00:05:00Z"), times(dose("00:05")))
+    @Test fun `a dose just after midnight waits for the server's own tick`() {
+        assertEquals(listOf("2026-10-20T00:06:00Z"), times(dose("00:01")))
+        assertEquals(listOf("2026-10-20T00:07:00Z"), times(dose("00:07")))
     }
 
     @Test fun `nothing is armed where the server would not remind`() {
@@ -233,6 +234,30 @@ class DoseAlarmsTest {
         }
     }
 
+    @Test fun aRunCutOffBeforeItPostedStillGetsANotice() = runTest {
+        ReminderPollFixture().use { f ->
+            f.regimen = listOf(dose("08:00", "20:00")); f.feedEmpty = true
+            f.runLive()
+            f.feedEmpty = false
+            // One of two doses is queued, so the reminder needs the regimen read that never answers.
+            f.repo.offlineQueue()!!.enqueue(queuedDose("sup-1", evening.toEpochMilli() - 60_000))
+            f.regimenStalled = true
+            f.fireAt(evening, budgetMs = 300)
+            assertEquals(setOf(DOSE_FALLBACK_NOTIF_ID), f.shadeIds())
+        }
+    }
+
+    @Test fun aReadFromBeforeTheClockWentBackDoesNotSilenceTheNotice() = runTest {
+        ReminderPollFixture().use { f ->
+            f.regimen = listOf(dose("20:00")); f.feedEmpty = true
+            f.runLive()
+            f.publication.feedReadAtMs = evening.plusSeconds(6 * 3600).toEpochMilli()
+            f.offline = true
+            f.fireAt(evening)
+            assertEquals(setOf(DOSE_FALLBACK_NOTIF_ID), f.shadeIds())
+        }
+    }
+
     @Test fun aDoseFromADayThatIsOverGetsNoNotice() = runTest {
         ReminderPollFixture().use { f ->
             f.regimen = listOf(dose("20:00")); f.feedEmpty = true
@@ -308,7 +333,8 @@ class DoseAlarmsTest {
             DoseAlarms.cancel(f.context) // what a restart does
             runDoseAlarm(f.app, f.repo, f.clock)
             assertEquals(listOf(evening, evening), f.armed())
-            assertEquals("nothing was due, so nothing was read", feeds, f.feeds.size)
+            assertEquals("nothing was due, so the read is left to a poll", feeds, f.feeds.size)
+            assertEquals(1, f.active("mm-reminders-now").size)
         }
     }
 

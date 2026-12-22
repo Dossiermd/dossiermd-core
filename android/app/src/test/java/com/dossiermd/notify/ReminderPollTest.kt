@@ -405,6 +405,7 @@ internal class ReminderPollFixture(adopted: Boolean = true) : Closeable {
     @Volatile var regimen: List<SupplementOut>? = null
     @Volatile var offline = false
     @Volatile var stalled = false
+    @Volatile var regimenStalled = false
     @Volatile var feedEmpty = false
     var availableFamilies = testSession().me.units + UnitDto("family-2", "Other fictional family")
     private val dir = Files.createTempDirectory("reminder-poll-").toFile()
@@ -428,6 +429,7 @@ internal class ReminderPollFixture(adopted: Boolean = true) : Closeable {
         }
         override suspend fun supplements(familyId: String, memberId: String?, includeInactive: Boolean, kind: String?): List<SupplementOut> {
             gate(ParkPoint.WIDGETS)
+            if (regimenStalled) kotlinx.coroutines.awaitCancellation()
             regimen?.let { return it }
             // Refresh stops here; it is not the notification publication being tested.
             throw java.io.IOException("fixture widget snapshot unavailable")
