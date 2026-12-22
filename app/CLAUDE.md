@@ -3711,8 +3711,8 @@ share dialog (`ReportShareDialog`, incl. hub mode), the Reports builder (reviewe
 a non-`doctor-v1` template routes to a review + PATCH) and the native link/hub/builder entry points go
 selection → "Review what your doctor will see" (POST preview) → Continue → one explicit final action
 carrying the receipt; any scope/owner/format change or a 409 `report_review_required`/`report_changed`
-drops it (never an auto-retry). Staged renderer holds: `reportRendererComplete` (web `lib/report.ts`, also
-the offline viewer's Print hold) is false for any document metadata; native `NATIVE_RENDERER_COMPLETE =
+drops it (never an auto-retry). Web's `ReportView` draws every section, documents metadata
+included, so web and the offline viewer have no renderer hold; native `NATIVE_RENDERER_COMPLETE =
 false` holds every final native action until row 3. Native `mintHubShare`/`shareHub` take a REQUIRED
 `reviewToken`, map 409 codes to `ReviewRequired`/`ReportChanged`/`Blocked`. `/reports/print` never
 auto-prints.

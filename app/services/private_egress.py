@@ -459,7 +459,7 @@ def _predicate(
     if not privacy_only:
         clauses.extend((_family_live(family_id), _subject_live(table.c.member_id, family_id)))
     if purpose != EgressPurpose.COPY_OF_RECORD:
-        for name in ("exclude_from_processing", "inherited_private"):
+        for name in ("exclude_from_processing", "inherited_private", "files_left_out"):
             if name in table.c:
                 clauses.append(table.c[name].is_(False))
     if "scan_status" in table.c and not privacy_only and check_scan:

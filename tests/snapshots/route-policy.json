@@ -3036,6 +3036,8 @@
           "app.realtime.publish_change",
           "app.services.documents.delete_document",
           "app.services.measurement.require_keys_to_replace",
+          "app.services.outward.retire_sealed_for_sources",
+          "app.services.private_egress.SourceRef",
           "app.services.private_egress.lock_source_egress_families"
         ],
         "endpoint": "app.api.documents.delete_collection",

@@ -9,7 +9,7 @@ import { ReportView } from "@/components/ReportView";
 import { Button } from "@/components/ui/button";
 import { LoadingScreen, Spinner } from "@/components/ui/feedback";
 import { DOCTOR_SHARING_COPY } from "@/lib/doctorSharing";
-import { reportIsEmpty, reportRendererComplete, reportSectionLabel, REPORT_SECTION_KEYS } from "@/lib/report";
+import { reportIsEmpty, reportSectionLabel, REPORT_SECTION_KEYS } from "@/lib/report";
 import { isFullScopePrintUrl, readReportPrintScope, type ReportPrintScope } from "@/lib/reportPrint";
 import { canContinueReview, REPORT_REVIEW_COPY, reviewNeedsAcknowledgment, type ReviewScope } from "@/lib/reportReview";
 import { api, ApiError, sessionIdentity } from "@/lib/api";
@@ -23,8 +23,7 @@ import { useUnit } from "@/providers/UnitProvider";
 /**
  * Chrome-free print view, an authenticated route rendered OUTSIDE the AppShell so the browser's
  * "Save as PDF" captures only the report. It never opens the print dialog by itself: the person
- * reviews what this page shows and prints with one deliberate click, and a report this renderer
- * cannot show completely (document metadata) is held.
+ * reviews what this page shows and prints with one deliberate click.
  *
  * A full-scope URL (lib/reportPrint.ts — person, explicit sections, conditions, hub,
  * window, expiry) is parsed strictly BEFORE any request. Someone who may share re-reviews that
@@ -147,9 +146,8 @@ function ScopedPrint({ scope }: { scope: ReportPrintScope }) {
     );
   }
 
-  const complete = reportRendererComplete(report);
   const needsAck = reviewNeedsAcknowledgment(review.state);
-  const printReady = complete && canContinueReview(review.state);
+  const printReady = canContinueReview(review.state);
   const included = report.sections as ReportSection[];
   const excluded = REPORT_SECTION_KEYS.filter((k) => available.includes(k) && !included.includes(k));
   return (
@@ -178,12 +176,7 @@ function ScopedPrint({ scope }: { scope: ReportPrintScope }) {
             )}
           </dl>
           <p className="text-xs text-muted-foreground">{REPORT_REVIEW_COPY.UNSUPPORTED_DOMAINS}</p>
-          {!complete && (
-            <p role="status" aria-live="polite" className="rounded-md border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900 dark:border-amber-900/50 dark:bg-amber-950/40 dark:text-amber-200">
-              {REPORT_REVIEW_COPY.WEB_RENDERER_HOLD}
-            </p>
-          )}
-          {complete && needsAck && (
+          {needsAck && (
             <label htmlFor={`${ackId}-ack`} className="flex items-start gap-2 rounded-md border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900 dark:border-amber-900/50 dark:bg-amber-950/40 dark:text-amber-200">
               <input
                 id={`${ackId}-ack`}
@@ -223,7 +216,7 @@ function PrintHoldNote({ back }: { back: ReportPrintScope }) {
 }
 
 /** The authorized read GET print (the legacy URL, and a view-only member's ordinary selection):
- *  no review receipt, the same explicit Print and documents hold. */
+ *  no review receipt, the same explicit Print. */
 function ReadPrint({
   familyId,
   memberId,
@@ -275,7 +268,6 @@ function ReadPrint({
     );
   }
 
-  const complete = reportRendererComplete(report.data);
   return (
     <div className="min-h-screen bg-background">
       <main className="mx-auto max-w-3xl px-4 py-8 sm:px-6">
@@ -287,12 +279,7 @@ function ReadPrint({
         </div>
         <div className="mb-5 space-y-3 print:hidden">
           <h2 className="text-base font-semibold">{REPORT_REVIEW_COPY.REVIEW_HEADING}</h2>
-          {!complete && (
-            <p role="status" aria-live="polite" className="rounded-md border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900 dark:border-amber-900/50 dark:bg-amber-950/40 dark:text-amber-200">
-              {REPORT_REVIEW_COPY.WEB_RENDERER_HOLD}
-            </p>
-          )}
-          <Button onClick={() => window.print()} disabled={!complete}>
+          <Button onClick={() => window.print()}>
             <Printer className="mr-2 size-4" /> {DOCTOR_SHARING_COPY.PRINT_ACTION}
           </Button>
         </div>
