@@ -5588,7 +5588,7 @@ def _render_readme(manifest: dict[str, Any]) -> str:
         f"## Contents\n\n"
         f"- {c['members']} people, {c['relationships']} relationships\n"
         f"- {c['records']} medical records\n"
-        f"- {c['measurements']} measurements\n"
+        f"- {c['measurements']} measurements, {c.get('lab_panels', 0)} lab panels\n"
         f"- {c.get('workouts', 0)} workouts\n"
         f"- {c.get('sleep_entries', 0)} sleep nights, {c.get('food_entries', 0)} food-diary "
         f"entries, {c.get('journal_entries', 0)} journal entries\n"

@@ -24,7 +24,11 @@ publishes no port but Caddy's, restarts every service after a crash or a reboot,
 database migrations before the API starts. You write one file, `.env`, with your secrets and
 your choices.
 
-To get that `.env`, any Compose addition your choices need and the commands to run, for your own names and choices, you can also use the [quick-start builder](generate-configuration.mdx).
+:::tip[Start with the quick-start builder]
+The [quick-start builder](generate-configuration.mdx) asks a few questions in your browser and
+writes your `.env`, any Compose addition your choices need and the commands to run, for your
+own names. This guide explains each of those steps.
+:::
 
 ## What you will build
 
@@ -92,8 +96,10 @@ You need:
    Use the tag in place of `<tag>`, for example `v0.2.0`. The settings in this guide match the
    current code; an older release can need different ones.
 
-4. Check the release's signature before you build anything, as in [step 3 of the upgrade
-   guide](upgrade.md#3-check-the-release-before-you-build-it).
+4. Check the release's signature before you use it, as in [step 3 of the upgrade
+   guide](upgrade.md#3-check-the-release-before-you-use-it). Download the release envelope in
+   `/srv`, so that the checked map is at `/srv/envelope/release.json`: step 3 takes the images
+   from it.
 
 ## 2. Write the production settings
 
@@ -190,6 +196,12 @@ You need:
    verification off with open sign-up, because anyone who reaches the server could then sign up
    with any address, including yours, without proving it.
 
+   :::warning[The API log then holds working links]
+   Every email goes to the API log in full, with its invitation, sign-in and password-reset
+   links. Anyone who can read the log can use them until they expire. Keep the log on the
+   server, and do not ship it to a log service.
+   :::
+
 4. Check the configuration:
 
    ```bash
@@ -234,28 +246,41 @@ recovery phrase can bring their data back. Store the key in a password manager o
 only in `.env`.
 :::
 
-## 3. Build the images
+## 3. Get the images
 
-Build every image from the release you checked out:
+Each release publishes signed images of DossierMD at `ghcr.io/dossiermd`. Downloading them is
+the quickest way to install, and the server builds nothing.
+
+1. Add the release's images to `.env`, named by the digests in the map you checked in step 1:
+
+   ```bash
+   jq -r '.components | to_entries[] | "DM_IMAGE_\(.key | ascii_upcase | gsub("-"; "_"))=\(.value)"' /srv/envelope/release.json >> .env
+   ```
+
+   This writes one `DM_IMAGE_*` line per image, such as
+   `DM_IMAGE_API=ghcr.io/dossiermd/dossiermd-api@sha256:…`. A digest names exactly the image the
+   release signed; a version tag such as `0.2.0` could be moved. `DM_IMAGE_API` also runs the
+   worker and the migration job.
+
+2. Download them:
+
+   ```bash
+   docker compose pull
+   ```
+
+[Verify a release](../security/verify-a-release.md#4-check-an-image-you-pull) explains how to
+check an image's own signature too.
+
+To build the images yourself instead, leave the `DM_IMAGE_*` settings out of `.env` and build
+every image from the release you checked out:
 
 ```bash
 docker compose build
 ```
 
 This takes several minutes and several gigabytes of memory, most of it for the image that builds
-the web app and the console. Each service takes its image from a `DM_IMAGE_*` setting, such as
-`DM_IMAGE_API`, and builds it from the checkout when the setting is empty.
-
-To use the published images of a release instead, set each `DM_IMAGE_*` setting in `.env` to
-the image the release names, for example
-`DM_IMAGE_API=ghcr.io/dossiermd/dossiermd-api:0.2.0`, and download them:
-
-```bash
-docker compose pull
-```
-
-[Verify a release](../security/verify-a-release.md#4-check-an-image-you-pull) explains how to
-check each image's signature and pin it by its digest.
+the web app and the console. Each service whose `DM_IMAGE_*` setting is empty is built from the
+checkout.
 
 ## 4. Start DossierMD
 
@@ -302,8 +327,11 @@ If the API does not become healthy, run `docker compose logs migrate api`. A ref
 listed under `Insecure production configuration:`. [Troubleshooting](troubleshooting.md) explains
 each message.
 
-The console only needs to be reachable by the people who run the installation. If you can,
-limit `admin.example.com` to your own network or a VPN.
+The console only needs to be reachable by the people who run the installation, but this setup
+serves it through the same public proxy as the web app. Leaving `admin.example.com` out of public
+DNS does not hide it: the proxy answers anyone who sends that name to the server's address. We do
+not ship a tested rule that limits it to your own network yet. Until we do, the console's own
+sign-in, which always asks for a password and a passkey, is what keeps others out.
 
 ## 5. Create the first accounts
 

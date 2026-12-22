@@ -1,15 +1,17 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { MemoryRouter } from "react-router-dom";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { createMemoryRouter, Link, MemoryRouter, Outlet, RouterProvider } from "react-router-dom";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { ReportsPage } from "./ReportsPage";
 import { ReportPrintPage } from "./ReportPrintPage";
-import { api, ApiError, NetworkError } from "@/lib/api";
-import { SCHEDULE_CREATE_FAILED, SCHEDULE_CREATE_RETRY_NOTE, SCHEDULE_PASSWORD_REPLACE_FAILED, SCHEDULE_PASSWORD_RETRY_NOTE } from "@/lib/sharePasswords";
+import { SettingsDraftGuard, useSettingsDraftGuard } from "@/components/settings/SettingsDraftGuard";
+import { api, ApiError, LOCAL_PHI_CLEARED_EVENT, NetworkError } from "@/lib/api";
+import { adoptRetainedWriteScope } from "@/lib/useFormWrite";
+import { SCHEDULE_CREATE_FAILED, SCHEDULE_CREATE_RELOAD_NOTE, SCHEDULE_CREATE_RETRY_NOTE, SCHEDULE_PASSWORD_LEAVE, SCHEDULE_PASSWORD_REPLACE_FAILED, SCHEDULE_PASSWORD_RETRY_NOTE } from "@/lib/sharePasswords";
 import { sectionReadError } from "@/lib/readState";
 import { UNCONFIRMED_WRITE_MESSAGE } from "@/lib/writeOutcome";
 // Within one opening the create's unknown outcome is the canonical presenter's
-// copy; a reopened dialog still shows the page-held attempt's UNCONFIRMED_WRITE_MESSAGE.
+// copy; a reopened dialog still shows the session-held attempt's UNCONFIRMED_WRITE_MESSAGE.
 const KEYED_WRITE_UNKNOWN = "We couldn't confirm whether this was saved. Your details are still here.";
 import userEvent from "@testing-library/user-event";
 import axe from "axe-core";
@@ -63,19 +65,51 @@ vi.mock("@/lib/outwardFlows", async (original) => {
 });
 const template = { id: "template", member_id: "person", name: "Weekly summary", sections: ["profile"], created_at: "2026-10-01T12:00:00Z", selection_policy_version: "doctor-v1" };
 const schedule = { id: "schedule", template_id: "template", template_name: "Weekly summary", member_id: "person", recipient_email: "recipient@example.com", cadence: "weekly", active: true, password_set: false, next_run_at: "2026-10-17T12:00:00Z", last_status: "Set a password to resume sending this schedule.", created_at: "2026-10-01T12:00:00Z" };
-function mount(rows = [schedule], failedList?: string, savedTemplates = [template]) {
+function stubReads(rows: unknown[], savedTemplates: unknown[]) {
   vi.spyOn(api, "listMembers").mockResolvedValue([{ id: "person", user_id: "user", display_name: "Example person" }] as never);
   vi.spyOn(api, "listReportTemplates").mockResolvedValue(savedTemplates as never);
   vi.spyOn(api, "listReportSchedules").mockResolvedValue(rows as never);
+  vi.spyOn(api, "getMemberReport").mockResolvedValue({} as never);
+}
+function mount(rows = [schedule], failedList?: string, savedTemplates = [template]) {
+  stubReads(rows, savedTemplates);
   if (failedList === "templates") vi.mocked(api.listReportTemplates).mockRejectedValueOnce(new Error("read failed"));
   if (failedList === "schedules") vi.mocked(api.listReportSchedules).mockRejectedValueOnce(new Error("read failed"));
-  vi.spyOn(api, "getMemberReport").mockResolvedValue({} as never);
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   const app = () => <QueryClientProvider client={client}><MemoryRouter><ReportsPage /></MemoryRouter></QueryClientProvider>;
   const view = render(app());
   return () => view.rerender(app());
 }
-afterEach(() => { cleanup(); sealing.on = false; sealing.reseal = null; unit.id = "family"; auth.id = "user"; availability.value = null; fieldMode.real = false; preflight.bypass = false; setUserTimeZone(undefined); vi.restoreAllMocks(); });
+const guardedAction = vi.fn();
+function GuardedAction() {
+  const guard = useSettingsDraftGuard()!;
+  return <button type="button" onClick={() => guard.requestLeave(guardedAction)}>Guarded action</button>;
+}
+/** The page inside the app's one navigation guard, with somewhere else to go. */
+function mountRouted(rows = [schedule]) {
+  stubReads(rows, [template]);
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const router = createMemoryRouter([{
+    element: <SettingsDraftGuard><Link to="/elsewhere">Elsewhere</Link><GuardedAction /><Outlet /></SettingsDraftGuard>,
+    children: [{ path: "/reports", element: <ReportsPage /> }, { path: "/elsewhere", element: <p>Another page</p> }],
+  }], { initialEntries: ["/reports"] });
+  render(<QueryClientProvider client={client}><RouterProvider router={router} /></QueryClientProvider>);
+  return {
+    leave: async (confirm = false) => {
+      await act(() => router.navigate("/elsewhere"));
+      if (confirm) fireEvent.click(await screen.findByRole("button", { name: SCHEDULE_PASSWORD_LEAVE.confirmLabel }));
+      await screen.findByText("Another page");
+    },
+    go: (to: string) => act(() => router.navigate(to)),
+    back: () => act(() => router.navigate("/reports")),
+  };
+}
+async function submitSchedule(recipient = "recipient@example.com") {
+  fireEvent.click(await screen.findByRole("button", { name: "Schedule Weekly summary by email" }));
+  fireEvent.change(screen.getByLabelText("Send to"), { target: { value: recipient } });
+  fireEvent.click(screen.getByRole("button", { name: "Schedule" }));
+}
+afterEach(() => { cleanup(); window.dispatchEvent(new Event(LOCAL_PHI_CLEARED_EVENT)); sealing.on = false; sealing.reseal = null; unit.id = "family"; auth.id = "user"; availability.value = null; fieldMode.real = false; preflight.bypass = false; setUserTimeZone(undefined); vi.restoreAllMocks(); });
 
 it("never previews, prints or saves treatments on a default install", async () => {
   // Every shipped flag on except treatments: the builder must not send a section the server 404s.
@@ -184,7 +218,7 @@ it("shows and copies the schedule password once after creation, then clears it o
 
 it("guards leaving while a shown-once schedule password is waiting", async () => {
   vi.spyOn(api, "replaceReportSchedulePassword").mockResolvedValue({ password: "keep-password" });
-  mount();
+  mountRouted();
   fireEvent.click(await screen.findByRole("button", { name: "New password for Weekly summary" }));
   fireEvent.click(screen.getByRole("button", { name: "Replace password" }));
   await screen.findByText("keep-password");
@@ -192,6 +226,157 @@ it("guards leaving while a shown-once schedule password is waiting", async () =>
   expect(window.dispatchEvent(leaving)).toBe(false);
   fireEvent.click(screen.getByRole("button", { name: "Done" }));
   expect(window.dispatchEvent(new Event("beforeunload", { cancelable: true }))).toBe(true);
+});
+
+it("asks before in-app navigation drops a shown-once password", async () => {
+  vi.spyOn(api, "replaceReportSchedulePassword").mockResolvedValue({ password: "keep-password" });
+  mountRouted();
+  fireEvent.click(await screen.findByRole("button", { name: "New password for Weekly summary" }));
+  fireEvent.click(screen.getByRole("button", { name: "Replace password" }));
+  await screen.findByText("keep-password");
+  fireEvent.click(screen.getByText("Elsewhere"));
+  expect(await screen.findByRole("dialog", { name: SCHEDULE_PASSWORD_LEAVE.title })).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: SCHEDULE_PASSWORD_LEAVE.cancelLabel }));
+  await waitFor(() => expect(screen.queryByText(SCHEDULE_PASSWORD_LEAVE.title)).toBeNull());
+  expect(screen.getByText("keep-password")).toBeTruthy();
+  fireEvent.click(screen.getByText("Elsewhere"));
+  fireEvent.click(await screen.findByRole("button", { name: SCHEDULE_PASSWORD_LEAVE.confirmLabel }));
+  expect(await screen.findByText("Another page")).toBeTruthy();
+  expect(screen.queryByText("keep-password")).toBeNull();
+});
+
+it("navigates freely once the password is closed", async () => {
+  vi.spyOn(api, "replaceReportSchedulePassword").mockResolvedValue({ password: "keep-password" });
+  mountRouted();
+  fireEvent.click(await screen.findByRole("button", { name: "New password for Weekly summary" }));
+  fireEvent.click(screen.getByRole("button", { name: "Replace password" }));
+  await screen.findByText("keep-password");
+  fireEvent.click(screen.getByRole("button", { name: "Done" }));
+  fireEvent.click(screen.getByText("Elsewhere"));
+  expect(await screen.findByText("Another page")).toBeTruthy();
+});
+
+it("replays a lost create with the same key and body after leaving the page and coming back", async () => {
+  const create = vi.spyOn(api, "createReportSchedule").mockRejectedValueOnce(new NetworkError("response lost"))
+    .mockResolvedValue({ ...schedule, password: "recovered-password" } as never);
+  const nav = mountRouted();
+  await submitSchedule();
+  await screen.findByText(SCHEDULE_CREATE_RETRY_NOTE);
+  expect(screen.getByText(SCHEDULE_CREATE_RELOAD_NOTE)).toBeTruthy();
+  await nav.leave();
+  await nav.back();
+  fireEvent.click(await screen.findByRole("button", { name: "Schedule Weekly summary by email" }));
+  expect(screen.getByText(SCHEDULE_CREATE_RETRY_NOTE)).toBeTruthy();
+  expect(screen.getByLabelText("Send to")).toHaveProperty("value", "recipient@example.com");
+  fireEvent.click(screen.getByRole("button", { name: "Schedule" }));
+  expect(await screen.findByText("recovered-password")).toBeTruthy();
+  expect(create.mock.calls[1]).toEqual(create.mock.calls[0]);
+});
+
+it.each(["create", "replace"] as const)("asks before leaving while a %s is still on its way, and never shows its late password", async (action) => {
+  let resolve!: (result: never) => void;
+  const write = vi.spyOn(api, action === "create" ? "createReportSchedule" : "replaceReportSchedulePassword")
+    .mockImplementation(() => new Promise<never>((done) => { resolve = done; }));
+  const nav = mountRouted();
+  if (action === "create") await submitSchedule();
+  else {
+    fireEvent.click(await screen.findByRole("button", { name: "New password for Weekly summary" }));
+    fireEvent.click(screen.getByRole("button", { name: "Replace password" }));
+  }
+  await waitFor(() => expect(write).toHaveBeenCalledTimes(1));
+  await nav.leave(true);
+  await act(async () => resolve({ ...schedule, password: "unseen-password" } as never));
+  await nav.back();
+  expect(await screen.findByText("Email schedules")).toBeTruthy();
+  expect(screen.queryByText("unseen-password")).toBeNull();
+  // The create is confirmed, so Schedule starts a new one; New password recovers a password.
+  fireEvent.click(await screen.findByRole("button", { name: "Schedule Weekly summary by email" }));
+  expect(screen.queryByText(SCHEDULE_CREATE_RETRY_NOTE)).toBeNull();
+  expect(screen.getByLabelText("Send to")).toHaveProperty("value", "");
+});
+
+it("keeps holding a password that arrives after a confirmed navigation within the page", async () => {
+  let resolve!: (result: { password: string }) => void;
+  vi.spyOn(api, "replaceReportSchedulePassword").mockImplementation(() => new Promise((done) => { resolve = done; }));
+  const nav = mountRouted();
+  fireEvent.click(await screen.findByRole("button", { name: "New password for Weekly summary" }));
+  fireEvent.click(screen.getByRole("button", { name: "Replace password" }));
+  await waitFor(() => expect(api.replaceReportSchedulePassword).toHaveBeenCalled());
+  await nav.go("/reports?member=person");
+  fireEvent.click(await screen.findByRole("button", { name: SCHEDULE_PASSWORD_LEAVE.confirmLabel }));
+  await act(async () => resolve({ password: "late-password" }));
+  expect(await screen.findByText("late-password")).toBeTruthy();
+  expect(window.dispatchEvent(new Event("beforeunload", { cancelable: true }))).toBe(false);
+  fireEvent.click(screen.getByText("Elsewhere"));
+  expect(await screen.findByRole("dialog", { name: SCHEDULE_PASSWORD_LEAVE.title })).toBeTruthy();
+});
+
+it("closes the leave dialog for good when a sign-out and browser Back are both waiting", async () => {
+  vi.spyOn(api, "replaceReportSchedulePassword").mockResolvedValue({ password: "keep-password" });
+  const nav = mountRouted();
+  fireEvent.click(await screen.findByRole("button", { name: "New password for Weekly summary" }));
+  fireEvent.click(screen.getByRole("button", { name: "Replace password" }));
+  await screen.findByText("keep-password");
+  fireEvent.click(screen.getByText("Guarded action"));
+  await nav.leave(true);
+  await waitFor(() => expect(screen.queryByText(SCHEDULE_PASSWORD_LEAVE.title)).toBeNull());
+  expect(guardedAction).not.toHaveBeenCalled();
+});
+
+it("lets a reopened lost create be given up after a review, with a fresh key", async () => {
+  const create = vi.spyOn(api, "createReportSchedule").mockRejectedValue(new NetworkError("response lost"));
+  mount();
+  await submitSchedule();
+  await screen.findByText(SCHEDULE_CREATE_RETRY_NOTE);
+  fireEvent.click(screen.getByRole("button", { name: "Close" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Schedule Weekly summary by email" }));
+  fireEvent.click(screen.getByRole("button", { name: "Start a new entry" }));
+  fireEvent.click(screen.getByRole("button", { name: "Start new entry" }));
+  expect(screen.queryByText(SCHEDULE_CREATE_RETRY_NOTE)).toBeNull();
+  fireEvent.change(screen.getByLabelText("Send to"), { target: { value: "second@example.com" } });
+  fireEvent.click(screen.getByRole("button", { name: "Schedule" }));
+  await waitFor(() => expect(create).toHaveBeenCalledTimes(2));
+  expect(create.mock.calls[1][1].recipient_email).toBe("second@example.com");
+  expect(create.mock.calls[1][2]?.idempotencyKey).not.toBe(create.mock.calls[0][2]?.idempotencyKey);
+});
+
+it.each([
+  ["a session end", () => window.dispatchEvent(new Event(LOCAL_PHI_CLEARED_EVENT))],
+  ["a family switch", () => { adoptRetainedWriteScope("user", "family"); adoptRetainedWriteScope("user", "other-family"); adoptRetainedWriteScope("user", "family"); }],
+  ["another login", () => { adoptRetainedWriteScope("user", "family"); adoptRetainedWriteScope("other-user", "family"); }],
+])("forgets a lost create after %s", async (_name, boundary) => {
+  const create = vi.spyOn(api, "createReportSchedule").mockRejectedValue(new NetworkError("response lost"));
+  const nav = mountRouted();
+  await submitSchedule();
+  await screen.findByText(SCHEDULE_CREATE_RETRY_NOTE);
+  await nav.leave();
+  boundary();
+  await nav.back();
+  fireEvent.click(await screen.findByRole("button", { name: "Schedule Weekly summary by email" }));
+  expect(screen.queryByText(SCHEDULE_CREATE_RETRY_NOTE)).toBeNull();
+  expect(screen.getByLabelText("Send to")).toHaveProperty("value", "");
+  fireEvent.click(screen.getByRole("button", { name: "Close" }));
+  await submitSchedule();
+  await waitFor(() => expect(create).toHaveBeenCalledTimes(2));
+  expect(create.mock.calls[1][2]?.idempotencyKey).not.toBe(create.mock.calls[0][2]?.idempotencyKey);
+});
+
+it("starts over after an attempt too old to replay", async () => {
+  const create = vi.spyOn(api, "createReportSchedule").mockRejectedValue(new NetworkError("response lost"));
+  mount();
+  await submitSchedule();
+  await screen.findByText(SCHEDULE_CREATE_RETRY_NOTE);
+  const now = Date.now();
+  vi.spyOn(Date, "now").mockReturnValue(now + 7 * 86_400_000);
+  fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Start a new entry" }));
+  fireEvent.click(screen.getByRole("button", { name: "Start new entry" }));
+  expect(screen.queryByText(SCHEDULE_CREATE_RETRY_NOTE)).toBeNull();
+  expect(screen.queryByText(SCHEDULE_CREATE_FAILED)).toBeNull();
+  fireEvent.change(screen.getByLabelText("Send to"), { target: { value: "recipient@example.com" } });
+  fireEvent.click(screen.getByRole("button", { name: "Schedule" }));
+  await waitFor(() => expect(create).toHaveBeenCalledTimes(2));
+  expect(create.mock.calls[1][2]?.idempotencyKey).not.toBe(create.mock.calls[0][2]?.idempotencyKey);
 });
 
 it("keeps an unknown create's key and guidance across closing and reopening", async () => {
@@ -214,7 +399,7 @@ it("keeps an unknown create's key and guidance across closing and reopening", as
   expect(create.mock.calls[0][2]).toEqual(create.mock.calls[1][2]);
 });
 
-it("keeps schedule retry keys scoped when the active family changes while the modal is open", async () => {
+it("never reuses a schedule retry key after the active family changes while the modal is open", async () => {
   const create = vi.spyOn(api, "createReportSchedule").mockRejectedValue(new Error("response lost"));
   const rerender = mount();
   fireEvent.click(await screen.findByRole("button", { name: "Schedule Weekly summary by email" }));
@@ -236,7 +421,7 @@ it("keeps schedule retry keys scoped when the active family changes while the mo
   fireEvent.change(await screen.findByLabelText("Send to"), { target: { value: "recipient@example.com" } });
   fireEvent.click(screen.getByRole("button", { name: "Schedule" }));
   await waitFor(() => expect(create).toHaveBeenCalledTimes(3));
-  expect(create.mock.calls[0][2]).toEqual(create.mock.calls[2][2]);
+  expect(create.mock.calls[0][2]).not.toEqual(create.mock.calls[2][2]);
 });
 
 it.each([false, true])("shows a passwordless schedule as paused (active: %s)", async (active) => {
@@ -475,7 +660,7 @@ it.each([400, 422])("keeps the latest typed schedule draft after a definite refu
   expect(create.mock.calls[1][2]).toEqual(create.mock.calls[0][2]);
 });
 
-it.each(["family", "template"])("keeps a never-submitted schedule draft across close/reopen and %s switches", async (scope) => {
+it.each(["family", "template"])("scopes a never-submitted schedule draft across close/reopen and %s switches", async (scope) => {
   const create = vi.spyOn(api, "createReportSchedule");
   const rerender = mount([schedule], undefined, [{ ...template, id: "other-template", name: "Second summary" }, template]);
   fireEvent.click(await screen.findByRole("button", { name: "Schedule Weekly summary by email" }));
@@ -497,8 +682,8 @@ it.each(["family", "template"])("keeps a never-submitted schedule draft across c
   unit.id = "family";
   rerender();
   fireEvent.click(await screen.findByRole("button", { name: "Schedule Weekly summary by email" }));
-  expect(screen.getByLabelText("Send to")).toHaveProperty("value", " draft@example.com ");
-  expect(screen.getByLabelText("Cadence")).toHaveProperty("value", "weekly");
+  expect(screen.getByLabelText("Send to")).toHaveProperty("value", scope === "family" ? "" : " draft@example.com ");
+  expect(screen.getByLabelText("Cadence")).toHaveProperty("value", scope === "family" ? "monthly" : "weekly");
   expect(create).not.toHaveBeenCalled();
 });
 
@@ -594,7 +779,7 @@ it.each(["templates", "schedules"])("shows a failed %s read with retry instead o
 it("restores and locks every submitted create field while replaying the original body", async () => {
   const user = userEvent.setup({ pointerEventsCheck: 0 });
   // After the request/draft split, replay equality cannot detect a draft write while unknown.
-  // Read the retained entry using its "<family>:<template>" key; cleanup assigns fields undefined.
+  // Read the retained entry by its owner endpoint; cleanup assigns fields undefined.
   const retainedAttempts = vi.spyOn(Map.prototype, "set");
   const create = vi.spyOn(api, "createReportSchedule").mockRejectedValueOnce(new Error("response lost"))
     .mockResolvedValue({ ...schedule, password: "recovered" } as never);
@@ -604,7 +789,7 @@ it("restores and locks every submitted create field while replaying the original
   await user.selectOptions(screen.getByLabelText("Cadence"), "weekly");
   await user.click(screen.getByRole("button", { name: "Schedule" }));
   await screen.findByText(SCHEDULE_CREATE_RETRY_NOTE);
-  const attempt = retainedAttempts.mock.calls.find(([key]) => key === "family:template")?.[1];
+  const attempt = retainedAttempts.mock.calls.find(([key]) => typeof key === "string" && key.endsWith("report-schedules/template\u0000attempt"))?.[1];
   expect(attempt).toMatchObject({ email: " original@example.com ", cadence: "weekly" });
   expect(screen.getByLabelText("Send to").matches(":disabled")).toBe(true);
   expect(screen.getByLabelText("Cadence").matches(":disabled")).toBe(true);
@@ -705,7 +890,6 @@ it.each([["create", "family"], ["replace", "family"], ["create", "session"], ["r
   else unit.id = "other-family";
   rerender();
   if (changed === "roundtrip") { unit.id = "family"; rerender(); }
-  const { act } = await import("@testing-library/react");
   await act(async () => resolve({ ...schedule, password: "old-family-password" } as never));
   expect(screen.queryByText("old-family-password")).toBeNull();
 });
@@ -741,7 +925,6 @@ it("retires the old family's create dialog and its late callbacks", async () => 
   fireEvent.change(screen.getByLabelText("Send to"), { target: { value: "second@example.com" } });
   fireEvent.click(screen.getByRole("button", { name: "Schedule" }));
   await waitFor(() => expect(create).toHaveBeenCalledTimes(2));
-  const { act } = await import("@testing-library/react");
   await act(async () => resolveFirst({ ...schedule, password: "first-secret" } as never));
   expect(screen.queryByText("first-secret")).toBeNull();
   expect(screen.getByRole("dialog")).toBeTruthy();
@@ -762,30 +945,26 @@ it("retires a password replacement confirmation on a family switch", async () =>
   expect(replace).not.toHaveBeenCalled();
 });
 
-it("preserves a later create's frozen retry after a pending scope roundtrip", async () => {
+it("preserves a later create's frozen retry after leaving the page mid-send", async () => {
   let resolveFirst!: (result: never) => void;
   const create = vi.spyOn(api, "createReportSchedule")
     .mockImplementationOnce(() => new Promise<never>((resolve) => { resolveFirst = resolve; }))
     .mockRejectedValueOnce(new NetworkError(UNCONFIRMED_WRITE_MESSAGE))
     .mockResolvedValue({ ...schedule, recipient_email: "later@example.com", password: "recovered-current-password" } as never);
-  const rerender = mount([]);
+  const nav = mountRouted([]);
   fireEvent.click(await screen.findByRole("button", { name: "Schedule Weekly summary by email" }));
   fireEvent.change(screen.getByLabelText("Send to"), { target: { value: "recipient@example.com" } });
   fireEvent.click(screen.getByRole("button", { name: "Schedule" }));
   await waitFor(() => expect(create).toHaveBeenCalledTimes(1));
   const firstKey = create.mock.calls[0][2]?.idempotencyKey;
-  unit.id = "other-family";
-  rerender();
-  await screen.findByText("Email schedules");
-  unit.id = "family";
-  rerender();
+  await nav.leave(true);
+  await nav.back();
   fireEvent.click(await screen.findByRole("button", { name: "Schedule Weekly summary by email" }));
   const submit = screen.getByRole("button", { name: "Schedule" });
   expect(submit).toHaveProperty("disabled", true);
   expect(screen.getByRole("dialog").getAttribute("aria-busy")).toBe("true");
   fireEvent.submit(submit.closest("form")!);
   expect(create).toHaveBeenCalledTimes(1);
-  const { act } = await import("@testing-library/react");
   await act(async () => resolveFirst({ ...schedule, password: "first-password" } as never));
   expect(await screen.findByText("first-password")).toBeTruthy();
   fireEvent.click(screen.getByRole("button", { name: "Done" }));
@@ -810,7 +989,7 @@ it("a reopened pending dialog cannot submit and recovers when the first create s
   const create = vi.spyOn(api, "createReportSchedule")
     .mockImplementationOnce(() => new Promise<never>((_resolve, reject) => { rejectFirst = reject; }))
     .mockResolvedValue({ ...schedule, password: "recovered-password" } as never);
-  const rerender = mount([]);
+  const nav = mountRouted([]);
   fireEvent.click(await screen.findByRole("button", { name: "Schedule Weekly summary by email" }));
   fireEvent.change(screen.getByLabelText("Send to"), { target: { value: "recipient@example.com" } });
   fireEvent.change(screen.getByLabelText("Cadence"), { target: { value: "weekly" } });
@@ -818,11 +997,8 @@ it("a reopened pending dialog cannot submit and recovers when the first create s
   await waitFor(() => expect(create).toHaveBeenCalledTimes(1));
   const firstBody = { ...create.mock.calls[0][1] };
   const firstKey = create.mock.calls[0][2]?.idempotencyKey;
-  unit.id = "other-family";
-  rerender();
-  await screen.findByText("Email schedules");
-  unit.id = "family";
-  rerender();
+  await nav.leave(true);
+  await nav.back();
   fireEvent.click(await screen.findByRole("button", { name: "Schedule Weekly summary by email" }));
   const submit = screen.getByRole("button", { name: "Schedule" });
   expect(submit).toHaveProperty("disabled", true);
@@ -831,7 +1007,6 @@ it("a reopened pending dialog cannot submit and recovers when the first create s
   expect(screen.getByLabelText("Cadence").matches(":disabled")).toBe(true);
   fireEvent.submit(submit.closest("form")!);
   expect(create).toHaveBeenCalledTimes(1);
-  const { act } = await import("@testing-library/react");
   await act(async () => rejectFirst(new NetworkError(UNCONFIRMED_WRITE_MESSAGE)));
   await screen.findByText(SCHEDULE_CREATE_RETRY_NOTE);
   expect(screen.getByRole("dialog").getAttribute("aria-busy")).toBe("false");
