@@ -144,8 +144,9 @@ class NutritionFormRetryTest {
             ScreenColumn("Nutrients") { NutrientsCard(repo, FAMILY_ID, "mem-1", "US", "2026-08-30", "metric", view = "list") }
         }
         // The card draws nothing — its Targets button included — until its food and supplement
-        // reads land, and an idle composition does not mean they have.
-        compose.awaitText("Targets")
+        // reads land, and an idle composition does not mean they have. The button then waits for
+        // the saved goal.
+        compose.waitUntil(20_000) { compose.onAllNodes(hasText("Targets", substring = false) and isEnabled()).fetchSemanticsNodes().isNotEmpty() }
         compose.onNodeWithText("Targets", substring = false).performClick()
         compose.onNodeWithText("Calories & macros").performClick()
         compose.onNodeWithText("Calorie target (kcal)").performTextReplacement("2250")

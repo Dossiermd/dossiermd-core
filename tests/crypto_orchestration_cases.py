@@ -597,6 +597,15 @@ ORCHESTRATION_CASES = (
         ),
     ),
     OrchestrationCase(
+        ("app.services.family_owner.assign_owner",),
+        ("row_lock",),
+        "no key work: family lock, then the fresh locked roster and login, then the operator's receipt",
+        (
+            "tests/test_family_owner.py::test_needs_a_fresh_confirmation_of_exactly_this_member",
+            "tests/test_family_owner_pg.py::test_concurrent_assignments_make_one_owner",
+        ),
+    ),
+    OrchestrationCase(
         (
             "app.backup.archive.restore_backup",
             "app.backup.archive.restore_backup_zip",

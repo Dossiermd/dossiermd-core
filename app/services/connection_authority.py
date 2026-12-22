@@ -189,6 +189,13 @@ async def request_bridge(
 
 
 async def sever_connection_links(session: AsyncSession, conn: UnitConnection) -> int:
+    # A request that ended has nothing left to answer, so it leaves the bell.
+    await session.execute(
+        delete(Notification).where(
+            Notification.source_record_id == conn.id,
+            Notification.kind == "connection_request",
+        )
+    )
     links = list(
         await session.scalars(
             select(MemberLink)

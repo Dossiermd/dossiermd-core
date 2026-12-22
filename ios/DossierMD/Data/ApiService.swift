@@ -1643,6 +1643,10 @@ class ApiService: @unchecked Sendable {
         try await request("PATCH", "families/\(p(familyId))/treatment-cycles/\(p(cycleId))", body: body)
     }
 
+    func setTreatmentStatus(_ familyId: String, _ cycleId: String, _ body: TreatmentStatusUpdate) async throws -> TreatmentCycleOut {
+        try await request("PATCH", "families/\(p(familyId))/treatment-cycles/\(p(cycleId))", body: body)
+    }
+
     func deleteTreatmentCycle(_ familyId: String, _ cycleId: String) async throws {
         try await requestVoid("DELETE", "families/\(p(familyId))/treatment-cycles/\(p(cycleId))")
     }
