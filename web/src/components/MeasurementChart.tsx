@@ -19,7 +19,7 @@ import {
   type Grain,
 } from "@/lib/rollup";
 import { severityBandFill } from "@/lib/questionnaires";
-import { measurementContains, TIME_RANGE_PRESETS, type MeasurementWindow, type TimeRangeSel } from "@/lib/timeRange";
+import { measurementContains, TIME_RANGE_PRESETS, validMeasurementRange, type MeasurementWindow, type TimeRangeSel } from "@/lib/timeRange";
 import {
   customMetricLabel,
   formatReading,
@@ -370,6 +370,8 @@ export function MeasurementChart({
       return { winMin: Math.max(startMs, dataMin), winMax: hi, labelMax: Math.min(hi, endExclusiveMs - 1) };
     }
     if (effSel.preset === "custom" && effSel.start && effSel.end) {
+      // A date field accepts a six-digit year, which is no date: a window that holds nothing.
+      if (!validMeasurementRange(effSel)) return { winMin: Number.NaN, winMax: Number.NaN };
       // The days as DISPLAYED (the zone `formatDate` and whole-day points use), not the device's.
       const s = Date.parse(zonedIso(effSel.start, "00:00", effectiveTimeZone()));
       const e = Date.parse(zonedIso(effSel.end, "23:59", effectiveTimeZone())) + 59_000;

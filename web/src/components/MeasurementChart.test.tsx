@@ -976,3 +976,9 @@ it("invalidates mounted chart dates and its cached accessible description", () =
     expect(container.querySelector("svg[role=img]")?.getAttribute("aria-label")).toContain("06/22/2026");
   } finally { act(clearUserFormatPreferences); }
 });
+
+it("shows no readings, and does not crash, for a custom range with a mistyped year", () => {
+  render(<MeasurementChart data={series([Date.parse("2026-10-02T12:00:00Z"), Date.parse("2026-10-03T12:00:00Z")])}
+    showControls={false} range={{preset: "custom", start: "2026-10-01", end: "20261-10-16"}} />);
+  expect(screen.getByText(/No readings/)).toBeTruthy();
+});
