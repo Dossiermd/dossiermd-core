@@ -175,7 +175,7 @@ export function HubView() {
           if (unsupportedGlucose && result && (result.status === "ok" || result.status === "client")) {
             result = { ...result, status: "unavailable", reason: "internal_error", glucose_summary: null };
           }
-          return <HubTileView tile={t} result={result} memberId={row.hub.member_id} recordId={row.hub.record_id ?? null} subject={member} timeZone={row.data.tz} asOfDate={boot?.manifest.created_at.slice(0, 10) ?? row.data.generated_at.slice(0, 10)} glucoseUnit={glucoseUnit} onPresentation={report} />;
+          return <HubTileView tile={t} result={result} memberId={row.hub.member_id} recordId={row.hub.record_id ?? null} subject={member} timeZone={row.data.tz} generatedAt={row.data.generated_at} asOfDate={boot?.manifest.created_at.slice(0, 10) ?? row.data.generated_at.slice(0, 10)} glucoseUnit={glucoseUnit} onPresentation={report} />;
         }}
       />}
     </div>

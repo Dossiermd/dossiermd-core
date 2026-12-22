@@ -108,7 +108,8 @@ async def _assert_reactivation(client, monkeypatch, fields):
         client, monkeypatch, f"tied-resume-{uuid.uuid4()}@example.com"
     )
     _clock(monkeypatch, "2026-10-20")
-    paused = await client.patch(url, headers=_auth(token), json={"active": False})
+    # An explicit null leaves the end unset, so the tied periods stay unclear.
+    paused = await client.patch(url, headers=_auth(token), json={"active": False, "ended_on": None})
     assert paused.status_code == 200, paused.text
     async with db.SessionLocal() as session:
         await session.execute(

@@ -509,15 +509,21 @@ private fun RegimenContent(
     }
     val window = if(isMed) 49 else 30
     // The generic intake vault has a bounded lookback; exact aggregate history must not silently use it.
-    val history by load(Triple(fid, selectedScope, "$day-$window-$refresh-$extRefresh")) {
+    // Each regimen's figure ends on its own day (regimenAdherence), so the read covers those days.
+    val historyWindow = when (val listed = supplements.readFact()) {
+        is com.dossiermd.ui.design.ReadFact.Known ->
+            doseReadWindow(listed.value.filter { it.active && !it.course_complete }, day, presentationAt, window)
+        else -> day.minusDays(window - 1L) to day
+    }
+    val history by load(Triple(fid, selectedScope, "$day-$refresh-$extRefresh-$historyWindow")) {
         regimenOwnedRequest(onAuthorizationError) {
             if (OfflineState.shortCircuit) throw java.io.IOException("Exact dose history is unavailable offline")
             kotlinx.coroutines.withTimeoutOrNull(OfflinePolicy.READ_DEADLINE_MS) {
                 repo.rawApi.supplementIntakes(
                     fid,
                     memberId = memberId,
-                    start = day.minusDays(window.toLong() - 1).toString(),
-                    end = day.toString(),
+                    start = historyWindow.first.toString(),
+                    end = historyWindow.second.toString(),
                 )
             } ?: throw java.io.IOException("Dose history timed out")
         }
@@ -903,7 +909,8 @@ private fun RegimenContent(
         repo.api.deleteSupplementIntake(fid, intakeId)
     }
     fun stopRegimen(regimen: SupplementOut) = detailWrite("Couldn't stop ${regimen.name}.", regimenVocabulary(regimen.kind).stopped) {
-        repo.api.updateSupplement(fid, regimen.id, SupplementUpdate(active = false, ended_on = day.toString()).toBody())
+        // No `ended_on`: the server ends the period on the schedule's own day.
+        repo.api.updateSupplement(fid, regimen.id, SupplementUpdate(active = false).toBody())
     }
     fun reactivateRegimen(regimen: SupplementOut) = detailWrite("Couldn't reactivate ${regimen.name}.", regimenVocabulary(regimen.kind).start) {
         repo.api.updateSupplement(fid, regimen.id, SupplementUpdate(active = true).toBody())
@@ -2101,8 +2108,10 @@ fun ADHERENCE_NO_HISTORY(availability: AdherenceAvailabilityOut?, archiveWindow:
     if (availability.status == "waiting" && availability.minimum_days != null) {
         return "Not enough history yet — adherence appears after ${availability.minimum_days} days"
     }
-    return "Not enough history yet — fewer than 3 doses are expected in this scoring period."
+    return ADHERENCE_TOO_SPARSE
 }
+
+const val ADHERENCE_TOO_SPARSE = "Not enough history yet — fewer than 3 doses are expected in this scoring period."
 
 /** The short pill a live regimen list shows for a scheduled item with no figure yet; its full
  *  [ADHERENCE_NO_HISTORY] sentence sits once in the list's explanation region and describes it.
@@ -2122,13 +2131,21 @@ fun regimenHistoryMessage(
 ): String? {
     val schedule = scheduleOf(s, todayIso)
     if (schedule.pattern == "as_needed" || s.adherence_30d != null) return null
+    return ADHERENCE_NO_HISTORY(availabilityOf(s, todayIso, now))
+}
+
+private fun availabilityOf(s: SupplementOut, todayIso: String, now: java.time.Instant): AdherenceAvailabilityOut? {
     // The fallback scores on the schedule's OWN day, as the server's `schedule_today` does.
+    val schedule = scheduleOf(s, todayIso)
     val day = schedule.tz?.let { todayIn(it, now) } ?: todayIso
-    val availability = s.adherence_availability ?: adherenceAvailability(
+    return s.adherence_availability ?: adherenceAvailability(
         schedule, s.started_on, s.ended_on, day, java.time.LocalDate.parse(day).minusDays(29).toString(),
     )
-    return ADHERENCE_NO_HISTORY(availability)
 }
+
+/** Whether the item's schedule can never reach enough doses in the scoring window. */
+internal fun tooSparse(s: SupplementOut, todayIso: String, now: java.time.Instant): Boolean =
+    availabilityOf(s, todayIso, now)?.status == "too_sparse"
 
 /** The list pill: "As needed", "NN% (30d)" or [ADHERENCE_BUILDING]. */
 fun supplementAdherencePill(supplement: SupplementOut): String {
@@ -3691,7 +3708,9 @@ internal fun intakeLevelOf(
     // today). TWIN: web SupplementsPage IntakeHistory.
     val effStart = supplement.started_on ?: intakes.minByOrNull { it.taken_on }?.taken_on ?: today
     return { day ->
-        if (!dayKnown(day)) -1 else intakeDayLevel(day, countByDay[day] ?: 0, expectedDoses(schedule, day), effStart, supplement.ended_on, today)
+        if (!dayKnown(day)) -1
+        else if (underEarlierSchedule(supplement, day) && schedule.pattern != "as_needed") 0
+        else intakeDayLevel(day, countByDay[day] ?: 0, doseTarget(supplement, schedule, day), effStart, supplement.ended_on, today)
     }
 }
 
@@ -3760,11 +3779,11 @@ internal fun IntakeHeatmap(
                                 val iso = date.toString()
                                 val lvl = levelOf(iso)
                                 val entries = intakes.filter { it.taken_on == iso }
-                                val expected = expectedDoses(scheduleOf(supplement, statusToday.toString()), iso)
+                                val expected = doseTargetLabel(supplement, scheduleOf(supplement, statusToday.toString()), iso)
                                 val first = supplement.started_on ?: intakes.minOfOrNull { it.taken_on } ?: statusToday.toString()
                                 val outside = iso < first || supplement.ended_on?.let { iso > it } == true
                                 val status = if (lvl < 0) "Dose history unavailable" else "${entries.size} taken · " +
-                                    if (outside) "outside active period" else if (expected == null) "as needed" else if (expected == 0) "not scheduled" else "$expected expected"
+                                    if (outside) "outside active period" else expected
                                 val description = "${fmtDate(iso)} — $status · $personName · ${supplement.name}" +
                                     entries.joinToString(separator = "", transform = { " · ${regimenInspectionTime(it.taken_at).replaceFirstChar { c -> c.lowercase() }}" })
                                 Box(Modifier.size(13.dp)
@@ -3782,7 +3801,7 @@ internal fun IntakeHeatmap(
         }
         // TWIN: web SupplementsPage IntakeHistory ↔ iOS SupplementDialogs IntakeHeatmap.
         Box {
-            MutedText("Full · Incomplete · Not yet complete today / not scheduled / outside active period · Unknown")
+            MutedText("Full · Incomplete · Not yet complete today / not scheduled / earlier schedule / outside active period · Unknown")
             DateGridAnnouncement(focus.announcement)
         }
     }

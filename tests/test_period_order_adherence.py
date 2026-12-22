@@ -103,10 +103,9 @@ async def test_multi_period_archive_edits_target_only_current_period(
         assert after == historical
     else:
         assert after.keys() == before.keys()
-        assert after[current] == (
-            patch.get("started_on", start),
-            patch.get("ended_on", before[current][1]),
-        )
+        # Clearing the end does not reopen a stopped item: only reactivating does.
+        end = before[current][1] if paused else patch.get("ended_on", before[current][1])
+        assert after[current] == (patch.get("started_on", start), end)
     async with db.SessionLocal() as session:
         spans = (
             await session.scalars(
