@@ -2522,17 +2522,18 @@ export const api = {
     }),
   updateEvent: (familyId: string, eventId: string, body: Record<string, unknown>) =>
     request<CalendarEvent>(`/families/${seg(familyId)}/events/${seg(eventId)}`, { method: "PATCH", body }),
-  // Keyed per resolve INTENT: a living reminder's resolve logs an intake and rolls the reminder
-  // forward, so a retry after a lost response used to log a phantom dose for the next day.
+  // `scheduledFor` is the occurrence the person answered for: a living reminder's row rolls
+  // forward, and the server must never log the dose for the day it has moved on to.
   resolveEvent: (
     familyId: string,
     eventId: string,
     status: "completed" | "cancelled" | "missed",
+    scheduledFor: string,
     opts?: CreateOptions,
   ) =>
     request<CalendarEvent>(`/families/${seg(familyId)}/events/${seg(eventId)}/resolve`, {
       method: "POST",
-      body: { status },
+      body: { status, scheduled_for: scheduledFor } satisfies Schemas["EventResolve"],
       headers: idempotencyHeader(opts),
     }),
   deleteEvent: (familyId: string, eventId: string) =>

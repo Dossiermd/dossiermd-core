@@ -416,13 +416,13 @@ struct EventAgenda<HeaderAction: View, TopContent: View>: View {
                 error: resolveLine?.text,
                 busy: resolvingKey != nil,
                 onRetry: { if let snapshot = actionWrites[e.id]?.snapshot { dispatchAction(snapshot) } },
-                onStartNewAfterReview: { actionWrites[e.id]?.startNewAfterReview() },
+                onStartNewAfterReview: { actionWrites[e.id]?.startNewAfterReview(); refresh += 1 },
                 onResolve: { status in
                     guard !offlineState.offline else { return }
                     do {
                         let write = actionWrites[e.id] ?? CreateSubmit()
                         let owner = formWriteOwner(repo, fid, e.id, "events/\(e.id)/resolve", userId: session.me.id)
-                        dispatchAction(try formWriteSnapshot(EventResolve(status: status), owner: owner, submit: write))
+                        dispatchAction(try formWriteSnapshot(EventResolve(status: status, scheduled_for: e.scheduled_for), owner: owner, submit: write))
                     } catch { resolveError = formWriteFailureMessage(error, "Could not prepare this update.") }
                 },
                 onEdit: {

@@ -1860,6 +1860,8 @@ async def test_supplement_schedule_round_trips_and_rearms_reminders(client, priv
         assert [(i["id"], i["supplement_id"], i["taken_on"]) for i in intakes] == [
             (logged.json()["id"], sid, "2026-09-07")
         ]
+        # Which reminder a dose answered is internal: an import re-creates its reminders.
+        assert all("reminder_event_id" not in i and "reminder_on" not in i for i in intakes)
         assert all(
             e.get("supplement_id") is None for e in json.loads(zipped.read("data/events.json"))
         )

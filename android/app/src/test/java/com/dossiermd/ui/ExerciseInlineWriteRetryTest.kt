@@ -97,9 +97,9 @@ class ExerciseInlineWriteRetryTest {
         val keys = api.createKeys(path)
         Assert.assertEquals("every resolve must carry a key: $keys", 2, keys.size)
         Assert.assertEquals("a retry of Attended replays its own key", keys[0], keys[1])
-        val statuses = api.requestBodies.filter { it.first == "POST" && it.second == path }
-            .map { gson.fromJson(it.third, EventResolve::class.java).status }
-        Assert.assertEquals(listOf("completed", "completed"), statuses)
+        val sent = api.requestBodies.filter { it.first == "POST" && it.second == path }
+            .map { gson.fromJson(it.third, EventResolve::class.java) }
+        Assert.assertEquals("both answer for the day tapped", List(2) { EventResolve("completed", "2026-09-09") }, sent)
     }
     private fun retry(action: String) {
         val routine = RoutineOut("routine-1", "Morning strength", member_id = "mem-1")

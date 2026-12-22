@@ -7,6 +7,7 @@ import datetime
 import pytest
 
 from tests.account_acceptance import valid_acceptance
+from tests.event_helpers import resolve_body
 
 
 def _auth(token: str) -> dict[str, str]:
@@ -357,7 +358,9 @@ async def test_resolved_reminder_expires_and_reopen_generates_once(
     resolved = await (
         client.patch(url, json={"status": outcome}, headers=_auth(token))
         if via_patch
-        else client.post(f"{url}/resolve", json={"status": outcome}, headers=_auth(token))
+        else client.post(
+            f"{url}/resolve", json=await resolve_body(event_id, outcome), headers=_auth(token)
+        )
     )
     assert resolved.status_code == 200, resolved.text
     if expire_before_reopen:
@@ -442,7 +445,9 @@ async def test_spawned_timed_event_preserves_zone_and_reminder_instant(client):
         original.reminder_generated = True
         await session.commit()
     resolved = await client.post(
-        f"/families/{family}/events/{original_id}/complete", headers=_auth(token)
+        f"/families/{family}/events/{original_id}/resolve",
+        json=await resolve_body(original_id),
+        headers=_auth(token),
     )
     assert resolved.status_code == 200, resolved.text
     spawned = resolved.json()
@@ -601,7 +606,9 @@ async def _assert_spawned_treatment_lifecycle(client, finish):
     assert armed.status_code == 201, armed.text
     original_id = armed.json()["reminders_event_id"]
     resolved = await client.post(
-        f"/families/{family}/events/{original_id}/complete", headers=_auth(token)
+        f"/families/{family}/events/{original_id}/resolve",
+        json=await resolve_body(original_id),
+        headers=_auth(token),
     )
     assert resolved.status_code == 200, resolved.text
     spawned_id = resolved.json()["id"]
@@ -698,7 +705,9 @@ async def _resolved_treatment_with_notification(client, tick_reminders, label, l
     assert bell.status_code == 200, bell.text
     assert any(n["event_id"] == event_id for n in bell.json())
     resolved = await client.post(
-        f"/families/{family}/events/{event_id}/complete", headers=_auth(token)
+        f"/families/{family}/events/{event_id}/resolve",
+        json=await resolve_body(event_id),
+        headers=_auth(token),
     )
     assert resolved.status_code == 200, resolved.text
     assert (resolved.json()["id"] == event_id) == last_occurrence
@@ -856,7 +865,7 @@ async def test_explicit_reopen_of_final_infusion_excludes_its_history(
     await tick_reminders()
     resolved = await client.post(
         f"/families/{family}/events/{event_id}/resolve",
-        json={"status": outcome},
+        json=await resolve_body(event_id, outcome),
         headers=_auth(token),
     )
     assert resolved.status_code == 200, resolved.text
@@ -961,7 +970,7 @@ async def test_resolved_events_never_surface_reminders(
     )
     resolved = await client.post(
         f"/families/{family}/events/{event_id}/resolve",
-        json={"status": outcome},
+        json=await resolve_body(event_id, outcome),
         headers=_auth(token),
     )
     assert resolved.status_code == 200, resolved.text
@@ -1116,7 +1125,7 @@ async def test_resolve_event_cancelled_and_missed(client):
     cancelled_id = await _make("GP visit")
     res = await client.post(
         f"/families/{unit_id}/events/{cancelled_id}/resolve",
-        json={"status": "cancelled"},
+        json=await resolve_body(cancelled_id, "cancelled"),
         headers=_auth(token),
     )
     assert res.status_code == 200, res.text
@@ -1126,7 +1135,7 @@ async def test_resolve_event_cancelled_and_missed(client):
     missed_id = await _make("Blood test")
     res = await client.post(
         f"/families/{unit_id}/events/{missed_id}/resolve",
-        json={"status": "missed"},
+        json=await resolve_body(missed_id, "missed"),
         headers=_auth(token),
     )
     assert res.status_code == 200 and res.json()["status"] == "missed"
@@ -1134,7 +1143,7 @@ async def test_resolve_event_cancelled_and_missed(client):
     # Can't resolve back to scheduled.
     bad = await client.post(
         f"/families/{unit_id}/events/{missed_id}/resolve",
-        json={"status": "scheduled"},
+        json=await resolve_body(missed_id, "scheduled"),
         headers=_auth(token),
     )
     assert bad.status_code == 400
@@ -1160,7 +1169,9 @@ async def test_recurrence_specific_weekdays(client):
         )
     ).json()
     res = await client.post(
-        f"/families/{unit_id}/events/{created['id']}/complete", headers=_auth(token)
+        f"/families/{unit_id}/events/{created['id']}/resolve",
+        json=await resolve_body(created["id"]),
+        headers=_auth(token),
     )
     # Next selected weekday after Monday is Wednesday (2024-01-03).
     assert res.json()["scheduled_for"] == "2024-01-03"
@@ -1185,7 +1196,9 @@ async def test_recurrence_until_ends_series(client):
         )
     ).json()
     res = await client.post(
-        f"/families/{unit_id}/events/{created['id']}/complete", headers=_auth(token)
+        f"/families/{unit_id}/events/{created['id']}/resolve",
+        json=await resolve_body(created["id"]),
+        headers=_auth(token),
     )
     # Next day would be past 'until' → no new occurrence; the same event returns done.
     assert res.json()["id"] == created["id"]
@@ -1213,7 +1226,9 @@ async def test_recurrence_count_ends_series(client):
     # First completion spawns the 2nd (count now 1).
     second = (
         await client.post(
-            f"/families/{unit_id}/events/{created['id']}/complete", headers=_auth(token)
+            f"/families/{unit_id}/events/{created['id']}/resolve",
+            json=await resolve_body(created["id"]),
+            headers=_auth(token),
         )
     ).json()
     assert second["id"] != created["id"]
@@ -1221,7 +1236,9 @@ async def test_recurrence_count_ends_series(client):
     # Completing the last one does not spawn another.
     last = (
         await client.post(
-            f"/families/{unit_id}/events/{second['id']}/complete", headers=_auth(token)
+            f"/families/{unit_id}/events/{second['id']}/resolve",
+            json=await resolve_body(second["id"]),
+            headers=_auth(token),
         )
     ).json()
     assert last["id"] == second["id"] and last["status"] == "completed"
@@ -1246,7 +1263,7 @@ async def test_recurring_event_rolls_forward_when_missed(client):
     ).json()
     res = await client.post(
         f"/families/{unit_id}/events/{created['id']}/resolve",
-        json={"status": "missed"},
+        json=await resolve_body(created["id"], "missed"),
         headers=_auth(token),
     )
     assert res.status_code == 200, res.text
@@ -1277,7 +1294,9 @@ async def test_recurring_event_spawns_next_on_complete(client):
     ).json()
 
     done = await client.post(
-        f"/families/{unit_id}/events/{created['id']}/complete", headers=_auth(token)
+        f"/families/{unit_id}/events/{created['id']}/resolve",
+        json=await resolve_body(created["id"]),
+        headers=_auth(token),
     )
     assert done.status_code == 200
     nxt = done.json()
@@ -1310,7 +1329,9 @@ async def test_resolving_recurring_event_twice_spawns_only_one_next(client):
     ).json()
 
     first = await client.post(
-        f"/families/{unit_id}/events/{created['id']}/complete", headers=_auth(token)
+        f"/families/{unit_id}/events/{created['id']}/resolve",
+        json=await resolve_body(created["id"]),
+        headers=_auth(token),
     )
     assert first.status_code == 200
 
@@ -1323,7 +1344,7 @@ async def test_resolving_recurring_event_twice_spawns_only_one_next(client):
     # SECOND next occurrence may be spawned.
     again = await client.post(
         f"/families/{unit_id}/events/{created['id']}/resolve",
-        json={"status": "missed"},
+        json=await resolve_body(created["id"], "missed"),
         headers=_auth(token),
     )
     assert again.status_code == 200
@@ -1790,20 +1811,17 @@ async def _intake_days(client, token: str, unit_id: str, supplement_id: str) -> 
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize(
-    ("path", "body"),
-    [("complete", None), ("resolve", {"status": "completed"})],
-)
 async def test_resolving_a_living_supplement_reminder_twice_logs_one_intake_on_the_original_day(
-    client, path, body
+    client,
 ):
-    token, unit_id, self_id = await _ctx(client, f"living-{path}@example.com")
+    token, unit_id, self_id = await _ctx(client, "living-resolve@example.com")
     supplement_id, event_id = await _supplement_reminder(client, token, unit_id, self_id)
     day = datetime.date.fromisoformat(
         (await _event(client, token, unit_id, event_id))["scheduled_for"]
     )
-    url = f"/families/{unit_id}/events/{event_id}/{path}"
-    headers = _idem(token, f"living-resolve-{path}-0001")
+    url = f"/families/{unit_id}/events/{event_id}/resolve"
+    body = await resolve_body(event_id)
+    headers = _idem(token, "living-resolve-0001")
 
     first = await client.post(url, json=body, headers=headers)
     assert first.status_code == 200, first.text
@@ -1832,9 +1850,10 @@ async def test_living_replay_refreshes_the_post_roll_occurrence(client, monkeypa
     day = datetime.date.fromisoformat(
         (await _event(client, token, unit_id, event_id))["scheduled_for"]
     )
-    url = f"/families/{unit_id}/events/{event_id}/complete"
+    url = f"/families/{unit_id}/events/{event_id}/resolve"
+    body = await resolve_body(event_id)
     headers = _idem(token, "living-stale-replay-0001")
-    first = await client.post(url, headers=headers)
+    first = await client.post(url, json=body, headers=headers)
     assert first.status_code == 200, first.text
     next_day = (day + datetime.timedelta(days=1)).isoformat()
     assert first.json()["scheduled_for"] == next_day
@@ -1858,7 +1877,7 @@ async def test_living_replay_refreshes_the_post_roll_occurrence(client, monkeypa
 
     monkeypatch.setattr(schedule_api, "_get_event", stale_initial_read)
     monkeypatch.setattr(schedule_api, "reserve", expire_on_replay)
-    retry = await client.post(url, headers=headers)
+    retry = await client.post(url, json=body, headers=headers)
     assert retry.status_code == 200, retry.text
     assert retry.json() == first.json()
     assert retry.json()["scheduled_for"] == next_day
@@ -1876,8 +1895,8 @@ async def test_calendar_replays_survive_expired_pre_reservation_objects(
     token, unit_id, self_id = await _ctx(client, f"expired-{operation}@example.com")
     if operation == "series":
         event_id = await _one_off_series(client, token, unit_id, self_id)
-        url = f"/families/{unit_id}/events/{event_id}/complete"
-        body = None
+        url = f"/families/{unit_id}/events/{event_id}/resolve"
+        body = await resolve_body(event_id)
     else:
         url = f"/families/{unit_id}/events"
         body = {"member_id": self_id, "title": "Visit", "scheduled_for": _date(1)}
@@ -1920,8 +1939,9 @@ async def test_a_living_measurement_reminder_retry_rolls_forward_once(client):
     url = f"/families/{unit_id}/events/{created['id']}/resolve"
     headers = _idem(token, "living-measure-resolve-0001")
 
-    first = await client.post(url, json={"status": "missed"}, headers=headers)
-    retry = await client.post(url, json={"status": "missed"}, headers=headers)
+    body = await resolve_body(created["id"], "missed")
+    first = await client.post(url, json=body, headers=headers)
+    retry = await client.post(url, json=body, headers=headers)
     assert first.status_code == retry.status_code == 200, (first.text, retry.text)
     assert retry.json() == first.json()
     assert (await _event(client, token, unit_id, created["id"]))["scheduled_for"] == _date(1)
@@ -1937,13 +1957,226 @@ async def test_a_resolve_key_reused_on_another_living_reminder_is_refused(client
     supp_b, event_b = await _supplement_reminder(client, token, unit_id, self_id, "Metformin")
     headers = _idem(token, "living-key-reuse-0001")
 
-    first = await client.post(f"/families/{unit_id}/events/{event_a}/complete", headers=headers)
+    first = await client.post(
+        f"/families/{unit_id}/events/{event_a}/resolve",
+        json=await resolve_body(event_a),
+        headers=headers,
+    )
     assert first.status_code == 200, first.text
-    reused = await client.post(f"/families/{unit_id}/events/{event_b}/complete", headers=headers)
+    reused = await client.post(
+        f"/families/{unit_id}/events/{event_b}/resolve",
+        json=await resolve_body(event_b),
+        headers=headers,
+    )
     assert reused.status_code == 409, reused.text
 
     assert len(await _intake_days(client, token, unit_id, supp_a)) == 1
     assert await _intake_days(client, token, unit_id, supp_b) == []
+
+
+async def _move(client, token: str, unit_id: str, event_id: str, day: str, **extra) -> None:
+    r = await client.patch(
+        f"/families/{unit_id}/events/{event_id}",
+        json={"scheduled_for": day, **extra},
+        headers=_auth(token),
+    )
+    assert r.status_code == 200, r.text
+
+
+@pytest.mark.asyncio
+async def test_repeating_taken_without_a_key_logs_one_dose_and_keeps_the_next_reminder(
+    client, tick_reminders
+):
+    """The first answer was lost and the client kept no key. The request names the day it
+    answered for, so the repeat neither logs tomorrow's dose nor silences tomorrow."""
+    token, unit_id, self_id = await _ctx(client, "keyless-repeat@example.com")
+    supplement_id, event_id = await _supplement_reminder(client, token, unit_id, self_id)
+    day = (await _event(client, token, unit_id, event_id))["scheduled_for"]
+    next_day = (datetime.date.fromisoformat(day) + datetime.timedelta(days=1)).isoformat()
+    url = f"/families/{unit_id}/events/{event_id}/resolve"
+    body = await resolve_body(event_id)
+
+    first = await client.post(url, json=body, headers=_auth(token))
+    assert first.status_code == 200, first.text
+    await tick_reminders(
+        now=datetime.datetime.combine(
+            datetime.date.fromisoformat(next_day), datetime.time(9), tzinfo=datetime.UTC
+        )
+    )
+
+    async def bell() -> list[tuple[str, str]]:
+        r = await client.get(f"/families/{unit_id}/notifications", headers=_auth(token))
+        return [(n["id"], n["due_on"]) for n in r.json() if n["event_id"] == event_id]
+
+    next_notice = await bell()
+    for status in ("completed", "missed", "cancelled"):
+        again = await client.post(url, json={**body, "status": status}, headers=_auth(token))
+        assert again.status_code == 200, again.text
+        assert again.json()["scheduled_for"] == next_day
+        assert again.json()["status"] == "scheduled"
+    assert await _intake_days(client, token, unit_id, supplement_id) == [day]
+    assert await bell() == next_notice
+
+
+@pytest.mark.asyncio
+async def test_a_late_taken_logs_the_day_it_was_for_once(client):
+    """The worker rolled an unanswered reminder on, or the person said "missed" first."""
+    token, unit_id, self_id = await _ctx(client, "late-taken@example.com")
+    supplement_id, event_id = await _supplement_reminder(client, token, unit_id, self_id)
+    url = f"/families/{unit_id}/events/{event_id}/resolve"
+    body = await resolve_body(event_id, "missed")
+    day = body["scheduled_for"]
+    missed = await client.post(url, json=body, headers=_auth(token))
+    assert missed.status_code == 200, missed.text
+    assert await _intake_days(client, token, unit_id, supplement_id) == []
+
+    for _ in range(2):
+        late = await client.post(url, json={**body, "status": "completed"}, headers=_auth(token))
+        assert late.status_code == 200, late.text
+        assert late.json() == missed.json()
+    assert await _intake_days(client, token, unit_id, supplement_id) == [day]
+
+
+@pytest.mark.asyncio
+async def test_a_final_reminder_marked_missed_can_still_be_taken_once(client):
+    token, unit_id, self_id = await _ctx(client, "final-late@example.com")
+    supplement_id, event_id = await _supplement_reminder(client, token, unit_id, self_id)
+    body = await resolve_body(event_id)
+    await _move(client, token, unit_id, event_id, body["scheduled_for"], recurrence_count=1)
+    url = f"/families/{unit_id}/events/{event_id}/resolve"
+    missed = await client.post(url, json={**body, "status": "missed"}, headers=_auth(token))
+    assert missed.json()["status"] == "missed"
+    for _ in range(2):
+        taken = await client.post(url, json=body, headers=_auth(token))
+        assert taken.status_code == 200, taken.text
+        assert taken.json()["status"] == "completed"
+    assert await _intake_days(client, token, unit_id, supplement_id) == [body["scheduled_for"]]
+
+
+@pytest.mark.asyncio
+async def test_a_reminder_moved_back_to_a_logged_day_logs_a_new_dose(client):
+    """Moving the reminder back is a deliberate edit, so its next "taken" is a second dose;
+    the first stays in the history."""
+    from sqlalchemy import select
+
+    import app.db as _db
+    from app.models.supplement import SupplementIntake
+
+    token, unit_id, self_id = await _ctx(client, "moved-back@example.com")
+    supplement_id, event_id = await _supplement_reminder(client, token, unit_id, self_id)
+    body = await resolve_body(event_id)
+    day = body["scheduled_for"]
+    url = f"/families/{unit_id}/events/{event_id}/resolve"
+    assert (await client.post(url, json=body, headers=_auth(token))).status_code == 200
+    await _move(client, token, unit_id, event_id, day)
+
+    again = await client.post(url, json=body, headers=_auth(token))
+    assert again.status_code == 200, again.text
+    assert await _intake_days(client, token, unit_id, supplement_id) == [day, day]
+    async with _db.SessionLocal() as session:
+        origins = (await session.scalars(select(SupplementIntake.reminder_on))).all()
+    assert sorted(origins, key=str) == [datetime.date.fromisoformat(day), None]
+
+
+@pytest.mark.asyncio
+async def test_two_reminders_on_one_day_each_log_their_own_dose(client):
+    token, unit_id, self_id = await _ctx(client, "two-slots@example.com")
+    r = await client.post(
+        f"/families/{unit_id}/supplements",
+        json={
+            "member_id": self_id,
+            "name": "Metformin",
+            "kind": "medication",
+            "frequency": "twice_daily",
+            "reminder_times": ["08:00", "20:00"],
+            "reminder_days_before": 0,
+        },
+        headers=_auth(token),
+    )
+    assert r.status_code == 201, r.text
+    listed = await client.get(
+        f"/families/{unit_id}/events", params={"start": "2000-01-01"}, headers=_auth(token)
+    )
+    events = [e for e in listed.json() if e["supplement_id"] == r.json()["id"]]
+    assert len(events) == 2
+    for event in events:
+        for _ in range(2):
+            done = await client.post(
+                f"/families/{unit_id}/events/{event['id']}/resolve",
+                json={"status": "completed", "scheduled_for": event["scheduled_for"]},
+                headers=_auth(token),
+            )
+            assert done.status_code == 200, done.text
+    assert await _intake_days(client, token, unit_id, r.json()["id"]) == [
+        e["scheduled_for"] for e in events
+    ]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(("offset", "accepted"), [(1, False), (-30, True), (-31, False)])
+async def test_a_reminder_only_answers_for_a_recent_past_day(client, offset, accepted):
+    """A day the reminder has not reached, or one long past, is refused before anything is
+    stored, so the same key still works once the client has the right day."""
+    token, unit_id, self_id = await _ctx(client, f"day-bound-{offset}@example.com")
+    supplement_id, event_id = await _supplement_reminder(client, token, unit_id, self_id)
+    await _move(client, token, unit_id, event_id, _date(0))
+    url = f"/families/{unit_id}/events/{event_id}/resolve"
+    headers = _idem(token, "day-bound-key-0001")
+    r = await client.post(
+        url, json={"status": "completed", "scheduled_for": _date(offset)}, headers=headers
+    )
+    assert r.status_code == (200 if accepted else 409), r.text
+    assert await _intake_days(client, token, unit_id, supplement_id) == (
+        [_date(offset)] if accepted else []
+    )
+    assert (await _event(client, token, unit_id, event_id))["scheduled_for"] == _date(0)
+    if not accepted:
+        ok = await client.post(url, json=await resolve_body(event_id), headers=headers)
+        assert ok.status_code == 200, ok.text
+        assert await _intake_days(client, token, unit_id, supplement_id) == [_date(0)]
+
+
+@pytest.mark.asyncio
+async def test_an_appointment_moved_since_it_was_read_is_not_resolved(client):
+    token, unit_id, self_id = await _ctx(client, "moved-visit@example.com")
+    event_id = await _one_off_series(client, token, unit_id, self_id)
+    body = await resolve_body(event_id)
+    await _move(client, token, unit_id, event_id, _date(3))
+    url = f"/families/{unit_id}/events/{event_id}/resolve"
+    refused = await client.post(url, json=body, headers=_auth(token))
+    assert refused.status_code == 409, refused.text
+    listed = await client.get(
+        f"/families/{unit_id}/events", params={"start": "2000-01-01"}, headers=_auth(token)
+    )
+    assert [(e["id"], e["status"]) for e in listed.json()] == [(event_id, "scheduled")]
+
+
+@pytest.mark.asyncio
+async def test_a_keyed_replay_answers_even_after_the_event_moved(client):
+    token, unit_id, self_id = await _ctx(client, "replay-moved@example.com")
+    supplement_id, event_id = await _supplement_reminder(client, token, unit_id, self_id)
+    body = await resolve_body(event_id)
+    url = f"/families/{unit_id}/events/{event_id}/resolve"
+    headers = _idem(token, "replay-moved-0001")
+    assert (await client.post(url, json=body, headers=headers)).status_code == 200
+    earlier = datetime.date.fromisoformat(body["scheduled_for"]) - datetime.timedelta(days=2)
+    await _move(client, token, unit_id, event_id, earlier.isoformat())
+    replay = await client.post(url, json=body, headers=headers)
+    assert replay.status_code == 200, replay.text
+    assert replay.json()["scheduled_for"] == earlier.isoformat()
+    assert await _intake_days(client, token, unit_id, supplement_id) == [body["scheduled_for"]]
+
+
+@pytest.mark.asyncio
+async def test_a_resolve_must_name_its_day(client):
+    token, unit_id, self_id = await _ctx(client, "no-day@example.com")
+    supplement_id, event_id = await _supplement_reminder(client, token, unit_id, self_id)
+    url = f"/families/{unit_id}/events/{event_id}"
+    r = await client.post(f"{url}/resolve", json={"status": "completed"}, headers=_auth(token))
+    assert r.status_code == 422, r.text
+    gone = await client.post(f"{url}/complete", headers=_auth(token))
+    assert gone.status_code in (404, 405)
+    assert await _intake_days(client, token, unit_id, supplement_id) == []
 
 
 async def _one_off_series(client, token: str, unit_id: str, member_id: str) -> str:
@@ -1980,9 +2213,10 @@ async def test_a_one_off_series_retry_that_read_the_event_before_the_first_commi
 
     token, unit_id, self_id = await _ctx(client, "oneoff-stale-retry@example.com")
     event_id = await _one_off_series(client, token, unit_id, self_id)
-    url = f"/families/{unit_id}/events/{event_id}/complete"
+    url = f"/families/{unit_id}/events/{event_id}/resolve"
+    body = await resolve_body(event_id)
     headers = _idem(token, "oneoff-stale-retry-0001")
-    first = await client.post(url, headers=headers)
+    first = await client.post(url, json=body, headers=headers)
     assert first.status_code == 200, first.text
     assert first.json()["id"] != event_id
 
@@ -1998,7 +2232,7 @@ async def test_a_one_off_series_retry_that_read_the_event_before_the_first_commi
         return event
 
     monkeypatch.setattr(schedule_api, "_get_event", read_before_the_first_attempt_committed)
-    retry = await client.post(url, headers=headers)
+    retry = await client.post(url, json=body, headers=headers)
     assert retry.status_code == 200, retry.text
     assert retry.json() == first.json()
 
@@ -2022,10 +2256,11 @@ async def test_a_one_off_series_resolve_retry_answers_with_the_next_occurrence(c
             headers=_auth(token),
         )
     ).json()
-    url = f"/families/{unit_id}/events/{created['id']}/complete"
+    url = f"/families/{unit_id}/events/{created['id']}/resolve"
+    body = await resolve_body(created["id"])
     headers = _idem(token, "oneoff-complete-0001")
 
-    first = await client.post(url, headers=headers)
+    first = await client.post(url, json=body, headers=headers)
     assert first.status_code == 200, first.text
     assert first.json()["id"] != created["id"]  # the spawned next occurrence
     count = len(
@@ -2036,7 +2271,7 @@ async def test_a_one_off_series_resolve_retry_answers_with_the_next_occurrence(c
         ).json()
     )
 
-    retry = await client.post(url, headers=headers)
+    retry = await client.post(url, json=body, headers=headers)
     assert retry.status_code == 200, retry.text
     assert retry.json() == first.json()
     events = (
@@ -2103,10 +2338,9 @@ def _land_concurrently(monkeypatch, event_id: str, **values) -> None:
 
 
 @pytest.mark.asyncio
-async def test_an_overlapping_resolve_of_a_living_reminder_does_not_repeat_it(client, monkeypatch):
-    """Without a key the server cannot tell a retry from a new tap, but it can tell that the
-    occurrence it read has already been resolved by the time it holds the row: that one must
-    not log a second intake or roll the series again."""
+async def test_a_resolve_that_waited_while_the_reminder_moved_logs_its_own_day(client, monkeypatch):
+    """The row moved on (the worker's roll, an edit) between the read and the lock. The dose
+    belongs to the day the person answered for, and the series must not roll again."""
     token, unit_id, self_id = await _ctx(client, "living-overlap@example.com")
     supplement_id, event_id = await _supplement_reminder(client, token, unit_id, self_id)
     day = datetime.date.fromisoformat(
@@ -2115,11 +2349,15 @@ async def test_an_overlapping_resolve_of_a_living_reminder_does_not_repeat_it(cl
     next_day = (day + datetime.timedelta(days=1)).isoformat()
     _land_concurrently(monkeypatch, event_id, scheduled_for=day + datetime.timedelta(days=1))
 
-    res = await client.post(f"/families/{unit_id}/events/{event_id}/complete", headers=_auth(token))
+    res = await client.post(
+        f"/families/{unit_id}/events/{event_id}/resolve",
+        json=await resolve_body(event_id),
+        headers=_auth(token),
+    )
     assert res.status_code == 200, res.text
     assert res.json()["scheduled_for"] == next_day  # the current state, not a second roll
 
-    assert await _intake_days(client, token, unit_id, supplement_id) == []
+    assert await _intake_days(client, token, unit_id, supplement_id) == [day.isoformat()]
     assert (await _event(client, token, unit_id, event_id))["scheduled_for"] == next_day
 
 
@@ -2135,7 +2373,8 @@ async def test_living_resolve_snapshots_occurrence_before_waiting_for_family_loc
     token, unit_id, self_id = await _ctx(client, f"family-wait-{distinct_keys}@example.com")
     supplement_id, event_id = await _supplement_reminder(client, token, unit_id, self_id)
     day = (await _event(client, token, unit_id, event_id))["scheduled_for"]
-    url = f"/families/{unit_id}/events/{event_id}/complete"
+    url = f"/families/{unit_id}/events/{event_id}/resolve"
+    body = await resolve_body(event_id)
     first_headers = _idem(token, "family-wait-first-0001") if distinct_keys else _auth(token)
     second_headers = _idem(token, "family-wait-second-0001") if distinct_keys else _auth(token)
     lock = schedule_api.acquire_family_crypto_lock
@@ -2146,12 +2385,12 @@ async def test_living_resolve_snapshots_occurrence_before_waiting_for_family_loc
         nonlocal landed, first
         if not landed:
             landed = True
-            first = await client.post(url, headers=first_headers)
+            first = await client.post(url, json=body, headers=first_headers)
             assert first.status_code == 200, first.text
         return await lock(session, family_id, blocking=blocking)
 
     monkeypatch.setattr(schedule_api, "acquire_family_crypto_lock", complete_during_lock_wait)
-    second = await client.post(url, headers=second_headers)
+    second = await client.post(url, json=body, headers=second_headers)
     assert second.status_code == 200, second.text
     assert await _intake_days(client, token, unit_id, supplement_id) == [day]
     assert second.json() == first.json()
@@ -2182,7 +2421,8 @@ async def test_overlapping_final_reminder_completions_log_one_intake(
         headers=_auth(token),
     )
     assert patched.status_code == 200, patched.text
-    url = f"/families/{unit_id}/events/{event_id}/complete"
+    url = f"/families/{unit_id}/events/{event_id}/resolve"
+    body = await resolve_body(event_id)
     first_headers = _idem(token, "final-first-0001") if distinct_keys else _auth(token)
     second_headers = _idem(token, "final-second-0001") if distinct_keys else _auth(token)
     get_event = schedule_api._get_event
@@ -2194,19 +2434,19 @@ async def test_overlapping_final_reminder_completions_log_one_intake(
         event = await get_event(session, family_id, eid)
         if not landed and eid == uuid.UUID(event_id):
             landed = True
-            first = await client.post(url, headers=first_headers)
+            first = await client.post(url, json=body, headers=first_headers)
             assert first.status_code == 200, first.text
         return event
 
     monkeypatch.setattr(schedule_api, "_get_event", read_then_complete)
-    second = await client.post(url, headers=second_headers)
+    second = await client.post(url, json=body, headers=second_headers)
     assert second.status_code == 200, second.text
     assert await _intake_days(client, token, unit_id, supplement_id) == [day]
     assert first.json() == second.json()
     assert second.json()["scheduled_for"] == day
     assert second.json()["status"] == "completed"
     assert second.json()["completed_on"] == _date(0)
-    retry = await client.post(url, headers=_auth(token))
+    retry = await client.post(url, json=body, headers=_auth(token))
     assert retry.status_code == 200, retry.text
     assert retry.json() == second.json()
     assert await _intake_days(client, token, unit_id, supplement_id) == [day]
@@ -2274,7 +2514,7 @@ async def test_explicit_final_reminder_outcome_hides_bell_and_next_due(
 
     resolved = await client.post(
         f"/families/{unit_id}/events/{event_id}/resolve",
-        json={"status": outcome},
+        json=await resolve_body(event_id, outcome),
         headers=_auth(token),
     )
     assert resolved.status_code == 200, resolved.text
@@ -2288,7 +2528,7 @@ async def test_explicit_final_reminder_outcome_hides_bell_and_next_due(
     assert next_due.json() == {"next_due_at": None}
     retry = await client.post(
         f"/families/{unit_id}/events/{event_id}/resolve",
-        json={"status": "completed"},
+        json=await resolve_body(event_id),
         headers=_auth(token),
     )
     assert retry.status_code == 200, retry.text
@@ -2319,7 +2559,9 @@ async def test_an_overlapping_resolve_of_a_series_spawns_no_second_occurrence(cl
     _land_concurrently(monkeypatch, created["id"], status=EventStatus.completed)
 
     res = await client.post(
-        f"/families/{unit_id}/events/{created['id']}/complete", headers=_auth(token)
+        f"/families/{unit_id}/events/{created['id']}/resolve",
+        json=await resolve_body(created["id"]),
+        headers=_auth(token),
     )
     assert res.status_code == 200, res.text
     events = (
@@ -2633,7 +2875,7 @@ async def test_tick_expiry_overlapping_reopen_keeps_exactly_one_reminder(
         original_id = original.id
     url = f"/families/{family}/events/{event_id}"
     resolved = await pg_client.post(
-        f"{url}/resolve", json={"status": "completed"}, headers=_auth(token)
+        f"{url}/resolve", json=await resolve_body(event_id), headers=_auth(token)
     )
     assert resolved.status_code == 200, resolved.text
     reminder_seen = asyncio.Event()
@@ -2715,10 +2957,14 @@ async def test_concurrent_same_key_living_resolves_log_one_intake(pg_client, mon
         return event
 
     monkeypatch.setattr(schedule_api, "_get_event", concurrent_initial_read)
-    url = f"/families/{unit_id}/events/{event_id}/complete"
+    url = f"/families/{unit_id}/events/{event_id}/resolve"
+    body = await resolve_body(event_id)
     headers = _idem(token, "living-race-0001")
     first, retry = await asyncio.wait_for(
-        asyncio.gather(pg_client.post(url, headers=headers), pg_client.post(url, headers=headers)),
+        asyncio.gather(
+            pg_client.post(url, json=body, headers=headers),
+            pg_client.post(url, json=body, headers=headers),
+        ),
         timeout=20,
     )
     assert first.status_code == retry.status_code == 200, (first.text, retry.text)
@@ -2770,12 +3016,14 @@ async def test_overlapping_keyless_living_resolves_log_one_intake(
         return await lock(session, fid, blocking=blocking)
 
     monkeypatch.setattr(schedule_api, "acquire_family_crypto_lock", lock_after_both_have_read)
-    url = f"/families/{unit_id}/events/{event_id}/complete"
+    url = f"/families/{unit_id}/events/{event_id}/resolve"
+    body = await resolve_body(event_id)
     a_headers = _idem(token, "overlap-first-0001") if distinct_keys else _auth(token)
     b_headers = _idem(token, "overlap-second-0001") if distinct_keys else _auth(token)
     a, b = await asyncio.wait_for(
         asyncio.gather(
-            pg_client.post(url, headers=a_headers), pg_client.post(url, headers=b_headers)
+            pg_client.post(url, json=body, headers=a_headers),
+            pg_client.post(url, json=body, headers=b_headers),
         ),
         timeout=20,
     )
@@ -2817,10 +3065,14 @@ async def test_concurrent_same_key_one_off_series_completes_answer_the_next_occu
         return event
 
     monkeypatch.setattr(schedule_api, "_get_event", concurrent_initial_read)
-    url = f"/families/{unit_id}/events/{event_id}/complete"
+    url = f"/families/{unit_id}/events/{event_id}/resolve"
+    body = await resolve_body(event_id)
     headers = _idem(token, "oneoff-race-0001")
     first, retry = await asyncio.wait_for(
-        asyncio.gather(pg_client.post(url, headers=headers), pg_client.post(url, headers=headers)),
+        asyncio.gather(
+            pg_client.post(url, json=body, headers=headers),
+            pg_client.post(url, json=body, headers=headers),
+        ),
         timeout=20,
     )
     assert first.status_code == retry.status_code == 200, (first.text, retry.text)

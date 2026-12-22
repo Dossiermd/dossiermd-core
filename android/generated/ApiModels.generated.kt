@@ -1686,6 +1686,7 @@ data class EventOut(
 )
 
 data class EventResolve(
+    val scheduled_for: String,
     val status: EventStatus,
 )
 

@@ -4980,7 +4980,7 @@ private fun UpcomingClassesCard(
                                 TextButton(enabled = !resolution.editsLocked, onClick = {
                                     pendingEvents[event.id] = event
                                     resolution.runKeyed(repo, familyId, event.id, "events/${event.id}/resolve",
-                                        com.dossiermd.data.EventResolve("completed"), write = onResolve,
+                                        com.dossiermd.data.EventResolve("completed", event.scheduled_for), write = onResolve,
                                         onSuccess = { pendingEvents.remove(event.id); onChanged() })
                                 }) { Text(if (resolution.busy) "Saving…" else "Attended") }
                                 TextButton(enabled = !resolution.editsLocked, onClick = { cancelling = true }) { Text("Cancel") }
@@ -4992,7 +4992,10 @@ private fun UpcomingClassesCard(
                     FormActionMessage(resolution.error,
                         onRetry = if (resolution.canRetry) ({ resolution.retry() }) else null,
                         failureRevision = resolution.failureRevision,
-                        onStartNewAfterReview = if (resolution.phase == WritePhase.PARKED) ({ resolution.startNewAfterReview() }) else null)
+                        onStartNewAfterReview = if (resolution.phase == WritePhase.PARKED) ({
+                            // The booking may have moved: drop the captured copy and read it again.
+                            resolution.startNewAfterReview(); pendingEvents.remove(event.id); onChanged()
+                        }) else null)
                     if (cancelling) {
                         com.dossiermd.ui.design.ConfirmDialog(
                             title = "Cancel this class?",
@@ -5006,7 +5009,7 @@ private fun UpcomingClassesCard(
                                 cancelling = false
                                 pendingEvents[event.id] = event
                                 resolution.runKeyed(repo, familyId, event.id, "events/${event.id}/resolve",
-                                    com.dossiermd.data.EventResolve("cancelled"), write = onResolve,
+                                    com.dossiermd.data.EventResolve("cancelled", event.scheduled_for), write = onResolve,
                                     onSuccess = { pendingEvents.remove(event.id); cancelling = false; onChanged() })
                             },
                             onDismiss = { if (!resolution.editsLocked) cancelling = false },
