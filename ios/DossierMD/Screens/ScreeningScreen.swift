@@ -18,6 +18,7 @@ struct ScreeningScreen: View {
     @State private var draftRevisions: [String: Int] = [:]
     @State private var scheduling: ScreeningDef? = nil
     @State private var membersState: LoadState<[MemberDto]> = .loading
+    @State private var membersRetry = 0
     @State private var events: LoadState<[EventOut]> = .loading
     @State private var hereditary: LoadState<[HereditaryRiskOut]> = .loading
 
@@ -32,13 +33,13 @@ struct ScreeningScreen: View {
                 content(fid: fid, memberId: memberId, memberList: memberList)
             } else {
                 ScreenColumn("Screening") {
-                    ListState(state: membersState, empty: "Add a person first.") { _ in
+                    ListState(state: membersState, empty: "Add a person first.", onRetry: { membersRetry += 1 }) { _ in
                         CenteredLoader()
                     }
                 }
             }
         }
-        .loadTask(id: "members|\(fid)", session: session, flags: ["screening"], into: $membersState) { try await repo.api.members(fid) }
+        .loadTask(id: "members|\(fid)|\(membersRetry)", session: session, flags: ["screening"], into: $membersState) { try await repo.api.members(fid) }
     }
 
     @ViewBuilder private func content(fid: String, memberId: String, memberList: [MemberDto]) -> some View {

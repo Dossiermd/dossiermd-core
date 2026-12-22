@@ -26,7 +26,7 @@ final class NutrientInterpretationUiTests: XCTestCase {
     }
 
     private func mount(foodD: Double, plannedD: Double, weekly: Bool = true, intakes: String = "[]",
-                       goalD: Double? = nil, memberId: String = "mem-1") async throws {
+                       goalD: Double? = nil, memberId: String = "mem-1", editable: Bool = true) async throws {
         let supplement = """
             [{"id":"s1","member_id":"mem-1","name":"Vitamin D3","active":true,"frequency":"\(weekly ? "weekly" : "as_needed")",
               "schedule":\(schedule(weekly: weekly)),"started_on":"2026-10-16","ended_on":null,
@@ -58,7 +58,7 @@ final class NutrientInterpretationUiTests: XCTestCase {
         OfflineState.shared.markOnline()
         let host = UIHostingController(rootView: ScrollView {
             NutrientsCard(repo: repo, familyId: fid, memberId: memberId, country: "US", day: "2026-10-16",
-                          zone: "Europe/London", imperial: false)
+                          zone: "Europe/London", imperial: false, editable: editable)
         })
         let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 390, height: 2400))
         window.rootViewController = host
@@ -114,6 +114,15 @@ final class NutrientInterpretationUiTests: XCTestCase {
 
     private func onlyGets() {
         XCTAssertTrue(RepoStubURLProtocol.requests.allSatisfy { $0.request.httpMethod == "GET" })
+    }
+
+    /// Targets opens an editor whose Save writes the goal, so a view-only login never sees it.
+    func testOnlyAnEditorIsOfferedTargets() async throws {
+        try await mount(foodD: 1000, plannedD: 4000)
+        try await waitFor("Targets")
+        window?.isHidden = true
+        try await mount(foodD: 1000, plannedD: 4000, editable: false)
+        XCTAssertFalse(shows("Targets"))
     }
 
     func testRecordedAndPlannedStaySeparateOnTheSelectedDay() async throws {

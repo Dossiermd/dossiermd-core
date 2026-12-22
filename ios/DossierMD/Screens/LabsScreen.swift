@@ -76,7 +76,8 @@ struct LabsScreen: View {
 
             ListState(
                 state: panels,
-                empty: memberId.isEmpty ? "Add a person first." : "No test results yet for this person."
+                empty: memberId.isEmpty ? "Add a person first." : "No test results yet for this person.",
+                onRetry: { refresh += 1 }
             ) { list in
                 let observed: [String] = {
                     var keys: [String] = []

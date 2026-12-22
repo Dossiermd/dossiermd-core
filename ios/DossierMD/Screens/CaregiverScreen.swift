@@ -13,11 +13,12 @@ struct CaregiverScreen: View {
     let onOpenPerson: (String) -> Void
 
     @State private var overview: LoadState<CaregiverOverviewOut> = .loading
+    @State private var retry = 0
 
     var body: some View {
         let fid = session.activeFamilyId
         ScreenColumn("Caregiver overview", eyebrow: "Care") {
-            ListState(state: overview, empty: "No people to summarise yet.") { data in
+            ListState(state: overview, empty: "No people to summarise yet.", onRetry: { retry += 1 }) { data in
                 if data.members.isEmpty {
                     MutedText("No people to summarise yet.")
                 } else {
@@ -27,7 +28,7 @@ struct CaregiverScreen: View {
                 }
             }
         }
-        .loadTask(id: fid, into: $overview) { try await vm.repo.api.caregiverOverview(fid) }
+        .loadTask(id: "\(fid)|\(retry)", into: $overview) { try await vm.repo.api.caregiverOverview(fid) }
     }
 }
 

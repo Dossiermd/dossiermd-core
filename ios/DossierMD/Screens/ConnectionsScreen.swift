@@ -97,9 +97,8 @@ private struct ConnectionsContent: View {
                     } else if unknownMint || metadata.value?.exists == true {
                         MutedText(CONNECTION_COPY[unknownMint ? "unknownMint" : "revisit"]!)
                     }
-                    if let failure = metadata.error {
-                        MutedText(failure)
-                        Button("Retry code status") { metadataRefresh += 1 }
+                    if metadata.error != nil {
+                        SectionReadError(message: "Couldn't check your connection code.") { metadataRefresh += 1 }
                     }
                     let replace = issue.issued != nil || metadata.value?.exists == true || unknownMint
                     Button(CONNECTION_COPY[replace ? "replace" : "create"]!) {
@@ -124,7 +123,7 @@ private struct ConnectionsContent: View {
             case .loading:
                 ProgressView().controlSize(.small)
             case .failed:
-                MutedText("Couldn't load — pull again later.")
+                SectionReadError("your connections") { refresh += 1 }
             case .loaded(let list):
                 if list.isEmpty {
                     EmptyState(icon: "tray", title: "No connections yet.")
@@ -349,7 +348,11 @@ private struct ConnectionLinksPanel: View {
         // confirmation". The full propose/confirm/remove controls live behind "Manage links".
         VStack(alignment: .leading, spacing: 8) {
             SectionLabel("Linked people")
-            if active.isEmpty {
+            if links.isLoading {
+                ProgressView().controlSize(.small)
+            } else if links.error != nil {
+                SectionReadError(message: "The people linked on this connection could not be loaded.") { refresh += 1 }
+            } else if active.isEmpty {
                 MutedText("No people linked yet.")
             } else {
                 ForEach(active) { link in
@@ -401,12 +404,13 @@ private struct ConnectionLinksPanel: View {
                         // They proposed; my side confirms by picking one of my people.
                         VStack(alignment: .leading, spacing: 6) {
                             MutedText("They want to link “\(link.a_member_name)” to one of your people:")
-                            let myList = members.value ?? []
-                            ChipRow(
-                                options: myList.map { ($0.id, $0.display_name) },
-                                selected: link.suggested_member_id ?? ""
-                            ) { chosen in
-                                act { _ = try await repo.api.confirmLink(link.id, MemberLinkConfirm(member_id: chosen)) }
+                            ReadFactSection(members, subject: "your people", onRetry: { refresh += 1 }) { myList in
+                                ChipRow(
+                                    options: myList.map { ($0.id, $0.display_name) },
+                                    selected: link.suggested_member_id ?? ""
+                                ) { chosen in
+                                    act { _ = try await repo.api.confirmLink(link.id, MemberLinkConfirm(member_id: chosen)) }
+                                }
                             }
                             Button("Dismiss") { act { _ = try await repo.api.removeLink(link.id) } }
                                 .buttonStyle(.plain)
@@ -423,26 +427,8 @@ private struct ConnectionLinksPanel: View {
                 }
 
                 // Propose a new link: my person ↔ their person.
-                let myList = members.value ?? []
-                let theirList = candidates.value ?? []
-                if !myList.isEmpty && !theirList.isEmpty {
-                    MutedText("Link a person")
-                    MutedText("Your person")
-                    ChipRow(options: myList.map { ($0.id, $0.display_name) }, selected: mine ?? "") { mine = $0 }
-                    MutedText("Their person")
-                    ChipRow(options: theirList.map { ($0.id, $0.display_name) }, selected: theirs ?? "") { theirs = $0 }
-                    Button {
-                        if let mine {
-                            let suggested = theirs
-                            act { _ = try await repo.api.proposeLink(connectionId, MemberLinkPropose(member_id: mine, suggested_member_id: suggested)) }
-                        }
-                        mine = nil
-                        theirs = nil
-                    } label: {
-                        Text("Propose link").frame(maxWidth: .infinity)
-                    }
-                    .buttonStyle(.borderedProminent)
-                    .disabled(mine == nil || theirs == nil)
+                ReadFactSection(zipKnown(members, candidates), subject: "who can be linked", onRetry: { refresh += 1 }) { lists in
+                    proposeLink(lists.0, lists.1)
                 }
             }
         }
@@ -452,8 +438,30 @@ private struct ConnectionLinksPanel: View {
         .loadTask(id: "\(connectionId)|\(refresh)|c", into: $candidates) {
             try await repo.api.candidateMembers(connectionId)
         }
-        .loadTask(id: fid, into: $members) {
+        .loadTask(id: "\(fid)|\(refresh)", into: $members) {
             try await repo.api.members(fid)
+        }
+    }
+
+    @ViewBuilder private func proposeLink(_ myList: [MemberDto], _ theirList: [LinkCandidateOut]) -> some View {
+        if !myList.isEmpty && !theirList.isEmpty {
+            MutedText("Link a person")
+            MutedText("Your person")
+            ChipRow(options: myList.map { ($0.id, $0.display_name) }, selected: mine ?? "") { mine = $0 }
+            MutedText("Their person")
+            ChipRow(options: theirList.map { ($0.id, $0.display_name) }, selected: theirs ?? "") { theirs = $0 }
+            Button {
+                if let mine {
+                    let suggested = theirs
+                    act { _ = try await repo.api.proposeLink(connectionId, MemberLinkPropose(member_id: mine, suggested_member_id: suggested)) }
+                }
+                mine = nil
+                theirs = nil
+            } label: {
+                Text("Propose link").frame(maxWidth: .infinity)
+            }
+            .buttonStyle(.borderedProminent)
+            .disabled(mine == nil || theirs == nil)
         }
     }
 

@@ -35,6 +35,8 @@ struct HubScreen: View {
     @State private var templatesOpen = false
     @State private var shareOpen = false
     @State private var conflict: HubOut? = nil
+    @State private var retry = 0
+    @State private var dataRetry = 0
     @State private var confirmDelete = false
     @State private var saving = false
     @State private var error: String? = nil
@@ -67,7 +69,7 @@ struct HubScreen: View {
     private func dataKey(_ hub: HubOut?) -> String {
         let s = effectiveSel(hub)
         return [
-            session.me.id, fid, hubId, hub?.member_id ?? "", String(hub?.version ?? -1), s.preset, s.start ?? "", s.end ?? "",
+            session.me.id, fid, hubId, String(dataRetry), hub?.member_id ?? "", String(hub?.version ?? -1), s.preset, s.start ?? "", s.end ?? "",
             String(refresh.data), String(connection.offline), draft.map { String(previewKey($0.tiles).hashValue) } ?? "saved",
         ].joined(separator: "|")
     }
@@ -81,7 +83,9 @@ struct HubScreen: View {
             } else if hubState.isLoading {
                 CenteredLoader()
             } else {
-                MutedText(hubReadError(hubError))
+                let gone = (hubError as? ApiError)?.status == 404
+                PollReadError(message: hubReadError(hubError), checking: false, retryLabel: "Try again",
+                              onRetry: gone ? nil : { retry += 1 })
             }
         }
         .onReceive(NotificationCenter.default.publisher(for: .hubAuthorizationChanged).receive(on: DispatchQueue.main)) { _ in
@@ -90,7 +94,7 @@ struct HubScreen: View {
         .onChange(of: dataScope, initial: true) { _, _ in
             scopeAccess = repo.hubAccessState(session.me.id, fid, hub?.member_id ?? "")
         }
-        .task(id: "\(session.me.id)|\(fid)|\(hubId)|\(refresh.layout)|\(connection.offline)") {
+        .task(id: "\(session.me.id)|\(fid)|\(hubId)|\(refresh.layout)|\(connection.offline)|\(retry)") {
             hubState = .loading
             do {
                 let h = try await repo.api.hub(fid, hubId)
@@ -275,7 +279,10 @@ struct HubScreen: View {
                 }
             }
         }
-        if !denied && dataFailed && !tiles.isEmpty { MutedText("Couldn't refresh this hub's numbers — pull again later.") }
+        if !denied && dataFailed && !tiles.isEmpty {
+            PollReadError(message: "Couldn't refresh this hub's numbers.", checking: false, retryLabel: "Try again",
+                          onRetry: { dataRetry += 1 })
+        }
         if denied {
             MutedText("You don't have access to this.")
         } else if tiles.isEmpty {

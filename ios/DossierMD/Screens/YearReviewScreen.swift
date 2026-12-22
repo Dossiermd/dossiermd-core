@@ -15,6 +15,7 @@ struct YearReviewScreen: View {
 
     @ObservedObject private var activePerson = ActivePerson.shared
     @State private var members: LoadState<[MemberDto]> = .loading
+    @State private var membersRetry = 0
     @State private var workouts: LoadState<[WorkoutSessionOut]> = .loading
     @State private var episodes: LoadState<[EpisodeOut]> = .loading
     @State private var events: LoadState<[EventOut]> = .loading
@@ -37,11 +38,11 @@ struct YearReviewScreen: View {
 
         if memberId == nil {
             ScreenColumn("Year in review") {
-                ListState(state: members, empty: "Add a person first.") { (_: [MemberDto]) in
+                ListState(state: members, empty: "Add a person first.", onRetry: { membersRetry += 1 }) { (_: [MemberDto]) in
                     CenteredLoader()
                 }
             }
-            .loadTask(id: fid, into: $members) { try await repo.api.members(fid) }
+            .loadTask(id: "\(fid)|\(membersRetry)", into: $members) { try await repo.api.members(fid) }
         } else {
             let mid = memberId!
             let person = memberList?.first { $0.id == mid }
@@ -55,11 +56,11 @@ struct YearReviewScreen: View {
                     // A year summarised as zero is the most demoralising thing this page can say.
                     // The old gate covered four of the six reads and `LoadState.value` is nil for
                     // `.failed` as well as `.loading`, so a failed read was typeset as 0.
-                    MutedText(
-                        "We can't summarise this year yet — some of it didn't load. " +
-                            "Nothing has been lost."
+                    PollReadError(
+                        message: "We can't summarise this year yet — some of it didn't load. " +
+                            "Nothing has been lost.",
+                        checking: false, retryLabel: "Try again", onRetry: { yearRefresh += 1 }
                     )
-                    Button("Try again") { retryRead { yearRefresh += 1 } }
                 } else if let workoutRows = workouts.value,
                     let episodeRows = episodes.value,
                     let eventRows = events.value,
@@ -82,7 +83,7 @@ struct YearReviewScreen: View {
                     CenteredLoader()
                 }
             }
-            .loadTask(id: fid, into: $members) { try await repo.api.members(fid) }
+            .loadTask(id: "\(fid)|\(membersRetry)", into: $members) { try await repo.api.members(fid) }
             // "Year in review" only ever shows the last 12 months — window the workout fetch to
             // match (workout-sessions has no default window, so this would otherwise pull the
             // entire history).

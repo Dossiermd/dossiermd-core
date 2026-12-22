@@ -16,6 +16,7 @@ struct ParseDocumentScreen: View {
 
     @State private var selectedDocId: String?
     @State private var docs: LoadState<[DocumentOut]> = .loading
+    @State private var docsRetry = 0
 
     var body: some View {
         let fid = session.activeFamilyId
@@ -35,7 +36,7 @@ struct ParseDocumentScreen: View {
             }
 
             SectionCard("Documents") {
-                ListState(state: docs, empty: "No documents uploaded yet.") { (list: [DocumentOut]) in
+                ListState(state: docs, empty: "No documents uploaded yet.", onRetry: { docsRetry += 1 }) { (list: [DocumentOut]) in
                     ForEach(list) { doc in
                         let found = session.flag("lab_extraction") && doc.extracted_count > 0 ? " · \(doc.extracted_count) reading(s) found" : ""
                         let subtitle = doc.document_type + " · " + fmtDate(doc.document_date) + found
@@ -57,7 +58,7 @@ struct ParseDocumentScreen: View {
                     .id("\(session.featureReadKey(["documents", "lab_extraction", "labs"]))|\(docId)")
             }
         }
-        .loadTask(id: fid, session: session, flags: ["documents"], currentSession: currentSession, into: $docs) { try await repo.api.documents(fid) }
+        .loadTask(id: "\(fid)|\(docsRetry)", session: session, flags: ["documents"], currentSession: currentSession, into: $docs) { try await repo.api.documents(fid) }
     }
 }
 

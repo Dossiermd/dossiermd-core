@@ -402,7 +402,7 @@ struct JournalScreen: View {
         }
 
         SectionCard("Recent entries") {
-            ListState(state: entries.isEmpty ? entriesState : .loaded(entries), empty: "No entries yet.") { list in
+            ListState(state: entries.isEmpty ? entriesState : .loaded(entries), empty: "No entries yet.", onRetry: { refresh += 1 }) { list in
                 VStack(alignment: .leading, spacing: 12) {
                     ForEach(list.sorted { $0.entry_date > $1.entry_date }) { e in
                         JournalEntryRow(e: e, editable: editable && !e.id.hasPrefix("pending:"), recordName: recordName) { toDelete = e }
