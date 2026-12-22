@@ -22,6 +22,7 @@ from app.models.family import FamilyMember
 from app.models.relationship import MemberRelationship, RelationType
 from app.services.tree import (
     ANCESTRY_LOOP,
+    DIFFERENT_PARENTS,
     PARENT_IS_SIBLING,
     SIBLING_IS_ANCESTOR,
     EdgeGuard,
@@ -500,6 +501,33 @@ async def test_sibling_of_own_parent_rejected(client):
         assert resp.status_code == 409, resp.text
         assert resp.json()["detail"] == SIBLING_IS_ANCESTOR
     assert _edges(await _rels(client, token, unit)) == {(a, b, "parent")}
+
+
+@pytest.mark.asyncio
+async def test_full_sibling_with_different_parents_rejected(client):
+    token, unit, _ = await _context(client, "different-parents@example.com")
+    ids = {n: await _add(client, token, unit, display_name=n) for n in ("D", "M1", "M2", "A", "B")}
+    for parent, child in (("D", "A"), ("D", "B"), ("M1", "A"), ("M2", "B")):
+        r = await _relate(client, token, unit, ids[parent], ids[child], "parent")
+        assert r.status_code == 201, r.text
+        if (parent, child) == ("M1", "A"):  # the live guess, which the person then corrects
+            wrong = next(
+                e
+                for e in await _rels(client, token, unit)
+                if (e["from_member_id"], e["to_member_id"]) == (ids["M1"], ids["B"])
+            )
+            gone = await client.delete(
+                f"/families/{unit}/relationships/{wrong['id']}", headers=_auth(token)
+            )
+            assert gone.status_code == 204, gone.text
+    before = _edges(await _rels(client, token, unit))
+    assert (ids["M2"], ids["A"], "parent") not in before
+
+    refused = await _relate(client, token, unit, ids["A"], ids["B"], "sibling")
+    assert refused.status_code == 409 and refused.json()["detail"] == DIFFERENT_PARENTS
+    assert _edges(await _rels(client, token, unit)) == before
+    half = await _relate(client, token, unit, ids["A"], ids["B"], "sibling", half=True)
+    assert half.status_code == 201, half.text
 
 
 @pytest.mark.asyncio

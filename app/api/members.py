@@ -149,8 +149,10 @@ from app.services.schedule import silence_member_reminders
 from app.services.share_link import preflight_then_prepare, require_capability_release
 from app.services.tree import (
     DEFAULT_MAX_DEGREE,
+    DIFFERENT_PARENTS,
     EdgeGuard,
     ParentEdge,
+    can_be_full_siblings,
     classify_relations,
     compute_tree,
     relation_label,
@@ -1071,6 +1073,16 @@ async def _add_relationship(
     # Adoptive/step applies to genetic edge types (parent/sibling); a partner is
     # already non-genetic, so keep it biological=True there to avoid confusion.
     biological = req.biological or not req.relation_type.is_genetic
+
+    # A full-sibling edge between half-siblings would carry each one's other parent, and that
+    # parent's conditions, to the other as blood relatives.
+    if (
+        req.relation_type == RelationType.sibling
+        and biological
+        and not half
+        and not can_be_full_siblings(existing, req.from_member_id, req.to_member_id)
+    ):
+        raise HTTPException(status.HTTP_409_CONFLICT, DIFFERENT_PARENTS)
 
     # Maintain shared parentage so full siblings sit under the same parents (and a
     # parent added later reaches existing siblings). Gated by link_shared_parents

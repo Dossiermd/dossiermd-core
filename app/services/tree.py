@@ -131,6 +131,18 @@ def _adjacency(
 MAX_BLOOD_PARENTS = 2
 
 
+def can_be_full_siblings(
+    relationships: Iterable[MemberRelationship], a: uuid.UUID, b: uuid.UUID
+) -> bool:
+    """Whether the blood parents recorded for ``a`` and ``b`` fit one pair of parents."""
+    parents = {
+        r.from_member_id
+        for r in relationships
+        if r.relation_type == RelationType.parent and _bio(r) and r.to_member_id in (a, b)
+    }
+    return len(parents) <= MAX_BLOOD_PARENTS
+
+
 def shared_parent_edges(
     relationships: Iterable[MemberRelationship],
     *,
@@ -218,6 +230,10 @@ def shared_parent_edges(
     return out
 
 
+DIFFERENT_PARENTS = (
+    "These two have different parents recorded, so they can't be full siblings. Turn off "
+    "sharing parents to add them as half-siblings."
+)
 ANCESTRY_LOOP = (
     "That would make someone their own ancestor — check which person is the parent "
     "and which is the child."
