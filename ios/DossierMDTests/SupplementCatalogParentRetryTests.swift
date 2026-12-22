@@ -115,10 +115,19 @@ import XCTest
     private func textFields(_ root: UIView) -> [UITextField] {
         ((root as? UITextField).map { [$0] } ?? []) + root.subviews.flatMap(textFields)
     }
-    private func waitFor(_ condition: () -> Bool) async throws {
+    private func waitFor(_ condition: () -> Bool, line: UInt = #line) async throws {
         for _ in 0..<250 { if condition() { return }; try await Task.sleep(nanoseconds: 20_000_000) }
         throw NSError(domain: "SupplementCatalogParentRetryTests", code: 1,
-            userInfo: [NSLocalizedDescriptionKey: "Timed out waiting for the real dialog"])
+            userInfo: [NSLocalizedDescriptionKey: "Timed out waiting for the real dialog (line \(line)). \(screenState())"])
+    }
+    /// What the dialog shows when a wait times out: its fields and every named element.
+    private func screenState() -> String {
+        let fields = textFields(window).map { "\($0.accessibilityLabel ?? $0.placeholder ?? "?")=\($0.text ?? "")" }
+        let named = accessible(window).compactMap { o -> String? in
+            guard let label = o.accessibilityLabel, !label.isEmpty else { return nil }
+            return "\(label)[\(o.isAccessibilityElement ? "e" : "-")\(o.accessibilityTraits.contains(.button) ? "b" : "")\(o.accessibilityTraits.contains(.notEnabled) ? "x" : "")]"
+        }
+        return "Fields: \(fields). Named: \(named.prefix(60)). Posts: catalogue \(requests("/supplement-catalog").count), regimen \(requests("/supplements").count), saved \(saved)."
     }
     /// A toolbar button's text label and the button share the name; only the button activates, so
     /// buttons go first, then the nearest UIControl takes the tap (as CreateFormWriteRetryTests does).
@@ -135,7 +144,7 @@ import XCTest
             while let current = ancestor, !(current is UIControl) { ancestor = current.superview }
             if let control = ancestor as? UIControl { control.sendActions(for: .touchUpInside); activated = true }
         }
-        XCTAssertTrue(activated, label)
+        XCTAssertTrue(activated, "\(label): \(screenState())")
     }
     private func accessible(_ root: NSObject) -> [NSObject] {
         var seen = Set<ObjectIdentifier>(), result: [NSObject] = []
