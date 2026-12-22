@@ -56,8 +56,8 @@ flowchart LR
 
 The browser loads the web app from `https://app.example.com` and calls the API under
 `https://app.example.com/api`. The operator console works the same way on
-`https://admin.example.com:7402`, a port that only the server itself can open until you choose
-otherwise. Because each app and its API share an origin, the browser makes no
+`https://admin.example.com:7402`, a port of its own that is never on the internet unless you put it
+there. Because each app and its API share an origin, the browser makes no
 cross-origin calls. The database, Redis, the key service, the parser runner and the AI service
 sit on internal Docker networks that only the API and the worker join. The parser runner, which
 reads uploaded files, can reach nothing else at all.
@@ -336,24 +336,28 @@ checkout.
    curl -fsS https://app.example.com/api/readyz
    ```
 
-3. Check the whole installation:
+3. Check the whole installation. The first command gives the check Caddy's root certificate:
+
+   ```bash
+   docker compose exec -T api sh -c 'cat > /tmp/dossiermd-root.crt' < dossiermd-root.crt
+   docker compose exec api python -m app.cli doctor --ca-file /tmp/dossiermd-root.crt
+   ```
+
+   Each check prints `PASS`, or `FAIL` with what to fix. Add `--send-to you@example.com` to
+   also send a test email. With a certificate from a public authority, the check needs no file:
 
    ```bash
    docker compose exec api python -m app.cli doctor
    ```
 
-   Each check prints `PASS`, or `FAIL` with what to fix. Add `--send-to you@example.com` to
-   also send a test email. With Caddy's own certificate authority, copy its root certificate
-   into the container and pass it with `--ca-file`.
-
 If the API does not become healthy, run `docker compose logs migrate api`. A refused setting is
 listed under `Insecure production configuration:`. [Troubleshooting](troubleshooting.md) explains
 each message.
 
-The operator console is not on the internet. It has its own port, 7402, which Docker publishes on
-`127.0.0.1`, and ports 80 and 443 never serve it. [Open the console on a
-server](create-an-operator-account.md#open-the-console-on-a-server) shows how to reach it through an
-SSH tunnel, and how to open it to your home network or VPN with `DM_ADMIN_BIND`.
+The operator console has its own port, 7402, and ports 80 and 443 never serve it. With
+`DM_ADMIN_BIND` set as in step 2, devices on your home network or VPN can open it. Without that line
+only the server itself can, and you reach it [through an SSH
+tunnel](create-an-operator-account.md#open-the-console-on-a-server).
 
 ## 5. Create the first accounts
 

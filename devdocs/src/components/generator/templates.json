@@ -171,7 +171,7 @@
       "when": {
         "exposure": "private"
       },
-      "hint": "The server's own address on your network or tunnel, such as 192.168.1.20. Give the server a fixed address."
+      "hint": "The server's own address on your network or tunnel, such as 192.168.1.20. Give the server a fixed address. To use DossierMD away from home, the VPN must reach this address."
     },
     {
       "id": "emailFrom",
@@ -761,8 +761,24 @@
           ]
         },
         {
+          "when": {
+            "exposure": "internet"
+          },
           "lines": [
-            "docker compose exec api python -m app.cli doctor",
+            "docker compose exec api python -m app.cli doctor"
+          ]
+        },
+        {
+          "when": {
+            "exposure": "private"
+          },
+          "lines": [
+            "docker compose exec -T api sh -c 'cat > /tmp/dossiermd-root.crt' < dossiermd-root.crt",
+            "docker compose exec api python -m app.cli doctor --ca-file /tmp/dossiermd-root.crt"
+          ]
+        },
+        {
+          "lines": [
             "",
             "# 5. Open https://{{appHost}}/register and create your account. Before it sends your",
             "#    family's keys, the browser shows a key: it must match the one this prints.",

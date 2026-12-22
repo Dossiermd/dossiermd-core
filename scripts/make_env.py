@@ -288,15 +288,17 @@ def main(argv: list[str] | None = None, *, interactive: bool | None = None) -> i
         else "api python -m app.cli bootstrap-owner"
     )
     print(
-        "Never put DossierMD on the public internet. Before you start it, set DM_EDGE_BIND in\n"
-        ".env to the server's address on your home network or VPN: see the guide Keep your\n"
-        "installation private.\n"
+        "Never put DossierMD on the public internet. Before you start it, add these to .env, with\n"
+        "the server's address on your home network or VPN (see the guide Keep your installation\n"
+        "private):\n"
+        "  DM_EDGE_BIND=<private address>\n"
+        "  DM_EDGE_GLOBAL_OPTIONS=local_certs\n"
         "Next:\n"
         "  docker compose build\n"
         "  docker compose up -d --wait\n"
         f"  docker compose exec {owner}\n"
         f"The operator console is at https://{answers.admin_host}:7402, and only this server can\n"
-        "open it until you choose who else can: see the guide Create an operator account."
+        "open it until you set DM_ADMIN_BIND: see the guide Create an operator account."
     )
     return 0
 

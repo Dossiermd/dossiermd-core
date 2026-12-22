@@ -174,4 +174,6 @@ docker compose up -d --wait
 
 The database and its volume are the same in both files, so your data stays. Caddy's
 certificates are kept in differently named volumes, so the full setup gets new ones on its first
-start.
+start. With `DM_EDGE_GLOBAL_OPTIONS=local_certs` it also makes a new root certificate. No device can
+open DossierMD until you copy that root out, with `edge` in place of `server` in the command of step 2,
+and install it there. Then remove the old one.

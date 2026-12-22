@@ -128,7 +128,14 @@ DM_EDGE_BIND=192.168.1.20
 ```
 
 Use the server's own private address in place of `192.168.1.20`. Docker then accepts
-connections to the proxy only on that address. Give the server a fixed address, for example with
+connections to the proxy only on that address, so to use DossierMD away from home, choose one of
+these:
+
+- **The server's VPN address.** Every device then uses the VPN, at home too. This is the simplest.
+- **The server's home network address**, with the VPN set to carry traffic for your home network.
+  Tailscale calls this a subnet router; in WireGuard, it is the `AllowedIPs` setting.
+
+Never use a rented server's public address here: that puts DossierMD on the internet. Give the server a fixed address, for example with
 an address reservation in the router. If the address changes, the `edge` container fails to
 start.
 
@@ -161,6 +168,13 @@ each device that will use DossierMD:
 ```bash
 docker compose cp edge:/data/caddy/pki/authorities/local/root.crt dossiermd-root.crt
 ```
+
+:::warning[A device that trusts this root trusts the server]
+Whoever holds the key of this authority can make a certificate that your devices accept for any
+website. The key stays on the server, in the volume mounted at `/data`. Protect that volume and any
+copy of it. If someone breaks into the server, or when you stop using it, remove the root certificate
+from every device.
+:::
 
 Commands on the server do not trust that root either. Where the install guide and the checklist
 check the API with `curl`, give `curl` the root certificate:
