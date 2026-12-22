@@ -1502,6 +1502,7 @@ async def test_cli_restore_reapplies_after_successful_commit(
     assert calls == ["reapply"]
     captured = capsys.readouterr()
     assert f"restored family {family_id}" in captured.err
+    assert f"claim-link --family {family_id}" in captured.err
     assert json.loads(captured.out) == {
         "inserted": 0,
         "families": 0,

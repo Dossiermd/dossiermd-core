@@ -176,6 +176,21 @@ async def test_primary_and_mirror_lock_all_families_before_refresh(rclient, monk
         assert response.status_code in (200, 201), response.text
         assert list(dict.fromkeys(locked)) == families
 
+    # A delete takes the mirrors with it: their families are locked before any refresh too.
+    for bulk in (False, True):
+        response = await rclient.post(
+            f"/families/{family}/measurements", headers=_auth(token), json=reading
+        )
+        assert response.status_code == 201, response.text
+        locked.clear()
+        response = await rclient.delete(
+            f"/families/{family}/measurements" + ("" if bulk else f"/{response.json()['id']}"),
+            headers=_auth(token),
+            params={"member_id": member, "source": "manual"} if bulk else {},
+        )
+        assert response.status_code == 204, response.text
+        assert list(dict.fromkeys(locked)) == families
+
     # Coverage stays synchronous and complete in every affected family.
     async with db.SessionLocal() as session:
         for fid in families:

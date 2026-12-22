@@ -1,0 +1,223 @@
+// A sign-in's session is active before its encryption keys are open. The app used to be published
+// in that gap, so its first record read was answered `vault_locked` and "Unlock your encrypted
+// vault" opened over a password that had just been typed correctly. Driven through the real
+// provider and the real exchange, with the key read held open while /me answers at once.
+import { vi } from "vitest";
+vi.unmock("@/lib/api");
+const passkey = vi.hoisted(() => ({ prompt: async (): Promise<unknown> => ({ id: "cred-1" }) }));
+vi.mock("@simplewebauthn/browser", () => ({ startAuthentication: () => passkey.prompt() }));
+
+import { act, cleanup, render, screen, waitFor } from "@testing-library/react";
+import { useEffect } from "react";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import type { CapabilityHandle } from "@/bootstrap/capability";
+import { api, clearTokens, type PendingOpaqueSignup } from "@/lib/api";
+import { browserSession } from "@/lib/browserSession";
+import { access, json } from "@/lib/browserSession.fixtures";
+import { startOpaqueInvitation } from "@/lib/opaqueAccount";
+import { clearVaultCustody, setServerKeyConfirmHandler } from "@/lib/vaultCustody";
+import { AuthProvider, useAuth } from "@/providers/AuthProvider";
+import { FakeOpaqueServer, INVITE_HANDLE, MAILED_CODE } from "@/test/opaqueServer";
+
+const EMAIL = "owner@example.com";
+const PASSWORD = "Correct-Horse-Battery-77!";
+const ACCEPTANCE = { age_confirmed: true, terms_version: "1", privacy_version: "1", health_consent: true } as never;
+const PROMPT = "Unlock your encrypted vault";
+
+let server: FakeOpaqueServer;
+let auth: ReturnType<typeof useAuth>;
+/** Whether each record read carried the keys. */
+let reads: boolean[];
+let vaultKeyReads: number;
+/** While set, `GET /auth/vault-keys` waits for it. */
+let keysHeld: Promise<void> | null;
+let releaseKeys: () => void;
+
+function holdKeys() {
+  keysHeld = new Promise((resolve) => { releaseKeys = () => { keysHeld = null; resolve(); }; });
+}
+
+const familyOf = () => [...server.families.keys()][0];
+
+/** The app behind the sign-in: it reads records as soon as somebody is signed in. */
+function App() {
+  auth = useAuth();
+  const id = auth.user?.id;
+  useEffect(() => { if (id) void api.listMembers(familyOf()).catch(() => {}); }, [id]);
+  return <p data-testid="user">{id ?? "none"}</p>;
+}
+
+const register = () => api.opaqueRegister({ email: EMAIL, password: PASSWORD, display_name: "Owner", family_name: "Unit", country: "GB", acceptance: ACCEPTANCE }) as Promise<PendingOpaqueSignup>;
+const signedInAs = () => screen.getByTestId("user").textContent;
+/** Long enough for /me and a record read to have answered, had either been sent. */
+const settle = () => act(() => new Promise((resolve) => setTimeout(resolve, 100)));
+
+function open() {
+  render(<AuthProvider><App /></AuthProvider>);
+  // The provider installs its own server-key prompt; these tests are not about it.
+  setServerKeyConfirmHandler(() => true);
+}
+
+/** An account that exists, on a browser that is signed out and holds none of its keys. */
+async function existingAccount() {
+  await (await register()).finish(MAILED_CODE);
+  await clearVaultCustody();
+  await clearTokens();
+  server.requests.length = 0;
+}
+
+beforeEach(() => {
+  server = new FakeOpaqueServer();
+  reads = [];
+  vaultKeyReads = 0;
+  keysHeld = null;
+  server.extra.set("/me", () => json({ id: server.current, email: EMAIL, units: [] }));
+  vi.stubGlobal("fetch", vi.fn(async (url: string, init?: RequestInit) => {
+    if (String(url).endsWith("/auth/vault-keys")) { vaultKeyReads++; await keysHeld; }
+    if (String(url).endsWith("/members")) {
+      const opened = new Headers(init?.headers).has("X-Vault-Grant");
+      reads.push(opened);
+      return opened ? json([]) : json({ detail: { code: "vault_locked", message: "locked", family_id: familyOf() } }, 428);
+    }
+    return server.fetch(url, init);
+  }));
+  setServerKeyConfirmHandler(() => true);
+});
+afterEach(async () => {
+  releaseKeys?.();
+  cleanup();
+  setServerKeyConfirmHandler(null);
+  await clearVaultCustody();
+  await clearTokens();
+  localStorage.clear();
+  vi.unstubAllGlobals();
+});
+
+describe("a sign-in that is still opening its keys", () => {
+  async function expectHeldUntilKeysOpen(signIn: () => Promise<unknown>) {
+    holdKeys();
+    vaultKeyReads = 0;
+    let done!: Promise<unknown>;
+    act(() => { done = signIn(); });
+    await waitFor(() => expect(vaultKeyReads).toBe(1));
+    await settle();
+    expect(signedInAs()).toBe("none");
+    expect(reads).toEqual([]);
+
+    await act(async () => { releaseKeys(); await done; });
+    await waitFor(() => expect(signedInAs()).toBe(server.current));
+    await settle();
+    expect(reads.length).toBeGreaterThan(0);
+    expect(reads).not.toContain(false);
+    expect(screen.queryByText(PROMPT)).toBeNull();
+  }
+
+  it("publishes nobody and asks for nothing after a correct password", async () => {
+    await existingAccount();
+    open();
+    await expectHeldUntilKeysOpen(() => auth.login(EMAIL, PASSWORD));
+  });
+
+  it("holds the same way when an authenticator code finishes the sign-in", async () => {
+    await existingAccount();
+    server.extra.set("/auth/opaque/login/finish", () => json({ totp_required: true, challenge: "ch-1" }));
+    server.extra.set("/auth/2fa/verify", () => json(access(1, `access-${server.current}`)));
+    open();
+    let challenge: unknown;
+    await act(async () => { challenge = await auth.login(EMAIL, PASSWORD); });
+    expect(challenge).toBe("ch-1");
+    await expectHeldUntilKeysOpen(() => auth.completeTwofa("ch-1", "123456"));
+  });
+
+  /** An account whose password sign-in goes on to a passkey, with that first step done. */
+  async function atPasskeyStep() {
+    await existingAccount();
+    server.extra.set("/auth/opaque/login/finish", () => json({ passkey_required: true, challenge: "ch-2" }));
+    server.extra.set("/auth/passkey-factor/begin", () => json({ handle: "h-2", options: {} }));
+    server.extra.set("/auth/passkey-factor/complete", () => json(access(1, `access-${server.current}`)));
+    server.extra.set("/auth/passkeys/login/complete", () => json(access(1, `access-${server.current}`)));
+    open();
+    await act(async () => { await auth.login(EMAIL, PASSWORD); });
+  }
+
+  it("holds the same way when a passkey finishes the sign-in", async () => {
+    await atPasskeyStep();
+    await expectHeldUntilKeysOpen(() => auth.completePasskeyFactor!("ch-2"));
+  });
+
+  it("does not hold another session back while a passkey prompt waits for the person", async () => {
+    await atPasskeyStep();
+    const answered = passkey.prompt;
+    let cancel!: () => void;
+    let asked = false;
+    passkey.prompt = () => new Promise((_resolve, reject) => { asked = true; cancel = () => reject(new Error("cancelled")); });
+    try {
+      let round!: Promise<unknown>;
+      act(() => { round = auth.completePasskeyFactor!("ch-2").catch(() => {}); });
+      await waitFor(() => expect(asked).toBe(true));
+      await act(async () => { await api.passkeyLoginComplete({ handle: "h-1", credential: {} }); });
+      await waitFor(() => expect(signedInAs()).toBe(server.current));
+      await act(async () => { cancel(); await round; });
+    } finally {
+      passkey.prompt = answered;
+    }
+  });
+
+  it("holds an accepted invitation until its keys are open", async () => {
+    await existingAccount();
+    server.invitation = { email: "sam@example.com", family_id: familyOf(), kind: "join", available: true };
+    open();
+    const ceremony = await startOpaqueInvitation({
+      withHandle: (run) => run(INVITE_HANDLE as unknown as CapabilityHandle),
+      kind: "join", email: "sam@example.com", password: PASSWORD, displayName: "Sam", country: "GB", acceptance: ACCEPTANCE,
+    });
+    holdKeys();
+    vaultKeyReads = 0;
+    let done!: Promise<unknown>;
+    act(() => { done = ceremony.finish(MAILED_CODE); });
+    await waitFor(() => expect(vaultKeyReads).toBe(1));
+    await settle();
+    expect(signedInAs()).toBe("none");
+    await act(async () => { releaseKeys(); await done; });
+    await waitFor(() => expect(signedInAs()).toBe(server.current));
+    await settle();
+    // The family's key is still to be shared by its owner: no password opens it, so none is asked.
+    expect(screen.queryByText(PROMPT)).toBeNull();
+  });
+
+  it("publishes nobody after a sign-up until its recovery phrase is acknowledged", async () => {
+    open();
+    const pending = await register();
+    await act(async () => { await pending.finish(MAILED_CODE); });
+    await settle();
+    expect(signedInAs()).toBe("none");
+    act(() => browserSession.acknowledgeRecovery());
+    await waitFor(() => expect(signedInAs()).toBe(server.current));
+    await waitFor(() => expect(reads).toEqual([true]));
+    expect(screen.queryByText(PROMPT)).toBeNull();
+  });
+});
+
+describe("a vault that really is locked", () => {
+  it("still asks for the password when a session opens without its keys", async () => {
+    await existingAccount();
+    server.extra.set("/auth/passkeys/login/complete", () => json(access(1, `access-${server.current}`)));
+    open();
+    await act(async () => { await api.passkeyLoginComplete({ handle: "h-1", credential: {} }); });
+    await waitFor(() => expect(signedInAs()).toBe(server.current));
+    expect(await screen.findByText(PROMPT)).toBeTruthy();
+    expect(reads).toContain(false);
+  });
+
+  it("gives up the sign-in, and publishes nobody, when the keys cannot be opened", async () => {
+    await existingAccount();
+    server.accounts.get(EMAIL)!.wrapped_user_keys = "AAAA";
+    open();
+    let failure: unknown;
+    await act(async () => { failure = await auth.login(EMAIL, PASSWORD).catch((e: unknown) => e); });
+    expect((failure as Error).message).toBe("Couldn't unlock your encryption keys on this device. Sign in again.");
+    await settle();
+    expect(signedInAs()).toBe("none");
+    expect(reads).toEqual([]);
+  });
+});

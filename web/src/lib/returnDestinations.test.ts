@@ -70,6 +70,10 @@ it("classifies the live protected routes and their actual flag nesting", () => {
       expect(registeredReturnRoute("/integrations/callback")).toBeNull();
       continue;
     }
+    if (pattern === "/claim-family") { // A one-time claim link, lost by a sign-in anyway.
+      expect(registeredReturnRoute("/claim-family")).toBeNull();
+      continue;
+    }
     const path = "/" + pattern.replace(/^\//, "").replace(/:[A-Za-z]+\??/g, "member-a");
     const route = registeredReturnRoute(path);
     expect(route, pattern).not.toBeNull();
