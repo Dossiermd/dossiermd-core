@@ -771,8 +771,7 @@ class MainViewModel(
             auth = AuthState.Loading
             return
         }
-        biometricEnabled = repo.tokens.biometricMode
-        pinLockEnabled = repo.tokens.pinMode
+        showSavedLock()
         if (biometricEnabled || pinLockEnabled) runCatching { Reminders.clearShadeForAppLock(getApplication()) }
         biometricCapability = AppLock.capability(getApplication())
         lockTimeoutMinutes = runCatching { repo.tokens.lockTimeoutMinutes() }.getOrDefault(lockTimeoutMinutes)
@@ -863,6 +862,7 @@ class MainViewModel(
      * the second must land exactly where a cold start with those tokens would.
      */
     private suspend fun openWithoutLiveSession(error: Throwable? = null) {
+        showSavedLock()
         // Sign out ONLY when the token store no longer holds a session — i.e. the OkHttp
         // authenticator asked to refresh and the SERVER rejected the refresh token. A refresh
         // that fails with the session intact never surfaces as a 401: the authenticator throws
@@ -2398,7 +2398,15 @@ class MainViewModel(
         pendingServerPinCheck = check
     }
 
+    /** The lock switches show what the credential store holds: a fresh sign-in saves its tokens
+     *  with no app lock. TWIN: iOS `showSavedLock`. */
+    private fun showSavedLock() {
+        biometricEnabled = repo.tokens.biometricMode
+        pinLockEnabled = repo.tokens.pinMode
+    }
+
     private suspend fun onLoggedIn(session: Session) {
+        showSavedLock()
         signinCode.clear(); ownerFactor = false
         authRetries.clear()
         clearLeaveRecovery()
