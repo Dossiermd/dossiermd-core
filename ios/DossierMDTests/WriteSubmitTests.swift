@@ -94,16 +94,29 @@ final class WriteSubmitTests: XCTestCase {
         let screens = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
             .deletingLastPathComponent().appendingPathComponent("DossierMD/Screens")
         for name in ["PeopleDialogs", "WriteDialogs", "Onboarding", "AssessmentsScreen", "CalendarScreen",
-                     "CycleScreen", "ExerciseScreen", "InsuranceScreen", "IntakeWizard", "PersonScreen",
+                     "ExerciseScreen", "InsuranceScreen", "IntakeWizard", "PersonScreen",
                      "ScreeningScreen", "SleepScreen", "TreeScreen", "UsersScreen", "VoiceAssistant"] {
             let source = try String(contentsOf: screens.appendingPathComponent(name + ".swift"), encoding: .utf8)
             let observers = source.components(separatedBy: "\n").filter { $0.contains("publisher(for: TokenStore.sessionBoundaryChanged") }
             XCTAssertFalse(observers.isEmpty, name)
             for observer in observers {
                 XCTAssertTrue(observer.contains("object:"), "\(name) must not clear another token store's form")
-                XCTAssertTrue(observer.contains(".receive(on: DispatchQueue.main)"), "\(name) mutates SwiftUI state")
+                if observer.contains(".receive(on: DispatchQueue.main)") { continue }
+                // Handled as posted, so the handler itself must move to main when it isn't there.
+                let handler = source.components(separatedBy: observer)[1].components(separatedBy: "\n        }")[0]
+                XCTAssertTrue(handler.contains("if Thread.isMainThread { close() } else { DispatchQueue.main.async(execute: close) }"),
+                              "\(name) mutates SwiftUI state")
             }
         }
+        // The cycle forms keep nothing of their own: their attempts live in the session's store,
+        // which erases them at the same boundary, on main.
+        let cycle = try String(contentsOf: screens.appendingPathComponent("CycleScreen.swift"), encoding: .utf8)
+        XCTAssertTrue(cycle.contains("CreateSubmitStore.shared"))
+        XCTAssertTrue(cycle.contains(".retainsCreateSubmit("))
+        let store = try String(contentsOf: screens.deletingLastPathComponent()
+            .appendingPathComponent("UI/CreateSubmitStore.swift"), encoding: .utf8)
+        XCTAssertTrue(store.contains("addObserver(forName: TokenStore.sessionBoundaryChanged, object: nil, queue: .main)"))
+        XCTAssertTrue(store.contains("self?.clearAll()"))
     }
 
     func testUploadsKeepTheLongTransferBudget() async throws {

@@ -635,13 +635,11 @@ async def test_inbound_unwrap_outage_aborts_master_rotation(client, monkeypatch,
         assert raised.value is failure
         await session.rollback()
     async with _db.SessionLocal() as session:
-        keys = (await session.scalars(select(FamilyKey))).all()
-        assert {key.id for key in keys} == set(before_keys)
-        for key in keys:
-            aad = f"family:{key.family_id}".encode()
-            assert new_kms.unwrap(key.wrapped_dek, aad=aad) == old_kms.unwrap(
-                before_keys[key.id], aad=aad
-            )
+        # The credentials are read before any family key moves, so nothing has changed.
+        assert (
+            dict((await session.execute(select(FamilyKey.id, FamilyKey.wrapped_dek))).all())
+            == before_keys
+        )
         assert (
             dict(
                 (
@@ -652,7 +650,7 @@ async def test_inbound_unwrap_outage_aborts_master_rotation(client, monkeypatch,
         )
     async with _db.SessionLocal() as session:
         counts = await rewrap_all(session, old_kms, new_kms)
-        assert counts["families"] == 0  # Durable progress is verified, not rewrapped again.
+        assert counts["families"] == len(before_keys)
         assert counts["inbound_rewrapped"] == len(before_tokens)
         await session.commit()
     async with _db.SessionLocal() as session:

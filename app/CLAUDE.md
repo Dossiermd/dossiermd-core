@@ -115,7 +115,7 @@ Everything sensitive flows through a **two-level key hierarchy**:
 KMS master key  --wraps-->  per-family DEK  --encrypts (AES-256-GCM)-->  Tier 1/2 fields
 ```
 
-- **`app/security/kms.py`** — KMS interface + `LocalKMS` / `ServiceKMS` / `VaultKMS`. The root
+- **`app/security/kms.py`** — KMS interface + `LocalKMS` / `ServiceKMS`. The root
   of trust. `LocalKMS` holds the master key in process memory for the process lifetime — in the
   same process that parses uploaded PDFs/images/zips — so **production deployments run
   `DM_KMS_BACKEND=service`**: the `kms/` component holds the key and the app gets only a token
@@ -124,9 +124,7 @@ KMS master key  --wraps-->  per-family DEK  --encrypts (AES-256-GCM)-->  Tier 1/
   needs **no re-wrap**; `validate_for_production` refuses to boot if `DM_MASTER_KEY` is still
   set alongside it. `local` is refused in prod/staging unless `DM_ALLOW_LOCAL_KMS_IN_PROD=true`.
   Remote backends override `wrap_async`/`unwrap_async` so a network round trip never blocks the
-  event loop — **use the async variants at every call site**. `VaultKMS` is implemented and
-  verified against OpenBao but not deployed (unseal lifecycle — tracked as an issue).
-  See **`devdocs/docs/how-to/self-hosting/run-the-kms-sidecar.md`** and ADR-0032. Docker Compose also runs `service` (the key only in the `kms`
+  event loop — **use the async variants at every call site**. See **`devdocs/docs/how-to/self-hosting/run-the-kms-sidecar.md`** and ADR-0032. Docker Compose also runs `service` (the key only in the `kms`
   container). The `kms/` process is where bulk-theft tripwires live, because an api
   compromise can't touch it: separate api/worker tokens (`DM_KMS_WORKER_TOKEN`), a
   distinct-family alert and api-only cap per window, and canary units
@@ -554,7 +552,10 @@ Two distinct kinds of "together":
     no SMTP host: nothing left the server), `failed` (the send raised); `None` on lists and
     replays, and when the relay has not answered within the wait (the send carries on in
     the background) — so no client claims an email that didn't go. A failed send logs only
-    the exception class, never the address or SMTP text. The `AcceptInvitePage` previews the
+    the exception class, never the address or SMTP text. A resend keeps the replaced link
+    (`invitations.previous_token`, its original expiry) until the relay accepts the new mail,
+    so a failed send never strands the invitee; every use still needs a pending `status`, so a
+    cancel stops both. The `AcceptInvitePage` previews the
     invite via the public
     `GET /invitations/lookup?token=` (whose `family_id` identifies the family for join invites
     only, so web can recover a lost accept response; `keep_connected` flags a graduation invite
@@ -3014,17 +3015,19 @@ parse (a decimal-comma dose "2,5" is parsed, not nulled).
 **One day basis — the schedule's own day.** Every "today" an item is judged or dated on is its
 schedule's day: for a schedule with a `tz` that is `local_today(tz, now)` (`schedule_today`), the
 same date its timed reminders are keyed on; a tz-less (legacy) row is on the CALLER's account day
-(`account_day(User.timezone, now, server date)` — the viewer's day every client counts it on), and keeps
-the server date when the account has no zone (the clients then use the device day, which the server
-cannot know). Server-side jobs with no caller (reminders, the caregiver digest, the adherence-drop cron)
+(`account_day(User.timezone, now)` — the viewer's day every client counts it on), and on the UTC
+date when the account has no zone, as `count_day_zone` reads it (the clients then use the device day,
+which the server cannot know). Server-side jobs with no caller (reminders, the caregiver digest, the adherence-drop cron)
 keep the server date for a tz-less row.
-`list_supplements` computes `doses_today`, `taken_today`, `due_today` and the adherence window per
-row on it, the caregiver overview / digest trigger / adherence-drop cron judge each item's window
+An item added, resumed or stopped with no date of its own is dated on the same day, so its first dose never precedes its period.
+Reminder times sent without a zone, when an item is added or its schedule changes, are stored in the item's own zone, else the account's, so the reminder worker is on that day too.
+`list_supplements` computes `doses_today`, `taken_today`, `due_today`, a course's end and the adherence
+window per row on it, the bell and the refill-alert scan judge a course's end on it too, the caregiver overview / digest trigger / adherence-drop cron judge each item's window
 on it, and every "log now" path — `POST …/supplements/{id}/log`, the public API's
 `POST /api/v1/supplements/{id}/log` and voice apply — stamps it when no `taken_on` is sent (the
-date of `taken_at` in `tz` when one is sent; the app's `POST …/log` also files a zoneless legacy
-schedule's `taken_at` under its account-day date (`account_day`), clamped to today — the offline-replay rule in
-"login security & offline vault") — so a "Taken" tapped at 21:05 in Los Angeles counts
+date of `taken_at` in `tz` when one is sent). Both log routes and the patient MCP share `intake_day`, which
+also files a zoneless legacy schedule's `taken_at` under its account-day date and clamps to today — the
+offline-replay rule in "login security & offline vault" — so a "Taken" tapped at 21:05 in Los Angeles counts
 for the day its 21:00 reminder belongs to, not the server's UTC tomorrow, and the reminder clears. The
 clients never trust the server's `due_today` for this (it stays in the API for other consumers):
 the `isDueToday` twin decides from the schedule on the schedule's local day —
@@ -3433,8 +3436,9 @@ Two complementary mechanisms, each the right tool for its case:
   add a vaulted dataset, add it to `VaultSync` on BOTH mobile clients. A supplement intake
   sent with only `taken_at` (an offline replay, a widget drain) is filed under that
   instant's day on the schedule's own basis — its `tz`'s date, or the caller's account-day date
-  (`account_day`; server-local without an account zone) for a zoneless legacy schedule (a naive time is UTC; clamped to the schedule's today) — never
-  the replay day (`log_supplement`).
+  (`account_day`; UTC without an account zone) for a zoneless legacy schedule (a naive time is UTC; clamped to the schedule's today) — never
+  the replay day (`intake_day`). The public API's log honours the same `supplement_intake` receipts but
+  answers a replay with the dose itself, and 409 when the key named another item or a removed dose.
 - **Form creates** — the user-facing create forms take an `Idempotency-Key` too:
   `FORM_KINDS` in `app/services/idempotency.py` (a sibling of `QUEUE_KINDS`, discriminator
   `form_endpoint` = `<kind>:<family hex>`, the ordinary 7-day window). They call `reserve`
@@ -3463,8 +3467,8 @@ Two complementary mechanisms, each the right tool for its case:
 
 ## Architecture: email verification
 
-- **`app/models/email_challenge.py` + `app/services/email_verification.py`**: one unconsumed signup challenge per email, or one change/verify per user; new issuance deletes the previous row, serialized per scope by a Postgres transaction advisory lock.
-- **Secrets/lifetime**: 6-digit codes stored as JWT-secret-derived HMACs, links as SHA-256; 30-minute expiry, 5th wrong code expires (never consumes), resend rotates both within 24 hours; consumption clears the signup payload (password as Argon2 hash only). Daily pruning removes consumed/stale rows. Challenges are excluded from family backups/archives.
+- **`app/models/email_challenge.py` + `app/services/email_verification.py`**: one unconsumed signup challenge per email, or one change/verify per user; new issuance re-arms the live row when purpose, address and login all match, else deletes it, serialized per scope by a Postgres transaction advisory lock.
+- **Secrets/lifetime**: 6-digit codes stored as JWT-secret-derived HMACs, links as SHA-256; 30-minute expiry, 5th wrong code expires (never consumes), resend rotates both within 24 hours; the replaced code and link stay valid as `previous_*` until the relay accepts the new mail (`retiring_previous`), never past their own expiry, with one shared attempt count (always compare through `code_matches` / `link_matches`); consumption clears the signup payload (password as Argon2 hash only). Daily pruning removes consumed/stale rows. Challenges are excluded from family backups/archives.
 - **`app/api/auth_email.py` + `auth.py`**: verify-first signup creates no user/family/session before confirmation; `register` and `change-email` return uniform 202s for free/taken targets. Taken change targets still get a pending challenge, but never its code, including on resend; `/me.pending_email` must not become an oracle.
 - **Confirmation**: code or `/verify-email` confirm click (never page load); signup confirmation by code or link needs the signup password (400 `password_required` / `password_mismatch`; only mismatches count on the code-attempt counter). Signup/address-claim races return 400 `signup_unavailable` / `email_unavailable`, never 500. A confirmed change bumps `token_version`, audits and notifies both addresses; current-address verification does not sign out.
 - **Address binding**: invitation proof binds the invitation's normalized address, current offer and ceremony credentials; unrelated invitation/signup challenges are refused without mutation. New invitation accounts are verified by this proof, and existing accounts require a fresh matching inbox challenge even when verification is switched off. Other verify codes apply only to their issued address; immediate off-switch changes discard pending challenges. Every completed address change clears pending elevations through `clear_pending_elevations`, locking memberships in `(family_id, id)` order, auditing ids and publishing after commit. Reset links carry a mailed-address hash and verify only the current address; in prepare an old-address link still resets the password but verifies nothing. In enforce (`app/services/password_reset.py`) each link has a single-use `password_reset_authorities` row holding only the token's SHA-256 and bindings: an old-address or otherwise changed link answers 400 `reset_invalid` with nothing changed, and a successful reset issues no session and, in one locked transaction, cuts every session/refresh credential, revokes PATs and removes passkeys.
@@ -3523,7 +3527,7 @@ detection boxes back into physical LINES, which the analyte↔value matching and
 reviewer's `context` line both depend on) **in a sandboxed child process**
 (`app/services/sandbox.py` → `extract_text_isolated`, the ONE entry point — never call
 `extract_text` directly from app code). Those parsers eat attacker-supplied bytes while the
-API/worker holds the master key, a DB session and Vault credentials, so the child is spawned
+API/worker holds the master key, a DB session and service tokens, so the child is spawned
 (never forked — a fork copies the key), gets a scrubbed env, resource limits and no core
 dumps, and `sandbox_worker` must not import `app.config`/`app.db`/`app.security`/`app.models`
 (there's a static test). It stores the extracted text encrypted
