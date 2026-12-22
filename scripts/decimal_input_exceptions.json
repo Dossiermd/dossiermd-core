@@ -2703,10 +2703,10 @@
   },
   {
     "path": "ios/DossierMD/Screens/PersonSections.swift",
-    "symbol": "CaregiverSection.body.avgAdherence",
+    "symbol": "CaregiverSection.medicationRows.average",
     "expression": "Double ( adherences . count )",
     "count": 1,
-    "reason": "E10: Typed numeric arithmetic/cast in CaregiverSection.body.avgAdherence; no editable string input."
+    "reason": "E10: Typed numeric arithmetic/cast in CaregiverSection.medicationRows.average; no editable string input."
   },
   {
     "path": "ios/DossierMD/Screens/PersonSections.swift",
