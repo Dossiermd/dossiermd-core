@@ -11,7 +11,7 @@ import { render, type RenderResult } from "@testing-library/react";
 import type { ReactElement } from "react";
 import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom";
 import { bootOrNull } from "~/data/loader";
-import { initializeViewerFormat } from "~/data/format";
+import { archiveFormatSource, initializeViewerFormat } from "~/data/format";
 import { MemberScopeProvider } from "~/data/scope";
 import { UnitSystemProvider, type UnitSystem } from "~/shell/units";
 
@@ -19,7 +19,7 @@ export function renderSection(
   element: ReactElement,
   options: { route?: string; path?: string; unitSystem?: UnitSystem } = {},
 ): RenderResult {
-  initializeViewerFormat(bootOrNull()?.viewer_context ?? null);
+  initializeViewerFormat(archiveFormatSource(bootOrNull()));
   const route = options.route ?? "/";
   const path = options.path ?? route;
   return render(
