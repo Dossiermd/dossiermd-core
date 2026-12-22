@@ -510,7 +510,10 @@ enum CreateRetryFixtures {
             // The first control of that name is the one tapped (tap's index 0): a list with a row
             // button per item ("Mark given today") keeps the other rows enabled throughout.
             let label = spec.successLabel ?? spec.submit
-            guard let control = all.first(where: { $0.accessibilityLabel == label }) else { return nil }
+            // A control, not a text of the same name beside it ("Remind me to check in daily"
+            // labels both its row text and its switch).
+            guard let control = all.first(where: { $0.accessibilityLabel == label &&
+                ($0.accessibilityTraits.contains(.button) || $0 is UISwitch) }) else { return nil }
             return control.accessibilityTraits.contains(.notEnabled) ? nil : "\(label) is enabled"
         }
     }
