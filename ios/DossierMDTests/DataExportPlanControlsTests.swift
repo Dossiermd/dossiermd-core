@@ -44,6 +44,9 @@ import UIKit
         let job = #"{"id":"ready-KIND","kind":"KIND","status":"ready","created_at":"2026-10-20T12:00:00Z","byte_size":4}"#.replacingOccurrences(of: "KIND", with: kind)
         RepoStubURLProtocol.respond { request in
             let path = request.url!.path
+            if path.hasSuffix("/me") {
+                return .init(status: 200, contentType: "application/json", body: #"{"id":"u1","email":"synthetic@example.com","display_name":"Alex","country":"GB"}"#)
+            }
             if path.hasSuffix("/usage") { return .init(status: 200, contentType: "application/json", body: usageJSON) }
             if path.hasSuffix("/auth/2fa/status") {
                 return .init(status: 200, contentType: "application/json", body: #"{"enabled":false,"recovery_acknowledged":true,"recovery_codes_remaining":0}"#)

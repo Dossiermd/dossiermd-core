@@ -174,6 +174,24 @@ data class AdminLoginRequest(
     val password: String,
 )
 
+data class AdminPasskeyCompleteRequest(
+    val challenge_id: String,
+    val credential: Map<String, Any?>,
+    val label: String,
+)
+
+data class AdminPasskeyOut(
+    val created_at: String,
+    val id: String,
+    val label: String,
+    val last_used_at: String? = null,
+)
+
+data class AdminPasswordChangeRequest(
+    val current_password: String,
+    val new_password: String,
+)
+
 typealias AdminRole = String // enum: super_admin | admin | support
 
 data class AdminSecurityNoticeOut(
@@ -1849,6 +1867,42 @@ data class ExtractionNotReadyOut(
 
 data class FamilyBusyOut(
     val detail: String? = null,
+)
+
+data class FamilyClaimFinishIn(
+    val attempt_grant: String? = null,
+    val confirm: String,
+    val family_id: String,
+    val key_epoch: Int,
+    val opaque_ceremony_id: String? = null,
+    val opaque_ke3: String? = null,
+    val passkey_assertion: Map<String, Any?>? = null,
+    val passkey_handle: String? = null,
+    val password: String? = null,
+    val possession_proof: String,
+    val preauth_nonce: String? = null,
+    val replace_family_id: String,
+    val signature: String,
+    val token: String,
+    val totp_code: String? = null,
+    val wrapped_vk: String,
+)
+
+data class FamilyClaimFinishOut(
+    val family_id: String,
+)
+
+data class FamilyClaimStartIn(
+    val family_id: String,
+    val token: String,
+)
+
+data class FamilyClaimStartOut(
+    val family_id: String,
+    val key_epoch: Int,
+    val possession_challenge: String,
+    val pub_vault: String,
+    val recovery_wrapped: String,
 )
 
 data class FamilyEraseOut(

@@ -4,7 +4,8 @@ All functions run inside the caller's transaction; the caller commits. The calle
 the operator row lock before calling; these never take a browser-context lock afterwards.
 A browser-context lock, when one is taken, comes BEFORE the operator lock:
 ``complete_operator_enrollment_locked`` (``admin_factors.py``) locks the caller's browser
-context (``_lock_context``) and only then the operator (``lock_operator``).
+context (``_lock_context``) and only then the operator (``lock_operator``). The passkey-add
+finalizer (``admin_account.py``) does the same, with the caller's own chain before the challenge.
 Lock order: [browser context] -> operator (``FOR NO KEY UPDATE``, held by the caller) ->
 the challenge and then capability row a finalizer locks
 (``complete_operator_enrollment_locked``) -> admin sessions (UUID order) -> their refresh
@@ -37,7 +38,17 @@ from app.models.auth_session import AuthSession
 from app.security.browser_transport import session_error
 from app.services import sessions as core
 
-NOTICE_KINDS = frozenset({"signin", "refresh_reuse", "factor_reset", "role_change"})
+NOTICE_KINDS = frozenset(
+    {
+        "signin",
+        "refresh_reuse",
+        "factor_reset",
+        "role_change",
+        "password_change",
+        "passkey_added",
+        "passkey_removed",
+    }
+)
 _EVENT_KEY = re.compile(r"[a-z_]{1,32}:[0-9a-f-]{36}")
 
 

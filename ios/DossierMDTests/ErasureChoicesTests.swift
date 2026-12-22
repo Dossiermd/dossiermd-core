@@ -190,7 +190,9 @@ final class ErasureChoiceWiringTests: XCTestCase {
         XCTAssertEqual(message, "This person has their own login. They can leave this family from Settings → Families and choose what stays.")
         XCTAssertFalse(message.hasPrefix("This person is shared from a connected account."))
         let person = try source("Screens/PersonScreen.swift")
-        XCTAssertTrue(person.contains("deleteError = personDepartureMessage(api.body) ?? \"Couldn't remove this person.\""))
+        // The delete dialog hands the 409's departure guidance to the screen's delete alert.
+        XCTAssertTrue(person.contains("onDeparture(personDepartureMessage(api.body) ?? \"Couldn't remove this person.\")"))
+        XCTAssertTrue(person.contains("onDeparture: { message in editMemberOpen = false; deleteError = message }"))
         XCTAssertTrue(person.contains("if deleteError?.hasPrefix(\"This person is shared from a connected account.\") == true {\n                Button(\"Connections\")"))
         XCTAssertTrue(person.contains("Text(deleteError ?? \"\")"))
     }
@@ -209,10 +211,11 @@ final class ErasureChoiceWiringTests: XCTestCase {
         XCTAssertTrue(try source("App/AppRoot.swift").contains(".overlay { LeaveFamilyResultHost(vm: vm) }"))
         XCTAssertTrue(try source("Screens/SettingsScreen.swift").contains("FamiliesCard(vm: vm, onOpenData: { vm.settingsDraftGuard.requestLeave(onOpenData) })"))
         let person = try source("Screens/PersonScreen.swift")
-        XCTAssertTrue(person.contains("if member.value?.is_self == true"))
+        // Leave is offered on the person who IS this login.
+        XCTAssertTrue(person.contains("if m?.user_id == session.me.id {"))
         XCTAssertTrue(person.contains("onLeft: onBack"))
         let leave = try source("Screens/LeaveFamilyDialog.swift")
-        XCTAssertTrue(leave.contains("copyShareText(phrase)"))
+        XCTAssertTrue(leave.contains("copyShareText(phrase, sensitive: true)"))
         XCTAssertFalse(leave.contains("UIPasteboard"))
         XCTAssertTrue(leave.contains("guard !vm.locked, case .LoggedIn = vm.auth"))
         XCTAssertTrue(leave.contains("if vm.canPresentAcceptedLeave, let accepted = vm.acceptedLeave"))
@@ -244,7 +247,7 @@ final class ErasureChoiceWiringTests: XCTestCase {
         let recovery = String(vm[start.lowerBound..<end.lowerBound])
         XCTAssertFalse(recovery.contains(".leaveFamily("))
         XCTAssertFalse(recovery.contains("wipeOfflineVault("))
-        XCTAssertTrue(recovery.contains("readRecoverySession(callDeadline: self.deadlines.leaveRead, current: current)"))
+        XCTAssertTrue(recovery.contains("readRecoverySession(callDeadline: self.deadlines.leaveRead, current: current, preferredFamilyId: preferredFamilyId)"))
         XCTAssertTrue(recovery.contains("try Task.checkCancellation()\n                    guard current()"))
         XCTAssertTrue(recovery.contains("try Task.checkCancellation()\n                        guard current()"))
         XCTAssertTrue(recovery.contains("for attempt in 0..<3"))

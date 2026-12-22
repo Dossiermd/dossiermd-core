@@ -13,12 +13,15 @@ export function GeneratedAvatar({
   name,
   className,
   provider = false,
+  decorative = false,
 }: {
   name: string;
   className?: string;
   /** A care provider: titles ("Dr", "Prof.") never become initials. The colour seed and
    *  the accessible name stay the FULL name. */
   provider?: boolean;
+  /** Beside the visible name: hidden from assistive tech, so a link never reads the name twice. */
+  decorative?: boolean;
 }) {
   const gradId = useId();
   const initialsId = useId();
@@ -27,8 +30,7 @@ export function GeneratedAvatar({
     <svg
       viewBox="0 0 100 100"
       className={cn("shrink-0 rounded-full", className)}
-      role="img"
-      aria-label={name}
+      {...(decorative ? { "aria-hidden": true } : { role: "img", "aria-label": name })}
       preserveAspectRatio="xMidYMid slice"
     >
       <defs>

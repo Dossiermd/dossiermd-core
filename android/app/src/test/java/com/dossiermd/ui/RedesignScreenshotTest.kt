@@ -160,7 +160,7 @@ class RedesignScreenshotTest {
     fun `header block`() {
         capture("header-block") { Fixtures.Header() }
         shows("Immunisations")
-        shows("MORE · RECORDS")
+        shows("More · Records")
     }
 
     @Test

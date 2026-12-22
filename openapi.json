@@ -650,7 +650,7 @@
         "type": "object"
       },
       "AdminChallengeOut": {
-        "description": "A single-use, 300-second operator WebAuthn challenge (sign-in or enrollment).",
+        "description": "A single-use operator WebAuthn challenge, 300 seconds at most.",
         "properties": {
           "challenge_id": {
             "format": "uuid",
@@ -902,6 +902,96 @@
         "title": "AdminLoginRequest",
         "type": "object"
       },
+      "AdminPasskeyCompleteRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "challenge_id": {
+            "format": "uuid",
+            "title": "Challenge Id",
+            "type": "string"
+          },
+          "credential": {
+            "additionalProperties": true,
+            "title": "Credential",
+            "type": "object"
+          },
+          "label": {
+            "maxLength": 64,
+            "title": "Label",
+            "type": "string"
+          }
+        },
+        "required": [
+          "challenge_id",
+          "credential",
+          "label"
+        ],
+        "title": "AdminPasskeyCompleteRequest",
+        "type": "object"
+      },
+      "AdminPasskeyOut": {
+        "description": "One of the operator's own passkeys; never its credential ID or public key.",
+        "properties": {
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "last_used_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Used At"
+          }
+        },
+        "required": [
+          "id",
+          "label",
+          "created_at",
+          "last_used_at"
+        ],
+        "title": "AdminPasskeyOut",
+        "type": "object"
+      },
+      "AdminPasswordChangeRequest": {
+        "additionalProperties": false,
+        "description": "The new password's length and strength are the password policy's (422 with its text).",
+        "properties": {
+          "current_password": {
+            "maxLength": 1024,
+            "minLength": 1,
+            "title": "Current Password",
+            "type": "string"
+          },
+          "new_password": {
+            "maxLength": 1024,
+            "minLength": 1,
+            "title": "New Password",
+            "type": "string"
+          }
+        },
+        "required": [
+          "current_password",
+          "new_password"
+        ],
+        "title": "AdminPasswordChangeRequest",
+        "type": "object"
+      },
       "AdminRole": {
         "description": "Operator privilege tiers. Rank order: support < admin < super_admin.",
         "enum": [
@@ -930,7 +1020,10 @@
               "signin",
               "refresh_reuse",
               "factor_reset",
-              "role_change"
+              "role_change",
+              "password_change",
+              "passkey_added",
+              "passkey_removed"
             ],
             "title": "Kind",
             "type": "string"
@@ -11476,6 +11569,233 @@
           }
         },
         "title": "FamilyBusyOut",
+        "type": "object"
+      },
+      "FamilyClaimFinishIn": {
+        "additionalProperties": false,
+        "description": "The claim, plus the erase of the family this login holds now: one account owns one\nfamily, so the restored family replaces it. Re-authenticated like a family erase (the\npassword or an OPAQUE KE3, the enrolled second factor) with a typed ``confirm=\"DELETE\"``.",
+        "properties": {
+          "attempt_grant": {
+            "anyOf": [
+              {
+                "maxLength": 43,
+                "minLength": 43,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Attempt Grant"
+          },
+          "confirm": {
+            "title": "Confirm",
+            "type": "string"
+          },
+          "family_id": {
+            "format": "uuid",
+            "title": "Family Id",
+            "type": "string"
+          },
+          "key_epoch": {
+            "minimum": 1.0,
+            "title": "Key Epoch",
+            "type": "integer"
+          },
+          "opaque_ceremony_id": {
+            "anyOf": [
+              {
+                "maxLength": 64,
+                "minLength": 16,
+                "pattern": "^[A-Za-z0-9]+$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Opaque Ceremony Id"
+          },
+          "opaque_ke3": {
+            "anyOf": [
+              {
+                "maxLength": 44,
+                "minLength": 43,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Opaque Ke3"
+          },
+          "passkey_assertion": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Passkey Assertion"
+          },
+          "passkey_handle": {
+            "anyOf": [
+              {
+                "maxLength": 128,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Passkey Handle"
+          },
+          "password": {
+            "default": "",
+            "maxLength": 1024,
+            "title": "Password",
+            "type": "string"
+          },
+          "possession_proof": {
+            "maxLength": 44,
+            "minLength": 43,
+            "title": "Possession Proof",
+            "type": "string"
+          },
+          "preauth_nonce": {
+            "anyOf": [
+              {
+                "maxLength": 43,
+                "minLength": 43,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Preauth Nonce"
+          },
+          "replace_family_id": {
+            "format": "uuid",
+            "title": "Replace Family Id",
+            "type": "string"
+          },
+          "signature": {
+            "maxLength": 256,
+            "minLength": 1,
+            "title": "Signature",
+            "type": "string"
+          },
+          "token": {
+            "maxLength": 128,
+            "minLength": 20,
+            "title": "Token",
+            "type": "string"
+          },
+          "totp_code": {
+            "anyOf": [
+              {
+                "maxLength": 32,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Totp Code"
+          },
+          "wrapped_vk": {
+            "maxLength": 4096,
+            "minLength": 1,
+            "title": "Wrapped Vk",
+            "type": "string"
+          }
+        },
+        "required": [
+          "family_id",
+          "token",
+          "key_epoch",
+          "wrapped_vk",
+          "signature",
+          "possession_proof",
+          "replace_family_id",
+          "confirm"
+        ],
+        "title": "FamilyClaimFinishIn",
+        "type": "object"
+      },
+      "FamilyClaimFinishOut": {
+        "properties": {
+          "family_id": {
+            "format": "uuid",
+            "title": "Family Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "family_id"
+        ],
+        "title": "FamilyClaimFinishOut",
+        "type": "object"
+      },
+      "FamilyClaimStartIn": {
+        "additionalProperties": false,
+        "properties": {
+          "family_id": {
+            "format": "uuid",
+            "title": "Family Id",
+            "type": "string"
+          },
+          "token": {
+            "maxLength": 128,
+            "minLength": 20,
+            "title": "Token",
+            "type": "string"
+          }
+        },
+        "required": [
+          "family_id",
+          "token"
+        ],
+        "title": "FamilyClaimStartIn",
+        "type": "object"
+      },
+      "FamilyClaimStartOut": {
+        "properties": {
+          "family_id": {
+            "format": "uuid",
+            "title": "Family Id",
+            "type": "string"
+          },
+          "key_epoch": {
+            "title": "Key Epoch",
+            "type": "integer"
+          },
+          "possession_challenge": {
+            "title": "Possession Challenge",
+            "type": "string"
+          },
+          "pub_vault": {
+            "title": "Pub Vault",
+            "type": "string"
+          },
+          "recovery_wrapped": {
+            "title": "Recovery Wrapped",
+            "type": "string"
+          }
+        },
+        "required": [
+          "family_id",
+          "key_epoch",
+          "pub_vault",
+          "recovery_wrapped",
+          "possession_challenge"
+        ],
+        "title": "FamilyClaimStartOut",
         "type": "object"
       },
       "FamilyEraseOut": {
@@ -51499,7 +51819,7 @@
         ]
       },
       "patch": {
-        "description": "Edit an operator (name/role/active/password). Super-admin + fresh step-up. You can't\ndeactivate or demote your own account (no self-lockout). A role, activation or password\nchange revokes every chain, pending proof and capability of that operator.",
+        "description": "Edit an operator (name/role/active/password). Super-admin + fresh step-up. You can't\ndeactivate or demote your own account (no self-lockout). A role, activation or password\nchange revokes every chain, pending proof and capability of that operator. Your own\npassword changes only through ``POST /admin/auth/password``, which asks for the current one.",
         "operationId": "update_admin_admin_admins__admin_id__patch",
         "parameters": [
           {
@@ -53092,6 +53412,775 @@
           }
         },
         "summary": "Admin Me",
+        "tags": [
+          "admin-auth"
+        ]
+      }
+    },
+    "/admin/auth/passkeys": {
+      "get": {
+        "operationId": "admin_passkeys_admin_auth_passkeys_get",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "default": "",
+              "title": "Authorization",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/AdminPasskeyOut"
+                  },
+                  "title": "Response Admin Passkeys Admin Auth Passkeys Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "The signed-in operator's own passkeys, oldest first."
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/SessionErrorOut"
+                    },
+                    {
+                      "$ref": "#/components/schemas/LegacySessionErrorOut"
+                    }
+                  ],
+                  "title": "Response 400 Admin Passkeys Admin Auth Passkeys Get"
+                }
+              }
+            },
+            "description": "Invalid browser transport, credentials or CSRF barrier."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/SessionErrorOut"
+                    },
+                    {
+                      "$ref": "#/components/schemas/LegacySessionErrorOut"
+                    }
+                  ],
+                  "title": "Response 401 Admin Passkeys Admin Auth Passkeys Get"
+                }
+              }
+            },
+            "description": "Refresh authority invalid, revoked, device revoked or expired."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/SessionErrorOut"
+                    },
+                    {
+                      "$ref": "#/components/schemas/LegacySessionErrorOut"
+                    }
+                  ],
+                  "title": "Response 403 Admin Passkeys Admin Auth Passkeys Get"
+                }
+              }
+            },
+            "description": "Existing authentication or demo write policy refused the request."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SessionErrorOut"
+                }
+              }
+            },
+            "description": "Context or acknowledged refresh operation superseded."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/SessionErrorOut"
+                    },
+                    {
+                      "$ref": "#/components/schemas/LegacySessionValidationOut"
+                    }
+                  ],
+                  "title": "Response 422 Admin Passkeys Admin Auth Passkeys Get"
+                }
+              }
+            },
+            "description": "Request validation failed."
+          },
+          "426": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SessionErrorOut"
+                }
+              }
+            },
+            "description": "Reload the browser to use the supported session transport."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SessionErrorOut"
+                }
+              }
+            },
+            "description": "Admission limit reached; retry after the indicated interval."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SessionErrorOut"
+                }
+              }
+            },
+            "description": "Session or admission service unavailable; retry after the indicated interval."
+          }
+        },
+        "summary": "Admin Passkeys",
+        "tags": [
+          "admin-auth"
+        ]
+      }
+    },
+    "/admin/auth/passkeys/complete": {
+      "post": {
+        "operationId": "admin_passkey_complete_admin_auth_passkeys_complete_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "default": "",
+              "title": "Authorization",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AdminPasskeyCompleteRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminPasskeyOut"
+                }
+              }
+            },
+            "description": "The added passkey. Existing sessions stay signed in."
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/SessionErrorOut"
+                    },
+                    {
+                      "$ref": "#/components/schemas/LegacySessionErrorOut"
+                    }
+                  ],
+                  "title": "Response 400 Admin Passkey Complete Admin Auth Passkeys Complete Post"
+                }
+              }
+            },
+            "description": "Invalid browser transport, credentials or CSRF barrier."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/SessionErrorOut"
+                    },
+                    {
+                      "$ref": "#/components/schemas/LegacySessionErrorOut"
+                    }
+                  ],
+                  "title": "Response 401 Admin Passkey Complete Admin Auth Passkeys Complete Post"
+                }
+              }
+            },
+            "description": "Refresh authority invalid, revoked, device revoked or expired."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuditErrorOut"
+                }
+              }
+            },
+            "description": "Fresh operator step-up required"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SessionErrorOut"
+                }
+              }
+            },
+            "description": "Context or acknowledged refresh operation superseded."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/SessionErrorOut"
+                    },
+                    {
+                      "$ref": "#/components/schemas/LegacySessionValidationOut"
+                    }
+                  ],
+                  "title": "Response 422 Admin Passkey Complete Admin Auth Passkeys Complete Post"
+                }
+              }
+            },
+            "description": "Request validation failed."
+          },
+          "426": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SessionErrorOut"
+                }
+              }
+            },
+            "description": "Reload the browser to use the supported session transport."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SessionErrorOut"
+                }
+              }
+            },
+            "description": "Admission limit reached; retry after the indicated interval."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SessionErrorOut"
+                }
+              }
+            },
+            "description": "Session or admission service unavailable; retry after the indicated interval."
+          }
+        },
+        "summary": "Admin Passkey Complete",
+        "tags": [
+          "admin-auth"
+        ]
+      }
+    },
+    "/admin/auth/passkeys/options": {
+      "post": {
+        "operationId": "admin_passkey_options_admin_auth_passkeys_options_post",
+        "parameters": [
+          {
+            "description": "One-use operator step-up receipt for exactly this action and target.",
+            "in": "header",
+            "name": "X-Operator-Step-Up",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "One-use operator step-up receipt for exactly this action and target.",
+              "title": "X-Operator-Step-Up"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "default": "",
+              "title": "Authorization",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminChallengeOut"
+                }
+              }
+            },
+            "description": "A single-use registration challenge for one more passkey."
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/SessionErrorOut"
+                    },
+                    {
+                      "$ref": "#/components/schemas/LegacySessionErrorOut"
+                    }
+                  ],
+                  "title": "Response 400 Admin Passkey Options Admin Auth Passkeys Options Post"
+                }
+              }
+            },
+            "description": "Invalid browser transport, credentials or CSRF barrier."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/SessionErrorOut"
+                    },
+                    {
+                      "$ref": "#/components/schemas/LegacySessionErrorOut"
+                    }
+                  ],
+                  "title": "Response 401 Admin Passkey Options Admin Auth Passkeys Options Post"
+                }
+              }
+            },
+            "description": "Refresh authority invalid, revoked, device revoked or expired."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuditErrorOut"
+                }
+              }
+            },
+            "description": "Fresh operator step-up required"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SessionErrorOut"
+                }
+              }
+            },
+            "description": "Context or acknowledged refresh operation superseded."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/SessionErrorOut"
+                    },
+                    {
+                      "$ref": "#/components/schemas/LegacySessionValidationOut"
+                    }
+                  ],
+                  "title": "Response 422 Admin Passkey Options Admin Auth Passkeys Options Post"
+                }
+              }
+            },
+            "description": "Request validation failed."
+          },
+          "426": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SessionErrorOut"
+                }
+              }
+            },
+            "description": "Reload the browser to use the supported session transport."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SessionErrorOut"
+                }
+              }
+            },
+            "description": "Admission limit reached; retry after the indicated interval."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SessionErrorOut"
+                }
+              }
+            },
+            "description": "Session or admission service unavailable; retry after the indicated interval."
+          }
+        },
+        "summary": "Admin Passkey Options",
+        "tags": [
+          "admin-auth"
+        ]
+      }
+    },
+    "/admin/auth/passkeys/{passkey_id}": {
+      "delete": {
+        "description": "Remove one of several own passkeys. The confirmation must come from another one, so\nthe last passkey can't be removed and the operator can still sign in.",
+        "operationId": "admin_passkey_remove_admin_auth_passkeys__passkey_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "passkey_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Passkey Id",
+              "type": "string"
+            }
+          },
+          {
+            "description": "One-use operator step-up receipt for exactly this action and target.",
+            "in": "header",
+            "name": "X-Operator-Step-Up",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "One-use operator step-up receipt for exactly this action and target.",
+              "title": "X-Operator-Step-Up"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "default": "",
+              "title": "Authorization",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Passkey removed. Every session is signed out, this one included."
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/SessionErrorOut"
+                    },
+                    {
+                      "$ref": "#/components/schemas/LegacySessionErrorOut"
+                    }
+                  ],
+                  "title": "Response 400 Admin Passkey Remove Admin Auth Passkeys  Passkey Id  Delete"
+                }
+              }
+            },
+            "description": "Invalid browser transport, credentials or CSRF barrier."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/SessionErrorOut"
+                    },
+                    {
+                      "$ref": "#/components/schemas/LegacySessionErrorOut"
+                    }
+                  ],
+                  "title": "Response 401 Admin Passkey Remove Admin Auth Passkeys  Passkey Id  Delete"
+                }
+              }
+            },
+            "description": "Refresh authority invalid, revoked, device revoked or expired."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuditErrorOut"
+                }
+              }
+            },
+            "description": "Fresh operator step-up required"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SessionErrorOut"
+                }
+              }
+            },
+            "description": "Context or acknowledged refresh operation superseded."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/SessionErrorOut"
+                    },
+                    {
+                      "$ref": "#/components/schemas/LegacySessionValidationOut"
+                    }
+                  ],
+                  "title": "Response 422 Admin Passkey Remove Admin Auth Passkeys  Passkey Id  Delete"
+                }
+              }
+            },
+            "description": "Request validation failed."
+          },
+          "426": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SessionErrorOut"
+                }
+              }
+            },
+            "description": "Reload the browser to use the supported session transport."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SessionErrorOut"
+                }
+              }
+            },
+            "description": "Admission limit reached; retry after the indicated interval."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SessionErrorOut"
+                }
+              }
+            },
+            "description": "Session or admission service unavailable; retry after the indicated interval."
+          }
+        },
+        "summary": "Admin Passkey Remove",
+        "tags": [
+          "admin-auth"
+        ]
+      }
+    },
+    "/admin/auth/password": {
+      "post": {
+        "description": "Change the own password: a fresh passkey confirmation AND the current password. A\nrefused new password keeps the receipt; a wrong current password spends it.",
+        "operationId": "admin_change_password_admin_auth_password_post",
+        "parameters": [
+          {
+            "description": "One-use operator step-up receipt for exactly this action and target.",
+            "in": "header",
+            "name": "X-Operator-Step-Up",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "One-use operator step-up receipt for exactly this action and target.",
+              "title": "X-Operator-Step-Up"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "default": "",
+              "title": "Authorization",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AdminPasswordChangeRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Password changed. Every session is signed out, this one included."
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/SessionErrorOut"
+                    },
+                    {
+                      "$ref": "#/components/schemas/LegacySessionErrorOut"
+                    }
+                  ],
+                  "title": "Response 400 Admin Change Password Admin Auth Password Post"
+                }
+              }
+            },
+            "description": "Invalid browser transport, credentials or CSRF barrier."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/SessionErrorOut"
+                    },
+                    {
+                      "$ref": "#/components/schemas/LegacySessionErrorOut"
+                    }
+                  ],
+                  "title": "Response 401 Admin Change Password Admin Auth Password Post"
+                }
+              }
+            },
+            "description": "Refresh authority invalid, revoked, device revoked or expired."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuditErrorOut"
+                }
+              }
+            },
+            "description": "Fresh operator step-up required"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SessionErrorOut"
+                }
+              }
+            },
+            "description": "Context or acknowledged refresh operation superseded."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/SessionErrorOut"
+                    },
+                    {
+                      "$ref": "#/components/schemas/LegacySessionValidationOut"
+                    }
+                  ],
+                  "title": "Response 422 Admin Change Password Admin Auth Password Post"
+                }
+              }
+            },
+            "description": "Request validation failed."
+          },
+          "426": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SessionErrorOut"
+                }
+              }
+            },
+            "description": "Reload the browser to use the supported session transport."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SessionErrorOut"
+                }
+              }
+            },
+            "description": "Admission limit reached; retry after the indicated interval."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SessionErrorOut"
+                }
+              }
+            },
+            "description": "Session or admission service unavailable; retry after the indicated interval."
+          }
+        },
+        "summary": "Admin Change Password",
         "tags": [
           "admin-auth"
         ]
@@ -94505,6 +95594,180 @@
         "summary": "Get Workout Session Route",
         "tags": [
           "exercise"
+        ]
+      }
+    },
+    "/family-claims/finish": {
+      "post": {
+        "description": "Spend the link: check the possession proof and the signed key copy, make this login the\nrestored family's owner, and erase the family it held until now in the same transaction.\nRefused unless that family is this login's only one and it is its only login.",
+        "operationId": "finish_family_claim_family_claims_finish_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "default": "",
+              "title": "Authorization",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FamilyClaimFinishIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FamilyClaimFinishOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "description": "The credential or ceremony could not be verified."
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PayloadError"
+                }
+              }
+            },
+            "description": "The request or decoded credential exceeds its size limit."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RateLimitError"
+                }
+              }
+            },
+            "description": "Wait for Retry-After before retrying."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SecurityStoreError"
+                }
+              }
+            },
+            "description": "Security admission is temporarily unavailable; retry after Retry-After."
+          }
+        },
+        "summary": "Finish Family Claim",
+        "tags": [
+          "units"
+        ]
+      }
+    },
+    "/family-claims/start": {
+      "post": {
+        "description": "Open a family restored from a backup with the operator's one-time link: check the link\n(not spent here) and return the family's phrase-wrapped keys plus a possession challenge\nfor this login. The recovery phrase is used on the device only.",
+        "operationId": "start_family_claim_family_claims_start_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "default": "",
+              "title": "Authorization",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FamilyClaimStartIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FamilyClaimStartOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "description": "The credential or ceremony could not be verified."
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PayloadError"
+                }
+              }
+            },
+            "description": "The request or decoded credential exceeds its size limit."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RateLimitError"
+                }
+              }
+            },
+            "description": "Wait for Retry-After before retrying."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SecurityStoreError"
+                }
+              }
+            },
+            "description": "Security admission is temporarily unavailable; retry after Retry-After."
+          }
+        },
+        "summary": "Start Family Claim",
+        "tags": [
+          "units"
         ]
       }
     },

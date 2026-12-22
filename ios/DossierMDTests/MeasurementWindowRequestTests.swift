@@ -19,7 +19,7 @@ final class MeasurementWindowRequestTests: XCTestCase {
     override func setUp() {
         AuthStubURLProtocol.reset()
         tokens.clear()
-        tokens.save(TokenPair(access_token: "access", refresh_token: "refresh", token_type: "bearer"))
+        try! tokens.save(TokenPair(access_token: "access", refresh_token: "refresh", token_type: "bearer"))
     }
     override func tearDown() { tokens.clear(); AuthStubURLProtocol.reset() }
 

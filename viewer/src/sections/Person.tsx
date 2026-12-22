@@ -91,7 +91,7 @@ export function Person() {
         back={back}
         subtitle={memberSummary(member)}
         actions={
-          <MemberAvatar memberId={member.id} name={member.display_name} className="size-14" />
+          <MemberAvatar memberId={member.id} name={member.display_name} className="size-14" decorative />
         }
       />
 

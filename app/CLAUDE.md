@@ -402,6 +402,14 @@ Three distinct guarantees — keep them distinct (`devdocs/docs/how-to/self-host
   `preflight_backup` streams bounded ciphertext/JSON in one refreshed snapshot;
   FS/S3 objects and DB document columns stream in chunks. Actual runtime and
   frozen/largest-corpus resource/recovery gates remain owner release evidence.
+- **`app/services/family_claim.py`** — getting into a restored family (which has no logins).
+  `claim-link --family` stores a hashed one-time token (24 h). `POST /family-claims/start`
+  (signed in) returns the recovery wrap and an X-Wing possession challenge; the browser opens the
+  family bundle with the phrase, seals and signs its own v3 wrap and proves possession
+  (`dm-claim-pop-v1`, web `tnoCrypto.claimPossessionProof`). `POST /family-claims/finish` is
+  re-authenticated like a family erase and, in one transaction, makes the claimant owner and
+  erases the claimant's own family (refused unless they are its sole login). Web only so far
+  (Android/iOS tracked as an issue).
 - **`app/security/recovery.py`** — the linchpin. A one-time **recovery phrase**
   (24-word BIP39 mnemonic = 256-bit entropy; words are just a friendlier,
   checksummed encoding — no security loss vs the old base32 code) feeds an
@@ -1991,7 +1999,9 @@ caregiver ingestion does not impersonate the subject. An eligible reading is
 DEK** (no key sharing — the per-family boundary holds; the mirror write is audited
 in the target family). A mirror carries `Measurement.origin_id` = its primary's id;
 only primaries are mirrored (loop guard) and deleting a primary
-cascades its mirrors (FK). An `overwrite` whose
+cascades its mirrors (FK). Whatever deletes primaries takes `mirror_rollup_keys` BEFORE the delete, locks
+those families with its own and calls `refresh_mirror_rollups` after it, or the other unit's rollups keep
+counting the reading (`tests/test_mirror_rollups_after_delete.py`). An `overwrite` whose
 only match is a mirrored copy already holding the same writer's equal reading keeps that copy and
 stores nothing (`find_held_copies`): a second primary here would mirror a duplicate back. The unit's
 own packed sample at that instant is replaced only when it differs. An API token without
@@ -3772,6 +3782,12 @@ share no table, no token, and no code path.
   bootstrap. Sign-in is password -> UV passkey (`POST /admin/auth/factor/complete`, the only
   issuer, `admin_factors.complete_operator_signin`); admin access is always session-bound
   with `AdminSessionAssurance`.
+- **An operator's own credentials** (`app/services/admin_account.py`, `POST /admin/auth/password`,
+  `/admin/auth/passkeys…`, console page Your account): each change spends its own step-up purpose
+  (`own_password`, `own_passkey_add`, `own_passkey_remove`; any role, own account only), writes an
+  `admin_account_update` audit row and a security notice, and is emailed. A password change and a
+  removal revoke every session; a removal is confirmed with a different passkey and never takes the
+  last one. `PATCH /admin/admins/{id}` refuses a password for the caller's own row.
 - **Instance settings (operator-tunable config)**: `InstanceSetting` (`app/models/
   instance_setting.py`) is a tiny `key→JSON` KV for config that shouldn't
   need an env change + restart, read via `app/services/instance_settings.py` (resilient: missing

@@ -13,6 +13,7 @@ import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isDialog
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.isEnabled
 import androidx.compose.ui.test.isSelectable
 import androidx.compose.ui.test.isToggleable
@@ -114,8 +115,10 @@ class RegimenSaveFlowTest {
         compose.onNode(inDialog("mg") and isSelectable()).performScrollTo().performClick()
         // A locally valid two-slot draft: 08:00 plus the next free hour.
         click("Add a time")
-        val privacy = compose.onNode(hasContentDescription("Keep private") and isToggleable() and hasAnyAncestor(isDialog()))
-        compose.waitForIdle()
+        val privacyNode = hasContentDescription("Keep private") and isToggleable() and hasAnyAncestor(isDialog())
+        val privacy = compose.onNode(privacyNode)
+        // The toggle unlocks once the family default has settled; before that its state may still change.
+        compose.waitUntil(10_000) { compose.onAllNodes(privacyNode and isEnabled()).fetchSemanticsNodes().isNotEmpty() }
         if (privacy.fetchSemanticsNode().config[SemanticsProperties.ToggleableState] != ToggleableState.On) {
             privacy.performScrollTo().performClick()
         }
@@ -186,6 +189,24 @@ class RegimenSaveFlowTest {
         assertTrue(retry["exclude_from_processing"].asBoolean)
         compose.waitUntil(10_000) { compose.onAllNodes(inDialog("Edit medication")).fetchSemanticsNodes().isEmpty() }
         assertEquals(2, writes("PATCH", itemPath).size)
+    }
+
+    // Issue #38: the fail-closed "on" shown while the family default loads is a placeholder. A slow
+    // /usage answering default_private=false used to flip a toggle the person (or a test) had
+    // already read as on; the toggle now stays locked until the default has settled.
+    @Test fun keepPrivateIsLockedUntilTheFamilyDefaultSettles() {
+        api.on("$base/usage", """{"default_private":false}""", bodyDelayMs = 3_000)
+        render()
+        compose.onNode(hasText("Add medication", substring = false) and hasClickAction()).performClick()
+        compose.awaitText("Custom")
+        click("Custom")
+        val privacyNode = hasContentDescription("Keep private") and isToggleable() and hasAnyAncestor(isDialog())
+        compose.waitUntil(10_000) { compose.onAllNodes(privacyNode).fetchSemanticsNodes().isNotEmpty() }
+        compose.onNode(privacyNode).assertIsNotEnabled()
+            .assert(SemanticsMatcher.expectValue(SemanticsProperties.ToggleableState, ToggleableState.On))
+        compose.waitUntil(15_000) { compose.onAllNodes(privacyNode and isEnabled()).fetchSemanticsNodes().isNotEmpty() }
+        compose.onNode(privacyNode)
+            .assert(SemanticsMatcher.expectValue(SemanticsProperties.ToggleableState, ToggleableState.Off))
     }
 
     @Test fun create422RetainsDraftAndTargetsSlot() =
