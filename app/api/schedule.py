@@ -43,7 +43,7 @@ from app.security.boundary import open_family_cipher
 from app.security.envelope import PrivateSlotUnavailableError
 from app.security.locks import acquire_family_crypto_lock
 from app.security.principal import Principal
-from app.security.tno_metadata import hydrate_member_display_names, is_blinded
+from app.security.tno_metadata import blind_if_strict, hydrate_member_display_names, is_blinded
 from app.services import questionnaire_catalog as qcatalog
 from app.services.assessment import satisfied_assessment_days
 from app.services.checkin import satisfied_checkin_days
@@ -572,25 +572,30 @@ async def update_calendar_event(
         "recurrence_until",
         "recurrence_count",
         "metric_type",
-        "custom_metric",
-        "questionnaire_key",
     ):
         if field in data:
             setattr(event, field, data[field])
     if upcoming is not None:
         event.recurrence_count = upcoming.remaining
         event.recurrence_until = upcoming.until
-    # custom_metric only means something on an 'other' reminder — clear it when the
-    # metric moves off "other" so a stale name can't mis-key satisfied-day matching.
-    if event.metric_type != MetricType.other:
-        event.custom_metric = None
     eff_priv = await _effective_private(session, event)
     async with open_family_cipher(
         session, family_id, current.principal, reason="update event"
     ) as cipher:
         current_content = decrypt_event(cipher, event)
-        raw_qk = event.questionnaire_key
-        raw_cm = event.custom_metric
+        raw_qk = data.get("questionnaire_key", event.questionnaire_key)
+        # custom_metric only means something on an 'other' reminder — clear it when the
+        # metric moves off "other" so a stale name can't mis-key satisfied-day matching.
+        raw_cm = (
+            data.get("custom_metric", event.custom_metric)
+            if event.metric_type == MetricType.other
+            else None
+        )
+        # Names go on the row only once blinded, so a self-keyed family's never reach it plain.
+        event.questionnaire_key = (
+            blind_if_strict(cipher, "questionnaire_key", raw_qk) if raw_qk else None
+        )
+        event.custom_metric = blind_if_strict(cipher, "custom_metric", raw_cm) if raw_cm else None
         new_content = await canonical_event_content(
             session,
             cipher,
@@ -601,7 +606,13 @@ async def update_calendar_event(
                 location=data.get("location", current_content.location),
             ),
         )
-        _encrypt_into(cipher, event, new_content)
+        _encrypt_into(
+            cipher,
+            event,
+            new_content,
+            raw_custom_metric=None if is_blinded(raw_cm) else raw_cm,
+            raw_questionnaire_key=None if is_blinded(raw_qk) else raw_qk,
+        )
         _reencrypt_event_slot(cipher, event, private=eff_priv)
         if cipher.strict_versioned:
             await session.flush()
