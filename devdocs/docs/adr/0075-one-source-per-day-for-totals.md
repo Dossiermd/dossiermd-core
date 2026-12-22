@@ -83,6 +83,8 @@ still applies first, to every phone reading that names its app.
   - Today's total can go down when a cloud connection's first, partial figure replaces the phone's.
   - Chart buckets choose per UTC day and the account's own day view chooses per local day. The two
     can pick differently for people far from UTC, because a cloud day total is stored at midday UTC.
+    In zones 12 or more hours ahead, such as New Zealand, midday UTC is already the next local day, so
+    the account's own day view shows a cloud total one day late, in place of that day's phone total.
 - We would revisit this if people ask to choose the source themselves.
 
 ## Where it lives
