@@ -11,15 +11,9 @@ route, exactly like the ``ai`` sidecar). An RCE in the API then yields a *servic
 the attacker can ask for unwraps, which are rate-limited and logged here, rather than walking
 away with the root key itself.
 
-**Why not HashiCorp Vault.** Vault is the better product, but it needs persistent storage, an
-unseal procedure and its own operations. Running it would mean either a new server tier or a
-hosted Vault (a public-internet hop on the hot path). This keeps the key inside the
-app's own private network with no new infrastructure.
-
 **Wire-compatible with LocalKMS.** The wrap format is byte-identical to
 ``app/security/kms.py:LocalKMS`` — ``nonce(12) || AES-256-GCM(dek, aad)``. Switching an existing
-deployment from ``local`` to ``service`` therefore needs **no re-wrap of stored DEKs**, unlike
-Vault (whose ``vault:v1:…`` envelope is a different format).
+deployment from ``local`` to ``service`` therefore needs **no re-wrap of stored DEKs**.
 
 **What this service deliberately does NOT have:** a database, a filesystem, document parsing,
 outbound network access, or a public route. Its whole value is being small enough to reason

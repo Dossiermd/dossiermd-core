@@ -221,7 +221,6 @@ def test_configured_hosts_reads_urls_dsns_lists_and_bare_names():
             database_url="postgresql+asyncpg://user:secret@DB.internal.:5432/dossiermd",
             redis_url="rediss://:secret@cache.example.com:25061/0",
             kms_service_url="http://kms:8002",
-            vault_addr="",
             usda_dump_urls=["https://fdc.nal.usda.gov/a.zip", "https://mirror.example.org/b.zip"],
             smtp_host="smtp.example.com",
             clamav_host="",

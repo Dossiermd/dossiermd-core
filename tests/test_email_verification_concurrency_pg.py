@@ -62,7 +62,9 @@ async def test_concurrent_signup_issuance_leaves_only_the_newest_challenge(pg_cl
             rows = (await check.execute(stmt)).scalars().all()
             assert len(rows) == 1
             assert rows[0].id == second.challenge.id
-            assert rows[0].id != first.challenge.id
+            # Re-armed by the second start; the first code stands until the new mail is sent.
+            assert ev.code_matches(rows[0], second.code)
+            assert ev.code_matches(rows[0], first.code)
     finally:
         async with db.SessionLocal() as cleanup, cleanup.begin():
             await cleanup.execute(text(f'DROP SCHEMA "{schema}" CASCADE'))

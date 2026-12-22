@@ -1178,7 +1178,7 @@ async def _acquire_family_cipher(
                 await require_recovery_lease(session)
             except Exception as exc:
                 raise RuntimeError("legacy KMS unwrap refused while DM_TNO_MODE=enforce") from exc
-        # Async so a REMOTE KMS (Vault) doesn't stall the event loop on every boundary open;
+        # Async so a REMOTE KMS doesn't stall the event loop on every boundary open;
         # LocalKMS's default implementation just calls the sync path, so it costs nothing.
         dek = await _unwrap_dek(row, family_id)
         await grant_session_rls_family(session, family_id)

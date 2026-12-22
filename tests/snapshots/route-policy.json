@@ -162878,6 +162878,7 @@
           "app.api.units._send_invite_email",
           "app.audit.log.record_audit",
           "app.services.account_acceptance.require_adult_account",
+          "app.services.invitations.live_previous_token",
           "app.services.quota.get_family",
           "app.services.share_link.hash_token"
         ],
