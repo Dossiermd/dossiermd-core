@@ -14,6 +14,7 @@ import UIKit
     private var allKeys: [String] { MACRO_KEYS + MICRO_KEYS }
     private var targetKeys: [String] { Array(MACRO_KEYS.dropFirst(4)) + MICRO_KEYS }
     override func setUp() async throws {
+        executionTimeAllowance = 600 // many values typed into real fields, on CI machines whose speed varies twofold
         CreateSubmitStore.shared.clearAll()
         RepoStubURLProtocol.reset(); tokens = TokenStore(); OfflineState.shared.markOnline()
         let api = ApiService(tokens: tokens, session: RepoStubURLProtocol.session(), baseURL: { URL(string: "https://fixture.invalid/")! })

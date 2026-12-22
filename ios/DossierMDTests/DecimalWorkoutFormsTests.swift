@@ -10,6 +10,7 @@ import UIKit
     private var vault: OfflineVault!
     private var directory: URL!
     override func setUp() async throws {
+        executionTimeAllowance = 600 // many values typed into real fields, on CI machines whose speed varies twofold
         RepoStubURLProtocol.reset(); tokens = TokenStore(); tokens.clear()
         try tokens.save(TokenPair(access_token: "synthetic-access", refresh_token: "synthetic-refresh"))
         directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)

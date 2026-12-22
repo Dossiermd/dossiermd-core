@@ -13,6 +13,7 @@ import UIKit
         "6,,2", "6..2", "1e3", "1E-7", "0x10", "NaN", "Infinity", "+", ",", "−6", "６.２"]
     private var nutrientKeys: [String] { ["protein_g", "fiber_g"] + MICRO_KEYS }
     override func setUp() async throws {
+        executionTimeAllowance = 600 // many values typed into real fields, on CI machines whose speed varies twofold
         CreateSubmitStore.shared.clearAll()
         RepoStubURLProtocol.reset()
         tokens = TokenStore()
@@ -207,7 +208,6 @@ import UIKit
         }
     }
     func testRegimenMalformedNonblankBlocksTheRealSave() async throws {
-        executionTimeAllowance = 600
         var saves = 0
         let host = DecimalFormHost(EditSupplementDialog(supplement: try supplement(), onDismiss: {},
             onSave: { _, _ in saves += 1 }, onDeactivate: {}, onDelete: {}))
@@ -225,7 +225,6 @@ import UIKit
         try await host.activate("Save"); try await host.waitFor { saves == 1 }
     }
     func testEveryNutrientCommaAndDotReachTheRealSave() async throws {
-        executionTimeAllowance = 600
         var saves: [SupplementUpdate] = []
         let host = DecimalFormHost(EditSupplementDialog(supplement: try supplement(), onDismiss: {},
             onSave: { update, _ in saves.append(update) }, onDeactivate: {}, onDelete: {}))

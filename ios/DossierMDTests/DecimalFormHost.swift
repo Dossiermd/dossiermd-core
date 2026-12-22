@@ -45,7 +45,12 @@ import UIKit
     /// Fields a person could see: a lazily recycled or mid-transition copy that SwiftUI keeps
     /// hidden (or outside the window) is not a second field.
     var fields: [UITextField] {
-        accessibleObjects.compactMap { $0 as? UITextField }.filter { $0.window === window && isShown($0) }
+        // Every text field is a view, so this skips the far slower accessibility tree: the forms
+        // look a field up for each value they type.
+        func walk(_ view: UIView) -> [UITextField] {
+            (view as? UITextField).map { [$0] } ?? view.subviews.flatMap(walk)
+        }
+        return walk(window).filter(isShown)
     }
     var presentedController: UIViewController? { controller.presentedViewController }
     var hasWindowScene: Bool { window.windowScene != nil }

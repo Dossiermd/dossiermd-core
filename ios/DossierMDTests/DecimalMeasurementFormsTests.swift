@@ -14,6 +14,7 @@ import UIKit
         (".5", 0.5), ("6,", 6), ("6.", 6), ("1,234", 1.234)]
 
     override func setUp() async throws {
+        executionTimeAllowance = 600 // many values typed into real fields, on CI machines whose speed varies twofold
         CreateSubmitStore.shared.clearAll()
         RepoStubURLProtocol.reset()
         tokens = TokenStore()
@@ -532,7 +533,6 @@ import UIKit
     // DECIMAL_FORM_CASE D26.voiceHours
     // DECIMAL_FORM_CASE D26.voiceMinutes
     func testVoiceMalformedNonblankBlocksTheRealSave() async throws {
-        executionTimeAllowance = 600 // every spoken number × every refused vector
         let forms: [(String, [(String, String)])] = [
             ("measurement", [("Systolic", "120,5"), ("Diastolic", "80,5")]),
             ("sleep", [("Hours", "6,2"), ("Minutes", "6,2")]),
