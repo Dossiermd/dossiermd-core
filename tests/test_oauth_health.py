@@ -2821,3 +2821,75 @@ async def test_strava_page_cap_is_a_failure_not_a_loop(monkeypatch):
         result = await oh._fetch_strava(client, "AT", start, start + datetime.timedelta(days=1))
     assert pages == [1, 2]
     assert result.failures == ["activities"] and len(result.workouts) == 200
+
+
+_AT = "2026-03-01T08:00:00+00:00"
+_DAY = "2026-03-01"
+
+
+@pytest.mark.parametrize(
+    ("mapper", "wrap", "good", "bad"),
+    [
+        (
+            oh.map_withings,
+            lambda rows: {"body": {"measuregrps": rows}},
+            {"date": 1709280000, "measures": [{"type": 11, "value": 62, "unit": 0}]},
+            [
+                {"date": "soon", "measures": [{"type": 11, "value": 63, "unit": 0}]},
+                {"date": 10**18, "measures": [{"type": 11, "value": 63, "unit": 0}]},
+                {"date": 10**30, "measures": [{"type": 11, "value": 63, "unit": 0}]},
+                {"measures": [{"type": 11, "value": 63, "unit": 0}]},  # never stamped 1970
+            ],
+        ),
+        (
+            oh.map_oura_heartrate,
+            lambda rows: {"data": rows},
+            {"timestamp": _AT, "bpm": 60},
+            [
+                {"timestamp": _AT, "bpm": "fast"},
+                {"timestamp": 5, "bpm": 61},
+                {"timestamp": "0001-01-01T00:00:00+05:00", "bpm": 61},  # no UTC form
+            ],
+        ),
+        (
+            oh.map_oura_activity,
+            lambda rows: {"data": rows},
+            {"day": _DAY, "steps": 4000},
+            [{"day": _DAY, "steps": {}}, {"day": _DAY, "steps": True}, {"day": 7, "steps": 1}],
+        ),
+        (
+            oh.map_oura_spo2,
+            lambda rows: {"data": rows},
+            {"day": _DAY, "spo2_percentage": {"average": 97.5}},
+            [{"day": _DAY, "spo2_percentage": {"average": "n/a"}}, {"spo2_percentage": 97}],
+        ),
+        (
+            oh.map_oura_readiness,
+            lambda rows: {"data": rows},
+            {"day": _DAY, "temperature_deviation": -0.2},
+            [{"day": _DAY, "temperature_deviation": "nan"}],
+        ),
+        (
+            oh.map_dexcom,
+            lambda rows: {"records": rows},
+            {"systemTime": "2026-03-01T08:00:00", "value": 105, "unit": "mg/dL"},
+            [{"systemTime": "2026-03-01T08:05:00", "value": "High"}],
+        ),
+    ],
+)
+def test_one_malformed_row_costs_only_itself(mapper, wrap, good, bad, caplog):
+    for row in [*bad, "not a row"]:
+        caplog.clear()
+        skipped: list[str] = []
+        with oh._watch_skipped("endpoint", skipped):
+            assert len(mapper(wrap([good, row, good]))) == 2
+        assert skipped == ["endpoint"]
+        assert [r.getMessage()[:19] for r in caplog.records] == ["skipped 1 malformed"]
+    with pytest.raises(ValueError, match="collection"):
+        mapper(wrap("not a list"))
+
+
+def test_map_withings_keeps_the_good_measures_of_a_group_with_a_bad_one():
+    measures = [{"type": 11, "value": 62, "unit": 0}, "odd", {"type": 54, "value": "x"}]
+    samples = oh.map_withings({"measuregrps": [{"date": 1709280000, "measures": measures}]})
+    assert [(s.metric_type, s.value) for s in samples] == [(MetricType.heart_rate, 62)]

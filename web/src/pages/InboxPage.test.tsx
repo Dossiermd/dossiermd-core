@@ -924,6 +924,7 @@ describe("Inbox — Add to your records", () => {
     const dialog = await screen.findByRole("dialog", { name: "Add medication" });
     await user.click(within(dialog).getByRole("tab", { name: "Custom" }));
     await user.type(within(dialog).getByLabelText("Name"), "Amoxicillin");
+    await user.click(within(dialog).getByRole("checkbox", { name: "Dose not known" }));
     await user.click(within(dialog).getByRole("button", { name: "Add medication" }));
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
 

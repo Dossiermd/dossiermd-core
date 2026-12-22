@@ -21,10 +21,9 @@ import WidgetKit
 //
 // A tap stays in the App Group queue (`PendingWidgetAction` / `WidgetActionQueue`, in
 // `DossierMDWidgetsShared/WidgetActionQueue.swift` because the app drains it) until its write is
-// settled: performed, captured by the repository's offline queue, or refused by DossierMD or
-// answered with a body the app could not read (both said to the user). A write that reached
-// neither the server nor the offline queue stays here for the next drain — see
-// `WidgetActionQueue.remove` and `WidgetRefresh.drainPendingActions`.
+// settled: performed, captured by the repository's offline queue, or refused by DossierMD (said to
+// the user). A write that reached neither the server nor the offline queue stays here for the next
+// drain, under the same key — see `WidgetActionQueue.remove` and `WidgetRefresh.drainPendingActions`.
 
 /// Log one quick-add of water.
 public struct LogWaterIntent: AppIntent {

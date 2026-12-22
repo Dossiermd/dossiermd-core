@@ -73,6 +73,51 @@ final class InboxNavigationTests: XCTestCase {
         XCTAssertTrue(settings.contains("onOpenInbox:"))
     }
 
+    /// Every declared feature route is gated by its own flag, plain and with a person, whatever
+    /// opens it. Twin: Android ShellNavigationTest "every declared feature route resolves through
+    /// the centralized guard".
+    func testEveryDeclaredFeatureRouteResolvesThroughTheCentralGuard() {
+        for (route, flag) in flagByRoute where route != "inbox" {
+            XCTAssertEqual(routeGateFlag(route), flag, route)
+            XCTAssertEqual(routeGateFlag("\(route)/member-1"), flag, "\(route)/member-1")
+            XCTAssertEqual(routeGateFlag("\(route)?member=member-1"), flag, "\(route)?member=member-1")
+        }
+    }
+
+    /// The pages reached from inside a feature close with it. Twin: Android ShellNavigationTest
+    /// "feature guard resolves top level query member and drill down routes".
+    func testDrillDownRoutesInheritTheirFeaturesFlag() {
+        let expected: [(String, String?)] = [
+            ("document/doc-1", "documents"), ("collection/col-1", "documents"),
+            ("extract", "documents"), ("extract/doc-1", "documents"),
+            ("condition/rec-1", "condition_hubs"), ("hubs/hub-1", "condition_hubs"),
+            ("support/ticket-1", "support"), ("ai-assistants", "mcp_connector"),
+            ("measurement-data", "measurements"),
+            ("exercise/strength", "exercise"), ("exercise/classes", "exercise_classes"),
+            ("cycle/member-1", "cycle"), ("cycle/member-1/intimacy", "intimacy_log"),
+            ("intimacy/member-1", "intimacy_log"),
+            ("history", "family_history"), ("history/person/member-1?subject=member-2", "family_history"),
+            // Owned Inbox history stays reachable while receiving is off.
+            ("inbox", nil), ("inbox/item-1", nil),
+            ("me", nil), ("person/member-1", nil), ("settings", nil), ("api-keys", nil),
+            ("measurements", nil), ("record/rec-1", nil),
+        ]
+        for (route, flag) in expected { XCTAssertEqual(routeGateFlag(route), flag, route) }
+        XCTAssertNil(flagByRoute["ai-assistants"], "its help article stays visible with the feature off")
+    }
+
+    /// One guard around the whole route switch: a page that wraps its own copy can disagree with it.
+    func testTheRouteSwitchHasExactlyOneGuard() throws {
+        let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+        let source = try String(contentsOf: root.appendingPathComponent("DossierMD/App/RouteBuilder.swift"), encoding: .utf8)
+        XCTAssertEqual(source.components(separatedBy: "RequireFlag(flag, session: session").count, 2)
+        XCTAssertFalse(source.contains("RequireFlag(\""))
+        // An open upload sheet closes with the family it was opened in.
+        let documents = source.components(separatedBy: "case \"documents\":").last?
+            .components(separatedBy: "case \"record\":").first ?? ""
+        XCTAssertTrue(documents.contains(#".id("\(session.me.id)|\(session.activeFamilyId)")"#))
+    }
+
     /// RequireFlag must honor both readiness and fail-closed defaults through Session.operatorFlag.
     /// Twins: web RequireFlag test, Android PersonNavigationTest. Owned Inbox history is exempt above.
     func testRequireFlagResolvesThroughSessionOperatorFlag() throws {
@@ -992,7 +1037,7 @@ final class InboxFilingScreenTests: XCTestCase {
         XCTAssertEqual(medicationChanges(legacy, legacyUpdate), [:])
     }
 
-    /// Android keeps a keyboard's trailing space in the form, unit and notes, and the edit form trims
+    /// Android keeps a keyboard's trailing space in the form and notes, and the edit form trims
     /// every text field it sends. Untouched, that is no change the person made.
     func testAnUntouchedMedicationStoredWithSpacesInItsTextChangesNothing() {
         var medication = fullMedication()
@@ -1055,14 +1100,14 @@ final class InboxFilingScreenTests: XCTestCase {
         XCTAssertNil(untouched.supply)
         XCTAssertFalse(untouched.clear.contains("supply"))
         XCTAssertEqual(medicationChanges(medication, untouched), [:])
-        fields.dose = "1000"
+        fields.dose.amount = "1000"
         XCTAssertEqual(medicationChanges(medication, fields.update(medication, today())), ["dose": .number(1000)])
     }
 
     func testADoseChangeLeavesTheStoredTimeOfDayAlone() {
         let medication = atBedtime()
         var fields = EditSupplementFields(medication, today())
-        fields.dose = "1000"
+        fields.dose.amount = "1000"
         XCTAssertEqual(medicationChanges(medication, fields.update(medication, today())), ["dose": .number(1000)])
     }
 

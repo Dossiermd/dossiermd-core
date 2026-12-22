@@ -361,6 +361,7 @@ for (const source of ["Quick add", "Search or jump to"] as const) {
       expect(returned).not.toHaveBeenCalled();
       await user().click(within(editor).getByRole("tab", { name: "Custom" }));
       fireEvent.change(within(editor).getByLabelText("Name", { exact: true }), { target: { value: `Fictional ${kind}` } });
+      fireEvent.click(within(editor).getByRole("checkbox", { name: "Dose not known" }));
       await user().click(within(editor).getByRole("button", { name: `Add ${kind}` }));
       await waitFor(() => expect(document.activeElement).toBe(launcher));
       expect(returned).toHaveBeenCalledTimes(1);

@@ -29,6 +29,7 @@ test("a Monday-only, with-meals medication with reminders round-trips through th
   const add = page.getByRole("dialog", { name: "Add medication" });
   await add.getByRole("tab", { name: "Custom" }).click();
   await add.getByLabel("Name", { exact: true }).fill("E2E Methotrexate");
+  await add.getByRole("checkbox", { name: "Dose not known" }).check();
 
   const howOften = add.getByRole("group", { name: "How often" });
   await howOften.getByRole("button", { name: "Specific days" }).click();

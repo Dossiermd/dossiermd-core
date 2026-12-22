@@ -119,6 +119,8 @@ struct PersonScreen: View {
                         .frame(maxWidth: .infinity, alignment: .leading)
                     }
                 }
+            } else if member.error != nil {
+                SectionReadError(message: "Couldn't load this person's profile.") { memberRefresh += 1 }
             }
 
             if linked {
@@ -412,7 +414,8 @@ struct PersonScreen: View {
             deceasedOn: m?.deceased_on,
             relRefresh: relRefresh
         )
-        .id(intakeRefresh)
+        // Scoped to family + person: a document filter picked for one person never filters another's.
+        .id("\(fid)|\(memberId)|\(intakeRefresh)")
         // Move-out is a rare, heavy account action: only for a LOGIN member (has a user
         // account) and only when the caller may manage that login, OR this is the caller
         // themselves (is_self, per-caller). Kept discreet (low-emphasis text button).
@@ -440,7 +443,7 @@ struct PersonScreen: View {
                 .buttonStyle(.bordered)
             }
             if rels.error != nil || members.error != nil {
-                MutedText("Couldn't load relationships.")
+                SectionReadError(message: "Couldn't load relationships.") { relRefresh += 1 }
             } else if rels.isLoading || members.isLoading {
                 ProgressView().controlSize(.small)
             } else {
@@ -542,6 +545,7 @@ private struct MemberPhotoHeader: View {
         .onChange(of: pickedItem) { _, item in
             guard let item, !uploading else { return }
             uploading = true
+            let generation = repo.tokens.displayGeneration()
             Task {
                 do {
                     guard let bytes = try await item.loadTransferable(type: Data.self) else {
@@ -557,7 +561,8 @@ private struct MemberPhotoHeader: View {
                     )
                     // Only after the server answered: the uploader sees their own photo while it
                     // is still being virus-checked (the server would 409 a fetch until then).
-                    if updated.photo_scan_status == "pending" {
+                    // Never after this login ended: sign-out cleared these copies.
+                    if updated.photo_scan_status == "pending", repo.tokens.displayGeneration() == generation {
                         PendingUploads.shared.put(member.id, bytes: bytes, contentType: mime ?? "image/jpeg")
                     }
                     invalidateMemberAvatar(member.id) // drop the cached photo so the new one loads
