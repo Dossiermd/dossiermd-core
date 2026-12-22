@@ -56,7 +56,7 @@ import XCTest
                          supplements: (() -> RepoStubURLProtocol.Reply)? = nil, events: String? = nil,
                          hidePast: Bool = false) -> (TokenStore, DossierMDRepository) {
         let tokens = TokenStore()
-        tokens.save(TokenPair(access_token: "access", refresh_token: "refresh", token_type: "bearer"))
+        try! tokens.save(TokenPair(access_token: "access", refresh_token: "refresh", token_type: "bearer"))
         let api = ApiService(tokens: tokens, session: RepoStubURLProtocol.session())
         RepoStubURLProtocol.respond { request in
             let path = request.url?.path ?? ""
