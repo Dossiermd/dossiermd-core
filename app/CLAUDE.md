@@ -3673,7 +3673,7 @@ size with orientation applied and no EXIF/GPS/XMP/IPTC/comments, and the parent 
 (`parser_runner.file_previews.metadata_free`). HEIC is not decoded (the HEVC codec wheels are GPL):
 `parser_runner/heif.py` copies the primary picture's coded data into a new, bare container, and the
 parent accepts only its canonical bytes. Fail closed: an uncleanable image (AVIF, HEIC with alpha,
-animated, over 20 MiB/50 MP, undecodable) is never served — link 404 (503 when the runner is busy),
+animated, over 20 MiB/52 MP, undecodable) is never served — link 404 (503 when the runner is busy),
 whole ZIP refused, PAT 409 `image_metadata_unremovable` (parser 503 when busy/unavailable).
 Non-images pass byte for byte; own downloads, archive and backups keep the original. Any NEW
 third-party egress of document bytes must call `clean_image_for_egress` (route policy: cost
