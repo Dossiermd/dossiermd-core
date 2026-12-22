@@ -1607,6 +1607,12 @@ final class TokenStore: @unchecked Sendable {
         setPref(shownNotesKey, merged.suffix(500).joined(separator: ","))
     }
 
+    func removeShownNotificationIds(_ ids: [String]) {
+        sessionMutationLock.lock(); defer { sessionMutationLock.unlock() }
+        let left = (pref(shownNotesKey) ?? "").split(separator: ",").map(String.init).filter { !ids.contains($0) }
+        setPref(shownNotesKey, left.isEmpty ? nil : left.joined(separator: ","))
+    }
+
     func clearShownNotificationIds() {
         sessionMutationLock.lock(); defer { sessionMutationLock.unlock() }
         setPref(shownNotesKey, nil)
@@ -1619,15 +1625,17 @@ final class TokenStore: @unchecked Sendable {
         var out: [String: ScheduledDose] = [:]
         for entry in (pref(scheduledDosesKey) ?? "").split(separator: ";") {
             let parts = entry.split(separator: ",")
-            guard parts.count == 3, let atMs = Int64(parts[1]) else { continue }
-            out[String(parts[0])] = ScheduledDose(atMs: atMs, neutral: parts[2] == "1")
+            guard parts.count == 5, let atMs = Int64(parts[1]), let cover = Int(parts[3]) else { continue }
+            out[String(parts[0])] = ScheduledDose(atMs: atMs, neutral: parts[2] == "1", cover: cover, zone: String(parts[4]))
         }
         return out
     }
 
     func setScheduledDoses(_ doses: [String: ScheduledDose]) {
         sessionMutationLock.lock(); defer { sessionMutationLock.unlock() }
-        let raw = doses.map { "\($0.key),\($0.value.atMs),\($0.value.neutral ? 1 : 0)" }.joined(separator: ";")
+        let raw = doses.map { id, dose in
+            "\(id),\(dose.atMs),\(dose.neutral ? 1 : 0),\(dose.cover),\(dose.zone)"
+        }.joined(separator: ";")
         setPref(scheduledDosesKey, raw.isEmpty ? nil : raw)
     }
 

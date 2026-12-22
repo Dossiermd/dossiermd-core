@@ -345,6 +345,9 @@ class ReminderPollTest {
             f.offline = false; f.feedEmpty = true
             f.runLive()
             assertEquals(setOf("appointment".hashCode()), f.shadeIds())
+            f.feedEmpty = false
+            f.runLive()
+            assertEquals("a snoozed dose comes back", 2, f.shadeIds().size)
         }
     }
 

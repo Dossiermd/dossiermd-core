@@ -86,6 +86,8 @@ final class ReminderPublication: @unchecked Sendable {
     /// No sign-out, lock or family change since this process started: a notice an earlier process
     /// posted still belongs to this login. TWIN: Android `firstOwner`.
     private var firstOwner = true
+    /// A test's clock.
+    var clock: @Sendable () -> Date = { Date() }
     /// The current retirement is an app lock that left the scheduled doses waiting.
     private var keptDoses = false
 
@@ -163,8 +165,11 @@ final class ReminderPublication: @unchecked Sendable {
         }
         coldStartEligible = false
         firstOwner = false
-        let scheduled = tokens?.scheduledDoses() ?? [:]
-        keptDoses = keepingNeutralDoses && !scheduled.isEmpty && scheduled.values.allSatisfy(\.neutral)
+        let nowMs = Int64(clock().timeIntervalSince1970 * 1000)
+        let coming = (tokens?.scheduledDoses() ?? [:]).filter { $0.value.atMs > nowMs }
+        keptDoses = keepingNeutralDoses && !coming.isEmpty && coming.values.allSatisfy(\.neutral)
+        // A dose already shown leaves the screen here, so the feed may post it again after the unlock.
+        if keptDoses { tokens?.setScheduledDoses(coming) }
         invalidateIdentity()
         scope = nil
         ownerStamp = nil
@@ -254,17 +259,20 @@ final class ReminderPublication: @unchecked Sendable {
         return tokens?.scheduledDoses()
     }
 
-    /// Count a feed row as shown without posting it: its scheduled notice already was.
-    func markShown(_ id: String, lease: ReminderLease) {
+    /// Take down dose notices that a dose waiting in the offline queue covers. Their record stays, so the
+    /// feed does not post them again before the server has that dose.
+    func takeDown(_ ids: [String], lease: ReminderLease) {
         sessionLock.lock(); defer { sessionLock.unlock() }
-        if isCurrent(lease) { tokens?.addShownNotificationIds([id]) }
+        if !ids.isEmpty, isCurrent(lease) { delivery.remove(ids) }
     }
 
-    /// Take notices down, on screen or still pending, and forget they were scheduled.
+    /// Take notices down, on screen or still pending, and forget them: a snoozed one comes back when the
+    /// feed lists it again.
     func remove(_ ids: [String], lease: ReminderLease) {
         sessionLock.lock(); defer { sessionLock.unlock() }
         guard !ids.isEmpty, isCurrent(lease), let tokens else { return }
         delivery.remove(ids)
+        tokens.removeShownNotificationIds(ids)
         forgetDoses(ids, tokens)
     }
 

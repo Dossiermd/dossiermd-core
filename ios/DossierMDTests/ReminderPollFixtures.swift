@@ -188,7 +188,7 @@ final class ReminderPollFixture {
     var notes = [ReminderPollFixture.note("old-1"), ReminderPollFixture.note("old-2")]
     /// nil: the regimen read fails.
     var regimen: DoseRegimen?
-    var clock = Date()
+    var clock = Date() { didSet { let clock = clock; publication.clock = { clock } } }
     private(set) var feedFamilies: [String] = []
     private(set) var preferredFamilies: [String?] = []
     private var stage: PollStage?

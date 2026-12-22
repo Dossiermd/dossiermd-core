@@ -509,6 +509,8 @@ struct MainShell: View {
                 realtime = client
                 client.connect { resource in
                     Task { @MainActor in
+                        // A changed schedule or reminder moves the doses the poll schedules.
+                        if resource == "supplements" || resource == "events" { Reminders.pollNow() }
                         applyMainShellRealtimeResource(resource,
                             notifications: { Reminders.pollNow(); notifRefresh += 1 },
                             reloadSession: vm.reloadSession, measurements: vm.refreshGlanceSurfaces)

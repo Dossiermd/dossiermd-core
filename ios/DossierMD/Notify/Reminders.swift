@@ -149,8 +149,12 @@ enum Reminders {
                     [rawApi = repo.rawApi] () async throws -> DoseRegimen in
                     let timed = try await rawApi.supplements(familyId).filter { $0.schedule?.remind == true }
                     let members = try await timed.isEmpty ? [] : rawApi.members(familyId)
+                    let today = LocalDate.now(in: TimeZone(secondsFromGMT: 0)!)
+                    let events = try await timed.isEmpty ? [] : rawApi.events(
+                        familyId, start: today.minusDays(7).description,
+                        end: today.plusDays(DOSE_NOTICE_DAYS + 1).description)
                     let living = members.filter { !$0.is_deceased }.map { ($0.id, $0.display_name) }
-                    return DoseRegimen(supplements: timed, living: Dictionary(living, uniquingKeysWith: { a, _ in a }))
+                    return DoseRegimen(supplements: timed, reminders: events, living: Dictionary(living, uniquingKeysWith: { a, _ in a }))
                 }) else { throw URLError(.timedOut) }
                 return regimen
             }
@@ -178,6 +182,7 @@ enum Reminders {
         // the app is known offline it answers from the snapshot without asking at all — so the poll
         // posted reminders from a stale list (one read on another device since came back as new) and
         // raised the offline banner from a poll. Twin: Android ReminderWorker (`repo.rawApi`).
+        let queuedBefore = await repo.offlineQueue()?.snapshot() ?? []
         guard let notes = try? await io.feed(lease.scope.familyId) else { return }
         guard !Task.isCancelled, publication.isCurrent(lease),
               let shown = publication.shownNotificationIds(lease: lease) else { return }
@@ -187,10 +192,9 @@ enum Reminders {
             guard !Task.isCancelled, let scheduled = publication.scheduledDoses(lease: lease) else { return }
             if let slot = doseNoticeId(n) {
                 // The system already showed this dose at its time: never a second notice.
-                if doseWasShown(slot, scheduled: scheduled, pending: pending, now: now()) {
-                    publication.markShown(n.id, lease: lease)
-                    continue
-                }
+                if doseWasShown(slot, scheduled: scheduled, pending: pending, now: now()) { continue }
+                // Logged here and not sent yet. Held back, not marked shown: sending it ends in a poll.
+                if let dose = scheduled[slot], doseCovered(slot, dose, by: queuedBefore, familyId: lease.scope.familyId) { continue }
                 // Listed while still waiting here (this phone's clock runs behind): the feed's goes out.
                 if pending.contains(slot) { publication.remove([slot], lease: lease) }
             }
@@ -202,13 +206,15 @@ enum Reminders {
         }
         // Best effort: when this read fails, what is already scheduled stands.
         let regimen = try? await io.regimen(lease.scope.familyId)
-        await reconcileDoses(repo, lease: lease, feed: notes, regimen: regimen, now: now())
+        // Read after the regimen: a dose sent in between must not count twice.
+        let queued = await repo.offlineQueue()?.snapshot() ?? []
+        await reconcileDoses(repo, lease: lease, feed: notes, regimen: regimen, queued: queued, now: now())
     }
 
     /// Take down dose notices that are no longer due, and bring the scheduled doses in line with the
     /// regimen: logged, paused, ended, deleted or retimed ones go, the coming ones are scheduled.
     private static func reconcileDoses(_ repo: DossierMDRepository, lease: ReminderLease, feed: [NotificationOut],
-                                       regimen: DoseRegimen?, now: Date) async {
+                                       regimen: DoseRegimen?, queued: [OfflineQueue.PendingWrite], now: Date) async {
         let publication = repo.tokens.reminderPublication
         publication.forgetDoses(before: now.addingTimeInterval(-2 * 86400), lease: lease)
         let delivered = await publication.deliveredRequests()
@@ -225,19 +231,36 @@ enum Reminders {
         publication.remove(staleDoseNotices(onScreen, feed: feed, recent: Set(recent)), lease: lease)
 
         guard let slots else { return }
-        let wanted = dosesToSchedule(slots, listed: Set(feed.compactMap { doseNoticeId($0) }), now: now)
+        let lockArmed = repo.tokens.biometricEnabled() || repo.tokens.pinLockEnabled()
+        let covered = Set(slots.filter {
+            doseCovered($0.id, $0.scheduled(neutral: lockArmed), by: queued, familyId: lease.scope.familyId)
+        }.map(\.id))
+        publication.takeDown(Array(covered), lease: lease)
+        let wanted = dosesToSchedule(slots.filter { !covered.contains($0.id) },
+                                     listed: Set(feed.compactMap { doseNoticeId($0) }), now: now)
         let wantedIds = Set(wanted.map(\.id))
-        publication.remove(pending.map(\.identifier).filter { !wantedIds.contains($0) }, lease: lease)
+        publication.remove(pending.map(\.identifier).filter { !wantedIds.contains($0) && !covered.contains($0) }, lease: lease)
         let waiting = Dictionary(pending.map { ($0.identifier, $0) }, uniquingKeysWith: { a, _ in a })
         for slot in wanted {
             guard !Task.isCancelled, publication.isCurrent(lease) else { return }
             let lockArmed = repo.tokens.biometricEnabled() || repo.tokens.pinLockEnabled()
             let request = doseRequest(slot, familyId: lease.scope.familyId, lockArmed: lockArmed,
                                       ownerStamp: lease.requestOwnerStamp)
-            let dose = ScheduledDose(atMs: Int64(slot.at.timeIntervalSince1970 * 1000), neutral: lockArmed)
+            let dose = slot.scheduled(neutral: lockArmed)
             if scheduled[slot.id] == dose, let old = waiting[slot.id], sameNotice(old.content, request.content) { continue }
             _ = await publication.publish(request, lease: lease, recordShown: false, dose: dose)
         }
+    }
+
+    /// A dose was just logged on this phone. It may not reach the server for a while, so its scheduled
+    /// notice is taken down now.
+    static func doseLogged(_ repo: DossierMDRepository) async {
+        let publication = repo.tokens.reminderPublication
+        guard let lease = publication.capture(), let queued = await repo.offlineQueue()?.snapshot(),
+              let scheduled = publication.scheduledDoses(lease: lease) else { return }
+        publication.takeDown(scheduled.filter {
+            doseCovered($0.key, $0.value, by: queued, familyId: lease.scope.familyId)
+        }.map { $0.key }, lease: lease)
     }
 
     /// The notice the feed would post for this dose, handed to the system for its time. With an app
@@ -326,7 +349,7 @@ enum Reminders {
             guard !Task.isCancelled, let scheduled = publication.scheduledDoses(lease: lease) else { return }
             for request in requests {
                 if let replacement = neutralReminderRequest(request, keepTrigger: true, currentOwnerStamp: lease.requestOwnerStamp) {
-                    let dose = scheduled[request.identifier].map { ScheduledDose(atMs: $0.atMs, neutral: true) }
+                    let dose = scheduled[request.identifier].map { ScheduledDose(atMs: $0.atMs, neutral: true, cover: $0.cover, zone: $0.zone) }
                     _ = await publication.publish(replacement, lease: lease, recordShown: false, dose: dose)
                 }
             }

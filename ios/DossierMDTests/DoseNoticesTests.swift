@@ -20,9 +20,34 @@ final class DoseNoticesTests: XCTestCase {
         return try! JSONDecoder().decode(SupplementOut.self, from: JSONSerialization.data(withJSONObject: json))
     }
 
-    private func slots(_ items: [SupplementOut], living: [String: String] = ["m": "Ada"], now: Date? = nil) -> [DoseSlot] {
+    /// The calendar events the server keeps for an item: one per time, repeating as the schedule does.
+    private static func reminders(_ item: SupplementOut) -> [EventOut] {
+        let weekly = item.schedule?.pattern == "weekdays"
+        return item.reminder_times.map { time in
+            event(item.id, weekly ? "2026-12-17" : "2026-01-01", time, unit: weekly ? "week" : "day", weekdays: weekly ? "3" : nil)
+        }
+    }
+    private static func event(_ supplement: String, _ day: String, _ time: String, unit: String = "day",
+                              weekdays: String? = nil, status: String = "scheduled") -> EventOut {
+        var json: [String: Any] = ["id": "e-\(supplement)-\(time)", "member_id": "m", "supplement_id": supplement,
+                                   "event_type": "supplement", "scheduled_for": day, "scheduled_time": time, "status": status,
+                                   "recurrence_interval": 1, "recurrence_unit": unit, "reminder_days_before": 0, "title": "Take it"]
+        json["recurrence_weekdays"] = weekdays
+        return try! JSONDecoder().decode(EventOut.self, from: JSONSerialization.data(withJSONObject: json))
+    }
+
+    private func slots(_ items: [SupplementOut], living: [String: String] = ["m": "Ada"], now: Date? = nil,
+                       reminders: [EventOut]? = nil) -> [DoseSlot] {
         let now = now ?? morning
-        return upcomingDoseSlots(DoseRegimen(supplements: items, living: living), now: now, from: now)
+        let regimen = DoseRegimen(supplements: items, reminders: reminders ?? items.flatMap(Self.reminders), living: living)
+        return upcomingDoseSlots(regimen, now: now, from: now)
+    }
+
+    private func queuedDose(_ body: String, supplement: String = "s", family: String = "family-1",
+                            capturedAt: String = "2026-12-22T06:30:00Z") -> OfflineQueue.PendingWrite {
+        OfflineQueue.PendingWrite(idempotencyKey: UUID().uuidString, kind: "supplement_intake", familyId: family,
+                                  pathSuffix: "supplements/\(supplement)/log", bodyJson: body,
+                                  capturedAtEpochMs: Int64(Self.at(capturedAt).timeIntervalSince1970 * 1000))
     }
 
     private func row(_ id: String, _ day: String = "2026-12-22", _ time: String = "08:00", supplement: String = "s") -> NotificationOut {
@@ -69,6 +94,36 @@ final class DoseNoticesTests: XCTestCase {
                        "dose:s:2026-12-22:08:00")
     }
 
+    func testTheCalendarDecidesTheDays() {
+        // Today's 20:00 was cancelled: the server moved that reminder to tomorrow.
+        let two = item(times: ["08:00", "20:00"])
+        let cancelled = slots([two], reminders: [Self.event("s", "2026-12-22", "08:00"), Self.event("s", "2026-12-23", "20:00")])
+        XCTAssertEqual(cancelled.prefix(3).map(\.id),
+                       ["dose:s:2026-12-22:08:00", "dose:s:2026-12-23:08:00", "dose:s:2026-12-23:20:00"])
+        // A Thursday dose moved to Wednesday reminds on Wednesday, then on Thursdays.
+        let weekly = item(schedule: ["pattern": "weekdays", "weekdays": [3]])
+        let moved = slots([weekly], reminders: [Self.event("s", "2026-12-23", "08:00", unit: "week", weekdays: "3")])
+        XCTAssertEqual(moved.map(\.day), ["2026-12-23", "2026-12-24"])
+        XCTAssertTrue(slots([two], reminders: [Self.event("s", "2026-12-22", "08:00", status: "cancelled")]).isEmpty)
+    }
+
+    func testDosesWaitingInTheQueueCoverTheEarliestReminders() {
+        let found = slots([item(times: ["08:00", "20:00"])]).prefix(3).map { ($0.id, $0.scheduled(neutral: false)) }
+        func covered(_ queued: [OfflineQueue.PendingWrite]) -> [Bool] {
+            found.map { doseCovered($0.0, $0.1, by: queued, familyId: "family-1") }
+        }
+        let now = queuedDose(#"{"taken_at":"2026-12-22T06:30:00Z"}"#)
+        XCTAssertEqual(covered([now]), [true, false, false])
+        XCTAssertEqual(covered([now, queuedDose(#"{"taken_on":"2026-12-22"}"#)]), [true, true, false])
+        XCTAssertEqual(covered([queuedDose(#"{"taken_on":"2026-12-21"}"#)]), [false, false, false])
+        XCTAssertEqual(covered([queuedDose("{}", supplement: "other"), queuedDose("{}", family: "family-2")]), [false, false, false])
+        // 23:30 UTC is already the next day in the schedule's zone.
+        XCTAssertEqual(covered([queuedDose(#"{"taken_at":"2026-12-22T23:30:00Z"}"#)]), [false, false, true])
+        // One dose is on the server already, so one more covers the evening.
+        let evening = slots([item(times: ["08:00", "20:00"], today: 1)])[0]
+        XCTAssertTrue(doseCovered(evening.id, evening.scheduled(neutral: false), by: [now], familyId: "family-1"))
+    }
+
     func testNoMoreThanTheLimitAndNeverADoseTheFeedLists() {
         let many = slots((0..<20).map { item("s\($0)") })
         let kept = dosesToSchedule(many, listed: ["dose:s0:2026-12-22:08:00"], now: morning)
@@ -107,7 +162,7 @@ final class DoseNoticesTests: XCTestCase {
         addTeardownBlock { await f.close() }
         f.notes = []
         f.clock = morning
-        f.regimen = DoseRegimen(supplements: items, living: ["m": "Ada"])
+        f.regimen = DoseRegimen(supplements: items, reminders: items.flatMap(Self.reminders), living: ["m": "Ada"])
         return f
     }
     private let first = "dose:s:2026-12-22:08:00"
@@ -143,7 +198,39 @@ final class DoseNoticesTests: XCTestCase {
         await f.start().value
         XCTAssertTrue(f.deliveredIds.isEmpty)
         XCTAssertFalse(f.addAttempts.contains("n1"))
-        XCTAssertTrue(f.tokens.shownNotificationIds().contains("n1"))
+    }
+
+    @MainActor
+    func testASnoozedDoseComesBackWhenTheFeedListsItAgain() async {
+        let f = fixture([item()])
+        f.notes = [row("fed", supplement: "other")]
+        await f.start().value
+        f.fake.fire(first)
+        f.clock = Self.at("2026-12-22T07:20:00Z")
+        f.notes = [] // Both snoozed on the Notifications screen.
+        await f.start().value
+        XCTAssertTrue(f.deliveredIds.isEmpty)
+        f.clock = Self.at("2026-12-22T08:20:00Z")
+        f.notes = [row("fed", supplement: "other"), row("n1")]
+        await f.start().value
+        XCTAssertEqual(f.deliveredIds, ["fed", "n1"])
+    }
+
+    @MainActor
+    func testADoseLoggedOfflineTakesItsNoticeDownAtOnce() async throws {
+        let f = fixture([item(times: ["08:00", "20:00"])])
+        await f.start().value
+        let queue = try XCTUnwrap(f.repo.offlineQueue())
+        try await queue.enqueue(queuedDose(#"{"taken_at":"2026-12-22T06:30:00Z"}"#))
+        await Reminders.doseLogged(f.repo)
+        XCTAssertFalse(f.pendingIds.contains(first))
+        XCTAssertTrue(f.pendingIds.contains("dose:s:2026-12-22:20:00"))
+        f.clock = Self.at("2026-12-22T07:06:00Z")
+        f.notes = [row("n1")] // The server doesn't have the dose yet.
+        await f.start().value
+        XCTAssertTrue(f.deliveredIds.isEmpty)
+        XCTAssertFalse(f.pendingIds.contains(first))
+        XCTAssertTrue(f.pendingIds.contains("dose:s:2026-12-22:20:00"))
     }
 
     @MainActor
@@ -169,7 +256,7 @@ final class DoseNoticesTests: XCTestCase {
         f.regimen = nil
         await f.start().value
         XCTAssertEqual(f.pendingIds.count, 6, "an unreadable regimen changes nothing")
-        f.regimen = DoseRegimen(supplements: [], living: [:])
+        f.regimen = DoseRegimen(supplements: [], reminders: [], living: [:])
         await f.start().value
         XCTAssertTrue(f.pendingIds.isEmpty)
         XCTAssertTrue(f.tokens.scheduledDoses().isEmpty)
@@ -217,10 +304,16 @@ final class DoseNoticesTests: XCTestCase {
         f.tokens.setMemoryTokens(f.tokens.accessToken(), f.tokens.refreshToken())
         try f.tokens.enablePinLock(PinLock.seal("246810", Data("sealed.refresh.token".utf8)), PinLock.sealFillerDuress())
         await f.neutralize()?.value // Arming the lock is enough; no poll has to follow.
+        // The morning's dose was shown by name before the lock was armed; it holds nothing back.
+        var shown = f.tokens.scheduledDoses()
+        shown[first] = ScheduledDose(atMs: Int64(morning.timeIntervalSince1970 * 1000) - 1, neutral: false, cover: 1, zone: "Europe/Zurich")
+        f.tokens.setScheduledDoses(shown)
+        f.fake.fire(first)
         f.fake.seed(UNNotificationRequest(identifier: "on-screen", content: UNMutableNotificationContent(), trigger: nil))
         await f.publication.retire(keepingNeutralDoses: true).finish()
-        XCTAssertEqual(f.pendingIds.count, 7)
+        XCTAssertEqual(f.pendingIds.count, 6)
         XCTAssertTrue(f.deliveredIds.isEmpty)
+        XCTAssertNil(f.tokens.scheduledDoses()[first], "so the feed may post it again after the unlock")
         for request in f.fake.pendingRequests {
             XCTAssertEqual(request.content.title, "DossierMD")
             XCTAssertEqual(request.content.body, "1 reminder due")

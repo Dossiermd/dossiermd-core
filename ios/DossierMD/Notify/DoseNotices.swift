@@ -15,13 +15,16 @@ let DOSE_FEED_GRACE: TimeInterval = 10 * 60
 
 private let DOSE_NOTICE_PREFIX = "dose:"
 
-/// What the reconcile needs from the server: the regimen, and the living people's names by id.
+/// What the reconcile needs from the server: the regimen, its reminders in the calendar, and the
+/// living people's names by id.
 struct DoseRegimen {
     var supplements: [SupplementOut]
+    var reminders: [EventOut]
     var living: [String: String]
 }
 
-/// One timed dose. `day` is its date in the schedule's own zone.
+/// One timed dose. `day` is its date in the schedule's own `zone`; `cover` is how many more doses logged
+/// that day would make it unnecessary.
 struct DoseSlot: Equatable, Sendable {
     let supplementId: String
     let memberId: String
@@ -29,14 +32,22 @@ struct DoseSlot: Equatable, Sendable {
     let title: String
     let day: String
     let time: String
+    let zone: String
     let at: Date
+    let cover: Int
     var id: String { doseNoticeId(supplementId, day, time) }
+    func scheduled(neutral: Bool) -> ScheduledDose {
+        ScheduledDose(atMs: Int64(at.timeIntervalSince1970 * 1000), neutral: neutral, cover: cover, zone: zone)
+    }
 }
 
-/// A dose handed to the system: when it fires, and whether its text is the neutral app-lock copy.
+/// A dose handed to the system: when it fires, whether its text is the neutral app-lock copy, and
+/// [DoseSlot]'s `cover` and `zone`, so a dose logged offline can take it down.
 struct ScheduledDose: Equatable, Sendable {
     let atMs: Int64
     let neutral: Bool
+    let cover: Int
+    let zone: String
 }
 
 /// Stable per item, day and time, so scheduling again replaces.
@@ -61,10 +72,10 @@ func doseReminderTitle(_ item: SupplementOut) -> String {
 }
 
 /// Every timed dose from `from` on, soonest first, by the server's own rules: an active item with
-/// reminders on and a zoned schedule, for a living person, inside its course, on a dose day whose
-/// target is not met yet. The times are the item's live reminders, not its schedule's slots: one
-/// moved or deleted in the calendar changes only the reminder. Doses logged today use up the day's
-/// earliest reminders, after any slots that have none.
+/// reminders on and a zoned schedule, for a living person, inside its course, on a day whose target
+/// is not met yet. The days and times are the item's reminders in the calendar, not its schedule's
+/// slots: one moved, cancelled or deleted there changes only the reminder. Doses logged today use up
+/// the day's earliest reminders, after any slots that have none.
 func upcomingDoseSlots(_ regimen: DoseRegimen, now: Date, from: Date) -> [DoseSlot] {
     var out: [DoseSlot] = []
     for item in regimen.supplements {
@@ -73,20 +84,27 @@ func upcomingDoseSlots(_ regimen: DoseRegimen, now: Date, from: Date) -> [DoseSl
         // Noon plus whole days lands on every following date, across clock changes too.
         let noon = doseDueAt(todayIn(zone, now: now), "12:00", zone)
         let times = Set(item.reminder_times).sorted()
+        let reminders = regimen.reminders.filter {
+            $0.supplement_id == item.id && $0.status == "scheduled" && $0.reminder_days_before == 0
+        }
         for offset in 0..<DOSE_NOTICE_DAYS {
             let day = todayIn(zone, now: noon.addingTimeInterval(Double(offset) * 86400))
             if let start = item.started_on, day < start { continue }
             if let end = item.ended_on, day > end { continue }
+            guard let date = LocalDate.parse(day) else { continue }
+            let due = Set(reminders.filter { !occurrencesInRange($0, date, date).isEmpty }.compactMap(\.scheduled_time))
+            // The server's target: a reminder moved to a day without doses still asks for one.
             let schedule = scheduleOf(item, day)
-            guard isDoseDay(schedule, day) else { continue }
+            let target = isDoseDay(schedule, day) ? max(1, schedule.slots.count) : 1
             let logged = offset == 0 ? item.doses_today : 0
-            guard logged < schedule.slots.count else { continue }
-            let used = max(0, logged - max(0, schedule.slots.count - times.count))
-            for time in times.dropFirst(used) {
+            guard logged < target else { continue }
+            let untimed = max(0, target - times.count)
+            for (index, time) in times.enumerated() where due.contains(time) {
+                let cover = index + 1 + untimed - logged
                 let at = doseDueAt(day, time, zone)
-                guard at >= from else { continue }
+                guard cover > 0, at >= from else { continue }
                 out.append(DoseSlot(supplementId: item.id, memberId: item.member_id, memberName: memberName,
-                                    title: doseReminderTitle(item), day: day, time: time, at: at))
+                                    title: doseReminderTitle(item), day: day, time: time, zone: zone, at: at, cover: cover))
             }
         }
     }
@@ -104,6 +122,22 @@ func dosesToSchedule(_ slots: [DoseSlot], listed: Set<String>, now: Date) -> [Do
 func doseWasShown(_ id: String, scheduled: [String: ScheduledDose], pending: Set<String>, now: Date) -> Bool {
     guard let dose = scheduled[id], !pending.contains(id) else { return false }
     return dose.atMs <= Int64(now.timeIntervalSince1970 * 1000)
+}
+
+/// Whether doses logged on this phone and not sent yet make this notice unnecessary. Each counts for
+/// the day the server will file it on. TWIN: Android notify/DoseAlarms.kt `coveredByQueue`.
+func doseCovered(_ id: String, _ dose: ScheduledDose, by queued: [OfflineQueue.PendingWrite], familyId: String) -> Bool {
+    let parts = id.split(separator: ":").map(String.init) // dose:<item>:<day>:<hh>:<mm>
+    guard parts.count == 5 else { return false }
+    return queued.filter { write in
+        guard write.willReplay, write.kind == "supplement_intake", write.familyId == familyId,
+              write.pathSuffix == "supplements/\(parts[1])/log",
+              let body = try? JSONDecoder().decode(SupplementIntakeCreate.self, from: Data(write.bodyJson.utf8))
+        else { return false }
+        let atMs = body.taken_at.flatMap { isoMillis($0) } ?? write.capturedAtEpochMs
+        let filed = body.taken_on ?? todayIn(dose.zone, now: Date(timeIntervalSince1970: Double(atMs) / 1000))
+        return filed == parts[2]
+    }.count >= dose.cover
 }
 
 /// Dose notices on screen whose dose is no longer due: the feed lists neither the row nor the slot,

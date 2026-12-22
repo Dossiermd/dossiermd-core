@@ -1804,6 +1804,10 @@ class TokenStore(
         prefs[shownNotes] = (current + ids).distinct().takeLast(500).joinToString(",")
     }.let { }
 
+    suspend fun removeShownNotificationIds(ids: Collection<String>) = editPrefs { prefs ->
+        prefs[shownNotes] = prefs[shownNotes].orEmpty().split(",").filter { it.isNotBlank() && it !in ids }.joinToString(",")
+    }.let { }
+
     internal suspend fun clearShownNotificationIds() = editPrefs { it.remove(shownNotes) }.let { }
 
     /** Everything recorded about the notices of a session that has left the screen. */

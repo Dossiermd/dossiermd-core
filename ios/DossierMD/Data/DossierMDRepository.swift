@@ -1651,6 +1651,7 @@ final class DossierMDRepository: @unchecked Sendable {
         catch {
             throw CaptureStorageError()
         }
+        if kind == "supplement_intake" { await Reminders.doseLogged(self) }
         let offline = await MainActor.run { OfflineState.shared.shortCircuit }
         let sending = Task.detached { [self] () -> Error? in
             await queue.sender.acquire()
@@ -1731,6 +1732,8 @@ final class DossierMDRepository: @unchecked Sendable {
         guard current(), !id.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return nil }
         // TWIN: Android quickLog — storage failure is not a server refusal or network outage.
         do { try await queue.acknowledge(entry.idempotencyKey, id) } catch { return nil }
+        // A poll that ran before this counted the dose twice may have taken a later notice down.
+        if entry.kind == "supplement_intake" { await Reminders.pollNow() }
         // A confirmed reading makes every saved summary of the family stale — retired now,
         // before the refetch below, so a failed refetch cannot leave them. TWIN: Android
         // VaultSync.refreshDataset's SUMMARY_DEPENDENCIES.

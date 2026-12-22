@@ -573,11 +573,16 @@ private suspend fun readAndPost(
     // A dose the feed no longer lists was logged elsewhere, or its reminder ended: its notice goes too.
     // TWIN: iOS staleDoseNotices.
     val listed = notes.map { it.id.hashCode() }.toSet()
+    val gone = mutableSetOf<Int>()
     publication.withLease(lease) {
         val manager = context.getSystemService(NotificationManager::class.java)
         manager.activeNotifications.filter {
             it.notification.channelId == CHANNEL_MEDICATION && it.id != DOSE_FALLBACK_NOTIF_ID && it.id !in listed
-        }.forEach { manager.cancel(it.tag, it.id) }
+        }.forEach { manager.cancel(it.tag, it.id); gone += it.id }
+    }
+    // A snoozed one comes back when the feed lists it again.
+    if (gone.isNotEmpty()) publication.commit({ publication.isCurrent(lease) }) {
+        repo.tokens.removeShownNotificationIds(shown.filter { it.hashCode() in gone })
     }
     // The feed has answered for itself now, so an earlier alarm's stand-in goes. Not sooner: a run cut
     // off before it posted must leave the alarm free to post one.
