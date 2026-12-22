@@ -185,6 +185,21 @@ describe("SharingAccessCard", () => {
     expect(api.revokeConnection).not.toHaveBeenCalled();
   });
 
+  /** A cached overview can still list a connection that is over. The notice alone left the row
+   *  there, so every Revoke led straight back to it. */
+  it("drops a row whose connection had already ended", async () => {
+    vi.mocked(api.listConnections).mockResolvedValue([connection("revoked")]);
+    const user = userEvent.setup();
+    mount([item({})]);
+    const button = await screen.findByRole("button", { name: "Revoke" });
+    await waitFor(() => expect((button as HTMLButtonElement).disabled).toBe(false));
+    vi.mocked(api.sharesOverview).mockResolvedValue({ items: [] });
+    await user.click(button);
+    expect(await screen.findByRole("dialog", { name: "This connection changed" })).toBeTruthy();
+    await waitFor(() => expect(screen.queryByText("Smith family")).toBeNull());
+    expect(api.revokeConnection).not.toHaveBeenCalled();
+  });
+
   /** Without the Connections list a request and a connection look alike, so neither can be ended
    *  until the list is read. */
   it("holds Revoke and offers a retry when the connection's status can't be read", async () => {

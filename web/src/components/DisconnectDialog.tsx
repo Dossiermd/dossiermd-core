@@ -1,6 +1,6 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { ShieldAlert } from "lucide-react";
-import { useId, useState } from "react";
+import { useEffect, useId, useState } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
@@ -110,7 +110,6 @@ export function DisconnectDialog({
       }
       if (err instanceof ApiError && isConnectionChanged(err)) {
         setRefused(true);
-        void refreshAccess();
         return;
       }
       toast.error(
@@ -131,6 +130,11 @@ export function DisconnectDialog({
     refused ||
     (opened.status !== "pending" && opened.status !== "accepted") ||
     (!ownWrite && c.status !== opened.status);
+  // Re-read what the person is sent back to: a row that already ended would only bring them here
+  // again.
+  useEffect(() => {
+    if (changed) void refreshAccess();
+  }, [changed]);
   const onOpenChange = (open: boolean) => {
     if (!open) onClose();
   };
