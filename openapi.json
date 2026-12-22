@@ -99814,7 +99814,7 @@
     },
     "/units/{family_id}/invitations/{invitation_id}/resend": {
       "post": {
-        "description": "Re-send a pending invite (owner/admin), refreshing its expiry window \u2014 for an\ninvitee who never responded or whose link expired. Because only the token's hash is\nstored (the raw can't be recovered), resend mints a FRESH token: the new link is emailed\nand returned once, and any previously-held link stops working. Accepted/revoked invites\ncan't be resent.",
+        "description": "Re-send a pending invite (owner/admin), refreshing its expiry window \u2014 for an\ninvitee who never responded or whose link expired. Because only the token's hash is\nstored (the raw can't be recovered), resend mints a FRESH token: the new link is emailed\nand returned once. The link it replaces stops working once the new email is accepted for\ndelivery. If that email fails, the earlier link keeps working until its own original\nexpiry. At most two links work at once: when resends keep failing, the newest link and the\none from before the first failure. A server that sends no email replaces the link at once.\nCancelling the invite stops every link. Accepted/revoked invites can't be resent.",
         "operationId": "resend_invitation_units__family_id__invitations__invitation_id__resend_post",
         "parameters": [
           {

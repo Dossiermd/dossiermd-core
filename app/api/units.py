@@ -151,6 +151,8 @@ from app.services.invitations import (
     apply_acceptance,
     can_manage_invitation,
     get_valid_invitation_by_hash,
+    live_previous_token,
+    retire_previous_link,
 )
 from app.services.journal import PERSON_RESERVED, journal_claim_blocked
 from app.services.members import get_member, require_person_departure_authority
@@ -224,6 +226,7 @@ async def _send_invite_email(
     user_id: object | None = None,
     family_id: object | None = None,
     fragment_suffix: str = "",
+    resent_invitation_id: uuid.UUID | None = None,
 ) -> EmailDelivery | None:
     """Best-effort: email the invitee their link — call it only AFTER the commit. A delivery
     failure never fails the request; the token/link is also returned in the response. Shared
@@ -234,7 +237,8 @@ async def _send_invite_email(
     The send is spawned and waited on for at most ``EMAIL_WAIT_S``: smtplib's 15 s
     timeout is per socket operation, so an awaited send against a slow relay held the response
     past the client's deadline, and the retry minted a duplicate invitation (a named one also a
-    second person and seat); on graduation and resend the new link voids the old one. Returns
+    second person and seat); on graduation the new link voids the old one, and on resend
+    (``resent_invitation_id``) it does so only once the relay has accepted this mail. Returns
     what happened, so the response never claims an email that didn't leave this server:
     ``sent`` (a relay accepted it), ``not_configured`` (console backend — nothing left the
     server), ``failed`` (the send raised), or None when the relay has not answered within the
@@ -270,6 +274,8 @@ async def _send_invite_email(
             if result == "sent"
             else "failed"
         )
+        if resent_invitation_id is not None and result == "sent":
+            await retire_previous_link(resent_invitation_id, hash_token(token))
 
     task = spawn_email(deliver(), label="invite email")
     # asyncio.wait never cancels the task, on timeout or when this handler is cancelled.
@@ -1049,11 +1055,16 @@ async def resend_invitation(
     """Re-send a pending invite (owner/admin), refreshing its expiry window — for an
     invitee who never responded or whose link expired. Because only the token's hash is
     stored (the raw can't be recovered), resend mints a FRESH token: the new link is emailed
-    and returned once, and any previously-held link stops working. Accepted/revoked invites
-    can't be resent."""
+    and returned once. The link it replaces stops working once the new email is accepted for
+    delivery. If that email fails, the earlier link keeps working until its own original
+    expiry. At most two links work at once: when resends keep failing, the newest link and the
+    one from before the first failure. A server that sends no email replaces the link at once.
+    Cancelling the invite stops every link. Accepted/revoked invites can't be resent."""
 
-    async def authorize() -> Invitation:
-        inv = await session.get(Invitation, invitation_id, populate_existing=True)
+    async def authorize(*, lock: bool = False) -> Invitation:
+        inv = await session.get(
+            Invitation, invitation_id, populate_existing=True, with_for_update=lock
+        )
         if inv is None or inv.family_id != family_id:
             raise HTTPException(status.HTTP_404_NOT_FOUND, "invitation not found")
         await _require_invitation_manager(session, family_id, current.user.id, inv.role)
@@ -1061,7 +1072,7 @@ async def resend_invitation(
 
     await authorize()
     await _prove_sharing_then_lock(request, family_id, current, session, redis)
-    inv = await authorize()
+    inv = await authorize(lock=True)  # an earlier resend's mail may be landing right now
     if inv.status != InvitationStatus.pending:
         raise HTTPException(status.HTTP_409_CONFLICT, "only pending invitations can be resent")
     # A fresh link is a fresh offer: held to the same age rule as minting one (the birth date
@@ -1071,6 +1082,10 @@ async def resend_invitation(
         if member is not None:
             require_adult_account(member, tz=current.user.timezone, message=UNDERAGE_INVITE_MESSAGE)
     raw_token = secrets.token_urlsafe(32)
+    # Keep the link already in the invitee's inbox until the new one is on its way. When one is
+    # already kept, its replacement was never confirmed sent, so the kept one still wins.
+    if live_previous_token(inv) is None:
+        inv.previous_token, inv.previous_expires_at = inv.token, inv.expires_at
     inv.token = hash_token(raw_token)
     inv.expires_at = datetime.now(tz=UTC) + _INVITE_TTL
     await record_audit(
@@ -1091,6 +1106,7 @@ async def resend_invitation(
         user_id=current.user_id,
         family_id=family_id,
         kind=inv.kind,
+        resent_invitation_id=inv.id,
     )
     return _invitation_out(inv, raw_token=raw_token, email_delivery=delivery)
 
@@ -1788,6 +1804,7 @@ async def start_accept_invitation(
             registration=None,
             user=current.user,
             admission_deadline=budget.deadline(),
+            offer_hash=offer.token_hash,
         )
     except HTTPException as exc:
         if exc.status_code not in (429, 503):

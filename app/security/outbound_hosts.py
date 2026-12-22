@@ -51,7 +51,6 @@ URL_SETTINGS: tuple[str, ...] = (
     "database_url",
     "redis_url",
     "kms_service_url",
-    "vault_addr",
     "recovery_hsm_url",
     "mail_split_url",
     "parser_runner_url",

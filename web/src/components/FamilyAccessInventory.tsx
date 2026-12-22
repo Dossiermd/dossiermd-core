@@ -83,8 +83,8 @@ function InventoryBody({ familyId, role, owner, isCurrent }: {
   const qc = useQueryClient();
   const canManage = role === "owner" || role === "admin";
   const isOwner = role === "owner";
-  // The invitation a Resend just returned. Resending kills the old link server-side, so the
-  // fresh one must be shown — on a server that sends no email it is the only way to deliver it,
+  // The invitation a Resend just returned. Once the new email is sent the old link stops
+  // working, so the fresh one must be shown — on a server that sends no email it is the only way to deliver it,
   // and it is the route to a link for an invite whose own was lost or replayed (only its hash is
   // stored). A replayed resend carries no token and shows none. Twin of Android UsersScreen's
   // resend token. It belongs to this generation: the body remounts on any switch.
@@ -240,7 +240,11 @@ function InventoryBody({ familyId, role, owner, isCurrent }: {
               delivery={resent.email_delivery}
               onDone={() => setResent(null)}
             >
-              <p className="text-sm text-muted-foreground">The previous link no longer works.</p>
+              <p className="text-sm text-muted-foreground">
+                {resent.email_delivery === "sent" || resent.email_delivery === "not_configured"
+                  ? "The previous link no longer works."
+                  : "An earlier link may still work until it expires. To stop every link, cancel this invitation."}
+              </p>
             </InviteLinkResult>
           )}
         </DialogContent>
