@@ -239,6 +239,9 @@ class FakeSubscriber:
         self.registered: list[str] = []
         self.unregister = Mock(side_effect=self._unregister)
 
+    async def ready(self):
+        assert not self.registered  # subscribed before the stream opens
+
     def register(self, channels):
         self.registered = list(channels)
         return self.queue
@@ -267,6 +270,7 @@ async def _open(monkeypatch, raw: str, headers: dict[str, str] | None = None):
     assert raw_headers["x-accel-buffering"] == "no"
     stream = response.body_iterator
     assert await anext(stream) == ": connected\n\n"
+    assert await anext(stream) == "event: ping\ndata: {}\n\n"
     return stream, subscriber
 
 

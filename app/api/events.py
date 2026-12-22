@@ -283,6 +283,7 @@ async def events(
     # ONE Redis pub/sub connection per process, shared by every stream (the manager
     # demultiplexes mm:events:* to a per-stream queue) — not one connection per client.
     subscriber = get_subscriber(redis)
+    await subscriber.ready()  # no SQL connection is held here
 
     async def stream() -> AsyncIterator[str]:
         active = set(grant.family_ids)
@@ -291,6 +292,7 @@ async def events(
         queue = subscriber.register(registered)
         try:
             yield ": connected\n\n"
+            yield _PING_FRAME  # at once: proof to the page that this connection delivers
             heartbeat_at = _clock() + _HEARTBEAT_SECONDS
             while True:
                 if await request.is_disconnected():

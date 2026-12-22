@@ -45,7 +45,6 @@ function htmlResp(status: number) {
 /** jsdom has no EventSource. This one records every stream and lets a test play the server. */
 class FakeEventSource {
   static all: FakeEventSource[] = [];
-  onopen: (() => void) | null = null;
   onmessage: ((e: { data: string }) => void) | null = null;
   onerror: (() => void) | null = null;
   closed = false;
@@ -63,9 +62,9 @@ class FakeEventSource {
   close() {
     this.closed = true;
   }
-  /** The server answered 200 text/event-stream. */
+  /** The stream opened: the server pings at once (app/api/events.py). */
   open() {
-    this.onopen?.();
+    this.emit("ping", {});
   }
   /** The connection dropped, or the server refused the stream. */
   fail() {
@@ -333,7 +332,7 @@ describe("RealtimeBridge", () => {
   });
 
   it("a stream that drops as soon as it opens keeps backing off", async () => {
-    // Before, every onopen reset the wait to 1 s — a server that accepts and hangs up at once was
+    // Before, every open reset the wait to 1 s — a server that accepts and hangs up at once was
     // re-dialled every second, and each reconnect now refetches every open view.
     mount();
     await settle();
@@ -383,13 +382,13 @@ describe("RealtimeBridge", () => {
     expect(mints()).toBe(2);
   });
 
-  it("streams that open but never deliver back off and refetch only once one delivers", async () => {
-    // A proxy that buffers the stream: without this, every tab would reload every view each minute.
+  it("streams that never deliver back off, and we refetch only once one does", async () => {
+    // A proxy that buffers the stream: the browser says it is open, but nothing arrives. If opening
+    // were enough, every tab would reload every view each minute.
     mount();
     const waits: number[] = [];
     for (let i = 0; i < 4; i++) {
       await settle();
-      await act(async () => latest().open());
       await wait(60_000);
       expect(latest().closed).toBe(true);
       waits.push(await untilNextMint());
@@ -414,18 +413,6 @@ describe("RealtimeBridge", () => {
     expect(mints()).toBe(1);
     expect(invalidate).not.toHaveBeenCalled();
     expect(accountRefreshes).toBe(0);
-  });
-
-  it("a connection that never answers is given up and backs off", async () => {
-    mount();
-    await settle();
-    await wait(60_000);
-    expect(FakeEventSource.all[0].closed).toBe(true);
-    const first = await untilNextMint();
-    await settle();
-    await wait(60_000);
-    expect(FakeEventSource.all[1].closed).toBe(true);
-    expect(await untilNextMint()).toBeGreaterThan(first);
   });
 
   it("a silent stream does not reconnect once the session has ended", async () => {

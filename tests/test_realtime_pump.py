@@ -167,6 +167,7 @@ async def test_a_half_open_socket_is_caught_by_its_unanswered_ping_and_reopened(
     healed = FakePubSub([_msg(CHANNEL, "after-reopen")])
     redis = FakeRedis([half_open, healed])
     sub = RealtimeSubscriber(redis)
+    await sub.ready()
     queue = sub.register([CHANNEL])
     try:
         assert await asyncio.wait_for(queue.get(), timeout=2) is None  # hints were lost
@@ -189,6 +190,7 @@ async def test_a_half_open_tls_socket_is_dropped_so_its_pool_slot_comes_back(mon
     redis = FakeRedis([half_open, healed])
     sub = RealtimeSubscriber(redis)
     caplog.set_level(logging.WARNING, logger="app.realtime")
+    await sub.ready()
     queue = sub.register([CHANNEL])
     try:
         assert await asyncio.wait_for(queue.get(), timeout=2) is None  # hints were lost
@@ -284,24 +286,61 @@ async def test_the_last_stream_leaving_cancels_a_pending_reconnect(monkeypatch):
 @pytest.mark.asyncio
 async def test_after_a_gap_every_open_stream_is_ended_once_and_a_later_one_is_not(monkeypatch):
     _tune(monkeypatch, _RETRY_FIRST=5)
-    dropped = FakePubSub([_msg(CHANNEL, "before"), RedisConnectionError("gone")])
-    redis = FakeRedis([dropped, FakePubSub([_msg(CHANNEL, "after")])])
-    sub = RealtimeSubscriber(redis)
+    first, second = FakePubSub(), FakePubSub()
+    sub = RealtimeSubscriber(FakeRedis([first, second]))
+    await sub.ready()
     one = sub.register([CHANNEL, "mm:events:user:u1"])
     full = sub.register(["mm:events:fam2"])
     try:
+        first.script.append(_msg(CHANNEL, "before"))
         assert await asyncio.wait_for(one.get(), timeout=2) == "before"  # no signal at first start
-        await _until(lambda: dropped.closed)
+        first.script.append(RedisConnectionError("gone"))
+        await _until(lambda: first.closed)
         while not full.full():
             full.put_nowait("stale")
         assert one.empty()  # not before Redis is back: a refetch now would still miss hints
-        late = sub.register([CHANNEL])  # opens after the gap, and restarts the pump at once
-        assert await asyncio.wait_for(one.get(), timeout=2) is None
-        assert await asyncio.wait_for(one.get(), timeout=2) == "after"
+        await sub.ready()  # the next stream to open restarts the pump at once
+        assert one.get_nowait() is None
         assert full.get_nowait() is None  # a stalled client's full queue cannot hide it
         assert full.empty()
-        assert late.get_nowait() == "after"
+        late = sub.register([CHANNEL])
+        second.script.append(_msg(CHANNEL, "after"))
+        assert await asyncio.wait_for(late.get(), timeout=2) == "after"
+        assert one.get_nowait() == "after"
         await asyncio.sleep(0.05)
         assert one.empty() and late.empty()
+    finally:
+        await sub.aclose()
+
+
+@pytest.mark.asyncio
+async def test_a_stream_opened_before_redis_confirms_is_ended_once_it_does(monkeypatch):
+    # Its client refetched as it opened, so a hint published before the confirmation is lost.
+    _tune(monkeypatch, _READY_WAIT=0.02, _RETRY_FIRST=0.05)
+    sub = RealtimeSubscriber(FakeRedis([FakePubSub(hangs_subscribing=True)]))
+    _tune(monkeypatch, _PONG_TIMEOUT=0.1)
+    await sub.ready()  # bounded: a silent Redis does not hold the stream back for good
+    queue = sub.register([CHANNEL])
+    try:
+        assert queue.empty()
+        assert await asyncio.wait_for(queue.get(), timeout=2) is None
+        await asyncio.sleep(0.05)
+        assert queue.empty()
+    finally:
+        await sub.aclose()
+
+
+@pytest.mark.asyncio
+async def test_the_first_stream_after_every_other_has_left_waits_for_the_new_subscription():
+    # Ending every stream after a gap stops the pump, so the first client back starts it again.
+    sub = RealtimeSubscriber(FakeRedis([]))
+    await sub.ready()
+    sub.unregister([CHANNEL], sub.register([CHANNEL]))
+    assert sub._task is None  # noqa: SLF001
+    await sub.ready()
+    queue = sub.register([CHANNEL])
+    try:
+        await asyncio.sleep(0.05)
+        assert queue.empty()  # opened with a confirmed subscription: nothing was lost
     finally:
         await sub.aclose()

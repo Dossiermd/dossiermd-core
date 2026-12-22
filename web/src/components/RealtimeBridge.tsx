@@ -12,7 +12,7 @@ const RECONNECT_MAX_MS = 30_000;
 
 /** Three server heartbeats (`app/api/events.py` `_HEARTBEAT_SECONDS = 20`, a `ping` event). A
  *  stream silent for this long is dead: a half-open connection raises no error by itself. And only
- *  a stream that stayed up this long proved the server healthy enough to start the ladder again.
+ *  a stream that kept delivering this long proved the server healthy enough to start the ladder again.
  *  Twin of Android `RealtimeClient.STREAM_READ_TIMEOUT_MS` / iOS `RealtimeClient.streamReadTimeout`. */
 const STREAM_LIVENESS_MS = 60_000;
 
@@ -106,9 +106,6 @@ export function RealtimeBridge() {
     let silence: number | undefined;
     // Consecutive failed attempts — the backoff step.
     let failures = 0;
-    // The last stream opened but never delivered anything (a proxy that buffers it, say). The next
-    // one must deliver before we refetch, or this tab would reload every view on each attempt.
-    let mute = false;
     // A server-requested floor: no reconnect before it, not
     // even when the browser comes back online or the tab is shown.
     let notBefore = 0;
@@ -181,40 +178,33 @@ export function RealtimeBridge() {
       if (!current()) return;
       const stream = new EventSource(url);
       es = stream;
-      let openedAt: number | undefined;
-      let deliveredAt: number | undefined;
+      // When the stream first and last delivered something (a message or a ping).
+      let firstAt: number | undefined;
+      let lastAt = 0;
       const dropped = () => {
         if (!current() || es !== stream) return;
         closeStream();
         // A server that accepts and hangs up at once must keep backing off, not be re-dialled
-        // every second — each reconnect resyncs every open view. Nor does one that opens and then
-        // delivers nothing count as healthy, however long it stayed up.
-        if (openedAt !== undefined) {
-          if (deliveredAt === undefined) mute ||= Date.now() - openedAt >= STREAM_LIVENESS_MS;
-          else if (deliveredAt - openedAt >= STREAM_LIVENESS_MS) failures = 0;
-        }
+        // every second — each reconnect resyncs every open view.
+        if (firstAt !== undefined && lastAt - firstAt >= STREAM_LIVENESS_MS) failures = 0;
         schedule();
       };
       const watchSilence = () => {
         clearTimeout(silence);
         silence = window.setTimeout(dropped, STREAM_LIVENESS_MS);
       };
+      // The server pings as soon as a stream opens. We refetch then, not on `onopen`: behind a
+      // proxy that buffers the stream every attempt opens, and each would reload every view.
       const delivered = () => {
         if (!current() || es !== stream) return;
         watchSilence();
-        deliveredAt = Date.now();
-        mute = false;
+        lastAt = Date.now();
+        firstAt ??= lastAt;
+        setRealtimeStreamLive(true);
         catchUp();
       };
       watchSilence(); // from the start: a connection that never answers is just as dead
       stream.addEventListener("ping", delivered);
-      stream.onopen = () => {
-        if (!current()) return;
-        watchSilence();
-        openedAt = Date.now();
-        setRealtimeStreamLive(true);
-        if (!mute) catchUp();
-      };
       stream.onmessage = (e) => {
         if (!current()) return;
         delivered();
