@@ -482,18 +482,13 @@ final class NativeRefreshFlightTests: XCTestCase {
         guard case .refreshed = result else { return XCTFail("restart did not recover") }
         let bodies = await deliveries.bodies
         XCTAssertEqual(bodies.count, 2)
-        try XCTAssertEqual(Self.fields(bodies[0]), Self.fields(bodies[1]))
+        XCTAssertTrue(bodies.first == bodies.last)
         let instants = await deliveries.deliveryInstants
         let rotations = await deliveries.rotations
         XCTAssertEqual(rotations, 1)
         let parser = ISO8601DateFormatter()
         XCTAssertEqual(try XCTUnwrap(parser.date(from: instants.last!)).timeIntervalSince(XCTUnwrap(parser.date(from: instants.first!))), 31)
         XCTAssertEqual(restarted.refreshOwner()?.refreshGeneration, 8)
-    }
-
-    /// What a refresh request says. JSONEncoder's key order may differ between two encodings.
-    private static func fields(_ body: Data) throws -> NSDictionary {
-        try XCTUnwrap(JSONSerialization.jsonObject(with: body) as? NSDictionary)
     }
 
     func testCooldownResumesSamePendingOperation() async throws {
@@ -512,7 +507,7 @@ final class NativeRefreshFlightTests: XCTestCase {
         XCTAssertEqual(resumed, .ok)
         let bodies = await deliveries.bodies
         XCTAssertEqual(bodies.count, 2)
-        try XCTAssertEqual(Self.fields(bodies[0]), Self.fields(bodies[1]))
+        XCTAssertTrue(bodies.first == bodies.last)
         XCTAssertNil(tokens.pendingRefreshRequestId())
     }
 
@@ -760,7 +755,7 @@ private actor RefreshDeliveries {
     /// Decoded: a repeated request may send its keys in another order.
     private(set) var bodies: [NativeRefreshRequest] = []
     private(set) var deliveryInstants: [String] = []
-    var rotations: Int { Set(bodies.map { (try? JSONSerialization.jsonObject(with: $0)) as? NSDictionary }).count }
+    var rotations: Int { Set(bodies).count }
     func addAtFixedInstant(_ body: Data) -> Int {
         deliveryInstants.append(["2026-10-18T12:00:00Z", "2026-10-18T12:00:31Z"][bodies.count])
         return add(body)
