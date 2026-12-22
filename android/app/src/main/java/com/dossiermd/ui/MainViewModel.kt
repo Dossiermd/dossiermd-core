@@ -2501,8 +2501,34 @@ class MainViewModel(
         signupDone = null
         signupOpen = false
         val session = outcome.session
-        if (session != null) viewModelScope.launch { onLoggedIn(session) }
+        if (outcome.signInRequired) loginError = SIGNUP_SIGN_IN_AFTER
+        else if (session != null) viewModelScope.launch { onLoggedIn(session) }
         else restoreJob = viewModelScope.launch { restore(consultPlatform = false) }
+    }
+
+    /** Whether a sign-up's finish is in flight; the form waits while it is. */
+    var signupFinishing by mutableStateOf(false)
+        private set
+
+    /** Send a sign-up's finish here, not in the screen's scope, so a rotation while it is in
+     *  flight cannot drop the answer that carries the one-time recovery phrase. [onFailure] gets a
+     *  refusal; [step] stays usable for another try unless the failure says to restart. */
+    fun finishSignup(step: com.dossiermd.data.PendingSignup, emailCode: String?, onFailure: (Exception) -> Unit) {
+        if (signupFinishing) return
+        signupFinishing = true
+        viewModelScope.launch {
+            try {
+                val outcome = repo.finishSignup(step, emailCode)
+                if (signupPending === step) signupPending = null
+                signupDone = outcome
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                onFailure(e)
+            } finally {
+                signupFinishing = false
+            }
+        }
     }
 
     /** Complete the 2FA login step with a TOTP or recovery code. */

@@ -866,6 +866,83 @@ final class TnoCryptoTwinTests: XCTestCase {
         XCTAssertNotEqual(finObj.kc_std, finObj.kc_priv)
     }
 
+    /// Once the finish has made the account, its one-time recovery phrase comes back whatever
+    /// happens next on this device. Here the key epoch cannot be read, so the keys cannot be kept:
+    /// the session is dropped and the person signs in after saving the phrase.
+    /// TWIN: Android SignUpPhraseSafetyTest.
+    func testSignUpKeepsThePhraseWhenTheDeviceCannotKeepTheSession() async throws {
+        defer {
+            VaultCustody.clearAll()
+            VaultCustody.resetPinsForTest()
+            TnoStubURLProtocol.reset()
+        }
+        VaultCustody.clearAll()
+        VaultCustody.resetPinsForTest()
+        TnoStubURLProtocol.reset()
+
+        let baseUrl = URL(string: "http://tno-signup-phrase.localhost/")!
+        let fid = "11111111-2222-3333-4444-555555555555"
+        let uid = "00000000-0000-0000-0000-000000000001"
+        let issuerSeed = Data((0..<32).map { UInt8($0 + 31) })
+        let issuerPub = try TnoCrypto.ed25519PublicKeyFromSeed(issuerSeed)
+        let recPub = try TnoCrypto.xwingKeygenDerand(Data((0..<32).map { UInt8($0 + 41) })).publicKey
+        try VaultCustody.confirmServerKeyPin(origin: VaultCustody.canonicalOrigin(baseUrl), issuerPublicKey: issuerPub, pubRecovery: recPub)
+
+        let tokens = TokenStore(apiBase: { baseUrl.absoluteString })
+        tokens.clear()
+        defer { tokens.clear() }
+        let config = URLSessionConfiguration.ephemeral
+        config.protocolClasses = [TnoStubURLProtocol.self]
+        let api = ApiService(tokens: tokens, session: URLSession(configuration: config), baseURL: { baseUrl })
+        let repo = DossierMDRepository(api: api, tokens: tokens)
+
+        let url = try XCTUnwrap(Bundle(for: type(of: self)).url(forResource: "tno_crypto_vectors_v1", withExtension: "json"))
+        let f = try JSONDecoder().decode(Fixture.self, from: Data(contentsOf: url))
+        let regEvaluatedHex = f.opaque_rfc9807_v2.argon2id.reg_evaluated
+        let serverStaticPubHex = f.opaque_rfc9807_v2.argon2id.server_static_pub
+        TnoStubURLProtocol.handler = { req in
+            let path = req.url?.path ?? ""
+            if path.hasSuffix("/auth/opaque/register/start") {
+                let startJson: [String: Any] = [
+                    "ceremony_id": "ceremony-reg-00000002",
+                    "user_id": uid,
+                    "family_id": fid,
+                    "evaluated_element": TnoCrypto.b64uEncode(try! TnoCrypto.hexToBytes(regEvaluatedHex)),
+                    "server_public_key": TnoCrypto.b64uEncode(try! TnoCrypto.hexToBytes(serverStaticPubHex)),
+                    "recovery_escrow_enabled": true,
+                    "pub_recovery": TnoCrypto.b64uEncode(recPub),
+                    "verification_required": true,
+                ]
+                return (200, "application/json", try! JSONSerialization.data(withJSONObject: startJson))
+            }
+            if path.hasSuffix("/auth/opaque/register/finish") {
+                return (200, "application/json", Data(#"{"access_token":"a-new","refresh_token":"r-new","token_type":"bearer"}"#.utf8))
+            }
+            // The key epoch read fails after the account was made.
+            return (503, "application/json", Data(#"{"detail":"unavailable"}"#.utf8))
+        }
+        let acceptance = AccountAcceptanceRequest(
+            age_confirmed: true,
+            health_consent_version: "2026-01",
+            health_data_consent: true,
+            privacy_version: "2026-01",
+            terms_accepted: true,
+            terms_version: "2026-01",
+            timezone: "UTC"
+        )
+        let pending = try await repo.startSignup(email: "new@example.test", password: "Tr0ub4dor&3-NeverOnWire!",
+                                                 displayName: "Patient", familyName: "Family", country: "US",
+                                                 acceptance: acceptance)
+
+        let outcome = try await repo.finishSignup(pending, emailCode: "123456")
+
+        XCTAssertTrue(outcome.signInRequired)
+        XCTAssertNil(outcome.session)
+        XCTAssertEqual(outcome.recoveryPhrase.split(separator: " ").count, 24)
+        XCTAssertFalse(tokens.hasSession(), "no keys, no session")
+        XCTAssertEqual(SIGNUP_SIGN_IN_AFTER, "Your account was created. Sign in to continue.")
+    }
+
     func testOpaqueRfc9807NfkcAndRecoveryWrapV4() throws {
         // 1. NFKC password normalization parity (NFD vs NFC, ligature vs ASCII)
         let detBlind = TnoCrypto.BigUInt(hex: "112233445566778899aabbccddeeff00112233445566778899aabbccddeeff01")
