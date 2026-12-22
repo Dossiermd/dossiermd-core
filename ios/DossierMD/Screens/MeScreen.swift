@@ -111,6 +111,7 @@ private struct MeScreenContent: View {
     // `computeReadiness` picks its series out by key, so no extra per-metric queries.
     @State private var sleepNights: LoadState<[SleepEntryOut]> = .loading
     @State private var readinessCheckins: LoadState<[AssessmentOut]> = .loading
+    @StateObject private var actions = ActionWrites()
     @State private var favRefresh = 0
     // Every "Try again" here: the reads whose emptiness would read as a fact about the person.
     @State private var readRefresh = 0
@@ -359,6 +360,7 @@ private struct MeScreenContent: View {
                             Button("View all") { onOpenMeasurements(meId) }
                         }
                     ) {
+                        ActionWriteErrors(writes: actions)
                         ListState(state: measurements, empty: "No readings yet.", onRetry: { readRefresh += 1 },
                                   emptyContent: { MutedText("No readings yet.") }) { readings in
                             if let note=measurementExclusionNote(readings) { MutedText(note) }
@@ -367,19 +369,9 @@ private struct MeScreenContent: View {
                                 onPick: { _ in onOpenMeasurements(meId) },
                                 overrides: ranges.value ?? [],
                                 onToggleFavorite: canEdit(session) ? { mt, cm, fav in
-                                    Task {
-                                        _ = try? await repo.api.setMetricFavorite(
-                                            fid,
-                                            MetricRangeFavorite(
-                                                member_id: meId,
-                                                metric_type: mt,
-                                                custom_metric: cm,
-                                                favorite: fav
-                                            )
-                                        )
-                                        favRefresh += 1
-                                    }
+                                actions.setFavorite(repo, fid, MetricRangeFavorite(member_id: meId, metric_type: mt, custom_metric: cm, favorite: fav)) { favRefresh += 1 }
                                 } : nil,
+                                favoriteBusy: actions.busy(ActionWrites.FAVORITE),
                                 me: session.me,
                                 repo: repo,
                                 familyId: fid

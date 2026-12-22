@@ -131,6 +131,7 @@ private struct SharingAccessContent: View {
     let repo: DossierMDRepository
     let session: Session
 
+    @StateObject private var actions = ActionWrites()
     @State private var refresh = 0
     @State private var overview: LoadState<SharesOverview> = .loading
     @State private var pending: ShareOverviewItem?
@@ -165,6 +166,7 @@ private struct SharingAccessContent: View {
             )
             if let disconnectError { Text(disconnectError).foregroundStyle(Color.brandDestructive) }
             if let revokeError { Text(revokeError).foregroundStyle(Color.brandDestructive) }
+            ActionWriteErrors(writes: actions)
             let all = authorizationRejected ? [] : overview.value.map(sharingAccessItems) ?? []
             let active = all.filter { $0.status == "active" }
             let past = all.filter { $0.status != "active" }
@@ -211,10 +213,9 @@ private struct SharingAccessContent: View {
                             Spacer(minLength: 0)
                             if manageable {
                                 Button("Clear all") {
-                                    Task {
-                                        try? await repo.api.clearShareHistory(familyId)
-                                        refresh += 1
-                                    }
+                                    actions.run("clear", "Couldn't clear history.", deleting: true) {
+                                        try await repo.api.clearShareHistory(familyId)
+                                    } onDone: { refresh += 1 }
                                 }
                                 .buttonStyle(.plain)
                                 .foregroundStyle(Color.brandPrimary)
@@ -233,10 +234,9 @@ private struct SharingAccessContent: View {
                                 .frame(maxWidth: .infinity, alignment: .leading)
                                 if manageable {
                                     Button("Clear") {
-                                        Task {
-                                            try? await repo.api.clearShareHistoryItem(familyId, item.id)
-                                            refresh += 1
-                                        }
+                                        actions.run("clear|\(item.id)", "Couldn't clear history.", deleting: true) {
+                                            try await repo.api.clearShareHistoryItem(familyId, item.id)
+                                        } onDone: { refresh += 1 }
                                     }
                                     .buttonStyle(.plain)
                                     .foregroundStyle(Color.brandPrimary)
@@ -302,7 +302,10 @@ private struct SharingAccessContent: View {
                         }
                     } catch let refused as LinkRevokeRefused {
                         revokeError = refused.message
-                    } catch {}
+                    } catch {
+                        revokeError = formWriteFailureMessage(error, item.kind == "report_schedule"
+                            ? "Could not pause these reports. Try again." : "Could not revoke this access. Try again.")
+                    }
                     pending = nil
                     refresh += 1
                 }

@@ -110,8 +110,9 @@ class NutritionRedesignTest {
         // The goal read is a separate request from the food entries above — wait for its own
         // failure text rather than assuming it has already landed.
         compose.awaitText("Couldn't load targets")
-        compose.onNode(hasText("Targets") and hasClickAction() and hasText("Couldn't load targets", substring = true))
-            .performScrollTo().assertIsDisplayed().assertIsEnabled()
+        // It opens nothing either: an editor seeded from an unread goal would save over it.
+        compose.onNodeWithText("Couldn't load targets")
+            .performScrollTo().assertIsDisplayed().assertHasNoClickAction()
     }
 
     @Test fun `nutrition dark phone`() = render("screen-nutrition-dark", ThemeMode.DARK)

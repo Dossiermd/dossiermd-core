@@ -452,8 +452,9 @@ it("weekly goal keeps the edited targets", async () => {
 });
 
 it("meal slots keep the renamed meal", async () => {
-  vi.spyOn(api, "setNutritionGoal").mockRejectedValueOnce(lost()).mockResolvedValue({} as never);
-  mount(<MealsDialog familyId="f" memberId="m" goal={null} />);
+  const save = vi.spyOn(api, "setNutritionGoal").mockRejectedValueOnce(lost()).mockResolvedValue({} as never);
+  const saved = { calorie_target: 1700, protein_g: 90, carbs_g: 180, fat_g: 55, water_target_ml: 2600, dri_preset: "eu", nutrient_targets: { iron_mg: 18 } };
+  mount(<MealsDialog familyId="f" memberId="m" goal={{ member_id: "m", meals: null, ...saved }} />);
   fireEvent.click(screen.getByRole("button", { name: "Meals" }));
   fireEvent.change(dialog().getByLabelText("Meal 1 name"), { target: { value: "Early feed" } });
   fireEvent.click(dialog().getByRole("button", { name: "Save meals" }));
@@ -461,6 +462,8 @@ it("meal slots keep the renamed meal", async () => {
   expect((dialog().getByLabelText("Meal 1 name") as HTMLInputElement).value).toBe("Early feed");
   fireEvent.click(dialog().getByRole("button", { name: "Save meals" }));
   await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  // The save replaces the whole record: every saved target goes back, the water one included.
+  expect(save).toHaveBeenLastCalledWith("f", "m", { ...saved, meals: ["Early feed", "lunch", "dinner", "snack"] });
 });
 
 it("a saved meal that could not be deleted says so inside the dialog", async () => {
