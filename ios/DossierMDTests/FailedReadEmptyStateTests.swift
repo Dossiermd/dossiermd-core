@@ -115,8 +115,8 @@ import XCTest
         let host = try cycle()
         defer { host.close() }
         try await host.waitFor { self.has(host, "Your pregnancies or cycle settings could not be loaded") }
-        XCTAssertTrue(has(host, "Your last logged period started"))
-        XCTAssertTrue(has(host, unread("your cycle settings")))
+        try await host.waitFor { self.has(host, "Your last logged period started") }
+        try await host.waitFor { self.has(host, self.unread("your cycle settings")) }
         XCTAssertFalse(has(host, "Cycle insights"))
     }
 
