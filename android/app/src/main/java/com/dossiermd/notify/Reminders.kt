@@ -30,6 +30,7 @@ import com.dossiermd.R
 import com.dossiermd.data.BackgroundJob
 import com.dossiermd.data.DossierMDRepository
 import com.dossiermd.data.BackgroundSettings
+import com.dossiermd.data.LoginEndedException
 import com.dossiermd.data.NotificationOut
 import com.dossiermd.data.Session
 import com.dossiermd.data.TokenStore
@@ -304,6 +305,14 @@ class HealthSyncWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker
     override suspend fun doWork(): Result {
         val app = applicationContext as? DossierMDApp ?: return Result.success()
         val repo = app.repository
+        return try {
+            repo.tokens.duringLogin { syncHealthNow(repo) }
+        } catch (_: LoginEndedException) {
+            Result.success()
+        }
+    }
+
+    private suspend fun syncHealthNow(repo: DossierMDRepository): Result {
         // Biometric lock armed (memory wiped / cold-killed) → no usable token, so we can't
         // authenticate. No-op until the next biometric unlock repopulates the session.
         if (!repo.hasSession()) return Result.success()
@@ -340,6 +349,14 @@ class CgmSyncWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ct
     override suspend fun doWork(): Result {
         val app = applicationContext as? DossierMDApp ?: return Result.success()
         val repo = app.repository
+        return try {
+            repo.tokens.duringLogin { syncGlucoseNow(repo) }
+        } catch (_: LoginEndedException) {
+            Result.success()
+        }
+    }
+
+    private suspend fun syncGlucoseNow(repo: DossierMDRepository): Result {
         // Biometric lock armed (no token in memory) or logged out → no-op until next unlock.
         if (!repo.hasSession()) return Result.success()
         if (!repo.tokens.cgmConnected()) return Result.success()
@@ -377,6 +394,14 @@ class ScreenTimeSyncWorker(ctx: Context, params: WorkerParameters) : CoroutineWo
     override suspend fun doWork(): Result {
         val app = applicationContext as? DossierMDApp ?: return Result.success()
         val repo = app.repository
+        return try {
+            repo.tokens.duringLogin { syncScreenTimeNow(repo) }
+        } catch (_: LoginEndedException) {
+            Result.success()
+        }
+    }
+
+    private suspend fun syncScreenTimeNow(repo: DossierMDRepository): Result {
         if (!repo.hasSession()) return Result.success()
         if (!repo.tokens.screenTimeEnabled()) return Result.success()
         val session = runCatching { repo.loadSession(callDeadlineMs = OfflinePolicy.READ_DEADLINE_MS) }.getOrElse { return failedRun(it, runAttemptCount) }

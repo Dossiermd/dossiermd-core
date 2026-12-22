@@ -7,11 +7,17 @@ import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
+import kotlin.coroutines.AbstractCoroutineContextElement
+import kotlin.coroutines.CoroutineContext
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.async
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.receiveAsFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.Dispatchers
@@ -37,6 +43,9 @@ data class BackgroundSettings(
 // Twins: web AuthProvider.tsx ↔ iOS DossierMDRepository.swift (owned ME snapshot).
 data class AccountDisplaySnapshot(val userId: String, val country: String?, val dateStyle: String?,
     val timeStyle: String?, val timezone: String?)
+
+/** The login some work began under is over ([TokenStore.duringLogin]): stop, and say nothing. */
+class LoginEndedException : CancellationException("The login this began under has ended")
 
 /** One atomic credential journal. Lock mode seals the complete record and keeps only its
  *  unlocked value and generation-bound sealer in this process. TWIN: iOS TokenStore.swift. */
@@ -178,8 +187,50 @@ class TokenStore(
      * ([setMemoryTokens], [clearMemory], [refreshOwner]) and the app froze until force-quit. On IO,
      * no transform of this store ever needs Main.
      */
-    internal suspend fun editPrefs(transform: suspend (MutablePreferences) -> Unit): Preferences =
-        withContext(Dispatchers.IO) { context.dataStore.edit(transform) }
+    internal suspend fun editPrefs(transform: suspend (MutablePreferences) -> Unit): Preferences {
+        val fence = currentCoroutineContext()[LoginFence]
+        return withContext(Dispatchers.IO) {
+            context.dataStore.edit {
+                // Checked inside the transform: edits run one at a time and a sign-out moves the
+                // counter before its own wipe, so a late edit is refused or wiped, never kept.
+                if (fence != null && fence.login != logins.value) throw LoginEndedException()
+                transform(it)
+            }
+        }
+    }
+
+    // Moves only when a login really ends ([clearValue], duress), before the next one can start.
+    // Not [sessionGeneration]: that also moves on an app lock, which must not stop a sync.
+    private val logins = MutableStateFlow(0)
+
+    /** Which login this is; compare two reads to learn whether it ended in between. */
+    fun loginGeneration(): Int = logins.value
+
+    private class LoginFence(val login: Int) : AbstractCoroutineContextElement(LoginFence) {
+        companion object Key : CoroutineContext.Key<LoginFence>
+    }
+
+    /**
+     * Runs work that sends or stores one person's data only for as long as the login it began
+     * under lasts. When that login ends, [block] is cancelled, any [editPrefs] still under way in
+     * it is refused, and the caller gets a [LoginEndedException]: nothing is sent with the next
+     * person's token or stored for them. A call inside another one keeps the outer login.
+     * TWIN: iOS TokenStore.loginGeneration / withLogin.
+     */
+    suspend fun <T> duringLogin(block: suspend () -> T): T {
+        if (currentCoroutineContext()[LoginFence] != null) return block()
+        val login = logins.value
+        return coroutineScope {
+            // On IO, so that cancelling it under [sessionMutationLock] resumes nothing in place.
+            val work = async(Dispatchers.IO + LoginFence(login)) { block() }
+            // Unconfined: the cancel lands before the sign-out goes on.
+            val watch = launch(Dispatchers.Unconfined) {
+                logins.first { it != login }
+                work.cancel(LoginEndedException())
+            }
+            try { work.await() } finally { watch.cancel() }
+        }
+    }
 
     /** THE place a generation change drops held secrets: a PIN or a biometric data key held for a
      *  re-seal belongs to the generation that handed it over. Callers hold [sessionMutationLock]. */
@@ -1065,6 +1116,7 @@ class TokenStore(
     }
 
     private suspend fun clearValue() {
+        logins.update { it + 1 }
         runCatching { com.dossiermd.notify.CgmLiveService.stop(context) }
         runCatching { com.dossiermd.notify.GpsRecorderService.stop(context) }
         reminderPublication.retire()
@@ -1433,6 +1485,7 @@ class TokenStore(
         synchronized(sessionMutationLock) {
             reminderPublication.retire()
             bumpGeneration()
+            if (sessionEnding) logins.update { it + 1 }
             record = null
             com.dossiermd.security.VaultCustody.lockInMemory()
         }

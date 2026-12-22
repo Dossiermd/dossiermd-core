@@ -60,14 +60,18 @@ class CgmLiveService : Service() {
                 val repo = app.repository
                 while (isActive) {
                     val minutes = runCatching { repo.tokens.cgmLiveIntervalMin() }.getOrDefault(5)
-                    if (runCatching { repo.hasSession() }.getOrDefault(false)) {
-                        val session = runCatching { repo.loadSession() }.getOrNull()
-                        if (session != null) {
-                            val result = runCatching { repo.syncCgm(session) }.getOrNull()
-                            // Same rule as CgmSyncWorker: only pay for the glance refresh when a
-                            // reading actually arrived.
-                            if (result != null && result.created > 0) {
-                                runCatching { refreshMeasurements(applicationContext, repo, session) }
+                    runCatching {
+                        repo.tokens.duringLogin {
+                            if (runCatching { repo.hasSession() }.getOrDefault(false)) {
+                                val session = runCatching { repo.loadSession() }.getOrNull()
+                                if (session != null) {
+                                    val result = runCatching { repo.syncCgm(session) }.getOrNull()
+                                    // Same rule as CgmSyncWorker: only pay for the glance refresh when a
+                                    // reading actually arrived.
+                                    if (result != null && result.created > 0) {
+                                        runCatching { refreshMeasurements(applicationContext, repo, session) }
+                                    }
+                                }
                             }
                         }
                     }
