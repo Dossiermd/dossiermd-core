@@ -71,8 +71,9 @@ jobs:
             exit 0
           fi
           # ios/ itself; the shared files project.yml compiles in (tests/fixtures/, shared/tno-pins.json,
-          # NOTICE); and this workflow. A here-string, not `printf | grep -q` (see android.yml).
-          pattern='^(ios/|tests/fixtures/|shared/tno-pins\.json$|NOTICE$|\.github/workflows/ios|scripts/ios_test_report\.py$)'
+          # NOTICE); the twin sources the XCTests read from the checkout; the iOS workflows and their
+          # report. A here-string, not `printf | grep -q` (see android.yml).
+          pattern='^(ios/|tests/fixtures/|shared/tno-pins\.json$|NOTICE$|\.github/workflows/ios|scripts/ios_test_report\.py$|app/services/(idempotency|integration_registry)\.py$|web/src/lib/(formWriteSites\.json|erasure\.ts)$|web/src/components/RetentionChooser\.tsx$|android/app/src/main/java/com/dossiermd/ui/StaysChooser\.kt$)'
           if grep -qE "$pattern" <<<"$changed"; then
             echo "run=true" >> "$GITHUB_OUTPUT"
             echo "iOS-relevant files changed:"

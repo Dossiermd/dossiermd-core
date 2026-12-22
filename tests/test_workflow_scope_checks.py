@@ -477,6 +477,14 @@ def test_ios_scope_runs_only_for_ios_inputs_and_fails_open(tmp_path) -> None:
         (".github/workflows/ios.yml", "pull_request", False, "true"),
         (".github/workflows/ios-tests.yml", "pull_request", False, "true"),
         ("scripts/ios_test_report.py", "pull_request", False, "true"),
+        ("app/services/integration_registry.py", "pull_request", False, "true"),
+        ("web/src/lib/formWriteSites.json", "pull_request", False, "true"),
+        (
+            "android/app/src/main/java/com/dossiermd/ui/StaysChooser.kt",
+            "pull_request",
+            False,
+            "true",
+        ),
         (
             "android/app/src/main/java/com/dossiermd/ui/SleepScreen.kt",
             "pull_request",
@@ -1048,3 +1056,26 @@ def test_web_job_enforces_decimal_boundary_before_build():
     assert guard is not None and guard.get("working-directory") == "web"
     assert "if" not in guard and "continue-on-error" not in guard
     assert not any("npm ci" in step.get("run", "") for step in steps[: steps.index(guard)])
+
+
+def test_ios_scope_covers_every_repository_file_the_xctests_read() -> None:
+    """A change to a file an XCTest compares against must run the iOS lanes, or its drift goes unseen."""
+    import re
+
+    root = WORKFLOWS.parent.parent
+    read = set()
+    for source in (root / "ios" / "DossierMDTests").glob("*.swift"):
+        read |= set(
+            re.findall(
+                r'"((?:app|web|android|shared|scripts|tests|viewer)/[A-Za-z0-9_./-]+)"',
+                source.read_text(),
+            )
+        )
+    assert read, "the scan found no repository reads at all"
+    jobs = yaml.safe_load((WORKFLOWS / "ios-tests.yml").read_text())["jobs"]
+    scope = next(step for step in jobs["unit-tests"]["steps"] if step.get("id") == "scope")
+    (line,) = [
+        line.strip() for line in scope["run"].splitlines() if line.strip().startswith("pattern=")
+    ]
+    pattern = line.removeprefix("pattern='").removesuffix("'")
+    assert [path for path in sorted(read) if not re.search(pattern, path)] == []
