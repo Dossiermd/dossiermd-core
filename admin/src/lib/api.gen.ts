@@ -27089,6 +27089,8 @@ export interface components {
             /** Route */
             route?: string | null;
             schedule: components["schemas"]["DoseSchedule"];
+            /** Schedule From */
+            schedule_from?: string | null;
             /** Source Url */
             source_url?: string | null;
             /** Spans */

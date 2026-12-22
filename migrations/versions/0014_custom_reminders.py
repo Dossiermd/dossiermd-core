@@ -4,7 +4,7 @@ A person can write their own repeating reminder. It is an ``other`` event that b
 reminders, not with the appointments.
 
 Revision ID: 0014_custom_reminders
-Revises: 0011_kept_links_and_codes
+Revises: 0012_supplement_schedule_from
 Create Date: 2026-12-22
 """
 
@@ -13,7 +13,7 @@ from __future__ import annotations
 from alembic import op
 
 revision = "0014_custom_reminders"
-down_revision = "0011_kept_links_and_codes"
+down_revision = "0012_supplement_schedule_from"
 branch_labels = None
 depends_on = None
 

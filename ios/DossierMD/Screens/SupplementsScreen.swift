@@ -1612,8 +1612,9 @@ struct RegimenEditor: View {
                 Task {
                     let active = supplement.active, words = regimenVocabulary(supplement.kind)
                     do {
+                        // No `ended_on`: the server ends the period on the schedule's own day.
                         _ = try await repo.api.updateSupplement(familyId, supplement.id,
-                            SupplementUpdate(active: !active, ended_on: active ? today() : nil))
+                            SupplementUpdate(active: !active))
                         OfflineState.shared.toast = active ? words.stopped : words.start
                         onSaved()
                     } catch {

@@ -35,7 +35,7 @@ from app.schemas import CaregiverMemberRow, CaregiverOverviewOut, DoseSchedule
 from app.security.boundary import open_family_cipher
 from app.security.principal import Principal
 from app.services.digest import overdue_events
-from app.services.dose_schedule import effective_schedule, expected_doses
+from app.services.dose_schedule import effective_schedule
 from app.services.lab import decrypt_result, resolve_flag
 from app.services.private_egress import source_predicate
 from app.services.schedule import reminder_event_sql
@@ -44,6 +44,8 @@ from app.services.supplement import (
     compute_adherence,
     has_measurable_schedule,
     schedule_today,
+    scored_days,
+    spans_by_supplement,
 )
 
 # Lab flags that read as "worth a caregiver's attention".
@@ -131,9 +133,10 @@ async def _recent_adherence(
     now: datetime.datetime | None,
     window: int,
     widest: int | None = None,
-) -> dict[uuid.UUID, tuple[datetime.date, float | None, int]]:
+) -> dict[uuid.UUID, tuple[datetime.date, float | None, int, int]]:
     """Each supplement's day, its adherence over the ``window`` days ending on it and the window
-    that figure used: ``widest`` days when ``window`` holds too few doses for one. The day is
+    that figure used (``widest`` days when ``window`` holds too few doses for one), then how many
+    of the ``window`` days it could be scored on. The day is
     the schedule's own (``schedule_today`` at ``now``, default the real clock) — the one its
     reminders and one-tap doses are dated by, as in ``list_supplements``; a schedule
     without a timezone keeps the server's ``today``. Tier-0: intake counts only."""
@@ -151,24 +154,19 @@ async def _recent_adherence(
         )
     ).all():
         counts.setdefault(sid, {})[taken_on] = n
-    out: dict[uuid.UUID, tuple[datetime.date, float | None, int]] = {}
+    spans_of = await spans_by_supplement(session, [s.id for s in supps])
+    out: dict[uuid.UUID, tuple[datetime.date, float | None, int, int]] = {}
     for s in supps:
         day, schedule, taken = day_of[s.id], schedule_of[s.id], counts.get(s.id, {})
+        spans = spans_of.get(s.id, [])
         used = window
-        adherence = compute_adherence(s, taken, day, window=window, schedule=schedule)
+        adherence = compute_adherence(s, taken, day, spans=spans, window=window, schedule=schedule)
         if adherence is None and widest is not None:
             used = widest
-            # With 3 or 4 doses expected, one still to be taken today would read as "behind", so
-            # today counts only once it is taken.
-            pending = int(taken.get(day, 0) < (expected_doses(schedule, day) or 0))
             adherence = compute_adherence(
-                s,
-                taken,
-                day - datetime.timedelta(days=pending),
-                window=widest - pending,
-                schedule=schedule,
+                s, taken, day, spans=spans, window=widest, schedule=schedule
             )
-        out[s.id] = (day, adherence, used)
+        out[s.id] = (day, adherence, used, len(scored_days(s, spans, day, window)))
     return out
 
 
@@ -277,7 +275,7 @@ async def caregiver_overview(
     assessed: dict[uuid.UUID, int] = {}
     behind: dict[uuid.UUID, int] = {}
     for s in supps:
-        day, adh, used = recent[s.id]
+        day, adh, used, _ = recent[s.id]
         # "Tracked" is whether we are tracking the regimen, NOT whether we have a percentage
         # for it — the two came apart when compute_adherence gained a minimum-history floor:
         # a monthly regimen never reaches the floor in either window, so counting
@@ -426,7 +424,7 @@ async def members_needing_attention(
         session, supps, today, now, adherence_window, WIDEST_ADHERENCE_WINDOW
     )
     for s in supps:
-        day, adh, _ = recent[s.id]
+        day, adh, _, _ = recent[s.id]
         if not _coverage_eligible(s, day, adherence_window):
             continue
         if adh is not None and adh < _OVERVIEW_ADHERENCE_TARGET:
@@ -484,9 +482,9 @@ async def find_adherence_drops(
     dropped = [
         s
         for s in supps
-        # Only measurable, established regimens are candidates (active long enough, judged on
-        # the same day as its adherence).
-        if _active_days(s, recent[s.id][0], _DROP_WINDOW) >= _DROP_MIN_ACTIVE_DAYS
+        # Only measurable, established regimens are candidates (enough days scored since it
+        # started, was resumed or had its schedule changed).
+        if recent[s.id][3] >= _DROP_MIN_ACTIVE_DAYS
         and (adh := recent[s.id][1]) is not None
         and adh < threshold
     ]
