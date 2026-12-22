@@ -63,8 +63,9 @@ gives the key service the master key and its tokens and nothing else; it starts 
 the API and the worker with the master key and the key service's own settings blanked, each with
 the key-service token the full setup gives that part; and it starts Caddy with the two site
 addresses only. Caddy starts first: the container lets every user bind ports from 80 up, so
-Caddy holds 80 and 443 before any other part runs, and the Caddyfile turns off Caddy's admin
-API, which would otherwise let anything on the shared loopback replace its config. The API and
+Caddy holds 80 and 443 before any other part runs, and the supervisor turns off Caddy's admin
+API (`DM_EDGE_ADMIN=off`), which would otherwise let anything on the shared loopback replace its
+config. The full setup keeps it, inside the edge container only, for its health check. The API and
 the worker share the `appuser` user, because each reads files the other writes 0600, so each runs
 from a copy of the interpreter that `appuser` may execute but not read: the kernel then marks the
 process non-dumpable, and neither can read the other's environment (the worker's key-service
