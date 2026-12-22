@@ -336,10 +336,11 @@ struct PersonHealthSections: View {
         .loadTask(id: "\(memberId)|\(cycleRetry)|cycle", into: $cycle) {
             try await repo.cycleLogs(fid, memberId)
         }
-        .loadTask(id: "\(memberId)|\(cycleRetry)|\(session.operatorFlag("pregnancy"))|pregnancies", into: $cyclePregnancies) {
-            // Off by the operator: the route answers 403, and there is nothing to pause for.
-            guard session.operatorFlag("pregnancy") else { return [] }
-            try await repo.api.pregnancyHistory(fid, memberId: memberId).completeOrThrow()
+        .loadTask(id: "\(memberId)|\(cycleRetry)|\(session.flagResolution)|\(session.operatorFlag("pregnancy"))|pregnancies", into: $cyclePregnancies) {
+            // Off by the operator: the route answers 403, and there is nothing to pause for. Flags
+            // that are pending or failed are not "off", so the read decides.
+            if session.flagResolution == .resolved, !session.operatorFlag("pregnancy") { return [] }
+            return try await repo.api.pregnancyHistory(fid, memberId: memberId).completeOrThrow()
         }
         .loadTask(id: "\(memberId)|\(cycleRetry)|cyclepref", into: $cyclePref) {
             try await repo.api.cyclePreference(fid, memberId: memberId)

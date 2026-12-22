@@ -35,7 +35,7 @@ import XCTest
     private func session() throws -> Session {
         let me = try JSONDecoder().decode(Me.self, from: Data(RecoveryURLProtocol.me("Robert Ellison").utf8))
         return Session(me: me, activeFamilyId: "family-1", selfMemberId: "member-1",
-                       featureFlags: ["pregnancy": true], role: "owner", flagResolution: .resolved)
+                       featureFlags: ["pregnancy": true, "documents": true], role: "owner", flagResolution: .resolved)
     }
 
     private func has(_ host: DecimalFormHost<AnyView>, _ text: String) -> Bool {
