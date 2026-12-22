@@ -256,9 +256,9 @@ class FailedReadSectionsTest {
         api.on("$base/cycle-preference", "{}", 503)
         cycle()
         compose.awaitText(basisFailed)
-        // The day count needs only the logs, and offline the settings never load.
+        // The day count needs no settings, which never load offline; it follows the pregnancies.
         val period = analyzeCycles(listOf(CycleLogOut("c1", "mem-1", "2026-09-01", flow = "medium")), today = today())
-        compose.shows("Day ${period.currentCycleDay}. Your last logged period started")
+        compose.awaitText("Day ${period.currentCycleDay}. Your last logged period started")
         absent("Likely")
         compose.onNodeWithText("Cycle tools").performScrollTo().performClick()
         compose.awaitText(sectionReadError("your cycle settings"))
@@ -269,6 +269,7 @@ class FailedReadSectionsTest {
         api.on("$base/cycle-preference", "{}", 503)
         cycle()
         compose.awaitText(basisFailed)
+        compose.settleFakeApi()
         absent("Your last logged period started")
     }
 

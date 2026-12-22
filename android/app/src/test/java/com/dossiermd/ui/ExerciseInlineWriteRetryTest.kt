@@ -117,7 +117,7 @@ class ExerciseInlineWriteRetryTest {
         compose.renderScreen { ExerciseScreen(repo, testSession(), view = if(action == "attend") "classes" else "overview", todayDate = LocalDate.of(2026,9,8)) }
         compose.awaitText("Workouts, goals & details")
         compose.onNodeWithText("Workouts, goals & details", substring = true).performScrollTo().performClick()
-        compose.awaitReads()
+        compose.settleFakeApi()
         if (action != "attend") compose.onNodeWithText("Manage routines, plans & goal", substring = true).performScrollTo().performClick()
         val label = if (action == "copy") "Copy" else "Attended"
         val actionMatcher = if (action == "share") isToggleable() else hasClickAction() and

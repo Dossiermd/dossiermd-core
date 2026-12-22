@@ -54,7 +54,7 @@ class ExerciseReplacementImportRetryTest {
         compose.renderScreen { ExerciseScreen(repo, testSession()) }
         compose.awaitText("Workouts, goals & details")
         compose.onNodeWithText("Workouts, goals & details", substring = true).performScrollTo().performClick()
-        compose.awaitReads()
+        compose.settleFakeApi()
         compose.onNodeWithText("Manage routines, plans & goal", substring = true).performScrollTo().performClick()
         compose.awaitText("Strength A")
         compose.onNodeWithText("Edit", substring = false).performScrollTo().assertIsDisplayed().performClick()
