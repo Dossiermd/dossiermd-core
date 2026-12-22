@@ -253,6 +253,10 @@ def test_report_flags_and_one_sided_ranges_are_read():
         ("Potassium 5.6 mmol/LH 3.5-5.1", 5.6, 3.5, 5.1, "high", False),
         ("Vitamin D 18 ng/mL >30 L", 18, 30, None, "low", False),
         ("HbA1c 7.0 % >6.5 H", 7, None, None, None, True),
+        ("WBC 13.1 K/mcL 4.0-11.0 H", 13.1, 4, 11, "high", False),
+        ("Platelets 250 x10E3/mcL 150-400", 250, 150, 400, None, False),
+        ("eGFR 98 mL/min/1.73 60-120", 98, 60, 120, None, False),
+        ("ESR 12 mm/hour 0-20", 12, 0, 20, None, False),
         # A marker before the value.
         ("Potassium ↑ 5.0 mmol/L", 5.0, None, None, None, True),
         ("Potassium ↓↓ 5.0 mmol/L 3.5-5.1", 5.0, None, None, None, True),

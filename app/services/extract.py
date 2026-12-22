@@ -1009,10 +1009,10 @@ _LAB_BOUND = rf"(?P<comparator>{_LAB_COMPARATOR})\s*(?P<bound>{_LAB_NUM})(?![-/]
 _LAB_TOKEN_RE = re.compile(
     rf"(?P<date>{_LAB_DATE}|\b\d{{1,2}}:\d{{2}}(?::\d{{2}})?(?:\s?[ap]m)?\b)"
     rf"|(?P<unit>(?:x\s?10[\s^*e]?\d{{1,2}}|10[\^*e]\d{{1,2}}"
-    r"|x?\s?10\(\d{1,2}\))(?:\s?/?\s?(?:[uµμ]?L|mm\^?[3³]|cu?mm))?(?![\w/])"
+    r"|x?\s?10\(\d{1,2}\))(?:\s?/?\s?(?:(?:[uµμ]|mc)?L|mm\^?[3³]|cu?mm))?(?![\w/])"
     rf"|(?:mL/min/1\.73\s?m(?:2|²|\^2)|{_LAB_UNIT_PATTERN})(?:(?![^\W\d]|/)|(?={_LAB_LETTER_FLAG}))|%"
     # "g%" is g/dL, and "6100 /uL" counts cells.
-    r"|\bm?gm?s?%|/\s?(?:[uµμ]L|mm\^?[3³]|cu?mm)(?![\w/])"
+    r"|\bm?gm?s?%|/\s?(?:(?:[uµμ]|mc)L|mm\^?[3³]|cu?mm)(?![\w/])"
     r"|\bL/L(?![\w/])|(?!(?:h|l|hh|ll|hi|lo|high|low|n|abn\w*|crit\w*|panic|above|below|out|pos\w*|neg\w*)/)"
     r"[a-zµμ][\wµμ.^*]*(?:/[\wµμ.^*]+)+)"
     rf"|(?P<range>{_LAB_RANGE})|(?P<one_sided>{_LAB_BOUND})"
@@ -1078,7 +1078,7 @@ _LAB_SPACED_UNIT_RE = re.compile(
 
 
 _LAB_OTHER_UNIT_RE = re.compile(
-    r"m?gm?s?%|[a-zµμ]{0,12}/(?:[dcmuµμnpf]?L|m?mol|k?g|hr?|mm3|cu?mm|100mL|[HL]PF)", re.I
+    r"m?gm?s?%|[a-zµμ]{0,12}/(?:(?:[dcmuµμnpf]|mc)?L|m?mol|k?g|hr?|mm3|cu?mm|100mL|[HL]PF)", re.I
 )
 # One name for each unit with several, as `_lab_unit_key` compares them.
 _LAB_UNIT_NAMES = {
@@ -1090,7 +1090,8 @@ _LAB_UNIT_NAMES = {
     "mcg/g": "ug/g",
     "meq/l": "mmol/l",
     "mcmol/l": "umol/l",
-    "mm/h": "mm/hr",
+    **dict.fromkeys(("mm/h", "mm/hour"), "mm/hr"),
+    "ml/min/1.73": "ml/min/1.73m2",
 }
 # "5.4 % (36 mmol/mol)": the same result again in another unit.
 _LAB_RESTATED_RE = re.compile(rf"\(\s?({_LAB_NUM})\s?((?:{_LAB_UNIT_PATTERN}))\s?\)", re.I)
@@ -1334,7 +1335,7 @@ def _lab_unit_key(unit: str) -> str:
     """One spelling for the ways a report writes the same unit: "µmol/L" and "umol/L",
     "x10E3/uL" and "10^9/L"."""
     key = re.sub(r"\s", "", unit.lower().translate({0xB5: "u", 0x3BC: "u"}))
-    key = re.sub(r"/?(?:mm\^?[3³]|cu?mm)$", "/ul", key).replace("²", "2").replace("^2", "2")
+    key = re.sub(r"/?(?:mm\^?[3³]|cu?mm|mcl)$", "/ul", key).replace("²", "2").replace("^2", "2")
     key = re.sub(r"10\((\d+)\)", r"10^\1", key)
     key = re.sub(r"^x1000(?=/)", "10^3", key)
     if power := re.fullmatch(r"x?10[*^e]?([1-9]\d?)(?:/?(u?)l)?", key):
