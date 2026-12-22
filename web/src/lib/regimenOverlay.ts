@@ -23,7 +23,7 @@
  * caused that" — the statistical claim lives in the MedChangeCard interrupted-time-series.
  */
 import { type DoseSchedule, scheduleOf } from "@/lib/doseSchedule";
-import { adherenceDayLevel, doseTarget } from "@/lib/supplements";
+import { adherenceDayLevel, doseTarget, underEarlierSchedule } from "@/lib/supplements";
 
 /** Render cap, not a fetch cap — the caller fetches once per member and clips here. */
 export const DEFAULT_LANE_CAP = 5;
@@ -81,6 +81,7 @@ export type RegimenSupplement = {
   dose_unit?: string | null;
   exclude_from_processing?: boolean | null;
   spans?: { started_on: string; ended_on: string | null }[];
+  schedule_from?: string | null;
 };
 
 export type RegimenIntake = { supplement_id: string; taken_on: string };
@@ -249,7 +250,7 @@ export function buildRegimenLanes(
           );
           days.push({
             day: dayCell(day),
-            level: inASpan
+            level: inASpan && !underEarlierSchedule(s, day)
               ? adherenceDayLevel(day, dayCounts.get(day) ?? 0, {
                   asNeeded: false,
                   target: doseTarget(s, sched, day) ?? 0,

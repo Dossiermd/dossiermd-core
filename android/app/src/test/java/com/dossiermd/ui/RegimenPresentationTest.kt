@@ -140,7 +140,7 @@ class RegimenPresentationTest {
     @Test fun `weighted adherence follows frequency active days and per regimen cap`() {
         val once = regimen("once").copy(started_on = day.toString())
         val twice = regimen("twice", "twice_daily", 2).copy(started_on = day.toString())
-        val result = regimenAdherence(listOf(once, twice), listOf(dose("a","once"), dose("b","once"), dose("c","twice")), day.plusDays(1), 2)
+        val result = regimenAdherence(listOf(once, twice), List(4) { dose("a$it", "once") } + List(3) { dose("b$it", "twice") }, day.plusDays(3), 4)
         assertEquals(2.0/3.0, result.fraction!!, 0.000001)
         assertEquals(200.0/3.0, result.points.single(), 0.000001)
     }
@@ -164,11 +164,22 @@ class RegimenPresentationTest {
         assertEquals(0.75, fraction(daily, 3, 2, 0)!!, 1e-9)
     }
 
+    @Test fun `too little history is building, not one hundred percent or nothing scheduled`() {
+        // The first morning: a dose is due, nothing is scored yet.
+        val first = regimenAdherence(listOf(regimen().copy(started_on = day.toString())), emptyList(), day)
+        assertEquals(null to true, first.fraction to first.building)
+        // Changed yesterday after a month: one day under the new schedule.
+        val changed = regimen().copy(started_on = day.minusDays(29).toString(), schedule_from = day.minusDays(1).toString())
+        val second = regimenAdherence(listOf(changed), listOf(dose("a", date = day.minusDays(1).toString())), day)
+        assertEquals(null to true, second.fraction to second.building)
+        assertFalse(regimenAdherence(listOf(regimen("prn", "as_needed", null)), emptyList(), day).building)
+    }
+
     @Test fun `weekly expectation is its own weekday and private or stopped rows are excluded`() {
-        val weekly = regimen("weekly","weekly",null).copy(started_on = day.minusDays(6).toString())
+        val weekly = regimen("weekly","weekly",null).copy(started_on = day.minusDays(20).toString())
         val private = regimen("private").copy(exclude_from_processing = true)
         val stopped = regimen("stopped").copy(active = false)
-        val result = regimenAdherence(listOf(weekly, private, stopped), listOf(dose("a","weekly")), day, 7)
+        val result = regimenAdherence(listOf(weekly, private, stopped), listOf(2L, 9, 16).map { dose("w$it", "weekly", day.minusDays(it).toString()) }, day, 21)
         assertEquals(1.0, result.fraction!!, 0.000001)
         assertNull(regimenAdherence(listOf(regimen("prn","as_needed",null)), emptyList(), day).fraction)
     }
@@ -182,17 +193,17 @@ class RegimenPresentationTest {
     @Test fun `a persons own scope counts their private regimens in the aggregate`() {
         val open = regimen("open").copy(started_on = day.toString())
         val private = regimen("private").copy(started_on = day.toString(), exclude_from_processing = true)
-        val everyone = regimenAdherence(listOf(open, private), listOf(dose("a", "open")), day.plusDays(1), 2)
+        val everyone = regimenAdherence(listOf(open, private), List(3) { dose("a$it", "open") }, day.plusDays(3), 4)
         assertEquals(1.0, everyone.fraction!!, 0.000001)
         val ownScope = regimenAdherence(
-            listOf(open, private), listOf(dose("a", "open")), day.plusDays(1), 2, includePrivate = true,
+            listOf(open, private), List(3) { dose("a$it", "open") }, day.plusDays(3), 4, includePrivate = true,
         )
         assertEquals(0.5, ownScope.fraction!!, 0.000001)
         // A person whose ONLY regimen is private no longer reads as having nothing scheduled.
-        assertNull(regimenAdherence(listOf(private), emptyList(), day.plusDays(1), 2).fraction)
+        assertNull(regimenAdherence(listOf(private), emptyList(), day.plusDays(3), 4).fraction)
         assertEquals(
             0.0,
-            regimenAdherence(listOf(private), emptyList(), day.plusDays(1), 2, includePrivate = true).fraction!!,
+            regimenAdherence(listOf(private), emptyList(), day.plusDays(3), 4, includePrivate = true).fraction!!,
             0.000001,
         )
     }
@@ -259,13 +270,13 @@ class RegimenPresentationTest {
             schedule_from = "2026-09-04")
         val once = SupplementIntakeOut(id = "i", supplement_id = "r", member_id = "m", taken_on = "2026-09-03")
         val level = intakeLevelOf(row, listOf(once), "2026-09-20")
-        // Under the older schedule with and without a dose, scored, paused, scored again.
-        assertEquals(listOf(0, 2, 1, 0, 1), listOf("2026-09-02", "2026-09-03", "2026-09-04", "2026-09-07", "2026-09-10").map(level))
+        // Under the older schedule (neither full nor missed), scored, paused, scored again.
+        assertEquals(listOf(0, 0, 1, 0, 1), listOf("2026-09-02", "2026-09-03", "2026-09-04", "2026-09-07", "2026-09-10").map(level))
         // The day sheet and the spoken label name the same target: none in a pause.
-        val target = { day: String -> doseTarget(row, scheduleOf(row, day), day) }
-        assertEquals(listOf(0, 2, 0, 2), listOf("2026-09-03", "2026-09-04", "2026-09-07", "2026-09-10").map(target))
+        val target = { day: String -> doseTargetLabel(row, scheduleOf(row, day), day) }
+        assertEquals(listOf("earlier schedule", "2 expected", "not scheduled", "2 expected"), listOf("2026-09-03", "2026-09-04", "2026-09-07", "2026-09-10").map(target))
         val asNeeded = row.copy(frequency = "as_needed")
-        assertEquals(null, doseTarget(asNeeded, scheduleOf(asNeeded, "2026-09-07"), "2026-09-07"))
+        assertEquals("as needed", doseTargetLabel(asNeeded, scheduleOf(asNeeded, "2026-09-07"), "2026-09-07"))
     }
 
     @Test fun adherenceEndsOnTheRegimensOwnDay() {

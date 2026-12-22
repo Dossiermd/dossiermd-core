@@ -1455,16 +1455,18 @@ async def update_supplement(
         supp.code_system = "unii" if fields.get("unii_code") else None
     # Reactivating (active -> True) clears the end date so it returns to the live stack.
     # The PREVIOUS period is left intact and a NEW one opens today — this is the history the
-    # two date columns cannot hold.
+    # two date columns cannot hold. Periods open and close on the schedule's own day, the day
+    # its doses are filed on.
+    span_day = schedule_today(new_schedule or current_schedule, now, today)
     if fields.get("active") is True or reactivated:
         if "ended_on" not in fields:
             supp.ended_on = None
         if reactivated:
             if current_span is not None and current_span.ended_on is None:
-                current_span.ended_on = max(today, current_span.started_on)
-            current_span = await open_span(session, supp, today, supp.ended_on)
+                current_span.ended_on = max(span_day, current_span.started_on)
+            current_span = await open_span(session, supp, span_day, supp.ended_on)
             if supp.started_on is None and "started_on" not in fields:
-                supp.started_on = today
+                supp.started_on = span_day
         elif current_span is not None:
             current_span.ended_on = None
     # Apply an ongoing-course edit to the new period after reactivation. An inactive
@@ -1477,7 +1479,7 @@ async def update_supplement(
     # something no longer in the stack (reactivating re-arms them from the schedule, below).
     if fields.get("active") is False:
         if current_span is not None and (was_active or "ended_on" in fields):
-            current_span.ended_on = max(fields.get("ended_on") or today, current_span.started_on)
+            current_span.ended_on = max(fields.get("ended_on") or span_day, current_span.started_on)
         await clear_reminders(session, supp)
     # A direct edit of the dates adjusts the CURRENT period, never the history.
     if "started_on" in fields:

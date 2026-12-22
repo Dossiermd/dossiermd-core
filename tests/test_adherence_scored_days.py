@@ -13,7 +13,7 @@ from app.models.supplement import Supplement, SupplementSpan
 from app.schemas import DoseSchedule
 from app.security.principal import Principal
 from app.services.caregiver import _recent_adherence, find_adherence_drops
-from app.services.supplement import _availability, compute_adherence
+from app.services.supplement import _availability, compute_adherence, spans_by_supplement
 from tests.recent_auth_cases import proof_headers
 from tests.test_labs import _auth, _ctx
 from tests.test_regimen_history import _clock
@@ -290,3 +290,30 @@ async def test_a_backup_keeps_a_schedule_change(client, db_session, monkeypatch)
     restored = await db_session.get(Supplement, uuid.UUID(sid))
     assert before[0] == _ago(-1) and before[1]["schedule"]["pattern"] == "daily"
     assert (restored.schedule_from, restored.previous_schedule) == before
+
+
+def test_the_wait_leaves_out_days_before_a_pause_the_window_has_passed():
+    # Tuesdays; paused 20 days ago and resumed today, a Friday. The third dose is in 18 days.
+    weekly = {"pattern": "weekdays", "weekdays": [1], "slots": [{"time": "08:00"}]}
+    waiting = {"status": "waiting", "minimum_days": 19, "available_on": _ago(-19).isoformat()}
+    assert _wait(200, [_span(200, 20), _span(0, None)], weekly, 0, {}) == (None, waiting)
+
+
+@pytest.mark.asyncio
+async def test_a_period_opens_and_closes_on_the_schedules_own_day(client, monkeypatch):
+    schedule = {**_slots(1), "tz": "Pacific/Auckland"}
+    token, family, sid = await _item(
+        client, "span-zone@example.com", schedule, monkeypatch, _ago(20).isoformat()
+    )
+    # 20:00 UTC is 09:00 the next morning in Auckland.
+    for ago, active in ((10, False), (5, True)):
+        _clock(monkeypatch, _ago(ago).isoformat())
+        evening = datetime.datetime.combine(_ago(ago), datetime.time(20), tzinfo=datetime.UTC)
+        monkeypatch.setattr("app.api.supplement._now", lambda evening=evening: evening)
+        await _patch(client, token, family, sid, active=active)
+    async with db.SessionLocal() as session:
+        spans = await spans_by_supplement(session, [uuid.UUID(sid)])
+    assert [(s.started_on, s.ended_on) for s in spans[uuid.UUID(sid)]] == [
+        (_ago(20), _ago(9)),
+        (_ago(4), None),
+    ]

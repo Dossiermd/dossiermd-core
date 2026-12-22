@@ -219,7 +219,7 @@ fun buildRegimenLanes(
                     }
                     LaneDay(
                         dayCell(day),
-                        if (inASpan) {
+                        if (inASpan && !underEarlierSchedule(s, day)) {
                             dayLevel(
                                 day,
                                 dayCounts[day] ?: 0,

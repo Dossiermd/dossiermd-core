@@ -5,11 +5,11 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } f
 import { scheduleOf } from "@/lib/doseSchedule";
 import { useFormatPreferences } from "@/lib/formatPreferences";
 import type { ReadState } from "@/lib/readState";
-import { doseTarget } from "@/lib/supplements";
+import { doseTargetLabel } from "@/lib/supplements";
 import { formatDate, formatTime } from "@/lib/utils";
 
 type Intake = { id: string; taken_on: string; taken_at?: string | null; dose?: string | null };
-type Regimen = Parameters<typeof scheduleOf>[0] & Parameters<typeof doseTarget>[0] & { id: string; name: string; ended_on?: string | null };
+type Regimen = Parameters<typeof scheduleOf>[0] & Parameters<typeof doseTargetLabel>[0] & { id: string; name: string; ended_on?: string | null };
 
 /** Pure inspection UI shared with the offline viewer. TWIN: Android ui/RegimenDaySheet.kt ↔ iOS UI/RegimenDaySheet.swift. */
 export function RegimenDaySheet({ open, onOpenChange, date, personName, supplement, history, coverage, canEdit, onRemove, onRetry }: {
@@ -34,7 +34,7 @@ export function RegimenDaySheet({ open, onOpenChange, date, personName, suppleme
   const rows = history.state === "known" && covered ? history.value.filter(i => i.taken_on === date) : [];
   const first = history.state === "known" ? history.value.map(i => i.taken_on).sort()[0] : undefined;
   const outside = date < (supplement.started_on ?? first ?? date) || !!(supplement.ended_on && date > supplement.ended_on);
-  const expected = doseTarget(supplement, scheduleOf(supplement, date), date);
+  const expected = doseTargetLabel(supplement, scheduleOf(supplement, date), date);
   const context = `${personName} · ${supplement.name} · ${formatDate(date, {weekday: "long", year: "numeric", month: "long", day: "numeric"})}`;
   const time = (i: Intake) => i.taken_at ? formatTime(i.taken_at) : "Time not recorded";
   const removalDescription = (i: Intake, index: number) => {
@@ -67,7 +67,7 @@ export function RegimenDaySheet({ open, onOpenChange, date, personName, suppleme
         </DialogHeader>
         {history.state === "known" && !covered ? <p role="status">Dose history not loaded for this date.</p> : history.state === "pending" ? <p role="status">Loading dose history…</p> : history.state === "unavailable" ?
           <div><p role="alert">Dose history is unavailable. Try again.</p>{onRetry && <Button className="min-h-11" onClick={onRetry}>Try again</Button>}</div> : <>
-            <p>{rows.length} taken · {outside ? "outside active period" : expected == null ? "as needed" : expected === 0 ? "not scheduled" : `${expected} expected`}</p>
+            <p>{rows.length} taken · {outside ? "outside active period" : expected}</p>
             <ul className="space-y-3">
               {rows.map((intake, index) => <li key={intake.id} className="space-y-2 rounded-lg border p-3">
                 <p>{time(intake)}</p>

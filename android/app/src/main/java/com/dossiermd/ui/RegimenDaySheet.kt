@@ -35,7 +35,7 @@ internal fun RegimenDaySheet(
 ) {
     var removalId by remember(date, supplement.id, personName) { mutableStateOf<String?>(null) }
     val rows = history?.getOrNull()?.filter { it.taken_on == date }.orEmpty()
-    val expected = doseTarget(supplement, scheduleOf(supplement, date), date)
+    val expected = doseTargetLabel(supplement, scheduleOf(supplement, date), date)
     val first = supplement.started_on ?: history?.getOrNull()?.minOfOrNull { it.taken_on } ?: date
     val outside = date < first || supplement.ended_on?.let { date > it } == true
     fun description(entry: SupplementIntakeOut): String = regimenRemovalDescription(
@@ -56,7 +56,7 @@ internal fun RegimenDaySheet(
                     onRetry?.let { TextButton(onClick = it, modifier = Modifier.heightIn(min = 44.dp)) { Text("Try again") } }
                 }
                 else -> {
-                    Text("${rows.size} taken · " + if (outside) "outside active period" else if (expected == null) "as needed" else if (expected == 0) "not scheduled" else "$expected expected")
+                    Text("${rows.size} taken · " + if (outside) "outside active period" else expected)
                     rows.forEach { entry ->
                         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                             Text(regimenInspectionTime(entry.taken_at))

@@ -2,7 +2,7 @@ import { MEDICATION_CLASS_LABELS, SUPPLEMENT_CLASS_LABELS, regimenClassLabel, re
 import { describe, expect, it } from "vitest";
 import type { DoseSchedule } from "./doseSchedule";
 import * as supplements from "./supplements";
-import { adherenceOver, inForce, rowSchedule, adherenceDayLevel, derivedSupplementNutrient, doseChipLabel, removeDoseLabel, FREQUENCY_LABELS, supplementSummary, TREATMENT_CYCLES_POINTER } from "./supplements";
+import { adherenceOver, doseTargetLabel, inForce, rowSchedule, adherenceDayLevel, derivedSupplementNutrient, doseChipLabel, removeDoseLabel, FREQUENCY_LABELS, supplementSummary, TREATMENT_CYCLES_POINTER } from "./supplements";
 import type { Supplement } from "./types";
 import { addDaysIso, formatClock } from "./utils";
 
@@ -239,6 +239,8 @@ describe("the days adherence is scored on", () => {
     const item = { spans: [{ started_on: ago(29), ended_on: ago(25) }, { started_on: ago(10) }], schedule_from: ago(27) };
     expect([28, 27, 25, 24, 11, 10, 0].map((n) => inForce(item, ago(n)))).toEqual([false, true, true, false, false, true, true]);
     expect(inForce({}, ago(40))).toBe(true);
+    const schedule = rowSchedule({ frequency: "daily", started_on: ago(40) } as Parameters<typeof rowSchedule>[0], ago(0));
+    expect([28, 25, 11].map((n) => doseTargetLabel(item, schedule, ago(n)))).toEqual(["earlier schedule", "1 expected", "not scheduled"]);
   });
 
   it("starts at the last change of the schedule", () => {

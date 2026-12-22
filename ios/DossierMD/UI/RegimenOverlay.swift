@@ -245,7 +245,7 @@ func buildRegimenLanes(
                     }
                     return LaneDay(
                         day: dayCell(day),
-                        level: inASpan
+                        level: inASpan && !underEarlierSchedule(s, day)
                             ? dayLevel(
                                 day: day,
                                 count: dayCounts[day] ?? 0,

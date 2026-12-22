@@ -485,7 +485,7 @@ type ScoredItem = {
  *  day has no dose target. TWIN: `app/services/supplement.py` `_in_force`, Android
  *  `ui/RegimenPresentation.kt`, iOS `Screens/SupplementDialogs.swift`. */
 export function inForce(item: Pick<ScoredItem, "spans" | "schedule_from">, day: string): boolean {
-  if (item.schedule_from && day < item.schedule_from) return false;
+  if (underEarlierSchedule(item, day)) return false;
   return !item.spans?.length || item.spans.some((s) => s.started_on <= day && (!s.ended_on || day <= s.ended_on));
 }
 
@@ -497,6 +497,24 @@ export function doseTarget(
 ): number | null {
   const due = expectedDoses(schedule, day);
   return due && !inForce(item, day) ? 0 : due;
+}
+
+/** Whether an older schedule set `day`'s doses. Its target is not kept, so such a day is neither
+ *  full nor missed. TWIN: Android `ui/RegimenPresentation.kt`, iOS
+ *  `Screens/SupplementDialogs.swift` `underEarlierSchedule`. */
+export function underEarlierSchedule(item: Pick<ScoredItem, "schedule_from">, day: string): boolean {
+  return !!item.schedule_from && day < item.schedule_from;
+}
+
+/** What a day of the intake history expected, in words. TWIN: Android
+ *  `ui/RegimenPresentation.kt`, iOS `Screens/SupplementDialogs.swift` `doseTargetLabel`. */
+export function doseTargetLabel(
+  item: Pick<ScoredItem, "spans" | "schedule_from">, schedule: DoseSchedule, day: string,
+): string {
+  const due = doseTarget(item, schedule, day);
+  if (due == null) return "as needed";
+  if (underEarlierSchedule(item, day)) return "earlier schedule";
+  return due === 0 ? "not scheduled" : `${due} expected`;
 }
 
 /** The days of `[windowStart, windowEnd]` that adherence is measured on: active days

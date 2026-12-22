@@ -353,9 +353,16 @@ def adherence_availability(
                 and prefix[at] - prefix[before] >= AVAILABILITY_MIN_EXPECTED_DOSES
             ):
                 needs_day = scored[at] - scored[before] < AVAILABILITY_MIN_ACTIVE_DAYS
+                # Counted from the start of the run of scored days the window begins in: days
+                # before a pause that the window has left behind are no part of the wait.
+                run = before
+                while scored[run + 1] == scored[run]:
+                    run += 1
+                while run > 0 and scored[run] > scored[run - 1]:
+                    run -= 1
                 return {
                     "status": "waiting",
-                    "minimum_days": scored[at + needs_day],
+                    "minimum_days": scored[at + needs_day] - scored[run],
                     "available_on": day.isoformat(),
                 }
         day += datetime.timedelta(days=1)

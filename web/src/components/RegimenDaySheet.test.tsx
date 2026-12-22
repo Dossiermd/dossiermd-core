@@ -50,7 +50,7 @@ it("expects nothing on a paused day or a day under an older schedule", () => {
   const { rerender } = render(<RegimenDaySheet {...props} supplement={paused} date="2026-09-07" history={{state: "known", value: []}} />);
   expect(screen.getByText(/0 taken · not scheduled/)).toBeTruthy();
   rerender(<RegimenDaySheet {...props} supplement={paused} date="2026-09-03" history={{state: "known", value: []}} />);
-  expect(screen.getByText(/0 taken · not scheduled/)).toBeTruthy();
+  expect(screen.getByText(/0 taken · earlier schedule/)).toBeTruthy();
   rerender(<RegimenDaySheet {...props} supplement={paused} date="2026-09-04" history={{state: "known", value: []}} />);
   expect(screen.getByText(/0 taken · \d expected/)).toBeTruthy();
 });

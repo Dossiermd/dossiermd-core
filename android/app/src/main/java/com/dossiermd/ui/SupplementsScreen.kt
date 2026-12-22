@@ -3759,7 +3759,9 @@ internal fun intakeLevelOf(
     // today). TWIN: web SupplementsPage IntakeHistory.
     val effStart = supplement.started_on ?: intakes.minByOrNull { it.taken_on }?.taken_on ?: today
     return { day ->
-        if (!dayKnown(day)) -1 else intakeDayLevel(day, countByDay[day] ?: 0, doseTarget(supplement, schedule, day), effStart, supplement.ended_on, today)
+        if (!dayKnown(day)) -1
+        else if (underEarlierSchedule(supplement, day) && schedule.pattern != "as_needed") 0
+        else intakeDayLevel(day, countByDay[day] ?: 0, doseTarget(supplement, schedule, day), effStart, supplement.ended_on, today)
     }
 }
 
@@ -3828,11 +3830,11 @@ internal fun IntakeHeatmap(
                                 val iso = date.toString()
                                 val lvl = levelOf(iso)
                                 val entries = intakes.filter { it.taken_on == iso }
-                                val expected = doseTarget(supplement, scheduleOf(supplement, statusToday.toString()), iso)
+                                val expected = doseTargetLabel(supplement, scheduleOf(supplement, statusToday.toString()), iso)
                                 val first = supplement.started_on ?: intakes.minOfOrNull { it.taken_on } ?: statusToday.toString()
                                 val outside = iso < first || supplement.ended_on?.let { iso > it } == true
                                 val status = if (lvl < 0) "Dose history unavailable" else "${entries.size} taken · " +
-                                    if (outside) "outside active period" else if (expected == null) "as needed" else if (expected == 0) "not scheduled" else "$expected expected"
+                                    if (outside) "outside active period" else expected
                                 val description = "${fmtDate(iso)} — $status · $personName · ${supplement.name}" +
                                     entries.joinToString(separator = "", transform = { " · ${regimenInspectionTime(it.taken_at).replaceFirstChar { c -> c.lowercase() }}" })
                                 Box(Modifier.size(13.dp)
@@ -3850,7 +3852,7 @@ internal fun IntakeHeatmap(
         }
         // TWIN: web SupplementsPage IntakeHistory ↔ iOS SupplementDialogs IntakeHeatmap.
         Box {
-            MutedText("Full · Incomplete · Not yet complete today / not scheduled / outside active period · Unknown")
+            MutedText("Full · Incomplete · Not yet complete today / not scheduled / earlier schedule / outside active period · Unknown")
             DateGridAnnouncement(focus.announcement)
         }
     }
