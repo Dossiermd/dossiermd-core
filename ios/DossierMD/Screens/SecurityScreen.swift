@@ -613,12 +613,10 @@ private struct DevicesCardContent: View {
                 "in — if one of these isn't yours, sign it out and change your password."
             )
             if let message = state.message { MutedText(message) }
-            if let error = state.devices.error {
-                Text("Could not load devices").accessibilityAddTraits(.isHeader)
-                MutedText(error)
-                Button("Try again") { retryRead { state.refresh += 1 } }
-            } else {
-                ListState(state: state.devices, empty: "No signed-in devices recorded yet.") { list in
+            Group {
+                ListState(state: state.devices, empty: "No signed-in devices recorded yet.",
+                          failed: "Could not load devices. \(state.devices.error ?? "")",
+                          onRetry: { state.refresh += 1 }) { list in
                     ForEach(list) { d in
                         RowItem(
                             title: d.label,
