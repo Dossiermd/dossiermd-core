@@ -66,7 +66,7 @@ final class CaptureOrderingTests: XCTestCase {
         try await queue.setFailure(first.key, 422, failureBody: "reason")
         let refusedRows = await queue.snapshot()
         let refused = try XCTUnwrap(refusedRows.first)
-        let retry = try await recaptureReviewed(repo, refused, original) { try await repo.saveJournalEntry("family-1", original) }
+        let retry = try await recaptureReviewed(repo, refused, original) { _ in try await repo.saveJournalEntry("family-1", original) }
         XCTAssertEqual(first.key, retry.key)
         let retried = await queue.snapshot()
         XCTAssertTrue(try XCTUnwrap(retried.first).willReplay)
@@ -75,7 +75,7 @@ final class CaptureOrderingTests: XCTestCase {
         let parkedRows = await queue.snapshot()
         let parked = try XCTUnwrap(parkedRows.first)
         let corrected = JournalEntryUpsert(member_id: "m", entry_date: "2026-10-08", text: "corrected")
-        let replacement = try await recaptureReviewed(repo, parked, corrected) { try await repo.saveJournalEntry("family-1", corrected) }
+        let replacement = try await recaptureReviewed(repo, parked, corrected) { _ in try await repo.saveJournalEntry("family-1", corrected) }
         XCTAssertNotEqual(first.key, replacement.key)
         let entries = await queue.snapshot()
         XCTAssertEqual(entries.count, 1)

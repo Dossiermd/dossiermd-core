@@ -283,9 +283,9 @@ internal fun RefusedJournalCapture(
                         val corrected = body.copy(
                             text = mine!!.text, encrypted_text = null, expected_updated_at = saved?.updated_at,
                         )
-                        recaptureReviewed(repo, capture, corrected) {
+                        recaptureReviewed(repo, capture, corrected) { idempotencyKey ->
                             repo.saveJournalEntry(
-                                familyId, corrected, entryId = saved?.id, sealAuthorUserId = sealAuthor,
+                                familyId, corrected, idempotencyKey = idempotencyKey, entryId = saved?.id, sealAuthorUserId = sealAuthor,
                             )
                         }
                     }

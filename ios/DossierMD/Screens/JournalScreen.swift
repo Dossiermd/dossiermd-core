@@ -862,8 +862,8 @@ private struct RefusedJournalCapture: View {
         corrected.expected_updated_at = saved?.updated_at
         let entryId = saved?.id, author = sealAuthor, body = corrected
         settle {
-            _ = try await recaptureReviewed(repo, capture.write, body) {
-                try await repo.saveJournalEntry(familyId, body, sealAuthorUserId: author, sealEntryId: entryId)
+            _ = try await recaptureReviewed(repo, capture.write, body) { idempotencyKey in
+                try await repo.saveJournalEntry(familyId, body, idempotencyKey: idempotencyKey, sealAuthorUserId: author, sealEntryId: entryId)
             }
         }
     }

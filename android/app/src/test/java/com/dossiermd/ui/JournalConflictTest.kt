@@ -250,8 +250,8 @@ class JournalConflictTest {
         stored = entry("Version one.", "r1", now)
         val sent = java.util.concurrent.CopyOnWriteArrayList<String>()
         val revisions = java.util.concurrent.CopyOnWriteArrayList<String?>()
-        api.onMethod("$base/voice-intent", "POST", """{"kind":"journal","confidence":0.91,"transcript":"felt tired",
-            "member_id":"mem-1","member_name":"Robert Ellison","summary":"Note","journal_text":"felt tired"}""")
+        api.onMethod("$base/voice-intent", "POST", Gson().toJson(com.dossiermd.data.VoiceIntentOut(
+            "journal", .91, "felt tired", "mem-1", "Robert Ellison", "Note", journal_text = "felt tired")))
         api.onMethodResponse("$base/voice-intent/apply-batch", "POST") { request ->
             sent += request.getHeader("Idempotency-Key").orEmpty()
             revisions += JsonParser.parseString(request.body.readUtf8()).asJsonObject["actions"].asJsonArray.single()
