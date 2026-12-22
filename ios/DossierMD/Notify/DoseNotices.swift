@@ -86,18 +86,16 @@ func upcomingDoseSlots(_ regimen: DoseRegimen, now: Date, from: Date) -> [DoseSl
     var out: [DoseSlot] = []
     for item in regimen.supplements {
         guard item.active, !item.course_complete, let memberName = regimen.living[item.member_id],
-              let stored = item.schedule, stored.remind, let zone = stored.tz, !zone.isEmpty else { continue }
-        // Noon plus whole days lands on every following date, across clock changes too.
-        let noon = doseDueAt(todayIn(zone, now: now), "12:00", zone)
+              let stored = item.schedule, stored.remind, let zone = stored.tz, !zone.isEmpty,
+              let today = LocalDate.parse(todayIn(zone, now: now)) else { continue }
         let times = Set(item.reminder_times).sorted()
         let reminders = regimen.reminders.filter {
             $0.supplement_id == item.id && $0.status == "scheduled" && $0.reminder_days_before == 0
         }
         for offset in 0..<DOSE_NOTICE_DAYS {
-            let day = todayIn(zone, now: noon.addingTimeInterval(Double(offset) * 86400))
+            let date = today.plusDays(offset), day = date.description
             if let start = item.started_on, day < start { continue }
             if let end = item.ended_on, day > end { continue }
-            guard let date = LocalDate.parse(day) else { continue }
             let due = Set(reminders.filter { !occurrencesInRange($0, date, date).isEmpty }.compactMap(\.scheduled_time))
             // The server's target: a reminder moved to a day without doses still asks for one.
             let schedule = scheduleOf(item, day)
@@ -142,7 +140,7 @@ func doseCovered(_ id: String, _ dose: ScheduledDose, by queued: [OfflineQueue.P
               let body = try? JSONDecoder().decode(SupplementIntakeCreate.self, from: Data(write.bodyJson.utf8))
         else { return false }
         let atMs = body.taken_at.flatMap { isoMillis($0) } ?? write.capturedAtEpochMs
-        let filed = body.taken_on ?? todayIn(dose.zone, now: Date(timeIntervalSince1970: Double(atMs) / 1000))
+        let filed = body.taken_on ?? todayIn(dose.zone, now: Date(timeIntervalSince1970: TimeInterval(atMs) / 1000))
         return filed == parts[2]
     }.count >= dose.cover
 }
