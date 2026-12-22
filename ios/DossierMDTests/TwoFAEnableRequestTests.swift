@@ -59,7 +59,7 @@ final class TwoFAEnableRequestTests: XCTestCase {
         XCTAssertTrue(source.contains("if formWriteOutcomeUnknown(error) { enableUnknown = true; checkEnableStatus() }"))
         XCTAssertTrue(source.contains("Text(retries.label(\"enable\", enableUnknown && checkedEnableStatus.value == true ? \"Get recovery codes\" : \"Confirm & enable\"))"))
         XCTAssertTrue(source.contains(".disabled(busy || enableUnknown)"), "unknown enable retains its recovery-code path")
-        XCTAssertEqual(source.components(separatedBy: "try await boundedFormWrite").count - 1, 3, "setup, enable and disable share the canonical write deadline")
+        XCTAssertEqual(source.components(separatedBy: "try await boundedFormWrite").count - 1, 4, "setup, both enable paths and disable share the canonical write deadline")
         XCTAssertTrue(source.contains(".loadTask(id: refresh, into: $status) { try await repo.api.twofaStatus() }"), "the ordinary status read keeps the usual platform deadline")
         XCTAssertTrue(source.contains("LoadState<Bool>.bounded(within: OfflinePolicy.sessionDeadline"), "only the unknown-enable proof uses the four-second twin budget")
         XCTAssertTrue(source.contains("try await repo.rawApi.twofaStatus().enabled"))
@@ -77,7 +77,7 @@ final class TwoFAEnableRequestTests: XCTestCase {
         let enabled = try XCTUnwrap(source.range(of: "else if enabled && !enableUnknown && setup == nil {"))
         let setup = try XCTUnwrap(source.range(of: "} else if let setup {"))
         let ordinaryEnabled = source[enabled.lowerBound..<setup.lowerBound]
-        XCTAssertTrue(ordinaryEnabled.contains("Text(\"Disable\")"))
+        XCTAssertTrue(ordinaryEnabled.contains("Text(retries.label(\"disable\", \"Disable\"))"))
         XCTAssertFalse(ordinaryEnabled.contains("Get recovery codes"))
         XCTAssertEqual(source.components(separatedBy: "\"Get recovery codes\"").count - 1, 1)
         XCTAssertTrue(source.contains("enableUnknown && checkedEnableStatus.value == true ? \"Get recovery codes\""))

@@ -431,6 +431,21 @@ test.describe("the archive over file://", () => {
     await page.emulateMedia({ media: "screen" });
   });
 
+  test("prints a report for each person, one after the other on their own pages", async ({ page }) => {
+    await open(page, "/report");
+    await main(page).getByRole("checkbox", { name: "Theo Rivera" }).check();
+    await main(page).getByRole("button", { name: "Build report" }).click();
+    const names = main(page).getByRole("heading", { level: 1, name: / Rivera$/ });
+    await expect(names).toHaveText(["Maya Rivera", "Theo Rivera"]);
+    const pageBreak = (person: number) => names.nth(person).evaluate((heading) => {
+      let node: Element | null = heading;
+      while (node && getComputedStyle(node).breakBefore === "auto") node = node.parentElement;
+      return node ? getComputedStyle(node).breakBefore : "auto";
+    });
+    expect(await pageBreak(0)).toBe("auto");
+    expect(await pageBreak(1)).toBe("page");
+  });
+
   test("the report lists documents and prints, and a rebuilt one follows the sections", async ({ page }) => {
     const external: string[] = [];
     await page.route(/^https?:/, async (route) => {

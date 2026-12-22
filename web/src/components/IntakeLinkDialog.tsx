@@ -177,7 +177,7 @@ export function IntakeLinkDialog({
               <p className="text-sm font-medium">
                 {created.emailed ? "Link created and emailed." : "Link created."}
               </p>
-              {created.url && <CopyRow label="Link" value={created.url} />}
+              {created.url && <CopyRow label="Link" value={created.url} wrap />}
               {created.password && <CopyRow label="Password" value={created.password} mono />}
               <p className="text-xs text-muted-foreground">
                 {created.password

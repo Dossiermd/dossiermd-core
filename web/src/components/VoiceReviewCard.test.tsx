@@ -102,6 +102,17 @@ it.each(["1e3", "1,234,567"])("shows a malformed dose amount message once: %s", 
   expect(confirm.mock.calls[0][0][0]).toMatchObject({ dose_amount: 2.5 });
 });
 
+it.each(["0", "-2,5"])("refuses a dose amount of zero or less, and saves a blank one: %s", raw => {
+  const confirm = mount("dose"), field = screen.getByLabelText("Amount");
+  fireEvent.change(field, { target: { value: raw } });
+  expect(screen.getAllByText("Enter a positive amount.")).toHaveLength(1);
+  fireEvent.click(screen.getByRole("button", { name: "Confirm & save" }));
+  expect(confirm).not.toHaveBeenCalled();
+  fireEvent.change(field, { target: { value: "" } });
+  fireEvent.click(screen.getByRole("button", { name: "Confirm & save" }));
+  expect(confirm.mock.calls[0][0][0]).toMatchObject({ dose_amount: null });
+});
+
 it("prefillRoundTripsWithoutExponent for a large distance", () => {
   const a = { ...action("exercise"), distance_m: 1e25 }, confirm = vi.fn();
   render(<QueryClientProvider client={new QueryClient()}><VoiceReviewCard intent={{ ...a, actions: [a], tier: "grammar", transcript: "synthetic" }}

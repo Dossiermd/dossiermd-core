@@ -8,6 +8,7 @@ tests/test_selfhost_compose.py.
 from __future__ import annotations
 
 import asyncio
+import io
 import os
 import signal
 import subprocess
@@ -16,8 +17,10 @@ from pathlib import Path
 from uuid import UUID, uuid4
 
 import pytest
+from PIL import Image
 
 from parser_runner.contract import (
+    STRIP_MAX_PIXELS,
     FrameReader,
     JobHeader,
     ParserCode,
@@ -25,6 +28,7 @@ from parser_runner.contract import (
     UploadPart,
     read_result,
 )
+from parser_runner.file_previews import StrippedImage, strip_header
 from parser_runner.process_runtime import ProcessRuntime
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -59,6 +63,24 @@ async def test_a_job_parses_in_a_child_and_leaves_nothing_behind(tmp_path):
     job = next(iter(runtime.jobs.values()))
     assert job.cleanup_confirmed and job.process.returncode == 0
     assert list((tmp_path / "jobs").iterdir()) == []
+    await runtime.close()
+
+
+async def test_the_largest_photo_fits_the_job_limits(tmp_path):
+    """A photo at the pixel ceiling, rotated, is cleaned inside the child's 2 GiB of memory."""
+    width = 8192
+    height = STRIP_MAX_PIXELS // width
+    exif = Image.Exif()
+    exif[0x0112] = 6
+    buffer = io.BytesIO()
+    Image.new("RGB", (width, height), "red").save(buffer, format="JPEG", exif=exif)
+    header = strip_header(UUID(int=1), "jpeg")
+    parts = (UploadPart(buffer.getvalue(), "application/octet-stream", "image.bin"),)
+    runtime = await _runtime(tmp_path)
+    stream = runtime.execute(header, parts, job_id=uuid4())
+    (result,) = await read_result(FrameReader(stream), header)
+    assert isinstance(result, StrippedImage)
+    assert (result.width, result.height) == (height, width)
     await runtime.close()
 
 

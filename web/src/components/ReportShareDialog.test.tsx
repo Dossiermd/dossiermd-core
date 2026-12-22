@@ -260,7 +260,9 @@ describe("ReportShareDialog — report refusals withdraw shown credentials", () 
       fireEvent.click(create);
       // Visible before the refusal …
       expect(await within(dialog).findByText(CREATED.password)).toBeTruthy();
-      expect(within(dialog).getByText(CREATED.url)).toBeTruthy();
+      // … in full, wrapped, never cut off with an ellipsis.
+      expect(within(dialog).getByText(CREATED.url).className).toContain("break-all");
+      expect(within(dialog).getByText(CREATED.url).className).not.toContain("truncate");
       // … the post-mint list refetch refuses while the result panel is mounted.
       await act(async () => refuse());
       expect(await within(dialog).findByText(message)).toBeTruthy();

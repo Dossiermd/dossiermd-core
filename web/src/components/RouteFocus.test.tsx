@@ -105,6 +105,33 @@ describe("route focus", () => {
     expect(screen.queryByRole("heading", { name: "Health record" })).toBeNull();
   });
 
+  // A dialog opened while the page was still loading returns focus to the fallback as it closes.
+  // The real heading then replaces the fallback, and focus fell to <body>.
+  it("follows a delayed heading after a dialog returned focus to the fallback", async () => {
+    let focus!: ReturnType<typeof useRouteFocus>;
+    function Probe() {
+      focus = useRouteFocus();
+      const [ready, setReady] = useState(false);
+      return <><button onClick={() => setReady(true)}>Load</button><input aria-label="Draft" /><RouteFocusFallback />
+        {ready && <PageHeader title="Loaded page" />}</>;
+    }
+    const closeDialogThenLoad = async (target: () => HTMLElement) => {
+      const view = render(<MemoryRouter><RouteFocusProvider><Probe /></RouteFocusProvider></MemoryRouter>);
+      const release = focus.deferHeadingFocus();
+      act(() => { target().focus(); release(true); focus.discardHeadingFocus(); });
+      await act(async () => { await new Promise(requestAnimationFrame); });
+      fireEvent.click(screen.getByText("Load"));
+      await act(async () => { await new Promise(requestAnimationFrame); });
+      await act(async () => { await new Promise(requestAnimationFrame); });
+      return view;
+    };
+    const first = await closeDialogThenLoad(() => screen.getByRole("heading", { name: "Health record" }));
+    expect(document.activeElement).toBe(screen.getByRole("heading", { name: "Loaded page" }));
+    first.unmount();
+    await closeDialogThenLoad(() => screen.getByRole("textbox"));
+    expect(document.activeElement).toBe(screen.getByRole("textbox"));
+  });
+
   it("leaves a focused draft alone on query-only navigation and background updates", async () => {
     setup();
     const draft = screen.getByRole("textbox"); draft.focus();
