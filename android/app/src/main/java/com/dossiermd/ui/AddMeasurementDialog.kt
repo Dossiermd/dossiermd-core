@@ -170,12 +170,23 @@ fun AddMeasurementDialog(
         2 -> timeOptions.firstOrNull { it.instantMs == offsetAt }?.instantMs
         else -> null
     }
-    val timeError = if (editing != null || generated != null) null
+    val gapError = if (editing != null || generated != null) null
         else measurementTimeProblem(timeOptions.size, createInstant != null)
     val timestamp = if (editing != null && date == capturedNow.toLocalDate().toString() &&
         time == capturedNow.toLocalTime().withSecond(0).withNano(0).toString()) editing.measured_at
         else if (editing != null) readingTimestamp(date, time)
         else createInstant?.let { java.time.Instant.ofEpochMilli(it).toString() }
+    // The server refuses a reading taken in the future. An edit that leaves the stored time alone is
+    // not a new claim about when it was taken. The wait lifts the refusal once that time arrives.
+    val takenMs = timestamp?.takeIf { it != editing?.measured_at }?.let(::measuredMillis)
+    var nowMs by remember(takenMs) { mutableLongStateOf(clock.wallMs()) }
+    LaunchedEffect(takenMs) {
+        if (takenMs == null || takenMs <= nowMs) return@LaunchedEffect
+        // Short steps, because a delay does not count the time a phone spends asleep.
+        while (takenMs > clock.wallMs()) kotlinx.coroutines.delay((takenMs - clock.wallMs()).coerceIn(1L, 1_000L))
+        nowMs = clock.wallMs()
+    }
+    val futureError = if (takenMs != null && takenMs > nowMs) MEASUREMENT_FUTURE_TIME else null
     val liveSaved by rememberUpdatedState(onReadingSaved)
     var focusTick by remember { mutableIntStateOf(0) }
     // The ONE acknowledgement: CLOSE hands back to the host; ANOTHER keeps person, series and unit,
@@ -250,7 +261,7 @@ fun AddMeasurementDialog(
     val v2 = parseNumber(value2)?.takeIf { it.isFinite() }
     val allowNegativeValues = isOther
     val valid = v != null && (allowNegativeValues || v >= 0.0) &&
-        (!isBp || (editing != null && value2.isBlank()) || (v2 != null && (allowNegativeValues || v2 >= 0.0))) && timestamp != null &&
+        (!isBp || (editing != null && value2.isBlank()) || (v2 != null && (allowNegativeValues || v2 >= 0.0))) && timestamp != null && futureError == null &&
         (!isOther || customName.isNotBlank())
     val updateValue: (String) -> Unit = { if (measurementValueAllowed(metric, it)) value = it }
     val updateValue2: (String) -> Unit = { if (measurementValueAllowed(metric, it)) value2 = it }
@@ -394,7 +405,7 @@ fun AddMeasurementDialog(
                 SegmentedControl(timeOptions.map { it.instantMs.toString() to "${fmtTime(it.time)} ${utcOffsetLabel(it.offsetMinutes)}" },
                     offsetAt?.toString().orEmpty(), onSelect = { if (!locked) offsetAt = it.toLong() })
             }
-            if (timeError != null && editing == null) Text(timeError, color = MaterialTheme.colorScheme.error,
+            if (gapError != null) Text(gapError, color = MaterialTheme.colorScheme.error,
                 modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
             savedNote?.let { Text(it, modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite }) }
             if (creates) {
@@ -474,6 +485,8 @@ fun AddMeasurementDialog(
             onDateChange = { if (!locked) date = it },
             time = time,
             onTimeChange = { if (!locked) time = it },
+            lastDay = { todayAt(clock.wallMs(), DateFormatPrefs.context) },
+            takenError = futureError,
             notes = notes,
             onNotesChange = { if (!locked) notes = it },
             repo = repo,
@@ -524,6 +537,11 @@ private fun ManualReadingPage(
     onDateChange: (String) -> Unit,
     time: String,
     onTimeChange: (String) -> Unit,
+    /** Today in the account zone, the last day a reading can be taken on. Read when the Taken dialog
+     *  is shown, so a form left open past midnight offers the new day. */
+    lastDay: () -> String,
+    /** Why the taken date and time are refused, shown beside them, or null. */
+    takenError: String?,
     notes: String,
     onNotesChange: (String) -> Unit,
     repo: com.dossiermd.data.DossierMDRepository?,
@@ -544,6 +562,12 @@ private fun ManualReadingPage(
     var noteOpen by rememberSaveable(familyId, memberId) { mutableStateOf(false) }
     val shortName = memberName.substringBefore(" ").ifBlank { "Person" }
     val switchableMembers = memberOptions.filter { it.id != memberId }
+    val takenProblem: @Composable () -> Unit = {
+        takenError?.let {
+            Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall,
+                modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
+        }
+    }
 
     EntryPage(
         title = { Text(title) },
@@ -733,6 +757,7 @@ private fun ManualReadingPage(
                     enabled = !editsLocked,
                     onClick = { takenOpen = true },
                 )
+                if (!takenOpen) takenProblem()
                 HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                 ManualReadingSummaryRow(
                     title = "Note",
@@ -753,8 +778,10 @@ private fun ManualReadingPage(
             title = { Text("Taken") },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    DateField("Taken date", date, onChange = onDateChange)
+                    // The picker answers blank for a typed day it refuses; keep the day already chosen.
+                    DateField("Taken date", date, maxDate = lastDay()) { if (it.isNotBlank()) onDateChange(it) }
                     TimeField("Taken time", time, onChange = onTimeChange)
+                    takenProblem()
                 }
             },
             confirmButton = {

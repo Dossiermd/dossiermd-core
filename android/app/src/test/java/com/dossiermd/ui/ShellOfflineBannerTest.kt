@@ -63,7 +63,8 @@ class ShellOfflineBannerTest {
 
     @Test fun measurementReceiptSurvivesTheActualEditorRouteClosing() {
         val session = testSession(onboarding = mapOf("measurements" to "done"))
-        val clock = com.dossiermd.MutableRetryClock()
+        // The form opens at the real time, which must not be ahead of the clock it is checked against.
+        val clock = com.dossiermd.MutableRetryClock(wall = System.currentTimeMillis())
         val vault = OfflineVault(tmp.root, { key }, retryClock = clock)
         val repo = api.repository(vault)
         val members = """[{"id":"mem-1","display_name":"Alex","is_self":true,"user_id":"user-1"}]"""
