@@ -14682,6 +14682,11 @@ export interface components {
             /** Recovery Escrow Active */
             recovery_escrow_active: boolean;
             /**
+             * Recovery Escrow Stale
+             * @default false
+             */
+            recovery_escrow_stale: boolean;
+            /**
              * Signature
              * @default
              */
@@ -26710,6 +26715,11 @@ export interface components {
             rebind_server_public_key?: string | null;
             /** Recovery Escrow Active */
             recovery_escrow_active: boolean;
+            /**
+             * Recovery Escrow Stale
+             * @default false
+             */
+            recovery_escrow_stale: boolean;
             /** Strict Tno */
             strict_tno: boolean;
             /** Tokens */

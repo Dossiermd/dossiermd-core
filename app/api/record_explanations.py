@@ -25,7 +25,7 @@ from app.schemas.record_explanations import (
     SourceRef,
     SourceSnapshot,
 )
-from app.security.locks import acquire_family_crypto_lock
+from app.security.locks import acquire_family_crypto_lock, lock_clash_as
 from app.services.measurement import require_keys_to_replace
 from app.services.members import get_member
 from app.services.record_explanations import lifecycle
@@ -69,6 +69,15 @@ class CacheStatusOut(BaseModel):
 
 def unavailable(exc: ExplanationUnavailable) -> HTTPException:
     return HTTPException(404 if exc.code == "source_not_found" else 422, exc.code)
+
+
+def busy() -> HTTPException:
+    """Another request holds a row the source guard needs (it never waits: NOWAIT)."""
+    return HTTPException(
+        503,
+        {"code": "record_explanation_busy", "message": "This is busy. Please try again."},
+        headers={"Retry-After": "1", "Cache-Control": "no-store"},
+    )
 
 
 async def context_for_read(
@@ -229,16 +238,17 @@ async def create(
     redis: Any = Depends(get_redis),
 ) -> ExplanationOut:
     try:
-        out = await lifecycle.request_explanation(session, family_id, req, current, redis)
-        await record_audit(
-            session,
-            actor_type=current.principal.actor_type,
-            actor_id=current.principal.actor_id,
-            action=AuditAction.record_explanation_create,
-            family_id=family_id,
-            resource=str(out.id),
-        )
-        await session.commit()
+        async with lock_clash_as(session, busy()):
+            out = await lifecycle.request_explanation(session, family_id, req, current, redis)
+            await record_audit(
+                session,
+                actor_type=current.principal.actor_type,
+                actor_id=current.principal.actor_id,
+                action=AuditAction.record_explanation_create,
+                family_id=family_id,
+                resource=str(out.id),
+            )
+            await session.commit()
     except ExplanationUnavailable as exc:
         raise unavailable(exc) from None
     response.status_code = 202 if out.state in {"queued", "working"} else 200
@@ -281,10 +291,11 @@ async def update_saved_questions(
     redis: Any = Depends(get_redis),
 ) -> ExplanationOut:
     try:
-        out = await lifecycle.save_questions(
-            session, family_id, explanation_id, req.indices, current
-        )
-        await session.commit()
+        async with lock_clash_as(session, busy()):
+            out = await lifecycle.save_questions(
+                session, family_id, explanation_id, req.indices, current
+            )
+            await session.commit()
     except ExplanationUnavailable as exc:
         raise unavailable(exc) from None
     await publish_change(redis, family_id, "record-explanations")
@@ -333,24 +344,25 @@ async def remove(
     redis: Any = Depends(get_redis),
 ) -> None:
     try:
-        await acquire_family_crypto_lock(session, family_id, blocking=True)
-        await lifecycle.authorize_operation(session, family_id, current.user.id, write=True)
-        # Without this family's keys a stored row is never deleted (428 ``vault_locked``);
-        # checked once the caller is authorised, so no one else learns the lock state.
-        await require_keys_to_replace(session, family_id)
-        row = await session.get(RecordExplanation, explanation_id)
-        if row is None or row.family_id != family_id:
-            raise ExplanationUnavailable("source_not_found")
-        await session.execute(delete(RecordExplanation).where(RecordExplanation.id == row.id))
-        await record_audit(
-            session,
-            actor_type=current.principal.actor_type,
-            actor_id=current.principal.actor_id,
-            action=AuditAction.record_explanation_delete,
-            family_id=family_id,
-            resource=str(row.id),
-        )
-        await session.commit()
+        async with lock_clash_as(session, busy()):
+            await acquire_family_crypto_lock(session, family_id, blocking=True)
+            await lifecycle.authorize_operation(session, family_id, current.user.id, write=True)
+            # Without this family's keys a stored row is never deleted (428 ``vault_locked``);
+            # checked once the caller is authorised, so no one else learns the lock state.
+            await require_keys_to_replace(session, family_id)
+            row = await session.get(RecordExplanation, explanation_id)
+            if row is None or row.family_id != family_id:
+                raise ExplanationUnavailable("source_not_found")
+            await session.execute(delete(RecordExplanation).where(RecordExplanation.id == row.id))
+            await record_audit(
+                session,
+                actor_type=current.principal.actor_type,
+                actor_id=current.principal.actor_id,
+                action=AuditAction.record_explanation_delete,
+                family_id=family_id,
+                resource=str(row.id),
+            )
+            await session.commit()
     except ExplanationUnavailable as exc:
         raise unavailable(exc) from None
     await publish_change(redis, family_id, "record-explanations")
