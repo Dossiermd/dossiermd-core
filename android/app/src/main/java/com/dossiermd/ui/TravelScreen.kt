@@ -202,7 +202,7 @@ fun TravelScreen(
                                                     started_on = today(),
                                                     notes = "Travel prophylaxis — ${dest.name}",
                                                 ),
-                                                write = { frozen -> repo.addRegimen(frozen) },
+                                                write = { frozen -> sendRegimen(frozen.bodyJson) { repo.api.addSupplement(frozen.owner.familyId, frozen.copy(bodyJson = it).requestBody(), frozen.key) } },
                                                 onSuccess = { addedProphylaxis = addedProphylaxis + addKey })
                                         }) { Text(if (addWrite.busy) "Adding…" else "Add") }
                                     })

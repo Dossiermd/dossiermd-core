@@ -18,7 +18,6 @@ import com.dossiermd.ui.CATALOGUE_MIN_QUERY
 import com.dossiermd.ui.CatalogueScopeNote
 import com.dossiermd.ui.CatalogueSearchNotice
 import com.dossiermd.ui.CreateDuplicateReview
-import com.dossiermd.ui.addRegimen
 import com.dossiermd.ui.catalogueAnswer
 import com.dossiermd.ui.ChipRow
 import com.dossiermd.ui.FormActionMessage
@@ -41,8 +40,10 @@ import com.dossiermd.ui.load
 import com.dossiermd.ui.networkFormBlockReason
 import com.dossiermd.ui.normalizeForSave
 import com.dossiermd.ui.rememberCatalogueSearch
+import com.dossiermd.ui.requestBody
 import com.dossiermd.ui.resolvedTimeZone
 import com.dossiermd.ui.retryAction
+import com.dossiermd.ui.sendRegimen
 import com.dossiermd.ui.startNewAction
 import com.dossiermd.ui.today
 
@@ -141,7 +142,7 @@ internal fun MedicationStep(scope: FollowUpScope) {
             val body = medicationBody(scope.selfId, typed, preset, pickedMedication(typed, search.items),
                 today(), resolvedTimeZone(), scope.defaultPrivate)
             write.runKeyed(scope.repo, scope.familyId, scope.selfId, "supplements", body,
-                write = { frozen -> scope.repo.addRegimen(frozen) },
+                write = { frozen -> sendRegimen(frozen.bodyJson) { scope.repo.api.addSupplement(frozen.owner.familyId, frozen.copy(bodyJson = it).requestBody(), frozen.key) } },
                 onSuccess = { created ->
                     scope.addRecap(medicationRecap(created.id, typed))
                     scope.markDirty(false)

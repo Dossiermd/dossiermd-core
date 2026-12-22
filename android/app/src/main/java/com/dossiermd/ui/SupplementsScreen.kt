@@ -3106,7 +3106,7 @@ internal fun AddSupplementDialog(
                                 }
                                 try {
                                     regimenOwnedRequest(onAuthorizationError) {
-                                        repo.addRegimen(frozen)
+                                        sendRegimen(frozen.bodyJson) { repo.api.addSupplement(frozen.owner.familyId, frozen.copy(bodyJson = it).requestBody(), frozen.key) }
                                     }
                                 } catch (refused: retrofit2.HttpException) {
                                     // Captured BEFORE the generic failure path, then

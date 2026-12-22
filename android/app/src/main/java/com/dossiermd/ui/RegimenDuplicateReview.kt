@@ -100,7 +100,3 @@ internal fun CreateDuplicateReview(
         onBack = { write.reopen(confirmingDuplicate(attempt.bodyJson, null)) },
     )
 }
-
-/** One frozen create on the wire, confirmed or not. */
-internal suspend fun com.dossiermd.data.DossierMDRepository.addRegimen(frozen: WriteSnapshot) =
-    sendRegimen(frozen.bodyJson) { api.addSupplement(frozen.owner.familyId, frozen.copy(bodyJson = it).requestBody(), frozen.key) }
