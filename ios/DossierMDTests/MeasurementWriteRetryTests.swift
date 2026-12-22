@@ -365,10 +365,14 @@ final class MeasurementWriteRetryTests: XCTestCase {
     }
 
     @MainActor private func activate(_ label: String, in view: UIView) async throws {
-        try await waitFor { self.accessible(view).contains { $0.accessibilityLabel == label && !$0.accessibilityTraits.contains(.notEnabled) } }
+        // The button itself, not the toolbar item's host that shares its name and is there first.
+        func enabled() -> [NSObject] {
+            accessible(view).filter { $0.isAccessibilityElement && $0.accessibilityLabel == label && !$0.accessibilityTraits.contains(.notEnabled) }
+        }
+        try await waitFor { !enabled().isEmpty }
         // A toolbar button's text label shares its name but does not activate: buttons first, then
         // any match, then the control around it.
-        let matches = accessible(view).filter { $0.isAccessibilityElement && $0.accessibilityLabel == label && !$0.accessibilityTraits.contains(.notEnabled) }
+        let matches = enabled()
         let ordered = matches.filter { $0.accessibilityTraits.contains(.button) } + matches.filter { !$0.accessibilityTraits.contains(.button) }
         var activated = ordered.contains { $0.accessibilityActivate() }
         if !activated, var ancestor = ordered.compactMap({ $0 as? UIView }).first {

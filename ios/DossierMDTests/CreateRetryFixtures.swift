@@ -219,7 +219,11 @@ enum CreateRetryFixtures {
             var visited = Set<ObjectIdentifier>(), result: [NSObject] = []
             func collect(_ object: NSObject) {
                 guard visited.insert(ObjectIdentifier(object)).inserted else { return }
+                // A row a Form removed waits in its list's reuse pool, hidden, with its old text.
+                if let cell = object as? UICollectionViewCell, cell.isHidden || cell.alpha < 0.01 { return }
                 result.append(object)
+                // A time wheel lists thousands of rows, which takes minutes to walk; no case reads them.
+                if object is UIPickerView { return }
                 if let view = object as? UIView { view.subviews.forEach(collect) }
                 let count = object.accessibilityElementCount()
                 if count > 0 && count != NSNotFound {
