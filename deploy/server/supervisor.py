@@ -180,7 +180,7 @@ def cli_command(args: list[str], env: Mapping[str, str]) -> tuple[list[str], dic
     container may not read them."""
     if args[0] == "exec":
         return args[1:], {**_pick(env, BASE), "HOME": "/home/appuser"}
-    return ["/usr/local/bin/python", "-m", "app.cli", *args], app_env(env, "api")
+    return ["/opt/venv/bin/python", "-m", "app.cli", *args], app_env(env, "api")
 
 
 def cli(args: list[str]) -> int:
