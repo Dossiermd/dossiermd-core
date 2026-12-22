@@ -229,7 +229,7 @@ async def _assert_daily_rebuild_interleaving(client, monkeypatch):
     from app import db
     from app.models.measurement import MeasurementDailyRollup
     from app.services import measurement as svc
-    from app.services.measurement_canonical_repair import REPAIR_PRINCIPAL
+    from tests.measurement_helpers import ROLLUP_PRINCIPAL
 
     token, family, member = await _dated_readings(
         client, f"v3-read-race-{uuid.uuid4().hex}@example.com", ("2026-01-01", "2026-01-02")
@@ -254,9 +254,9 @@ async def _assert_daily_rebuild_interleaving(client, monkeypatch):
             # The crypto lock. A rebuild after decryption would now skip as busy.
             if session.get_bind().dialect.name == "postgresql":
                 async with db.SessionLocal() as rebuilder:
-                    assert await svc.backfill_rollups(rebuilder, fid, REPAIR_PRINCIPAL) == 2
+                    assert await svc.backfill_rollups(rebuilder, fid, ROLLUP_PRINCIPAL) == 2
             else:
-                await svc.backfill_rollups(session, fid, REPAIR_PRINCIPAL, commit=False)
+                await svc.backfill_rollups(session, fid, ROLLUP_PRINCIPAL, commit=False)
         async with original(session, *args, **kwargs) as cipher:
             yield cipher
 
@@ -313,7 +313,7 @@ async def test_suffix_rebuild_cannot_certify_old_prefix(rclient):
 
     from app import db
     from app.services import measurement as svc
-    from app.services.measurement_canonical_repair import REPAIR_PRINCIPAL
+    from tests.measurement_helpers import ROLLUP_PRINCIPAL
 
     _, family, _ = await _dated_readings(
         rclient, "v3-suffix@example.com", ("2026-01-01", "2026-03-01")
@@ -324,12 +324,12 @@ async def test_suffix_rebuild_cannot_certify_old_prefix(rclient):
         state.version, state.built_through = 2, datetime.date(2026, 3, 1)
         await s.commit()
     async with db.SessionLocal() as s:
-        await svc.backfill_rollups(s, fid, REPAIR_PRINCIPAL, since=datetime.date(2026, 3, 1))
+        await svc.backfill_rollups(s, fid, ROLLUP_PRINCIPAL, since=datetime.date(2026, 3, 1))
     async with db.SessionLocal() as s:
         cov = await svc.rollup_coverage(s, fid)
         assert not cov["complete"] and not cov["rebuilding"]
     async with db.SessionLocal() as s:
-        await svc.backfill_rollups(s, fid, REPAIR_PRINCIPAL, window_days=1)
+        await svc.backfill_rollups(s, fid, ROLLUP_PRINCIPAL, window_days=1)
     async with db.SessionLocal() as s:
         cov = await svc.rollup_coverage(s, fid)
         assert cov["version"] == 3 and cov["complete"] and not cov["rebuilding"]
@@ -344,7 +344,7 @@ async def test_failed_window_keeps_only_committed_prefix_and_access_audit(rclien
     from app.audit.log import AUDIT_FIXED_REASON, AUDIT_FORMAT_VERSION
     from app.models.audit import AuditAction, AuditLog
     from app.services import measurement as svc
-    from app.services.measurement_canonical_repair import REPAIR_PRINCIPAL
+    from tests.measurement_helpers import ROLLUP_PRINCIPAL
     from tests.test_measurement_rollup_v3 import payloads
 
     _, family, _ = await _dated_readings(rclient, "v3-failed-window@example.com")
@@ -357,7 +357,7 @@ async def test_failed_window_keeps_only_committed_prefix_and_access_audit(rclien
         from app.models.measurement import MeasurementDailyRollup
         from app.security.boundary import open_family_cipher
 
-        async with open_family_cipher(s, fid, REPAIR_PRINCIPAL, reason="old cache fixture") as c:
+        async with open_family_cipher(s, fid, ROLLUP_PRINCIPAL, reason="old cache fixture") as c:
             for row in await s.scalars(
                 select(MeasurementDailyRollup).where(MeasurementDailyRollup.family_id == fid)
             ):
@@ -385,7 +385,7 @@ async def test_failed_window_keeps_only_committed_prefix_and_access_audit(rclien
     monkeypatch.setattr(svc, "_refresh_rollups", fail_second)
     async with db.SessionLocal() as s:
         with pytest.raises(RuntimeError, match="^measurement_rollup_rebuild_failed$"):
-            await svc.backfill_rollups(s, fid, REPAIR_PRINCIPAL, window_days=1)
+            await svc.backfill_rollups(s, fid, ROLLUP_PRINCIPAL, window_days=1)
     async with db.SessionLocal() as s:
         state = await svc.get_rollup_state(s, fid)
         assert state.version == 0 and not state.rebuilding
@@ -409,7 +409,7 @@ async def test_failed_window_keeps_only_committed_prefix_and_access_audit(rclien
     assert {day for (day, _, _), p in partial.items() if p["v"] == 3} == {datetime.date(2026, 1, 1)}
     monkeypatch.setattr(svc, "_refresh_rollups", original)
     async with db.SessionLocal() as s:
-        await svc.backfill_rollups(s, fid, REPAIR_PRINCIPAL, window_days=1)
+        await svc.backfill_rollups(s, fid, ROLLUP_PRINCIPAL, window_days=1)
     final = await payloads(fid)
     assert len(final) == 6 and all(p["v"] == 3 for p in final.values())
 
@@ -419,7 +419,7 @@ async def test_stale_marker_between_windows_restarts_the_prefix(rclient, monkeyp
 
     from app import db
     from app.services import measurement as svc
-    from app.services.measurement_canonical_repair import REPAIR_PRINCIPAL
+    from tests.measurement_helpers import ROLLUP_PRINCIPAL
 
     _, family, _ = await _dated_readings(rclient, "v3-restart@example.com")
     fid, visited, invalidated = uuid.UUID(family), [], False
@@ -440,7 +440,7 @@ async def test_stale_marker_between_windows_restarts_the_prefix(rclient, monkeyp
     monkeypatch.setattr(svc, "_refresh_rollups", track)
     monkeypatch.setattr(svc.asyncio, "sleep", invalidate)
     async with db.SessionLocal() as s:
-        await svc.backfill_rollups(s, fid, REPAIR_PRINCIPAL, window_days=1, pace_ms=1)
+        await svc.backfill_rollups(s, fid, ROLLUP_PRINCIPAL, window_days=1, pace_ms=1)
     assert visited == [
         datetime.date(2026, 1, 1),
         datetime.date(2026, 1, 1),
@@ -456,7 +456,7 @@ async def test_every_window_uses_a_fresh_cipher_closed_before_commit(rclient, mo
 
     from app import db
     from app.services import measurement as svc
-    from app.services.measurement_canonical_repair import REPAIR_PRINCIPAL
+    from tests.measurement_helpers import ROLLUP_PRINCIPAL
 
     _, family, _ = await _dated_readings(rclient, "v3-cipher-window@example.com")
     ciphers = []
@@ -476,7 +476,7 @@ async def test_every_window_uses_a_fresh_cipher_closed_before_commit(rclient, mo
             await commit()
 
         monkeypatch.setattr(s, "commit", checked_commit)
-        await svc.backfill_rollups(s, uuid.UUID(family), REPAIR_PRINCIPAL, window_days=1)
+        await svc.backfill_rollups(s, uuid.UUID(family), ROLLUP_PRINCIPAL, window_days=1)
     assert len(ciphers) == 3 and len({id(c) for c in ciphers}) == 3
 
 
@@ -531,7 +531,7 @@ async def test_full_rebuild_removes_orphan_hours_and_days(rclient, empty):
     from app import db
     from app.models.measurement import Measurement
     from app.services import measurement as svc
-    from app.services.measurement_canonical_repair import REPAIR_PRINCIPAL
+    from tests.measurement_helpers import ROLLUP_PRINCIPAL
     from tests.test_measurement_rollup_v3 import payloads
 
     _, family, _ = await _dated_readings(rclient, f"v3-orphan-{empty}@example.com")
@@ -546,7 +546,7 @@ async def test_full_rebuild_removes_orphan_hours_and_days(rclient, empty):
         await svc.mark_rollups_stale(s, fid)
         await s.commit()
     async with db.SessionLocal() as s:
-        await svc.backfill_rollups(s, fid, REPAIR_PRINCIPAL, window_days=1)
+        await svc.backfill_rollups(s, fid, ROLLUP_PRINCIPAL, window_days=1)
     got = await payloads(fid)
     assert len(got) == (0 if empty else 2)
     if got:
@@ -559,10 +559,10 @@ async def test_backfill_validates_window_size_before_work(db_session):
     import uuid
 
     from app.services import measurement as svc
-    from app.services.measurement_canonical_repair import REPAIR_PRINCIPAL
+    from tests.measurement_helpers import ROLLUP_PRINCIPAL
 
     with pytest.raises(ValueError, match="window_days"):
-        await svc.backfill_rollups(db_session, uuid.uuid4(), REPAIR_PRINCIPAL, window_days=0)
+        await svc.backfill_rollups(db_session, uuid.uuid4(), ROLLUP_PRINCIPAL, window_days=0)
 
 
 async def test_rollup_integrity_failure_pauses_and_keeps_coverage_incomplete(rclient, monkeypatch):
@@ -573,7 +573,7 @@ async def test_rollup_integrity_failure_pauses_and_keeps_coverage_incomplete(rcl
     from app import db
     from app.models.clinical_data_repair import ClinicalDataRepairState
     from app.services import measurement as svc
-    from app.services.measurement_canonical_repair import REPAIR_KEY, REPAIR_PRINCIPAL
+    from tests.measurement_helpers import ROLLUP_PRINCIPAL
 
     _, family, _ = await _dated_readings(rclient, "v3-integrity@example.com")
     fid = uuid.UUID(family)
@@ -581,14 +581,15 @@ async def test_rollup_integrity_failure_pauses_and_keeps_coverage_incomplete(rcl
     async def corrupt(*args, **kwargs):
         raise svc.MeasurementDataUnreadable()
 
+    refresh = svc._refresh_rollups
     monkeypatch.setattr(svc, "_refresh_rollups", corrupt)
     async with db.SessionLocal() as s:
-        assert await svc.backfill_rollups(s, fid, REPAIR_PRINCIPAL) == 0
+        assert await svc.backfill_rollups(s, fid, ROLLUP_PRINCIPAL) == 0
     async with db.SessionLocal() as s:
         repair = await s.scalar(
             select(ClinicalDataRepairState).where(
                 ClinicalDataRepairState.family_id == fid,
-                ClinicalDataRepairState.repair_key == REPAIR_KEY,
+                ClinicalDataRepairState.repair_key == svc.ROLLUP_REPAIR_KEY,
             )
         )
         assert repair.phase == "paused"
@@ -597,7 +598,13 @@ async def test_rollup_integrity_failure_pauses_and_keeps_coverage_incomplete(rcl
         assert fid not in await svc.families_needing_rollups(s)
     # An explicit standalone backfill also defers the paused family without opening another key.
     async with db.SessionLocal() as s:
-        assert await svc.backfill_rollups(s, fid, REPAIR_PRINCIPAL) == 0
+        assert await svc.backfill_rollups(s, fid, ROLLUP_PRINCIPAL) == 0
+    # An operator who names the family retries it, and it recovers once the data reads again.
+    monkeypatch.setattr(svc, "_refresh_rollups", refresh)
+    async with db.SessionLocal() as s:
+        assert await svc.backfill_rollups(s, fid, ROLLUP_PRINCIPAL, resume_paused=True) > 0
+    async with db.SessionLocal() as s:
+        assert (await svc.rollup_coverage(s, fid))["complete"]
 
 
 @pytest.mark.parametrize("skip", ["family-erasure", "member-erasure", "no-key", "busy"])
@@ -612,7 +619,7 @@ async def test_rollup_window_rechecks_eligibility_and_leaves_progress_untouched(
     from app.models.family import Family, FamilyMember
     from app.models.family_key import FamilyKey
     from app.services import measurement as svc
-    from app.services.measurement_canonical_repair import REPAIR_PRINCIPAL
+    from tests.measurement_helpers import ROLLUP_PRINCIPAL
 
     _, family, member = await _dated_readings(rclient, f"v3-skip-{skip}@example.com")
     fid, mid = uuid.UUID(family), uuid.UUID(member)
@@ -639,57 +646,12 @@ async def test_rollup_window_rechecks_eligibility_and_leaves_progress_untouched(
 
         monkeypatch.setattr(svc, "acquire_family_crypto_lock", busy)
     async with db.SessionLocal() as s:
-        assert await svc.backfill_rollups(s, fid, REPAIR_PRINCIPAL) == 0
+        assert await svc.backfill_rollups(s, fid, ROLLUP_PRINCIPAL) == 0
     async with db.SessionLocal() as s:
         state = await svc.get_rollup_state(s, fid)
         assert (state.version, state.built_through, state.rebuilding) == (0, None, False)
         if skip != "busy":
             assert fid not in await svc.families_needing_rollups(s)
-
-
-async def test_entering_canonical_rollup_phase_clears_unproven_checkpoint(rclient):
-    import uuid
-
-    from app import db
-    from app.models.clinical_data_repair import ClinicalDataRepairState
-    from app.services import measurement as svc
-    from app.services.measurement_canonical_repair import (
-        REPAIR_KEY,
-        REPAIR_PRINCIPAL,
-        repair_measurement_canonical_batch,
-    )
-
-    _, family, _ = await _ctx(rclient, "v3-enter-rollups@example.com")
-    fid = uuid.UUID(family)
-    async with db.SessionLocal() as s:
-        state = await svc.get_rollup_state(s, fid)
-        state.version, state.built_through = 2, datetime.date(2026, 1, 3)
-        s.add(
-            ClinicalDataRepairState(
-                family_id=fid, repair_key=REPAIR_KEY, phase="chunks", registry_version=1
-            )
-        )
-        await s.commit()
-    async with db.SessionLocal() as s:
-        result = await repair_measurement_canonical_batch(s, fid, REPAIR_PRINCIPAL)
-        assert result.phase == "rollups"
-    async with db.SessionLocal() as s:
-        state = await svc.get_rollup_state(s, fid)
-        assert (state.version, state.built_through, state.built_at, state.rebuilding) == (
-            0,
-            None,
-            None,
-            False,
-        )
-        # Visiting an already-entered phase does not destroy a checkpoint made by its v3 walk.
-        state.built_through = datetime.date(2026, 1, 1)
-        await s.commit()
-    async with db.SessionLocal() as s:
-        assert (
-            await repair_measurement_canonical_batch(s, fid, REPAIR_PRINCIPAL)
-        ).phase == "rollups"
-    async with db.SessionLocal() as s:
-        assert (await svc.get_rollup_state(s, fid)).built_through == datetime.date(2026, 1, 1)
 
 
 async def test_live_rebuild_observation_applies_without_a_state_row(rclient, monkeypatch):
@@ -727,7 +689,7 @@ async def test_no_window_finalization_discards_unproven_checkpoints(rclient, emp
     from app import db
     from app.models.measurement import Measurement, MeasurementDailyRollup
     from app.services import measurement as svc
-    from app.services.measurement_canonical_repair import REPAIR_PRINCIPAL
+    from tests.measurement_helpers import ROLLUP_PRINCIPAL
 
     _, family, _ = await _dated_readings(rclient, f"v3-no-window-{empty}@example.com")
     fid = uuid.UUID(family)
@@ -742,7 +704,7 @@ async def test_no_window_finalization_discards_unproven_checkpoints(rclient, emp
         await s.commit()
     async with db.SessionLocal() as s:
         await svc.backfill_rollups(
-            s, fid, REPAIR_PRINCIPAL, since=None if empty else datetime.date(2026, 1, 4)
+            s, fid, ROLLUP_PRINCIPAL, since=None if empty else datetime.date(2026, 1, 4)
         )
     async with db.SessionLocal() as s:
         state = await svc.get_rollup_state(s, fid)
@@ -756,7 +718,6 @@ async def test_rollup_discovery_filters_paused_families_before_its_limit(rclient
     from app import db
     from app.models.clinical_data_repair import ClinicalDataRepairState
     from app.services import measurement as svc
-    from app.services.measurement_canonical_repair import REPAIR_KEY
 
     for i in range(3):
         _, family, _ = await _dated_readings(
@@ -771,7 +732,10 @@ async def test_rollup_discovery_filters_paused_families_before_its_limit(rclient
         for fid in ordered[:-1]:
             s.add(
                 ClinicalDataRepairState(
-                    family_id=fid, repair_key=REPAIR_KEY, phase="paused", registry_version=1
+                    family_id=fid,
+                    repair_key=svc.ROLLUP_REPAIR_KEY,
+                    phase="paused",
+                    registry_version=1,
                 )
             )
         await s.commit()

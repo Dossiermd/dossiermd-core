@@ -3015,17 +3015,6 @@
     "classification": "D"
   },
   {
-    "path": "app/services/measurement_canonical_repair.py",
-    "function": "repair_measurement_canonical_batch",
-    "action": "AuditAction.measurement_canonical_repair",
-    "arguments": {
-      "resource": "resource",
-      "reason": "\"integrity failure\" if integrity else \"batch interrupted\""
-    },
-    "argument_class": "forwarded",
-    "classification": "D"
-  },
-  {
     "path": "app/services/measurement_compaction.py",
     "function": "compact_family",
     "action": "AuditAction.measurement_compact",

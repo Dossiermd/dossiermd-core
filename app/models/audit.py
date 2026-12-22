@@ -110,6 +110,7 @@ class AuditAction(str, enum.Enum):
     # Nightly chunk compaction: one row per family per run with Tier-0 counts
     # (rows packed, chunks written, bytes).
     measurement_compact = "measurement_compact"
+    # A chart-rollup rebuild that failed or paused.
     measurement_canonical_repair = "measurement_canonical_repair"
     # File import, two phases. `create` is the dry run (a pending ImportRun is persisted but
     # NO measurement is written); `commit` is the write. Kept distinct so "someone previewed

@@ -214,8 +214,8 @@ async def test_hub_bucket_units_cover_the_selected_window(client, first_unit, wa
     from app.services.hubs.series import load_measurement, read_buckets
     from app.services.hubs.windows import Win
     from app.services.measurement import backfill_rollups
-    from app.services.measurement_canonical_repair import REPAIR_PRINCIPAL
     from tests.hub_helpers import ctx, resolve_ctx
+    from tests.measurement_helpers import ROLLUP_PRINCIPAL
 
     _, fid, member = await ctx(client, "bucket-unit-window@example.com")
     first = AT.date()
@@ -225,7 +225,7 @@ async def test_hub_bucket_units_cover_the_selected_window(client, first_unit, wa
             fid, member, metric=MetricType.other, custom="Scoops", at=at, unit=unit, value=value
         )
     async with db.SessionLocal() as session:
-        await backfill_rollups(session, fid, REPAIR_PRINCIPAL)
+        await backfill_rollups(session, fid, ROLLUP_PRINCIPAL)
     async with resolve_ctx(fid, member) as context:
         if warm:
             for day in (first, last):
@@ -409,8 +409,8 @@ async def test_hub_stored_mixed_boundary_bucket_is_trimmed_before_unit_check(
     from app.services.hubs.series import read_buckets, window_buckets
     from app.services.hubs.windows import Win
     from app.services.measurement import backfill_rollups
-    from app.services.measurement_canonical_repair import REPAIR_PRINCIPAL
     from tests.hub_helpers import ctx, resolve_ctx
+    from tests.measurement_helpers import ROLLUP_PRINCIPAL
 
     _, fid, member = await ctx(client, "stored-boundary-units@example.com")
     start = datetime.datetime(2026, 10, 3, 12, 5, tzinfo=datetime.UTC)
@@ -433,7 +433,7 @@ async def test_hub_stored_mixed_boundary_bucket_is_trimmed_before_unit_check(
             value=value,
         )
     async with db.SessionLocal() as session:
-        await backfill_rollups(session, fid, REPAIR_PRINCIPAL)
+        await backfill_rollups(session, fid, ROLLUP_PRINCIPAL)
     async with resolve_ctx(fid, member) as context:
         if warm:
             # Warm through the real reader, retaining the incompatible unit metadata.
@@ -614,7 +614,7 @@ async def test_rag_chunk_only_latest_is_canonical_and_private_sources_are_absent
     not os.environ.get("DM_TEST_DATABASE_URL"), reason="DM_TEST_DATABASE_URL is not configured"
 )
 @pytest.mark.asyncio
-@pytest.mark.parametrize("layout", ["rows", "pending", "chunks", "mixed"])
+@pytest.mark.parametrize("layout", ["rows", "chunks", "mixed"])
 async def test_pg_canonical_readers_keep_the_five_observations(pg_client, layout):
     import uuid
 
@@ -628,9 +628,7 @@ async def test_pg_canonical_readers_keep_the_five_observations(pg_client, layout
     token, fid, member = await _ctx(pg_client, f"canonical-pg-{uuid.uuid4().hex[:10]}@example.com")
     ids = await seed_clinical_readings(pg_client, token, fid, member)
     if layout != "rows":
-        await pack_clinical_rows(
-            fid, member, ids, pending=layout == "pending", mixed=layout == "mixed"
-        )
+        await pack_clinical_rows(fid, member, ids, mixed=layout == "mixed")
     r = await pg_client.get(
         f"/families/{fid}/measurements/summary",
         headers=_auth(token),

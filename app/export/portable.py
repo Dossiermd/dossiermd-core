@@ -165,7 +165,10 @@ from app.services.measurement import (
     explode_chunk,
     mark_rollups_stale,
 )
-from app.services.measurement_units import measurement_registry_descriptor
+from app.services.measurement_units import (
+    MEASUREMENT_REGISTRY_VERSION,
+    measurement_registry_descriptor,
+)
 from app.services.nutrient_interpretation import NUTRIENT_UPPER_LIMITS, UPPER_LIMIT_VERSION
 from app.services.nutrition import decrypt_food
 from app.services.output_encoding import ZipNames
@@ -3858,7 +3861,7 @@ async def apply_portable_import(
                         "canonical_value2": None,
                         "canonical_unit": None,
                         "canonical_status": "unconvertible",
-                        "canonical_version": measurement.canonical_version,
+                        "canonical_version": MEASUREMENT_REGISTRY_VERSION,
                     }
                 canonical_mismatches += any(
                     value != expected[key] for key, value in supplied.items()
