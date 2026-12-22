@@ -41,6 +41,7 @@ fun TravelScreen(
     repo: DossierMDRepository,
     session: Session,
     preselectMemberId: String? = null,
+    onOpenRegimen: OpenRegimen = { _, _, _ -> },
 ) {
     val fid = session.activeFamilyId
     val editable = canEdit(session) // read-only viewers get no write affordances
@@ -201,7 +202,7 @@ fun TravelScreen(
                                                     started_on = today(),
                                                     notes = "Travel prophylaxis — ${dest.name}",
                                                 ),
-                                                write = { frozen -> repo.api.addSupplement(frozen.owner.familyId, frozen.requestBody(), frozen.key) },
+                                                write = { frozen -> repo.addRegimen(frozen) },
                                                 onSuccess = { addedProphylaxis = addedProphylaxis + addKey })
                                         }) { Text(if (addWrite.busy) "Adding…" else "Add") }
                                     })
@@ -209,6 +210,7 @@ fun TravelScreen(
                             )
                             FormActionMessage(addWrite.error, onRetry = addWrite.retryAction,
                                 failureRevision = addWrite.failureRevision, onStartNewAfterReview = addWrite.startNewAction)
+                            CreateDuplicateReview(addWrite, { id -> members.find { it.id == id }?.display_name }, onView = onOpenRegimen)
                         }
                         if (editable) {
                             MutedText("Adds an ongoing medication you can edit on the Medications page — your travel clinic decides the right one and timing.")

@@ -21,9 +21,16 @@ import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import com.dossiermd.data.RegimenDuplicateCandidate
+import com.dossiermd.data.RegimenDuplicateReviewDetail
+import com.dossiermd.data.RegimenIntentChangedDetail
+import com.dossiermd.data.offline.OfflinePolicy
+import com.google.gson.Gson
+import com.google.gson.JsonObject
+import com.google.gson.JsonParser
 
 // What the medication and supplement forms check before they save: the dose pair and a course's
-// length, with the one field group for each. TWIN: web lib/regimenCreation.ts and
+// length, with the one field group for each, and the review of an entry the person already has. TWIN: web lib/regimenCreation.ts and
 // components/RegimenDoseFields.tsx ↔ iOS UI/RegimenCreation.swift, on the same literal vectors
 // (RegimenCreationTest). The dose rule is the server's `validate_regimen_dose`
 // (app/services/supplement.py).
@@ -46,6 +53,95 @@ internal fun regimenDose(amount: String, unit: String, unknown: Boolean): Regime
 /** A course's length in whole days, 1 to 9999: ASCII digits only. Null for anything else. */
 internal fun parseCourseDays(raw: String): Int? =
     raw.jsTrim().takeIf { Regex("^[0-9]{1,4}$").matches(it) }?.toInt()?.takeIf { it > 0 }
+
+// ---- a possible duplicate -------------------------------------------------------------------
+
+/** The fixed copy of the duplicate review. TWIN: web `DUPLICATE_REVIEW_COPY` ↔ iOS `DuplicateReviewCopy`. */
+internal object DuplicateReviewCopy {
+    fun createTitle(what: String) = "You already have $what. Add another?"
+    const val RESTART_TITLE = "Start taking again?"
+    fun person(name: String) = "For $name"
+    const val PERSON_UNAVAILABLE = "Person unavailable. Try again."
+    const val SUPPORT = "Use another entry for a different strength or course."
+    const val VIEW = "View existing"
+    const val ADD = "Add another"
+    const val RESTART = "Start taking again"
+    const val BACK = "Go back"
+}
+/** The server's 409 `regimen_intent_changed`: this attempt was already saved, with other details. */
+internal const val REGIMEN_INTENT_CHANGED = "This entry was already saved with different details."
+
+/** `detail` of DossierMD's own JSON 409, read from a PEEK of the body; null for anything else. */
+private fun conflictDetail(error: Throwable?): JsonObject? {
+    if (!OfflinePolicy.isApiRejection(error, setOf(409))) return null
+    return runCatching {
+        JsonParser.parseString((error as retrofit2.HttpException).response()!!.errorBody()!!.source().peek().readUtf8())
+            .asJsonObject.getAsJsonObject("detail")
+    }.getOrNull()
+}
+private fun JsonObject.text(key: String): String? =
+    get(key)?.takeIf { it.isJsonPrimitive && it.asJsonPrimitive.isString }?.asString
+
+private const val DUPLICATE_CHANGED = "regimen_duplicate_review_changed"
+private val DUPLICATE_CODES = setOf("regimen_duplicate_review_required", DUPLICATE_CHANGED)
+
+/** The server compared the entry with the person's list before it stored anything: the write's key
+ *  is not spent, and the same key sends the confirmation. */
+internal fun isDuplicateRefusal(error: Throwable?): Boolean = conflictDetail(error)?.text("code") in DUPLICATE_CODES
+
+/** The review a duplicate refusal asks for. Null when it is something else, carries no version to
+ *  confirm with (an automated caller), or answers for another person or kind than was sent. */
+internal fun duplicateReview(error: Throwable?, memberId: String?, kind: String?): RegimenDuplicateReviewDetail? {
+    val detail = conflictDetail(error)?.takeIf { it.text("code") in DUPLICATE_CODES } ?: return null
+    if (detail.text("member_id") != memberId || detail.text("kind") != kind || detail.text("review_version") == null ||
+        detail.get("candidates")?.isJsonArray != true) return null
+    return runCatching { Gson().fromJson(detail, RegimenDuplicateReviewDetail::class.java) }.getOrNull()
+}
+
+/** The entry a 409 `regimen_intent_changed` names. */
+internal fun savedRegimenEntry(error: Throwable?): RegimenIntentChangedDetail? {
+    val detail = conflictDetail(error)?.takeIf { it.text("code") == "regimen_intent_changed" } ?: return null
+    return RegimenIntentChangedDetail("regimen_intent_changed", detail.text("resource_id") ?: return null,
+        detail.text("member_id") ?: return null)
+}
+
+/** [bodyJson] with the person's confirmation of [review], or without any. */
+internal fun confirmingDuplicate(bodyJson: String, review: RegimenDuplicateReviewDetail?): String {
+    val body = JsonParser.parseString(bodyJson).asJsonObject
+    body.remove("confirm_duplicate"); body.remove("review_version")
+    if (review != null) {
+        body.addProperty("confirm_duplicate", true)
+        body.addProperty("review_version", review.review_version)
+    }
+    return body.toString()
+}
+
+/** Sends a create or restart. When the entries it was confirmed against are gone there is nothing
+ *  left to review, so it goes once more as an ordinary one. */
+internal suspend fun <R> sendRegimen(bodyJson: String, send: suspend (String) -> R): R = try {
+    send(bodyJson)
+} catch (error: retrofit2.HttpException) {
+    val detail = conflictDetail(error)
+    val none = detail?.text("code") == DUPLICATE_CHANGED && detail.get("candidates")?.let { it.isJsonArray && it.asJsonArray.isEmpty } == true
+    if (!none) throw error
+    send(confirmingDuplicate(bodyJson, null))
+}
+
+/** "5 mg", or "Dose not known" for a missing or half-filled one. */
+internal fun candidateAmount(c: RegimenDuplicateCandidate): String =
+    if (c.dose != null && c.dose > 0 && !c.dose_unit.isNullOrEmpty()) "${formatDecimalInput(c.dose)} ${c.dose_unit}" else DOSE_NOT_KNOWN
+
+/** What the title says the person already has: the name, with the amount when it is known. */
+internal fun candidateTitle(c: RegimenDuplicateCandidate): String =
+    candidateAmount(c).let { if (it == DOSE_NOT_KNOWN) c.name else "${c.name} $it" }
+
+/** A course's dates in the account's format; null for an ongoing entry. */
+internal fun candidateCourse(c: RegimenDuplicateCandidate, format: (String) -> String): String? = when {
+    !c.is_course -> null
+    !c.started_on.isNullOrEmpty() && !c.ended_on.isNullOrEmpty() -> "Course, ${format(c.started_on)} to ${format(c.ended_on)}"
+    !c.started_on.isNullOrEmpty() -> "Course from ${format(c.started_on)}"
+    else -> "Course"
+}
 
 /** The dose as the form holds it. */
 internal data class DoseDraft(val amount: String = "", val unit: String = "", val unknown: Boolean = false) {

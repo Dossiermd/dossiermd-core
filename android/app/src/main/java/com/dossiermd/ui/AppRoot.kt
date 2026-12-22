@@ -1407,8 +1407,8 @@ private fun MainShellContent(
         val section = if (kind == "medication") MemberSection.MEDICATIONS else MemberSection.SUPPLEMENTS
         openCaptureDestination(memberDestinationFor(section, person), routedQuickAdd = true)
     }
-    val openRegimenItem: (com.dossiermd.data.SupplementOut) -> Unit = { regimen ->
-        regimenSearchRoute(regimen.kind, regimen.member_id, regimen.id)?.let { nav.navigate(it) }
+    val openRegimenItem: OpenRegimen = { kind, memberId, itemId ->
+        regimenSearchRoute(kind, memberId, itemId)?.let { nav.navigate(it) }
     }
 
     /**
@@ -2338,13 +2338,14 @@ private fun MainShellContent(
                 )
             }
             appComposable(Dest.Travel.route) {
-                TravelScreen(vm.repo, state.session)
+                TravelScreen(vm.repo, state.session, onOpenRegimen = openRegimenItem)
             }
             appComposable("travel/{memberId}") { entry ->
                 TravelScreen(
                     vm.repo,
                     state.session,
                     preselectMemberId = entry.arguments?.getString("memberId"),
+                    onOpenRegimen = openRegimenItem,
                 )
             }
             appComposable(Dest.Growth.route) { GrowthScreen(vm.repo, state.session) }
