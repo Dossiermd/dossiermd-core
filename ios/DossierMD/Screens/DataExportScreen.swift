@@ -516,9 +516,11 @@ func sharePresenter(over scene: UIWindowScene?) -> UIViewController? {
 /// screen would appear underneath it: it closes itself when its session locks or ends.
 final class FileShareSheet: UIActivityViewController {
     /// The sheet on its way up: iOS sets `presentedViewController` for it only some time after
-    /// `present`. Weak, so a sheet that never comes up blocks nothing.
+    /// `present`. A sheet that never comes up is let go by `dropIfRefused` or with its last reference.
     fileprivate(set) static weak var opening: FileShareSheet?
     fileprivate var boundary: AnyCancellable?
+    fileprivate var file: URL?
+    private var appeared = false
     private var ended = false
 
     fileprivate func end() {
@@ -529,8 +531,22 @@ final class FileShareSheet: UIActivityViewController {
     // UIKit ignores a dismissal while the sheet is still opening.
     override func viewDidAppear(_ animated: Bool) {
         super.viewDidAppear(animated)
+        appeared = true
         if Self.opening === self { Self.opening = nil }
         if ended { end() }
+    }
+
+    // A sheet UIKit refused (another opened in the same moment) never reports that it is done, so its
+    // file goes with it, or here when UIKit still holds on to the sheet.
+    fileprivate func dropIfRefused() {
+        guard !appeared, presentingViewController == nil, let file else { return }
+        try? FileManager.default.removeItem(at: file)
+        if Self.opening === self { Self.opening = nil }
+        ended = true
+    }
+
+    deinit {
+        if !appeared, let file { try? FileManager.default.removeItem(at: file) }
     }
 }
 
@@ -539,6 +555,7 @@ final class FileShareSheet: UIActivityViewController {
 @MainActor
 func presentShareSheet(url: URL, over root: UIViewController, tokens: TokenStore) {
     let controller = FileShareSheet(activityItems: [url], applicationActivities: nil)
+    controller.file = url
     controller.completionWithItemsHandler = { _, _, _, _ in
         try? FileManager.default.removeItem(at: url)
     }
@@ -556,6 +573,10 @@ func presentShareSheet(url: URL, over root: UIViewController, tokens: TokenStore
     }
     FileShareSheet.opening = controller
     root.present(controller, animated: true)
+    Task { [weak controller] in
+        try? await Task.sleep(nanoseconds: 10_000_000_000)
+        controller?.dropIfRefused()
+    }
 }
 
 /// What an archive import left out as impossible, or nil when nothing was: dates (a future

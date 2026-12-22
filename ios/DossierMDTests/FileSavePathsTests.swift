@@ -74,6 +74,20 @@ final class FileSavePathsTests: XCTestCase {
         XCTAssertEqual(try Data(contentsOf: share.target), share.bytes)
     }
 
+    @MainActor func testAShareSheetThatNeverOpensLeavesNoFile() async throws {
+        // The probe never opens the sheet, as when UIKit refuses it: once it is released, once still held.
+        for held in [false, true] {
+            let share = try InactiveShare()
+            defer { share.close() }
+            share.front = true
+            try await share.start().value
+            XCTAssertTrue(FileManager.default.fileExists(atPath: share.target.path))
+            if held { try await Task.sleep(nanoseconds: 5_000_000_000) } else { share.sheet = nil }
+            try await wait { !FileManager.default.fileExists(atPath: share.target.path) }
+            XCTAssertNil(FileShareSheet.opening, "the next export can open")
+        }
+    }
+
     @MainActor func testAWaitingDownloadIsDroppedWhenItsOwnerEnds() async throws {
         let share = try InactiveShare()
         defer { share.close() }
@@ -180,7 +194,8 @@ final class FileSavePathsTests: XCTestCase {
     let target = LocalPHI.exports.appendingPathComponent("00000000-0000-0000-0000-000000000036.zip")
     var front = false
     var owned = true
-    private(set) var presented = false
+    var sheet: UIViewController?
+    var presented: Bool { sheet is FileShareSheet }
     private var fetched = false
     let scene: UIWindowScene
     let window: UIWindow
@@ -192,7 +207,7 @@ final class FileSavePathsTests: XCTestCase {
         previous = window.rootViewController
         try tokens.save(TokenPair(access_token: "access", refresh_token: "refresh", token_type: "bearer"))
         let probe = FileShareProbeController()
-        probe.onPresent = { [weak self] in self?.presented = $0 is UIActivityViewController }
+        probe.onPresent = { [weak self] in self?.sheet = $0 }
         window.rootViewController = probe
     }
 
