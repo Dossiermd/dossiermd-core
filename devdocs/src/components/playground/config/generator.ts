@@ -4,15 +4,19 @@
  * answers replace the lines of the same name. Pure: the template text and the secrets come in
  * as arguments, so the tests can run it with fixed secrets.
  */
+import { privateAddressError } from "../../generator/generator";
 import { quoteValue } from "./envFile";
 import { urlPort, urlsplit } from "./urls";
 
 export type Purpose = "local" | "server";
 export type KeyBackend = "service" | "local";
+export type Access = "private" | "internet";
 export type EmailChoice = "smtp" | "none";
 
 export interface Answers {
   purpose: Purpose;
+  access: Access;
+  privateAddress: string;
   appAddress: string;
   consoleAddress: string;
   installName: string;
@@ -33,8 +37,10 @@ export interface Answers {
 
 export const DEFAULT_ANSWERS: Answers = {
   purpose: "server",
+  access: "private",
+  privateAddress: "",
   appAddress: "https://app.example.com",
-  consoleAddress: "https://admin.example.com",
+  consoleAddress: "https://admin.example.com:7402",
   installName: "home",
   keyBackend: "service",
   email: "smtp",
@@ -140,7 +146,7 @@ export function normaliseAddress(input: string): { value?: string; host?: string
     return { error: "Use only the scheme and the host, such as https://app.example.com, with no path." };
   }
   const host = parts.hostname ?? "";
-  if (host === "localhost" || host.endsWith(".localhost")) return { error: "Use the public name of your server, not localhost." };
+  if (host === "localhost" || host.endsWith(".localhost")) return { error: "Use your server's own name, not localhost." };
   if (/^[0-9.]+$/.test(host) || host.includes(":")) return { error: "Use a host name, not an IP address. Passkeys need a name." };
   if (!HOST.test(host)) return { error: "Use a full host name, such as app.example.com." };
   const port = urlPort(parts);
@@ -171,7 +177,8 @@ function serverAssignments(a: Answers, s: Secrets, errors: Generated["errors"]):
     errors.installName = "Use lowercase letters, digits and hyphens, up to 32 characters, and not development.";
   }
   const appUrl = app.value ?? "";
-  const adminUrl = admin.value ?? "";
+  // compose.selfhost.yml serves the console on its own port, whatever port is typed.
+  const adminUrl = admin.host ? `https://${admin.host}:7402` : "";
   const out: Assignment[] = [
     // compose.selfhost.yml reads these three itself.
     ["COMPOSE_FILE", "compose.selfhost.yml"],
@@ -205,6 +212,13 @@ function serverAssignments(a: Answers, s: Secrets, errors: Generated["errors"]):
     ["DM_CLIENT_IP_MODE", "caddy"],
     ["DM_TRUSTED_PROXY_PEERS", "service:edge"],
   ];
+  if (a.access === "private") {
+    const address = a.privateAddress.trim();
+    const error = address ? privateAddressError(address) : "Enter the server's address on your home network or VPN.";
+    if (error) errors.privateAddress = error;
+    // Never leave these out: without them the web app is open on every network interface.
+    out.push(["DM_EDGE_BIND", error ? "<private address>" : address], ["DM_EDGE_GLOBAL_OPTIONS", "local_certs"]);
+  }
   if (a.keyBackend === "local") out.push(["DM_KMS_BACKEND", "local"], ["DM_ALLOW_LOCAL_KMS_IN_PROD", "true"]);
   if (a.email === "smtp") {
     if (!a.smtpHost.trim()) errors.smtpHost = "Enter your SMTP server's host name.";

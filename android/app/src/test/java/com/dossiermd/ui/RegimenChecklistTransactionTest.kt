@@ -632,6 +632,7 @@ class RegimenChecklistTransactionTest {
                 SemanticsMatcher.keyIsDefined(androidx.compose.ui.semantics.SemanticsProperties.EditableText) and
                 hasAnyAncestor(isDialog()),
         ).performTextInput("Ramipril")
+        compose.toggleDoseNotKnown()
         compose.onNode(
             hasText("Add medication", substring = false) and hasClickAction() and hasAnyAncestor(isDialog()),
         ).assertIsEnabled()

@@ -177,7 +177,7 @@ enum CreateRetryFixtures {
             var chain: [String] = []
             var controller = window.rootViewController
             while let next = controller?.presentedViewController { chain.append(String(describing: type(of: next))); controller = next }
-            throw Failure.missingControl("\(id): \(description). Presented: \(chain). \(menuNote) Menus: \(menuInventory(in: window)). Reads: \(RepoStubURLProtocol.requests(pathSuffix: "", method: "GET").suffix(12).compactMap { $0.request.url?.path }). Fields: \(held). On screen: \(shown.prefix(60))")
+            throw Failure.missingControl("\(id): \(description). Presented: \(chain). \(menuNote) Menus: \(menuInventory(in: window)). Reads: \(RepoStubURLProtocol.requests(pathSuffix: "", method: "GET").suffix(12).compactMap { $0.request.url?.path }). Writes: \(RepoStubURLProtocol.requests.filter { $0.request.httpMethod != "GET" }.suffix(8).compactMap { "\($0.request.httpMethod ?? "") \($0.request.url?.path ?? "")" }). Offline: \(OfflineState.shared.shortCircuit). Fields: \(held). On screen: \(shown.prefix(60))")
         }
 
         /// Whether a button named [name] on screen carries a menu (a SwiftUI Menu's opener).
@@ -525,8 +525,11 @@ enum CreateRetryFixtures {
             let label = spec.successLabel ?? spec.submit
             // A control, not a text of the same name beside it ("Remind me to check in daily"
             // labels both its row text and its switch).
+            // The first SHOWN one: SwiftUI can keep a hidden copy of a control, while a label that
+            // repeats per row ("Mark given today") must be judged by the row that was sent.
             if let control = all.first(where: { $0.accessibilityLabel == label &&
-                ($0.accessibilityTraits.contains(.button) || $0 is UISwitch) }) {
+                ($0.accessibilityTraits.contains(.button) || $0 is UISwitch) &&
+                (($0 as? UIView).map(isShown) ?? true) }) {
                 return control.accessibilityTraits.contains(.notEnabled) ? nil : "\(label) is enabled"
             }
             // A success label that is no control (the next step's heading, a "Recorded" note)

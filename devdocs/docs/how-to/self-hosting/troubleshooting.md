@@ -17,7 +17,9 @@ docker compose logs api
 Use `worker`, `kms`, `ai` or `clamav` in place of `api` for the other services.
 
 Once the API starts, `docker compose exec api python -m app.cli doctor` checks the settings,
-database, storage, proxy and HTTPS address in one go and says what to fix for each failure.
+database, storage, proxy and HTTPS address in one go and says what to fix for each failure. If Caddy
+signs its own certificates, [give the check its root
+certificate](install-on-a-server.md#4-start-dossiermd) first, or the HTTPS checks fail.
 
 ## The API does not start
 
@@ -46,7 +48,7 @@ lines:
 | `DM_AUTO_CREATE_SCHEMA must be false` | Set it to `false` and run migrations yourself. See [Upgrade to a new release](upgrade.md#5-migrate-the-database). |
 | `DM_WEB_BASE_URL must be set` | Set it to the web app's address, such as `https://app.example.com`. |
 | `DM_WEB_BASE_URL must be an https:// address` or `DM_PUBLIC_BASE_URL must be an https:// address` | Use the `https://` address people open. Links in email carry tokens, so they never go over plain HTTP. |
-| `DM_CORS_ORIGINS must list only https:// origins` | List only your HTTPS origins, such as `["https://app.example.com","https://admin.example.com"]`. Remove the `localhost` development defaults. |
+| `DM_CORS_ORIGINS must list only https:// origins` | List only your HTTPS origins, such as `["https://app.example.com","https://admin.example.com:7402"]`. Remove the `localhost` development defaults. |
 | `DM_ADMIN_CONSOLE_ORIGIN is not a usable operator console origin` | Set it to the operator console's own `https://` origin, with a DNS name and no path, different from the patient app's. |
 | `DM_EMAIL_VERIFICATION is on but no mail transport is configured` | Configure SMTP, or set `DM_EMAIL_VERIFICATION=false` with `DM_SIGNUP_MODE=invite`. |
 | `DM_EMAIL_VERIFICATION=false with DM_SIGNUP_MODE=open` | Configure SMTP and keep verification on, or set `DM_SIGNUP_MODE=invite`. |

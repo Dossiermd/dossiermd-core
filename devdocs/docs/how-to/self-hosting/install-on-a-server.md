@@ -2,7 +2,7 @@
 title: "Install DossierMD on a server"
 sidebar_label: "Install on a server"
 sidebar_position: 1
-description: "Run DossierMD for your family on a Linux server, behind HTTPS, with production settings."
+description: "Run DossierMD for your family on a Linux server, on your home network or a VPN, behind HTTPS, with production settings."
 ---
 
 # Install DossierMD on a server
@@ -11,11 +11,13 @@ This guide puts DossierMD on a Linux server that your family reaches over HTTPS.
 have done [Run DossierMD on your computer](../../tutorials/run-locally.md) once, so the services
 and the operator commands are familiar.
 
-:::warning[Decide who can reach the server first]
-We recommend a private installation: one your family reaches on your home network or through a
-private tunnel, with no port open to the internet. The steps below are written for a server on
-the internet. [Keep your installation private](keep-your-installation-private.md) lists the
-three things that change for a private one. Read it before you start.
+:::danger[Never put DossierMD on the public internet]
+We strongly advise you to keep it on your home network, and to use a VPN such as Tailscale or
+WireGuard when you are away. It holds your family's health records, and on the internet anyone can
+try its sign-in page and use any fault found in it. The steps below set up a private server.
+Read [Keep your installation private](keep-your-installation-private.md) before you start: it
+explains the names, the address and the certificate, and [what works
+differently](keep-your-installation-private.md#what-works-differently-on-a-private-installation).
 :::
 
 DossierMD ships a production Compose file, [`compose.selfhost.yml`](gh:compose.selfhost.yml),
@@ -54,7 +56,8 @@ flowchart LR
 
 The browser loads the web app from `https://app.example.com` and calls the API under
 `https://app.example.com/api`. The operator console works the same way on
-`https://admin.example.com`. Because each app and its API share an origin, the browser makes no
+`https://admin.example.com:7402`, a port of its own that is never on the internet unless you put it
+there. Because each app and its API share an origin, the browser makes no
 cross-origin calls. The database, Redis, the key service, the parser runner and the AI service
 sit on internal Docker networks that only the API and the worker join. The parser runner, which
 reads uploaded files, can reach nothing else at all.
@@ -63,14 +66,14 @@ reads uploaded files, can reach nothing else at all.
 
 You need:
 
-- A Linux server with Docker Engine and Docker Compose 2.24 or later.
-- Two DNS names that point at the server, one for the web app and one for the operator console.
+- A Linux server with Docker Engine 28.3.3 or later and Docker Compose 2.24 or later. Earlier
+  versions of Docker Engine let other computers on the server's network reach a port meant for the
+  server only, such as the operator console's.
+- A fixed private address for the server: its address on your home network or in your VPN.
+- Two DNS names that point at that address, one for the web app and one for the operator console,
+  as [Keep your installation
+  private](keep-your-installation-private.md#1-point-the-names-at-the-private-address) describes.
   This guide uses `app.example.com` and `admin.example.com`.
-- For an installation on the internet only: ports 80 and 443 open to the internet, so Caddy can
-  get certificates from Let's Encrypt. A private installation opens neither, and gets its
-  certificates as [Keep your installation
-  private](keep-your-installation-private.md#3-get-a-certificate-without-opening-a-port)
-  describes.
 - An SMTP account that can send mail from your domain. DossierMD sends sign-up codes, invitations
   and password resets. You can run without one, as described in step 2.
 
@@ -116,6 +119,8 @@ You need:
    The script asks for:
 
    - the two names, for example `app.example.com` and `admin.example.com`;
+   - the server's own address on your home network or VPN, for example `192.168.1.20`. For a
+     rented server, give its VPN address (see step 4). The script refuses a public address;
    - who runs the server, which new accounts see as the data controller. You are the data
      controller of your own installation, so name yourself;
    - links to your own terms and privacy notice, if you have them. Without them the sign-up form
@@ -173,7 +178,7 @@ You need:
    ```bash
    DM_SMTP_PASSWORD='<smtp password>' python3 scripts/make_env.py \
      --app-host app.example.com --admin-host admin.example.com \
-     --controller "The Marshall family" \
+     --private-address 192.168.1.20 --controller "The Marshall family" \
      --terms-url https://example.com/terms --privacy-url https://example.com/privacy \
      --smtp-host smtp.example.com --smtp-user <smtp user> --email-from dossiermd@example.com \
      --test-email you@example.com
@@ -206,7 +211,28 @@ You need:
    server, and do not ship it to a log service.
    :::
 
-4. Check the configuration:
+4. Check that the server is private. The script writes the address you gave into these lines:
+
+   ```ini
+   DM_EDGE_BIND=<private address>
+   DM_EDGE_GLOBAL_OPTIONS=local_certs
+   ```
+
+   The first publishes the web app on that address only. The second makes Caddy sign the
+   certificates itself, so the server needs no open port. The operator console stays on the server's
+   own `127.0.0.1` ([Create an operator
+   account](create-an-operator-account.md#open-the-console-on-a-server) shows how to reach it).
+
+   On a rented server, use its VPN address, not the address the provider gave it. Many providers
+   connect an address such as `172.31.5.10` to a public one, and the server is then on the internet.
+
+   Without these lines, Docker publishes the web app on every network interface, which on a server
+   with a public address is the internet. We strongly advise against that. The script leaves them out
+   only when you run it with `--internet`. If you must do that, read
+   [If you must put it on the internet](keep-your-installation-private.md#if-you-must-put-it-on-the-internet)
+   first.
+
+5. Check the configuration:
 
    ```bash
    docker compose config --quiet
@@ -216,7 +242,7 @@ You need:
    missing value, for example `set DM_APP_HOST in .env`.
 
 If you cannot run Python on the server, copy `.env.example` to `.env`, make it readable only by
-you (`chmod 600 .env`), and set the lines shown in step 1 yourself (with the three no-email
+you (`chmod 600 .env`), and set the lines shown in steps 1 and 4 yourself (with the three no-email
 lines in place of the email block if you have no SMTP account). Then make each secret and
 write it in. A secret, for `DM_JWT_SECRET`, the three `DM_KMS_*_TOKEN` values,
 `DM_POSTGRES_PASSWORD`, `DM_AI_SERVICE_TOKEN` and `DM_PARSER_RUNNER_TOKEN`, each one different:
@@ -288,14 +314,6 @@ checkout.
 
 ## 4. Start DossierMD
 
-:::warning[The proxy is published on every network interface]
-On a server with a public address, that is the internet. For a private installation, set
-`DM_EDGE_BIND` in `.env` to the server's private address before you start anything. [Keep your
-installation
-private](keep-your-installation-private.md#2-publish-the-proxy-on-the-private-address-only)
-explains this.
-:::
-
 1. Start every service:
 
    ```bash
@@ -306,36 +324,44 @@ explains this.
    then starts the API, the worker, the parser runner and the proxy. The command returns when
    every service is healthy.
 
-2. Check the API through the proxy:
+2. Copy out Caddy's root certificate, and check the API through the proxy with it:
+
+   ```bash
+   docker compose cp edge:/data/caddy/pki/authorities/local/root.crt dossiermd-root.crt
+   curl --cacert dossiermd-root.crt -fsS https://app.example.com/api/readyz
+   ```
+
+   You see `{"status":"ready","redis":"ok"}`. This answer means the API can reach the database and the key
+   service. Install `dossiermd-root.crt` on each device that will use DossierMD, as [Keep your
+   installation private](keep-your-installation-private.md#3-get-a-certificate-without-opening-a-port)
+   describes. With a certificate from a public authority, one command does the check:
 
    ```bash
    curl -fsS https://app.example.com/api/readyz
    ```
 
-   You see `{"status":"ready","redis":"ok"}`. This answer means the API can reach the database and the key
-   service. With Caddy's own certificate authority, `curl` needs the root certificate: see [Keep
-   your installation
-   private](keep-your-installation-private.md#3-get-a-certificate-without-opening-a-port).
+3. Check the whole installation. The first command gives the check Caddy's root certificate:
 
-3. Check the whole installation:
+   ```bash
+   docker compose exec -T api sh -c 'cat > /tmp/dossiermd-root.crt' < dossiermd-root.crt
+   docker compose exec api python -m app.cli doctor --ca-file /tmp/dossiermd-root.crt
+   ```
+
+   Each check prints `PASS`, or `FAIL` with what to fix. Add `--send-to you@example.com` to
+   also send a test email. With a certificate from a public authority, the check needs no file:
 
    ```bash
    docker compose exec api python -m app.cli doctor
    ```
 
-   Each check prints `PASS`, or `FAIL` with what to fix. Add `--send-to you@example.com` to
-   also send a test email. With Caddy's own certificate authority, copy its root certificate
-   into the container and pass it with `--ca-file`.
-
 If the API does not become healthy, run `docker compose logs migrate api`. A refused setting is
 listed under `Insecure production configuration:`. [Troubleshooting](troubleshooting.md) explains
 each message.
 
-The console only needs to be reachable by the people who run the installation, but this setup
-serves it through the same public proxy as the web app. Leaving `admin.example.com` out of public
-DNS does not hide it: the proxy answers anyone who sends that name to the server's address. We do
-not ship a tested rule that limits it to your own network yet. Until we do, the console's own
-sign-in, which always asks for a password and a passkey, is what keeps others out.
+The operator console has its own port, 7402, which only the server itself can open. Ports 80 and 443
+never serve it. [Open the console on a
+server](create-an-operator-account.md#open-the-console-on-a-server) shows how to reach it through an
+SSH tunnel, and how to open it to your home network or VPN with `DM_ADMIN_BIND`.
 
 ## 5. Create the first accounts
 
@@ -366,7 +392,7 @@ sign-in, which always asks for a password and a passkey, is what keeps others ou
    signed in, this phrase is how you get back in.
 
 3. [Create an operator account](create-an-operator-account.md) for the console at
-   `https://admin.example.com`.
+   `https://admin.example.com:7402`. That guide starts with how to open it.
 
 4. Close sign-up, so that only people you invite can create an account: add
    `DM_SIGNUP_MODE=invite` to `.env` and run `docker compose up -d --wait` again. Until then anyone who

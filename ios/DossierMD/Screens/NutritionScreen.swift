@@ -60,6 +60,9 @@ private struct NutritionBody: View {
 
     @State private var day = today()
     @State private var refresh = 0
+    /// Bumped when a water log is saved: the card empties its amount only then, so a failed or
+    /// unconfirmed log keeps what was typed (TWIN: Android WaterCard `write.receivedCount`).
+    @State private var waterLogged = 0
     // The shared range selector drives both the trend chart and how far back the
     // food-entries fetch reaches (presets → days; 1Y/All → 365; Custom → its span).
     @State private var trendRange = TimeRangeSel(preset: "14d")
@@ -158,7 +161,7 @@ private struct NutritionBody: View {
             }
             // A log hidden by a person switch became UNKNOWN: only its Retry's answer settles it.
             guard formWriteCurrent(frozen, repo: repo), submitStore.settle(frozen, row: row, attempt: attempt, result) else { return }
-            if result.outcome != nil { refresh += 1 }
+            if result.outcome != nil { refresh += 1; waterLogged += 1 }
         }
     } }
 
@@ -346,6 +349,7 @@ private struct NutritionBody: View {
                     editable: editable,
                     targetMl: Double(g?.water_target_ml ?? 2000),
                     error: nil,
+                    logged: waterLogged,
                     onLog: { ml in
                         guard !waterSubmit.editsLocked else { return }
                         // Capture is durable before returning; the shared projection adds it.
@@ -441,7 +445,8 @@ private struct NutritionBody: View {
                     day: day,
                     zone: displayZone().identifier,
                     imperial: usage.value?.nutrition_units == "imperial",
-                    parentRefresh: refresh
+                    parentRefresh: refresh,
+                    editable: editable
                 )
             }
         }
@@ -900,6 +905,8 @@ struct WaterCard: View {
     let editable: Bool
     let targetMl: Double
     let error: String?
+    /// Changes when a log is saved; only then is the typed amount cleared.
+    var logged = 0
     let onLog: (Double) -> Void
     let onDelete: (String) -> Void
 
@@ -912,6 +919,7 @@ struct WaterCard: View {
         editable: Bool,
         targetMl: Double,
         error: String?,
+        logged: Int = 0,
         onLog: @escaping (Double) -> Void,
         onDelete: @escaping (String) -> Void
     ) {
@@ -921,6 +929,7 @@ struct WaterCard: View {
         self.editable = editable
         self.targetMl = targetMl
         self.error = error
+        self.logged = logged
         self.onLog = onLog
         self.onDelete = onDelete
     }
@@ -995,7 +1004,6 @@ struct WaterCard: View {
                     Button("Add") {
                         if let v = parseNumber(custom), v > 0 {
                             onLog(waterFromDisplay(v, imperial))
-                            custom = ""
                         }
                     }
                     .buttonStyle(.bordered)
@@ -1021,6 +1029,7 @@ struct WaterCard: View {
                 }
             }
         }
+        .onChange(of: logged) { custom = "" }
     }
 }
 
@@ -1542,12 +1551,12 @@ func formatMass(_ grams: Double, _ imperial: Bool) -> String {
 
 /// measured_at (ISO-8601 UTC) for a manual hydration log on [day] (YYYY-MM-DD): midday UTC,
 /// clamped to now so a morning log is never "in the future" (the server rejects future
-/// readings — the "water could not be logged" bug). TWIN: web hydrationMeasuredAt.
-func hydrationMeasuredAt(_ day: String) -> String {
+/// readings — the "water could not be logged" bug). TWIN: web hydrationMeasuredAt. A widget tap
+/// passes its own time as [now]: every send of one tap must carry the same body under its key.
+func hydrationMeasuredAt(_ day: String, now: Date = Date()) -> String {
     let fmt = ISO8601DateFormatter()
     fmt.formatOptions = [.withInternetDateTime]
-    let noonUtc = fmt.date(from: "\(day)T12:00:00Z") ?? Date()
-    let now = Date()
+    let noonUtc = fmt.date(from: "\(day)T12:00:00Z") ?? now
     return fmt.string(from: noonUtc > now ? now : noonUtc)
 }
 

@@ -363,7 +363,8 @@ async def shares_overview(
         )
 
     # Connected units (a standing two-way data relationship — listed so the user can
-    # disconnect from here too). Show accepted + pending we initiated.
+    # disconnect from here too), plus pending requests in either direction: the client
+    # cancels one it sent and declines one it received.
     conn_rows = list(
         (
             await session.execute(

@@ -4205,5 +4205,17 @@
     "endpoint": "app.api.units.finish_family_claim",
     "reason": "JSON/status metadata only; no file response. Exact resolved edges are sealed for this operation.",
     "regression": "tests/test_file_egress_inventory.py::test_non_file_exclusions_reject_new_byte_sinks"
+  },
+  "GET /admin/ownerless-families": {
+    "edges": [],
+    "endpoint": "app.api.admin.admin_ownerless_families",
+    "reason": "JSON/status metadata only; no file response. Exact resolved edges are sealed for this operation.",
+    "regression": "tests/test_file_egress_inventory.py::test_non_file_exclusions_reject_new_byte_sinks"
+  },
+  "POST /admin/families/{family_id}/memberships/{membership_id}/owner": {
+    "edges": [],
+    "endpoint": "app.api.admin.admin_assign_family_owner",
+    "reason": "JSON/status metadata only; no file response. Exact resolved edges are sealed for this operation.",
+    "regression": "tests/test_file_egress_inventory.py::test_non_file_exclusions_reject_new_byte_sinks"
   }
 }

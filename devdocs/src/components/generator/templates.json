@@ -21,17 +21,18 @@
     {
       "id": "exposure",
       "legend": "Who can reach it",
-      "default": "internet",
+      "default": "private",
       "options": [
+        {
+          "value": "private",
+          "label": "Only my home network or VPN",
+          "hint": "Recommended. The proxy listens on one private address and signs its own certificates. Each device must trust its root certificate."
+        },
         {
           "value": "internet",
           "label": "Anyone on the internet",
-          "hint": "The proxy listens on ports 80 and 443 of every network interface and gets its certificates from Let's Encrypt."
-        },
-        {
-          "value": "private",
-          "label": "Only my home network or a private tunnel",
-          "hint": "The proxy listens on one private address and signs its own certificates. Each device must trust its root certificate."
+          "hint": "Not recommended. The proxy listens on ports 80 and 443 of every network interface and gets its certificates from Let's Encrypt.",
+          "warning": "We strongly advise against this. Anyone can then try the sign-in page of a server that holds your family's health records, and use any fault found in it. A VPN such as Tailscale or WireGuard gives your family the same access from anywhere, without that risk."
         }
       ]
     },
@@ -147,7 +148,7 @@
       "label": "Operator console address",
       "default": "admin.example.com",
       "kind": "host",
-      "hint": "A second DNS name for the console, used only by the people who run the installation."
+      "hint": "A second DNS name for the console, on port 7402. On the internet, only the server itself can open it, so you reach it through an SSH tunnel."
     },
     {
       "id": "release",
@@ -170,7 +171,7 @@
       "when": {
         "exposure": "private"
       },
-      "hint": "The server's own address on your network or tunnel, such as 192.168.1.20. Give the server a fixed address."
+      "hint": "The server's own address on your network or tunnel, such as 192.168.1.20. Give the server a fixed address. To use DossierMD away from home, the VPN must reach this address. For a rented server, use its VPN address: the provider may connect its other addresses to the internet."
     },
     {
       "id": "emailFrom",
@@ -438,7 +439,7 @@
           },
           "lines": [
             "",
-            "# Private: the proxy listens only on this address, and Caddy signs the certificates itself.",
+            "# Private: the web app listens only on this address, and Caddy signs the certificates itself.",
             "DM_EDGE_BIND={{privateAddress}}",
             "DM_EDGE_GLOBAL_OPTIONS=local_certs"
           ]
@@ -758,8 +759,24 @@
           ]
         },
         {
+          "when": {
+            "exposure": "internet"
+          },
           "lines": [
-            "docker compose exec api python -m app.cli doctor",
+            "docker compose exec api python -m app.cli doctor"
+          ]
+        },
+        {
+          "when": {
+            "exposure": "private"
+          },
+          "lines": [
+            "docker compose exec -T api sh -c 'cat > /tmp/dossiermd-root.crt' < dossiermd-root.crt",
+            "docker compose exec api python -m app.cli doctor --ca-file /tmp/dossiermd-root.crt"
+          ]
+        },
+        {
+          "lines": [
             "",
             "# 5. Open https://{{appHost}}/register and create your account. Before it sends your",
             "#    family's keys, the browser shows a key: it must match the one this prints.",
@@ -778,8 +795,8 @@
         {
           "lines": [
             "",
-            "# 6. Create an operator account, close sign-up and set up backups: steps 5 and 6 of the",
-            "#    install guide."
+            "# 6. Create an operator account for the console at https://{{adminHost}}:7402, close",
+            "#    sign-up and set up backups: steps 5 and 6 of the install guide."
           ]
         }
       ]

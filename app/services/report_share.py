@@ -18,6 +18,7 @@ from __future__ import annotations
 import datetime
 import json
 import math
+import re
 import secrets
 import uuid
 from collections import Counter
@@ -33,7 +34,13 @@ from app.localization import is_valid_timezone
 from app.models.assessment import Assessment
 from app.models.audit import AuditAction
 from app.models.cycle import CycleLog
-from app.models.document import Document, RecordDocumentLink, ScanStatus
+from app.models.document import (
+    Document,
+    DocumentCollection,
+    DocumentType,
+    RecordDocumentLink,
+    ScanStatus,
+)
 from app.models.episode import Episode
 from app.models.exercise import WorkoutExercise, WorkoutSession, WorkoutSet
 from app.models.family import FamilyMember
@@ -658,6 +665,20 @@ async def assemble_egress_report(
     )
 
 
+# An extension no scanner writes. A name such as "IM0001" or "1.2.840.113" has none.
+_OTHER_EXTENSION = re.compile(
+    r"\.(?!(?:dcm|dicom|ima|img|mr|ct)$)[a-z][a-z0-9]*$", re.IGNORECASE | re.ASCII
+)
+
+
+def _is_scan_image(content_type: str, filename: str) -> bool:
+    """An image slice, including one off a hospital CD, which is often stored as plain bytes.
+    TWIN: ``isScanImage`` in viewer/src/data/report.ts."""
+    if content_type == "application/octet-stream":
+        return not _OTHER_EXTENSION.search(filename)
+    return content_type == "application/dicom" or content_type.startswith("image/")
+
+
 async def assemble_report(
     session: AsyncSession,
     *,
@@ -960,7 +981,11 @@ async def assemble_report(
                         Document.scan_status != ScanStatus.blocked,
                         *([Document.id.in_(allowed_doc_ids)] if cond_ids else []),
                     )
-                    .order_by(Document.document_date.desc().nullslast())
+                    # A full order: the review digest covers this list, and a study's slices all
+                    # share one date.
+                    .order_by(
+                        Document.document_date.desc().nullslast(), Document.created_at, Document.id
+                    )
                 )
             ).scalars()
         )
@@ -1713,18 +1738,63 @@ async def assemble_report(
 
     # Documents: Tier-0 metadata only — no file bytes leave through a report.
     if "documents" in want:
-        documents = [
-            ReportDocumentItem(
+        # A condition-scoped report lists only the files linked to the condition, each by its own
+        # name: one linked file must not bring in the name of the whole study.
+        collections: dict[uuid.UUID, DocumentCollection] = {}
+        if not cond_ids:
+            collections = {
+                c.id: c
+                for c in (
+                    await session.execute(
+                        select(DocumentCollection).where(
+                            DocumentCollection.family_id == family_id,
+                            DocumentCollection.member_id == member_id,
+                            DocumentCollection.id.in_({d.collection_id for d in drows}),
+                            DocumentCollection.document_type == DocumentType.imaging,
+                            # A study holding anything private, or whose private file an import
+                            # left behind, keeps its name out of the report; its other files are
+                            # then listed one by one.
+                            _original_filter("document_collections"),
+                        )
+                    )
+                ).scalars()
+            }
+        # Each study line with its name and file count.
+        studies: dict[
+            tuple[uuid.UUID, datetime.date | None], tuple[ReportDocumentItem, str, int]
+        ] = {}
+        for d in drows:
+            # One line per scan study, not one per image slice. A written report filed with the
+            # scan, an image the person named, images dated differently and every other folder's
+            # files stay apart. The line counts its files, so none is folded in unseen. TWIN: the
+            # offline viewer's `documentsOf` (viewer/src/data/report.ts).
+            study = (
+                collections.get(d.collection_id)
+                if d.collection_id
+                and d.document_type == DocumentType.imaging
+                and _is_scan_image(d.content_type, d.filename)
+                and not d.display_name
+                else None
+            )
+            if study is not None and (study.id, d.document_date) in studies:
+                line, name, count = studies[study.id, d.document_date]
+                line.size_bytes += d.size_bytes
+                line.display_name = f"{name} ({count + 1} files)"
+                studies[study.id, d.document_date] = (line, name, count + 1)
+                continue
+            item = ReportDocumentItem(
                 filename=d.filename,
-                display_name=d.display_name,
-                document_type=d.document_type.value
-                if hasattr(d.document_type, "value")
-                else str(d.document_type),
+                display_name=study.name if study else d.display_name,
+                document_type=d.document_type.value,
                 document_date=d.document_date,
                 size_bytes=d.size_bytes,
             )
-            for d in drows
-        ]
+            documents.append(item)
+            if study is not None:
+                studies[study.id, d.document_date] = (item, study.name, 1)
+        if studies:
+            # A sealed copy prints these names, so it goes when a study does.
+            note_refs(SourceRef("document_collections", sid, member_id) for sid, _ in studies)
 
     profile = None
     if "profile" in want:

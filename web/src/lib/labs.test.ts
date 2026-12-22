@@ -22,6 +22,7 @@ import {
   refSourceSuffix,
   REPORT_FLAG_LABEL,
   REPORT_FLAG_NOT_MARKED,
+  RANGE_UNREAD_NOTE,
   REPORT_FLAG_OPTIONS,
   resultValue,
   rowFlag,
@@ -79,6 +80,7 @@ describe("reference range sources (shared vectors)", () => {
     expect(SUGGESTED_SUFFIX).toBe(fixture.copy.suggested_suffix);
     expect(REPORT_FLAG_LABEL).toBe(fixture.copy.report_flag_label);
     expect(REPORT_FLAG_NOT_MARKED).toBe(fixture.copy.report_flag_not_marked);
+    expect(RANGE_UNREAD_NOTE).toBe(fixture.copy.range_unread_note);
     expect(RANGE_CAVEAT).toBe(fixture.copy.range_caveat);
     expect(LAB_DIALOG_INTRO).toBe(fixture.copy.lab_dialog_intro);
     expect(LAB_DISCLAIMER).toBe(fixture.copy.lab_disclaimer);

@@ -1672,6 +1672,9 @@ def test_measurement_reference_sealed_input_amendment():
         ("POST", "/admin/auth/passkeys/options"),
         ("POST", "/admin/auth/passkeys/complete"),
         ("DELETE", "/admin/auth/passkeys/{passkey_id}"),
+        # Families without an owner.
+        ("GET", "/admin/ownerless-families"),
+        ("POST", "/admin/families/{family_id}/memberships/{membership_id}/owner"),
     }
     assert operator_operations <= reviewed_keys
     # The security console's routes (no baseline or debt rows).

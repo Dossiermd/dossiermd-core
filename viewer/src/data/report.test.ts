@@ -1,9 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { DoseSchedule } from "@/lib/doseSchedule";
-import { reportRendererComplete } from "@/lib/report";
 import { setUserFormatPreferences, setUserTimeZone } from "@/lib/utils";
 import { FIXTURES, MAYA, THEO } from "~/test/fixtures";
-import { buildReport, ReportSelectionError, VIEWER_REPORT_SECTIONS } from "./report";
+import { buildReport, isScanImage, ReportSelectionError, VIEWER_REPORT_SECTIONS } from "./report";
 import type { DatasetRows } from "./datasets";
 import { fixtureBoot } from "~/test/archive";
 import registry from "../../../tests/fixtures/measurement_registry_v1.json";
@@ -517,17 +516,126 @@ describe("report-scoped measurement summaries", () => {
       .measurement_summaries).toEqual([]);
   });
 
-  it("never joins the same series across two people", () => {
+  it("summarises the same series separately for two people", () => {
     const meta = clinicalPolicyMetadata(MAYA);
     const theo = clinicalPolicyMetadata(THEO).resolved_measurement_ranges;
     const both = { ...meta, resolved_measurement_ranges: { ...meta.resolved_measurement_ranges,
       app: [...meta.resolved_measurement_ranges.app, ...theo.app], report: [...meta.resolved_measurement_ranges.report, ...theo.report] } };
-    const measurements = [...clinicalArchiveRows(MAYA), ...clinicalArchiveRows(THEO).map((m) => ({ ...m, id: `t-${m.id}` }))];
+    const measurements = [...clinicalArchiveRows(MAYA), ...clinicalArchiveRows(THEO).slice(1).map((m) => ({ ...m, id: `t-${m.id}` }))];
     const r = buildReport({ members: FIXTURES.members, measurements }, {
       archive: archiveWith(both), memberIds: [MAYA, THEO], sections: ["measurements"], generatedAt: CLINICAL_AS_OF,
     });
-    expect(r.measurement_summaries).toEqual([]);
+    expect(r.measurement_summaries!.map((x) => [x.member_id, x.n_total]))
+      .toEqual([[MAYA, clinicalArchiveRows(MAYA).length], [THEO, clinicalArchiveRows(THEO).length - 1]]);
+    expect(r.measurements.filter((m) => m.member_id === THEO)).toHaveLength(clinicalArchiveRows(THEO).length - 1);
+    expect(r.people).toMatchObject({ [MAYA]: { name: "Maya Rivera" }, [THEO]: { name: "Theo Rivera" } });
   });
+});
+
+it("lists a scan study once, not once per slice", () => {
+  const slice = FIXTURES.documents.find((d) => d.collection_id)!;
+  const study = FIXTURES.collections[0];
+  const r = buildReport({ ...FIXTURES, documents: [slice, { ...slice, id: "slice-2", filename: "knee-mri-0002.dcm" }] },
+    { memberIds: [MAYA], sections: ["documents"] });
+  expect(r.documents).toEqual([{
+    member_id: MAYA, filename: slice.filename, display_name: `${study.name} (2 files)`, document_type: study.document_type,
+    document_date: study.collection_date, size_bytes: 2 * slice.size_bytes,
+  }]);
+});
+
+// The same vectors as tests/test_report_condition.py.
+it.each([
+  ["application/dicom", "a.dcm", true],
+  ["image/png", "a.png", true],
+  ["application/octet-stream", "IM0001", true],
+  ["application/octet-stream", "1.2.840.113", true],
+  ["application/octet-stream", "IM0001.MR", true],
+  ["application/octet-stream", "CT.0001.IMA", true],
+  ["application/octet-stream", "slice001.img", true],
+  ["application/octet-stream", "a.dcm", true],
+  ["application/octet-stream", "report.doc", false],
+  ["application/octet-stream", "report.html", false],
+  ["application/octet-stream", "loop.mp4", false],
+  ["application/pdf", "IM0001", false],
+] as const)("knows a scan image: %s %s", (type, name, scan) => {
+  expect(isScanImage(type, name)).toBe(scan);
+});
+
+describe("a study or link that touches something private", () => {
+  const slice = { ...FIXTURES.documents.find((d) => d.collection_id)!, linked_record_ids: [] };
+  const study = { ...FIXTURES.collections[0], linked_record_ids: [] };
+  const two = { ...slice, id: "slice-2", filename: "knee-mri-0002.dcm" };
+  const listed = (rows: Partial<typeof FIXTURES>) => buildReport({ ...FIXTURES, ...rows },
+    { memberIds: [MAYA], sections: ["documents"] }).documents.map((d) => d.display_name || d.filename);
+
+  it("lists the open slices by file, never by the study's name, when one slice is private", () => {
+    expect(listed({ documents: [slice, { ...two, exclude_from_processing: true }], collections: [study] }))
+      .toEqual([slice.display_name || slice.filename]);
+  });
+
+  it("does the same when the export left a private slice out", () => {
+    expect(listed({ documents: [slice], collections: [{ ...study, files_left_out: true }] }))
+      .toEqual([slice.display_name || slice.filename]);
+  });
+
+  it("lists a written report filed with the scan on its own line, whatever its type says", () => {
+    expect(listed({ documents: [slice, { ...two, filename: "radiology.pdf", content_type: "application/pdf" }], collections: [study] }).sort())
+      .toEqual([study.name, "radiology.pdf"].sort());
+    expect(listed({ documents: [slice, { ...two, display_name: "Radiologist's letter", document_type: "letter" }], collections: [study] }).sort())
+      .toEqual([study.name, "Radiologist's letter"].sort());
+  });
+
+  it("counts a slice whose name has no known extension as part of the scan", () => {
+    expect(listed({ documents: [slice, { ...two, filename: "IM0002", content_type: "application/octet-stream" }], collections: [study] }))
+      .toEqual([`${study.name} (2 files)`]);
+  });
+
+  it("keeps the name and date the person gave one image", () => {
+    const named = { ...two, display_name: "Best view", document_date: "2025-02-03" };
+    const r = buildReport({ ...FIXTURES, documents: [slice, named], collections: [study] }, { memberIds: [MAYA], sections: ["documents"] });
+    expect(r.documents.map((d) => [d.display_name, d.document_date]))
+      .toEqual([[study.name, slice.document_date], ["Best view", "2025-02-03"]]);
+  });
+
+  it("gives images dated differently a line of their own, so no line shows a wrong date", () => {
+    const later = { ...two, document_date: "2027-02-03" };
+    const r = buildReport({ ...FIXTURES, documents: [slice, { ...slice, id: "slice-3" }, later], collections: [study] },
+      { memberIds: [MAYA], sections: ["documents"] });
+    expect(r.documents.map((d) => [d.display_name, d.document_date, d.size_bytes])).toEqual([
+      [study.name, "2027-02-03", later.size_bytes], [`${study.name} (2 files)`, slice.document_date, 2 * slice.size_bytes],
+    ]);
+  });
+
+  it("keeps the files of an ordinary folder apart", () => {
+    expect(listed({ documents: [slice, two], collections: [{ ...study, document_type: "letter" }] })).toHaveLength(2);
+  });
+
+  it("leaves out a file linked to a private or unknown record, directly or through its study", () => {
+    const record = FIXTURES.records.find((r) => r.member_id === MAYA)!;
+    const open = { ...record, id: "open", exclude_from_processing: false };
+    const secret = { ...record, id: "secret", exclude_from_processing: true };
+    const linked = (id: string) => ({ records: [open, secret], collections: [study], documents: [{ ...slice, linked_record_ids: [id] }] });
+    expect(listed(linked("open"))).toEqual([study.name]);
+    expect(listed(linked("secret"))).toEqual([]);
+    expect(listed(linked("gone"))).toEqual([]);
+    expect(listed({ documents: [slice], collections: [] })).toEqual([]);
+    expect(listed({ records: [open, secret], documents: [slice], collections: [{ ...study, linked_record_ids: ["secret"] }] })).toEqual([]);
+  });
+});
+
+it("reads a person's age on the export date, not on the day the archive is opened", () => {
+  const maya = FIXTURES.members.find((m) => m.id === MAYA)!;
+  const r = buildReport({ ...FIXTURES, members: [{ ...maya, birth_date: "2000-06-01", birth_year: 2000 }] },
+    { memberIds: [MAYA], sections: ["measurements"], generatedAt: "2016-07-01T10:00:00Z" });
+  expect(r.people?.[MAYA].age).toBe(16);
+});
+
+it("takes the export date in the account's zone when it reads an age", () => {
+  setUserTimeZone("Pacific/Auckland"); // 22:30 UTC on 1 July is already the 2nd there
+  const maya = FIXTURES.members.find((m) => m.id === MAYA)!;
+  const r = buildReport({ ...FIXTURES, members: [{ ...maya, birth_date: "2008-07-02", birth_year: 2008 }] },
+    { memberIds: [MAYA], sections: ["measurements"], generatedAt: "2026-07-01T22:30:00Z" });
+  expect(r.people?.[MAYA].age).toBe(18);
 });
 
 describe("section policy offline", () => {
@@ -553,22 +661,6 @@ describe("section policy offline", () => {
     expect(refused).toBeInstanceOf(ReportSelectionError);
     expect((refused as ReportSelectionError).code).toBe("report_sections_empty");
     expect(JSON.stringify(FIXTURES)).toBe(before);
-  });
-
-  // Renderer hold: the viewer's Print reads this predicate over the built report.
-  it("keeps selected documents in the report, which the renderer cannot yet show in full", () => {
-    const r = report();
-    expect(r.sections).toContain("documents");
-    expect(r.documents.length).toBeGreaterThan(0);
-    expect(reportRendererComplete(r)).toBe(false);
-  });
-
-  it("treats a records-only report, and an empty documents section, as completely rendered", () => {
-    expect(reportRendererComplete(report({ sections: ["records"] }))).toBe(true);
-    const noDocuments = buildReport({ ...FIXTURES, documents: [] }, { memberIds: [MAYA], sections: ["records", "documents"] });
-    expect(noDocuments.sections).toEqual(["records", "documents"]);
-    expect(noDocuments.documents).toEqual([]);
-    expect(reportRendererComplete(noDocuments)).toBe(true);
   });
 
   it("still builds an explicitly selected sensitive section", () => {

@@ -303,7 +303,10 @@ Three distinct guarantees — keep them distinct (`devdocs/docs/how-to/self-host
   from an earlier release. `rotate_family_dek` retires them rather than re-encrypting
   (`_retire_export_artifacts`: db bytes cleared, file refs left to the pruner, a running import
   left to its worker). A failed import deletes its source; an unopenable source fails with
-  `SOURCE_GONE_ERROR`; one artifact is at most `MAX_ARTIFACT_BYTES` (2 GiB). Cleanup retains refs on storage failure, returns 503
+  `SOURCE_GONE_ERROR`; one artifact is at most `max_artifact_bytes()` (2 GiB, or just under
+  1 GiB on the `db` file store). A running job touches its row every minute (`_sign_of_life`);
+  the `end_stale_exports_job` cron fails one that has been silent for 15 minutes and deletes an
+  import's source. Cleanup retains refs on storage failure, returns 503
   `artifact_cleanup_deferred` on explicit DELETE and lets cron retry. Completed imports
   keep their results while source cleanup retries; import sources are not downloadable.
   Backup/import jobs keep family-wide visibility; encrypted backups remain complete.
@@ -634,7 +637,10 @@ are ordinary `FamilyMember` rows with optional demographics (`sex`, `birth_year`
   parent edges so full siblings actually sit under the same parents — a new
   `sibling` edge links both to each other's parents; a new `parent` edge links
   that parent to the child's existing siblings (so adding a parent *later* still
-  reaches them). Pure logic in `app/services/tree.py` `shared_parent_edges`
+  reaches them), but never to a recorded half-sibling or as anyone's third blood parent
+  (an edge that makes linked full siblings clash, over parents or a half link, is a 422, `splits_full_siblings`).
+  An import or backfill (`closure_parent_edges`) has nobody to ask, so it shares parents
+  only between people RECORDED as full siblings, never because two children share a parent. Pure logic in `app/services/tree.py` `shared_parent_edges`
   (mirrors the parent→sibling inference, the other direction), applied in
   `create_relationship`, gated by `RelationshipCreate.link_shared_parents`
   (default on). The extra edges are ordinary, individually removable parent edges.
@@ -754,7 +760,9 @@ are ordinary `FamilyMember` rows with optional demographics (`sex`, `birth_year`
   unit's DEK via the boundary, so the recipient reads with *its own* key, never
   the owner's. Revoke nulls `cek_wrapped_recipient`. `app/api/sharing.py`.
 - **Revoke-vs-keep** on disconnect: `POST /connections/{id}/revoke?mode=&revoke_shares=`
-  — two INDEPENDENT choices. `mode=preserve` copies the other family's people the tree
+  — two INDEPENDENT choices. Send `expected_status` (the status on screen): anything else by
+  then is a 409 `connection_changed` and nothing changes. A received pending request is
+  declined (`/reject`), never revoked. `mode=preserve` copies the other family's people the tree
   shows into the caller's family as managed members (`remove`, the default, just
   severs); `revoke_shares=true` revokes only the records the CALLER's family shared with
   the other (`sharing.revoke_outgoing_shares`) — incoming shares stay until their owner
@@ -1136,8 +1144,12 @@ row-deleting loop in an endpoint or CLI.
   If the restored snapshot has no eligible successor, replay still detaches the login
   and completes the recorded choice. `ReapplySummary.ownerless_families` lists
   affected live families with no non-pending owner, including on reruns; each gets an
-  ids-only warning. No operator ownership-recovery tool exists: preserve needed data
-  with an operator export/archive, or erase the family. Completed ownerless replay
+  ids-only warning. `app/services/family_owner.py` is the one operator way out: it makes an
+  EXISTING member the owner (console `POST /admin/families/{id}/memberships/{id}/owner`,
+  super_admin + `destructive` step-up on the membership id; CLI `assign-owner`), only while no
+  owner's login is live or merely deactivated, and in a `tno_v3` family only for a member with a
+  usable key wrap. It bumps the member's `token_version`, audits `owner assigned by operator`
+  and mails the family. Completed ownerless replay
   does not block startup.
   An open ordinary request covers its target only when it
   removes at least as much — a stronger recorded `stays` waits for it, then runs. It retries
@@ -1398,12 +1410,13 @@ reads the distinct zones in play and bounds each at its own local date), and aft
 The same publish covers `supply_low`/`supply_out` refill alerts (also `due_at`-gated, see "supplements"),
 so an overnight alert appears at 09:00 on open clients.
 **`GET /families/{id}/notifications/next-due`** → `NextDueOut {next_due_at}`: the earliest
-`due_at > now` among reminders the bell would show once due (same user scoping, snooze and
-inactive/satisfied/deceased and non-null unknown/unavailable questionnaire filters — both
-endpoints share `_surfacing_reminders`; key-less assessment reminders keep their legacy
-behaviour; no cipher opened). **Android** arms a one-shot poll just after it once every
+`due_at > now` among reminders and refill alerts the bell would show once due (same user scoping,
+snooze and inactive/satisfied/deceased and non-null unknown/unavailable questionnaire filters — both
+endpoints share `_surfacing_reminders` and `_surfacing_supply_alerts`; key-less assessment reminders
+keep their legacy behaviour; no cipher opened). **Android** arms a one-shot poll just after it once every
 reminder poll finishes
-(`notify/ReminderWake.kt` `nextWakeDelayMs`: at most 24 h ahead, +30 s slack; `Reminders.pollAfter`,
+(`notify/ReminderWake.kt` `nextWakeDelayMs`: at most 24 h ahead, +30 s slack, counted from the
+answer's own `Date` header so a phone clock that runs ahead can't lose it; `Reminders.pollAfter`,
 unique work `reminder-next-due`) with the periodic poll's CONNECTED constraint — deliberately not
 Wi-Fi-gated, the reminder poll's medical-safety exemption. iOS has no background poll (so no
 wake), and measurement reminders carry no timezone (still day-granular) — both
@@ -2311,7 +2324,8 @@ lines up) plus `source`/`source_app`; everything else — `sleep_start`, `sleep_
 portable archive silently drops it**; the mapper-walk drift tests in
 `tests/test_scaling_backup.py` + `tests/test_viewer_emit.py` enforce it). Sensor-derived
 sleep (a Health Connect / HealthKit `SleepSession`, stages included) and a self-reported
-morning check-in share the row.
+morning check-in share the row. The phones send a night ONLY here, never also as a custom
+`sleep` reading.
 
 **Cloud connector seam:** `app/services/connector_activity.py` writes through the canonical
 sleep services. Night ownership requires `source=device` and `source_app` equal to the
@@ -2339,6 +2353,13 @@ pull restores only the period it read (`next_withheld`), so an older skipped row
 A measurement without a value is no data, not a skip; an Oura night without a sleep total is a
 skip, because the phone may have it. Never put a skip in `unavailable`: the clients read
 that as "reconnect".
+**One bad row costs only itself:** a mapper goes through `_map_rows`; only a wrong top-level shape
+fails its endpoint. A pulled reading whose stored one can't be corrected safely (another unit, two
+stored readings, a copy in another family that was edited or is read-only) is counted in
+`PulledCounts.conflicts`, stays as stored and never holds the cursor. A batch is refused, and the
+cursor held, only when a retry can help: an incomplete dedup read, or a copy's family that can't be
+opened now. A night or workout whose stored row can't be decrypted marks `<kind>:persist`. LibreView
+leaves out and counts malformed, future-dated and out-of-range points.
 
 **Endpoints:** `POST` / `GET` / `PATCH` / `DELETE /families/{id}/sleep-entries`. `PATCH`
 (`SleepEntryUpdate`, all-optional, no `member_id` — a night can't change person) is a
@@ -2541,7 +2562,14 @@ twin, `tests/fixtures/lab_reference_ranges_v1.json`) so our number is never read
 the lab's. A parsed report's printed bounds win WHOLE (`seedRange` twin): one printed
 side is never completed from the catalogue, and a suggestion holds only in a unit it can be
 stated in (`suggestedRangeIn`): a row whose range is still ours re-derives it when its unit
-changes, or blanks its bounds (it stays ours, so restoring the unit restores it). **The report's own flag** is recorded per
+changes, or blanks its bounds (it stays ours, so restoring the unit restores it).
+**What the parser reads after a value** (`_read_lab_tail` in `app/services/extract.py`): the
+unit, one range ("3.5 - 5.1") or one-sided bound ("< 41", "≥ 90", "up to 5"), and the report's
+marker ("H", "LL", "CRITICAL", "↑") as `ExtractedLabResult.report_flag`, which seeds "Flag on the
+report". It never returns "normal". Two ranges, a second bare number, a marker that contradicts
+the range, words that make it a cut-off ("<25 deficient"), or a value equal to an exclusive bound return neither, with `range_unread: true`: the
+seeded row then shows `RANGE_UNREAD_NOTE` and keeps a BLANK range on every client, because a suggested one could call the value
+normal against the report. A result printed only as a limit ("< 0.5") is not a candidate. **The report's own flag** is recorded per
 result ("Flag on the report": low/high/critical low/critical high/abnormal) through the
 existing `flag` input (`flag_source: "user"`) and read back as `LabResultOut.report_flag`
 so editors round-trip it. A panel edit still REPLACES its results (a row sent without
@@ -3515,7 +3543,9 @@ regex+OCR result):
 - **The LLM second reader** (`app/services/extract_llm.py`, `POST /extract-entities`) — a
   schema-constrained model reads the same text and its candidates are MERGED with the regexes,
   stamping `source` (`regex`/`llm`/`both`) + `confidence` + `conflict`. **It can never drop or
-  demote a regex candidate** (unit-tested invariant); every field is re-validated locally
+  demote a regex candidate** (unit-tested invariant); for labs it also never supplies a range or
+  flag: one it saw differently becomes a `conflict` note plus `range_unread`, and a range that would then
+  call the value normal is left out; every field is re-validated locally
   against `MetricType`/`lab_catalog`, and `context` is located in the document rather than
   taken from the model. Stored encrypted (`llm_candidates_ciphertext`,
   rotation-registered, rides backup) because the pass is far too slow for the interactive
@@ -3692,8 +3722,8 @@ share dialog (`ReportShareDialog`, incl. hub mode), the Reports builder (reviewe
 a non-`doctor-v1` template routes to a review + PATCH) and the native link/hub/builder entry points go
 selection → "Review what your doctor will see" (POST preview) → Continue → one explicit final action
 carrying the receipt; any scope/owner/format change or a 409 `report_review_required`/`report_changed`
-drops it (never an auto-retry). Staged renderer holds: `reportRendererComplete` (web `lib/report.ts`, also
-the offline viewer's Print hold) is false for any document metadata; native `NATIVE_RENDERER_COMPLETE =
+drops it (never an auto-retry). Web's `ReportView` draws every section, documents metadata
+included, so web and the offline viewer have no renderer hold; native `NATIVE_RENDERER_COMPLETE =
 false` holds every final native action until row 3. Native `mintHubShare`/`shareHub` take a REQUIRED
 `reviewToken`, map 409 codes to `ReviewRequired`/`ReportChanged`/`Blocked`. `/reports/print` never
 auto-prints.

@@ -85,7 +85,11 @@ final class OnboardingWriteSitesTests: XCTestCase {
             XCTAssertTrue(form.contains("@ObservedObject var draft: \(draftName)"), "\(name) must use the retained draft")
             XCTAssertTrue(form.contains("runFormWrite("), "\(name)'s save is not bounded")
             XCTAssertTrue(form.contains("FormActionMessage("), "\(name) no longer shows why a save failed")
-            XCTAssertTrue(form.contains("if failure == nil { onSaved() }"), "\(name) advances on a failed save")
+            // The person step also needs the created id for its recap, so it checks that too.
+            let advance = name == "OnboardMemberForm"
+                ? "if result.outcome != nil && result.error == nil, let id = createdId {"
+                : "if failure == nil { onSaved() }"
+            XCTAssertTrue(form.contains(advance), "\(name) advances on a failed save")
         }
         guard let member = Self.form("OnboardMemberForm", in: source) else { return }
         XCTAssertTrue(member.contains("relationship: memberRelationship("), "the person's create lost its relationship")
@@ -119,7 +123,7 @@ final class OnboardingWriteSitesTests: XCTestCase {
         XCTAssertTrue(upload.contains("@State private var submit = CreateSubmit()"), "the upload lost its canonical attempt")
         XCTAssertTrue(upload.contains("begin(snapshot:"), "the upload no longer freezes its attempt")
         XCTAssertTrue(upload.contains("runFormWrite(snapshot:"), "the upload is not bounded")
-        XCTAssertTrue(upload.contains("readUploadPart("), "the upload no longer reads its file once")
+        XCTAssertTrue(upload.contains(#"readUploadParts([url], field: "file")"#), "the upload no longer reads its file once")
         XCTAssertTrue(upload.contains("case .Success:"), "the upload no longer checks its outcome")
         XCTAssertTrue(upload.contains("FormActionMessage("), "the upload no longer shows why it did not complete")
         XCTAssertTrue(upload.contains("onRetry:"), "the upload no longer offers Retry of the same attempt")

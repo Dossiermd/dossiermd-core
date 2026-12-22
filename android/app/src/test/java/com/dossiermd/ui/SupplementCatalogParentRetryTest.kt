@@ -56,6 +56,7 @@ class SupplementCatalogParentRetryTest {
         }
         click("Custom")
         compose.onNode(hasText("Name", substring = false) and hasSetTextAction()).performTextReplacement("Fictional medicine")
+        compose.toggleDoseNotKnown()
         val save = hasContentDescription("Save to my medications for next time")
         if (compose.onAllNodes(save and hasAnyAncestor(hasScrollAction())).fetchSemanticsNodes().isNotEmpty()) {
             compose.onNode(save and hasAnyAncestor(hasScrollAction())).performScrollTo()

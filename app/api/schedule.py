@@ -986,36 +986,14 @@ async def list_notifications(
         and not (n.member_id in by_id and is_stale_handover_nudge(by_id[n.member_id], n.due_on))
     ]
     adherence_drops = [n for n in adherence_drops if n.member_id not in deceased]
-    # Refill alerts surface only while their item still has a supply to alert on: tracked,
-    # active, not a completed course (paused, never alerted) and not private, for a living
-    # person. Deleting an item or a stock write clears its alerts already; this covers a row
-    # raised before the item changed, or a course that ended since. A course is judged on the
-    # day the regimen list judges it on (GET /supplements).
-    supply_live: list[tuple[Notification, Supplement]] = []
-    supply_ids = {n.source_record_id for n in supply_alerts if n.source_record_id}
-    if supply_ids:
-        regimen_day = account_day(current.user.timezone, now, datetime.date.today())
-        supply_items = {
-            s.id: s
-            for s in (
-                await session.execute(
-                    select(Supplement)
-                    .where(Supplement.family_id == family_id, Supplement.id.in_(supply_ids))
-                    .execution_options(populate_existing=True)
-                )
-            ).scalars()
-        }
-        for n in supply_alerts:
-            item = supply_items.get(n.source_record_id) if n.source_record_id else None
-            if (
-                item is not None
-                and item.active
-                and item.tracks_supply
-                and not course_complete(item, regimen_day)
-                and not item.exclude_from_processing
-                and n.member_id not in deceased
-            ):
-                supply_live.append((n, item))
+    supply_live = await _surfacing_supply_alerts(
+        session,
+        family_id,
+        supply_alerts,
+        deceased=deceased,
+        account_tz=current.user.timezone,
+        now=now,
+    )
     name = lambda mid: members.get(mid, "Unknown")  # noqa: E731
 
     out: list[NotificationOut] = []
@@ -1469,17 +1447,62 @@ async def _surfacing_reminders(
     return live
 
 
+async def _surfacing_supply_alerts(
+    session: AsyncSession,
+    family_id: uuid.UUID,
+    alerts: list[Notification],
+    *,
+    deceased: set[uuid.UUID],
+    account_tz: str | None,
+    now: datetime.datetime,
+) -> list[tuple[Notification, Supplement]]:
+    """The refill alerts the bell may show, each with its item — shared by the bell and
+    ``next-due`` so the two can never disagree. They surface only while their item still has a
+    supply to alert on: tracked, active, not a completed course (paused, never alerted) and not
+    private, for a living person. Deleting an item or a stock write clears its alerts already;
+    this covers a row raised before the item changed, or a course that ended since. A course is
+    judged on the day the regimen list judges it on (GET /supplements)."""
+    ids = {n.source_record_id for n in alerts if n.source_record_id}
+    if not ids:
+        return []
+    regimen_day = account_day(account_tz, now, datetime.date.today())
+    items = {
+        s.id: s
+        for s in (
+            await session.execute(
+                select(Supplement)
+                .where(Supplement.family_id == family_id, Supplement.id.in_(ids))
+                .execution_options(populate_existing=True)
+            )
+        ).scalars()
+    }
+    live: list[tuple[Notification, Supplement]] = []
+    for n in alerts:
+        item = items.get(n.source_record_id) if n.source_record_id else None
+        if (
+            item is not None
+            and item.active
+            and item.tracks_supply
+            and not course_complete(item, regimen_day)
+            and not item.exclude_from_processing
+            and n.member_id not in deceased
+        ):
+            live.append((n, item))
+    return live
+
+
 @router.get("/notifications/next-due", response_model=NextDueOut)
 async def next_due_notification(
     family_id: uuid.UUID,
     current: CurrentUser = Depends(require_family_access),
     session: AsyncSession = Depends(get_session),
 ) -> NextDueOut:
-    """The earliest instant a timed reminder the bell would show falls due (null when none) —
-    the Android poller arms a one-shot wake for it. Same scoping as the bell and the same
-    suppression (inactive supplement, satisfied day, deceased member, non-null
-    unknown/unavailable questionnaire key); key-less assessment reminders keep their legacy
-    behaviour. Tier-0 only, so the cipher stays shut."""
+    """The earliest instant a timed reminder or held refill alert the bell would show falls due
+    (null when none) — the Android poller arms a one-shot wake for it. Same scoping as the bell
+    and the same suppression (inactive supplement, satisfied day, deceased member, non-null
+    unknown/unavailable questionnaire key, a refill alert whose item no longer has a supply to
+    alert on); key-less assessment reminders keep their legacy behaviour. Tier-0 only, so the
+    cipher stays shut."""
     now = _now()
     upcoming = list(
         (
@@ -1487,8 +1510,10 @@ async def next_due_notification(
                 select(Notification)
                 .where(
                     Notification.family_id == family_id,
-                    Notification.kind == "reminder",
-                    Notification.event_id.isnot(None),
+                    or_(
+                        and_(Notification.kind == "reminder", Notification.event_id.isnot(None)),
+                        Notification.kind.in_(SUPPLY_ALERT_KINDS),
+                    ),
                     Notification.due_at > now,
                     Notification.read_at.is_(None),
                     or_(
@@ -1516,10 +1541,24 @@ async def next_due_notification(
             )
         ).scalars()
     )
-    live = await _surfacing_reminders(
-        session, family_id, upcoming, deceased=deceased, today=_today(), now=now
+    reminders = await _surfacing_reminders(
+        session,
+        family_id,
+        [n for n in upcoming if n.kind == "reminder"],
+        deceased=deceased,
+        today=_today(),
+        now=now,
     )
-    first = min((n.due_at for n, _ in live if n.due_at is not None), default=None)
+    alerts = await _surfacing_supply_alerts(
+        session,
+        family_id,
+        [n for n in upcoming if n.kind in SUPPLY_ALERT_KINDS],
+        deceased=deceased,
+        account_tz=current.user.timezone,
+        now=now,
+    )
+    live = [n for n, _ in reminders] + [n for n, _ in alerts]
+    first = min((n.due_at for n in live if n.due_at is not None), default=None)
     if first is not None and first.tzinfo is None:
         first = first.replace(tzinfo=datetime.UTC)  # SQLite hands timestamptz back naive
     return NextDueOut(next_due_at=first)
