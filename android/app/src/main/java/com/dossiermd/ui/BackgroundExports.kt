@@ -87,6 +87,7 @@ internal fun exportJobExpired(job: ExportJobOut, nowMs: Long = System.currentTim
 // Twins: web BackgroundExports.tsx download error ↔ iOS BackgroundExports.swift.
 internal fun exportDownloadFailure(error: Throwable): String {
     if (error !is retrofit2.HttpException || error.code() !in listOf(409, 410)) return friendlyWriteError(error, "Could not download.")
+    // Read-safe: an error body, not a read; blank falls back to the general message.
     val body = runCatching { error.response()?.errorBody()?.string() }.getOrNull().orEmpty()
     val typed = runCatching { com.google.gson.JsonParser.parseString(body).asJsonObject.getAsJsonObject("detail")?.get("code")?.asString }.getOrNull()
     val detail = typed ?: serverDetail(body)

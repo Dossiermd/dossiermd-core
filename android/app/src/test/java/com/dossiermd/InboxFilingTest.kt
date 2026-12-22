@@ -1370,7 +1370,7 @@ class InboxScreenTest {
                 (if (partId == "part-2") pdf else "<p>fixture</p>".toByteArray()).toResponseBody(responseType)
         })
         // The host-side page seam (DocumentDetailOfflineStateTest): a page only from the fixture's bytes.
-        val renderer: (java.io.File, Int) -> com.dossiermd.ui.RenderedDocumentPage = { file, _ ->
+        val renderer: (java.io.File, Int, Boolean) -> com.dossiermd.ui.RenderedDocumentPage = { file, _, _ ->
             check(file.readBytes().contentEquals(pdf)) { "not the fixture PDF" }
             com.dossiermd.ui.RenderedDocumentPage(android.graphics.Bitmap.createBitmap(8, 8, android.graphics.Bitmap.Config.ARGB_8888), 1)
         }
@@ -1453,6 +1453,33 @@ class InboxScreenTest {
         compose.onNodeWithText("Discard this email?").assertDoesNotExist()
         compose.onNodeWithText("Discard", substring = false).assertDoesNotExist()
         assertFalse(api.requests.any { it.startsWith("POST ") })
+    }
+
+    @Test fun turningThePhoneKeepsAnOpenAttachment() {
+        setupDetail(detail(parts = """[{"part_id":"part-1","filename":"fixture.pdf","content_type":"application/pdf","kind":"attachment","size":10}]"""))
+        val repo = api.repository()
+        val reads = java.util.concurrent.atomic.AtomicInteger()
+        repo.rebindApi(object : com.dossiermd.data.ApiService by repo.rawApi {
+            override suspend fun inboxPart(familyId: String, itemId: String, partId: String): okhttp3.ResponseBody {
+                reads.incrementAndGet()
+                return "<p>fixture</p>".toByteArray().toResponseBody("text/html".toMediaType())
+            }
+        })
+        val restoration = androidx.compose.ui.test.junit4.StateRestorationTester(compose)
+        restoration.setContent { com.dossiermd.ui.theme.DossierMDTheme { com.dossiermd.ui.InboxItemScreen(repo, session(), "item-1", {}) } }
+        compose.awaitText("fixture.pdf")
+        compose.onNodeWithText("fixture.pdf", substring = false).performScrollTo().performClick()
+        compose.awaitUiWithFrames { compose.countOf("Retry preview") > 0 }
+
+        restoration.emulateSavedInstanceStateRestore()
+        compose.awaitUiWithFrames { reads.get() == 2 && compose.countOf("Save or share original") > 0 }
+        // A failed refresh of the item leaves it open, as it does before a turn.
+        api.on(path, """{"detail":"fixture outage"}""", 503)
+        compose.runOnIdle { com.dossiermd.ui.InboxRefresh.bump() }
+        compose.awaitText("Couldn't load — pull again later.")
+        compose.onNodeWithText("Save or share original").assertExists()
+        compose.onNodeWithText("Close", substring = false).performClick()
+        compose.awaitUiWithFrames { compose.countOf("Save or share original") == 0 }
     }
 
     @Test fun fixRoundRealtime404CancelsPendingPreview() {

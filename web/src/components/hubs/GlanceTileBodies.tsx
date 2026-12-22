@@ -12,7 +12,7 @@ import { REMINDER_EVENT_TYPES } from "@/lib/schedule";
 import { fmtDuration, normalizeSleepEntry, sleepDurationMetric, sleepChartData, summarise } from "@/lib/sleep";
 import { adherenceOver, rowSchedule } from "@/lib/supplements";
 import type { EventType, Measurement, SleepEntry } from "@/lib/types";
-import { formatClock, formatDate } from "@/lib/utils";
+import { civilNoonIso, formatClock, formatDate } from "@/lib/utils";
 
 /**
  * Bodies for the glance kinds that reuse the app's existing client twins (sleep,
@@ -84,6 +84,7 @@ export function SeriesChartBody({ result, memberId, lab = false, numberLocale }:
 }
 
 export function SleepTileBody({ entries }: { entries: SleepEntry[] }) {
+  useFormatPreferences();
   if (entries.length === 0) return <p className="py-4 text-sm text-muted-foreground">No sleep logged in this window.</p>;
   entries = entries.map(normalizeSleepEntry);
   const summary = summarise(entries);
@@ -110,6 +111,7 @@ export function SleepTileBody({ entries }: { entries: SleepEntry[] }) {
 }
 
 export function MoodTileBody({ points }: { points: MoodPoint[] }) {
+  useFormatPreferences();
   const rated = points.filter((p): p is MoodPoint & { mood: number } => typeof p.mood === "number");
   if (rated.length === 0) return <p className="py-4 text-sm text-muted-foreground">No mood ratings in this window.</p>;
   const avg = averageMood(rated.map((p) => p.mood));
@@ -121,7 +123,7 @@ export function MoodTileBody({ points }: { points: MoodPoint[] }) {
       metric_type: "other" as const,
       custom_metric: "Mood",
       unit: null,
-      measured_at: `${p.entry_date}T12:00:00`,
+      measured_at: civilNoonIso(p.entry_date),
       value: p.mood,
       value2: null,
       notes: null,

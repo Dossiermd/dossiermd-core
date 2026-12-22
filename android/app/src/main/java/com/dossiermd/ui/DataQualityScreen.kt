@@ -93,6 +93,7 @@ private fun DataQualityContent(
     var refresh by remember(fid) { mutableStateOf(0) }
     val members by load(listOf(fid, refresh)) { repo.api.members(fid) }
     val quality by load(listOf(fid, refresh)) { repo.api.dataQuality(fid) }
+    // Read-safe: names beside each finding; the findings have their own read state.
     val memberById = members?.getOrNull().orEmpty().associateBy { it.id }
 
     ScreenColumn("Data quality", eyebrow = "More · Data",

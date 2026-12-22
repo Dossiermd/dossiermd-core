@@ -67,6 +67,7 @@ internal fun ReminderSchedules(repo: DossierMDRepository, session: Session, even
         return "Notification: " + if (body.isNotBlank()) "$title — $body" else title
     }
     val sections = mutableListOf<RecordSection>()
+    // Read-safe: the screen lists which reads failed.
     val doseRows = doses?.getOrNull().orEmpty()
         .filter { aggregateRegimenVisible(it, session.selfMemberId, unlocked, false) }
         .filter { when (it.kind) { "medication" -> session.flag("medications"); "supplement" -> session.flag("supplements"); else -> session.flag("medications") && session.flag("supplements") } }.map { dose ->
@@ -100,6 +101,7 @@ internal fun ReminderSchedules(repo: DossierMDRepository, session: Session, even
     }
     val measurements = eventRows(setOf("measurement"))
     if (measurements.isNotEmpty()) sections.add(RecordSection("Measurements", measurements))
+    // Read-safe: the screen lists which reads failed.
     val care = eventRows(setOf("appointment", "procedure", "treatment")) + treatments?.getOrNull().orEmpty().map { treatment ->
         val subtitle = listOfNotNull(
             listOfNotNull(names[treatment.member_id], "${treatment.cycle_length_days}-day cycles").joinToString(" · ").takeIf { it.isNotBlank() },

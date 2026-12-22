@@ -1078,9 +1078,13 @@ personal API keys) pass the decrypted bytes through `app/services/image_sanitize
 `clean_image_for_egress`: the family-bound parser runner applies the EXIF orientation, then
 re-encodes the image in the same format at the same pixel size with no EXIF/GPS, XMP, IPTC,
 maker notes or comments (JPEG, PNG, WebP, GIF, BMP, TIFF), and the API re-walks the output's
-structure (`parser_runner/file_previews.py` `metadata_free`) before serving it. It runs after the
-reading transaction commits, never under a crypto or egress lock. **It fails closed:** an image it
-cannot clean (HEIC/HEIF/AVIF, animated, over 20 MiB or 50 MP, undecodable, a timed-out or
+structure (`parser_runner/file_previews.py` `metadata_free`) before serving it. A HEIC photo is
+not decoded: `parser_runner/heif.py` copies the primary picture's coded data, unchanged, into a
+new file with an allowlist of display properties, so EXIF, XMP, thumbnails, depth and gain maps,
+other pictures and a motion photo's video stay behind, and the API accepts only a file that
+rewrites to the same bytes. It runs after the reading transaction commits, never under a crypto
+or egress lock. **It fails closed:** an image it cannot clean (AVIF, a HEIC with transparency or a
+crop that keeps the hidden pixels, animated, over 20 MiB or 50 MP, undecodable, a timed-out or
 misbehaving runner) is never served; a share link answers its uniform 404 (or the work lease's
 503 when the runner is busy), a collection ZIP is refused whole, and the public API answers 409
 `image_metadata_unremovable` (or the parser's 503 when the runner is busy or unavailable).
@@ -1583,8 +1587,10 @@ GitHub issues, which are the source of truth.
   bug silently skipped them under `DM_BLOB_BACKEND=fs`), and reissues the recovery copy.
   Field encryption is now **envelope v2**: each write derives an HKDF per-record subkey from
   the DEK (cryptographic domain separation + a per-subkey nonce budget); v1/legacy blobs still
-  read via the dual-read seam. The 256-bit recovery phrase has an in-app **redemption path**
-  (`POST …/recovery-phrase/verify`) and the encrypted backup is downloadable from both clients.
+  read via the dual-read seam. The recovery phrase has an in-app **redemption path**: a
+  zero-standing-key family's phrase is checked on the device against the family's recovery wrap
+  (`GET …/recovery-phrase/wrap`) and is never sent; a legacy family's goes to
+  `POST …/recovery-phrase/verify`. The encrypted backup is downloadable from both clients.
   **Self-service account-recovery is wired end-to-end**: `POST /auth/recover-account` (web
   `/recover`) resets the password for a user locked out of BOTH password and email — the phrase
   only *authenticates* the request: it must unwrap a family DEK, name this login as

@@ -222,6 +222,7 @@ fun EpisodesScreen(
 
     var membersRetry by remember { mutableStateOf(0) }
     val members by androidx.compose.runtime.key(fid) { load(fid to membersRetry) { repo.api.members(fid) } }
+    // Read-safe: people's names and the picker; a failed roster only drops names.
     val memberList = members?.getOrNull().orEmpty()
     val memberId = preselectMemberId ?: ActivePerson.memberId ?: session.selfMemberId
         ?: memberList.firstOrNull()?.id
@@ -495,12 +496,14 @@ fun EpisodesScreen(
                 }
             // "What tends to come before these?" — local, zero egress, honestly framed.
             val factors = buildList {
+                // Read-safe: patterns are drawn only when both reads landed.
                 val sleepByDay = sleep?.getOrNull().orEmpty()
                     .filter { it.duration_min != null }
                     .associate { it.night_of to it.duration_min!!.toDouble() / 60 }
                 if (sleepByDay.isNotEmpty()) {
                     add("Short/long sleep the night before" to sleepByDay)
                 }
+                // Read-safe: patterns are drawn only when both reads landed.
                 measurementDailyFactors(factorReadings?.getOrNull().orEmpty()).forEach { (label,days) ->
                     add("$label the day before" to days)
                 }

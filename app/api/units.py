@@ -39,7 +39,6 @@ from app.api.legacy_capabilities import (
     reject_legacy_body_authority,
 )
 from app.audit.log import AuditDetails, record_audit
-from app.backup.archive import _unwrap_v3_recovery_sync
 from app.config import get_settings
 from app.db import get_session
 from app.deps import (
@@ -94,6 +93,7 @@ from app.schemas import (
     RecoveryReissueRequest,
     RecoveryVerifyRequest,
     RecoveryVerifyResponse,
+    RecoveryWrapOut,
     TaxonomySystem,
     UnitCreate,
     UnitCreated,
@@ -480,6 +480,44 @@ async def reissue_unit_recovery_phrase(
     return RecoveryReissueOut(recovery_phrase=phrase)
 
 
+@router.get("/units/{family_id}/recovery-phrase/wrap", response_model=RecoveryWrapOut)
+async def get_unit_recovery_wrap(
+    family_id: uuid.UUID,
+    request: Request,
+    current: CurrentUser = Depends(require_family_member),
+    session: AsyncSession = Depends(get_session),
+    redis: Any = Depends(get_redis),
+) -> RecoveryWrapOut:
+    """The recovery-phrase wrap of a zero-standing-key family, so "Check your recovery phrase"
+    runs on the device and the phrase never reaches the server. The wrap is an Argon2id-sealed
+    copy of the family keys: without the phrase it opens nothing. The family's published vault
+    key comes with it, so a phrase that opens a stale wrap is not reported as correct. A legacy
+    family answers null: its phrase is a BIP39 mnemonic the server checks
+    (``POST …/recovery-phrase/verify``), because the server already holds that family's key."""
+    reservation = await admit_authenticated(redis, current, request, "security_read")
+    try:
+        row = await session.scalar(select(FamilyKey).where(FamilyKey.family_id == family_id))
+        if row is None or row.recovery_wrapped_dek is None:
+            raise HTTPException(
+                status.HTTP_404_NOT_FOUND, "no recovery key provisioned for this unit"
+            )
+        if not _checked_on_device(row):
+            return RecoveryWrapOut(recovery_wrapped=None)
+        return RecoveryWrapOut(
+            recovery_wrapped=b64u_encode(row.recovery_wrapped_dek),
+            pub_vault=b64u_encode(row.pub_vault) if row.pub_vault else None,
+        )
+    finally:
+        await auth_finish(redis, reservation, outcome="passed")
+
+
+def _checked_on_device(row: FamilyKey) -> bool:
+    wrapped = row.recovery_wrapped_dek
+    return row.custody_mode == CUSTODY_TNO_V3 or (
+        wrapped is not None and wrapped.startswith(b"\x04")
+    )
+
+
 @router.post("/units/{family_id}/recovery-phrase/verify", response_model=RecoveryVerifyResponse)
 async def verify_unit_recovery_phrase(
     family_id: uuid.UUID,
@@ -488,10 +526,10 @@ async def verify_unit_recovery_phrase(
     session: AsyncSession = Depends(get_session),
     redis=Depends(get_redis),
 ) -> RecoveryVerifyResponse:
-    """Check that a saved recovery phrase actually unwraps this unit's key — read-only, it
-    changes nothing. This is the phrase's redemption path in-app: it lets a user confirm the
-    words they wrote down are correct (and current) instead of discovering a typo only during
-    a real disaster restore. Rate-limited so it can't be used to grind guesses (moot at 144 or
+    """Check that a saved recovery phrase actually unwraps a LEGACY unit's key — read-only, it
+    changes nothing. A zero-standing-key family's phrase is checked on the device against
+    ``GET …/recovery-phrase/wrap`` instead, so this refuses one (409 ``check_on_device``)
+    without touching the phrase. Rate-limited so it can't be used to grind guesses (moot at
     256 bits of entropy, but defence in depth)."""
     await rate_limit(redis, f"recovery-verify:user:{current.user.id}", limit=10, window_seconds=300)
     row = (
@@ -499,28 +537,15 @@ async def verify_unit_recovery_phrase(
     ).scalar_one_or_none()
     if row is None or row.recovery_wrapped_dek is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "no recovery key provisioned for this unit")
-    if row.custody_mode == CUSTODY_TNO_V3 or row.recovery_wrapped_dek.startswith(b"\x04"):
-        try:
-            bundle = await asyncio.to_thread(
-                _unwrap_v3_recovery_sync,
-                family_id,
-                req.phrase,
-                row.recovery_salt or b"",
-                row.recovery_wrapped_dek,
-                {
-                    "key_epoch": row.key_epoch,
-                    "pub_vault": row.pub_vault,
-                    "pub_vault_private": row.pub_vault_private,
-                },
-            )
-        except HTTPException:
-            raise
-        except Exception:  # noqa: BLE001 - a wrong phrase raises InvalidTag; report it as invalid
-            return RecoveryVerifyResponse(valid=False, well_formed=True)
-        bundle.zeroize()
-        return RecoveryVerifyResponse(valid=True, well_formed=True)
-    # Only a legacy phrase is a BIP39 mnemonic with a checksum to check. A tno_v3 phrase
-    # comes from the apps' own word list (above): its unwrap alone decides.
+    if _checked_on_device(row):
+        raise HTTPException(
+            status.HTTP_409_CONFLICT,
+            {
+                "code": "check_on_device",
+                "message": "This family's recovery phrase is checked on your device.",
+            },
+        )
+    # A legacy phrase is a BIP39 mnemonic with a checksum to check.
     if not recovery.is_valid_recovery_code(req.phrase):
         return RecoveryVerifyResponse(valid=False, well_formed=False)
     if row.recovery_salt is None:
