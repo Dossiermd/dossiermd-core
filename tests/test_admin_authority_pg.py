@@ -29,7 +29,7 @@ from app.models.admin_user import AdminRole, AdminUser
 from app.models.audit import AuditLog
 from app.models.instance_setting import InstanceSetting
 from app.operator_cli import reset_operator_factor_locked
-from app.services import admin_factors
+from app.services import admin_account, admin_factors
 from app.services import sessions as core
 from app.services.admin_bootstrap import BOOTSTRAP_KEY, provision_admin_locked
 from app.services.admin_sessions import lock_operator, revoke_operator_sessions_locked
@@ -745,6 +745,87 @@ async def test_step_up_vs_factor_reset(pg_race, first):
                 .where(AdminStepUpReceipt.admin_user_id == admin_id)
             )
         assert receipts == 0
+
+
+@pytest.mark.parametrize("first", ["phone", "key"])
+async def test_two_passkeys_never_remove_each_other(pg_race, first):
+    """Two sessions of one operator, each with a good receipt, remove the passkey the other
+    signed in with. One removal commits and signs both out, so one passkey always remains."""
+    second = "key" if first == "phone" else "phone"
+    async with enrolled_operator(pg_race) as (admin_id, phone, contexts):
+        keys = {"phone": phone, "key": VirtualOperatorAuthenticator(901)}
+        async with pg_race.observer() as session:
+            session.add(
+                AdminWebauthnCredential(
+                    admin_user_id=admin_id,
+                    label="Security key",
+                    credential_id=keys["key"].credential_id,
+                    public_key=keys["key"].cose_key,
+                    sign_count=0,
+                )
+            )
+            await session.commit()
+        async with pg_race.observer() as session:
+            rows = await admin_account.list_passkeys(session, admin_id)
+            ids = {row.credential_id: row.id for row in rows}
+        assert len(ids) == 2
+
+        async def remover(label):
+            other = "key" if label == "phone" else "phone"
+            target = ids[keys[other].credential_id]
+            session_id, binding = await signed_in_session(pg_race, keys[label], contexts)
+            proof = await verified_step_up(
+                pg_race,
+                admin_id,
+                session_id,
+                binding,
+                keys[label],
+                purpose="own_passkey_remove",
+                target=target,
+                count=2,
+            )
+            async with pg_race.observer() as session:
+                raw, _ = await admin_factors.complete_operator_step_up(
+                    session,
+                    admin_id=admin_id,
+                    session_id=session_id,
+                    binding=binding,
+                    proof=proof,
+                    now=NOW,
+                )
+
+            async def run(session, pause):
+                real_commit = session.commit
+
+                async def pause_then_commit():
+                    await pause()
+                    await real_commit()
+
+                session.commit = pause_then_commit
+                await admin_account.remove_passkey(
+                    session,
+                    admin_id=admin_id,
+                    session_id=session_id,
+                    receipt=raw,
+                    passkey_id=target,
+                    now=NOW,
+                )
+                return "removed"
+
+            return run
+
+        results = await two_party_race(
+            pg_race,
+            first=first,
+            second=second,
+            holder_name="passkey-removal",
+            operations={label: await remover(label) for label in ("phone", "key")},
+        )
+        assert results[first] == "removed"
+        assert results[second][0] == 401
+        async with pg_race.observer() as session:
+            left = await admin_account.list_passkeys(session, admin_id)
+            assert [row.credential_id for row in left] == [keys[first].credential_id]
 
 
 @pytest.mark.parametrize("first", ["a", "b"])

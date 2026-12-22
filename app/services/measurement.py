@@ -24,7 +24,7 @@ from dataclasses import dataclass, replace
 from typing import Any, Literal, cast
 
 from cryptography.exceptions import InvalidTag
-from sqlalchemy import and_, delete, func, or_, select, text, tuple_
+from sqlalchemy import Select, and_, delete, func, or_, select, text, tuple_
 from sqlalchemy import inspect as sa_inspect
 from sqlalchemy.exc import DBAPIError, SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -448,12 +448,13 @@ async def canonical_custom_metric(
     When several stored spellings match (series that forked before this existed), a name
     that IS one of them keeps it; any other variant gets the lowest one, so the choice
     never depends on the order the database returned the rows in."""
+    return stored_spelling(await custom_metric_names(session, family_id, member_id), name)
+
+
+def stored_spelling(names: Iterable[str], name: str) -> str:
+    """``canonical_custom_metric``'s rule over names already read."""
     key = _custom_key(name)
-    matches = {
-        existing
-        for existing in await custom_metric_names(session, family_id, member_id)
-        if _custom_key(existing) == key
-    }
+    matches = {existing for existing in names if _custom_key(existing) == key}
     trimmed = name.strip()
     if not matches or trimmed in matches:
         return trimmed
@@ -511,13 +512,16 @@ async def create_measurement(
     origin_id: uuid.UUID | None = None,
     write_mode: Literal["interactive", "ingest", "archive"] = "interactive",
     cipher: FamilyCipher | None = None,
+    name_resolved: bool = False,
 ) -> Measurement:
+    """``name_resolved``: the caller already took ``custom_metric`` to its stored spelling. An
+    overwrite must, because it has deleted the reading that may be the last to carry it."""
     if origin_id is None:
         from app.services.profile_sync import acquire_member_mirror_crypto_locks
 
         await acquire_member_mirror_crypto_locks(session, family_id, member_id)
     await acquire_family_crypto_lock(session, family_id, blocking=True)
-    if custom_metric and _folds_custom_name(metric_type, source, origin_id):
+    if custom_metric and not name_resolved and _folds_custom_name(metric_type, source, origin_id):
         custom_metric = await canonical_custom_metric(
             session, family_id=family_id, member_id=member_id, name=custom_metric
         )
@@ -769,6 +773,7 @@ async def create_measurements_bulk(
     reason: str = "record measurements",
     cipher: FamilyCipher | None = None,
     write_mode: Literal["interactive", "ingest", "archive"] = "interactive",
+    names_resolved: bool = False,
 ) -> list[Measurement]:
     """Bulk ingest path (device batch / file import): ONE boundary open (one
     ``key_unwrap`` audit row) for the whole batch, ids pre-assigned so AAD binding
@@ -780,6 +785,8 @@ async def create_measurements_bulk(
     opening its own. The file importer needs one open anyway (its chunk-aware dedup read
     has to decrypt), so injecting it keeps an import at a single ``key_unwrap`` audit row
     rather than two. Omit it and the behaviour is exactly what it always was.
+
+    ``names_resolved``: as ``create_measurement``'s ``name_resolved``, for every draft.
     """
     if cipher is not None:
         from app.security.boundary import validate_family_cipher
@@ -802,7 +809,11 @@ async def create_measurements_bulk(
     rows = []
     for d in drafts:
         custom_metric = d.custom_metric
-        if custom_metric and _folds_custom_name(d.metric_type, d.source, d.origin_id):
+        if (
+            custom_metric
+            and not names_resolved
+            and _folds_custom_name(d.metric_type, d.source, d.origin_id)
+        ):
             cache_key = (d.member_id, _custom_key(custom_metric))
             cached = custom_metric_cache.get(cache_key)
             if cached is None:
@@ -1367,6 +1378,25 @@ def _custom_metric_tokens(
     return tokens
 
 
+def stored_custom_name(m: Measurement) -> str:
+    """The series name of a row ``find_overwrite_measurements`` returned, never its blind index."""
+    return getattr(m, "_raw_custom_metric", None) or m.custom_metric or ""
+
+
+def _one_spelling(rows: list[Measurement], sent: str, resolved: str) -> list[Measurement]:
+    """The rows a typed name replaces (see ``find_overwrite_measurements``)."""
+    exact = [m for m in rows if stored_custom_name(m) == sent]
+    if exact:
+        return exact
+    key = _custom_key(sent)
+    variants = [
+        m for m in rows if m.source in _TYPED_SOURCES and _custom_key(stored_custom_name(m)) == key
+    ]
+    names = {stored_custom_name(m) for m in variants}
+    name = resolved if resolved in names else min(names, default=resolved)
+    return [m for m in variants if stored_custom_name(m) == name]
+
+
 async def find_overwrite_measurements(
     session: AsyncSession,
     *,
@@ -1378,6 +1408,7 @@ async def find_overwrite_measurements(
     writer_source: ObservationSource | None = None,
     source_app: str | None = None,
     filter_source: bool = False,
+    typed_name: str | None = None,
     principal: Principal | None = None,
 ) -> list[Measurement]:
     """Locate existing raw ``Measurement`` rows matching an ``overwrite=True`` write,
@@ -1385,7 +1416,15 @@ async def find_overwrite_measurements(
 
     A custom series on a ``tno_v3`` family is stored under a keyed blind index, so matching it
     needs the family's keys: without them this raises the 428 the boundary raises (it never
-    answers "nothing to replace", which would file a duplicate beside the old reading)."""
+    answers "nothing to replace", which would file a duplicate beside the old reading).
+
+    ``typed_name`` is a typed name (``_folds_custom_name``) as sent, when ``custom_metric`` is the
+    spelling it resolved to. A reading under the exact name sent wins. Otherwise another spelling
+    matches too, but only a reading that was itself typed: folding a name must never delete a
+    device's reading. A name that kept its own spelling matches only itself. So does every name
+    on a ``tno_v3`` family: writes there cannot read the stored names to fold onto, so each
+    spelling is a series of its own. The rows returned all carry ONE spelling
+    (``stored_custom_name``)."""
     from app.security.tno_metadata import (
         is_blinded,
         is_tno_v3_family,
@@ -1415,18 +1454,18 @@ async def find_overwrite_measurements(
         if eff_cm is None:
             stmt = stmt.where(Measurement.custom_metric.is_(None))
             return list(await session.scalars(stmt))
+        sent = typed_name.strip() if typed_name else eff_cm
         if tc is None:
-            stmt = stmt.where(Measurement.custom_metric == eff_cm)
-            return list(await session.scalars(stmt))
+            if sent == eff_cm:
+                stmt = stmt.where(Measurement.custom_metric == eff_cm)
+                return list(await session.scalars(stmt))
+            rows = list(await session.scalars(stmt.where(Measurement.custom_metric.is_not(None))))
+            return _one_spelling(rows, sent, eff_cm)
         tokens = _custom_metric_tokens(tc, eff_cm, include_blind_placeholder=True)
         candidates = list(await session.scalars(stmt.where(Measurement.custom_metric.in_(tokens))))
-        matched: list[Measurement] = []
         for cand in candidates:
             decrypt_measurement(tc, cand)
-            cand_cm = getattr(cand, "_raw_custom_metric", None) or cand.custom_metric
-            if cand_cm == eff_cm:
-                matched.append(cand)
-        return matched
+        return [c for c in candidates if stored_custom_name(c) == eff_cm]
     finally:
         if tc is not None:
             tc.close()
@@ -1609,13 +1648,18 @@ async def overwrite_chunk_readings(
     drafts: list[MeasurementDraft],
     overwrites: list[bool],
     raw_overwrites: list[MeasurementDraft],
+    replaced: list[Measurement],
     held: Iterable[MeasurementDraft] = (),
     principal: Principal,
 ) -> AsyncIterator[FamilyCipher | None]:
     """Apply same-writer (source family + origin) overwrite to raw and packed samples.
     Query only the overwrite members/metrics/UTC days, never history; refresh any
     touched days not covered by the caller's inserted drafts. ``held`` drafts are not inserted
-    (``find_held_copies``), but still replace this unit's own packed sample when it differs."""
+    (``find_held_copies``), but still replace this unit's own packed sample when it differs.
+
+    ``replaced`` are the raw rows to delete: the ones the caller matched under the family's locks
+    AND checked with ``require_replaceable_mirrors``. They are never looked up again here, or a
+    delete could reach a row nobody authorised and cascade into another unit."""
     from app.services.measurement_compaction import _cutoffs
 
     replacing = [d for d, overwrite in zip(drafts, overwrites, strict=True) if overwrite]
@@ -1682,29 +1726,14 @@ async def overwrite_chunk_readings(
                 await acquire_family_crypto_lock(session, family_id, blocking=True)
         else:
             stmt = None
-    # Keep every validated overwrite's raw delete, including superseded in-batch drafts.
     await lock_rollup_families(session, [family_id])
-    for d in raw_overwrites:
-        to_delete = await find_overwrite_measurements(
-            session,
-            family_id=family_id,
-            member_id=d.member_id,
-            metric_type=d.metric_type,
-            custom_metric=d.custom_metric,
-            measured_at=d.measured_at,
-            writer_source=measurement_writer_source(d.source),
-            source_app=d.source_app,
-            filter_source=True,
-            principal=principal,
+    if replaced:
+        ids = [r.id for r in replaced]
+        await retire_sealed_series(
+            session, family_id, [(r.member_id, r.metric_type, r.measured_at) for r in replaced]
         )
-        if to_delete:
-            await retire_sealed_series(
-                session, family_id, [(r.member_id, r.metric_type, r.measured_at) for r in to_delete]
-            )
-            await retire_sealed_mirror_series(session, [r.id for r in to_delete])
-            await session.execute(
-                delete(Measurement).where(Measurement.id.in_([r.id for r in to_delete]))
-            )
+        await retire_sealed_mirror_series(session, ids)
+        await session.execute(delete(Measurement).where(Measurement.id.in_(ids)))
     if stmt is None:
         yield None
         return
@@ -2845,6 +2874,68 @@ async def recompute_rollups(
         await _refresh_rollups(
             session, family_id=family_id, cipher=cipher, keys=keys, principal=principal
         )
+
+
+async def mirror_rollup_keys(
+    session: AsyncSession, primary_ids: Iterable[uuid.UUID] | Select[uuid.UUID]
+) -> dict[uuid.UUID, set[RollupKey]]:
+    """The rollup buckets, by family, that hold the mirrors of these primaries. Capture them
+    BEFORE deleting the primaries: the mirrors go with them (``origin_id`` ON DELETE CASCADE).
+    Reads columns, because a row object can carry its hydrated series name instead of the
+    stored blind index."""
+    rows = await session.execute(
+        select(
+            Measurement.family_id,
+            Measurement.member_id,
+            Measurement.metric_type,
+            Measurement.custom_metric,
+            Measurement.measured_at,
+        ).where(Measurement.origin_id.in_(primary_ids))
+    )
+    keys: dict[uuid.UUID, set[RollupKey]] = {}
+    for family_id, member_id, metric_type, custom_metric, at in rows:
+        keys.setdefault(family_id, set()).add(
+            (member_id, metric_type, custom_metric, _rollup_day(at))
+        )
+    return keys
+
+
+async def refresh_mirror_rollups(
+    session: AsyncSession, keys: dict[uuid.UUID, set[RollupKey]], principal: Principal
+) -> None:
+    """Recompute the ``mirror_rollup_keys`` buckets after their mirrors were deleted. The caller
+    holds every family's rollup lock. A family whose keys this request lacks cannot be
+    recomputed; its cache is marked stale, as when a mirror is written there without keys. So is
+    one that cannot be opened (stale keys, a busy KMS) or that holds a damaged reading: nothing
+    wrong in this unit may stop a delete made in another one, which was authorised before."""
+    for family_id in sorted(keys):
+        if not keys[family_id]:
+            continue
+        if await lacks_keys_to_replace(session, family_id):
+            await mark_rollups_stale(session, family_id)
+            continue
+        if not await _rollups_available(session):
+            continue
+        try:
+            async with open_family_cipher(
+                session, family_id, principal, reason="refresh measurement rollups"
+            ) as cipher:
+                await session.flush()  # the key_unwrap audit row outlives a rolled-back savepoint
+                async with session.begin_nested():
+                    await _refresh_rollups(
+                        session,
+                        family_id=family_id,
+                        cipher=cipher,
+                        keys=keys[family_id],
+                        principal=principal,
+                    )
+        except SQLAlchemyError:
+            raise  # the transaction itself failed
+        except Exception as exc:
+            logging.getLogger(__name__).warning(
+                "mirror_rollups_not_refreshed marked stale error=%s", type(exc).__name__
+            )
+            await mark_rollups_stale(session, family_id)
 
 
 async def affected_rollup_keys(

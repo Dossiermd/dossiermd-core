@@ -56,7 +56,7 @@ class ImmunizationsActualShellTest {
         compose.awaitText("Schedule details & record a dose")
         assertHeaderAndTab()
         compose.onNode(hasScrollToIndexAction()).performScrollToKey("recorded/row/0")
-        compose.onNodeWithText("RECORDED DOSES", substring=false).assertIsDisplayed()
+        compose.onNodeWithText("Recorded doses", substring=false).assertIsDisplayed()
         compose.onNodeWithText("COVID-19", substring=true).assertExists()
         compose.capture("actual-shell-immunizations-enabled-dark-large")
     }

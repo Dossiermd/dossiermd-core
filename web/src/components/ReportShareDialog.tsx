@@ -790,6 +790,7 @@ export function ReportShareDialog({
                   <ReportReview
                     review={review}
                     memberName={personName}
+                    testIdPrefix="doctor"
                     available={hub ? [] : available}
                     onEdit={editSections}
                     continueLabel={DOCTOR_SHARING_COPY.CONTINUE_TO_DELIVERY}

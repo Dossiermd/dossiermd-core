@@ -196,7 +196,6 @@ updates:
       - "/kms"
       - "/recovery_hsm"
       - "/restore_runner"
-      - "/deploy/edge"
       - "/deploy/parser-runner"
     schedule:
       interval: cron

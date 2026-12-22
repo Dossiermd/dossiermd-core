@@ -53,7 +53,7 @@ action needs a fresh passkey confirmation.
 
 - `POST /admin/auth/login` checks the password and answers with a passkey challenge or an
   enrollment step. It never issues a token. The passkey completion,
-  [`complete_operator_signin`](gh:app/services/admin_factors.py#L823), is the only operator
+  [`complete_operator_signin`](gh:app/services/admin_factors.py#L825), is the only operator
   session issuer. There is no password-only operator session and no email recovery.
 - Operator credentials, challenges and enrollment codes live in their own tables and use the
   console's own origin as the relying party, configured once (`DM_ADMIN_CONSOLE_ORIGIN`, equal to

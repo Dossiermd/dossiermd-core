@@ -132,6 +132,7 @@ fun DecimalField(
             placeholder = placeholder,
             onChange = { raw -> onChange(raw, parseNumber(raw)) },
             enabled = enabled,
+            isError = error != null,
             keyboardType = KeyboardType.Decimal,
             imeAction = imeAction,
             keyboardActions = keyboardActions,

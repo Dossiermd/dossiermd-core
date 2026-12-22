@@ -1997,7 +1997,9 @@ caregiver ingestion does not impersonate the subject. An eligible reading is
 DEK** (no key sharing — the per-family boundary holds; the mirror write is audited
 in the target family). A mirror carries `Measurement.origin_id` = its primary's id;
 only primaries are mirrored (loop guard) and deleting a primary
-cascades its mirrors (FK). An `overwrite` whose
+cascades its mirrors (FK). Whatever deletes primaries takes `mirror_rollup_keys` BEFORE the delete, locks
+those families with its own and calls `refresh_mirror_rollups` after it, or the other unit's rollups keep
+counting the reading (`tests/test_mirror_rollups_after_delete.py`). An `overwrite` whose
 only match is a mirrored copy already holding the same writer's equal reading keeps that copy and
 stores nothing (`find_held_copies`): a second primary here would mirror a duplicate back. The unit's
 own packed sample at that instant is replaced only when it differs. An API token without
@@ -3778,6 +3780,12 @@ share no table, no token, and no code path.
   bootstrap. Sign-in is password -> UV passkey (`POST /admin/auth/factor/complete`, the only
   issuer, `admin_factors.complete_operator_signin`); admin access is always session-bound
   with `AdminSessionAssurance`.
+- **An operator's own credentials** (`app/services/admin_account.py`, `POST /admin/auth/password`,
+  `/admin/auth/passkeys…`, console page Your account): each change spends its own step-up purpose
+  (`own_password`, `own_passkey_add`, `own_passkey_remove`; any role, own account only), writes an
+  `admin_account_update` audit row and a security notice, and is emailed. A password change and a
+  removal revoke every session; a removal is confirmed with a different passkey and never takes the
+  last one. `PATCH /admin/admins/{id}` refuses a password for the caller's own row.
 - **Instance settings (operator-tunable config)**: `InstanceSetting` (`app/models/
   instance_setting.py`) is a tiny `key→JSON` KV for config that shouldn't
   need an env change + restart, read via `app/services/instance_settings.py` (resilient: missing
@@ -4835,7 +4843,7 @@ always keeps its 401), `mcp.patient.token` (120, keyed on the GRANT so every tok
 connection shares it), `mcp.patient.family` (250 across every assistant into the family),
 commit `last_used_at`. `search` and each prompt render also charge
 `mcp.patient.family.heavy` (15 across every grant of the family): ≈ 250 + 15×16 = 490
-unwraps/min worst case, under the 600/min family KMS pool. A refresh rotation ends the grant's earlier access tokens.
+unwraps/min worst case, under the 600/min family KMS pool. A code exchange starts a refresh chain (`McpToken.chain_id`; null on `dmc_`), and a refresh rotation ends only its own chain's earlier access tokens.
 OAuth: separate closed per-network buckets `mcp.oauth.token.network` (token, revoke; 600),
 `mcp.oauth.authorize.network` (authorize, register; 60), `mcp.oauth.discovery.network` (120),
 and `mcp.oauth.global` (600) charged only when a client, code or refresh token matches
