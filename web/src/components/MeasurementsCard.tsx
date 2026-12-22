@@ -127,17 +127,17 @@ export function MeasurementsCard({ familyId, member }: { familyId: string; membe
   const activeMetric = (isOther ? "other" : activeKey) as MetricType;
   const activeCustom = isOther ? activeKey.slice(6) : null;
   // An index of newest readings names the series but cannot fill its list, so the active one is
-  // read by itself, cut to the index's own window. The two reads can land apart: an index read
-  // later adds its newest reading, and one read earlier may still hold a deleted reading.
+  // read by itself, cut to the index's own window. The two reads can land apart, and either may
+  // still hold a deleted or corrected reading: the later one decides which reading is newest.
   const recentQuery = useRecentReadings(familyId, member.id, activeMetric, activeCustom, measurements.newestOnly);
   const recentSince = Date.parse(tileFetchWindow().start);
   const recentRows = (measurements.newestOnly && recentQuery.data) || [];
-  const listed = [
-    ...recentRows.filter((m) => Date.parse(m.measured_at) >= recentSince),
-    ...(measurements.newestOnly && recentQuery.dataUpdatedAt >= measurements.newestAt
-      ? [] : all.filter((m) => !recentRows.some((r) => r.id === m.id))),
-  ];
-  const series = listed.filter((m) => seriesKey(m) === activeKey);
+  const indexed = all.filter((m) => seriesKey(m) === activeKey);
+  const indexDecides = !recentRows.length || recentQuery.dataUpdatedAt < measurements.newestAt;
+  const newestIndexed = Math.max(...indexed.map((m) => Date.parse(m.measured_at)));
+  const older = recentRows.filter((m) => seriesKey(m) === activeKey && Date.parse(m.measured_at) >= recentSince
+    && !(indexDecides && (Date.parse(m.measured_at) > newestIndexed || indexed.some((i) => i.id === m.id))));
+  const series = indexDecides ? [...indexed, ...older] : older;
   const recent = [...series].sort(
     (a, b) => new Date(b.measured_at).getTime() - new Date(a.measured_at).getTime(),
   );

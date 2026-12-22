@@ -382,6 +382,27 @@ it("drops a deleted reading from the list although the refresh of the newest rea
   expect(await screen.findByRole("button", { name: "Recent readings (3)" })).toBeTruthy();
 });
 
+it("shows a corrected newest reading although the refresh of the recent list failed", async () => {
+  const rows = [810, 80, 79].map((value, i) => ({ ...reading(i, i), value }));
+  let corrected = false;
+  serve(rows, { count: 2000 });
+  const served = vi.mocked(globalThis.fetch).getMockImplementation()!;
+  vi.mocked(globalThis.fetch).mockImplementation(async (input, init) => {
+    const url = fetchUrl(input);
+    if (url.pathname.endsWith("/measurements/latest"))
+      return ({ ok: true, status: 200, json: async () => [corrected ? { ...rows[0], value: 81 } : rows[0]] }) as unknown as Response;
+    if (corrected && url.searchParams.get("limit") === "50") throw new TypeError("offline");
+    return served(input, init);
+  });
+  const { qc } = renderCard([]);
+  await waitFor(() => expect(document.body.textContent).toContain("810"));
+
+  corrected = true;
+  await qc.invalidateQueries({ queryKey: ["measurements", "fam_demo"] });
+  await waitFor(() => expect(document.body.textContent).not.toContain("810"));
+  expect(document.body.textContent).toContain("81");
+});
+
 it("retains all-excluded observations without claiming no readings", async () => {
   vi.useFakeTimers({toFake:["Date"]}); vi.setSystemTime(new Date("2026-10-18T12:00:00Z"));
   const excluded={...reading(1,1),metric_type:"blood_glucose" as const,custom_metric:null,value:999,unit:"cups",canonical_status:"unconvertible",canonical_value:null,canonical_value2:null,canonical_unit:null,canonical_version:1};

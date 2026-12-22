@@ -132,4 +132,29 @@ describe("useMeasurementIndex", () => {
     await waitFor(() => expect(result.current.data).toEqual(newest));
     expect(result.current).toMatchObject({ isSuccess: true, isError: false, newestOnly: false });
   });
+
+  it("keeps the newest readings when the raw read falls back to fewer series", async () => {
+    const latest = [reading("w", "weight"), reading("h", "heart_rate")];
+    const { result, listRaw } = mount({
+      days: [bucket("weight", { excluded_unconvertible: 1 }), bucket("heart_rate")],
+      latest,
+      raw: Array.from({ length: 50 }, (_, i) => reading(`h${i}`, "heart_rate")),
+    });
+
+    await waitFor(() => expect(listRaw).toHaveBeenCalled());
+    await waitFor(() => expect(result.current).toMatchObject({ data: latest, newestOnly: true, isSuccess: true }));
+  });
+
+  it("does not bring back old raw rows while a write's two answers land apart", async () => {
+    const { qc, result, listLatest } = mount({ days: [bucket("weight"), bucket("heart_rate")],
+      latest: [reading("w", "weight"), reading("h", "heart_rate")] });
+    await waitFor(() => expect(result.current.isSuccess).toBe(true));
+    qc.setQueryData(["measurements", FAM, MEM], [reading("w", "weight"), reading("h", "heart_rate")]);
+
+    vi.mocked(api.getMeasurementsDaily).mockReturnValue(new Promise(() => {}));
+    listLatest.mockResolvedValue([reading("w", "weight")]);
+    void qc.invalidateQueries({ queryKey: ["measurements", FAM] });
+    await waitFor(() => expect(result.current.data).toEqual([reading("w", "weight")]));
+    expect(result.current.newestOnly).toBe(true);
+  });
 });

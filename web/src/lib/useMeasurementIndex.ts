@@ -12,6 +12,8 @@ import {
 import { listMeasurementIndex } from "@/lib/useMeasurementSeries";
 import type { Measurement, MetricType } from "@/lib/types";
 
+const LATEST_RETRY_MS = 60_000;
+
 /**
  * A person's day buckets and, when those can carry the tiles, the newest reading of each series.
  * The tiles and the pages around them share these reads. `source` is null until the buckets land.
@@ -30,6 +32,8 @@ export function useTileReads(familyId: string | undefined, memberId: string | un
     queryKey: tileLatestKey(familyId ?? "", memberId ?? ""),
     queryFn: () => api.listLatestMeasurements(familyId!, { member_id: memberId!, active_days: TILE_WINDOW_DAYS }),
     enabled: on && source === "buckets",
+    // A refusal has no raw read behind it, so ask again until the figures land.
+    refetchInterval: (query) => query.state.status === "error" ? LATEST_RETRY_MS : false,
   });
   return {
     on, source, days: buckets.data?.days, latest,
@@ -62,9 +66,12 @@ export function useMeasurementIndex(familyId: string | undefined, memberId: stri
   // A write refetches both reads and either can land first: compare them once both have.
   const readRaw = source === "raw" || latestRefused || (source === "buckets" && !newest && !!latest.data && settled);
   const raw = useQuery({ ...rawIndexQuery(familyId, memberId), enabled: on && readRaw });
-  const answered = newest ?? raw.data;
+  // Raw rows nobody is reading may be old, and the newest 50 may name fewer series than the newest
+  // readings do: either way the newest readings know better.
+  const rawKnows = !latest.data?.length || (readRaw && !isNewestOnlyFallback(raw.data));
+  const answered = newest ?? (rawKnows ? raw.data : undefined);
   const failed = readRaw && raw.isError;
-  // While a raw read is on its way the newest readings stay on screen, marked as only that. A
+  // Until raw rows answer, the newest readings stay on screen, marked as only that. A
   // failed one is said, never covered by them.
   const held = !answered && !failed && latest.data?.length ? latest.data : undefined;
   const data: Measurement[] | undefined = answered ?? held;
@@ -72,7 +79,7 @@ export function useMeasurementIndex(familyId: string | undefined, memberId: stri
     data,
     newestOnly: !!newest || !!held,
     isError: !newest && failed,
-    isSuccess: answered !== undefined && (!!newest || !failed),
+    isSuccess: !!newest || (!failed && (answered !== undefined || (readRaw && !!raw.data))),
     error: !newest && failed ? raw.error : null,
     refetch: () => raw.refetch(),
     /** When the newest readings were read: a later read of one series knows better which exist. */
@@ -83,6 +90,9 @@ export function useMeasurementIndex(familyId: string | undefined, memberId: stri
 /** The recent-readings probe's row limit. A probe that returns fewer holds the series' whole
  *  history, which is what makes its count an exact all-time total. */
 export const RECENT_LIMIT = 50;
+
+/** Whether raw index rows may be the newest-50 fallback, which is not the whole window. */
+export const isNewestOnlyFallback = (rows: Measurement[] | undefined) => rows?.length === RECENT_LIMIT;
 
 /** One series' newest readings, all-time: the rows a page lists, edits and deletes. */
 export function useRecentReadings(

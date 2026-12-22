@@ -486,6 +486,14 @@ describe("MeasurementSparklines over rollup buckets", () => {
     expect(screen.queryByText(/^200/)).toBeNull();
   });
 
+  it("never totals a day from the newest-50 fallback", async () => {
+    const raw = Array.from({ length: 50 }, (_, i) => reading("steps", "steps", 10, { id: `s${i}` }));
+    vi.spyOn(api, "getMeasurementsSummary").mockRejectedValue(new Error("refused"));
+    renderBuckets({ days: [], coverage: { ...covered, complete: false }, raw });
+    expect(await screen.findByText("Latest total unavailable in this window")).toBeTruthy();
+    expect(screen.queryByText("500")).toBeNull();
+  });
+
   it("keeps a raw tile's own daily total when no summary answers", () => {
     vi.spyOn(api, "getMeasurementsSummary").mockRejectedValue(new Error("summary failed"));
     renderBuckets({ days: [], coverage: { ...covered, complete: false }, raw: [reading("steps", "steps", 200)] });

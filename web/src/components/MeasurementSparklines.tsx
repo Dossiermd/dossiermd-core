@@ -20,7 +20,7 @@ import {
 import { classifyRange, readingStatus } from "@/lib/measurementSummary";
 import { useReadingPolicies } from "@/lib/useMeasurementSummary";
 import { bucketTileLine, lastBucketPerSeries, tileSeriesKey } from "@/lib/tileSeries";
-import { RECENT_LIMIT, rawIndexQuery, useTileReads } from "@/lib/useMeasurementIndex";
+import { isNewestOnlyFallback, rawIndexQuery, useTileReads } from "@/lib/useMeasurementIndex";
 import type { Measurement } from "@/lib/types";
 import { useAuth } from "@/providers/AuthProvider";
 import { Sparkline } from "@/components/ui/sparkline";
@@ -96,8 +96,8 @@ export function MeasurementSparklines({
   const headlineRefused = latestRefused && !rawHeld;
   const fromBuckets = source === "buckets" && (!!latestReadings.data || headlineRefused);
   const all = fromBuckets ? [] : measurements.data ?? [];
-  // Rows that may be only the newest 50 cannot say a series has a single reading.
-  const wholeWindow = all.length !== RECENT_LIMIT;
+  // Rows that may be only the newest 50 cannot say a series has a single reading, nor total a day.
+  const wholeWindow = !isNewestOnlyFallback(all);
   const groups = new Map<string, Measurement[]>();
   for (const m of all) {
     const k = tileSeriesKey(m);
@@ -162,7 +162,7 @@ export function MeasurementSparklines({
           original: originalLatest,
           latest: { ...latest, value: totals[totals.length - 1] ?? latest.value },
           latestT: new Date(latest.measured_at).getTime(),
-          accountDayTotal: false,
+          accountDayTotal: !wholeWindow,
         };
       }
       // The trend line covers only the configured window; the headline value stays the
