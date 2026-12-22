@@ -574,10 +574,14 @@ function assessmentsOf(rows: LoadedRows, ids: Set<string>): ReportAssessment[] {
     }));
 }
 
-/** Plain bytes count too: a slice off a hospital CD often has no known extension. TWIN:
+/** An image slice, including one off a hospital CD, which is often stored as plain bytes. TWIN:
  *  `_is_scan_image` in `app/services/report_share.py`. */
-const isScanImage = (contentType: string) =>
-  /^(application\/(dicom|octet-stream)$|image\/)/.test(contentType);
+export function isScanImage(contentType: string, filename: string): boolean {
+  if (contentType === "application/octet-stream") {
+    return !/\.(?!(?:dcm|dicom|ima|img|mr|ct)$)[a-z][a-z0-9]*$/i.test(filename);
+  }
+  return contentType === "application/dicom" || contentType.startsWith("image/");
+}
 
 function documentsOf(rows: LoadedRows, ids: Set<string>): ReportDocument[] {
   // Privacy follows the links, as on the server (`app/services/private_egress.py`): a file linked
@@ -611,8 +615,9 @@ function documentsOf(rows: LoadedRows, ids: Set<string>): ReportDocument[] {
   for (const d of kept) {
     // One line per scan study, not one per image slice. A written report filed with the scan,
     // an image the person named, images dated differently and every other folder's files stay
-    // apart. The line counts its files, so none is folded in unseen. TWIN: the server's report (`app/services/report_share.py`).
-    const groups = d.document_type === "imaging" && isScanImage(d.content_type) && !d.display_name;
+    // apart. The line counts its files, so none is folded in unseen. TWIN: the server's
+    // report (`app/services/report_share.py`).
+    const groups = d.document_type === "imaging" && isScanImage(d.content_type, d.filename) && !d.display_name;
     const study = groups && d.collection_id ? collections.get(d.collection_id) : undefined;
     const key = `${study?.id}|${d.document_date}`;
     const listed = study && studies.get(key);

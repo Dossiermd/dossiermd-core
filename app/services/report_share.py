@@ -18,6 +18,7 @@ from __future__ import annotations
 import datetime
 import json
 import math
+import re
 import secrets
 import uuid
 from collections import Counter
@@ -664,13 +665,18 @@ async def assemble_egress_report(
     )
 
 
-def _is_scan_image(content_type: str) -> bool:
-    """Plain bytes count too: a slice off a hospital CD often has no known extension. TWIN:
-    ``isScanImage`` in viewer/src/data/report.ts."""
-    return content_type in (
-        "application/dicom",
-        "application/octet-stream",
-    ) or content_type.startswith("image/")
+# An extension no scanner writes. A name such as "IM0001" or "1.2.840.113" has none.
+_OTHER_EXTENSION = re.compile(
+    r"\.(?!(?:dcm|dicom|ima|img|mr|ct)$)[a-z][a-z0-9]*$", re.IGNORECASE | re.ASCII
+)
+
+
+def _is_scan_image(content_type: str, filename: str) -> bool:
+    """An image slice, including one off a hospital CD, which is often stored as plain bytes.
+    TWIN: ``isScanImage`` in viewer/src/data/report.ts."""
+    if content_type == "application/octet-stream":
+        return not _OTHER_EXTENSION.search(filename)
+    return content_type == "application/dicom" or content_type.startswith("image/")
 
 
 async def assemble_report(
@@ -1765,7 +1771,7 @@ async def assemble_report(
                 collections.get(d.collection_id)
                 if d.collection_id
                 and d.document_type == DocumentType.imaging
-                and _is_scan_image(d.content_type)
+                and _is_scan_image(d.content_type, d.filename)
                 and not d.display_name
                 else None
             )

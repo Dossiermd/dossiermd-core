@@ -14,6 +14,7 @@ from app.models.report import ProfileShareLink
 from app.models.user import User
 from app.security.principal import Principal
 from app.services.episode import create_episode
+from app.services.report_share import _is_scan_image
 from tests.account_acceptance import valid_acceptance
 from tests.capability_client import report_content
 from tests.capability_helpers import link_token
@@ -170,6 +171,28 @@ async def test_condition_scoped_report_only_includes_that_condition(client):
     assert titles == {"Asthma"}  # only the scoped condition
     filenames = {d["filename"] for d in report["documents"]}
     assert filenames == {"asthma-spiro.pdf"}  # only its linked document
+
+
+@pytest.mark.parametrize(
+    ("content_type", "filename", "scan"),
+    [
+        ("application/dicom", "a.dcm", True),
+        ("image/png", "a.png", True),
+        ("application/octet-stream", "IM0001", True),
+        ("application/octet-stream", "1.2.840.113", True),
+        ("application/octet-stream", "IM0001.MR", True),
+        ("application/octet-stream", "CT.0001.IMA", True),
+        ("application/octet-stream", "slice001.img", True),
+        ("application/octet-stream", "a.dcm", True),
+        ("application/octet-stream", "report.doc", False),
+        ("application/octet-stream", "report.html", False),
+        ("application/octet-stream", "loop.mp4", False),
+        ("application/pdf", "IM0001", False),
+    ],
+)
+def test_a_scan_image_is_known_by_its_type_or_name(content_type, filename, scan):
+    """The same vectors as viewer/src/data/report.test.ts."""
+    assert _is_scan_image(content_type, filename) is scan
 
 
 _DICOM = b"\0" * 128 + b"DICM slice"
