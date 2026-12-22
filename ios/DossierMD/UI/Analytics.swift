@@ -1052,7 +1052,8 @@ func metricInsightTiles(
     _ low: Double?,
     _ high: Double?,
     _ sparse: Bool,
-    // Adult BMI bands only: a known child (< ADULT_BMI_MIN_AGE) gets no "Category" tile.
+    // Adult bands only: a known child (< ADULT_BMI_MIN_AGE) gets no BMI or blood pressure
+    // "Category" tile, and no "Below 130/80" share.
     _ ageYears: Int? = nil
 ) -> [(String, String)] {
     let u = unit.map { " \($0)" } ?? ""
@@ -1066,12 +1067,13 @@ func metricInsightTiles(
         var t: [(String, String)] = [
             ("Average BP", f.map { "\($0.meanSys)/\($0.meanDia)" } ?? "\(avgSys)/—"),
         ]
-        if bpMeanSufficient(series.count, series.filter({ $0.value2 != nil }).count) {
+        let adult = ageYears.map { $0 >= ADULT_BMI_MIN_AGE } ?? true
+        if adult, bpMeanSufficient(series.count, series.filter({ $0.value2 != nil }).count) {
             t.append(("Category", bpCategory(avgSys, f?.meanDia ?? 0)))
         }
         // Below the stage-1 line (130/80) — "Normal" AND "Elevated", so it can't be called
         // "normal" beside a Category tile that says Elevated. Hidden when sparse or unknowable.
-        if !sparse, let below = bpBelowStage1Pct(series) { t.append(("Below 130/80", "\(below)%")) }
+        if adult, !sparse, let below = bpBelowStage1Pct(series) { t.append(("Below 130/80", "\(below)%")) }
         return t
     case "heart_rate":
         // No fixed-band share ("In 60–100 bpm"): a reading is judged only against a range the person

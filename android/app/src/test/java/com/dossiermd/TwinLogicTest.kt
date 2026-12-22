@@ -5394,6 +5394,13 @@ WORKOUT_SECONDS_VECTORS_V1_END */
         )
         // Fewer than five of each component: no mean category (bpMeanSufficient).
         val two = bpSeries(119.0 to 79.0, 120.0 to 79.0)
+        // The stages are adults' cut-points: a known child gets the average alone.
+        fun aged(age: Int?) =
+            metricInsightTiles("blood_pressure", five, analyzeSeries(five, false)!!, "mmHg", 90.0, 120.0, false, age)
+        assertEquals(listOf("Average BP" to "120/79"), aged(6))
+        assertEquals(listOf("Average BP" to "120/79"), aged(17))
+        assertEquals(tiles, aged(18))
+        assertEquals(tiles, aged(null))
         assertEquals(
             listOf("Average BP" to "120/79", "Below 130/80" to "100%"),
             metricInsightTiles("blood_pressure", two, analyzeSeries(two, false)!!, "mmHg", 90.0, 120.0, false),

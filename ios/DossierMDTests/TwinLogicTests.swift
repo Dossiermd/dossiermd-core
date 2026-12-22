@@ -1687,8 +1687,8 @@ final class TwinLogicTests: XCTestCase {
     private var bpV5: [MeasurementOut] { bpSeries([(118, nil), (125, nil)]) }
     private var bpSplit: [MeasurementOut] { bpSeries([(118, 95), (85, 70), (130, 55), (110, 55), (110, 70)]) }
 
-    private func bpInsightTiles(_ s: [MeasurementOut]) -> [(String, String)] {
-        metricInsightTiles("blood_pressure", s, analyzeSeries(s, false)!, "mmHg", 90, 120, false)
+    private func bpInsightTiles(_ s: [MeasurementOut], _ ageYears: Int? = nil) -> [(String, String)] {
+        metricInsightTiles("blood_pressure", s, analyzeSeries(s, false)!, "mmHg", 90, 120, false, ageYears)
     }
 
     func testDiastolicSeriesIsTheSecondValueAsItsOwnSeries() {
@@ -1890,6 +1890,11 @@ final class TwinLogicTests: XCTestCase {
         let tiles = bpInsightTiles(bpSeries([(119, 79), (120, 79), (119, 79), (120, 79), (119.5, 79)]))
         XCTAssertEqual(["Average BP", "Category", "Below 130/80"], tiles.map { $0.0 })
         XCTAssertEqual(["120/79", "Elevated", "100%"], tiles.map { $0.1 })
+        // The stages are adults' cut-points: a known child gets the average alone.
+        let five = bpSeries([(119, 79), (120, 79), (119, 79), (120, 79), (119.5, 79)])
+        XCTAssertEqual(["Average BP"], bpInsightTiles(five, 6).map { $0.0 })
+        XCTAssertEqual(["120/79"], bpInsightTiles(five, 17).map { $0.1 })
+        XCTAssertEqual(tiles.map { $0.0 }, bpInsightTiles(five, 18).map { $0.0 })
         // Fewer than five of each component: no mean category (bpMeanSufficient).
         let two = bpInsightTiles(bpSeries([(119, 79), (120, 79)]))
         XCTAssertEqual(["Average BP", "Below 130/80"], two.map { $0.0 })

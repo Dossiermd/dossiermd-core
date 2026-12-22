@@ -1023,7 +1023,8 @@ internal fun metricInsightTiles(
     low: Double?,
     high: Double?,
     sparse: Boolean,
-    // Adult BMI bands only: a known child (< ADULT_BMI_MIN_AGE) gets no "Category" tile.
+    // Adult bands only: a known child (< ADULT_BMI_MIN_AGE) gets no BMI or blood pressure
+    // "Category" tile, and no "Below 130/80" share.
     ageYears: Int? = null,
 ): List<Pair<String, String>> {
     val u = unit?.let { " $it" } ?: ""
@@ -1036,12 +1037,13 @@ internal fun metricInsightTiles(
             val avgSys = f?.meanSys ?: series.map { it.value }.average().roundToInt()
             // Below the stage-1 line (130/80) — "Normal" AND "Elevated", so it can't be called
             // "normal" beside a Category tile that says Elevated. Hidden when sparse or unknowable.
+            val adult = ageYears == null || ageYears >= ADULT_BMI_MIN_AGE
             val below = bpBelowStage1Pct(series)
             listOfNotNull(
                 "Average BP" to (if (f != null) "${f.meanSys}/${f.meanDia}" else "$avgSys/—"),
                 ("Category" to bpCategory(avgSys, f?.meanDia ?: 0))
-                    .takeIf { bpMeanSufficient(series.size, series.count { it.value2 != null }) },
-                below?.let { "Below 130/80" to "$it%" }?.takeUnless { sparse },
+                    .takeIf { adult && bpMeanSufficient(series.size, series.count { it.value2 != null }) },
+                below?.let { "Below 130/80" to "$it%" }?.takeUnless { sparse || !adult },
             )
         }
         "heart_rate" -> {

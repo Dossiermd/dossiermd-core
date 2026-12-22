@@ -40,7 +40,7 @@ function check(got: unknown, expected: unknown, path: string): void {
 
 type Case = (typeof inputs.cases)[keyof typeof inputs.cases];
 
-function reduceCase(c: Case, complete = c.complete) {
+function reduceCase(c: Case, complete = c.complete, minor = false) {
   return reduceSummaryReadings(
     c.readings.map((r) => ({ id: r.id, atMs: Date.parse(r.at), value: r.value, value2: r.value2 })),
     {
@@ -55,6 +55,7 @@ function reduceCase(c: Case, complete = c.complete) {
       complete,
       histBins: c.hist_bins,
       agpSlots: c.agp_slots,
+      minor,
     },
   );
 }
@@ -117,6 +118,37 @@ describe("reduceSummaryReadings (server parity)", () => {
   });
 });
 
+// The same vectors as tests/test_measurement_summary_policy.py.
+describe("a minor's blood pressure", () => {
+  const base = inputs.cases.bp_components;
+  const reading = (value: number, value2: number, i = 0) => ({ ...base.readings[0], id: `bp${i}`, value, value2,
+    at: new Date(Date.parse(base.readings[0].at) + i * 60_000).toISOString() });
+  const five = Array.from({ length: 5 }, (_, i) => reading(132, 84, i));
+  const own = base.policy.resolved_range;
+  const none = { ...own, low: null, high: null, value2_low: null, value2_high: null, label: "No reference",
+    sources: { low: "none", high: "none", target: "none", value2_low: "none", value2_high: "none" },
+    states: { low: "absent", high: "absent", target: "absent", value2_low: "absent", value2_high: "absent" } };
+  const run = (resolved_range: object, minor: boolean, readings: object[] = five) =>
+    reduceCase({ ...base, readings, policy: { ...base.policy, resolved_range } } as unknown as Case, true, minor);
+  const code = (s: ReturnType<typeof run>, basis: string) => s.verdicts?.find((v) => v.basis === basis)?.code;
+
+  it("is never staged as an adult's", () => {
+    expect(code(run(none, false), "window_mean")).toBe("stage_1_range");
+    expect(run(none, false).bp_below_stage1?.percentage).toBe(0);
+    const child = run(none, true);
+    expect(child.verdicts).toEqual([]);
+    expect(child.bp_below_stage1).toBeNull();
+    expect([child.mean, child.value2?.mean]).toEqual([132, 84]);
+  });
+
+  it("is still judged by their own range, and still urgent when dangerously high", () => {
+    const child = run(own, true);
+    expect(code(child, "latest_reading")).toBe("high_range");
+    expect(code(child, "window_mean")).toBe("high_range");
+    expect(run(none, true, [reading(185, 84)]).urgency?.trigger).toBe("bp_very_high");
+  });
+});
+
 describe("reduceMeasurementSummary over archive rows", () => {
   const window = measurementFetchBounds({ preset: "custom", start: "2026-10-03", end: "2026-10-16" }, "Europe/London");
   const key: SummarySeriesKey = { memberId: CLINICAL_MEMBER, metric: "blood_glucose", customMetric: null, unit: "mmol/L" };
@@ -124,7 +156,7 @@ describe("reduceMeasurementSummary over archive rows", () => {
 
   it("reduces the five originals before any plotting", () => {
     const s = reduceMeasurementSummary(clinicalArchiveRows(), {
-      scope, policy: clinicalReportPolicy(), generatedAt: CLINICAL_AS_OF, complete: true, archive: READY_ARCHIVE,
+      scope, policy: clinicalReportPolicy(), generatedAt: CLINICAL_AS_OF, complete: true, archive: READY_ARCHIVE, minor: false,
     });
     expect(s.mean).toBeCloseTo(7.58, 12);
     expect(s.percentages?.within).toBe(75);
@@ -137,7 +169,7 @@ describe("reduceMeasurementSummary over archive rows", () => {
     // The report scope's provenance is neutral: a condition never shows.
     expect(s.resolved_range?.label).toBe("Shared target");
     expect(() => reduceMeasurementSummary(clinicalArchiveRows(), {
-      scope, policy: clinicalReportPolicy(), generatedAt: CLINICAL_AS_OF, complete: false, archive: READY_ARCHIVE,
+      scope, policy: clinicalReportPolicy(), generatedAt: CLINICAL_AS_OF, complete: false, archive: READY_ARCHIVE, minor: false,
     })).toThrow(MeasurementSummaryIncomplete);
   });
 
@@ -146,7 +178,7 @@ describe("reduceMeasurementSummary over archive rows", () => {
       const policy = clinicalUnacceptedPolicy(which);
       expect(policy.resolved_range.label).toBe("No reference");
       expect(policy.suggested_range ?? null).toBeNull();
-      const s = reduceMeasurementSummary(clinicalArchiveRows(), { scope, policy, generatedAt: CLINICAL_AS_OF, complete: true, archive: READY_ARCHIVE });
+      const s = reduceMeasurementSummary(clinicalArchiveRows(), { scope, policy, generatedAt: CLINICAL_AS_OF, complete: true, archive: READY_ARCHIVE, minor: false });
       expect(s.n).toBe(5);
       expect(s.mean).toBeCloseTo(7.58, 12);
       expect(s.counts ?? null, which).toBeNull();
@@ -161,7 +193,7 @@ describe("reduceMeasurementSummary over archive rows", () => {
     rows.push({ ...rows[0], id: "x", canonical_status: "unconvertible", canonical_value: null, measured_at: "2026-10-16T09:30:00Z" } as typeof rows[0]);
     rows.push({ ...rows[0], id: "y", member_id: "someone-else", canonical_value: 30, measured_at: "2026-10-16T09:20:00Z" } as typeof rows[0]);
     const s = reduceMeasurementSummary(rows, {
-      scope, policy: clinicalReportPolicy(), generatedAt: CLINICAL_AS_OF, complete: true, archive: READY_ARCHIVE,
+      scope, policy: clinicalReportPolicy(), generatedAt: CLINICAL_AS_OF, complete: true, archive: READY_ARCHIVE, minor: false,
     });
     expect([s.n, s.n_total, s.excluded_unconvertible]).toEqual([5, 6, 1]);
     expect(s.latest_observation_excluded).toBe(true);
@@ -170,7 +202,7 @@ describe("reduceMeasurementSummary over archive rows", () => {
 
   it("is unsupported for an unsupported registry and unavailable when incomplete", () => {
     const run = (complete: boolean, archive = READY_ARCHIVE) => archiveSummaryState(() => reduceMeasurementSummary(clinicalArchiveRows(),
-      { scope, policy: clinicalReportPolicy(), generatedAt: CLINICAL_AS_OF, complete, archive }));
+      { scope, policy: clinicalReportPolicy(), generatedAt: CLINICAL_AS_OF, complete, archive, minor: false }));
     expect(run(true).status).toBe("ready");
     expect(run(false).status).toBe("unavailable");
     expect(run(true, { ...READY_ARCHIVE, status: "unsupported" }).status).toBe("unsupported");

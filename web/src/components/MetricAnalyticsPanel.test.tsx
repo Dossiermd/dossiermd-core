@@ -133,6 +133,21 @@ describe("MetricAnalyticsPanel blood pressure", () => {
     panel(summaryCase("bp_components"), { metric: "blood_pressure", unit: "mmHg" });
     expect(screen.queryByText("Category")).toBeNull();
   });
+
+  it("gives the average alone when the summary withholds the adult stages, as it does under 18", () => {
+    const s = summaryCase("bp_components");
+    const stage = { code: "stage_1_range", severity: "warning", basis: "window_mean", method: "per_reading" };
+    const adult = { ...s, mean: 132, value2: { ...s.value2!, mean: 78 }, verdicts: [stage] } as SeriesSummary;
+    const { unmount } = panel(adult, { metric: "blood_pressure", unit: "mmHg" });
+    expect(screen.getByText("Stage 1 hypertension")).toBeTruthy();
+    unmount();
+    // A verdict can still come from the child's own range.
+    panel({ ...adult, bp_below_stage1: null, verdicts: [{ ...stage, code: "high_range" }] } as SeriesSummary,
+      { metric: "blood_pressure", unit: "mmHg" });
+    expect(screen.getByText("132/78")).toBeTruthy();
+    expect(screen.queryByText("Category")).toBeNull();
+    expect(screen.queryByText("Below 130/80")).toBeNull();
+  });
 });
 
 describe("MetricAnalyticsPanel cumulative series", () => {
