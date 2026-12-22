@@ -2289,14 +2289,17 @@ one cipher per sync via `family_cipher_scope`; the fingerprint never reaches API
 output, while encrypted backup retains it.
 **Deleted stays deleted:** both DELETE endpoints call `remember_deleted` under the family crypto
 lock; for a connector-owned night or workout it writes a Tier-0 `ConnectorDeletion` (person,
-provider, `night:<date>` or the `external_id`; never a medical value, never expired, kept across
-reconnect). `drop_deleted` filters each pull before route requests and again under the lock. Any
-new way to delete a night or workout must call `remember_deleted` too. Backed up, not in the
+provider, `night:<vendor's date>` or the `external_id`; never a medical value, never expired, kept
+across reconnect). Moving a synced night to another date records its vendor date the same way and
+keeps it in `SleepEntry.synced_night_of`; recreating the night (Undo) forgets the record. `drop_deleted` filters each pull before route requests and again under the lock. Any
+new way to delete a night or workout must call `remember_deleted` too. A synced workout has no Undo: create cannot restore it whole. Backed up, not in the
 portable archive.
 **Skipped rows withhold coverage:** a mapper reports malformed rows through `_note_skipped`, which
 names the endpoint in `FetchResult.skipped`; a night or workout the canonical service refuses goes
 in `FetchResult.rejected`. The sync stores the affected kinds in `Integration.coverage_withheld`
-(server-only) and `device_precedence` accepts the phone's copy until a clean complete pull. Never
+(server-only) and `device_precedence` accepts the phone's copy until a clean complete pull. An
+incremental pull restores only the period it read (`next_withheld`), so an older skipped row stays
+the phone's. Never
 put a skip in `unavailable`: the clients read that as "reconnect".
 
 **Endpoints:** `POST` / `GET` / `PATCH` / `DELETE /families/{id}/sleep-entries`. `PATCH`

@@ -10,7 +10,7 @@ from dataclasses import dataclass
 from datetime import date, datetime, timedelta, timezone
 from typing import Any, Literal
 
-from sqlalchemy import select
+from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.exercise import WorkoutSession
@@ -137,7 +137,9 @@ async def upsert_pulled_night(
     # Cloud-owned only when this provider wrote it as a device night. A manual night, the
     # phone's health_app sync of the same ring, or any other source wins.
     if entry is not None and not (
-        entry.source == ObservationSource.device and entry.source_app == label
+        entry.source == ObservationSource.device
+        and entry.source_app == label
+        and entry.synced_night_of is None  # another night, which the person moved here
     ):
         return "skipped"
     fingerprint = _fingerprint(provider, night)
@@ -295,10 +297,9 @@ def _night_key(day: date) -> str:
     return f"night:{day.isoformat()}"
 
 
-async def remember_deleted(session: AsyncSession, row: SleepEntry | WorkoutSession) -> None:
-    """Called as ``row`` is deleted, under the family crypto lock a sync also writes under:
-    a night or workout a cloud connector owns stays deleted on every later sync. A manual,
-    phone or imported row records nothing."""
+def connector_identity(row: SleepEntry | WorkoutSession) -> dict[str, Any] | None:
+    """The vendor item a cloud connector's row stands for. None for a manual, phone or
+    imported row."""
     from app.services.oauth_health import PROVIDER_LABELS
 
     provider: str | None = None
@@ -309,12 +310,30 @@ async def remember_deleted(session: AsyncSession, row: SleepEntry | WorkoutSessi
         provider = next(
             (p for p, label in PROVIDER_LABELS.items() if label == row.source_app), None
         )
-        key = _night_key(row.night_of)
+        key = _night_key(row.synced_night_of or row.night_of)
     if provider is None:
+        return None
+    return {
+        "family_id": row.family_id,
+        "member_id": row.member_id,
+        "provider": provider,
+        "item_key": key,
+    }
+
+
+async def remember_deleted(session: AsyncSession, identity: dict[str, Any] | None) -> None:
+    """The person removed this item (``connector_identity``), so no later sync writes it again.
+    Called under the family crypto lock a sync also writes under."""
+    if identity is None:
         return
-    identity = {"member_id": row.member_id, "provider": provider, "item_key": key}
     if await session.scalar(select(ConnectorDeletion.id).filter_by(**identity)) is None:
-        session.add(ConnectorDeletion(family_id=row.family_id, **identity))
+        session.add(ConnectorDeletion(**identity))
+
+
+async def forget_deleted(session: AsyncSession, identity: dict[str, Any] | None) -> None:
+    """The item is back (Undo recreates a night under its original source): syncs own it again."""
+    if identity is not None:
+        await session.execute(delete(ConnectorDeletion).filter_by(**identity))
 
 
 async def drop_deleted(

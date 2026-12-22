@@ -152,7 +152,7 @@ _POLICY_FIELDS = {
     ),
     "sleep_entries": (
         "family_id=families.id member_id=family_members.id night_of source source_app? "
-        "payload_ciphertext id created_at updated_at"
+        "synced_night_of? payload_ciphertext id created_at updated_at"
     ),
     "supplements": (
         "family_id=families.id member_id=family_members.id kind active frequency schedule? "

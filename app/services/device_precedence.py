@@ -12,9 +12,10 @@ history (the documented fixed-anchor limitation). Tier-0 only: never decrypts.
 from __future__ import annotations
 
 import datetime
+import json
 import uuid
 from collections.abc import Iterable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -40,6 +41,8 @@ CLOUD_PRECEDENCE_DETAIL = {
 @dataclass(frozen=True)
 class CloudCoverage:
     kinds: dict[str, datetime.datetime]  # kind -> coverage start (aware UTC)
+    # kind -> the [from, to) in which a pull skipped a row that no later pull has read since.
+    gaps: dict[str, tuple[datetime.datetime, datetime.datetime]] = field(default_factory=dict)
 
 
 def _now() -> datetime.datetime:
@@ -68,6 +71,53 @@ def _kinds_of(definition: IntegrationDef, endpoints: Iterable[str]) -> set[str]:
     return {kind for name in endpoints for kind in definition.endpoint_kinds.get(name, ())}
 
 
+def _withheld_spans(
+    column: str | None,
+) -> dict[str, tuple[datetime.datetime, datetime.datetime | None]]:
+    """``Integration.coverage_withheld``: kind -> [from, to), ``to`` None while still open."""
+    return {
+        kind: (
+            datetime.datetime.fromisoformat(first),
+            datetime.datetime.fromisoformat(end) if end else None,
+        )
+        for kind, (first, end) in json.loads(column or "{}").items()
+    }
+
+
+def next_withheld(
+    column: str | None,
+    *,
+    skipped: set[str],
+    since: datetime.datetime,
+    reach: datetime.datetime,
+    complete: bool,
+) -> str | None:
+    """The column after a pull that read everything from ``since`` on, and possibly rows as old
+    as ``reach``. A kind it skipped a row of is withheld from ``reach``, open-ended. A complete
+    pull that skipped nothing of a kind restores it, but only from ``since``: an earlier skipped
+    row was not read again, so only the phone can supply that period."""
+    spans = _withheld_spans(column)
+    # A daily total is stamped at noon and a phone's day can start 14 hours before UTC's.
+    first = reach - datetime.timedelta(days=1)
+    for kind in skipped:
+        spans[kind] = (min(first, spans[kind][0]) if kind in spans else first, None)
+    if complete:
+        for kind in spans.keys() - skipped:
+            start, end = spans[kind]
+            if since - datetime.timedelta(days=1) <= start:
+                del spans[kind]
+            else:
+                spans[kind] = (start, min(end or since, since))
+    if not spans:
+        return None
+    return json.dumps(
+        {
+            kind: [start.isoformat(), end.isoformat() if end else None]
+            for kind, (start, end) in sorted(spans.items())
+        }
+    )
+
+
 def _covered_starts(
     definition: IntegrationDef,
     *,
@@ -87,8 +137,8 @@ def _covered_starts(
     last_ok = _utc(last_synced_at)
     # A kind is withheld when ANY endpoint supplying it is unavailable to this grant.
     withheld = _kinds_of(definition, (unavailable or "").split(","))
-    # ... or when the last pull skipped a row of it: only the phone may have that one.
-    withheld |= set((coverage_withheld or "").split(","))
+    # ... or while the pulls skip a row of it: only the phone may have that one.
+    withheld |= {kind for kind, (_, end) in _withheld_spans(coverage_withheld).items() if not end}
     if last_error is not None:
         # Any sync error leaves optional capabilities uncertain until a complete pull clears
         # last_error and replaces the unavailable snapshot (controller U4 / T2-R1).
@@ -140,7 +190,7 @@ async def cloud_coverage(
         )
     ).all()
     now = _now()
-    starts: dict[str, dict[str, datetime.datetime]] = {}
+    found: dict[str, CloudCoverage] = {}
     for row in rows:
         provider, connected_at, last_synced_at, unavailable, skipped, last_error, confirmed = row
         definition = get_integration(provider)
@@ -167,13 +217,32 @@ async def cloud_coverage(
             now=now,
             registration_confirmed_at=confirmed,
         )
+        spans = _withheld_spans(skipped)
         for label in definition.device_origins:
             for kind, start in covered.items():
-                kinds = starts.setdefault(label, {})
+                coverage = found.setdefault(label, CloudCoverage(kinds={}))
                 # Two rows for one provider (pre-phase-4 duplicates): the earlier start wins.
-                if kind not in kinds or start < kinds[kind]:
-                    kinds[kind] = start
-    return {label: CloudCoverage(kinds=kinds) for label, kinds in starts.items()}
+                if kind not in coverage.kinds or start < coverage.kinds[kind]:
+                    coverage.kinds[kind] = start
+                if kind in spans and (end := spans[kind][1]) is not None:
+                    coverage.gaps[kind] = (spans[kind][0], end)
+    return found
+
+
+def _covers(
+    coverage: dict[str, CloudCoverage],
+    *,
+    source_app: str | None,
+    kind: str,
+    first: datetime.datetime,
+    last: datetime.datetime,
+) -> bool:
+    """Whether the cloud supplies all of [first, last]."""
+    found = coverage.get(source_app) if source_app is not None else None
+    if found is None or kind not in found.kinds or first < found.kinds[kind]:
+        return False
+    gap = found.gaps.get(kind)
+    return gap is None or last < gap[0] or first >= gap[1]
 
 
 def cloud_covered(
@@ -183,11 +252,7 @@ def cloud_covered(
     kind: str,
     at: datetime.datetime,
 ) -> bool:
-    if source_app is None:
-        return False
-    found = coverage.get(source_app)
-    start = found.kinds.get(kind) if found is not None else None
-    return start is not None and _utc(at) >= start
+    return _covers(coverage, source_app=source_app, kind=kind, first=_utc(at), last=_utc(at))
 
 
 def cloud_covered_date(
@@ -203,12 +268,12 @@ def cloud_covered_date(
     cannot prove that an activity happened after a same-day Polar registration.
     """
     midnight = datetime.datetime.combine(day, datetime.time(), tzinfo=datetime.UTC)
-    return all(
-        cloud_covered(coverage, source_app=source_app, kind=kind, at=at)
-        for at in (
-            midnight - datetime.timedelta(hours=14),
-            midnight + datetime.timedelta(days=1, hours=12),
-        )
+    return _covers(
+        coverage,
+        source_app=source_app,
+        kind=kind,
+        first=midnight - datetime.timedelta(hours=14),
+        last=midnight + datetime.timedelta(days=1, hours=12),
     )
 
 

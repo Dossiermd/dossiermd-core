@@ -54,9 +54,10 @@ class Integration(UUIDPrimaryKey, Timestamps, Base):
     # FetchResult.unavailable; Tier-0, no health data). Drives the "Reconnect to add workouts"
     # nudge only — never status or the cursor.
     unavailable: Mapped[str | None] = mapped_column(String(200), default=None)
-    # Covered kinds of which the last pull skipped a row it could not map or store
-    # (comma-joined registry kinds; Tier-0, no health data). Cloud/device precedence accepts
-    # the phone's copy of these. Server-only: never in the API.
+    # Covered kinds of which a pull skipped a row it could not map or store, each with the
+    # period no later pull has read in full: JSON {kind: [from, to or null]} (Tier-0, no health
+    # data). Cloud/device precedence accepts the phone's copy there. Server-only: never in the
+    # API. Written by device_precedence.next_withheld.
     coverage_withheld: Mapped[str | None] = mapped_column(Text, default=None)
     # When this grant was connected, or last reconnected/reactivated (Tier-0). created_at stays
     # the row's birth; this is the coverage anchor cloud/device precedence uses.

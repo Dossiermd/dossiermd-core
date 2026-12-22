@@ -708,7 +708,8 @@ item says what does not work or is simplified and, where there is one, the worka
   that mix sources, LibreLinkUp pulls on the phone and glucose broadcasts are never skipped. A
   connection revoked after a successful pull can keep phone readings of its kinds skipped for up to
   the 90-day window. When a pull skips a malformed row, phone copies of that kind are accepted until
-  the next pull that reads every row.
+  a pull that reads every row. A later pull reads only recent days, so older phone copies are
+  still accepted from the time of the skipped row.
 - A night or workout from a cloud connection stays deleted once you delete it, including after you
   reconnect. DossierMD keeps the night's date or the provider's workout ID, and nothing else from
   the entry, so it can skip that item. The encrypted backup carries this list; the portable archive

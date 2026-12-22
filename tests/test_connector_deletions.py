@@ -218,6 +218,64 @@ async def test_a_night_logged_by_hand_after_the_deletion_survives_and_deletes_ag
     assert len(await rows(ConnectorDeletion)) == 1
 
 
+async def test_undoing_a_synced_night_lets_syncs_correct_it_again(client, monkeypatch):
+    token, unit, member = await _ctx(client, "deleted-undo@example.com")
+    row_id = await connection(unit, member, "oura")
+    await sync(monkeypatch, row_id, nights=[recent_night()])
+    (stored,) = await rows(SleepEntry)
+    path = f"/families/{unit}/sleep-entries"
+    await client.delete(f"{path}/{stored.id}", headers=_auth(token))
+    restored = await client.post(
+        path,
+        headers=_auth(token),
+        json={
+            "member_id": member,
+            "night_of": stored.night_of.isoformat(),
+            "duration_min": 420,
+            "source": "device",
+            "source_app": "Oura",
+        },
+    )
+    assert restored.status_code == 201, restored.text
+    assert await rows(ConnectorDeletion) == []
+    await sync(monkeypatch, row_id, nights=[replace(recent_night(), duration_min=450)])
+    (night,) = (await client.get(path, headers=_auth(token))).json()
+    assert night["id"] == restored.json()["id"] and night["duration_min"] == 450
+
+
+@pytest.mark.parametrize("change", ["night_of", "source"])
+async def test_a_synced_night_that_was_edited_away_does_not_return(client, monkeypatch, change):
+    token, unit, member = await _ctx(client, f"moved-{change}@example.com")
+    row_id = await connection(unit, member, "oura")
+    await sync(monkeypatch, row_id, nights=[recent_night()])
+    (stored,) = await rows(SleepEntry)
+    path = f"/families/{unit}/sleep-entries/{stored.id}"
+    vendor_day = night_of(recent_night())
+
+    async def edit(**patch):
+        response = await client.patch(path, headers=_auth(token), json=patch)
+        assert response.status_code == 200, response.text
+
+    if change == "night_of":
+        await edit(night_of=(vendor_day - dt.timedelta(days=1)).isoformat())
+        await sync(monkeypatch, row_id, nights=[recent_night()])
+        assert len(await rows(SleepEntry)) == 1
+        # Moved back, it is the vendor's night again.
+        await edit(night_of=vendor_day.isoformat())
+        assert await rows(ConnectorDeletion) == []
+        await edit(night_of=(vendor_day - dt.timedelta(days=1)).isoformat())
+    else:
+        await edit(source="manual", source_app=None)
+    assert (await client.delete(path, headers=_auth(token))).status_code == 204
+    # The vendor's own night of the date it was moved to is another one, and still arrives.
+    before = replace(
+        recent_night(), start=recent_night().start - dt.timedelta(days=1), end=ago(1.5)
+    )
+    assert night_of(before) == vendor_day - dt.timedelta(days=1)
+    await sync(monkeypatch, row_id, nights=[recent_night(), before])
+    assert [n.night_of for n in await rows(SleepEntry)] == [night_of(before)]
+
+
 async def test_a_deleted_workout_costs_no_route_request(client, monkeypatch):
     """Without a stored row, a listed Polar exercise with a route is a route candidate again
     on every sync, and the vendor's limit is shared by every user."""
@@ -357,7 +415,7 @@ async def test_a_skipped_row_lets_the_phone_supply_the_kind(
     skipped = await broken()
     assert skipped.failures == [] and skipped.skipped
     row = await sync(monkeypatch, row_id, skipped=skipped.skipped)
-    assert row.status == "active" and kind in row.coverage_withheld.split(",")
+    assert row.status == "active" and kind in json.loads(row.coverage_withheld)
     # The connect cards read this column ("Reconnect to add workouts"); a skip is not that.
     assert row.unavailable is None
     kinds = await covered_kinds(unit, member, label)
@@ -365,8 +423,73 @@ async def test_a_skipped_row_lets_the_phone_supply_the_kind(
     assert await upload() == 201
 
     row = await sync(monkeypatch, row_id)
-    assert row.coverage_withheld is None
+    assert all(end for _, end in json.loads(row.coverage_withheld or "{}").values())
     assert kind in await covered_kinds(unit, member, label)
+
+
+async def test_a_skip_no_later_pull_read_again_stays_with_the_phone(client, monkeypatch):
+    """The first pull reads 90 days and the next only the last 2: that one is clean, but it says
+    nothing about a row skipped weeks ago."""
+    from app.services.device_precedence import cloud_covered, cloud_covered_date
+    from tests.test_device_precedence import coverage_for
+
+    _, unit, member = await _ctx(client, "skip-old@example.com")
+    row_id = await connection(unit, member, "oura")
+    asked = {"source_app": "Oura", "kind": "steps"}
+    await sync(monkeypatch, row_id, skipped=["daily_activity"])
+    for _ in range(2):  # and no later clean pull forgets it either
+        await sync(monkeypatch, row_id)
+        coverage = await coverage_for(unit, member)
+        for days, covered in [(60, False), (3, False), (1, True)]:
+            assert cloud_covered(coverage, at=ago(days), **asked) is covered, days
+        assert not cloud_covered_date(coverage, day=ago(2).date(), **asked)
+    # A reconnect reads the whole window again.
+    await reconnect(row_id, connected_at=ago(0.01))
+    await sync(monkeypatch, row_id)
+    assert cloud_covered(await coverage_for(unit, member), at=ago(60), **asked)
+
+
+def test_withheld_periods_follow_the_pulls():
+    from app.services.device_precedence import next_withheld
+
+    def at(day: int) -> dt.datetime:
+        return dt.datetime(2026, 9, day, tzinfo=dt.UTC)
+
+    def after(column, day, skipped=(), complete=True):
+        return next_withheld(
+            column, skipped=set(skipped), since=at(day), reach=at(day), complete=complete
+        )
+
+    def spans(column):
+        return {
+            k: [v and dt.datetime.fromisoformat(v).day for v in span]
+            for k, span in json.loads(column or "{}").items()
+        }
+
+    skipped = after(None, 10, ["sleep"])
+    assert spans(skipped) == {"sleep": [9, None]}
+    assert after(skipped, 10) is None  # read again in full
+    assert spans(after(skipped, 12, complete=False)) == {"sleep": [9, None]}
+    trimmed = after(skipped, 12)
+    assert spans(trimmed) == {"sleep": [9, 12]}
+    assert spans(after(trimmed, 20)) == {"sleep": [9, 12]}  # never grows on a clean pull
+    assert spans(after(trimmed, 20, ["sleep"])) == {"sleep": [9, None]}
+    assert spans(after(trimmed, 20, ["workouts"])) == {"sleep": [9, 12], "workouts": [19, None]}
+
+
+def test_a_date_with_a_withheld_period_inside_it_is_the_phones():
+    from app.services.device_precedence import CloudCoverage, cloud_covered_date
+
+    day = dt.datetime(2026, 9, 10, tzinfo=dt.UTC)
+    gap = (day + dt.timedelta(hours=6), day + dt.timedelta(hours=7))
+    coverage = {
+        "Oura": CloudCoverage(
+            kinds={"workouts": day - dt.timedelta(days=30)}, gaps={"workouts": gap}
+        )
+    }
+    asked = {"source_app": "Oura", "kind": "workouts"}
+    assert not cloud_covered_date(coverage, day=day.date(), **asked)
+    assert cloud_covered_date(coverage, day=day.date() + dt.timedelta(days=2), **asked)
 
 
 @pytest.mark.parametrize("kind", ["sleep", "workouts"])
@@ -386,7 +509,7 @@ async def test_a_pulled_item_the_canonical_service_refuses_withholds_its_kind(
             AsyncMock(side_effect=ValueError("rejected")),
         )
     row = await sync(monkeypatch, row_id, **pulled)
-    assert row.status == "active" and row.coverage_withheld == kind
+    assert row.status == "active" and list(json.loads(row.coverage_withheld)) == [kind]
     assert kind not in await covered_kinds(unit, member, "Oura")
 
 
@@ -417,7 +540,10 @@ async def test_a_partial_pull_only_adds_to_the_withheld_kinds(client, monkeypatc
     row_id = await connection(unit, member, "oura")
     await sync(monkeypatch, row_id, skipped=["workout"])
     row = await sync(monkeypatch, row_id, skipped=["daily_activity"], failures=["heartrate"])
-    assert row.status == "error" and row.coverage_withheld == "steps,workouts"
+    assert row.status == "error" and list(json.loads(row.coverage_withheld)) == [
+        "steps",
+        "workouts",
+    ]
 
 
 @pytest.mark.parametrize(
@@ -477,7 +603,7 @@ async def test_the_api_never_returns_the_withheld_kinds(client, monkeypatch):
 
 async def test_count_of_tombstones_is_one_per_item(client):
     """Deleting the same identity twice (an Undo in between) must not hit the unique key."""
-    from app.services.connector_activity import remember_deleted
+    from app.services.connector_activity import connector_identity, remember_deleted
 
     _, unit, member = await _ctx(client, "deleted-twice@example.com")
     row = WorkoutSession(
@@ -487,8 +613,8 @@ async def test_count_of_tombstones_is_one_per_item(client):
         external_id="oura:1",
     )
     async with db.SessionLocal() as session:
-        await remember_deleted(session, row)
+        await remember_deleted(session, connector_identity(row))
         await session.commit()
-        await remember_deleted(session, row)
+        await remember_deleted(session, connector_identity(row))
         await session.commit()
         assert await session.scalar(select(func.count()).select_from(ConnectorDeletion)) == 1

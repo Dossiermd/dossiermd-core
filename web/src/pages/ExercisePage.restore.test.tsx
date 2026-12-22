@@ -104,3 +104,28 @@ it("a refused Undo can be dismissed and the next waiting Undo is sent", async ()
   expect(one[1].title).not.toBe(two[1].title);
   expect(two[2]?.idempotencyKey).not.toBe(one[2]?.idempotencyKey);
 });
+
+// Create takes no heart rate, calories or vendor id, and syncs leave a deleted workout out: an
+// Undo would keep a lesser copy for good, so a synced workout says so and offers none.
+it("a synced workout says it can't be restored and offers no Undo", async () => {
+  const synced = {...demoWorkouts[0], has_route: false, source: "oura", external_id: "oura:1"};
+  vi.spyOn(api, "listMembers").mockResolvedValue(demoMembers);
+  vi.spyOn(api, "listWorkouts").mockResolvedValue(historyPageOf([synced]));
+  vi.spyOn(api, "searchExerciseCatalog").mockResolvedValue({ items: [], scope: "full" as const });
+  vi.spyOn(api, "getWorkoutGoal").mockResolvedValue(null as never);
+  vi.spyOn(api, "listRoutines").mockResolvedValue([]);
+  vi.spyOn(api, "listConnections").mockResolvedValue([]);
+  vi.spyOn(api, "listPlans").mockResolvedValue([]);
+  vi.spyOn(api, "listEvents").mockResolvedValue([]);
+  vi.spyOn(api, "listMeasurements").mockResolvedValue([]);
+  vi.spyOn(api, "deleteWorkout").mockResolvedValue(undefined as never);
+  const qc = new QueryClient({defaultOptions: {queries: {retry: false}}});
+  render(<QueryClientProvider client={qc}><MemoryRouter><ExercisePage /><Toaster /></MemoryRouter></QueryClientProvider>);
+
+  fireEvent.click((await screen.findAllByRole("button", {name: "Delete workout"}))[0]);
+  expect(await screen.findByText(/It won't sync again and can't be restored\./)).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", {name: "Delete"}));
+  // Scoped to its own toast: sonner keeps the earlier tests' toasts.
+  const removed = await screen.findByText("Workout removed — a synced workout can't be restored");
+  expect(removed.closest("li")?.querySelector("button[data-action]")).toBeNull();
+});

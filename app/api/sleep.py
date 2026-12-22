@@ -38,7 +38,11 @@ from app.schemas import (
 )
 from app.security.boundary import open_family_cipher
 from app.security.locks import acquire_family_crypto_lock
-from app.services.connector_activity import remember_deleted
+from app.services.connector_activity import (
+    connector_identity,
+    forget_deleted,
+    remember_deleted,
+)
 from app.services.device_precedence import (
     CLOUD_PRECEDENCE_DETAIL,
     SLEEP_KIND,
@@ -186,6 +190,7 @@ async def log_sleep(
             payload = decrypt_sleep(cipher, entry)
     except ValueError as exc:
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, str(exc)) from exc
+    await forget_deleted(session, connector_identity(entry))
     if reservation is not None:
         reservation.resource_id = entry.id
     await session.commit()
@@ -280,6 +285,8 @@ async def update_sleep(
                 },
             )
 
+    synced_as = connector_identity(entry)
+    vendor_night = entry.synced_night_of or entry.night_of
     try:
         merged = await update_sleep_entry(
             session, entry=entry, patch=patch, principal=current.principal
@@ -289,6 +296,15 @@ async def update_sleep(
         # session — drop the whole unit of work so a rejected edit changes nothing.
         await session.rollback()
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, str(exc)) from exc
+    # A synced night moved to another date (or relabelled) leaves the vendor's date behind: the
+    # next sync must not write the same night there again.
+    if synced_as is not None:
+        entry.synced_night_of = vendor_night if vendor_night != entry.night_of else None
+    now_as = connector_identity(entry)
+    if now_as is None or entry.synced_night_of is not None:
+        await remember_deleted(session, synced_as)
+    else:
+        await forget_deleted(session, now_as)
 
     await session.commit()
     await publish_change(redis, family_id, "sleep")
@@ -314,7 +330,7 @@ async def delete_sleep(
     entry = await session.get(SleepEntry, entry_id, populate_existing=True)
     if entry is None or entry.family_id != family_id:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "sleep entry not found")
-    await remember_deleted(session, entry)
+    await remember_deleted(session, connector_identity(entry))
     await session.delete(entry)
     await record_audit(
         session,

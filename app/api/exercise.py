@@ -56,7 +56,7 @@ from app.schemas.quota import QuotaRefusalOut, quota_responses
 from app.schemas.read_budgets import CATALOGUE_RESPONSES, HISTORY_RESPONSES
 from app.security.locks import acquire_family_crypto_lock
 from app.services.catalogue_budget import CATALOGUE_SCOPE_HEADER, catalogue_scope
-from app.services.connector_activity import remember_deleted
+from app.services.connector_activity import connector_identity, remember_deleted
 from app.services.device_precedence import (
     CLOUD_PRECEDENCE_DETAIL,
     WORKOUTS_KIND,
@@ -427,7 +427,7 @@ async def delete_workout(
     ws = await get_workout_session(session, family_id, session_id)
     if ws is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "workout not found")
-    await remember_deleted(session, ws)
+    await remember_deleted(session, connector_identity(ws))
     # Remove the external route blob first (no-op for db-backed rows) so an fs file doesn't orphan.
     await delete_route_blob(ws)
     await session.delete(ws)

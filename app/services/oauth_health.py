@@ -3528,6 +3528,7 @@ async def sync_oauth_integration(
     last wrote): a reconnect that landed meanwhile (oauth_complete, under FOR UPDATE) wins,
     and this sync stops without overwriting it."""
     from app.services.connector_ingest import persist_pulled_samples
+    from app.services.device_precedence import next_withheld
     from app.services.integrations import lock_sync_grant, read_sync_grant, recheck_sync_grant
 
     if integration.status in {"disabled", "discontinued"}:
@@ -3885,12 +3886,14 @@ async def sync_oauth_integration(
             "unavailable": unavailable_column(result.unavailable),
         }
     )
-    withheld = _withheld_kinds(provider, result)
-    if result.failures:
-        # A partial pull only adds to the previous snapshot: a row it skipped must be accepted
-        # from the phone now, and only a complete pull shows that the cloud has them all.
-        withheld |= {kind for kind in (integration.coverage_withheld or "").split(",") if kind}
-    tail["coverage_withheld"] = ",".join(sorted(withheld)) or None
+    tail["coverage_withheld"] = next_withheld(
+        integration.coverage_withheld,
+        skipped=_withheld_kinds(provider, result),
+        since=since,
+        # Polar's lists reach back 30 days whatever `since` is, and so can a row they skipped.
+        reach=since - datetime.timedelta(days=30) if provider == "polar" else since,
+        complete=not result.failures,
+    )
     try:
         await guarded_write(None, tail)
     except CredentialsReplaced:

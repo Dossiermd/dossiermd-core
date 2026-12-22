@@ -2,8 +2,9 @@
 
 ``connector_deletions`` holds the identity of a synced night or workout the person deleted,
 so the next sync or a reconnect's backfill does not write it again.
-``integrations.coverage_withheld`` names the kinds whose last pull skipped a row, so the
-phone's copy of them is accepted.
+``integrations.coverage_withheld`` names the kinds and periods a pull skipped a row of, so the
+phone's copy of them is accepted. ``sleep_entries.synced_night_of`` keeps the vendor's date of a
+synced night the person moved.
 
 Revision ID: 0004_connector_deletions
 Revises: 0003_encrypt_series_names
@@ -22,6 +23,7 @@ depends_on = None
 
 def upgrade() -> None:
     op.execute("ALTER TABLE integrations ADD COLUMN IF NOT EXISTS coverage_withheld TEXT")
+    op.execute("ALTER TABLE sleep_entries ADD COLUMN IF NOT EXISTS synced_night_of DATE")
     op.execute(
         "CREATE TABLE IF NOT EXISTS connector_deletions ("
         "family_id UUID NOT NULL REFERENCES families (id) ON DELETE CASCADE, "
@@ -42,4 +44,5 @@ def upgrade() -> None:
 
 def downgrade() -> None:
     op.execute("DROP TABLE IF EXISTS connector_deletions")
+    op.execute("ALTER TABLE sleep_entries DROP COLUMN IF EXISTS synced_night_of")
     op.execute("ALTER TABLE integrations DROP COLUMN IF EXISTS coverage_withheld")
