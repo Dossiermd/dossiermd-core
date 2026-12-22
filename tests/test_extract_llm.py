@@ -191,7 +191,7 @@ def test_model_lab_flag_and_one_sided_range_are_mapped_not_trusted():
     )
     assert [(c.ref_low, c.ref_high, c.report_flag) for c in got] == [
         (None, 41, "high"),
-        (15, None, "critical_low"),
+        (None, None, "critical_low"),  # half a range could call a value normal
         (None, None, None),
         (None, None, "abnormal"),
         (None, None, None),
@@ -382,12 +382,17 @@ async def test_second_read_compression_and_runner_failure(monkeypatch, compresse
         ({"ref_low": "N/A", "ref_high": "none"}, None, None, False),
         ({"ref_high": "< 41"}, 41, None, False),
         ({"ref_high": "41 U/L"}, 41, None, False),
-        ({"ref_high": "(41 10^9/L)"}, 41, None, False),
-        ({"ref_high": "41 mL/min/1.73 m2"}, 41, None, False),
+        ({"unit": "10^9/L", "ref_high": "(41 x10^3/uL)"}, 41, None, False),
+        ({"unit": "mL/min/1.73m2", "ref_high": "41 mL/min/1.73 m2"}, 41, None, False),
         ({"ref_high": "5,1"}, 5.1, None, False),
         ({"ref_high": "1,234"}, None, None, True),
         ({"ref_low": "3.5-5.1"}, 5.1, None, False),
-        ({"ref_low": "3.5 to 5.1 mmol/L", "ref_high": "3.5 to 5.1 mmol/L"}, 5.1, None, False),
+        ({"ref_low": "3.5 to 5.1 IU/L", "ref_high": "3.5 to 5.1 IU/L"}, 5.1, None, False),
+        # A cut-off's name, another unit or a marker is not part of a usual range.
+        ({"ref_low": "50-60 borderline"}, None, None, True),
+        ({"ref_low": 50, "ref_high": "60 borderline"}, None, None, True),
+        ({"ref_low": "7 mg/dL", "ref_high": "60 mg/dL"}, None, None, True),
+        ({"ref_low": "10-52 H"}, None, None, True),
         ({"flag": "Within reference range"}, None, None, False),
         ({"flag": "(N)"}, None, None, False),
         ({"ref_high": "41 to 50"}, 50, None, False),
@@ -399,6 +404,7 @@ async def test_second_read_compression_and_runner_failure(monkeypatch, compresse
 def test_the_second_reader_copies_markers_and_bounds_as_printed(seen, ref_high, flag, unread):
     (c,) = _coerce_labs([{"name": "ALT", "value": 52, **seen}])
     assert (c.ref_high, c.report_flag, c.range_unread) == (ref_high, flag, unread)
+    assert not unread or c.ref_low is None
     normal = _l("alt", 52.0, "U/L", ref_low=10, ref_high=60)
     (row,) = merge_labs([normal], [c])
     kept = (ref_high, flag, unread) == (None, None, False)

@@ -20,6 +20,7 @@ from app.services.extract import (
     CandidateResult,
     LabCandidate,
     SourceContextIndex,
+    _lab_unit_key,
     extract_candidates,
     lab_marker,
 )
@@ -804,22 +805,19 @@ def _coerce_optional(data: dict[str, Any], index: SourceContextIndex) -> Candida
             raise ValueError("invalid_candidate")
         return result
 
-    def bound(value: object, comparators: str) -> float | None:
-        # A bound copied as "< 41 U/L" is 41. Other text must not cost every reading in the answer.
+    def bound(value: object, comparators: str, unit: str) -> float | None:
+        # A bound copied as "< 41 U/L" is 41. "6.4 prediabetes", or a bound in another unit than the
+        # result's, is not one we can use. It must not cost every reading in the answer.
         if value is None or isinstance(value, bool):
             return None
         text = str(value).strip(" ()[]").lstrip(comparators)
-        text = re.sub(r"^(\s*\d+),(?=\d{1,2}(?!\d))", r"\1.", text)  # "3,5" is 3.5
         if len(text) > NUMERIC_CHARS:
             return None
-        return finite_number(
-            re.sub(
-                r"(?<=\d)(?:\s+[x×]?10\^?\d{1,2}/L|\s*[a-zµμ%][\w./µμ%]*(?:\s?m(?:2|²|\^2))?)$",
-                "",
-                text,
-                flags=re.I,
-            ).strip()
-        )
+        text = re.sub(r"^(\s*\d+),(?=\d{1,2}(?!\d))", r"\1.", text)  # "3,5" is 3.5
+        parts = re.fullmatch(r"\s*(-?\d+(?:\.\d+)?)\s*(.*)", text)
+        if parts is None or (parts[2] and _lab_unit_key(parts[2]) != _lab_unit_key(unit)):
+            return None
+        return finite_number(parts[1])
 
     def marker(value: object) -> str | None:
         return lab_marker(value.strip(" ()[]*!")) if isinstance(value, str) else None
@@ -872,25 +870,31 @@ def _coerce_optional(data: dict[str, Any], index: SourceContextIndex) -> Candida
             )
         ):
             row = {**row, "ref_low": both[1], "ref_high": both[2]}
-        ref_low, ref_high = bound(row.get("ref_low"), ">≥="), bound(row.get("ref_high"), "<≤=")
+        unit = str(row.get("unit") or cat.get("unit") or "")
+        ref_low = bound(row.get("ref_low"), ">≥=", unit)
+        ref_high = bound(row.get("ref_high"), "<≤=", unit)
         flag = marker(row.get("flag"))
         printed_flag, printed_low, printed_high = (
             str(row.get(k) or "").strip(" ()[].").lower() for k in ("flag", "ref_low", "ref_high")
         )
+        half_read = (ref_low is None and printed_low not in _NOT_PRINTED) or (
+            ref_high is None and printed_high not in _NOT_PRINTED
+        )
+        if half_read:
+            ref_low = ref_high = None
         labs.append(
             LabCandidate(
                 key,
                 str(cat.get("label") or name or key),
                 value,
-                str(row.get("unit") or cat.get("unit") or ""),
+                unit,
                 ref_low,
                 ref_high,
                 report_flag="abnormal" if flag == "critical" else flag,
                 # A bound or marker we can't use still says that the report prints one.
                 range_unread=flag == "critical"
                 or (flag is None and printed_flag not in _NOT_PRINTED)
-                or (ref_low is None and printed_low not in _NOT_PRINTED)
-                or (ref_high is None and printed_high not in _NOT_PRINTED),
+                or half_read,
                 label=name,
                 source="llm",
                 confidence=LLM_ONLY_CONFIDENCE,
