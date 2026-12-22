@@ -53,6 +53,7 @@ final class ReportScheduleSessionTests: XCTestCase {
         try await waitUntil { if case .LoggedIn = self.vm.auth { return true }; return false }
         guard case .LoggedIn(let session) = vm.auth else { return XCTFail("sign-in did not restore the session") }
         let current = vm.reportScheduleWrites(session)
+        XCTAssertFalse(vm.pinLockEnabled, "a new sign-in has no app lock, so none may be shown as on")
         XCTAssertFalse(current === old)
         XCTAssertNil(current.password)
         if let late {
