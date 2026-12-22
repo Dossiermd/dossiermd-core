@@ -22,6 +22,7 @@ export function MemberAvatar({
   hasPhoto,
   photoScanStatus,
   className,
+  decorative = false,
 }: {
   familyId: string;
   memberId: string;
@@ -30,6 +31,8 @@ export function MemberAvatar({
   /** `FamilyMemberOut.photo_scan_status`; while "pending" the uploader sees their local copy. */
   photoScanStatus?: string | null;
   className?: string;
+  /** Beside the visible name: hidden from assistive tech, so a link never reads the name twice. */
+  decorative?: boolean;
 }) {
   const pending = photoScanStatus === "pending";
   // The local copy is only for the pending window: drop it once the server says anything else.
@@ -70,11 +73,11 @@ export function MemberAvatar({
     return (
       <img
         src={shown}
-        alt={name}
+        alt={decorative ? "" : name}
         className={cn("flex shrink-0 overflow-hidden rounded-full object-cover", className)}
       />
     );
   }
 
-  return <GeneratedAvatar name={name} className={className} />;
+  return <GeneratedAvatar name={name} className={className} decorative={decorative} />;
 }

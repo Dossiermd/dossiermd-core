@@ -59,6 +59,15 @@ final class OnboardingShellTests: XCTestCase {
         XCTAssertFalse(needsDiscardConfirm(dirty: false, unresolved: true))
     }
 
+    func testReplayStartsOnTheScreenHoldingAnUnresolvedAttemptElseTheFirst() {
+        // TWIN: Android OnboardingShellTest.replayStartsOnTheScreenHoldingAnUnresolvedAttemptElseTheFirst.
+        let keys = ["profile", "member", "record", "measurement", "document", "goals", "medication", "recap"]
+        XCTAssertEqual(0, replayStartStep(keys, nil))
+        XCTAssertEqual(0, replayStartStep(keys, "lab")) // not on the list
+        XCTAssertEqual(6, replayStartStep(keys, "medication"))
+        XCTAssertEqual(1, replayStartStep(keys, "member"))
+    }
+
     func testNativeCopyEqualsTheWebCopy() {
         // TWIN: web onboardingRecap.ts GROUPS, GoalGate.tsx hint and followUps.tsx titles/descriptions.
         XCTAssertEqual("Measurements", RECAP_KIND_TITLES["measurement"])

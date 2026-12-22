@@ -46,7 +46,7 @@ final class WriteSubmitTests: XCTestCase {
     }
 
     func testUploadAgeParkingAndClearRetainCanonicalSemantics() throws {
-        for age in [Int64(0), -1, 6 * 86_400_000] {
+        for age: Int64 in [0, -1, 6 * 86_400_000] {
             let clock = MutableRetryClock()
             let original = WriteSnapshot(owner: snapshot(clock).owner, bodyJson: "{}", key: "upload-key-0001",
                 capturedAtEpochMs: age == 0 ? 0 : clock.wall,

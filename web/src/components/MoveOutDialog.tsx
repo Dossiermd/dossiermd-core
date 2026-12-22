@@ -146,7 +146,7 @@ export function MoveOutDialog({
     >
       <DialogTrigger asChild>
         {trigger ?? (
-          <Button variant="outline" size="sm">
+          <Button variant="outline" size="sm" className="h-auto flex-wrap whitespace-normal py-1">
             <LogOut /> Move out to own family
           </Button>
         )}

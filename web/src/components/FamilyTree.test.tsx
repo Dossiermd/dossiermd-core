@@ -73,6 +73,12 @@ describe("FamilyTree list", () => {
     );
   });
 
+  it("a link reads the person's name once: the avatar beside it is decorative", () => {
+    renderTree();
+    expect(screen.getByRole("link", { name: "Alex Vale Partner" })).toBeTruthy();
+    expect(screen.queryByRole("img")).toBeNull();
+  });
+
   it("partners, in-laws and a partner's child with recorded edges are 'Other family', not 'Not yet connected'", () => {
     renderTree();
     const family = screen.getByRole("region", { name: "Other family" });

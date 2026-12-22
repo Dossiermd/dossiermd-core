@@ -32,7 +32,7 @@ final class OutwardSharingTests: XCTestCase {
         XCTAssertEqual(OutwardSharingCopy.EMERGENCY_REVIEW_ACTION, "Review")
     }
 
-    func testTheServerKeyPromptMatchesTheFixture() throws {
+    @MainActor func testTheServerKeyPromptMatchesTheFixture() throws {
         let prompt = try XCTUnwrap(try copyBlock()["server_key_prompt"] as? [String: String])
         XCTAssertEqual(ServerKeyPromptCopy.TITLE, prompt["title"])
         XCTAssertEqual(ServerKeyPromptCopy.FIRST_USE, prompt["first_use"])
