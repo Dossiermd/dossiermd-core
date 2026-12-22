@@ -31,7 +31,7 @@ import XCTest
             if names.count == 1 { throw self.refused }
         }, onSaved: { saved += 1 }))
         defer { host.close() }
-        try await host.waitFor { host.fields.contains { $0.accessibilityLabel == "Name" } }
+        try await host.waitFor { host.fields.contains { $0.placeholder == "Name" || $0.accessibilityLabel == "Name" } }
         try await retype("Robert Ellison", in: host.field("Name"), host)
         try await host.activate("Save")
         try await host.waitFor { self.has(host, "Couldn't save this person.") }
@@ -71,7 +71,7 @@ import XCTest
             throw URLError(.timedOut)
         }, onSaved: { readAgain += 1 }))
         defer { host.close() }
-        try await host.waitFor { host.fields.contains { $0.accessibilityLabel == "Name" } }
+        try await host.waitFor { host.fields.contains { $0.placeholder == "Name" || $0.accessibilityLabel == "Name" } }
         try await retype("Robert Ellison", in: host.field("Name"), host)
         try await host.activate("Save")
         try await host.waitFor { names.count == 1 && host.accessibleObjects.contains { $0.accessibilityLabel == "Save" } }
