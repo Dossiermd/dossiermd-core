@@ -266,6 +266,8 @@ async def _create_calendar_event(
     *,
     exclude_private: bool = False,
 ) -> EventOut:
+    # Read before the reservation: losing it may expire the loaded user.
+    zone = current.user.timezone
     await acquire_family_crypto_lock(session, family_id, blocking=True)
     await get_member(session, family_id, req.member_id)
     if req.recurrence_interval and req.recurrence_unit is None:
@@ -283,7 +285,7 @@ async def _create_calendar_event(
             reservation.resource_id,
             current.principal,
             exclude_private=exclude_private,
-            zone=current.user.timezone,
+            zone=zone,
         )
 
     await validate_record_link(session, family_id, req.record_id, exclude_private=exclude_private)
@@ -322,9 +324,7 @@ async def _create_calendar_event(
         reservation.resource_id = event.id
     await session.commit()
     await publish_change(redis, family_id, "events")
-    return _out(
-        event, content, await _effective_private(session, event), zone=current.user.timezone
-    )
+    return _out(event, content, await _effective_private(session, event), zone=zone)
 
 
 @router.get("/events", response_model=list[EventOut])
@@ -704,6 +704,8 @@ async def _resolve(
     request: Request,
 ) -> EventOut:
     new_status = req.status
+    # Read before the reservation: losing it may expire the loaded user.
+    zone = current.user.timezone
     # The occurrence the client saw. The row may have moved since: another resolve, the
     # worker's roll of an overdue reminder, or an edit.
     occurrence_day = req.scheduled_for
@@ -754,7 +756,7 @@ async def _resolve(
             family_id,
             reservation.resource_id,
             current.principal,
-            zone=current.user.timezone,
+            zone=zone,
         )
     is_open = event.status == EventStatus.scheduled and event.scheduled_for == occurrence_day
     # A day this reminder already logged a dose for is a repeat, even if the row has moved in a
@@ -876,9 +878,7 @@ async def _resolve(
         await publish_change(redis, family_id, "notifications")
     if is_supplement:
         await publish_change(redis, family_id, "supplements")
-    return _out(
-        result, content, await _effective_private(session, result), zone=current.user.timezone
-    )
+    return _out(result, content, await _effective_private(session, result), zone=zone)
 
 
 @router.post(
