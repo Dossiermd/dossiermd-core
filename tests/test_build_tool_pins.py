@@ -95,8 +95,9 @@ def test_nothing_turns_gradle_verification_off() -> None:
     assert android / "licences/verify.gradle" in files
     off = re.compile(
         r"(?i:dependency[-.]?verification|write-verification)"
-        # The short forms, -F and -M, also behind other short flags.
-        r"|\s-[a-zA-Z]*(F[\s=]*[\"']?(off|lenient)|M[\s=]*[\"']?(sha|md5|pgp))"
+        # The short forms: any -F or -M on a Gradle command, and the off values on any line.
+        r"|(?i:gradle)[^\n]*[\s\"']-[a-zA-Z]*[FM]"
+        r"|[\s\"']-[a-zA-Z]*F[\s\"',=]*(?i:off|lenient)"
     )
     for path in files:
         text = path.read_text().replace("\\\n", " ")  # a continued command is one line
