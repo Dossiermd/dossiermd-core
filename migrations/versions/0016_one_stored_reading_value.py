@@ -31,7 +31,6 @@ def _repair_key(old: str, new: str) -> None:
 
 
 def upgrade() -> None:
-    op.execute("CREATE INDEX IF NOT EXISTS ix_measurements_family_id ON measurements (family_id)")
     # Dropping a column drops the index and check constraint that name it.
     op.execute(
         "ALTER TABLE measurements "
@@ -40,6 +39,7 @@ def upgrade() -> None:
         "DROP COLUMN IF EXISTS canonical_version, "
         "DROP COLUMN IF EXISTS canonical_status"
     )
+    op.execute("CREATE INDEX IF NOT EXISTS ix_measurements_family_id ON measurements (family_id)")
     op.execute("ALTER TABLE measurement_chunks DROP COLUMN IF EXISTS canonical_version")
     _repair_key("measurement_canonical_v1", "measurement_rollup_v1")
 
