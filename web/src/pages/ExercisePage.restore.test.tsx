@@ -123,7 +123,7 @@ it("a synced workout says it can't be restored and offers no Undo", async () => 
   render(<QueryClientProvider client={qc}><MemoryRouter><ExercisePage /><Toaster /></MemoryRouter></QueryClientProvider>);
 
   fireEvent.click((await screen.findAllByRole("button", {name: "Delete workout"}))[0]);
-  expect(await screen.findByText(/It won't sync again and can't be restored\./)).toBeTruthy();
+  expect(await screen.findByText(/It came from a connected account and can't be restored\./)).toBeTruthy();
   fireEvent.click(screen.getByRole("button", {name: "Delete"}));
   // Scoped to its own toast: sonner keeps the earlier tests' toasts.
   const removed = await screen.findByText("Workout removed — a synced workout can't be restored");

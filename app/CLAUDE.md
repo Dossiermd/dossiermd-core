@@ -2293,7 +2293,8 @@ provider, `night:<vendor's date>` or the `external_id`; never a medical value, n
 across reconnect). `drop_deleted` filters each pull before route requests and again under the lock.
 Any new way to delete a night or workout must call `remember_deleted` too. Moving a synced night to
 another date records its vendor date the same way and keeps it in `SleepEntry.synced_night_of`;
-recreating the night (Undo) forgets the record. A synced workout has no Undo: create cannot restore
+recreating the night (Undo) forgets the record. A recreated night whose own wake date differs from
+its `night_of` was moved, so syncs leave it alone. A synced workout has no Undo: create cannot restore
 it whole. `log_sleep`
 also refuses the phone's copy of a deleted synced night. The records are backed up and follow a
 move-out and a claimed profile, but are not in the portable archive.
@@ -2302,7 +2303,8 @@ names the endpoint in `FetchResult.skipped`; a night or workout the canonical se
 in `FetchResult.rejected`. The sync stores the affected kinds in `Integration.coverage_withheld`
 (server-only) and `device_precedence` accepts the phone's copy until a clean complete pull. That
 pull restores only the period it read (`next_withheld`), so an older skipped row stays the phone's.
-A row without a value is no data, not a skip. Never put a skip in `unavailable`: the clients read
+A measurement without a value is no data, not a skip; an Oura night without a sleep total is a
+skip, because the phone may have it. Never put a skip in `unavailable`: the clients read
 that as "reconnect".
 
 **Endpoints:** `POST` / `GET` / `PATCH` / `DELETE /families/{id}/sleep-entries`. `PATCH`

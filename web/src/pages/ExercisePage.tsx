@@ -888,7 +888,7 @@ export function ExercisePage({ view = "overview" }: { view?: ExerciseView } = {}
               (pendingSession.has_route
                 ? " Its GPS track is deleted with it and can't be restored."
                 : pendingSession.external_id
-                  ? " It won't sync again and can't be restored."
+                  ? " It came from a connected account and can't be restored."
                   : "")
             : undefined
         }

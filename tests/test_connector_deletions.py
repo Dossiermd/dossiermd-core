@@ -280,6 +280,9 @@ async def test_undoing_a_synced_night_lets_syncs_correct_it_again(client, monkey
             "member_id": member,
             "night_of": stored.night_of.isoformat(),
             "duration_min": 420,
+            "sleep_start": recent_night().start.isoformat(),
+            "sleep_end": recent_night().end.isoformat(),
+            "tz_offset_min": 0,
             "source": "device",
             "source_app": "Oura",
         },
@@ -322,6 +325,36 @@ async def test_a_synced_night_that_was_edited_away_does_not_return(client, monke
     assert night_of(before) == vendor_day - dt.timedelta(days=1)
     await sync(monkeypatch, row_id, nights=[recent_night(), before])
     assert [n.night_of for n in await rows(SleepEntry)] == [night_of(before)]
+
+
+async def test_undoing_a_moved_night_keeps_it_from_the_vendors_night_of_that_date(
+    client, monkeypatch
+):
+    token, unit, member = await _ctx(client, "moved-undo@example.com")
+    row_id = await connection(unit, member, "oura")
+    await sync(monkeypatch, row_id, nights=[recent_night()])
+    path = f"/families/{unit}/sleep-entries"
+    (night,) = (await client.get(path, headers=_auth(token))).json()
+    moved_to = (night_of(recent_night()) - dt.timedelta(days=1)).isoformat()
+    moved = await client.patch(
+        f"{path}/{night['id']}", headers=_auth(token), json={"night_of": moved_to}
+    )
+    assert moved.status_code == 200, moved.text
+    await client.delete(f"{path}/{night['id']}", headers=_auth(token))
+    fields = ("member_id", "source", "source_app", "sleep_start", "sleep_end", "tz_offset_min")
+    restored = await client.post(
+        path,
+        headers=_auth(token),
+        json={"night_of": moved_to, "duration_min": 420, **{k: night[k] for k in fields}},
+    )
+    assert restored.status_code == 201, restored.text
+    vendors = replace(
+        recent_night(), start=ago(1.5) - dt.timedelta(hours=8), end=ago(1.5), duration_min=300
+    )
+    assert night_of(vendors).isoformat() == moved_to
+    await sync(monkeypatch, row_id, nights=[recent_night(), vendors])
+    (kept,) = (await client.get(path, headers=_auth(token))).json()
+    assert kept["id"] == restored.json()["id"] and kept["duration_min"] == 420
 
 
 async def test_a_deleted_workout_costs_no_route_request(client, monkeypatch):

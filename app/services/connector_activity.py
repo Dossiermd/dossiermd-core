@@ -79,6 +79,17 @@ def night_of(night: PulledNight) -> date:
     return night.end.replace(tzinfo=timezone(timedelta(minutes=night.tz_offset_min))).date()
 
 
+def _woke_on(payload: dict[str, Any]) -> date | None:
+    """A stored night's wake date by its own times, whatever date it is filed under."""
+    if not payload.get("sleep_end"):
+        return None
+    end = datetime.fromisoformat(str(payload["sleep_end"]))
+    if payload.get("tz_offset_min") is not None:
+        zone = timezone(timedelta(minutes=payload["tz_offset_min"]))
+        end = end.astimezone(zone) if end.tzinfo else end.replace(tzinfo=zone)
+    return end.date()
+
+
 def performed_on(w: PulledWorkout) -> date:
     zone = timezone(timedelta(minutes=w.tz_offset_min))
     return (w.start.astimezone(zone) if w.start.tzinfo else w.start.replace(tzinfo=zone)).date()
@@ -147,8 +158,12 @@ async def upsert_pulled_night(
         async with family_cipher_scope(
             session, family_id, principal, reason="compare pulled night", cipher=cipher
         ) as boundary:
-            if decrypt_sleep(boundary, entry).get("vendor_sha256") == fingerprint:
-                return "unchanged"
+            stored = decrypt_sleep(boundary, entry)
+        if stored.get("vendor_sha256") == fingerprint:
+            return "unchanged"
+        if not stored.get("vendor_sha256") and _woke_on(stored) not in (None, day):
+            # Undo, an archive import or a move-out recreated a night the person had moved here.
+            return "skipped"
     # Raises ValidationError / ValueError for a night the canonical rules reject; the caller
     # counts it skipped.
     req = SleepEntryCreate(
