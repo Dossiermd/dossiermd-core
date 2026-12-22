@@ -18,6 +18,7 @@ from __future__ import annotations
 import datetime
 import json
 import math
+import re
 import secrets
 import uuid
 from collections import Counter
@@ -662,6 +663,18 @@ async def assemble_egress_report(
         else None,
         as_of=as_of,
     )
+
+
+# An extension other than a scanner's ".ima" (a UID name such as "1.2.840.113" has none).
+_OTHER_EXTENSION = re.compile(r"\.(?!ima$)[a-z][a-z0-9]*$", re.IGNORECASE)
+
+
+def _is_scan_image(content_type: str, filename: str) -> bool:
+    """An image slice, including one off a hospital CD, whose name has no known extension and so
+    is stored as plain bytes. TWIN: ``isScanImage`` in viewer/src/data/report.ts."""
+    if content_type == "application/octet-stream":
+        return not _OTHER_EXTENSION.search(filename)
+    return content_type == "application/dicom" or content_type.startswith("image/")
 
 
 async def assemble_report(
@@ -1753,7 +1766,7 @@ async def assemble_report(
                 collections.get(d.collection_id)
                 if d.collection_id
                 and d.document_type == DocumentType.imaging
-                and (d.content_type == "application/dicom" or d.content_type.startswith("image/"))
+                and _is_scan_image(d.content_type, d.filename)
                 and not d.display_name
                 else None
             )

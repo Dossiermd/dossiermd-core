@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { DoseSchedule } from "@/lib/doseSchedule";
 import { setUserFormatPreferences, setUserTimeZone } from "@/lib/utils";
 import { FIXTURES, MAYA, THEO } from "~/test/fixtures";
-import { buildReport, ReportSelectionError, VIEWER_REPORT_SECTIONS } from "./report";
+import { buildReport, isScanImage, ReportSelectionError, VIEWER_REPORT_SECTIONS } from "./report";
 import type { DatasetRows } from "./datasets";
 import { fixtureBoot } from "~/test/archive";
 import registry from "../../../tests/fixtures/measurement_registry_v1.json";
@@ -541,6 +541,20 @@ it("lists a scan study once, not once per slice", () => {
     member_id: MAYA, filename: slice.filename, display_name: study.name, document_type: study.document_type,
     document_date: study.collection_date, size_bytes: 2 * slice.size_bytes,
   }]);
+});
+
+// The same vectors as tests/test_report_condition.py.
+it.each([
+  ["application/dicom", "a.dcm", true],
+  ["image/png", "a.png", true],
+  ["application/octet-stream", "IM0001", true],
+  ["application/octet-stream", "1.2.840.113", true],
+  ["application/octet-stream", "CT.0001.IMA", true],
+  ["application/octet-stream", "report.doc", false],
+  ["application/octet-stream", "loop.mp4", false],
+  ["application/pdf", "IM0001", false],
+] as const)("knows a scan image: %s %s", (type, name, scan) => {
+  expect(isScanImage(type, name)).toBe(scan);
 });
 
 describe("a study or link that touches something private", () => {
