@@ -181,12 +181,12 @@ struct PersonScreen: View {
                     member: m,
                     onDismiss: { editMemberOpen = false },
                     onSave: { upd in
-                        Task {
-                            _ = try? await repo.api.updateMemberProfile(fid, memberId, upd, previousBirthDate: m.birth_date)
-                            editMemberOpen = false
-                            memberRefresh += 1
-                            MembersRefresh.shared.bump() // top-bar switcher + member lists pick up the edit
-                        }
+                        _ = try await repo.api.updateMemberProfile(fid, memberId, upd, previousBirthDate: m.birth_date)
+                    },
+                    onSaved: {
+                        editMemberOpen = false
+                        memberRefresh += 1
+                        MembersRefresh.shared.bump() // top-bar switcher + member lists pick up the edit
                     },
                     // A linked (shared-in) person can't be deleted here — the Connections
                     // page is the only way to remove them. Hide the in-dialog delete.

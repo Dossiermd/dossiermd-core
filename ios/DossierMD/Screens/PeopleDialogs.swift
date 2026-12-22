@@ -12,69 +12,6 @@ private let SEXES: [(String, String)] = ["female", "male", "intersex", "unknown"
 
 // The relationship choices, copy and payload are the twin in UI/Relationships.swift.
 
-/// Shared sheet chrome for this file's form dialogs (the `AlertDialog` → `.sheet`
-/// substitution): inline title, Cancel, and a validity-gated Save.
-/// Named apart from the shared `DialogSheet` (UI/DialogSheet.swift) so the two never
-/// collide in type lookup; this chrome differs and is not yet consolidated (tracked as an issue).
-private struct PeopleDialogSheet<Content: View>: View {
-    let title: String
-    var saveLabel: String = "Save"
-    let valid: Bool
-    // A save in flight blocks Save and dismissal; an unresolved result confirms deliberate leave.
-    var busy: Bool = false
-    // Why the last save failed. The fields stay as typed, for a retry under the same key.
-    var error: String? = nil
-    var blockedReason: String? = nil
-    var editsLocked = false
-    var unresolved = false
-    @State private var leaving = false
-    var onRetry: (() -> Void)? = nil
-    var failureRevision = 0
-    var onStartNewAfterReview: (() -> Void)? = nil
-    let onDismiss: () -> Void
-    let onSave: () -> Void
-    @ViewBuilder let content: () -> Content
-
-    var body: some View {
-        NavigationStack {
-            ScrollView {
-                ContentColumn {
-                    VStack(alignment: .leading, spacing: 8) {
-                        content().disabled(editsLocked)
-                    }
-                    .padding(16)
-                }
-            }
-            .background(Color.brandBackground)
-            .navigationTitle(title)
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button("Cancel") { if unresolved { leaving = true } else { onDismiss() } }.disabled(busy)
-                }
-                ToolbarItem(placement: .confirmationAction) {
-                    Button(busy ? "Saving…" : saveLabel, action: onSave)
-                        .fontWeight(.semibold)
-                        .disabled(!valid || busy || editsLocked)
-                }
-            }
-        }
-        .safeAreaInset(edge: .bottom) {
-            FormActionMessage(error: error, blockedReason: blockedReason, onRetry: onRetry, retryEnabled: !busy && blockedReason == nil, failureRevision: failureRevision, onStartNewAfterReview: onStartNewAfterReview)
-                .padding(.horizontal, 16)
-                .padding(.vertical, error != nil || blockedReason != nil ? 8 : 0)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .background(Color.brandBackground)
-        }
-        .confirmationDialog("This save hasn't been confirmed. Leave this form?", isPresented: $leaving, titleVisibility: .visible) {
-            Button("Leave form", role: .destructive, action: onDismiss)
-            Button("Keep editing", role: .cancel) {}
-        } message: { Text("Check your saved history before starting a new entry.") }
-        .interactiveDismissDisabled(busy || unresolved)
-        .presentationDetents([.medium, .large])
-    }
-}
-
 /// Add a person AND relate them to an existing member in ONE POST /members (like web
 /// AddMemberDialog): [onSave] receives the body with its `relationship` already inside and this
 /// form's create key, so a failure saves neither. It closes the sheet itself once the person
@@ -205,7 +142,7 @@ struct AddMemberDialog: View {
     }
 
     var body: some View {
-        PeopleDialogSheet(
+        DialogSheet(
             title: title,
             saveLabel: submitLabel ?? "Save",
             valid: valid && !offline.offline,
@@ -299,7 +236,9 @@ struct AddMemberDialog: View {
 struct EditMemberDialog: View {
     let member: MemberDto
     let onDismiss: () -> Void
-    let onSave: (FamilyMemberCreate) -> Void
+    let onSave: @MainActor (FamilyMemberCreate) async throws -> Void
+    /// The save landed: the host closes the sheet and reads again.
+    let onSaved: @MainActor () -> Void
     // Nil suppresses the in-dialog delete (e.g. a person linked from a connected
     // account, who can only be removed by unlinking on the Connections page).
     var onDelete: (() -> Void)? = nil
@@ -318,16 +257,19 @@ struct EditMemberDialog: View {
     // stored server-side as a (by default hereditary) condition. Only sent on that transition.
     @State private var cause = ""
     @State private var causeHereditary = true
+    @State private var submit = CreateSubmit()
 
     init(
         member: MemberDto,
         onDismiss: @escaping () -> Void,
-        onSave: @escaping (FamilyMemberCreate) -> Void,
+        onSave: @escaping @MainActor (FamilyMemberCreate) async throws -> Void,
+        onSaved: @escaping @MainActor () -> Void,
         onDelete: (() -> Void)? = nil
     ) {
         self.member = member
         self.onDismiss = onDismiss
         self.onSave = onSave
+        self.onSaved = onSaved
         self.onDelete = onDelete
         self._name = State(initialValue: member.display_name)
         self._sex = State(initialValue: member.sex ?? "unknown")
@@ -344,35 +286,35 @@ struct EditMemberDialog: View {
     private func save() {
         guard !offline.offline else { return }
         let trimmedCause = cause.trimmingCharacters(in: .whitespaces)
-        onSave(
-            FamilyMemberCreate(
-                display_name: name.trimmingCharacters(in: .whitespaces),
-                sex: sex,
-                birth_year: Int(birthYear.trimmingCharacters(in: .whitespaces)),
-                // Editable now via the shared BirthDateField. (A nil is omitted from the PATCH
-                // body — Codable `encodeIfPresent`, the Gson-drops-null parity — so downgrading
-                // an existing exact DOB to year-only can't clear it here; web can. Tracked
-                // as an issue.)
-                birth_date: birthDate.isEmpty ? nil : birthDate,
-                is_deceased: deceased,
-                deceased_on: deceased ? (deceasedOn.isEmpty ? nil : deceasedOn) : nil,
-                deceased_on_approximate: deceased && !deceasedOn.isEmpty && deceasedApprox,
-                // "" (not nil): nil fields are dropped from the PATCH body, which would make a
-                // wrong blood type impossible to clear — the server normalises blank to NULL.
-                blood_type: bloodType,
-                cause_of_death: marksNewlyDeceased ? (trimmedCause.isEmpty ? nil : trimmedCause) : nil,
-                cause_of_death_hereditary: causeHereditary
-            )
+        let update = FamilyMemberCreate(
+            display_name: name.trimmingCharacters(in: .whitespaces),
+            sex: sex,
+            birth_year: Int(birthYear.trimmingCharacters(in: .whitespaces)),
+            // Editable now via the shared BirthDateField. (A nil is omitted from the PATCH
+            // body — Codable `encodeIfPresent`, the Gson-drops-null parity — so downgrading
+            // an existing exact DOB to year-only can't clear it here; web can. Tracked
+            // as an issue.)
+            birth_date: birthDate.isEmpty ? nil : birthDate,
+            is_deceased: deceased,
+            deceased_on: deceased ? (deceasedOn.isEmpty ? nil : deceasedOn) : nil,
+            deceased_on_approximate: deceased && !deceasedOn.isEmpty && deceasedApprox,
+            // "" (not nil): nil fields are dropped from the PATCH body, which would make a
+            // wrong blood type impossible to clear — the server normalises blank to NULL.
+            blood_type: bloodType,
+            cause_of_death: marksNewlyDeceased ? (trimmedCause.isEmpty ? nil : trimmedCause) : nil,
+            cause_of_death_hereditary: causeHereditary
         )
+        sendEdit($submit, failure: "Couldn't save this person.", { try await onSave(update) }, onSaved: onSaved)
     }
 
     var body: some View {
-        PeopleDialogSheet(title: "Edit person", valid: !name.isEmpty && !offline.offline,
+        DialogSheet(title: "Edit person", valid: !name.isEmpty && !offline.offline,
+            busy: submit.saving, error: submit.error,
             blockedReason: offline.offline ? "Connect to update this person. Your draft is kept." : nil,
             onDismiss: onDismiss, onSave: save) {
             if !member.is_self, let onDelete {
                 DeleteRow(noun: "person", onDelete: { if !offline.offline { onDelete() } })
-                    .disabled(offline.offline)
+                    .disabled(offline.offline || submit.saving)
             }
             Field("Name", text: $name)
             MutedText("Sex at birth")

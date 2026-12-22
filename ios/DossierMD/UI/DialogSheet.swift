@@ -117,3 +117,19 @@ struct DialogSheet<Content: View>: View {
         .presentationDetents([.medium, .large])
     }
 }
+
+/// One Save of an edit sheet whose write replaces what is stored (sending it twice is the same as
+/// once, so it carries no retry key): a failure leaves the sheet open with its fields and
+/// `submit.error`, and [onSaved] closes it only once the server has answered.
+/// TWIN: Android ui/FormWriteState.kt `FormWriteState.run`.
+@MainActor func sendEdit(_ submit: Binding<CreateSubmit>, failure: String,
+                         _ write: @escaping @MainActor () async throws -> Void,
+                         onSaved: @escaping @MainActor () -> Void) {
+    guard submit.wrappedValue.begin() != nil else { return }
+    let sent = submit.wrappedValue.attempt
+    Task { @MainActor in
+        let refused = await runFormWrite(key: "edit", failure: failure) { _ in try await write() }
+        guard submit.wrappedValue.settle(attempt: sent, error: refused), refused == nil else { return }
+        onSaved()
+    }
+}

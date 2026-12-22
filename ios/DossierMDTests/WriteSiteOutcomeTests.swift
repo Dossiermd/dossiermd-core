@@ -382,14 +382,11 @@ final class WriteSiteOutcomeTests: XCTestCase {
         XCTAssertEqual([], offenders, "these creates swallow their failure — keep the sheet open with the reason and retry under its key")
     }
 
-    /// Deletes, one-tap changes and pins go through `ActionWrites`: a `try?` hides the failure and the
-    /// refresh after it puts the row back with no word about why.
+    /// Deletes, one-tap changes and pins go through `ActionWrites`, edit sheets through `sendEdit`: a
+    /// `try?` hides the failure, and the sheet closes or the row comes back with no word about why.
     func testNoScreenSwallowsAFailedChange() throws {
-        // Background clean-up of a photo nobody kept, and the edit sheets still to be converted.
-        let allowed = [
-            "FoodEstimateDialog.swift": 1, "LifestyleSections.swift": 3, "NutrientsCard.swift": 1,
-            "NutritionScreen.swift": 2, "Onboarding.swift": 1, "PersonScreen.swift": 1,
-        ]
+        // Background clean-up of a photo nobody kept.
+        let allowed = ["FoodEstimateDialog.swift": 1]
         let screens = URL(fileURLWithPath: #filePath)
             .deletingLastPathComponent().deletingLastPathComponent()
             .appendingPathComponent("DossierMD/Screens")
@@ -400,6 +397,8 @@ final class WriteSiteOutcomeTests: XCTestCase {
             let source = try String(contentsOf: file, encoding: .utf8)
             let found = swallowed.numberOfMatches(in: source, range: NSRange(source.startIndex..., in: source))
             XCTAssertEqual(allowed[file.lastPathComponent] ?? 0, found, file.lastPathComponent)
+            XCTAssertNil(source.range(of: #"private struct \w*DialogSheet"#, options: .regularExpression),
+                         "\(file.lastPathComponent): form sheets share UI/DialogSheet.swift")
         }
     }
 

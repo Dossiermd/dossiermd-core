@@ -221,12 +221,10 @@ struct NutrientsCard: View {
                 defaultTab: "micros",
                 imperial: imperial,
                 onDismiss: { refOpen = false },
-                onSave: { update in
+                onSave: { update in _ = try await repo.api.setNutritionGoal(familyId, memberId: memberId, update) },
+                onSaved: {
                     refOpen = false
-                    Task {
-                        _ = try? await repo.api.setNutritionGoal(familyId, memberId: memberId, update)
-                        refresh += 1
-                    }
+                    refresh += 1
                 }
             )
         }

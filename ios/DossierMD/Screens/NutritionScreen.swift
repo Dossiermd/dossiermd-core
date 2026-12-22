@@ -498,13 +498,11 @@ private struct NutritionBody: View {
                 defaultTab: "macros",
                 imperial: imperial,
                 onDismiss: { goalsOpen = false },
-                onSave: { update in
-                    Task {
-                        _ = try? await repo.api.setNutritionGoal(fid, memberId: memberId, update)
-                        goalsOpen = false
-                        refresh += 1
-                        completeNutritionSetup()
-                    }
+                onSave: { update in _ = try await repo.api.setNutritionGoal(fid, memberId: memberId, update) },
+                onSaved: {
+                    goalsOpen = false
+                    refresh += 1
+                    completeNutritionSetup()
                 }
             )
             .focusPresented(targetsSheet)
@@ -514,24 +512,24 @@ private struct NutritionBody: View {
                 goal: g,
                 onDismiss: { mealsOpen = false },
                 onSave: { slots in
-                    Task {
-                        _ = try? await repo.api.setNutritionGoal(
-                            fid,
-                            memberId: memberId,
-                            NutritionGoalUpdate(
-                                calorie_target: g?.calorie_target ?? 2000,
-                                protein_g: g?.protein_g ?? 100,
-                                carbs_g: g?.carbs_g ?? 250,
-                                fat_g: g?.fat_g ?? 67,
-                                water_target_ml: g?.water_target_ml ?? 2000,
-                                dri_preset: g?.dri_preset ?? "",
-                                nutrient_targets: g?.nutrient_targets ?? [:],
-                                meals: slots
-                            )
+                    _ = try await repo.api.setNutritionGoal(
+                        fid,
+                        memberId: memberId,
+                        NutritionGoalUpdate(
+                            calorie_target: g?.calorie_target ?? 2000,
+                            protein_g: g?.protein_g ?? 100,
+                            carbs_g: g?.carbs_g ?? 250,
+                            fat_g: g?.fat_g ?? 67,
+                            water_target_ml: g?.water_target_ml ?? 2000,
+                            dri_preset: g?.dri_preset ?? "",
+                            nutrient_targets: g?.nutrient_targets ?? [:],
+                            meals: slots
                         )
-                        mealsOpen = false
-                        refresh += 1
-                    }
+                    )
+                },
+                onSaved: {
+                    mealsOpen = false
+                    refresh += 1
                 }
             )
             .focusPresented(mealsSheet)
