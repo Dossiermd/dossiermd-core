@@ -8,6 +8,7 @@ import pytest
 from app import db
 from app.models.schedule import CalendarEvent, RecurrenceUnit
 from app.services.schedule import add_interval, next_occurrence_date
+from tests.event_helpers import resolve_body
 from tests.test_schedule import _auth, _ctx
 
 
@@ -57,7 +58,7 @@ async def test_resolve_at_date_max_finishes_without_spawning(client, unit):
     response = await client.post(
         f"/families/{family}/events/{event_id}/resolve",
         headers=_auth(token),
-        json={"status": "completed"},
+        json=await resolve_body(event_id),
     )
     assert response.status_code == 200, response.text
     assert response.json()["id"] == event_id

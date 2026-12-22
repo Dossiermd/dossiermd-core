@@ -46,6 +46,17 @@ func agpRuns(_ profile: [AgpSlot]) -> [[AgpSlot]] {
     return runs
 }
 
+/// Where a run's outline is drawn, in minutes: each slot at its MIDPOINT, because the value describes
+/// the whole slot, not its edge. A slot with no neighbour spans its own width instead: one point
+/// draws nothing, and someone testing at fixed times of day would see an empty chart.
+/// TWIN: web components/AgpChart.tsx ↔ Android ui/AgpChart.kt `agpRunPoints`.
+func agpRunPoints(_ run: [AgpSlot]) -> [(slot: AgpSlot, minute: Double)] {
+    if run.count == 1 {
+        return [(slot: run[0], minute: Double(run[0].from_minute)), (slot: run[0], minute: Double(run[0].to_minute))]
+    }
+    return run.map { (slot: $0, minute: Double($0.from_minute + $0.to_minute) / 2) }
+}
+
 /// Conformance builder over COMPLETE canonical inputs (tests and offline references only — a
 /// live chart reads `summary.profile`). Each reading passes the canonical projection first;
 /// an excluded or unknown canonical lane never enters a slot.
@@ -148,7 +159,7 @@ struct AgpChart: View {
                     }
                     .foregroundStyle(Color.brandMutedFg)
                     Canvas { ctx, size in
-                        func x(_ p: AgpSlot) -> CGFloat { CGFloat(p.from_minute + p.to_minute) / 2 / 1440 * size.width }
+                        func x(_ minute: Double) -> CGFloat { CGFloat(minute) / 1440 * size.width }
                         func y(_ v: Double) -> CGFloat { (1 - CGFloat((v - range.min) / (range.max - range.min))) * size.height }
                         if let low, let high {
                             let top = y(high)
@@ -156,21 +167,22 @@ struct AgpChart: View {
                                      with: .color(Color.brandSuccess.opacity(0.12)))
                         }
                         for run in agpRuns(usable) {
+                            let points = agpRunPoints(run)
                             func band(_ lo: KeyPath<AgpSlot, Double?>, _ hi: KeyPath<AgpSlot, Double?>) -> Path {
                                 var path = Path()
-                                for (i, p) in run.enumerated() {
-                                    let point = CGPoint(x: x(p), y: y(p[keyPath: hi]!))
+                                for (i, p) in points.enumerated() {
+                                    let point = CGPoint(x: x(p.minute), y: y(p.slot[keyPath: hi]!))
                                     if i == 0 { path.move(to: point) } else { path.addLine(to: point) }
                                 }
-                                for p in run.reversed() { path.addLine(to: CGPoint(x: x(p), y: y(p[keyPath: lo]!))) }
+                                for p in points.reversed() { path.addLine(to: CGPoint(x: x(p.minute), y: y(p.slot[keyPath: lo]!))) }
                                 path.closeSubpath()
                                 return path
                             }
                             ctx.fill(band(\.p5, \.p95), with: .color(Color.brandPrimary.opacity(0.12)))
                             ctx.fill(band(\.p25, \.p75), with: .color(Color.brandPrimary.opacity(0.28)))
                             var median = Path()
-                            for (i, p) in run.enumerated() {
-                                let point = CGPoint(x: x(p), y: y(p.p50!))
+                            for (i, p) in points.enumerated() {
+                                let point = CGPoint(x: x(p.minute), y: y(p.slot.p50!))
                                 if i == 0 { median.move(to: point) } else { median.addLine(to: point) }
                             }
                             ctx.stroke(median, with: .color(Color.brandPrimary), lineWidth: 2)

@@ -761,7 +761,7 @@ struct ExerciseScreen: View {
                         FormActionMessage(error: write.error,
                             onRetry: write.canRetry ? { if let snapshot = write.snapshot { dispatchAttend(snapshot) } } : nil,
                             retryEnabled: !write.saving, failureRevision: write.failureRevision,
-                    onStartNewAfterReview: write.phase == .PARKED ? { attendWrites[e.id]?.startNewAfterReview() } : nil)
+                    onStartNewAfterReview: write.phase == .PARKED ? { attendWrites[e.id]?.startNewAfterReview(); pendingClassEvents[e.id] = nil; refresh += 1 } : nil)
                     }
                 }
             }
@@ -777,7 +777,7 @@ struct ExerciseScreen: View {
         do {
             pendingClassEvents[e.id] = e
             let owner = formWriteOwner(repo, fid, e.id, "events/\(e.id)/resolve", userId: session.me.id)
-            dispatchAttend(try formWriteSnapshot(EventResolve(status: "completed"), owner: owner, submit: attendWrites[e.id] ?? CreateSubmit()))
+            dispatchAttend(try formWriteSnapshot(EventResolve(status: "completed", scheduled_for: e.scheduled_for), owner: owner, submit: attendWrites[e.id] ?? CreateSubmit()))
         } catch { }
     }
     private func dispatchAttend(_ proposal: WriteSnapshot) {
