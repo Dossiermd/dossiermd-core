@@ -217,7 +217,7 @@ final class AssessmentWriteStateTests: XCTestCase {
         XCTAssertTrue(dispatch.contains("runFormWrite(snapshot: frozen)"))
         XCTAssertTrue(dispatch.contains("try await onSchedule(snapshot)"))
         XCTAssertTrue(dispatch.contains("formWriteCurrent(frozen, repo: repo)"))
-        XCTAssertTrue(dispatch.contains("submit.end(outcome: result.outcome, error: result.error)"))
+        XCTAssertTrue(dispatch.contains("submitStore.settle(frozen, row: submitRow, attempt: attempt, result)"))
         XCTAssertFalse(dispatch.contains("submit = CreateSubmit()"), "A failed reminder keeps its frozen attempt")
         var submit = CreateSubmit()
         let key = try XCTUnwrap(submit.begin())
@@ -241,13 +241,13 @@ final class AssessmentWriteStateTests: XCTestCase {
         for marker in ["struct AssessmentsScreen: View", "private struct ScopedAssessmentsPersonSection: View"] {
             let caller = try block("onSave:", in: block(marker, in: screen))
             XCTAssertTrue(caller.contains("onSave: { create, createKey in") || caller.contains("create, createKey in"))
-            XCTAssertTrue(caller.contains("repo.api.createAssessment(fid, idempotencyKey: createKey, body)"))
+            XCTAssertTrue(caller.contains("repo.api.createAssessment(fid, idempotencyKey: createKey, bodyJson: formWriteBody(body))"))
         }
         let take = try block("struct TakeAssessmentDialog: View", in: screen)
-        XCTAssertTrue(try block("private func save(", in: take).contains("try await onSave(create, key)"))
+        XCTAssertTrue(try block("private func dispatch(", in: take).contains("try await onSave(body, snapshot.key)"))
         let apiURL = Self.screenURL.deletingLastPathComponent().deletingLastPathComponent().appendingPathComponent("Data/ApiService.swift")
         let api = try String(contentsOf: apiURL, encoding: .utf8)
-        XCTAssertTrue(try block("func createAssessment(", in: api).contains("headers: idempotency(idempotencyKey)"))
+        XCTAssertTrue(try block("func createAssessment(_ familyId: String, idempotencyKey: String? = nil, bodyJson: String)", in: api).contains("headers: idempotency(idempotencyKey)"))
     }
 
     func testWorkoutReadinessAwaitsTheKeyedCreateAndClosesOnlyOnSuccess() throws {
@@ -256,7 +256,7 @@ final class AssessmentWriteStateTests: XCTestCase {
         let take = String(workout[try XCTUnwrap(workout.range(of: "TakeAssessmentDialog(")).lowerBound...])
         let write = try block("onSave:", in: take)
         XCTAssertTrue(write.contains("create, createKey in"))
-        XCTAssertTrue(write.contains("try await repo.api.createAssessment(familyId, idempotencyKey: createKey, body)"))
+        XCTAssertTrue(write.contains("try await repo.api.createAssessment(familyId, idempotencyKey: createKey, bodyJson: formWriteBody(body))"))
         XCTAssertFalse(write.contains("try?"))
         XCTAssertFalse(write.contains("Task {"))
         XCTAssertFalse(write.contains("takeReadiness = false"))
@@ -269,9 +269,9 @@ final class AssessmentWriteStateTests: XCTestCase {
     func testOnlyMutableQuestionnaireInputsLockWhileSaving() throws {
         let take = try block("struct TakeAssessmentDialog: View", in: source())
         let form = try block("private func questionForm(", in: take)
-        XCTAssertEqual(form.components(separatedBy: ".disabled(submit.saving)").count - 1, 3,
+        XCTAssertEqual(form.components(separatedBy: ".disabled(submit.editsLocked)").count - 1, 3,
                        "Count fields, date and notes must lock without disabling the whole form")
-        XCTAssertTrue(try block("private func optionRow(", in: take).contains(".disabled(submit.saving)"))
+        XCTAssertTrue(try block("private func optionRow(", in: take).contains(".disabled(submit.editsLocked)"))
         XCTAssertTrue(form.contains("AssessmentFlagCallout("), "Crisis links remain outside the disabled inputs")
     }
 
@@ -288,9 +288,11 @@ final class AssessmentWriteStateTests: XCTestCase {
 
     func testDialogsMapFailuresToTheAndroidCopy() throws {
         let screen = try source()
-        let save = try block("private func save(", in: block("struct TakeAssessmentDialog: View", in: screen))
-        XCTAssertTrue(save.contains("assessmentSheetFailureMessage(result,"))
-        XCTAssertTrue(save.contains("Could not save assessment. Your answers are still here. Try again."))
+        // The take's refusal reaches its retained attempt, whose one message line offers Retry.
+        let take = try block("struct TakeAssessmentDialog: View", in: screen)
+        XCTAssertTrue(try block("private func save(", in: take).contains("Could not prepare this assessment."))
+        XCTAssertTrue(try block("private func dispatch(", in: take).contains("submitStore.settle(frozen, row: submitRow, attempt: attempt, result)"))
+        XCTAssertTrue(try block("private var recovery:", in: take).contains("FormActionMessage(error: submit.error"))
         let write = try block("private func write(", in: block("private struct AssessmentReminderDialog: View", in: screen))
         XCTAssertTrue(write.contains("assessmentReminderFailureMessage(result, failure)"))
         for copy in ["Could not save reminder. Your schedule is still here. Try again.", "Could not remove reminder. Try again."] {
@@ -331,7 +333,7 @@ final class AssessmentWriteStateTests: XCTestCase {
         XCTAssertFalse(write.contains("try?"))
         XCTAssertFalse(write.contains("showReminder = false"))
         XCTAssertFalse(write.contains("Task {"))
-        let reminder = String(screen[try XCTUnwrap(screen.range(of: ".sheet(isPresented: $showReminder)")).lowerBound...])
+        let reminder = String(screen[try XCTUnwrap(screen.range(of: "AssessmentReminderDialog(")).lowerBound...])
         XCTAssertTrue(try block("onSaved:", in: reminder).contains("showReminder = false"))
     }
 
@@ -342,7 +344,7 @@ final class AssessmentWriteStateTests: XCTestCase {
         XCTAssertFalse(write.contains("try?"))
         XCTAssertFalse(write.contains("showReminder = false"))
         XCTAssertFalse(write.contains("Task {"))
-        let reminder = String(screen[try XCTUnwrap(screen.range(of: ".sheet(isPresented: $showReminder)")).lowerBound...])
+        let reminder = String(screen[try XCTUnwrap(screen.range(of: "AssessmentReminderDialog(")).lowerBound...])
         XCTAssertTrue(try block("onSaved:", in: reminder).contains("showReminder = false"))
     }
 
@@ -350,30 +352,39 @@ final class AssessmentWriteStateTests: XCTestCase {
         let source = try source()
         let take = try block("struct TakeAssessmentDialog: View", in: source)
         let save = try block("private func save(", in: take)
-        XCTAssertTrue(save.contains("runFormWrite(key: createKey,"))
-        XCTAssertTrue(save.contains("submit.end(failure)"))
-        XCTAssertTrue(save.contains("if assessmentSheetWriteConfirmed(failure) { onSaved(create) }"))
-        XCTAssertEqual(save.components(separatedBy: "onSaved(").count - 1, 1)
+        XCTAssertTrue(save.contains("dispatch(try formWriteSnapshot(create, owner: writeOwner, submit: submit))"))
+        XCTAssertFalse(save.contains("onSaved("))
+        let dispatch = try block("private func dispatch(", in: take)
+        XCTAssertTrue(dispatch.contains("submit.begin(snapshot: proposal)"))
+        XCTAssertTrue(dispatch.contains("runFormWrite(snapshot: frozen)"))
+        XCTAssertTrue(dispatch.contains("submitStore.settle(frozen, row: submitRow, attempt: attempt, result) else { return }"))
+        // The draft is reset only after the acknowledged save has been handed on.
+        let saved = try XCTUnwrap(dispatch.range(of: "if result.outcome == .SYNCED, let body ="))
+        XCTAssertTrue(dispatch[saved.upperBound...].contains("{ onSaved(body); chooseQuestionnaire(defaultKey) }"))
+        for reset in ["onSaved(", "chooseQuestionnaire("] {
+            XCTAssertEqual(dispatch.components(separatedBy: reset).count - 1, 1)
+        }
         for field in ["answers =", "rawCounts =", "takenOn =", "notes =", "key =", "submit = CreateSubmit()"] {
             XCTAssertFalse(save.contains(field), "A save must not replace the draft or retry key: \(field)")
         }
         let form = try block("private func questionForm(", in: take)
-        let inset = try block(".safeAreaInset(edge: .top)", in: form)
-        XCTAssertTrue(inset.contains("FormActionMessage(error: error)"))
+        XCTAssertTrue(try block(".safeAreaInset(edge: .bottom)", in: take).contains("recovery"))
         XCTAssertFalse(try block("VStack(alignment: .leading, spacing: 10)", in: form).contains("submit.error"),
                        "Errors must stay visible when the questions are scrolled")
-        XCTAssertTrue(take.contains(".disabled(submit.saving || !allAnswered(def, answers))"))
-        XCTAssertTrue(take.contains(".interactiveDismissDisabled(submit.saving)"))
-        XCTAssertEqual(take.components(separatedBy: ".disabled(submit.saving)").count - 1, 6,
-                       "Back, Cancel, count, date, notes and options stay disabled in flight")
+        XCTAssertTrue(take.contains(".disabled(submit.editsLocked || offline.offline || !allAnswered(def, answers))"))
+        XCTAssertTrue(take.contains(".interactiveDismissDisabled(submit.editsLocked)"))
+        XCTAssertEqual(take.components(separatedBy: ".disabled(submit.saving)").count - 1, 2,
+                       "Back and Cancel stay disabled in flight, then ask before leaving")
+        XCTAssertEqual(take.components(separatedBy: ".disabled(submit.editsLocked)").count - 1, 4,
+                       "Count, date, notes and options stay as sent until the save is settled")
 
         let reminder = try block("private struct AssessmentReminderDialog: View", in: source)
         let write = try block("private func write(", in: reminder)
         XCTAssertTrue(write.contains("guard !saving else { return }"))
-        XCTAssertTrue(write.contains("writes[qkey] ?? CreateSubmit()"))
+        XCTAssertTrue(write.contains("submitStore[owner, row: Self.row(qkey)]"))
         XCTAssertTrue(write.contains("selectedCadence = cadence"))
         XCTAssertTrue(write.contains("runFormWrite(key: createKey, failure: failure)"))
-        XCTAssertTrue(write.contains("writes[qkey]?.end(assessmentReminderFailureMessage(result, failure))"))
+        XCTAssertTrue(write.contains("submitStore.settle(owner, row: Self.row(qkey), attempt: attempt,"))
         XCTAssertTrue(write.contains("if assessmentSheetWriteConfirmed(result) { onSaved() }"))
         XCTAssertEqual(write.components(separatedBy: "onSaved(").count - 1, 1)
         XCTAssertTrue(reminder.contains("try await onUpdate(editing, def.short_name, c)"))
