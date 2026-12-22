@@ -4,7 +4,7 @@ A reading keeps only the value as entered; its canonical value is worked out on 
 stored copy, its metadata and the job that maintained it go away.
 
 Revision ID: 0018_one_stored_reading_value
-Revises: 0012_supplement_schedule_from
+Revises: 0013_password_change_recovery
 Create Date: 2026-12-22
 """
 
@@ -13,7 +13,7 @@ from __future__ import annotations
 from alembic import op
 
 revision = "0018_one_stored_reading_value"
-down_revision = "0012_supplement_schedule_from"
+down_revision = "0013_password_change_recovery"
 branch_labels = None
 depends_on = None
 
