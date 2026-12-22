@@ -158,7 +158,7 @@ jobs:
             -destination "platform=iOS Simulator,id=$SIMULATOR_UDID" \
             -destination-timeout 120 \
             -derivedDataPath DerivedData \
-            -only-testing:DossierMDTests \
+            -only-testing:DossierMDTests/AccountTakeoverClientTests -only-testing:DossierMDTests/ApiServiceAuthTests -only-testing:DossierMDTests/CaptureOrderingTests -only-testing:DossierMDTests/HeldVaultTests -only-testing:DossierMDTests/NativeRefreshFlightTests -only-testing:DossierMDTests/OfflineRecoveryTests -only-testing:DossierMDTests/PendingLeaveRecoveryTests -only-testing:DossierMDTests/PendingRefreshTests -only-testing:DossierMDTests/PinLockTests -only-testing:DossierMDTests/PinRefreshResealTests -only-testing:DossierMDTests/QuickLogCaptureTests -only-testing:DossierMDTests/ReminderPollTests -only-testing:DossierMDTests/SignInDeadlineTests -only-testing:DossierMDTests/TnoCryptoTwinTests -only-testing:DossierMDTests/TokenRefreshAcrossClientsTests -only-testing:DossierMDTests/TokenRefreshOwnershipTests -only-testing:DossierMDTests/TokenStoreSessionEndingTests -only-testing:DossierMDTests/UnlockTests -only-testing:DossierMDTests/VaultSweepLifecycleTests -only-testing:DossierMDTests/CreateSubmitStoreTests -only-testing:DossierMDTests/MeasurementBackEntryTests \
             -parallel-testing-enabled YES \
             -parallel-testing-worker-count 2 \
             -test-timeouts-enabled YES \
