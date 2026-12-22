@@ -178,7 +178,8 @@ export async function startHarness() {
               if (path.endsWith('/auth/refresh')) refreshOperations.push(createHash('sha256').update(JSON.parse(requestBody || '{}').request_id ?? '').digest('hex'));
             }
             if (blockedCookies.has(realm)) delete response.headers['set-cookie'];
-            if (!held) { res.writeHead(response.statusCode, response.headers); response.pipe(res); return; }
+            // A page that closes its live-update stream ends it on the API too.
+            if (!held) { res.on('close', () => response.destroy()); res.writeHead(response.statusCode, response.headers); response.pipe(res); return; }
             held.status = response.statusCode; held.headers = response.headers; held.parts = [];
             response.on('data', chunk => held.parts.push(chunk));
             response.on('end', () => { held.committed = true; });
