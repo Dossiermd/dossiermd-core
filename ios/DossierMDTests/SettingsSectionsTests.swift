@@ -1,5 +1,6 @@
 import XCTest
 import CoreGraphics
+import UIKit
 @testable import DossierMD
 
 // Twins: web SettingsPage.test.tsx / SettingsShell.test.tsx ↔ Android SettingsSectionsTest.
@@ -169,6 +170,10 @@ import CoreGraphics
         try await h.activate("API keys")
         try await h.assertHeading("API keys")
         try await h.assertAbsent("Create API key")
+        // The harness holds the shell's scene phase inactive, so whether the screen counts as shown
+        // depends on which of its two visibility reports lands last. Report it shown.
+        let scene = try XCTUnwrap(h.window.windowScene)
+        NotificationCenter.default.post(name: UIScene.didActivateNotification, object: scene)
         try await waitUntil { h.requests.contains { $0.url?.path.hasSuffix("/api-tokens") == true } }
         XCTAssertTrue(h.recordedMethods.allSatisfy { $0 == "GET" })
     }
