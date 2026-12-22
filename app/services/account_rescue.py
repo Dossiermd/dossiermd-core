@@ -565,7 +565,8 @@ async def _cancel_connection_requests(
         cancelled += 1
         with contextlib.suppress(Exception):  # realtime is best-effort
             for family_id in sides:
-                await publish_change(redis, family_id, "connections")
+                for resource in ("connections", "notifications"):
+                    await publish_change(redis, family_id, resource)
     return cancelled, failed
 
 

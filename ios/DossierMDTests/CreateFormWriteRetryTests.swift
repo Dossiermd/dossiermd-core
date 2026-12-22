@@ -154,6 +154,8 @@ final class CreateFormWriteRetryTests: XCTestCase {
             let draft = try XCTUnwrap(logEarlierDraft(JSONDecoder().decode(SupplementIntakeCreate.self, from: sent.body)))
             try await self.activate("Cancel", in: window)
             try await self.activate("Leave form", in: window)
+            // The left sheet must be gone first: its Retry would otherwise pass for the reopened one.
+            try await self.waitFor { window.rootViewController?.presentedViewController == nil }
             try await self.activate("Switch person", in: window)
             try await self.activate("Return to person", in: window)
             try await self.activate("Earlier…", in: window)
@@ -584,7 +586,7 @@ final class CreateFormWriteRetryTests: XCTestCase {
             let first = site.wire()
             try await self.activate("Cancel", in: window)
             try await self.activate("Leave form", in: window)
-            try await self.waitFor { !self.accessible(window).contains { $0.accessibilityLabel == "Retry" } }
+            try await self.waitFor { AlertActions.presentedAlert() == nil && !self.accessible(window).contains { $0.accessibilityLabel == "Retry" } }
             try await self.activate("Add lab panel", in: window)
             try await self.waitFor { self.accessible(window).contains { $0.accessibilityLabel == "Retry" } }
             site.assertFieldsLocked()
@@ -673,7 +675,7 @@ final class CreateFormWriteRetryTests: XCTestCase {
             let first = site.wire()
             try await self.activate("Cancel", in: window)
             try await self.activate("Leave form", in: window)
-            try await self.waitFor { !self.accessible(window).contains { $0.accessibilityLabel == "Retry" } }
+            try await self.waitFor { AlertActions.presentedAlert() == nil && !self.accessible(window).contains { $0.accessibilityLabel == "Retry" } }
             try await self.activate("Open navigation destination", in: window)
             try await self.activate("Return to form launcher", in: window)
             try await self.reopen(launcher, from: beforeReopen, in: window)
@@ -1026,7 +1028,8 @@ final class CreateFormWriteRetryTests: XCTestCase {
             let first = site.wire()
             try await stage("close") { try await activate(close, in: window) }
             try await stage("leave") { try await activate("Leave form", in: window) }
-            try await stage("hidden") { try await waitFor { !self.accessible(window).contains { $0.accessibilityLabel == "Retry" } } }
+            // An alert over the form also hides its Retry: the form is hidden once the alert has gone too.
+            try await stage("hidden") { try await waitFor { AlertActions.presentedAlert() == nil && !self.accessible(window).contains { $0.accessibilityLabel == "Retry" } } }
             try await stage("reopen") { try await self.reopen(reopen, from: beforeReopen, in: window) }
             try await stage("reopened") {
                 do { try await waitFor { self.accessible(window).contains { $0.accessibilityLabel == "Retry" } } }
