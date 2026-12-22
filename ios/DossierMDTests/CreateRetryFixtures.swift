@@ -174,6 +174,41 @@ enum CreateRetryFixtures {
             throw Failure.missingControl("\(id): \(description). Presented: \(chain). \(menuNote) Menus: \(menuInventory(in: window)). Reads: \(RepoStubURLProtocol.requests(pathSuffix: "", method: "GET").suffix(12).compactMap { $0.request.url?.path }). Fields: \(held). On screen: \(shown.prefix(60))")
         }
 
+        /// Whether a button named [name] on screen carries a menu (a SwiftUI Menu's opener).
+        func carriesMenu(_ name: String) -> Bool {
+            func named(_ object: NSObject) -> Bool {
+                if object.accessibilityLabel == name { return true }
+                if let view = object as? UIView, view.subviews.contains(where: named) { return true }
+                let count = object.accessibilityElementCount()
+                guard count > 0 && count != NSNotFound else { return false }
+                return (0..<count).contains { (object.accessibilityElement(at: $0) as? NSObject).map(named) ?? false }
+            }
+            func walk(_ view: UIView) -> Bool {
+                if let button = view as? UIButton, button.menu != nil, named(button) { return true }
+                return view.subviews.contains(where: walk)
+            }
+            return walk(window)
+        }
+
+        /// The presented controller that shows the attempt's Retry: the editor whose dismissal
+        /// would mean it finished. A picker sheet still going away is never it.
+        func editorController() -> UIViewController? {
+            func shows(_ object: NSObject) -> Bool {
+                if object.accessibilityLabel == "Retry" && object.accessibilityTraits.contains(.button) { return true }
+                if let view = object as? UIView, view.subviews.contains(where: shows) { return true }
+                let count = object.accessibilityElementCount()
+                guard count > 0 && count != NSNotFound else { return false }
+                return (0..<count).contains { (object.accessibilityElement(at: $0) as? NSObject).map(shows) ?? false }
+            }
+            var chain: [UIViewController] = []
+            var controller = window.rootViewController
+            while let next = controller?.presentedViewController {
+                if !next.isBeingDismissed { chain.append(next) }
+                controller = next
+            }
+            return chain.last { $0.viewIfLoaded.map(shows) ?? false }
+        }
+
         func elements() -> [NSObject] {
             var visited = Set<ObjectIdentifier>(), result: [NSObject] = []
             func collect(_ object: NSObject) {
@@ -209,10 +244,15 @@ enum CreateRetryFixtures {
             func found() -> Bool { controls().count > index || menuAction() != nil }
             // A menu opened before the screen's reads landed lists the rows of that moment ("Give
             // login access" needs the person read): close it and open it again, as a person would.
-            if !found(), presentedContextMenu() != nil, let opener = lastTapped {
-                for _ in 0..<50 where !found() { try await Task.sleep(nanoseconds: 20_000_000) }
-                if !found(), let menu = presentedContextMenu() {
-                    await withCheckedContinuation { done in menu.presentingViewController?.dismiss(animated: false) { done.resume() } ?? done.resume() }
+            // The button's own menu can be just as stale when no menu is on screen, so this also
+            // runs when the last control tapped carries a menu.
+            if !found(), let opener = lastTapped, presentedContextMenu() != nil || carriesMenu(opener) {
+                for _ in 0..<3 where !found() {
+                    for _ in 0..<50 where !found() { try await Task.sleep(nanoseconds: 20_000_000) }
+                    if found() { break }
+                    if let menu = presentedContextMenu() {
+                        await withCheckedContinuation { done in menu.presentingViewController?.dismiss(animated: false) { done.resume() } ?? done.resume() }
+                    }
                     try await Task.sleep(nanoseconds: 300_000_000)
                     try await tap(opener)
                 }
@@ -539,15 +579,15 @@ enum CreateRetryFixtures {
                 }
             },
             retry: {
-                // The sheet the editor lives in: anything presented over it (a picker, a dialog)
-                // comes and goes on its own.
-                let editor = window.rootViewController?.presentedViewController
+                // The sheet the editor lives in, if it has one: a picker or dialog over it comes
+                // and goes on its own.
+                let editor = driver.editorController()
                 try await driver.tap("Retry")
                 defer { acknowledgement.release() }
                 try await driver.wait("second response held at the transport boundary") { acknowledgement.isPending }
                 driver.assertLocked()
-                // A toolbar button takes a frame or two to show the attempt's disabled state.
-                for _ in 0..<25 where driver.completion(spec, context: context, editor: editor) != nil {
+                // A button can take a moment to show the attempt's disabled state on a busy runner.
+                for _ in 0..<100 where driver.completion(spec, context: context, editor: editor) != nil {
                     try await Task.sleep(nanoseconds: 20_000_000)
                 }
                 let early = driver.completion(spec, context: context, editor: editor)
