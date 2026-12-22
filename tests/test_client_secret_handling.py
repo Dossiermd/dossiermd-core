@@ -70,7 +70,7 @@ def test_server_supplied_links_open_only_through_the_https_guard():
     ).read_text(encoding="utf-8")
     ios_breakglass = (IOS / "Screens" / "BreakGlassPanel.swift").read_text(encoding="utf-8")
     assert "safeAuthorizeUrl(releasedUrl)" in ios_breakglass
-    assert "privacy_url.flatMap(safeAuthorizeUrl)" in (
+    assert "(policy?.privacy_url).flatMap(safeAuthorizeUrl)" in (
         IOS / "Screens" / "EmailInSettings.swift"
     ).read_text(encoding="utf-8")
     assert "safeAuthorizeUrl(crisis.fallback_url)" in (
