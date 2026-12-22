@@ -3,9 +3,6 @@ import SwiftUI
 // TWIN: web/src/components/onboarding/RelativesStep.tsx ↔ Android ui/onboarding/RelativesStep.kt.
 // Body, choices, limit sentence and recap: Onboarding/OnboardingStepsLogic.swift.
 
-fileprivate extension String {
-    var trimmed: String { trimmingCharacters(in: .whitespacesAndNewlines) }
-}
 
 /// Follow-up step: add close relatives, inline in the wizard. The person AND the relationship to the
 /// signed-in user go in ONE keyed request (as the web step does), looping with "Add another" until

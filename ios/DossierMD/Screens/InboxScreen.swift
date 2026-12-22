@@ -150,7 +150,7 @@ func recordDraftSummary(_ d: RecordDraft) -> String {
     let parts: [String?]
     switch d {
     case .newAppointment(_, let a):
-        parts = [fmtDate(a.date), a.time.map(fmtTime), a.title, a.location]
+        parts = [fmtDate(a.date), a.time.map { fmtTime($0) }, a.title, a.location]
     case .newClaim(_, let c, _):
         parts = [c.provider, c.status.map(claimStatusLabel), c.billed_amount.map { formatMoney($0, c.currency) }]
     case .claimUpdate(_, let target, let changes, _):
@@ -1020,7 +1020,8 @@ private struct InboxItemContent: View {
                 },
                 // The form's own defaults for a new one (today, no time): nothing comes from the email.
                 draft: EventCreate(member_id: itemState.memberId, scheduled_for: saved?.date ?? today(),
-                                   scheduled_time: saved?.time, title: saved?.title ?? "", location: saved?.location)
+                                   scheduled_time: saved?.time, title: saved?.title ?? "", location: saved?.location),
+                tokens: repo.tokens
             )
         case .newClaim(let key):
             RecordListsGate(repo: repo, familyId: fid, title: recordDraftTitle(.claim, .create), onDismiss: close) { policies, _ in
