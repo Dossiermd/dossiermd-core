@@ -659,9 +659,12 @@ def merge_labs(
     out: list[LabCandidate] = []
     by_analyte: dict[str, deque[LabCandidate]] = {}
     llm_by_key: dict[tuple[str, float], list[LabCandidate]] = {}
+    ours = {_lab_key(r) for r in regex}
     for c in llm:
         llm_by_key.setdefault(_lab_key(c), []).append(c)
-        by_analyte.setdefault(c.analyte, deque()).append(c)
+        # One that is another row's result says nothing about this row.
+        if _lab_key(c) not in ours:
+            by_analyte.setdefault(c.analyte, deque()).append(c)
 
     matched: set[tuple[str, float]] = set()
     for r in regex:

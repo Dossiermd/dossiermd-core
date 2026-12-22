@@ -2,11 +2,13 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
 
 from app.services.extract import extract_lab_results
+from parser_runner.algorithms import merge_labs
 
 
 def _by_analyte(text: str) -> dict:
@@ -220,7 +222,7 @@ def test_report_flags_and_one_sided_ranges_are_read():
         ("Vitamin D 12 ng/mL <20", 12, None, None, None, True),
         ("Ferritin 20 Mar 2025", 20, None, None, None, True),
         ("CRP 24H 0-5 12 mg/L", 24, 0, 5, "high", False),
-        ("CRP 24H 3 mg/L 0-5", 24, None, None, None, True),
+        ("CRP 24H 3 mg/L 0-5", 3, None, None, None, True),
         ("Sodium 142 mmol/L 135-145 ISE", 142, 135, 145, None, False),
         ("HbA1c 5.4 % 4.0-5.6 Collected 01/06/2025", 5.4, 4, 5.6, None, False),
         ("Vitamin D 25 Hydroxy 30-100 28 ng/mL", 28, None, None, None, True),
@@ -234,6 +236,13 @@ def test_report_flags_and_one_sided_ranges_are_read():
         ("Haematocrit 0.38 L/L 0.40-0.50 L", 0.38, 0.4, 0.5, "low", False),
         ("Potassium 4.2 mmol/L 3.5-5.1 Verified", 4.2, 3.5, 5.1, None, False),
         ("Potassium 4.2 mmol/L Biological Ref Interval 3.5-5.1", 4.2, 3.5, 5.1, None, False),
+        ("ESR 1H 12 mm/hr 0-20", 12, None, None, None, True),
+        ("Triglycerides 12H 1.5 mmol/L <1.7", 1.5, None, None, None, True),
+        ("ALT 52 IU/L <41 H", 52, None, 41, "high", False),
+        ("Ferritin 50 ng/mL <150", 50, None, 150, None, False),
+        ("Platelets 250 10^3/mm3 150-400", 250, 150, 400, None, False),
+        ("Platelets 250 x10(9)/L 150-400", 250, 150, 400, None, False),
+        ("Platelets 250 10(3)/uL 150-400", 250, 150, 400, None, False),
         # A marker before the value.
         ("Potassium ↑ 5.0 mmol/L", 5.0, None, None, None, True),
         ("Potassium ↓↓ 5.0 mmol/L 3.5-5.1", 5.0, None, None, None, True),
@@ -406,3 +415,14 @@ def test_a_unit_that_cannot_be_read_marks_the_row() -> None:
         (lab,) = extract_lab_results(f"WBC 6 {unit} 4-11")
         assert (lab.unit, lab.ref_low, lab.ref_high) == ("10^9/L", None, None)
         assert lab.range_unread
+
+
+def test_a_second_reader_row_of_another_result_marks_nothing() -> None:
+    first, second = extract_lab_results(
+        "ALT 30 U/L 01/01/2024\nALT 52 U/L 10-40 H 01/06/2025", day_first=True
+    )
+    merged = merge_labs([first, second], [replace(second, source="llm")])
+    assert [(c.value, c.range_unread, c.conflict) for c in merged] == [
+        (30, False, None),
+        (52, False, None),
+    ]

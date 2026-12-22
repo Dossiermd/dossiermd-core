@@ -1008,7 +1008,8 @@ _LAB_BOUND = rf"(?P<comparator>{_LAB_COMPARATOR})\s*(?P<bound>{_LAB_NUM})(?![-/]
 # before a marker, so the L of "10^9 L" is litres and never "low".
 _LAB_TOKEN_RE = re.compile(
     rf"(?P<date>{_LAB_DATE}|\b\d{{1,2}}:\d{{2}}(?::\d{{2}})?(?:\s?[ap]m)?\b)"
-    rf"|(?P<unit>(?:x\s?10[\s^*e]?\d{{1,2}}|10[\^*e]\d{{1,2}})(?:\s?/?\s?[uµμ]?L)?(?![\w/])"
+    rf"|(?P<unit>(?:x\s?10[\s^*e]?\d{{1,2}}|10[\^*e]\d{{1,2}}"
+    r"|x?\s?10\(\d{1,2}\))(?:\s?/?\s?(?:[uµμ]?L|mm\^?[3³]|cu?mm))?(?![\w/])"
     rf"|(?:mL/min/1\.73\s?m(?:2|²|\^2)|{_LAB_UNIT_PATTERN})(?![^\W\d]|/)|%"
     r"|\bL/L(?![\w/])|(?!(?:h|l|hh|ll|hi|lo|high|low|n|abn\w*|crit\w*|panic|above|below|out|pos\w*|neg\w*)/)"
     r"[a-zµμ][\wµμ.^*]*(?:/[\wµμ.^*]+)+)"
@@ -1042,7 +1043,7 @@ _LAB_PRINTED_RE = re.compile(rf"{_LAB_DATE}|(?<![^\W\d]){_LAB_RANGE}|{_LAB_BOUND
 # silently DROPPED rather than mis-read. A missing reading is worse than a wrong one: nothing
 # signals it.
 _LAB_VALUE_RE = re.compile(
-    rf"(?:^|\s)(?!10[*^]\d)(-?\d+(?:\.\d+)?)"  # not the 10 of "10*9/L"
+    rf"(?:^|\s)(?!10[*^]\d|10\(\d{{1,2}}\)\s?/)(-?\d+(?:\.\d+)?)"  # not the 10 of "10*9/L"
     rf"(?=$|[\s%(\[*<>≤≥↑↓]|(?:{_LAB_UNIT_PATTERN})|{_LAB_LETTER_FLAG})",
     re.I,
 )
@@ -1054,7 +1055,7 @@ _LAB_TIMED = {
     "glucose_random": ("1", "2", "3"),
     "creatinine": ("24",),
 }  # hours these tests are run over
-_LAB_HOURS_RE = re.compile(r"(?:[123]|24)( ?)H\b")
+_LAB_HOURS_RE = re.compile(r"(?:[123]|24|(?:8|10|12|14)(?=H))( ?)H\b")
 # "high normal" is a normal result, whichever way round it is printed.
 _LAB_NORMAL_SIDE_RE = re.compile(
     r"\b(?:high|low|hi|lo)[\s\-]+normal\b(?!\s(?:range|limits))|\bnormal[\s\-]+(?:high|low)\b"
@@ -1272,7 +1273,9 @@ def _lab_in_usual_unit(key: str, value: float, unit: str | None) -> float | None
     from app.services.lab_units import convert_lab_value
 
     usual = str(lab_catalog.CATALOG[key].get("unit") or "")
-    return convert_lab_value(key, value, unit or usual, usual)
+    if unit is None or _lab_unit_key(unit) == _lab_unit_key(usual):
+        return value
+    return convert_lab_value(key, value, unit, usual)
 
 
 def _lab_usual_side(key: str, value: float, unit: str | None) -> str | None:
@@ -1327,7 +1330,8 @@ def _lab_unit_key(unit: str) -> str:
     """One spelling for the ways a report writes the same unit: "µmol/L" and "umol/L",
     "x10E3/uL" and "10^9/L"."""
     key = re.sub(r"\s", "", unit.lower().translate({0xB5: "u", 0x3BC: "u"}))
-    key = re.sub(r"/(?:mm\^?3|cu?mm)$", "/ul", key).replace("²", "2").replace("^2", "2")
+    key = re.sub(r"/?(?:mm\^?[3³]|cu?mm)$", "/ul", key).replace("²", "2").replace("^2", "2")
+    key = re.sub(r"10\((\d+)\)", r"10^\1", key)
     key = re.sub(r"^x1000(?=/)", "10^3", key)
     if power := re.fullmatch(r"x?10[*^e]?([1-9]\d?)(?:/?(u?)l)?", key):
         # "x10^3" alone is a count in a microlitre, "x10^9" one in a litre.
@@ -1467,7 +1471,8 @@ def _extract_lab_results(
             ):
                 mval = later
                 continue
-            if hours and ((unit_later and hours[1]) or timed):
+            between = hours and (hours[1] or hours.end() == later.start())
+            if hours and (timed or (unit_later and between)):
                 # "Glucose 2 H 7.4 mmol/L" is hours; "CRP 24 H 5 mg/L" could be a marker.
                 mval, unsure = later, True
             elif adjacent:
