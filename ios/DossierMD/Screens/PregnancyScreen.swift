@@ -213,6 +213,7 @@ struct PregnancyScreen: View {
     var onOpenMeasurements: (String) -> Void = { _ in }
 
     @ObservedObject private var activePerson = ActivePerson.shared
+    @StateObject private var actions = ActionWrites()
     @State private var refresh = 0
     @StateObject private var captures = PendingCaptures()
     @State private var projection = PendingProjection<PregnancyLogOut>()
@@ -397,27 +398,26 @@ struct PregnancyScreen: View {
                         onRetry: { refresh += 1 },
                         // Deleting a log is a write — viewers get the read-only list.
                         onDelete: !editable ? nil : { id in
-                            Task {
-                                try? await repo.deletePregnancyLog(fid, id)
-                                refresh += 1
-                            }
+                            actions.run("log|\(id)", "Couldn't delete this log.", deleting: true) {
+                                try await repo.deletePregnancyLog(fid, id)
+                            } onDone: { refresh += 1 }
                         }
                     )
 
                     if editable {
                         ManageCard(
                             p: active,
+                            busy: actions.busy("update|\(active.id)") || actions.busy("delete|\(active.id)"),
                             onUpdate: { update in
-                                Task {
-                                    _ = try? await repo.updatePregnancy(fid, active.id, update)
-                                    refresh += 1
-                                }
+                                actions.run("update|\(active.id)", update.active == false
+                                    ? "Couldn't mark this pregnancy ended." : "Couldn't save the due date.") {
+                                    _ = try await repo.updatePregnancy(fid, active.id, update)
+                                } onDone: { refresh += 1 }
                             },
                             onDelete: {
-                                Task {
-                                    try? await repo.deletePregnancy(fid, active.id)
-                                    refresh += 1
-                                }
+                                actions.run("delete|\(active.id)", "Couldn't delete this pregnancy.", deleting: true) {
+                                    try await repo.deletePregnancy(fid, active.id)
+                                } onDone: { refresh += 1 }
                             }
                         )
                     }
@@ -430,6 +430,7 @@ struct PregnancyScreen: View {
                     "your midwife or doctor."
             )
         }
+        .actionWriteErrors(actions)
         .observeCaptures(repo, captures, "\(session.me.id)|\(fid)")
         .onChange(of: captures.confirmations) { _, _ in refresh += 1 }
         // Another person or pregnancy never sees a card's retained attempt (each is keyed by its own
@@ -954,7 +955,7 @@ private struct RecentLogsCard: View {
             if !trailing.isEmpty {
                 MutedText(trailing)
             }
-            if onDelete != nil {
+            if onDelete != nil && !l.id.hasPrefix("pending:") {
                 Button {
                     pendingDelete = l
                     confirmDelete = true
@@ -971,14 +972,16 @@ private struct RecentLogsCard: View {
 
 private struct ManageCard: View {
     let p: PregnancyOut
+    let busy: Bool
     let onUpdate: (PregnancyUpdate) -> Void
     let onDelete: () -> Void
 
     @State private var due: String
     @State private var confirmDelete = false
 
-    init(p: PregnancyOut, onUpdate: @escaping (PregnancyUpdate) -> Void, onDelete: @escaping () -> Void) {
+    init(p: PregnancyOut, busy: Bool, onUpdate: @escaping (PregnancyUpdate) -> Void, onDelete: @escaping () -> Void) {
         self.p = p
+        self.busy = busy
         self.onUpdate = onUpdate
         self.onDelete = onDelete
         self._due = State(initialValue: p.due_date ?? "")
@@ -994,7 +997,7 @@ private struct ManageCard: View {
                     .frame(maxWidth: .infinity)
             }
             .buttonStyle(.borderedProminent)
-            .disabled(due == (p.due_date ?? ""))
+            .disabled(busy || due == (p.due_date ?? ""))
             Button {
                 onUpdate(PregnancyUpdate(active: false, ended_on: pregTodayIso()))
             } label: {
@@ -1002,6 +1005,7 @@ private struct ManageCard: View {
                     .frame(maxWidth: .infinity)
             }
             .buttonStyle(.bordered)
+            .disabled(busy)
             Button {
                 confirmDelete = true
             } label: {
@@ -1010,6 +1014,7 @@ private struct ManageCard: View {
                     .frame(maxWidth: .infinity)
             }
             .buttonStyle(.plain)
+            .disabled(busy)
             MutedText("Ending keeps the record in your history; deleting removes it and its logs.")
         }
         .confirmDialog(

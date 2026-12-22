@@ -52,6 +52,7 @@ private struct RegimenScreenContent: View {
     @StateObject private var captures = PendingCaptures()
     @State private var projection = PendingProjection<SupplementIntakeOut>()
 
+    @StateObject private var actions = ActionWrites()
     @State private var refresh = 0
     @State private var addOpen = false
     @State private var editTarget: SupplementOut? = nil
@@ -268,10 +269,9 @@ private struct RegimenScreenContent: View {
                                 },
                                 // Explicit undo of one specific logged dose.
                                 onRemoveDose: { intakeId in
-                                    Task {
-                                        try? await repo.api.deleteSupplementIntake(fid, intakeId)
-                                        refresh += 1
-                                    }
+                                    actions.run("dose|\(intakeId)", "Couldn't remove this dose.", deleting: true) {
+                                        try await repo.api.deleteSupplementIntake(fid, intakeId)
+                                    } onDone: { refresh += 1 }
                                 },
                                 onLogEarlier: { logEarlierTarget = s },
                                 onOpen: { editTarget = s },
@@ -337,6 +337,7 @@ private struct RegimenScreenContent: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
         }
+        .actionWriteErrors(actions)
         // Quick add → "Add a medication" / the dose sheet's "Add a new medication|supplement"
         // land here with this page's add dialog open.
         .consumeQuickAdd(isMed ? "medication" : "supplement") {
@@ -449,11 +450,9 @@ private struct RegimenScreenContent: View {
             presenting: deleteTarget
         ) { s in
             Button("Delete", role: .destructive) {
-                Task {
-                    try? await repo.api.deleteSupplement(fid, s.id)
-                    deleteTarget = nil
-                    refresh += 1
-                }
+                actions.run("delete|\(s.id)", "Couldn't delete \(s.name). Try again.", deleting: true) {
+                    try await repo.api.deleteSupplement(fid, s.id)
+                } onDone: { refresh += 1 }
             }
             Button("Cancel", role: .cancel) {}
         } message: { s in

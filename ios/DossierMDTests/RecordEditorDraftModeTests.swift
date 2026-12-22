@@ -88,7 +88,7 @@ final class RecordEditorDraftModeTests: XCTestCase {
             "a new expense must open with its amount blank"
         )
         XCTAssertTrue(expense.contains("return !t.isEmpty && (num(t).map { $0 >= 0 } ?? false)"), "a blank amount must block Save")
-        XCTAssertTrue(expense.contains("valid: fields.valid &&"))
+        XCTAssertTrue(expense.contains("valid: fields.valid,"))
     }
 
     /// Draft mode writes nothing. The add dialog hands its body to `onDraft` before any write: no

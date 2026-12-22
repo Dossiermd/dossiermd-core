@@ -571,6 +571,7 @@ struct DocumentDetailScreen: View {
     /// A linked record opens its canonical read detail ("record/<id>").
     var onOpenLinkedRecord: ((RecordOut) -> Void)? = nil
 
+    @StateObject private var actions = ActionWrites()
     @State private var refresh = 0
     @State private var renameOpen = false
     @State private var doc: LoadState<DocumentOut> = .loading
@@ -638,15 +639,15 @@ struct DocumentDetailScreen: View {
                     if canEdit(session) {
                         Button("Rename") { renameOpen = true }
                         DateField("Document date", value: d.document_date ?? "") { newDate in
-                            Task {
-                                _ = try? await repo.api.updateDocument(
+                            actions.run("date|\(d.id)", "Couldn’t save the document date. Please try again.") {
+                                _ = try await repo.api.updateDocument(
                                     fid,
                                     d.id,
                                     DocumentUpdate(document_date: newDate.isEmpty ? nil : newDate)
                                 )
-                                refresh += 1
-                            }
+                            } onDone: { refresh += 1 }
                         }
+                        .disabled(actions.busy("date|\(d.id)"))
                     }
                 }
                 // The linked panels and the one review section: independent of automatic
@@ -683,6 +684,7 @@ struct DocumentDetailScreen: View {
                 }
             }
         }
+        .actionWriteErrors(actions)
         .sheet(isPresented: $renameOpen) {
             if let d, canEdit(session) {
                 RenameDocumentDialog(repo: repo, familyId: fid, doc: d,
