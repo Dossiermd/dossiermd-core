@@ -98,6 +98,15 @@ fun medianOf(values: List<Double>): Double? {
     return if (sorted.size % 2 == 1) sorted[mid] else (sorted[mid - 1] + sorted[mid]) / 2.0
 }
 
+/** The day an age is measured on: [today], or the date of death. Null for a deceased person whose
+ *  date of death isn't recorded, who has no age. TWIN: web `ageReferenceDay` (`lib/age.ts`), iOS. */
+fun ageReferenceDay(isDeceased: Boolean, deceasedOn: String?, today: java.time.LocalDate): java.time.LocalDate? =
+    if (!isDeceased) today
+    else deceasedOn?.let { runCatching { java.time.LocalDate.parse(it.take(10)) }.getOrNull() }
+
+/** The line shown in place of a plan. TWIN: web/iOS `hasDiedLine`. */
+fun hasDiedLine(name: String): String = "$name has died."
+
 /** Whole-years age from a birth date (preferred) or birth year — measured at death for the
  *  deceased, who have no age without a date of death (never today's). TWIN: web `lib/age.ts`
  *  `ageInYears`, which the BMI adult-band gate and percentiles read on web. The ONE age
@@ -110,12 +119,7 @@ fun memberAgeYears(
     deceasedOn: String? = null,
     today: java.time.LocalDate = todayDate(),
 ): Int? {
-    val ref = if (isDeceased) {
-        deceasedOn?.takeIf { it.isNotBlank() }
-            ?.let { runCatching { java.time.LocalDate.parse(it.take(10)) }.getOrNull() } ?: return null
-    } else {
-        today
-    }
+    val ref = ageReferenceDay(isDeceased, deceasedOn, today) ?: return null
     if (!birthDate.isNullOrBlank()) {
         runCatching { java.time.LocalDate.parse(birthDate) }.getOrNull()?.let { b ->
             // An impossible life date (born after the reference) has no age, as on web.

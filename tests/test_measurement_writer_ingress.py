@@ -150,14 +150,14 @@ async def test_raw_patch_refusal_keeps_the_original_bytes(client, patch):
     mid = uuid.UUID(created.json()["id"])
     async with db.SessionLocal() as session:
         before = await session.get(Measurement, mid)
-        original = (before.value_ciphertext, before.unit, before.canonical_value_ciphertext)
+        original = (before.value_ciphertext, before.unit)
     response = await client.patch(
         f"/families/{family}/measurements/{mid}", json=patch, headers=_auth(token)
     )
     assert response.status_code == 422, response.text
     async with db.SessionLocal() as session:
         after = await session.get(Measurement, mid)
-        assert (after.value_ciphertext, after.unit, after.canonical_value_ciphertext) == original
+        assert (after.value_ciphertext, after.unit) == original
 
 
 async def test_unit_only_patch_of_a_bp_pair_rechecks_the_retained_secondary(client):

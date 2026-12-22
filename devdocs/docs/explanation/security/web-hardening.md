@@ -88,7 +88,10 @@ The same build emits `Cross-Origin-Opener-Policy: same-origin`,
 `Cross-Origin-Resource-Policy: same-origin`, `Referrer-Policy: no-referrer`, `X-Frame-Options: DENY`,
 `X-Content-Type-Options: nosniff`, `Cache-Control: no-cache`, and a `Permissions-Policy` that allows the camera and microphone only to the app itself (for
 scanning and voice) and denies geolocation, payment, USB, serial and Bluetooth. Trusted Types are
-declared in report-only mode. The operator console gets a stricter variant: no workers, frames, media
+declared in report-only mode. The edge's Caddyfile replaces `no-cache` only for the built files under
+`/assets/` whose name holds a content hash: they are the same for everyone, carry no health data and
+never change, so a browser keeps them for a year. Worker scripts stay `no-cache`, because a worker
+runs under the policy its own script arrived with. The operator console gets a stricter variant: no workers, frames, media
 or map tiles, and no camera or microphone.
 
 Some choices in that list deserve a reason:

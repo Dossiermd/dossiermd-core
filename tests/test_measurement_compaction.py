@@ -103,7 +103,7 @@ async def test_compaction_and_chunk_mutations_keep_per_sample_unit_provenance(cl
     from app.models.measurement import Measurement, MeasurementChunk
     from app.security.boundary import open_family_cipher
     from app.security.principal import Principal
-    from app.services.measurement import _chunk_samples, extract_chunk_reading, rewrite_chunk
+    from app.services.measurement import decode_chunk, extract_chunk_reading, rewrite_chunk
 
     token, family, member = await _ctx(client, "compact-unit-provenance@example.com")
     day = _day(120)
@@ -149,13 +149,13 @@ async def test_compaction_and_chunk_mutations_keep_per_sample_unit_provenance(cl
         async with open_family_cipher(
             session, fid, Principal.worker("test"), reason="provenance"
         ) as cipher:
-            samples = _chunk_samples(cipher, chunk)
+            samples = decode_chunk(cipher, chunk)
             assert [s.original_unit for s in samples] == [None] * 3 + ["lbs"] * 27 + ["lb"] * 30
             rewritten = await rewrite_chunk(
                 session, cipher=cipher, chunk=chunk, samples=samples[1:]
             )
             assert rewritten.unit == "lb" and rewritten.original_unit is None
-            assert _chunk_samples(cipher, rewritten) == samples[1:]
+            assert decode_chunk(cipher, rewritten) == samples[1:]
         await session.flush()
         row, _ = await extract_chunk_reading(
             session,
@@ -1223,7 +1223,7 @@ async def _corrupted_history(client, kind):
                 doc["fmt"] = 1
                 doc["dt"] = []
             elif kind == "v2":
-                del doc["cv"]
+                del doc["v"]
             elif kind == "nested":
                 depth = 10_000  # parser overflow, within this 100-reading chunk's byte bound
                 raw = b'{"extra":' + b"[" * depth + b"0" + b"]" * depth + b"}"
@@ -1393,55 +1393,6 @@ async def test_corrupt_chunk_refuses_derived_consumers(client, consumer):
 
 
 @pytest.mark.asyncio
-async def test_compaction_and_delete_preserve_canonical_lanes(client):
-    import uuid
-
-    from sqlalchemy import select
-    from sqlalchemy.orm import undefer
-
-    from app import db
-    from app.models.measurement import Measurement, MeasurementChunk
-    from app.security.boundary import open_family_cipher
-    from app.security.principal import Principal
-    from app.services.measurement import decode_chunk
-
-    token, family, member = await _ctx(client, "packed-canonical@example.com")
-    await _seed_device_days(client, token, family, member, days=[_day(120)])
-    async with db.SessionLocal() as session:
-        legacy = await session.scalar(
-            select(Measurement).where(Measurement.family_id == uuid.UUID(family)).limit(1)
-        )
-        legacy.canonical_status = "pending"
-        legacy.canonical_version = legacy.canonical_unit = legacy.canonical_value_ciphertext = None
-        await session.commit()
-    await _compact(family)
-    before = await _fetch_all(client, token, family, member)
-    for phase in range(2):
-        async with db.SessionLocal() as session:
-            chunks = list(
-                await session.scalars(
-                    select(MeasurementChunk)
-                    .where(MeasurementChunk.family_id == uuid.UUID(family))
-                    .options(undefer(MeasurementChunk.payload_ciphertext))
-                )
-            )
-            async with open_family_cipher(
-                session, uuid.UUID(family), Principal.worker("test"), reason="canonical packed test"
-            ) as cipher:
-                samples = [s for c in chunks for s in decode_chunk(cipher, c)]
-                ready = [s for s in samples if s.canonical_status == "ready"]
-                assert len(ready) >= len(before) - 2
-                assert all(s.canonical_value == s.value and s.canonical_version == 1 for s in ready)
-                assert any(s.canonical_status == "pending" for s in samples)
-                assert all(c.canonical_version is None for c in chunks)
-        if phase == 0:
-            response = await client.delete(
-                f"/families/{family}/measurements/{before[-1]['id']}", headers=_auth(token)
-            )
-            assert response.status_code == 204, response.text
-
-
-@pytest.mark.asyncio
 async def test_packed_unit_only_refusal_keeps_chunk_and_synthetic_id(client):
     token, family, member = await _ctx(client, "packed-unit-only@example.com")
     await _seed_device_days(client, token, family, member, days=[_day(120)])
@@ -1460,7 +1411,6 @@ async def test_packed_unit_only_refusal_keeps_chunk_and_synthetic_id(client):
 @pytest.mark.parametrize("operation", ["overwrite", "delete", "extract", "coalesce"])
 async def test_every_rewrite_keeps_v1_pending_and_complete_current_lanes(client, operation):
     import json
-    from dataclasses import replace
 
     import zstandard
     from sqlalchemy.orm import undefer
@@ -1469,7 +1419,11 @@ async def test_every_rewrite_keeps_v1_pending_and_complete_current_lanes(client,
     from app.models.measurement import Measurement, MeasurementChunk, MetricType, ObservationSource
     from app.security.boundary import open_family_cipher
     from app.security.principal import Principal
-    from app.services.measurement import _chunk_samples, _measurement_chunk_sample
+    from app.services.measurement import (
+        _measurement_chunk_sample,
+        decode_chunk,
+        decrypt_measurement,
+    )
 
     token, family, member = await _ctx(client, f"canonical-rewrite-{operation}@example.com")
     day = _day(120)
@@ -1574,24 +1528,16 @@ async def test_every_rewrite_keeps_v1_pending_and_complete_current_lanes(client,
                 .where(MeasurementChunk.family_id == uuid.UUID(family))
                 .options(undefer(MeasurementChunk.payload_ciphertext))
             ):
-                samples.extend(_chunk_samples(cipher, chunk))
+                samples.extend(decode_chunk(cipher, chunk))
             for row in await session.scalars(
                 select(Measurement).where(Measurement.family_id == uuid.UUID(family))
             ):
                 sample = _measurement_chunk_sample(cipher, row)
                 if row.unit == "mg/dL":
-                    assert sample.canonical_value == pytest.approx(10 / 18.0182)
-                    sample = replace(sample, canonical_value=sample.value)
+                    derived = decrypt_measurement(cipher, row)
+                    assert derived.canonical_value == pytest.approx(10 / 18.0182)
                 samples.append(sample)
             assert len(samples) == (30 if operation == "delete" else 31)
-            assert sum(s.canonical_status == "pending" for s in samples) == (
-                0 if operation == "extract" else 1
-            )
-            assert all(
-                (s.canonical_value, s.canonical_version, s.canonical_unit) == (s.value, 1, "mmol/L")
-                for s in samples
-                if s.canonical_status == "ready"
-            )
 
 
 @pytest.mark.asyncio

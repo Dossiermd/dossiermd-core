@@ -5360,6 +5360,7 @@ data class ReportNutritionDay(
 )
 
 data class ReportOut(
+    val adult_bmi_bands: Boolean? = null,
     val assessments: List<ReportAssessmentItem>? = null,
     val cycle: ReportCycleSummary? = null,
     val documents: List<ReportDocumentItem>? = null,

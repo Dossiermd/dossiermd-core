@@ -67,6 +67,10 @@ it("prepares nothing when the list changed after it was shown, then seals the ne
   const target = (sealDocumentLink.mock.calls[0] as unknown as [{ target: { documentIds: string[] } }])[0].target;
   expect(target.documentIds).toEqual([D1.id, D2.id, D3.id]);
   expect(getCollection).toHaveBeenCalledTimes(3);
+  // The whole link is readable: wrapped, never cut off with an ellipsis.
+  const shown = await screen.findByText("https://app.example/share#token=t&k=k");
+  expect(shown.className).toContain("break-all");
+  expect(shown.className).not.toContain("truncate");
 });
 
 it("Escape closes the recipient suggestions before the dialog", async () => {

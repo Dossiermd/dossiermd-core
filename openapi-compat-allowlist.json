@@ -51,6 +51,21 @@
       "change": "request-field-required POST /families/{family_id}/events/{event_id}/resolve body.scheduled_for",
       "reason": "Without the day, a repeated \"taken\" on a repeating reminder logs a dose for the wrong day. Refusing (422, nothing saved) is safer than guessing, and the project is pre-release, so no installed app depends on the old call.",
       "added": "2026-12-22"
+    },
+    {
+      "change": "request-constraint-tightened POST /families/{family_id}/doses body.amount exclusiveMinimum none->0.0",
+      "reason": "A one-off dose is above zero, or has no amount, which means the usual dose. Released phone apps already refuse zero and below in this form, so only a mistaken entry is refused.",
+      "added": "2026-12-22"
+    },
+    {
+      "change": "request-constraint-tightened POST /families/{family_id}/voice-intent/apply body.dose_amount exclusiveMinimum none->0.0",
+      "reason": "The same rule for a dose logged by voice. A released app sends zero or less only when the person confirms such an amount; it now gets a 422 and nothing is stored.",
+      "added": "2026-12-22"
+    },
+    {
+      "change": "request-constraint-tightened POST /families/{family_id}/voice-intent/apply-batch body.actions[].dose_amount exclusiveMinimum none->0.0",
+      "reason": "The same rule for a dose logged by voice. A released app sends zero or less only when the person confirms such an amount; it now gets a 422 and nothing is stored.",
+      "added": "2026-12-22"
     }
   ]
 }

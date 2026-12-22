@@ -721,7 +721,7 @@ async def test_sweep_completes_request_and_deletes_rows(client):
 
     async with db.SessionLocal() as session:
         checkpoint = ClinicalDataRepairState(
-            family_id=uuid.UUID(unit_id), repair_key="measurement_canonical_v1", phase="complete"
+            family_id=uuid.UUID(unit_id), repair_key="measurement_rollup_v1", phase="complete"
         )
         session.add(checkpoint)
         await session.commit()

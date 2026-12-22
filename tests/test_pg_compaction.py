@@ -37,6 +37,7 @@ from app.security.rotation import rotate_family_dek
 from app.services.measurement import MeasurementValue, create_measurement
 from app.services.measurement_compaction import compact_family
 from tests.account_acceptance import valid_acceptance
+from tests.measurement_helpers import derived_pair
 
 pytestmark = pytest.mark.pg
 
@@ -452,7 +453,7 @@ async def _assert_canonical_storage(fid):
     from sqlalchemy.orm import undefer
 
     from app.security.boundary import open_family_cipher
-    from app.services.measurement import _chunk_samples
+    from app.services.measurement import explode_chunk
 
     async with db.SessionLocal() as session:
         async with open_family_cipher(
@@ -461,18 +462,12 @@ async def _assert_canonical_storage(fid):
             for row in await session.scalars(
                 select(Measurement).where(Measurement.family_id == fid)
             ):
-                assert row.canonical_status == "ready" and row.canonical_version == 1
                 raw = json.loads(
                     cipher.decrypt_str(
                         row.value_ciphertext, context=row.aad_context("value_ciphertext")
                     )
                 )
-                canonical = json.loads(
-                    cipher.decrypt_str(
-                        row.canonical_value_ciphertext,
-                        context=row.canonical_aad_context("canonical_value_ciphertext"),
-                    )
-                )
+                canonical = derived_pair(cipher, row)
                 from app.services.measurement_units import (
                     measurement_ingest_unit,
                     prepare_measurement_value,
@@ -493,10 +488,9 @@ async def _assert_canonical_storage(fid):
                 .where(MeasurementChunk.family_id == fid)
                 .options(undefer(MeasurementChunk.payload_ciphertext))
             ):
-                assert chunk.canonical_version == 1
-                for sample in _chunk_samples(cipher, chunk):
-                    assert sample.canonical_status == "ready" and sample.canonical_version == 1
-                    assert sample.canonical_value == sample.value
+                for _, reading in explode_chunk(cipher, chunk):
+                    assert reading.canonical_status == "ready" and reading.canonical_version == 1
+                    assert reading.canonical_value == reading.value
 
 
 @pytest.mark.asyncio
@@ -551,7 +545,6 @@ async def test_canonical_patch_merges_after_waiting_for_row_lock(
                 )
                 await session.flush()
                 state["raw"] = row.value_ciphertext
-                state["canonical"] = row.canonical_value_ciphertext
                 held.set()
                 await asyncio.wait_for(release.wait(), 15)
             await session.commit()
@@ -599,18 +592,12 @@ async def test_canonical_patch_merges_after_waiting_for_row_lock(
                         row.value_ciphertext, context=row.aad_context("value_ciphertext")
                     )
                 )
-                cv = json.loads(
-                    cipher.decrypt_str(
-                        row.canonical_value_ciphertext,
-                        context=row.canonical_aad_context("canonical_value_ciphertext"),
-                    )
-                )
+                cv = derived_pair(cipher, row)
                 assert raw["value"] == changed
                 assert cv["value"] == pytest.approx(canonical)
                 if status == 422:
                     assert row.unit == unit
                     assert row.value_ciphertext == state["raw"]
-                    assert row.canonical_value_ciphertext == state["canonical"]
                 else:
                     assert row.unit == new_unit
     finally:

@@ -37,6 +37,7 @@ from app.security.boundary import open_family_cipher
 from app.security.envelope import ENVELOPE_VERSION, FamilyCipher, generate_dek
 from app.security.principal import Principal
 from tests.account_acceptance import valid_acceptance
+from tests.measurement_helpers import derived_pair
 
 PW = "correct horse battery staple"
 
@@ -116,11 +117,6 @@ async def _make_measurement(fid: uuid.UUID, value: float) -> uuid.UUID:
                 json.dumps({"value": value, "value2": None}),
                 context=m.aad_context("value_ciphertext"),
             )
-            m.canonical_value_ciphertext = c.encrypt_str(
-                json.dumps({"value": value, "value2": None}),
-                context=m.canonical_aad_context("canonical_value_ciphertext"),
-            )
-            m.canonical_status, m.canonical_unit, m.canonical_version = "ready", "kg", 1
         await s.commit()
         return m.id
 
@@ -450,22 +446,11 @@ async def test_rotate_family_dek_reencrypts_all_fields(client):
             old_cipher.decrypt(rec.title_ciphertext, context=rec.aad_context("title_ciphertext"))
         m = await s.get(Measurement, meas_id)
         new_cipher = FamilyCipher(family_id=str(fid), _dek=new_dek)
-        assert json.loads(
-            new_cipher.decrypt_str(
-                m.canonical_value_ciphertext,
-                context=m.canonical_aad_context("canonical_value_ciphertext"),
-            )
-        ) == {"value": 72.5, "value2": None}
-        assert (m.canonical_status, m.canonical_unit, m.canonical_version) == ("ready", "kg", 1)
+        assert derived_pair(new_cipher, m) == {"value": 72.5, "value2": None}
         with pytest.raises(InvalidTag):
-            old_cipher.decrypt(
-                m.canonical_value_ciphertext,
-                context=m.canonical_aad_context("canonical_value_ciphertext"),
-            )
+            old_cipher.decrypt(m.value_ciphertext, context=m.aad_context("value_ciphertext"))
         with pytest.raises(InvalidTag):
-            new_cipher.decrypt(
-                m.canonical_value_ciphertext, context=m.aad_context("canonical_value_ciphertext")
-            )
+            new_cipher.decrypt(m.value_ciphertext, context=m.aad_context("notes_ciphertext"))
 
     # The NEW recovery phrase reconstructs the NEW DEK (recovery wrap is consistent).
     recovered = await recovery_mod.unwrap_dek_async(
@@ -673,8 +658,8 @@ async def test_rotate_family_dek_reads_large_columns_one_row_at_a_time(client, m
             event.remove(engine, "before_cursor_execute", record)
         await s.commit()
     assert len(reads) == 5 and all("WHERE documents.id = ?" in sql for sql in reads)
-    # Five readings hold two encrypted fields each, and five documents one.
-    assert reasons[-1].startswith("family DEK rotated: 15 fields re-encrypted")
+    # Five readings and five documents hold one encrypted field each.
+    assert reasons[-1].startswith("family DEK rotated: 10 fields re-encrypted")
 
     for n, reading in enumerate(readings):
         assert await _read_measurement_value(fid, reading) == 60.0 + n

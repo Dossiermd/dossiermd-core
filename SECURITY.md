@@ -1103,7 +1103,7 @@ new file with an allowlist of display properties, so EXIF, XMP, thumbnails, dept
 other pictures and a motion photo's video stay behind, and the API accepts only a file that
 rewrites to the same bytes. It runs after the reading transaction commits, never under a crypto
 or egress lock. **It fails closed:** an image it cannot clean (AVIF, a HEIC with transparency or a
-crop that keeps the hidden pixels, animated, over 20 MiB or 50 MP, undecodable, a timed-out or
+crop that keeps the hidden pixels, animated, over 20 MiB or 52 MP, undecodable, a timed-out or
 misbehaving runner) is never served; a share link answers its uniform 404 (or the work lease's
 503 when the runner is busy), a collection ZIP is refused whole, and the public API answers 409
 `image_metadata_unremovable` (or the parser's 503 when the runner is busy or unavailable).

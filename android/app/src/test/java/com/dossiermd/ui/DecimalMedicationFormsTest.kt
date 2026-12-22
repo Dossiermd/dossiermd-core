@@ -470,6 +470,10 @@ class DecimalMedicationFormsTest {
         var saved: DoseLogCreate? = null
         compose.renderScreen { LogDoseDialog("Robin", false, null, {}, { saved = it }) }
         replace("Name (e.g. Insulin rapid)", "Synthetic insulin")
+        compose.onNodeWithText("Medication").performClick()
+        compose.onNodeWithText("Leave the amount blank for the usual dose.").assertExists()
+        compose.onNodeWithText("Insulin").performClick()
+        compose.onNodeWithText("Leave the amount blank for the usual dose. Insulin with no amount is left out of charts and totals.").assertExists()
         compose.onNodeWithText("Save dose").performClick()
         compose.runOnIdle { assertNotNull(saved); assertNull(saved!!.amount) }
     }
