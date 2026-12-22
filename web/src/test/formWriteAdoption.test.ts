@@ -25,7 +25,7 @@ it.each([undefined, "0", "1"])("keeps scanner checks enabled with DM_FORM_WRITE_
       ? { it: register(), describe: (_title: string, body: () => void) => body() }
       : {},
   });
-  expect(cases).toHaveLength(45);
+  expect(cases).toHaveLength(46);
   expect(cases.filter(test => test.skipped).map(test => test.title)).toEqual(
     adoption === "1" ? [] : ["covers all current operations and saving hosts"],
   );

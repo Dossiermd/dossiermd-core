@@ -12,7 +12,13 @@ repository wrappers so they queue offline, and a new vaulted dataset is added to
 `VaultSync` on BOTH mobile clients (full detail in `app/CLAUDE.md` → "Architecture:
 login security (devices) & offline vault").
 
-**Tests.** CI builds the iOS app but does not run its unit tests (XCTest) yet.
+**Tests.** Two pre-merge iOS lanes run on macOS when a pull request touches iOS. `ios`
+(`.github/workflows/ios.yml`) builds the app and the test bundles and blocks a merge through `CI
+passed`. `ios-tests` (`ios-tests.yml`) runs every `DossierMDTests` XCTest with coverage. It does not
+block a merge yet, while the failures listed in `ios/known-test-failures.txt` are fixed. Its summary
+names any failure that is not on that list, so check it for your change. When you fix a listed test,
+delete its line in the same change: a listed test that passes fails the lane. The UI tests are
+compiled, not run.
 
 **Screens for optional server services.** The store app serves every server, so this code also
 holds plan status, referral, promotion, support and feedback screens. Each stays behind its gate:
@@ -103,7 +109,21 @@ changed delivered and pending server notices passively, with no sound/banner. It
 use neutral copy; fixed notices retain their titles, and support/security/API-token/file-blocked
 bodies stay fixed. Family-history/adherence/inbox member-name bodies become "Open DossierMD to see it."
 Requests already matching armed copy and local notifications are untouched. Disarming leaves
-neutral copy neutral.
+neutral copy neutral. A dose still waiting for its time keeps its sound and banner, with neutral copy.
+
+- **Doses scheduled ahead.** `Notify/DoseNotices.swift` (pure, `DoseNoticesTests`): after each feed
+  read, `Reminders.poll` reads the regimen and `reconcileDoses` schedules the next 7 days of timed doses
+  (at most 48, soonest first) and removes the ones no longer due. The id is item + day + time, so
+  scheduling again replaces. The text is fixed when scheduled, so only doses in the next 24 hours name
+  the item (`DOSE_NAMED_AHEAD`); later ones read as a "Keep private" item's. `TokenStore.scheduledDoses`
+  records what was handed over: when the feed later lists a dose that was already shown, it is not shown
+  twice. The feed stays the authority on what is on screen. The days come from the item's calendar
+  reminders, so one cancelled or moved there follows. A dose logged on this phone and not sent yet takes
+  its notice down through the offline queue (`doseCovered`, `takenDown`), and a log that is undone or
+  refused brings it back; every send of a dose ends in a poll. A failed regimen read leaves what is
+  waiting. Sign-out, a family switch and a session end remove everything; an app lock keeps the waiting
+  doses only when all of them carry the neutral copy, and those have no "✓ Taken". Every add goes
+  through `ReminderPublication`.
 
 - **Refusal codes.** `Data/SessionEnd.swift` `RefreshRefusal` ↔ Android `data/SessionEnd.kt`: the
   `detail.code` of `/auth/refresh`'s JSON 401/403 (`refresh_expired`, `revoked`,

@@ -249,9 +249,9 @@ xcodebuild test -project DossierMD.xcodeproj -scheme DossierMD \
 
 Use any installed simulator name. You can also press ⌘U in Xcode.
 
-iOS tests are not part of the pull-request gates. CI has a manually started macOS build that
-compiles the app for the simulator and can run a small set of XCTests. Treat a local `xcodebuild
-test` as the check for Swift changes, and say in the pull request whether you ran it.
+CI runs the same build and the whole `DossierMDTests` suite on a macOS runner for every pull
+request that touches the iOS app. The build blocks a merge; the tests do not yet (see
+[CI gates](../../reference/ci-gates.md#ios)).
 
 ## Browser end-to-end checks
 

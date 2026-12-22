@@ -2679,6 +2679,7 @@ private fun MainShellContent(
                     onOpenPerson = { nav.navigate("person/$it") },
                     onOpenHelp = { nav.navigate(Dest.Help.route) },
                     onOpenSecurity = { nav.navigate(Dest.Security.route) },
+                    vm = vm,
                 )
             }
             appComposable("notifications") {

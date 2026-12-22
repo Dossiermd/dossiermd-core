@@ -646,6 +646,7 @@ final class TokenStore: @unchecked Sendable {
     private let dateStyleKey = "date_style"
     private let timeStyleKey = "time_style"
     private let shownNotesKey = "shown_notification_ids"
+    private let scheduledDosesKey = "scheduled_doses"
     // User ids that have dismissed/finished the getting-started wizard. Keyed by
     // user so the flag doesn't leak between accounts on a shared device.
     private let gettingStartedDoneKey = "getting_started_dismissed"
@@ -1233,7 +1234,7 @@ final class TokenStore: @unchecked Sendable {
         for key in [
             bioEnabledKey, pinEnabledKey, lockTimeoutKey, bioPromptShownKey, sourceIdKey,
             lastSyncKey, healthGrantedKey, themeKey, accentKey, highContrastKey,
-            widgetSnapshotKey, shownNotesKey,
+            widgetSnapshotKey, shownNotesKey, scheduledDosesKey,
             gettingStartedDoneKey, cgmConnectedKey, cgmRegionKey, cgmMemberKey, cgmPatientKey,
             cgmSourceIdKey, cgmWatermarkKey, cgmLastSyncKey, cgmLastErrorKey, cgmReadingCountKey,
             // DossierMDRepository.HEALTH_FIRST_SYNC_STARTED (private there); Android clears it with
@@ -1460,7 +1461,7 @@ final class TokenStore: @unchecked Sendable {
     func clearMemory(sessionEnding: Bool = false) {
         if sessionEnding { notifySessionEnding() }
         mutation {
-            reminderPublication.retireIdentity()
+            reminderPublication.retireIdentity(keepingNeutralDoses: !sessionEnding)
             bumpGeneration()
             if sessionEnding { loginCount += 1 }
             record = nil
@@ -1621,9 +1622,37 @@ final class TokenStore: @unchecked Sendable {
         setPref(shownNotesKey, merged.suffix(500).joined(separator: ","))
     }
 
+    func removeShownNotificationIds(_ ids: [String]) {
+        sessionMutationLock.lock(); defer { sessionMutationLock.unlock() }
+        let left = (pref(shownNotesKey) ?? "").split(separator: ",").map(String.init).filter { !ids.contains($0) }
+        setPref(shownNotesKey, left.isEmpty ? nil : left.joined(separator: ","))
+    }
+
     func clearShownNotificationIds() {
         sessionMutationLock.lock(); defer { sessionMutationLock.unlock() }
         setPref(shownNotesKey, nil)
+    }
+
+    /// Doses handed to the system ahead of time (Notify/DoseNotices.swift), by notice id. Opaque item
+    /// ids and times only: no name, dose or person. Written by ReminderPublication alone.
+    func scheduledDoses() -> [String: ScheduledDose] {
+        sessionMutationLock.lock(); defer { sessionMutationLock.unlock() }
+        var out: [String: ScheduledDose] = [:]
+        for entry in (pref(scheduledDosesKey) ?? "").split(separator: ";") {
+            let parts = entry.split(separator: ",")
+            guard parts.count == 6, let atMs = Int64(parts[1]), let cover = Int(parts[3]) else { continue }
+            out[String(parts[0])] = ScheduledDose(atMs: atMs, neutral: parts[2] == "1", cover: cover,
+                                                       zone: String(parts[4]), takenDown: parts[5] == "1")
+        }
+        return out
+    }
+
+    func setScheduledDoses(_ doses: [String: ScheduledDose]) {
+        sessionMutationLock.lock(); defer { sessionMutationLock.unlock() }
+        let raw = doses.map { id, dose in
+            "\(id),\(dose.atMs),\(dose.neutral ? 1 : 0),\(dose.cover),\(dose.zone),\(dose.takenDown ? 1 : 0)"
+        }.joined(separator: ";")
+        setPref(scheduledDosesKey, raw.isEmpty ? nil : raw)
     }
 
     /// Has [userId] dismissed (or finished) the getting-started wizard?

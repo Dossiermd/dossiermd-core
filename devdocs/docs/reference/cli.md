@@ -7,7 +7,7 @@ description: "Every command of the operator CLI (python -m app.cli), with its fl
 
 # Operator command line
 
-The operator CLI is the self-hoster's tool for work the apps do not do: generating keys, backups and restores, rotating keys, creating operator accounts, erasing data, importing catalogues and running maintenance. It calls the same code the API uses. This page lists every command and flag, as defined in [`build_parser`](gh:app/cli.py#L1961), [`app/operator_cli.py`](gh:app/operator_cli.py), [`app/secops_cli.py`](gh:app/secops_cli.py) and [`app/selfhost_cli.py`](gh:app/selfhost_cli.py). For step-by-step procedures, follow the [self-hosting how-to guides](../how-to/self-hosting/configure.md).
+The operator CLI is the self-hoster's tool for work the apps do not do: generating keys, backups and restores, rotating keys, creating operator accounts, erasing data, importing catalogues and running maintenance. It calls the same code the API uses. This page lists every command and flag, as defined in [`build_parser`](gh:app/cli.py#L1975), [`app/operator_cli.py`](gh:app/operator_cli.py), [`app/secops_cli.py`](gh:app/secops_cli.py) and [`app/selfhost_cli.py`](gh:app/selfhost_cli.py). For step-by-step procedures, follow the [self-hosting how-to guides](../how-to/self-hosting/configure.md).
 
 ## Running the CLI
 
@@ -39,7 +39,7 @@ The `api` and `worker` containers have a read-only root filesystem. Write output
 
 | Group | Commands |
 | --- | --- |
-| [Setting up a server](#setting-up-a-server) | `doctor`, `bootstrap-owner`, `claim-link`, `server-fingerprint` |
+| [Setting up a server](#setting-up-a-server) | `doctor`, `bootstrap-owner`, `claim-link`, `assign-owner`, `server-fingerprint` |
 | [Keys](#keys) | `gen-key`, `rewrap-master`, `rotate-dek`, `revoke-active-tno-window`, `create-canary` |
 | [Backup and restore](#backup-and-restore) | `backup`, `restore`, `restore-status`, `reapply-erasures`, `erasure-ledger-index`, `regional-restore` |
 | [Export and archive](#export-and-archive) | `export`, `archive`, `import-archive` |
@@ -85,6 +85,19 @@ python -m app.cli claim-link --family <id>
 | `--family` | yes | The id of a family restored from an encrypted backup |
 
 Prints a link, built from `DM_WEB_BASE_URL`, that lets one person take over a family restored with `restore`. A restored family has no logins, so this is how anyone gets back in. The person signs in to their own account on this installation, opens the link and types the family's recovery phrase. Their browser checks the phrase, opens the family's keys and writes its own copy, and they become the family's owner. The restored family replaces the family their account holds now, which is deleted in the same step; that is refused when anyone else has a login on the family being replaced. The page asks for the password, second factor and a typed `DELETE`, as deleting a family does. The link works once and expires after 24 hours; a new link replaces the previous one. Refuses a restored family that someone already has a login on. Issuing and using a link are both recorded in the audit log. The token is in the link's fragment, and only its digest is stored. The phrase and password never leave the browser.
+
+### `assign-owner`
+
+```bash
+python -m app.cli assign-owner --family <id> [--user <id>]
+```
+
+| Flag | Required | Meaning |
+| --- | --- | --- |
+| `--family` | yes | The id of a family that has members but no owner |
+| `--user` | no | The login id of the member to make the owner. Leave it out to list the members and change nothing |
+
+Makes an existing member the owner of a family that has no owner. Without `--user` it prints one line per member, separated by tabs: login id, email, role and, if they can't be the owner, why. Refuses a family that has an owner, even one whose login is deactivated: reactivate that login instead. Refuses a login that is not a member, is deactivated or being erased, or has not verified its email address, and, in a zero-standing-key family, a member who holds no working copy of the family's keys. If no member qualifies, [`archive`](#archive) with the recovery phrase still saves the family's records. The new owner has to sign in again, and a phone that is signed out this way deletes entries it has not sent yet, so ask them to open the app while it is online first. The change is recorded in the audit log as made by the command line, and every active login of the family is told by email when email is set up. For a restored family that nobody has a login on, use [`claim-link`](#claim-link).
 
 ### `server-fingerprint`
 

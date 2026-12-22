@@ -23,7 +23,7 @@ import uuid
 import pytest
 from cryptography.exceptions import InvalidTag
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
-from sqlalchemy import select
+from sqlalchemy import event, select
 
 import app.models  # noqa: F401 - ensure Base.metadata is fully populated for the drift guard
 from app.models.family import FamilyMember
@@ -549,6 +549,78 @@ async def test_rotate_family_dek_reencrypts_fs_offloaded_blob(client, tmp_path, 
     # The old-DEK ciphertext file is gone (a leaked old DEK can't read it off disk anymore).
     with pytest.raises(BlobNotFound):
         await store.get(old_ref)
+
+
+@pytest.mark.asyncio
+async def test_rotate_family_dek_reads_large_columns_one_row_at_a_time(client, monkeypatch):
+    """A family bigger than one batch is re-encrypted whole, and a column that can hold a file
+    is never part of the batched read (that would hold a batch of files in memory)."""
+    import app.db as _db
+    from app.models.document import Document, DocumentType, ParseStatus
+    from app.security import rotation
+
+    monkeypatch.setattr(rotation, "_REENCRYPT_BATCH", 2)
+    body = await _register(client, "batches@example.com")
+    fid = await _unit_id(client, body["access_token"])
+    readings = [await _make_measurement(fid, 60.0 + n) for n in range(5)]
+    files: dict[uuid.UUID, bytes] = {}
+    async with _db.SessionLocal() as s:
+        member_id = await _member_id(s, fid)
+        async with open_family_cipher(s, fid, Principal.worker("test"), reason="test") as c:
+            for n in range(5):
+                doc = Document(
+                    id=uuid.uuid4(),
+                    family_id=fid,
+                    member_id=member_id,
+                    filename="scan.pdf",
+                    content_type="application/pdf",
+                    size_bytes=6,
+                    document_type=DocumentType.imaging,
+                    parse_status=ParseStatus.pending,
+                )
+                files[doc.id] = f"file {n}".encode()
+                doc.content_ciphertext = c.encrypt(
+                    files[doc.id], context=doc.aad_context("content_ciphertext")
+                )
+                s.add(doc)
+        await s.commit()
+
+    reasons: list[str] = []
+    audit = rotation.record_audit
+
+    async def seen(session, **entry):
+        reasons.append(entry["reason"])
+        await audit(session, **entry)
+
+    monkeypatch.setattr(rotation, "record_audit", seen)
+    reads: list[str] = []
+
+    def record(_conn, _cursor, statement, *_):
+        if statement.startswith("SELECT") and "documents.content_ciphertext" in statement:
+            reads.append(statement)
+
+    async with _db.SessionLocal() as s:
+        engine = s.get_bind()
+        event.listen(engine, "before_cursor_execute", record)
+        try:
+            await rotation.rotate_family_dek(s, fid, Principal.worker("test"))
+        finally:
+            event.remove(engine, "before_cursor_execute", record)
+        await s.commit()
+    assert len(reads) == 5 and all("WHERE documents.id = ?" in sql for sql in reads)
+    # Five readings hold two encrypted fields each, and five documents one.
+    assert reasons[-1].startswith("family DEK rotated: 15 fields re-encrypted")
+
+    for n, reading in enumerate(readings):
+        assert await _read_measurement_value(fid, reading) == 60.0 + n
+    async with _db.SessionLocal() as s:
+        async with open_family_cipher(s, fid, Principal.worker("test"), reason="test read") as c:
+            for doc_id, content in files.items():
+                stored = await s.scalar(
+                    select(Document.content_ciphertext).where(Document.id == doc_id)
+                )
+                aad = Document(id=doc_id).aad_context("content_ciphertext")
+                assert c.decrypt(stored, context=aad) == content
 
 
 @pytest.mark.asyncio

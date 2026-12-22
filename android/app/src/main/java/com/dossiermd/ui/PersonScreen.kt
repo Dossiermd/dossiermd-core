@@ -473,6 +473,7 @@ fun PersonScreen(
                 memberName = m.display_name,
                 onDismiss = { moveOutOpen = false },
                 me = session.me,
+                movingSelf = m.user_id == session.me.id,
                 onMovedOut = {
                     // Their login detached: the person is now managed here + a new family exists.
                     memberRefresh++
@@ -958,7 +959,6 @@ private fun PersonHealthSections(
     onAddMedication: () -> Unit = {},
     onDocumentReadFailure: (Throwable) -> Unit = {},
 ) {
-    val scope = rememberCoroutineScope()
     var measRefresh by remember { mutableStateOf(0) }
     var recRefresh by remember { mutableStateOf(0) }
     var addRecordOpen by remember(fid, memberId) { mutableStateOf(false) }
@@ -968,6 +968,7 @@ private fun PersonHealthSections(
     val allergyCreateWrite = rememberCreateFormWrite(repo, fid, "new-allergy/$memberId", failureMessage = ::recordWriteError)
     val recordCreateWrite = rememberCreateFormWrite(repo, fid, "new-record/$memberId", failureMessage = ::recordWriteError)
     val readingDeleteWrite = rememberFormWrite("delete-reading/$fid/$memberId")
+    val favoriteWrite = rememberFormWrite(listOf(repo, fid, memberId, "favorite"))
     val labWrite = rememberFormWrite("lab/$fid/$memberId")
     val labWriteOwner = rememberFeatureReadOwner(session, listOf("labs"), "$fid/$memberId", live = true)
     var deleteReading by remember(fid, memberId) { mutableStateOf<MeasurementOut?>(null) }
@@ -1314,6 +1315,7 @@ private fun PersonHealthSections(
     measurements?.getOrNull()?.takeIf { it.isNotEmpty() }?.let {
         SectionCard("Snapshot") {
             MutedText("Most recent metrics — tap to open the full chart.")
+            WriteError(favoriteWrite.error)
             MeasurementSparklines(
                 it,
                 me = me,
@@ -1323,13 +1325,11 @@ private fun PersonHealthSections(
                 // Read-safe: without ranges a reading shows its value and no verdict.
                 overrides = metricRanges?.getOrNull().orEmpty(),
                 onToggleFavorite = if (editable) { mt, cm, fav ->
-                    scope.launch {
-                        runCatching {
-                            repo.api.setMetricFavorite(fid, com.dossiermd.data.MetricRangeFavorite(memberId, mt, cm, fav))
-                        }
-                        measRefresh++
-                    }
+                    favoriteWrite.run(FAVORITE_FAILED,
+                        write = { repo.api.setMetricFavorite(fid, com.dossiermd.data.MetricRangeFavorite(memberId, mt, cm, fav)) },
+                        onSuccess = { measRefresh++ })
                 } else null,
+                favoriteBusy = favoriteWrite.busy,
             )
         }
         BodyCompositionCard(it, sex, memberAgeYears(birthDate, birthYear, isDeceased, deceasedOn), onOpenGrowth)

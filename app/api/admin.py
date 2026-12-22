@@ -41,7 +41,7 @@ from app.models.audit import ActorType, AuditAction, AuditLog
 from app.models.connection import ConnectionStatus, UnitConnection
 from app.models.document import Document, DocumentCollection
 from app.models.erasure import ErasureRequest, ErasureSideEffect
-from app.models.family import FamilyMember, Membership
+from app.models.family import FamilyMember, Membership, Role
 from app.models.feature_flag import FeatureFlag
 from app.models.lab import LabPanel
 from app.models.measurement import Measurement, MeasurementChunk
@@ -52,6 +52,7 @@ from app.models.schedule import CalendarEvent
 from app.models.share import SharedRecord, ShareStatus
 from app.models.supplement import SupplementCatalogItem, SupplementSourceStatus
 from app.models.user import User
+from app.realtime import publish_change, publish_user_change
 from app.schemas import (
     AdminAccountCreate,
     AdminAccountOut,
@@ -78,7 +79,7 @@ from app.schemas import (
     SupplementSourceStatusOut,
 )
 from app.security.passwords import hash_password_async
-from app.services import admin_factors
+from app.services import admin_factors, family_owner
 from app.services.admin_bootstrap import lock_bootstrap_marker
 from app.services.admin_directory import lock_directory, refuse_last_super_admin_locked
 from app.services.admin_sessions import (
@@ -97,6 +98,7 @@ from app.services.audit_retention import (
 )
 from app.services.catalog_releases import refreshed_on, update_available
 from app.services.cost_admission import admit_operator_privileged
+from app.services.email import spawn_email
 from app.services.erasure.cut import MembershipChangedError
 from app.services.erasure.guard import pending_login_erasure
 from app.services.erasure.login import LoginErasurePendingError, erase_login
@@ -502,6 +504,113 @@ async def admin_erase_user(
     return AdminEraseOut(
         request_id=parent.id, ownerless_families=parent.options.get("ownerless_families", [])
     )
+
+
+class AdminOwnerCandidateOut(BaseModel):
+    membership_id: uuid.UUID
+    user_id: uuid.UUID
+    display_name: str
+    email: str
+    role: Role
+    # Why this member can't be made the owner; null when they can.
+    blocker: family_owner.MemberBlocker | None
+
+
+class AdminOwnerlessFamilyOut(BaseModel):
+    family_id: uuid.UUID
+    members: list[AdminOwnerCandidateOut]
+
+
+class AdminOwnerAssignedOut(BaseModel):
+    family_id: uuid.UUID
+    user_id: uuid.UUID
+
+
+@router.get("/ownerless-families", response_model=list[AdminOwnerlessFamilyOut])
+async def admin_ownerless_families(
+    limit: int = Query(default=50, ge=1, le=100),
+    offset: int = Query(default=0, ge=0, le=OFFSET_MAX),
+    current: CurrentAdmin = Depends(require_admin_role(AdminRole.super_admin)),
+    session: AsyncSession = Depends(get_session),
+    redis: Any = Depends(get_redis),
+) -> list[AdminOwnerlessFamilyOut]:
+    """Families whose logins have no owner among them, with who could become it. Shows logins
+    only: never the family's name, its people or its records."""
+    await admit_operator_privileged(redis, current.admin.id)
+    family_ids = await family_owner.ownerless_family_ids(session, limit=limit, offset=offset)
+    rosters = await family_owner.rosters(session, family_ids)
+    out = [
+        AdminOwnerlessFamilyOut(
+            family_id=family_id,
+            members=[
+                AdminOwnerCandidateOut(
+                    membership_id=entry.membership.id,
+                    user_id=entry.user.id,
+                    display_name=entry.user.display_name,
+                    email=entry.user.email,
+                    role=entry.membership.role,
+                    blocker=entry.blocker,
+                )
+                for entry in rosters.get(family_id, [])
+            ],
+        )
+        for family_id in family_ids
+    ]
+    await record_audit(
+        session,
+        actor_type=ActorType.admin,
+        actor_id=str(current.admin.id),
+        action=AuditAction.admin_user_list,
+        family_id=None,
+    )
+    await session.commit()
+    return out
+
+
+@router.post(
+    "/families/{family_id}/memberships/{membership_id}/owner",
+    response_model=AdminOwnerAssignedOut,
+    responses=_STEP_UP_REFUSAL,
+)
+async def admin_assign_family_owner(
+    family_id: uuid.UUID,
+    membership_id: uuid.UUID,
+    current: CurrentAdmin = Depends(require_admin_role(AdminRole.super_admin)),
+    session: AsyncSession = Depends(get_session),
+    redis: Any = Depends(get_redis),
+    receipt: str | None = StepUpReceipt,
+) -> AdminOwnerAssignedOut:
+    """Make an existing member the owner of a family that has none (fresh step-up for that
+    membership). Gives the operator no access to the family's records; its logins are told."""
+    await admit_operator_privileged(redis, current.admin.id)
+
+    async def authorize() -> None:
+        # The membership id names both the family and the member, so a receipt confirmed for
+        # one choice never makes another. The role is rechecked on the locked operator row.
+        admin = await _consume_step_up(session, current, receipt, "destructive", membership_id)
+        if admin.role != AdminRole.super_admin:
+            raise HTTPException(status.HTTP_403_FORBIDDEN, "requires super_admin role or higher")
+
+    try:
+        assignment = await family_owner.assign_owner(
+            session,
+            family_id=family_id,
+            membership_id=membership_id,
+            actor_id=str(current.admin.id),
+            authorize=authorize,
+        )
+    except family_owner.OwnerRefused as exc:
+        missing = exc.code in ("family_not_found", "membership_not_found")
+        raise HTTPException(
+            status.HTTP_404_NOT_FOUND if missing else status.HTTP_409_CONFLICT,
+            {"code": exc.code, "message": str(exc)},
+        ) from None
+    await session.commit()
+    for notice in family_owner.owner_notices(assignment):
+        spawn_email(notice, label="family owner assigned")
+    await publish_change(redis, assignment.family_id, "memberships")
+    await publish_user_change(redis, assignment.user_id, "profile")
+    return AdminOwnerAssignedOut(family_id=assignment.family_id, user_id=assignment.user_id)
 
 
 @router.patch(

@@ -104,6 +104,7 @@ func notificationUserInfo(_ n: NotificationOut, familyId: String) -> [String: St
     if let supplementId = n.supplement_id, n.event_type == "supplement" {
         info["family_id"] = familyId
         info["supplement_id"] = supplementId
+        info["due_on"] = n.due_on // the day a "✓ Taken" files the dose on
     }
     return info
 }

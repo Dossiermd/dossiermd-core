@@ -38,6 +38,8 @@ import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
+import com.dossiermd.data.RefreshDeferredIOException
+import com.dossiermd.data.ClientUpgradeRequiredException
 import com.dossiermd.data.ConnectionCodeStatus
 import com.dossiermd.data.offline.OfflinePolicy
 import kotlinx.coroutines.withTimeout
@@ -81,9 +83,19 @@ private fun connectionAdmissionRefused(error: Throwable): Boolean {
     return runCatching {
         val raw = http.response()?.errorBody()?.source()?.peek()?.readUtf8() ?: return false
         val detail = org.json.JSONObject(raw).optJSONObject("detail") ?: return false
-        detail.opt("message") is String && detail.optString("code") in setOf("security_store_unavailable", "resource_busy", "kdf_busy")
+        detail.opt("message") is String && detail.optString("code") in setOf("security_store_unavailable", "resource_busy", "kdf_busy", "restore_replay_pending")
     }.getOrDefault(false)
 }
+
+/** Whether a connection write may have been saved. A refusal DossierMD made before the write, and a request
+ *  that never left the phone, are definite. TWIN: iOS `connectionOutcomeUnknown`. */
+private fun connectionOutcomeUnknown(error: Throwable): Boolean =
+    passwordWriteOutcomeUnknown(error) && !connectionAdmissionRefused(error) &&
+        error !is RefreshDeferredIOException && error !is ClientUpgradeRequiredException &&
+        foregroundRetryMessage(error, System.currentTimeMillis() / 1000.0) == null
+
+private fun connectionWriteFailure(error: Exception): String =
+    if (connectionOutcomeUnknown(error)) UNCONFIRMED_WRITE_MESSAGE else friendlyWriteError(error, "Couldn't save this change. Try again.")
 
 // ↔ web ConnectionLinks.tsx / iOS Screens/ConnectionsScreen.swift.
 internal fun bridgeLinkStatus(status: String, bFamilyId: String, familyId: String): String =
@@ -168,7 +180,7 @@ private fun ConnectionsContent(repo: DossierMDRepository, session: Session, onBa
                 if (e is CancellationException && e !is TimeoutCancellationException) throw e
                 if (current(op)) {
                     val status = (e as? retrofit2.HttpException)?.code()
-                    if (passwordWriteOutcomeUnknown(e) && !connectionAdmissionRefused(e)) {
+                    if (connectionOutcomeUnknown(e)) {
                         issue.expire(); showQr = false; unknownMint = !stop; codeConfirm = null
                         codeError = UNCONFIRMED_WRITE_MESSAGE; needsStatus = true; metadataRefresh++
                     } else codeError = if (status == 410) CONNECTION_COPY.getValue("upgrade") else friendlyWriteError(e, "Couldn't save this change.")
@@ -182,15 +194,22 @@ private fun ConnectionsContent(repo: DossierMDRepository, session: Session, onBa
 
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
+    // The write may have been saved, so closing its dialog reads the list again.
+    var recheck by remember { mutableStateOf(false) }
+    fun dismiss(hide: () -> Unit) {
+        if (busy) return
+        hide()
+        if (recheck) { recheck = false; refresh++ }
+    }
     fun act(onSuccess: () -> Unit = {}, block: suspend () -> Unit) {
         if (busy) return
         busy = true
         error = null
         scope.launch {
             try { block(); onSuccess(); refresh++ }
-            catch (e: TimeoutCancellationException) { error = UNCONFIRMED_WRITE_MESSAGE }
+            catch (e: TimeoutCancellationException) { error = UNCONFIRMED_WRITE_MESSAGE; recheck = true }
             catch (e: CancellationException) { throw e }
-            catch (e: Exception) { error = friendlyWriteError(e, "Couldn't save this change. Try again.") }
+            catch (e: Exception) { error = connectionWriteFailure(e); if (connectionOutcomeUnknown(e)) recheck = true }
             finally { busy = false }
         }
     }
@@ -205,9 +224,8 @@ private fun ConnectionsContent(repo: DossierMDRepository, session: Session, onBa
             catch (e: Exception) {
                 if (e is CancellationException) throw e
                 val status = (e as? retrofit2.HttpException)?.code()
-                if (status == 410) throw IllegalStateException(CONNECTION_COPY.getValue("upgrade"))
-                if (status == 404) throw IllegalStateException(CONNECTION_COPY.getValue("invalid"))
-                if (passwordWriteOutcomeUnknown(e) && !connectionAdmissionRefused(e)) throw IllegalStateException(UNCONFIRMED_WRITE_MESSAGE, e)
+                if (status == 410) throw LocalWriteRefusal(CONNECTION_COPY.getValue("upgrade"))
+                if (status == 404) throw LocalWriteRefusal(CONNECTION_COPY.getValue("invalid"))
                 throw e
             }
         }
@@ -231,12 +249,24 @@ private fun ConnectionsContent(repo: DossierMDRepository, session: Session, onBa
                     SectionCard(tone = Tone.TEAL) {
                         ConnHeader(c)
                         if (manageable) {
+                            var confirmAccept by remember(c.id) { mutableStateOf(false) }
                             var confirmReject by remember(c.id) { mutableStateOf(false) }
                             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                Button(enabled = !busy, modifier = Modifier.weight(1f), onClick = { act { sharing.runSharing { stepUp -> repo.api.acceptConnection(c.id, stepUp) } } }) { Text("Accept") }
+                                Button(enabled = !busy, modifier = Modifier.weight(1f), onClick = { error = null; confirmAccept = true }) { Text("Accept") }
                                 OutlinedButton(enabled = !busy, modifier = Modifier.weight(1f), onClick = { confirmReject = true }) {
                                     Text("Reject", color = MaterialTheme.colorScheme.error)
                                 }
+                            }
+                            if (confirmAccept) {
+                                ConfirmDialog(
+                                    title = "Connect with ${c.other_family_name}?",
+                                    body = connectionScopeText(ConnectionScopeStage.CONNECT),
+                                    confirmLabel = "Accept & connect",
+                                    busy = busy,
+                                    error = error,
+                                    onConfirm = { act(onSuccess = { confirmAccept = false }) { sharing.runSharing { stepUp -> repo.api.acceptConnection(c.id, stepUp) } } },
+                                    onDismiss = { dismiss { confirmAccept = false } },
+                                )
                             }
                             if (confirmReject) {
                                 ConfirmDialog(
@@ -247,7 +277,7 @@ private fun ConnectionsContent(repo: DossierMDRepository, session: Session, onBa
                                     busy = busy,
                                     error = error,
                                     onConfirm = { act(onSuccess = { confirmReject = false }) { repo.api.rejectConnection(c.id) } },
-                                    onDismiss = { if (!busy) confirmReject = false },
+                                    onDismiss = { dismiss { confirmReject = false } },
                                 )
                             }
                         } else {
@@ -270,7 +300,7 @@ private fun ConnectionsContent(repo: DossierMDRepository, session: Session, onBa
                             if (showDisconnect) {
                                 DisconnectDialog(
                                     connection = c,
-                                    onDismiss = { if (!busy) showDisconnect = false },
+                                    onDismiss = { dismiss { showDisconnect = false } },
                                     busy = busy, error = error,
                                     onConfirm = { mode, revokeShares ->
                                         act(onSuccess = { showDisconnect = false }) { repo.api.revokeConnection(c.id, mode, revokeShares) }
@@ -281,7 +311,7 @@ private fun ConnectionsContent(repo: DossierMDRepository, session: Session, onBa
                         var details by remember(c.id) { mutableStateOf(false) }
                         TextButton(onClick = { details = !details }) { Text(if (details) "Hide people and access" else "People and access") }
                         if (details) {
-                            ConnectionLinksPanel(repo, session, c.id, manageable = manageable)
+                            ConnectionLinksPanel(repo, session, c.id, c.other_family_name, manageable = manageable)
                             if (session.flag("break_glass")) BreakGlassPanel(repo, session, c)
                         }
                     }
@@ -306,7 +336,7 @@ private fun ConnectionsContent(repo: DossierMDRepository, session: Session, onBa
                                     busy = busy,
                                     error = error,
                                     onConfirm = { act(onSuccess = { confirmCancel = false }) { repo.api.revokeConnection(c.id) } },
-                                    onDismiss = { if (!busy) confirmCancel = false },
+                                    onDismiss = { dismiss { confirmCancel = false } },
                                 )
                             }
                         }
@@ -360,6 +390,8 @@ private fun ConnectionsContent(repo: DossierMDRepository, session: Session, onBa
 
         if (manageable) {
             SectionCard("Connect with a relative") {
+                // Above both ways to send: a scanned code sends its request straight away.
+                ConnectionScopeNotice(ConnectionScopeStage.CONNECT)
                 MutedText(CONNECTION_COPY.getValue("scanAlternative"))
                 OutlinedTextField(
                     value = requestCode,
@@ -410,6 +442,7 @@ private fun ConnectionLinksPanel(
     repo: DossierMDRepository,
     session: Session,
     connectionId: String,
+    otherFamilyName: String,
     // Propose/confirm/remove are family management (server: admin); false = summary only.
     manageable: Boolean,
 ) {
@@ -421,9 +454,17 @@ private fun ConnectionLinksPanel(
     val members by load(fid to refresh) { repo.api.members(fid) }
     var mine by remember { mutableStateOf<String?>(null) }
     var theirs by remember { mutableStateOf<String?>(null) }
+    var confirmPropose by remember { mutableStateOf(false) }
 
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
+    // The write may have been saved, so closing its dialog reads the list again.
+    var recheck by remember { mutableStateOf(false) }
+    fun dismiss(hide: () -> Unit) {
+        if (busy) return
+        hide()
+        if (recheck) { recheck = false; refresh++ }
+    }
     fun act(onSuccess: () -> Unit = {}, block: suspend () -> Unit) {
         if (busy) return
         busy = true
@@ -431,7 +472,7 @@ private fun ConnectionLinksPanel(
         scope.launch {
             try { block(); onSuccess(); refresh++ }
             catch (e: CancellationException) { throw e }
-            catch (e: Exception) { error = if ((e as? retrofit2.HttpException)?.code()?.let { it >= 500 } == true) "Couldn't save this change. Try again." else friendlyWriteError(e, "Couldn't save this change. Try again.") }
+            catch (e: Exception) { error = connectionWriteFailure(e); if (connectionOutcomeUnknown(e)) recheck = true }
             finally { busy = false }
         }
     }
@@ -519,7 +560,7 @@ private fun ConnectionLinksPanel(
                             busy = busy,
                             error = error,
                             onConfirm = { act(onSuccess = { confirmRemove = false }) { repo.api.removeLink(link.id) } },
-                            onDismiss = { if (!busy) confirmRemove = false },
+                            onDismiss = { dismiss { confirmRemove = false } },
                         )
                     }
                 }
@@ -529,8 +570,21 @@ private fun ConnectionLinksPanel(
                     Column(Modifier.fillMaxWidth()) {
                         MutedText("They want to link “${link.a_member_name}” to one of your people:")
                         ReadFactSection(members.readFact(), "your people", onRetry = { refresh++ }) { myList ->
-                            ChipRow(myList.map { it.id to it.display_name }, link.suggested_member_id ?: "") { chosen ->
-                                act { repo.api.confirmLink(link.id, MemberLinkConfirm(chosen)) }
+                            var chosen by remember(link.id) { mutableStateOf(link.suggested_member_id) }
+                            var confirmLink by remember(link.id) { mutableStateOf(false) }
+                            val person = myList.find { it.id == chosen }
+                            ChipRow(myList.map { it.id to it.display_name }, chosen ?: "", enabled = !busy) { chosen = it }
+                            Button(enabled = person != null && !busy, onClick = { error = null; confirmLink = true }) { Text("Confirm") }
+                            if (confirmLink && person != null) {
+                                ConfirmDialog(
+                                    title = "Link “${link.a_member_name}” to “${person.display_name}”?",
+                                    body = connectionScopeText(ConnectionScopeStage.LINK, otherFamilyName),
+                                    confirmLabel = "Confirm link",
+                                    busy = busy,
+                                    error = error,
+                                    onConfirm = { act(onSuccess = { confirmLink = false }) { repo.api.confirmLink(link.id, MemberLinkConfirm(person.id)) } },
+                                    onDismiss = { dismiss { confirmLink = false } },
+                                )
                             }
                         }
                         OutlinedButton(enabled = !busy, onClick = { confirmDismiss = true }) {
@@ -546,7 +600,7 @@ private fun ConnectionLinksPanel(
                             busy = busy,
                             error = error,
                             onConfirm = { act(onSuccess = { confirmDismiss = false }) { repo.api.removeLink(link.id) } },
-                            onDismiss = { if (!busy) confirmDismiss = false },
+                            onDismiss = { dismiss { confirmDismiss = false } },
                         )
                     }
                 }
@@ -572,7 +626,7 @@ private fun ConnectionLinksPanel(
                             busy = busy,
                             error = error,
                             onConfirm = { act(onSuccess = { confirmCancelLink = false }) { repo.api.removeLink(link.id) } },
-                            onDismiss = { if (!busy) confirmCancelLink = false },
+                            onDismiss = { dismiss { confirmCancelLink = false } },
                         )
                     }
                 }
@@ -588,14 +642,27 @@ private fun ConnectionLinksPanel(
                 ChipRow(myList.map { it.id to it.display_name }, mine ?: "") { mine = it }
                 MutedText("Their person")
                 ChipRow(theirList.map { it.id to it.display_name }, theirs ?: "") { theirs = it }
+                val mineRow = myList.find { it.id == mine }
+                val theirsRow = theirList.find { it.id == theirs }
                 Button(
-                    enabled = mine != null && theirs != null && !busy,
-                    onClick = {
-                        val request = MemberLinkPropose(mine!!, theirs)
-                        act(onSuccess = { mine = null; theirs = null }) { repo.api.proposeLink(connectionId, request) }
-                    },
+                    enabled = mineRow != null && theirsRow != null && !busy,
+                    onClick = { error = null; confirmPropose = true },
                     modifier = Modifier.fillMaxWidth(),
                 ) { Text("Propose link") }
+                if (confirmPropose && mineRow != null && theirsRow != null) {
+                    ConfirmDialog(
+                        title = "Link “${mineRow.display_name}” to “${theirsRow.display_name}”?",
+                        body = connectionScopeText(ConnectionScopeStage.LINK, otherFamilyName),
+                        confirmLabel = "Propose link",
+                        busy = busy,
+                        error = error,
+                        onConfirm = {
+                            val request = MemberLinkPropose(mineRow.id, theirsRow.id)
+                            act(onSuccess = { confirmPropose = false; mine = null; theirs = null }) { repo.api.proposeLink(connectionId, request) }
+                        },
+                        onDismiss = { dismiss { confirmPropose = false } },
+                    )
+                }
             }
         }
     }

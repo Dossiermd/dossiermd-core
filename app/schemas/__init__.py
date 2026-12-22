@@ -2481,7 +2481,8 @@ class ShareOverviewItem(BaseModel):
 
     `kind` tells the client which revoke endpoint to call with `id`:
     document_link → DELETE /document-share-links/{id}; report_link →
-    DELETE /report-links/{id}; connection → POST /connections/{id}/revoke;
+    DELETE /report-links/{id}; connection → POST /connections/{id}/revoke
+    (a pending request the other unit sent → POST /connections/{id}/reject);
     record_share → POST /shares/{id}/revoke. All fields are Tier-0 (no decryption)."""
 
     kind: Literal["document_link", "report_link", "connection", "record_share"]
@@ -5012,7 +5013,9 @@ class MeasurementBatch(BaseModel):
     # Optional registered HealthDataSource this batch came from (the mobile
     # companion passes the source it registered); its sync stats are bumped.
     source_id: uuid.UUID | None = None
-    measurements: list[dict[str, Any]] = Field(min_length=1, max_length=2000)
+    # Empty only with a source: a sync that brought no readings (a phone that shares only
+    # sleep) still records itself against it.
+    measurements: list[dict[str, Any]] = Field(max_length=2000)
 
     @model_validator(mode="before")
     @classmethod
@@ -5020,6 +5023,12 @@ class MeasurementBatch(BaseModel):
         from app.schemas.measurement_reference import reject_measurement_canonical_fields
 
         return reject_measurement_canonical_fields(value)
+
+    @model_validator(mode="after")
+    def _empty_needs_a_source(self) -> MeasurementBatch:
+        if not self.measurements and self.source_id is None:
+            raise ValueError("measurements must not be empty without a source_id")
+        return self
 
 
 class MeasurementBatchOut(BaseModel):
@@ -7092,8 +7101,8 @@ class NotificationOut(BaseModel):
 
 
 class NextDueOut(BaseModel):
-    """Earliest upcoming timed reminder the bell would show once due — the Android
-    poller arms a one-shot wake for it."""
+    """Earliest upcoming timed reminder or held refill alert the bell would show once due —
+    the Android poller arms a one-shot wake for it."""
 
     next_due_at: datetime.datetime | None = None
 
