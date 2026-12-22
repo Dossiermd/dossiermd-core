@@ -639,10 +639,17 @@ def _occurrence_resolvable(event: CalendarEvent, asked: datetime.date, *, is_liv
         return True
     oldest = max(
         _today() - datetime.timedelta(days=LATE_RESOLVE_DAYS),
-        # A day of slack: the date is the person's, the timestamp is UTC.
+        # A day of slack here and below: the date is the person's, the server's is UTC.
         event.created_at.date() - datetime.timedelta(days=1),
     )
-    return is_living and oldest <= asked < event.scheduled_for and recurs_from(event, asked)
+    # Someone may have moved the row ahead: the dates it skipped are still to come, not past.
+    newest = _today() + datetime.timedelta(days=1)
+    return (
+        is_living
+        and oldest <= asked <= newest
+        and asked < event.scheduled_for
+        and recurs_from(event, asked)
+    )
 
 
 async def _resolve(

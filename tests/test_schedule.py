@@ -2210,6 +2210,19 @@ def test_only_the_dates_a_reminder_fell_on_count_as_earlier_ones(
 
 
 @pytest.mark.asyncio
+async def test_a_day_skipped_by_moving_the_reminder_ahead_logs_nothing(client):
+    token, unit_id, self_id = await _ctx(client, "moved-ahead@example.com")
+    supplement_id, event_id = await _supplement_reminder(client, token, unit_id, self_id)
+    await _move(client, token, unit_id, event_id, _date(14))
+    url = f"/families/{unit_id}/events/{event_id}/resolve"
+    r = await client.post(
+        url, json={"status": "completed", "scheduled_for": _date(3)}, headers=_auth(token)
+    )
+    assert r.status_code == 409, r.text
+    assert await _intake_days(client, token, unit_id, supplement_id) == []
+
+
+@pytest.mark.asyncio
 async def test_a_repeat_for_a_hand_moved_day_answers_again(client):
     """The person moved one occurrence off its weekday and took the dose, but the answer was
     lost. The recurrence does not explain that day; the logged dose does."""
