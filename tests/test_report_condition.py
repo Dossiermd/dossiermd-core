@@ -3,13 +3,16 @@
 from __future__ import annotations
 
 import datetime
+import io
+import json
 import uuid
+import zipfile
 
 import pytest
 from sqlalchemy import select
 
 from app import db
-from app.models.document import Document
+from app.models.document import Document, DocumentCollection
 from app.models.report import ProfileShareLink
 from app.models.user import User
 from app.security.principal import Principal
@@ -18,6 +21,7 @@ from app.services.report_share import _is_scan_image
 from tests.account_acceptance import valid_acceptance
 from tests.capability_client import report_content
 from tests.capability_helpers import link_token
+from tests.recent_auth_cases import proof_headers
 from tests.report_review_cases import (  # noqa: F401 — enforced_mode is a fixture
     enforced_mode,
     mint_report_link,
@@ -335,6 +339,51 @@ async def test_report_never_names_a_study_that_holds_a_private_file(client):
     documents = await _shared_documents(client, token, unit_id, self_id)
     assert sorted(d["filename"] for d in documents) == ["Scan-1.dcm", "Scan-2.dcm"]
     assert all(d["display_name"] is None for d in documents)
+
+
+@pytest.mark.asyncio
+async def test_an_imported_study_whose_private_file_was_left_behind_keeps_its_name_out(client):
+    """An export without the private key marks the study. The marker survives an import."""
+
+    async def export(token, unit_id):
+        res = await client.get(
+            f"/families/{unit_id}/archive",
+            headers=await proof_headers(client, _auth(token), unit_id),
+        )
+        assert res.status_code == 200, res.text
+        return res.content
+
+    token, unit_id, self_id = await _ctx(client, "report-partial-src@example.com")
+    await _folder(client, token, unit_id, self_id, "Scan", "imaging")
+    marked = io.BytesIO()
+    with (
+        zipfile.ZipFile(io.BytesIO(await export(token, unit_id))) as src,
+        zipfile.ZipFile(marked, "w") as dst,
+    ):
+        for name in src.namelist():
+            body = src.read(name)
+            if name == "data/collections.json":
+                body = json.dumps([{**c, "files_left_out": True} for c in json.loads(body)])
+            dst.writestr(name, body)
+
+    token, unit_id, _ = await _ctx(client, "report-partial-dst@example.com")
+    res = await client.post(
+        f"/families/{unit_id}/archive/import",
+        files={"file": ("archive.zip", marked.getvalue(), "application/zip")},
+        headers=_auth(token),
+    )
+    assert res.status_code == 200, res.text
+    async with db.SessionLocal() as session:
+        study = await session.scalar(
+            select(DocumentCollection).where(DocumentCollection.family_id == uuid.UUID(unit_id))
+        )
+    documents = await _shared_documents(client, token, unit_id, str(study.member_id))
+    assert len(documents) == 3
+    assert all(d["display_name"] is None for d in documents)
+    with zipfile.ZipFile(io.BytesIO(await export(token, unit_id))) as again:
+        assert [c["files_left_out"] for c in json.loads(again.read("data/collections.json"))] == [
+            True
+        ]
 
 
 @pytest.mark.asyncio

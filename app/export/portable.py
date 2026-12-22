@@ -1685,7 +1685,7 @@ async def _collect(
                     "linked_record_ids": links_by_collection.get(str(c.id), []),
                     # A private file this export had no key for is missing above. The viewer's
                     # doctor report then keeps the study's name out, as the server's does.
-                    "files_left_out": c.id in partial,
+                    "files_left_out": c.files_left_out or c.id in partial,
                 }
             )
 
@@ -5099,6 +5099,7 @@ async def apply_portable_import(
                 name=c.get("name", "Collection"),
                 document_type=DocumentType(c.get("document_type", "imaging")),
                 collection_date=datetime.date.fromisoformat(cdate) if cdate else None,
+                files_left_out=c.get("files_left_out") is True,
             )
             session.add(coll)
             collection_id_map[c["id"]] = coll.id

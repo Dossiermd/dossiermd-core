@@ -1751,8 +1751,10 @@ async def assemble_report(
                             DocumentCollection.member_id == member_id,
                             DocumentCollection.id.in_({d.collection_id for d in drows}),
                             DocumentCollection.document_type == DocumentType.imaging,
-                            # A study holding anything private keeps its name out of the report; its
-                            # other files are then listed one by one.
+                            # A study holding anything private, or whose private file an import
+                            # left behind, keeps its name out of the report; its other files are
+                            # then listed one by one.
+                            DocumentCollection.files_left_out.is_(False),
                             _original_filter("document_collections"),
                         )
                     )
