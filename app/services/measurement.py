@@ -1609,7 +1609,7 @@ async def overwrite_chunk_readings(
     drafts: list[MeasurementDraft],
     overwrites: list[bool],
     raw_overwrites: list[MeasurementDraft],
-    held: list[MeasurementDraft],
+    held: Iterable[MeasurementDraft] = (),
     principal: Principal,
 ) -> AsyncIterator[FamilyCipher | None]:
     """Apply same-writer (source family + origin) overwrite to raw and packed samples.
@@ -1618,7 +1618,8 @@ async def overwrite_chunk_readings(
     (``find_held_copies``), but still replace this unit's own packed sample."""
     from app.services.measurement_compaction import _cutoffs
 
-    replacing = [d for d, overwrite in zip(drafts, overwrites, strict=True) if overwrite] + held
+    replacing = [d for d, overwrite in zip(drafts, overwrites, strict=True) if overwrite]
+    replacing += held
     targets = {
         (
             d.member_id,
