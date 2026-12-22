@@ -59,6 +59,7 @@ private struct NutritionBody: View {
     let memberId: String
 
     @State private var day = today()
+    @StateObject private var actions = ActionWrites()
     @State private var refresh = 0
     // The shared range selector drives both the trend chart and how far back the
     // food-entries fetch reaches (presets → days; 1Y/All → 365; Custom → its span).
@@ -366,10 +367,9 @@ private struct NutritionBody: View {
                         catch { waterSubmit.end(formWriteFailureMessage(error, "Couldn't log that water.")) }
                     },
                     onDelete: { id in
-                        Task {
-                            try? await repo.api.deleteMeasurement(fid, id)
-                            refresh += 1
-                        }
+                        actions.run("water|\(id)", "Couldn't delete this reading.", deleting: true) {
+                            try await repo.api.deleteMeasurement(fid, id)
+                        } onDone: { refresh += 1 }
                     }
                 )
                 .disabled(waterSubmit.editsLocked)
@@ -445,6 +445,7 @@ private struct NutritionBody: View {
                 )
             }
         }
+        .actionWriteErrors(actions)
         // The bottom-bar "＋ → Log food" opens the food dialog straight away; it claims the shell's
         // Add launch, so the final close returns to Add.
         .consumeQuickAdd("food") { present(addFoodSheet, from: nil); addMeal = "snack" }
@@ -606,11 +607,9 @@ private struct NutritionBody: View {
             presenting: deleteEntry
         ) { e in
             Button("Delete", role: .destructive) {
-                Task {
-                    try? await repo.api.deleteFood(fid, e.id)
-                    deleteEntry = nil
-                    refresh += 1
-                }
+                actions.run("food|\(e.id)", "Couldn't remove this food.", deleting: true) {
+                    try await repo.api.deleteFood(fid, e.id)
+                } onDone: { refresh += 1 }
             }
             Button("Cancel", role: .cancel) { deleteEntry = nil }
         } message: { e in
@@ -625,11 +624,9 @@ private struct NutritionBody: View {
             presenting: deletePreset
         ) { p in
             Button("Delete", role: .destructive) {
-                Task {
-                    try? await repo.api.deleteMealPreset(fid, p.id)
-                    deletePreset = nil
-                    presetRefresh += 1
-                }
+                actions.run("preset|\(p.id)", "Couldn't delete this saved meal.", deleting: true) {
+                    try await repo.api.deleteMealPreset(fid, p.id)
+                } onDone: { presetRefresh += 1 }
             }
             Button("Cancel", role: .cancel) { deletePreset = nil }
         } message: { p in

@@ -522,6 +522,7 @@ struct CycleScreen: View {
     @StateObject private var captures = PendingCaptures()
     @State private var savedCapture: CaptureReceipt?
     @State private var reviewDay: OfflineQueue.PendingWrite?
+    @StateObject private var actions = ActionWrites()
     @State private var refresh = 0
     // Reminders reuse the calendar/events infra; bump to refetch after create/clear.
     @State private var reminderRefresh = 0
@@ -706,10 +707,9 @@ struct CycleScreen: View {
                         },
                         onClear: {
                             if let c = current {
-                                Task {
-                                    try? await repo.deleteCycle(fid, c.id)
-                                    refresh += 1
-                                }
+                                actions.run("day|\(c.id)", "Couldn't clear this day.", deleting: true) {
+                                    try await repo.deleteCycle(fid, c.id)
+                                } onDone: { refresh += 1 }
                             }
                         }
                     )
@@ -739,10 +739,9 @@ struct CycleScreen: View {
                     onStartNewAfterReview: { submitStore[reminderOwner(memberId), row: Self.reminderRow].startNewAfterReview() },
                         onCreate: { create in createReminder(create, memberId: memberId) },
                         onClear: { event in
-                            Task {
-                                try? await repo.api.deleteEvent(fid, event.id)
-                                reminderRefresh += 1
-                            }
+                            actions.run("reminder|\(event.id)", "Couldn't remove this reminder.", deleting: true) {
+                                try await repo.api.deleteEvent(fid, event.id)
+                            } onDone: { reminderRefresh += 1 }
                         },
                         memberId: memberId
                     )
@@ -754,9 +753,9 @@ struct CycleScreen: View {
                         ReadFactSection(prefState, subject: "your cycle settings", onRetry: { refresh += 1 }) { _ in EmptyView() }
                     }
                 } else if editable, let memberId, let pref = prefState.value {
-                    CycleSettingsCard(pref: pref) { cycleLen, periodLen, suppresses in
-                        Task {
-                            _ = try? await repo.api.setCyclePreference(
+                    CycleSettingsCard(pref: pref, saving: actions.busy("settings|\(memberId)")) { cycleLen, periodLen, suppresses in
+                        actions.run("settings|\(memberId)", "Couldn't save cycle settings.") {
+                            _ = try await repo.api.setCyclePreference(
                                 fid,
                                 memberId: memberId,
                                 CyclePreferenceUpdate(
@@ -765,8 +764,7 @@ struct CycleScreen: View {
                                     suppresses_ovulation: suppresses
                                 )
                             )
-                            refresh += 1
-                        }
+                        } onDone: { refresh += 1 }
                     }
                     .id("cyclepref|\(pref?.hashValue ?? 0)")
                 }
@@ -783,10 +781,9 @@ struct CycleScreen: View {
                     onSelectDay: { date = $0 },
                     // Deleting an entry is a write — viewers get the read-only list.
                     onDelete: !editable ? nil : { id in
-                        Task {
-                            try? await repo.deleteCycle(fid, id)
-                            refresh += 1
-                        }
+                        actions.run("day|\(id)", "Couldn't delete this day.", deleting: true) {
+                            try await repo.deleteCycle(fid, id)
+                        } onDone: { refresh += 1 }
                     }
                 ) }
 
@@ -796,6 +793,7 @@ struct CycleScreen: View {
                 )
             }
         }
+        .actionWriteErrors(actions)
         .observeCaptures(repo, captures, "\(session.me.id)|\(fid)")
         // A person switch hides the reminder and day attempts; returning restores them, and the
         // editor moves to the day the retained attempt was for (CreateSubmitStore).
@@ -1678,14 +1676,16 @@ private struct CycleReminderCard: View {
 private struct CycleSettingsCard: View {
     @ObservedObject private var offlineState = OfflineState.shared
     let pref: CyclePreferenceOut?
+    let saving: Bool
     let onSave: (Int?, Int?, Bool) -> Void
 
     @State private var cycle: String
     @State private var period: String
     @State private var suppresses: Bool
 
-    init(pref: CyclePreferenceOut?, onSave: @escaping (Int?, Int?, Bool) -> Void) {
+    init(pref: CyclePreferenceOut?, saving: Bool, onSave: @escaping (Int?, Int?, Bool) -> Void) {
         self.pref = pref
+        self.saving = saving
         self.onSave = onSave
         self._cycle = State(initialValue: pref?.expected_cycle_length.map(String.init) ?? "")
         self._period = State(initialValue: pref?.expected_period_length.map(String.init) ?? "")
@@ -1716,11 +1716,11 @@ private struct CycleSettingsCard: View {
                     suppresses
                 )
             } label: {
-                Text("Save")
+                Text(saving ? "Saving…" : "Save")
                     .frame(maxWidth: .infinity)
             }
             .buttonStyle(.borderedProminent)
-            .disabled(offlineState.offline)
+            .disabled(saving || offlineState.offline)
             .padding(.top, 8)
             MutedText(
                 "Used to predict your next period and fertile window from your very first logged " +

@@ -338,6 +338,8 @@ private struct ConnectionLinksPanel: View {
     // "Manage links" — the propose/confirm/remove controls, collapsed by default so the card
     // leads with the summary (the web app puts these on a focused review page instead).
     @State private var managing = false
+    @StateObject private var actions = ActionWrites()
+    @State private var removal: LinkRemoval?
 
     var body: some View {
         let fid = session.activeFamilyId
@@ -348,6 +350,7 @@ private struct ConnectionLinksPanel: View {
         // confirmation". The full propose/confirm/remove controls live behind "Manage links".
         VStack(alignment: .leading, spacing: 8) {
             SectionLabel("Linked people")
+            ActionWriteErrors(writes: actions)
             if links.isLoading {
                 ProgressView().controlSize(.small)
             } else if links.error != nil {
@@ -398,7 +401,7 @@ private struct ConnectionLinksPanel: View {
                         RowItem(
                             title: "\(link.a_member_name) ↔ \(link.b_member_name ?? "?")",
                             subtitle: "Linked · tap to remove",
-                            onClick: { act { _ = try await repo.api.removeLink(link.id) } }
+                            onClick: { removal = LinkRemoval(link: link, kind: .remove) }
                         )
                     } else if link.b_family_id == fid {
                         // They proposed; my side confirms by picking one of my people.
@@ -409,10 +412,10 @@ private struct ConnectionLinksPanel: View {
                                     options: myList.map { ($0.id, $0.display_name) },
                                     selected: link.suggested_member_id ?? ""
                                 ) { chosen in
-                                    act { _ = try await repo.api.confirmLink(link.id, MemberLinkConfirm(member_id: chosen)) }
+                                    act("confirm|\(link.id)") { _ = try await repo.api.confirmLink(link.id, MemberLinkConfirm(member_id: chosen)) }
                                 }
                             }
-                            Button("Dismiss") { act { _ = try await repo.api.removeLink(link.id) } }
+                            Button("Dismiss") { removal = LinkRemoval(link: link, kind: .dismiss) }
                                 .buttonStyle(.plain)
                                 .foregroundStyle(Color.brandDestructive)
                         }
@@ -421,7 +424,7 @@ private struct ConnectionLinksPanel: View {
                         RowItem(
                             title: link.a_member_name,
                             subtitle: "Waiting for them to confirm · tap to cancel",
-                            onClick: { act { _ = try await repo.api.removeLink(link.id) } }
+                            onClick: { removal = LinkRemoval(link: link, kind: .cancel) }
                         )
                     }
                 }
@@ -432,6 +435,13 @@ private struct ConnectionLinksPanel: View {
                 }
             }
         }
+        .alert(removal?.title ?? "", isPresented: Binding(get: { removal != nil }, set: { if !$0 { removal = nil } }),
+               presenting: removal) { removal in
+            Button(removal.confirmLabel, role: .destructive) {
+                act("remove|\(removal.link.id)", deleting: true) { _ = try await repo.api.removeLink(removal.link.id) }
+            }
+            Button("Keep link", role: .cancel) {}
+        } message: { Text($0.message) }
         .loadTask(id: "\(connectionId)|\(refresh)", into: $links) {
             try await repo.api.connectionLinks(connectionId)
         }
@@ -451,24 +461,54 @@ private struct ConnectionLinksPanel: View {
             MutedText("Their person")
             ChipRow(options: theirList.map { ($0.id, $0.display_name) }, selected: theirs ?? "") { theirs = $0 }
             Button {
-                if let mine {
+                if let person = mine {
                     let suggested = theirs
-                    act { _ = try await repo.api.proposeLink(connectionId, MemberLinkPropose(member_id: mine, suggested_member_id: suggested)) }
+                    act("propose", onSuccess: { mine = nil; theirs = nil }) {
+                        _ = try await repo.api.proposeLink(connectionId, MemberLinkPropose(member_id: person, suggested_member_id: suggested))
+                    }
                 }
-                mine = nil
-                theirs = nil
             } label: {
                 Text("Propose link").frame(maxWidth: .infinity)
             }
             .buttonStyle(.borderedProminent)
-            .disabled(mine == nil || theirs == nil)
+            .disabled(mine == nil || theirs == nil || actions.busy("propose"))
         }
     }
 
-    private func act(_ block: @escaping () async throws -> Void) {
-        Task {
-            try? await block()
+    private func act(_ id: String, deleting: Bool = false, onSuccess: @escaping @MainActor () -> Void = {},
+                     _ block: @escaping @Sendable () async throws -> Void) {
+        actions.run(id, "Couldn't save this change. Try again.", deleting: deleting, block) {
+            onSuccess()
             refresh += 1
+        }
+    }
+}
+
+/// Removing a link asks first, in the words of what it ends. Twin: Android ConnectionsScreen.kt.
+private struct LinkRemoval {
+    enum Kind { case remove, dismiss, cancel }
+    let link: MemberLinkOut
+    let kind: Kind
+
+    var title: String {
+        switch kind {
+        case .remove: "Remove this link?"
+        case .dismiss: "Dismiss this link request?"
+        case .cancel: "Cancel this link?"
+        }
+    }
+    var message: String {
+        switch kind {
+        case .remove: "“\(link.a_member_name) ↔ \(link.b_member_name ?? "?")” will no longer be linked across the two families."
+        case .dismiss: "“\(link.a_member_name)” will no longer be waiting for your confirmation."
+        case .cancel: "“\(link.a_member_name)” will no longer be waiting for the other family to confirm."
+        }
+    }
+    var confirmLabel: String {
+        switch kind {
+        case .remove: "Remove link"
+        case .dismiss: "Dismiss request"
+        case .cancel: "Cancel link"
         }
     }
 }

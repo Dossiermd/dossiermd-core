@@ -301,7 +301,9 @@ struct ImmunizationsScreen: View {
     var preselectMemberId: String? = nil
 
     @ObservedObject private var activePerson = ActivePerson.shared
+    @StateObject private var actions = ActionWrites()
     @State private var refresh = 0
+    @State private var deleting: ImmunizationOut?
     @State private var membersState: LoadState<[MemberDto]> = .loading
     @State private var immsState: LoadState<[ImmunizationOut]> = .loading
     @State private var membersScope: String? = nil
@@ -447,10 +449,7 @@ struct ImmunizationsScreen: View {
                                 // Deleting a dose is a write — viewers get the read-only list.
                                 if editable {
                                     Button {
-                                        Task {
-                                            _ = try? await repo.deleteImmunization(fid, im.id)
-                                            refresh += 1
-                                        }
+                                        deleting = im
                                     } label: {
                                         Image(systemName: "trash")
                                     }
@@ -469,6 +468,18 @@ struct ImmunizationsScreen: View {
                 )
             } else {
                 MutedText("Add a person to start tracking.")
+            }
+        }
+        .actionWriteErrors(actions)
+        .confirmDialog(
+            "Delete this dose?",
+            isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } }),
+            message: deleting.map(deleteDosePrompt)
+        ) {
+            if let im = deleting {
+                actions.run("delete|\(im.id)", "Could not remove this dose. Try again.", deleting: true) {
+                    try await repo.deleteImmunization(fid, im.id)
+                } onDone: { refresh += 1 }
             }
         }
         // A person switch hides the taps and the Record card's attempt (CreateSubmitStore); the shown
@@ -510,6 +521,11 @@ struct ImmunizationsScreen: View {
                 immsState = .failed(friendlyError(error))
             }
         }
+    }
+
+    private func deleteDosePrompt(_ im: ImmunizationOut) -> String {
+        [vaccineName(im.vaccine_code), im.dose_number.map { "dose \($0)" }, im.given_on.map { "given \(fmtDate($0))" }]
+            .compactMap { $0 }.joined(separator: " · ") + " will be removed from this person's record."
     }
 
     /// The tap target's row: this person's vaccine dose (the owner carries the person).

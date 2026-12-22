@@ -229,6 +229,7 @@ struct WeightGoalSection: View {
     let memberId: String
     let editable: Bool
 
+    @StateObject private var actions = ActionWrites()
     @State private var refresh = 0
     @State private var goalState: LoadState<WeightGoalOut?> = .loading
     // Latest weight ever (far-past start so an older-than-90-day weigh-in still anchors progress).
@@ -243,16 +244,16 @@ struct WeightGoalSection: View {
         SectionCard("Weight goal", action: {
             if editable, goal != nil {
                 Button {
-                    Task {
-                        try? await repo.api.deleteWeightGoal(familyId, memberId)
-                        refresh += 1
-                    }
+                    actions.run("delete", "Couldn't remove the weight goal. Try again.", deleting: true) {
+                        try await repo.api.deleteWeightGoal(familyId, memberId)
+                    } onDone: { refresh += 1 }
                 } label: {
                     Image(systemName: "trash")
                 }
                 .accessibilityLabel("Remove weight goal")
             }
         }) {
+            ActionWriteErrors(writes: actions)
             if let latest, let note=measurementExclusionNote([latest]) { MutedText(note) }
             if let goal {
                 WeightGoalProgress(goal: goal, latestKg: latestKg)

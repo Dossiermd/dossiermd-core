@@ -52,6 +52,7 @@ struct PersonScreen: View {
     @State private var intakeLinkOpen = false
     // Bumped after an intake is applied (local wizard or an approved review) so the person's
     // health sections reload — a whole batch of records/meds/demographics may have landed.
+    @StateObject private var actions = ActionWrites()
     @State private var intakeRefresh = 0
     @State private var deleteError: String? = nil
     @State private var deletionRequestId: String?
@@ -146,6 +147,7 @@ struct PersonScreen: View {
 
             relationshipsCard
         }
+        .actionWriteErrors(actions)
         .loadTask(id: "\(memberId)|\(memberRefresh)", into: $member) { try await repo.api.member(fid, memberId) }
         .loadTask(id: "\(fid)|\(relRefresh)|members", into: $members) { try await repo.api.members(fid) }
         .loadTask(id: "\(fid)|\(relRefresh)|rels", into: $rels) { try await repo.api.relationships(fid) }
@@ -314,11 +316,9 @@ struct PersonScreen: View {
             presenting: deleteRel
         ) { rel in
             Button("Remove", role: .destructive) {
-                Task {
-                    _ = try? await repo.api.deleteRelationship(fid, rel.id)
-                    deleteRel = nil
-                    relRefresh += 1
-                }
+                actions.run("relationship|\(rel.id)", "Couldn't remove this relationship.", deleting: true) {
+                    _ = try await repo.api.deleteRelationship(fid, rel.id)
+                } onDone: { relRefresh += 1 }
             }
             Button("Cancel", role: .cancel) {}
         } message: { _ in
@@ -387,6 +387,7 @@ struct PersonScreen: View {
             memberId: memberId,
             memberName: m?.display_name ?? "this person",
             editable: editable,
+            actions: actions,
             onOpenCollection: onOpenCollection,
             onOpenSleep: { onOpenSleep(memberId) },
             onOpenCycle: { onOpenCycle(memberId) },

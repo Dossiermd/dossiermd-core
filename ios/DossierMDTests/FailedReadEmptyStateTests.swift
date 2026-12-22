@@ -199,7 +199,7 @@ import XCTest
     private func person(birthYear: Int? = nil) throws -> DecimalFormHost<AnyView> {
         let session = try session()
         return DecimalFormHost(AnyView(PersonHealthSections(repo: fixture.repository, session: session,
-            currentSession: { session }, memberId: "member-1", memberName: "Robert Ellison", editable: true,
+            currentSession: { session }, memberId: "member-1", memberName: "Robert Ellison", editable: true, actions: ActionWrites(),
             onOpenCollection: { _ in }, onOpenSleep: {}, onOpenCycle: {}, onOpenNutrition: {}, onOpenExercise: {},
             onOpenMeasurements: {}, onOpenLabs: {}, labsEnabled: false, birthYear: birthYear)))
     }

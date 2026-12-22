@@ -183,6 +183,7 @@ struct TreatmentScreen: View {
 
     @ObservedObject private var activePerson = ActivePerson.shared
     @ObservedObject private var membersRefresh = MembersRefresh.shared
+    @StateObject private var actions = ActionWrites()
     @State private var refresh = 0
     @State private var addOpen = false
     @State private var editing: TreatmentCycleOut? = nil
@@ -267,6 +268,7 @@ struct TreatmentScreen: View {
                 "is for organisation, not medical advice."
             )
         }
+        .actionWriteErrors(actions)
         .toast(message: $toast)
         .loadTask(id: "members|\(fid)|\(membersRefresh.version)", into: $membersState) {
             try await repo.api.members(fid)
@@ -308,11 +310,9 @@ struct TreatmentScreen: View {
             confirmLabel: "Remove"
         ) {
             if let c = confirmDelete {
-                Task {
-                    _ = try? await repo.api.deleteTreatmentCycle(fid, c.id)
-                    confirmDelete = nil
-                    refresh += 1
-                }
+                actions.run("delete|\(c.id)", "Could not remove treatment.", deleting: true) {
+                    _ = try await repo.api.deleteTreatmentCycle(fid, c.id)
+                } onDone: { refresh += 1 }
             }
         }
     }
@@ -461,8 +461,8 @@ struct TreatmentScreen: View {
     }
 
     private func markCompleted(_ c: TreatmentCycleOut, fid: String) {
-        Task {
-            _ = try? await repo.api.updateTreatmentCycle(
+        actions.run("complete|\(c.id)", "Could not complete treatment.") {
+            _ = try await repo.api.updateTreatmentCycle(
                 fid,
                 c.id,
                 TreatmentCycleCreate(
@@ -476,8 +476,7 @@ struct TreatmentScreen: View {
                     exclude_from_processing: c.exclude_from_processing
                 )
             )
-            refresh += 1
-        }
+        } onDone: { refresh += 1 }
     }
 
 
