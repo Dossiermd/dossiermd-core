@@ -166,9 +166,10 @@ final class ReminderPublication: @unchecked Sendable {
         coldStartEligible = false
         firstOwner = false
         let nowMs = Int64(clock().timeIntervalSince1970 * 1000)
-        let coming = (tokens?.scheduledDoses() ?? [:]).filter { $0.value.atMs > nowMs }
+        let coming = (tokens?.scheduledDoses() ?? [:]).filter { $0.value.atMs > nowMs || $0.value.takenDown }
         keptDoses = keepingNeutralDoses && !coming.isEmpty && coming.values.allSatisfy { $0.neutral || $0.takenDown }
-        // A dose already shown leaves the screen here, so the feed may post it again after the unlock.
+        // A dose already shown leaves the screen here, so the feed may post it again after the unlock; one
+        // taken down for a log stays held back.
         if keptDoses { tokens?.setScheduledDoses(coming) }
         invalidateIdentity()
         scope = nil
@@ -332,6 +333,8 @@ final class ReminderPublication: @unchecked Sendable {
             return .waiting(earlier)
         }
         if recordShown && tokens.shownNotificationIds().contains(request.identifier) { return .refused }
+        // Logged since the caller decided to schedule it.
+        if dose != nil, tokens.scheduledDoses()[request.identifier]?.takenDown == true { return .refused }
         let addition = Addition()
         do {
             try LocalPHI.withGeneration(lease.localPHIGeneration) {
@@ -368,7 +371,11 @@ final class ReminderPublication: @unchecked Sendable {
         sessionLock.lock()
         guard additions[request.identifier]?.id == addition.id else { sessionLock.unlock(); return }
         var accepted = false
-        if error == nil, isCurrent(lease) {
+        // Logged while this add was in flight: the notice goes, and its mark stays.
+        let logged = dose != nil && tokens.scheduledDoses()[request.identifier]?.takenDown == true
+        if logged {
+            delivery.remove([request.identifier])
+        } else if error == nil, isCurrent(lease) {
             do {
                 try LocalPHI.withGeneration(lease.localPHIGeneration) {
                     if recordShown { tokens.addShownNotificationIds([request.identifier]) }
@@ -381,7 +388,9 @@ final class ReminderPublication: @unchecked Sendable {
                 }
             } catch { /* LocalPHI retired after the ownership check. */ }
         }
-        if keptDoses, let dose, dose.neutral {
+        if logged {
+            // Taken down above.
+        } else if keptDoses, let dose, dose.neutral {
             // An app lock landed on this add, and it keeps the waiting doses: this one too.
             if error == nil {
                 var scheduled = tokens.scheduledDoses()

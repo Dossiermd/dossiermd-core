@@ -288,6 +288,43 @@ final class DoseNoticesTests: XCTestCase {
         XCTAssertTrue(f.pendingIds.contains("dose:s:2026-12-22:20:00"))
     }
 
+    /// Logged while its notice is being scheduled again.
+    @MainActor
+    func testADoseLoggedWhileItIsBeingScheduledStaysDown() async throws {
+        let f = fixture([item()])
+        await f.start().value
+        let lease = try XCTUnwrap(f.publication.capture())
+        let request = try XCTUnwrap(f.fake.pendingRequests.first { $0.identifier == first })
+        let dose = try XCTUnwrap(f.tokens.scheduledDoses()[first])
+        let gate = Parked<Void>("the add is in flight")
+        f.fake.parkAdd(gate)
+        let publication = f.publication
+        let add = Task { await publication.publish(request, lease: lease, recordShown: false, dose: dose) }
+        await fulfillment(of: [gate.entered], timeout: 5)
+        publication.takeDown([first], lease: lease)
+        gate.release(())
+        _ = await add.value
+        XCTAssertFalse(f.pendingIds.contains(first))
+        XCTAssertEqual(f.tokens.scheduledDoses()[first]?.takenDown, true)
+        let again = await publication.publish(request, lease: lease, recordShown: false, dose: dose)
+        XCTAssertFalse(again)
+        XCTAssertFalse(f.pendingIds.contains(first))
+    }
+
+    /// Logged offline, then the app locks: the unlock must not remind of it.
+    @MainActor
+    func testAnAppLockKeepsALoggedDoseHeldBack() async throws {
+        let f = fixture([item()])
+        f.tokens.setMemoryTokens(f.tokens.accessToken(), f.tokens.refreshToken())
+        try f.tokens.enablePinLock(PinLock.seal("246810", Data("sealed.refresh.token".utf8)), PinLock.sealFillerDuress())
+        await f.start().value
+        f.publication.takeDown([first], lease: try XCTUnwrap(f.publication.capture()))
+        f.publication.clock = { Self.at("2026-12-22T07:05:00Z") }
+        await f.publication.retire(keepingNeutralDoses: true).finish()
+        XCTAssertEqual(f.pendingIds.count, 6)
+        XCTAssertEqual(f.tokens.scheduledDoses()[first]?.takenDown, true)
+    }
+
     /// Snoozed minutes after it went out, while a poll still expects the feed to list it.
     @MainActor
     func testADoseSnoozedAtOnceComesBack() async {
