@@ -3468,8 +3468,8 @@ Two complementary mechanisms, each the right tool for its case:
   awaited.
 - **Other degraded-network rules (backend).** Break-glass keeps one pending request per
   grant by locking the grant row (`FOR UPDATE` in `app/services/breakglass.py`
-  `create_request`); the lookup takes the OLDEST pending row, so legacy duplicates cannot
-  500. The assistant stream (`chat_stream`, `app/api/assistant.py`) creates a new thread
+  `create_request`), and the unique index `uq_break_glass_requests_pending_grant` holds the
+  same rule. The assistant stream (`chat_stream`, `app/api/assistant.py`) creates a new thread
   only just before it persists an answer, so a stopped or failed stream leaves no empty
   "New conversation".
 
@@ -4900,7 +4900,7 @@ always keeps its 401), `mcp.patient.token` (120, keyed on the GRANT so every tok
 connection shares it), `mcp.patient.family` (250 across every assistant into the family),
 commit `last_used_at`. `search` and each prompt render also charge
 `mcp.patient.family.heavy` (15 across every grant of the family): ≈ 250 + 15×16 = 490
-unwraps/min worst case, under the 600/min family KMS pool. A code exchange starts a refresh chain (`McpToken.chain_id`; null on `dmc_`), and a refresh rotation ends only its own chain's earlier access tokens.
+unwraps/min worst case, under the 600/min family KMS pool. Each OAuth approval makes its own `McpGrant` (one sign-in; never reused for the same client), so scope, host, reuse and revoke belong to that sign-in; `tokens.live_grants` is the one rule for which grants Settings lists and the 25-connection cap counts.
 OAuth: separate closed per-network buckets `mcp.oauth.token.network` (token, revoke; 600),
 `mcp.oauth.authorize.network` (authorize, register; 60), `mcp.oauth.discovery.network` (120),
 and `mcp.oauth.global` (600) charged only when a client, code or refresh token matches

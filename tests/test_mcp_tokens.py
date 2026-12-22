@@ -13,7 +13,7 @@ import uuid
 
 import pytest
 from fastapi import HTTPException
-from sqlalchemy import delete, select, update
+from sqlalchemy import delete, event, select, update
 
 import app.db as db
 from app.main import app
@@ -483,7 +483,7 @@ async def test_outlived_grants_do_not_hold_cap_slots(client, connector_on, monke
         )
         session.add(Membership(user_id=user_id, family_id=family, role=Role.owner))
         await session.commit()
-        assert await tokens.count_live_grants(session, user_id) == 0
+        assert await tokens.live_grants(session, user_id) == []
 
     assert (await _mint(client, reg["access_token"], fid)).status_code == 201
 
@@ -506,8 +506,34 @@ async def test_ended_connector_grants_do_not_hold_cap_slots(client, connector_on
             .values(expires_at=datetime.datetime.now(datetime.UTC) - datetime.timedelta(minutes=1))
         )
         await session.commit()
-        assert await tokens.count_live_grants(session, user_id) == 1
+        assert len(await tokens.live_grants(session, user_id)) == 1
 
     listed = (await client.get("/me/mcp", headers=_auth(reg["access_token"]))).json()
     assert len(listed["grants"]) == 1
     assert (await _mint(client, reg["access_token"], fid)).status_code == 201
+
+
+async def test_ended_sign_ins_add_no_queries_to_the_live_count(client, connector_on):
+    """Ended sign-ins stay until retention deletes them and hold no slot, so a login can gather
+    many: finding the live ones must not cost a query for each."""
+    reg, fid = await _account(client, "mcp-many-ended@example.com")
+    await _minted(client, reg["access_token"], fid)
+    statements: list[str] = []
+
+    def seen(_conn, _cursor, statement, *_rest):
+        statements.append(statement)
+
+    async with db.SessionLocal() as session:
+        user_id = (await session.execute(select(User.id))).scalar_one()
+        session.add_all(
+            McpGrant(user_id=user_id, family_id=uuid.UUID(fid), name="Ended", scope="read")
+            for _ in range(30)
+        )
+        await session.flush()
+        engine = session.get_bind()
+        event.listen(engine, "before_cursor_execute", seen)
+        try:
+            assert len(await tokens.live_grants(session, user_id)) == 1
+        finally:
+            event.remove(engine, "before_cursor_execute", seen)
+    assert len(statements) == 1

@@ -555,10 +555,11 @@ export const articles: HelpArticle[] = [
         <h2>Disconnecting</h2>
         <p>
           Select <strong>Disconnect</strong> next to a connection on the AI assistants page and it
-          stops working at once. A token also stops when it expires. Changing or resetting your
-          password, account recovery, changing your email address and closing your account
-          disconnect every assistant automatically. "Sign out everywhere" doesn't: disconnect them
-          on the AI assistants page.
+          stops working at once. If you sign in to the same assistant more than once, each sign-in
+          is its own connection with its own access: disconnect the ones you no longer use. A token
+          also stops when it expires. Changing or resetting your password, account recovery,
+          changing your email address and closing your account disconnect every assistant
+          automatically. "Sign out everywhere" doesn't: disconnect them on the AI assistants page.
         </p>
         <ActionRow>
           <HelpAction to="/ai-assistants">Open AI assistants</HelpAction>
