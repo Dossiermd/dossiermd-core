@@ -42,6 +42,16 @@ def _live_mcp_grant(clients: Table) -> Any:
     )
 
 
+def _ended_mcp_grant(grants: Table) -> Any:
+    """Revoked, or left with no token row at all: its sign-in was never finished, or its last
+    token ended and was deleted 30 days later."""
+    tokens = Base.metadata.tables["mcp_tokens"]
+    return or_(
+        grants.c.revoked_at.is_not(None),
+        ~select(tokens.c.id).where(tokens.c.grant_id == grants.c.id).exists(),
+    )
+
+
 RETENTION_RULES: dict[str, Rule] = {
     "assistant_threads": Rule(
         "existing",
@@ -257,10 +267,12 @@ RETENTION_RULES: dict[str, Rule] = {
     "mcp_grants": Rule(
         "delete",
         30,
-        "revoked_at",
-        where=lambda t: t.c.revoked_at.is_not(None),
+        "coalesce(revoked_at, created_at)",
+        where=_ended_mcp_grant,
+        clock_expr=lambda t: func.coalesce(t.c.revoked_at, t.c.created_at),
         reason="AI assistant connector grants: a revoked grant goes 30 days after revocation and "
-        "its tokens cascade; a live grant goes with its login or family.",
+        "its tokens cascade; a grant left with no token goes once it is 30 days old; a live "
+        "grant goes with its login or family.",
     ),
     "mcp_tokens": Rule(
         "delete",

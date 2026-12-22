@@ -83,6 +83,17 @@ class BrowserSessionOut(BaseModel):
     )
 
 
+CHANGE_ID_SENT = (
+    "Fresh random ID of this attempt, stored by the client before it sends the change. "
+    "A refresh carrying it recovers the new session if this answer is lost."
+)
+CHANGE_ID_RECOVERS = (
+    "ID of a password change whose answer this client never got, once the client has given "
+    "that request up. Returns the session that change issued; if the change has not "
+    "committed, it never will."
+)
+
+
 class NativeRefreshRequest(BaseModel):
     """One persisted native refresh flight."""
 
@@ -93,6 +104,7 @@ class NativeRefreshRequest(BaseModel):
         description="Persisted operation ID: canonical unpadded base64url of 32 random bytes.",
         repr=False,
     )
+    change_id: RequestId | None = Field(default=None, description=CHANGE_ID_RECOVERS, repr=False)
 
 
 class BrowserRefreshRequest(BaseModel):
@@ -103,6 +115,7 @@ class BrowserRefreshRequest(BaseModel):
         description="Persisted operation ID: canonical unpadded base64url of 32 random bytes.",
         repr=False,
     )
+    change_id: RequestId | None = Field(default=None, description=CHANGE_ID_RECOVERS, repr=False)
 
 
 Epoch = Annotated[StrictInt, Field(ge=0, json_schema_extra={"format": "int64"})]
@@ -339,8 +352,6 @@ def register_session_schemas(schema: dict[str, Any]) -> None:
             for model in (
                 NativeSessionOut,
                 BrowserSessionOut,
-                NativeRefreshRequest,
-                BrowserRefreshRequest,
                 BrowserContextRead,
                 BrowserContextBegin,
                 BrowserContextOut,

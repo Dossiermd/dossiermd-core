@@ -1640,7 +1640,7 @@ private let settingsAccount: [HelpArticle] = [
             .Heading("Where your data goes"),
             .Para("Before you allow an assistant, DossierMD shows where your data will be sent, for example claude.ai. That is the address of the service the assistant runs on: everything the assistant reads goes there. On the AI assistants page, a connection may say \"Data goes to\" followed by that address. Once your data is there, that service's own terms apply to it, and DossierMD can't take it back."),
             .Heading("Disconnecting"),
-            .Para("Select Disconnect next to a connection on the AI assistants page and it stops working at once. A token also stops when it expires. Changing or resetting your password, account recovery, changing your email address and closing your account disconnect every assistant automatically. \"Sign out everywhere\" doesn't: disconnect them on the AI assistants page."),
+            .Para("Select Disconnect next to a connection on the AI assistants page and it stops working at once. If you sign in to the same assistant more than once, each sign-in is its own connection with its own access: disconnect the ones you no longer use. A token also stops when it expires. Changing or resetting your password, account recovery, changing your email address and closing your account disconnect every assistant automatically. \"Sign out everywhere\" doesn't: disconnect them on the AI assistants page."),
             .Action("Open AI assistants", HelpRoutes.AI_ASSISTANTS),
         ]
     ),

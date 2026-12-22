@@ -151,6 +151,8 @@ class SigninCodeFlowTest {
                 .setHeader("Content-Type", "application/json").setBody("{}")
         }
         val repo = api.repository()
+        // A change is sent only from a saved session: its ID is sealed there first.
+        kotlinx.coroutines.runBlocking { repo.tokens.save(com.dossiermd.data.TokenPair("access", "refresh")) }
         compose.renderScreen { ChangePasswordDialog(repo) {} }
         compose.onNodeWithText("Current password").performTextInput("current-password")
         compose.onNodeWithText("New password").performTextInput("replacement-password")
