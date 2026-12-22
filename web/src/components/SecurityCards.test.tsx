@@ -295,7 +295,7 @@ describe("PasswordCard", () => {
     fetchMock.mockResolvedValueOnce(jsonResp(200, NEW));
     await user.click(screen.getByRole("button", { name: "Change password" }));
     await waitFor(() => expect(toast.success).toHaveBeenCalledWith("Password changed"));
-    expect(JSON.parse(fetchMock.mock.calls[1][1].body)).toEqual({ current_password: "old-password-1", new_password: "short" });
+    expect(JSON.parse(fetchMock.mock.calls[1][1].body)).toMatchObject({ current_password: "old-password-1", new_password: "short" });
   });
   it("aPasswordChangeKeepsTheSameUserSignedIn", async () => {
     fetchMock.mockResolvedValueOnce(jsonResp(200, NEW));
@@ -326,6 +326,24 @@ describe("PasswordCard", () => {
     expect(message).toMatch(/sign in with your new password/i);
     expect(message).not.toMatch(/could not change password/i);
     expect(hasSession()).toBe(true);
+  });
+
+  it("recoversTheSessionAChangeWithALostAnswerIssued", async () => {
+    // The 401 is what the replaced session gets once the change went through: never a sign-out.
+    for (const lost of [() => Promise.reject(new TypeError("Failed to fetch")), () => Promise.resolve(jsonResp(401, { detail: "session expired" }))]) {
+      vi.mocked(toast.success).mockClear(); fetchMock.mockReset();
+      fetchMock.mockImplementationOnce(lost).mockResolvedValueOnce(jsonResp(200, { ...NEW, session_id: crypto.randomUUID() }));
+      const user = renderCards(<PasswordCard />);
+      await changePassword(user);
+      await waitFor(() => expect(toast.success).toHaveBeenCalledWith("Password changed"));
+      const [change, recovery] = fetchMock.mock.calls.map((c) => JSON.parse(c[1].body));
+      expect(fetchMock.mock.calls[1][0]).toMatch(/\/auth\/refresh$/);
+      expect(recovery.change_id).toBe(change.change_id);
+      expect(recovery).not.toHaveProperty("new_password");
+      expect(storedSession()).toMatchObject({ access_token: NEW.access_token });
+      expect(sessionEnded).not.toHaveBeenCalled();
+      cleanup();
+    }
   });
 
   it("aWrongCurrentPasswordIsAnAnswerAndKeepsTheSession", async () => {

@@ -586,6 +586,7 @@ class ApiService: @unchecked Sendable {
         // Viewing the offline copy: no refresh is prepared or sent (nothing is persisted either).
         if ClientUpgradeState.offlineOnly { return .unreachable }
         return try await tokens.refreshSingleFlight(owner, reusePublishedAccess: reusePublishedAccess, deadline: refreshDeadline) { [self] in
+            var askedAbout: String?
             do {
                 guard let latest = try checkedRefreshOwner(), latest.generation == owner.generation else { return .rejected }
                 if latest != owner { return tokens.newerDurableAccess(owner) ?? .rejected }
@@ -594,12 +595,13 @@ class ApiService: @unchecked Sendable {
                       let pending = try await tokens.prepareRefresh(owner) else {
                     return tokens.newerDurableAccess(owner) ?? .unreachable
                 }
+                askedAbout = pending.request.change_id
                 var request = makeRequest("POST", "auth/refresh", query: [], bodyData: try encoder.encode(pending.request),
                                           contentType: "application/json", headers: [:])
                 request.url = capturedBase.appendingPathComponent("auth/refresh")
                 let (data, _) = try await execute(request)
                 let refreshed = try decoder.decode(TokenPair.self, from: data)
-                return try await tokens.saveRefreshed(owner, refreshed) ? .refreshed(refreshed.access_token) : .rejected
+                return try await tokens.saveRefreshed(owner, refreshed, changeId: askedAbout) ? .refreshed(refreshed.access_token) : .rejected
             } catch {
                 if let retry = authRetry(error, tokens.authRetryNow()) { return .deferred(retry) }
                 if let api = error as? ApiError, api.status == 409,
@@ -611,6 +613,12 @@ class ApiService: @unchecked Sendable {
                 }
                 if OfflinePolicy.isApiRejection(error) {
                     let refusal = RefreshRefusal.of(error)
+                    // Sent while a password change was on the wire: the refusal may only mean that
+                    // the change went through. The refresh that asks about it decides.
+                    if askedAbout == nil, tokens.pendingPasswordChange() != nil {
+                        _ = tokens.holdRefreshRefusal(owner, refusal)
+                        return .unreachable
+                    }
                     return tokens.rejectRefresh(owner, refusal) ? .refused(refusal) : .unreachable
                 }
                 return .unreachable

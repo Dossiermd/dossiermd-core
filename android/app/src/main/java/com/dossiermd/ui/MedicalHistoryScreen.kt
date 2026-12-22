@@ -425,10 +425,9 @@ private fun MedicalHistoryContent(
             }
         }
         immsState.data.orEmpty().forEach { im ->
-            im.given_on?.takeIf { it.isNotBlank() }?.let { d ->
-                val title = vaccineName(im.vaccine_code) + (im.dose_number?.let { " · dose $it" } ?: "")
-                add(HistoryItem(d, title, "Immunisation"))
-            }
+            val title = vaccineName(im.vaccine_code) + (im.dose_number?.let { " · dose $it" } ?: "")
+            val day = im.given_on.orEmpty()
+            add(HistoryItem(day, title, "Immunisation", dateLabel = if (day.isBlank()) "Date unknown" else null))
         }
         episodes.forEach { e ->
             // A bounded bout — a week of flu, a migraine attack — is medical history too; a

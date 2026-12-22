@@ -88,8 +88,7 @@ final class HelpContentTests: XCTestCase {
         XCTAssertTrue(archive.contains("Download my archive"))
         XCTAssertFalse(archive.contains("Download .zip"))
         for text in [
-            "On hosted accounts,",
-            "On self-hosted instances, an operator may enable archive upload after the required security checks. It appears only when available to your account.",
+            "Your server's operator may enable archive upload after the required security checks. It appears only when available to your account.",
             "Archive merge is additive and is not encrypted-backup restore.",
             "An optional archive passphrase protects the downloaded archive; it is separate from your recovery phrase. A forgotten archive passphrase cannot be recovered.",
             "Keep an unprotected ZIP in a secure location for direct offline viewing; the protected download cannot be opened directly in the offline viewer.",
@@ -128,7 +127,8 @@ final class HelpContentTests: XCTestCase {
                 return false
             })
         }
-        XCTAssertTrue(try prose("members-and-seats").contains("On hosted accounts,"))
+        XCTAssertTrue(try prose("members-and-seats").contains(
+            "Plan & limits shows whether billing is available for your account. Where it is not, your server's operator sets the limits."))
         XCTAssertTrue(try prose("members-and-seats").contains("Backup and export remain available on every plan and when billing is off."))
     }
 
