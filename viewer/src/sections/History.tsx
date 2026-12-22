@@ -15,7 +15,6 @@ import { SavedExplanationLinks } from "./RecordExplanations";
  * shares, the assistant), not whether someone may read their own history. Every path that
  * leaves the device still filters them: `~/data/report` does, and this page has no export.
  */
-import { EmptyState } from "@/components/ui/feedback";
 import { episodeDay, episodeDuration, episodeKindLabel } from "@/lib/episodes";
 import { onsetAgeLabel, onsetPrecisionOf } from "@/lib/recordOnset";
 import { groupClinicalRecords } from "@/lib/report";
@@ -31,6 +30,7 @@ import { sectionReadError } from "@/lib/readState";
 import { useEffect, useMemo, useRef } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { PageHeader } from "~/components/PageHeader";
+import { SectionEmpty } from "~/components/SectionEmpty";
 import { LoadRetry, RecordDocumentList } from "~/components/RecordLinks";
 import { Timeline, type TimelineItem } from "~/components/Timeline";
 import type { DatasetRows } from "~/data/datasets";
@@ -70,8 +70,8 @@ export function History() {
     members.some((m) => m.id === addressedMember) &&
     allRecords.rows.some((r) => r.id === addressedRecord && r.member_id === addressedMember);
   // "Unavailable" is a verdict, so only from a landed read; a failed one says it failed.
-  const unavailable = addressing && !addressedOk && allRecords.status === "ready" && !scope.loading;
-  const addressFailed = addressing && allRecords.status === "error";
+  const unavailable = addressing && !addressedOk && allRecords.status === "ready" && scope.status === "ready";
+  const addressFailed = addressing && (allRecords.status === "error" || scope.status === "error");
   // A person picked AFTER the address opened is a new instruction: drop the address and show
   // whoever was picked (the default applied at start is not a pick).
   const navigate = useNavigate();
@@ -84,10 +84,10 @@ export function History() {
   const memberId = addressedOk ? addressedMember : scope.memberId;
   const member = addressedOk ? (members.find((m) => m.id === addressedMember) ?? null) : scope.member;
   const { rows: records, status } = useMemberRows("records", memberId);
-  const { rows: events } = useMemberRows("events", memberId);
-  const { rows: immunizations } = useMemberRows("immunizations", memberId);
-  const { rows: pregnancies } = useMemberRows("pregnancies", memberId);
-  const { rows: episodes } = useMemberRows("episodes", memberId);
+  const { rows: events, status: eventsStatus } = useMemberRows("events", memberId);
+  const { rows: immunizations, status: immunizationsStatus } = useMemberRows("immunizations", memberId);
+  const { rows: pregnancies, status: pregnanciesStatus } = useMemberRows("pregnancies", memberId);
+  const { rows: episodes, status: episodesStatus } = useMemberRows("episodes", memberId);
 
   const groups = useMemo(() => groupClinicalRecords(records), [records]);
   const timeline = useMemo(
@@ -115,13 +115,15 @@ export function History() {
       )}
       {addressFailed && (
         <div className="mb-6">
-          <LoadRetry message={sectionReadError("this record")} keys={["records"]} />
+          <LoadRetry message={sectionReadError("this record")} keys={["records", "members"]} />
         </div>
       )}
       {records.length === 0 && timeline.length === 0 ? (
-        <EmptyState
+        <SectionEmpty
+          status={[status, eventsStatus, immunizationsStatus, pregnanciesStatus, episodesStatus]}
           icon={<HistoryIcon />}
-          title={status === "loading" ? "Loading records…" : "No medical history in this archive"}
+          loading="Loading records…"
+          title="No medical history in this archive"
           description="Conditions, medications, visits and episodes recorded in the app appear here as a summary and a timeline."
         />
       ) : (

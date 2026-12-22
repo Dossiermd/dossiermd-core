@@ -38,7 +38,7 @@
     },
     {
       "method": "get", "path": "/records", "scope": "records:read", "group": "records",
-      "operation_sha256": "1d505f21608834cf2af6ae6cf9eb14b8c5efe737b2f60866f55dd06a64b65d92",
+      "operation_sha256": "dda6378352848e9c26ea97729b83d2ba4603e6ac0d09424ff45e6cb0d5734cd6",
       "notes": ["Records marked Keep private are filtered before decryption, even for the account owner's key."],
       "curl": "curl -H \"Authorization: Bearer dmk_...\" \"https://dossiermd.example.com/api/v1/records?record_type=condition\""
     },
@@ -66,7 +66,7 @@
     },
     {
       "method": "get", "path": "/documents", "scope": "documents:read", "group": "documents",
-      "operation_sha256": "d77e26c4352aa30123e6b252b931468a07e2421c8e7cd9940425dab055746e60",
+      "operation_sha256": "e6c7d3e85ed6392bdaab5b26ab440920ef6f687fc7be22879631f9fa370786c3",
       "notes": ["Documents marked Keep private are excluded from the list."]
     },
     {

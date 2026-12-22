@@ -6,11 +6,14 @@ definition the session-authenticated app also uses.
 
 from __future__ import annotations
 
+import contextlib
 import json
+import logging
 import uuid
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request, Response, status
 from fastapi.responses import JSONResponse
+from redis.exceptions import RedisError
 from sqlalchemy import inspect
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -18,16 +21,24 @@ from app.api import measurement as measurement_api
 from app.api.measurement import _out, _source_labels
 from app.api.v1.state import get_v1_redis
 from app.db import get_session
-from app.deps import ApiCaller, refresh_api_caller, require_scope
+from app.deps import OFFSET_MAX, ApiCaller, refresh_api_caller, require_scope
 from app.models.api_key import PersonalAccessToken
 from app.models.measurement import MetricType
-from app.schemas import MeasurementBatch, MeasurementBatchOut, MeasurementCreate, MeasurementOut
+from app.schemas import (
+    MeasurementBatch,
+    MeasurementBatchOut,
+    MeasurementCreate,
+    MeasurementCreateReplayOut,
+    MeasurementOut,
+)
 from app.schemas.measurement_reference import (
     PublicMeasurementRefusalResponse,
     PublicMeasurementValidationResponse,
 )
 from app.services.measurement import latest_per_series
 from app.services.members import get_member
+
+logger = logging.getLogger(__name__)
 
 router = APIRouter(tags=["v1-measurements"])
 
@@ -113,10 +124,16 @@ async def _idempotent(redis, key_id: uuid.UUID, endpoint: str, idem_key: str | N
                 else {"id": str(result.id)}
             )
         )
-        await redis.set(cache_key, json.dumps(marker), ex=86_400)
+        # The write is committed: a Redis that stops answering now must not turn it into an
+        # error, which the client would retry and store twice.
+        try:
+            await redis.set(cache_key, json.dumps(marker), ex=86_400)
+        except (RedisError, OSError) as exc:
+            logger.warning("idempotency marker not stored (%s)", type(exc).__name__)
         return result
     finally:
-        await redis.delete(lock_key)
+        with contextlib.suppress(RedisError, OSError):  # the lock expires on its own
+            await redis.delete(lock_key)
 
 
 @router.get(
@@ -134,7 +151,7 @@ async def list_measurements(
     limit: int | None = Query(default=None, ge=1, le=10000),
     # Bounded like the internal route (which this bypasses by calling the function directly):
     # offset + limit becomes the SQL LIMIT, so an absurd value overflowed into a 500.
-    offset: int | None = Query(default=None, ge=0, le=1_000_000_000),
+    offset: int | None = Query(default=None, ge=0, le=OFFSET_MAX),
     caller: ApiCaller = Depends(require_scope("measurements:read")),
     session=Depends(get_session),
 ) -> list[MeasurementOut]:
@@ -220,9 +237,9 @@ async def create_measurement(
 ) -> MeasurementOut:
     redis = get_v1_redis()
 
-    async def write() -> MeasurementOut:
+    async def write() -> MeasurementOut | JSONResponse:
         fresh = await _prepare_writer(request, caller, session)
-        return await measurement_api.log_measurement(
+        result = await measurement_api.log_measurement(
             family_id=fresh.family_id,
             req=req,
             request=request,
@@ -230,6 +247,10 @@ async def create_measurement(
             session=session,
             redis=redis,
         )
+        if isinstance(result, MeasurementCreateReplayOut):
+            # Already stored: the same minimal body as an Idempotency-Key replay.
+            return JSONResponse(result.model_dump(mode="json"), status_code=201)
+        return result
 
     return await _idempotent(
         redis,

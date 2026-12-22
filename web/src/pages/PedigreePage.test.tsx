@@ -105,6 +105,20 @@ describe("PedigreePage tree read", () => {
     expect(await chart()).toBeTruthy();
   });
 
+  it("keeps a chart that had loaded through a failed refresh, but won't print it", async () => {
+    const { qc } = renderPage();
+    await chart();
+    await waitFor(() => expect(printButton().disabled).toBe(false));
+    vi.mocked(api.tree).mockRejectedValue(new Error("boom"));
+    await act(() => qc.refetchQueries({ queryKey: ["tree"] }));
+    const alert = await screen.findByRole("alert");
+    expect(alert.textContent).toMatch(/Couldn['’]t refresh your family tree/);
+    expect(alert.closest(".print\\:hidden")).toBeNull();
+    expect(await chart()).toBeTruthy();
+    expect(printButton().disabled).toBe(true);
+    expect(screen.getByText("Print is off because the family tree may be out of date.")).toBeTruthy();
+  });
+
   it("never asks to add relatives for a tree it hasn't read yet — offline, the read waits", async () => {
     // Offline, TanStack pauses the read: pending but not fetching, so `isLoading` is false and
     // the page used to fall through to "Add relatives…" for a tree nobody had read.

@@ -117,6 +117,7 @@ fun IntakeWizard(
     val screenersState by load(familyId) { repo.api.questionnaireCatalog(familyId).questionnaires }
     val taxState by load(familyId) { repo.api.usage(familyId).preferred_taxonomy }
     val catalog = catalogState?.getOrNull()
+    // Read-safe: optional questionnaires; the wizard states no result from them.
     val screenerDefs by androidx.compose.runtime.rememberUpdatedState(screenersState?.getOrNull().orEmpty())
     val preferred by androidx.compose.runtime.rememberUpdatedState(taxState?.getOrNull() ?: "none")
     val shownName by androidx.compose.runtime.rememberUpdatedState(memberName)

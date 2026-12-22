@@ -199,6 +199,7 @@ private fun ScopedAssessmentsScreen(
     val eventsState by androidx.compose.runtime.key(fid, memberId) { load(Triple(fid, memberId, refresh), inFlight = eventsInFlight) {
         if (memberId == null) emptyList() else repo.api.events(fid, memberId = memberId)
     } }
+    // Read-safe: the reminder card shows its own error when events fail.
     val scheduledByKey = (eventsState?.getOrNull() ?: emptyList())
         .filter { it.event_type == "assessment" && it.questionnaire_key != null && it.status == "scheduled" }
         .associateBy { it.questionnaire_key!! }

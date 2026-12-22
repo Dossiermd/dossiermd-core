@@ -489,7 +489,11 @@ async def copy_shared_routine(
     if src is None or src.family_id != other_family or not src.shared:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "shared routine not found")
     reservation = await reserve(
-        session, request, current.user_id, form_endpoint("routine_copy", my_family)
+        session,
+        request,
+        current.user_id,
+        form_endpoint("routine_copy", my_family),
+        resource=WorkoutRoutine,
     )
     if isinstance(reservation, Replayed):
         routine = await session.get(WorkoutRoutine, reservation.resource_id, populate_existing=True)

@@ -60,3 +60,21 @@ def test_every_gradle_run_but_the_tests_uses_the_build_cache() -> None:
     test_runs = [run for run in runs if "-Pdm.testShard=" in run]
     assert len(test_runs) == 1 and "--build-cache" not in test_runs[0]
     assert all("--build-cache" in run for run in runs if run not in test_runs), runs
+
+
+def test_the_cache_warmer_resolves_what_the_tests_and_the_report_need() -> None:
+    """Pull request jobs never save the Gradle cache, so what the warmer leaves out every shard
+    downloads again, until Maven Central answers 429 (it did, for the JaCoCo agent)."""
+    warm = yaml.safe_load((ROOT / ".github" / "workflows" / "cache-warm.yml").read_text())
+    resolved = {
+        task
+        for step in warm["jobs"]["android"]["steps"]
+        for line in step.get("run", "").splitlines()
+        if "gradlew" in line and "--dry-run" in line
+        for task in line.split()
+    }
+    needed = {"verifyRoborazziDebug": "test", "createDebugUnitTestCoverageReport": "coverage"}
+    for task, job in needed.items():
+        runs = "\n".join(step.get("run", "") for step in WORKFLOW["jobs"][job]["steps"])
+        assert task in runs, f"android.yml's {job} job no longer runs {task}"
+        assert task in resolved, f"cache-warm.yml does not resolve {task}"

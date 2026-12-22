@@ -89,17 +89,18 @@ as nutrition, workouts or the journal. Use the portable archive when you want ev
 1. Export JSON to a file on your computer:
 
    ```bash
-   docker compose exec -T worker python -m app.cli export --family <family-id> --format json > family.json
+   (umask 077; docker compose exec -T worker python -m app.cli export --family <family-id> --format json > family.json)
    ```
 
 2. Or export FHIR:
 
    ```bash
-   docker compose exec -T worker python -m app.cli export --family <family-id> --format fhir > family.fhir.json
+   (umask 077; docker compose exec -T worker python -m app.cli export --family <family-id> --format fhir > family.fhir.json)
    ```
 
    With no `--out`, the command prints the export, so the shell writes it straight to your
-   computer and nothing stays in the container.
+   computer and nothing stays in the container. `umask 077` makes the shell create the file
+   readable by you only, as the command itself does with `--out`.
 
    For a family in the zero-standing-key custody mode, add the family's recovery phrase with
    `--recovery-code '<24 words>'` (`archive` takes the same flag). The server holds no key for
