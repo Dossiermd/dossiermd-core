@@ -346,7 +346,9 @@ export function reduceSummaryReadings(readings: readonly SummaryReading[], optio
   if (policy.cumulative && values.length) {
     const dates = new Map<string, number>();
     const dayOf = (r: SummaryReading) => zonedParts(r.atMs, zone).date;
-    for (const r of countedInDayTotal(included, dayOf)) dates.set(dayOf(r), (dates.get(dayOf(r)) ?? 0) + r.value!);
+    // Chosen from every reading given, so a window that cuts a day short still sees its source.
+    const counted = new Set(countedInDayTotal(readings.filter((r) => r.value !== null), dayOf));
+    for (const r of included) dates.set(dayOf(r), (dates.get(dayOf(r)) ?? 0) + (counted.has(r) ? r.value! : 0));
     const days = [...dates.keys()].sort();
     const dailyValues = days.map((d) => dates.get(d)!);
     const weekdays = new Map<number, number[]>();

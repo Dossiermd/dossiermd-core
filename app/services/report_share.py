@@ -193,11 +193,14 @@ def _round_half_away(value: float, places: int = 0) -> float:
     return math.copysign(math.floor(abs(value) * scale + 0.5), value) / scale
 
 
-def _drawable(
+def _by_day_source(
     items: list[tuple[Measurement | ChunkReading, MeasurementValue]], zone: ZoneInfo
-) -> list[tuple[Measurement | ChunkReading, MeasurementValue]]:
-    """The readings a report's charts may draw: convertible, and for steps, calories and other
-    per-day totals only those from the source that supplies the day."""
+) -> tuple[
+    list[tuple[Measurement | ChunkReading, MeasurementValue]],
+    list[tuple[Measurement | ChunkReading, MeasurementValue]],
+]:
+    """The report's convertible readings: those its charts add up, then the steps, calories
+    and other per-day amounts that another source already supplies for the day."""
     usable = [(m, v) for m, v in items if measurement_computation(m, v) is not None]
     daily = [m for m, _ in usable if is_cumulative_metric(m.metric_type, m.custom_metric)]
     counted = {
@@ -213,7 +216,10 @@ def _drawable(
         )
     }
     left_out = {id(m) for m in daily} - counted
-    return [(m, v) for m, v in usable if id(m) not in left_out]
+    return (
+        [(m, v) for m, v in usable if id(m) not in left_out],
+        [(m, v) for m, v in usable if id(m) in left_out],
+    )
 
 
 # Fixed copy twins: web src/lib/reportAvailability.ts ↔ Android ui/Roles.kt ↔ iOS UI/Roles.swift.
@@ -1123,10 +1129,19 @@ async def assemble_report(
                         measurement_unavailable = "no_convertible_values"
                     # Excluded observations stay out of the drawing rows (they are counted above);
                     # the downsampler itself now passes them through for the measurement list.
-                    # So do steps and calories another source already supplies that day: the
-                    # report's chart adds up the rows it is given.
-                    drawable = _drawable(merged.items, ZoneInfo(measurement_window.tz))
-                    for m, val in reversed(_downsample_per_series(drawable, 200)):  # newest first
+                    # Steps and calories another source already supplies that day are listed but
+                    # marked, so the report's chart leaves them out. Each part is thinned on its
+                    # own: one source must not push the other's days off the chart.
+                    counted, left_out = _by_day_source(
+                        merged.items, ZoneInfo(measurement_window.tz)
+                    )
+                    rows_out = [
+                        (m, val, in_total)
+                        for part, in_total in ((counted, True), (left_out, False))
+                        for m, val in _downsample_per_series(part, 200)
+                    ]
+                    rows_out.sort(key=lambda row: _aware(row[0].measured_at), reverse=True)
+                    for m, val, in_total in rows_out:  # newest first
                         # A non-numeric / absent reading value must never 500 the whole report.
                         if val.value is None:
                             continue
@@ -1146,6 +1161,7 @@ async def assemble_report(
                                 canonical_version=val.canonical_version,
                                 value=val.value,
                                 value2=val.value2,
+                                counted_in_day_total=in_total,
                             )
                         )
 

@@ -2667,10 +2667,11 @@ def _aggregate(samples: list[_RollupSample]) -> dict[str, Any]:
         total, m2 = _moments(vals)
         lo = min(range(len(vals)), key=lambda i: vals[i])
         hi = max(range(len(vals)), key=lambda i: vals[i])
+        left_out = any(not s.counted for s in group)
         counted = [cast(float, s.value) for s in group if s.counted]
         agg.update(
             sum=total,
-            total=sum(counted) if counted else None,
+            total=total if not left_out else sum(counted) if counted else None,
             min=vals[lo],
             max=vals[hi],
             first=vals[0],

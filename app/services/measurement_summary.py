@@ -21,7 +21,7 @@ import datetime
 import math
 import uuid
 from collections.abc import Callable, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import cast
 from zoneinfo import ZoneInfo
 
@@ -78,6 +78,7 @@ from app.services.measurement_policy import (
     component_band_complete,
     component_reference_reason,
     glucose_consensus_bands,
+    is_cumulative_metric,
     measurement_range_code,
     measurement_urgency,
     policy_context,
@@ -470,12 +471,7 @@ def reduce_measurement_summary(
         raise ValueError("summary policy unit mismatch")
     zone = ZoneInfo(window.tz)
     originals = sorted(
-        (
-            r
-            for r in readings
-            if (window.start is None or r.at >= window.start)
-            and (window.end_exclusive is None or r.at < window.end_exclusive)
-        ),
+        (r for r in readings if _within(r.at, window)),
         key=lambda r: (r.at, str(r.id)),
     )
     included = [r for r in originals if r.value is not None]
@@ -497,10 +493,16 @@ def reduce_measurement_summary(
     daily = None
     analytics_values = values
     if policy.cumulative and values:
+        # The source is chosen from every reading given, so a window that cuts a day short
+        # still sees the source that supplies it.
+        usable = [r for r in readings if r.value is not None]
+        counted = {
+            id(r) for r in counted_in_day_total(usable, lambda r: r.at.astimezone(zone).date())
+        }
         dates: dict[datetime.date, float] = {}
-        for r in counted_in_day_total(included, lambda r: r.at.astimezone(zone).date()):
+        for r in included:
             day = r.at.astimezone(zone).date()
-            dates[day] = dates.get(day, 0) + cast(float, r.value)
+            dates[day] = dates.get(day, 0) + (cast(float, r.value) if id(r) in counted else 0)
         daily_values = [dates[day] for day in sorted(dates)]
         daily_weekdays: dict[int, list[float]] = {}
         for day, value in dates.items():
@@ -833,6 +835,32 @@ def reduce_measurement_summary(
     )
 
 
+def _within(at: datetime.datetime, window: MeasurementWindow) -> bool:
+    return (window.start is None or at >= window.start) and (
+        window.end_exclusive is None or at < window.end_exclusive
+    )
+
+
+def _whole_days(window: MeasurementWindow) -> MeasurementWindow:
+    """The window grown to whole days in its own zone: a chart asks for part of a day, and
+    the source that supplies the day may have reported outside that part (ADR-0075)."""
+    zone = ZoneInfo(window.tz)
+
+    def midnight(at: datetime.datetime) -> datetime.datetime:
+        day = datetime.datetime.combine(at.astimezone(zone).date(), datetime.time.min, zone)
+        return day.astimezone(datetime.UTC)
+
+    start, end = window.start, window.end_exclusive
+    try:
+        if start is not None:
+            start = midnight(start)
+        if end is not None and midnight(end) < end:
+            end = midnight(end + datetime.timedelta(days=1))
+    except OverflowError:  # year 1 or 9999: there is no whole day to grow to
+        return window
+    return replace(window, start=start, end_exclusive=end)
+
+
 @dataclass(frozen=True)
 class SummaryBatch:
     readings: SeriesResult
@@ -964,13 +992,16 @@ async def summarise_with_cipher(
         if metric_type is None:
             raise MeasurementThresholdUnitInvalid()
         _legacy_band_definitions(metric_type, legacy_bands)
+    read = window
+    if metric_type is not None and is_cumulative_metric(metric_type, custom_metric):
+        read = _whole_days(window)
     filters = dict(
         family_id=family_id,
         member_id=member_id,
         metric_type=metric_type,
         custom_metric=custom_metric,
-        start=window.start,
-        end=window.end_exclusive,
+        start=read.start,
+        end=read.end_exclusive,
     )
     # The tighter of the interactive raw ceiling and the configured explode cap.
     cap = min(RAW_READING_CAP, get_settings().measurement_explode_cap)
@@ -1004,6 +1035,16 @@ async def summarise_with_cipher(
                 row.source_app,
             )
         )
+    if read != window:
+        # The hours around the window only chose the source.
+        result.items = [
+            item for item in result.items if _within(_aware(item[0].measured_at), window)
+        ]
+        grouped = {
+            key: readings
+            for key, readings in grouped.items()
+            if any(_within(r.at, window) for r in readings)
+        }
     members = {key.member_id for key in grouped}
     contexts = {}
     for person in members:

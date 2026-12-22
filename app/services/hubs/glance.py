@@ -478,7 +478,9 @@ async def _long_measurement_stat(ctx: ResolveContext, ref: Any, stat: str, win: 
             if cumulative:
                 end = b.at + datetime.timedelta(hours=1) - datetime.timedelta(microseconds=1)
                 if grain == "hour" and ctx.local_date(b.at) != ctx.local_date(end):
-                    for r in await counted_in_buckets(
+                    # Only a bucket that mixes sources needs its whole day read again.
+                    read = read_raw if b.all_counted else counted_in_buckets
+                    for r in await read(
                         ctx, metric, custom, max(win.start, b.at), min(win.end, end)
                     ):
                         day = ctx.local_date(r.at)

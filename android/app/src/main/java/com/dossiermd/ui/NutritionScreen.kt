@@ -247,7 +247,7 @@ private fun NutritionContent(vm: MainViewModel, session: com.dossiermd.data.Sess
     val expendedOriginals = measurements?.getOrNull().orEmpty().filter {
         (it.metric_type == "calories_burned" || (it.metric_type == "other" && it.custom_metric == "calories_burned")) && measurementContains(it.measured_at, energyWindow)
     }
-    val expendedDay = expendedOriginals.mapNotNull { expendedEnergyKcal(it) }.takeIf { it.isNotEmpty() }?.sum()
+    val expendedDay = expendedDailyKcal(expendedOriginals)
 
     // A read that FAILED is not a person with no entries: `entries` is non-null for a failure
     // too, and `windowEntries` is then empty by default. Requiring a successful read keeps a
@@ -916,7 +916,7 @@ internal fun WaterCard(
     val dayWindow = measurementFetchBounds(TimeRangeSel("custom", day, day))
     val today = hydration.filter { measurementContains(it.measured_at, dayWindow) }
     val values = today.mapNotNull { hydrationMl(it) }
-    val dayMl = values.sum()
+    val dayMl = hydrationDailyMl(today) ?: 0.0
     val pendingMl = today.filter { it.id.startsWith("pending:") && it.unit.orEmpty().lowercase() == "ml" }.sumOf { it.value }
     // With no target (0 = "no goal"), the glass still fills against a soft reference so it
     // stays a useful "how much today" gauge — the % / progress bar / target line stay hidden.
@@ -2211,9 +2211,15 @@ private fun NumberField(label: String, value: String, enabled: Boolean = true, i
     )
 }
 
-/** Selected ml custom-scale subtotal; absent/incompatible days stay unavailable. TWIN: iOS. */
-internal fun hydrationDailyMl(rows: List<MeasurementOut>): Double? =
-    rows.mapNotNull { hydrationMl(it) }.takeIf { it.isNotEmpty() }?.sum()
+/** One day's readings → its total, from one automatic source (ADR-0075); null without a usable one. */
+private fun dayTotal(rows: List<MeasurementOut>, amount: (MeasurementOut) -> Double?): Double? =
+    countedInDayTotal(rows.filter { amount(it) != null }) { "" }.mapNotNull(amount).takeIf { it.isNotEmpty() }?.sum()
+
+/** One day's water in the ml custom scale; absent/incompatible days stay unavailable. TWIN: web nutrition.ts ↔ iOS. */
+internal fun hydrationDailyMl(rows: List<MeasurementOut>): Double? = dayTotal(rows, ::hydrationMl)
+
+/** One day's kcal burned. TWIN: web nutrition.ts ↔ iOS. */
+internal fun expendedDailyKcal(rows: List<MeasurementOut>): Double? = dayTotal(rows, ::expendedEnergyKcal)
 
 /** Canonical known energy and the selected custom kcal scale. TWIN: web nutrition.ts ↔ iOS. */
 internal fun expendedEnergyKcal(m: MeasurementOut): Double? {

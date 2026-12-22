@@ -107,6 +107,7 @@ class Bucket:
     hi2: float | None
     mean2: float | None
     unit: str | None
+    all_counted: bool = False  # ``total`` counts every reading in the bucket
 
 
 @dataclass
@@ -363,6 +364,7 @@ def _bucket(row: MeasurementDailyRollup, payload: dict[str, Any]) -> Bucket:
         hi2=v2.get("max"),
         mean2=stats.get("value2_mean"),
         unit=stats.get("unit"),
+        all_counted=payload["total"] == payload["sum"],
     )
 
 
@@ -497,6 +499,7 @@ async def window_buckets(
                 max(second) if second else None,
                 sum(second) / len(second) if second else None,
                 modal_unit(r.unit for r in rows),
+                len(counted) == len(values),
             )
         )
     for (day, hour), count in ctx.memo.get(("bucket_excluded", metric, custom, grain), {}).items():

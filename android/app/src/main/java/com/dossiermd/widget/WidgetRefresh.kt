@@ -122,9 +122,8 @@ private data class MeasurementSlices(
  * because it is derived from the same `measurements` response we already have — free.
  */
 /** TWIN: iOS WidgetRefresh.waterSnap — assign instants to the captured account day. */
-internal fun widgetHydrationMl(readings: List<MeasurementOut>, window: com.dossiermd.ui.MeasurementWindow): Double = readings
-    .filter { it.metric_type == "other" && (it.custom_metric ?: "").trim().lowercase() == "hydration" && com.dossiermd.ui.measurementContains(it.measured_at, window) }
-    .mapNotNull { hydrationMl(it) }.sum()
+internal fun widgetHydrationMl(readings: List<MeasurementOut>, window: com.dossiermd.ui.MeasurementWindow): Double = com.dossiermd.ui.hydrationDailyMl(readings
+    .filter { it.metric_type == "other" && (it.custom_metric ?: "").trim().lowercase() == "hydration" && com.dossiermd.ui.measurementContains(it.measured_at, window) }) ?: 0.0
 
 private suspend fun loadMeasurementSlices(
     repo: DossierMDRepository,

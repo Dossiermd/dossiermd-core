@@ -22,6 +22,8 @@ from app.services.day_total_sources import (
     TYPED_SOURCES,
     counted_in_day_total,
 )
+from app.services.hubs import glance
+from app.services.hubs.series import counted_in_buckets
 from app.services.oauth_health import PROVIDER_LABELS
 from app.services.report_share import assemble_report
 from tests.hub_helpers import auth, ctx, hub_data
@@ -208,6 +210,117 @@ async def test_a_deleted_cloud_total_gives_the_day_back_to_the_phone(client):
 
 
 @pytest.mark.asyncio
+async def test_part_of_a_day_still_uses_the_source_that_supplies_the_day(client):
+    """A long chart asks for the hours before the first whole UTC day on their own."""
+    utc_day = (NOW - dt.timedelta(days=40)).replace(hour=0, minute=0, second=0, microsecond=0)
+    token, fid, me = await ctx(client, "tokyo-edge@example.com")
+    for at, value, source, app in (
+        (utc_day - dt.timedelta(hours=2), 1200, "health_app", None),  # 07:00 in Tokyo
+        (utc_day + dt.timedelta(hours=12), 8000, "device", "Oura"),  # 21:00, the same day
+    ):
+        item = {
+            "member_id": str(me),
+            "metric_type": "steps",
+            "value": value,
+            "unit": "steps",
+            "measured_at": at.isoformat(),
+            "source_app": app,
+        }
+        r = await client.post(
+            f"/families/{fid}/measurements/batch",
+            json={"measurements": [item], "source": source},
+            headers=auth(token),
+        )
+        assert r.status_code == 201, r.text
+    slices = [
+        (utc_day - dt.timedelta(hours=9), utc_day, 0),
+        (utc_day, utc_day + dt.timedelta(hours=15), 8000),
+    ]
+    for start, end, total in slices:
+        r = await client.get(
+            f"/families/{fid}/measurements/summary",
+            params={
+                "member_id": str(me),
+                "metric_type": "steps",
+                "start": start.isoformat(),
+                "end": end.isoformat(),
+                "tz": "Asia/Tokyo",
+            },
+            headers=auth(token),
+        )
+        [summary] = r.json()
+        assert summary["n"] == 1  # the reading outside the slice only chose the source
+        assert summary["daily_totals"]["total"] == total
+    # Hours that hold no reading of their own have no summary, whatever the rest of the day has.
+    r = await client.get(
+        f"/families/{fid}/measurements/summary",
+        params={
+            "member_id": str(me),
+            "metric_type": "steps",
+            "start": (utc_day + dt.timedelta(hours=1)).isoformat(),
+            "end": (utc_day + dt.timedelta(hours=2)).isoformat(),
+            "tz": "Asia/Tokyo",
+        },
+        headers=auth(token),
+    )
+    assert r.json() == []
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("two_sources", [False, True])
+async def test_a_half_hour_zone_rereads_a_day_only_when_sources_mix(
+    client, monkeypatch, two_sources
+):
+    """Local midnight in Kolkata falls inside the 18:00Z hour. Reading the whole day for each
+    one would spend the page's reading budget on a dense series."""
+    at = (NOW - dt.timedelta(days=5)).replace(hour=18, minute=10, second=0, microsecond=0)
+    token, fid, me = await ctx(client, f"kolkata-{two_sources}@example.com")
+    rows = [(at, 300, "health_app", None), (at + dt.timedelta(minutes=30), 500, "health_app", None)]
+    if two_sources:
+        rows.append((at, 200, "device", "Oura"))
+    for when, value, source, app in rows:
+        item = {
+            "member_id": str(me),
+            "metric_type": "steps",
+            "value": value,
+            "unit": "steps",
+            "measured_at": when.isoformat(),
+            "source_app": app,
+        }
+        r = await client.post(
+            f"/families/{fid}/measurements/batch",
+            json={"measurements": [item], "source": source},
+            headers=auth(token),
+        )
+        assert r.status_code == 201, r.text
+    whole_days = []
+
+    async def spy(*args):
+        whole_days.append(args)
+        return await counted_in_buckets(*args)
+
+    monkeypatch.setattr(glance, "counted_in_buckets", spy)
+    out = await hub_data(
+        client,
+        token,
+        fid,
+        me,
+        [
+            {
+                "id": "s",
+                "kind": "stat",
+                "ref": {"domain": "measurement", "key": "steps"},
+                "stat": "max",
+            }
+        ],
+        window={"preset": "1y"},  # long enough to be read from the hour buckets
+        tz="Asia/Kolkata",
+    )
+    assert out["s"]["stat"]["value"] == (200 if two_sources else 500), out["s"]
+    assert len(whole_days) == two_sources
+
+
+@pytest.mark.asyncio
 async def test_the_doctor_report_draws_the_source_that_supplies_the_day(client):
     noon = (NOW - dt.timedelta(days=2)).replace(hour=12, minute=0, second=0, microsecond=0)
     token, fid, me = await _two_sources(client, "report-steps@example.com", noon)
@@ -221,7 +334,12 @@ async def test_the_doctor_report_draws_the_source_that_supplies_the_day(client):
             reason="day totals",
             window_days=30,
         )
-    assert [m.value for m in report.measurements] == [8000]
+    # Every reading is listed; the ones the chart must not add are marked.
+    assert sorted((m.value, m.counted_in_day_total) for m in report.measurements) == [
+        (4000, False),
+        (5000, False),
+        (8000, True),
+    ]
     assert report.measurement_summaries[0].daily_totals.total == 8000
 
 

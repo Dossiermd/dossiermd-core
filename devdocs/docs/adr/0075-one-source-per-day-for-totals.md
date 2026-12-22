@@ -25,7 +25,8 @@ therefore has two rows for the same day, 9,000 from the phone and 8,000 from the
 place that adds up the day showed 17,000.
 
 The total is worked out in several places: the server's summary, chart buckets, hub tiles, triggers
-and doctor report, the offline viewer, and the charts in the web, Android and iOS apps.
+and doctor report, the offline viewer, and the charts and nutrition pages in the web, Android and
+iOS apps.
 
 ## Options considered
 
@@ -57,8 +58,10 @@ We will choose one source per day when adding up. For one person, one series, on
 Readings a person entered themselves (typed, spoken, a home test or through an assistant) are
 always added on top, because they record something the person says the devices missed.
 
-A reading whose unit cannot be converted never wins a day. Only day totals leave readings out:
-lists, exports, counts and the latest value still show every reading.
+A reading whose unit cannot be converted never wins a day. A window that covers part of a day
+chooses from the whole day. Only day totals leave readings out: lists, exports, counts and the
+latest value still show every reading. The doctor report lists them all too, and marks the ones its
+chart does not add.
 
 ADR-0041 rejected "accept both and deduplicate on read" because it needed a fuzzy match between
 near-duplicates in every reader. This rule matches nothing. It compares the source stamped on each

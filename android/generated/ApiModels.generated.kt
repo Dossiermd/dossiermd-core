@@ -5334,6 +5334,7 @@ data class ReportMeasurementItem(
     val canonical_value: Double? = null,
     val canonical_value2: Double? = null,
     val canonical_version: Int? = null,
+    val counted_in_day_total: Boolean? = null,
     val custom_metric: String? = null,
     val measured_at: String,
     val metric_type: String,

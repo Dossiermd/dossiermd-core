@@ -1,3 +1,4 @@
+import { countedInDayTotal } from "@/lib/dayTotals";
 import { plannedDoses, scheduleOf, type DoseSchedule } from "@/lib/doseSchedule";
 import { measurementForComputation } from "@/lib/units";
 import { isoDateInZone, parseNumber, validZone } from "@/lib/utils";
@@ -212,6 +213,18 @@ export function expendedEnergyKcal(m: Measurement): number | null {
     (checked.metric_type === "calories_burned" || (checked.metric_type === "other" && checked.custom_metric === "calories_burned"))
     ? checked.value : null;
 }
+
+/** One day's readings → its total, from one automatic source (ADR-0075); null without a usable one. */
+function dayTotal(rows: Measurement[], amount: (m: Measurement) => number | null): number | null {
+  const counted = countedInDayTotal(rows.filter((m) => amount(m) != null), () => "");
+  return counted.length ? counted.reduce((sum, m) => sum + (amount(m) ?? 0), 0) : null;
+}
+
+/** One day's water in ml. TWIN: Android `hydrationDailyMl` ↔ iOS. */
+export const hydrationDailyMl = (rows: Measurement[]) => dayTotal(rows, hydrationMl);
+
+/** One day's kcal burned. TWIN: Android `expendedDailyKcal` ↔ iOS. */
+export const expendedDailyKcal = (rows: Measurement[]) => dayTotal(rows, expendedEnergyKcal);
 
 /** Whether a measurement is a hydration reading (metric "other", custom series "hydration"). */
 export const isHydration = (m: Measurement) =>

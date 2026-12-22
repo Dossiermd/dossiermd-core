@@ -288,17 +288,18 @@ function measurementSummariesOf(
   return out;
 }
 
-/** Steps, calories and other per-day totals come from one source per day, as on the server
- *  (`report_share.py` `_drawable`): the report's chart adds up the rows it is given. */
-function withoutReplacedTotals(
+/** A series split as on the server (`report_share.py` `_by_day_source`): the readings the report's
+ *  chart adds up, then the per-day amounts another source already supplies for the day. */
+function byDaySource(
   list: NonNullable<LoadedRows["measurements"]>,
   policy: ReturnType<typeof archiveMeasurementPolicy>,
   zone: string,
-): NonNullable<LoadedRows["measurements"]> {
-  if (!isCumulativeMetric(list[0].metric_type, list[0].custom_metric)) return list;
+): NonNullable<LoadedRows["measurements"]>[] {
+  if (!isCumulativeMetric(list[0].metric_type, list[0].custom_metric)) return [list, []];
   const usable = new Set(list.filter((m) => archiveMeasurement(m, policy) !== null));
   const counted = new Set(countedInDayTotal([...usable], (m) => isoDateInZone(m.measured_at, zone) ?? ""));
-  return list.filter((m) => counted.has(m) || !usable.has(m));
+  const leftOut = (m: (typeof list)[number]) => usable.has(m) && !counted.has(m);
+  return [list.filter((m) => !leftOut(m)), list.filter(leftOut)];
 }
 
 function measurementsOf(
@@ -317,7 +318,10 @@ function measurementsOf(
   const out: ReportMeasurement[] = [];
   for (const list of series.values()) {
     list.sort(byAsc((m) => m.measured_at));
-    for (const m of thin(withoutReplacedTotals(list, policy, zone), MAX_POINTS_PER_SERIES)) {
+    // Thinned apart: one source must not push the other's days off the chart.
+    const [counted, leftOut] = byDaySource(list, policy, zone).map((part) => thin(part, MAX_POINTS_PER_SERIES));
+    const drawn = new Set(counted);
+    for (const m of [...counted, ...leftOut]) {
       const checked = archiveMeasurement(m, policy);
       out.push({
         member_id: m.member_id,
@@ -332,6 +336,7 @@ function measurementsOf(
         canonical_unit: checked?.canonical_unit ?? null,
         canonical_status: checked?.canonical_status ?? "unconvertible",
         canonical_version: checked?.canonical_version ?? null,
+        counted_in_day_total: drawn.has(m),
       });
     }
   }

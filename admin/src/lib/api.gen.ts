@@ -22993,6 +22993,11 @@ export interface components {
             canonical_value2?: number | null;
             /** Canonical Version */
             canonical_version?: number | null;
+            /**
+             * Counted In Day Total
+             * @default true
+             */
+            counted_in_day_total: boolean;
             /** Custom Metric */
             custom_metric?: string | null;
             /**
