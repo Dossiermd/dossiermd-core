@@ -110,7 +110,9 @@ export function variables(inputs: Record<string, string>): Record<string, string
   const vars: Record<string, string> = { ...CONSTANTS };
   for (const field of FIELDS) {
     const typed = clean(inputs[field.id] ?? "");
-    vars[field.id] = typed || fieldDefault(field, appHost);
+    // A public address must not reach the files: it would publish a server meant to be private.
+    const refused = field.kind === "ip" && fieldError(field, typed, vars) !== null;
+    vars[field.id] = refused || !typed ? fieldDefault(field, appHost) : typed;
   }
   return vars;
 }

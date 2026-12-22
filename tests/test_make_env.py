@@ -101,6 +101,8 @@ FLAGS = [
     "admin.example.org",
     "--controller",
     "The Marshall family",
+    "--private-address",
+    "192.168.1.20",
     "--smtp-host",
     "smtp.example.org",
     "--smtp-user",
@@ -142,7 +144,7 @@ def _compose_env(dotenv: dict[str, str]) -> dict[str, str]:
 def test_the_written_file_passes_the_production_checks(tmp_path, monkeypatch, email):
     from app.config import Settings
 
-    flags = FLAGS if email == "smtp" else [*FLAGS[:6], "--no-email"]
+    flags = FLAGS if email == "smtp" else [*FLAGS[:8], "--no-email"]
     monkeypatch.setenv("DM_SMTP_PASSWORD", "smtp-pass-123")
     assert _write(tmp_path, monkeypatch, flags) == 0
     env = _compose_env(_values((tmp_path / ".env").read_text()))
@@ -162,10 +164,10 @@ def test_the_written_file_passes_the_production_checks(tmp_path, monkeypatch, em
 
 
 def test_a_second_run_leaves_the_first_file_alone(tmp_path, monkeypatch, capsys):
-    assert _write(tmp_path, monkeypatch, [*FLAGS[:6], "--no-email"]) == 0
+    assert _write(tmp_path, monkeypatch, [*FLAGS[:8], "--no-email"]) == 0
     first = (tmp_path / ".env").read_bytes()
     assert (tmp_path / ".env").stat().st_mode & 0o777 == 0o600
-    assert _write(tmp_path, monkeypatch, [*FLAGS[:6], "--no-email"]) == 1
+    assert _write(tmp_path, monkeypatch, [*FLAGS[:8], "--no-email"]) == 1
     assert (tmp_path / ".env").read_bytes() == first
     assert "already exists; nothing written" in capsys.readouterr().err
 
@@ -188,8 +190,30 @@ def test_without_a_terminal_a_missing_answer_is_named(tmp_path, monkeypatch, cap
     err = capsys.readouterr().err
     assert "--admin-host is required" in err
     assert "--controller is required" in err
+    assert "--private-address (or --internet" in err
     assert "--smtp-host (or --no-email) is required" in err
     assert not (tmp_path / ".env").exists()
+
+
+def test_the_server_is_private_unless_the_internet_is_chosen(tmp_path, monkeypatch, capsys):
+    base = [*FLAGS[:6], "--no-email"]
+    for address in ("", "0.0.0.0", "203.0.113.7", "::", "home", "100.128.0.1"):
+        assert _write(tmp_path, monkeypatch, [*base, "--private-address", address]) == 2, address
+        assert not (tmp_path / ".env").exists()
+    both = [*base, "--private-address", "10.0.0.5", "--internet"]
+    assert _write(tmp_path, monkeypatch, both) == 2
+
+    assert _write(tmp_path, monkeypatch, [*base, "--private-address", "100.64.0.9"]) == 0
+    values = _values((tmp_path / ".env").read_text())
+    assert (values["DM_EDGE_BIND"], values["DM_ADMIN_BIND"]) == ("100.64.0.9", "100.64.0.9")
+    assert values["DM_EDGE_GLOBAL_OPTIONS"] == "local_certs"
+    assert "strongly advise against" not in capsys.readouterr().out
+
+    (tmp_path / ".env").unlink()
+    assert _write(tmp_path, monkeypatch, [*base, "--internet"]) == 0
+    values = _values((tmp_path / ".env").read_text())
+    assert not {"DM_EDGE_BIND", "DM_ADMIN_BIND", "DM_EDGE_GLOBAL_OPTIONS"} & values.keys()
+    assert "strongly advise against" in capsys.readouterr().out
 
 
 def test_bad_answers_are_refused(tmp_path, monkeypatch, capsys):
@@ -202,7 +226,9 @@ def test_bad_answers_are_refused(tmp_path, monkeypatch, capsys):
 
 
 def test_a_terminal_is_asked_for_what_is_missing(tmp_path, monkeypatch):
-    replies = iter(["app.example.org", "", "Us", "https://example.org/terms", "", ""])
+    replies = iter(
+        ["app.example.org", "", "192.168.1.20", "Us", "https://example.org/terms", "", ""]
+    )
     monkeypatch.setattr("builtins.input", lambda prompt: next(replies))
     assert _write(tmp_path, monkeypatch, [], interactive=True) == 0
     values = _values((tmp_path / ".env").read_text())
@@ -247,7 +273,7 @@ def test_values_compose_would_change_are_quoted(tmp_path, monkeypatch):
 
 
 def test_host_names_are_written_in_lower_case(tmp_path, monkeypatch):
-    flags = ["--app-host", "App.Example.org", "--admin-host", "APP.example.org"]
+    flags = ["--app-host", "App.Example.org", "--admin-host", "APP.example.org", "--internet"]
     assert _write(tmp_path, monkeypatch, [*flags, "--controller", "x", "--no-email"]) == 2
     flags[3] = "Admin.Example.org"
     assert _write(tmp_path, monkeypatch, [*flags, "--controller", "x", "--no-email"]) == 0
@@ -265,7 +291,7 @@ def test_a_user_without_a_password_is_refused(tmp_path, monkeypatch, capsys):
 
 
 def test_an_answer_with_a_quote_is_refused(tmp_path, monkeypatch, capsys):
-    assert _write(tmp_path, monkeypatch, [*FLAGS[:4], "--controller", "O'Neill", "--no-email"]) == 2
+    assert _write(tmp_path, monkeypatch, [*FLAGS, "--controller", "O'Neill", "--no-email"]) == 2
     assert "single quote" in capsys.readouterr().err
 
 

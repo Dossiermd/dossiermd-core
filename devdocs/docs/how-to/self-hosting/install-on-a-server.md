@@ -119,6 +119,8 @@ You need:
    The script asks for:
 
    - the two names, for example `app.example.com` and `admin.example.com`;
+   - the server's own address on your home network or VPN, for example `192.168.1.20`. It refuses a
+     public address;
    - who runs the server, which new accounts see as the data controller. You are the data
      controller of your own installation, so name yourself;
    - links to your own terms and privacy notice, if you have them. Without them the sign-up form
@@ -176,7 +178,7 @@ You need:
    ```bash
    DM_SMTP_PASSWORD='<smtp password>' python3 scripts/make_env.py \
      --app-host app.example.com --admin-host admin.example.com \
-     --controller "The Marshall family" \
+     --private-address 192.168.1.20 --controller "The Marshall family" \
      --terms-url https://example.com/terms --privacy-url https://example.com/privacy \
      --smtp-host smtp.example.com --smtp-user <smtp user> --email-from dossiermd@example.com \
      --test-email you@example.com
@@ -209,8 +211,7 @@ You need:
    server, and do not ship it to a log service.
    :::
 
-4. Keep the server private. Add these lines to `.env`, with the server's own private address, such
-   as `192.168.1.20`, in place of `<private address>`:
+4. Check that the server is private. The script writes the address you gave into these lines:
 
    ```ini
    DM_EDGE_BIND=<private address>
@@ -224,7 +225,8 @@ You need:
    the certificates itself, so the server needs no open port.
 
    Without these lines, Docker publishes the web app on every network interface, which on a server
-   with a public address is the internet. We strongly advise against that. If you must do it, read
+   with a public address is the internet. We strongly advise against that. The script leaves them out
+   only when you run it with `--internet`. If you must do that, read
    [If you must put it on the internet](keep-your-installation-private.md#if-you-must-put-it-on-the-internet)
    first.
 
@@ -238,7 +240,7 @@ You need:
    missing value, for example `set DM_APP_HOST in .env`.
 
 If you cannot run Python on the server, copy `.env.example` to `.env`, make it readable only by
-you (`chmod 600 .env`), and set the lines shown in step 1 yourself (with the three no-email
+you (`chmod 600 .env`), and set the lines shown in steps 1 and 4 yourself (with the three no-email
 lines in place of the email block if you have no SMTP account). Then make each secret and
 write it in. A secret, for `DM_JWT_SECRET`, the three `DM_KMS_*_TOKEN` values,
 `DM_POSTGRES_PASSWORD`, `DM_AI_SERVICE_TOKEN` and `DM_PARSER_RUNNER_TOKEN`, each one different:

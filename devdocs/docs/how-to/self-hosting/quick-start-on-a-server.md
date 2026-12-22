@@ -44,21 +44,11 @@ Use the newest release tag (`git tag --sort=-v:refname` lists them) in place of 
 check its signature as in [step 3 of the upgrade
 guide](upgrade.md#3-check-the-release-before-you-use-it).
 
-The script asks for your two names, who runs the server, your terms links and your SMTP
+The script asks for your two names, the server's own address on your home network or VPN, who runs the server, your terms links and your SMTP
 server, then writes `.env` with fresh secrets, readable only by you. `--quick-start` adds
 `COMPOSE_FILE=compose.quickstart.yml`, so every `docker compose` command in this directory uses
 the quick start. [Step 2 of the full install](install-on-a-server.md#2-write-the-production-settings)
 describes every answer and line.
-
-Then add these lines to `.env`, with the server's own private address in place of
-`<private address>`. They keep the server off the internet, as [step 2 of the full
-install](install-on-a-server.md#2-write-the-production-settings) explains:
-
-```ini
-DM_EDGE_BIND=<private address>
-DM_ADMIN_BIND=<private address>
-DM_EDGE_GLOBAL_OPTIONS=local_certs
-```
 
 :::danger[Keep a copy of the master key away from the server]
 `DM_MASTER_KEY` in `.env` wraps the keys every account signs in with. Store a copy in a
@@ -129,12 +119,19 @@ containers. On the quick start:
 - **Operator commands.** Where a guide runs `docker compose exec worker python -m app.cli …` or
   `docker compose run --rm worker python -m app.cli …`, run
   `docker compose exec server dossiermd-server …` instead, for example
-  `docker compose exec server dossiermd-server doctor` or
   `docker compose exec server dossiermd-server backup --family <family-id> --out /tmp/family-backup.zip`.
   It runs the command as the API's user, with the API's settings, so it can reach the key
   service. For any other program, put `exec` first, for example
   `docker compose exec server dossiermd-server exec ls -l /tmp`. Don't run plain `docker compose exec server python …`: that runs as root, beside the
   master key.
+- **Checking the installation.** `doctor` needs Caddy's root certificate, which you copied out in
+  step 2. Without it, the HTTPS checks fail:
+
+  ```bash
+  docker compose exec -T server dossiermd-server exec sh -c 'cat > /tmp/dossiermd-root.crt' < dossiermd-root.crt
+  docker compose exec server dossiermd-server doctor --ca-file /tmp/dossiermd-root.crt
+  ```
+
 - **Copying files in and out.** Use the server's `/tmp`, for example
   `docker compose exec -T server dossiermd-server exec cat /tmp/family-backup.zip > family-backup.zip`.
   Plain `cat` cannot read the file, because it belongs to the API's user.
