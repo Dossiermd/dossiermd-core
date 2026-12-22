@@ -5,7 +5,7 @@ import { SIGNATURE_BYTES, classifyFile, fileMetadata, newFileId, safeFileName, t
 import { Button, Field, Lab, Output, Panel, Status, TextInput, Toggle } from "../kit";
 import { literal, objectLiteral } from "./model";
 import { CallResult, Rule, SourceLinks } from "./parts";
-import { SAMPLES, byteCount, declaredType, hexDump, hexToBytes, readHead, type Sample } from "./fileSafetyLab";
+import { SAMPLES, byteCount, declaredType, hexDump, hexToBytes, known, readHead, type Sample } from "./fileSafetyLab";
 import { FILE_SAFETY } from "./fileSafetySources";
 import styles from "./logic.module.css";
 import fs from "./fileSafety.module.css";
@@ -51,7 +51,6 @@ export default function FileSafetyLab() {
   );
 }
 
-const known = (s: FileSafety) => s.previewKind !== "unsupported";
 const safetyLiteral = (s: FileSafety) => objectLiteral({ ...s });
 
 function FileBody({ subject, setSubject, long, setLong }: { subject: Subject; setSubject: (s: Subject) => void; long: boolean; setLong: (l: boolean) => void }) {
