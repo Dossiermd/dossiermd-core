@@ -60,6 +60,10 @@ interface ApiService {
     @POST("auth/opaque/register/finish")
     suspend fun opaqueRegisterFinish(@Body body: OpaqueRegisterFinishIn): TokenPair
 
+    /** A fresh code for a pending sign-up; always the same answer. TWIN: web api.ts `resendSignup`. */
+    @POST("auth/register/resend")
+    suspend fun resendSignup(@Body body: ResendSignupRequest): VerificationSentOut
+
     @POST("auth/opaque/login/start")
     suspend fun opaqueLoginStart(@Body body: OpaqueLoginStartIn): OpaqueLoginStartOut
 
@@ -68,6 +72,18 @@ interface ApiService {
 
     @GET("auth/vault-keys")
     suspend fun vaultKeys(): VaultKeysOut
+
+    /** One proof of the current password for ONE sensitive request; with `blinded_element` (an
+     *  email change) also the next credential version's evaluation. Signed in. */
+    @POST("auth/opaque/reauth/start")
+    suspend fun opaqueReauthStart(@Body body: OpaqueProofStartIn): OpaqueProofStartOut
+
+    @POST("auth/opaque/change-password/start")
+    suspend fun opaqueChangePasswordStart(@Body body: OpaqueChangePasswordStartIn): OpaqueChangePasswordStartOut
+
+    /** The replacement session; every other session ends. */
+    @POST("auth/opaque/change-password/finish")
+    suspend fun opaqueChangePasswordFinish(@Body body: OpaqueChangePasswordFinishIn): retrofit2.Response<TokenPair>
 
     @POST("auth/strict-tno")
     suspend fun setStrictTno(@Body body: StrictTnoIn): StrictTnoOut

@@ -17,6 +17,17 @@ import type { CycleLog } from "@/lib/types";
 
 export type Flow = "spotting" | "light" | "medium" | "heavy";
 
+/** A whole-day save names the revision it replaces (`expected_updated_at`, null when no day was
+ * saved); the server refuses a stale one with 409 `cycle_day_conflict` and writes nothing.
+ * TWIN (copy byte-identical): Android `ui/CycleScreen.kt` / iOS `Screens/CycleScreen.swift`
+ * `CYCLE_DAY_CONFLICT`, and the server's message in `app/api/cycle.py`. */
+export const CYCLE_DAY_CONFLICT = "This day changed on another device. Review it before saving.";
+export function isCycleDayConflict(err: unknown): boolean {
+  const e = err as { status?: unknown; detail?: unknown; isApiResponse?: unknown } | null;
+  const d = e?.detail as { code?: unknown } | null | undefined;
+  return e?.status === 409 && e.isApiResponse === true && d?.code === "cycle_day_conflict";
+}
+
 export const FLOW_OPTIONS: Flow[] = ["spotting", "light", "medium", "heavy"];
 
 export const FLOW_LABEL: Record<Flow, string> = {

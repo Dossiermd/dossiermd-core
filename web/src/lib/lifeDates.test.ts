@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { lifeDatesProblem } from "@/lib/lifeDates";
 
 // The add/edit person forms let impossible life dates through to
-// the server. This assist mirrors the server's rules (app/api/members.py _life_date_errors, pinned
+// the server. This assist mirrors the server's rules (app/services/life_dates.py life_date_errors, pinned
 // by tests/test_member_integrity.py) so the form can say what's wrong before Save. A fixed
 // reference date keeps the table independent of the day it runs.
 const TODAY = "2026-09-25";

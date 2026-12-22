@@ -2073,20 +2073,34 @@ final class MainViewModel: ObservableObject {
         loginError = OfflinePolicy.isUnreachable(failure.underlying) ? Self.cannotReach : Self.vaultUnlockFailedCopy
     }
 
-    /// Sign-up needs a code DossierMD emails (`/auth/opaque/register/finish` takes it as
-    /// `email_code`), and the app has no step to enter it yet. Rather than start a ceremony it
-    /// cannot finish, Create account is refused before anything is sent: no key check, no
-    /// registration start. `DossierMDRepository.opaqueRegister` keeps the password-never-sent
-    /// crypto for when the code step is built (tracked as an issue). The tap refuses at once: no
-    /// form opens and no account policy is read. TWIN: Android ui/MainViewModel.kt `refuseSignup`.
-    func refuseSignup() {
+    /// Whether the signed-out screen shows the sign-up form (Screens/SignUpScreen.swift).
+    /// TWIN: Android ui/MainViewModel.kt `signupOpen` / `openSignup` / `signedUp`.
+    @Published var signupOpen = false
+
+    func openSignup() {
         if loggingIn { return }
-        loginError = Self.signUpUnavailable
+        loginError = nil
+        signupOpen = true
     }
 
-    /// Exact copy, shown when Create account is tapped.
-    static let signUpUnavailable =
-        "Creating an account isn't available in the app yet. Use the DossierMD web app to create one, or ask someone who uses this server to invite you."
+    /// The same server-key check sign-in runs, before a sign-up sends anything. On a first-use
+    /// prompt `retry` runs once the person confirms; a failure leaves its copy in `loginError`.
+    func signUpKeysVerified(retry: @escaping () -> Void) async -> Bool {
+        loginError = nil
+        return await serverKeysVerified(retry: retry)
+    }
+
+    /// A sign-up finished and its recovery phrase was shown: sign in as the sign-in form does. When
+    /// the session could not be read just after the sign-up, it is read again as a cold start does.
+    func signedUp(_ outcome: DossierMDRepository.OpaqueRegisterOutcome) {
+        signupOpen = false
+        if let session = outcome.session {
+            Task { await onLoggedIn(session) }
+        } else {
+            restoreError = nil
+            restoreTask = Task { await restore() }
+        }
+    }
 
     /// The passkey check after a correct password. The two POSTs are bounded one by one; the
     /// ceremony between them is not, because it waits on a person at the system sheet. The adapter
