@@ -240,11 +240,15 @@ async def load_route_ciphertext(session: AsyncSession, ws: WorkoutSession) -> by
     ).scalar_one_or_none()
 
 
-async def delete_route_blob(ws: WorkoutSession) -> None:
-    """Best-effort removal of a session's external route blob (no-op for "db" rows). Call this
-    when deleting a session so an ``fs`` route blob doesn't orphan."""
+def delete_route_blob(session: AsyncSession, ws: WorkoutSession) -> None:
+    """Delete a session's external route blob once the transaction deleting its row commits
+    (no-op for "db" rows). Mirrors :func:`app.services.documents.delete_document_blob`."""
     if ws.route_storage_backend != BACKEND_DB and ws.route_storage_ref:
-        await get_blob_store().delete(ws.route_storage_ref)
+        from app.services.blob_mutation import defer_blob_delete
+
+        defer_blob_delete(
+            session, store=blob_store_for(ws.route_storage_backend), ref=ws.route_storage_ref
+        )
 
 
 # --- catalog -------------------------------------------------------------

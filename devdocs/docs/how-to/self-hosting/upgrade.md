@@ -148,7 +148,7 @@ Which step you take depends on `DM_AUTO_CREATE_SCHEMA`.
 
 - **If it is `true`** (the development default), skip this step. The API runs the migrations when
   it starts. It holds a PostgreSQL advisory lock while it does, so several API processes never
-  migrate at once ([`app/main.py`](gh:app/main.py#L98)).
+  migrate at once ([`app/main.py`](gh:app/main.py#L99)).
 
 ## 6. Start the new release
 

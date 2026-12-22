@@ -910,7 +910,11 @@ row-deleting loop in an endpoint or CLI.
   unreadable because the key is gone. Plaintext demographics remain readable until
   the sweep deletes them. The worker's `sweep_family` removes bridge
   rows, child rows, all family-owned rows, then the family last, checkpointing
-  counts/heartbeat and committing between table batches. All erasure row deletes
+  counts/heartbeat and committing between table batches. Person and login sweeps do the same
+  (`sweep_person(checkpoint=…)`, `execute_login`), then repeat the whole sweep in the ONE
+  transaction that completes the request: a commit releases the family lock and the member row,
+  so a row can land in a table already swept. Only that last pass removes the person or the
+  login, or shows the placeholder again. All erasure row deletes
   go through the shared helpers in `sweep.py`, including login deletion.
   Before deleting measurements, the same transaction clears `origin_id` on mirrors
   in other families; those independently encrypted copies become ordinary readings
@@ -1118,7 +1122,9 @@ row-deleting loop in an endpoint or CLI.
   A sole-family close hard-deletes both family and login in that wake when the due
   queue drains within the bound; larger queues need another wake or cron.
   A running heartbeat older than
-  **10 minutes** is reclaimed. Both requests and effects retry at **1 minute**,
+  **10 minutes** is reclaimed. The heartbeat a worker last committed names its claim:
+  `_hold_claim` locks the request on it before every checkpoint, completion, reschedule or
+  failure write, and a worker whose request was reclaimed rolls back and writes nothing. Both requests and effects retry at **1 minute**,
   doubling to **60 minutes**, stopping after **12 attempts**. Effects are
   `blob_delete` ({backend, ref}, always the recorded backend), `notice` ({user_id, template},
   address read at send time), `ledger_mirror`, and any kind a loaded extension registers

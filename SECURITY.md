@@ -474,7 +474,8 @@ uploads that finish after acceptance are included. Blob deletion uses the stored
 `backend` and `ref`; unavailable backends retry rather than silently succeeding.
 Cancelling an external subscription treats only a missing or already-cancelled one as success.
 Backoff starts at 1 minute, doubles to a 60-minute cap and stops after 12 failures;
-stale running heartbeats are reclaimed after 10 minutes. Stuck requests and side
+stale running heartbeats are reclaimed after 10 minutes. A sweep refreshes its heartbeat
+after every table, and a worker whose request was reclaimed can no longer write to it. Stuck requests and side
 effects are visible to admins for retry. Operator account erasure requires
 `super_admin`, a reason and confirmation; operators receive no family key.
 

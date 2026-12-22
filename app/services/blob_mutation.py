@@ -15,16 +15,17 @@ is deleted again, so a refused or failed write leaves no stored bytes behind:
   committed row names it. If it cannot tell, it keeps the file;
 - :func:`defer_blob_delete` queues a replaced OLD ref, released only by a root commit;
 - :func:`settle_blob_writes` deletes abandoned and released refs with the store that wrote
-  them (best effort, bounded), called by the owning adapter after its commit or rollback
-  (``app.db.get_session`` does, and marks itself the owner);
+  them (best effort), called by the owning adapter after its commit or rollback
+  (``app.db.get_session`` does, and marks itself the owner). It waits briefly; a slow store or a
+  large batch finishes in a tracked task;
 - every OTHER session (worker, CLI, cron) settles automatically: its root commit/rollback
   schedules the same deletes as a tracked task on the running loop
   (:func:`drain_scheduled_settlements` waits for them).
 
-A process death between the put and the rollback/commit, or an outcome nobody could check,
-can still leave an unreferenced ciphertext object (a known crash-orphan residual, tracked as an
-issue): logical quota counts only referenced rows, so it never inflates or reduces a family's
-charge.
+A process death between the put and the rollback/commit, or between a commit and the last delete
+it released, a store that refuses the delete, or an outcome nobody could check, can still leave
+an unreferenced ciphertext object (a known crash-orphan residual, tracked as an issue): logical
+quota counts only referenced rows, so it never inflates or reduces a family's charge.
 """
 
 from __future__ import annotations
@@ -54,8 +55,12 @@ _OWNER = "blob_mutation_owner_settles"
 _COMMITTING = "blob_mutation_committing"
 # Settlements scheduled for sessions whose owner never calls settle (workers, CLI, crons).
 _SCHEDULED: set[asyncio.Task[None]] = set()
-# One adapter call never stages more than a handful of objects; cap the cleanup anyway.
-_SETTLE_MAX = 256
+# One adapter call never stages more than a handful of objects; cap the outcome checks anyway.
+_OUTCOME_MAX = 256
+# How long an owning adapter waits for its deletes before leaving them to the tracked task.
+_SETTLE_WAIT_S = 5.0
+# A store that fails this many deletes in a row is down: log the other refs, stop trying.
+_STORE_DOWN_AFTER = 3
 # Bounds the wait for a pool connection, the family lock and the lookup after a failed commit.
 _OUTCOME_TIMEOUT_S = 60.0
 
@@ -129,7 +134,7 @@ def _abandon_rolled_back(session: Session, transaction: SessionTransaction) -> N
         return
     if unknown:
         session.info.pop(_STAGED, None)
-        _spawn(_delete_unreferenced(list(staged.items())[:_SETTLE_MAX]))
+        _spawn(_delete_unreferenced(list(staged.items())[:_OUTCOME_MAX]))
         return
     abandoned: list[tuple[BlobStore, str]] = session.info.setdefault(_ABANDONED, [])
     if transaction.parent is None:
@@ -148,11 +153,9 @@ async def settle_blob_writes(session: AsyncSession) -> None:
     COMMITTED replacement released. Never an old ref of a rolled-back replacement."""
     abandoned: list[tuple[BlobStore, str]] = session.info.pop(_ABANDONED, [])
     abandoned += session.info.pop(_RELEASED, [])
-    for store, ref in abandoned[:_SETTLE_MAX]:
-        try:
-            await store.delete(ref)
-        except Exception:  # noqa: BLE001 - best effort; the crash-orphan residual covers it
-            logger.warning("could not delete an abandoned blob")
+    if abandoned and (task := _spawn(_delete_all(abandoned))) is not None:
+        # The task outlives this wait, so neither a hanging store nor a cancelled request drops it.
+        await asyncio.wait({task}, timeout=_SETTLE_WAIT_S)
 
 
 def mark_settle_owner(session: AsyncSession) -> None:
@@ -171,27 +174,34 @@ def _schedule(session: Session) -> None:
     pending: list[tuple[BlobStore, str]] = session.info.pop(_ABANDONED, [])
     pending += session.info.pop(_RELEASED, [])
     if pending:
-        _spawn(_delete_all(pending[:_SETTLE_MAX]))
+        _spawn(_delete_all(pending))
 
 
-def _spawn(settlement: Coroutine[Any, Any, None]) -> None:
+def _spawn(settlement: Coroutine[Any, Any, None]) -> asyncio.Task[None] | None:
     try:
         loop = asyncio.get_running_loop()
     except RuntimeError:
         settlement.close()
         logger.warning("blob settlement skipped: no running loop")
-        return
+        return None
     task = loop.create_task(settlement)
     _SCHEDULED.add(task)
     task.add_done_callback(_SCHEDULED.discard)
+    return task
 
 
 async def _delete_all(pending: list[tuple[BlobStore, str]]) -> None:
+    failed_in_a_row = 0
     for store, ref in pending:
-        try:
-            await store.delete(ref)
-        except Exception:  # noqa: BLE001 - best effort; the crash-orphan residual covers it
-            logger.warning("could not delete a released or abandoned blob")
+        if failed_in_a_row < _STORE_DOWN_AFTER:
+            try:
+                await store.delete(ref)
+                failed_in_a_row = 0
+                continue
+            except Exception:  # noqa: BLE001 - best effort; the crash-orphan residual covers it
+                failed_in_a_row += 1
+        # The ref is the only trace of the orphan: no row names it any more.
+        logger.warning("could not delete the unreferenced blob %s:%s", store.backend, ref)
 
 
 async def _delete_unreferenced(staged: list[tuple[tuple[BlobStore, str], _Staged]]) -> None:

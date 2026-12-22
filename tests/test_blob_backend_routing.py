@@ -5,7 +5,9 @@ from types import SimpleNamespace
 
 import pytest
 
+import app.db as db
 from app.services import documents, export_jobs, photo
+from app.services.blob_mutation import drain_scheduled_settlements
 
 
 class _Store:
@@ -36,7 +38,12 @@ def calls(monkeypatch):
 async def test_documents_read_and_delete_on_their_recorded_backend(calls):
     doc = SimpleNamespace(file_available=True, storage_backend="fs", storage_ref="fam/doc")
     assert await documents.load_document_blob(None, doc) == b"ciphertext"
-    await documents.delete_document_blob(doc)
+    async with db.SessionLocal() as session:
+        await session.begin()
+        documents.delete_document_blob(session, doc)
+        assert calls == [("get", "fs", "fam/doc")]  # never before the commit
+        await session.commit()
+    await drain_scheduled_settlements()
     assert calls == [("get", "fs", "fam/doc"), ("delete", "fs", "fam/doc")]
 
 

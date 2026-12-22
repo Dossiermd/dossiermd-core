@@ -44,6 +44,7 @@ from app.route_freeze import build_routes, freeze_routes
 from app.schemas.sessions import register_session_schemas
 from app.security import exec_guard
 from app.security.password_policy import common_password_hashes
+from app.services.blob_mutation import drain_scheduled_settlements
 from app.services.email import drain_spawned_emails
 from app.services.meal_photo import MAX_MEAL_PHOTO_BYTES
 from app.services.observability import capture_snapshot
@@ -187,6 +188,7 @@ async def _rearm_redis(app: FastAPI, settings: Settings) -> None:
 
 # Bounds how long a dead SMTP relay can hold a deploy's shutdown.
 _SHUTDOWN_EMAIL_DRAIN_S = 5.0
+_SHUTDOWN_BLOB_DRAIN_S = 5.0
 
 
 async def _load_secops_state() -> None:
@@ -295,6 +297,8 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         # Let mail spawned by the last requests (invitations, share links) reach the relay
         # before the loop goes away; bounded, so a dead relay cannot hold the deploy.
         await drain_spawned_emails(timeout=_SHUTDOWN_EMAIL_DRAIN_S)
+        # Files the last deletes released; bounded for the same reason.
+        await drain_scheduled_settlements(timeout=_SHUTDOWN_BLOB_DRAIN_S)
         await flusher.final_flush()
         await realtime.close_subscriber()  # stop the shared SSE pub/sub pump
         if app.state.redis is not None:

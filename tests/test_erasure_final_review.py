@@ -310,7 +310,7 @@ async def test_reused_child_wakes_parent_linked_after_worker_load(client, monkey
     _, fid, uid, _, _, child_id = await _pending_person(client, "placeholder", mail=mail)
     now = datetime.datetime.now(datetime.UTC)
     later = now + datetime.timedelta(hours=1)
-    parent_ids, locks = [], []
+    parent_ids, locks, cut_locks = [], [], []
     execute = engine.execute_request
 
     def track_sql(connection, cursor, statement, parameters, context, executemany):
@@ -344,6 +344,7 @@ async def test_reused_child_wakes_parent_linked_after_worker_load(client, monkey
             assert reused.id == child_id
             parent_ids.append(parent.id)
             await closing.commit()
+            cut_locks.extend(locks)  # Not the worker's own holds on its claim.
         assert req.parent_id is None  # The worker still holds its originally loaded row.
         return await execute(session, req)
 
@@ -359,7 +360,7 @@ async def test_reused_child_wakes_parent_linked_after_worker_load(client, monkey
         parent = await session.get(ErasureRequest, parent_ids[0])
         assert child.status == "completed" and child.parent_id == parent.id
         assert parent.next_attempt_at.replace(tzinfo=datetime.UTC) == now
-    assert len(locks) == 1 and "FOR NO KEY UPDATE" in locks[0]
+    assert len(cut_locks) == 1 and "FOR NO KEY UPDATE" in cut_locks[0]
 
 
 @pytest.mark.asyncio

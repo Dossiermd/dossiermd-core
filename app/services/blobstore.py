@@ -28,7 +28,7 @@ import asyncio
 import os
 import uuid
 from collections.abc import AsyncIterator
-from functools import partial
+from functools import lru_cache, partial
 from pathlib import Path
 from typing import Any, cast
 
@@ -230,6 +230,7 @@ class S3BlobStore(BlobStore):
             return
         try:
             import boto3
+            from botocore.config import Config
         except ImportError as exc:  # pragma: no cover - operator install issue
             raise RuntimeError(
                 'DM_BLOB_BACKEND=s3 requires boto3 — install with pip install "dossiermd[s3]"'
@@ -240,6 +241,14 @@ class S3BlobStore(BlobStore):
             region_name=region or None,
             aws_access_key_id=access_key or None,
             aws_secret_access_key=secret_key or None,
+            # Some calls run under a family's lock, so an unresponsive store must fail in a
+            # bounded time. The read timeout is per wait for bytes, not per transfer: a large
+            # file is unaffected.
+            config=Config(
+                connect_timeout=5,
+                read_timeout=30,
+                retries={"total_max_attempts": 3, "mode": "standard"},
+            ),
         )
 
     async def put(self, ref: str, data: bytes) -> None:
@@ -300,6 +309,24 @@ def new_ref(family_id: uuid.UUID | str, *, suffix: str = ".bin") -> str:
     return f"{family_id}/{uuid.uuid4().hex}{suffix}"
 
 
+@lru_cache(maxsize=1)
+def _s3_store(
+    bucket: str,
+    endpoint_url: str | None,
+    region: str | None,
+    access_key: str | None,
+    secret_key: str | None,
+) -> S3BlobStore:
+    """One client per configuration: building one is slow, and a client is thread-safe."""
+    return S3BlobStore(
+        bucket=bucket,
+        endpoint_url=endpoint_url,
+        region=region,
+        access_key=access_key,
+        secret_key=secret_key,
+    )
+
+
 def blob_store_for(backend: str) -> BlobStore:
     """Build the recorded backend's store; refuse unknown or unconfigured backends."""
     settings = get_settings()
@@ -316,12 +343,12 @@ def blob_store_for(backend: str) -> BlobStore:
     if backend == BACKEND_S3:
         if not getattr(settings, "blob_s3_bucket", None):
             raise RuntimeError("DM_BLOB_BACKEND=s3 requires DM_BLOB_S3_BUCKET")
-        return S3BlobStore(
-            bucket=settings.blob_s3_bucket,
-            endpoint_url=settings.blob_s3_endpoint_url,
-            region=settings.blob_s3_region,
-            access_key=settings.blob_s3_access_key,
-            secret_key=(
+        return _s3_store(
+            settings.blob_s3_bucket,
+            settings.blob_s3_endpoint_url,
+            settings.blob_s3_region,
+            settings.blob_s3_access_key,
+            (
                 settings.blob_s3_secret_key.get_secret_value()
                 if settings.blob_s3_secret_key is not None
                 else None

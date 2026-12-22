@@ -847,7 +847,6 @@ async def delete_collection(
     )
     for d in docs:
         if delete_documents:
-            # Drop the external blob first (no-op for db-backed rows) so an fs file doesn't orphan.
             await delete_source_document(session, d)
         else:
             d.collection_id = None
@@ -1731,7 +1730,6 @@ async def delete_document(
     await require_keys_to_replace(session, family_id)
     await lock_source_egress_families(session, family_id=family_id, sources=())
     document = await _get_document(session, family_id, document_id)
-    # Remove the external blob first (no-op for db-backed rows) so an fs file doesn't orphan.
     await delete_source_document(session, document)
     await record_audit(
         session,

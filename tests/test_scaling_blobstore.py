@@ -182,13 +182,9 @@ async def test_document_fs_backend_roundtrip(client, tmp_path, monkeypatch):
     assert got.status_code == 200
     assert got.content == DOC_BYTES
 
-    # Deleting the document removes the fs blob (service helper; the API delete path should
-    # call this — tracked as an issue).
-    from app.services.documents import delete_document_blob
-
-    async with db.SessionLocal() as s:
-        doc = await s.get(Document, uuid.UUID(doc_id))
-        await delete_document_blob(doc)
+    # Deleting the document removes the fs blob.
+    gone = await client.delete(f"/families/{unit_id}/documents/{doc_id}", headers=_auth(token))
+    assert gone.status_code == 204
     assert not (tmp_path / ref).exists()
     _ = store  # keep the shared instance referenced
 
@@ -657,6 +653,7 @@ def test_get_blob_store_selects_s3(monkeypatch):
             return []
 
     monkeypatch.setattr(blobstore, "S3BlobStore", _Stub)
+    monkeypatch.setattr(blobstore, "_s3_store", blobstore._s3_store.__wrapped__)
     s = get_settings()
     monkeypatch.setattr(s, "blob_backend", "s3", raising=False)
     monkeypatch.setattr(s, "blob_s3_bucket", "mybucket", raising=False)

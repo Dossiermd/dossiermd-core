@@ -13,7 +13,7 @@ native enum value. Use this guide to write one that applies cleanly in every sit
 
 :::warning[A model change without a migration fails silently in development]
 In development, with `DM_AUTO_CREATE_SCHEMA=true`, the API applies the migrations when it
-starts (`_apply_migrations` in [app/main.py](gh:app/main.py#L98)). If you add a column to a model and
+starts (`_apply_migrations` in [app/main.py](gh:app/main.py#L99)). If you add a column to a model and
 forget the migration, an existing dev database does not get the column, and the error appears
 later and somewhere else. In production the operator runs `python -m app.cli migrate` during an upgrade.
 :::
