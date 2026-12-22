@@ -3575,7 +3575,9 @@ the link's bytes (single file in `document_content_action`, collection ZIP via
 `image_sanitize.clean_image_for_egress` AFTER the reading commit: parser-runner operation
 `image_strip` (`image_worker._strip`) re-encodes JPEG/PNG/WebP/GIF/BMP/TIFF in the same format and
 size with orientation applied and no EXIF/GPS/XMP/IPTC/comments, and the parent re-walks the output
-(`parser_runner.file_previews.metadata_free`). Fail closed: an uncleanable image (HEIC/AVIF,
+(`parser_runner.file_previews.metadata_free`). HEIC is not decoded (the HEVC codec wheels are GPL):
+`parser_runner/heif.py` copies the primary picture's coded data into a new, bare container, and the
+parent accepts only its canonical bytes. Fail closed: an uncleanable image (AVIF, HEIC with alpha,
 animated, over 20 MiB/50 MP, undecodable) is never served — link 404 (503 when the runner is busy),
 whole ZIP refused, PAT 409 `image_metadata_unremovable` (parser 503 when busy/unavailable).
 Non-images pass byte for byte; own downloads, archive and backups keep the original. Any NEW

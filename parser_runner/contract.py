@@ -21,7 +21,7 @@ META_MAX = 64 * 1024
 #: Full-resolution metadata strip for images leaving through a share link or the public API
 #:. Here, not in file_previews, because the broker validates image_strip job
 #: headers and its image ships only this module (deploy/parser-runner/Dockerfile).
-STRIP_FORMATS = frozenset({"jpeg", "png", "webp", "gif", "bmp", "tiff"})
+STRIP_FORMATS = frozenset({"jpeg", "png", "webp", "gif", "bmp", "tiff", "heif"})
 STRIP_MAX_INPUT_BYTES = 20 * MIB
 STRIP_MAX_OUTPUT_BYTES = 15 * MIB
 STRIP_MAX_PIXELS = 50_000_000

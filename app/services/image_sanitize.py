@@ -60,7 +60,7 @@ class ImageNotCleanable(Exception):
     ``failure`` is the runner's own refusal when the sandbox itself could not take the job
     (busy, unavailable, timed out, malformed reply): a caller that may say so answers with its
     retryable shape. None means the image itself cannot be cleaned (an unsupported format such
-    as HEIC, an animation, too large, undecodable): never retryable.
+    as AVIF, an animation, too large, undecodable): never retryable.
     """
 
     def __init__(self, failure: ParserFailure | None = None):

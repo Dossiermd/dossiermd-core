@@ -190,9 +190,15 @@ shared collection ZIP, and from the public API's document download
 - This covers JPEG, PNG, WebP, GIF, BMP and TIFF, including multi-page TIFF scans. The API checks
   the runner's output itself and refuses it if any metadata block is left
   ([`metadata_free`](gh:parser_runner/file_previews.py)).
-- An image that cannot be cleaned is never sent with its metadata. That covers HEIC, HEIF and
-  AVIF (the runner has no decoder for them), animated images, images over 20 MB or 50 megapixels,
-  and files the decoder rejects. A link answers the same `404` as any unavailable link, and a
+- HEIC photos, the iPhone default, are cleaned without decoding them. The runner writes a new file
+  that holds the main picture's coded data, unchanged, and the properties needed to show it (size,
+  rotation, colour). EXIF, XMP, thumbnails, depth and HDR gain maps, further pictures and the video
+  of a motion photo are left behind, so an HDR photo arrives in standard range. The API accepts the
+  result only if every byte is one the cleaner itself would write
+  ([`strip_heif`](gh:parser_runner/heif.py)).
+- An image that cannot be cleaned is never sent with its metadata. That covers AVIF, HEIC photos
+  with transparency or with a crop that leaves the hidden pixels in the file, animated images,
+  images over 20 MB or 50 megapixels, and files that cannot be read. A link answers the same `404` as any unavailable link, and a
   collection ZIP that holds such an image is refused whole. The public API answers `409`
   (`image_metadata_unremovable`). If the runner is busy, both answer `503` with `Retry-After`. If
   it cannot be reached or does not answer in time, a link answers `404` and the public API `503`.
