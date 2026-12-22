@@ -86,8 +86,8 @@ describes what the phone apps keep.
   request, a token or a job ticket of at most 30 minutes supplies a key.
 - **A legacy family** (created with `DM_TNO_MODE=compat`) has one data key, wrapped by the master
   key, so the server can decrypt it at any time.
-- The master key lives in the API and worker processes (`local`), in a separate key-service
-  container (`service`, the Compose default), or in HashiCorp Vault (`vault`).
+- The master key lives in the API and worker processes (`local`) or in a separate key-service
+  container (`service`, the Compose default).
 - **The server decrypts.** The software is not end-to-end encrypted in either mode. Whoever
   controls the server can read a legacy family's data, and can change the software to keep a
   zero-standing-key family's key when a member next sends it. Each opening of a family's key is
@@ -144,7 +144,6 @@ what it sends. Inbound requests, such as people opening a share link, are not li
 | A vision OCR endpoint | `DM_AI_OCR_BASE_URL` | page images of documents being read | off |
 | An AI assistant's client document | the `mcp_connector` flag is on anywhere on the installation, and an assistant starts its OAuth sign-in naming an `https` client id | a request for the document at that address; nothing from the installation | off |
 | Your IMAP mailbox | Email in with IMAP settings | mailbox credentials; forwarded mail flows in | off |
-| HashiCorp Vault | `DM_KMS_BACKEND=vault` | keys to wrap and wrapped keys to unwrap, with their binding as context: a legacy family's data key, or one of the server's own secrets | off |
 | An S3-compatible bucket for files | `DM_BLOB_BACKEND=s3` | ciphertext | off |
 | An S3-compatible bucket for installation backups, and a heartbeat URL | the `DM_REGIONAL_BACKUP_*` settings | encrypted backup sets; a ping after each set | off |
 | An S3-compatible bucket for the audit copy | `DM_AUDIT_SINK_S3_BUCKET` | audit rows, unencrypted | off |

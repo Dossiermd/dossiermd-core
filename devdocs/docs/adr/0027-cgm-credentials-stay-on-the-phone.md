@@ -102,7 +102,7 @@ uses its own HTTP client, never the one that attaches DossierMD credentials.
 - [`app/services/integration_registry.py`](gh:app/services/integration_registry.py#L224-L235):
   LibreView listed for Android and iOS only
 - [`app/services/libreview.py`](gh:app/services/libreview.py) and
-  [`app/config.py`](gh:app/config.py#L500-L503): the server-side connector and its off-by-default
+  [`app/config.py`](gh:app/config.py#L479-L482): the server-side connector and its off-by-default
   switch
 - [`tests/test_libreview_client_policy.py`](gh:tests/test_libreview_client_policy.py) and
   [`tests/test_ondevice_cgm.py`](gh:tests/test_ondevice_cgm.py): no password screens, and the
