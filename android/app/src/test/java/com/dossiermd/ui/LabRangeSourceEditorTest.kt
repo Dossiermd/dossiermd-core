@@ -186,6 +186,19 @@ class LabRangeSourceEditorTest {
         assertEquals("suggested", row.ref_source)
     }
 
+    @Test fun aFlagReadFromTheReportIsRecorded() {
+        val saved = create(LabPanelSeed("electrolytes", "Electrolytes", "2026-10-01", "doc",
+            listOf(ExtractedLabResult("potassium", "Potassium", 5.6, "mmol/L", ref_high = 5.2, report_flag = "high"))))
+        assertEquals("high", save(saved).flag)
+    }
+
+    @Test fun aRangeWeCouldNotReadIsNeverReplacedByTheCatalogues() {
+        val saved = create(LabPanelSeed("electrolytes", "Electrolytes", "2026-10-01", "doc",
+            listOf(ExtractedLabResult("potassium", "Potassium", 4.2, "mmol/L", range_unread = true))))
+        val row = save(saved)
+        assertNull(row.ref_low); assertNull(row.ref_high); assertNull(row.ref_source)
+    }
+
     @Test fun theReportsOwnFlagIsPreviewedAndSent() {
         val saved = create()
         replace("Value", "6.9")

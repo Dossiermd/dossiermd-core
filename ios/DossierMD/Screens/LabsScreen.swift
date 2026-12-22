@@ -1146,7 +1146,9 @@ struct AddLabPanelDialog: View {
                 let a = map[r.analyte]
                 // Printed bounds win whole; the catalogue (converted) fills only an unprinted range.
                 let reported = r.unit ?? a?.unit
-                let suggested = a.flatMap { suggestedRangeIn(r.analyte, $0.ref_low, $0.ref_high, $0.unit, reported) }
+                // A report range we couldn't read stays blank: ours could call the value normal against it.
+                let suggested = r.range_unread == true
+                    ? nil : a.flatMap { suggestedRangeIn(r.analyte, $0.ref_low, $0.ref_high, $0.unit, reported) }
                 let range = seedRange(r.ref_low, r.ref_high, suggested?.low, suggested?.high)
                 return LabRow(
                     key: a != nil ? r.analyte : "",
@@ -1157,7 +1159,8 @@ struct AddLabPanelDialog: View {
                     refHigh: range.high.map { formatDecimalInput($0, keepDecimalZero: true) } ?? "",
                     loinc: a?.loinc,
                     custom: a == nil,
-                    refSource: range.source
+                    refSource: range.source,
+                    reportFlag: r.report_flag.flatMap { REPORT_FLAG_OPTIONS.contains($0) ? $0 : nil }
                 )
             }
         } else if catalog != nil {

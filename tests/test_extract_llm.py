@@ -105,6 +105,23 @@ def test_labs_merge_mirrors_measurements():
     assert by["ferritin"].confidence == LLM_ONLY_CONFIDENCE
 
 
+def test_second_reader_only_annotates_a_lab_range_or_flag():
+    """What only the second reader saw never becomes the row's range or flag, but it does stop
+    the review filling in a suggested range against the report."""
+    seen = _l("alt", 52.0, "U/L", ref_high=41.0, report_flag="high")
+    (row,) = merge_labs([_l("alt", 52.0, "U/L")], [seen])
+    assert (row.ref_high, row.report_flag, row.range_unread) == (None, None, True)
+    assert row.conflict == "second reader read range high 41 and marker high"
+
+    (row,) = merge_labs([seen], [_l("alt", 52.0, "U/L")])
+    assert (row.ref_high, row.report_flag, row.range_unread) == (41, "high", False)
+    assert row.conflict is None
+
+    (row,) = merge_labs([seen], [_l("alt", 52.0, "U/L", ref_high=40.0, report_flag="low")])
+    assert (row.ref_high, row.report_flag, row.range_unread) == (41, "high", False)
+    assert row.conflict == "second reader read range high 40 and marker low"
+
+
 # --- the model is not trusted -----------------------------------------------------------------
 
 
@@ -129,6 +146,25 @@ def test_model_cannot_invent_a_lab_analyte():
         ]
     )
     assert [c.analyte for c in got] == ["vitamin_d"]
+
+
+def test_model_lab_flag_and_one_sided_range_are_mapped_not_trusted():
+    got = _coerce_labs(
+        [
+            {"name": "ALT", "value": 52, "ref_low": None, "ref_high": 41, "flag": "H"},
+            {"name": "Ferritin", "value": 5, "ref_low": "15", "ref_high": "< 41", "flag": "LL"},
+            {"name": "Sodium", "value": 142, "flag": "normal"},
+            {"name": "Potassium", "value": 6.9, "flag": "CRITICAL"},
+            {"name": "Creatinine", "value": 82, "flag": 1},
+        ]
+    )
+    assert [(c.ref_low, c.ref_high, c.report_flag) for c in got] == [
+        (None, 41, "high"),
+        (15, None, "critical_low"),
+        (None, None, None),
+        (None, None, "abnormal"),
+        (None, None, None),
+    ]
 
 
 def test_malformed_model_output_is_survivable():

@@ -11290,6 +11290,11 @@
             "title": "Label",
             "type": "string"
           },
+          "range_unread": {
+            "default": false,
+            "title": "Range Unread",
+            "type": "boolean"
+          },
           "ref_high": {
             "anyOf": [
               {
@@ -11311,6 +11316,16 @@
               }
             ],
             "title": "Ref Low"
+          },
+          "report_flag": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ResultFlag"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "source": {
             "default": "regex",

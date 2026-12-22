@@ -279,7 +279,8 @@ export function AddLabPanelDialog({
       seed.results.length === 0 ? [emptyRow()] : seed.results.map((r) => {
         const known = analyteMap[r.analyte];
         const unit = r.unit ?? known?.unit ?? "";
-        const suggested = known
+        // A report range we couldn't read stays blank: ours could call the value normal against it.
+        const suggested = known && !r.range_unread
           ? suggestedRangeIn(r.analyte, known.ref_low, known.ref_high, known.unit, unit)
           : null;
         // Printed bounds win whole; the catalogue fills only a row with nothing printed.
@@ -295,6 +296,7 @@ export function AddLabPanelDialog({
           refHigh: range.high != null ? formatDecimalInput(range.high) : "",
           custom: !known,
           refSource: range.source,
+          reportFlag: reportFlagChoice(r.report_flag),
         };
       }),
     );

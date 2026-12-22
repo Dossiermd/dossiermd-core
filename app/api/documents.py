@@ -56,6 +56,7 @@ from app.models.document import (
     ScanStatus,
 )
 from app.models.embedding import DocumentChunk
+from app.models.lab import ResultFlag
 from app.models.measurement import MetricType
 from app.models.record import MedicalRecord
 from app.realtime import publish_change
@@ -1430,6 +1431,8 @@ async def lab_extract_document(
             unit=c.unit,
             ref_low=c.ref_low,
             ref_high=c.ref_high,
+            report_flag=ResultFlag(c.report_flag) if c.report_flag else None,
+            range_unread=c.range_unread,
             label=c.label,
             context=c.context,
             source=c.source,

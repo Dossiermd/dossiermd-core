@@ -121682,6 +121682,7 @@
           "app.api.documents._read_review_snapshot",
           "app.api.documents._recheck_review_snapshot",
           "app.deps.require_flag",
+          "app.models.lab.ResultFlag",
           "app.schemas.DocumentLabExtractOut",
           "app.schemas.ExtractedLabResult",
           "app.services.feature_flags.PolicyAction",

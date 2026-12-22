@@ -15,11 +15,13 @@ from zoneinfo import ZoneInfo
 from pydantic import ValidationError
 
 from app.services.extract import (
+    REPORT_FLAGS,
     Candidate,
     CandidateResult,
     LabCandidate,
     SourceContextIndex,
     extract_candidates,
+    lab_marker,
 )
 from app.services.import_issues import (
     IMPORT_ISSUE_CODES,
@@ -615,6 +617,27 @@ def _lab_key(c: LabCandidate) -> tuple[str, float]:
     return (c.analyte, _num_key(c.value))
 
 
+def _compare_lab_details(r: LabCandidate, other: LabCandidate) -> tuple[LabCandidate, str | None]:
+    """The readers agree on the value; compare the printed range and marker. The second reader
+    never supplies or removes either. A range or marker only it saw leaves a missing range
+    blank, so a suggested range cannot call the value normal against the report."""
+    new_range = (other.ref_low, other.ref_high) not in ((None, None), (r.ref_low, r.ref_high))
+    new_flag = other.report_flag is not None and other.report_flag != r.report_flag
+    if not new_range and not new_flag:
+        return r, None
+    seen = [
+        f"{side} {bound:g}"
+        for side, bound in (("low", other.ref_low), ("high", other.ref_high))
+        if new_range and bound is not None
+    ]
+    parts = [f"range {', '.join(seen)}"] if seen else []
+    if new_flag:
+        parts.append(f"marker {str(other.report_flag).replace('_', ' ')}")
+    if r.ref_low is None and r.ref_high is None:
+        r = _replace(r, range_unread=True)
+    return r, f"second reader read {' and '.join(parts)}"
+
+
 def merge_labs(
     regex: list[LabCandidate], llm: list[LabCandidate], *, maximum: int = CANDIDATE_MAX
 ) -> list[LabCandidate]:
@@ -632,8 +655,9 @@ def merge_labs(
         key = _lab_key(r)
         if key in llm_by_key:
             matched.add(key)
+            r, note = _compare_lab_details(r, llm_by_key[key])
             _append_candidate(
-                out, r, source="both", confidence=AGREED_CONFIDENCE, conflict=None, maximum=maximum
+                out, r, source="both", confidence=AGREED_CONFIDENCE, conflict=note, maximum=maximum
             )
             continue
         others = by_analyte.get(r.analyte, deque())
@@ -704,10 +728,14 @@ def _candidate(value: object, lab: bool) -> Candidate | LabCandidate:
             "analyte_label",
             "confidence",
             "source",
+            "range_unread",
         }:
             continue
         if key in numbers:
             if type(item) not in (int, float) or not math.isfinite(item):
+                raise invalid()
+        elif lab and key == "range_unread":
+            if type(item) is not bool:
                 raise invalid()
         elif type(item) is not str or _utf8_size(item) > 65536:
             raise invalid()
@@ -720,6 +748,8 @@ def _candidate(value: object, lab: bool) -> Candidate | LabCandidate:
         from app.services.lab_catalog import match_analyte
 
         if match_analyte(value["analyte"]) is None:
+            raise invalid()
+        if value.get("report_flag") not in (None, *REPORT_FLAGS):
             raise invalid()
     elif value["metric_type"] not in {m.value for m in MetricType}:
         raise invalid()
@@ -741,6 +771,14 @@ def _coerce_optional(data: dict[str, Any], index: SourceContextIndex) -> Candida
         if result is None:
             raise ValueError("invalid_candidate")
         return result
+
+    def bound(value: object) -> float | None:
+        # A bound copied as "< 41" costs that bound, not every reading in the answer.
+        return None if value is None or isinstance(value, bool) else finite_number(str(value))
+
+    def marker(value: object) -> str | None:
+        flag = lab_marker(value) if isinstance(value, str) else None
+        return "abnormal" if flag == "critical" else flag
 
     for row in data.get("measurements", []):
         if not isinstance(row, dict):
@@ -768,7 +806,7 @@ def _coerce_optional(data: dict[str, Any], index: SourceContextIndex) -> Candida
     for row in data.get("labs", []):
         if not isinstance(row, dict):
             continue
-        if set(row) - {"name", "value", "unit", "ref_low", "ref_high", "context"}:
+        if set(row) - {"name", "value", "unit", "ref_low", "ref_high", "flag", "context"}:
             raise ValueError("invalid_candidate")
         name = str(row.get("name") or "")
         key = lab_catalog.match_analyte(name)
@@ -784,8 +822,9 @@ def _coerce_optional(data: dict[str, Any], index: SourceContextIndex) -> Candida
                 str(cat.get("label") or name or key),
                 value,
                 str(row.get("unit") or cat.get("unit") or ""),
-                number(row.get("ref_low")),
-                number(row.get("ref_high")),
+                bound(row.get("ref_low")),
+                bound(row.get("ref_high")),
+                report_flag=marker(row.get("flag")),
                 label=name,
                 source="llm",
                 confidence=LLM_ONLY_CONFIDENCE,
@@ -810,7 +849,7 @@ def _optional_candidates(
     if payload is None:
         return empty
     keys = (
-        {"measurements", "labs", "name"}
+        {"measurements", "labs", "name", "flag"}
         | set(Candidate.__dataclass_fields__)
         | set(LabCandidate.__dataclass_fields__)
     )
@@ -823,7 +862,7 @@ def _optional_candidates(
             if stored
             else {
                 "measurements": {"metric_type", "value", "value2", "unit", "context"},
-                "labs": {"name", "value", "unit", "ref_low", "ref_high", "context"},
+                "labs": {"name", "value", "unit", "ref_low", "ref_high", "flag", "context"},
             }
         )
         admit_json(
