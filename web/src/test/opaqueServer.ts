@@ -104,6 +104,9 @@ export class FakeOpaqueServer {
   private clear(account: Account): void { this.charged.set(account.email, 0); }
   /** Extra routes a test adds (a sensitive endpoint, a status read): path → answer. */
   readonly extra = new Map<string, (body: Record<string, unknown>, request: RecordedRequest) => Response | Promise<Response>>();
+  /** Restored families' live claim links: family id → token (`dossiermd claim-link`). */
+  readonly claims = new Map<string, string>();
+  private readonly claimChallenges = new Map<string, { user_id: string; ss: Uint8Array }>();
   private seq = 100;
   private readonly staticPriv = p256.Point.Fn.toBytes(scalar("server-static"));
   private readonly staticPub = p256.getPublicKey(this.staticPriv, true);
@@ -558,6 +561,43 @@ export class FakeOpaqueServer {
         return json({ held: false, release_at: null });
       }
       return json({ held: true, release_at: "2026-12-04T10:00:00Z" });
+    }
+
+    // --- claiming a restored family (server `app/services/family_claim.py`) --------------------
+    if (path === "/family-claims/start") {
+      const account = this.me();
+      const f = this.families.get(String(body.family_id));
+      if (!account || !f || this.claims.get(f.family_id) !== body.token || f.roles.size || !f.pub_vault) return refused("family_claim_invalid");
+      const { ciphertext, sharedSecret } = xwingEncaps(f.pub_vault);
+      this.claimChallenges.set(f.family_id, { user_id: account.user_id, ss: sharedSecret });
+      return json({
+        family_id: f.family_id, key_epoch: f.key_epoch, pub_vault: b64uEncode(f.pub_vault),
+        recovery_wrapped: f.recovery_wrapped, possession_challenge: b64uEncode(ciphertext),
+      });
+    }
+    if (path === "/family-claims/finish") {
+      const account = this.me();
+      const f = this.families.get(String(body.family_id));
+      if (!account) return refused("family_claim_invalid");
+      if (body.confirm !== "DELETE") return json({ detail: "type DELETE to confirm" }, 400);
+      const refusal = this.reauthAccepted(body, "password");
+      if (refusal) return refusal;
+      const issued = f ? this.claimChallenges.get(f.family_id) : undefined;
+      if (!f || this.claims.get(f.family_id) !== body.token || f.roles.size || !issued || issued.user_id !== account.user_id) return refused("family_claim_invalid");
+      const own = this.families.get(String(body.replace_family_id));
+      if (!own || own.roles.get(account.user_id) !== "owner" || own.roles.size !== 1) return refused("family_claim_replace_refused", 409);
+      const wrapped = String(body.wrapped_vk);
+      const binding = sha256(concatBytes(b64uDecode(account.pub_user_kem), b64uDecode(wrapped)));
+      const expected = hmac(sha256, issued.ss, concatBytes(utf8Bytes(`dm-claim-pop-v1|${f.family_id}|${account.user_id}|${f.key_epoch}|`), binding));
+      if (!constantTimeEqual(expected, b64uDecode(String(body.possession_proof)))) return refused("family_claim_proof_invalid");
+      if (!await this.verifyFamilyWrap(account.pub_user_sign, f.family_id, account.user_id, f.key_epoch, wrapped, String(body.signature))) {
+        return json({ detail: "invalid signature" }, 422);
+      }
+      f.roles.set(account.user_id, "owner");
+      f.wraps.set(account.user_id, { wrapped_vk: wrapped, signature: String(body.signature), signer: account.user_id });
+      this.claims.delete(f.family_id);
+      this.families.delete(own.family_id);
+      return json({ family_id: f.family_id }, 201);
     }
     return json({ detail: `unexpected ${path}` }, 500);
   }
