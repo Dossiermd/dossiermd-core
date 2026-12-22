@@ -49,7 +49,6 @@ from app.security.envelope import PrivateSlotUnavailableError
 from app.security.locks import acquire_family_crypto_lock
 from app.services.catalogue_budget import CATALOGUE_SCOPE_HEADER, catalogue_scope
 from app.services.cost_admission import admit_supply_stock
-from app.services.dose_schedule import effective_schedule
 from app.services.idempotency import (
     Replayed,
     form_endpoint,
@@ -70,10 +69,10 @@ from app.services.supplement import (
     assert_create_replay,
     create_catalog_item,
     create_supplement,
+    intake_day,
     list_supplements,
     log_intake,
     schedule_rejected,
-    schedule_today,
     search_catalog,
     update_supplement,
 )
@@ -124,7 +123,7 @@ async def _find_out(
         None,
         True,
         principal,
-        account_day(account_tz, at, at.astimezone().date()),
+        account_day(account_tz, at),
         now=at,
         account_tz=account_tz,
     )
@@ -154,7 +153,7 @@ async def get_supplements(
         member_id,
         include_inactive,
         current.principal,
-        account_day(current.user.timezone, _now(), _today()),
+        account_day(current.user.timezone, _now()),
         kind=kind,
         now=_now(),
         read_only=True,
@@ -221,8 +220,9 @@ async def add_supplement(
             family_id=family_id,
             req=req,
             principal=current.principal,
-            today=account_day(current.user.timezone, at, at.astimezone().date()),
+            today=account_day(current.user.timezone, at),
             now=at,
+            account_tz=current.user.timezone,
             disclosure="direct",
         )
     except RegimenDuplicateReviewRequired as exc:
@@ -309,8 +309,9 @@ async def edit_supplement(
             supp=supp,
             fields=fields,
             principal=principal,
-            today=account_day(account_tz, at, at.astimezone().date()),
+            today=account_day(account_tz, at),
             now=at,
+            account_tz=account_tz,
             disclosure="direct",
         )
     except RegimenDuplicateReviewRequired as exc:
@@ -570,23 +571,10 @@ async def log_supplement(
     if isinstance(reservation, JSONResponse):
         return reservation  # type: ignore[return-value]
     supp = await _get_supplement(session, family_id, supplement_id)
-    today = account_day(current.user.timezone, _now(), _today())
-    # No `taken_on` (a one-tap log): the dose is dated on its schedule's own day — the one its
-    # reminder is keyed on — at the capture time when one is sent. An offline
-    # replay or widget drain sends only taken_at, so it files under
-    # the dose's own day, not the replay day, clamped to today against a skewed client clock.
-    # A zoneless (legacy) schedule is on the caller's account day (`account_day`), the day the
-    # clients count it on; the server's own date only when the account has no zone.
-    taken_on = req.taken_on
-    if taken_on is None:
-        schedule = effective_schedule(supp, today=today)
-        now_day = schedule_today(schedule, _now(), today)
-        if req.taken_at is None:
-            taken_on = now_day
-        else:
-            at = req.taken_at if req.taken_at.tzinfo else req.taken_at.replace(tzinfo=datetime.UTC)
-            legacy_day = account_day(current.user.timezone, at, at.astimezone().date())
-            taken_on = min(schedule_today(schedule, at, legacy_day), now_day)
+    # No `taken_on`: a one-tap log, an offline replay or a widget drain.
+    taken_on = req.taken_on or intake_day(
+        supp, req.taken_at, now=_now(), account_tz=current.user.timezone
+    )
     intake = await log_intake(
         session,
         supp=supp,

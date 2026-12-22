@@ -6572,12 +6572,22 @@ class SupplementIntakeOut(BaseModel):
     dose: str | None = None
 
 
+def _plausible_dose_time(value: datetime.datetime) -> datetime.datetime:
+    # Some clients send year 1 for "unset": filed there, the dose would never count as taken.
+    if not 1900 <= value.year < 9999:
+        raise ValueError("taken_at is out of range; leave it out for now")
+    return value
+
+
+DoseTime = Annotated[datetime.datetime, AfterValidator(_plausible_dose_time)]
+
+
 class SupplementIntakeCreate(BaseModel):
     # Default: the schedule's local day for a timed item, else the server date.
     taken_on: datetime.date | None = None
     source: ClientSourceText = Field(default="manual", max_length=PROTOCOL_TEXT_MAX)
     # Optional overrides for "taken with different parameters" (e.g. from a reminder).
-    taken_at: datetime.datetime | None = None  # actual time taken
+    taken_at: DoseTime | None = None  # actual time taken
     dose: str | None = Field(default=None, max_length=120)  # actual dose if it differed
 
 

@@ -628,7 +628,7 @@ async def file_item(
         # CurrentPeriodConflict) and nothing external has been written yet.
         supplement_ids: list[uuid.UUID] = []
         med_now = datetime.datetime.now(datetime.UTC)
-        today = account_day(current.user.timezone, med_now, med_now.astimezone().date())
+        today = account_day(current.user.timezone, med_now)
         for med in req.medications:
             try:
                 if med.create is not None:
@@ -639,6 +639,7 @@ async def file_item(
                         principal=principal,
                         today=today,
                         now=med_now,
+                        account_tz=current.user.timezone,
                         cipher=cipher,
                     )
                 else:
@@ -650,6 +651,7 @@ async def file_item(
                         principal=principal,
                         today=today,
                         now=med_now,
+                        account_tz=current.user.timezone,
                         cipher=cipher,
                     )
             except RegimenDuplicateReviewRequired as exc:

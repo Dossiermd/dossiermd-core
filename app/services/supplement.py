@@ -600,6 +600,7 @@ async def duplicate_candidates(
     name: str,
     exclude_id: uuid.UUID | None,
     now: datetime.datetime,
+    today: datetime.date,
     principal: Principal,
     disclosure: Literal["direct", "automated"],
     cipher: FamilyCipher | None = None,
@@ -612,7 +613,6 @@ async def duplicate_candidates(
     )
     if exclude_id is not None:
         stmt = stmt.where(Supplement.id != exclude_id)
-    legacy_today = now.astimezone().date()
     if disclosure == "automated":
         # A hidden possible collision refuses creation without reading its payload.
         private_stmt = stmt.where(Supplement.exclude_from_processing.is_(True)).options(
@@ -645,7 +645,7 @@ async def duplicate_candidates(
             )
             if not private:
                 break
-            if any(_live_on(s, now, legacy_today) for s in private):
+            if any(_live_on(s, now, today) for s in private):
                 raise RegimenDuplicateReviewRequired(
                     RegimenDuplicateReviewDetail(
                         code="regimen_duplicate_review_required",
@@ -674,7 +674,7 @@ async def duplicate_candidates(
         )
         if not rows:
             break
-        eligible = [s for s in rows if _live_on(s, now, legacy_today)]
+        eligible = [s for s in rows if _live_on(s, now, today)]
         if eligible:
             async with family_cipher_scope(
                 session, family_id, principal, reason=AUDIT_FIXED_REASON, cipher=cipher
@@ -718,6 +718,7 @@ async def check_duplicate_review(
     review_version: str | None,
     principal: Principal,
     now: datetime.datetime,
+    today: datetime.date,
     disclosure: Literal["direct", "automated"],
     cipher: FamilyCipher | None = None,
 ) -> None:
@@ -731,6 +732,7 @@ async def check_duplicate_review(
         name=name,
         exclude_id=exclude_id,
         now=now,
+        today=today,
         principal=principal,
         disclosure=disclosure,
         cipher=cipher,
@@ -877,10 +879,13 @@ async def create_supplement(
     principal: Principal,
     today: datetime.date,
     now: datetime.datetime | None = None,
+    account_tz: str | None = None,
     disclosure: Literal["direct", "automated"] = "automated",
     cipher: FamilyCipher | None = None,
 ) -> Supplement:
-    """``cipher``: the family's open cipher when the caller holds one (Inbox filing), for the
+    """``today`` is the caller's account day at ``now``; a back-dated start is ``started_on``.
+    ``account_tz``: the zone reminder times sent without one are in.
+    ``cipher``: the family's open cipher when the caller holds one (Inbox filing), for the
     payload and the reminders alike; else each opens its own."""
     from app.security.locks import acquire_family_crypto_lock
     from app.services.private_egress import creation_private
@@ -920,10 +925,14 @@ async def create_supplement(
         review_version=req.review_version,
         principal=principal,
         now=now,
+        today=today,
         disclosure=disclosure,
         cipher=cipher,
     )
-    started = req.started_on or today
+    # The day its first dose is filed on (``intake_day``), so no dose precedes the start.
+    started = req.started_on or (
+        schedule_today(req.schedule, now, today) if req.schedule else today
+    )
     # The schedule is the source of truth; a legacy client's frequency + reminder times are
     # translated once, here. Always anchored: is_dose_day reads a
     # missing anchor as "the queried day", which would make every day a dose day.
@@ -932,6 +941,8 @@ async def create_supplement(
     schedule = with_anchor(
         req.schedule or legacy_schedule(req.frequency, started, req.reminder_times), started
     )
+    # Else an item added in the evening west of UTC would lose its first reminder.
+    schedule = _with_reminder_zone(schedule, account_tz)
     supp = Supplement(
         family_id=family_id,
         member_id=req.member_id,
@@ -1012,17 +1023,32 @@ def schedule_today(
     return local_today(schedule.tz, now if now.tzinfo else now.replace(tzinfo=datetime.UTC))
 
 
-def account_day(
-    account_tz: str | None, now: datetime.datetime, fallback: datetime.date
-) -> datetime.date:
+def account_day(account_tz: str | None, now: datetime.datetime) -> datetime.date:
     """The ``today`` a caller's request judges a zoneless (legacy) schedule on: ``now``'s date in
     the caller's account timezone, the day every client counts it on (``scheduleDayOf``: a
-    zoneless schedule is on the viewer's day). ``fallback`` (the server's date) when the account
-    has no valid zone: the clients then use the device's day, which the server cannot know.
-    A naive ``now`` is UTC."""
-    if account_tz and is_valid_timezone(account_tz):
-        return local_today(account_tz, now if now.tzinfo else now.replace(tzinfo=datetime.UTC))
-    return fallback
+    zoneless schedule is on the viewer's day). The UTC date when the account has no valid zone,
+    as ``supply.count_day_zone`` reads it: the clients then use the device's day, which the
+    server cannot know. A naive ``now`` is UTC."""
+    return local_today(account_tz, now if now.tzinfo else now.replace(tzinfo=datetime.UTC))
+
+
+def intake_day(
+    supp: Supplement,
+    taken_at: datetime.datetime | None,
+    *,
+    now: datetime.datetime,
+    account_tz: str | None,
+) -> datetime.date:
+    """The day a dose logged without a ``taken_on`` is filed under: its schedule's own day, the
+    one its reminder is keyed on, at ``taken_at`` when one is sent. So an offline replay or a
+    late retry files under the dose's own day, clamped to today against a client clock that
+    runs fast. A zoneless (legacy) schedule is on the caller's account day (``account_day``)."""
+    today = account_day(account_tz, now)
+    schedule = effective_schedule(supp, today=today)
+    now_day = schedule_today(schedule, now, today)
+    if taken_at is None:
+        return now_day
+    return min(schedule_today(schedule, taken_at, account_day(account_tz, taken_at)), now_day)
 
 
 def _reminder_start(
@@ -1223,8 +1249,21 @@ async def set_reminders(
                 )
 
 
+def _with_reminder_zone(schedule: DoseSchedule, tz: str | None) -> DoseSchedule:
+    """``schedule`` in ``tz`` when it reminds without a zone of its own: the reminder worker
+    would be on the UTC date for it, not the day the person is on."""
+    if schedule.remind and not schedule.tz and tz and is_valid_timezone(tz):
+        return schedule.model_copy(update={"tz": tz})
+    return schedule
+
+
 def apply_schedule_write(
-    supp: Supplement, fields: dict[str, Any], current: DoseSchedule, today: datetime.date
+    supp: Supplement,
+    fields: dict[str, Any],
+    current: DoseSchedule,
+    now: datetime.datetime,
+    today: datetime.date,
+    account_tz: str | None = None,
 ) -> DoseSchedule | None:
     """The schedule an edit asks for, or None when it leaves the schedule alone. Old clients
     re-send ``frequency`` + ``reminder_times`` on every save, so those count only when they
@@ -1247,20 +1286,27 @@ def apply_schedule_write(
     Raises pydantic ``ValidationError`` when legacy fields can't form a schedule (a malformed
     clock time) — the API's 422. Raises ``ScheduleLabelTimeConflict`` when the result differs
     from ``current`` and still pairs a label with another time: an
-    unchanged contradictory schedule, echoed by an unrelated edit, stays accepted."""
-    new = _schedule_write(supp, fields, current, today)
+    unchanged contradictory schedule, echoed by an unrelated edit, stays accepted.
+
+    A changed schedule that reminds without a zone gets the caller's ``account_tz``."""
+    new = _schedule_write(supp, fields, current, now, today)
     if new is not None and new != current:
+        new = _with_reminder_zone(new, account_tz)
         require_consistent_timing(new)
     return new
 
 
 def _schedule_write(
-    supp: Supplement, fields: dict[str, Any], current: DoseSchedule, today: datetime.date
+    supp: Supplement,
+    fields: dict[str, Any],
+    current: DoseSchedule,
+    now: datetime.datetime,
+    today: datetime.date,
 ) -> DoseSchedule | None:
     if fields.get("schedule") is not None:
-        return with_anchor(
-            DoseSchedule.model_validate(fields["schedule"]), supp.started_on or today
-        )
+        # A client that sends no zone keeps the item's own.
+        new = _with_reminder_zone(DoseSchedule.model_validate(fields["schedule"]), current.tz)
+        return with_anchor(new, supp.started_on or schedule_today(new, now, today))
     times = fields.get("reminder_times")
     freq = fields.get("frequency")
     _require_clock_times(times)
@@ -1301,10 +1347,11 @@ async def update_supplement(
     principal: Principal,
     today: datetime.date,
     now: datetime.datetime | None = None,
+    account_tz: str | None = None,
     disclosure: Literal["direct", "automated"] = "automated",
     cipher: FamilyCipher | None = None,
 ) -> Supplement:
-    """``cipher``: as for ``create_supplement``."""
+    """``cipher`` and ``account_tz``: as for ``create_supplement``."""
     from app.schemas.record_explanations import SourceRef
     from app.security.locks import acquire_family_crypto_lock
     from app.services.record_explanations.lifecycle import invalidate_source
@@ -1347,8 +1394,7 @@ async def update_supplement(
         # The edit form sends no end for an ongoing item: that says nothing about the day a
         # stopped one was stopped.
         fields = {k: v for k, v in fields.items() if k != "ended_on" or v is not None}
-    legacy_today = now.astimezone().date()
-    was_live = _live_on(supp, now, legacy_today)
+    was_live = _live_on(supp, now, today)
     proposed_course = fields.get("is_course", supp.is_course)
     proposed_end = fields.get("ended_on", None if fields.get("active") is True else supp.ended_on)
     write = fields
@@ -1359,13 +1405,15 @@ async def update_supplement(
     # Checked here, before any write: a changed schedule that still pairs a label with
     # another time raises ScheduleLabelTimeConflict (the API's typed 422).
     proposed_schedule = apply_schedule_write(
-        supp, write, effective_schedule(supp, today=legacy_today), today
+        supp, write, effective_schedule(supp, today=today), now, today, account_tz
     )
-    proposed_day = schedule_today(
-        proposed_schedule or effective_schedule(supp, today=legacy_today), now, legacy_today
+    # The day this item's doses are filed on (``intake_day``): a period opened or closed by
+    # this edit is dated on it, so a dose logged right after is never outside its period.
+    item_day = schedule_today(
+        proposed_schedule or effective_schedule(supp, today=today), now, today
     )
     will_live = fields.get("active", supp.active) and not (
-        proposed_course and proposed_end and proposed_end < proposed_day
+        proposed_course and proposed_end and proposed_end < item_day
     )
     reactivated = not was_live and bool(will_live)
     if reactivated:
@@ -1396,6 +1444,7 @@ async def update_supplement(
             review_version=review_version,
             principal=principal,
             now=now,
+            today=today,
             disclosure=disclosure,
             cipher=cipher,
         )
@@ -1447,7 +1496,7 @@ async def update_supplement(
     ):
         if k in fields and (k in {"started_on", "ended_on"} or fields[k] is not None):
             setattr(supp, k, fields[k])
-    new_schedule = apply_schedule_write(supp, write, current_schedule, today)
+    new_schedule = apply_schedule_write(supp, write, current_schedule, now, today, account_tz)
     if "started_on" in fields and fields["started_on"] is None and not supp.schedule:
         # A legacy schedule derives its anchor from started_on: retain its dose days when
         # that bound is cleared instead of silently moving them to the creation date.
@@ -1480,19 +1529,17 @@ async def update_supplement(
     if "unii_code" in fields:
         supp.code_system = "unii" if fields.get("unii_code") else None
     # Reactivating (active -> True) clears the end date so it returns to the live stack.
-    # The PREVIOUS period is left intact and a NEW one opens today — this is the history the
-    # two date columns cannot hold. Periods open and close on the schedule's own day, the day
-    # its doses are filed on.
-    span_day = schedule_today(new_schedule or current_schedule, now, today)
+    # The PREVIOUS period is left intact and a NEW one opens on the item's day —
+    # this is the history the two date columns cannot hold.
     if fields.get("active") is True or reactivated:
         if "ended_on" not in fields:
             supp.ended_on = None
         if reactivated:
             if current_span is not None and current_span.ended_on is None:
-                current_span.ended_on = max(span_day, current_span.started_on)
-            current_span = await open_span(session, supp, span_day, supp.ended_on)
+                current_span.ended_on = max(item_day, current_span.started_on)
+            current_span = await open_span(session, supp, item_day, supp.ended_on)
             if supp.started_on is None and "started_on" not in fields:
-                supp.started_on = span_day
+                supp.started_on = item_day
         elif current_span is not None:
             current_span.ended_on = None
     # Apply an ongoing-course edit to the new period after reactivation. An inactive
@@ -1506,9 +1553,9 @@ async def update_supplement(
     if fields.get("active") is False:
         if was_active and "ended_on" not in fields:
             # A course that already finished keeps its own end.
-            supp.ended_on = min(supp.ended_on or span_day, span_day)
+            supp.ended_on = min(supp.ended_on or item_day, item_day)
         if current_span is not None and (was_active or "ended_on" in fields):
-            current_span.ended_on = max(supp.ended_on or span_day, current_span.started_on)
+            current_span.ended_on = max(supp.ended_on or item_day, current_span.started_on)
         await clear_reminders(session, supp)
     # A direct edit of the dates adjusts the CURRENT period, never the history.
     if "started_on" in fields:
@@ -1757,7 +1804,7 @@ async def supply_snapshot(
     if not tracked:
         return {}
     supps = [s for s, _ in tracked]
-    today = account_day(account_tz, now, now.astimezone(datetime.UTC).date())
+    today = account_day(account_tz, now)
     schedule_of, _, _ = await regimen_schedules(session, supps, today)
     day_of = {sid: schedule_today(schedule, now, today) for sid, schedule in schedule_of.items()}
     doses_today = dict.fromkeys(day_of, 0)
@@ -1781,7 +1828,7 @@ async def supply_snapshot(
         days=day_of,
         count_days_zone={sid: count_day_zone(s, account_tz) for sid, s in schedule_of.items()},
         doses_today=doses_today,
-        course_complete={s.id: course_complete(s, today) for s in supps},
+        course_complete={s.id: course_complete(s, day_of[s.id]) for s in supps},
     )
 
 
@@ -1807,10 +1854,10 @@ async def list_supplements(
     (birth control/HRT/PrEP), unlike the normal
     in-app view which shows the owner their own private items.
 
-    Each row's ``doses_today``/``taken_today``/``due_today`` and adherence window are judged
-    on its schedule's own day at ``now`` (``schedule_today``; default the real clock) — the
-    day its reminders and its one-tap doses are dated by; a schedule without a timezone keeps
-    the server's ``today``.
+    Each row's ``doses_today``/``taken_today``/``due_today``, course end and adherence window
+    are judged on its schedule's own day at ``now`` (``schedule_today``; default the real
+    clock) — the day its reminders and its one-tap doses are dated by; a schedule without a
+    timezone keeps the server's ``today``.
 
     ``read_only`` (a GET that writes nothing after this list) takes the SHARED family crypto
     lock, so concurrent reads of one family don't serialize; other callers keep the writer
@@ -1887,7 +1934,7 @@ async def list_supplements(
     ).all():
         daily_counts.setdefault(sid, {})[taken_on] = n
     doses_today_of = {s.id: daily_counts.get(s.id, {}).get(day_of[s.id], 0) for s in supps}
-    complete_of = {s.id: course_complete(s, today) for s in supps}
+    complete_of = {s.id: course_complete(s, day_of[s.id]) for s in supps}
 
     out: list[SupplementOut] = []
     async with family_cipher_scope(
@@ -1936,8 +1983,8 @@ async def list_supplements(
             # Course progress: days_remaining counts down (0 = ends today), null for ongoing
             # meds.
             days_remaining = (
-                (s.ended_on - today).days
-                if s.is_course and s.ended_on and s.ended_on >= today
+                (s.ended_on - day).days
+                if s.is_course and s.ended_on and s.ended_on >= day
                 else None
             )
             reminder_times = reminder_times_of.get(s.id, [])
