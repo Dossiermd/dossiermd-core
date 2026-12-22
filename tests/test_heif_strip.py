@@ -10,7 +10,7 @@ from pathlib import Path
 
 import pytest
 
-from parser_runner.heif import _kept_properties, heif_clean, strip_heif
+from parser_runner.heif import _associations, _kept_properties, heif_clean, strip_heif
 
 FIXTURE = (Path(__file__).parent / "fixtures" / "phone_photo_gps.heic").read_bytes()
 SECRET = b"51.5007N 0.1246W taken at home"
@@ -223,6 +223,14 @@ def test_a_large_profile_shared_by_many_tiles_is_copied_once():
         found = [(False, prop[4:8], prop[8:]) for prop in own]
         kept = _kept_properties(found, seen)
         assert kept[2][2] is seen[b"colr", icc[8:]] and len(kept[2][2]) == 4 + (1 << 19)
+
+
+def test_equal_properties_become_one_object():
+    """Thousands of references to the second of two equal 9 MB properties took 23 seconds."""
+    junk = box(b"abcd", bytes(1000))
+    table = box(b"ipma", bytes(4), u32(1), u16(1), b"\2\1\2")
+    (_, _, first), (_, _, second) = _associations(box(b"ipco", junk, junk) + table)[1]
+    assert first is second
 
 
 WIDE = [*picture(640, 320)]

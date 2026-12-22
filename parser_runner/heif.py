@@ -145,7 +145,11 @@ def _associations(iprp: bytes) -> dict[int, list[tuple[bool, bytes, bytes]]]:
             if store:
                 raise ValueError("heif properties")
             ipco = iprp[begin:end]
-            store = [(name, ipco[first:last]) for name, first, last in _boxes(ipco)]
+            # Equal bodies become one object, so looking one up never compares megabytes again.
+            bodies: dict[bytes, bytes] = {}
+            for name, first, last in _boxes(ipco):
+                body = ipco[first:last]
+                store.append((name, bodies.setdefault(body, body)))
         elif kind == b"ipma":
             tables.append(iprp[begin:end])
     found: dict[int, list[tuple[bool, bytes, bytes]]] = {}
