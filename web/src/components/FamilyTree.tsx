@@ -39,6 +39,7 @@ function PersonChip({
         hasPhoto={node.has_photo}
         photoScanStatus={node.photo_scan_status}
         className="size-10 text-sm"
+        decorative
       />
       <div className="min-w-0">
         <p className="truncate text-sm font-medium">

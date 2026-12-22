@@ -1,4 +1,5 @@
 import XCTest
+@testable import DossierMD
 
 // Twin of android `app/src/test/.../WidgetGeometryTest.kt`. The numbers asserted here are the
 // SAME numbers that file asserts — if one client's chart maths drifts, one of the two suites goes

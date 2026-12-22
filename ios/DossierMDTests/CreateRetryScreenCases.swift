@@ -13,28 +13,54 @@ import SwiftUI
             view: { AnyView(AllergiesScreen(repo: $0.repo, session: $0.session, preselectMemberId: "m")) }),
         Spec(ids: ["ios:ios/DossierMD/Screens/MedicalHistoryScreen.swift:MedicalHistoryScreen:createRecord:1"],
             group: "people", endpoint: "/records", response: record,
+            // A first record marks the "records" onboarding step done (PATCH /me).
+            followingPatches: ["/me": Context.me],
             prepare: [.tap("Add a record")], fill: [.text("Title", "Fixture condition")], submit: "Save",
             view: { AnyView(MedicalHistoryScreen(vm: $0.vm, session: $0.session, preselectMemberId: "m")) }),
         // The person and their relationship are ONE POST /members (no edge request follows).
         Spec(ids: ["ios:ios/DossierMD/Screens/TreeScreen.swift:TreeScreen:createMember:1"],
             group: "people", endpoint: "/members", response: #"{"id":"new-member","display_name":"Fixture relative","journal_visibility":"private"}"#,
             // The tree passes no anchor: "…of" starts empty and is chosen deliberately.
+            // A first person marks the "people" onboarding step done (PATCH /me).
+            followingPatches: ["/me": Context.me],
             prepare: [.tap("Add person")], fill: [.tap("Fixture Person")] + newPersonFields, submit: "Save",
             view: { AnyView(TreeScreen(vm: $0.vm, session: $0.session, onOpenPerson: { _ in })) }),
         Spec(ids: ["ios:ios/DossierMD/Screens/CalendarScreen.swift:EventAgenda:createEvent:2"],
             group: "people", endpoint: "/events", response: event,
             prepare: [.tap("Add event")], fill: [.text("Title", "Fixture appointment")], submit: "Save",
             view: { AnyView(CalendarScreen(repo: $0.repo, session: $0.session, preselectMemberId: "m", onOpenReminders: {})) }),
-        Spec(ids: ["ios:ios/DossierMD/Screens/Onboarding.swift:save:createMember:1"],
+        // The relationship rides the same POST /members (the manifest's onboarding relationship
+        // site forwards to this sender), so one rendered case covers both ids.
+        Spec(ids: ["ios:ios/DossierMD/Screens/Onboarding.swift:save:createMember:1",
+                   "ios:ios/DossierMD/Screens/Onboarding.swift:save:createRelationship:1"],
             group: "people", endpoint: "/members", response: #"{"id":"new-member","display_name":"Fixture relative","journal_visibility":"private"}"#,
+            // Setup records each finished step on the account.
+            followingPatches: ["/me": Context.me],
             prepare: [.tap("Next")], fill: [.text("Their name", "Fixture relative"), .tap("Father")], submit: "Save",
+            // A saved person moves setup on to its records step.
+            successLabel: "Record a condition, medication or allergy",
             view: { onboarding($0) }),
         Spec(ids: ["ios:ios/DossierMD/Screens/Onboarding.swift:OnboardRecordForm:createRecord:1"],
             group: "people", endpoint: "/records", response: record,
+            followingPatches: ["/me": Context.me],
             prepare: [.tap("Next"), .tap("Skip step")], fill: [.text("What is it? (e.g. Asthma)", "Fixture asthma")], submit: "Save",
+            // A saved record moves setup on to its measurement step.
+            successLabel: "Log a measurement",
             view: { onboarding($0) }),
     ] }
 
+    private struct ViewModelHost: View {
+        @ObservedObject var vm: MainViewModel
+        let content: () -> AnyView
+        var body: some View { content() }
+    }
+    /// Names the schedule writes' open template on screen (a failure lists it).
+    private struct ScheduleProbe: View {
+        @ObservedObject var writes: ReportScheduleWrites
+        var body: some View {
+            Text("schedule probe: \(writes.template?.id ?? "none"), \(ObjectIdentifier(writes).hashValue)").font(.caption2)
+        }
+    }
     private struct OnboardingRetryHost: View {
         let context: Context
         let person: MemberDto
@@ -77,10 +103,14 @@ import SwiftUI
             group: "people", endpoint: "/members", response: newMember,
             // Nothing is preselected; the relationship is a deliberate choice.
             fill: [.text("Their name", "Fixture relative"), .tap("Mother")], submit: "Save",
+            // The step finishes by offering the next relative.
+            successLabel: "Add another",
             view: { c in AnyView(FollowUpRetryHost(context: c, key: FollowUpKey.relatives)) }),
         Spec(ids: ["ios:ios/DossierMD/Screens/Onboarding/InviteStep.swift:dispatch:inviteMember:1"],
             group: "people", endpoint: "/units/family-1/invitations", response: invitation,
             fill: [.text("Email", "relative@example.test")], submit: "Create invite",
+            // The step finishes on the invite's result, which offers Done.
+            successLabel: "Done",
             view: { c in AnyView(FollowUpRetryHost(context: c, key: FollowUpKey.invite)) }),
     ] }
 
@@ -135,31 +165,36 @@ import SwiftUI
             group: "clinical", endpoint: "/insurance-policies",
             response: #"{"id":"saved-1","insurer":"Fixture insurer","created_at":"2026-10-20T12:00:00Z"}"#,
             prepare: [.tap("Policies"), .tap("Add policy")], fill: [.text("e.g. Aegis Health", "Fixture insurer")], submit: "Add policy",
-            view: { AnyView(InsuranceScreen(repo: $0.repo, session: $0.session)) }),
+            view: { AnyView(InsuranceScreen(repo: $0.repo, session: $0.session, onOpenDocument: { _ in })) }),
         Spec(ids: ["ios:ios/DossierMD/Screens/InsuranceScreen.swift:ClaimsTab:createInsuranceClaim:1"],
             group: "clinical", endpoint: "/insurance-claims",
             response: #"{"id":"saved-1","provider":"Fixture clinic","status":"submitted","created_at":"2026-10-20T12:00:00Z"}"#,
             prepare: [.tap("Claims"), .tap("Add claim")], fill: [.text("Provider (who billed)", "Fixture clinic")], submit: "Add claim",
-            view: { AnyView(InsuranceScreen(repo: $0.repo, session: $0.session)) }),
+            view: { AnyView(InsuranceScreen(repo: $0.repo, session: $0.session, onOpenDocument: { _ in })) }),
         Spec(ids: ["ios:ios/DossierMD/Screens/InsuranceScreen.swift:ExpensesTab:createMedicalExpense:1"],
             group: "clinical", endpoint: "/medical-expenses",
             response: #"{"id":"saved-1","expense_date":"2026-10-20","category":"other","reimbursable":false,"amount":42.5,"created_at":"2026-10-20T12:00:00Z"}"#,
             prepare: [.tap("Expenses"), .tap("Add expense")], fill: [.text("Amount", "42.50")], submit: "Add expense",
-            view: { AnyView(InsuranceScreen(repo: $0.repo, session: $0.session)) }),
+            view: { AnyView(InsuranceScreen(repo: $0.repo, session: $0.session, onOpenDocument: { _ in })) }),
     ] }
 
     private static var tracking: [Spec] { [
         Spec(ids: ["ios:ios/DossierMD/Screens/AccountDialogs.swift:IntimacyDialog:logIntimacy:1"],
-            group: "tracking", endpoint: "/intimacy-log", response: marker, responseStatus: 200, submit: "Protected",
+            group: "tracking", endpoint: "/intimacy-log", response: marker, responseStatus: 200, submit: "Protected", successLabel: "Done",
             view: { AnyView(IntimacyDialog(repo: $0.repo, familyId: "family-1", memberId: "m")) }),
         Spec(ids: ["ios:ios/DossierMD/Screens/EpisodesScreen.swift:EpisodesScreen:logEpisode:2"],
             group: "tracking", endpoint: "/episodes", response: marker, responseStatus: 200,
-            prepare: [.tap("Log episode")], fill: [.text("Notes (optional)", "Fixture headache · café")], submit: "Save",
+            // A resolved episode (the default status) needs how long it lasted before Save.
+            prepare: [.tap("Log episode")], fill: [.text("How long (hours)", "2"), .text("Notes (optional)", "Fixture headache · café")], submit: "Save",
             view: { AnyView(EpisodesScreen(repo: $0.repo, session: $0.session, preselectMemberId: "m")) }),
         Spec(ids: ["ios:ios/DossierMD/Screens/JournalScreen.swift:JournalScreen:saveJournalEntry:2"],
             group: "tracking", endpoint: "/journal-entries", method: "PUT", response: marker, responseStatus: 200,
             fill: [.text("How was your day?", "A quiet fixture day · café")], submit: "Save today's entry",
-            view: { AnyView(JournalScreen(repo: $0.repo, session: $0.session, preselectMemberId: "m")) }),
+            view: { c in
+                // The person's own private prose is sealed with their journal key on the device.
+                VaultCustody.storeJournalKey("user-1", vkJournal: Data((0..<32).map { UInt8($0 + 7) }))
+                return AnyView(JournalScreen(repo: c.repo, session: c.session, preselectMemberId: "m"))
+            }),
         Spec(ids: ["ios:ios/DossierMD/Screens/SleepScreen.swift:SleepScreen:logSleep:2"], group: "tracking", endpoint: "/sleep-entries", response: marker, responseStatus: 200,
             prepare: [.tap("Log sleep")], fill: [.text("Journal", "Fixture night")], submit: "Save",
             view: { AnyView(SleepScreen(repo: $0.repo, session: $0.session, preselectMemberId: "m")) }),
@@ -173,14 +208,16 @@ import SwiftUI
         Spec(ids: ["ios:ios/DossierMD/Screens/Onboarding.swift:OnboardMeasurementForm:logMeasurement:2"],
             group: "tracking", endpoint: "/measurements", response: marker, responseStatus: 200,
             prepare: [.tap("Next"), .tap("Skip step"), .tap("Skip step")], fill: [.text("Value (kg)", "72.5")], submit: "Save",
-            view: { onboarding($0) }),
+            // A saved reading moves setup on to its document step.
+            successLabel: "Upload a document", view: { onboarding($0) }),
         Spec(ids: ["ios:ios/DossierMD/Screens/NutritionDialogs.swift:AddFoodDialog:logFood:2"], group: "tracking", endpoint: "/food-entries", response: marker, responseStatus: 200,
+            followingPatches: ["/me": Context.me],
             prepare: [.tap("Custom")], fill: [.text("Food name", "Fixture oatmeal")], submit: "Add to diary",
             view: { food($0) }),
         Spec(ids: ["ios:ios/DossierMD/Screens/NutritionDialogs.swift:AddFoodDialog:logFood:1"],
             group: "tracking", endpoint: "/food-entries", response: marker, responseStatus: 200,
             reads: ["/families/family-1/food-catalog": #"[{"id":"food-1","name":"Fixture oats","calories":200,"serving_qty":100,"serving_unit":"g","is_custom":true}]"#],
-            fill: [.text("Search foods", "Fixture oats"), .tap("Fixture oats"), .text("Amount", "2")], submit: "Add to diary",
+            fill: [.search("Search foods", "Fixture oats"), .tap("Fixture oats"), .text("Amount", "2")], submit: "Add to diary",
             view: { food($0) }),
     ] }
 
@@ -192,6 +229,8 @@ import SwiftUI
     private static var exercise: [Spec] { [
         Spec(ids: ["ios:ios/DossierMD/Screens/ExerciseScreen.swift:content:createWorkoutPlan:1"],
             group: "exercise_uploads", endpoint: "/workout-plans", response: #"{"id":"saved-1","name":"Fixture plan","days":[]}"#,
+            // A plan is built from routines: "New plan" stays off until there is one.
+            reads: ["/families/family-1/workout-routines": #"[{"id":"routine-1","name":"Fixture routine","member_id":"m","exercises":[]}]"#],
             prepare: [.tap("Manage routines, plans & goal"), .tap("New plan")], fill: [.text("Plan name (e.g. PPL)", "Fixture plan")], submit: "Create",
             view: { AnyView(ExerciseScreen(repo: $0.repo, session: $0.session, view: "overview", preselectMemberId: "m")) }),
         Spec(ids: ["ios:ios/DossierMD/Screens/WorkoutEditor.swift:AddWorkoutDialog:createExercise:1"],
@@ -212,7 +251,11 @@ import SwiftUI
         Spec(ids: ["ios:ios/DossierMD/Screens/FamilyHistoryCapture.swift:FamilyHistoryCapture:createMember:1"],
             group: "people", endpoint: "/members", response: newMember,
             reads: familyHistoryReads,
+            // A first person marks the "people" onboarding step done (PATCH /me).
+            followingPatches: ["/me": Context.me],
             prepare: [.tap("Add a relative")], fill: newPersonFields, submit: "Save relative",
+            // A saved relative moves the capture on to the condition form.
+            successLabel: "Relevant to blood relatives",
             view: { AnyView(FamilyHistoryScreen(repo: $0.repo, session: $0.session)) }),
         Spec(ids: ["ios:ios/DossierMD/Screens/FamilyHistoryCapture.swift:FamilyHistoryCapture:createRecord:1"],
             group: "people", endpoint: "/records", response: record,
@@ -233,7 +276,9 @@ import SwiftUI
         Spec(ids: ["ios:ios/DossierMD/Screens/PersonScreen.swift:create:inviteMember:1"],
             group: "people", endpoint: "/units/family-1/invitations", response: invitation,
             reads: ["/families/family-1/members/m": #"{"id":"m","display_name":"Fixture Person","journal_visibility":"private"}"#],
-            prepare: [.tap("More"), .tap("Give login access")], fill: [.text("Their email", "relative@example.test")], submit: "Create invite", view: { person($0) }),
+            prepare: [.tap("More"), .tap("Give login access")], fill: [.text("Their email", "relative@example.test")], submit: "Create invite",
+            // The editor finishes by showing the invite it made.
+            successLabel: "Done", view: { person($0) }),
         Spec(ids: ["ios:ios/DossierMD/Screens/PersonSections.swift:PersonHealthSections:createRecord:1"],
             group: "people", endpoint: "/records", response: record,
             prepare: [.tap("Add allergy / intolerance")], fill: [.text("Title", "Fixture allergy")], submit: "Save", view: { personSections($0) }),
@@ -255,6 +300,8 @@ import SwiftUI
             "ios:ios/DossierMD/Screens/MeasurementsScreen.swift:resolvedContent:notesCard:1",
             "ios:ios/DossierMD/Screens/MeasurementsScreen.swift:notesCard:createAnnotation:1",
         ], group: "tracking", endpoint: "/measurement-annotations", response: #"{"id":"saved-1","member_id":"m","metric_type":"weight","at":"2026-10-20T12:00:00Z","note":"Fixture chart note"}"#,
+            // One reading on record: with none, first-run setup stands in for the page.
+            reads: ["/families/family-1/measurements": #"[{"id":"reading-1","member_id":"m","metric_type":"weight","unit":"kg","value":70,"measured_at":"2026-10-19T08:00:00Z","source":"manual"}]"#],
             fill: [.text("Note (e.g. started insulin)", "Fixture chart note")], submit: "Add note",
             view: { AnyView(MeasurementsScreen(vm: $0.vm, session: $0.session, preselectMemberId: "m", preselectMetric: "weight")) }),
         Spec(ids: ["ios:ios/DossierMD/Screens/ImmunizationsScreen.swift:ImmunizationsScreen:createImmunization:1"],
@@ -294,7 +341,7 @@ import SwiftUI
         ], group: "clinical", endpoint: "/events", response: event,
             reads: ["/families/family-1/insurance-policies": #"[{"id":"policy-1","member_id":"m","renewal_date":"2026-11-01","insurer":"Fixture insurer","created_at":"2026-10-20T12:00:00Z"}]"#],
             prepare: [.tap("Policies")], submit: "Add a renewal reminder for Fixture insurer",
-            view: { AnyView(InsuranceScreen(repo: $0.repo, session: $0.session)) }),
+            view: { AnyView(InsuranceScreen(repo: $0.repo, session: $0.session, onOpenDocument: { _ in })) }),
         Spec(ids: ["ios:ios/DossierMD/Screens/SleepScreen.swift:createReminder:createEvent:1"],
             group: "tracking", endpoint: "/events", response: event, submit: "Set reminder",
             view: { AnyView(SleepScreen(repo: $0.repo, session: $0.session, preselectMemberId: "m")) }),
@@ -334,9 +381,9 @@ import SwiftUI
     private static let newMember = #"{"id":"new-member","display_name":"Fixture relative","journal_visibility":"private"}"#
     private static let invitation = #"{"id":"invite-1","family_id":"family-1","created_at":"2026-10-20T12:00:00Z","email":"relative@example.test","role":"member","status":"pending","invite_url":"https://example.test/invite/fictional","expires_at":"2026-10-27T12:00:00Z"}"#
     private static let classEvent = #"{"id":"event-1","member_id":"m","event_type":"class","title":"Fixture class","scheduled_for":"2099-10-21","status":"scheduled","reminder_days_before":0,"created_at":"2026-10-20T12:00:00Z"}"#
-    private static let supplement = #"{"id":"supplement-1","member_id":"m","name":"Fixture supplement","active":true,"frequency":"daily","schedule":{"version":1,"pattern":"daily","slots":[{"id":"morning","time":"08:00","amount":1}],"remind":false}}"#
+    private static let supplement = #"{"id":"supplement-1","member_id":"m","name":"Fixture supplement","kind":"supplement","active":true,"frequency":"daily","schedule":{"version":1,"pattern":"daily","slots":[{"id":"morning","time":"08:00","amount":1}],"remind":false}}"#
     /// The same item tracking its supply.
-    private static let trackedSupplement = #"{"id":"supplement-1","member_id":"m","name":"Fixture supplement","active":true,"frequency":"daily","schedule":{"version":1,"pattern":"daily","slots":[{"id":"morning","time":"08:00","amount":1}],"remind":false},"supply":{"unit":"tablet","per_dose":1,"pack_size":30,"warn_days":7,"warn_left":5,"on_hand":23,"status":"ok","as_needed":false,"days_left":23,"beyond_horizon":false,"as_of":"2026-10-20"}}"#
+    private static let trackedSupplement = #"{"id":"supplement-1","member_id":"m","name":"Fixture supplement","kind":"supplement","active":true,"frequency":"daily","schedule":{"version":1,"pattern":"daily","slots":[{"id":"morning","time":"08:00","amount":1}],"remind":false},"supply":{"unit":"tablet","per_dose":1,"pack_size":30,"warn_days":7,"warn_left":5,"on_hand":23,"status":"ok","as_needed":false,"days_left":23,"beyond_horizon":false,"as_of":"2026-10-20"}}"#
     private static let panelFields: [Action] = [.text("Panel name", "Fixture panel"), .tap("Add analyte"), .text("Analyte name", "Fixture analyte"), .text("Value", "5.2"), .text("Unit", "mmol/L")]
     private static var decodedDocument: DocumentOut {
         try! JSONDecoder().decode(DocumentOut.self, from: Data(#"{"id":"doc-1","member_id":"m","filename":"fixture.pdf","content_type":"application/pdf","document_type":"lab_report","document_date":"2026-10-20","scan_status":"clean"}"#.utf8))
@@ -348,7 +395,7 @@ import SwiftUI
         AnyView(PersonScreen(vm: c.vm, session: c.session, memberId: "m", onBack: {}))
     }
     private static func personSections(_ c: Context) -> AnyView {
-        AnyView(PersonHealthSections(repo: c.repo, explanationSession: c.session, fid: "family-1", memberId: "m", memberName: "Fixture Person", editable: true,
+        AnyView(PersonHealthSections(repo: c.repo, session: c.session, currentSession: { c.session }, memberId: "m", memberName: "Fixture Person", editable: true,
             onOpenCollection: { _ in }, onOpenSleep: {}, onOpenCycle: {}, onOpenNutrition: {}, onOpenExercise: {}, onOpenMeasurements: {}, onOpenLabs: {}, labsEnabled: true))
     }
 
@@ -356,11 +403,13 @@ import SwiftUI
         Spec(ids: ["ios:ios/DossierMD/Screens/AssessmentsScreen.swift:AssessmentsScreen:createAssessment:1"],
             group: "clinical", endpoint: "/assessments", response: assessment,
             reads: questionnaireReads, fill: [.text("0–10", "3")], submit: "Save",
+            // A saved first take offers a retake reminder at once.
+            successLabel: "No thanks",
             view: { AnyView(AssessmentsScreen(repo: $0.repo, session: $0.session, preselectMemberId: "m", initialTakeKey: "fixture")) }),
         Spec(ids: ["ios:ios/DossierMD/Screens/AssessmentsScreen.swift:ScopedAssessmentsPersonSection:createAssessment:1"],
             group: "clinical", endpoint: "/assessments", response: assessment,
             reads: questionnaireReads, prepare: [.tap("Take questionnaire"), .tap("Fixture questionnaire")],
-            fill: [.text("0–10", "3")], submit: "Save",
+            fill: [.text("0–10", "3")], submit: "Save", successLabel: "No thanks",
             view: { AnyView(AssessmentsPersonSection(repo: $0.repo, fid: "family-1", memberId: "m", editable: true)) }),
         Spec(ids: ["ios:ios/DossierMD/Screens/AssessmentsScreen.swift:AssessmentsScreen:createEvent:1"],
             group: "clinical", endpoint: "/events", response: event,
@@ -378,7 +427,7 @@ import SwiftUI
             view: { AnyView(AssessmentsScreen(repo: $0.repo, session: $0.session, preselectMemberId: "m")) }),
         Spec(ids: ["ios:ios/DossierMD/Screens/AssessmentsScreen.swift:MoodCheckinCard:logMeasurement:2"],
             group: "clinical", endpoint: "/measurements", response: marker, responseStatus: 200,
-            reads: questionnaireReads, submit: "Mood 7 of 10",
+            reads: questionnaireReads, submit: "Mood 7 of 10", successLabel: "Saved — refreshing before another edit",
             view: { AnyView(AssessmentsScreen(repo: $0.repo, session: $0.session, preselectMemberId: "m")) }),
         Spec(ids: ["ios:ios/DossierMD/Screens/WorkoutEditor.swift:AddWorkoutDialog:createAssessment:1"],
             group: "exercise_uploads", endpoint: "/assessments", response: assessment,
@@ -415,7 +464,9 @@ import SwiftUI
             reads: packReads, submit: "Log headache", view: { triggers($0) }),
         Spec(ids: ["ios:ios/DossierMD/UI/HubPanels.swift:TriggersPanel:logCheckin:2"],
             group: "tracking", endpoint: "/daily-checkins", response: marker, responseStatus: 200,
-            reads: packReads, prepare: [.tap("Check in")], fill: [.tap("3")], submit: "Save", view: { triggers($0) }),
+            reads: packReads, prepare: [.tap("Check in")], fill: [.tap("3")], submit: "Save",
+            // The check-in finishes by closing; its toolbar Save can read as enabled for a moment.
+            successWhenGone: "Today's check-in", view: { triggers($0) }),
         Spec(ids: [
             "ios:ios/DossierMD/UI/HubPanels.swift:TriggersPanel:setReminder:1",
             "ios:ios/DossierMD/UI/HubPanels.swift:setReminder:createEvent:1",
@@ -442,13 +493,20 @@ import SwiftUI
             response: #"{"id":"schedule-1","template_id":"template-1","member_id":"m","template_name":"Fixture template","recipient_email":"recipient@example.test","cadence":"monthly","active":true,"password_set":true,"next_run_at":"2026-11-01T12:00:00Z","created_at":"2026-10-20T12:00:00Z"}"#,
             reads: ["/families/family-1/report-templates": "[\(reportTemplate)]"],
             prepare: [.tap("Schedule")], fill: [.text("Recipient email", "recipient@example.test")], submit: "Schedule",
-            view: { AnyView(ReportsScreen(vm: $0.vm, session: $0.session)) }),
+            // Built under the view model, as the app's signed-in shell is: the schedule writes the
+            // screen holds follow the session the model publishes.
+            view: { c in AnyView(ViewModelHost(vm: c.vm) {
+                AnyView(VStack {
+                    ScheduleProbe(writes: c.vm.reportScheduleWrites(c.session))
+                    ReportsScreen(vm: c.vm, session: c.session)
+                })
+            }) }),
     ] }
 
     private static let meal = #"{"id":"meal-1","name":"Fixture meal","meal":"breakfast","nutrients":{"calories":250},"created_at":"2026-10-20T12:00:00Z"}"#
     private static let immunization = #"{"id":"saved-1","member_id":"m","vaccine_code":"yellow_fever","dose_number":1,"given_on":"2026-10-20","provider":"Fixture clinic"}"#
     private static let pregnancy = #"{"id":"pregnancy-1","member_id":"m","started_on":"2026-06-01","due_date":"2027-03-08","active":true}"#
-    private static let reportTemplate = #"{"id":"template-1","member_id":"m","name":"Fixture template","sections":["records"],"created_at":"2026-10-20T12:00:00Z"}"#
+    private static let reportTemplate = #"{"id":"template-1","member_id":"m","name":"Fixture template","sections":["records"],"selection_policy_version":"doctor-v1","created_at":"2026-10-20T12:00:00Z"}"#
     private static let packReads = ["/families/family-1/condition-pack-catalog": #"{"packs":[{"key":"migraine","label":"Fixture migraine","symptom_kinds":["headache"],"checkin_fields":[{"key":"stress","label":"Stress","kind":"scale"}]}]}"#]
     private static func triggers(_ c: Context) -> AnyView {
         AnyView(TriggersPanel(repo: c.repo, session: c.session, fid: "family-1", memberId: "m", packKey: "migraine", recordId: nil, openCheckin: false))
@@ -508,22 +566,37 @@ import SwiftUI
             fill: [.text("Study name (e.g. Brain MRI 2024)", "Fixture collection")], submit: "Upload 1 file(s)", view: { documents($0) }),
         Spec(ids: ["ios:ios/DossierMD/Screens/Onboarding.swift:dispatch:uploadDocument:1"],
             group: "exercise_uploads", endpoint: "/documents", response: "[\(document)]",
-            prepare: [.tap("Next"), .tap("Skip step"), .tap("Skip step"), .tap("Skip step"), .tap("Choose a file"), .file("fixture.txt", Data("Fictional onboarding document".utf8))], submit: "Save", view: { onboarding($0) }),
+            prepare: [.tap("Next"), .tap("Skip step"), .tap("Skip step"), .tap("Skip step"), .tap("Choose a file"), .file("fixture.txt", Data("Fictional onboarding document".utf8))], submit: "Save",
+            // A saved document moves setup on to its goals screen.
+            successLabel: "What do you want to use DossierMD for?", view: { onboarding($0) }),
         Spec(ids: [
             "ios:ios/DossierMD/Screens/ParseDocumentScreen.swift:ExtractSection:logMeasurement:2",
         ], group: "exercise_uploads", endpoint: "/measurements", response: marker, responseStatus: 200,
-            reads: ["/families/family-1/documents": "[\(document)]"], precedingWrites: extractionWrites, followingPatches: ["/documents/doc-1": document],
-            prepare: [.tap("fixture.txt")], submit: "Import 1 reading(s)",
-            view: { AnyView(ParseDocumentScreen(repo: $0.repo, session: $0.session)) }),
+            reads: ["/families/family-1/documents": "[\(document)]", "/families/family-1/documents/doc-1": document], precedingWrites: extractionWrites,
+            // The onboarding upload case before this one marks its step done (PATCH /me) as it leaves.
+            followingPatches: ["/documents/doc-1": document, "/me": Context.me],
+            prepare: [.tap("fixture.txt")], submit: "Import 1 reading(s)", successLabel: "Saved 1 reading.",
+            view: { c in AnyView(ParseDocumentScreen(repo: c.repo, session: c.session, currentSession: { c.session })) }),
         Spec(ids: ["ios:ios/DossierMD/Screens/ParseDocumentScreen.swift:ExtractSection:createLabPanel:1"],
             group: "exercise_uploads", endpoint: "/lab-panels", response: lab,
-            reads: ["/families/family-1/documents": "[\(document)]"], precedingWrites: extractionWrites, followingPatches: ["/documents/doc-1": document],
+            reads: ["/families/family-1/documents": "[\(document)]", "/families/family-1/documents/doc-1": document], precedingWrites: extractionWrites,
+            // The onboarding upload case before this one marks its step done (PATCH /me) as it leaves.
+            followingPatches: ["/documents/doc-1": document, "/me": Context.me],
             prepare: [.tap("fixture.txt"), .tap("Review 1 lab result")], fill: [.text("Panel name", "Fixture panel")], submit: "Save results",
-            view: { AnyView(ParseDocumentScreen(repo: $0.repo, session: $0.session)) }),
+            view: { c in AnyView(ParseDocumentScreen(repo: c.repo, session: c.session, currentSession: { c.session })) }),
+        // The day sheet walks its rows in order; one row is one keyed create, recovered by its Retry.
+        Spec(ids: ["ios:ios/DossierMD/Screens/MeasurementDaySheet.swift:runDay:submitMeasurement:2"],
+            group: "tracking", endpoint: "/measurements", response: #"{"id":"saved-1","idempotent_replay":true}"#, responseStatus: 200,
+            reads: ["/families/family-1/measurements": "[]"],
+            fill: [.date("Time"), .text("Value", "72.5")], submit: "Save readings", successLabel: "Done",
+            view: { c in AnyView(MeasurementDaySheet(repo: c.repo, familyId: "family-1",
+                owner: formWriteOwner(c.repo, "family-1", "m", "measurements", userId: "user-1"), clock: .system,
+                memberId: "m", metric: "weight", customMetric: nil, unit: "kg", initialDate: c.day, prev: nil, importRoute: nil,
+                onImport: { _ in }, onDismiss: {}, onDone: { c.saved() }, onReadingSaved: {}, onSingle: {})) }),
         Spec(ids: ["ios:ios/DossierMD/Screens/VoiceAssistant.swift:confirm:voiceIntentApplyBatch:1"],
             group: "people", endpoint: "/voice-intent/apply-batch", response: #"{"results":[],"idempotent_replay":true}"#, responseStatus: 200,
             precedingWrites: ["/voice-intent": #"{"kind":"measurement","confidence":1,"transcript":"Weight 72.5 kilograms","member_id":"m","member_name":"Fixture Person","summary":"Weight 72.5 kg","metric_type":"weight","value":72.5,"unit":"kg"}"#],
-            prepare: [.text("Or type what to log", "Weight 72.5 kilograms"), .tap("Parse")], submit: "Confirm & log",
+            prepare: [.text("Or type what to log", "Weight 72.5 kilograms"), .tap("Parse")], submit: "Confirm & log", successLabel: "Done",
             view: { AnyView(VoiceRetryHost(context: $0)) }),
         Spec(ids: ["ios:ios/DossierMD/Screens/FoodEstimateDialog.swift:dispatch:logFoodBatch:1"],
             group: "exercise_uploads", endpoint: "/food-entries/batch",
@@ -536,6 +609,8 @@ import SwiftUI
             group: "exercise_uploads", endpoint: "/meal-photos",
             response: #"{"id":"photo-1","member_id":"m","logged_on":"2026-10-20","meal":"breakfast","content_type":"image/jpeg","size_bytes":4}"#,
             precedingWrites: ["/food-estimate": #"{"items":[],"ai_disclosure":"Fixture disclosure"}"#],
+            // Closing the editor with the photo unsaved discards the uploaded plate.
+            followingDeletes: ["/meal-photos/photo-1"],
             submit: "Estimate", successLabel: "Start over",
             view: { c in AnyView(FoodEstimateRetryHost(context: c, photo: fixtureMealPhoto())) }),
     ] }
@@ -577,6 +652,8 @@ import SwiftUI
         Spec(ids: ["ios:ios/DossierMD/Screens/ExerciseScreen.swift:dispatchRoute:importWorkoutRoute:1"],
             group: "exercise_uploads", endpoint: "/workout-sessions/import",
             response: #"{"id":"saved-1","member_id":"m","performed_on":"2026-10-20","activity_type":"walking","title":"Fixture walk","source":"file_import","duration_min":1,"exercises":[]}"#,
+            // The case before it (copying a shared routine) can still be re-reading its list.
+            reads: ["/connections/connection-1/shared-routines": "[]"],
             prepare: [.tap("Import route")], submit: "System file selection",
             submitActions: [.file("fixture.gpx", Data(#"<?xml version="1.0"?><gpx version="1.1" creator="Fixture"><trk><name>Fixture walk</name><trkseg><trkpt lat="51.5" lon="-0.1"><time>2026-10-20T12:00:00Z</time></trkpt><trkpt lat="51.5001" lon="-0.1001"><time>2026-10-20T12:01:00Z</time></trkpt></trkseg></trk></gpx>"#.utf8))],
             successLabel: "Import route",
@@ -599,6 +676,17 @@ import SwiftUI
         Spec(ids: ["ios:ios/DossierMD/Screens/SupplementsScreen.swift:RegimenScreenContent:logSupplementIntake:2"],
             group: "tracking", endpoint: "/supplements/supplement-1/log", response: marker, responseStatus: 200,
             reads: supplementReads, prepare: [.tap("Earlier…")], submit: "Log", view: { supplements($0) }),
+        // The medications page's titration card (trigger_finder): one keyed dose-change log per person.
+        Spec(ids: ["ios:ios/DossierMD/Screens/SupplementsScreen.swift:MedChangeCard:logEpisode:2"],
+            group: "tracking", endpoint: "/episodes", response: marker, responseStatus: 200,
+            reads: supplementReads.merging(["/families/family-1/members/m/trigger-analysis":
+                #"{"pack":"med_change","status":"locked","attacks_logged":0,"attacks_needed":1,"window_days":180,"findings":[]}"#]) { _, next in next },
+            prepare: [.tap("Log a change")], fill: [.text("Medication", "Fixture medication")], submit: "Save",
+            view: { c in
+                var session = c.session
+                session.featureFlags["trigger_finder"] = true
+                return AnyView(SupplementsScreen(vm: c.vm, session: session, kind: "medication", preselectMemberId: "m"))
+            }),
         Spec(ids: ["ios:ios/DossierMD/UI/DoseLogState.swift:deferDose:logSupplementIntake:2"],
             group: "tracking", endpoint: "/supplements/supplement-1/log", response: marker, responseStatus: 200,
             reads: supplementReads, submit: "Log dose", view: { supplements($0) }),
@@ -626,7 +714,9 @@ import SwiftUI
             view: { c in AnyView(IntakeRetryHost(context: c)) }),
         Spec(ids: ["ios:ios/DossierMD/Screens/WorkoutEditor.swift:AddWorkoutDialog:saveSession:2"],
             group: "exercise_uploads", endpoint: "/workout-sessions", response: marker, responseStatus: 200,
-            initialRejections: 1, prepare: [.tap("Log")], submit: "Retry save",
+            // The alert's Retry follows a capture this device could not keep.
+            prepare: [.blockWorkoutDraft(true), .tap("Log")], submit: "Retry save",
+            submitActions: [.blockWorkoutDraft(false), .tap("Retry save")],
             view: { workoutWithExercise($0, historyAvailable: false) }),
     ] }
 

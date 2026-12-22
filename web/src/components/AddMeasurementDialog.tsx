@@ -692,7 +692,8 @@ export function AddMeasurementDialog({
       {!hideTrigger && (
         <DialogTrigger asChild>
           {trigger ?? (
-            <Button size="sm">
+            // The label wraps at large text sizes instead of widening the page.
+            <Button size="sm" className="h-auto flex-wrap whitespace-normal py-1">
               <Plus /> Log measurement
             </Button>
           )}

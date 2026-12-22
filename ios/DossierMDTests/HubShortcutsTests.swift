@@ -149,7 +149,7 @@ final class HubShortcutsTests: XCTestCase {
         let epoch = HubLauncherShortcuts.sessionEpoch()
         favorites.rememberAliases(["r:record:0": "uuid"], session, epoch: epoch)
         XCTAssertEqual(["r:record:0": "uuid"], favorites.aliases(session))
-        var otherFamily = session; otherFamily.activeFamilyId = "other"
+        let otherFamily = Session(me: me, activeFamilyId: "other", selfMemberId: nil, flagResolution: .resolved)
         _ = favorites.sync(otherFamily)
         favorites.rememberAliases(["record": "old"], session, epoch: epoch)
         XCTAssertTrue(favorites.aliases(otherFamily).isEmpty)
