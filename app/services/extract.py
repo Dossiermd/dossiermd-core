@@ -1072,11 +1072,18 @@ _LAB_SPACED_UNIT_RE = re.compile(
 
 
 _LAB_OTHER_UNIT_RE = re.compile(r"[a-zµμ]{1,12}/(?:[dcmuµμnpf]?L|m?mol|k?g|hr?)", re.I)
-# Other names of the catalogue's own units.
-_LAB_SAME_UNITS = frozenset(
-    ("k/ul", "thou/ul", "thousand/ul", "m/ul", "mil/ul", "million/ul", "ug/g", "mcg/g", "mcg/l")
-    + ("uiu/ml", "mciu/ml", "miu/l", "mu/l", "meq/l", "mcmol/l", "unit/l", "units/l", "mm/h")
-)
+# One name for each unit with several, as `_lab_unit_key` compares them.
+_LAB_UNIT_NAMES = {
+    **dict.fromkeys(("k/ul", "thou/ul", "thousand/ul"), "10^9/l"),
+    **dict.fromkeys(("m/ul", "mil/ul", "million/ul"), "10^12/l"),
+    **dict.fromkeys(("uiu/ml", "mciu/ml", "mu/l"), "miu/l"),
+    **dict.fromkeys(("iu/l", "unit/l", "units/l"), "u/l"),
+    **dict.fromkeys(("mcg/l", "ng/ml"), "ug/l"),
+    "mcg/g": "ug/g",
+    "meq/l": "mmol/l",
+    "mcmol/l": "umol/l",
+    "mm/h": "mm/hr",
+}
 # "5.4 % (36 mmol/mol)": the same result again in another unit.
 _LAB_RESTATED_RE = re.compile(rf"\(\s?({_LAB_NUM})\s?((?:{_LAB_UNIT_PATTERN}))\s?\)", re.I)
 
@@ -1119,15 +1126,16 @@ def _read_lab_tail(key: str, value: float, tail: str) -> _LabTail:
     ]
     units = [m[0] for kind, m in tokens if kind == "unit"]
     unit = None
-    if units and re.fullmatch(r"x?10\^\d+\s?/?\s?L", units[0], re.I):
-        unit = re.sub(r"\s?/?\s?L$", "/L", units[0].lstrip("xX"), flags=re.I)
-    elif units and not re.match(r"x?\s?10", units[0], re.I):
-        # "10^3/uL" keeps the catalogue's equal "10^9/L", like "K/uL".
-        printed = _LAB_UNIT_RE.match(units[0])
-        unit = printed[0] if printed else None
+    if units:
+        same = _lab_unit_key(units[0])
+        known = _LAB_UNIT_RE.match(units[0])
+        if re.fullmatch(r"10\^\d+/l", same):
+            unit = same.replace("l", "L")
+        elif known and not re.match(r"x?\s?10", units[0], re.I):
+            unit = known[0]
         # "pg/mL" and "cells/uL" are not the catalogue's unit under another name: keep them.
-        if unit is None and _LAB_OTHER_UNIT_RE.fullmatch(units[0]):
-            unit = None if _lab_unit_key(units[0]) in _LAB_SAME_UNITS else units[0]
+        elif _LAB_OTHER_UNIT_RE.fullmatch(units[0]) and same not in _lab_catalogue_units():
+            unit = units[0]
     marked = any(kind == "mark" for kind, _ in tokens)
     tokens = [t for t in tokens if t[0] != "mark"]
     kinds = [kind for kind, _ in tokens]
@@ -1301,8 +1309,18 @@ def _lab_line_date(printed: list[re.Match[str]], day_first: bool) -> str | None:
 
 
 def _lab_unit_key(unit: str) -> str:
-    """One spelling for the ways a report writes the same unit: "µmol/L" and "umol/L"."""
-    return re.sub(r"^(?:x|i(?=u/))", "", unit.lower().translate({0xB5: "u", 0x3BC: "u"}))
+    """One spelling for the ways a report writes the same unit: "µmol/L" and "umol/L",
+    "x10E3/uL" and "10^9/L"."""
+    key = re.sub(r"\s", "", unit.lower().translate({0xB5: "u", 0x3BC: "u"}))
+    if power := re.fullmatch(r"x?10[*^e]?(\d{1,2})/?(u?)l", key):
+        return f"10^{int(power[1]) + (6 if power[2] else 0)}/l"
+    return _LAB_UNIT_NAMES.get(key, key)
+
+
+def _lab_catalogue_units() -> set[str]:
+    from app.services import lab_catalog
+
+    return {_lab_unit_key(str(a.get("unit") or "")) for a in lab_catalog.CATALOG.values()}
 
 
 def _settle_lab(c: LabCandidate, lines: list[tuple[_LabTail, str, str | None, bool]]) -> None:
@@ -1458,7 +1476,11 @@ def _extract_lab_results(
         if tail.report_flag is None and _LAB_LEAD_MARKER_RE.search(name):
             if not _lab_flag_agrees(value, tail.ref_low, tail.ref_high, "abnormal"):
                 tail = _LabTail(tail.unit, unread=True, doubt=True)
-        if unsure or _lab_cut_off(key, tail) or any(p["low"] for p in before):
+        if (
+            unsure
+            or _lab_cut_off(key, tail)
+            or any((p["low"] or p["comparator"]) and p.start() < mval.start(1) for p in printed)
+        ):
             doubt = tail.doubt or tail.report_flag is not None
             tail = _LabTail(tail.unit, unread=True, doubt=doubt)
         # A lab panel's collected_on is a DATE — slice off any time so it satisfies the
