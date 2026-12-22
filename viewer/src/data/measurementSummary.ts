@@ -385,7 +385,10 @@ export function reduceSummaryReadings(readings: readonly SummaryReading[], optio
       suppress("range_shares", "no_reference", component);
   }
 
-  const primaryCounts = rangeCounts(analyticsValues.map((v) => classifyComponent(v, range, "value")), policy.cumulative ? "daily_total" : "per_reading");
+  // Counts/shares need a COMPLETE personal band: with one edge a series wholly outside it would
+  // otherwise read "0% within / 100% above", a share the person never defined.
+  const primaryCounts = componentBandComplete(range, "value")
+    ? rangeCounts(analyticsValues.map((v) => classifyComponent(v, range, "value")), policy.cumulative ? "daily_total" : "per_reading") : null;
   const definitions = targetBands(range);
   const glucose = key.metric === "blood_glucose";
   let targetBandStats: BandStat[] = [];
@@ -407,7 +410,8 @@ export function reduceSummaryReadings(readings: readonly SummaryReading[], optio
   if (secondary.length) {
     const secondaryValues = secondary.map(([, v]) => v);
     const [hours, weekdays] = secondary.length >= minimum ? timeBreakdown(secondary, zone) : [[], []];
-    const secondaryCounts = rangeCounts(secondaryValues.map((v) => classifyComponent(v, range, "value2")), "per_reading");
+    const secondaryCounts = componentBandComplete(range, "value2")
+      ? rangeCounts(secondaryValues.map((v) => classifyComponent(v, range, "value2")), "per_reading") : null;
     paired = {
       n: secondary.length, ...descriptive(secondaryValues),
       histogram: secondary.length >= minimum ? histogram(secondaryValues, histBins) : [],
@@ -421,7 +425,8 @@ export function reduceSummaryReadings(readings: readonly SummaryReading[], optio
   let percentages = primaryPercentages;
   let bpBelow: Json | null = null;
   if (key.metric === "blood_pressure") {
-    counts = rangeCounts(pairs.map((r) => classifyRange(r.value as number, r.value2, range, true)), "paired_reading");
+    counts = componentBandComplete(range, "value") && componentBandComplete(range, "value2")
+      ? rangeCounts(pairs.map((r) => classifyRange(r.value as number, r.value2, range, true)), "paired_reading") : null;
     percentages = rangePercentages(counts, minimum);
     method = counts ? "per_reading" : "unavailable";
     const numerator = pairs.filter((r) => (r.value as number) < 130 && (r.value2 as number) < 80).length;

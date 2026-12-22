@@ -55,6 +55,10 @@ _RECOVERY_REISSUE_NOTICE = (
     "The recovery phrase still restores backups. Account recovery by phrase needs an owner "
     "to reissue the phrase in Settings → Security."
 )
+_CLAIM_LINK_NOTICE = (
+    "The restored family has no logins. Run `claim-link --family {family_id}` and send the link "
+    "to the person who should own it."
+)
 
 
 _RESTORE_INCOMPLETE = "error: restore replay is incomplete; run reapply-erasures before serving"
@@ -295,6 +299,7 @@ async def _restore(args: argparse.Namespace) -> None:
     # Success is announced only after the generation is verified complete.
     print(f"restored family {family_id}", file=sys.stderr)
     print(_RECOVERY_REISSUE_NOTICE, file=sys.stderr)
+    print(_CLAIM_LINK_NOTICE.format(family_id=family_id), file=sys.stderr)
     print(json.dumps(dataclasses.asdict(summaries[family_id]), indent=2, default=str))
 
 
@@ -1209,7 +1214,7 @@ async def _backfill_shared_parents(args: argparse.Namespace) -> None:
     """Repair full siblings that lack shared parent edges (data created before the
     maintenance existed, or via raw seeds). Idempotent; safe to re-run."""
     from app.models.relationship import MemberRelationship, RelationType
-    from app.services.tree import closure_parent_edges
+    from app.services.tree import EdgeGuard, ParentEdge, closure_parent_edges
 
     async with SessionLocal() as session:
         stmt = select(MemberRelationship)
@@ -1222,7 +1227,8 @@ async def _backfill_shared_parents(args: argparse.Namespace) -> None:
 
         total = 0
         for fid, frels in by_family.items():
-            added = closure_parent_edges(frels)
+            guard = EdgeGuard(frels)
+            added = [e for e in closure_parent_edges(frels) if guard.add(ParentEdge(*e)) is None]
             for parent_id, child_id in added:
                 session.add(
                     MemberRelationship(

@@ -92,6 +92,12 @@ def test_browser_runner_provisions_the_operator_through_private_files():
     assert script.index("export E2E_ADMIN_PASSWORD") < script.index('"${compose[@]}" up')
 
 
+def test_a_failed_browser_run_prints_the_server_logs_before_removing_the_stack():
+    script = (ROOT / ".github/scripts/web-browser-gate.sh").read_text()
+    logs = script.index('"${compose[@]}" logs --no-color --tail 200 api kms')
+    assert logs < script.index('"${compose[@]}" down --volumes')
+
+
 def test_the_operator_files_land_on_the_writable_scratch_volume():
     # read_only makes $HOME unwritable inside the api container; /tmp is its volume.
     script = (ROOT / ".github/scripts/web-browser-gate.sh").read_text()

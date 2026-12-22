@@ -7427,4 +7427,18 @@ extension TwinLogicTests {
         XCTAssertEqual(120, sleepDebt(nights, 480)!, accuracy: 0)
         XCTAssertEqual(0, sleepDebt(nights, sleepTargetMin(MemberDto(id: "m", display_name: "Alex", sleep_target_min: 420)))!, accuracy: 0)
     }
+
+    // TWIN: web archiveImport.test.ts ↔ Android TwinLogicTest.kt.
+    func testImportLeftOut() {
+        func text(_ dates: Int, _ relationships: Int) -> String? {
+            importLeftOut(["life_dates_skipped": dates, "relationships_skipped": relationships])
+        }
+        XCTAssertNil(text(0, 0))
+        XCTAssertNil(importLeftOut(["members": 3]))
+        XCTAssertEqual("Left out 1 impossible date.", text(1, 0))
+        XCTAssertEqual("Left out 1 relationship that contradicts the family tree.", text(0, 1))
+        XCTAssertEqual(
+            "Left out 2 impossible dates and 3 relationships that contradict the family tree.", text(2, 3)
+        )
+    }
 }

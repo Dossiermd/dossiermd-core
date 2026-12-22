@@ -2455,6 +2455,8 @@ data class MemberDataQuality(
     val member_id: String,
     val is_deceased: Boolean = false,
     val missing_demographics: List<String> = emptyList(),
+    // impossible_dates | ancestry_loop. Null from an older server (Gson skips the default).
+    val problems: List<String>? = null,
     val domains: Map<String, DomainFreshness> = emptyMap(),
 )
 
@@ -2487,7 +2489,10 @@ data class EventCreate(
     val record_id: String? = null, // event_type=="checkin": linked condition (for the deep-link)
 )
 
-data class EventResolve(val status: String) // completed | cancelled | missed
+data class EventResolve(
+    val status: String, // completed | cancelled | missed
+    val scheduled_for: String, // the occurrence the person answered for; the row may have moved on
+)
 
 data class RecordCreate(
     val member_id: String,
@@ -2698,11 +2703,57 @@ data class BreakGlassRequestOut(
 data class BreakGlassRequestCreate(val member_id: String, val reason: String? = null)
 data class ChangePasswordRequest(val current_password: String, val new_password: String, val preauth_nonce: String? = null, val attempt_grant: String? = null, val totp_code: String? = null)
 
-data class ChangeEmailRequest(val new_email: String, val current_password: String, val preauth_nonce: String? = null, val attempt_grant: String? = null, val totp_code: String? = null, val passkey_handle: String? = null, val passkey_assertion: com.google.gson.JsonObject? = null) {
+data class ChangeEmailRequest(
+    val new_email: String, val current_password: String, val preauth_nonce: String? = null, val attempt_grant: String? = null, val totp_code: String? = null, val passkey_handle: String? = null, val passkey_assertion: com.google.gson.JsonObject? = null,
+    // A password-never-sent account: the proof of the current password (with
+    // `current_password` empty) and its login record rebuilt under the new address.
+    val opaque_ceremony_id: String? = null, val opaque_ke3: String? = null, val opaque_rebind: OpaqueRebindRequest? = null,
+) {
     override fun toString() = "ChangeEmailRequest([redacted])"
 }
 
+// A password-never-sent account proves its current password without sending it
+// (`security/OpaqueAccount.kt`). TWIN: web api.gen.ts `OpaqueProofStartIn` … `OpaqueRebindRequest`.
+data class OpaqueProofStartIn(val ke1: String, val blinded_element: String? = null)
+data class OpaqueProofStartOut(
+    val ceremony_id: String,
+    val ke2: String,
+    val cred_version: Int? = null,
+    val evaluated_element: String? = null,
+    val server_public_key: String? = null,
+)
+data class OpaqueRebindRequest(
+    val cred_version: Int,
+    val opaque_record: String,
+    val wrapped_user_keys: String,
+    val wrapped_vk_journal: String? = null,
+) {
+    override fun toString() = "OpaqueRebindRequest([redacted])"
+}
+data class OpaqueChangePasswordStartIn(val ke1: String, val blinded_element: String)
+data class OpaqueChangePasswordStartOut(
+    val ceremony_id: String,
+    val ke2: String,
+    val cred_version: Int,
+    val evaluated_element: String,
+    val server_public_key: String,
+)
+data class OpaqueChangePasswordFinishIn(
+    val ceremony_id: String,
+    val ke3: String,
+    val cred_version: Int,
+    val opaque_record: String,
+    val wrapped_user_keys: String,
+    val wrapped_vk_journal: String? = null,
+    val totp_code: String? = null,
+    val passkey_handle: String? = null,
+    val passkey_assertion: com.google.gson.JsonObject? = null,
+) {
+    override fun toString() = "OpaqueChangePasswordFinishIn([redacted])"
+}
+
 data class VerificationSentOut(val status: String? = null)
+data class ResendSignupRequest(val email: String)
 data class ChangeEmailStartOut(val pending_email: String, val status: String? = null)
 data class ConfirmEmailRequest(val code: String)
 data class RequestResetRequest(val email: String, val prior_mail_token: String? = null, val prior_signin_code: String? = null)
@@ -2982,6 +3033,9 @@ data class CycleLogOut(
     // "Keep private" (Tier-0): this day is withheld from the physician report, the caregiver
     // digest and the assistant's context — same contract as SupplementOut.
     val exclude_from_processing: Boolean = false,
+    // The day's revision: sent back as CycleLogCreate.expected_updated_at to replace this day.
+    // Null only in an offline copy saved before the server sent one.
+    val updated_at: String? = null,
 )
 
 data class CyclePreferenceOut(
@@ -3018,6 +3072,9 @@ data class CycleLogCreate(
     val cervical_mucus: String? = null,
     val sexual_activity: String? = null,
     val exclude_from_processing: Boolean? = null,
+    // The revision of the saved day this whole-day write replaces (null: none was saved). A
+    // stale one is refused with 409 `cycle_day_conflict`, so a late capture can't erase a newer day.
+    val expected_updated_at: String? = null,
 )
 
 /**
@@ -3037,6 +3094,8 @@ data class CycleLogPatch(
     val cervical_mucus: String? = null,
     val sexual_activity: String? = null,
     val exclude_from_processing: Boolean? = null,
+    // When set, checked like CycleLogCreate's; Gson omits it when null (an unchecked merge).
+    val expected_updated_at: String? = null,
 )
 
 /** Standalone intimacy log — sexual activity only, no period/fertility fields. */
@@ -6271,8 +6330,8 @@ data class AccountPolicyOut(
     // Null when the server names no document: a sign-up form then shows no link.
     val terms_url: String? = null,
     val privacy_url: String? = null,
-    // Null while anyone may sign up; else the server takes invitations only. The app creates
-    // no account itself yet (SIGNUP_UNAVAILABLE), so nothing reads it: kept for the contract.
+    // Null while anyone may sign up; else the server takes invitations only, and the sign-up
+    // form shows this instead of asking for anything.
     val signup_closed_message: String? = null,
 )
 
@@ -6329,6 +6388,8 @@ data class OpaqueRegisterStartOut(
     val server_public_key: String,
     val recovery_escrow_enabled: Boolean? = null,
     val pub_recovery: String? = null,
+    // True: a code was mailed IF the address can register, and the finish needs it as `email_code`.
+    val verification_required: Boolean? = null,
 )
 
 data class OpaqueRegisterFinishIn(
@@ -6350,7 +6411,11 @@ data class OpaqueRegisterFinishIn(
     val recovery_hsm_wrapped: String? = null,
     val kc_std: String,
     val kc_priv: String,
-)
+    // Verify-first sign-up: the code mailed by the start (see OpaqueRegisterStartOut).
+    val email_code: String? = null,
+) {
+    override fun toString() = "OpaqueRegisterFinishIn([redacted])"
+}
 
 data class OpaqueLoginStartIn(
     val email: String,

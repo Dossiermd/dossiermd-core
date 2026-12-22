@@ -228,7 +228,9 @@ each encrypted field is bound to its record's id.
 
 Run it with the `restore` job of the Compose file. The job checks the backup in a separate,
 locked-down container before it derives any key or writes anything; see
-[ADR-0072](/adr/0072-compose-restore-runner).
+[ADR-0072](/adr/0072-compose-restore-runner). On the three-container quick start, see
+[its operator commands](quick-start-on-a-server.md#operator-commands-backups-and-upgrades) for the
+two commands that differ.
 
 1. If you run published images, add the restore runner's image to `.env` beside the others:
 
@@ -288,11 +290,12 @@ What the command does, and refuses:
 
 After a restore:
 
-- The family's logins are not part of the backup, so the family has none, and no command attaches
-  a login to a restored family. To use the data again, make a portable archive of the restored
-  family with `archive` (with `--recovery-code` for a zero-standing-key family), create an account,
-  and import the archive into that account's family as described in
-  [Move a family with a portable archive](#move-a-family-with-a-portable-archive).
+- The family's logins are not part of the backup, so the family has none. To let someone back in,
+  run `python -m app.cli claim-link --family <id>` and send them the link it prints. They sign in
+  to their own account on this installation, open the link and type the family's recovery phrase.
+  The restored family replaces the family their account holds now, which is deleted, so they
+  should use an account with nothing else in it, such as a new one. The link works once and
+  expires after 24 hours. See [`claim-link`](../../reference/cli.md#claim-link).
 - Connected devices and services come back switched off, with no credentials. Reconnect them to
   resume syncing. Earlier readings stay.
 - Account recovery with the phrase stays off until an owner makes a new phrase in **Settings →

@@ -150,7 +150,8 @@ export const articles: HelpArticle[] = [
           <HelpLink to="/data-quality">Data quality</HelpLink> shows gaps in your records:
           the most recent entry per person per domain, documents stuck or failed in parsing,
           overdue calendar events, and people missing a sex or birth year (which screening and
-          growth features rely on).
+          growth features rely on). It also lists dates of birth or passing that can't be right,
+          and anyone recorded as their own ancestor.
         </p>
         <Callout kind="note">
           <p>

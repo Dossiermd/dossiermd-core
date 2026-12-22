@@ -65,7 +65,8 @@ for (const name of ARCHIVES) {
     await expect(main(page)).toContainText("90.091 mg/dL");
     await expect(main(page)).toContainText("180.182 mg/dL");
     await expect(main(page)).toContainText("5 eligible readings · 0 excluded");
-    await expect(main(page).getByText("Average", { exact: true }).locator("..")).toContainText("7.6");
+    await expect(main(page).getByText("Avg glucose", { exact: true }).locator("..")).toContainText("7.6");
+    await expect(main(page).getByRole("img", { name: /^Daily pattern:/ })).toBeVisible();
 
     // Report: the archive's REPORT-scope policy, reduced before thinning.
     await page.evaluate(() => { window.location.hash = "/report"; });

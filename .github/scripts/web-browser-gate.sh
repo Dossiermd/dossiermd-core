@@ -50,6 +50,8 @@ cleanup() {
   for pid in "$web_pid" "$admin_pid"; do
     if [ -n "$pid" ]; then kill -- "-$pid" 2>/dev/null || kill "$pid" 2>/dev/null; fi
   done
+  # Before the containers go: why a request failed is only in these logs.
+  if [ "$status" -ne 0 ]; then "${compose[@]}" logs --no-color --tail 200 api kms >&2; fi
   if ! "${compose[@]}" down --volumes --remove-orphans >/dev/null 2>&1; then
     echo "Cleanup could not remove Compose project $E2E_BROWSER_PROJECT." >&2
     if [ "$status" -eq 0 ]; then status=1; fi

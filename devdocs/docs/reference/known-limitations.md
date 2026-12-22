@@ -128,7 +128,10 @@ item says what does not work or is simplified and, where there is one, the worka
 - An email link opened on the web (an invitation or a sign-in link) is kept only in that page's
   memory. Signing out, in any tab, drops it, and after 10 minutes the next action says it is
   unavailable. Open the email link again.
-- The phone apps have no sign-up screen. People create accounts on the web.
+- A sign-up started in a phone app must be finished there: the emailed code goes into the app that
+  asked for it. Leaving the sign-up screen drops it; start again to get a new code.
+- On the phones, an account that uses a Secret Key cannot change its password or email, or confirm
+  actions with its password. Use the web app for those.
 - People who accept an invitation start with an unverified email address, because the person who
   invited them holds the invitation link. They verify their address once.
 - Confirming an action with a passkey in the Android app needs Android 14 (API 34) or later.

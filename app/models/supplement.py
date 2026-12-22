@@ -111,6 +111,15 @@ class SupplementIntake(UUIDPrimaryKey, Timestamps, Base):
     """One logged dose. Tier-0 only — the revealing name/dose are on the supplement."""
 
     __tablename__ = "supplement_intakes"
+    __table_args__ = (
+        Index(
+            "uq_supplement_intakes_reminder_occurrence",
+            "family_id",
+            "reminder_event_id",
+            "reminder_on",
+            unique=True,
+        ),
+    )
 
     family_id: Mapped[uuid.UUID] = mapped_column(
         ForeignKey("families.id", ondelete="CASCADE"), index=True
@@ -130,6 +139,10 @@ class SupplementIntake(UUIDPrimaryKey, Timestamps, Base):
     # instead of the usual 1000). Encrypted like the supplement's dose; null = as
     # prescribed. AAD-bound to this intake.
     dose_ciphertext: Mapped[bytes | None] = mapped_column(LargeBinary, default=None)
+    # The reminder occurrence this dose resolved, so repeating that resolve logs nothing more.
+    # Not a foreign key: a schedule edit replaces its reminder rows, and the dose must stay.
+    reminder_event_id: Mapped[uuid.UUID | None] = mapped_column(default=None)
+    reminder_on: Mapped[datetime.date | None] = mapped_column(Date, default=None)
 
     def aad_context(self, column: str) -> bytes:
         return field_aad("supplement_intake", self.id, column)
