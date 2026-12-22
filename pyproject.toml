@@ -77,7 +77,10 @@ dossiermd = "app.cli:main"
 
 [project.optional-dependencies]
 dev = [
-    "pytest>=8.2",
+    # <9.2: 9.2.0 reads the old value of a patched attribute from the instance __dict__, where
+    # Starlette's State keeps none, so patching app.state twice breaks monkeypatch's undo and
+    # leaks patches into later tests (#1052).
+    "pytest>=8.2,<9.2",
     "pytest-asyncio>=0.23",
     # Line/branch coverage for the backend suite (`pytest --cov=app`); see [tool.coverage].
     "pytest-cov>=5.0",
