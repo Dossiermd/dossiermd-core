@@ -762,6 +762,119 @@ class RecordExplanationReadStateTest {
         compose.onNodeWithText(unreachable).assertDoesNotExist()
     }
 
+    /** Reading an unusable explanation evicts its saved copy and moves the fence without a revocation
+     *  notice, so nothing re-keys the Original's check: it stayed on "Checking original access…" until
+     *  Reread. It asks again. Twin: iOS ExplanationOriginal's `explanationCancelled` branch. */
+    @Test fun anOriginalCheckOvertakenByAnEvictionAsksAgainWithoutReread() {
+        reachable()
+        val vault = OfflineVault(tmp.root) { SecretKeySpec(ByteArray(32) { 3 }, "AES") }.also { it.setActiveScope("user-1", family) }
+        val other = Gson().fromJson(case(0)["explanation"], ExplanationOut::class.java).copy(id = "another-explanation")
+        val cache = RecordExplanationCache(vault)
+        compose.runSessionIo { cache.put(vault.scopeStamp(), other) }
+        val hold = java.util.concurrent.atomic.AtomicBoolean(false)
+        val asked = CompletableDeferred<Unit>()
+        val release = CompletableDeferred<Unit>()
+        val live = api.service()
+        val held = object : ApiService by live {
+            override suspend fun explanationSource(familyId: String, kind: String, id: String): SourcePreviewOut {
+                if (hold.getAndSet(false)) { asked.complete(Unit); release.await() }
+                return live.explanationSource(familyId, kind, id)
+            }
+        }
+        val ctx = RuntimeEnvironment.getApplication()
+        open(DossierMDRepository(held, TokenStore(ctx), HealthConnectManager(ctx), vault = vault))
+        compose.awaitText("The record describes condition X")
+        hold.set(true)
+        compose.onNodeWithText("Original").performScrollTo().performClick()
+        compose.waitUntilShowing(10_000) { asked.isCompleted }
+        compose.awaitText("Checking original access…")
+
+        compose.runSessionIo { cache.put(vault.scopeStamp(), other.copy(state = ExplanationOutState.failed, result = null)) }
+        release.complete(Unit)
+
+        compose.awaitText("Current record details")
+        compose.onNodeWithText("Checking original access…").assertDoesNotExist()
+    }
+
+    /** A proxy's HTML 404 is not DossierMD's answer: neither the record nor the explanation is
+     *  "unavailable". */
+    @Test fun aProxysNotFoundDuringDiscoveryReadsAsCouldNotReachNotAsUnavailable() {
+        reachable()
+        val live = api.service()
+        val misrouted = object : ApiService by live {
+            override suspend fun explanationSource(familyId: String, kind: String, id: String): SourcePreviewOut = throw proxyNotFound()
+        }
+        val ctx = RuntimeEnvironment.getApplication()
+        open(DossierMDRepository(misrouted, TokenStore(ctx), HealthConnectManager(ctx)))
+
+        compose.awaitText(unreachable)
+        compose.onNodeWithText("This record is unavailable", substring = true).assertDoesNotExist()
+        compose.onNodeWithText("This explanation is unavailable", substring = true).assertDoesNotExist()
+    }
+
+    @Test fun aProxysNotFoundReadingTheExplanationReadsAsCouldNotReachNotAsUnavailable() {
+        reachable()
+        val live = api.service()
+        val misrouted = object : ApiService by live {
+            override suspend fun explanation(familyId: String, id: String): ExplanationOut = throw proxyNotFound()
+        }
+        val ctx = RuntimeEnvironment.getApplication()
+        open(DossierMDRepository(misrouted, TokenStore(ctx), HealthConnectManager(ctx)))
+
+        compose.awaitText(unreachable)
+        compose.onNodeWithText("This explanation is unavailable", substring = true).assertDoesNotExist()
+    }
+
+    /** DossierMD's own not-found still says so. */
+    @Test fun dossierMDsOwnNotFoundDuringDiscoveryStillReadsAsUnavailable() {
+        reachable()
+        api.on("$base/sources/record/$record", """{"detail":"source_not_found"}""", statusCode = 404)
+        open()
+
+        compose.awaitText("This record is unavailable. Try again.")
+        compose.onNodeWithText(unreachable).assertDoesNotExist()
+    }
+
+    private fun proxyNotFound() = retrofit2.HttpException(retrofit2.Response.error<Any>(404, "<html>Not Found</html>".toResponseBody("text/html".toMediaType())))
+
+    /** A saved comparison opened offline that DossierMD did not refuse says it could not reach
+     *  DossierMD and offers a retry; the explanation on screen stays. It said "This saved comparison is
+     *  unavailable." with no way to try again. */
+    @Test fun aSavedComparisonThatCouldNotBeOpenedOfflineOffersARetry() {
+        val normal = Gson().fromJson(case(0)["explanation"], ExplanationOut::class.java)
+        // The vector's own primary record, renamed to the one this reader opens.
+        val vector = JsonParser.parseString(requireNotNull(javaClass.classLoader?.getResource("record_comparison_conformance_v1.json")).readText()
+            .replace("10000000-0000-4000-8000-000000000201", record)).asJsonObject["cases"].asJsonArray[1].asJsonObject
+        val sources = Gson().fromJson(vector["sources"], Array<com.dossiermd.data.SourceSnapshot>::class.java).toList()
+        val comparison = normal.copy(id = "saved-comparison", state = ExplanationOutState.basic, result = normal.result!!.copy(
+            mode = com.dossiermd.data.ExplanationResultMode.basic, statements = emptyList(), terms = emptyList(), saved_question_indices = emptyList(),
+            sources = sources, comparison = Gson().fromJson(vector["expected"], com.dossiermd.data.RecordComparison::class.java)))
+        val vault = OfflineVault(tmp.root) { SecretKeySpec(ByteArray(32) { 3 }, "AES") }.also { it.setActiveScope("user-1", family) }
+        compose.runSessionIo { RecordExplanationCache(vault).let { it.put(vault.scopeStamp(), normal); it.put(vault.scopeStamp(), comparison) } }
+        val misrouted = java.util.concurrent.atomic.AtomicBoolean(true)
+        val live = api.service()
+        val offlineApi = object : ApiService by live {
+            override suspend fun explanationSource(familyId: String, kind: String, id: String): SourcePreviewOut = throw java.net.ConnectException("offline")
+            override suspend fun explanation(familyId: String, id: String): ExplanationOut =
+                if (id == comparison.id && misrouted.get()) throw proxyNotFound() else throw java.net.ConnectException("offline")
+        }
+        OfflineState.markOffline(null)
+        val ctx = RuntimeEnvironment.getApplication()
+        open(DossierMDRepository(offlineApi, TokenStore(ctx), HealthConnectManager(ctx), vault = vault))
+        compose.awaitText("The record describes condition X")
+        compose.awaitText("View saved comparison")
+        compose.onNodeWithText("View saved comparison").performScrollTo().performClick()
+
+        compose.awaitText(unreachable)
+        compose.onNodeWithText("This saved comparison is unavailable.").assertDoesNotExist()
+        compose.onNodeWithText("The record describes condition X", substring = true).assertExists()
+
+        misrouted.set(false)
+        compose.onNodeWithText("Try again").performScrollTo().performClick()
+        compose.waitUntilShowing(10_000) { compose.countOf("The record describes condition X") == 0 }
+        compose.onNodeWithText(unreachable).assertDoesNotExist()
+    }
+
     @Test fun retainedOriginalRetryCannotRestartReadsAfterExplanationOffAndReenable() {
         readerSession.value = session
         openRelatedOriginal()
