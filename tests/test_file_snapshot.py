@@ -78,10 +78,10 @@ async def test_replacement_retires_old_ref_only_after_commit(
                 async def fail():
                     raise RuntimeError("synthetic commit failure")
 
-                monkeypatch.setattr(session, "commit", fail)
-                with pytest.raises(RuntimeError, match="synthetic commit failure"):
-                    await commit_and_run_followups(session)
-                monkeypatch.undo()
+                with monkeypatch.context() as patch:
+                    patch.setattr(session, "commit", fail)
+                    with pytest.raises(RuntimeError, match="synthetic commit failure"):
+                        await commit_and_run_followups(session)
             if ending == "close":
                 await session.close()
             else:
