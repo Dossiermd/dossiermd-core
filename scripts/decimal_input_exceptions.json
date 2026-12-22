@@ -1,17 +1,17 @@
 [
   {
     "path": "android/app/src/main/java/com/dossiermd/data/DossierMDRepository.kt",
-    "symbol": "DossierMDRepository.syncHealth.upload",
+    "symbol": "DossierMDRepository.syncHealthNow.upload",
     "expression": "minutes . toDouble ( )",
     "count": 1,
-    "reason": "E10: Typed numeric arithmetic/cast in DossierMDRepository.syncHealth.upload; no editable string input."
+    "reason": "E10: Typed numeric arithmetic/cast in DossierMDRepository.syncHealthNow.upload; no editable string input."
   },
   {
     "path": "android/app/src/main/java/com/dossiermd/data/DossierMDRepository.kt",
-    "symbol": "DossierMDRepository.syncHealth.upload",
+    "symbol": "DossierMDRepository.syncHealthNow.upload",
     "expression": "it . t . epochSecond . toDouble ( )",
     "count": 1,
-    "reason": "E10: Typed numeric arithmetic/cast in DossierMDRepository.syncHealth.upload; no editable string input."
+    "reason": "E10: Typed numeric arithmetic/cast in DossierMDRepository.syncHealthNow.upload; no editable string input."
   },
   {
     "path": "android/app/src/main/java/com/dossiermd/data/DossierMDRepository.kt",

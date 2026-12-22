@@ -1470,9 +1470,13 @@ class MainViewModel(
         // is looking at anyway.
         glanceRefresh?.cancel()
         glanceRefresh = viewModelScope.launch {
-            if (debounceMs > 0) kotlinx.coroutines.delay(debounceMs)
+            // A sign-out ends it, wait included: a late publish would put these readings back on
+            // the widgets and the watch.
             runCatching {
-                com.dossiermd.widget.refreshMeasurements(getApplication(), repo, session)
+                repo.tokens.duringLogin {
+                    if (debounceMs > 0) kotlinx.coroutines.delay(debounceMs)
+                    com.dossiermd.widget.refreshMeasurements(getApplication(), repo, session)
+                }
             }
         }
     }
