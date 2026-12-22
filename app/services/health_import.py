@@ -275,10 +275,9 @@ def count_failed_rows(errors: list[str]) -> int:
 
     THE ONE predicate: a message counts as a failed row IF AND ONLY IF it matches
     ``^row \\d+: ``. Nothing else in this module emits that prefix, so it cannot
-    over-count. It CAN under-count: ``parse_apple_health`` and ``parse_fitbit`` drop an
-    unreadable record with a bare ``continue`` and never append a "row N: ..." message at
-    all, so "Unreadable" is structurally 0 for those two formats regardless of how many
-    records they actually failed to read (tracked as an issue).
+    over-count. For a CSV, N is the source line. Apple Health and Fitbit have no rows: N is
+    the record's position among the file's ``<Record>`` elements, or in its JSON array (each
+    file in a Fitbit archive starts again at 1).
 
     Everything below is a WHOLE-FILE or SUMMARY message and counts ZERO rows:
       "the file is empty or has no header row"
@@ -712,9 +711,11 @@ def parse_dexcom_chunks(
 
 
 class _AppleTarget(BoundedXmlTarget):
-    def __init__(self, budget: HealthBudget) -> None:
+    def __init__(self, budget: HealthBudget, issues: list[ParsedImportIssue] | None) -> None:
         super().__init__()
         self.budget = budget
+        self.issues = issues
+        self.records = 0
         self.bp: dict[datetime.datetime, dict[str, float]] = {}
 
     def doctype(self, name: str, sysid: str | None, pubid: str | None) -> None:
@@ -726,17 +727,24 @@ class _AppleTarget(BoundedXmlTarget):
     def on_start(self, tag: str, attrs: dict[str, str]) -> None:
         if tag != "record":
             return
+        self.records += 1
         rtype = attrs.get("type", "")
         if rtype not in _HK_BP and rtype not in _HK_QUANTITY:
             return
+        raw = attrs.get("value", "").strip()
         try:
-            value = float(attrs.get("value", ""))
+            value = float(raw)
             if not math.isfinite(value):
-                return
+                raise ValueError
+        except ValueError:
+            self._unreadable("Value", "not_number" if raw else "missing_value", raw)
+            return
+        try:
             ts = _parse_apple_dt(
                 attrs.get("startDate") or attrs.get("creationDate") or attrs.get("endDate") or ""
             )
         except ValueError:
+            self._unreadable("Date/time", "invalid_date")
             return
         if rtype in _HK_BP:
             if ts not in self.bp:
@@ -751,11 +759,25 @@ class _AppleTarget(BoundedXmlTarget):
             value, unit = value * 100, "%"
         _emit(self.budget.output, self.budget, mt, value, None, unit, ts, custom, None)
 
+    def _unreadable(self, column: str, code: ImportIssueCode, value: str | None = None) -> None:
+        # Apple writes every record inside a Correlation at the top level too: count it once.
+        if len(self.stack) > 1 and self.stack[-2].tag == "correlation":
+            return
+        _row_issue(
+            self.budget,
+            self.budget.messages,
+            self.issues,
+            row=self.records,
+            column=column,
+            code=code,
+            value=value,
+        )
+
 
 def _parse_apple_health_core(
     chunks: Iterable[bytes], *, budget: HealthBudget, issues: list[ParsedImportIssue] | None = None
 ) -> tuple[list[ImportedSample], list[str]]:
-    target = _AppleTarget(budget)
+    target = _AppleTarget(budget, issues)
     try:
         parse_xml_chunks(chunks, target)
     finally:
@@ -800,41 +822,60 @@ def _parse_fitbit_core(
     issues: list[ParsedImportIssue] | None = None,
 ) -> tuple[list[ImportedSample], list[str]]:
     first = True
-    for r in iter_json_records(chunks):
+    for i, r in enumerate(iter_json_records(chunks), start=1):
         if first:
             if member == "bare":
                 member = "weight" if "weight" in r else "ignored"
             first = False
-        try:
-            if member == "weight" and r.get("weight") is not None:
-                ts = _parse_fitbit_dt(f"{r.get('date', '')} {r.get('time', '')}".strip())
-                _emit(budget.output, budget, MetricType.weight, float(r["weight"]), None, None, ts)
-                if r.get("bmi") is not None:
-                    _emit(budget.output, budget, MetricType.bmi, float(r["bmi"]), None, None, ts)
-            elif member in ("steps", "resting_heart_rate"):
-                value = r.get("value")
-                if member == "resting_heart_rate" and isinstance(value, dict):
-                    value = value.get("value")
-                if value is None:
-                    continue
-                value = float(value)
-                if not math.isfinite(value):
-                    raise ParserFailure(ParserCode.invalid_request)
-                ts = _parse_fitbit_dt(str(r.get("dateTime", "")))
-                if member == "steps":
-                    if ts.date() not in budget.steps:
-                        budget.reserve()
-                        budget.steps[ts.date()] = 0.0
-                    total = budget.steps[ts.date()] + value
-                    if not math.isfinite(total):
-                        raise ParserFailure(ParserCode.invalid_request)
-                    budget.steps[ts.date()] = total
-                else:
-                    _emit(
-                        budget.output, budget, MetricType.resting_heart_rate, value, None, "bpm", ts
-                    )
-        except (ValueError, TypeError):
+        if member == "weight":
+            value = r.get("weight")
+            when = f"{r.get('date', '')} {r.get('time', '')}"
+        elif member in ("steps", "resting_heart_rate"):
+            value = r.get("value")
+            if member == "resting_heart_rate" and isinstance(value, dict):
+                value = value.get("value")
+            when = str(r.get("dateTime", ""))
+        else:
             continue
+        if value is None:
+            continue
+        try:
+            ts = _parse_fitbit_dt(when)
+        except ValueError:
+            _row_issue(
+                budget, budget.messages, issues, row=i, column="Date/time", code="invalid_date"
+            )
+            continue
+        try:
+            number = float(value)
+            if member == "weight":
+                _emit(budget.output, budget, MetricType.weight, number, None, None, ts)
+                if r.get("bmi") is not None:
+                    value = r["bmi"]
+                    _emit(budget.output, budget, MetricType.bmi, float(value), None, None, ts)
+                continue
+            if not math.isfinite(number):
+                raise ParserFailure(ParserCode.invalid_request)
+            if member == "steps":
+                if ts.date() not in budget.steps:
+                    budget.reserve()
+                    budget.steps[ts.date()] = 0.0
+                total = budget.steps[ts.date()] + number
+                if not math.isfinite(total):
+                    raise ParserFailure(ParserCode.invalid_request)
+                budget.steps[ts.date()] = total
+            else:
+                _emit(budget.output, budget, MetricType.resting_heart_rate, number, None, "bpm", ts)
+        except (ValueError, TypeError):
+            _row_issue(
+                budget,
+                budget.messages,
+                issues,
+                row=i,
+                column="Value",
+                code="not_number",
+                value=str(value),
+            )
     return budget.output, budget.messages
 
 

@@ -869,6 +869,15 @@ class RecoveryVerifyResponse(BaseModel):
     well_formed: bool
 
 
+class RecoveryWrapOut(BaseModel):
+    """A zero-standing-key family's recovery wrap (base64url), for checking a phrase on the
+    device, with the family's published vault key (base64url) the opened bundle must match;
+    both null for a legacy family, whose phrase the server checks."""
+
+    recovery_wrapped: str | None
+    pub_vault: str | None = None
+
+
 class UnitCreate(PasskeyReauthRequest):
     name: str = Field(
         min_length=1, max_length=200, description="e.g. 'The Marshalls' or 'Mum & Dad'."
@@ -7010,6 +7019,8 @@ class CaregiverMemberRow(BaseModel):
     supplements_unassessed: int = Field(default=0, ge=0)
     supplements_behind: int = 0  # of those, how many are below the adherence target
     supplement_adherence: float | None = None  # worst-case (min) recent adherence, 0..1
+    # The days that figure covers: the overview's window, or 28 for a regimen too sparse for it.
+    supplement_adherence_window_days: int | None = Field(default=None, gt=0)
 
 
 class CaregiverOverviewOut(BaseModel):

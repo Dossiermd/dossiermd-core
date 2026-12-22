@@ -96,7 +96,7 @@ from app.models.immunization import Immunization
 from app.models.import_run import ImportRun
 from app.models.insurance import InsuranceClaim, InsurancePolicy, MedicalExpense
 from app.models.intake import IntakeSubmission
-from app.models.integration import Integration
+from app.models.integration import ConnectorDeletion, Integration
 from app.models.journal import JournalEntry
 from app.models.lab import LabPanel, LabResult
 from app.models.lifestyle import SocialHistory, WeightGoal
@@ -271,6 +271,8 @@ BACKUP_TABLES: list[tuple[type[Any], frozenset[str], tuple[str, ...]]] = [
     # family backup carries — excluded exactly like ImportRun.requested_by.
     (Hub, frozenset({"created_by_user_id"}), ()),
     (Integration, frozenset({"credentials_ciphertext", "connected_by_user_id"}), ()),
+    # So a reconnect after a restore does not backfill what the person had deleted.
+    (ConnectorDeletion, frozenset(), ()),
 ]
 
 

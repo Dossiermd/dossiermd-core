@@ -129,7 +129,14 @@ async def apply_prepared_meal_photo(
     if store.backend != BACKEND_DB:
         from app.services.blob_mutation import stage_blob
 
-        ref = await stage_blob(session, store=store, ref=new_ref(family_id), data=ciphertext)
+        ref = await stage_blob(
+            session,
+            store=store,
+            ref=new_ref(family_id),
+            data=ciphertext,
+            family_id=family_id,
+            column=MealPhoto.image_storage_ref,
+        )
         photo.image_storage_ref = ref
         photo.image_storage_backend = store.backend
         photo.image_ciphertext = None

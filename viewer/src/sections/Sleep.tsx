@@ -23,7 +23,6 @@ import { Hypnogram, type SleepStageSeg } from "@/components/Hypnogram";
 import { StatCard } from "@/components/StatCard";
 import { MeasurementChart } from "@/components/MeasurementChart";
 import { buildRegimenLanes, type RegimenSupplement } from "@/lib/regimenOverlay";
-import { EmptyState } from "@/components/ui/feedback";
 import {
   fmtClock, normalizeSleepEntry, sleepDurationMetric, sleepDurationText, sleepDurationLabel, timedEfficiency, inBedMinutes,
   fmtDuration, sleepLegacyDurationText,
@@ -48,6 +47,7 @@ import { Table, TBody, TD, TH, THead, TR } from "@dossiermd/shared/ui/table";
 import { Moon } from "lucide-react";
 import { useMemo, useState } from "react";
 import { PageHeader } from "~/components/PageHeader";
+import { SectionEmpty } from "~/components/SectionEmpty";
 import { useBoot, useDataset, useMemberRows } from "~/data/hooks";
 import { rangeDelivered } from "~/data/loader";
 import { archiveMeasurement, archiveMeasurementPolicy } from "~/data/measurement";
@@ -70,7 +70,7 @@ export function Sleep() {
   const summary = useMemo(() => summarise(nights), [nights]);
   const schedule = useMemo(() => sleepSchedule(nights), [nights, formatContext]);
   const metric = metricKey === "duration" ? sleepDurationMetric(nights) : SLEEP_METRICS.find((m) => m.key === metricKey) ?? SLEEP_METRICS[0];
-  const chart = useMemo(() => sleepChartData(nights, metric), [nights, metric]);
+  const chart = useMemo(() => sleepChartData(nights, metric), [nights, metric, formatContext]);
 
   // Regimen overlay over the nights on screen. The window comes from the plotted points
   // (this chart is uncontrolled), "now" is the archive's export date, and private items are
@@ -110,9 +110,11 @@ export function Sleep() {
         subtitle="Every night this archive carries, newest first. Open one for its stages and overnight sensors."
       />
       {rows.length === 0 ? (
-        <EmptyState
+        <SectionEmpty
+          status={status}
           icon={<Moon />}
-          title={status === "loading" ? "Loading nights…" : "No sleep in this archive"}
+          loading="Loading nights…"
+          title="No sleep in this archive"
           description="Nights logged in the app appear here with duration, quality and their trend."
         />
       ) : (

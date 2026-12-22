@@ -385,18 +385,32 @@
     "reason": "E10: Typed numeric arithmetic/cast in DicomSeriesViewer; no editable string input."
   },
   {
-    "path": "android/app/src/main/java/com/dossiermd/ui/DicomViewer.kt",
-    "symbol": "dicomFitWidthScale.widthScale",
-    "expression": "viewport . width . toFloat ( )",
+    "path": "android/app/src/main/java/com/dossiermd/ui/DocumentPreview.kt",
+    "symbol": "renderDocumentPage.scale",
+    "expression": "PREVIEW_DETAIL_PIXELS . toFloat ( )",
     "count": 1,
-    "reason": "E10: Typed numeric arithmetic/cast in dicomFitWidthScale.widthScale; no editable string input."
+    "reason": "E10: Typed numeric arithmetic/cast in renderDocumentPage.scale; no editable string input."
   },
   {
-    "path": "android/app/src/main/java/com/dossiermd/ui/DicomViewer.kt",
-    "symbol": "dicomFitWidthScale",
-    "expression": "viewport . height . toFloat ( )",
+    "path": "android/app/src/main/java/com/dossiermd/ui/DocumentPreview.kt",
+    "symbol": "renderDocumentImage.turn",
+    "expression": "exif . rotationDegrees . toFloat ( )",
     "count": 1,
-    "reason": "E10: Typed numeric arithmetic/cast in dicomFitWidthScale; no editable string input."
+    "reason": "E10: Typed numeric arithmetic/cast in renderDocumentImage.turn; no editable string input."
+  },
+  {
+    "path": "android/app/src/main/java/com/dossiermd/ui/DocumentPreview.kt",
+    "symbol": "renderDocumentImage.frame",
+    "expression": "decoded . width . toFloat ( )",
+    "count": 1,
+    "reason": "E10: Typed numeric arithmetic/cast in renderDocumentImage.frame; no editable string input."
+  },
+  {
+    "path": "android/app/src/main/java/com/dossiermd/ui/DocumentPreview.kt",
+    "symbol": "renderDocumentImage.frame",
+    "expression": "decoded . height . toFloat ( )",
+    "count": 1,
+    "reason": "E10: Typed numeric arithmetic/cast in renderDocumentImage.frame; no editable string input."
   },
   {
     "path": "android/app/src/main/java/com/dossiermd/ui/Documents.kt",
@@ -2486,14 +2500,14 @@
   },
   {
     "path": "ios/DossierMD/Screens/MeasurementsScreen.swift",
-    "symbol": "MeasurementsScreen.resolvedContent.rows",
+    "symbol": "MeasurementsScreen.resolvedContent.withReads.rows",
     "expression": "Double ( edge . endMs )",
     "count": 1,
     "reason": "E10: Typed numeric arithmetic/cast in MeasurementsScreen.resolvedContent.rows; typed epoch milliseconds of a bucket edge, no editable string input."
   },
   {
     "path": "ios/DossierMD/Screens/MeasurementsScreen.swift",
-    "symbol": "MeasurementsScreen.resolvedContent.rows",
+    "symbol": "MeasurementsScreen.resolvedContent.withReads.rows",
     "expression": "Double ( edge . startMs )",
     "count": 1,
     "reason": "E10: Typed numeric arithmetic/cast in MeasurementsScreen.resolvedContent.rows; typed epoch milliseconds of a bucket edge, no editable string input."
@@ -2556,7 +2570,7 @@
   },
   {
     "path": "ios/DossierMD/Screens/NutritionScreen.swift",
-    "symbol": "NutritionBody.body",
+    "symbol": "NutritionBody.page",
     "expression": "Double ( g ?. water_target_ml ?? 2000 )",
     "count": 1,
     "reason": "E10: Typed numeric arithmetic/cast in NutritionBody.body; no editable string input."
@@ -5283,6 +5297,34 @@
     "expression": "( source . canonical [ \"occurred_year\" ] as ? Number ) ?. toDouble ( )",
     "count": 1,
     "reason": "E10: Typed numeric cast of a stored JSON year (whole-number check follows); no editable string input."
+  },
+  {
+    "path": "android/app/src/main/java/com/dossiermd/ui/ZoomableImage.kt",
+    "symbol": "ZoomState",
+    "expression": "viewport . width . toFloat ( )",
+    "count": 1,
+    "reason": "E10: Typed numeric arithmetic/cast in ZoomState; no editable string input."
+  },
+  {
+    "path": "android/app/src/main/java/com/dossiermd/ui/ZoomableImage.kt",
+    "symbol": "ZoomState",
+    "expression": "viewport . height . toFloat ( )",
+    "count": 1,
+    "reason": "E10: Typed numeric arithmetic/cast in ZoomState; no editable string input."
+  },
+  {
+    "path": "android/app/src/main/java/com/dossiermd/ui/ZoomableImage.kt",
+    "symbol": "ZoomState.clamped.fit",
+    "expression": "viewport . width . toFloat ( )",
+    "count": 1,
+    "reason": "E10: Typed numeric arithmetic/cast in ZoomState.clamped.fit; no editable string input."
+  },
+  {
+    "path": "android/app/src/main/java/com/dossiermd/ui/ZoomableImage.kt",
+    "symbol": "ZoomState.clamped.fit",
+    "expression": "viewport . height . toFloat ( )",
+    "count": 1,
+    "reason": "E10: Typed numeric arithmetic/cast in ZoomState.clamped.fit; no editable string input."
   },
   {
     "path": "web/src/lib/reportPrint.ts",

@@ -14,6 +14,11 @@ final class AiAssistantsTests: XCTestCase {
         XCTAssertEqual(AI_ASSISTANTS_TITLE, "AI assistants")
     }
 
+    func testSaysSignOutEverywhereLeavesAssistantsConnected() {
+        XCTAssertEqual(SIGN_OUT_EVERYWHERE_ASSISTANTS_NOTE,
+                       "AI assistants stay connected. Disconnect them on the AI assistants page.")
+    }
+
     func testWarnsWhatAReadGrantSharesAndWhereItGoes() {
         XCTAssertEqual(consentWarning("Claude", "Rivera family", "claude.ai", false),
                        "Claude will be able to read the health records of the people in Rivera family. Your data will be sent to claude.ai.")

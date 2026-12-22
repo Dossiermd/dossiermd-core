@@ -72,10 +72,13 @@ def unavailable(exc: ExplanationUnavailable) -> HTTPException:
 
 
 async def context_for_read(
-    session: AsyncSession, family_id: UUID, current: CurrentUser
+    session: AsyncSession, family_id: UUID, current: CurrentUser, *, probe: bool = False
 ) -> tuple[dict[str, str | None], GenerationContext]:
+    """The configuration a saved result is checked against; ``probe`` also asks whether the
+    provider is ready, which can take as long as the provider does."""
     await lifecycle.authorize_operation(session, family_id, current.user.id)
-    provider, context = await lifecycle.resolve_operation_context(session)
+    resolve = lifecycle.resolve_operation_context if probe else lifecycle.resolve_read_context
+    provider, context = await resolve(session)
     if await lifecycle.provider_snapshot(session) != provider:
         context = GenerationContext()
     return provider, context
@@ -88,7 +91,7 @@ async def capability(
     session: AsyncSession = Depends(get_session),
 ) -> CapabilityOut:
     try:
-        _, context = await context_for_read(session, family_id, current)
+        _, context = await context_for_read(session, family_id, current, probe=True)
         return CapabilityOut(
             available=context.available,
             reason=None if context.available else "provider_unavailable",
@@ -241,7 +244,7 @@ async def create(
     response.status_code = 202 if out.state in {"queued", "working"} else 200
     if out.state == "queued" and redis is not None:
         try:
-            # The shared pool has no socket timeout; a silent Redis must not hold the answer.
+            # Shorter than the shared pool's timeout: a silent Redis must not hold the answer.
             async with asyncio.timeout(_WAKE_TIMEOUT_S):
                 await redis.enqueue_job("ai_queue_wake")
         except Exception:  # noqa: S110 — no raw transport errors in feature logs

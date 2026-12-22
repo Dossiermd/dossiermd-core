@@ -80,6 +80,9 @@ import com.dossiermd.data.offline.OfflinePolicy
 import com.dossiermd.ui.design.FullPageForm
 import com.dossiermd.ui.design.StatusTag
 import com.dossiermd.ui.design.SectionReadError
+import com.dossiermd.ui.design.ReadFact
+import com.dossiermd.ui.design.ReadFactSection
+import com.dossiermd.ui.design.readFact
 import com.dossiermd.ui.design.WriteError
 import com.dossiermd.ui.theme.Tone
 import com.dossiermd.ui.theme.toneTint
@@ -131,6 +134,7 @@ private fun NutritionContent(vm: MainViewModel, session: com.dossiermd.data.Sess
     }
 
     val members by load(fid) { repo.api.members(fid) }
+    // Read-safe: people's names and the picker; a failed roster only drops names.
     val memberList = members?.getOrNull().orEmpty()
 
     // The active person comes from the top-bar switcher (ActivePerson); a deep-link arg wins.
@@ -199,6 +203,7 @@ private fun NutritionContent(vm: MainViewModel, session: com.dossiermd.data.Sess
     val goalRead = loadRetained<NutritionGoalOut>(listOf(fid, session.me.id, memberId), refresh) { repo.api.nutritionGoal(fid, memberId) }
     val goal = goalRead.result
     val presets by load(presetRefresh) { repo.api.mealPresets(fid) }
+    // Read-safe: only asks whether a save is in progress.
     val inlinePending = inlineBusy || presets?.getOrNull().orEmpty().any { presetLogFor(it.id).editsLocked }
     // Energy expended (calorie-balance card) — synced calories_burned readings.
     val energyWindow = measurementFetchBounds(TimeRangeSel("custom", day, day))
@@ -234,6 +239,7 @@ private fun NutritionContent(vm: MainViewModel, session: com.dossiermd.data.Sess
     // quick-add food dialog (opened outside it, from the bottom-bar "+") can offer the same
     // slots as the meal-picker chip row.
     val dayMeals = (mealsFor(g) + dayRows.map { it.meal }).distinct()
+    // Read-safe: the balance card hides itself without readings.
     val expendedOriginals = measurements?.getOrNull().orEmpty().filter {
         (it.metric_type == "calories_burned" || (it.metric_type == "other" && it.custom_metric == "calories_burned")) && measurementContains(it.measured_at, energyWindow)
     }
@@ -460,8 +466,8 @@ private fun NutritionContent(vm: MainViewModel, session: com.dossiermd.data.Sess
 
         // Saved meals — reusable presets re-logged to the diary in one tap.
         if (editable) SavedMealsCard(
-            presets = presets?.getOrNull().orEmpty(),
-            loading = presets == null,
+            presets = presets.readFact(),
+            onRetry = { presetRefresh++ },
             onCreate = { createPresetOpen = true },
             write = presetWrite,
             logWriteFor = ::presetLogFor,
@@ -655,8 +661,8 @@ private fun SavedMealsCard(
     write: NutritionInlineWriteState,
     /** Each saved meal's own retained keyed re-log attempt. */
     logWriteFor: (presetId: String) -> FormWriteState,
-    presets: List<MealPresetOut>,
-    loading: Boolean,
+    presets: ReadFact<List<MealPresetOut>>,
+    onRetry: () -> Unit,
     onCreate: () -> Unit,
     onLog: (MealPresetOut) -> Unit,
     onDelete: (MealPresetOut) -> Unit,
@@ -669,15 +675,12 @@ private fun SavedMealsCard(
     // whose own dialog is titled "Meals".
     SectionCard("Saved meals", action = { TextButton(onClick = onMeals) { Text("Meal slots") } }) {
         NutritionInlineWriteStatus(write)
-        val logWrites = presets.associate { it.id to logWriteFor(it.id) }
+        val logWrites = (presets as? ReadFact.Known)?.value.orEmpty().associate { it.id to logWriteFor(it.id) }
         val locked = write.pending || logWrites.values.any { it.busy }
         MutedText("Quick-log a meal you eat often.")
-        if (loading) {
-            MutedText("Loading…")
-        } else if (presets.isEmpty()) {
-            MutedText("No saved meals yet.")
-        } else {
-            presets.forEach { p ->
+        ReadFactSection(presets, "your saved meals", onRetry) { saved ->
+            if (saved.isEmpty()) MutedText("No saved meals yet.")
+            saved.forEach { p ->
                 // This meal's own attempt: its copy and Retry sit with it; an unresolved one locks
                 // only this meal, never another meal's one-tap re-log.
                 val logWrite = logWrites.getValue(p.id)
@@ -1178,7 +1181,8 @@ fun PersonNutritionCard(
                 style = MaterialTheme.typography.titleMedium,
                 fontWeight = FontWeight.SemiBold,
             )
-            if (goal == null) MutedText("No goal set — using defaults.")
+            // Every person has a goal row on the server, so no goal here means it was not read.
+            if (goal == null) MutedText("Your targets have not loaded, so these are the defaults.")
             MacroLine("Protein", protein, (goal?.protein_g ?: 100).toDouble(), imperial)
             MacroLine("Carbs", carbs, (goal?.carbs_g ?: 250).toDouble(), imperial)
             MacroLine("Fat", fat, (goal?.fat_g ?: 67).toDouble(), imperial)
@@ -1586,6 +1590,7 @@ internal fun AddFoodDialog(
                 out
             }
     }
+    // Read-safe: an optional shortcut that hides itself.
     val recents = recentsResult?.getOrNull().orEmpty()
 
     // A failed or still-running search is said as such, never as "No matches." ([CatalogueSearch]).

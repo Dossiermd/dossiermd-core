@@ -829,6 +829,7 @@ fun GeneticsPersonSection(repo: DossierMDRepository, session: Session, memberId:
         }
         return
     }
+    // Read-safe: the failure returned above.
     val list = variants?.getOrNull().orEmpty()
     if (list.isEmpty()) return
 

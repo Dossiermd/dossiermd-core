@@ -645,19 +645,19 @@ async def test_readyz_postgres_branch(pg_race, guarded, monkeypatch, condition):
     monkeypatch.setattr(health, "kms_ready", kms_ready)
     monkeypatch.setattr(get_settings(), "deployment_kind", "self_hosted")
     if condition == "ready":
-        assert await health.readyz() == {"status": "ready"}
+        assert (await health.readyz(redis=None))["status"] == "ready"
         assert calls["kms"] == 1
         return
     if condition == "pending":
         await _pending_marker(pg_race, created)
         with pytest.raises(HTTPException) as refused:
-            await health.readyz()
+            await health.readyz(redis=None)
     else:
         async with pg_race.participant("holder") as holder:
             await holder.session.execute(
                 text(_RESTORE_SQL["exclusive"]), {"namespace": NS, "resource": RES}
             )
             with pytest.raises(HTTPException) as refused:
-                await health.readyz()
+                await health.readyz(redis=None)
     assert (refused.value.status_code, refused.value.detail) == (503, "restore replay incomplete")
     assert calls["kms"] == 0

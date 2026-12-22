@@ -24,7 +24,11 @@ publishes no port but Caddy's, restarts every service after a crash or a reboot,
 database migrations before the API starts. You write one file, `.env`, with your secrets and
 your choices.
 
-To get that `.env`, any Compose addition your choices need and the commands to run, for your own names and choices, you can also use the [quick-start builder](generate-configuration.mdx).
+:::tip[Start with the quick-start builder]
+The [quick-start builder](generate-configuration.mdx) asks a few questions in your browser and
+writes your `.env`, any Compose addition your choices need and the commands to run, for your
+own names. This guide explains each of those steps.
+:::
 
 ## What you will build
 
@@ -92,8 +96,10 @@ You need:
    Use the tag in place of `<tag>`, for example `v0.2.0`. The settings in this guide match the
    current code; an older release can need different ones.
 
-4. Check the release's signature before you build anything, as in [step 3 of the upgrade
-   guide](upgrade.md#3-check-the-release-before-you-build-it).
+4. Check the release's signature before you use it, as in [step 3 of the upgrade
+   guide](upgrade.md#3-check-the-release-before-you-use-it). Download the release envelope in
+   `/srv`, so that the checked map is at `/srv/envelope/release.json`: step 3 takes the images
+   from it.
 
 ## 2. Write the production settings
 
@@ -240,28 +246,41 @@ recovery phrase can bring their data back. Store the key in a password manager o
 only in `.env`.
 :::
 
-## 3. Build the images
+## 3. Get the images
 
-Build every image from the release you checked out:
+Each release publishes signed images of DossierMD at `ghcr.io/dossiermd`. Downloading them is
+the quickest way to install, and the server builds nothing.
+
+1. Add the release's images to `.env`, named by the digests in the map you checked in step 1:
+
+   ```bash
+   jq -r '.components | to_entries[] | "DM_IMAGE_\(.key | ascii_upcase | gsub("-"; "_"))=\(.value)"' /srv/envelope/release.json >> .env
+   ```
+
+   This writes one `DM_IMAGE_*` line per image, such as
+   `DM_IMAGE_API=ghcr.io/dossiermd/dossiermd-api@sha256:…`. A digest names exactly the image the
+   release signed; a version tag such as `0.2.0` could be moved. `DM_IMAGE_API` also runs the
+   worker and the migration job.
+
+2. Download them:
+
+   ```bash
+   docker compose pull
+   ```
+
+[Verify a release](../security/verify-a-release.md#4-check-an-image-you-pull) explains how to
+check an image's own signature too.
+
+To build the images yourself instead, leave the `DM_IMAGE_*` settings out of `.env` and build
+every image from the release you checked out:
 
 ```bash
 docker compose build
 ```
 
 This takes several minutes and several gigabytes of memory, most of it for the image that builds
-the web app and the console. Each service takes its image from a `DM_IMAGE_*` setting, such as
-`DM_IMAGE_API`, and builds it from the checkout when the setting is empty.
-
-To use the published images of a release instead, set each `DM_IMAGE_*` setting in `.env` to
-the image the release names, for example
-`DM_IMAGE_API=ghcr.io/dossiermd/dossiermd-api:0.2.0`, and download them:
-
-```bash
-docker compose pull
-```
-
-[Verify a release](../security/verify-a-release.md#4-check-an-image-you-pull) explains how to
-check each image's signature and pin it by its digest.
+the web app and the console. Each service whose `DM_IMAGE_*` setting is empty is built from the
+checkout.
 
 ## 4. Start DossierMD
 
@@ -289,7 +308,7 @@ explains this.
    curl -fsS https://app.example.com/api/readyz
    ```
 
-   You see `{"status":"ready"}`. This answer means the API can reach the database and the key
+   You see `{"status":"ready","redis":"ok"}`. This answer means the API can reach the database and the key
    service. With Caddy's own certificate authority, `curl` needs the root certificate: see [Keep
    your installation
    private](keep-your-installation-private.md#3-get-a-certificate-without-opening-a-port).

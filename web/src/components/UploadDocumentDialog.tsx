@@ -20,6 +20,7 @@ import { Switch } from "@/components/ui/switch";
 import { Spinner } from "@/components/ui/feedback";
 import { api, ApiError, sessionEpoch } from "@/lib/api";
 import * as pendingUploads from "@/lib/pendingUploads";
+import { updateDocumentLists } from "@/lib/documentLists";
 import { DOCUMENT_TYPES, oversizeMessage } from "@/lib/documents";
 import { isDefiniteUploadRefusal, uploadRefusalCode, useFormWrite } from "@/lib/useFormWrite";
 import { useAuth } from "@/providers/AuthProvider";
@@ -143,8 +144,8 @@ export function UploadDocumentDialog({
       // Show the new documents immediately (own action), then revalidate. A replay returns what
       // the lost attempt stored, usually listed already by SSE or a reconnect refetch — prepend
       // only documents not yet there, or they show twice under one key.
-      qc.setQueriesData<DocumentMeta[]>({ queryKey: ["documents", familyKey] }, (old) =>
-        old ? [...docs.filter((d) => !old.some((o) => o.id === d.id)), ...old] : docs,
+      updateDocumentLists(qc, familyKey, (items, page, all) =>
+        page === 0 ? [...docs.filter((d) => !all.some((o) => o.id === d.id)), ...items] : items,
       );
       qc.invalidateQueries({ queryKey: ["documents", familyKey] });
       // Refresh the Documents page's year filter so a new year appears in the dropdown.

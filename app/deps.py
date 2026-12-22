@@ -32,6 +32,10 @@ from app.services.secops import SignalKind, emit
 from app.services.secops.collector import note_fault
 from app.tasks import InlineDispatcher, TaskDispatcher
 
+# The largest ``offset`` a list endpoint takes. Past the database's integer range an offset
+# is an unhandled 500; a smaller absurd value only skips everything.
+OFFSET_MAX = 1_000_000_000
+
 
 def get_dispatcher(request: Request) -> TaskDispatcher:
     """The background-task dispatcher chosen at startup (ARQ, or inline fallback)."""
@@ -65,6 +69,8 @@ class CurrentUser:
     session_id: uuid.UUID | None = None
     browser_context_id: uuid.UUID | None = None
     browser_epoch: int | None = None
+    # An API token's effective scopes; None for a session, which has no scope limit.
+    scopes: frozenset[str] | None = None
     user_id: uuid.UUID = field(init=False)
     token_version: int = field(init=False)
 
@@ -550,7 +556,7 @@ class ApiCaller:
         """Adapt to the internal ``CurrentUser`` shape so /api/v1 handlers can call
         the exact same ``app.api.*`` endpoint functions the session-authenticated
         routers use — one business-logic definition, not a parallel implementation."""
-        return CurrentUser(user=self.user, principal=self.principal)
+        return CurrentUser(user=self.user, principal=self.principal, scopes=self.scopes)
 
     def has_scope(self, scope: str) -> bool:
         return scope in self.scopes

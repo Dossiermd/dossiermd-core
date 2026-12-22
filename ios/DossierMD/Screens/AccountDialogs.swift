@@ -5,7 +5,7 @@ import UIKit
 // ChangeEmailDialog, CloseAccountDialog, FeedbackDialog, IntimacyDialog. Kotlin names
 // verbatim (ios/PORTING.md); Compose AlertDialog forms → `.sheet` content views.
 
-private struct ErrorText: View {
+struct ErrorText: View {
     let text: String
 
     init(_ text: String) {
