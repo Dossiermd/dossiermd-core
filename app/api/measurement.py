@@ -569,7 +569,7 @@ async def log_measurement(
             source_app=req.source_app,
             custom_metric=req.custom_metric,
         )
-        [(measurement, reading)] = await overwrite_mirrored_copies(
+        [measurement] = await overwrite_mirrored_copies(
             session, family_id=family_id, items=[(copies, draft)], principal=current.principal
         )
         mirrored = 0
@@ -858,10 +858,8 @@ async def batch_log_measurements(
             principal=current.principal,
             cipher=cipher,
         )
-    stored = dict(zip(updates, updated, strict=True)) | {
-        i: (m, drafts[i].reading) for i, m in zip(inserts, rows, strict=True)
-    }
-    out = [_out(*stored[i]) for i in range(len(drafts))]
+    stored = dict(zip(updates, updated, strict=True)) | dict(zip(inserts, rows, strict=True))
+    out = [_out(stored[i], d.reading) for i, d in enumerate(drafts)]
     # Mirror into this person's selves in their other units — batched: one sibling
     # lookup for the whole batch, one boundary open per target family.
     mirrored = await mirror_measurements_bulk(

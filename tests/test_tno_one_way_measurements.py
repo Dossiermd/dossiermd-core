@@ -60,8 +60,7 @@ def _reading(mid: uuid.UUID, at: str, **extra) -> dict:
         "value": 68.0,
         "unit": "bpm",
         "measured_at": at,
-        **extra,
-    }
+    } | extra
 
 
 async def _rows(fid: uuid.UUID) -> list[Measurement]:
@@ -189,6 +188,42 @@ async def test_an_overwrite_of_a_mirrored_copy_never_files_a_second_reading(clie
     )
     assert (r.status_code, r.json()) == (201, [])
     assert [m.id for m in await _rows(fid)] == [mirror.id]
+
+
+@pytest.mark.asyncio
+async def test_a_mixed_overwrite_batch_keeps_a_new_custom_readings_name(client):
+    """One item lands on a mirrored copy, the other is new: refreshing the copy's day must not
+    turn the new reading's name into its blind token for the answer and the mirrors."""
+    uid, fid, mid, tv, dk_std, _dkp, vault_kp, _vpkp = await _seed_tno_family(
+        email="mixed-custom@example.com"
+    )
+    other_fid, other_mid = await _second_tno_family(uid)
+    token = create_token(str(uid), "access", token_version=tv)
+    auth = {"Authorization": f"Bearer {token}"}
+    mood = {"metric_type": "other", "custom_metric": "mood", "unit": None, "value": 5.0}
+    r = await client.post(
+        f"/families/{other_fid}/measurements/batch",
+        headers={**auth, **MARKER},
+        json={"measurements": [_reading(other_mid, "2026-06-01T10:00:00Z", **mood)]},
+    )
+    assert r.status_code == 201, r.text
+    batch = f"/families/{fid}/measurements/batch"
+    r = await client.post(
+        batch,
+        headers={
+            **auth,
+            "X-Vault-Grant": _grant(fid, dk_std, token, "POST", batch, seed=vault_kp.seed),
+        },
+        json={
+            "measurements": [
+                _reading(mid, f"2026-06-01T{hour}:00:00Z", overwrite=True, **mood)
+                for hour in (10, 11)
+            ]
+        },
+    )
+    assert r.status_code == 201, r.text
+    assert [m["custom_metric"] for m in r.json()] == ["mood", "mood"]
+    assert len(await _rows(fid)) == 2
 
 
 def test_the_key_check_is_family_specific():

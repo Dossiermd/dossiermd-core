@@ -158,8 +158,9 @@ class Measurement(UUIDPrimaryKey, Timestamps, Base):
     # The login that created this primary, or that last overwrote this mirror with keys (NULL
     # for workers, connectors, other mirrors and rows written before an earlier migration).
     # Tier-0 and server-stamped from the authenticated principal, never from the request body:
-    # a keyless ``overwrite`` acknowledges only a reading this same login wrote (``find_keyless_duplicate``),
-    # so a caller cannot probe for another writer's readings or learn their ids. Never restored from a backup.
+    # a keyless ``overwrite`` acknowledges only a reading this same login wrote
+    # (``find_keyless_duplicate``), so a caller cannot probe for another writer's readings or
+    # learn their ids. Never restored from a backup.
     written_by_user_id: Mapped[uuid.UUID | None] = mapped_column(
         ForeignKey("users.id", ondelete="SET NULL"), default=None, index=True
     )
