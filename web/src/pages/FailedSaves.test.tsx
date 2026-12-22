@@ -47,6 +47,8 @@ const member = { id: "m", user_id: "u", display_name: "Maya", is_self: true, sex
 const DAY = "2026-10-19";
 const lost = () => new NetworkError();
 const refused = () => new ApiError(422, "not accepted", undefined, true);
+/** A refusal that is not DossierMD's own (an appliance's page), so the site's copy is shown. */
+const blocked = () => new ApiError(403, "<html>");
 
 function mount(node: ReactNode, data: [unknown[], unknown][] = []) {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity }, mutations: { retry: false } } });
@@ -181,6 +183,32 @@ describe("water Undo", () => {
     await waitFor(() => expect(del).toHaveBeenCalledTimes(2));
     expect(del.mock.calls.map((c) => c[1])).toEqual(["undo", "undo"]);
   });
+
+  it("a drink logged after an unanswered Undo is the one the next Undo removes", async () => {
+    let stored = [drink("old", "07:00", 250)];
+    vi.spyOn(api, "listMeasurements").mockImplementation(async () => stored as never);
+    vi.spyOn(api, "createMeasurement").mockImplementation(async () => {
+      const made = drink("new", "08:04", 500);
+      stored = [...stored, made];
+      return made as never;
+    });
+    const del = vi.spyOn(api, "deleteMeasurement").mockRejectedValueOnce(lost()).mockResolvedValue(undefined as never);
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } });
+    render(<QueryClientProvider client={qc}><MemoryRouter>
+      <WaterCard familyId="f" memberId="m" day={DAY} units="metric" targetMl={2000} />
+    </MemoryRouter></QueryClientProvider>);
+    await screen.findByText(/^250/);
+    const undo = () => screen.getByRole("button", { name: "Undo last drink" }) as HTMLButtonElement;
+    fireEvent.click(undo());
+    await waitFor(() => expect(del).toHaveBeenCalledOnce());
+    await waitFor(() => expect(undo().disabled).toBe(false));
+    fireEvent.change(screen.getByLabelText("Custom amount in ml"), { target: { value: "500" } });
+    fireEvent.click(screen.getByRole("button", { name: "Add custom amount" }));
+    await screen.findByText(/^750/);
+    fireEvent.click(undo());
+    await waitFor(() => expect(del).toHaveBeenCalledTimes(2));
+    expect(del.mock.calls.map((c) => c[1])).toEqual(["old", "new"]);
+  });
 });
 
 describe("delete confirmations", () => {
@@ -188,7 +216,7 @@ describe("delete confirmations", () => {
     vi.spyOn(api, "listJournalEntries").mockResolvedValue([
       { id: "j1", member_id: "m", entry_date: "2026-10-18", text: "Fictional entry", mood: 3, tags: [], record_ids: [] },
     ] as never);
-    const del = vi.spyOn(api, "deleteJournalEntry").mockRejectedValueOnce(refused()).mockResolvedValue(undefined as never);
+    const del = vi.spyOn(api, "deleteJournalEntry").mockRejectedValueOnce(blocked()).mockResolvedValue(undefined as never);
     mount(<ResolvedFlagFixture familyId="f" userId="u"><JournalPage /></ResolvedFlagFixture>);
     fireEvent.click(await screen.findByRole("button", { name: /^Delete entry for/ }));
     await expectConfirmSurvivesFailure(del, "Delete", /Could not delete the entry/);
@@ -206,14 +234,14 @@ describe("delete confirmations", () => {
   });
 
   it("cycle day, from the list", async () => {
-    const del = vi.spyOn(api, "deleteCycle").mockRejectedValueOnce(refused()).mockResolvedValue(undefined as never);
+    const del = vi.spyOn(api, "deleteCycle").mockRejectedValueOnce(blocked()).mockResolvedValue(undefined as never);
     mountCycle();
     fireEvent.click(screen.getByRole("button", { name: "Delete entry" }));
     await expectConfirmSurvivesFailure(del, "Delete day", /Could not delete this day/);
   });
 
   it("pregnancy log", async () => {
-    const del = vi.spyOn(api, "deletePregnancyLog").mockRejectedValueOnce(refused()).mockResolvedValue(undefined as never);
+    const del = vi.spyOn(api, "deletePregnancyLog").mockRejectedValueOnce(blocked()).mockResolvedValue(undefined as never);
     mountPregnancy();
     fireEvent.click(await screen.findByRole("button", { name: "Delete log" }));
     await expectConfirmSurvivesFailure(del, "Delete", /Could not delete the log/);
@@ -223,21 +251,21 @@ describe("delete confirmations", () => {
     ["deleteRoutine", "Delete routine", /Could not delete the routine/],
     ["deletePlan", "Delete plan", /Could not delete the plan/],
   ] as const)("exercise %s", async (method, name, message) => {
-    const del = vi.spyOn(api, method).mockRejectedValueOnce(refused()).mockResolvedValue(undefined as never);
+    const del = vi.spyOn(api, method).mockRejectedValueOnce(blocked()).mockResolvedValue(undefined as never);
     mountExercise();
     fireEvent.click(await screen.findByRole("button", { name }));
     await expectConfirmSurvivesFailure(del, "Delete", message);
   });
 
   it("exercise workout", async () => {
-    const del = vi.spyOn(api, "deleteWorkout").mockRejectedValueOnce(refused()).mockResolvedValue(undefined as never);
+    const del = vi.spyOn(api, "deleteWorkout").mockRejectedValueOnce(blocked()).mockResolvedValue(undefined as never);
     mountExercise();
     fireEvent.click((await screen.findAllByRole("button", { name: "Delete workout" }))[0]);
     await expectConfirmSurvivesFailure(del, "Delete", /Could not delete the workout/);
   });
 
   it("calendar event, and a whole series", async () => {
-    const del = vi.spyOn(api, "deleteEvent").mockRejectedValueOnce(refused()).mockResolvedValue(undefined as never);
+    const del = vi.spyOn(api, "deleteEvent").mockRejectedValueOnce(blocked()).mockResolvedValue(undefined as never);
     const event = { id: "ev", member_id: "m", event_type: "appointment", title: "Fictional check-up", scheduled_for: "2026-10-20",
       scheduled_time: null, status: "scheduled", reminder_days_before: 0, recurrence_interval: 1, recurrence_unit: "week" } as CalendarEvent;
     const done = vi.fn();
@@ -248,7 +276,7 @@ describe("delete confirmations", () => {
     expect(done).not.toHaveBeenCalled();
     fireEvent.click(dialog().getByRole("button", { name: "Cancel" }));
 
-    del.mockRejectedValueOnce(refused());
+    del.mockRejectedValueOnce(blocked());
     fireEvent.click(screen.getByRole("button", { name: /^Cancel/ }));
     fireEvent.click(dialog().getByRole("button", { name: /This and all future/ }));
     expect((await dialog().findByRole("alert")).textContent).toMatch(/Could not cancel the series/);
@@ -257,8 +285,16 @@ describe("delete confirmations", () => {
     await waitFor(() => expect(done).toHaveBeenCalledOnce());
   });
 
+  it("shows DossierMD's own reason when trying again would not help", async () => {
+    vi.spyOn(api, "deleteCycle").mockRejectedValue(new ApiError(428, "Vault unlock required.", undefined, true));
+    mountCycle();
+    fireEvent.click(screen.getByRole("button", { name: "Delete entry" }));
+    fireEvent.click(dialog().getByRole("button", { name: "Delete day" }));
+    expect((await dialog().findByRole("alert")).textContent).toContain("Vault unlock required.");
+  });
+
   it("a failure does not follow the person to the next item", async () => {
-    vi.spyOn(api, "deleteCycle").mockRejectedValue(refused());
+    vi.spyOn(api, "deleteCycle").mockRejectedValue(blocked());
     mountCycle();
     fireEvent.click(screen.getByRole("button", { name: "Delete entry" }));
     fireEvent.click(dialog().getByRole("button", { name: "Delete day" }));
@@ -269,7 +305,7 @@ describe("delete confirmations", () => {
   });
 
   it("a failed Clear this day does not show on another day's confirmation", async () => {
-    vi.spyOn(api, "deleteCycle").mockRejectedValue(refused());
+    vi.spyOn(api, "deleteCycle").mockRejectedValue(blocked());
     mountCycle();
     fireEvent.click(screen.getByRole("button", { name: /Light/ }));
     fireEvent.click(await screen.findByRole("button", { name: /Clear this day/ }));
@@ -291,7 +327,7 @@ function mountCycle(events: unknown[] = []) {
 }
 
 it("cycle reminder: a failed Clear is announced and can be tried again", async () => {
-  const del = vi.spyOn(api, "deleteEvent").mockRejectedValueOnce(refused()).mockResolvedValue(undefined as never);
+  const del = vi.spyOn(api, "deleteEvent").mockRejectedValueOnce(blocked()).mockResolvedValue(undefined as never);
   mountCycle([{ id: "r1", member_id: "m", event_type: "cycle", status: "scheduled", scheduled_for: DAY, scheduled_time: "08:05" }]);
   fireEvent.click(screen.getByRole("button", { name: "Clear" }));
   expect((await screen.findByRole("alert")).textContent).toMatch(/Could not clear the reminder/);
@@ -366,7 +402,7 @@ it("meal slots keep the renamed meal", async () => {
 
 it("a saved meal that could not be deleted says so inside the dialog", async () => {
   vi.spyOn(api, "listMealPresets").mockResolvedValue([{ id: "mp1", name: "Fictional lunch", items: null, meal: "Lunch", nutrients: emptyNutrients() }] as never);
-  vi.spyOn(api, "deleteMealPreset").mockRejectedValue(refused());
+  vi.spyOn(api, "deleteMealPreset").mockRejectedValue(blocked());
   mount(<AddFoodDialog familyId="f" memberId="m" loggedOn={DAY} />);
   fireEvent.click(screen.getByRole("button", { name: "Add food" }));
   fireEvent.mouseDown(screen.getByRole("tab", { name: "Saved" }), { button: 0 });

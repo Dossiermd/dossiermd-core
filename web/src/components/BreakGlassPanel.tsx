@@ -207,6 +207,7 @@ function OwnerGrants({
               preparing={prepare.isPending}
               prepareError={prepare.isError && prepare.variables?.id === g.id ? prepare.error : null}
               onPrepare={() => prepare.mutate(g)}
+              canReview={members !== undefined}
               onReview={() => setReviewing(g)}
               onRemove={() => setConfirm(g.id)}
             />
@@ -277,6 +278,7 @@ function GrantRow({
   preparing,
   prepareError,
   onPrepare,
+  canReview,
   onReview,
   onRemove,
 }: {
@@ -290,6 +292,7 @@ function GrantRow({
   preparing: boolean;
   prepareError: unknown;
   onPrepare: () => void;
+  canReview: boolean;
   onReview: () => void;
   onRemove: () => void;
 }) {
@@ -357,6 +360,7 @@ function GrantRow({
           size="sm"
           className="h-7 shrink-0"
           aria-label={`${EMERGENCY_REVIEW_ACTION} emergency access for ${g.member_name ?? "this person"}`}
+          disabled={!canReview}
           onClick={onReview}
         >
           {EMERGENCY_REVIEW_ACTION}

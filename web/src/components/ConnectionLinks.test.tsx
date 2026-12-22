@@ -112,6 +112,7 @@ it("keeps a suggested person pending until the local confirmer acts", async () =
     expect(await screen.findByText("You can confirm this once your people have loaded.")).toBeTruthy();
     expect(screen.queryByText("Link a new person")).toBeNull();
     expect(screen.queryByRole("button", { name: /confirm/i })).toBeNull();
+    expect(screen.getByRole("button", { name: "Dismiss" })).toBeTruthy();
   });
 
   // The other family's roster is owner/admin-only on the server; only the manager's

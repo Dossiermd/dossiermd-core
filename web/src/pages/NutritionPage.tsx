@@ -801,11 +801,15 @@ export function WaterCard({
     return writeMounted.current && submitted.epoch === sessionEpoch() && submitted.epoch === current.epoch
       && submitted.userId === current.userId && submitted.familyId === current.familyId && submitted.subjectId === current.subjectId;
   };
+  // A drink whose removal went unanswered: trying again sends the same one, because the refreshed
+  // list may already be without it and the next newest is a drink the person meant to keep.
+  const unconfirmedUndo = useRef<{ scope: string; id: string } | null>(null);
 const log = useFormWrite<{ payload: Parameters<typeof api.createMeasurement>[1]; input: number }, Awaited<ReturnType<typeof api.createMeasurement>>>({
     owner: writeOwner,
     send: async ({ owner, body, key }) => ({ outcome: "confirmed", result: await ownWrite(qc, owner.familyId, "measurements", () => api.createMeasurement(owner.familyId, body.payload, { idempotencyKey: key }), (created) => !("idempotent_replay" in created && created.idempotent_replay === true), () => isCurrent(owner)) }),
     onAcknowledged: async () => {
       setCustom("");
+      unconfirmedUndo.current = null; // Undo now means this drink.
       // The acknowledged glass is retired, but the buttons wait for the day's fresh list:
       // Undo removes the last drink in it.
       setRefreshing(true);
@@ -828,9 +832,6 @@ const log = useFormWrite<{ payload: Parameters<typeof api.createMeasurement>[1];
     log.correct(capturedBody);
     void log.submit(capturedBody);
   }
-  // A drink whose removal went unanswered: trying again sends the same one, because the refreshed
-  // list may already be without it and the next newest is a drink the person meant to keep.
-  const unconfirmedUndo = useRef<{ scope: string; id: string } | null>(null);
   const undoScope = JSON.stringify(waterKey);
   const undo = useMutation({
     mutationFn: async ({ scope, id }: { scope: string; id: string }) => {

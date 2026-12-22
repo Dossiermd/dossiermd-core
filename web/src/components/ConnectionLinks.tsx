@@ -360,9 +360,14 @@ export function ConnectionLinks({
                   </p>
                 )}
                 {canManage && !loadedMembers ? (
-                  <p className="text-xs text-muted-foreground">
-                    You can confirm this once your people have loaded.
-                  </p>
+                  <div className="flex items-center justify-between gap-2">
+                    <p className="text-xs text-muted-foreground">
+                      You can confirm this once your people have loaded.
+                    </p>
+                    <Button className="shrink-0" variant="ghost" onClick={() => remove.mutate(l.id)}>
+                      Dismiss
+                    </Button>
+                  </div>
                 ) : canManage ? (
                   <>
                     <div className="flex items-end gap-2">

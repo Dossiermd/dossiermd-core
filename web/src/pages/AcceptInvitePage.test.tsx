@@ -580,6 +580,7 @@ it("does not infer success from a different family after a lost accept response"
 
 it.each([
   ["a DossierMD 404", new ApiError(404, "not found", undefined, true), "Invite unavailable"],
+  ["an expired link handle", Object.assign(new Error("lost"), { status: 404, detail: { code: "capability_unavailable" } }), "Invite unavailable"],
   ["a proxy's 404 page", new ApiError(404, "not found"), "Couldn't check your invitation"],
   ["a rate limit", new ApiError(429, "slow down", undefined, true), "Too many attempts"],
   ["a server error", new ApiError(503, "down", undefined, true), "Couldn't check your invitation"],

@@ -45,7 +45,7 @@ const FINISH_WHERE_STARTED = "Finish this in the browser tab where you started: 
 const LOST_GRADUATION = "Your account may have been created. Sign in to check, then create a new recovery phrase in Settings → Open security settings → Recovery phrase → Reissue recovery phrase.";
 
 function invitationGone(err: unknown): boolean {
-  return err instanceof ApiError && err.isApiResponse && (err.status === 404 || err.status === 410
+  return isCapabilityUnavailable(err) || err instanceof ApiError && err.isApiResponse && (err.status === 404 || err.status === 410
     || (err.detail as { code?: string } | undefined)?.code === "invitation_unavailable");
 }
 
