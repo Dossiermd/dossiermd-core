@@ -203,6 +203,7 @@ For the viewer's design, see [The offline archive viewer](../explanation/archite
 - It reads `data/*.json` and the original files, and ignores `viewer/`, `fhir/`, `README.md` and any file it does not know.
 - It is additive and remaps ids: every imported person and row gets a new id in the target family, so importing never overwrites existing data.
 - It encrypts everything again under the target family's key.
+- It leaves out dates that can't be right (a future birth or death, a death before birth) and relationships that contradict the rest of the family tree, such as a parent loop. The person is still imported. `counts` reports how many were left out, as `life_dates_skipped` and `relationships_skipped`. The readable import does the same.
 - Each file must be at most `DM_MAX_ARCHIVE_MB` decompressed, and the whole archive at most 12 times that.
 - An archive the app imports or prepares in the background is stored as one encrypted file until it is used, so it must also be under 2 GiB, or 1 GiB less 1 MiB when files are kept in the database (`DM_BLOB_BACKEND=db`). A larger upload gets a `413`, and a larger export fails.
 

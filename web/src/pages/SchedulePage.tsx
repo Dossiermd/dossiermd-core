@@ -204,7 +204,7 @@ function EventRow({
           </Button>
         </div>
       </WriteGate>
-      <FormWriteError id={`event-row-error-${event.id}`} write={complete} onRetry={complete.retry} onStartNewAfterReview={() => { complete.startNewAfterReview(); forgetPendingEventResolve(familyId, event.id); }} />
+      <FormWriteError id={`event-row-error-${event.id}`} write={complete} onRetry={complete.retry} onStartNewAfterReview={() => { complete.startNewAfterReview(); forgetPendingEventResolve(familyId, event.id); refresh(); }} />
       <ConfirmDialog
         open={confirmDel}
         onOpenChange={setConfirmDel}

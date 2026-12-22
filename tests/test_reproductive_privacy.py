@@ -16,6 +16,7 @@ import pytest
 
 from app.schemas import REPORT_SECTIONS
 from tests.account_acceptance import valid_acceptance
+from tests.event_helpers import resolve_body
 from tests.restore_helpers import restore_in_scope
 
 
@@ -637,7 +638,11 @@ async def test_recurring_linked_event_cannot_copy_legacy_private_title(client):
         row.event_type = EventType.appointment
         await session.commit()
     await _legacy_reminder_titles(fid, uid, item)
-    r = await client.post(f"/families/{fid}/events/{event['id']}/complete", headers=_auth(token))
+    r = await client.post(
+        f"/families/{fid}/events/{event['id']}/resolve",
+        json=await resolve_body(event["id"]),
+        headers=_auth(token),
+    )
     assert r.status_code == 200, r.text
     assert r.json()["id"] != event["id"]
     assert r.json()["title"] == "Medication reminder"
@@ -650,7 +655,11 @@ async def test_living_resolve_normalizes_legacy_private_reminder(client):
     item = await _reminder_item(client, token, fid, mid, private=True)
     event = (await _reminder_events(client, token, fid, item))[0]
     await _legacy_reminder_titles(fid, uid, item)
-    r = await client.post(f"/families/{fid}/events/{event['id']}/complete", headers=_auth(token))
+    r = await client.post(
+        f"/families/{fid}/events/{event['id']}/resolve",
+        json=await resolve_body(event["id"]),
+        headers=_auth(token),
+    )
     assert r.status_code == 200, r.text
     assert r.json()["id"] == event["id"]
     assert r.json()["title"] == "Medication reminder"
