@@ -43,6 +43,7 @@ import {
   openUserKeys,
   sealFamilyKeyToMember,
   unlockFromVaultKeys,
+  whileOpeningVault,
   type BuiltOpaqueCredential,
 } from "./vaultCustody";
 
@@ -470,7 +471,7 @@ export async function startOpaqueInvitation(params: {
   return {
     challengeId: started.challenge_id,
     discard,
-    finish: async (code: string) => {
+    finish: (code: string) => whileOpeningVault(async () => {
       if (spent) throw new ApiError(400, "Start again to get a new code.", { code: "ceremony_mismatch" }, true);
       const res = await params.withHandle((handle) => api.opaqueInvitationFinish(handle, {
         challenge_id: started.challenge_id,
@@ -489,7 +490,7 @@ export async function startOpaqueInvitation(params: {
         discard();
       }
       return res;
-    },
+    }),
   };
 }
 

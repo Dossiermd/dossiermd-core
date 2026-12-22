@@ -407,6 +407,11 @@ Twin: iOS `Security/VaultCustody.swift` / `App/MainViewModel.swift`, Android
   before a login sends anything and before sign-up builds its key bundle; a mismatch, a declined
   prompt and a check that cannot be completed (`SERVER_KEYS_UNVERIFIED_MESSAGE`) all refuse. A
   pinned host with no recovery hash accepts no recovery key (`verifyPinnedRecoveryKey`).
+- **Nobody is published while a sign-in is still opening its keys.** The session is active before
+  the keys are, so a flow that signs in and then unlocks runs inside `whileOpeningVault`, and
+  `AuthProvider.refreshUser` waits for `vaultOpeningSettled()` before it reads `/me`. Without it
+  the first record read answers `vault_locked` and opens the unlock prompt. Tests:
+  `providers/AuthProvider.vaultOpening.test.tsx`.
 - **A vault that stays locked fails the sign-in** (`unlockAfterOpaqueSignin` → `abandonSignin`,
   `VAULT_UNLOCK_FAILED_MESSAGE`; `signinAbandoned(err)` sends the factor steps back to the
   password form). The second-factor steps go through `api.completeOpaqueFactor`, which holds the

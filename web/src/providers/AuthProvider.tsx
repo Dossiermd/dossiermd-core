@@ -41,6 +41,7 @@ import {
   restoreVaultCustodyFromReloadShare,
   serverKeyPromptCopy,
   setServerKeyConfirmHandler,
+  vaultOpeningSettled,
   type ServerKeyConfirmRequest,
 } from "@/lib/vaultCustody";
 import { clearUserFormatPreferences, setUserFormatPreferences, setUserMeasurementPrefs, setUserTempUnit } from "@/lib/utils";
@@ -274,6 +275,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     try {
       await bootstrapSession();
       await restoreVaultCustodyFromReloadShare();
+      // A sign-in's session is active before its keys are open: publish nobody until they are.
+      await vaultOpeningSettled();
       if (!sameSession()) return;
       if (browserSession.state() === "recovery_pending") {
         setUser(null); setSessionUnverified(false); applied = true; return;

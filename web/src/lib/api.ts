@@ -54,6 +54,7 @@ import {
   markDemoSession,
   updateVaultClockSkew,
   vaultClockSkewSec,
+  whileOpeningVault,
   wipeVaultBundle,
   withPendingTwofaMuk,
 } from "./vaultCustody";
@@ -1697,16 +1698,18 @@ export const api = {
       throw new ApiError(401, "Invalid email, password, or Secret Key", undefined, true);
     }
     try {
-      const res = await api.opaqueLoginFinish({ ceremony_id: startOut.ceremony_id, ke3: ke3B64 });
-      if (
-        (("totp_required" in res && res.totp_required) || "passkey_required" in res) &&
-        res.challenge
-      ) {
-        stashPendingTwofaMuk(muk, res.challenge);
-      } else {
-        await unlockAfterOpaqueSignin(muk);
-      }
-      return res;
+      return await whileOpeningVault(async () => {
+        const res = await api.opaqueLoginFinish({ ceremony_id: startOut.ceremony_id, ke3: ke3B64 });
+        if (
+          (("totp_required" in res && res.totp_required) || "passkey_required" in res) &&
+          res.challenge
+        ) {
+          stashPendingTwofaMuk(muk, res.challenge);
+        } else {
+          await unlockAfterOpaqueSignin(muk);
+        }
+        return res;
+      });
     } finally {
       muk.fill(0);
     }
@@ -1718,12 +1721,12 @@ export const api = {
    * rather than opening a session with a locked vault. A challenge that never had a key (a
    * passkey sign-in asking for a code) is untouched.
    */
-  completeOpaqueFactor: async <T>(challenge: string, round: () => Promise<T>): Promise<T> => {
+  completeOpaqueFactor: <T>(challenge: string, round: () => Promise<T>): Promise<T> => whileOpeningVault(async () => {
     const { result, muk, lapsed } = await withPendingTwofaMuk(challenge, round);
     if (muk) await unlockAfterOpaqueSignin(muk);
     else if (lapsed) throw await abandonSignin(null);
     return result;
-  },
+  }),
   unlockVaultInPlace: async (params: {
     email: string;
     password: string;
