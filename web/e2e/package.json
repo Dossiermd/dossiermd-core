@@ -4,7 +4,7 @@
   "license": "LicenseRef-PolyForm-Shield-1.0.0",
   "version": "0.2.0",
   "type": "module",
-  "description": "End-to-end journeys for the patient web SPA against a RUNNING stack (API + worker + web). A separate package from web/ on purpose, like the marketing site's e2e package: web/node_modules is a container named-volume stub on the host and the node:20-alpine web container cannot run browsers, so this installs on the host and drives the served SPA.",
+  "description": "End-to-end journeys for the patient web SPA against a RUNNING stack (API + worker + web). A separate package from web/ on purpose, like the marketing site's e2e package: web/node_modules is a container named-volume stub on the host and the node:24-alpine web container cannot run browsers, so this installs on the host and drives the served SPA.",
   "scripts": {
     "test": "playwright test"
   },
