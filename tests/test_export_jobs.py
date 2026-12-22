@@ -1336,6 +1336,24 @@ async def test_an_import_ended_as_stale_never_lands_afterwards(client, monkeypat
 
 
 @pytest.mark.asyncio
+async def test_a_second_run_never_fails_an_import_that_already_finished(client, monkeypatch):
+    token, family_id, _ = await _ctx(client, "overlapping-runs@example.com")
+    await _allow_archive_import(family_id)
+
+    async def finished_meanwhile(*_args, **_kwargs):
+        async with db.SessionLocal() as session:
+            (await session.scalars(select(ExportJob))).one().status = "ready"
+            await session.commit()
+        raise ValueError("synthetic")
+
+    monkeypatch.setattr(export_jobs, "prepare_portable_import", finished_meanwhile)
+    job_id = await _queue_import(client, token, family_id, b"synthetic-source")
+    async with db.SessionLocal() as session:
+        job = await _stored_job(session, job_id)
+        assert (job.status, job.error) == ("ready", None)
+
+
+@pytest.mark.asyncio
 async def test_a_members_own_archive_stays_listed_behind_50_newer_jobs_of_others(client):
     token, family_id, _ = await _ctx(client, "own-archive@example.com")
     _, other_family, _ = await _ctx(client, "other-archives@example.com")

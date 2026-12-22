@@ -786,8 +786,14 @@ async def run_export_job(
             if not policy_denied:
                 logger.exception("export job %s (%s) failed", job_id, kind)
             await session.rollback()
-            job = await session.get(ExportJob, job_id)
-            if job is not None:
+            job = await session.scalar(
+                select(ExportJob)
+                .where(ExportJob.id == job_id)
+                .with_for_update()
+                .execution_options(populate_existing=True)
+            )
+            # Only while it still runs: an overlapping retry must not fail a finished import.
+            if job is not None and job.status == "running":
                 job.status = "failed"
                 # A key-service refusal is the fixed code ``kms_busy`` (the clients' copy
                 # "This is busy. Try again shortly."), never exception text; the patient retries
@@ -873,8 +879,9 @@ async def end_stale_exports(
     session: AsyncSession, *, now: datetime.datetime, redis: Any = None
 ) -> int:
     """Fail running jobs whose process has gone (no :func:`_sign_of_life`), so that the client
-    stops waiting and the person can start again. An import's source goes with it. A row someone
-    holds locked is being worked on, so it is left alone. Returns the count."""
+    stops waiting and the person can start again. An import's source goes with it. A retry the
+    queue still holds then finds the job ended and does nothing. A row someone holds locked is
+    being worked on, so it is left alone. Returns the count."""
     jobs = list(
         await session.scalars(
             select(ExportJob)
