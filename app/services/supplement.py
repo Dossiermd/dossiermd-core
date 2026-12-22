@@ -29,6 +29,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import load_only
 
 from app.audit.log import AUDIT_FIXED_REASON, record_audit
+from app.localization import is_valid_timezone
 from app.models.audit import AuditAction
 from app.models.schedule import CalendarEvent, EventStatus, EventType
 from app.models.supplement import (
@@ -511,6 +512,7 @@ async def duplicate_candidates(
     name: str,
     exclude_id: uuid.UUID | None,
     now: datetime.datetime,
+    today: datetime.date,
     principal: Principal,
     disclosure: Literal["direct", "automated"],
     cipher: FamilyCipher | None = None,
@@ -523,8 +525,6 @@ async def duplicate_candidates(
     )
     if exclude_id is not None:
         stmt = stmt.where(Supplement.id != exclude_id)
-    # Judged at ``now``, never on the caller's start day: a voice log may be back-dated.
-    utc_today = now.astimezone(datetime.UTC).date()
     if disclosure == "automated":
         # A hidden possible collision refuses creation without reading its payload.
         private_stmt = stmt.where(Supplement.exclude_from_processing.is_(True)).options(
@@ -557,7 +557,7 @@ async def duplicate_candidates(
             )
             if not private:
                 break
-            if any(_live_on(s, now, utc_today) for s in private):
+            if any(_live_on(s, now, today) for s in private):
                 raise RegimenDuplicateReviewRequired(
                     RegimenDuplicateReviewDetail(
                         code="regimen_duplicate_review_required",
@@ -586,7 +586,7 @@ async def duplicate_candidates(
         )
         if not rows:
             break
-        eligible = [s for s in rows if _live_on(s, now, utc_today)]
+        eligible = [s for s in rows if _live_on(s, now, today)]
         if eligible:
             async with family_cipher_scope(
                 session, family_id, principal, reason=AUDIT_FIXED_REASON, cipher=cipher
@@ -630,6 +630,7 @@ async def check_duplicate_review(
     review_version: str | None,
     principal: Principal,
     now: datetime.datetime,
+    today: datetime.date,
     disclosure: Literal["direct", "automated"],
     cipher: FamilyCipher | None = None,
 ) -> None:
@@ -643,6 +644,7 @@ async def check_duplicate_review(
         name=name,
         exclude_id=exclude_id,
         now=now,
+        today=today,
         principal=principal,
         disclosure=disclosure,
         cipher=cipher,
@@ -789,10 +791,13 @@ async def create_supplement(
     principal: Principal,
     today: datetime.date,
     now: datetime.datetime | None = None,
+    account_tz: str | None = None,
     disclosure: Literal["direct", "automated"] = "automated",
     cipher: FamilyCipher | None = None,
 ) -> Supplement:
-    """``cipher``: the family's open cipher when the caller holds one (Inbox filing), for the
+    """``today`` is the caller's account day at ``now``; a back-dated start is ``started_on``.
+    ``account_tz``: the zone reminder times sent without one are in.
+    ``cipher``: the family's open cipher when the caller holds one (Inbox filing), for the
     payload and the reminders alike; else each opens its own."""
     from app.security.locks import acquire_family_crypto_lock
     from app.services.private_egress import creation_private
@@ -832,6 +837,7 @@ async def create_supplement(
         review_version=req.review_version,
         principal=principal,
         now=now,
+        today=today,
         disclosure=disclosure,
         cipher=cipher,
     )
@@ -847,6 +853,10 @@ async def create_supplement(
     schedule = with_anchor(
         req.schedule or legacy_schedule(req.frequency, started, req.reminder_times), started
     )
+    if schedule.remind and not schedule.tz and account_tz and is_valid_timezone(account_tz):
+        # Else the reminder worker would judge the first one on the UTC date, and skip it for
+        # an item added in the evening west of UTC.
+        schedule = schedule.model_copy(update={"tz": account_tz})
     supp = Supplement(
         family_id=family_id,
         member_id=req.member_id,
@@ -952,7 +962,11 @@ def intake_day(
     now_day = schedule_today(schedule, now, today)
     if taken_at is None:
         return now_day
-    return min(schedule_today(schedule, taken_at, account_day(account_tz, taken_at)), now_day)
+    try:
+        day = schedule_today(schedule, taken_at, account_day(account_tz, taken_at))
+    except OverflowError:  # year 1 or 9999, with no such date in the zone
+        day = taken_at.date()
+    return min(day, now_day)
 
 
 def _reminder_start(
@@ -1154,7 +1168,11 @@ async def set_reminders(
 
 
 def apply_schedule_write(
-    supp: Supplement, fields: dict[str, Any], current: DoseSchedule, today: datetime.date
+    supp: Supplement,
+    fields: dict[str, Any],
+    current: DoseSchedule,
+    now: datetime.datetime,
+    today: datetime.date,
 ) -> DoseSchedule | None:
     """The schedule an edit asks for, or None when it leaves the schedule alone. Old clients
     re-send ``frequency`` + ``reminder_times`` on every save, so those count only when they
@@ -1178,19 +1196,22 @@ def apply_schedule_write(
     clock time) — the API's 422. Raises ``ScheduleLabelTimeConflict`` when the result differs
     from ``current`` and still pairs a label with another time: an
     unchanged contradictory schedule, echoed by an unrelated edit, stays accepted."""
-    new = _schedule_write(supp, fields, current, today)
+    new = _schedule_write(supp, fields, current, now, today)
     if new is not None and new != current:
         require_consistent_timing(new)
     return new
 
 
 def _schedule_write(
-    supp: Supplement, fields: dict[str, Any], current: DoseSchedule, today: datetime.date
+    supp: Supplement,
+    fields: dict[str, Any],
+    current: DoseSchedule,
+    now: datetime.datetime,
+    today: datetime.date,
 ) -> DoseSchedule | None:
     if fields.get("schedule") is not None:
-        return with_anchor(
-            DoseSchedule.model_validate(fields["schedule"]), supp.started_on or today
-        )
+        new = DoseSchedule.model_validate(fields["schedule"])
+        return with_anchor(new, supp.started_on or schedule_today(new, now, today))
     times = fields.get("reminder_times")
     freq = fields.get("frequency")
     _require_clock_times(times)
@@ -1284,7 +1305,7 @@ async def update_supplement(
     # Checked here, before any write: a changed schedule that still pairs a label with
     # another time raises ScheduleLabelTimeConflict (the API's typed 422).
     proposed_schedule = apply_schedule_write(
-        supp, write, effective_schedule(supp, today=today), today
+        supp, write, effective_schedule(supp, today=today), now, today
     )
     # The day this item's doses are filed on (``intake_day``): a period opened or closed by
     # this edit is dated on it, so a dose logged right after is never outside its period.
@@ -1323,6 +1344,7 @@ async def update_supplement(
             review_version=review_version,
             principal=principal,
             now=now,
+            today=today,
             disclosure=disclosure,
             cipher=cipher,
         )
@@ -1374,7 +1396,7 @@ async def update_supplement(
     ):
         if k in fields and (k in {"started_on", "ended_on"} or fields[k] is not None):
             setattr(supp, k, fields[k])
-    new_schedule = apply_schedule_write(supp, write, current_schedule, today)
+    new_schedule = apply_schedule_write(supp, write, current_schedule, now, today)
     if "started_on" in fields and fields["started_on"] is None and not supp.schedule:
         # A legacy schedule derives its anchor from started_on: retain its dose days when
         # that bound is cleared instead of silently moving them to the creation date.

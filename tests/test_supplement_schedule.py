@@ -1636,6 +1636,81 @@ async def test_an_item_added_or_resumed_in_the_evening_starts_on_its_dose_day(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("at", "account_tz", "ends", "live"),
+    [
+        # 18:00 on 09-07 in Los Angeles: a course ending that day is still running.
+        ((2026, 9, 8, 1), "America/Los_Angeles", "2026-09-07", True),
+        # 08:00 on 09-08 in Auckland: a course that ended on 09-07 is over.
+        ((2026, 9, 7, 20), "Pacific/Auckland", "2026-09-07", False),
+    ],
+)
+async def test_a_duplicate_course_is_judged_on_the_account_day(
+    client, monkeypatch, at, account_tz, ends, live
+):
+    _freeze_at(monkeypatch, datetime.datetime(*at, tzinfo=datetime.UTC))
+    token, unit, me = await _ctx(client, f"course-day-{live}@example.com")
+    h = _auth(token)
+    r = await client.patch("/me", headers=h, json={"timezone": account_tz})
+    assert r.status_code == 200, r.text
+    course = {"member_id": me, "name": "Iron", "is_course": True}
+    await _create(client, unit, h, {**course, "started_on": "2026-09-01", "ended_on": ends})
+    r = await client.post(
+        f"/families/{unit}/supplements", headers=h, json={"member_id": me, "name": "Iron"}
+    )
+    assert r.status_code == (409 if live else 201), r.text
+
+
+@pytest.mark.asyncio
+async def test_reminder_times_sent_without_a_zone_are_in_the_account_zone(client, monkeypatch):
+    """Without one the reminder worker is on the UTC date, so a weekly item added in the
+    evening west of UTC lost its first reminder."""
+    import app.db as db
+    from app.models.schedule import CalendarEvent
+
+    _freeze_at(monkeypatch, datetime.datetime(2026, 9, 8, 1, tzinfo=datetime.UTC))
+    token, unit, me = await _ctx(client, "zoneless-times@example.com")
+    h = _auth(token)
+    r = await client.patch("/me", headers=h, json={"timezone": "America/Los_Angeles"})
+    assert r.status_code == 200, r.text
+    added = await _create(
+        client,
+        unit,
+        h,
+        {"member_id": me, "name": "Iron", "frequency": "weekly", "reminder_times": ["21:00"]},
+    )
+    assert added["started_on"] == "2026-09-07"
+    assert added["schedule"]["tz"] == "America/Los_Angeles"
+    async with db.SessionLocal() as session:
+        zones = await session.scalars(
+            select(CalendarEvent.timezone).where(
+                CalendarEvent.supplement_id == uuid.UUID(added["id"])
+            )
+        )
+        assert zones.all() == ["America/Los_Angeles"]
+
+
+@pytest.mark.asyncio
+async def test_a_resumed_item_anchors_its_new_schedule_on_the_day_it_resumes(client, monkeypatch):
+    _freeze_at(monkeypatch, datetime.datetime(2026, 9, 8, 2, tzinfo=datetime.UTC))
+    token, unit, me = await _ctx(client, "resume-anchor@example.com")
+    h = _auth(token)
+    r = await client.patch("/me", headers=h, json={"timezone": "Pacific/Auckland"})
+    assert r.status_code == 200, r.text
+    added = await _create(client, unit, h, {"member_id": me, "name": "Iron"})
+    await _patch(client, unit, h, added["id"], {"active": False, "started_on": None})
+    schedule = {"pattern": "interval", "every": 2, "slots": [{"time": "20:00"}]}
+    resumed = await _patch(
+        client,
+        unit,
+        h,
+        added["id"],
+        {"active": True, "schedule": {**schedule, "tz": "America/Los_Angeles"}},
+    )
+    assert resumed["started_on"] == resumed["schedule"]["anchor_date"] == "2026-09-07"
+
+
+@pytest.mark.asyncio
 async def test_a_back_dated_new_item_ignores_a_course_that_has_ended(client):
     """Voice starts a new item on the spoken day, up to 30 days back. A course is judged as
     live or ended at the real time, so one that ended since does not refuse the item."""
@@ -1664,8 +1739,8 @@ async def test_a_back_dated_new_item_ignores_a_course_that_has_ended(client):
         supp = await create_supplement(
             session,
             family_id=uuid.UUID(unit),
-            req=SupplementCreate(member_id=uuid.UUID(me), name="Vitamin D"),
+            req=SupplementCreate(member_id=uuid.UUID(me), name="Vitamin D", started_on=spoken),
             principal=Principal.worker("test"),
-            today=spoken,
+            today=today,
         )
         assert supp.started_on == spoken

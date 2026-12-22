@@ -222,6 +222,7 @@ async def add_supplement(
             principal=current.principal,
             today=account_day(current.user.timezone, at),
             now=at,
+            account_tz=current.user.timezone,
             disclosure="direct",
         )
     except RegimenDuplicateReviewRequired as exc:

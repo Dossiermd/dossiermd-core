@@ -689,6 +689,16 @@ async def test_log_files_a_dose_under_the_same_day_as_the_app(client, monkeypatc
             v1_log = await client.post(f"/api/v1/supplements/{sid}/log", json=body, headers=pat)
             assert (app_log.status_code, v1_log.status_code) == (201, 201), v1_log.text
             assert app_log.json()["taken_on"] == v1_log.json()["taken_on"] == day, (tz, taken_at)
+        # An instant with no date in the zone (some clients send year 1 for "unset") is not a 500.
+        for taken_at, day in (
+            ("0001-01-01T00:00:00Z", "0001-01-01"),
+            ("9999-12-31T23:59:59Z", today),
+        ):
+            v1_log = await client.post(
+                f"/api/v1/supplements/{sid}/log", json={"taken_at": taken_at}, headers=pat
+            )
+            assert v1_log.status_code == 201, v1_log.text
+            assert v1_log.json()["taken_on"] == day, (tz, taken_at)
 
 
 @pytest.mark.asyncio

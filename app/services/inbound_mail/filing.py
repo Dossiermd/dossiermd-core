@@ -637,6 +637,7 @@ async def file_item(
                         req=med.create,
                         principal=principal,
                         today=today,
+                        account_tz=current.user.timezone,
                         cipher=cipher,
                     )
                 else:
