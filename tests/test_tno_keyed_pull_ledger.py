@@ -9,7 +9,7 @@ from __future__ import annotations
 import datetime
 import uuid
 
-from sqlalchemy import select
+from sqlalchemy import delete, select
 
 import app.db as _appdb
 from app.models.family import FamilyMember
@@ -35,6 +35,10 @@ def _hr(value: float, at: datetime.datetime) -> ImportedSample:
 
 def _custom(value: float, at: datetime.datetime) -> ImportedSample:
     return ImportedSample(MetricType.other, value, None, "score", at, None, "recovery")
+
+
+def _weight(value: float, unit: str) -> ImportedSample:
+    return ImportedSample(MetricType.weight, value, None, unit, T1, None, None)
 
 
 async def _oura(client, monkeypatch, email: str) -> tuple[dict, uuid.UUID]:
@@ -175,3 +179,21 @@ async def test_keyless_pull_then_keyed_pull_is_unchanged_and_keeps_one_ledger(cl
     c3 = await _pull(integ_id, [_hr(62.0, T1), _hr(65.0, T2), _hr(70.0, T3)])
     assert (c3.created, c3.updated, c3.unchanged) == (0, 0, 3)
     assert len(await _rows(fid)) == 3
+
+
+async def test_a_conflicting_sample_is_recorded_so_a_keyless_pull_never_adds_it(
+    client, monkeypatch
+):
+    reg, integ_id = await _oura(client, monkeypatch, "oura-ledger-conflict@example.com")
+    fid = reg["family_id"]
+    await _pull(integ_id, [_weight(70.0, "kg")], _bundle(reg))
+    async with _appdb.SessionLocal() as session:  # stored before the ledger was kept
+        await session.execute(delete(IntegrationDedupLedger))
+        await session.commit()
+
+    keyed = await _pull(integ_id, [_weight(154.0, "lb"), _hr(62.0, T1)], _bundle(reg))
+    assert (keyed.created, keyed.conflicts, keyed.refused) == (1, 1, 0)
+    assert await _ledger(integ_id) == 2
+    keyless = await _pull(integ_id, [_weight(154.0, "lb"), _hr(62.0, T1)])
+    assert (keyless.created, keyless.unchanged) == (0, 2)
+    assert len(await _rows(fid)) == 2
