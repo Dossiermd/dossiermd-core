@@ -519,7 +519,7 @@ struct MainShell: View {
         // The stream does close with it — a lock or sign-out removes the shell without a scene-phase
         // change — and reopens when the shell is back.
         .onAppear { realtime?.resume(active: scenePhase == .active, onResource: liveUpdate) }
-        .onDisappear { realtime?.close() }
+        .onDisappear { realtime?.pause() }
         // The visible route: a real navigation focuses its heading unless a presentation or a
         // final close owns focus (the first appearance is not an arrival).
         .onChange(of: visibleRoute, initial: true) { old, new in

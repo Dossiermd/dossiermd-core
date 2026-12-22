@@ -66,9 +66,9 @@ Degraded-network rules (twin: Android `widget/WidgetRefresh.kt`, same rules):
   and the offline queue. It leaves the App Group (`WidgetActionQueue.remove`) only on `.SYNCED` /
   `.CAPTURED` / `.SAVED_OFFLINE`, on DossierMD's own JSON 4xx (`isRefused`: not 401/408/429, not an
   appliance's non-JSON page; toasts `WATER_NOT_LOGGED` / `DOSE_NOT_LOGGED`), or when the user discards
-  it. Anything else, an undecodable 2xx included, stays queued for the next run. A tap that something
-  other than DossierMD answered, or that could not be saved on the device, `STUCK_AFTER` (3) times is
-  shown in the shell (`StuckWidgetTapsNotice`).
+  it. Anything else, an undecodable 2xx included, stays queued for the next run. A tap whose send
+  was answered without a verdict (a sign-in page, a proxy's page, a 5xx), or that could not be saved on
+  the device, `STUCK_AFTER` (3) times is shown in the shell (`StuckWidgetTapsNotice`).
 - **Drain and rebuild.** Overlapping refreshes share one drain. Only a tap just handed to the offline
   queue, a lock or a session change skips the rebuild; a tap still held is counted into the rebuilt
   figures (`withHeldTaps`), in the same transaction as the write. A captured tap keeps its

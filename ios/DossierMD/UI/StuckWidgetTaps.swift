@@ -15,6 +15,8 @@ import SwiftUI
     func discard() {
         taps.forEach(WidgetActionQueue.remove)
         reload()
+        // Rebuild, or the widget keeps showing the discarded taps as logged.
+        Reminders.pollNow()
     }
 }
 

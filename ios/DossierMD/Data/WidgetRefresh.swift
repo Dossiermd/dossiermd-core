@@ -273,8 +273,11 @@ enum WidgetRefresh {
         guard !Task.isCancelled else { return false }
         snap.sessionGeneration = widgetGeneration
         let withFreshWater = freshWater
-        guard WidgetSnapshotStore.write(snap, ifCurrent: { LocalPHI.generation == generation }, adding: {
-            withHeldTaps($0, $1, day: today, zone: zone, doses: true, water: withFreshWater, imperial: imperial)
+        guard WidgetSnapshotStore.write(snap, ifCurrent: { LocalPHI.generation == generation }, merging: { snap, current, held in
+            var out = snap
+            // Kept, not read: as it stands now, with the bump of a tap made during the reads.
+            if !withFreshWater, samePerson { out.water = current.water }
+            return withHeldTaps(out, held, day: today, zone: zone, doses: true, water: withFreshWater, imperial: imperial)
         }) else { return false }
         WidgetCenter.shared.reloadAllTimelines()
         return true
@@ -407,8 +410,20 @@ enum WidgetRefresh {
         // Same rule as `refresh`: a refresh cancelled mid-flight publishes nothing.
         guard !Task.isCancelled else { return }
         snap.sessionGeneration = widgetGeneration
-        guard WidgetSnapshotStore.write(snap, ifCurrent: { LocalPHI.generation == generation }, adding: {
-            withHeldTaps($0, $1, day: today, zone: zone, doses: false, water: true, imperial: imperial)
+        // Patched into the snapshot as it stands NOW: a dose tapped, or a full rebuild published,
+        // during the reads was written back over with the older copy. Twin: Kotlin refreshMeasurements.
+        guard WidgetSnapshotStore.write(snap, ifCurrent: { LocalPHI.generation == generation }, merging: { snap, current, held in
+            guard current.familyId == snap.familyId, current.memberId == snap.memberId else { return current }
+            var out = current
+            out.measurements = snap.measurements
+            out.measurementsTotal = snap.measurementsTotal
+            out.vitals = snap.vitals
+            out.water = snap.water
+            out.zone = snap.zone
+            out.readingsSyncedAt = snap.readingsSyncedAt
+            out.latestReadingAt = snap.latestReadingAt
+            out.latestReadingMetric = snap.latestReadingMetric
+            return withHeldTaps(out, held, day: today, zone: zone, doses: false, water: true, imperial: imperial)
         }) else { return }
         WidgetCenter.shared.reloadAllTimelines()
     }
@@ -612,10 +627,11 @@ enum WidgetRefresh {
     ///
     /// Single-flight: the foreground can start two refreshes at once (the reminder poll and the
     /// fast path, which rebuilds on a new day), and both would send the same queued taps. The second
-    /// waits for the running drain and takes its answer. The drain is its own task, so one caller's
-    /// cancellation does not end it for the other.
+    /// waits for the running drain and takes its answer. A cancelled caller (a background run that
+    /// iOS is ending) stops the drain at once; the taps stay queued.
     private static func drainPendingActions(repo: DossierMDRepository, session: Session) async -> Bool {
-        await sharedDrain { await sendPendingActions(repo: repo, session: session) }.value
+        let drain = sharedDrain { await sendPendingActions(repo: repo, session: session) }
+        return await withTaskCancellationHandler { await drain.value } onCancel: { drain.cancel() }
     }
 
     /// Perform the quick-logs the widget queued, through the SAME offline-capable repository
@@ -657,7 +673,7 @@ enum WidgetRefresh {
                                 unit: "ml",
                                 // The tap's OWN time, not now — a glass logged at breakfast belongs to
                                 // breakfast even if the app only ran at lunch.
-                                measured_at: hydrationMeasuredAt(isoDate(action.at, in: zone)),
+                                measured_at: hydrationMeasuredAt(isoDate(action.at, in: zone), now: action.at),
                                 source: "manual",
                                 custom_metric: "hydration"
                             ),
@@ -698,12 +714,12 @@ enum WidgetRefresh {
         return mayRefresh
     }
 
-    /// Something other than DossierMD answered — a sign-in page's 2xx, a proxy's non-JSON 4xx — or
-    /// this device could not save the tap. Unlike a lost connection it may never clear by itself, so
+    /// The send was answered without a verdict on the tap — a sign-in page's 2xx, a proxy's page, a
+    /// 5xx — or this device could not save it. Unlike a lost connection it may never clear by itself, so
     /// it is counted, and the app shows a tap that keeps meeting one (`StuckWidgetTapsNotice`).
     private static func isUndelivered(_ error: Error) -> Bool {
         if error is DecodingError || error is CaptureStorageError { return true }
-        guard let api = error as? ApiError, (400 ..< 500).contains(api.status) else { return false }
+        guard let api = error as? ApiError else { return false }
         return replayUnreachable(api.status, api.contentType)
     }
 

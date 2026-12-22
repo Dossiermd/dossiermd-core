@@ -449,7 +449,7 @@ final class RealtimeClientTests: XCTestCase {
         let received = Received()
         let tickets = TicketStub { "t\($0)" }
         let client = RealtimeClient(api: tickets, session: stubbedStreams(), sleep: Waits().endAfter(1))
-        client.close()
+        client.pause()
 
         client.resume(active: false) { received.append($0) }
         XCTAssertNil(client.task, "a backgrounded app keeps its stream closed")
@@ -462,6 +462,19 @@ final class RealtimeClientTests: XCTestCase {
 
         XCTAssertEqual(1, tickets.calls)
         XCTAssertEqual(RealtimeClient.RESYNC_RESOURCES, received.values, "what was published while it was closed is gone")
+    }
+
+    func testAConnectUnderTheCoverStillResyncs() async throws {
+        // Backgrounded and reopened under the cover, the stream is opened by the scene phase.
+        let received = Received()
+        let client = RealtimeClient(api: TicketStub { "t\($0)" }, session: stubbedStreams(), sleep: Waits().endAfter(1))
+        client.pause()
+        client.close()
+
+        client.connect { received.append($0) }
+        try await settle(client)
+
+        XCTAssertEqual(RealtimeClient.RESYNC_RESOURCES, received.values)
     }
 
     func testAnEventReachesTheCallback() async throws {

@@ -87,16 +87,27 @@ final class RealtimeClient: @unchecked Sendable {
         self.sleep = sleep
     }
 
-    /// The shell is on screen again: reopen a stream that its disappearance closed. A full-screen
-    /// cover makes the shell disappear and reappear with no scene-phase change. Whatever was published
-    /// meanwhile is gone, so the first open re-announces every resource, as after a drop.
-    func resume(active: Bool, onResource: @escaping (String) -> Void) {
-        guard active, task == nil else { return }
-        connect(resync: true, onResource: onResource)
+    /// The next [connect] re-announces every resource, as after a drop.
+    private var resyncNext = false
+
+    /// The shell left the screen: close the stream. A full-screen cover makes the shell disappear and
+    /// reappear with no scene-phase change, so whichever connect comes next resyncs — what is
+    /// published until then is gone.
+    func pause() {
+        close()
+        resyncNext = true
     }
 
-    func connect(resync: Bool = false, onResource: @escaping (String) -> Void) {
+    /// The shell is on screen again: reopen the stream unless it is already running.
+    func resume(active: Bool, onResource: @escaping (String) -> Void) {
+        guard active, task == nil else { return }
+        connect(onResource: onResource)
+    }
+
+    func connect(onResource: @escaping (String) -> Void) {
         close()
+        let resync = resyncNext
+        resyncNext = false
         task = Task { [api, client, sleep] in
             // Consecutive failed attempts in this connection — the backoff step.
             var failures = 0
@@ -171,7 +182,7 @@ final class RealtimeClient: @unchecked Sendable {
                         openedAt = .now
                         // The server keeps no event ids, so whatever it published between the
                         // drop and this reopen is gone: re-announce every resource instead. The
-                        // first open of a connect resyncs only when asked to (`resume`).
+                        // first open of a connect resyncs only after a `pause`.
                         if missed {
                             missed = false
                             RealtimeClient.RESYNC_RESOURCES.forEach(onResource)

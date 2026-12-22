@@ -19,7 +19,7 @@ public struct PendingWidgetAction: Codable, Equatable {
     public var sessionGeneration: String?
     /// Made at the tap; stable through AppGroup handoff, retries and encrypted replay.
     public var idempotencyKey: String
-    /// How many sends of this tap ended without DossierMD's answer or a saved copy
+    /// How many sends of this tap ended without a verdict or a saved copy
     /// (`WidgetActionQueue.recordUndelivered`). nil = none.
     public var undelivered: Int?
 
@@ -71,7 +71,7 @@ public enum WidgetActionQueue {
     /// A tap is shown to the user as stuck from this many undelivered sends on.
     public static let STUCK_AFTER = 3
 
-    /// Count one send that something other than DossierMD answered, or that could not be saved on
+    /// Count one send that was answered without a verdict on the tap, or that could not be saved on
     /// this device. The tap stays queued under its own key.
     public static func recordUndelivered(_ action: PendingWidgetAction) {
         _ = WidgetSessionStore.access { state, _ in

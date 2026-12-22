@@ -853,7 +853,7 @@ final class WidgetRefreshTests: XCTestCase {
         await WidgetRefresh.refresh(repo: makeRepo(), session: session())
 
         XCTAssertEqual(RepoStubURLProtocol.requests(pathSuffix: "/families/family-1/measurements", method: "POST").count, 1)
-        XCTAssertEqual(WidgetActionQueue.pending(), [tap], "a tap that reached neither DossierMD nor the offline queue was lost")
+        XCTAssertEqual(WidgetActionQueue.pending().map(\.idempotencyKey), [tap.idempotencyKey], "a tap that reached neither DossierMD nor the offline queue was lost")
     }
 
     /// Captured by the repository's offline queue, the tap is that queue's now: it leaves the App
@@ -962,7 +962,7 @@ final class WidgetRefreshTests: XCTestCase {
     /// Held behind pages that are not DossierMD's, a tap used to wait in silence. From the third
     /// answer on the shell shows it, until it is delivered or the user discards it.
     @MainActor func testATapStuckBehindAnotherPageIsShownUntilItClears() async throws {
-        for page in [404, 200] {
+        for page in [404, 200, 502] {
             WidgetRefresh.clear()
             RepoStubURLProtocol.respond(Self.server(write: .init(status: page, contentType: "text/html", body: "<html>Sign in</html>")))
             let repo = makeRepo()
@@ -982,7 +982,7 @@ final class WidgetRefreshTests: XCTestCase {
         }
         let keys = Set(RepoStubURLProtocol.requests(pathSuffix: "/families/family-1/measurements", method: "POST")
             .compactMap { $0.request.value(forHTTPHeaderField: "Idempotency-Key") })
-        XCTAssertEqual(keys.count, 2, "every send of one tap carries that tap's key")
+        XCTAssertEqual(keys.count, 3, "every send of one tap carries that tap's key")
     }
 
     @MainActor func testDiscardRemovesOnlyTheStuckTaps() {
@@ -1035,6 +1035,39 @@ final class WidgetRefreshTests: XCTestCase {
         let snap = WidgetSnapshotStore.read()
         XCTAssertEqual(snap.doses, DosesSnap(taken: 1, target: 2))
         XCTAssertEqual(snap.water?.loggedMl, 250)
+    }
+
+    /// A dose ticked on the widget while the fast path was reading was written back over un-ticked.
+    func testADoseTappedDuringAFastRefreshKeepsItsTick() async throws {
+        let answer = Self.server()
+        RepoStubURLProtocol.respond { request in
+            var reply = answer(request)
+            if request.httpMethod == "GET", request.url?.path.hasSuffix("/measurements") == true { reply.delay = 0.6 }
+            return reply
+        }
+        var cached = cachedSnapshot()
+        cached.meds = [MedSnap(id: "s-1", time: "08:00", name: "Metformin", taken: false, dosesToday: 0, perDay: 1)]
+        WidgetSnapshotStore.write(cached)
+
+        async let refreshing: Void = WidgetRefresh.refreshMeasurements(repo: makeRepo(), session: session())
+        try await Task.sleep(nanoseconds: 300_000_000)
+        XCTAssertTrue(WidgetActionQueue.enqueue(PendingWidgetAction(kind: .dose, supplementId: "s-1")))
+        WidgetSnapshotStore.write(WidgetSnapshotStore.read().withDoseLogged("s-1"))
+        await refreshing
+
+        let snap = WidgetSnapshotStore.read()
+        XCTAssertEqual(snap.doses, DosesSnap(taken: 1, target: 1))
+        XCTAssertEqual(snap.meds.first?.taken, true)
+        XCTAssertEqual(snap.measurementsTotal, 2, "the readings are patched in")
+    }
+
+    /// A key re-sent with another body is refused (409). A morning glass carried the time of the
+    /// send, so its second send was refused and the user was told to log it again.
+    func testAWaterTapsBodyDependsOnlyOnTheTap() {
+        let morning = ISO8601DateFormatter().date(from: "2026-09-23T06:15:00Z")!
+        XCTAssertEqual(hydrationMeasuredAt("2026-09-23", now: morning), "2026-09-23T06:15:00Z")
+        let evening = ISO8601DateFormatter().date(from: "2026-09-23T18:15:00Z")!
+        XCTAssertEqual(hydrationMeasuredAt("2026-09-23", now: evening), "2026-09-23T12:00:00Z")
     }
 
     /// The extension and the app write one file. Neither side's change may undo the other's.
