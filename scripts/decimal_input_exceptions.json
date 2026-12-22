@@ -1302,20 +1302,6 @@
     "reason": "E06: Saved document filename display removes its extension; the result remains text, never a decimal draft."
   },
   {
-    "path": "android/app/src/main/java/com/dossiermd/ui/RegimenPresentation.kt",
-    "symbol": "regimenAdherence.fraction.denominator",
-    "expression": "expectedDosesBetween ( regimen , start , end ) ?. toDouble ( )",
-    "count": 1,
-    "reason": "E10: Typed numeric arithmetic/cast in regimenAdherence.fraction.denominator; no editable string input."
-  },
-  {
-    "path": "android/app/src/main/java/com/dossiermd/ui/RegimenPresentation.kt",
-    "symbol": "regimenAdherence.fraction",
-    "expression": "count . toDouble ( )",
-    "count": 1,
-    "reason": "E10: Typed numeric arithmetic/cast in regimenAdherence.fraction; no editable string input."
-  },
-  {
     "path": "android/app/src/main/java/com/dossiermd/ui/SleepScreen.kt",
     "symbol": "SLEEP_METRICS",
     "expression": "it . quality ?. toDouble ( )",
@@ -1563,7 +1549,7 @@
   {
     "path": "android/app/src/main/java/com/dossiermd/ui/TrendsLibrary.kt",
     "symbol": "regimenSummary.weighted.expected",
-    "expression": "expectedDosesBetween ( r , today . minusDays ( 29 ) , today ) ?. takeIf { it > 0 } ?. toDouble ( )",
+    "expression": "scoredDoses ( r , mapOf ( today . toString ( ) to r . doses_today ) , today . minusDays ( 29 ) , today , today ) ?. expected ?. takeIf { it > 0 } ?. toDouble ( )",
     "count": 1,
     "reason": "E10: Typed numeric arithmetic/cast in regimenSummary.weighted.expected; no editable string input."
   },

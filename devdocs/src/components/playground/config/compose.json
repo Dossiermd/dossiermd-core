@@ -120,11 +120,13 @@
   "localKeyOverride": {
     "api": {
       "DM_KMS_BACKEND": "local",
-      "DM_MASTER_KEY": "${DM_MASTER_KEY}"
+      "DM_MASTER_KEY": "${DM_MASTER_KEY}",
+      "DM_KHS_SEED": "${DM_KHS_SEED:-}"
     },
     "worker": {
       "DM_KMS_BACKEND": "local",
-      "DM_MASTER_KEY": "${DM_MASTER_KEY}"
+      "DM_MASTER_KEY": "${DM_MASTER_KEY}",
+      "DM_KHS_SEED": "${DM_KHS_SEED:-}"
     }
   }
 }

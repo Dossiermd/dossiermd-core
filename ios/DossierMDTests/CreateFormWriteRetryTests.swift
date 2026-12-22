@@ -666,6 +666,19 @@ final class CreateFormWriteRetryTests: XCTestCase {
         @Environment(\.dismiss) private var dismiss
         var body: some View { Button("Return to form launcher") { dismiss() } }
     }
+    /// The covered page reports that it left only when the slide ends. Reopening the form before that
+    /// would hide the reopened attempt, which no person is quick enough to do.
+    @MainActor private func settleNavigation(in window: UIWindow, showing destination: Bool) async throws {
+        func sliding(_ controller: UIViewController?) -> Bool {
+            guard let controller else { return false }
+            if controller is UINavigationController, controller.transitionCoordinator != nil { return true }
+            return controller.children.contains { sliding($0) }
+        }
+        try await waitFor {
+            self.accessible(window).contains { $0.accessibilityLabel == "Return to form launcher" } == destination
+                && !sliding(window.rootViewController)
+        }
+    }
     @MainActor private func recoverAfterNavigation(id: String, launcher: String, beforeReopen: String? = nil) async throws {
         var spec = try XCTUnwrap(CreateRetryFixtures.specs.first { $0.ids.contains(id) })
         let build = spec.view
@@ -677,7 +690,9 @@ final class CreateFormWriteRetryTests: XCTestCase {
             try await self.activate("Leave form", in: window)
             try await self.waitFor { AlertActions.presentedAlert() == nil && !self.accessible(window).contains { $0.accessibilityLabel == "Retry" } }
             try await self.activate("Open navigation destination", in: window)
+            try await self.settleNavigation(in: window, showing: true)
             try await self.activate("Return to form launcher", in: window)
+            try await self.settleNavigation(in: window, showing: false)
             try await self.reopen(launcher, from: beforeReopen, in: window)
             try await self.waitFor { self.accessible(window).contains { $0.accessibilityLabel == "Retry" } }
             site.assertFieldsLocked(); site.assertRecoveryVisible()
@@ -822,6 +837,9 @@ final class CreateFormWriteRetryTests: XCTestCase {
                 let path = request.url?.path ?? ""
                 if request.httpMethod == "POST", path.hasSuffix(spec.endpoint) {
                     return .init(status: 409, contentType: "application/json", body: #"{"detail":"Fixture spent attempt"}"#)
+                }
+                if request.httpMethod == "PATCH", let response = spec.followingPatches.first(where: { path.hasSuffix($0.key) }) {
+                    return .init(status: 200, contentType: "application/json", body: response.value)
                 }
                 if request.httpMethod == "GET", let body = reads[path] ?? reads[path.replacingOccurrences(of: "/api/v1", with: "")] {
                     return .init(status: 200, contentType: "application/json", body: body)

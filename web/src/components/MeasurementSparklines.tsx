@@ -193,9 +193,6 @@ export function MeasurementSparklines({
     });
   const series = [...bucketSeries, ...rawSeries].sort((a, b) => b.latestT - a.latestT);
 
-  // Each tile's latest label is judged against the delivered server policy covering it.
-  const policyFor = useReadingPolicies(familyId, series.map((s) => s.original));
-
   // Favourited series are pinned first (always shown); the rest fill the snapshot by recency.
   const favData = ranges.data;
   const isFav = (s: (typeof series)[number]) =>
@@ -203,6 +200,9 @@ export function MeasurementSparklines({
   const favourites = series.filter(isFav);
   const rest = series.filter((s) => !isFav(s));
   const shown = [...favourites, ...rest].slice(0, Math.max(5, favourites.length));
+
+  // Each shown tile's latest label is judged against the delivered server policy covering it.
+  const policyFor = useReadingPolicies(familyId, shown.map((s) => s.original));
 
   if (shown.length === 0) return null;
 

@@ -9475,8 +9475,11 @@ export interface paths {
          * @description Re-send a pending invite (owner/admin), refreshing its expiry window — for an
          *     invitee who never responded or whose link expired. Because only the token's hash is
          *     stored (the raw can't be recovered), resend mints a FRESH token: the new link is emailed
-         *     and returned once, and any previously-held link stops working. Accepted/revoked invites
-         *     can't be resent.
+         *     and returned once. The link it replaces stops working once the new email is accepted for
+         *     delivery. If that email fails, the earlier link keeps working until its own original
+         *     expiry. At most two links work at once: when resends keep failing, the newest link and the
+         *     one from before the first failure. A server that sends no email replaces the link at once.
+         *     Cancelling the invite stops every link. Accepted/revoked invites can't be resent.
          */
         post: operations["resend_invitation_units__family_id__invitations__invitation_id__resend_post"];
         delete?: never;
@@ -10809,12 +10812,18 @@ export interface components {
         BiologicalSex: "female" | "male" | "intersex" | "unknown";
         /** Body_import_archive_families__family_id__archive_import_post */
         Body_import_archive_families__family_id__archive_import_post: {
-            /** File */
+            /**
+             * File
+             * Format: binary
+             */
             file: string;
         };
         /** Body_import_measurements_families__family_id__measurements_import_post */
         Body_import_measurements_families__family_id__measurements_import_post: {
-            /** File */
+            /**
+             * File
+             * Format: binary
+             */
             file: string;
             /**
              * Fmt
@@ -10831,7 +10840,10 @@ export interface components {
         };
         /** Body_import_workout_route_families__family_id__workout_sessions_import_post */
         Body_import_workout_route_families__family_id__workout_sessions_import_post: {
-            /** File */
+            /**
+             * File
+             * Format: binary
+             */
             file: string;
             /**
              * Member Id
@@ -10841,7 +10853,10 @@ export interface components {
         };
         /** Body_preview_measurement_import_families__family_id__measurements_import_preview_post */
         Body_preview_measurement_import_families__family_id__measurements_import_preview_post: {
-            /** File */
+            /**
+             * File
+             * Format: binary
+             */
             file: string;
             /** Format */
             format?: string | null;
@@ -10853,12 +10868,18 @@ export interface components {
         };
         /** Body_request_import_families__family_id__exports_import_post */
         Body_request_import_families__family_id__exports_import_post: {
-            /** File */
+            /**
+             * File
+             * Format: binary
+             */
             file: string;
         };
         /** Body_transcribe_voice_transcribe_post */
         Body_transcribe_voice_transcribe_post: {
-            /** File */
+            /**
+             * File
+             * Format: binary
+             */
             file: string;
             /**
              * Hints
@@ -10903,7 +10924,10 @@ export interface components {
              * @description Keep private. Omitted: the family's 'Private by default' setting.
              */
             exclude_from_processing?: boolean | null;
-            /** File */
+            /**
+             * File
+             * Format: binary
+             */
             file: string;
             /**
              * Member Id
@@ -10915,7 +10939,10 @@ export interface components {
         };
         /** Body_upload_meal_photo_families__family_id__meal_photos_post */
         Body_upload_meal_photo_families__family_id__meal_photos_post: {
-            /** File */
+            /**
+             * File
+             * Format: binary
+             */
             file: string;
             /**
              * Logged On
@@ -10935,7 +10962,10 @@ export interface components {
         };
         /** Body_upload_member_photo_families__family_id__members__member_id__photo_put */
         Body_upload_member_photo_families__family_id__members__member_id__photo_put: {
-            /** File */
+            /**
+             * File
+             * Format: binary
+             */
             file: string;
         };
         /** BpBelowStage1Out */
@@ -27024,6 +27054,8 @@ export interface components {
             /** Route */
             route?: string | null;
             schedule: components["schemas"]["DoseSchedule"];
+            /** Schedule From */
+            schedule_from?: string | null;
             /** Source Url */
             source_url?: string | null;
             /** Spans */

@@ -430,6 +430,8 @@ item says what does not work or is simplified and, where there is one, the worka
   logged by voice keeps its real amount on the record.
 - Adherence reads "As needed" only for as-needed items. Any other item without a 30-day figure
   reads "Not enough history".
+- Adherence covers only the days since the last change to a schedule's doses, and starts the day
+  after that change. Earlier schedules are not kept, so earlier days cannot be scored.
 - A monthly dose schedule can use days 1 to 28 only. A schedule holds at most 12 dose times a day.
 - The duplicate check when you add or restart a medication matches the exact name only (ignoring
   case and spacing) for the same person and kind. It does no fuzzy or class-based matching and
@@ -995,10 +997,7 @@ item says what does not work or is simplified and, where there is one, the worka
   can be rotated on an installation that has such families only after `DM_KHS_SEED` is pinned. The operator commands that take
   no recovery phrase, such as `reindex`, `compact` and `import-archive`, cannot open such a family. See [Rotate a family key](../how-to/self-hosting/rotate-a-family-key.md) and
   [Rotate the master key](../how-to/self-hosting/rotate-the-master-key.md).
-- Keys wrapped by HashiCorp Vault and keys wrapped locally use different formats. Moving between
-  them needs a `rewrap-master` run with both reachable. If you use Vault, it becomes a hard
-  dependency for reading data and must stay available. The key service sidecar runs as a single
-  instance. See [Run the KMS sidecar](../how-to/self-hosting/run-the-kms-sidecar.md).
+- The key service sidecar runs as a single instance. See [Run the KMS sidecar](../how-to/self-hosting/run-the-kms-sidecar.md).
 - Nothing updates an installation by itself. Each release publishes signed images for amd64 and
   arm64, and the Compose file in the repository still builds its images from the checkout. See
   [Upgrade](../how-to/self-hosting/upgrade.md) and

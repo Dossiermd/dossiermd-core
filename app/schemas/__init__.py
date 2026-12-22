@@ -6533,7 +6533,8 @@ class SupplementOutBase(BaseModel):
     # Derived (Tier-0). taken_today = today's target met; doses_today = #logged today;
     # target_per_day = doses per dose day (len(slots)); null for as_needed.
     # due_today = today is a dose day. adherence_30d = doses taken / doses expected over the
-    # days the supplement was active in the last 30 (schedule-aware). Its NULL means TWO
+    # days the supplement was active in the last 30 (schedule-aware; compute_adherence names the
+    # days left out). Its NULL means TWO
     # different things and a client must never collapse them: as_needed (no schedule to be
     # adherent to) OR a scheduled regimen with too little history to score yet
     # (compute_adherence's _MIN_ACTIVE_DAYS / _MIN_EXPECTED_DOSES). A medication added today
@@ -6556,6 +6557,9 @@ class SupplementOutBase(BaseModel):
 class SupplementOut(SupplementOutBase):
     # How much is left and when it runs out; null when supply tracking is off.
     supply: SupplyOut | None = None
+    # The first day the current schedule set the doses; null = since the start. Adherence leaves
+    # earlier days out, because an older schedule set their doses.
+    schedule_from: datetime.date | None = None
 
 
 class SupplementIntakeOut(BaseModel):
@@ -6570,12 +6574,22 @@ class SupplementIntakeOut(BaseModel):
     dose: str | None = None
 
 
+def _plausible_dose_time(value: datetime.datetime) -> datetime.datetime:
+    # Some clients send year 1 for "unset": filed there, the dose would never count as taken.
+    if not 1900 <= value.year < 9999:
+        raise ValueError("taken_at is out of range; leave it out for now")
+    return value
+
+
+DoseTime = Annotated[datetime.datetime, AfterValidator(_plausible_dose_time)]
+
+
 class SupplementIntakeCreate(BaseModel):
     # Default: the schedule's local day for a timed item, else the server date.
     taken_on: datetime.date | None = None
     source: ClientSourceText = Field(default="manual", max_length=PROTOCOL_TEXT_MAX)
     # Optional overrides for "taken with different parameters" (e.g. from a reminder).
-    taken_at: datetime.datetime | None = None  # actual time taken
+    taken_at: DoseTime | None = None  # actual time taken
     dose: str | None = Field(default=None, max_length=120)  # actual dose if it differed
 
 

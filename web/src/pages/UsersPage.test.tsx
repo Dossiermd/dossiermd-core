@@ -106,6 +106,18 @@ describe("UsersPage invites", () => {
     expect(toast.success).not.toHaveBeenCalled();
   });
 
+  it("does not claim the old link is dead when the new email was not sent", async () => {
+    vi.mocked(api.resendInvitation).mockResolvedValue({
+      ...pendingInvite, token: "tok_new", email_delivery: "failed",
+    });
+    renderPage();
+    fireEvent.click(await screen.findByRole("button", { name: /resend/i }));
+
+    const dialog = within(await screen.findByRole("dialog"));
+    expect(dialog.getByText(/earlier link may still work until it expires/i)).toBeTruthy();
+    expect(dialog.queryByText(/previous link no longer works/i)).toBeNull();
+  });
+
   // A replayed resend carries no token (only its hash is stored), so there is no link to
   // show — never an `accept-invite#token=` with nothing after it.
   it("aReplayedResendWithNoTokenShowsNoLink", async () => {
