@@ -4,8 +4,8 @@ The session that made a password change keeps the hash of that change's ID, a li
 session the change issued and that session's first refresh credential, sealed under the ID.
 The same device can then fetch it once more instead of being signed out.
 
-Revision ID: 0010_password_change_recovery
-Revises: 0009_recovery_escrow_stale
+Revision ID: 0013_password_change_recovery
+Revises: 0010_collection_files_left_out
 Create Date: 2026-12-22
 """
 
@@ -13,8 +13,8 @@ from __future__ import annotations
 
 from alembic import op
 
-revision = "0010_password_change_recovery"
-down_revision = "0009_recovery_escrow_stale"
+revision = "0013_password_change_recovery"
+down_revision = "0010_collection_files_left_out"
 branch_labels = None
 depends_on = None
 
