@@ -9,8 +9,8 @@ import { api, NetworkError } from "@/lib/api";
 
 vi.mock("@/providers/AuthProvider", () => ({ useAuth: () => ({ user: { id: "u1", onboarding: gate.onboarding }, refreshUser: async () => {} }) }));
 vi.mock("@/providers/UnitProvider", () => ({ useUnit: () => ({ activeUnit: { id: "f1", role: gate.role } }) }));
-vi.mock("@/lib/memberRoute", () => ({ useMemberRoute: () => ({ activeMember: "m1" }) }));
-const gate = vi.hoisted(() => ({ writable: false, role: "viewer", onboarding: {} as Record<string, string> }));
+vi.mock("@/lib/memberRoute", () => ({ useMemberRoute: () => ({ activeMember: gate.member }) }));
+const gate = vi.hoisted(() => ({ member: "m1", writable: false, role: "viewer", onboarding: {} as Record<string, string> }));
 vi.mock("@/components/WriteGate", () => ({
   WriteGate: ({ children }: { children?: ReactNode }) => (gate.writable ? <>{children}</> : null),
 }));
@@ -18,7 +18,7 @@ vi.mock("@/lib/api", async (original) => {
   const actual = await original<typeof import("@/lib/api")>();
   return { ...actual, api: { ...actual.api, listMembers: vi.fn(), listImmunizations: vi.fn(), createImmunization: vi.fn(), updateProfile: vi.fn() } };
 });
-afterEach(() => { cleanup(); vi.restoreAllMocks(); gate.writable = false; gate.role = "viewer"; gate.onboarding = {}; });
+afterEach(() => { cleanup(); vi.restoreAllMocks(); gate.member = "m1"; gate.writable = false; gate.role = "viewer"; gate.onboarding = {}; });
 function page() {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: 0 } } });
   render(<QueryClientProvider client={client}><MemoryRouter><ImmunizationsPage /></MemoryRouter></QueryClientProvider>);
@@ -189,6 +189,27 @@ describe("the first-run card", () => {
     await open();
     expect(await screen.findByText("Full schedule")).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Skip for now" })).toBeNull();
+  });
+
+  it("is not answered by switching between people", async () => {
+    gate.writable = true;
+    gate.role = "owner";
+    vi.mocked(api.updateProfile).mockReset().mockResolvedValue({} as Awaited<ReturnType<typeof api.updateProfile>>);
+    vi.mocked(api.listMembers).mockResolvedValue([person, { ...person, id: "m2", user_id: null }] as Awaited<ReturnType<typeof api.listMembers>>);
+    vi.mocked(api.listImmunizations).mockImplementation(async (_family, member) =>
+      (member === "m1" ? [{ id: "a", member_id: "m1", vaccine_code: "mmr", dose_number: 1, given_on: "2020-02-01" }] : []) as Awaited<ReturnType<typeof api.listImmunizations>>);
+    // Kept in the cache, so going back to the first person shows no loading screen between the two.
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity } } });
+    const ui = () => <QueryClientProvider client={client}><MemoryRouter><ImmunizationsPage /></MemoryRouter></QueryClientProvider>;
+    const view = render(ui());
+    await screen.findByText("Full schedule");
+    gate.member = "m2";
+    view.rerender(ui());
+    await screen.findByRole("button", { name: "Skip for now" });
+    gate.member = "m1";
+    view.rerender(ui());
+    expect(await screen.findByText("Full schedule")).toBeTruthy();
+    expect(api.updateProfile).not.toHaveBeenCalled();
   });
 
   it("does not show once a dose is on record", async () => {
