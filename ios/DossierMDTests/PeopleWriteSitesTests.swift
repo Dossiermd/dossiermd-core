@@ -65,10 +65,12 @@ final class PeopleWriteSitesTests: XCTestCase {
         }
         let users = try screen("UsersScreen.swift")
         XCTAssertTrue(users.contains("runFormWrite("), "the invite is not bounded through runFormWrite")
-        XCTAssertNotNil(
-            users.range(of: #"lastInvitation = try await repo\.api\.resendInvitation\([^)]*\)"#, options: .regularExpression),
-            "Resend throws away the fresh link it returns"
-        )
+        // Resend moved to the shared "Logins and invitations" inventory (UI/FamilyAccessInventory.swift).
+        let inventory = try String(contentsOf: URL(fileURLWithPath: #filePath)
+            .deletingLastPathComponent().deletingLastPathComponent()
+            .appendingPathComponent("DossierMD/UI/FamilyAccessInventory.swift"), encoding: .utf8)
+        XCTAssertTrue(inventory.contains("try await repo.api.resendInvitation("), "Resend no longer calls the API")
+        XCTAssertTrue(inventory.contains("resent = fresh"), "Resend throws away the fresh link it returns")
         let person = try screen("PersonScreen.swift")
         XCTAssertTrue(
             person.contains("InviteLinkResult(invite: invite, name: memberName)"),
@@ -95,9 +97,11 @@ final class PeopleWriteSitesTests: XCTestCase {
                 }
             }
         }
+        // The tree adds a person (with their relationship) through the canonical AddMemberDialog,
+        // whose frozen submit testPeopleEditorsUseTheFrozenSubmitAndOneRecoveryPresenter pins.
         let tree = try screen("TreeScreen.swift")
-        XCTAssertTrue(tree.contains("relationshipSubmit"))
-        XCTAssertTrue(tree.contains("runFormWrite(snapshot:"))
+        XCTAssertTrue(tree.contains("AddMemberDialog("))
+        XCTAssertFalse(tree.contains("createRelationship("))
     }
 
 }

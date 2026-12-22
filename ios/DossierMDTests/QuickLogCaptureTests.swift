@@ -141,7 +141,7 @@ final class QuickLogCaptureTests: XCTestCase {
         }.value
         XCTAssertTrue(cancelled)
         let captures = await queued()
-        XCTAssertTrue(captures.isEmpty())
+        XCTAssertTrue(captures.isEmpty)
         XCTAssertTrue(RepoStubURLProtocol.requests(pathSuffix: "/measurements").isEmpty)
     }
 
@@ -194,7 +194,7 @@ final class QuickLogCaptureTests: XCTestCase {
         do { _ = try await repo.logMeasurement("family-1", weight()); XCTFail("failed storage is not capture") }
         catch is CaptureStorageError {}
         let absent = await queued()
-        XCTAssertTrue(absent.isEmpty())
+        XCTAssertTrue(absent.isEmpty)
         XCTAssertTrue(RepoStubURLProtocol.requests(pathSuffix: "/measurements").isEmpty)
         keyAvailable = true
         RepoStubURLProtocol.respond { _ in
@@ -844,7 +844,9 @@ final class QuickLogCaptureTests: XCTestCase {
         if let python = try? String(contentsOf: source, encoding: .utf8) {
             // Supplement creation also has a server queue receipt for legacy clients,
             // but the shipped native editor is an online form (no native queue wrapper).
-            XCTAssertEqual(Self.queueKinds(in: python), Self.backendQueueKinds.union(["supplement"]),
+            // The mcp_* kinds are the patient MCP connector's retried writes, not a phone queue.
+            XCTAssertEqual(Self.queueKinds(in: python),
+                           Self.backendQueueKinds.union(["supplement", "mcp_measurement", "mcp_dose"]),
                            "QUEUE_KINDS changed in app/services/idempotency.py: add the repository wrapper")
         }
 
