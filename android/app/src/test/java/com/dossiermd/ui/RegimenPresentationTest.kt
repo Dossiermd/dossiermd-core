@@ -174,7 +174,9 @@ class RegimenPresentationTest {
         assertEquals(null to ADHERENCE_BUILDING, second.fraction to second.noFigure)
         assertNull(regimenAdherence(listOf(regimen("prn", "as_needed", null)), emptyList(), day).noFigure)
         // A monthly item never has three doses in seven weeks, so it does not build either.
-        val monthly = regimen("monthly", "monthly", null).copy(started_on = day.minusDays(300).toString())
+        val start = day.minusDays(300).toString()
+        val monthly = regimen("monthly", "custom", null).copy(started_on = start,
+            schedule = DoseScheduleDto(pattern = "interval", every = 28, anchor_date = start, slots = listOf(DoseSlotDto("08:00"))))
         assertEquals(ADHERENCE_TOO_SPARSE, regimenAdherence(listOf(monthly), emptyList(), day, 49).noFigure)
     }
 
