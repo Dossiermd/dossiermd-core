@@ -119,8 +119,8 @@ You need:
    The script asks for:
 
    - the two names, for example `app.example.com` and `admin.example.com`;
-   - the server's own address on your home network or VPN, for example `192.168.1.20`. It refuses a
-     public address;
+   - the server's own address on your home network or VPN, for example `192.168.1.20`. For a
+     rented server, give its VPN address (see step 4). The script refuses a public address;
    - who runs the server, which new accounts see as the data controller. You are the data
      controller of your own installation, so name yourself;
    - links to your own terms and privacy notice, if you have them. Without them the sign-up form
@@ -215,14 +215,16 @@ You need:
 
    ```ini
    DM_EDGE_BIND=<private address>
-   DM_ADMIN_BIND=<private address>
    DM_EDGE_GLOBAL_OPTIONS=local_certs
    ```
 
-   The first two publish the web app and the operator console on that address only. Leave out
-   `DM_ADMIN_BIND` to reach the console only [through an SSH
-   tunnel](create-an-operator-account.md#open-the-console-on-a-server). The third makes Caddy sign
-   the certificates itself, so the server needs no open port.
+   The first publishes the web app on that address only. The second makes Caddy sign the
+   certificates itself, so the server needs no open port. The operator console stays on the server's
+   own `127.0.0.1` ([Create an operator
+   account](create-an-operator-account.md#open-the-console-on-a-server) shows how to reach it).
+
+   On a rented server, use its VPN address, not the address the provider gave it. Many providers
+   connect an address such as `172.31.5.10` to a public one, and the server is then on the internet.
 
    Without these lines, Docker publishes the web app on every network interface, which on a server
    with a public address is the internet. We strongly advise against that. The script leaves them out
@@ -356,10 +358,10 @@ If the API does not become healthy, run `docker compose logs migrate api`. A ref
 listed under `Insecure production configuration:`. [Troubleshooting](troubleshooting.md) explains
 each message.
 
-The operator console has its own port, 7402, and ports 80 and 443 never serve it. With
-`DM_ADMIN_BIND` set as in step 2, devices on your home network or VPN can open it. Without that line
-only the server itself can, and you reach it [through an SSH
-tunnel](create-an-operator-account.md#open-the-console-on-a-server).
+The operator console has its own port, 7402, which only the server itself can open. Ports 80 and 443
+never serve it. [Open the console on a
+server](create-an-operator-account.md#open-the-console-on-a-server) shows how to reach it through an
+SSH tunnel, and how to open it to your home network or VPN with `DM_ADMIN_BIND`.
 
 ## 5. Create the first accounts
 

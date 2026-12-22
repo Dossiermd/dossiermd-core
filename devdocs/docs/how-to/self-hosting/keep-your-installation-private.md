@@ -135,12 +135,16 @@ these:
 - **The server's home network address**, with the VPN set to carry traffic for your home network.
   Tailscale calls this a subnet router; in WireGuard, it is the `AllowedIPs` setting.
 
-Never use a rented server's public address here: that puts DossierMD on the internet. Give the server a fixed address, for example with
+On a rented server, use only its VPN address. Its public address puts DossierMD on the internet, and
+so can its internal one, such as `172.31.5.10`, because many providers connect that to a public
+address.
+
+Give the server a fixed address, for example with
 an address reservation in the router. If the address changes, the `edge` container fails to
 start.
 
 The operator console stays on the server's own `127.0.0.1`, where you reach it through an SSH tunnel,
-unless `DM_ADMIN_BIND` names an address too. The install guide gives it the same private address. [Open
+unless `DM_ADMIN_BIND` names an address too. [Open
 the console on a server](create-an-operator-account.md#open-the-console-on-a-server) describes both.
 
 :::warning[The address must exist when Docker starts]

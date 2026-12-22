@@ -597,7 +597,7 @@ def test_compose_runs_what_the_answers_describe(answers: dict[str, str], tmp_pat
     edge = services["edge"]
     hosts = {str(port["published"]): port.get("host_ip", "") for port in edge["ports"]}
     if answers["exposure"] == "private":
-        assert hosts == dict.fromkeys(("80", "443", "7402"), "192.168.1.20")
+        assert hosts == {"80": "192.168.1.20", "443": "192.168.1.20", "7402": "127.0.0.1"}
         assert edge["environment"]["DM_EDGE_GLOBAL_OPTIONS"] == "local_certs"
     else:
         # The web app is published on every interface, the operator console on this server only.

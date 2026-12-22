@@ -171,7 +171,7 @@
       "when": {
         "exposure": "private"
       },
-      "hint": "The server's own address on your network or tunnel, such as 192.168.1.20. Give the server a fixed address. To use DossierMD away from home, the VPN must reach this address."
+      "hint": "The server's own address on your network or tunnel, such as 192.168.1.20. Give the server a fixed address. To use DossierMD away from home, the VPN must reach this address. For a rented server, use its VPN address: the provider may connect its other addresses to the internet."
     },
     {
       "id": "emailFrom",
@@ -439,10 +439,8 @@
           },
           "lines": [
             "",
-            "# Private: the web app and the operator console listen only on this address, and Caddy signs",
-            "# the certificates itself.",
+            "# Private: the web app listens only on this address, and Caddy signs the certificates itself.",
             "DM_EDGE_BIND={{privateAddress}}",
-            "DM_ADMIN_BIND={{privateAddress}}",
             "DM_EDGE_GLOBAL_OPTIONS=local_certs"
           ]
         },

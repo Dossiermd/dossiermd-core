@@ -109,7 +109,6 @@ def answers_to_settings(answers: argparse.Namespace) -> dict[str, str]:
     if answers.private_address:
         values |= {
             "DM_EDGE_BIND": answers.private_address,
-            "DM_ADMIN_BIND": answers.private_address,
             "DM_EDGE_GLOBAL_OPTIONS": "local_certs",
         }
     if answers.quick_start:
@@ -195,7 +194,8 @@ def complete(answers: argparse.Namespace, interactive: bool) -> list[str]:
         need(
             "private_address",
             "--private-address (or --internet, which we strongly advise against)",
-            "The server's address on your home network or VPN (e.g. 192.168.1.20)",
+            "The server's address on your home network or VPN, such as 192.168.1.20 (for a\n"
+            "rented server only its VPN address: its own network may be open to the internet)",
         )
         if answers.private_address and not is_private(answers.private_address):
             problems.append(

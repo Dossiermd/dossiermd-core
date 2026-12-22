@@ -205,7 +205,8 @@ def test_the_server_is_private_unless_the_internet_is_chosen(tmp_path, monkeypat
 
     assert _write(tmp_path, monkeypatch, [*base, "--private-address", "100.64.0.9"]) == 0
     values = _values((tmp_path / ".env").read_text())
-    assert (values["DM_EDGE_BIND"], values["DM_ADMIN_BIND"]) == ("100.64.0.9", "100.64.0.9")
+    assert values["DM_EDGE_BIND"] == "100.64.0.9"
+    assert "DM_ADMIN_BIND" not in values  # the operator console stays on 127.0.0.1
     assert values["DM_EDGE_GLOBAL_OPTIONS"] == "local_certs"
     assert "strongly advise against" not in capsys.readouterr().out
 
