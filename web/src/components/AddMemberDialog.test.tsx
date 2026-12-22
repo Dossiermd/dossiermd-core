@@ -515,7 +515,7 @@ describe("AddMemberDialog create key", () => {
   });
 
   it("a new entry in the same dialog never gets the last person's exact birth date", async () => {
-    state.createMember.mockRejectedValueOnce(new ApiError(404, "member not found"));
+    state.createMember.mockRejectedValueOnce(new ApiError(404, "member not found", undefined, true));
     renderDialog();
     openAndFill("Jane");
     fireEvent.click(screen.getByRole("tab", { name: "Year only" }));
