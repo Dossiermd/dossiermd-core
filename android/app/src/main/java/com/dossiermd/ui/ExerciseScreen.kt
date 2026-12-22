@@ -1332,7 +1332,13 @@ private fun GpsRecorderCard(
                     enabled = !saveWrite.busy,
                     onClick = {
                         saveWrite.clear()
-                        scope.launch { PendingTrackStore.clear(context); justFinished = null; stashTick++ }
+                        scope.launch {
+                            runCatching { PendingTrackStore.clear(context) }
+                                .onFailure { saveError = "Could not delete the route from this phone. Try again." }
+                                .onSuccess { saveError = null }
+                            justFinished = null
+                            stashTick++
+                        }
                     },
                     modifier = Modifier.weight(1f),
                 ) { Text("Discard track") }
@@ -1419,12 +1425,7 @@ private fun GpsRecorderCard(
                         saveError = null
                         scope.launch {
                             try {
-                                try {
-                                    PendingTrackStore.save(context, t)
-                                } catch (e: Exception) {
-                                    // Online, a phone that can't keep the route can still upload it.
-                                    if (e is kotlinx.coroutines.CancellationException || OfflineState.offline) throw e
-                                }
+                                PendingTrackStore.save(context, t)
                                 GpsRecorderService.stop(context)
                                 RouteRecorder.finish()
                                 justFinished = t
@@ -1442,6 +1443,7 @@ private fun GpsRecorderCard(
                 ) { Text(if (saving) "Saving…" else if (connected) "Finish & save" else "Finish & keep on device") }
             }
             TextButton(enabled = !saving, onClick = {
+                saving = true
                 RouteRecorder.closing = true
                 GpsRecorderService.stop(context)
                 scope.launch {
@@ -1451,6 +1453,7 @@ private fun GpsRecorderCard(
                         justFinished = null
                         stashTick++
                         RouteRecorder.discard()
+                        saving = false
                     }
                 }
             }) { Text("Discard recording") }

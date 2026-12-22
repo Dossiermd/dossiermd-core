@@ -1,8 +1,10 @@
 package com.dossiermd.ui
 
 import android.content.Context
+import androidx.datastore.core.handlers.ReplaceFileCorruptionHandler
 import androidx.datastore.preferences.core.MutablePreferences
 import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.emptyPreferences
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.dossiermd.data.RoutePoint
@@ -27,7 +29,11 @@ import kotlinx.coroutines.withContext
  * app-private device state, never synced; the draft is cleared on successful save, on an
  * explicit discard, and — with the recorded track — whenever the session ends (see [LocalPhi]).
  */
-private val Context.workoutStore by preferencesDataStore("mm_workout")
+private val Context.workoutStore by preferencesDataStore(
+    "mm_workout",
+    // A damaged file can't be read again: start empty, or it would block every new recording.
+    corruptionHandler = ReplaceFileCorruptionHandler { emptyPreferences() },
+)
 
 /** Every edit but [LocalPhi.clearAll]'s runs on IO. DataStore runs an edit in its caller's context,
  *  so one queued from Main while a sign-out holds the session monitor and waits behind it, with Main

@@ -238,23 +238,18 @@ class ExerciseOfflineTransitionTest {
         Assert.assertNull(PendingTrackStore.load(context))
     }
 
-    @Test fun aRouteThePhoneCannotKeepIsStillUploadedOnFinish() {
+    @Test fun aRouteThePhoneCannotKeepStaysInTheOpenRecorder() {
         RouteRecorder.begin("mem-1")
         RouteRecorder.points.addAll(runPoints)
         PendingTrackStore.key = { throw java.security.ProviderException("no Keystore") }
-        val uploads = java.util.concurrent.atomic.AtomicInteger()
-        api.onMethodResponse("$base/workout-sessions", "POST") {
-            uploads.incrementAndGet()
-            okhttp3.mockwebserver.MockResponse().setResponseCode(500)
-        }
         val repo = api.repository()
-        runBlocking { repo.tokens.save(com.dossiermd.data.TokenPair("access", "refresh")) }
         compose.renderScreen { ExerciseScreen(repo, testSession(), view = "cardio", todayDate = day) }
         compose.awaitText("Finish & save")
         compose.onNodeWithText("Finish & save", substring = false).performScrollTo().performClick()
-        // The upload failed too: the route is still on screen to retry.
-        compose.awaitText("Retry save")
-        compose.waitUntil(10_000) { uploads.get() == 1 }
+        compose.awaitText("Could not keep your track on this device")
+        Assert.assertTrue(RouteRecorder.recording)
+        Assert.assertEquals(runPoints, RouteRecorder.points.toList())
+        compose.onNodeWithText("Finish & save", substring = false).assertIsEnabled()
     }
 
     /** A checkpoint starts on Main but must finish without it: a sign-out can hold Main up while it

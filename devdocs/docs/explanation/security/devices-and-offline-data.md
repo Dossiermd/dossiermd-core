@@ -72,7 +72,7 @@ encrypted with its own Android Keystore key
 ([`TrackKey.kt`](gh:android/app/src/main/java/com/dossiermd/data/TrackKey.kt)).
 Documents, photos and exports the person opens or saves are written decrypted to the app's cache
 so another app can show them. All of these are cleared when the session ends and by the duress
-PIN ([`LocalPhi`](gh:android/app/src/main/java/com/dossiermd/ui/WorkoutDraft.kt#L59),
+PIN ([`LocalPhi`](gh:android/app/src/main/java/com/dossiermd/ui/WorkoutDraft.kt#L65),
 [`LocalPHI.swift`](gh:ios/DossierMD/Data/LocalPHI.swift)).
 
 ### The snapshot
