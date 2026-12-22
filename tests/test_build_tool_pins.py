@@ -1,7 +1,8 @@
 """The scanners and the Android build's downloads are pinned by hash, not by a tag or a version.
 
 A tag can be moved to other bytes after review, so security.yml names its scanner images by
-digest, and Gradle checks every artifact it downloads against android/gradle/verification-metadata.xml.
+digest, and Gradle checks every plugin and library it downloads against
+android/gradle/verification-metadata.xml. A JDK that Gradle downloads is not covered.
 """
 
 from __future__ import annotations
@@ -53,12 +54,13 @@ def test_every_trivy_exception_names_one_file_and_a_reason() -> None:
 def test_gradle_verifies_every_artifact_it_downloads() -> None:
     root = ET.parse(METADATA).getroot()  # noqa: S314 — our own committed file
     assert root.findtext("v:configuration/v:verify-metadata", namespaces=NS) == "true"
-    # Sources and javadoc are what Android Studio fetches to show; no build runs them.
+    # Source code and javadoc are what Android Studio fetches to show; no build runs them.
     trusted = root.findall("v:configuration/v:trusted-artifacts/v:trust", NS)
-    assert {(t.get("file"), t.get("regex")) for t in trusted} == {
-        (".*-(sources|javadoc)[.]jar", "true")
-    }
-    assert all(set(t.attrib) == {"file", "regex", "reason"} for t in trusted)
+    assert all(t.get("reason") for t in trusted)
+    assert [{k: v for k, v in t.attrib.items() if k != "reason"} for t in trusted] == [
+        {"file": ".*-(sources|javadoc)[.]jar", "regex": "true"},
+        {"group": "gradle", "name": "gradle", "file": "gradle-.*-src[.]zip", "regex": "true"},
+    ]
     artifacts = root.findall("v:components/v:component/v:artifact", NS)
     assert artifacts
     for artifact in artifacts:
@@ -93,7 +95,8 @@ def test_nothing_turns_gradle_verification_off() -> None:
     assert android / "licences/verify.gradle" in files
     off = re.compile(
         r"(?i:dependency[-.]?verification|write-verification)"
-        r"|gradlew[^\n]*\s-[FM]"  # the short forms
+        # The short forms, -F and -M, also behind other short flags.
+        r"|\s-[a-zA-Z]*(F[\s=]*[\"']?(off|lenient)|M[\s=]*[\"']?(sha|md5|pgp))"
     )
     for path in files:
         text = path.read_text().replace("\\\n", " ")  # a continued command is one line

@@ -5,6 +5,7 @@
       <verify-signatures>false</verify-signatures>
       <trusted-artifacts>
          <trust file=".*-(sources|javadoc)[.]jar" regex="true" reason="Android Studio downloads these to display; no build runs them"/>
+         <trust group="gradle" name="gradle" file="gradle-.*-src[.]zip" regex="true" reason="Gradle's own source code, which Android Studio also downloads to display"/>
       </trusted-artifacts>
    </configuration>
    <components>
