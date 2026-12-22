@@ -115,14 +115,17 @@ class MedicalHistoryReadErrorTest {
     fun aVaccineWithNoDateIsListedAsDateUnknown() {
         val api = installEmptyHistory().on(
             "families/$FAMILY_ID/immunizations",
-            """[{"id":"imm-1","member_id":"member-1","vaccine_code":"mmr","dose_number":1,"given_on":null}]""",
+            """[{"id":"imm-1","member_id":"$MEMBER_ID","vaccine_code":"mmr","dose_number":1,"given_on":null}]""",
         )
         compose.renderScreen(widthDp = 412, heightDp = 900) {
             MedicalHistoryScreen(testViewModel(api.repository()), session())
         }
+        compose.awaitText("Full timeline")
+        compose.onNodeWithText("Full timeline").performScrollTo().performClick()
         compose.awaitText("dose 1")
         assertEquals(0, compose.countOf(EMPTY_TITLE))
-        assertEquals(1, compose.countOf("Date unknown"))
+        // The year heading and the row itself.
+        assertEquals(2, compose.countOf("Date unknown"))
     }
 
     private fun assertCompletedHistoryWithoutLabs(current: Session) {
