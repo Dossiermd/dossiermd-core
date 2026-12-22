@@ -1312,15 +1312,22 @@ encrypted title/notes/location. **Event outcomes**: `EventStatus` is `scheduled`
 → `completed` (attended) / `cancelled` / `missed` (no-show). `resolve_event`
 (`app/services/schedule.py`) sets the outcome and — for a recurring event —
 spawns the next occurrence **regardless of outcome** (a missed/cancelled
-occurrence still rolls the series forward). `POST …/events/{id}/resolve {status}`
-is the general endpoint; `…/complete` is the attended shortcut. `missed` is a
-native-enum value.
+occurrence still rolls the series forward). `POST …/events/{id}/resolve
+{status, scheduled_for}` is the one endpoint; `scheduled_for` is required and names the
+occurrence the person answered for. `missed` is a native-enum value.
 **Resolve under a lost response:** a resolve takes the row with `lock_event`
 (`SELECT … FOR UPDATE` + `populate_existing`, so the lock re-reads the row the request
-already loaded). A living reminder resolves only if the occurrence it read is still the
-current one; an overlapping resolve (a double-tap, an abandoned attempt still running)
-answers with the row as it now stands instead of resolving the next occurrence. Both
-endpoints take an `Idempotency-Key` (form kind `event_resolve`): a replay answers 200 with
+already loaded). A living reminder is one row that moves on, so only the named date decides:
+on its current open date it logs and rolls; on a date of its recurrence it has already left
+(`recurs_from`, at most `LATE_RESOLVE_DAYS` back and not before the row was created) a "taken" logs that day's dose unless the
+day's doses are already recorded, and nothing rolls.
+The dose records which occurrence it answered (`supplement_intakes.reminder_event_id` +
+`reminder_on`, unique together in a family; no foreign key, because a schedule edit re-creates the events),
+so a repeat without a key can neither log twice nor touch the next occurrence. Editing the
+reminder back onto a logged date is a new dose and detaches the old one. Any other date, and
+any date but its own for an appointment, is a 409 with nothing stored. The two columns ride
+the backup; the portable archive leaves them out, because an import re-creates the reminders.
+The endpoint takes an `Idempotency-Key` (form kind `event_resolve`): a replay answers 200 with
 the current `EventOut`, and a key replayed on a DIFFERENT living reminder or a
 still-scheduled event is a 409 ("Idempotency-Key reused for another event"); a one-off
 series' retry still answers with the spawned next occurrence.
@@ -3042,8 +3049,8 @@ suppresses it once the day's expected doses are logged (`satisfied_supplement_da
 `max(1, expected_doses(schedule, day))`) or once its day is past, and `advance_due_reminders` rolls
 the single row forward to the next occurrence (in place, no spawned rows — `roll_reminder_forward`)
 from the `tick_reminders` cron, so daily nudges keep coming without a dose-log having to roll them.
-Completing a supplement reminder from the calendar (`_resolve`) just logs an intake for that day and
-rolls the row forward (it does **not** spawn a "completed" occurrence the way non-supplement
+Completing a supplement reminder from the calendar (`_resolve`) just logs an intake for the day the
+request names (once per reminder and day) and rolls the row forward (it does **not** spawn a "completed" occurrence the way non-supplement
 recurring events do). **Deactivating (`active=false`) clears its reminders** (`clear_reminders`) so
 it stops nudging, and **reactivating re-arms them from the stored schedule** (they used to be lost
 for good); deletion cascades them via FK. As defence-in-depth, `list_notifications` also suppresses

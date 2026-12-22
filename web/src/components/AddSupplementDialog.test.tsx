@@ -989,6 +989,91 @@ describe("private regimen disclosure", () => {
 });
 
 
+// TWIN: Android RegimenSaveFlowTest / RegimenActionReceiptTest, iOS RegimenSaveFlowTests.
+describe("Keep private while the family's default loads", () => {
+  const deferred = () => {
+    let resolve!: (v: { default_private: boolean }) => void;
+    let reject!: (e: Error) => void;
+    const promise = new Promise<{ default_private: boolean }>((ok, no) => { resolve = ok; reject = no; });
+    return { promise, resolve, reject };
+  };
+  const toggle = () => screen.getByRole("switch", { name: "Keep private" }) as HTMLButtonElement;
+  const add = () => screen.getByRole("button", { name: "Add medication" }) as HTMLButtonElement;
+  const isOn = () => toggle().getAttribute("aria-checked") === "true";
+  beforeEach(() => {
+    state.searchSupplementCatalog.mockResolvedValue({ items: [magnesium], scope: "full" as const });
+  });
+  const fillCustom = async (user: ReturnType<typeof userEvent.setup>) => {
+    await user.click(screen.getByRole("tab", { name: "Custom" }));
+    await user.type(screen.getByLabelText("Name"), "Metformin");
+  };
+  const pickFromCatalogue = async (user: ReturnType<typeof userEvent.setup>) => {
+    await user.click(await screen.findByRole("button", { name: /Magnesium/ }));
+  };
+
+  it.each([["Custom", fillCustom], ["Search", pickFromCatalogue]] as const)(
+    "%s tab: private, with the toggle and Add held, until a slow default answers",
+    async (_tab, fill) => {
+      const usage = deferred();
+      state.unitUsage.mockReturnValue(usage.promise);
+      const user = userEvent.setup();
+      openAdd("medication");
+      await fill(user);
+      expect(isOn()).toBe(true);
+      expect(toggle().disabled).toBe(true);
+      expect(add().disabled).toBe(true);
+
+      await act(async () => usage.resolve({ default_private: false }));
+      await waitFor(() => expect(add().disabled).toBe(false));
+      expect(isOn()).toBe(false);
+      // A choice made once the default has settled is what the create sends.
+      await user.click(toggle());
+      await user.click(add());
+      await waitFor(() => expect(state.addSupplement).toHaveBeenCalledTimes(1));
+      expect(createBody().exclude_from_processing).toBe(true);
+    },
+  );
+
+  it.each([["Custom", fillCustom], ["Search", pickFromCatalogue]] as const)(
+    "%s tab: a failed default leaves the medication private",
+    async (_tab, fill) => {
+      state.unitUsage.mockRejectedValue(new Error("offline"));
+      const user = userEvent.setup();
+      openAdd("medication");
+      await fill(user);
+      await waitFor(() => expect(add().disabled).toBe(false));
+      expect(isOn()).toBe(true);
+      expect(toggle().disabled).toBe(false);
+      await user.click(add());
+      await waitFor(() => expect(state.addSupplement).toHaveBeenCalledTimes(1));
+      expect(createBody().exclude_from_processing).toBe(true);
+    },
+  );
+
+  it("never turns off by itself once it settled on private", async () => {
+    state.unitUsage.mockRejectedValue(new Error("offline"));
+    const client = new QueryClient({ defaultOptions: { mutations: { retry: false }, queries: { retry: false } } });
+    render(
+      <QueryClientProvider client={client}>
+        <AddSupplementDialog familyId="family-1" memberId="person-1" kind="medication" open onOpenChange={() => {}} />
+      </QueryClientProvider>,
+    );
+    const user = userEvent.setup();
+    await fillCustom(user);
+    await waitFor(() => expect(add().disabled).toBe(false));
+
+    // A later read (a reconnect) answers "not private": the person has already seen it on.
+    state.unitUsage.mockResolvedValue({ default_private: false });
+    await act(async () => { await client.refetchQueries({ queryKey: ["usage", "family-1"] }); });
+    expect(client.getQueryData(["usage", "family-1"])).toEqual({ default_private: false });
+    expect(isOn()).toBe(true);
+    expect(toggle().disabled).toBe(false);
+    // The person can still turn it off.
+    await user.click(toggle());
+    expect(isOn()).toBe(false);
+  });
+});
+
 // Draft mode: the
 // Inbox opens these same dialogs to collect a medication for its filing request. The body handed
 // over is exactly what the dialog would have sent to the API; nothing is written.
