@@ -188,9 +188,9 @@ def shared_parent_edges(
       why the person adding the parent can turn it off (``link_shared_parents``).
 
     What the family has recorded beats the guess: nobody is given a third blood
-    parent, or one that would split them from a recorded full sibling, and a person
-    recorded as a half-sibling (or that person's own full siblings) is never treated as
-    full because they also share a parent.
+    parent, or one a recorded full sibling's parents rule out, and a person recorded as a
+    half-sibling of the child or of the child's full siblings (or that person's own full
+    siblings) is never treated as full because they also share a parent.
 
     Half-/step-siblings are excluded both ways: a half ``new`` edge
     (``new_is_half``) produces nothing, and a stored ``MemberRelationship.half``
@@ -250,18 +250,21 @@ def shared_parent_edges(
         share(parents_of.get(new_from, set()), new_to)
         share(parents_of.get(new_to, set()), new_from)
     elif relation_type == RelationType.parent:
-        half = recorded_half.get(new_to, set())
-        half_side = half.union(*(_reachable(h, full_siblings) for h in half))
-        recorded = full_siblings.get(new_to, set()) - half
+        # A half link on any of the child's full siblings speaks for the child too.
+        group = _reachable(new_to, full_siblings) | {new_to}
+        halves: set[uuid.UUID] = set().union(*(recorded_half.get(g, set()) for g in group))
+        half_side = halves.union(*(_reachable(h, full_siblings) for h in halves))
+        recorded = full_siblings.get(new_to, set()) - recorded_half.get(new_to, set())
         for sib in recorded | (implicit_siblings.get(new_to, set()) - half_side):
             share({new_from}, sib)
-    known_edges: list[Any] = [*relationships, ParentEdge(new_from, new_to, relation_type)]
+    known: list[Any] = [*relationships, ParentEdge(new_from, new_to, relation_type)]
     fits: list[tuple[uuid.UUID, uuid.UUID]] = []
-    for pair in out:
-        edge = ParentEdge(*pair)
-        if not splits_full_siblings(known_edges, [edge]):
-            known_edges.append(edge)
-            fits.append(pair)
+    for child in dict.fromkeys(c for _, c in out):  # all of a child's new parents, or none
+        pairs = [(p, c) for p, c in out if c == child]
+        after = [*known, *(ParentEdge(p, c) for p, c in pairs)]
+        if not any(have_different_parents(after, child, s) for s in full_siblings.get(child, ())):
+            known = after
+            fits.extend(pairs)
     return fits
 
 

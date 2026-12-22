@@ -60,6 +60,12 @@ describe("siblingIdsOf", () => {
     expect(siblingIdsOf([...dad, full, edge("half", "kid1", "kid2", "sibling", { half: true })], "kid1")).toEqual([]);
     // kid3 has Mum too, so a new parent of kid1 can't also be kid2's.
     expect(siblingIdsOf([...dad, full, edge("m", "mum", "kid3", "parent")], "kid1")).toEqual([]);
+    // The half link recorded on kid1's full sibling speaks for kid1.
+    expect(siblingIdsOf([...dad, edge("f", "kid1", "kid2", "sibling"),
+      edge("half", "kid2", "kid3", "sibling", { half: true })], "kid1")).toEqual(["kid2"]);
+    // kid3's parents already disagree with kid2's: still no guess.
+    expect(siblingIdsOf([...dad.slice(0, 2), full, edge("x", "x", "kid3", "parent"),
+      edge("y", "y", "kid3", "parent")], "kid1")).toEqual([]);
   });
 });
 

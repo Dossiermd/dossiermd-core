@@ -104,17 +104,17 @@ export function parentIdsOf(rels: Relationship[], memberId: string): string[] {
 }
 
 /** The server's own sentence for a relationship it refuses as a correctable 422 (full siblings
- *  with different parents), or null. A structured `detail` is a validation list, not a sentence. */
+ *  with different parents), or null. A validation list is not a sentence for the person. */
 export function relationshipRefusal(error: unknown): string | null {
   return error instanceof ApiError && error.isApiResponse && error.status === 422
-    && error.detail == null ? error.message : null;
+    && typeof error.detail === "string" ? error.detail : null;
 }
 
 /**
  * Ids of the siblings a new parent of `memberId` also reaches: explicit sibling edges plus
- * implicit ones (anyone sharing a parent). Never a recorded half-sibling or that person's own
- * full siblings, someone who already has two parents, or someone it would split from a recorded
- * full sibling. Mirrors the backend's `shared_parent_edges` so the "shared parents" prompt
+ * implicit ones (anyone sharing a parent). Never a recorded half-sibling of the child or of the
+ * child's full siblings (nor that person's own full siblings), someone who already has two
+ * parents, or someone whose recorded full sibling's parents rule it out. Mirrors the backend's `shared_parent_edges` so the "shared parents" prompt
  * previews exactly who the change will touch.
  */
 export function siblingIdsOf(all: Relationship[], memberId: string): string[] {
@@ -122,9 +122,13 @@ export function siblingIdsOf(all: Relationship[], memberId: string): string[] {
   const siblings = (id: string, half: boolean) => rels
     .filter((r) => r.relation_type === "sibling" && !!r.half === half && [r.from_member_id, r.to_member_id].includes(id))
     .map((r) => (r.from_member_id === id ? r.to_member_id : r.from_member_id));
+  const withFullSiblings = (ids: string[]) => {
+    const group = new Set(ids);
+    for (const id of group) for (const sib of siblings(id, false)) group.add(sib);
+    return group;
+  };
   const recordedHalf = siblings(memberId, true);
-  const halfSide = new Set(recordedHalf);
-  for (const id of halfSide) for (const sib of siblings(id, false)) halfSide.add(sib);
+  const halfSide = withFullSiblings([...withFullSiblings([memberId])].flatMap((id) => siblings(id, true)));
   const out = new Set(siblings(memberId, false).filter((id) => !recordedHalf.includes(id)));
   const myParents = new Set(parentIdsOf(rels, memberId));
   for (const r of rels) {
@@ -133,13 +137,15 @@ export function siblingIdsOf(all: Relationship[], memberId: string): string[] {
       out.add(r.to_member_id);
     }
   }
+  const NEW = "";  // the parent being added, who has no id yet
+  const parentsAfter = (id: string) => [...parentIdsOf(rels, id), ...(id === memberId ? [NEW] : [])];
   return [...out].filter((id) => {
-    const parents = parentIdsOf(rels, id);
-    const splits = siblings(id, false).some((sib) => {
-      const theirs = parentIdsOf(rels, sib);
-      return sib !== memberId && theirs.some((p) => !parents.includes(p)) && new Set([...parents, ...theirs]).size > 1;
+    const parents = [...parentsAfter(id), NEW];
+    return parents.length <= 2 && !siblings(id, false).some((sib) => {
+      const theirs = parentsAfter(sib);
+      return parents.some((p) => !theirs.includes(p)) && theirs.some((p) => !parents.includes(p))
+        && new Set([...parents, ...theirs]).size > 2;
     });
-    return parents.length < 2 && !splits;
   });
 }
 

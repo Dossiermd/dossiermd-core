@@ -282,8 +282,11 @@ describe("RelationshipsCard removal", () => {
 describe("RelationshipsCard refusal", () => {
   it("shows why two people can't be full siblings and keeps the form editable", async () => {
     const reason = "These two have different parents recorded, so they can't be full siblings.";
-    const create = vi.spyOn(api, "createRelationship")
-      .mockRejectedValue(new ApiError(422, reason, undefined, true));
+    // Through the real client, so the error has the shape a server answer gives it.
+    const fetched = vi.spyOn(globalThis, "fetch").mockImplementation(async () =>
+      new Response(JSON.stringify({ detail: reason }), {
+        status: 422, headers: { "content-type": "application/json" },
+      }));
     const user = userEvent.setup();
     mount();
     await user.selectOptions(await screen.findByLabelText("Relation"), "sibling");
@@ -291,7 +294,7 @@ describe("RelationshipsCard refusal", () => {
     await user.click(screen.getByRole("button", { name: "Add" }));
 
     expect(await screen.findByText(new RegExp(reason))).toBeTruthy();
-    expect(create).toHaveBeenCalledTimes(1);
+    expect(fetched).toHaveBeenCalled();
     await waitFor(() => expect(screen.getByLabelText<HTMLSelectElement>("Person").disabled).toBe(false));
     expect(screen.getByRole<HTMLButtonElement>("button", { name: "Add" }).disabled).toBe(false);
   });

@@ -93,10 +93,35 @@ def test_a_new_parent_reaches_siblings_unless_the_family_recorded_otherwise():
     assert _reach([*three, _rel(kid1, kid2, S, half=True)], mum1, kid1) == set()
     # A guess never splits a recorded full-sibling pair (kid3 already has another mother).
     assert _reach([*three, _rel(mum2, kid3, P)], mum1, kid1) == set()
+    # A half link recorded on the child's full sibling speaks for the child.
+    on_sibling = [
+        *shared_dad,
+        _rel(dad, kid3, P),
+        _rel(kid1, kid2, S),
+        _rel(kid2, kid3, S, half=True),
+    ]
+    assert _reach(on_sibling, mum1, kid1) == {(mum1, kid2)}
+    # Nor is a guess added to a pair whose parents already disagree.
+    other = uuid.uuid4()
+    clash = [*shared_dad, _rel(kid2, kid3, S), _rel(mum2, kid3, P), _rel(other, kid3, P)]
+    assert _reach(clash, mum1, kid1) == set()
     # Already the step-parent of the sibling: a second edge for the pair would collide.
     step = _rel(mum1, kid2, P)
     step.biological = False
     assert _reach([*shared_dad, step], mum1, kid1) == set()
+
+
+def test_a_new_full_sibling_gets_both_parents_or_neither():
+    dad, mum, other, a, b, x = (uuid.uuid4() for _ in range(6))
+    P, S = RelationType.parent, RelationType.sibling
+    rels = [_rel(dad, x, P), _rel(mum, x, P)]
+    assert set(shared_parent_edges(rels, new_from=a, new_to=x, relation_type=S)) == {
+        (dad, a),
+        (mum, a),
+    }
+    # a's recorded full sibling b has another parent: not an arbitrary one of the two.
+    rels += [_rel(a, b, S), _rel(other, b, P)]
+    assert shared_parent_edges(rels, new_from=a, new_to=x, relation_type=S) == []
 
 
 def test_a_new_full_sibling_never_gets_a_third_parent():
