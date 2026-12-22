@@ -1,6 +1,6 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { ShieldAlert } from "lucide-react";
-import { useEffect, useId, useState } from "react";
+import { useId, useState } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
@@ -14,12 +14,18 @@ import {
 import { Spinner } from "@/components/ui/feedback";
 import { Switch } from "@/components/ui/switch";
 import { api, ApiError } from "@/lib/api";
+import { useOffline } from "@/lib/offlineState";
 import { refreshRealtimeResources } from "@/lib/realtime";
 import { cn } from "@/lib/utils";
 import { outcomeUnknown, UNCONFIRMED_WRITE_MESSAGE } from "@/lib/writeOutcome";
 import type { Connection } from "@/lib/types";
 
 type Mode = "preserve" | "remove";
+
+/** The server's 409 for a connection that left the status it was asked about. Its other 409s
+ *  (a busy lock, the person limit) keep the dialog as it is. */
+const isConnectionChanged = (err: ApiError) =>
+  err.status === 409 && (err.detail as { code?: unknown } | undefined)?.code === "connection_changed";
 
 /**
  * Disconnect from another unit — the ONE disconnect UI (Connections page and the Sharing
@@ -28,67 +34,68 @@ type Mode = "preserve" | "remove";
  * disappear from your tree), and whether to also revoke the records YOUR unit shared with them.
  * Records they shared with you are never touched, and emergency access always ends.
  *
- * A request that was never accepted (`status: "pending"`) has nothing to keep or take back —
- * identity links, record shares and emergency grants all need an accepted connection — so it
- * gets a plain "cancel the request" confirm that sends remove, with no choices. So does any other
- * known status that isn't accepted: a request the other family declines while this is open comes
- * back "rejected" on the refresh and must not turn into the keep/remove choice. An accepted
- * connection and an unknown status (not passed) get the full choice, so a plain remove never
- * reaches an accepted connection unchosen.
+ * A request that was never accepted has nothing to keep or take back — identity links, record
+ * shares and emergency grants all need an accepted connection — so it gets a plain confirm with
+ * no choices: cancel one this family sent, decline one it received.
+ *
+ * Mount it to open it. What it asks is fixed by the connection as it was then. If the status
+ * changes while it is open, or the server says it already had, it says so and offers nothing
+ * else, so a confirm never applies to a connection the person didn't see.
  */
 export function DisconnectDialog({
   connection: c,
   familyId,
-  open,
-  onOpenChange,
+  stale = false,
+  onClose,
 }: {
-  connection: Pick<Connection, "id" | "other_family_name"> & Partial<Pick<Connection, "status">>;
+  connection: Pick<Connection, "id" | "other_family_name" | "status" | "direction">;
   familyId: string;
-  open: boolean;
-  onOpenChange: (open: boolean) => void;
+  /** `connection` is only a cached copy right now, so a request can't be ended from it. */
+  stale?: boolean;
+  onClose: () => void;
 }) {
-  const pending = c.status !== undefined && c.status !== "accepted";
+  const [opened] = useState(c);
+  const pending = opened.status === "pending";
+  const declining = pending && opened.direction === "incoming";
+  const offline = useOffline();
   const qc = useQueryClient();
   const choiceId = useId();
   const [mode, setMode] = useState<Mode>("preserve");
   const [revokeShares, setRevokeShares] = useState(false);
-  // Each opening starts from the safe defaults: the Connections page keeps this dialog mounted
-  // between openings, and a permanent revoke the user backed out of must not come back pre-set.
-  useEffect(() => {
-    if (open) {
-      setMode("preserve");
-      setRevokeShares(false);
-    }
-  }, [open]);
+  const [refused, setRefused] = useState(false);
+  // The same resources the server publishes for a disconnect, so this family's other views
+  // (connected tree, family history, shares overview, every break-glass view) drop what it
+  // can no longer see — cancel-then-invalidate, so a response fetched before the revoke
+  // can't land afterwards as fresh. "members" has no fan-out and refreshes just its own key.
+  const refreshAccess = () =>
+    refreshRealtimeResources(qc, familyId, [
+      "connections",
+      "links",
+      "tree",
+      "members",
+      "shares",
+      "break-glass",
+    ]);
 
   const disconnect = useMutation({
     mutationFn: () =>
-      pending
-        ? api.revokeConnection(c.id, "remove", false)
-        : api.revokeConnection(c.id, mode, revokeShares),
+      declining
+        ? api.rejectConnection(c.id)
+        : pending
+          ? api.revokeConnection(c.id, "pending")
+          : api.revokeConnection(c.id, "accepted", mode, revokeShares),
     onSuccess: async () => {
       toast.success(
-        pending
-          ? "Request cancelled"
-          : mode === "preserve"
-            ? `Disconnected — ${c.other_family_name}'s people kept in your tree`
-            : "Disconnected",
+        declining
+          ? "Request declined"
+          : pending
+            ? "Request cancelled"
+            : mode === "preserve"
+              ? `Disconnected — ${c.other_family_name}'s people kept in your tree`
+              : "Disconnected",
       );
-      // Close before the refresh lands: the Connections page renders this dialog only for an
-      // accepted connection, so the refreshed list would otherwise unmount it while open.
-      onOpenChange(false);
-      // The same resources the server publishes for a disconnect, so this family's other views
-      // (connected tree, family history, shares overview, every break-glass view) drop what it
-      // can no longer see — cancel-then-invalidate, so a response fetched before the revoke
-      // can't land afterwards as fresh. "members" has no fan-out and refreshes just its own key.
-      await refreshRealtimeResources(qc, familyId, [
-        "connections",
-        "links",
-        "tree",
-        "members",
-        "shares",
-        "break-glass",
-      ]);
+      onClose();
+      await refreshAccess();
     },
     onError: (err) => {
       // Twins: Android SharingProtectedContent ↔ iOS SharingAccessContent.connectionFailure.
@@ -97,42 +104,80 @@ export function DisconnectDialog({
       // Cleanup also runs offline; invalidated access queries resume on reconnect.
       if (outcomeUnknown(err)) {
         toast.error(UNCONFIRMED_WRITE_MESSAGE);
-        onOpenChange(false);
-        void refreshRealtimeResources(qc, familyId, [
-          "connections", "links", "tree", "members", "shares", "break-glass",
-        ]);
+        onClose();
+        void refreshAccess();
         return;
       }
-      // 409: the request was declined or withdrawn meanwhile, so there's nothing left to cancel.
-      // Re-read the lists too: a row still showing "pending" would otherwise offer it again.
-      if (pending && err instanceof ApiError && err.status === 409) {
-        toast.error("This request has already ended, so there's nothing to cancel.");
-        onOpenChange(false);
-        void refreshRealtimeResources(qc, familyId, ["connections", "shares"]);
+      if (err instanceof ApiError && isConnectionChanged(err)) {
+        setRefused(true);
+        void refreshAccess();
         return;
       }
       toast.error(
         err instanceof ApiError
           ? err.message
-          : pending
-            ? "Could not cancel the request."
-            : "Could not disconnect.",
+          : declining
+            ? "Could not decline the request."
+            : pending
+              ? "Could not cancel the request."
+              : "Could not disconnect.",
       );
     },
   });
 
+  // Our own write changes the status before its answer arrives; that isn't someone else's change.
+  const ownWrite = disconnect.isPending || disconnect.isSuccess;
+  const changed =
+    refused ||
+    (opened.status !== "pending" && opened.status !== "accepted") ||
+    (!ownWrite && c.status !== opened.status);
+  const onOpenChange = (open: boolean) => {
+    if (!open) onClose();
+  };
+
+  if (changed) {
+    return (
+      <Dialog open onOpenChange={onOpenChange}>
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle>This connection changed</DialogTitle>
+            <DialogDescription>
+              Your connection with {c.other_family_name} isn't in the state it was when you opened
+              this, so nothing was sent or ended from here. Close this and review it again.
+            </DialogDescription>
+          </DialogHeader>
+          <div className="mt-4 flex justify-end">
+            <Button onClick={onClose}>Close</Button>
+          </div>
+        </DialogContent>
+      </Dialog>
+    );
+  }
+
   if (pending) {
     return (
       <ConfirmDialog
-        open={open}
+        open
         onOpenChange={onOpenChange}
-        title="Cancel this connection request?"
-        description={`You and ${c.other_family_name} haven't connected yet, so there's nothing to keep or remove. Cancelling the request doesn't change your tree or your records.`}
-        confirmLabel="Cancel request"
+        title={declining ? "Decline this connection request?" : "Cancel this connection request?"}
+        description={
+          declining
+            ? `${c.other_family_name} will see that you declined. Declining doesn't change your tree or your records.`
+            : `You and ${c.other_family_name} haven't connected yet, so there's nothing to keep or remove. Cancelling the request doesn't change your tree or your records.`
+        }
+        confirmLabel={declining ? "Decline" : "Cancel request"}
         cancelLabel="Keep request"
         loading={disconnect.isPending}
+        confirmDisabled={offline || stale}
         onConfirm={() => disconnect.mutate()}
-      />
+      >
+        {!disconnect.isPending && (offline || stale) && (
+          <p role="status" className="mt-3 text-xs text-muted-foreground">
+            We can't check right now whether this request is still open. Try again when you're
+            connected.
+          </p>
+        )}
+      </ConfirmDialog>
     );
   }
 
@@ -152,7 +197,7 @@ export function DisconnectDialog({
   );
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
+    <Dialog open onOpenChange={onOpenChange}>
       <DialogContent>
         <DialogHeader>
           <DialogTitle>Disconnect from {c.other_family_name}?</DialogTitle>
@@ -214,7 +259,7 @@ export function DisconnectDialog({
           while disconnected aren't shared retroactively.
         </p>
         <div className="mt-4 flex justify-end gap-2">
-          <Button variant="outline" onClick={() => onOpenChange(false)} disabled={disconnect.isPending}>
+          <Button variant="outline" onClick={onClose} disabled={disconnect.isPending}>
             Cancel
           </Button>
           <Button

@@ -114186,6 +114186,7 @@
           }
         ],
         "direct_calls": [
+          "app.api.connections._connection_changed",
           "app.api.connections._notify_family",
           "app.api.connections._publish_both",
           "app.api.connections._require_admin",
@@ -115329,6 +115330,7 @@
           }
         ],
         "direct_calls": [
+          "app.api.connections._connection_changed",
           "app.api.connections._publish_both",
           "app.api.connections._require_admin",
           "app.api.connections._view",
@@ -115557,6 +115559,7 @@
           }
         ],
         "direct_calls": [
+          "app.api.connections._connection_changed",
           "app.api.connections._preserve_other_unit_members",
           "app.api.connections._publish_both",
           "app.api.connections._view",
