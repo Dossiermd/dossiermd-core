@@ -54,7 +54,7 @@ final class OfflineQueue {
     /// header `Idempotency-Key: <idempotencyKey>` and [bodyJson] as the JSON body. The body
     /// already carries its capture-time timestamps (measured_at/taken_at/night_of), so a dose
     /// logged offline at 09:00 replays as 09:00, not at replay time.
-    struct PendingWrite: Codable {
+    struct PendingWrite: Codable, Equatable {
         let idempotencyKey: String // fresh UUID; matches the backend's ^[A-Za-z0-9_-]{8,64}$
         let kind: String // measurement | dose | sleep | supplement_intake | workout
         let familyId: String
