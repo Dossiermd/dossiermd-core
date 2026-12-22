@@ -735,7 +735,7 @@ export const CLAIM_NEEDS_KEYS =
   "This account can't hold a restored family's keys. Sign in with an account created on this server.";
 
 /** The family id and token of an operator's claim link, read from the address's fragment
- *  (`#family=<id>&token=<token>`), which never reaches a server or proxy log. Null when either
+ *  (`#family=<id>&claim=<token>`), which never reaches a server or proxy log. Null when either
  *  is missing or the family id is not a UUID. */
 export function parseClaimFragment(hash: string): { familyId: string; token: string } | null {
   const params = new URLSearchParams(hash.replace(/^#/, ""));
