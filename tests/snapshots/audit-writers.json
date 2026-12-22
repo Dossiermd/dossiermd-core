@@ -19,6 +19,14 @@
   },
   {
     "path": "app/api/admin.py",
+    "function": "admin_ownerless_families",
+    "action": "AuditAction.admin_user_list",
+    "arguments": {},
+    "argument_class": "identity",
+    "classification": "I"
+  },
+  {
+    "path": "app/api/admin.py",
     "function": "admin_update_user",
     "action": "AuditAction.admin_user_activate if req.is_active else AuditAction.admin_user_deactivate",
     "arguments": {
@@ -3986,5 +3994,16 @@
     },
     "argument_class": "dynamic",
     "classification": "D"
+  },
+  {
+    "path": "app/services/family_owner.py",
+    "function": "assign_owner",
+    "action": "AuditAction.membership_role_change",
+    "arguments": {
+      "resource": "str(chosen.user.id)",
+      "reason": "\"owner assigned by operator\""
+    },
+    "argument_class": "dynamic",
+    "classification": "F"
   }
 ]

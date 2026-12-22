@@ -630,7 +630,8 @@ def _family_operations() -> list[tuple[str, str]]:
     return sorted(
         (method, route.path)
         for route in iter_route_contexts(app.routes)
-        if "{family_id}" in route.path
+        # The operator console is another realm: a patient's token is a 401 there, before any family.
+        if "{family_id}" in route.path and not route.path.startswith("/admin/")
         for method in route.methods - {"HEAD", "OPTIONS"}
     )
 
