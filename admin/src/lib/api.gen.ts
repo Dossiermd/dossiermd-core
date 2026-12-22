@@ -13831,9 +13831,8 @@ export interface components {
             /**
              * Is Reminder
              * @description For event_type 'other': a custom reminder, not an appointment. Ignored for other types.
-             * @default false
              */
-            is_reminder: boolean;
+            is_reminder?: boolean | null;
             /** Location */
             location?: string | null;
             /**

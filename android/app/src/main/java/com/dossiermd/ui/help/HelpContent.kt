@@ -1763,11 +1763,11 @@ private val remindersCalendar = listOf(
             Block.Para(
                 "A reminder is a repeating event that nudges you to log something regularly — a blood-pressure " +
                     "reading, a daily supplement, or last night's sleep. The Reminders tab collects all of yours in " +
-                    "one agenda.",
+                    "one agenda, with your coming appointments.",
             ),
             Block.Steps(
                 listOf(
-                    "Open Reminders (or add an event from the calendar) and choose what you want to be reminded about and for whom.",
+                    "Open Reminders, press Add reminder and choose for whom and what it is for: a medication, an appointment, a measurement or something custom. A medication opens its own schedule, where you set its dose times.",
                     "Set the repeat: every N days, weeks, months or years. For weekly reminders you can also pick specific weekdays — for example Monday, Wednesday and Friday.",
                     "Choose an end condition if you want one: never, stop on a date, or stop after a set number of occurrences.",
                 ),
@@ -1777,7 +1777,7 @@ private val remindersCalendar = listOf(
                     "Logging the thing it's about — a reading, a supplement dose — never resolves or advances the " +
                     "reminder itself: that day's reminder clears on its own once the day's reading (or all of the " +
                     "day's doses) is logged, and the reminder moves on to its next due day by itself, so you rarely " +
-                    "have to dismiss anything by hand.",
+                    "have to dismiss anything by hand. A custom reminder has nothing to log, so mark it done yourself.",
             ),
             Block.Callout(
                 CalloutKind.NOTE,

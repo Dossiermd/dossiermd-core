@@ -3844,7 +3844,7 @@ class EventCreate(BaseModel):
     custom_metric: str | None = Field(default=None, max_length=60)
     # For event_type=assessment: which questionnaire this reminder re-takes (catalog key).
     questionnaire_key: str | None = Field(default=None, max_length=40)
-    is_reminder: bool = Field(default=False, description=_EVENT_IS_REMINDER_NOTE)
+    is_reminder: bool | None = Field(default=None, description=_EVENT_IS_REMINDER_NOTE)
 
     @model_validator(mode="after")
     def _bound_recurrence(self) -> EventCreate:

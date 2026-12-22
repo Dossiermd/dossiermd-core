@@ -414,7 +414,7 @@ private fun MedicalHistoryContent(
             // Recurring self-log nudges (supplement doses, measurement/sleep/cycle/check-in/
             // assessment reminders — e.g. "Take Vitamin C") are a living schedule, not medical
             // history — they belong in the Reminders tab, never the history timeline.
-            if (e.scheduled_for.isNotBlank() && e.event_type !in REMINDER_EVENT_TYPES) {
+            if (e.scheduled_for.isNotBlank() && !isReminderEvent(e)) {
                 val kind = prettyType(e.event_type) + (if (e.status != "scheduled") " · ${prettyType(e.status)}" else "")
                 add(HistoryItem(e.scheduled_for, e.title.ifBlank { prettyType(e.event_type) }, kind))
             }

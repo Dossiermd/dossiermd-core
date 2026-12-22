@@ -27,7 +27,7 @@ import type { Schemas } from "@/lib/schema";
 import { eventTimezone } from "@/lib/eventActions";
 import { adoptZoneLabel, proposalZoneNote } from "@/lib/zoneNote";
 import { EVENT_TYPES, METRICS, metricLabel, reminderZoneMissing } from "@/lib/schedule";
-import { cn, effectiveTimeZone } from "@/lib/utils";
+import { cn, effectiveTimeZone, today } from "@/lib/utils";
 import type { CalendarEvent, EventDraft, EventType, Member, MetricType, RecurrenceUnit } from "@/lib/types";
 
 // Mon=0 … Sun=6 (Python/back-end weekday convention).
@@ -66,6 +66,7 @@ export function AddEventDialog({
   trigger,
   onSaved,
   defaultType = "appointment",
+  customReminder = false,
   defaultMemberId,
   allowMultipleMembers = false,
   open: controlledOpen,
@@ -83,6 +84,8 @@ export function AddEventDialog({
   // Initial event type for a fresh event (e.g. the Reminders page opens it on
   // "measurement"). Ignored in edit mode, which uses the event's own type.
   defaultType?: EventType;
+  /** A fresh reminder the person words themselves. Ignored in edit mode, which reads the event. */
+  customReminder?: boolean;
   /** Pre-selected person for a fresh event (e.g. the active member on a member-scoped
    *  page). Falls back to "self". */
   defaultMemberId?: string;
@@ -110,9 +113,15 @@ export function AddEventDialog({
   // A forwarded-email proposal: the host owns the person and the write.
   const collect = !isEdit && !!onSubmitDraft;
   const initialDraft = isEdit ? undefined : draft;
-  // Opened from the Reminders page: the dialog is a "reminder" (measurement) creator —
-  // the type is fixed and the appointment-style "remind me N days before" is dropped.
-  const reminderMode = !isEdit && !collect && defaultType === "measurement";
+  // A custom reminder: its type is fixed, and it needs a title.
+  // TWIN: Android ui/WriteDialogs.kt ↔ iOS Screens/WriteDialogs.swift AddEventDialog.
+  const custom = !collect && (event ? event.event_type === "other" && !!event.is_reminder : customReminder);
+  // Opened from the Reminders page: the dialog is a reminder creator. The type is fixed, the
+  // appointment-style "remind me N days before" is dropped and it starts today, every day.
+  const reminderMode = !isEdit && !collect && (custom || defaultType === "measurement");
+  const freshType: EventType = custom ? "other" : defaultType;
+  const freshDate = reminderMode ? today() : "";
+  const freshUnit: RecurrenceUnit = reminderMode ? "day" : "year";
   const [internalOpen, setInternalOpen] = useState(controlledOpen ?? false);
   const open = internalOpen;
   const setOpen = (o: boolean) => {
@@ -143,17 +152,17 @@ export function AddEventDialog({
       else next.add(id);
       return next;
     });
-  const [type, setType] = useState<EventType>(event?.event_type ?? defaultType);
+  const [type, setType] = useState<EventType>(event?.event_type ?? freshType);
   const [metric, setMetric] = useState<MetricType>(event?.metric_type ?? "weight");
   const [customMetric, setCustomMetric] = useState(event?.custom_metric ?? "");
   const [title, setTitle] = useState(event?.title ?? initialDraft?.title ?? "");
-  const [date, setDate] = useState(event?.scheduled_for ?? initialDraft?.scheduled_for ?? "");
+  const [date, setDate] = useState(event?.scheduled_for ?? initialDraft?.scheduled_for ?? freshDate);
   const [time, setTime] = useState(event?.scheduled_time ?? initialDraft?.scheduled_time ?? "");
   const [adoptZone, setAdoptZone] = useState(false);
   const [reminderDays, setReminderDays] = useState(String(event?.reminder_days_before ?? 7));
-  const [repeats, setRepeats] = useState(!!event?.recurrence_interval);
+  const [repeats, setRepeats] = useState(event ? !!event.recurrence_interval : reminderMode);
   const [interval, setInterval] = useState(String(event?.recurrence_interval ?? 1));
-  const [unit, setUnit] = useState<RecurrenceUnit>(event?.recurrence_unit ?? "year");
+  const [unit, setUnit] = useState<RecurrenceUnit>(event?.recurrence_unit ?? freshUnit);
   const [weekdays, setWeekdays] = useState<Set<number>>(() =>
     parseWeekdays(event?.recurrence_weekdays),
   );
@@ -182,8 +191,8 @@ export function AddEventDialog({
     wasOpen.current = open;
   }, [open, draft, isEdit]);
 
-  // A reading reminder, as opposed to an appointment or a forwarded-email proposal.
-  const reading = !collect && type === "measurement";
+  // A reminder, as opposed to an appointment or a forwarded-email proposal.
+  const reminder = custom || (!collect && type === "measurement");
   const zoneNote = event ? proposalZoneNote(event.timezone ?? null, effectiveTimeZone()) : timeNote;
 
   const [attempts, setAttempts] = useState<EventCreateAttempt[]>([]);
@@ -205,12 +214,12 @@ export function AddEventDialog({
     setMemberId(initialMemberId);
     setCustomMetric("");
     setTitle("");
-    setDate("");
+    setDate(freshDate);
     setTime("");
     setReminderDays("7");
-    setRepeats(false);
+    setRepeats(reminderMode);
     setInterval("1");
-    setUnit("year");
+    setUnit(freshUnit);
     setWeekdays(new Set());
     setEndMode("never");
     setUntil("");
@@ -226,6 +235,7 @@ export function AddEventDialog({
   // a previously-recurring schedule (PATCH only changes fields that are present).
   const payload = () => ({
     event_type: type,
+    is_reminder: custom,
     metric_type: type === "measurement" ? metric : null,
     custom_metric:
       type === "measurement" && metric === "other" ? customMetric.trim() || null : null,
@@ -237,8 +247,8 @@ export function AddEventDialog({
     scheduled_for: date,
     scheduled_time: time || null,
     timezone: eventTimezone(time, event, adoptZone),
-    // A measurement reminder fires on the day itself — no appointment-style advance notice.
-    reminder_days_before: type === "measurement" ? 0 : Number(reminderDays),
+    // A reminder fires on the day itself — no appointment-style advance notice.
+    reminder_days_before: reminder ? 0 : Number(reminderDays),
     recurrence_interval: repeats ? Number(interval) : null,
     recurrence_unit: repeats ? unit : null,
     recurrence_weekdays:
@@ -265,7 +275,7 @@ export function AddEventDialog({
     acknowledged.current.add(id);
     refresh();
     if (acknowledged.current.size !== attempts.length) return;
-    toast.success(type === "measurement" ? "Reminder added" : multiMember ? `Booked for ${attempts.length} people` : "Event scheduled");
+    toast.success(reminder ? "Reminder added" : multiMember ? `Booked for ${attempts.length} people` : "Event scheduled");
     setOpen(false); reset(); onSaved?.();
   };
   const requestOpen = (next: boolean) => {
@@ -365,7 +375,7 @@ export function AddEventDialog({
               {collect
                 ? "Edit event"
                 : isEdit
-                  ? type === "measurement"
+                  ? reminder
                     ? "Edit reminder"
                     : "Edit event"
                   : reminderMode
@@ -375,6 +385,8 @@ export function AddEventDialog({
             <DialogDescription>
               {isEdit || collect
                 ? "Update the details, schedule, or repeats."
+                : custom
+                  ? "A nudge in your own words. We’ll remind you on each day it’s due, from the time you set."
                 : reminderMode
                   ? "A recurring nudge to log a reading (weight, blood pressure, …). We’ll remind you on each day it’s due, from the time you set."
                   : "An appointment, test, or vaccination — set it to repeat and we’ll remind you."}
@@ -429,11 +441,12 @@ export function AddEventDialog({
                   </Select>
                 </Field>
               ))}
-            {!reminderMode && !collect && (
+            {!reminderMode && !collect && !custom && (
               <div className="grid grid-cols-2 gap-3">
                 <Field label="Type" htmlFor="ev-type">
                   <Select id="ev-type" value={type} onChange={(e) => setType(e.target.value as EventType)}>
-                    {EVENT_TYPES.map((t) => (
+                    {/* A medication's reminders come from its own schedule. */}
+                    {EVENT_TYPES.filter((t) => t.value !== "medication" || event?.event_type === "medication").map((t) => (
                       <option key={t.value} value={t.value}>
                         {t.label}
                       </option>
@@ -498,19 +511,19 @@ export function AddEventDialog({
                 value={title}
                 onChange={(e) => setTitle(e.target.value)}
                 placeholder={
-                  !collect && type === "measurement" ? `Measure ${metricLabel(metric).toLowerCase()}` : "e.g. Diabetic eye screening"
+                  !collect && type === "measurement" ? `Measure ${metricLabel(metric).toLowerCase()}` : custom ? "e.g. Change the water filter" : "e.g. Diabetic eye screening"
                 }
               />
             </Field>
             <div className="grid grid-cols-2 gap-3">
               <Field
-                label={reading ? "Start date" : "Date"}
+                label={reminder ? "Start date" : "Date"}
                 htmlFor="ev-date"
-                hint={reading ? "When the reminder series begins." : undefined}
+                hint={reminder ? "When the reminder series begins." : undefined}
               >
                 <Input id="ev-date" type="date" required value={date} onChange={(e) => setDate(e.target.value)} />
               </Field>
-              <Field label="Time" htmlFor="ev-time" hint={reading ? "Optional. Without one, it shows all day." : "Optional."}>
+              <Field label="Time" htmlFor="ev-time" hint={reminder ? "Optional. Without one, it shows all day." : "Optional."}>
                 <Input id="ev-time" type="time" value={time} onChange={(e) => setTime(e.target.value)} aria-describedby={zoneNote ? "ev-time-note" : undefined} />
                 {zoneNote && <p id="ev-time-note" className="text-xs text-muted-foreground">{zoneNote}</p>}
                 {event && time === event.scheduled_time && reminderZoneMissing(event) && (
@@ -527,7 +540,7 @@ export function AddEventDialog({
                 <Input id="ev-loc" value={location} onChange={(e) => setLocation(e.target.value)} />
               </Field>
             ) : (
-              <Disclosure label="Repeat & details" defaultOpen={isEdit}>
+              <Disclosure label="Repeat & details" defaultOpen={isEdit || reminderMode}>
                 <div className="flex items-center justify-between gap-4">
                   <div>
                     <label htmlFor="ev-repeats" className="text-sm font-medium">

@@ -68,6 +68,16 @@ class ReminderDueTest {
         assertEquals(adopt.get("label").asString, adoptZoneLabel(adopt.get("zone").asString))
     }
 
+    @Test fun tellsRemindersFromAppointments() {
+        val base = events.first()
+        fixture.getAsJsonArray("kinds").map { it.asJsonObject }.forEach { kind ->
+            val event = base.copy(event_type = kind.get("event_type").asString,
+                is_reminder = kind.get("is_reminder").asBoolean, status = kind.get("status").asString)
+            assertEquals("$kind", kind.get("reminder").asBoolean, isReminderEvent(event))
+            assertEquals("$kind", kind.get("listed").asBoolean, showsInReminders(event))
+        }
+    }
+
     @Test fun aReminderMovesToDueNowAtItsTimeWithoutNavigation() {
         val base = "families/$FAMILY_ID"
         api.on("$base/members", """[{"id":"mem-1","display_name":"Maya","is_self":true}]""")

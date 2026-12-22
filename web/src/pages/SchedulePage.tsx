@@ -1,10 +1,8 @@
 import { RegimenEventDisplayProvider, useLiveRegimenDisplay } from "@/components/RegimenEventDisplay";
 import { useFormatPreferences } from "@/lib/formatPreferences";
-import { useFeatureFlags } from "@/lib/featureFlags";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   Activity,
-  ArrowRight,
   AlarmClock,
   CalendarClock,
   CalendarDays,
@@ -21,6 +19,7 @@ import { useEffect, useState, type ReactNode } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { toast } from "sonner";
 import { AddEventDialog } from "@/components/AddEventDialog";
+import { AddReminderDialog } from "@/components/AddReminderDialog";
 import { CalendarWidget } from "@/components/CalendarWidget";
 import { forgetPendingEventResolve, resolveEventKeyed } from "@/components/EventDetail";
 import { useFormWrite } from "@/lib/useFormWrite";
@@ -46,6 +45,7 @@ import {
   eventChronologicalOrder,
   isReminderDue,
   isReminderEvent,
+  showsInReminders,
   reminderDueOrder,
   reminderTimeNote,
   recurrenceLabel,
@@ -261,9 +261,9 @@ function AgendaSection({
   groupRoutine?: boolean;
 }) {
   if (events.length === 0) return null;
-  const routine = groupRoutine ? events.filter((e) => isReminderEvent(e.event_type)) : [];
+  const routine = groupRoutine ? events.filter((e) => isReminderEvent(e)) : [];
   const grouped = routine.length >= ROUTINE_GROUP_MIN;
-  const primary = grouped ? events.filter((e) => !isReminderEvent(e.event_type)) : events;
+  const primary = grouped ? events.filter((e) => !isReminderEvent(e)) : events;
   const row = (e: CalendarEvent) => (
     <EventRow
       key={e.id}
@@ -359,7 +359,6 @@ function ScheduleContent({ variant = "calendar" }: { variant?: "calendar" | "rem
   const { activeUnit } = useUnit();
   const familyId = activeUnit?.id;
   const reminders = variant === "reminders";
-  const flag = useFeatureFlags();
   const [search, setSearch] = useSearchParams();
   // Person filter: "" = everyone's schedule; a member id = just theirs ("my reminders").
   // A canonical ?member= deep link wins over the persisted preference so links from another
@@ -419,19 +418,22 @@ function ScheduleContent({ variant = "calendar" }: { variant?: "calendar" | "rem
   const memberFilter = filterValid ? filterMember : "";
   const addButton = members.data ? (
     <WriteGate>
-      <AddEventDialog
-        key={`add-event-${memberFilter || "everyone"}`}
-        familyId={activeUnit.id}
-        members={members.data}
-        defaultType={reminders ? "measurement" : "appointment"}
-        defaultMemberId={memberFilter || undefined}
-      />
+      {reminders ? (
+        <AddReminderDialog familyId={activeUnit.id} members={members.data} defaultMemberId={memberFilter || undefined} />
+      ) : (
+        <AddEventDialog
+          key={`add-event-${memberFilter || "everyone"}`}
+          familyId={activeUnit.id}
+          members={members.data}
+          defaultMemberId={memberFilter || undefined}
+        />
+      )}
     </WriteGate>
   ) : undefined;
 
   const todayIso = today();
   const all = (events.data ?? [])
-    .filter((e) => !reminders || isReminderEvent(e.event_type))
+    .filter((e) => !reminders || showsInReminders(e))
     .filter((e) => !memberFilter || e.member_id === memberFilter)
     .sort(eventChronologicalOrder);
   const scheduled = all.filter((e) => e.status === "scheduled");
@@ -453,7 +455,7 @@ function ScheduleContent({ variant = "calendar" }: { variant?: "calendar" | "rem
       title={reminders ? "No reminders yet" : "Nothing scheduled yet"}
       description={
         reminders
-          ? "Set a recurring reminder — to take a supplement, weigh in every Monday, log your sleep, or check blood pressure daily — and we’ll nudge you when each is due. Supplement reminders are set up on the Supplements page; sleep reminders on the Sleep page."
+          ? "Set a reminder for a medication, an appointment, a reading or anything else, and we’ll nudge you when it’s due. Supplement reminders are set up on the Supplements page; sleep reminders on the Sleep page."
           : "Add an appointment or a recurring test (like an annual eye screening) and we’ll remind you when it’s due."
       }
       action={addButton}
@@ -486,14 +488,6 @@ function ScheduleContent({ variant = "calendar" }: { variant?: "calendar" | "rem
         />
       )}
 
-      {reminders && <WriteGate><div className="mb-4 flex flex-wrap gap-3">
-        <Link className="inline-flex min-h-11 items-center gap-2 text-sm underline" to={`/calendar${memberFilter ? `?member=${encodeURIComponent(memberFilter)}` : ""}`}>
-          Go to calendar to add an event <ArrowRight className="size-4" aria-hidden />
-        </Link>
-        {flag("medications") && <Link className="inline-flex min-h-11 items-center gap-2 text-sm underline" to={`/medications${memberFilter ? `/${encodeURIComponent(memberFilter)}` : ""}?do=add-supplement`}>
-          Go to medications to add an item <ArrowRight className="size-4" aria-hidden />
-        </Link>}
-      </div></WriteGate>}
       {events.isLoading ? (
         <PageSkeleton kind="list" rows={5} />
       ) : reminders ? (

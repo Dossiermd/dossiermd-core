@@ -314,7 +314,7 @@ async def _create_calendar_event(
         recurrence_weekdays=req.recurrence_weekdays,
         recurrence_until=req.recurrence_until,
         recurrence_count=req.recurrence_count,
-        is_reminder=req.is_reminder,
+        is_reminder=bool(req.is_reminder),
         reminder_days_before=req.reminder_days_before,
         record_id=req.record_id,
         metric_type=req.metric_type,

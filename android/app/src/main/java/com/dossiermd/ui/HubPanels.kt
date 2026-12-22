@@ -927,7 +927,7 @@ internal fun HubMoodBody(points: List<MoodPoint>) {
 
 @Composable
 internal fun HubAppointmentsBody(events: List<EventOut>) {
-    val upcoming = events.filter { it.event_type !in REMINDER_EVENT_TYPES }.sortedBy { it.scheduled_for }
+    val upcoming = events.filterNot(::isReminderEvent).sortedBy { it.scheduled_for }
     if (upcoming.isEmpty()) {
         MutedText("Nothing booked in this period.")
         return

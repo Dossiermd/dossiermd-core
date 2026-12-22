@@ -171,7 +171,7 @@ function EventCard({
         <span className="text-xs uppercase tracking-[0.1em] text-ink-3">
           {eventTypeLabel(event.event_type as EventType)}
         </span>
-        {isReminderEvent(event.event_type as EventType) && (
+        {isReminderEvent(event) && (
           <Badge variant="outline" className="shrink-0">
             reminder
           </Badge>

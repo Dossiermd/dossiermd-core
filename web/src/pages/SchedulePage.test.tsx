@@ -39,6 +39,11 @@ vi.mock("@/components/AddEventDialog", () => ({
     <span data-testid="add-event-member">{defaultMemberId ?? "self"}</span>
   ),
 }));
+vi.mock("@/components/AddReminderDialog", () => ({
+  AddReminderDialog: ({ defaultMemberId }: { defaultMemberId?: string }) => (
+    <span data-testid="add-reminder-member">{defaultMemberId ?? "self"}</span>
+  ),
+}));
 vi.mock("@/components/CalendarWidget", () => ({
   CalendarWidget: ({ memberId }: { memberId?: string }) => (
     <span data-testid="calendar-member">{memberId ?? "everyone"}</span>
@@ -100,24 +105,21 @@ describe("SchedulePage reminder buckets", () => {
 });
 
 describe("SchedulePage person context", () => {
-  it("keeps the contextual medication route behind its feature gate", () => {
-    state.medications = false;
-    try {
-      const qc = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity, retry: false } } });
-      qc.setQueryData(["members", "family-1"], members); qc.setQueryData(["events", "family-1"], []);
-      render(<QueryClientProvider client={qc}><MemoryRouter><SchedulePage variant="reminders" /></MemoryRouter></QueryClientProvider>);
-      expect(screen.queryByRole("link", {name: "Go to medications to add an item"})).toBeNull();
-    } finally { state.medications = true; }
-  });
-  it("names contextual navigation and retains the chosen person", () => {
+  it("lists reminders and coming appointments, not custom appointments, for the chosen person", () => {
     const qc = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity, retry: false } } });
     qc.setQueryData(["members", "family-1"], members);
-    qc.setQueryData(["events", "family-1"], []);
+    qc.setQueryData(["events", "family-1"], [
+      event("a", "person-2", "Eye clinic"),
+      { ...event("b", "person-2", "Change the filter"), event_type: "other", is_reminder: true },
+      { ...event("c", "person-2", "Parents evening"), event_type: "other", is_reminder: false },
+    ]);
     render(<QueryClientProvider client={qc}><MemoryRouter initialEntries={["/reminders?member=person-2"]}>
       <SchedulePage variant="reminders" />
     </MemoryRouter></QueryClientProvider>);
-    expect(screen.getByRole("link", {name: "Go to calendar to add an event"}).getAttribute("href")).toBe("/calendar?member=person-2");
-    expect(screen.getByRole("link", {name: "Go to medications to add an item"}).getAttribute("href")).toBe("/medications/person-2?do=add-supplement");
+    expect(screen.getAllByText("Eye clinic")).toHaveLength(1);
+    expect(screen.getByText("Change the filter")).toBeTruthy();
+    expect(screen.queryByText("Parents evening")).toBeNull();
+    expect(screen.getByTestId("add-reminder-member").textContent).toBe("person-2");
   });
   it("honors ?member on arrival and writes the selected person back to the URL", async () => {
     localStorage.setItem("mm-schedule-member:family-1", "person-1");

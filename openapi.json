@@ -10074,10 +10074,16 @@
             "default": "appointment"
           },
           "is_reminder": {
-            "default": false,
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
             "description": "For event_type 'other': a custom reminder, not an appointment. Ignored for other types.",
-            "title": "Is Reminder",
-            "type": "boolean"
+            "title": "Is Reminder"
           },
           "location": {
             "anyOf": [
@@ -100799,10 +100805,16 @@
                 "default": "appointment"
               },
               "is_reminder": {
-                "default": false,
+                "anyOf": [
+                  {
+                    "type": "boolean"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
                 "description": "For event_type 'other': a custom reminder, not an appointment. Ignored for other types.",
-                "title": "Is Reminder",
-                "type": "boolean"
+                "title": "Is Reminder"
               },
               "location": {
                 "anyOf": [

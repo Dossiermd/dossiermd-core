@@ -127,7 +127,7 @@ function CalendarWidgetContent({
     for (const e of visible) {
       // The Reminders toggle hides every recurring "do this" nudge (measurement/supplement/
       // sleep/…), not just measurement ones.
-      if (!showReminders && isReminderEvent(e.event_type)) continue;
+      if (!showReminders && isReminderEvent(e)) continue;
       // Only the *active* (scheduled) occurrence expands across future days. Resolved
       // occurrences (completed/cancelled/missed) still carry recurrence fields but are
       // history — show each once on its own date, or they'd duplicate the live series.
@@ -139,7 +139,7 @@ function CalendarWidgetContent({
             : [];
       // Hide past reminder occurrences when the setting is on — keeps the calendar
       // forward-looking and stops daily nudges painting every past day.
-      if (hidePast && isReminderEvent(e.event_type)) {
+      if (hidePast && isReminderEvent(e)) {
         days = days.filter((d) => d >= todayIso);
       }
       for (const day of days) {
@@ -151,8 +151,8 @@ function CalendarWidgetContent({
 
   const selectedEvents = byDay.get(dayDate ?? "") ?? [];
   const dayList = dayDate ? { date: dayDate, events: [
-    ...selectedEvents.filter(e => !isReminderEvent(e.event_type)),
-    ...selectedEvents.filter(e => isReminderEvent(e.event_type)),
+    ...selectedEvents.filter(e => !isReminderEvent(e)),
+    ...selectedEvents.filter(e => isReminderEvent(e)),
   ] } : null;
   const readMessage = events.isPending ? "Loading events…" : events.isError ? "Events are unavailable. Try again." : null;
 
@@ -187,8 +187,8 @@ function CalendarWidgetContent({
           // Real events (appointments, tests, classes, vaccinations) render individually;
           // the day's routine dose/log nudges collapse into one chip below them. The day
           // list keeps the same order, so opening either lands on the same reading.
-          const routine = dayEvents.filter((e) => isReminderEvent(e.event_type));
-          const real = dayEvents.filter((e) => !isReminderEvent(e.event_type));
+          const routine = dayEvents.filter((e) => isReminderEvent(e));
+          const real = dayEvents.filter((e) => !isReminderEvent(e));
           // The chip takes one of the cell's lines, so the cell never grows.
           const shown = real.slice(0, routine.length > 0 ? CELL_ROWS - 1 : CELL_ROWS);
           const extra = real.length - shown.length;

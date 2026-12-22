@@ -48,6 +48,11 @@ class CalendarEventActionsTest {
         ), rescheduledEventCreate(ordinary, "2026-12-01"))
     }
 
+    @Test fun aRescheduledCustomReminderStaysAReminder() {
+        val custom = event.copy(event_type = "other", is_reminder = true)
+        assertEquals(true, rescheduledEventCreate(custom, "2026-12-01").is_reminder)
+    }
+
     @Test fun supplementDatesBelongToTheScheduleWhileOtherEventsCanBeRescheduled() {
         assertFalse(canRescheduleEvent(event.copy(event_type = "supplement")))
         assertFalse(canRescheduleEvent(event.copy(event_type = "medication")))

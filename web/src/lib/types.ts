@@ -1070,6 +1070,7 @@ export interface CalendarEvent {
   treatment_cycle_id?: string | null;
   readonly exclude_from_processing?: boolean;
   event_type: EventType;
+  is_reminder?: boolean;
   scheduled_for: string; // YYYY-MM-DD
   scheduled_time: string | null;
   timezone?: string | null; // IANA zone scheduled_time is in

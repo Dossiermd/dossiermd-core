@@ -1,12 +1,13 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { eventChronologicalOrder, isEventOverdue, isReminderDue, reminderDueOrder, reminderTimeNote } from "./schedule";
+import { eventChronologicalOrder, isEventOverdue, isReminderDue, isReminderEvent, reminderDueOrder, reminderTimeNote, showsInReminders } from "./schedule";
 import type { CalendarEvent } from "./types";
 import { adoptZoneLabel } from "./zoneNote";
 
 // Shared with Android ui/ReminderDueTest.kt and iOS ReminderDueTests.swift.
 const fixture = JSON.parse(readFileSync("../tests/fixtures/reminder_due_v1.json", "utf8")) as {
   today: string;
+  kinds: (Pick<CalendarEvent, "event_type" | "is_reminder" | "status"> & { reminder: boolean; listed: boolean })[];
   events: CalendarEvent[];
   chronological: string[];
   buckets: { now: string; due: string[]; upcoming: string[] }[];
@@ -16,6 +17,11 @@ const fixture = JSON.parse(readFileSync("../tests/fixtures/reminder_due_v1.json"
 const ids = (events: CalendarEvent[]) => events.map((e) => e.id);
 
 describe("reminder due vectors", () => {
+  it.each(fixture.kinds)("$event_type, custom reminder $is_reminder, $status", (e) => {
+    expect(isReminderEvent(e)).toBe(e.reminder);
+    expect(showsInReminders(e)).toBe(e.listed);
+  });
+
   it("orders events by day, clock time and id", () => {
     expect(ids([...fixture.events].sort(eventChronologicalOrder))).toEqual(fixture.chronological);
     expect(ids([...fixture.events].reverse().sort(eventChronologicalOrder))).toEqual(fixture.chronological);

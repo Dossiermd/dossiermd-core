@@ -566,8 +566,18 @@ export const REMINDER_EVENT_TYPES: EventType[] = [
   "checkin",
   "journal",
 ];
-export function isReminderEvent(t: EventType): boolean {
-  return REMINDER_EVENT_TYPES.includes(t);
+type Kind = { event_type: string; is_reminder?: boolean };
+
+/** A reminder by its type, or a custom one (type "other") the person made as a reminder.
+ *  TWIN: Android ui/CalendarOrdering.kt ↔ iOS UI/CalendarOrdering.swift. */
+export function isReminderEvent(event: Kind): boolean {
+  return !!event.is_reminder || (REMINDER_EVENT_TYPES as string[]).includes(event.event_type);
+}
+
+/** What the Reminders page lists: every reminder, and each appointment still to come. A custom
+ *  appointment stays on the calendar. TWIN: as `isReminderEvent`. */
+export function showsInReminders(event: Kind & Pick<CalendarEvent, "status">): boolean {
+  return isReminderEvent(event) || (event.status === "scheduled" && event.event_type !== "other");
 }
 
 /**
@@ -649,9 +659,9 @@ export function isReminderDue(event: Due, nowMs: number): boolean {
 
 /** Its day has passed, and a reminder isn't still to come: in a zone behind the reader's, a
  *  reminder dated yesterday can still be hours away. */
-export function isEventOverdue(event: Due & Pick<CalendarEvent, "event_type">, nowMs: number): boolean {
+export function isEventOverdue(event: Due & Kind, nowMs: number): boolean {
   return event.status === "scheduled" && isOverdue(event.scheduled_for) &&
-    (!isReminderEvent(event.event_type) || isReminderDue(event, nowMs));
+    (!isReminderEvent(event) || isReminderDue(event, nowMs));
 }
 
 export const ANY_TIME_TODAY = "Any time today";
@@ -660,14 +670,14 @@ export const REMINDER_ZONE_MISSING = "Time zone not set — review reminder";
 /** A timed reminder that never named its zone, so its time is a guess. A regimen's reminder takes
  *  its zone from the regimen's own schedule and is not reviewed here. */
 export function reminderZoneMissing(
-  event: Pick<CalendarEvent, "event_type" | "scheduled_time" | "timezone" | "supplement_id">,
+  event: Kind & Pick<CalendarEvent, "scheduled_time" | "timezone" | "supplement_id">,
 ): boolean {
-  return isReminderEvent(event.event_type) && !!event.scheduled_time?.trim() && !event.timezone && !event.supplement_id;
+  return isReminderEvent(event) && !!event.scheduled_time?.trim() && !event.timezone && !event.supplement_id;
 }
 
 /** What a reminder's row adds about its time; null when the clock time says it all. */
 export function reminderTimeNote(event: CalendarEvent, todayIso: string): string | null {
-  if (event.status !== "scheduled" || !isReminderEvent(event.event_type)) return null;
+  if (event.status !== "scheduled" || !isReminderEvent(event)) return null;
   if (reminderZoneMissing(event)) return REMINDER_ZONE_MISSING;
   return !event.scheduled_time?.trim() && event.scheduled_for === todayIso ? ANY_TIME_TODAY : null;
 }

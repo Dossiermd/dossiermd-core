@@ -7,7 +7,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
-import androidx.compose.material.icons.automirrored.outlined.ArrowForward
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
 import androidx.compose.material3.Button
@@ -94,6 +93,7 @@ internal fun rescheduledEventCreate(event: EventOut, date: String): EventCreate 
     return EventCreate(
         member_id = event.member_id,
         event_type = event.event_type,
+        is_reminder = event.is_reminder.takeIf { it },
         title = event.title,
         notes = event.notes,
         location = event.location,
@@ -316,9 +316,8 @@ fun CalendarScreen(
 val REMINDER_EVENT_TYPES =
     setOf("measurement", "supplement", "sleep", "cycle", "assessment", "checkin", "journal")
 
-/** The dedicated Reminders page — the same agenda filtered to recurring "log
- *  something" reminders (measurements, supplements, sleep), with the add button
- *  pre-set to a measurement reminder. Mirrors the web Reminders page. */
+/** The dedicated Reminders page — the same agenda filtered to reminders and the
+ *  appointments still to come; Add asks what the reminder is for. Mirrors the web Reminders page. */
 @Composable
 fun RemindersScreen(repo: DossierMDRepository, session: Session, onChanged: () -> Unit = {},
     onOpenRegimen: ((String) -> Unit)? = null, onOpenTreatments: (String) -> Unit = {},
@@ -326,7 +325,7 @@ fun RemindersScreen(repo: DossierMDRepository, session: Session, onChanged: () -
     // A supplement dose row opens the Supplements screen; defaults to the medication route so
     // existing callers keep one destination until they wire both.
     onOpenSupplements: ((String) -> Unit)? = onOpenRegimen,
-    onOpenCalendar: ((String) -> Unit)? = null, unlocked: Boolean = true,
+    unlocked: Boolean = true,
     clock: () -> Long = System::currentTimeMillis) {
     EventAgenda(
         repo = repo,
@@ -336,17 +335,6 @@ fun RemindersScreen(repo: DossierMDRepository, session: Session, onChanged: () -
         title = "Reminders", reminderLayout = true, todayDate = todayDate, clock = clock,
         intro = "Doses, readings and planned care",
         topContent = { events, members, _, selection, authorizationGeneration, onAuthorizationError, _ ->
-            val person = quickAddPerson(members, ActivePerson.memberId, session.selfMemberId)
-            if (canEdit(session) && person != null) {
-                onOpenCalendar?.let { open -> TextButton(onClick = { open(person.id) }) {
-                    Text("Go to calendar to add an event")
-                    Icon(Icons.AutoMirrored.Outlined.ArrowForward, contentDescription = null)
-                } }
-                if (session.flag("medications") && onOpenRegimen != null) TextButton(onClick = { onOpenRegimen(person.id) }) {
-                    Text("Go to medications to add an item")
-                    Icon(Icons.AutoMirrored.Outlined.ArrowForward, contentDescription = null)
-                }
-            }
             ReminderSchedules(
                 repo,
                 session,
@@ -369,7 +357,7 @@ fun RemindersScreen(repo: DossierMDRepository, session: Session, onChanged: () -
         emptyText = "No reminders yet. Supplement reminders are set up on the Supplements page; " +
             "sleep reminders on the Sleep page.",
         overdueLabel = "Due now",
-        filter = { it.event_type in REMINDER_EVENT_TYPES },
+        filter = ::showsInReminders,
     )
 }
 
@@ -555,6 +543,9 @@ private fun EventAgendaContent(
     var editEvent by remember { mutableStateOf<EventOut?>(null) }
     var addOpen by createMemory.state("open") { false }
     var quickAddMemberId by createMemory.state<String?>("quick-member") { null }
+    // Reminders: Add first asks what the reminder is for; its answer is the event form's type.
+    var quickAddReminder by createMemory.state<ReminderKind?>("quick-reminder") { null }
+    var chooserOpen by remember { mutableStateOf(false) }
     var showAgenda by remember { mutableStateOf(false) }
     var mutationError by remember { mutableStateOf<String?>(null) }
     var mutating by remember { mutableStateOf(false) }
@@ -715,8 +706,9 @@ private fun EventAgendaContent(
     }
 
     val visibleEvents = eventsState.data.orEmpty().filter(filter)
-        .filterNot { hidePast && it.status == "scheduled" && it.scheduled_for < today && it.event_type in REMINDER_EVENT_TYPES }
+        .filterNot { hidePast && it.status == "scheduled" && it.scheduled_for < today && isReminderEvent(it) }
     val overdueCount = visibleEvents.count { it.status == "scheduled" && it.scheduled_for < today }
+    val eventWrite = rememberCreateFormWrite(repo, fid, "calendar-event", memory = createMemory)
     val list: @Composable () -> Unit = {
         ScreenColumn(
             title,
@@ -730,7 +722,8 @@ private fun EventAgendaContent(
                     Text(if (monthView) "Agenda view" else "Month view")
                 }
             }) else if (reminderLayout && editable) ({
-                TextButton(onClick = { quickAddMemberId = null; addOpen = true }) { Text("Add") }
+                // An unresolved save reopens as it was left; it can't change its kind.
+                TextButton(onClick = { if (eventWrite.snapshot != null) addOpen = true else chooserOpen = true }) { Text("Add") }
             }) else null,
             footer = if (calendarLayout && editable) ({
                 Button(
@@ -821,7 +814,7 @@ private fun EventAgendaContent(
                         // upcoming at 09:00.
                         .filter { if (reminderLayout) isReminderDue(it, now) else it.status == "scheduled" && it.scheduled_for < today }
                         // Hide past reminder occurrences when the unit's setting is on.
-                        .filterNot { hidePast && it.scheduled_for < today && it.event_type in REMINDER_EVENT_TYPES }
+                        .filterNot { hidePast && it.scheduled_for < today && isReminderEvent(it) }
                         .sortedWith(if (reminderLayout) reminderDueOrder else eventChronologicalOrder)
                     val upcoming = shown
                         .filter { it.status == "scheduled" && if (reminderLayout) !isReminderDue(it, now) else it.scheduled_for >= today }
@@ -866,7 +859,6 @@ private fun EventAgendaContent(
         }
     }
 
-    val eventWrite = rememberCreateFormWrite(repo, fid, "calendar-event", memory = createMemory)
     val renderEventDetail: @Composable (EventOut, Boolean) -> Unit = { event, dialog ->
         key(event.id) {
             val detailWrite = detailWrites[event.id] ?: rememberCreateFormWrite(repo, fid, "calendar-detail/${event.id}")
@@ -956,7 +948,8 @@ private fun EventAgendaContent(
             open = addOpen,
             members = membersState.data.orEmpty(),
             defaultMemberId = quickAddMemberId ?: addDefaultMemberId,
-            defaultType = addDefaultType,
+            defaultType = quickAddReminder?.eventType ?: addDefaultType,
+            customReminder = quickAddReminder == ReminderKind.CUSTOM,
             defaultDate = todayDate.toString(),
             busy = eventWrite.busy,
             error = eventWrite.error,
@@ -969,6 +962,23 @@ private fun EventAgendaContent(
             },
         ) }
     }
+    // Read-safe: without the people, the dialog offers nothing to choose until they load.
+    val people = membersState.data.orEmpty().filter { it.linked_unit_name == null }
+    if (chooserOpen) key(people.isEmpty()) { AddReminderDialog(
+        repo = repo,
+        session = session,
+        members = people,
+        defaultMemberId = quickAddPerson(people, ActivePerson.memberId, addDefaultMemberId)?.id,
+        onAuthorizationError = onAuthorizationError,
+        onEvent = { person, kind ->
+            chooserOpen = false
+            quickAddMemberId = person
+            quickAddReminder = kind
+            addOpen = true
+        },
+        onMedicationSaved = { chooserOpen = false; SupplementsRefresh.bump(); bump() },
+        onDismiss = { chooserOpen = false },
+    ) }
     editEvent?.let { e ->
         AddEventDialog(
             members = membersState.data.orEmpty(),

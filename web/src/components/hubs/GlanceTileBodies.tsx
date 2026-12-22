@@ -8,10 +8,10 @@ import { HubCopy } from "@/lib/hubs";
 import { averageMood, moodInsights, type EntryFactors } from "@/lib/journal";
 import { formatLabValue, resultValue } from "@/lib/labs";
 import type { Grain } from "@/lib/rollup";
-import { REMINDER_EVENT_TYPES } from "@/lib/schedule";
+import { isReminderEvent } from "@/lib/schedule";
 import { fmtDuration, normalizeSleepEntry, sleepDurationMetric, sleepChartData, summarise } from "@/lib/sleep";
 import { adherenceOver, rowSchedule } from "@/lib/supplements";
-import type { EventType, Measurement, SleepEntry } from "@/lib/types";
+import type { Measurement, SleepEntry } from "@/lib/types";
 import { eventTimeLabel } from "@/lib/eventActions";
 import { civilNoonIso, formatDate } from "@/lib/utils";
 
@@ -234,7 +234,7 @@ export function LabTrendTileBody({ result, memberId, numberLocale }: { result: T
 export function AppointmentsTileBody({ events }: { events: EventRow[] }) {
   useFormatPreferences();
   const upcoming = events
-    .filter((e) => !(REMINDER_EVENT_TYPES as string[]).includes(e.event_type as EventType))
+    .filter((e) => !isReminderEvent(e))
     .sort((a, b) => a.scheduled_for.localeCompare(b.scheduled_for))
     .slice(0, 5);
   if (upcoming.length === 0) return <p className="py-4 text-sm text-muted-foreground">No appointments coming up.</p>;

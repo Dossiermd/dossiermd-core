@@ -23,6 +23,16 @@ internal val eventTimeOrder = compareBy<EventOut>(
 // Agenda spans different dates, unlike Month's Today panel: compare dates before the same clocks.
 internal val eventChronologicalOrder = compareBy<EventOut> { it.scheduled_for }.then(eventTimeOrder)
 
+/** A reminder by its type, or a custom one (type "other") the person made as a reminder.
+ *  TWIN: web/src/lib/schedule.ts ↔ iOS UI/CalendarOrdering.swift. */
+internal fun isReminderEvent(event: EventOut): Boolean =
+    event.is_reminder || event.event_type in REMINDER_EVENT_TYPES
+
+/** What the Reminders page lists: every reminder, and each appointment still to come. A custom
+ *  appointment stays on the calendar. TWIN: as [isReminderEvent]. */
+internal fun showsInReminders(event: EventOut): Boolean =
+    isReminderEvent(event) || (event.status == "scheduled" && event.event_type != "other")
+
 // The server resolved the instant (`reminder_due_at`); without one, the start of its day (UTC).
 private fun EventOut.dueMs(): Long =
     OffsetDateTime.parse(reminder_due_at ?: "${scheduled_for}T00:00:00Z").toInstant().toEpochMilli()
@@ -40,12 +50,12 @@ internal const val REMINDER_ZONE_MISSING = "Time zone not set — review reminde
 /** A timed reminder that never named its zone, so its time is a guess. A regimen's reminder takes
  *  its zone from the regimen's own schedule and is not reviewed here. */
 internal fun reminderZoneMissing(event: EventOut): Boolean =
-    event.event_type in REMINDER_EVENT_TYPES && !event.scheduled_time.isNullOrBlank() &&
+    isReminderEvent(event) && !event.scheduled_time.isNullOrBlank() &&
         event.timezone.isNullOrEmpty() && event.supplement_id == null
 
 /** What a reminder's row adds about its time; null when the clock time says it all. */
 internal fun reminderTimeNote(event: EventOut, todayIso: String): String? = when {
-    event.status != "scheduled" || event.event_type !in REMINDER_EVENT_TYPES -> null
+    event.status != "scheduled" || !isReminderEvent(event) -> null
     reminderZoneMissing(event) -> REMINDER_ZONE_MISSING
     event.scheduled_time.isNullOrBlank() && event.scheduled_for == todayIso -> ANY_TIME_TODAY
     else -> null
