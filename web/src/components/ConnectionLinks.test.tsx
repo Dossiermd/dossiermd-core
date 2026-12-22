@@ -96,6 +96,25 @@ it("keeps a suggested person pending until the local confirmer acts", async () =
   expect(api.confirmLink).not.toHaveBeenCalled();
 });
 
+  it("a failed read of the other family's people offers a retry, not 'nobody to link'", async () => {
+    vi.mocked(api.listLinks).mockResolvedValue([]);
+    vi.mocked(api.listCandidateMembers).mockRejectedValueOnce(new Error("offline")).mockResolvedValue([{ id: "t1", display_name: "Rose Smith" }] as never);
+    mount();
+    expect((await screen.findByRole("alert")).textContent).toMatch(/Couldn't load the people in Smith family/);
+    expect(screen.queryByText("No one to link there yet")).toBeNull();
+    await userEvent.click(retryButton());
+    expect(await screen.findByRole("option", { name: "Rose Smith" })).toBeTruthy();
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it("offers no picker of your people before they have loaded", async () => {
+    mount(<ConnectionLinks connection={connection} familyId="f1" members={undefined} defaultOpen />);
+    expect(await screen.findByText("You can confirm this once your people have loaded.")).toBeTruthy();
+    expect(screen.queryByText("Link a new person")).toBeNull();
+    expect(screen.queryByRole("button", { name: /confirm/i })).toBeNull();
+    expect(screen.getByRole("button", { name: "Dismiss" })).toBeTruthy();
+  });
+
   // The other family's roster is owner/admin-only on the server; only the manager's
   // propose form uses it, so nobody else may even ask for it.
   it("never fetches the other family's roster for someone who can't manage links", async () => {

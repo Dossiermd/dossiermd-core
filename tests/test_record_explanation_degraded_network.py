@@ -33,7 +33,7 @@ def sidecar_unreachable(model_transport) -> None:
     async def refuse() -> None:
         raise DestinationUnavailable()
 
-    model_transport["capability_hook"] = refuse
+    model_transport["probe_hook"] = refuse
 
 
 async def ready_explanation(client):
@@ -64,7 +64,7 @@ async def test_cache_status_never_discards_a_ready_explanation_while_the_sidecar
     assert check.status_code == 503, check.text
     assert check.json() == {"detail": "provider_unavailable"}
     assert "no-store" in check.headers["cache-control"]
-    model_transport["capability_hook"] = None
+    model_transport["probe_hook"] = None
     recovered = await client.get(url, headers=headers, params={"ids": id})
     assert recovered.json() == [{"id": id, "status": "usable"}]
 
@@ -200,7 +200,7 @@ async def test_reading_a_ready_explanation_while_the_sidecar_is_unreachable_is_5
     assert read.status_code == 503, read.text
     assert read.json() == {"detail": "provider_unavailable"}
     assert "no-store" in read.headers["cache-control"]
-    model_transport["capability_hook"] = None
+    model_transport["probe_hook"] = None
     recovered = await client.get(url, headers=headers)
     assert recovered.status_code == 200 and recovered.json()["state"] == "ready"
 
@@ -359,7 +359,7 @@ async def test_saved_questions_page_is_not_emptied_by_an_unreachable_sidecar(
     # An empty page would read as "no saved questions"; this is "couldn't check".
     assert page.status_code == 503, page.text
     assert page.json() == {"detail": "provider_unavailable"}
-    model_transport["capability_hook"] = None
+    model_transport["probe_hook"] = None
     page = await client.get(f"{url}/saved-questions", headers=headers, params=params)
     assert [item["id"] for item in page.json()["items"]] == [str(id)]
 
@@ -374,7 +374,7 @@ async def test_saving_a_question_while_the_sidecar_is_unreachable_is_unavailable
     # 422 invalid_selection would say the request was wrong; nothing about it was.
     assert blocked.status_code == 503, blocked.text
     assert blocked.json() == {"detail": "provider_unavailable"}
-    model_transport["capability_hook"] = None
+    model_transport["probe_hook"] = None
     saved = await client.put(url, headers=headers, json={"indices": [1]})
     assert saved.status_code == 200 and saved.json()["result"]["saved_question_indices"] == [1]
 
@@ -399,7 +399,7 @@ async def test_an_outage_that_exhausts_the_job_does_not_pin_the_selection_to_a_f
         assert job.status == "failed" and job.attempts == MAX_ATTEMPTS
         row = await session.get(RecordExplanation, UUID(first["id"]))
         assert row.state == "failed" and row.inference_attempts == 0
-    model_transport["capability_hook"] = None
+    model_transport["probe_hook"] = None
     # No inference was ever dispatched, so there is no attempt budget to retain: asking
     # again once the sidecar is back must not return the outage's failure forever.
     again = await create_auto(client, ctx, ref)
@@ -469,3 +469,73 @@ async def test_a_retried_saved_questions_update_leaves_one_selection(client, mod
     assert [(i["id"], i["result"]["saved_question_indices"]) for i in page.json()["items"]] == [
         (str(id), [1])
     ]
+
+
+async def test_reads_never_wait_for_a_provider_that_is_slow_to_prepare(client, model_transport):
+    ctx, uid, ref, id = await generated(client)
+    base, headers = endpoint(ctx), _auth(ctx[0])
+    probes = []
+
+    async def slow_provider() -> None:
+        probes.append(True)
+        await asyncio.sleep(15)
+
+    model_transport["capability_hook"] = slow_provider
+    started = time.monotonic()
+    saved = await client.put(f"{base}/{id}/saved-questions", headers=headers, json={"indices": [1]})
+    assert saved.status_code == 200, saved.text
+    read = await client.get(f"{base}/{id}", headers=headers)
+    assert read.status_code == 200 and read.json()["state"] == "ready"
+    preview = await client.get(f"{base}/sources/record/{ref.id}", headers=headers)
+    assert preview.status_code == 200 and preview.json()["latest_result_id"] == str(id)
+    cache = await client.get(f"{base}/cache-status", headers=headers, params={"ids": str(id)})
+    assert cache.status_code == 200 and cache.json() == [{"id": str(id), "status": "usable"}]
+    page = await client.get(f"{base}/saved-questions", headers=headers)
+    assert page.status_code == 200 and [i["id"] for i in page.json()["items"]] == [str(id)]
+    assert probes == [] and time.monotonic() - started < 10
+
+
+async def test_a_read_waits_for_a_busy_ai_service_to_name_its_configuration(
+    client, model_transport
+):
+    ctx, ref, id = await ready_explanation(client)
+
+    async def busy() -> None:
+        await asyncio.sleep(3)
+
+    model_transport["probe_hook"] = busy
+    read = await client.get(f"{endpoint(ctx)}/{id}", headers=_auth(ctx[0]))
+    assert read.status_code == 200 and read.json()["state"] == "ready"
+
+
+async def test_the_probe_outlasts_the_ai_services_own_limit_on_its_provider(monkeypatch):
+    from app.services.record_explanations import generation
+
+    async def resolve(*args) -> object:
+        return object()
+
+    async def gave_up_on_the_provider(*args, timeout, **kwargs):
+        # The AI service gives its provider 10 s, then says "unavailable" and names the
+        # configuration, which finds the explanation already saved. Stopping at 10 s lost it.
+        assert timeout > 10
+        return {"configuration_id": "a" * 64, "available": False, "reason": "provider_unavailable"}
+
+    monkeypatch.setattr(generation, "resolve_destination", resolve)
+    monkeypatch.setattr(generation, "post_json", gave_up_on_the_provider)
+    context = await generation.resolve_generation_context({})
+    assert context.configuration_id == "a" * 64 and context.available is False
+
+
+async def test_create_and_capability_still_run_the_full_probe(client, model_transport):
+    ctx, uid, ref = await _setup(client)
+    probes = []
+
+    async def probed() -> None:
+        probes.append(True)
+
+    model_transport["capability_hook"] = probed
+    assert (await create_auto(client, ctx, ref))["state"] == "queued"
+    assert len(probes) == 1
+    capability = await client.get(f"{endpoint(ctx)}/capability", headers=_auth(ctx[0]))
+    assert capability.status_code == 200 and capability.json()["available"] is True
+    assert len(probes) == 2

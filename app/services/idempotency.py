@@ -26,7 +26,11 @@ between. No decrypted request or response content is stored.
 A form create (a person, a record, a medication, …) calls ``reserve`` instead, which
 hands back ``Replayed`` rather than a response: a form's caller consumes the full
 response body (``setQueryData``, ``created.id``), so the endpoint re-reads the resource
-through its normal read path and answers with its own ``response_model``.
+through its normal read path and answers with its own ``response_model``. A form whose
+re-created row is harmless also passes ``resource``, its model: when the first attempt's row
+has since been deleted, the stale receipt is dropped and the create runs again under the same
+key. The kinds that keep replaying (a 404 for a deleted row) are listed, each with its reason,
+in ``tests/test_idempotency_deleted_resource.py``.
 
 Every discriminator is ``queue_endpoint(kind, family_id)`` or ``form_endpoint(kind,
 family_id)`` — the kind plus the unit it was written to. The kind decides RETENTION
@@ -47,8 +51,10 @@ from sqlalchemy import and_, delete, not_, or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.models.base import UUIDPrimaryKey
 from app.models.idempotency import IdempotencyKey
 from app.models.intake import IntakeSubmitReceipt
+from app.security.rls import grant_session_rls_family
 
 # Same grammar as device ids: client-minted opaque tokens (UUIDs pass).
 _KEY_RE = re.compile(r"^[A-Za-z0-9_-]{8,64}$")
@@ -219,6 +225,20 @@ async def _receipt_for(
     return row
 
 
+async def _resource_deleted(
+    session: AsyncSession, row: IdempotencyKey, endpoint: str, resource: type[UUIDPrimaryKey] | None
+) -> bool:
+    """Whether the row a receipt names no longer exists at all. A row the caller may not see
+    (another person's, one under erasure) still exists, so it keeps replaying."""
+    if resource is None:
+        return False
+    # A row hidden by row-level security would read as deleted. The caller is already
+    # authorized for this endpoint's family (see ``reserve``).
+    await grant_session_rls_family(session, uuid.UUID(endpoint.rsplit(":", 1)[1]))
+    found = await session.scalar(select(resource.id).where(resource.id == row.resource_id))
+    return found is None
+
+
 async def reserve(
     session: AsyncSession,
     request: Request,
@@ -226,6 +246,7 @@ async def reserve(
     endpoint: str,
     *,
     status_code: int = status.HTTP_201_CREATED,
+    resource: type[UUIDPrimaryKey] | None = None,
 ) -> IdempotencyKey | Replayed | None:
     """Reserve a key BEFORE creating anything, in the resource's own transaction.
 
@@ -240,12 +261,13 @@ async def reserve(
     but every ORM object the request loaded is expired, as a rollback would, so a caller
     that builds its replay answer afterwards reads the user id it needs BEFORE calling.
     A failed create rolls back its uncommitted reservation too. ``status_code`` is what the replay
-    answers with — a PUT upsert passes 200.
+    answers with — a PUT upsert passes 200. ``resource`` is the created row's model: a
+    receipt whose row was deleted since is dropped, and the key reserved afresh.
     """
     key = _header_key(request)
     if key is None:
         return None
-    return await _reserve(session, key, user_id, endpoint, status_code)
+    return await _reserve(session, key, user_id, endpoint, status_code, resource)
 
 
 async def reserve_key(
@@ -265,11 +287,20 @@ async def reserve_key(
 
 
 async def _reserve(
-    session: AsyncSession, key: str, user_id: uuid.UUID, endpoint: str, status_code: int
+    session: AsyncSession,
+    key: str,
+    user_id: uuid.UUID,
+    endpoint: str,
+    status_code: int,
+    resource: type[UUIDPrimaryKey] | None = None,
 ) -> IdempotencyKey | Replayed:
     row = await _receipt_for(session, key, user_id, endpoint)
     if row is not None:
-        return Replayed(row.resource_id, row.response_status)
+        if not await _resource_deleted(session, row, endpoint, resource):
+            return Replayed(row.resource_id, row.response_status)
+        # By its own id: a concurrent retry that already replaced it keeps its new receipt,
+        # and the insert below then replays that one.
+        await session.execute(delete(IdempotencyKey).where(IdempotencyKey.id == row.id))
     reservation = IdempotencyKey(
         user_id=user_id,
         key=key,
@@ -326,13 +357,20 @@ async def reserve_idempotent(
 
 
 async def receipt_exists(
-    session: AsyncSession, request: Request, user_id: uuid.UUID, endpoint: str
+    session: AsyncSession,
+    request: Request,
+    user_id: uuid.UUID,
+    endpoint: str,
+    *,
+    resource: type[UUIDPrimaryKey] | None = None,
 ) -> bool:
     """Whether this request's key already left a receipt for ``endpoint`` (a replay), read
     without reserving. A route that spends a budget before ``reserve`` uses it to skip that
     spend on a replay; ``reserve`` still decides, under the route's own locks. A receipt is
-    the caller's own, so this grants nothing to anyone else."""
-    return await _receipt(session, request, user_id, endpoint) is not None
+    the caller's own, so this grants nothing to anyone else. Pass the ``resource`` the route
+    passes to ``reserve``, so a create that runs again spends its budget again."""
+    row = await _receipt(session, request, user_id, endpoint)
+    return row is not None and not await _resource_deleted(session, row, endpoint, resource)
 
 
 async def public_intake_receipt_exists(

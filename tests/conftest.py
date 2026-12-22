@@ -162,6 +162,7 @@ _TABLES = [
     "metric_ranges",
     "health_data_sources",
     "integrations",
+    "connector_deletions",
     "food_catalog_items",
     "medical_codes",
     "cycle_logs",

@@ -201,7 +201,7 @@ describe("UploadDocumentDialog create key (canonical attempt)", () => {
     // A 404 is a replay of a document deleted since (409: the key belongs elsewhere): no Retry of
     // that key is offered; after review a new entry uploads under a fresh key.
     state.listImportRuns.mockResolvedValue(capOf(25));
-    state.uploadDocument.mockRejectedValueOnce(new ApiError(404, "not found")).mockResolvedValue([]);
+    state.uploadDocument.mockRejectedValueOnce(new ApiError(404, "not found", undefined, true)).mockResolvedValue([]);
     renderWith(<UploadDocumentDialog familyId="family-1" members={members} />);
 
     const dialog = openDocument();

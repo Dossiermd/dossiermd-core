@@ -18,7 +18,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.api.records import _decrypt_concept, _decrypt_details, _to_out
 from app.audit.log import record_audit
 from app.db import get_session
-from app.deps import ApiCaller, require_scope
+from app.deps import OFFSET_MAX, ApiCaller, require_scope
 from app.models.audit import AuditAction
 from app.models.record import MedicalRecord
 from app.schemas import RecordOut
@@ -34,7 +34,7 @@ async def list_records(
     member_id: uuid.UUID | None = Query(default=None),
     record_type: str | None = Query(default=None),
     limit: int = Query(default=500, ge=1, le=10000),
-    offset: int | None = Query(default=None, ge=0),
+    offset: int | None = Query(default=None, ge=0, le=OFFSET_MAX),
     caller: ApiCaller = Depends(require_scope("records:read")),
     session: AsyncSession = Depends(get_session),
 ) -> list[RecordOut]:

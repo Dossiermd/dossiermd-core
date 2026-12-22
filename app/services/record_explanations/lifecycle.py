@@ -18,7 +18,7 @@ from uuid import UUID, uuid4
 
 from fastapi import HTTPException
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
-from sqlalchemy import Select, and_, delete, or_, select
+from sqlalchemy import Select, and_, delete, or_, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.deps import CurrentUser
@@ -58,6 +58,13 @@ from app.services.record_explanations.sources import (
     load_source,
     prepare_evidence,
 )
+
+# A create first waits up to 12 s for the capability probe. The server-wide 10 s lock wait on top
+# would pass the phones' 20 s form deadline; a busy family answers its retryable 409 sooner.
+CREATE_LOCK_WAIT_S = 5
+# A read that misses the identity is a 503, so a busy AI service gets longer than an archive gives
+# it, still inside the 12 s after which phones fall back to their saved copy.
+READ_IDENTITY_TIMEOUT_S = 8
 
 
 @dataclass(frozen=True)
@@ -543,7 +550,8 @@ async def read_historical(
 
 def identity_unchecked(out: ExplanationOut, context: GenerationContext) -> bool:
     """For a row stored as ``ready``: withheld only because the generation-identity probe
-    went unanswered while generation IS configured (sidecar down, black-holed, restarting).
+    went unanswered while generation IS configured (sidecar down, black-holed, restarting;
+    never merely a slow provider, which the identity call does not touch).
 
     That is "couldn't check", never absence. Reads must not answer it as discard, a 200
     "failed" artifact, no saved result or an empty page: phones delete their saved copy on
@@ -657,6 +665,19 @@ async def resolve_operation_context(
     return provider, context
 
 
+async def resolve_read_context(
+    session: AsyncSession,
+) -> tuple[dict[str, str | None], GenerationContext]:
+    """The configuration identity alone, all a saved result is checked against: a slow
+    provider never holds a read. Same caller rules as ``resolve_operation_context``."""
+    provider = await provider_snapshot(session)
+    await session.commit()
+    identity = await generation.resolve_generation_identity(
+        provider, timeout=READ_IDENTITY_TIMEOUT_S
+    )
+    return provider, GenerationContext(configuration_id=identity)
+
+
 async def guard_sources(
     session: AsyncSession, refs: list[SourceRef], *, family_id: UUID | None = None
 ) -> None:
@@ -719,7 +740,13 @@ async def request_explanation(
         provider, context = None, GenerationContext()
     else:
         provider, context = await resolve_operation_context(session)
+    bounded = provider is not None and session.get_bind().dialect.name == "postgresql"
+    if bounded:
+        await session.execute(text(f"SET LOCAL lock_timeout = '{CREATE_LOCK_WAIT_S}s'"))
     await lock_source_egress_families(session, family_id=family_id, sources=())
+    if bounded:
+        # Only the family lock answers a timeout with the retryable 409; row locks keep the default.
+        await session.execute(text("SET LOCAL lock_timeout TO DEFAULT"))
     metadata = await authorize_source_ref(session, family_id, req.source, user_id=user_id)
     await authorize_operation(
         session, family_id, user_id, write=True, guard=True, member_id=metadata.member_id
@@ -888,7 +915,7 @@ async def save_questions(
         raise ExplanationUnavailable("source_not_found")
     provider, context = None, GenerationContext()
     if row.state == "ready":
-        provider, context = await resolve_operation_context(session)
+        provider, context = await resolve_read_context(session)
     await lock_source_egress_families(session, family_id=family_id, sources=())
     await guard_artifact_sources(session, row)
     row = await session.scalar(
@@ -986,7 +1013,7 @@ async def list_saved_questions(
     )
     context = GenerationContext()
     if any(row.state == "ready" for row in rows):
-        provider, context = await resolve_operation_context(session)
+        provider, context = await resolve_read_context(session)
         if await provider_snapshot(session) != provider:
             context = GenerationContext()
     items = []

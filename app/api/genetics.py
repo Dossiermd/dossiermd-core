@@ -158,7 +158,11 @@ async def create_genetic_variant(
     await get_member(session, family_id, req.member_id)
     principal = current.principal
     reservation = await reserve(
-        session, request, current.user_id, form_endpoint("genetic_variant", family_id)
+        session,
+        request,
+        current.user_id,
+        form_endpoint("genetic_variant", family_id),
+        resource=GeneticVariant,
     )
     if isinstance(reservation, Replayed):
         row = await session.get(GeneticVariant, reservation.resource_id, populate_existing=True)

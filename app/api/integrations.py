@@ -366,6 +366,7 @@ async def oauth_complete(
         integration.status = "active"
         integration.last_error = None
         integration.unavailable = None
+        integration.coverage_withheld = None
         # Re-read the whole backfill window: a newly granted collection has no history yet,
         # and every persisted kind dedups (samples by timestamp, activities by identity).
         integration.last_synced_at = None

@@ -31,7 +31,7 @@ from app.models.base import Base
 from app.models.claim_grant import ClaimGrant
 from app.models.family import Family, FamilyMember, Invitation, InvitationStatus, Membership, Role
 from app.models.family_key import FamilyKey, FamilyMemberKey
-from app.models.integration import Integration
+from app.models.integration import ConnectorDeletion, Integration
 from app.models.mcp_connector import McpGrant, McpToken
 from app.models.member_link import LinkStatus, MemberLink
 from app.models.policy import SharingPolicy
@@ -523,6 +523,8 @@ async def _member_is_referenced(session: AsyncSession, member: FamilyMember) -> 
     for mapper in Base.registry.mappers:
         if "member_id" not in {c.key for c in mapper.columns}:
             continue
+        if mapper.class_ is ConnectorDeletion:
+            continue  # a note that something was removed: nothing the person has or can delete
         found = (
             await session.execute(
                 select(func.count())
@@ -644,6 +646,8 @@ async def claim_self_member(
             "a fresh account",
         )
 
+    from app.services.connector_activity import remember_deleted
+
     # The journal half of the claim: refuses (409) a person whose journal a DIFFERENT login
     # wrote, and starts the journal private — as the invitation claim does.
     await claim_journal_for(session, target, user.id)
@@ -652,6 +656,22 @@ async def claim_self_member(
     if placeholder is not None and placeholder.is_self:
         target.is_self = True
     if placeholder is not None:
+        # What the login deleted from a connected account stays deleted for the claimed person.
+        for deleted in await session.scalars(
+            select(ConnectorDeletion).where(
+                ConnectorDeletion.family_id == family_id,
+                ConnectorDeletion.member_id == placeholder.id,
+            )
+        ):
+            await remember_deleted(
+                session,
+                {
+                    "family_id": family_id,
+                    "member_id": target.id,
+                    "provider": deleted.provider,
+                    "item_key": deleted.item_key,
+                },
+            )
         # Membership rows key on (user_id, family_id) — same unit, so nothing to relink.
         await session.delete(placeholder)
     await session.flush()
