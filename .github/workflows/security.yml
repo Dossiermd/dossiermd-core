@@ -55,7 +55,11 @@ jobs:
       # Audits the shipped runtime set (the app's third-party + transitive deps). Exits
       # non-zero on a known vulnerability; --desc prints the advisory details.
       - name: pip-audit
-        run: pip-audit --desc --strict --disable-pip --require-hashes -r "$RUNNER_TEMP/locks/runtime.txt"
+        run: |
+          # CVE-2026-137940: ImageMath division crash, no fixed Pillow yet; nothing here uses
+          # ImageMath. Remove this with the Pillow bump.
+          pip-audit --desc --strict --disable-pip --require-hashes -r "$RUNNER_TEMP/locks/runtime.txt" \
+            --ignore-vuln CVE-2026-137940
       # The ai/ sidecar ships its own dependency tree (sentence-transformers etc.);
       # audit it too so a sidecar CVE cannot hide behind the API audit.
       - name: pip-audit (ai sidecar requirements)
