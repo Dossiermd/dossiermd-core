@@ -627,7 +627,7 @@ def _compare_lab_details(r: LabCandidate, other: LabCandidate) -> tuple[LabCandi
     same_flags = (None, r.report_flag, "abnormal" if r.report_flag else None)
     new_flag = other.report_flag not in same_flags
     no_range = r.ref_low is None and r.ref_high is None
-    if new_range or new_flag or (other.range_unread and no_range):
+    if new_range or new_flag or (other.range_unread and (no_range or r.report_flag is None)):
         r = _replace(r, range_unread=True)
         below = r.ref_low is not None and r.value < r.ref_low
         above = r.ref_high is not None and r.value > r.ref_high
@@ -788,12 +788,14 @@ def _coerce_optional(data: dict[str, Any], index: SourceContextIndex) -> Candida
             raise ValueError("invalid_candidate")
         return result
 
-    def bound(value: object) -> float | None:
-        # A bound copied as "< 41" must not cost every reading in the answer.
-        return None if value is None or isinstance(value, bool) else finite_number(str(value))
+    def bound(value: object, comparators: str) -> float | None:
+        # A bound copied as "< 41" is 41. Other text must not cost every reading in the answer.
+        if value is None or isinstance(value, bool):
+            return None
+        return finite_number(str(value).strip().lstrip(comparators).strip())
 
     def marker(value: object) -> str | None:
-        flag = lab_marker(value) if isinstance(value, str) else None
+        flag = lab_marker(value.strip(" ()[]*!")) if isinstance(value, str) else None
         return "abnormal" if flag == "critical" else flag
 
     for row in data.get("measurements", []):
@@ -832,7 +834,9 @@ def _coerce_optional(data: dict[str, Any], index: SourceContextIndex) -> Candida
         value = number(row["value"])
         if value is None:
             continue
-        ref_low, ref_high = bound(row.get("ref_low")), bound(row.get("ref_high"))
+        ref_low, ref_high = bound(row.get("ref_low"), ">≥="), bound(row.get("ref_high"), "<≤=")
+        flag = marker(row.get("flag"))
+        printed_flag = str(row.get("flag") or "").strip().lower()
         labs.append(
             LabCandidate(
                 key,
@@ -841,9 +845,10 @@ def _coerce_optional(data: dict[str, Any], index: SourceContextIndex) -> Candida
                 str(row.get("unit") or cat.get("unit") or ""),
                 ref_low,
                 ref_high,
-                report_flag=marker(row.get("flag")),
-                # A bound we can't use still says that the report prints a range.
-                range_unread=(ref_low is None and bool(row.get("ref_low")))
+                report_flag=flag,
+                # A bound or marker we can't use still says that the report prints one.
+                range_unread=(flag is None and printed_flag not in ("", "n", "normal"))
+                or (ref_low is None and bool(row.get("ref_low")))
                 or (ref_high is None and bool(row.get("ref_high"))),
                 label=name,
                 source="llm",

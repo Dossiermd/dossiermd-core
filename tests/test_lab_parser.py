@@ -166,6 +166,24 @@ def test_report_flags_and_one_sided_ranges_are_read():
         # A cut-off on the side where this result has no usual limit.
         ("HbA1c 5.4 % >6.5", 5.4, None, None, None, True),
         ("HDL 1.5 mmol/L <1.0", 1.5, None, None, None, True),
+        # Numbers and dashes that belong to the name.
+        ("Free T4 - 15.2 pmol/L 9-19", 15.2, 9, 19, None, False),
+        ("Vitamin B12 - 300 pmol/L", 300, None, None, None, False),
+        ("Glucose 75 g 2 h 7.4 mmol/L", 7.4, None, None, None, False),
+        ("Glucose 50 g 1 hour 7.4 mmol/L <7.8", 7.4, None, 7.8, None, False),
+        ("Vitamin D 25 OH 2 45 nmol/L", 45, None, None, None, False),
+        ("Potassium 5.0 mmol/L high normal", 5.0, None, None, None, True),
+        ("Potassium 5.0 mmol/L low normal", 5.0, None, None, None, True),
+        ("Glucose 95 mg/dL70-99", 95, 70, 99, None, False),
+        ("Sodium 142 mmol/L 135-145 2025-05-27T10:30", 142, 135, 145, None, False),
+        ("Sodium 142 mmol/L 135-145 27/05/2025T08:00", 142, 135, 145, None, False),
+        ("Sodium 142 mmol/L 135-145 Tue 27 May 2025", 142, 135, 145, None, False),
+        ("Sodium 142 mmol/L 135-145 2025/5/7 12:30 PM", 142, 135, 145, None, False),
+        # "F" (final) and "N" (normal) beside a range, and a marker after the date.
+        ("Sodium 142 mmol/L 135-145 F 27/05/2025", 142, 135, 145, None, False),
+        ("Sodium 142 mmol/L N 135-145", 142, 135, 145, None, False),
+        ("Haemoglobin 140 g/L F 120-150", 140, None, None, None, True),
+        ("Ferritin 2000 ug/L 30-300 27/05/2025 H", 2000, 30, 300, "high", False),
         # Only a number with the unit can take the place of the first one.
         ("Ferritin 3 30 300", 3, None, None, None, True),
         ("CRP 1 12", 1, None, None, None, True),
@@ -253,6 +271,7 @@ def test_a_result_we_cannot_read_is_not_a_number(line):
         ),
         ("Potassium 6.9 CRITICAL", "Potassium 6.9 3.5-5.1", 3.5, 5.1, "critical_high", False),
         ("ALT 52 U/L 10-60 H", "ALT 52 U/L 10-60", None, None, None, True),
+        ("Potassium 5.0 4.1 H", "Potassium 5.0 mmol/L 3.5-5.1", None, None, None, True),
         ("ALT 52 U/L elevated", "ALT 52 U/L 10-60", None, None, None, True),
         ("ALT 52 U/L *", "ALT 52 U/L 10-60", None, None, None, True),
         ("ALT 82 umol/L 60-110", "ALT 82 µmol/L 60-110", 60, 110, None, False),

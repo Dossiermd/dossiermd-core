@@ -15,6 +15,7 @@ import datetime as _dt
 import email
 import email.policy
 import io
+import itertools
 import math
 import re
 import unicodedata
@@ -984,7 +985,9 @@ _LAB_MONTH = (
 )
 _LAB_MONTH_FIRST = rf"{_LAB_MONTH}\s?\d{{1,2}}(?:st|nd|rd|th)?,?\s\d{{4}}\b"
 _LAB_DATE = (
-    r"(?:\b\d{1,4}(?P<sep>[/.\-])\d{1,2}(?P=sep)\d{2,4}\b"
+    r"(?:\b(?:\d{4}(?P<ysep>[/.\-])\d{1,2}(?P=ysep)\d{1,2}"
+    r"|\d{1,4}(?P<sep>[/.\-])\d{1,2}(?P=sep)\d{2,4})"
+    r"(?:T\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+\-]\d{2}:?\d{2})?)?\b"
     rf"|\b\d{{1,2}}(?:st|nd|rd|th)?[\s\-]?{_LAB_MONTH},?[\s\-]?(?:\d{{4}}|\d{{2}})\b"
     rf"|\b{_LAB_MONTH_FIRST})"
 )
@@ -993,6 +996,7 @@ _LAB_RANGE = (
     rf"(?P<low>{_LAB_NUM})\s*(?:[-–—]|to\b)\s*(?P<high>{_LAB_NUM})"
     rf"(?![-/]\d|\s*(?:[-–—]|to\b)\s*\d|[\s\-]?(?!{_LAB_MONTH_FIRST}){_LAB_MONTH},?[\s\-]?\d)"
 )
+_LAB_RANGE_START = rf"{_LAB_NUM}\s*(?:[-–—]\s*{_LAB_NUM}(?!-)|to\b)|[<>≤≥]"
 _LAB_COMPARATOR = (
     r"(?:[<>]\s?=|=\s?[<>]|[<>≤≥＜＞]|\b(?:(?:less|greater|more) than(?: or equal to)?"
     r"|below|under|above|over|up to|at (?:most|least))\b)"
@@ -1001,15 +1005,18 @@ _LAB_BOUND = rf"(?P<comparator>{_LAB_COMPARATOR})\s*(?P<bound>{_LAB_NUM})(?![-/]
 # Everything printed after the value, one token at a time. Order matters: a unit is taken
 # before a marker, so the L of "10^9 L" is litres and never "low".
 _LAB_TOKEN_RE = re.compile(
-    rf"(?P<date>{_LAB_DATE}|\b\d{{1,2}}:\d{{2}}(?::\d{{2}})?\b)"
+    rf"(?P<date>{_LAB_DATE}|\b\d{{1,2}}:\d{{2}}(?::\d{{2}})?(?:\s?[ap]m)?\b)"
     rf"|(?P<unit>(?:x\s?10[\s^*e]?\d{{1,2}}|10[\^*e]\d{{1,2}})(?:\s?/?\s?[uµμ]?L)?(?![\w/])"
-    rf"|(?:mL/min/1\.73\s?m(?:2|²|\^2)|{_LAB_UNIT_PATTERN})(?![\w/])|%"
+    rf"|(?:mL/min/1\.73\s?m(?:2|²|\^2)|{_LAB_UNIT_PATTERN})(?![^\W\d]|/)|%"
     r"|[a-zµμ][\wµμ.^*]*(?:/[\wµμ.^*]+)+)"
     rf"|(?P<range>{_LAB_RANGE})|(?P<one_sided>{_LAB_BOUND})"
     rf"|(?P<comparison>{_LAB_COMPARATOR})|(?P<number>{_LAB_NUM}(?![^\s()\[\],;:]))"
     rf"|(?P<ignored>\b(?:reference|ref)\b\.?(?:\s?(?:range|interval|limits)\b)?"
     r"|\bnormal(?:\s(?:range|limits))?\b|\b(?:range|interval|flag)\b|(?-i:\bN\b)"
     r"|\b(?:serum|plasma|blood|venous|(?:non-?)?fasting|random|final|secs?|seconds)\b"
+    # "F" is a final result, unless it says whose range follows.
+    rf"|(?-i:\bF\b)(?!\s?:?[\s(\[]*(?:{_LAB_RANGE_START}))"
+    r"|\b(?:mon|tue|tues|wed|wednes|thu|thurs?|fri|sat|satur|sun)(?:day)?\b(?=[,.]?\s?\d)"
     r"|[\s/()\[\],;:=\-–—.])"
     r"|(?P<flag>\b(?:(?:high|low|(?-i:[HL]))\s)?(?:critical(?:ly)?|crit|panic)\b"
     r"(?:\s(?:(?:high|low)\b|(?-i:[HL])\b))?"
@@ -1019,7 +1026,8 @@ _LAB_TOKEN_RE = re.compile(
     r"|(?P<word>[^\s()\[\]]+)",
     re.I,
 )
-_LAB_PRINTED_RE = re.compile(rf"{_LAB_DATE}|{_LAB_RANGE}|{_LAB_BOUND}", re.I)
+# The 12 of "Vitamin B12 - 300" and the 4 of "Free T4 - 15.2" start no range.
+_LAB_PRINTED_RE = re.compile(rf"{_LAB_DATE}|(?<![^\W\d]){_LAB_RANGE}|{_LAB_BOUND}", re.I)
 # A standalone result value (space-/line-bounded so digits WITHIN a name — B12, T3, HbA1c —
 # aren't read as the value). The trailing context may be whitespace/end/%/bracket **or a unit
 # or marker run straight onto the digits** — OCR of a scan routinely drops the thin space in
@@ -1036,6 +1044,12 @@ _LAB_VALUE_RE = re.compile(
 # A number that belongs to the analyte's name: "Vitamin D 25(OH)", "Glucose 2 (h)", "24H".
 _LAB_NAME_NUMBER_RE = re.compile(r"\d+[\s(\[\-]*(?:OH|hydroxy\w*|(?-i:h)|hrs?|hours?)\b", re.I)
 _LAB_HOURS_RE = re.compile(r"(?:[123]|24)( ?)H\b")
+# "high normal" is a normal result, whichever way round it is printed.
+_LAB_NORMAL_SIDE_RE = re.compile(
+    r"\b(?:high|low|hi|lo)[\s\-]+normal\b(?!\s(?:range|limits))|\bnormal[\s\-]+(?:high|low)\b"
+    r"|(?-i:(?<![\w/])[HL]\s+N\b|\bN\s+[HL]\b)",
+    re.I,
+)
 _LAB_SPACED_PAIR_RE = re.compile(rf"(?<=\s)({_LAB_NUM})(?=\s+(?:[-–—]|to)\s+{_LAB_NUM})", re.I)
 _LAB_SPACED_UNIT_RE = re.compile(
     r"(?<![/\w])([a-zµμ]{1,5}) ?/ ?(?=(?:[duµμ]?L|mol|min|hr)\b)|(?<=min) ?/ ?(?=1\.73)",
@@ -1150,7 +1164,7 @@ def _read_lab_tail(value: float, tail: str) -> _LabTail:
         after = kinds[i + 1] if i + 1 < len(kinds) else "date"
         # "H Serum" after a range is still the marker; "high risk" is not.
         letter = ranges and re.fullmatch(r"(?:[HL]{1,2}|[↑↓]+)", m[0])
-        if before in ("unit", "range", "one_sided") and (
+        if before in ("unit", "range", "one_sided", "date") and (
             letter
             or after in ("unit", "range", "one_sided", "date")
             or (ranges and after == "number")
@@ -1159,7 +1173,7 @@ def _read_lab_tail(value: float, tail: str) -> _LabTail:
         else:
             stray = True
             critical = critical or str(lab_marker(m[0])).startswith("critical")
-    if len(markers) > 1 or (markers and stray) or critical:
+    if len(markers) > 1 or (markers and stray) or critical or _LAB_NORMAL_SIDE_RE.search(tail):
         return unread
     flag = markers.pop() if markers else None
 
@@ -1202,6 +1216,8 @@ def _lab_line_date(printed: list[re.Match[str]], day_first: bool) -> str | None:
         if month := re.search(r"[a-z]{3,}", text, re.I):
             day, year = re.findall(r"\d+", text)
             text = f"{day} {month[0]} {year}"
+        elif parts := re.match(r"(\d{4})[/.\-](\d{1,2})[/.\-](\d{1,2})", text):
+            text = f"{parts[1]}-{parts[2]:0>2}-{parts[3]:0>2}"
         if found := _find_datetime(text, day_first):
             return found
     return None
@@ -1310,10 +1326,11 @@ def _extract_lab_results(
         # The VALUE is the first number after the name, and a name can hold a number itself
         # ("Vitamin D 25-OH 45 nmol/L", "Vitamin D 25 45 nmol/L", "Glucose 75 g 7.4 mmol/L").
         mval = nums[0]
-        if len(nums) > 1:
-            word, later = (_LAB_TOKEN_RE.match(text[m.end(1) :].lstrip()) for m in nums[:2])
-            adjacent = nums[1].start() == mval.end()
-            unit_later = bool(later and later["unit"])
+        after = [_LAB_TOKEN_RE.match(text[m.end(1) :].lstrip()) for m in nums]
+        for i, (mval, later) in enumerate(itertools.pairwise(nums)):
+            word = after[i]
+            adjacent = later.start() == mval.end()
+            unit_later = any(t and t["unit"] for t in after[i + 1 :])
             hours = _LAB_HOURS_RE.match(text, mval.start(1))
             if _LAB_NAME_NUMBER_RE.match(text, mval.start(1)) or (
                 unit_later
@@ -1327,23 +1344,26 @@ def _extract_lab_results(
                     )
                 )
             ):
-                mval = nums[1]
-            elif hours and unit_later:
+                mval = later
+                continue
+            if hours and unit_later:
                 # "Glucose 2 H 7.4 mmol/L" is hours; "CRP 24 H 5 mg/L" could be a marker.
-                mval, unsure = nums[1], True
+                mval, unsure = later, True
             elif adjacent:
                 # Two bare numbers. The second is usually the previous result, but not when it has
                 # the unit and the first looks like a year or a footnote number. Either way the
                 # review asks the person to check.
                 unsure = True
-                if unit_later and (
+                direct = after[i + 1]
+                if (direct and direct["unit"]) and (
                     re.fullmatch(r"(?:19|20)\d\d", mval[1])
                     or (
                         re.fullmatch(r"[1-9]", mval[1])
-                        and ("." in nums[1][1] or float(nums[1][1]) >= 10 * float(mval[1]))
+                        and ("." in later[1] or float(later[1]) >= 10 * float(mval[1]))
                     )
                 ):
-                    mval = nums[1]
+                    mval = later
+            break
         value = float(mval.group(1))
         if not math.isfinite(value):
             continue
@@ -1355,7 +1375,8 @@ def _extract_lab_results(
         cut_off = sides in ((True, False), (False, True)) and usual == sides[::-1]
         # A range printed before the value is a layout we don't read.
         if unsure or cut_off or any(p["low"] for p in before):
-            tail = _LabTail(tail.unit, unread=True)
+            doubt = tail.doubt or tail.report_flag is not None
+            tail = _LabTail(tail.unit, unread=True, doubt=doubt)
         # A lab panel's collected_on is a DATE — slice off any time so it satisfies the
         # date-only LabPanelCreate.collected_on (a datetime string would 422 on save).
         found_at = _lab_line_date(printed, day_first)
