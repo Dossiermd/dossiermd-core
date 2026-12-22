@@ -18,6 +18,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.audit.log import record_audit
 from app.db import get_session
 from app.deps import (
+    OFFSET_MAX,
     CurrentUser,
     get_dispatcher,
     get_redis,
@@ -251,7 +252,9 @@ async def list_records(
         le=100000,
         description="Cap DB rows (most-recent-first pages).",
     ),
-    offset: int | None = Query(default=None, ge=0, description="Skip rows (use with limit)."),
+    offset: int | None = Query(
+        default=None, ge=0, le=OFFSET_MAX, description="Skip rows (use with limit)."
+    ),
     is_hereditary: bool | None = Query(
         default=None,
         description=(
