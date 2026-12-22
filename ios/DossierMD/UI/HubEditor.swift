@@ -71,9 +71,9 @@ struct HubTileSheet: View {
                             if let t = tile, selectedAvailable {
                                 if needsSeries && series.isLoading { MutedText(HubCopy.LOADING_CHOICES) }
                                 else if needsSeries && series.error != nil {
-                                    MutedText(HubCopy.CHOICES_READ_ERROR)
-                                    Button("Try again") { seriesRetry += 1 }
-                                } else { TileConfigForm(t: t, series: series, labelOf: labelOf, ctx: ctx) { tile = $0 } }
+                                    PollReadError(message: HubCopy.CHOICES_READ_ERROR, checking: false,
+                                                  retryLabel: "Try again", onRetry: { seriesRetry += 1 })
+                                } else { TileConfigForm(t: t, series: series, onRetrySeries: { seriesRetry += 1 }, labelOf: labelOf, ctx: ctx) { tile = $0 } }
                                 if let problem = tileConfigProblem(t) {
                                     MutedText(problem)
                                 } else if !needsSeries || series.value != nil {
@@ -191,6 +191,7 @@ private struct TilePreview: View {
 private struct TileConfigForm: View {
     let t: HubTile
     let series: LoadState<[HubSeriesOut]>
+    let onRetrySeries: () -> Void
     let labelOf: (SeriesRef) -> String?
     let ctx: HubTileContext
     let onChange: (HubTile) -> Void
@@ -221,7 +222,7 @@ private struct TileConfigForm: View {
     @ViewBuilder private var kindFields: some View {
         switch t.kind {
         case "stat":
-            SeriesPicker(label: "Series", series: series, selected: t.ref, allowed: { seriesAllowed("stat", t.stat, $0) }) { r in
+            SeriesPicker(label: "Series", series: series, onRetrySeries: onRetrySeries, selected: t.ref, allowed: { seriesAllowed("stat", t.stat, $0) }) { r in
                 onChange(with { $0.ref = r })
             }
             SectionLabel("Show")
@@ -230,14 +231,14 @@ private struct TileConfigForm: View {
                 onChange(with { $0.compare = on ? "previous_period" : "none" })
             }
         case "chart":
-            SeriesPicker(label: "Measurement", series: series, selected: t.ref, allowed: { seriesAllowed("chart", nil, $0) }) { r in
+            SeriesPicker(label: "Measurement", series: series, onRetrySeries: onRetrySeries, selected: t.ref, allowed: { seriesAllowed("chart", nil, $0) }) { r in
                 onChange(with { $0.ref = r })
             }
             ToggleRow(label: "Show medication changes", checked: t.regimen == true) { on in onChange(with { $0.regimen = on }) }
             ToggleRow(label: "Show chart notes", checked: t.annotations != false) { on in onChange(with { $0.annotations = on }) }
         case "lab_trend":
             SeriesPicker(
-                label: "Lab test", series: series, selected: t.analyte.map { SeriesRef(domain: "lab", key: $0) },
+                label: "Lab test", series: series, onRetrySeries: onRetrySeries, selected: t.analyte.map { SeriesRef(domain: "lab", key: $0) },
                 allowed: { seriesAllowed("lab_trend", nil, $0) }
             ) { r in onChange(with { $0.analyte = r.key }) }
         case "appointments":
@@ -253,7 +254,7 @@ private struct TileConfigForm: View {
             MutedText("\((t.text ?? "").count)/2000")
         case "overlay":
             let chosen = t.series ?? []
-            SeriesMultiPicker(label: "Series (up to 4)", series: series, chosen: chosen.map(\.ref), max: 4) { refs in
+            SeriesMultiPicker(label: "Series (up to 4)", series: series, onRetrySeries: onRetrySeries, chosen: chosen.map(\.ref), max: 4) { refs in
                 onChange(with { $0.series = refs.map { r in chosen.first { sameRef($0.ref, r) } ?? OverlaySeries(ref: r, axis: "left") } })
             }
             ForEach(Array(chosen.enumerated()), id: \.offset) { i, o in
@@ -271,13 +272,13 @@ private struct TileConfigForm: View {
                 onChange(with { $0.markers = toggledIn($0.markers ?? [], m) })
             }
         case "correlation":
-            SeriesPicker(label: "First series", series: series, selected: t.x, allowed: { _ in true }) { r in onChange(with { $0.x = r }) }
-            SeriesPicker(label: "Second series", series: series, selected: t.y, allowed: { s in t.x.map { !sameRef(s.ref, $0) } ?? true }) { r in
+            SeriesPicker(label: "First series", series: series, onRetrySeries: onRetrySeries, selected: t.x, allowed: { _ in true }) { r in onChange(with { $0.x = r }) }
+            SeriesPicker(label: "Second series", series: series, onRetrySeries: onRetrySeries, selected: t.y, allowed: { s in t.x.map { !sameRef(s.ref, $0) } ?? true }) { r in
                 onChange(with { $0.y = r })
             }
             ChipRow(options: LAG_OPTIONS, selected: String(t.lag_days ?? 0), wrap: true) { v in onChange(with { $0.lag_days = Int(v) }) }
         case "compare":
-            CompareConfig(t: t, series: series, ctx: ctx, onChange: onChange)
+            CompareConfig(t: t, series: series, onRetrySeries: onRetrySeries, ctx: ctx, onChange: onChange)
         case "adherence":
             SupplementChoice(ctx: ctx, kind: nil, selected: t.supplement_ids ?? []) { ids in onChange(with { $0.supplement_ids = ids }) }
         case "medications":
@@ -303,13 +304,14 @@ private struct TileConfigForm: View {
 private struct SeriesPicker: View {
     let label: String
     let series: LoadState<[HubSeriesOut]>
+    let onRetrySeries: () -> Void
     let selected: SeriesRef?
     let allowed: (HubSeriesOut) -> Bool
     let onPick: (SeriesRef) -> Void
 
     var body: some View {
         SectionLabel(label)
-        ListState(state: series, empty: "", emptyContent: { MutedText(HubCopy.NO_SELECTABLE_ITEMS) }) { list in
+        ListState(state: series, empty: "", onRetry: onRetrySeries, emptyContent: { MutedText(HubCopy.NO_SELECTABLE_ITEMS) }) { list in
             if !list.contains(where: allowed) { MutedText(HubCopy.NO_SELECTABLE_ITEMS) }
             ForEach(Array(list.enumerated()), id: \.offset) { _, s in
                 let ok = allowed(s)
@@ -342,13 +344,14 @@ private struct SeriesPicker: View {
 private struct SeriesMultiPicker: View {
     let label: String
     let series: LoadState<[HubSeriesOut]>
+    let onRetrySeries: () -> Void
     let chosen: [SeriesRef]
     let max: Int
     let onChange: ([SeriesRef]) -> Void
 
     var body: some View {
         SectionLabel(label)
-        ListState(state: series, empty: "", emptyContent: { MutedText(HubCopy.NO_SELECTABLE_ITEMS) }) { list in
+        ListState(state: series, empty: "", onRetry: onRetrySeries, emptyContent: { MutedText(HubCopy.NO_SELECTABLE_ITEMS) }) { list in
             ForEach(Array(list.enumerated()), id: \.offset) { _, s in
                 let on = chosen.contains { sameRef($0, s.ref) }
                 let ok = on || chosen.count < max
@@ -379,10 +382,12 @@ private struct SeriesMultiPicker: View {
 private struct CompareConfig: View {
     let t: HubTile
     let series: LoadState<[HubSeriesOut]>
+    let onRetrySeries: () -> Void
     let ctx: HubTileContext
     let onChange: (HubTile) -> Void
 
     @State private var supps: LoadState<[SupplementOut]> = .loading
+    @State private var suppsRetry = 0
 
     private func with(_ change: (inout HubTile) -> Void) -> HubTile {
         var c = t
@@ -391,7 +396,7 @@ private struct CompareConfig: View {
     }
 
     var body: some View {
-        SeriesMultiPicker(label: "Series (up to 4)", series: series, chosen: t.refs ?? [], max: 4) { refs in
+        SeriesMultiPicker(label: "Series (up to 4)", series: series, onRetrySeries: onRetrySeries, chosen: t.refs ?? [], max: 4) { refs in
             onChange(with { $0.refs = refs })
         }
         SectionLabel("Figure")
@@ -405,12 +410,12 @@ private struct CompareConfig: View {
             DateRangeFields(label: HubCopy.AFTER, w: t.b) { w in onChange(with { $0.b = w }) }
         } else if t.mode == "regimen_change" {
             SectionLabel("Medication or supplement")
-            ListState(state: supps, empty: HubCopy.NO_SELECTABLE_ITEMS) { list in
+            ListState(state: supps, empty: HubCopy.NO_SELECTABLE_ITEMS, onRetry: { suppsRetry += 1 }) { list in
                 ChipRow(options: list.map { ($0.id, $0.name) }, selected: t.supplement_id ?? "", wrap: true) { id in
                     onChange(with { $0.supplement_id = id })
                 }
             }
-            .loadTask(id: "\(ctx.familyId)|\(ctx.memberId)|hub-compare-supps", into: $supps) {
+            .loadTask(id: "\(ctx.familyId)|\(ctx.memberId)|\(suppsRetry)|hub-compare-supps", into: $supps) {
                 try await ctx.repo.api.supplements(ctx.familyId, memberId: ctx.memberId, includeInactive: true)
             }
             ChipRow(options: [("start", "When it started"), ("stop", "When it stopped")], selected: t.edge ?? "start", wrap: true) { e in
@@ -447,16 +452,17 @@ private struct SupplementChoice: View {
     let onChange: ([String]) -> Void
 
     @State private var supps: LoadState<[SupplementOut]> = .loading
+    @State private var suppsRetry = 0
 
     var body: some View {
-        ListState(state: supps, empty: HubCopy.NO_SELECTABLE_ITEMS) { list in
+        ListState(state: supps, empty: HubCopy.NO_SELECTABLE_ITEMS, onRetry: { suppsRetry += 1 }) { list in
             MultiChipRow(
                 options: [(ALL_ACTIVE, "All active")] + list.map { ($0.id, $0.name) },
                 selected: selected.isEmpty ? [ALL_ACTIVE] : Set(selected),
                 wrap: true
             ) { id in onChange(id == ALL_ACTIVE ? [] : toggledIn(selected, id)) }
         }
-        .loadTask(id: "\(ctx.familyId)|\(ctx.memberId)|\(kind ?? "")|hub-supps", into: $supps) {
+        .loadTask(id: "\(ctx.familyId)|\(ctx.memberId)|\(kind ?? "")|\(suppsRetry)|hub-supps", into: $supps) {
             try await ctx.repo.api.supplements(ctx.familyId, memberId: ctx.memberId, includeInactive: !selected.isEmpty, kind: kind)
         }
     }
@@ -536,11 +542,9 @@ struct HubTemplateDialog: View {
                     Group {
                         if templates.isLoading {
                             MutedText(HubCopy.LOADING_TEMPLATES)
-                        } else if templates.error != nil {
-                            MutedText(HubCopy.TEMPLATES_READ_ERROR)
-                            Button("Try again") { templateRetry += 1 }
                         } else {
-                            ListState(state: templates, empty: HubCopy.NO_TEMPLATES) { list in
+                            ListState(state: templates, empty: HubCopy.NO_TEMPLATES, failed: HubCopy.TEMPLATES_READ_ERROR,
+                                      onRetry: { templateRetry += 1 }) { list in
                                 ForEach(list, id: \.key) { t in
                                     RowItem(title: t.label, subtitle: tileCountLabel(t.tiles.count), onClick: {
                                         guard !connection.offline else { return }

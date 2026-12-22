@@ -139,8 +139,7 @@ struct DocumentsScreen: View {
                 switch inboxCounts {
                 case .loading: ProgressView().controlSize(.small)
                 case .failed:
-                    MutedText("Couldn't load — pull again later.")
-                    Button("Retry") { retryRead { InboxRefresh.shared.bump() } }
+                    SectionReadError("your Inbox") { InboxRefresh.shared.bump() }
                 case .loaded(let counts):
                     let waiting = inboxAttentionCount(counts)
                     if let line = homeInboxLine(waiting) {
@@ -252,7 +251,7 @@ struct DocumentsScreen: View {
             case .loading:
                 ProgressView().controlSize(.small)
             case .failed:
-                MutedText("Couldn't load — pull again later.")
+                SectionReadError("your documents") { documentsRefresh.bump() }
             case .loaded(let list):
                 if list.isEmpty {
                     BlurredPreview(
@@ -419,6 +418,7 @@ struct CollectionDetailScreen: View {
     var onOpenLinkedRecord: ((RecordOut) -> Void)? = nil
 
     @State private var detail: LoadState<CollectionDetailOut> = .loading
+    @State private var detailRetry = 0
     @State private var ownerRecords: LoadState<[RecordOut]> = .loading
     @State private var linkOpen = false
     @State private var ownerRetry = 0
@@ -477,7 +477,7 @@ struct CollectionDetailScreen: View {
                 }
             }
             SectionCard {
-                ListState(state: detail, empty: "Couldn't load.") { detailC in
+                ListState(state: detail, empty: "Couldn't load.", onRetry: { detailRetry += 1 }) { detailC in
                     if detailC.documents.isEmpty {
                         MutedText("No files in this collection.")
                     } else {
@@ -496,7 +496,7 @@ struct CollectionDetailScreen: View {
                 }
             }
         }
-        .loadTask(id: collectionId, session: session, flags: ["documents"], into: $detail) { try await repo.api.collection(fid, collectionId) }
+        .loadTask(id: "\(collectionId)|\(detailRetry)", session: session, flags: ["documents"], into: $detail) { try await repo.api.collection(fid, collectionId) }
         // The owner's records: read once per person (and on Try again) — a link change only
         // re-reads the collection, in place, so the rows and an open dialog keep their list.
         .loadTask(id: "\(fid)|\(c?.member_id ?? "")|\(ownerRetry)", session: session, flags: [], into: $ownerRecords) {
