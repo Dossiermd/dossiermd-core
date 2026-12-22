@@ -132396,6 +132396,15 @@
             [
               "app.api.inbox_filing.file_inbox_item",
               "app.services.inbound_mail.filing.file_item",
+              "app.services.schedule.create_event",
+              "app.security.boundary.family_cipher_scope"
+            ]
+          ],
+          [
+            "decrypt",
+            [
+              "app.api.inbox_filing.file_inbox_item",
+              "app.services.inbound_mail.filing.file_item",
               "app.services.supplement.create_supplement",
               "app.security.boundary.family_cipher_scope"
             ]
