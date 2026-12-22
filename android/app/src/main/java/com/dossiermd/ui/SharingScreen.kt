@@ -1036,7 +1036,7 @@ private val SHARE_UP_TO_OPTIONS = listOf(
 )
 
 /** Whether new entries start private. Read fresh with the card, since another admin may have changed
- *  it, and never shown from a read that failed. */
+ *  it. A later read that fails keeps the control, so a save under way is not dropped, but locks it. */
 @Composable
 private fun PrivateByDefaultSetting(vm: MainViewModel, session: Session, manageable: Boolean, refresh: Int) {
     var retry by remember { mutableIntStateOf(0) }
@@ -1045,8 +1045,8 @@ private fun PrivateByDefaultSetting(vm: MainViewModel, session: Session, managea
     val usage = read.getOrNull()
     if (usage == null || planRead.usageRefreshFailed) {
         SectionReadError(sectionReadError("“Private by default”"), onRetry = { retry++ })
-        return
     }
+    if (usage == null) return
     val control = rememberSettingsSave(vm, usage.default_private, family = true) { value ->
         vm.saveFamilySetting(session.activeFamilyId, UnitUpdate(default_private = value), value) { it.default_private }.also {
             (vm.auth as? AuthState.LoggedIn)?.session?.takeIf { it.activeFamilyId == session.activeFamilyId }?.usage?.let(planRead::publishConfirmedUsage)
@@ -1055,7 +1055,7 @@ private fun PrivateByDefaultSetting(vm: MainViewModel, session: Session, managea
     ToggleRow(
         "Private by default",
         control.value,
-        enabled = manageable && control.phase != SavePhase.saving && !OfflineState.offline,
+        enabled = manageable && !planRead.usageRefreshFailed && control.phase != SavePhase.saving && !OfflineState.offline,
         subtitle = "New records & documents start as “Keep private” — never processed by tools or auto-shared.",
     ) { control.select(it) }
     SaveReceipt(control, "Private by default") { if (it) "On" else "Off" }

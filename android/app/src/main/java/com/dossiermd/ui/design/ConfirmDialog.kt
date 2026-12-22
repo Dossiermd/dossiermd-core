@@ -97,27 +97,30 @@ fun ConfirmDialog(
             title = { Text(title, style = MaterialTheme.typography.headlineSmall, modifier = Modifier.routeFocusFallback()) },
             text = {
                 // A long body at large text must scroll: the dialog bounds its height and would clip it.
-                Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Text(body, style = MaterialTheme.typography.bodyMedium)
-                    extraContent?.invoke()
-                    if (typeToConfirm != null) {
-                        Column(
-                            Modifier
-                                .fillMaxWidth()
-                                .background(toneTint(Tone.CLAY), ControlShape)
-                                .padding(12.dp),
-                        ) {
-                            OutlinedTextField(
-                                value = typed,
-                                onValueChange = { typed = it },
-                                singleLine = true,
-                                enabled = !busy,
-                                label = { Text("Type $typeToConfirm to confirm") },
-                                modifier = Modifier.fillMaxWidth().testTag("confirm-type-to-confirm"),
-                            )
+                // The error stays outside the scroll, or a refusal under a long body would go unseen.
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Text(body, style = MaterialTheme.typography.bodyMedium)
+                        extraContent?.invoke()
+                        if (typeToConfirm != null) {
+                            Column(
+                                Modifier
+                                    .fillMaxWidth()
+                                    .background(toneTint(Tone.CLAY), ControlShape)
+                                    .padding(12.dp),
+                            ) {
+                                OutlinedTextField(
+                                    value = typed,
+                                    onValueChange = { typed = it },
+                                    singleLine = true,
+                                    enabled = !busy,
+                                    label = { Text("Type $typeToConfirm to confirm") },
+                                    modifier = Modifier.fillMaxWidth().testTag("confirm-type-to-confirm"),
+                                )
+                            }
                         }
                     }
-                    error?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium) }
+                    WriteError(error)
                 }
             },
             confirmButton = {

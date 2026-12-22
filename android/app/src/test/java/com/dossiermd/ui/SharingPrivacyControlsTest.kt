@@ -88,6 +88,16 @@ class SharingPrivacyControlsTest {
         compose.onNodeWithContentDescription("Private by default").assertDoesNotExist()
     }
 
+    @Test fun aLaterFailedReadLocksPrivateByDefaultWithoutRemovingIt() {
+        api.onMethod(policyPath, "PUT", policy(2))
+        open()
+        compose.settleFakeApi()
+        api.on(usagePath, "{}", statusCode = 503)
+        compose.onNodeWithText("Up to 2nd-degree").performScrollTo().performClick()
+        compose.awaitText(sectionReadError("“Private by default”"))
+        compose.onNodeWithContentDescription("Private by default").assertExists().assertIsNotEnabled()
+    }
+
     @Test fun privateByDefaultShowsAnotherAdminsChange() {
         open(usage = gson.fromJson("""{"default_private":true}""", UsageOut::class.java))
         compose.settleFakeApi()

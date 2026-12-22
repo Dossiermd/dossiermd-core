@@ -242,7 +242,10 @@ private struct ConnectionsContent: View {
                 repo: repo, familyId: fid, title: "Connection request",
                 question: "Connect with \(c.other_family_name)?", stage: .CONNECT, confirmLabel: "Accept & connect",
                 write: { [repo] stepUp in _ = try await repo.api.acceptConnection(c.id, stepUpToken: stepUp) },
-                onClose: { _ in acceptFor = nil; refresh += 1 }
+                onClose: { sent, _ in
+                    acceptFor = nil
+                    if sent { refresh += 1 }
+                }
             )
         }
         .sheet(item: $disconnectFor) { c in
@@ -365,17 +368,18 @@ struct ConnectionScopeConfirm: View {
     var otherFamilyName: String? = nil
     let confirmLabel: String
     let write: @Sendable (String?) async throws -> Void
-    /// True once the write landed.
-    let onClose: (Bool) -> Void
+    /// Whether anything was sent (so the list must be read again), and whether it landed.
+    let onClose: (_ sent: Bool, _ saved: Bool) -> Void
 
     @ObservedObject private var offline = OfflineState.shared
     @StateObject private var sharing = RecentAuthState(purpose: "sharing")
     @State private var busy = false
+    @State private var sent = false
     @State private var error: String?
 
     var body: some View {
         DialogSheet(title: title, saveLabel: confirmLabel, valid: !offline.shortCircuit, busy: busy, error: error,
-                    onDismiss: { onClose(false) }, onSave: { send() }) {
+                    onDismiss: { onClose(sent, false) }, onSave: { send() }) {
             Text(question).font(.headline).fixedSize(horizontal: false, vertical: true)
             ConnectionScopeNotice(stage: stage, otherFamilyName: otherFamilyName)
         }
@@ -385,16 +389,19 @@ struct ConnectionScopeConfirm: View {
 
     private func send() {
         guard !busy else { return }
-        busy = true; error = nil
+        busy = true; sent = true; error = nil
         Task { @MainActor in
             defer { busy = false }
             do {
                 try await sharing.runSharing(repo, send: write)
-                onClose(true)
+                onClose(true, true)
             } catch is CancellationError {
             } catch {
-                self.error = (error as? LocalWriteRefusal)?.message
-                    ?? formWriteFailureMessage(error, "Couldn't save this change. Try again.")
+                // An answer that never came may still have saved: never say it plainly failed.
+                self.error = formWriteOutcomeUnknown(error) && !connectionAdmissionRefused(error)
+                    ? UNCONFIRMED_WRITE_MESSAGE
+                    : (error as? LocalWriteRefusal)?.message
+                        ?? formWriteFailureMessage(error, "Couldn't save this change. Try again.")
             }
         }
     }
@@ -542,9 +549,10 @@ private struct ConnectionLinksPanel: View {
                         _ = try await repo.api.confirmLink(link.id, MemberLinkConfirm(member_id: person.id))
                     }
                 },
-                onClose: { saved in
+                onClose: { sent, saved in
                     if saved, case .propose = intent { mine = nil; theirs = nil }
-                    linking = nil; refresh += 1
+                    linking = nil
+                    if sent { refresh += 1 }
                 }
             )
         }

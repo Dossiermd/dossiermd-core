@@ -103,6 +103,17 @@ class ConnectionsScreenTest {
         compose.waitUntil(5_000) { api.requests.contains("POST connections/c1/accept") }
     }
 
+    @Test fun anAcceptWithoutAnAnswerNeverReadsAsAPlainFailure() {
+        api.onMethod("connections/c1/accept", "POST", "<h1>Bad gateway</h1>", 502)
+        val repo = api.repository()
+        compose.renderScreen { ConnectionsScreen(repo, testSession()) }
+        compose.awaitText("Nguyen household")
+        compose.onNodeWithText("Accept").performClick()
+        compose.onNodeWithText("Accept & connect").performClick()
+        compose.waitUntil(20_000) { compose.countOf(UNCONFIRMED_WRITE_MESSAGE) > 0 }
+        compose.onNodeWithText("Connect with Nguyen household?").assertIsDisplayed()
+    }
+
     @Test fun sendingARequestShowsTheNoticeBesideTheCodeField() {
         val repo = api.repository()
         compose.renderScreen { ConnectionsScreen(repo, testSession()) }

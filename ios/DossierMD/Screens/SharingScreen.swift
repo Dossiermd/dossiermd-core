@@ -400,7 +400,7 @@ private let SHARE_UP_TO_OPTIONS = [
 ]
 
 /// Whether new entries start private. Read fresh with the card, since another admin may have changed
-/// it, and never shown from a read that failed.
+/// it. A later read that fails keeps the control, so a save under way is not dropped, but locks it.
 struct PrivateByDefaultSetting: View {
     @ObservedObject var vm: MainViewModel
     let session: Session
@@ -416,9 +416,9 @@ struct PrivateByDefaultSetting: View {
     }
 
     @ViewBuilder private func content(_ read: LoadState<UsageOut>, owner: String) -> some View {
-        if let usage = read.value, !planRead.usageRefreshFailed {
+        if let usage = read.value {
             SettingsToggle(vm: vm, label: "Private by default", confirmed: usage.default_private, family: true,
-                           enabled: canManage(session) && !saving && !offlineState.offline) { value in
+                           enabled: canManage(session) && !saving && !planRead.usageRefreshFailed && !offlineState.offline) { value in
                 saving = true
                 defer { saving = false }
                 let receipt = try await vm.saveFamilySetting(session.activeFamilyId, patch: UnitUpdate(default_private: value), expected: value) { $0.default_private }
@@ -430,7 +430,8 @@ struct PrivateByDefaultSetting: View {
             MutedText("New records & documents start as “Keep private” — never processed by tools or auto-shared.")
         } else if case .loading = read {
             ProgressView().controlSize(.small)
-        } else {
+        }
+        if read.error != nil || planRead.usageRefreshFailed {
             ReadFactSectionError(message: emergencySectionError("“Private by default”"), retryLabel: "Try again") { retry += 1 }
         }
     }

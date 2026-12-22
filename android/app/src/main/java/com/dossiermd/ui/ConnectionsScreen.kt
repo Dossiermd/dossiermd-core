@@ -85,6 +85,13 @@ private fun connectionAdmissionRefused(error: Throwable): Boolean {
     }.getOrDefault(false)
 }
 
+/** An answer that never came may still have saved, so it never reads as a plain failure. TWIN: iOS `ConnectionScopeConfirm`. */
+private fun connectionWriteFailure(error: Exception): String {
+    val sent = error is java.io.IOException || error is retrofit2.HttpException
+    if (sent && passwordWriteOutcomeUnknown(error) && !connectionAdmissionRefused(error)) return UNCONFIRMED_WRITE_MESSAGE
+    return friendlyWriteError(error, "Couldn't save this change. Try again.")
+}
+
 // ↔ web ConnectionLinks.tsx / iOS Screens/ConnectionsScreen.swift.
 internal fun bridgeLinkStatus(status: String, bFamilyId: String, familyId: String): String =
     if (status == "confirmed") "Linked" else if (bFamilyId == familyId) "Needs your confirmation" else "Waiting to confirm"
@@ -190,7 +197,7 @@ private fun ConnectionsContent(repo: DossierMDRepository, session: Session, onBa
             try { block(); onSuccess(); refresh++ }
             catch (e: TimeoutCancellationException) { error = UNCONFIRMED_WRITE_MESSAGE }
             catch (e: CancellationException) { throw e }
-            catch (e: Exception) { error = friendlyWriteError(e, "Couldn't save this change. Try again.") }
+            catch (e: Exception) { error = connectionWriteFailure(e) }
             finally { busy = false }
         }
     }
@@ -207,7 +214,6 @@ private fun ConnectionsContent(repo: DossierMDRepository, session: Session, onBa
                 val status = (e as? retrofit2.HttpException)?.code()
                 if (status == 410) throw IllegalStateException(CONNECTION_COPY.getValue("upgrade"))
                 if (status == 404) throw IllegalStateException(CONNECTION_COPY.getValue("invalid"))
-                if (passwordWriteOutcomeUnknown(e) && !connectionAdmissionRefused(e)) throw IllegalStateException(UNCONFIRMED_WRITE_MESSAGE, e)
                 throw e
             }
         }
@@ -447,7 +453,7 @@ private fun ConnectionLinksPanel(
         scope.launch {
             try { block(); onSuccess(); refresh++ }
             catch (e: CancellationException) { throw e }
-            catch (e: Exception) { error = if ((e as? retrofit2.HttpException)?.code()?.let { it >= 500 } == true) "Couldn't save this change. Try again." else friendlyWriteError(e, "Couldn't save this change. Try again.") }
+            catch (e: Exception) { error = connectionWriteFailure(e) }
             finally { busy = false }
         }
     }
