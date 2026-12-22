@@ -283,6 +283,8 @@ message or, where a client must branch on it, a closed code: `{"detail": {"code"
   authentication gets its own 428. Neither ends a session.
 - **429 and 503 carry `Retry-After`.** A busy key service answers 503 `kms_busy`, never a 401 or
   403, so a client never mistakes a temporary refusal for a signed-out session.
+  A record explanation request that meets a row another request holds answers 503
+  `record_explanation_busy`. A family whose writes are queued answers a 409 with `Retry-After`.
 - **An unhandled exception is a JSON 500**, so a client can tell "the API failed" from "the
   server is unreachable".
 

@@ -629,7 +629,7 @@ private struct DoctorSharingFlowBody: View {
     @ViewBuilder private var activeLinks: some View {
         Divider().overlay(Color.brandBorder)
         MutedText(activeLinksHeader(anyRevocable: (links.value ?? []).contains { $0.revoked_at == nil && $0.can_revoke != false }))
-        ListState(state: links, empty: "No active links.") { list in
+        ListState(state: links, empty: "No active links.", onRetry: { linksRefresh += 1 }) { list in
             ForEach(list.filter { $0.revoked_at == nil }) { link in
                 ReportLinkRow(link: link) {
                     Task {
