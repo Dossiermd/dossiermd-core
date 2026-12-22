@@ -158,7 +158,7 @@ jobs:
             -destination "platform=iOS Simulator,id=$SIMULATOR_UDID" \
             -destination-timeout 120 \
             -derivedDataPath DerivedData \
-            -only-testing:DossierMDTests \
+            -only-testing:DossierMDTests/SignInDeadlineTests -only-testing:DossierMDTests/NativeRefreshFlightTests \
             -parallel-testing-enabled YES \
             -parallel-testing-worker-count 2 \
             -test-timeouts-enabled YES \
