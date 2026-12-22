@@ -290,9 +290,9 @@ def shared_parent_edges(
 
 FULL_SIBLINGS_CLASH = (
     "Full siblings share both parents, but the parents or half-sibling links recorded for these "
-    "people or their full siblings don't agree. Correct the wrong link first. To add a "
-    "half-sibling, turn off sharing parents. To add an adopted or step-sibling, turn off "
-    "Biological relative."
+    "people or their full siblings don't agree. Correct the wrong link on the person's page "
+    "first. There you can also add a half-sibling (turn off sharing parents) or an adopted or "
+    "step-sibling (turn off Biological relative)."
 )
 ANCESTRY_LOOP = (
     "That would make someone their own ancestor — check which person is the parent "
