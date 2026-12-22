@@ -676,6 +676,17 @@ import SwiftUI
         Spec(ids: ["ios:ios/DossierMD/Screens/SupplementsScreen.swift:RegimenScreenContent:logSupplementIntake:2"],
             group: "tracking", endpoint: "/supplements/supplement-1/log", response: marker, responseStatus: 200,
             reads: supplementReads, prepare: [.tap("Earlier…")], submit: "Log", view: { supplements($0) }),
+        // The medications page's titration card (trigger_finder): one keyed dose-change log per person.
+        Spec(ids: ["ios:ios/DossierMD/Screens/SupplementsScreen.swift:MedChangeCard:logEpisode:2"],
+            group: "tracking", endpoint: "/episodes", response: marker, responseStatus: 200,
+            reads: supplementReads.merging(["/families/family-1/members/m/trigger-analysis":
+                #"{"pack":"med_change","status":"locked","attacks_logged":0,"attacks_needed":1,"window_days":180,"findings":[]}"#]) { _, next in next },
+            prepare: [.tap("Log a change")], fill: [.text("Medication", "Fixture medication")], submit: "Save",
+            view: { c in
+                var session = c.session
+                session.featureFlags["trigger_finder"] = true
+                return AnyView(SupplementsScreen(vm: c.vm, session: session, kind: "medication", preselectMemberId: "m"))
+            }),
         Spec(ids: ["ios:ios/DossierMD/UI/DoseLogState.swift:deferDose:logSupplementIntake:2"],
             group: "tracking", endpoint: "/supplements/supplement-1/log", response: marker, responseStatus: 200,
             reads: supplementReads, submit: "Log dose", view: { supplements($0) }),
