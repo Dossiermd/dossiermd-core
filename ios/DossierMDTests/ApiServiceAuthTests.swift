@@ -75,7 +75,8 @@ final class ApiServiceAuthTests: XCTestCase {
             catch { XCTAssertTrue(OfflinePolicy.isTransportFailure(error)) }
             XCTAssertEqual(AuthStubURLProtocol.count(pathSuffix: "/auth/refresh"), afterRefresh ? 1 : 0)
             XCTAssertFalse(tokens.isCurrentRejection())
-            XCTAssertTrue(KeychainStore.readCredential(account: "native_credentials_v1") == before)
+            // A refresh first stores the id it will be retried under; without one nothing is written.
+            if !afterRefresh { XCTAssertTrue(KeychainStore.readCredential(account: "native_credentials_v1") == before) }
             tokens.beforeCredentialRead = {}
             // A failed read holds the owner back until the stored record is checked again.
             guard case .present = tokens.credentialState() else { return XCTFail("the readable session did not come back") }

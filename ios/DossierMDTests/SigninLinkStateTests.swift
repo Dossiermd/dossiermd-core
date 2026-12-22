@@ -264,15 +264,19 @@ final class SigninLinkApiTests: XCTestCase {
 
     func testOwnerPrimaryStillRequiresPasswordAndSignedFactorAndResetUsesOnlyEvidence() async throws {
         let tokens = TokenStore(); tokens.clear()
-        defer { tokens.clear(); AuthStubURLProtocol.reset() }
+        let base = URL(string: "https://example.test/")!
+        try OpaqueLoginStub.arm(baseURL: base)
+        defer { tokens.clear(); OpaqueLoginStub.disarm(); AuthStubURLProtocol.reset() }
         let configuration = URLSessionConfiguration.ephemeral
         configuration.protocolClasses = [AuthStubURLProtocol.self]
-        let api = ApiService(tokens: tokens, session: URLSession(configuration: configuration),
-                             baseURL: { URL(string: "https://example.test/")! })
+        let api = ApiService(tokens: tokens, session: URLSession(configuration: configuration), baseURL: { base })
         let repo = DossierMDRepository(api: api, tokens: tokens)
         AuthStubURLProtocol.reset()
         AuthStubURLProtocol.respond { request in
-            if request.url?.path.hasSuffix("auth/login") == true {
+            if request.url?.path.hasSuffix("auth/opaque/login/start") == true {
+                return .init(status: 200, contentType: "application/json", body: OpaqueLoginStub.loginStartBody)
+            }
+            if request.url?.path.hasSuffix("auth/opaque/login/finish") == true {
                 return .init(status: 200, contentType: "application/json", body: #"{"totp_required":true,"challenge":"signed-owner-challenge"}"#)
             }
             if request.url?.path.hasSuffix("2fa/verify") == true {
@@ -280,14 +284,18 @@ final class SigninLinkApiTests: XCTestCase {
             }
             return .init(status: 204, contentType: nil, body: "")
         }
-        let outcome = try await repo.login(email: "person@example.test", password: "password", proof: SigninAttemptProof(preauth_nonce: "receiving-device", attempt_grant: "once"))
+        let outcome = try await repo.login(
+            email: OpaqueLoginStub.email, password: OpaqueLoginStub.password,
+            proof: SigninAttemptProof(preauth_nonce: "receiving-device", attempt_grant: "once"), secretKey: OpaqueLoginStub.secretKey
+        )
         guard case .totp(let challenge) = outcome else { XCTFail("owner proof must not replace enrolled factor"); return }
         XCTAssertEqual(challenge, "signed-owner-challenge")
         XCTAssertFalse(tokens.hasSession())
-        let login = try JSONDecoder().decode(LoginRequest.self, from: bodyData(XCTUnwrap(AuthStubURLProtocol.requests.last)))
-        XCTAssertEqual(login.password, "password")
-        XCTAssertEqual(login.preauth_nonce, "receiving-device")
-        XCTAssertEqual(login.attempt_grant, "once")
+        // The password is proved by the OPAQUE exchange and never sent.
+        XCTAssertEqual(AuthStubURLProtocol.requests.map { $0.url?.lastPathComponent }, ["start", "finish"])
+        for request in AuthStubURLProtocol.requests {
+            XCTAssertFalse(String(decoding: try bodyData(request), as: UTF8.self).contains(OpaqueLoginStub.password))
+        }
         _ = try await api.twofaVerify(TwoFAVerifyRequest(challenge: challenge, code: "123456"))
         let factor = try JSONDecoder().decode(TwoFAVerifyRequest.self, from: bodyData(XCTUnwrap(AuthStubURLProtocol.requests.last)))
         XCTAssertEqual(factor.code, "123456")

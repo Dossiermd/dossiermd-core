@@ -37,7 +37,7 @@ final class VaultSweepLifecycleTests: XCTestCase {
     override func tearDown() async throws {
         // End a sweep the test left running, or its requests are counted in the next test.
         repo?.wipeOfflineVault()
-        urlSession?.invalidateAndCancel()
+        for task in await urlSession?.allTasks ?? [] { task.cancel() }
         tokens?.clear()
         RepoStubURLProtocol.reset()
         await MainActor.run { OfflineState.shared.markOnline() }

@@ -295,6 +295,16 @@ final class TokenStore: @unchecked Sendable {
     // TWIN: Android TokenStore.sessionBoundary; web LOCAL_PHI_CLEARED_EVENT.
     static let sessionBoundaryChanged = Notification.Name("dm-token-session-boundary")
 
+    /// Runs [action] on the main thread at every session boundary. The boundary is posted under
+    /// [sessionMutationLock], so an observer must never make the poster wait for the main thread
+    /// (`addObserver(queue: .main)` does): the main thread may be waiting for that same lock.
+    static func onSessionBoundary(_ action: @escaping @MainActor () -> Void) -> NSObjectProtocol {
+        NotificationCenter.default.addObserver(forName: sessionBoundaryChanged, object: nil, queue: nil) { _ in
+            if Thread.isMainThread { MainActor.assumeIsolated { action() } }
+            else { DispatchQueue.main.async { action() } }
+        }
+    }
+
     private func bumpGeneration() {
         endingReservation?.retire()
         endingReservation = nil
