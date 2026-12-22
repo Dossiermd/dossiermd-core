@@ -359,11 +359,11 @@ def test_adherence_is_unknown_until_there_is_enough_history():
 
 
 @pytest.mark.asyncio
-async def test_weekly_regimen_is_tracked_even_though_it_cannot_be_scored(db_session):
-    """A weekly medication has 2 expected doses over the overview's 14-day window, which is
-    under compute_adherence's minimum-history floor -- so it has no figure. It must still be
-    COUNTED: the tile reads `supplements_tracked == 0` as "no regimen", which is a false claim
-    about someone who takes a weekly medication. "Tracked" is whether we are tracking it, not
+async def test_unscored_regimen_is_tracked_and_finished_course_is_not(db_session):
+    """A monthly medication has at most 2 expected doses in the overview's 30 days, under
+    compute_adherence's minimum-history floor -- so it has no figure. It must still be COUNTED:
+    the tile reads `supplements_tracked == 0` as "no regimen", which is a false claim about
+    someone who takes a monthly medication. "Tracked" is whether we are tracking it, not
     whether we have a percentage for it. Being BEHIND still needs a real figure."""
     today = datetime.date.today()
     fam = Family(name="Unit", is_personal=True)
@@ -373,22 +373,71 @@ async def test_weekly_regimen_is_tracked_even_though_it_cannot_be_scored(db_sess
     db_session.add(member)
     await db_session.flush()
 
-    weekly = _supp(fam.id, member.id, freq="weekly", started_days_ago=60)
+    monthly = _supp(fam.id, member.id, freq="custom", started_days_ago=60)
+    monthly.schedule = {
+        "pattern": "monthly",
+        "month_day": 1,
+        "anchor_date": monthly.started_on.isoformat(),
+        "slots": [{"time": "09:00", "label": None}],
+    }
     # Neither of these belongs in the denominator: as_needed has no schedule to miss, and a
     # course that finished last month keeps active=True but was not in force in the window.
     as_needed = _supp(fam.id, member.id, freq="as_needed", started_days_ago=60)
     finished_course = _supp(fam.id, member.id, freq="daily", started_days_ago=90)
     finished_course.is_course = True
     finished_course.ended_on = today - datetime.timedelta(days=30)
-    db_session.add_all([weekly, as_needed, finished_course])
+    db_session.add_all([monthly, as_needed, finished_course])
     await db_session.flush()
 
     principal = Principal.worker("caregiver-test")
     overview = await caregiver_overview(db_session, fam.id, principal, today=today)
     row = next(r for r in overview.members if r.member_id == member.id)
-    assert row.supplements_tracked == 1  # the weekly one, and only it
+    assert row.supplements_tracked == 1  # the monthly one, and only it
     assert row.supplements_behind == 0  # no figure -> cannot be behind
     assert row.supplement_adherence is None  # and nothing to render as a percentage
 
     # And it raises no nudge: one missed dose out of two expected is not a trend.
     assert await find_adherence_drops(db_session, fam.id, today, principal) == []
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "taken_days_ago, adherence, behind",
+    [((22, 15, 8, 1), 1.0, 0), ((22, 15, 1), 0.75, 1)],
+    ids=["every-dose", "missed-one"],
+)
+async def test_weekly_regimen_is_scored_like_the_medication_page(
+    client, taken_days_ago, adherence, behind
+):
+    """Four weeks of a weekly medication get a figure on the overview, over the window it
+    reports, and the same one the medication page shows. Over 14 days it never had one."""
+    token, unit, me = await _ctx(client, "weekly@example.com")
+    created = await client.post(
+        f"/families/{unit}/supplements",
+        json={
+            "member_id": me,
+            "kind": "medication",
+            "name": "Weekly tablet",
+            "frequency": "weekly",
+            "started_on": _date(-22),
+        },
+        headers=_auth(token),
+    )
+    assert created.status_code == 201, created.text
+    for days_ago in taken_days_ago:
+        r = await client.post(
+            f"/families/{unit}/supplements/{created.json()['id']}/log",
+            json={"taken_on": _date(-days_ago)},
+            headers=_auth(token),
+        )
+        assert r.status_code == 201, r.text
+
+    r = await client.get(f"/families/{unit}/caregiver/overview", headers=_auth(token))
+    assert r.status_code == 200, r.text
+    overview = r.json()
+    row = next(m for m in overview["members"] if m["member_id"] == me)
+    listed = (await client.get(f"/families/{unit}/supplements", headers=_auth(token))).json()
+    assert overview["adherence_window_days"] == 30
+    assert row["supplement_adherence"] == listed[0]["adherence_30d"] == adherence
+    assert (row["supplements_assessed"], row["supplements_unassessed"]) == (1, 0)
+    assert row["supplements_behind"] == behind

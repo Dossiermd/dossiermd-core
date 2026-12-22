@@ -31,6 +31,13 @@ from tests.account_acceptance import valid_acceptance
 
 TODAY = datetime.date(2026, 10, 19)
 NOW = datetime.datetime(2026, 10, 19, 12, tzinfo=datetime.UTC)
+# At most 2 doses in any 30 days: tracked, but under compute_adherence's 3-dose minimum.
+MONTHLY = {
+    "pattern": "monthly",
+    "month_day": 1,
+    "anchor_date": "2026-09-01",
+    "slots": [{"time": "09:00", "label": None}],
+}
 
 
 def test_caregiver_twin_vectors_are_identical():
@@ -168,7 +175,7 @@ async def test_caregiver_overview_reports_coverage(client):
     assert row["supplements_tracked"] == 0
     assert row["supplements_assessed"] == row["supplements_unassessed"] == 0
     response = await client.get(f"/families/{unit}/caregiver/overview", headers=_auth(token))
-    assert response.json()["adherence_window_days"] == 14
+    assert response.json()["adherence_window_days"] == 30
 
     # An in-range lab result is coverage, not a flag.
     await _lab_panel(client, token, unit, me, private=False)
@@ -209,7 +216,7 @@ async def test_caregiver_overview_reports_coverage(client):
     assert row["appointments_tracked"] == 2
 
 
-async def _coverage_fixture(session, *, daily=4, weekly=3, family=None, member=None):
+async def _coverage_fixture(session, *, daily=4, monthly=3, family=None, member=None):
     if family is None:
         family = Family(name="Coverage unit", is_personal=True)
         session.add(family)
@@ -218,13 +225,14 @@ async def _coverage_fixture(session, *, daily=4, weekly=3, family=None, member=N
         member = FamilyMember(family_id=family.id, display_name="Robin")
         session.add(member)
         await session.flush()
-    for index in range(daily + weekly):
+    for index in range(daily + monthly):
         supplement = Supplement(
             family_id=family.id,
             member_id=member.id,
             kind="medication",
             active=True,
-            frequency="daily" if index < daily else "weekly",
+            frequency="daily" if index < daily else "custom",
+            schedule=None if index < daily else MONTHLY,
             started_on=TODAY - datetime.timedelta(days=30),
             payload_ciphertext=b"",
         )
@@ -239,7 +247,7 @@ async def _coverage_fixture(session, *, daily=4, weekly=3, family=None, member=N
                         supplement_id=supplement.id,
                         taken_on=TODAY - datetime.timedelta(days=offset),
                     )
-                    for offset in range(14)
+                    for offset in range(30)
                 ]
             )
     await session.flush()
@@ -253,7 +261,7 @@ async def test_caregiver_seven_tracked_four_assessed_two_behind(db_session):
         db_session, family.id, Principal.worker("coverage"), today=TODAY, now=NOW
     )
     row = next(row for row in overview.members if row.member_id == member.id)
-    assert overview.adherence_window_days == 14
+    assert overview.adherence_window_days == 30
     assert (
         row.supplements_tracked,
         row.supplements_assessed,
@@ -266,8 +274,8 @@ async def test_caregiver_seven_tracked_four_assessed_two_behind(db_session):
 
 
 @pytest.mark.asyncio
-async def test_weekly_items_are_tracked_but_not_assessed(db_session):
-    family, member = await _coverage_fixture(db_session, daily=0, weekly=7)
+async def test_monthly_items_are_tracked_but_not_assessed(db_session):
+    family, member = await _coverage_fixture(db_session, daily=0, monthly=7)
     overview = await caregiver_overview(
         db_session, family.id, Principal.worker("coverage"), today=TODAY, now=NOW
     )
@@ -352,7 +360,7 @@ async def _coverage_snapshot(session, family):
 @pytest.mark.parametrize("kind", EVENT_SOURCE_KINDS)
 @pytest.mark.parametrize("initially_private", [True, False])
 async def test_private_event_sources_preserve_all_counts(db_session, kind, initially_private):
-    family, member = await _coverage_fixture(db_session, daily=0, weekly=0)
+    family, member = await _coverage_fixture(db_session, daily=0, monthly=0)
     before = await _coverage_snapshot(db_session, family)
     assert await members_needing_attention(db_session, family.id, TODAY, now=NOW) == 0
 
@@ -389,7 +397,7 @@ def _regimen_counts(row):
 
 
 async def _single_regimen(session, **fields):
-    family, member = await _coverage_fixture(session, daily=0, weekly=0)
+    family, member = await _coverage_fixture(session, daily=0, monthly=0)
     supp = Supplement(
         family_id=family.id,
         member_id=member.id,
@@ -439,7 +447,7 @@ async def test_caregiver_three_day_floor_and_inclusive_end(db_session, ended_on)
 
 @pytest.mark.asyncio
 async def test_caregiver_fully_assessed_zero_behind(db_session):
-    family, member = await _coverage_fixture(db_session, daily=0, weekly=0)
+    family, member = await _coverage_fixture(db_session, daily=0, monthly=0)
     for _ in range(7):
         supp = Supplement(
             family_id=family.id,
@@ -458,7 +466,7 @@ async def test_caregiver_fully_assessed_zero_behind(db_session):
                     supplement_id=supp.id,
                     taken_on=TODAY - datetime.timedelta(days=offset),
                 )
-                for offset in range(14)
+                for offset in range(30)
             ]
         )
     await db_session.flush()
@@ -490,7 +498,6 @@ async def test_caregiver_window_even_when_no_members(db_session):
         Principal.worker("coverage"),
         today=TODAY,
         now=NOW,
-        adherence_window=30,
     )
     assert overview.adherence_window_days == 30
 
@@ -515,7 +522,7 @@ async def test_private_regimen_does_not_change_any_coverage_count(db_session):
 
 @pytest.mark.asyncio
 async def test_private_appointments_are_uncountable(db_session):
-    family, member = await _coverage_fixture(db_session, daily=0, weekly=0)
+    family, member = await _coverage_fixture(db_session, daily=0, monthly=0)
     await _linked_appointments(db_session, family, member, "event", private=True)
     db_session.add(
         CalendarEvent(
@@ -591,7 +598,7 @@ async def test_private_only_labs_never_open_the_boundary(client, monkeypatch):
 async def test_caregiver_coverage_uses_schedule_local_day(
     db_session, now, zone, start, intake_days
 ):
-    family, member = await _coverage_fixture(db_session, daily=0, weekly=0)
+    family, member = await _coverage_fixture(db_session, daily=0, monthly=0)
     schedule = {
         "pattern": "daily",
         "anchor_date": start,
@@ -613,15 +620,10 @@ async def test_caregiver_coverage_uses_schedule_local_day(
             Supplement(
                 family_id=family.id,
                 member_id=member.id,
-                frequency="weekly",
+                frequency="custom",
                 started_on=datetime.date(2026, 9, 1),
                 payload_ciphertext=b"",
-                schedule={
-                    **schedule,
-                    "pattern": "weekdays",
-                    "weekdays": [1],
-                    "anchor_date": "2026-09-01",
-                },
+                schedule={**MONTHLY, "tz": zone},
             )
             for _ in range(7)
         ]

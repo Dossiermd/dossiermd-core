@@ -40,6 +40,7 @@ from app.services.lab import decrypt_result, resolve_flag
 from app.services.private_egress import source_predicate
 from app.services.schedule import SELF_LOG_REMINDER_TYPES
 from app.services.supplement import (
+    _ADHERENCE_WINDOW,
     _active_days,
     compute_adherence,
     has_measurable_schedule,
@@ -58,7 +59,9 @@ _CRITICAL_FLAGS = {ResultFlag.critical_low.value, ResultFlag.critical_high.value
 
 # A supplement counts as "below target" for the overview if recent adherence < this.
 _OVERVIEW_ADHERENCE_TARGET = 0.8
-DIGEST_ADHERENCE_WINDOW = 14
+# The medication page's window, so both show the same figure. A weekly regimen needs it: 14 days
+# hold two of its doses, under compute_adherence's minimum. The digest's intake locks use it too.
+OVERVIEW_ADHERENCE_WINDOW = _ADHERENCE_WINDOW
 
 
 def attention_events(family_id: uuid.UUID, today: datetime.date) -> ColumnElement[bool]:
@@ -166,7 +169,7 @@ async def caregiver_overview(
     caller_user_id: uuid.UUID | None = None,
     upcoming_days: int = 14,
     lab_window_days: int = 90,
-    adherence_window: int = 14,
+    adherence_window: int = OVERVIEW_ADHERENCE_WINDOW,
     now: datetime.datetime | None = None,
 ) -> CaregiverOverviewOut:
     """Per-member health pulse for a family. One crypto-boundary open for the lab flags."""
@@ -263,9 +266,9 @@ async def caregiver_overview(
         day, adh = recent[s.id]
         # "Tracked" is whether we are tracking the regimen, NOT whether we have a percentage
         # for it — the two came apart when compute_adherence gained a minimum-history floor:
-        # over this 14-day window a weekly regimen never reaches the floor, so counting
+        # a regimen too new or too sparse for the floor has no figure, so counting
         # only the ones that produced a number showed "no regimen" on the tile of someone whose
-        # only medication is weekly. A completed course keeps active=True; exclude it from
+        # only medication is monthly. A completed course keeps active=True; exclude it from
         # all counts and the minimum once its end is before the schedule-local day.
         if not _coverage_eligible(s, day, adherence_window):
             continue
@@ -366,7 +369,7 @@ async def members_needing_attention(
     family_id: uuid.UUID,
     today: datetime.date,
     *,
-    adherence_window: int = DIGEST_ADHERENCE_WINDOW,
+    adherence_window: int = OVERVIEW_ADHERENCE_WINDOW,
     now: datetime.datetime | None = None,
 ) -> int:
     """Tier-0 count of living members with an overdue appointment OR a supplement they're behind

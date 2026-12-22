@@ -93,7 +93,7 @@ async def test_members_needing_attention(db_session):
     )
     db_session.add(good)
     await db_session.flush()
-    for d in range(14):
+    for d in range(21):
         db_session.add(
             SupplementIntake(
                 family_id=fam.id,
@@ -110,13 +110,11 @@ async def test_members_needing_attention(db_session):
 
 @pytest.mark.asyncio
 async def test_caregiver_adherence_is_judged_on_the_schedules_day(db_session):
-    """A Monday + Thursday 21:00 injection in Los Angeles, taken on every dose day from Mon
-    7 Sep. At 21:05 on Sunday 20 Sep there, the server's UTC date is already Monday 21 Sep — the
-    next dose day, whose 21:00 hasn't come yet in LA. Judged on the server's date, the 14-day
-    window loses the dose taken on the 7th and owes one that isn't due: 3 of 4, "behind".
-    Judged on the schedule's own day, as the supplement list is, it is 4 of 4.
-    (Twice weekly, not the original fortnightly: a fortnightly item holds one dose in 14 days,
-    below the adherence floor, so it would score nothing on either day.)"""
+    """A Monday + Thursday 21:00 injection in Los Angeles, taken on every dose day since Thu
+    10 Sep. At 21:05 on Sunday 20 Sep there, the server's UTC date is already Monday 21 Sep — the
+    next dose day, whose 21:00 hasn't come yet in LA. Judged on the server's date, one
+    that isn't due is owed: 3 of 4, "behind". Judged on the schedule's own day, as the
+    supplement list is, it is 3 of 3."""
     sunday = datetime.date(2026, 9, 20)
     local = datetime.datetime.combine(
         sunday, datetime.time(21, 5), tzinfo=ZoneInfo("America/Los_Angeles")
@@ -137,11 +135,11 @@ async def test_caregiver_adherence_is_judged_on_the_schedules_day(db_session):
         kind="medication",
         active=True,
         frequency="custom",
-        started_on=datetime.date(2026, 9, 1),
+        started_on=datetime.date(2026, 9, 10),
         schedule={
             "pattern": "weekdays",
             "weekdays": [0, 3],
-            "anchor_date": "2026-09-07",
+            "anchor_date": "2026-09-10",
             "slots": [{"time": "21:00", "label": None}],
             "remind": True,
             "tz": "America/Los_Angeles",
@@ -150,7 +148,7 @@ async def test_caregiver_adherence_is_judged_on_the_schedules_day(db_session):
     )
     db_session.add(supp)
     await db_session.flush()
-    for day in (7, 10, 14, 17):  # every Monday and Thursday dose day before the 20th
+    for day in (10, 14, 17):  # every Monday and Thursday dose day before the 20th
         db_session.add(
             SupplementIntake(
                 family_id=fam.id,
@@ -173,7 +171,7 @@ async def test_caregiver_adherence_is_judged_on_the_schedules_day(db_session):
 
 @pytest.mark.asyncio
 async def test_unknown_coverage_alone_never_triggers_digest(db_session):
-    family, _ = await _coverage_fixture(db_session, daily=0, weekly=7)
+    family, _ = await _coverage_fixture(db_session, daily=0, monthly=7)
     assert await members_needing_attention(db_session, family.id, TODAY, now=NOW) == 0
 
 
@@ -234,7 +232,7 @@ async def test_partial_window_courses_agree_across_overview_attention_and_worker
             session, family.id, Principal.worker("coverage"), today=TODAY, now=NOW
         )
         row = next(row for row in overview.members if row.member_id == uuid.UUID(member_id))
-        assert overview.adherence_window_days == 14
+        assert overview.adherence_window_days == 30
         assert (
             row.supplements_tracked,
             row.supplements_assessed,
@@ -307,7 +305,7 @@ async def test_private_event_sources_never_send_digest(
 
 @pytest.mark.asyncio
 async def test_finished_private_and_self_log_items_never_trigger_digest(db_session):
-    family, member = await _coverage_fixture(db_session, daily=0, weekly=0)
+    family, member = await _coverage_fixture(db_session, daily=0, monthly=0)
     db_session.add_all(
         [
             Supplement(
@@ -357,15 +355,15 @@ async def test_finished_private_and_self_log_items_never_trigger_digest(db_sessi
     )
     await db_session.flush()
     assert await members_needing_attention(db_session, family.id, TODAY, now=NOW) == 1
-    await _coverage_fixture(db_session, daily=2, weekly=0, family=family, member=member)
+    await _coverage_fixture(db_session, daily=2, monthly=0, family=family, member=member)
     assert await members_needing_attention(db_session, family.id, TODAY, now=NOW) == 1
-    await _coverage_fixture(db_session, daily=1, weekly=0, family=family)
+    await _coverage_fixture(db_session, daily=1, monthly=0, family=family)
     assert await members_needing_attention(db_session, family.id, TODAY, now=NOW) == 2
     deceased = FamilyMember(family_id=family.id, display_name="Deceased", is_deceased=True)
     db_session.add(deceased)
     await db_session.flush()
-    await _coverage_fixture(db_session, daily=1, weekly=0, family=family, member=deceased)
-    await _coverage_fixture(db_session, daily=1, weekly=0)
+    await _coverage_fixture(db_session, daily=1, monthly=0, family=family, member=deceased)
+    await _coverage_fixture(db_session, daily=1, monthly=0)
     assert await members_needing_attention(db_session, family.id, TODAY, now=NOW) == 2
 
 
@@ -396,7 +394,7 @@ async def test_caregiver_worker_sends_only_checkin_count_and_link(client, mail, 
         )
         owner.is_active = True
         owner.email_verified_at = NOW
-        await _coverage_fixture(session, daily=0, weekly=7, family=family, member=member)
+        await _coverage_fixture(session, daily=0, monthly=7, family=family, member=member)
         await session.commit()
     assert await worker.caregiver_digest({}) == 0
     await mail.flush()

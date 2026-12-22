@@ -11582,7 +11582,7 @@ export interface components {
         CaregiverOverviewOut: {
             /**
              * Adherence Window Days
-             * @default 14
+             * @default 30
              */
             adherence_window_days: number;
             /**

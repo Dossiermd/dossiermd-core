@@ -7013,7 +7013,7 @@ class CaregiverMemberRow(BaseModel):
 class CaregiverOverviewOut(BaseModel):
     members: list[CaregiverMemberRow] = Field(default_factory=list)
     generated_on: datetime.date
-    adherence_window_days: int = Field(default=14, gt=0)
+    adherence_window_days: int = Field(default=30, gt=0)
 
 
 class NotificationOut(BaseModel):

@@ -4629,7 +4629,7 @@
       "CaregiverOverviewOut": {
         "properties": {
           "adherence_window_days": {
-            "default": 14,
+            "default": 30,
             "exclusiveMinimum": 0.0,
             "title": "Adherence Window Days",
             "type": "integer"

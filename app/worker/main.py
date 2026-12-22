@@ -835,7 +835,7 @@ def _digest_dispatch_callbacks(
     from app.models.family import Family
     from app.models.supplement import Supplement, SupplementIntake
     from app.services.caregiver import (
-        DIGEST_ADHERENCE_WINDOW,
+        OVERVIEW_ADHERENCE_WINDOW,
         adherence_intakes,
         adherence_schedules,
         attention_events,
@@ -944,7 +944,7 @@ def _digest_dispatch_callbacks(
                         select(SupplementIntake.id)
                         .where(
                             SupplementIntake.family_id == family_id,
-                            adherence_intakes(day_of, DIGEST_ADHERENCE_WINDOW),
+                            adherence_intakes(day_of, OVERVIEW_ADHERENCE_WINDOW),
                         )
                         .order_by(SupplementIntake.id)
                         .with_for_update(read=True)
