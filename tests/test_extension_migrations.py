@@ -8,14 +8,14 @@ from pathlib import Path
 import pytest
 
 from app import extension_migrations
-from app.extensions import Extension, ExtensionError, Migrations
+from app.extensions import EXTENSION_API_VERSION, Extension, ExtensionError, Migrations
 
 SAMPLE = Path(__file__).resolve().parent / "fixtures/sample_extension/migrations"
 
 
 def _load(monkeypatch: pytest.MonkeyPatch, *migrations: Migrations | None) -> None:
     loaded = tuple(
-        (f"ext{index}", Extension(api_version=1, migrations=entry))
+        (f"ext{index}", Extension(api_version=EXTENSION_API_VERSION, migrations=entry))
         for index, entry in enumerate(migrations)
     )
     monkeypatch.setattr(extension_migrations, "loaded_extensions", lambda: loaded)
