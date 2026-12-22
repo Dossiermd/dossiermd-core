@@ -85,6 +85,8 @@ def test_nothing_turns_gradle_verification_off() -> None:
     android = ROOT / "android"
     files = [
         *(ROOT / ".github/workflows").glob("*.yml"),
+        *(ROOT / ".github/scripts").glob("*.sh"),
+        *(ROOT / "scripts").glob("*.sh"),
         android / "gradle.properties",
         *(p for glob in ("*.gradle*", "*/*.gradle*") for p in android.glob(glob) if p.is_file()),
     ]
