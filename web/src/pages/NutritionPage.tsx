@@ -23,6 +23,8 @@ import {
 import { Link } from "react-router-dom";
 import { type ReactNode, useMemo, useState, useId } from "react";
 import { toast } from "sonner";
+import { alreadyDeleted } from "@/lib/deleteFailure";
+import { createOutcomeUnknown } from "@/lib/idempotency";
 import { AddFoodDialog } from "@/components/AddFoodDialog";
 import { MacroBar } from "@/components/MacroBar";
 import { NutrientsCard } from "@/components/NutrientsCard";
@@ -44,6 +46,7 @@ import {
 import { BlurredPreview, LoadingScreen, PageSkeleton, Spinner } from "@/components/ui/feedback";
 import { FormattedDateInput, Input } from "@/components/ui/input";
 import { IconTile, SectionCard, type Tone } from "@/components/ui/section";
+import { FormError } from "@/components/ui/form-error";
 import { api, ApiError, sessionEpoch } from "@/lib/api";
 import { historyWindow } from "@/lib/historyPage";
 import { HistoryContinuation, HistoryTotalsUnavailable } from "@/components/HistoryContinuation";
@@ -565,7 +568,7 @@ export function NutritionPage() {
 /** Customise a person's meal slots — for people who don't do the default 3 meals + snack
  *  (a baby's feeds, intermittent fasting, grazing). Saves onto the per-member NutritionGoal;
  *  removing a slot never hides already-logged food (the diary still shows those meals). */
-function MealsDialog({
+export function MealsDialog({
   familyId,
   memberId,
   goal,
@@ -602,7 +605,6 @@ function MealsDialog({
       toast.success("Meals updated");
       setOpen(false);
     },
-    onError: (err) => toast.error(err instanceof ApiError ? err.message : "Could not save."),
   });
 
   const valid = slots.filter((s) => s.trim()).length > 0;
@@ -610,7 +612,9 @@ function MealsDialog({
     <Dialog
       open={open}
       onOpenChange={(o) => {
+        if (save.isPending) return;
         setOpen(o);
+        save.reset();
         if (o) setSlots(mealsFor(goal));
       }}
     >
@@ -668,6 +672,7 @@ function MealsDialog({
             </Button>
           </div>
         </div>
+        <FormError message={save.error && (save.error instanceof ApiError ? save.error.message : "Could not save the meals. Try again.")} />
         <Button className="mt-4 w-full" disabled={!valid || save.isPending} onClick={() => save.mutate()}>
           {save.isPending && <Spinner className="size-4 text-primary-foreground" />}
           Save meals
@@ -737,7 +742,7 @@ function GlassOfWater({ fraction }: { fraction: number }) {
  * / undo logging. Amounts respect the family's nutrition_units (ml / fl oz). Hydration history
  * lives on /nutrition/trends.
  */
-function WaterCard({
+export function WaterCard({
   familyId,
   memberId,
   day,
@@ -796,11 +801,17 @@ function WaterCard({
     return writeMounted.current && submitted.epoch === sessionEpoch() && submitted.epoch === current.epoch
       && submitted.userId === current.userId && submitted.familyId === current.familyId && submitted.subjectId === current.subjectId;
   };
-const log = useFormWrite<{ payload: Parameters<typeof api.createMeasurement>[1]; input: number }, Awaited<ReturnType<typeof api.createMeasurement>>>({
+  // A drink whose removal went unanswered: trying again sends the same one, because the refreshed
+  // list may already be without it and the next newest is a drink the person meant to keep.
+  // One per person and day, because the card stays mounted while either changes.
+  const unconfirmedUndo = useRef(new Map<string, string>());
+  const undoScope = JSON.stringify(waterKey);
+const log = useFormWrite<{ payload: Parameters<typeof api.createMeasurement>[1]; input: number; scope: string }, Awaited<ReturnType<typeof api.createMeasurement>>>({
     owner: writeOwner,
     send: async ({ owner, body, key }) => ({ outcome: "confirmed", result: await ownWrite(qc, owner.familyId, "measurements", () => api.createMeasurement(owner.familyId, body.payload, { idempotencyKey: key }), (created) => !("idempotent_replay" in created && created.idempotent_replay === true), () => isCurrent(owner)) }),
-    onAcknowledged: async () => {
+    onAcknowledged: async (_ack, { body }) => {
       setCustom("");
+      unconfirmedUndo.current.delete(body.scope); // Undo now means this drink.
       // The acknowledged glass is retired, but the buttons wait for the day's fresh list:
       // Undo removes the last drink in it.
       setRefreshing(true);
@@ -810,7 +821,7 @@ const log = useFormWrite<{ payload: Parameters<typeof api.createMeasurement>[1];
   const pending = log.busy || refreshing;
 
   function submitLog(ml: number) {
-    const capturedBody: { payload: Parameters<typeof api.createMeasurement>[1]; input: number } = { payload: {
+    const capturedBody: { payload: Parameters<typeof api.createMeasurement>[1]; input: number; scope: string } = { payload: {
             member_id: memberId,
             metric_type: "other",
             custom_metric: "hydration",
@@ -819,20 +830,38 @@ const log = useFormWrite<{ payload: Parameters<typeof api.createMeasurement>[1];
             // Midday-UTC of the viewed day, clamped to now so a morning log is never "in the future".
             measured_at: hydrationMeasuredAt(day),
             source: "manual",
-          }, input: ml };
+          }, input: ml, scope: undoScope };
     log.correct(capturedBody);
     void log.submit(capturedBody);
   }
   const undo = useMutation({
-    mutationFn: async () => {
-      // Remove the most recently logged drink for the viewed day.
-      const last = [...hydration].sort((a, b) => b.measured_at.localeCompare(a.measured_at))[0];
-      if (!last) throw new Error("nothing to undo");
-      await ownWrite(qc, familyId, "measurements", () => api.deleteMeasurement(familyId, last.id));
+    mutationFn: async ({ id }: { scope: string; id: string }) => {
+      await ownWrite(qc, familyId, "measurements", () => api.deleteMeasurement(familyId, id));
     },
-    onSuccess: () => awaitOwnRefresh(qc, waterKey),
-    onError: () => toast.error("Nothing to undo."),
+    onSuccess: (_done, { scope }) => {
+      unconfirmedUndo.current.delete(scope);
+      return awaitOwnRefresh(qc, waterKey);
+    },
+    onError: (error, { scope, id }) => {
+      // Includes a proxy's own 404, 409 or 408 page: DossierMD may have removed the drink anyway.
+      const unknown = createOutcomeUnknown(error) || (error as { status?: number }).status === 408;
+      // A later refusal says nothing about the request that went unanswered: keep its drink.
+      if (unknown) unconfirmedUndo.current.set(scope, id);
+      if (alreadyDeleted(error)) {
+        unconfirmedUndo.current.delete(scope);
+        toast.info("That drink was already removed.");
+      } else toast.error(unknown
+        ? "DossierMD didn't answer, so the last drink may already be removed. You can safely try again."
+        : "Could not undo the last drink. Try again.");
+      return qc.invalidateQueries({ queryKey: ["measurements", familyId] });
+    },
   });
+  const undoLast = () => {
+    // Otherwise the most recently logged drink for the viewed day.
+    const id = unconfirmedUndo.current.get(undoScope)
+      ?? [...hydration].sort((a, b) => b.measured_at.localeCompare(a.measured_at))[0]?.id;
+    if (id) undo.mutate({ scope: undoScope, id });
+  };
 
   const parsedCustom = parseNumber(custom);
   const customError = custom.trim() && (parsedCustom === null || parsedCustom <= 0)
@@ -923,7 +952,7 @@ const log = useFormWrite<{ payload: Parameters<typeof api.createMeasurement>[1];
               variant="ghost"
               size="sm"
               disabled={undo.isPending}
-              onClick={() => undo.mutate()}
+              onClick={undoLast}
               aria-label="Undo last drink"
               title="Undo last"
             >

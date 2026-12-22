@@ -211,7 +211,7 @@ async def test_startup_redis_outage_refuses_factors_until_rearmed(
         await reconnect.wait()
         return pool
 
-    monkeypatch.setattr(boot, "_open_redis", open_redis)
+    monkeypatch.setattr(boot, "open_redis", open_redis)
     monkeypatch.setattr(boot, "_snapshot_loop", AsyncMock())
     monkeypatch.setattr(app.state, "redis", None, raising=False)
     monkeypatch.setattr(app.state, "redis_degraded", False, raising=False)

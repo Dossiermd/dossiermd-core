@@ -27,7 +27,14 @@ from app.api.admin_auth import _STEP_UP_REFUSAL, StepUpReceipt, account_out
 from app.audit.log import audit_entry_fields, record_audit
 from app.config import get_settings
 from app.db import get_session
-from app.deps import CurrentAdmin, get_dispatcher, get_redis, require_admin, require_admin_role
+from app.deps import (
+    OFFSET_MAX,
+    CurrentAdmin,
+    get_dispatcher,
+    get_redis,
+    require_admin,
+    require_admin_role,
+)
 from app.models.admin_user import ADMIN_ROLE_RANK, AdminRole, AdminUser
 from app.models.api_key import ApiUsageDaily, PersonalAccessToken
 from app.models.audit import ActorType, AuditAction, AuditLog
@@ -261,7 +268,7 @@ def mask_email(email: str) -> str:
 async def admin_users(
     q: str | None = Query(default=None, description="Filter by email/name substring."),
     limit: int = Query(default=100, ge=1, le=500),
-    offset: int = Query(default=0, ge=0),
+    offset: int = Query(default=0, ge=0, le=OFFSET_MAX),
     current: CurrentAdmin = Depends(require_admin),
     session: AsyncSession = Depends(get_session),
 ) -> list[AdminUserOut]:
@@ -569,7 +576,7 @@ async def admin_update_user(
 )
 async def admin_audit(
     limit: int = Query(default=100, ge=1, le=500),
-    offset: int = Query(default=0, ge=0),
+    offset: int = Query(default=0, ge=0, le=OFFSET_MAX),
     action: str | None = Query(default=None, description="Filter to a single AuditAction value"),
     current: CurrentAdmin = Depends(require_admin),
     session: AsyncSession = Depends(get_session),

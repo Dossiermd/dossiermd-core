@@ -93,6 +93,9 @@ A new patient feature is not done when the SPA renders it. Checklist:
    web's nav uses, the `datasets` it reads) and the matching keys in `src/coverage.ts`
    (`datasets`, `features`). The two are hand-synced on purpose; `src/registry.test.ts`
    fails the moment they disagree.
+   When the page has no rows, render `SectionEmpty` with the status of every dataset it judged
+   that from, never a bare "No … in this archive": a file that failed to load is not an empty
+   record. `src/sections/failedLoads.test.tsx` drives every registered section through this.
 2. **A new backend flag key must be classified**, or Gate A fails: it belongs in
    `coverage.ts` `features` (the viewer has the page), in `features_na` / `NAV_NA` with the
    sentence the reader is shown, or — if it gates an affordance *inside* a page or a

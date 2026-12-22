@@ -33,7 +33,7 @@ from app.deps import (
     require_locked_family_member,
 )
 from app.models.audit import ActorType, AuditAction
-from app.models.exercise import ExerciseCatalogItem, WorkoutPlan, WorkoutRoutine
+from app.models.exercise import ExerciseCatalogItem, WorkoutPlan, WorkoutRoutine, WorkoutSession
 from app.models.family import FamilyMember
 from app.realtime import publish_change
 from app.schemas import (
@@ -56,6 +56,7 @@ from app.schemas.quota import QuotaRefusalOut, quota_responses
 from app.schemas.read_budgets import CATALOGUE_RESPONSES, HISTORY_RESPONSES
 from app.security.locks import acquire_family_crypto_lock
 from app.services.catalogue_budget import CATALOGUE_SCOPE_HEADER, catalogue_scope
+from app.services.connector_activity import connector_identity, remember_deleted
 from app.services.device_precedence import (
     CLOUD_PRECEDENCE_DETAIL,
     WORKOUTS_KIND,
@@ -171,7 +172,11 @@ async def create_exercise(
     session: AsyncSession = Depends(get_session),
 ) -> ExerciseCatalogItemOut:
     reservation = await reserve(
-        session, request, current.user_id, form_endpoint("exercise_catalog", family_id)
+        session,
+        request,
+        current.user_id,
+        form_endpoint("exercise_catalog", family_id),
+        resource=ExerciseCatalogItem,
     )
     if isinstance(reservation, Replayed):
         row = await session.get(
@@ -372,7 +377,11 @@ async def import_workout_route(
     # never a second session or route blob, and never the incoming parse. After the scan, the
     # parse and the family lock; before the write.
     receipt = await reserve(
-        session, request, current.user_id, form_endpoint("route_import", family_id)
+        session,
+        request,
+        current.user_id,
+        form_endpoint("route_import", family_id),
+        resource=WorkoutSession,
     )
     if isinstance(receipt, Replayed):
         stored = await get_workout_session(session, family_id, receipt.resource_id)
@@ -421,9 +430,12 @@ async def delete_workout(
 ) -> None:
     # Without this family's keys a stored row is never deleted (428 ``vault_locked``).
     await require_keys_to_replace(session, family_id)
+    # A sync writes under this lock, so it cannot bring the workout back meanwhile.
+    await acquire_family_crypto_lock(session, family_id, blocking=True)
     ws = await get_workout_session(session, family_id, session_id)
     if ws is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "workout not found")
+    await remember_deleted(session, connector_identity(ws))
     # Remove the external route blob first (no-op for db-backed rows) so an fs file doesn't orphan.
     await delete_route_blob(ws)
     await session.delete(ws)
@@ -479,7 +491,11 @@ async def add_routine(
     if req.member_id is not None:
         await _require_family_member(session, family_id, req.member_id)
     reservation = await reserve(
-        session, request, current.user_id, form_endpoint("routine", family_id)
+        session,
+        request,
+        current.user_id,
+        form_endpoint("routine", family_id),
+        resource=WorkoutRoutine,
     )
     if isinstance(reservation, Replayed):
         row = await session.get(WorkoutRoutine, reservation.resource_id, populate_existing=True)
@@ -579,7 +595,11 @@ async def add_plan(
     if req.member_id is not None:
         await _require_family_member(session, family_id, req.member_id)
     reservation = await reserve(
-        session, request, current.user_id, form_endpoint("workout_plan", family_id)
+        session,
+        request,
+        current.user_id,
+        form_endpoint("workout_plan", family_id),
+        resource=WorkoutPlan,
     )
     if isinstance(reservation, Replayed):
         row = await session.get(WorkoutPlan, reservation.resource_id, populate_existing=True)

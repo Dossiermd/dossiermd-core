@@ -28949,6 +28949,58 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
             session_adapter=None,
             terminal_refusal=None,
         ),
+        OperationKey(method="GET", path="/units/{family_id}/recovery-phrase/wrap"): OperationPolicy(
+            key=OperationKey(method="GET", path="/units/{family_id}/recovery-phrase/wrap"),
+            realm="patient-session",
+            authentication=(
+                EnforcementRef(
+                    callable="app.deps.require_family_member",
+                    arguments=(),
+                    kind="dependency",
+                    phase="handler",
+                    call_chain=(),
+                    regression_node="",
+                ),
+            ),
+            authority=AuthorityPolicy(
+                role="owner|admin|member",
+                scope=None,
+                subject_rule=(
+                    "Active member with at least member write rank of the path family_id."
+                ),
+                enforcement=(
+                    EnforcementRef(
+                        callable="app.deps.require_family_member",
+                        arguments=(),
+                        kind="dependency",
+                        phase="handler",
+                        call_chain=(),
+                        regression_node="",
+                    ),
+                ),
+                reason=(
+                    "Validated family write membership and closed security_"
+                    "read admission precede reading the stored Argon2id-sea"
+                    "led recovery wrap for family_id, so the phrase is chec"
+                    "ked on the device; no KDF runs on the server."
+                ),
+            ),
+            family_source="path",
+            capability=None,
+            feature_actions=(),
+            cost=("bounded-db",),
+            limiter_ids=("auth.security_read.user",),
+            exposure="public",
+            absence_reasons=(
+                ("capability", "No FAMILY capability applies."),
+                ("feature", ("No registered feature evaluator gates the recovery phrase check.")),
+            ),
+            legacy_cost_debt=None,
+            overlap_reasons=(),
+            payload_bounds=(),
+            session_adapter=None,
+            terminal_refusal=None,
+        ),
         OperationKey(method="GET", path="/voice/status"): OperationPolicy(
             key=OperationKey(method="GET", path="/voice/status"),
             realm="patient-session",

@@ -15,7 +15,6 @@ import { SavedExplanationLinks } from "./RecordExplanations";
  */
 import { MeasurementChart } from "@/components/MeasurementChart";
 import { buildRegimenLanes, type RegimenSupplement } from "@/lib/regimenOverlay";
-import { EmptyState } from "@/components/ui/feedback";
 import {
   FLAG_LABEL, flagVariant, formatLabValue, isAbnormal, labTrendPointRanges, labTrendRanges, labTrendSeries,
   PER_POINT_RANGES_SPOKEN, RANGES_DIFFER_NOTE, REFERENCE_BAND_LABEL, referenceText, refSourceSuffix, resultValue, SOME_SUGGESTED_NOTE,
@@ -31,6 +30,7 @@ import { FlaskConical } from "lucide-react";
 import { useMemo, useState } from "react";
 import { Link, Navigate, useParams, useSearchParams } from "react-router-dom";
 import { PageHeader } from "~/components/PageHeader";
+import { SectionEmpty } from "~/components/SectionEmpty";
 import { useBoot, useMemberRows } from "~/data/hooks";
 import { useMemberScope } from "~/data/scope";
 
@@ -55,9 +55,11 @@ export function LabsIndex() {
         subtitle="Every panel in this archive, newest first. Open one for its analytes and their ranges."
       />
       {panels.length === 0 ? (
-        <EmptyState
+        <SectionEmpty
+          status={status}
           icon={<FlaskConical />}
-          title={status === "loading" ? "Loading panels…" : "No lab panels in this archive"}
+          loading="Loading panels…"
+          title="No lab panels in this archive"
           description="Panels recorded in the app appear here with each analyte's value, range and flag."
         />
       ) : (
@@ -122,7 +124,7 @@ export function LabPanelDetail() {
   const { members } = useMemberScope();
   // Deliberately NOT member-scoped: a deep link (or a bookmark) to a panel must open even
   // when the scope picker is on somebody else.
-  const { rows: panels } = useMemberRows("lab_panels", null);
+  const { rows: panels, status } = useMemberRows("lab_panels", null);
   const panel = panels.find((p) => p.id === panelId);
   const [analyte, setAnalyte] = useState<string | null>(null);
 
@@ -130,8 +132,10 @@ export function LabPanelDetail() {
     return (
       <div className="mx-auto max-w-4xl">
         <PageHeader title="Lab panel" back={{ to: "/labs", label: "All lab results" }} />
-        <EmptyState
+        <SectionEmpty
+          status={status}
           icon={<FlaskConical />}
+          loading="Loading the panel…"
           title="This archive has no panel with that address"
           description="It may have been recorded after the export, or the link is from another archive."
         />

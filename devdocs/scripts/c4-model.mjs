@@ -92,20 +92,24 @@ export function readCompose(text) {
   }));
   if (!networks.some((n) => n.name === "default")) networks.unshift({ name: "default", internal: false });
   const keys = (value) => (Array.isArray(value) ? value : Object.keys(value ?? {}));
-  const services = Object.entries(doc.services ?? {}).map(([name, spec]) => {
+  // Named volumes only: a bind mount ("./x:/y", "/tmp:/z") is not something two services share.
+  const named = (list) =>
+    (list ?? []).map((v) => (typeof v === "string" ? v.split(":")[0] : v.source)).filter((v) => v && !/^[./~]/.test(v));
+  const services = Object.entries(doc.services ?? {}).map(([name, own]) => {
+    // `extends: {service}` in the same file: compose takes the base's settings, merging the
+    // lists, and the service's own values win.
+    const base = own.extends ? doc.services[own.extends.service ?? own.extends] ?? {} : {};
+    const spec = { ...base, ...own };
     const build = typeof spec.build === "string" ? { context: spec.build } : spec.build;
     return {
       name,
       image: spec.image ? withoutDigest(spec.image) : null,
       dockerfile: build ? join(build.context ?? ".", build.dockerfile ?? "Dockerfile").replace(/\\/g, "/") : null,
       networks: spec.networks ? keys(spec.networks) : ["default"],
-      dependsOn: keys(spec.depends_on),
+      dependsOn: [...new Set([...keys(base.depends_on), ...keys(own.depends_on)])],
       profiles: spec.profiles ?? [],
       ports: (spec.ports ?? []).map(String),
-      // Named volumes only: a bind mount ("./x:/y", "/tmp:/z") is not something two services share.
-      volumes: (spec.volumes ?? [])
-        .map((v) => (typeof v === "string" ? v.split(":")[0] : v.source))
-        .filter((v) => v && !/^[./~]/.test(v)),
+      volumes: [...new Set([...named(base.volumes), ...named(own.volumes)])],
     };
   });
   return { services, networks };

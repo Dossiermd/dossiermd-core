@@ -11,6 +11,7 @@ import {
   DialogTitle,
   DialogTrigger,
 } from "@/components/ui/dialog";
+import { FormError } from "@/components/ui/form-error";
 import { Input } from "@/components/ui/input";
 import { Field } from "@/components/ui/label";
 import { api } from "@/lib/api";
@@ -49,11 +50,10 @@ export function ExerciseGoalDialog({
       toast.success("Goal updated");
       setOpen(false);
     },
-    onError: () => toast.error("Could not save the goal."),
   });
 
   return (
-    <Dialog open={open} onOpenChange={setOpen}>
+    <Dialog open={open} onOpenChange={(o) => { if (!save.isPending) { setOpen(o); save.reset(); } }}>
       <DialogTrigger asChild>
         <Button variant="outline">
           <Target /> Goal
@@ -115,8 +115,9 @@ export function ExerciseGoalDialog({
             </Field>
           </div>
         </div>
+        <FormError message={save.isError ? "Could not save the goal. Try again." : null} />
         <div className="mt-4 flex justify-end gap-2">
-          <Button variant="outline" onClick={() => setOpen(false)}>
+          <Button variant="outline" disabled={save.isPending} onClick={() => { setOpen(false); save.reset(); }}>
             Cancel
           </Button>
           <Button disabled={save.isPending} onClick={() => save.mutate()}>

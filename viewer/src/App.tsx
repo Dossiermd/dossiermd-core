@@ -14,6 +14,7 @@ import { MemberScopeProvider } from "~/data/scope";
 import { SECTIONS, type SectionDef } from "~/registry";
 import { ArchiveUnavailable, NotFound, RouteError } from "~/shell/Fallbacks";
 import { FlagGate } from "~/shell/FlagGate";
+import { IncompleteNotice } from "~/shell/IncompleteNotice";
 import { RevealProvider } from "~/shell/reveal";
 import { Shell } from "~/shell/Shell";
 import { UnitSystemProvider } from "~/shell/units";
@@ -24,6 +25,8 @@ import { UnitSystemProvider } from "~/shell/units";
 export function viewerRoutes(sections: SectionDef[] = SECTIONS): RouteObject[] {
   const gated = (section: SectionDef) => (
     <FlagGate flag={section.flag} label={section.label}>
+      {/* A report names the parts it couldn't read among those the reader chose. */}
+      <IncompleteNotice datasets={section.id === "report" ? [] : section.datasets} />
       {section.element()}
     </FlagGate>
   );

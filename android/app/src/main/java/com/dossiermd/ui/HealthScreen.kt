@@ -235,6 +235,7 @@ private fun HealthConnectContent(
                             Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                                 Text(healthCoverageDisplayLabel(label), modifier = Modifier.semantics { contentDescription = label },
                                     style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface)
+                                // Read-safe: the row says "Recent data unavailable" on a failed read.
                                 val reading = if (showContext && granted) latestHealthReading(label, history?.getOrNull().orEmpty(), self, src?.id) else null
                                 val summary = when {
                                     !status.available -> "Requires Health Connect"

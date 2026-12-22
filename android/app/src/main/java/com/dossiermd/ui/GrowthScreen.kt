@@ -227,6 +227,7 @@ fun GrowthScreen(
     val fid = session.activeFamilyId
     var membersRetry by remember { mutableStateOf(0) }
     val membersState by load(fid to membersRetry) { repo.api.members(fid) }
+    // Read-safe: who is on screen; the screen shows its own error when people fail to load.
     val members = (membersState?.getOrNull()) ?: emptyList()
 
     // The active person comes from the top-bar switcher (ActivePerson); a deep-link arg wins.
@@ -248,6 +249,7 @@ fun GrowthScreen(
             measurementRequestBounds(start = measurementFetchBounds(TimeRangeSel("all")).start, end = null, tz = null).let { measurementBounds -> repo.api.measurements(fid, memberId = memberId, start = measurementBounds.start, maxPoints = 1000, tz = measurementBounds.tz) }
         }
     }
+    // Read-safe: the chart is drawn only from a landed read.
     val measurements = (measState?.getOrNull()) ?: emptyList()
 
     ScreenColumn("Growth charts", eyebrow = "Track · Life stages") {
@@ -256,7 +258,8 @@ fun GrowthScreen(
             "weight" -> "Weight"; "height" -> "Height"; "head" -> "Head"; else -> "BMI"
         } }, selectedMetric) { selectedMetric = it }
 
-        if (memberId == null) {
+        // Without the person, their birth date and sex are unknown, not missing.
+        if (memberId == null || membersState?.isSuccess != true) {
             ListState(membersState, empty = "Add a person to start tracking.", onRetry = { membersRetry++ }) { CenteredLoader() }
             return@ScreenColumn
         }

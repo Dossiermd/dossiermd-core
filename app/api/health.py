@@ -6,14 +6,17 @@ import asyncio
 import contextlib
 import logging
 import time
+from collections.abc import Callable, Coroutine
+from typing import Any
 
-from fastapi import APIRouter, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy import select, text
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.exc import TimeoutError as PoolTimeoutError
 
 from app.config import get_settings
 from app.db import engine
+from app.deps import get_redis
 from app.models.document import Document, ScanStatus
 from app.models.family import FamilyMember
 from app.security.kms import get_readiness_kms
@@ -22,19 +25,38 @@ logger = logging.getLogger(__name__)
 
 router = APIRouter(tags=["health"])
 
-# Readiness asks a remote KMS one cheap authenticated question, at most once per TTL, so
-# frequent platform health checks neither hammer the key service nor add latency.
-_KMS_PROBE_TTL_S = 10.0
+# Readiness asks a remote KMS one cheap authenticated question, and Redis one PING, at most
+# once per TTL each, so frequent platform health checks neither hammer them nor add latency.
+_PROBE_TTL_S = 10.0
 _KMS_PROBE_TIMEOUT_S = 3.0
 _KMS_PROBE_AAD = b"readyz"
 _KMS_PROBE_VALUE = bytes(32)
 _kms_probe: dict[str, tuple[float, bool]] = {}
 _kms_probe_task: dict[str, asyncio.Task[bool]] = {}
+_REDIS_PROBE_TIMEOUT_S = 1.0
+_redis_probe: dict[str, tuple[float, bool]] = {}
+_redis_probe_task: dict[str, asyncio.Task[bool]] = {}
 
 
 def _now() -> float:
     """The cache clock — a seam, so tests never have to patch the event loop's own clock."""
     return time.monotonic()
+
+
+async def _shared_probe(
+    cache: dict[str, tuple[float, bool]],
+    running: dict[str, asyncio.Task[bool]],
+    probe: Callable[[], Coroutine[Any, Any, bool]],
+) -> bool:
+    """The cached answer, or the one probe every concurrent caller waits for."""
+    cached = cache.get("last")
+    if cached is not None and _now() - cached[0] < _PROBE_TTL_S:
+        return cached[1]
+    loop = asyncio.get_running_loop()
+    task = running.get("task")
+    if task is None or task.done() or task.get_loop() is not loop:
+        task = running["task"] = loop.create_task(probe())
+    return await asyncio.shield(task)
 
 
 async def _probe_kms() -> bool:
@@ -60,7 +82,7 @@ async def kms_ready() -> bool:
     ``vault``) is probed with ONE real wrap of a throwaway value: it proves the network path,
     the credential and a loaded key, which a bare ``/health`` on the key service cannot. The
     value is 32 zero bytes and discarded, so nothing sensitive crosses the wire. The answer is
-    cached for ``_KMS_PROBE_TTL_S`` (failures too), and failure details stay in the log —
+    cached for ``_PROBE_TTL_S`` (failures too), and failure details stay in the log —
     never in the response.
 
     Single-flight: ``/readyz`` is reachable unauthenticated through the edge's ``/api`` proxy,
@@ -70,14 +92,28 @@ async def kms_ready() -> bool:
     """
     if get_settings().kms_backend == "local":
         return True
-    cached = _kms_probe.get("last")
-    if cached is not None and _now() - cached[0] < _KMS_PROBE_TTL_S:
-        return cached[1]
-    loop = asyncio.get_running_loop()
-    task = _kms_probe_task.get("task")
-    if task is None or task.done() or task.get_loop() is not loop:
-        task = _kms_probe_task["task"] = loop.create_task(_probe_kms())
-    return await asyncio.shield(task)
+    return await _shared_probe(_kms_probe, _kms_probe_task, _probe_kms)
+
+
+async def _probe_redis(redis: Any) -> bool:
+    ok = False
+    try:
+        async with asyncio.timeout(_REDIS_PROBE_TIMEOUT_S):
+            await redis.ping()
+        ok = True
+    except Exception as exc:  # noqa: BLE001 - any failure means "degraded"
+        logger.warning("readiness: Redis probe failed (%s)", type(exc).__name__)
+    _redis_probe["last"] = (_now(), ok)
+    return ok
+
+
+async def redis_status(redis: Any) -> str:
+    """``ok`` when Redis answers a PING, else ``degraded``. Cached and single-flight like the
+    KMS probe, so a burst of probes cannot use up the pool that the rate limits share."""
+    if redis is None:
+        return "degraded"
+    ok = await _shared_probe(_redis_probe, _redis_probe_task, lambda: _probe_redis(redis))
+    return "ok" if ok else "degraded"
 
 
 @router.get("/health")
@@ -89,13 +125,16 @@ async def healthz() -> dict[str, str]:
 
 @router.get("/health/ready")
 @router.get("/readyz")
-async def readyz() -> dict[str, str]:
+async def readyz(redis: Any = Depends(get_redis)) -> dict[str, str]:
     """Readiness — the app can serve real traffic (DB reachable, and the key service when
     one is configured). Container healthchecks / load balancers should gate on this; it
     stays unready while the process is still booting or running startup migrations.
 
     A KMS outage answers 503 here but leaves ``/healthz`` green: the platform should stop
-    routing to an instance that cannot open the crypto boundary, never restart it."""
+    routing to an instance that cannot open the crypto boundary, never restart it.
+
+    A Redis outage stays 200 with ``"redis": "degraded"``: the app is built to run through one
+    (no live updates, background work inline, most rate limits open), so it only shows here."""
     from app.security.locks import RESTORE_REPLAY_LOCK_KEY
     from app.services.erasure import restore
 
@@ -138,4 +177,4 @@ async def readyz() -> dict[str, str]:
                     )
     if not await kms_ready():
         raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, "kms unavailable")
-    return {"status": "ready"}
+    return {"status": "ready", "redis": await redis_status(redis)}
