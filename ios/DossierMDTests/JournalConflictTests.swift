@@ -250,7 +250,12 @@ import XCTest
         try await host.waitFor { (try? self.puts().count) == 1 }
         XCTAssertNil(try puts().first?.expected_updated_at, "the first save of a day says that none was saved")
         try await shows("Edit today's entry", host)
-        let after = await repo.journalDraft("user-1", "family-1", "m1")
+        // The day shows a captured save before the server has answered it; the draft goes after the answer.
+        var after = await repo.journalDraft("user-1", "family-1", "m1")
+        for _ in 0..<250 where after != nil {
+            try await Task.sleep(nanoseconds: 20_000_000)
+            after = await repo.journalDraft("user-1", "family-1", "m1")
+        }
         XCTAssertNil(after)
     }
 
