@@ -14,6 +14,7 @@ import pytest
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from tests.account_acceptance import valid_acceptance
+from tests.event_helpers import resolve_body
 
 
 def _auth(token: str) -> dict[str, str]:
@@ -502,7 +503,7 @@ async def test_calendar_status_changes_publish_reminder_visibility(
     bus = _capture_reminder_changes(monkeypatch)
     resolved = await client.post(
         f"/families/{family}/events/{event_id}/resolve",
-        json={"status": outcome},
+        json=await resolve_body(event_id, outcome),
         headers=_auth(token),
     )
     assert resolved.status_code == 200, resolved.text
@@ -513,7 +514,7 @@ async def test_calendar_status_changes_publish_reminder_visibility(
     bus.events.clear()
     corrected = await client.post(
         f"/families/{family}/events/{event_id}/resolve",
-        json={"status": "missed" if outcome == "completed" else "completed"},
+        json=await resolve_body(event_id, "missed" if outcome == "completed" else "completed"),
         headers=_auth(token),
     )
     assert corrected.status_code == 200, corrected.text
@@ -594,7 +595,7 @@ async def test_final_living_resolve_publishes_only_a_reminder_change(
         bus.log.clear()
         resolved = await client.post(
             f"/families/{family}/events/{event_id}/resolve",
-            json={"status": outcome},
+            json=await resolve_body(event_id, outcome),
             headers=_auth(token),
         )
         assert resolved.status_code == 200, resolved.text
@@ -688,8 +689,9 @@ async def test_calendar_intake_publishes_other_dose_reminder_changes(
 
     bus = _capture_reminder_changes(monkeypatch)
     headers = {**_auth(token), "Idempotency-Key": "calendar-dose-slots-0001"}
-    url = f"/families/{family}/events/{event_id}/complete"
-    resolved = await client.post(url, headers=headers)
+    url = f"/families/{family}/events/{event_id}/resolve"
+    body = await resolve_body(event_id)
+    resolved = await client.post(url, json=body, headers=headers)
     assert resolved.status_code == 200, resolved.text
     assert resolved.json()["status"] == ("scheduled" if ending == "rolling" else "completed")
     after = {peer_id} if peer_reminder == "tomorrow" else set()
@@ -703,7 +705,7 @@ async def test_calendar_intake_publishes_other_dose_reminder_changes(
 
     for retry_headers in [headers] + ([_auth(token)] if ending != "rolling" else []):
         bus.events.clear()
-        retry = await client.post(url, headers=retry_headers)
+        retry = await client.post(url, json=body, headers=retry_headers)
         assert retry.status_code == 200, retry.text
         assert retry.json() == resolved.json()
         assert (family, "notifications") not in bus.events
@@ -743,7 +745,9 @@ async def test_treatment_reminder_changes_publish_to_other_bells(
     if has_reminder:
         await tick_reminders()
     resolved = await client.post(
-        f"/families/{family}/events/{original_id}/complete", headers=_auth(token)
+        f"/families/{family}/events/{original_id}/resolve",
+        json=await resolve_body(original_id),
+        headers=_auth(token),
     )
     assert resolved.status_code == 200, resolved.text
     current_id = resolved.json()["id"]

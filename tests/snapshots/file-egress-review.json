@@ -3266,12 +3266,6 @@
     "reason": "JSON/status metadata only; no file response. Exact resolved edges are sealed for this operation.",
     "regression": "tests/test_file_egress_inventory.py::test_non_file_exclusions_reject_new_byte_sinks"
   },
-  "POST /families/{family_id}/events/{event_id}/complete": {
-    "edges": [],
-    "endpoint": "app.api.schedule.complete_calendar_event",
-    "reason": "JSON/status metadata only; no file response. Exact resolved edges are sealed for this operation.",
-    "regression": "tests/test_file_egress_inventory.py::test_non_file_exclusions_reject_new_byte_sinks"
-  },
   "POST /families/{family_id}/events/{event_id}/resolve": {
     "edges": [],
     "endpoint": "app.api.schedule.resolve_calendar_event",

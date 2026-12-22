@@ -67,3 +67,20 @@ it("keeps mounted custom range wire values while updating their faces", () => {
     expect(screen.getByText("02/29/2024")).toBeTruthy(); expect(onChange).not.toHaveBeenCalled();
   } finally { act(clearUserFormatPreferences); }
 });
+
+describe("the fresh custom range", () => {
+  afterEach(() => vi.useRealTimers());
+  const pick = (anchor?: string) => {
+    vi.useFakeTimers({ now: new Date("2026-06-20T12:00:00Z"), toFake: ["Date"] });
+    const onChange = vi.fn();
+    render(<TimeRangeChips value={{ preset: "30d" }} onChange={onChange} anchor={anchor} />);
+    fireEvent.click(screen.getByRole("tab", { name: "Custom" }));
+    return onChange;
+  };
+  it("is the last two weeks up to today", () => {
+    expect(pick()).toHaveBeenCalledWith({ preset: "custom", start: "2026-06-06", end: "2026-06-20" });
+  });
+  it("ends on the caller's anchor when it gives one", () => {
+    expect(pick("2026-03-05")).toHaveBeenCalledWith({ preset: "custom", start: "2026-02-19", end: "2026-03-05" });
+  });
+});

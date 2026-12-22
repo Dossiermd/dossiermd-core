@@ -6111,23 +6111,6 @@
         "bounded-db",
         "decrypt"
       ],
-      "endpoint": "app.api.schedule.complete_calendar_event",
-      "key": {
-        "method": "POST",
-        "path": "/families/{family_id}/events/{event_id}/complete"
-      },
-      "missing_controls": [
-        "closed-admission"
-      ],
-      "owner_finding": "admission-reads",
-      "owner_package": "admission-reads",
-      "reason": "bounded-db, decrypt; missing closed-admission"
-    },
-    {
-      "cost": [
-        "bounded-db",
-        "decrypt"
-      ],
       "endpoint": "app.api.schedule.resolve_calendar_event",
       "key": {
         "method": "POST",
@@ -47850,84 +47833,6 @@
         ],
         "owner_finding": "admission-domain-records",
         "owner_package": "admission-domain-records",
-        "reason": "bounded-db, decrypt; missing closed-admission"
-      },
-      "limiter_ids": [],
-      "overlap_reasons": [],
-      "payload_bounds": [],
-      "realm": "patient-session",
-      "session_adapter": null,
-      "terminal_refusal": null
-    },
-    {
-      "absence_reasons": [
-        [
-          "capability",
-          "Bearer patient access-token session only; no public capability token/hash resolver or PAT is accepted on this reviewed operation."
-        ],
-        [
-          "feature",
-          "No require_flag dependency or inline registered feature check on this operation; catalog/classification enums, data filters and input validation do not count as feature gates."
-        ],
-        [
-          "limiter",
-          "No registered request-admission limiter executes on this handler/service path; physical body, SQL/page and algorithm bounds are recorded in legacy_cost_debt.reason."
-        ]
-      ],
-      "authentication": [
-        {
-          "arguments": [],
-          "call_chain": [],
-          "callable": "app.deps.get_current_user",
-          "kind": "dependency",
-          "phase": "handler",
-          "regression_node": ""
-        }
-      ],
-      "authority": {
-        "enforcement": [
-          {
-            "arguments": [],
-            "call_chain": [],
-            "callable": "app.deps.require_family_member",
-            "kind": "dependency",
-            "phase": "handler",
-            "regression_node": ""
-          }
-        ],
-        "reason": "",
-        "role": "member",
-        "scope": null,
-        "subject_rule": "Current active access-token login must hold member/admin/owner role in the path family. _resolve loads/family-checks and locks one event, reserves idempotency, resolves/advances its recurrence or logs a dose and reads/decrypts the resulting event. Treatment recurrence uses guarded next-infusion search; no worker batch enumeration. Conditional treatment path: next_unresolved_infusion materializes all matching resolved CalendarEvent dates with no SQL LIMIT, then loops up to MAX_RECURRENCE_COUNT + len(resolved) + 1. The recurrence step/end-date guards do not cap metadata row density; the read-bounds work owns this history fan-out."
-      },
-      "capability": null,
-      "cost": [
-        "bounded-db",
-        "decrypt"
-      ],
-      "endpoint": "app.api.schedule.complete_calendar_event",
-      "exposure": "public",
-      "family_source": "path",
-      "feature_actions": [],
-      "key": {
-        "method": "POST",
-        "path": "/families/{family_id}/events/{event_id}/complete"
-      },
-      "legacy_cost_debt": {
-        "cost": [
-          "bounded-db",
-          "decrypt"
-        ],
-        "endpoint": "app.api.schedule.complete_calendar_event",
-        "key": {
-          "method": "POST",
-          "path": "/families/{family_id}/events/{event_id}/complete"
-        },
-        "missing_controls": [
-          "closed-admission"
-        ],
-        "owner_finding": "admission-reads",
-        "owner_package": "admission-reads",
         "reason": "bounded-db, decrypt; missing closed-admission"
       },
       "limiter_ids": [],

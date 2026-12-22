@@ -129,4 +129,5 @@ for (const accent of accents) {
 }
 
 console.log(`\n${failures === 0 ? "All checked pairs pass." : failures + " pair(s) below minimum — review above."}`);
-process.exit(failures === 0 ? 0 : 1);
+// Not process.exit(): it can drop output a reading process has not received yet.
+process.exitCode = failures === 0 ? 0 : 1;
