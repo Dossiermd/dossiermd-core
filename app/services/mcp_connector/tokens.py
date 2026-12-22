@@ -19,7 +19,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 
 from fastapi import HTTPException
-from sqlalchemy import select, update
+from sqlalchemy import and_, func, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.audit.log import AuditDetails, record_audit
@@ -50,8 +50,11 @@ CONNECTOR_LIFETIMES = {"30d": 30, "90d": 90, "365d": 365}
 # ``last_used_at`` is written at most this often per grant, so a busy assistant does not write
 # the grant row on every call.
 LAST_USED_EVERY = timedelta(minutes=5)
-# Live connections one login may hold (connector tokens plus hosted assistants).
+# Live connections one login may hold (connector tokens plus hosted assistants' sign-ins).
 MAX_LIVE_GRANTS = 25
+# How long an approved sign-in with no token yet counts as live: longer than its code can be
+# exchanged (``oauth.CODE_TTL_S``, 60 s), so a grant that stopped counting can never gain one.
+PENDING_SIGN_IN = timedelta(minutes=2)
 
 FLAG = "mcp_connector"
 MCP_PATH = "/api/v1/mcp"
@@ -144,7 +147,6 @@ def add_token(
     *,
     kind: str,
     expires_at: datetime,
-    chain_id: uuid.UUID | None = None,
 ) -> tuple[McpToken, str]:
     prefix = {"connector": CONNECTOR_PREFIX, "access": ACCESS_PREFIX, "refresh": REFRESH_PREFIX}
     raw, digest, last_four = _new(prefix[kind])
@@ -156,54 +158,52 @@ def add_token(
         token_hash=digest,
         last_four=last_four,
         expires_at=expires_at,
-        chain_id=chain_id,
     )
     session.add(row)
     return row, raw
 
 
-async def live_connector_expiry(
-    session: AsyncSession, grant_id: uuid.UUID, now: datetime
-) -> datetime | None:
-    """When a connector grant's one unrevoked ``dmc_`` expires, or None once it has ended. A
-    connector grant whose token has ended has nothing left to show or revoke: Settings hides it
-    and it holds no slot (``count_live_grants``)."""
-    expires_at = await session.scalar(
-        select(McpToken.expires_at).where(
-            McpToken.grant_id == grant_id,
-            McpToken.kind == "connector",
-            McpToken.revoked_at.is_(None),
+async def live_grants(
+    session: AsyncSession, user_id: uuid.UUID
+) -> list[tuple[McpGrant, datetime | None]]:
+    """The grants a login can still use or remove, each with when its last live token expires.
+    A grant is over once every token has ended, or once the login left the family since
+    (``grant_outlived_membership``, the same rule in SQL). An approved sign-in whose code is not
+    exchanged yet (no expiry) lives for ``PENDING_SIGN_IN``.
+
+    Settings lists exactly these, so a dead grant never holds a slot the login cannot free. One
+    query, because dead rows stay until retention deletes them."""
+    now = datetime.now(UTC)
+    until = func.max(McpToken.expires_at)
+    rows = await session.execute(
+        select(McpGrant, until)
+        .join(
+            Membership,
+            and_(
+                Membership.user_id == McpGrant.user_id,
+                Membership.family_id == McpGrant.family_id,
+                Membership.created_at <= McpGrant.created_at,
+            ),
+        )
+        .outerjoin(McpToken, and_(McpToken.grant_id == McpGrant.id, McpToken.revoked_at.is_(None)))
+        .where(McpGrant.user_id == user_id, McpGrant.revoked_at.is_(None))
+        .group_by(McpGrant.id)
+        .having(
+            or_(
+                until > now,
+                and_(
+                    until.is_(None),
+                    McpGrant.client_id.is_not(None),
+                    McpGrant.created_at > now - PENDING_SIGN_IN,
+                ),
+            )
         )
     )
-    if expires_at is None or _aware(expires_at) <= now:
-        return None
-    return expires_at
-
-
-async def count_live_grants(session: AsyncSession, user_id: uuid.UUID) -> int:
-    """Grants the login can still use or remove: not revoked, not outlived by a departure
-    (``grant_outlived_membership``, the rule the resolver and the overview use) and, for a
-    connector grant, still holding an unexpired token (``live_connector_expiry``, the rule the
-    overview hides by). A dead grant is hidden, so it must not hold a slot the login cannot
-    free."""
-    now = datetime.now(UTC)
-    live = (
-        await session.execute(
-            select(McpGrant).where(McpGrant.user_id == user_id, McpGrant.revoked_at.is_(None))
-        )
-    ).scalars()
-    count = 0
-    for grant in list(live):
-        if await grant_outlived_membership(session, grant):
-            continue
-        if grant.client_id is None and await live_connector_expiry(session, grant.id, now) is None:
-            continue
-        count += 1
-    return count
+    return [(grant, expires_at) for grant, expires_at in rows]
 
 
 async def require_grant_capacity(session: AsyncSession, user_id: uuid.UUID) -> None:
-    if await count_live_grants(session, user_id) >= MAX_LIVE_GRANTS:
+    if len(await live_grants(session, user_id)) >= MAX_LIVE_GRANTS:
         raise HTTPException(
             409,
             {
@@ -291,21 +291,16 @@ async def issue_pair(
     session: AsyncSession,
     grant: McpGrant,
     *,
-    chain_id: uuid.UUID,
     now: datetime,
     dk_standard: bytes | bytearray | None = None,
     priv_vault_seed: bytes | bytearray | None = None,
 ) -> tuple[str, McpToken, str]:
-    """A fresh access + refresh pair on one chain of an OAuth grant: ``(access_raw, refresh_row,
+    """A fresh access + refresh pair of an OAuth grant: ``(access_raw, refresh_row,
     refresh_raw)``. Rotation is not audited row by row; reuse is (``mcp_refresh_reuse``)."""
     from app.security.capability_wrap import wrap_dk_for_mcp
 
-    access_row, access_raw = add_token(
-        session, grant, kind="access", expires_at=now + ACCESS_TTL, chain_id=chain_id
-    )
-    refresh, refresh_raw = add_token(
-        session, grant, kind="refresh", expires_at=now + REFRESH_TTL, chain_id=chain_id
-    )
+    access_row, access_raw = add_token(session, grant, kind="access", expires_at=now + ACCESS_TTL)
+    refresh, refresh_raw = add_token(session, grant, kind="refresh", expires_at=now + REFRESH_TTL)
     if dk_standard is not None:
         access_row.wrapped_dk_standard = wrap_dk_for_mcp(
             access_raw,
@@ -323,17 +318,13 @@ async def issue_pair(
     return access_raw, refresh, refresh_raw
 
 
-async def end_access_tokens(
-    session: AsyncSession, grant: McpGrant, *, chain_id: uuid.UUID | None, now: datetime
-) -> None:
-    """End every live access token of one chain: a refresh rotation's step, so a chain holds at
-    most one live access token and the grant's other chains (another account of the same
-    assistant) keep theirs. The caller holds the grant row lock."""
+async def end_access_tokens(session: AsyncSession, grant: McpGrant, *, now: datetime) -> None:
+    """End every live access token of a grant: a refresh rotation's step, so a grant holds at
+    most one live access token. The caller holds the grant row lock."""
     await session.execute(
         update(McpToken)
         .where(
             McpToken.grant_id == grant.id,
-            McpToken.chain_id == chain_id,
             McpToken.kind == "access",
             McpToken.revoked_at.is_(None),
         )

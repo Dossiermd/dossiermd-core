@@ -1,8 +1,9 @@
 """Patient AI-assistant connector (MCP) credentials: clients, grants and tokens.
 
 ``mcp_clients`` are OAuth client registrations (dynamic registration or a client ID metadata
-document). ``mcp_grants`` are one patient × family × client (or a manual connector token when
-``client_id`` is null) with scope ``read`` or ``write`` (read + write). ``mcp_tokens`` holds the
+document). ``mcp_grants`` are one approval each: one sign-in of a client for one patient and
+family (or a manual connector token when ``client_id`` is null), with scope ``read`` or ``write``
+(read + write). Signing in again makes another grant. ``mcp_tokens`` holds the
 connector tokens (``dmc_``) and the OAuth access (``dma_``) and refresh (``dmr_``) tokens, stored
 as SHA-256 digests like personal access tokens; ``family_id`` sits on the token so the erasure
 family cut finds it (``app/services/erasure/sweep.py capability_tables``). All Tier-0
@@ -84,9 +85,6 @@ class McpToken(UUIDPrimaryKey, Timestamps, Base):
     last_four: Mapped[str] = mapped_column(String(4))
     expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     revoked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), default=None)
-    # The sign-in an access or refresh token descends from: a code exchange starts a chain and
-    # every rotation stays on it. Null for a connector token.
-    chain_id: Mapped[uuid.UUID | None] = mapped_column(default=None)
     # Refresh rotation: the token that replaced this one (no FK: deleting either never touches
     # the other).
     replaced_by: Mapped[uuid.UUID | None] = mapped_column(default=None)
