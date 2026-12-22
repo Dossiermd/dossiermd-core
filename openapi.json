@@ -7536,6 +7536,18 @@
             "title": "Exclude From Processing",
             "type": "boolean"
           },
+          "expected_updated_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expected Updated At"
+          },
           "flow": {
             "anyOf": [
               {
@@ -7763,12 +7775,25 @@
             },
             "title": "Symptoms",
             "type": "array"
+          },
+          "updated_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Updated At"
           }
         },
         "required": [
           "id",
           "member_id",
-          "logged_on"
+          "logged_on",
+          "updated_at"
         ],
         "title": "CycleLogOut",
         "type": "object"
@@ -7817,6 +7842,18 @@
               }
             ],
             "title": "Exclude From Processing"
+          },
+          "expected_updated_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expected Updated At"
           },
           "flow": {
             "anyOf": [

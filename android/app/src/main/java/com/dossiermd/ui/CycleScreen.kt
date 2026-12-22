@@ -753,6 +753,12 @@ private fun CycleContent(vm: MainViewModel, session: Session, preselectMemberId:
                 .mapValues { (_, day) -> day.maxByOrNull { it.capturedAtEpochMs }!! }
         }
     }
+    // Days with ANY capture this device will still send (not only the newest): CYCLE_DAY_SENDING.
+    val sendingDays = remember(pending, fid, memberId, logs) {
+        if (memberId == null) emptySet()
+        else queuedCycleLogs(pending.filter { it.confirmedId !in logs.map { row -> row.id } }, fid, memberId)
+            .filter { it.willReplay }.map { it.body.logged_on }.toSet()
+    }
 
     // --- day-log editor (upsert) ---------------------------------------------
     var date by remember { mutableStateOf(currentDay) }
@@ -768,6 +774,9 @@ private fun CycleContent(vm: MainViewModel, session: Session, preselectMemberId:
     // unresolved attempt until that person is shown again (rememberCreateFormMemory); a plain
     // draft for the person left behind starts afresh.
     val dayWrite = dayMemory.write("cycle-day")
+    // Set after a sent save and after a `cycle_day_conflict`: the editor re-seeds from the day
+    // once a read brings a newer revision than the one it holds (DayEditorCard).
+    var dayReseed by dayMemory.state("reseed") { false }
     val reminderWrite = rememberCreateFormWrite(repo, fid, "cycle-reminder/$memberId")
     val settingsWrite = rememberFormWrite("cycle-settings/$memberId")
     // The add sheet's "Cycle day" (and Today's way in) lands here with PendingAdd.target = "cycle":
@@ -856,6 +865,7 @@ private fun CycleContent(vm: MainViewModel, session: Session, preselectMemberId:
                 prefill = cycleChipPrefill(logChip),
                 chipLabel = CYCLE_LOG_CHIP_LABEL[logChip],
                 queued = queuedByDay[date],
+                sending = date in sendingDays,
                 defaultPrivate = privacyDefault?.getOrNull(),
                 privacyFailed = privacyDefault?.isFailure == true,
                 onRetryPrivacy = { privacyRefresh++ },
@@ -867,8 +877,18 @@ private fun CycleContent(vm: MainViewModel, session: Session, preselectMemberId:
                     // key); it is never retried under the refused key.
                     val refused = reviewDay ?: pending.firstOrNull { it.idempotencyKey == queuedByDay[date]?.idempotencyKey && it.failureStatus != null }
                     dayWrite.runKeyed(dayWrite.snapshotFor(repo, fid, memberId, "cycle-logs", body), write = { frozen ->
-                        replaceReviewed(repo, refused) {
-                            repo.logCycleDay(frozen.owner.familyId, frozen.decoded<CycleLogCreate>(), idempotencyKey = frozen.key)
+                        try {
+                            replaceReviewed(repo, refused) {
+                                repo.logCycleDay(frozen.owner.familyId, frozen.decoded<CycleLogCreate>(), idempotencyKey = frozen.key)
+                            }
+                        } catch (e: retrofit2.HttpException) {
+                            if (!isCycleDayConflict(e)) throw e
+                            // Nothing was stored: show the saved day again for review (not the
+                            // refused capture), under the same key.
+                            dayReseed = true
+                            reviewDayKey = null
+                            refresh++
+                            throw LocalWriteRefusal(CYCLE_DAY_CONFLICT)
                         }
                     }, onSuccess = { outcome ->
                         if (outcome == com.dossiermd.data.QuickLogOutcome.SYNCED) {
@@ -877,7 +897,11 @@ private fun CycleContent(vm: MainViewModel, session: Session, preselectMemberId:
                             logChip = ""
                             reviewDayKey = null
                             dayMemory.resetFields()
-                        } else refresh++
+                        } else {
+                            // Sent while the editor stays open: adopt the day's new revision.
+                            if (outcome == com.dossiermd.data.QuickLogOutcome.CAPTURED) dayReseed = true
+                            refresh++
+                        }
                     })
                 },
                 onClear = {
@@ -1200,6 +1224,20 @@ private fun PhaseBadge(phase: Phase) {
  *  that seed produced: fields still equal to them are untouched. */
 private data class CycleDaySeed(val source: List<Any?>, val fields: List<Any?>)
 
+/** A whole-day save names the revision it replaces; DossierMD refuses a stale one with 409
+ *  `cycle_day_conflict` and writes nothing. TWIN (copy byte-identical): web `lib/cycle.ts` /
+ *  iOS `Screens/CycleScreen.swift` `CYCLE_DAY_CONFLICT`, and the server's message. */
+/** While this device still has a save of the day to send, another save of it waits (online too):
+ *  it would name the revision before that save, so on replay the older save would land and the
+ *  newer one be refused. A refused capture doesn't count (saving replaces it). TWIN (copy byte-identical): iOS `Screens/CycleScreen.swift` `CYCLE_DAY_SENDING`. */
+internal const val CYCLE_DAY_SENDING = "Your last save of this day hasn't sent yet."
+internal const val CYCLE_DAY_CONFLICT = "This day changed on another device. Review it before saving."
+internal fun isCycleDayConflict(e: Throwable): Boolean {
+    val http = e as? retrofit2.HttpException ?: return false
+    return com.dossiermd.data.offline.OfflinePolicy.isApiRejection(http, setOf(409)) &&
+        httpDetailCode(http) == "cycle_day_conflict"
+}
+
 // Twin: ios/DossierMD/Screens/CycleScreen.swift. New days can queue; existing-day edits need a connection.
 internal fun cycleDaySubmitAllowed(existing: Boolean, offline: Boolean): Boolean = !existing || !offline
 
@@ -1215,6 +1253,7 @@ private fun DayEditorCard(
     prefill: CycleDayPrefill = CycleDayPrefill(),
     chipLabel: String? = null,
     queued: QueuedWrite<CycleLogCreate>? = null,
+    sending: Boolean = false,
     defaultPrivate: Boolean?,
     privacyFailed: Boolean,
     onRetryPrivacy: () -> Unit,
@@ -1246,12 +1285,21 @@ private fun DayEditorCard(
     // unresolved one (Save upserts the whole day, so a stale untouched seed would clobber the
     // newer day). What was seeded lives in the form's memory, so a rotation keeps a typed draft.
     var seeded by memory.state<CycleDaySeed?>("seeded") { null }
+    // The saved day's revision these fields were seeded from (null: none was saved). It moves
+    // only with a re-seed, so a newer day read under typed input never lends it its revision.
+    // Always the saved day's revision, a reviewed capture included: the person opened the
+    // refusal that says the day changed elsewhere and chose to save their capture over it.
+    var revision by memory.state("revision") { current?.updated_at }
+    // Set after a sent save or a `cycle_day_conflict`: the first read with a newer revision
+    // re-seeds over typed input, so the editor shows, and replaces, the day as saved now.
+    val reseed by memory.state("reseed") { false }
     fun fieldsNow() = listOf<Any?>(flow, symptoms, mood, notes, bbt, lhTest, mucus, activity, chosenPrivacy)
-    LaunchedEffect(date, current, draft, prefill) {
+    LaunchedEffect(date, current, draft, prefill, reseed, write.busy) {
         if (write.editsLocked || write.busy) return@LaunchedEffect
         val from = seeded
         val source = listOf<Any?>(date, draft, prefill)
-        if (from != null && from.source == source && from.fields != fieldsNow()) return@LaunchedEffect
+        val newer = reseed && current?.updated_at != revision
+        if (!newer && from != null && from.source == source && from.fields != fieldsNow()) return@LaunchedEffect
         memory.resetFields()
         seeded = CycleDaySeed(source, fieldsNow())
     }
@@ -1360,9 +1408,10 @@ private fun DayEditorCard(
             modifier = Modifier.fillMaxWidth(),
         )
 
-        if (current != null && OfflineState.offline) MutedText("Connect to update or delete an existing cycle day.")
+        if (sending) MutedText(CYCLE_DAY_SENDING)
+        else if (current != null && OfflineState.offline) MutedText("Connect to update or delete an existing cycle day.")
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Button(enabled = !write.editsLocked && (bbt.isBlank() || parseNumber(bbt) != null) && privacyReady && cycleDaySubmitAllowed(current != null, OfflineState.offline), onClick = {
+            Button(enabled = !write.editsLocked && (bbt.isBlank() || parseNumber(bbt) != null) && privacyReady && !sending && cycleDaySubmitAllowed(current != null, OfflineState.offline), onClick = {
                 chosenPrivacy = keepPrivate
                 val captured = CycleLogCreate(
                         member_id = "", // filled by caller
@@ -1378,6 +1427,7 @@ private fun DayEditorCard(
                         cervical_mucus = mucus,
                         sexual_activity = activity,
                         exclude_from_processing = keepPrivate,
+                        expected_updated_at = revision,
                     )
                 onSave(captured)
             }) { Text(if (write.busy) "Saving…" else if (current != null) "Update day" else "Save day") }

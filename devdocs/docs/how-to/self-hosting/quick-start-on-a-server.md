@@ -126,6 +126,12 @@ containers. On the quick start:
   container's log is rotated, as in the full setup.
 - **Upgrades.** The migrations run every time the server starts. Get the new image
   (`docker compose pull` or `docker compose build`) and run `docker compose up -d --wait`.
+- **Restoring a family from an encrypted backup.** Follow
+  [Restore a family from an encrypted backup](back-up-and-restore.md#restore-a-family-from-an-encrypted-backup)
+  with two changes. Start the restore runner first with
+  `docker compose --profile restore up -d restore-runner`, and in step 3 run
+  `docker compose exec server dossiermd-server restore --in /restore/family-backup.zip`. The
+  runner checks one backup and then stops, so start it again before the next restore.
 - **Restoring a database dump and rotating the master key.** These guides stop the API and run
   commands beside a separate key service, which the quick start can't do. Switch to the full
   setup for them (below). Both setups use the same `.env` and database, so you can switch back

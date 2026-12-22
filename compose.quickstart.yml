@@ -14,6 +14,10 @@
 # Optional, with COMPOSE_PROFILES in .env:
 #   documents  read the text of uploaded files, in the locked-down parser container
 #              (ADR-0068); also set DM_PARSER_SANDBOX=true
+#   restore    restore a family from an encrypted backup: the locked-down runner checks the
+#              file first (ADR-0072). Start it with `docker compose --profile restore up -d
+#              restore-runner`, then `docker compose exec server dossiermd-server restore
+#              --in /restore/<file>`; it serves one restore and stops.
 
 x-hardened: &hardened
   read_only: true
@@ -44,6 +48,12 @@ services:
       file: compose.selfhost.yml
       service: parser-runner
     profiles: ["documents"]
+
+  restore-runner:
+    extends:
+      file: compose.selfhost.yml
+      service: restore-runner
+    profiles: ["restore"]
 
   server:
     image: ${DM_IMAGE_SERVER:-dossiermd/server:local}
@@ -111,6 +121,9 @@ services:
       DM_PARSER_RUNNER_URL: http://parser-runner:8004
       DM_PARSER_RUNNER_TOKEN: ${DM_PARSER_RUNNER_TOKEN:?set DM_PARSER_RUNNER_TOKEN in .env}
       DM_ERASURE_LEDGER_DIR: /var/lib/dossiermd/erasure-ledger
+      # `dossiermd-server restore` checks each backup in the restore runner, never in here.
+      DM_RESTORE_RUNNER_SOCKET: /run/dossiermd-restore-runner/runner.sock
+      DM_RESTORE_SPOOL_DIR: /var/lib/dossiermd/restore
       DM_DB_POOL_SIZE: "10"
       DM_DB_MAX_OVERFLOW: "10"
       DM_API_WORKERS: ${DM_API_WORKERS:-2}
@@ -131,6 +144,11 @@ services:
       - server-caddy-data:/data
       - server-caddy-config:/config
       - server-tmp:/tmp
+      # Restore: the runner's socket, a disk-backed spool, and the backup folder (DM_RESTORE_DIR,
+      # default ./restore) read-only.
+      - restore-socket:/run/dossiermd-restore-runner
+      - server-restore:/var/lib/dossiermd/restore
+      - ${DM_RESTORE_DIR:-./restore}:/restore:ro
     depends_on:
       db:
         condition: service_healthy
@@ -161,3 +179,10 @@ volumes:
   server-caddy-data:
   server-caddy-config:
   server-tmp:
+  server-restore:
+  # The restore runner's socket, as in compose.selfhost.yml: memory-backed, tiny, one owner.
+  restore-socket:
+    driver_opts:
+      type: tmpfs
+      device: tmpfs
+      o: size=64k,uid=10001,gid=10001,mode=0700

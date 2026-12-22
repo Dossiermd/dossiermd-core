@@ -47,6 +47,7 @@ def test_three_containers_by_default() -> None:
     default = {name for name, s in SERVICES.items() if not s.get("profiles")}
     assert default == {"server", "db", "redis"}
     assert SERVICES["parser-runner"]["profiles"] == ["documents"]
+    assert SERVICES["restore-runner"]["profiles"] == ["restore"]
 
 
 def test_only_the_server_publishes_ports() -> None:
@@ -205,6 +206,23 @@ def test_the_server_runs_the_key_service_files_the_kms_image_runs() -> None:
     files = sorted(f for group in copied for f in group.split())
     line = re.search(r"^COPY (kms/.*) /opt/kms/kms/$", (ROOT / "Dockerfile").read_text(), re.M)
     assert line and sorted(line.group(1).split()) == files
+
+
+def test_restore_runs_in_the_full_setups_runner() -> None:
+    """A quick-start restore checks the backup in compose.selfhost.yml's locked-down runner
+    (ADR-0072), reached over the same socket volume, never inside the server."""
+    assert SERVICES["restore-runner"]["extends"] == {
+        "file": "compose.selfhost.yml",
+        "service": "restore-runner",
+    }
+    env = SERVICES["server"]["environment"]
+    full_job = FULL["services"]["restore"]["environment"]
+    assert env["DM_RESTORE_RUNNER_SOCKET"] == full_job["DM_RESTORE_RUNNER_SOCKET"]
+    assert env["DM_RESTORE_SPOOL_DIR"] == full_job["DM_RESTORE_SPOOL_DIR"]
+    mounts = SERVICES["server"]["volumes"]
+    assert "restore-socket:/run/dossiermd-restore-runner" in mounts
+    assert "${DM_RESTORE_DIR:-./restore}:/restore:ro" in mounts
+    assert COMPOSE["volumes"]["restore-socket"] == FULL["volumes"]["restore-socket"]
 
 
 def test_every_service_rotates_its_log() -> None:
