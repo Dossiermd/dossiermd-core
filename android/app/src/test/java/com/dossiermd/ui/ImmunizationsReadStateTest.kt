@@ -78,6 +78,32 @@ class ImmunizationsReadStateTest {
         compose.awaitText("No doses recorded yet.")
         compose.onNodeWithContentDescription("Delete dose").assertDoesNotExist()
     }
+    @Test fun anAdultWithNoRecordsHasNoOverdueDosesAndCanSaveOneWithoutADate() {
+        val path = "$base/immunizations"
+        api.on("$base/members", members.replace("2019-01-01", "1980-01-01")).on(path, "[]")
+            .onMethod(path, "POST", """{"id":"imm-1","member_id":"mem-1","vaccine_code":"mmr","dose_number":1,"given_on":null}""", statusCode = 201)
+        render()
+        compose.awaitText("Schedule details & record a dose")
+        compose.onNodeWithText("Needs attention", ignoreCase = true).assertDoesNotExist()
+        compose.onAllNodesWithText("Overdue").assertCountEquals(0)
+        compose.onAllNodesWithText("No record").onFirst().assertExists()
+        compose.onNodeWithText("Schedule details & record a dose").performClick()
+        val action = hasContentDescription("MMR (measles, mumps, rubella), 12–15 months: $HAD_IT_DATE_UNKNOWN")
+        compose.waitUntil(20_000) {
+            runCatching { compose.onNode(hasScrollToIndexAction()).performScrollToNode(action) }.isSuccess
+        }
+        api.on(path, """[{"id":"imm-1","member_id":"mem-1","vaccine_code":"mmr","dose_number":1,"given_on":null}]""")
+        compose.onNode(action).performClick()
+        compose.waitUntil(20_000) { api.requests.any { it.startsWith("POST ") } }
+        val sent = com.google.gson.JsonParser.parseString(api.requestBodies.single { it.first == "POST" }.third).asJsonObject
+        Assert.assertEquals("mmr", sent["vaccine_code"].asString)
+        Assert.assertEquals(1, sent["dose_number"].asInt)
+        Assert.assertTrue("no date may be invented", sent["given_on"]?.isJsonNull ?: true)
+        compose.waitUntil(20_000) {
+            runCatching { compose.onNode(hasScrollToIndexAction()).performScrollToNode(hasText("Given, date unknown")) }.isSuccess
+        }
+        compose.onNode(action).assertDoesNotExist()
+    }
     @Test fun identityChangeClearsOldClinicalDataBeforeNewResponse() {
         var member by mutableStateOf("mem-1")
         api.on("$base/members", """[{"id":"mem-1","display_name":"Robert","birth_date":"2019-01-01"},{"id":"mem-2","display_name":"Maya","birth_date":"2020-01-01"}]""")

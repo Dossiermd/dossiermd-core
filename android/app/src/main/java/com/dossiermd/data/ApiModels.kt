@@ -5271,6 +5271,8 @@ data class ReportOut(
     val measurement_window: MeasurementWindowOut? = null,
     // TWIN: iOS ApiModelsReport.swift; absent on older servers/vault snapshots.
     val measurement_summaries: List<SeriesSummaryOut> = emptyList(),
+    // False for a report with BMI readings of someone under 18. The phones show no BMI category.
+    val adult_bmi_bands: Boolean = true,
 ) {
     // Gson must run defaults when older payloads omit measurement_summaries.
     constructor() : this(member_name = "", generated_at = "", expires_at = "")
