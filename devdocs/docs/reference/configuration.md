@@ -523,8 +523,8 @@ Read by [`compose.selfhost.yml`](gh:compose.selfhost.yml) itself, from `.env`, n
 
 | Variable | Default | Description |
 | --- | --- | --- |
-| `DM_APP_HOST` | none, required | The web app's host name, such as `app.example.com`. Compose derives the public URL, the allowed origins and the passkey settings from it, and the edge gets a certificate for it. |
-| `DM_ADMIN_HOST` | none, required | The operator console's host name, such as `admin.example.com`. |
+| `DM_APP_HOST` | none, required | The web app's host name, such as `app.example.com`. Compose derives the public URL, the allowed origins and the passkey settings from it, and the edge gets a certificate for it. The edge reads it as `DM_APP_ADDRESS`. |
+| `DM_ADMIN_HOST` | none, required | The operator console's host name, such as `admin.example.com`. The edge reads it as `DM_ADMIN_ADDRESS`. |
 | `DM_EDGE_BIND` | `0.0.0.0` | The host address the edge publishes ports 80 and 443 on. Set `127.0.0.1` to keep the installation on this machine, or a VPN address. |
 | `DM_EDGE_GLOBAL_OPTIONS` | empty | Text placed in the global options block of the edge's Caddyfile. `local_certs` makes Caddy issue certificates from its own local authority instead of a public one. |
 | `DM_IMAGE_API`, `DM_IMAGE_EDGE`, `DM_IMAGE_KMS`, `DM_IMAGE_AI`, `DM_IMAGE_RECOVERY_HSM`, `DM_IMAGE_PARSER_SIDECAR` | a local build | The image each service runs, such as a published release image. Each one left empty is built from the checkout. `DM_IMAGE_API` also runs the worker and the migration job. |
