@@ -33,6 +33,7 @@ import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.ui.text.withStyle
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.foundation.layout.Column
@@ -199,7 +200,7 @@ private fun ExtractSection(
     val confirmedRows = remember(documentId) { mutableSetOf<String>() }
     val importTally = remember(documentId) { IntArray(2) } // [synced, held on this device]
     var resultMessage by remember(documentId) { mutableStateOf<String?>(null) }
-    var originalOpen by remember(fid, documentId) { mutableStateOf(false) }
+    var originalOpen by rememberSaveable(fid, documentId) { mutableStateOf(false) }
     if (originalOpen && doc != null) {
         DocumentOpenDialog(repo, fid, doc, onDismiss = { originalOpen = false })
     }

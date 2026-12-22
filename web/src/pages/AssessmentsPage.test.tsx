@@ -287,6 +287,7 @@ describe("first catalogue read failures", () => {
     expect((await screen.findByRole("alert")).textContent).toBe(message);
     expect(screen.getByText("AD8", { selector: "p" })).toBeTruthy();
     expect(screen.getByRole("button", { name: "History (2)" })).toBeTruthy();
+    expect(screen.getByText(/^Latest .* · /).textContent).toContain(formatDate(ad8Rows[0].taken_on));
     expect(screen.queryByText("No assessments yet")).toBeNull();
     read.mockReturnValueOnce(retry);
     fireEvent.click(screen.getByRole("button", { name: "Try again", description: message }));

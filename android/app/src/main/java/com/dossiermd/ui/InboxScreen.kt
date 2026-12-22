@@ -43,6 +43,7 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -248,11 +249,17 @@ private fun InboxItemForm(
     val filing = rememberFormWrite(itemId, transfer = true, transferFailureMessage = UNCONFIRMED_WRITE_MESSAGE)
     val owner = rememberFeatureReadOwner(session, emptyList(), itemId)
     var previewPart by remember(itemId) { mutableStateOf<com.dossiermd.data.InboxPartOut?>(null) }
-    val previewFileId = remember(itemId, previewPart?.part_id) { java.util.UUID.randomUUID().toString() }
+    // Only the part's id is saved when the phone turns; the part comes back with the item.
+    var previewPartId by rememberSaveable(itemId) { mutableStateOf<String?>(null) }
+    val previewFileId = rememberSaveable(itemId, previewPartId) { java.util.UUID.randomUUID().toString() }
+    // Held once found, so a later failed read of the item does not close the attachment.
+    LaunchedEffect(previewPartId, detailState) {
+        if (previewPart == null) previewPart = detailState?.getOrNull()?.parts?.find { it.part_id == previewPartId }
+    }
     previewPart?.let { part ->
         // A placeholder for the shared dialog: no stored document, so no scan verdict either.
         val document = com.dossiermd.data.DocumentOut(id = previewFileId, member_id = "", filename = part.filename, content_type = part.content_type, document_type = "other")
-        DocumentOpenDialog(repo, fid, document, { previewPart = null }, load = { owner.read { repo.api.inboxPart(fid, itemId, part.part_id) } }, inboundApproved = true)
+        DocumentOpenDialog(repo, fid, document, { previewPart = null; previewPartId = null }, load = { owner.read { repo.api.inboxPart(fid, itemId, part.part_id) } }, inboundApproved = true)
     }
     val membersState by load(listOf(fid, refresh)) { repo.api.members(fid) }
     // Read-safe: people's names and the picker; a failed roster only drops names.
@@ -443,7 +450,7 @@ private fun InboxItemForm(
                             onLinkFile = { draft, choice ->
                                 records = records.map { if (it.key == draft.key) it.withFile(choice) else it }
                             },
-                            onOpenPart = { part -> previewPart = part },
+                            onOpenPart = { part -> previewPart = part; previewPartId = part.part_id },
                             busy = busy,
                             onFile = {
                                 val req = buildFileRequest(
