@@ -50,8 +50,8 @@
     },
     {
       "method": "post", "path": "/supplements/{supplement_id}/log", "scope": "supplements:write", "group": "supplements",
-      "operation_sha256": "933c26c6ae7581600707c7016326c24996c96bc7c2502f4cdcc984d51623ad70",
-      "notes": ["Unknown ids and ids from another family return the same 404."]
+      "operation_sha256": "a0bf74538e00a996ca5d8d74521d7d0f6e8820c6c3c8f7ddedd7326d6dbbddd4",
+      "notes": ["Unknown ids and ids from another family return the same 404.", "Supports Idempotency-Key: the same key again answers with the first dose and logs nothing more. A key already used for another item, or for a dose that was removed, gets 409.", "Without taken_on, the dose is filed under the day of taken_at on the item's own schedule, never a coming day."]
     },
     {
       "method": "get", "path": "/events", "scope": "events:read", "group": "events",

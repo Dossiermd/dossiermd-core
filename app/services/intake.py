@@ -807,7 +807,7 @@ async def apply_intake(
             family_id=family_id,
             req=req,
             principal=principal,
-            today=now.astimezone().date(),
+            today=now.astimezone(datetime.UTC).date(),
             now=now,
             disclosure="automated",
         )

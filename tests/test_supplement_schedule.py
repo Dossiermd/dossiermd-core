@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import datetime
 import json
+import time
 import uuid
 
 import pytest
@@ -1542,7 +1543,7 @@ async def test_zoneless_replayed_dose_is_dated_on_the_account_day_of_its_capture
 
 
 @pytest.mark.asyncio
-async def test_zoneless_dose_keeps_the_server_day_without_an_account_zone(client, monkeypatch):
+async def test_zoneless_dose_is_on_the_utc_day_without_an_account_zone(client, monkeypatch):
     """No account zone: the clients use the device's day, which the server cannot know."""
     _freeze_at(monkeypatch, datetime.datetime(2026, 9, 7, 20, 0, tzinfo=datetime.UTC))
     h, unit, sid = await _legacy_regimen(client, "zoneless-none@example.com", None)
@@ -1555,11 +1556,47 @@ def test_account_day_falls_back_without_a_valid_zone():
     from app.services.supplement import account_day
 
     at = datetime.datetime(2026, 9, 7, 20, 0, tzinfo=datetime.UTC)
-    server = datetime.date(2026, 9, 7)
-    assert account_day("Pacific/Auckland", at, server) == datetime.date(2026, 9, 8)
-    assert account_day("America/Los_Angeles", at, server) == datetime.date(2026, 9, 7)
-    assert account_day(None, at, server) == server
-    assert account_day("Not/AZone", at, server) == server
-    assert account_day("Pacific/Auckland", at.replace(tzinfo=None), server) == datetime.date(
-        2026, 9, 8
-    )
+    utc_day = datetime.date(2026, 9, 7)
+    assert account_day("Pacific/Auckland", at) == datetime.date(2026, 9, 8)
+    assert account_day("America/Los_Angeles", at) == datetime.date(2026, 9, 7)
+    assert account_day(None, at) == utc_day
+    assert account_day("Not/AZone", at) == utc_day
+    assert account_day("Pacific/Auckland", at.replace(tzinfo=None)) == datetime.date(2026, 9, 8)
+
+
+@pytest.fixture
+def auckland_server_clock(monkeypatch):
+    """A self-hosted server whose own clock is not on UTC."""
+    monkeypatch.setenv("TZ", "Pacific/Auckland")
+    time.tzset()
+    yield
+    monkeypatch.undo()
+    time.tzset()
+
+
+@pytest.mark.asyncio
+async def test_no_account_zone_reads_the_utc_day_on_a_non_utc_server(client, auckland_server_clock):
+    """The day a zoneless item is on and the day its count is dated in are both UTC's when the
+    account has no zone, whatever the server's own clock says (09-08 here)."""
+    import app.api.supplement as api
+    from app.schemas import DoseSchedule
+    from app.services.dose_schedule import local_today
+    from app.services.supplement import account_day
+    from app.services.supply import count_day_zone
+
+    at = datetime.datetime(2026, 9, 7, 20, 0, tzinfo=datetime.UTC)
+    assert at.astimezone().date() == datetime.date(2026, 9, 8)
+    legacy = DoseSchedule(pattern="daily", slots=[{"time": "08:00", "label": None}])
+    assert account_day(None, at) == local_today(count_day_zone(legacy, None), at)
+    assert account_day(None, at) == datetime.date(2026, 9, 7)
+
+    h, unit, sid = await _legacy_regimen(client, "zoneless-utc@example.com", None)
+    with pytest.MonkeyPatch.context() as clock:
+        clock.setattr(api, "_now", lambda: at)
+        r = await client.post(f"/families/{unit}/supplements/{sid}/log", json={}, headers=h)
+        # An item added now starts on the same day, so its first dose is never before it.
+        me = (await client.get(f"/families/{unit}/members", headers=h)).json()[0]["id"]
+        added = await _create(client, unit, h, {"member_id": me, "name": "Iron"})
+    assert r.status_code == 201, r.text
+    assert r.json()["taken_on"] == "2026-09-07"
+    assert added["started_on"] == "2026-09-07"

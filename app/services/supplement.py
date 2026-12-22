@@ -29,7 +29,6 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import load_only
 
 from app.audit.log import AUDIT_FIXED_REASON, record_audit
-from app.localization import is_valid_timezone
 from app.models.audit import AuditAction
 from app.models.schedule import CalendarEvent, EventStatus, EventType
 from app.models.supplement import (
@@ -524,7 +523,7 @@ async def duplicate_candidates(
     )
     if exclude_id is not None:
         stmt = stmt.where(Supplement.id != exclude_id)
-    legacy_today = now.astimezone().date()
+    legacy_today = now.astimezone(datetime.UTC).date()
     if disclosure == "automated":
         # A hidden possible collision refuses creation without reading its payload.
         private_stmt = stmt.where(Supplement.exclude_from_processing.is_(True)).options(
@@ -924,17 +923,32 @@ def schedule_today(
     return local_today(schedule.tz, now if now.tzinfo else now.replace(tzinfo=datetime.UTC))
 
 
-def account_day(
-    account_tz: str | None, now: datetime.datetime, fallback: datetime.date
-) -> datetime.date:
+def account_day(account_tz: str | None, now: datetime.datetime) -> datetime.date:
     """The ``today`` a caller's request judges a zoneless (legacy) schedule on: ``now``'s date in
     the caller's account timezone, the day every client counts it on (``scheduleDayOf``: a
-    zoneless schedule is on the viewer's day). ``fallback`` (the server's date) when the account
-    has no valid zone: the clients then use the device's day, which the server cannot know.
-    A naive ``now`` is UTC."""
-    if account_tz and is_valid_timezone(account_tz):
-        return local_today(account_tz, now if now.tzinfo else now.replace(tzinfo=datetime.UTC))
-    return fallback
+    zoneless schedule is on the viewer's day). The UTC date when the account has no valid zone,
+    as ``supply.count_day_zone`` reads it: the clients then use the device's day, which the
+    server cannot know. A naive ``now`` is UTC."""
+    return local_today(account_tz, now if now.tzinfo else now.replace(tzinfo=datetime.UTC))
+
+
+def intake_day(
+    supp: Supplement,
+    taken_at: datetime.datetime | None,
+    *,
+    now: datetime.datetime,
+    account_tz: str | None,
+) -> datetime.date:
+    """The day a dose logged without a ``taken_on`` is filed under: its schedule's own day, the
+    one its reminder is keyed on, at ``taken_at`` when one is sent. So an offline replay or a
+    late retry files under the dose's own day, clamped to today against a client clock that
+    runs fast. A zoneless (legacy) schedule is on the caller's account day (``account_day``)."""
+    today = account_day(account_tz, now)
+    schedule = effective_schedule(supp, today=today)
+    now_day = schedule_today(schedule, now, today)
+    if taken_at is None:
+        return now_day
+    return min(schedule_today(schedule, taken_at, account_day(account_tz, taken_at)), now_day)
 
 
 def _reminder_start(
@@ -1255,7 +1269,7 @@ async def update_supplement(
     # Read the PREVIOUS active state before the attribute loop below overwrites it — the
     # span history depends on distinguishing "reactivated" from "saved while already active".
     was_active = supp.active
-    legacy_today = now.astimezone().date()
+    legacy_today = now.astimezone(datetime.UTC).date()
     was_live = _live_on(supp, now, legacy_today)
     proposed_course = fields.get("is_course", supp.is_course)
     proposed_end = fields.get("ended_on", None if fields.get("active") is True else supp.ended_on)
@@ -1641,7 +1655,7 @@ async def supply_snapshot(
     if not tracked:
         return {}
     supps = [s for s, _ in tracked]
-    today = account_day(account_tz, now, now.astimezone(datetime.UTC).date())
+    today = account_day(account_tz, now)
     schedule_of, _, _ = await regimen_schedules(session, supps, today)
     day_of = {sid: schedule_today(schedule, now, today) for sid, schedule in schedule_of.items()}
     doses_today = dict.fromkeys(day_of, 0)
@@ -1665,7 +1679,7 @@ async def supply_snapshot(
         days=day_of,
         count_days_zone={sid: count_day_zone(s, account_tz) for sid, s in schedule_of.items()},
         doses_today=doses_today,
-        course_complete={s.id: course_complete(s, today) for s in supps},
+        course_complete={s.id: course_complete(s, day_of[s.id]) for s in supps},
     )
 
 
@@ -1691,10 +1705,10 @@ async def list_supplements(
     (birth control/HRT/PrEP), unlike the normal
     in-app view which shows the owner their own private items.
 
-    Each row's ``doses_today``/``taken_today``/``due_today`` and adherence window are judged
-    on its schedule's own day at ``now`` (``schedule_today``; default the real clock) — the
-    day its reminders and its one-tap doses are dated by; a schedule without a timezone keeps
-    the server's ``today``.
+    Each row's ``doses_today``/``taken_today``/``due_today``, course end and adherence window
+    are judged on its schedule's own day at ``now`` (``schedule_today``; default the real
+    clock) — the day its reminders and its one-tap doses are dated by; a schedule without a
+    timezone keeps the server's ``today``.
 
     ``read_only`` (a GET that writes nothing after this list) takes the SHARED family crypto
     lock, so concurrent reads of one family don't serialize; other callers keep the writer
@@ -1771,7 +1785,7 @@ async def list_supplements(
     ).all():
         daily_counts.setdefault(sid, {})[taken_on] = n
     doses_today_of = {s.id: daily_counts.get(s.id, {}).get(day_of[s.id], 0) for s in supps}
-    complete_of = {s.id: course_complete(s, today) for s in supps}
+    complete_of = {s.id: course_complete(s, day_of[s.id]) for s in supps}
 
     out: list[SupplementOut] = []
     async with family_cipher_scope(
@@ -1825,8 +1839,8 @@ async def list_supplements(
             # Course progress: days_remaining counts down (0 = ends today), null for ongoing
             # meds.
             days_remaining = (
-                (s.ended_on - today).days
-                if s.is_course and s.ended_on and s.ended_on >= today
+                (s.ended_on - day).days
+                if s.is_course and s.ended_on and s.ended_on >= day
                 else None
             )
             reminder_times = reminder_times_of.get(s.id, [])

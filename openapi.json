@@ -103917,6 +103917,24 @@
                 }
               },
               {
+                "description": "Optional key (a UUID) naming this dose; sending the same key again logs nothing more and answers with the first dose.",
+                "in": "header",
+                "name": "Idempotency-Key",
+                "required": false,
+                "schema": {
+                  "anyOf": [
+                    {
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "description": "Optional key (a UUID) naming this dose; sending the same key again logs nothing more and answers with the first dose.",
+                  "title": "Idempotency-Key"
+                }
+              },
+              {
                 "in": "header",
                 "name": "authorization",
                 "required": false,

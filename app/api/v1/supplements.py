@@ -9,7 +9,7 @@ from __future__ import annotations
 import datetime
 import uuid
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Request
+from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -17,7 +17,7 @@ from app.api.supplement import _get_supplement
 from app.api.v1.state import get_v1_redis
 from app.db import get_session
 from app.deps import ApiCaller, refresh_api_caller, require_scope
-from app.models.supplement import Supplement
+from app.models.supplement import Supplement, SupplementIntake
 from app.realtime import publish_change
 from app.schemas import (
     SupplementIntakeCreate,
@@ -26,11 +26,11 @@ from app.schemas import (
 )
 from app.schemas import SupplementOut as SupplementWithSupplyOut
 from app.security.locks import acquire_family_crypto_lock
-from app.services.dose_schedule import effective_schedule
 from app.services.feature_flags import PolicyAction, PolicyActor, require_target_policy
+from app.services.idempotency import Replayed, queue_endpoint, reserve
 from app.services.members import get_member
 from app.services.private_egress import source_predicate
-from app.services.supplement import account_day, list_supplements, log_intake, schedule_today
+from app.services.supplement import account_day, intake_day, list_supplements, log_intake
 
 router = APIRouter(tags=["v1-supplements"])
 
@@ -41,10 +41,6 @@ router = APIRouter(tags=["v1-supplements"])
 # it validates the rows into this one, so the key is absent, not null.
 class SupplementOut(SupplementOutBase):
     pass
-
-
-def _today() -> datetime.date:
-    return datetime.datetime.now(tz=datetime.UTC).date()
 
 
 def _now() -> datetime.datetime:
@@ -90,20 +86,49 @@ async def list_supplements_v1(
         member_id,
         include_inactive,
         caller.principal,
-        account_day(caller.user.timezone, _now(), _today()),
+        account_day(caller.user.timezone, _now()),
         kind=kind,
         exclude_private=True,
         include_supply=False,  # the public API does not carry supply
     )
 
 
+async def _replayed_intake(
+    session: AsyncSession,
+    family_id: uuid.UUID,
+    supplement_id: uuid.UUID,
+    intake_id: uuid.UUID,
+    dose: str | None,
+) -> SupplementIntakeOut:
+    """The dose a repeated ``Idempotency-Key`` already logged, with no decryption: a write-only
+    token never reads stored text back, so ``dose`` echoes this request, as the first answer did.
+    The app's log shares the receipts, so the key may name a dose of another item, even a "Keep
+    private" one: that is refused without saying which."""
+    intake = await session.get(SupplementIntake, intake_id, populate_existing=True)
+    if intake is None or intake.family_id != family_id or intake.supplement_id != supplement_id:
+        raise HTTPException(409, "Idempotency-Key already used for another or a removed dose")
+    out = SupplementIntakeOut.model_validate(intake)
+    out.dose = (dose or "").strip() or None if intake.dose_ciphertext else None
+    return out
+
+
 @router.post(
-    "/supplements/{supplement_id}/log", response_model=SupplementIntakeOut, status_code=201
+    "/supplements/{supplement_id}/log",
+    response_model=SupplementIntakeOut,
+    status_code=201,
 )
 async def log_supplement_v1(
     request: Request,
     supplement_id: uuid.UUID,
     req: SupplementIntakeCreate,
+    idempotency_key: str | None = Header(
+        default=None,
+        alias="Idempotency-Key",
+        description=(
+            "Optional key (a UUID) naming this dose; sending the same key again logs nothing "
+            "more and answers with the first dose."
+        ),
+    ),
     caller: ApiCaller = Depends(require_scope("supplements:write")),
     session: AsyncSession = Depends(get_session),
 ) -> SupplementIntakeOut:
@@ -123,11 +148,17 @@ async def log_supplement_v1(
     if kind is None:
         raise HTTPException(404, "supplement not found")
     await _require_regimen_policy(session, caller, kind, write=True)
+    reservation = await reserve(
+        session, request, caller.user.id, queue_endpoint("supplement_intake", caller.family_id)
+    )
+    if isinstance(reservation, Replayed):
+        return await _replayed_intake(
+            session, caller.family_id, supplement_id, reservation.resource_id, req.dose
+        )
     supp = await _get_supplement(session, caller.family_id, supplement_id)
-    today = account_day(caller.user.timezone, _now(), _today())
-    # No `taken_on`: dated on its schedule's own day, like the app's log.
-    taken_on = req.taken_on or schedule_today(
-        effective_schedule(supp, today=today), req.taken_at or _now(), today
+    # No `taken_on`: dated like the app's log.
+    taken_on = req.taken_on or intake_day(
+        supp, req.taken_at, now=_now(), account_tz=caller.user.timezone
     )
     intake = await log_intake(
         session,
@@ -138,6 +169,8 @@ async def log_supplement_v1(
         taken_at=req.taken_at,
         dose=req.dose,
     )
+    if reservation is not None:
+        reservation.resource_id = intake.id
     await session.commit()
     redis = get_v1_redis()
     await publish_change(redis, caller.family_id, "supplements")

@@ -54,7 +54,6 @@ from app.security.kms import KMSBusy
 from app.security.locks import acquire_family_crypto_lock
 from app.security.principal import Principal
 from app.security.tno_metadata import custom_metric_lookup_values
-from app.services.dose_schedule import effective_schedule
 from app.services.feature_flags import PolicyAction, PolicyActor, require_target_policy
 from app.services.idempotency import Replayed, form_endpoint, queue_endpoint, reserve_key
 from app.services.mcp_connector import tokens
@@ -69,7 +68,7 @@ from app.services.profile_sync import (
     require_profile_source_write,
 )
 from app.services.schedule import EventContent, create_event
-from app.services.supplement import account_day, log_intake, schedule_today
+from app.services.supplement import intake_day, log_intake
 
 INSTRUCTION = (
     "Show this to the user. Only if they confirm, call again with confirm=true, the same "
@@ -533,17 +532,7 @@ async def _prepare_dose(ctx: ToolContext, args: DoseArgs) -> Answer | Prepared:
         return shape.absent("not_found")
     fid = reads.family_id(ctx)
     supp = await _get_supplement(ctx.session, fid, args.medication_id)
-    # app/api/supplement.py log_supplement: the dose's own schedule day, at the
-    # given time when there is one, never later than the schedule's today.
-    timezone = reads.user(ctx).timezone
-    today = reads.today(ctx)
-    schedule = effective_schedule(supp, today=today)
-    now_day = schedule_today(schedule, ctx.now, today)
-    if taken_at is None:
-        taken_on = now_day
-    else:
-        legacy_day = account_day(timezone, taken_at, taken_at.astimezone().date())
-        taken_on = min(schedule_today(schedule, taken_at, legacy_day), now_day)
+    taken_on = intake_day(supp, taken_at, now=ctx.now, account_tz=reads.user(ctx).timezone)
     dose = (args.dose or "").strip() or None
     entry = {
         "member_id": str(args.member_id),

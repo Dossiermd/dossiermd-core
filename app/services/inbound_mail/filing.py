@@ -608,7 +608,7 @@ async def file_item(
         # Medications first: their services can still refuse (schedule ValidationError,
         # CurrentPeriodConflict) and nothing external has been written yet.
         supplement_ids: list[uuid.UUID] = []
-        today = datetime.date.today()
+        today = datetime.datetime.now(datetime.UTC).date()
         for med in req.medications:
             try:
                 if med.create is not None:
