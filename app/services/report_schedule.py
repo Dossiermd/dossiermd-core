@@ -50,7 +50,7 @@ from app.services.feature_flags import (
 )
 from app.services.integration_authority import subject_live
 from app.services.measurement_compaction import demo_family_ids
-from app.services.outward import SEALING_V1
+from app.services.outward import SEALING_V1, retire_schedule_runs
 from app.services.private_egress import lock_source_egress_families
 from app.services.report_sections import (
     REVIEW_REQUIRED_STATUS,
@@ -663,7 +663,8 @@ async def send_due_report_schedules(
                     # new capability (the original raw token was never stored). After the
                     # last attempt the schedule keeps the next date it already moved to, and
                     # a cadence edited during SMTP keeps the date the edit set.
-                    if outcome == DELIVERY_RETRY_STATUS and _aware(sched.next_run_at) == nxt:
+                    retrying = outcome == DELIVERY_RETRY_STATUS and _aware(sched.next_run_at) == nxt
+                    if retrying:
                         sched.next_run_at = run_at
                         sched.delivery_failures = refusals
                     unsent_link = await session.get(ProfileShareLink, link_id)
@@ -678,6 +679,10 @@ async def send_due_report_schedules(
                                 unsent_run.state = "prepared"
                                 unsent_run.link_id = None
                                 unsent_run.sent_at = None
+                            if not retrying:
+                                # A copy made for a skipped date never goes out on a later
+                                # one: a device prepares a new run.
+                                await retire_schedule_runs(session, sched, reason="run skipped")
             await record_audit(
                 session,
                 actor_type=SCHEDULE_PRINCIPAL.actor_type,
