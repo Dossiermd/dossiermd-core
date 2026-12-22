@@ -40,7 +40,6 @@ from app.services.lab import decrypt_result, resolve_flag
 from app.services.private_egress import source_predicate
 from app.services.schedule import SELF_LOG_REMINDER_TYPES
 from app.services.supplement import (
-    _ADHERENCE_WINDOW,
     _active_days,
     compute_adherence,
     has_measurable_schedule,
@@ -60,9 +59,10 @@ _CRITICAL_FLAGS = {ResultFlag.critical_low.value, ResultFlag.critical_high.value
 # A supplement counts as "below target" for the overview if recent adherence < this.
 _OVERVIEW_ADHERENCE_TARGET = 0.8
 _OVERVIEW_ADHERENCE_WINDOW = 14
-# A regimen with too few doses in that window for a figure (a weekly one) is scored over the
-# medication page's 30 days instead. The digest's intake locks cover this wider window.
-WIDEST_ADHERENCE_WINDOW = _ADHERENCE_WINDOW
+# A regimen with too few doses in that window for a figure (a weekly one) is scored over this one
+# instead. Whole weeks: 30 days hold 4 or 5 weekly doses depending on the day, so one missed dose
+# would switch between "behind" and not. The digest's intake locks cover this wider window.
+WIDEST_ADHERENCE_WINDOW = 28
 
 
 def attention_events(family_id: uuid.UUID, today: datetime.date) -> ColumnElement[bool]:
@@ -158,7 +158,7 @@ async def _recent_adherence(
         adherence = compute_adherence(s, taken, day, window=window, schedule=schedule)
         if adherence is None and widest is not None:
             used = widest
-            # With 3 to 5 doses expected, one still to be taken today would read as "behind", so
+            # With 3 or 4 doses expected, one still to be taken today would read as "behind", so
             # today counts only once it is taken.
             pending = int(taken.get(day, 0) < (expected_doses(schedule, day) or 0))
             adherence = compute_adherence(

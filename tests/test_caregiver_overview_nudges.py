@@ -409,14 +409,19 @@ async def test_unscored_regimen_is_tracked_and_finished_course_is_not(db_session
     "every, started, taken, expected",
     [
         # (adherence, window, behind); offsets are days ago.
-        (7, 22, (22, 15, 8, 1), (1.0, 30, 0)),
-        (7, 22, (22, 15, 1), (0.75, 30, 1)),
+        (7, 22, (22, 15, 8, 1), (1.0, 28, 0)),
+        (7, 22, (22, 15, 1), (0.75, 28, 1)),
         # A dose due today and not yet taken is not a missed one; a taken one counts.
-        (7, 21, (21, 14, 7), (1.0, 30, 0)),
-        (7, 21, (21, 14, 7, 0), (1.0, 30, 0)),
+        (7, 21, (21, 14, 7), (1.0, 28, 0)),
+        (7, 21, (21, 14, 7, 0), (1.0, 28, 0)),
         (7, 14, (14, 7), (None, None, 0)),
         (14, 28, (28, 14), (None, None, 0)),
-        (14, 29, (29, 15, 1), (1.0, 30, 0)),
+        (14, 29, (29, 15, 1), (None, None, 0)),
+        # One missed dose reads as behind on every day of the week (the dose 14 + n days ago).
+        *[
+            (7, 56 + n, tuple(n + 7 * i for i in range(9) if i != 2 and n + 7 * i), (a, 28, 1))
+            for n, a in enumerate((2 / 3, 0.75, 0.75, 0.75, 0.75, 0.75, 0.75))
+        ],
         # A regimen 14 days can score keeps that window, so a recent lapse still shows.
         (1, 60, tuple(range(3, 61)), (11 / 14, 14, 1)),
     ],
@@ -428,6 +433,7 @@ async def test_unscored_regimen_is_tracked_and_finished_course_is_not(db_session
         "weekly-too-new",
         "fortnightly-due-today",
         "fortnightly",
+        *[f"weekly-missed-one-day-{n}" for n in range(7)],
         "daily-just-stopped",
     ],
 )
@@ -435,7 +441,7 @@ async def test_sparse_regimen_is_scored_over_the_wider_window(
     db_session, every, started, taken, expected
 ):
     """14 days hold 2 weekly doses, under the 3-dose minimum, so a weekly medication never got a
-    figure on the overview. It is now scored over 30 days, and the row says so."""
+    figure on the overview. It is now scored over 28 days, and the row says so."""
     today = datetime.date.today()
     fam = Family(name="Unit", is_personal=True)
     db_session.add(fam)

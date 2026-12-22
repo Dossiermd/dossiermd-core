@@ -237,8 +237,8 @@ async def test_caregiver_locks_only_count_sources_and_adherence_window(
         irrelevant.add(inactive)
         intakes = []
         for sid, offset in (
-            (case.source_id, -30),
-            (case.source_id, -29),
+            (case.source_id, -28),
+            (case.source_id, -27),
             (case.source_id, 0),
             (case.source_id, 1),
             (inactive, -1),
