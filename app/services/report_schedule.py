@@ -65,7 +65,9 @@ SCHEDULE_PRINCIPAL = Principal.worker("report-schedule")
 RECIPIENT_CHANGED_STATUS = "Recipient changed. Set a new password to resume sending."
 PASSWORD_REQUIRED_STATUS = "Set a password to resume sending this schedule."  # noqa: S105 — UI copy
 TEMPLATE_MISSING_STATUS = "template or person no longer exists"
-DELIVERY_RETRY_STATUS = "Email couldn't be delivered; no link was sent. Retrying later."
+DELIVERY_RETRY_STATUS = (
+    "Email couldn't be delivered; no link was sent. The next run will try again."
+)
 DELIVERY_SKIPPED_STATUS = (
     "The mail server kept refusing this email, so this report was skipped. "
     "Check the address. If it's right, the server's email settings may need fixing."

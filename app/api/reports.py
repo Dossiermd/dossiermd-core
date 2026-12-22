@@ -1104,6 +1104,7 @@ async def replace_report_schedule_password(
     )
     schedule = await _locked_schedule(session, family_id, schedule_id)
     schedule.password_hash = password_hash
+    schedule.delivery_failures = 0
     _set_status(schedule, "Password set. Future links use the new password.")
     await record_audit(
         session,

@@ -486,7 +486,8 @@ async def test_a_relay_outage_never_skips_a_report(client, monkeypatch):
     assert (await _daily_sweep(created["id"], monkeypatch, now, _sent))[0] == 1
 
 
-async def test_editing_a_schedule_gives_its_email_fresh_attempts(client, monkeypatch):
+@pytest.mark.parametrize("edit", ["cadence", "password"])
+async def test_editing_a_schedule_gives_its_email_fresh_attempts(client, monkeypatch, edit):
     token, fid, mid = await _ctx(client, "refused-edit@example.com")
     created = await _schedule(client, token, fid, mid)
     now = report_schedule._now()
@@ -494,11 +495,11 @@ async def test_editing_a_schedule_gives_its_email_fresh_attempts(client, monkeyp
     for _ in range(2):
         _, row, _ = await _daily_sweep(created["id"], monkeypatch, now, _refused)
     assert row.delivery_failures == 2
-    edited = await client.patch(
-        f"/families/{fid}/report-schedules/{created['id']}",
-        json={"cadence": "monthly"},
-        headers=_auth(token),
-    )
+    url = f"/families/{fid}/report-schedules/{created['id']}"
+    if edit == "cadence":
+        edited = await client.patch(url, json={"cadence": "monthly"}, headers=_auth(token))
+    else:
+        edited = await client.post(f"{url}/password", headers=_auth(token))
     assert edited.status_code == 200, edited.text
     async with db.SessionLocal() as session:
         row = await session.get(ReportSchedule, uuid.UUID(created["id"]))
