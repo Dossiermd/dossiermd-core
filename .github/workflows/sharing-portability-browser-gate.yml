@@ -163,6 +163,13 @@ jobs:
           await page.goto('http://localhost:7401/login', { timeout: 120000 });
           await page.getByLabel('Email', { exact: true }).waitFor({ timeout: 120000 });
           await browser.close(); })().catch(error => { console.error('Sign-in never rendered:', error.message); process.exit(1); });"
+      # The traces of the longest journey filled the runner's disk (ENOSPC), which failed it.
+      - name: Free hosted-runner disk for the traces
+        if: steps.scope.outputs.run == 'true'
+        run: |
+          df -h /
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
+          df -h /
       - name: Real shell and download proof
         if: steps.scope.outputs.run == 'true'
         working-directory: web/e2e
@@ -171,6 +178,9 @@ jobs:
         env:
           E2E_PORTABILITY_REDIS_CONTAINER: ${{ job.services.redis.id }}
         run: npx playwright test --project=sharing-portability-browser
+      - name: Report free disk space
+        if: always() && steps.scope.outputs.run == 'true'
+        run: df -h /
       - name: Fictional screenshots only
         if: always() && steps.scope.outputs.run == 'true'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
