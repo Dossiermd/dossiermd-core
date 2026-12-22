@@ -219,11 +219,11 @@ fun buildRegimenLanes(
                     }
                     LaneDay(
                         dayCell(day),
-                        if (inASpan) {
+                        if (inASpan && !underEarlierSchedule(s, day)) {
                             dayLevel(
                                 day,
                                 dayCounts[day] ?: 0,
-                                expectedDoses(sched, day) ?: 0,
+                                doseTarget(s, sched, day) ?: 0,
                                 effStart,
                                 lastEnd?.let(::isoDay),
                                 todayIso,

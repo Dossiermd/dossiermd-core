@@ -22,7 +22,7 @@ import math
 import uuid
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
-from typing import cast
+from typing import Any, cast
 from zoneinfo import ZoneInfo
 
 from sqlalchemy import or_, select
@@ -86,6 +86,7 @@ from app.services.measurement_units import (
     MEASUREMENT_REGISTRY_VERSION,
     canonical_unit,
     convert_metric_value,
+    convert_metric_values,
 )
 from app.services.measurement_window import MeasurementWindow, parse_measurement_window
 from app.services.read_budgets import RAW_READING_CAP
@@ -184,6 +185,10 @@ def integrate_bands(
     seconds = [0.0] * len(bands)
     for _, value in points:
         counts[band_index(value, bands)] += 1
+    limits = [
+        (b.lo if b.lo is not None else -math.inf, b.hi if b.hi is not None else math.inf)
+        for b in bands
+    ]
     ordered = sorted(points, key=lambda p: p[0])
     for (t0, v0), (t1, v1) in zip(ordered, ordered[1:], strict=False):
         gap = min((t1 - t0).total_seconds(), TIR_MAX_GAP_SECONDS)
@@ -192,11 +197,9 @@ def integrate_bands(
         if v0 == v1:
             seconds[band_index(v0, bands)] += gap
             continue
-        low, high = sorted((v0, v1))
-        for i, band in enumerate(bands):
-            overlap = min(band.hi if band.hi is not None else math.inf, high) - max(
-                band.lo if band.lo is not None else -math.inf, low
-            )
+        low, high = (v0, v1) if v0 < v1 else (v1, v0)
+        for i, (lo, hi) in enumerate(limits):
+            overlap = (hi if hi < high else high) - (lo if lo > low else low)
             if overlap > 0:
                 seconds[i] += overlap / (high - low) * gap
     return [
@@ -428,9 +431,9 @@ def _points_in_unit(
         for edge in (band.lo, band.hi)
         if edge is not None
     }
+    natives = convert_metric_values(metric, (v for _, v in points), canonical_unit(metric), unit)
     converted = []
-    for at, value in points:
-        native = convert_metric_value(metric, value, canonical_unit(metric), unit).value
+    for (at, value), native in zip(points, natives, strict=True):
         if native is None:
             raise MeasurementThresholdUnitInvalid()
         converted.append((at, edge_round_trips.get(value, native)))
@@ -473,7 +476,7 @@ def reduce_measurement_summary(
             if (window.start is None or r.at >= window.start)
             and (window.end_exclusive is None or r.at < window.end_exclusive)
         ),
-        key=lambda r: (r.at, str(r.id)),
+        key=lambda r: (r.at, r.id),
     )
     included = [r for r in originals if r.value is not None]
     points = [(r.at, cast(float, r.value)) for r in included]
@@ -982,16 +985,12 @@ async def summarise_with_cipher(
         raise MeasurementSummaryTooLarge() from exc
     if result.exploded_truncated:
         raise MeasurementSummaryTooLarge()
-    grouped: dict[SummarySeriesKey, list[SummaryReading]] = {}
+    series: dict[tuple[Any, ...], list[SummaryReading]] = {}
     for row, reading in result.items:
-        key = SummarySeriesKey(
-            row.member_id,
-            row.metric_type,
-            row.custom_metric,
-            row.unit if row.metric_type == MetricType.other else canonical_unit(row.metric_type),
-        )
+        metric = row.metric_type
+        unit = row.unit if metric == MetricType.other else canonical_unit(metric)
         value = measurement_computation(row, reading)
-        grouped.setdefault(key, []).append(
+        series.setdefault((row.member_id, metric, row.custom_metric, unit), []).append(
             SummaryReading(
                 row.id,
                 _aware(row.measured_at),
@@ -999,6 +998,7 @@ async def summarise_with_cipher(
                 value.value2 if value else None,
             )
         )
+    grouped = {SummarySeriesKey(*fields): items for fields, items in series.items()}
     members = {key.member_id for key in grouped}
     contexts = {}
     for person in members:
