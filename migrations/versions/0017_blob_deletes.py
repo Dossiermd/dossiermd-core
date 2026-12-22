@@ -3,8 +3,8 @@
 One row per file whose row is gone, written in the transaction that removes the row, so a file
 store that is down or a restart can no longer leave the file behind.
 
-Revision ID: 0016_blob_deletes
-Revises: 0015_mcp_grant_per_sign_in
+Revision ID: 0017_blob_deletes
+Revises: 0016_one_stored_reading_value
 Create Date: 2026-12-22
 """
 
@@ -12,8 +12,8 @@ from __future__ import annotations
 
 from alembic import op
 
-revision = "0016_blob_deletes"
-down_revision = "0015_mcp_grant_per_sign_in"
+revision = "0017_blob_deletes"
+down_revision = "0016_one_stored_reading_value"
 branch_labels = None
 depends_on = None
 

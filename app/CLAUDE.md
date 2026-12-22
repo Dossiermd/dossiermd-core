@@ -160,7 +160,7 @@ KMS master key  --wraps-->  per-family DEK  --encrypts (AES-256-GCM)-->  Tier 1/
   every Tier-1/2 field under a fresh DEK via the declarative `ENCRYPTED_MODELS` registry
   (a drift test asserts every `*_ciphertext` column is covered or explicitly special-cased —
   keep it green when you add an encrypted column), mints a new recovery phrase, bumps
-  `key_version` (CLI `rotate-dek`). Recovery-phrase reissue is `boundary.reissue_recovery_phrase`.
+  `key_version` (CLI `rotate-dek`). Replaced files go through `defer_blob_delete`. Recovery-phrase reissue is `boundary.reissue_recovery_phrase`.
 - **`app/security/boundary.py`** — **the only sanctioned path to plaintext.**
   `open_family_cipher(...)` is an async context manager that unwraps the family
   DEK, writes a `key_unwrap` audit row, yields a `FamilyCipher` for a single
@@ -300,7 +300,7 @@ Three distinct guarantees — keep them distinct (`devdocs/docs/how-to/self-host
   `.zip.enc`; a `.zip` ref, or a `db` value starting with the ZIP magic, is a readable artifact
   from an earlier release. `rotate_family_dek` retires them rather than re-encrypting
   (`_retire_export_artifacts`: db bytes cleared, file refs left to the pruner, a running import
-  left to its worker). A failed import deletes its source; an unopenable source fails with
+  left to its worker, its file queued for deletion). A failed import deletes its source; an unopenable source fails with
   `SOURCE_GONE_ERROR`; one artifact is at most `max_artifact_bytes()` (2 GiB, or just under
   1 GiB on the `db` file store). A running job touches its row every minute (`_sign_of_life`);
   the `end_stale_exports_job` cron fails one that has been silent for 15 minutes and deletes an
