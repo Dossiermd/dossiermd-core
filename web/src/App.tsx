@@ -67,6 +67,7 @@ import { ReportsPage } from "@/pages/ReportsPage";
 import { IntakeFillPage } from "@/pages/IntakeFillPage";
 import { SharedDocumentPage } from "@/pages/SharedDocumentPage";
 import { ResetPasswordPage } from "@/pages/ResetPasswordPage";
+import { ClaimFamilyPage } from "@/pages/ClaimFamilyPage";
 import { VerifyEmailPage } from "@/pages/VerifyEmailPage";
 import { ConfirmSenderPage } from "@/pages/ConfirmSenderPage";
 import { SecureAccountPage } from "@/pages/SecureAccountPage";
@@ -207,6 +208,15 @@ export const APP_ROUTES: RouteObject[] = createRoutesFromElements(
                 <Route path="/recovery/cancel" element={<RecoveryCancelPage />} />
                 <Route path="/recovery" element={<RecoveryEscrowPage />} />
                 <Route path="/reset" element={<ResetPasswordPage />} />
+                {/* A family restored from a backup, opened with the operator's one-time link. */}
+                <Route
+                  path="/claim-family"
+                  element={
+                    <ProtectedRoute>
+                      <ClaimFamilyPage />
+                    </ProtectedRoute>
+                  }
+                />
                 <Route path="/verify-email" element={<VerifyEmailPage />} />
                 <Route path="/confirm-sender" element={<ConfirmSenderPage />} />
                 {/* Not PublicOnly: the session it may be ending can be the one in this browser. */}
