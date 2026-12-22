@@ -191,6 +191,8 @@ final class PollDecisionTests: XCTestCase {
         let unanswered = prepareExportFailure("archive", URLError(.timedOut))
         XCTAssertFalse(unanswered.hasPrefix("Couldn't start"), unanswered)
         XCTAssertTrue(unanswered.contains("can't tell whether the archive started"), unanswered)
+        XCTAssertEqual(prepareExportFailure("archive", URLError(.networkConnectionLost)), unanswered,
+                       "a connection dropped after the request was sent may have started it too")
 
         // A URLError, not an NSError in NSURLErrorDomain: Darwin bridges that NSError to URLError
         // (so it reads as offline) but swift-corelibs-foundation does not, and the Linux harness and

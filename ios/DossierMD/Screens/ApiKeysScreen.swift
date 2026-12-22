@@ -82,6 +82,8 @@ private struct ApiKeysContent: View {
             if reads.tokens.refreshError != nil {
                 MutedText("Couldn't refresh API keys. Showing the last successful list.")
             }
+            // A rejected read is retired and never sends again, so it offers no retry.
+            if reads.rejected { MutedText("Access to API keys was rejected.") } else {
             ListState(
                 state: reads.tokens.result,
                 empty: "No API keys. That's normal — they're only for people who write " +
@@ -122,6 +124,7 @@ private struct ApiKeysContent: View {
                         }
                     }
                 }
+            }
             }
         }
         .toast(message: $toastMessage)

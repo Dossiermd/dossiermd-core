@@ -26,7 +26,7 @@ final class ReadRetryTripwireTests: XCTestCase {
             XCTAssertTrue(text.contains("retryRead {") || text.contains("PollReadError("),
                           "\(name) has a retry that does not arm OfflineState.retry()")
         }
-        XCTAssertTrue(try source("../UI/ListReadStates.swift").contains("retryRead {"))
+        XCTAssertTrue(try source("../UI/ListReadStates.swift").contains("retryRead(onRetry)"))
         XCTAssertFalse(try source("DicomViewer.swift").contains("Button(\"Retry\""),
                        "FetchFailed must use the shared failed-read view")
     }

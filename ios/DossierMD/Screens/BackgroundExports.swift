@@ -67,11 +67,11 @@ func exportDownloadFailure(_ error: Error) -> String {
 }
 
 /// What a failed Prepare says. One that got no answer ([boundedFormWrite]'s deadline, or
-/// URLSession's own timeout) may still have started the job, and the server does not dedupe a
+/// URLSession's own timeout) or lost its connection may still have started the job, and the server does not dedupe a
 /// pending export — so it must not read as "that failed, press it again". The list is re-read
 /// right after, and that is where the job shows up if it did start.
 func prepareExportFailure(_ kind: String, _ error: Error) -> String {
-    if (error as? URLError)?.code == .timedOut {
+    if let code = (error as? URLError)?.code, [.timedOut, .networkConnectionLost].contains(code) {
         return "DossierMD didn't answer in time, so we can't tell whether the \(kind) started. " +
             "Check the list below before preparing another."
     }
