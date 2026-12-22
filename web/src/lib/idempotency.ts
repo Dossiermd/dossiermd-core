@@ -1,5 +1,6 @@
 import { useMemo, useRef } from "react";
 import { quotaRefusalOf } from "./quotaMessages";
+import { isDuplicateRefusal } from "./regimenCreation";
 import { outcomeUnknown } from "./writeOutcome";
 
 /**
@@ -116,11 +117,12 @@ export function useCreateKeys(): {
  *
  * Structural on purpose (no api.ts import): only `ApiError` carries `status` and `isApiResponse`.
  * An exact quota 409 (person/login limit, family already exists) stored nothing, so it
- * keeps the key like any other definite refusal (`quotaRefusalOf`).
+ * keeps the key like any other definite refusal (`quotaRefusalOf`), and so does a possible
+ * duplicate medication: its confirmation goes under the same key (`isDuplicateRefusal`).
  */
 export function dropsCreateKey(err: unknown): boolean {
   const { status, isApiResponse } = (err ?? {}) as { status?: unknown; isApiResponse?: unknown };
-  return (status === 404 || status === 409) && isApiResponse === true && !quotaRefusalOf(err);
+  return (status === 404 || status === 409) && isApiResponse === true && !quotaRefusalOf(err) && !isDuplicateRefusal(err);
 }
 
 /**

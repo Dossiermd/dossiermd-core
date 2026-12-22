@@ -23,7 +23,7 @@ from __future__ import annotations
 import datetime
 import uuid
 
-from sqlalchemy import Boolean, DateTime, ForeignKey, Integer, LargeBinary, String
+from sqlalchemy import Boolean, DateTime, ForeignKey, Index, Integer, LargeBinary, String, text
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.models.base import Base, Timestamps, UUIDPrimaryKey
@@ -79,6 +79,15 @@ class BreakGlassRequest(UUIDPrimaryKey, Timestamps, Base):
     """One invocation of a grant by the grantee family. Tier-0 only."""
 
     __tablename__ = "break_glass_requests"
+    __table_args__ = (
+        Index(
+            "uq_break_glass_requests_pending_grant",
+            "grant_id",
+            unique=True,
+            postgresql_where=text("status = 'pending'"),
+            sqlite_where=text("status = 'pending'"),
+        ),
+    )
 
     grant_id: Mapped[uuid.UUID] = mapped_column(
         ForeignKey("break_glass_grants.id", ondelete="CASCADE"), index=True

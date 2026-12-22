@@ -28,6 +28,8 @@ struct MedicationStep: View {
     }
     /// The id the server stored for the frozen attempt, for the recap.
     @State private var savedId = ""
+    /// Read only once a possible duplicate has to name its person.
+    @State private var members: LoadState<[MemberDto]> = .loading
 
     private var repo: DossierMDRepository { scope.vm.repo }
     private var typed: String { name.trimmed }
@@ -70,6 +72,12 @@ struct MedicationStep: View {
         // The step leaving the screen hides a send still on the wire: it becomes UNKNOWN and its late
         // answer is ignored (the canonical in-flight rule).
         .onDisappear { submit.parkForPersonSwitch() }
+        .task(id: isDuplicateRefusal(submit.lastFailure)) { [repo, fid] in
+            guard isDuplicateRefusal(submit.lastFailure), members.value == nil else { return }
+            if let read = await LoadState.bounded({ try await repo.api.members(fid) }) { members = read }
+        }
+        .createDuplicateReview(submit, personOf: { id in members.value?.first { $0.id == id }?.display_name },
+                               personLoading: members.isLoading, onConfirm: sendFrozen, onBack: { submit.reopen() })
     }
 
     private func save() {
@@ -78,6 +86,11 @@ struct MedicationStep: View {
             memberId: scope.selfId, typed: typed, picked: pickedCatalogueItem(search.items, typed: typed),
             presetKey: preset, tz: resolvedTimeZone(), startedOn: today(),
             keepPrivate: scope.session.usage?.default_private)
+        sendFrozen(body)
+    }
+
+    /// `body` under this step's key: the first save, a correction or a confirmed duplicate.
+    private func sendFrozen(_ body: SupplementCreate) {
         do { dispatch(try formWriteSnapshot(body, owner: formWriteOwner(repo, scope.familyId, scope.selfId, "supplements"), submit: submit)) }
         catch { submit.end(formWriteFailureMessage(error, "Could not prepare the medication.")) }
     }
@@ -88,7 +101,9 @@ struct MedicationStep: View {
         let fid = scope.familyId, repo = self.repo
         Task { @MainActor in
             let result = await runFormWrite(snapshot: frozen) { snapshot in
-                let created = try await repo.api.addSupplement(snapshot.owner.familyId, idempotencyKey: snapshot.key, bodyJson: snapshot.bodyJson)
+                let created = try await sendRegimen(snapshot) { body in
+                    try await repo.api.addSupplement(snapshot.owner.familyId, idempotencyKey: snapshot.key, bodyJson: body)
+                }
                 guard formWriteCurrent(snapshot, repo: repo) else { throw CancellationError() }
                 await MainActor.run { if submit.snapshot == snapshot { savedId = created.id } }
                 return .SYNCED

@@ -36,8 +36,8 @@ struct RouteView: View {
     }
 
     /// A regimen row of the other kind opens on its own page (TWIN: Android AppRoot `openRegimenItem`).
-    private func openRegimenItem(_ s: SupplementOut) {
-        if let target = regimenSearchRoute(s.kind, s.member_id, s.id) { navigate(target) }
+    private func openRegimenItem(_ kind: String, _ memberId: String, _ itemId: String) {
+        if let target = regimenSearchRoute(kind, memberId, itemId) { navigate(target) }
     }
 
     @ViewBuilder private var routeContent: some View {
@@ -124,7 +124,7 @@ struct RouteView: View {
                 },
                 onOpenDashboard: { goTop(Dest.Home.route) },
                 // A "Running low" row opens its item (TWIN: Android TodayScreen → regimenSearchRoute).
-                onOpenRegimen: openRegimenItem
+                onOpenRegimen: { openRegimenItem($0.kind, $0.member_id, $0.id) }
             )
         case "home":
             DashboardScreen(
@@ -310,7 +310,7 @@ struct RouteView: View {
         case "journal":
             JournalScreen(repo: vm.repo, session: session, preselectMemberId: args.first)
         case "travel":
-            TravelScreen(repo: vm.repo, session: session, preselectMemberId: args.first)
+            TravelScreen(repo: vm.repo, session: session, preselectMemberId: args.first, onOpenRegimen: openRegimenItem)
         case "growth":
             GrowthScreen(repo: vm.repo, session: session, preselectMemberId: args.first)
         case "medical-history":
