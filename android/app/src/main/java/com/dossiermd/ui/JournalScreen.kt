@@ -349,8 +349,11 @@ fun JournalScreen(
         }
     } }
     val entriesState = remember(journalRead) { journalRead?.map { it.entries } }
-    val answered = journalRead?.getOrNull()?.answered.orEmpty()
-    fun dayRead(iso: String) = iso >= since || iso in journalRead?.getOrNull()?.olderDays.orEmpty()
+    // Null until a read lands: a failed one confirms no capture and leaves an older day unread, so
+    // the capture stays and Save is withheld.
+    val landedRead = journalRead?.getOrNull()
+    val answered = if (landedRead == null) emptySet() else landedRead.answered
+    fun dayRead(iso: String) = iso >= since || (landedRead != null && iso in landedRead.olderDays)
     // Read-safe: the entry list and Save both wait for a landed read.
     val syncedEntries = (entriesState?.getOrNull()) ?: emptyList()
     // A queued save IS the day's entry until it replays: the PUT is a
