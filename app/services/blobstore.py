@@ -242,10 +242,10 @@ class S3BlobStore(BlobStore):
             aws_access_key_id=access_key or None,
             aws_secret_access_key=secret_key or None,
             # Some calls run under a family's lock, so an unresponsive store must fail in a
-            # bounded time. The read timeout is per wait for bytes, not per transfer: a large
-            # file is unaffected.
+            # bounded time. Both are per wait, not per transfer: a large file is unaffected.
+            # The connect timeout also covers each wait while a file is being sent.
             config=Config(
-                connect_timeout=5,
+                connect_timeout=30,
                 read_timeout=30,
                 retries={"total_max_attempts": 3, "mode": "standard"},
             ),

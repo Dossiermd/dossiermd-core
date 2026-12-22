@@ -6,6 +6,7 @@ the request, repeats the sweep in one transaction for rows that arrived between 
 
 from __future__ import annotations
 
+import asyncio
 import datetime
 import uuid
 from types import SimpleNamespace
@@ -312,3 +313,43 @@ async def test_person_and_login_erasures_finish_on_postgres(pg_client, monkeypat
     assert counts["users"] == 1
     async with db.SessionLocal() as session:
         assert await session.get(User, user_id) is None
+
+
+@pytest.mark.pg
+async def test_one_slow_table_keeps_the_claim(pg_client, monkeypatch):
+    """The background heartbeat passes the sweep's own open transaction, which already locks
+    the request through the file receipts it wrote."""
+    from app.services.erasure.outbox import enqueue_side_effect
+    from tests.erasure_helpers import _ctx
+
+    monkeypatch.setattr("app.tasks.InlineDispatcher.wake_erasure", AsyncMock())
+    monkeypatch.setattr(engine, "HEARTBEAT_EVERY", datetime.timedelta(seconds=0.05))
+    token, family = await _ctx(pg_client, f"slow-table-{uuid.uuid4().hex}@example.com")
+    erased = await pg_client.post(
+        f"/families/{family}/erase",
+        json={"password": PASSWORD, "confirm": "DELETE"},
+        headers=_auth(token),
+    )
+    request_id = uuid.UUID(erased.json()["request_id"])
+    execute, beats = engine.execute_request, []
+
+    async def slow(session, req):
+        if req.id != request_id:
+            return await execute(session, req)
+        await enqueue_side_effect(session, req.id, "blob_delete", {"backend": "db", "ref": "x"})
+        await session.flush()
+        async with asyncio.timeout(20):
+            while len(set(beats)) < 4:
+                await asyncio.sleep(0.05)
+                async with db.SessionLocal() as observer:
+                    beats.append((await observer.get(ErasureRequest, request_id)).heartbeat_at)
+        await session.rollback()
+        await session.refresh(req)
+        return await execute(session, req)
+
+    monkeypatch.setattr(engine, "execute_request", slow)
+    await engine.run_due_erasures()
+    assert beats == sorted(beats)
+    async with db.SessionLocal() as session:
+        request = await session.get(ErasureRequest, request_id)
+        assert (request.status, request.attempts) == ("completed", 0)

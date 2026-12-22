@@ -172,8 +172,8 @@ Deleting a document, a route or a meal photo deletes its file only after the dat
 committed ([`blob_mutation.py`](gh:app/services/blob_mutation.py)), so a slow blob store does not
 hold up the family's other changes. If the store cannot be reached, the row is still gone, and the
 server logs the reference of each encrypted file it could not delete (`could not delete the
-unreferenced blob`). Each call to an S3 store gives up after 5 seconds without a connection or 30
-seconds without an answer, and is tried at most three times.
+unreferenced blob`). Each call to an S3 store gives up after 30 seconds without an answer, and is
+tried at most three times.
 
 Finished export files use the same backends and are ciphertext too. A portable archive or
 backup built as a background job, and an uploaded archive waiting to be imported, are encrypted

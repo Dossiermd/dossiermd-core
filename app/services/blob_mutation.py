@@ -43,7 +43,7 @@ from sqlalchemy.orm import InstrumentedAttribute, Session, SessionTransaction
 
 from app.security.locks import acquire_family_crypto_lock, transaction_scopes
 from app.security.rls import grant_session_rls_family
-from app.services.blobstore import BlobStore
+from app.services.blobstore import BACKEND_DB, BlobStore, blob_store_for
 
 logger = logging.getLogger("dossiermd.blob_mutation")
 
@@ -98,6 +98,21 @@ def defer_blob_delete(session: AsyncSession, *, store: BlobStore, ref: str) -> N
         _DEFERRED, {}
     )
     deferred[(store, ref)] = transaction_scopes(session.sync_session)
+
+
+def defer_row_blob_delete(session: AsyncSession, *, backend: str, ref: str | None) -> None:
+    """Delete a deleted row's stored file, on the backend the row recorded, once the deletion
+    commits. A no-op for "db" rows, whose bytes go with the row. Never before the commit: the
+    store can be slow while the caller holds the family lock, and a rollback must keep the file
+    its row still names. A backend that is not configured any more never keeps the row."""
+    if backend == BACKEND_DB or not ref:
+        return
+    try:
+        store = blob_store_for(backend)
+    except RuntimeError:
+        _log_kept(backend, ref)
+        return
+    defer_blob_delete(session, store=store, ref=ref)
 
 
 @event.listens_for(Session, "before_commit")
@@ -192,16 +207,24 @@ def _spawn(settlement: Coroutine[Any, Any, None]) -> asyncio.Task[None] | None:
 
 async def _delete_all(pending: list[tuple[BlobStore, str]]) -> None:
     failed_in_a_row = 0
-    for store, ref in pending:
+    for index, (store, ref) in enumerate(pending):
         if failed_in_a_row < _STORE_DOWN_AFTER:
             try:
                 await store.delete(ref)
                 failed_in_a_row = 0
                 continue
+            except asyncio.CancelledError:  # the process is stopping
+                for left_store, left_ref in pending[index:]:
+                    _log_kept(left_store.backend, left_ref)
+                raise
             except Exception:  # noqa: BLE001 - best effort; the crash-orphan residual covers it
                 failed_in_a_row += 1
-        # The ref is the only trace of the orphan: no row names it any more.
-        logger.warning("could not delete the unreferenced blob %s:%s", store.backend, ref)
+        _log_kept(store.backend, ref)
+
+
+def _log_kept(backend: str, ref: str) -> None:
+    # The ref is the only trace of the orphan: no row names it any more.
+    logger.warning("could not delete the unreferenced blob %s:%s", backend, ref)
 
 
 async def _delete_unreferenced(staged: list[tuple[tuple[BlobStore, str], _Staged]]) -> None:

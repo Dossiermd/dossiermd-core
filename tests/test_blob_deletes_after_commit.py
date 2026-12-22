@@ -224,6 +224,44 @@ async def test_the_file_follows_the_transaction_that_deletes_its_row(
     assert (blob_root / ref).exists() is not commits
 
 
+async def test_a_stopping_server_names_the_files_it_leaves(client, blob_root, monkeypatch, caplog):
+    token, family, member = await _ctx(client, "blob-stop@example.com")
+    collection = await _add_collection(family, member, 3)
+    monkeypatch.setattr(blob_mutation, "_SETTLE_WAIT_S", 0.05)
+    _HangingDelete(monkeypatch)
+    gone = await client.delete(
+        f"/families/{family}/collections/{collection}?delete_documents=true", headers=_auth(token)
+    )
+    assert gone.status_code == 204, gone.text
+    for task in list(blob_mutation._SCHEDULED):
+        task.cancel()
+    await drain_scheduled_settlements()
+    for n in range(3):
+        assert f"fs:{family}/{n}.bin" in caplog.text
+
+
+async def test_a_backend_no_longer_configured_does_not_keep_the_row(client, blob_root, caplog):
+    from app.services.meal_photo import prune_orphan_meal_photos
+
+    _, family, member = await _ctx(client, "blob-gone-backend@example.com")
+    async with db.SessionLocal() as session:
+        session.add_all(
+            MealPhoto(
+                family_id=uuid.UUID(family),
+                member_id=uuid.UUID(member),
+                logged_on=datetime.date(2026, 10, 4),
+                image_storage_backend=backend,
+                image_storage_ref=f"{family}/{backend}.bin",
+            )
+            for backend in ("s3", "fs")
+        )
+        await session.commit()
+        assert await prune_orphan_meal_photos(session, older_than_hours=-1) == 2
+        await session.commit()
+        assert not await session.scalar(select(func.count(MealPhoto.id)))
+    assert f"s3:{family}/s3.bin" in caplog.text
+
+
 def _client_config(monkeypatch):
     import boto3
 
@@ -238,5 +276,5 @@ def _client_config(monkeypatch):
 async def test_the_s3_client_gives_up_in_a_bounded_time(monkeypatch):
     pytest.importorskip("boto3")
     config = _client_config(monkeypatch)
-    assert (config.connect_timeout, config.read_timeout) == (5, 30)
+    assert (config.connect_timeout, config.read_timeout) == (30, 30)
     assert config.retries["total_max_attempts"] == 3

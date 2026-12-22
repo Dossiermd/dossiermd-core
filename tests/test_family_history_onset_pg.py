@@ -34,7 +34,7 @@ from app.security.principal import Principal
 from app.security.rotation import rotate_family_dek
 from app.services import records, sharing
 from app.services.erasure.cut import cut_family
-from app.services.erasure.engine import _CLAIM, execute_request
+from app.services.erasure.engine import _CLAIM, _Claim, execute_request
 from app.services.erasure.guard import ErasedFamilyError
 from tests.test_family_history_subject import (
     _auth,
@@ -410,7 +410,8 @@ async def test_onset_refresh_lock_orders(
             ).one()
             # The worker's claim, which every checkpoint checks.
             request.status = "running"
-            session.info[_CLAIM] = request.heartbeat_at = datetime.datetime.now(datetime.UTC)
+            request.heartbeat_at = datetime.datetime.now(datetime.UTC)
+            session.info[_CLAIM] = _Claim(request.id, {request.heartbeat_at})
             await session.commit()
             assert await execute_request(session, request)
             await session.commit()

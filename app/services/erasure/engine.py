@@ -2,9 +2,13 @@
 
 from __future__ import annotations
 
+import asyncio
 import datetime
 import logging
 import uuid
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
+from dataclasses import dataclass, field
 
 from sqlalchemy import and_, case, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -21,6 +25,8 @@ from app.services.erasure.outbox import STUCK_AFTER_ATTEMPTS, backoff, due_side_
 
 logger = logging.getLogger("dossiermd.erasure.engine")
 HEARTBEAT_STALE = datetime.timedelta(minutes=10)
+# Well inside HEARTBEAT_STALE, for a single table that takes longer than that to delete.
+HEARTBEAT_EVERY = datetime.timedelta(minutes=1)
 _CLAIM = "erasure_claim"
 
 
@@ -28,22 +34,65 @@ class ClaimLostError(Exception):
     """Another worker reclaimed this request: whatever this one has not committed is void."""
 
 
-async def _hold_claim(session: AsyncSession, request_id: uuid.UUID) -> None:
-    """Lock the request, or raise when it is no longer this worker's.
+@dataclass
+class _Claim:
+    """One worker's hold on a request, named by the heartbeats it wrote: a reclaim always
+    writes another. All of them count, since a commit that raised may still have landed."""
 
-    The heartbeat this worker last committed names its claim: a reclaim always replaces it. A
-    worker that stalled past HEARTBEAT_STALE must not write over its successor's run."""
-    held = await session.scalar(
-        select(ErasureRequest.id)
-        .where(
-            ErasureRequest.id == request_id,
+    request_id: uuid.UUID
+    beats: set[datetime.datetime]
+    # A checkpoint and the background heartbeat must not each miss the other's beat.
+    lock: asyncio.Lock = field(default_factory=asyncio.Lock)
+
+    def held(self) -> ColumnElement[bool]:
+        return and_(
+            ErasureRequest.id == self.request_id,
             ErasureRequest.status == "running",
-            ErasureRequest.heartbeat_at == session.info[_CLAIM],
+            ErasureRequest.heartbeat_at.in_(self.beats),
         )
-        .with_for_update()
-    )
-    if held is None:
-        raise ClaimLostError
+
+    def beat(self, req: ErasureRequest) -> None:
+        req.heartbeat_at = datetime.datetime.now(datetime.UTC)
+        self.beats.add(req.heartbeat_at)
+
+
+async def _hold_claim(session: AsyncSession) -> None:
+    """Lock the request, or raise when it is no longer this worker's: one that stalled past
+    HEARTBEAT_STALE must not write over its successor's run."""
+    claim: _Claim = session.info[_CLAIM]
+    if await session.scalar(select(ErasureRequest.id).where(claim.held()).with_for_update()):
+        return
+    raise ClaimLostError
+
+
+async def _keep_beating(claim: _Claim) -> None:
+    while True:
+        await asyncio.sleep(HEARTBEAT_EVERY.total_seconds())
+        async with claim.lock:
+            try:
+                async with _db.SessionLocal() as session:
+                    # FOR NO KEY UPDATE passes the sweep's own foreign-key locks on the request;
+                    # a stronger lock means the sweep is writing it, so this beat is not needed.
+                    req = await session.scalar(
+                        select(ErasureRequest)
+                        .where(claim.held())
+                        .with_for_update(key_share=True, skip_locked=True)
+                    )
+                    if req is not None:
+                        claim.beat(req)
+                        await session.commit()
+            except Exception:  # noqa: BLE001 — the next beat, or a checkpoint, tries again
+                logger.warning("erasure %s heartbeat failed", claim.request_id)
+
+
+@asynccontextmanager
+async def _beating(claim: _Claim) -> AsyncIterator[None]:
+    task = asyncio.create_task(_keep_beating(claim))
+    try:
+        yield
+    finally:
+        async with claim.lock:  # never in the middle of a beat
+            task.cancel()
 
 
 def _due(now: datetime.datetime) -> ColumnElement[bool]:
@@ -107,11 +156,12 @@ async def execute_request(session: AsyncSession, req: ErasureRequest) -> bool:
             return False
 
     async def checkpoint(counts: dict[str, int]) -> None:
-        await _hold_claim(session, req.id)
-        beat = datetime.datetime.now(datetime.UTC)
-        req.counts, req.heartbeat_at = dict(counts), beat
-        await session.commit()
-        session.info[_CLAIM] = beat
+        claim: _Claim = session.info[_CLAIM]
+        async with claim.lock:
+            await _hold_claim(session)
+            req.counts = dict(counts)
+            claim.beat(req)
+            await session.commit()
 
     if req.scope == "family":
         assert req.target_family_id is not None  # noqa: S101 — internal request invariant
@@ -167,7 +217,7 @@ async def run_due_erasures(*, now: datetime.datetime | None = None, limit: int =
             req.status, req.heartbeat_at = "running", claim_at
             await session.commit()
         async with _db.SessionLocal() as session:
-            session.info[_CLAIM] = claim_at
+            claim = session.info[_CLAIM] = _Claim(request_id, {claim_at})
             req = await session.get(ErasureRequest, request_id)
             assert req is not None  # noqa: S101 — erasure records are never deleted
             # Capture only in memory: the row will be gone after the successful commit.
@@ -177,8 +227,9 @@ async def run_due_erasures(*, now: datetime.datetime | None = None, limit: int =
                     notice_email = await session.scalar(
                         select(User.email).where(User.id == req.target_user_id)
                     )
-                finished = await execute_request(session, req)
-                await _hold_claim(session, request_id)
+                async with _beating(claim):
+                    finished = await execute_request(session, req)
+                await _hold_claim(session)
                 if finished:
                     req.status, req.completed_at, req.last_error = "completed", clock(), None
                     # A closing login may link a reused child after this worker loaded it.
@@ -213,7 +264,7 @@ async def run_due_erasures(*, now: datetime.datetime | None = None, limit: int =
             except Exception as exc:  # noqa: BLE001 — fixed error code, durable retry
                 await session.rollback()
                 try:
-                    await _hold_claim(session, request_id)
+                    await _hold_claim(session)
                 except ClaimLostError:
                     logger.warning("erasure %s was reclaimed by another worker", request_id)
                     continue

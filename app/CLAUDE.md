@@ -1122,8 +1122,9 @@ row-deleting loop in an endpoint or CLI.
   A sole-family close hard-deletes both family and login in that wake when the due
   queue drains within the bound; larger queues need another wake or cron.
   A running heartbeat older than
-  **10 minutes** is reclaimed. The heartbeat a worker last committed names its claim:
-  `_hold_claim` locks the request on it before every checkpoint, completion, reschedule or
+  **10 minutes** is reclaimed. A sweep refreshes its heartbeat at every checkpoint and, for a
+  table that takes long, once a minute from a session of its own. The heartbeats a worker wrote
+  name its claim: `_hold_claim` locks the request on it before every checkpoint, completion, reschedule or
   failure write, and a worker whose request was reclaimed rolls back and writes nothing. Both requests and effects retry at **1 minute**,
   doubling to **60 minutes**, stopping after **12 attempts**. Effects are
   `blob_delete` ({backend, ref}, always the recorded backend), `notice` ({user_id, template},

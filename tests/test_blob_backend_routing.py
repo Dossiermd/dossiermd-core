@@ -6,7 +6,7 @@ from types import SimpleNamespace
 import pytest
 
 import app.db as db
-from app.services import documents, export_jobs, photo
+from app.services import blob_mutation, documents, export_jobs, photo
 from app.services.blob_mutation import drain_scheduled_settlements
 
 
@@ -32,6 +32,7 @@ def calls(monkeypatch):
     for module in (documents, export_jobs, photo):
         monkeypatch.setattr(module, "get_blob_store", active)
         monkeypatch.setattr(module, "blob_store_for", lambda backend: _Store(seen, backend))
+    monkeypatch.setattr(blob_mutation, "blob_store_for", lambda backend: _Store(seen, backend))
     return seen
 
 
