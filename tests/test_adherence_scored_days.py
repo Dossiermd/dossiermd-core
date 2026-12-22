@@ -371,3 +371,44 @@ async def test_correcting_an_item_just_added_keeps_its_earlier_doses(client, mon
     monkeypatch.setattr("app.api.supplement._now", lambda: noon)
     corrected = await _patch(client, token, family, sid, schedule=_slots(2))
     assert corrected["schedule_from"] is None and corrected["adherence_30d"] == 1.0
+    # An archive import is new here too, but its old schedule set real doses.
+    archive = await client.get(
+        f"/families/{family}/archive", headers=await proof_headers(client, _auth(token), family)
+    )
+    token, family, _ = await _ctx(client, "just-imported@example.com")
+    imported = await client.post(
+        f"/families/{family}/archive/import",
+        headers=_auth(token),
+        files={"file": ("a.zip", archive.content, "application/zip")},
+    )
+    assert imported.status_code in (200, 201), imported.text
+    [row] = (await client.get(f"/families/{family}/supplements", headers=_auth(token))).json()
+    async with db.SessionLocal() as session:
+        supp = await session.get(Supplement, uuid.UUID(row["id"]))
+        supp.created_at = noon - datetime.timedelta(minutes=5)
+        await session.commit()
+    changed = await _patch(client, token, family, row["id"], schedule=_slots(1))
+    assert changed["schedule_from"] == _ago(-1).isoformat()
+
+
+async def test_editing_a_stopped_item_keeps_the_day_it_stopped(client, monkeypatch):
+    token, family, sid = await _item(
+        client, "edit-stopped@example.com", _slots(1), monkeypatch, _ago(29).isoformat()
+    )
+    await _log(client, token, family, sid, {_ago(n): 1 for n in range(20, 30)})
+    _clock(monkeypatch, _ago(20).isoformat())
+    await _patch(client, token, family, sid, active=False)
+    # The web edit form sends both for every ongoing item.
+    _clock(monkeypatch, _ago(15).isoformat())
+    noted = await _patch(client, token, family, sid, notes="x", is_course=False, ended_on=None)
+    assert noted["ended_on"] == _ago(20).isoformat()
+    _clock(monkeypatch, _ago(8).isoformat())
+    await _patch(client, token, family, sid, active=True)
+    await _log(client, token, family, sid, {_ago(n): 1 for n in range(9)})
+    _clock(monkeypatch, TODAY.isoformat())
+    [row] = (await client.get(f"/families/{family}/supplements", headers=_auth(token))).json()
+    assert [(s["started_on"], s["ended_on"]) for s in row["spans"]] == [
+        (_ago(29).isoformat(), _ago(20).isoformat()),
+        (_ago(8).isoformat(), None),
+    ]
+    assert row["adherence_30d"] == 1.0

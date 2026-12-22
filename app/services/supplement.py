@@ -438,20 +438,16 @@ def _record_schedule_change(
     old: DoseSchedule,
     new: DoseSchedule,
     day: datetime.date,
-    now: datetime.datetime,
+    *,
+    correction: bool,
 ) -> None:
     """Keep ``Supplement.schedule_from`` right after an edit on ``day``: the next day when the new
     schedule asks for other doses on a day already scored, else unchanged (a new reminder time or
-    label changes no dose). A correction on the item's first day, or within a day of
-    adding it, applies from the start: the wrong schedule never set a dose. A second
+    label changes no dose). An edit on the item's first day, or a ``correction`` within
+    a day of adding it, applies from the start: the wrong schedule never set a dose. A second
     edit on the same day is compared with the schedule before the first, so undoing a mistake
     gives the history back."""
-    if supp.started_on is not None and supp.started_on >= day:
-        return
-    added = supp.created_at
-    added = added if added.tzinfo else added.replace(tzinfo=datetime.UTC)
-    just_added = datetime.timedelta(0) <= now - added < datetime.timedelta(days=1)
-    if just_added and supp.schedule_from is None:
+    if correction or (supp.started_on is not None and supp.started_on >= day):
         return
     tomorrow = day + datetime.timedelta(days=1)
     since = supp.schedule_from
@@ -1347,6 +1343,10 @@ async def update_supplement(
     # Read the PREVIOUS active state before the attribute loop below overwrites it — the
     # span history depends on distinguishing "reactivated" from "saved while already active".
     was_active = supp.active
+    if not was_active and not fields.get("active"):
+        # The edit form sends no end for an ongoing item: that says nothing about the day a
+        # stopped one was stopped.
+        fields = {k: v for k, v in fields.items() if k != "ended_on" or v is not None}
     legacy_today = now.astimezone().date()
     was_live = _live_on(supp, now, legacy_today)
     proposed_course = fields.get("is_course", supp.is_course)
@@ -1455,8 +1455,24 @@ async def update_supplement(
     # A new client re-sends an unchanged `schedule` on every save: stored, never rebuilt.
     schedule_changed = new_schedule is not None and new_schedule != current_schedule
     if new_schedule is not None:
+        added = supp.created_at
+        added = added if added.tzinfo else added.replace(tzinfo=datetime.UTC)
+        correction = supp.schedule_from is None and (
+            datetime.timedelta(0) <= now - added < datetime.timedelta(days=1)
+        )
+        if correction:
+            # An imported item is new here, but its schedule set real doses: only one created
+            # in the app carries its creation request.
+            async with family_cipher_scope(
+                session, supp.family_id, principal, reason=AUDIT_FIXED_REASON, cipher=cipher
+            ) as scoped:
+                correction = "_creation_request" in decrypt_payload(scoped, supp)
         _record_schedule_change(
-            supp, current_schedule, new_schedule, schedule_today(new_schedule, now, today), now
+            supp,
+            current_schedule,
+            new_schedule,
+            schedule_today(new_schedule, now, today),
+            correction=correction,
         )
         supp.schedule = new_schedule.model_dump(mode="json")
         supp.frequency = derived_frequency(new_schedule)
@@ -1481,9 +1497,9 @@ async def update_supplement(
             current_span.ended_on = None
     # Apply an ongoing-course edit to the new period after reactivation. An inactive
     # form may echo this flag; that must not reopen its already recorded stop.
-    if fields.get("is_course") is False:
+    if fields.get("is_course") is False and supp.active:
         supp.ended_on = None
-        if supp.active and current_span is not None:
+        if current_span is not None:
             current_span.ended_on = None
     # Deactivating (active -> False) removes its reminders so they stop nudging for
     # something no longer in the stack (reactivating re-arms them from the schedule, below).

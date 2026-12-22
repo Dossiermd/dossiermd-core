@@ -3010,8 +3010,8 @@ logged / Σ expected_doses(schedule, day))` over the days the item was active in
 that day — twice-daily needs 2 doses/day, Mon/Wed/Fri expects nothing on the other days, a new item
 isn't penalised for days before it started, a pause between two `SupplementSpan`s expects nothing,
 days before `schedule_from` — the day after the last edit that changed the doses — are left out
-because an older schedule set them (an edit on the item's first day, or within a day of adding it,
-is a correction and leaves nothing out), and a dose still due today is not missed yet; null for as-needed, and — the minimum-history floors
+because an older schedule set them (an edit on the item's first day, or within a day of creating it
+in the app, is a correction and leaves nothing out), and a dose still due today is not missed yet; null for as-needed, and — the minimum-history floors
 `_MIN_ACTIVE_DAYS`/`_MIN_EXPECTED_DOSES` (3 and 3) — for a scheduled item active fewer than 3
 days or with fewer than 3 doses expected, so a medication added today never reads 100% or 0%; ONE
 definition, shared with the adherence-drop cron and the caregiver overview/digest, which score 14
