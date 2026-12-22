@@ -1,7 +1,7 @@
 import { summaryCase } from "@/test/measurementSummaryFixtures";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, render, screen } from "@testing-library/react";
-import { AgpChart } from "./AgpChart";
+import { AgpChart, agpRunPoints } from "./AgpChart";
 import type { AgpSlot } from "@/lib/types";
 
 import { clearUserFormatPreferences, setUserFormatPreferences } from "@/lib/utils";
@@ -72,6 +72,19 @@ describe("AgpChart", () => {
     render(<AgpChart profile={[slot(9, 6)]} unit="mmol/L" />);
     expect(screen.queryByRole("img")).toBeNull();
     expect(screen.getByText(/not enough readings across the day/i)).toBeTruthy();
+  });
+
+  it("draws a slot with no neighbours across its own width", () => {
+    // Finger-sticks at fixed times fill slots that never touch: one point per run paints nothing.
+    const { container } = render(<AgpChart profile={[slot(6, 5), slot(20, 7)]} unit="mmol/L" />);
+    const medians = [...container.querySelectorAll("path.stroke-primary")].map((p) => p.getAttribute("d") ?? "");
+    expect(medians).toHaveLength(2);
+    for (const d of medians) {
+      const [from, to] = d.replace("M ", "").split(" L ").map((point) => Number(point.split(" ")[0]));
+      expect(to).toBeGreaterThan(from);
+    }
+    expect(agpRunPoints([slot(6, 5)]).map((p) => p.minute)).toEqual([360, 420]);
+    expect(agpRunPoints([slot(6, 5), slot(7, 5)]).map((p) => p.minute)).toEqual([390, 450]);
   });
 
   it("labels both axes", () => {

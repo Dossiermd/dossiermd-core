@@ -146,6 +146,7 @@ export async function resolveEventKeyed(
   const scope = `${sessionEpoch()}|${familyId}|${event.id}`;
   let key = resolvedOccurrenceKeys.get(`${scope}|${event.scheduled_for}`);
   let frozenStatus = status;
+  let day = event.scheduled_for;
   if (!key) {
     let pending = pendingResolveKeys.get(scope);
     if (pending) {
@@ -165,9 +166,9 @@ export async function resolveEventKeyed(
       pending = { key: createKey ?? newIdempotencyKey(), day: event.scheduled_for, on: today(), capturedAt: Date.now(), status };
       pendingResolveKeys.set(scope, pending);
     }
-    key = pending.key; frozenStatus = pending.status;
+    key = pending.key; frozenStatus = pending.status; day = pending.day;
   }
-  const next = await api.resolveEvent(familyId, event.id, frozenStatus, { idempotencyKey: key });
+  const next = await api.resolveEvent(familyId, event.id, frozenStatus, day, { idempotencyKey: key });
   const pending = pendingResolveKeys.get(scope);
   if (pending?.key === key) {
     pendingResolveKeys.delete(scope);
@@ -346,7 +347,9 @@ function EventDetailContent({
         <Row label="Reminder">{event.reminder_days_before} day(s) before</Row>
       </dl>
 
-      <FormWriteError id="event-resolve-error" write={resolve} onRetry={resolve.retry} onStartNewAfterReview={() => { resolve.startNewAfterReview(); forgetPendingEventResolve(familyId, event.id); }} />
+      <FormWriteError id="event-resolve-error" write={resolve} onRetry={resolve.retry} onStartNewAfterReview={() => { resolve.startNewAfterReview(); forgetPendingEventResolve(familyId, event.id); refresh();
+        // A dialog holds the event as it was opened; close it so the person reopens the current one.
+        if (inDialog) onDone(); }} />
       <FormWriteError id="event-reschedule-error" write={reschedule} onRetry={reschedule.retry} onStartNewAfterReview={reschedule.startNewAfterReview} />
       {/* Past, still-scheduled → prompt for what happened. */}
       {overdue && (

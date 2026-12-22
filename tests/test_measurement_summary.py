@@ -15,12 +15,16 @@ result instead of recomputing from the points they were given to draw.
 from __future__ import annotations
 
 import datetime
+import json
 import math
 import statistics
+from pathlib import Path
+from zoneinfo import ZoneInfo
 
 import pytest
 import pytest_asyncio
 
+from app.services.measurement_summary import _agp_profile
 from tests.account_acceptance import valid_acceptance
 from tests.measurement_window_cases import window_case as window_case
 
@@ -663,3 +667,14 @@ async def test_summary_counts_the_same_50_readings(client, window_case):
     assert r.json()[0]["n"] == 50
     assert r.json()[0]["mean"] == pytest.approx((2 * 25 + 48 * 5) / 50)
     assert r.headers["x-measurement-time-zone"] == c["tz"]
+
+
+def test_agp_profile_matches_the_fixture_the_offline_viewer_reads():
+    """TWIN: `agpProfile` in viewer/src/data/measurementSummary.ts, on the same file."""
+    fixture = json.loads((Path(__file__).parent / "fixtures/agp_profile_v1.json").read_text())
+    points = [(datetime.datetime.fromisoformat(r["at"]), r["value"]) for r in fixture["readings"]]
+    for case in fixture["cases"]:
+        got = _agp_profile(points, case["slots"], ZoneInfo(case["tz"]))
+        assert len(got) == len(case["profile"])
+        for slot, expected in zip(got, case["profile"], strict=True):
+            assert slot == pytest.approx(expected), case["tz"]
