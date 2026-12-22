@@ -862,9 +862,13 @@ def _coerce_optional(data: dict[str, Any], index: SourceContextIndex) -> Candida
             continue
         # The whole range in one field: "3.5-5.1".
         whole = {str(row[k]).strip(" ()[]") for k in ("ref_low", "ref_high") if row.get(k)}
-        if len(whole) == 1 and (
-            both := re.fullmatch(
-                r"(\d[\d.,]*)\s?(?:[-–—]|to)\s?(\d[\d.,]*(?:\s?[^\d\s].*)?)", whole.pop()
+        if (
+            len(whole) == 1
+            and len(min(whole)) <= NUMERIC_CHARS
+            and (
+                both := re.fullmatch(
+                    r"(\d[\d.,]*)\s?(?:[-–—]|to)\s?(\d[\d.,]*(?:\s?[^\d\s].*)?)", whole.pop()
+                )
             )
         ):
             row = {**row, "ref_low": both[1], "ref_high": both[2]}
