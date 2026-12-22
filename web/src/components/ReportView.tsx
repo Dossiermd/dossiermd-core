@@ -43,7 +43,7 @@ import type {
   ReportWorkout,
   SeriesSummary,
 } from "@/lib/types";
-import { cn, formatDate, isoDateInZone, titleCase, today } from "@/lib/utils";
+import { cn, effectiveTimeZone, formatDate, isoDateInZone, titleCase, today } from "@/lib/utils";
 import { recordDateGroup, recordDateLabel, recordDateRangeLabel } from "@/lib/records";
 import { onsetAgeLabel } from "@/lib/recordOnset";
 import { formatDistance, formatDuration, formatPace } from "@/lib/workouts";
@@ -98,7 +98,7 @@ export function ReportView({
   // so the report has value beyond a single latest number.
   const measurementGroups = has("measurements") ? groupMeasurements(r.measurements) : [];
   // An offline report speaks for its export date, like every age in `people`.
-  const asOf = r.people ? r.generated_at.slice(0, 10) : undefined;
+  const asOf = r.people ? (isoDateInZone(r.generated_at, effectiveTimeZone()) ?? undefined) : undefined;
   const personOf = (id: string | undefined) => (id ? r.people?.[id] : undefined);
   const severalPeople = Object.keys(r.people ?? {}).length > 1;
 

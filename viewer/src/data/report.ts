@@ -27,7 +27,7 @@ import { normalizeSleepEntry, summarise } from "@/lib/sleep";
 import { initialReportSections, REPORT_SECTION_KEYS } from "@/lib/report";
 import { clampMeasurementWindow, measurementFetchBounds } from "@/lib/timeRange";
 import { ageInYears } from "@/lib/age";
-import { effectiveTimeZone } from "@/lib/utils";
+import { effectiveTimeZone, isoDateInZone } from "@/lib/utils";
 import { cycleStatus } from "@/lib/treatment";
 import { formatDistance, sessionDistanceM, sessionDurationSeconds } from "@/lib/workouts";
 import type {
@@ -182,7 +182,7 @@ export function buildReport(rows: LoadedRows, opts: BuildReportOptions = {}): Re
         endExclusiveMs: measurementEnd == null ? null : Date.parse(measurementEnd), tz: zone },
     }),
     people: Object.fromEntries(
-      members.map((m) => [m.id, { name: m.display_name, age: ageInYears(m, generatedAt.slice(0, 10))?.years ?? null, sex: m.sex }]),
+      members.map((m) => [m.id, { name: m.display_name, age: ageInYears(m, isoDateInZone(generatedAt, zone) ?? generatedAt.slice(0, 10))?.years ?? null, sex: m.sex }]),
     ),
     measurement_counts: opts.measurementsComplete === false ? undefined : { total: measurementRows.length, included, excluded: measurementRows.length - included },
     measurement_excluded_unconvertible: measurementRows.length - included,

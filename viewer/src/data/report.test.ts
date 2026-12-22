@@ -605,6 +605,14 @@ it("reads a person's age on the export date, not on the day the archive is opene
   expect(r.people?.[MAYA].age).toBe(16);
 });
 
+it("takes the export date in the account's zone when it reads an age", () => {
+  setUserTimeZone("Pacific/Auckland"); // 22:30 UTC on 1 July is already the 2nd there
+  const maya = FIXTURES.members.find((m) => m.id === MAYA)!;
+  const r = buildReport({ ...FIXTURES, members: [{ ...maya, birth_date: "2008-07-02", birth_year: 2008 }] },
+    { memberIds: [MAYA], sections: ["measurements"], generatedAt: "2026-07-01T22:30:00Z" });
+  expect(r.people?.[MAYA].age).toBe(18);
+});
+
 describe("section policy offline", () => {
   // Independently literal (not read from the shared fixture).
   const SAFE = ["profile", "records", "measurements", "labs", "supplements", "treatments", "lifestyle", "exercise", "sleep", "documents"];
