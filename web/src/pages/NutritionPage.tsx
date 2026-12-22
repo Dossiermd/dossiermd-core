@@ -394,10 +394,10 @@ export function NutritionPage() {
         actions={
           <WriteGate>
             {activeMember && (
-              <MealsDialog familyId={activeUnit.id} memberId={activeMember} goal={editable} />
+              <MealsDialog key={`meals:${activeMember}`} familyId={activeUnit.id} memberId={activeMember} goal={editable} />
             )}
             {activeMember && (
-              <NutritionGoalDialog familyId={activeUnit.id} memberId={activeMember} goal={editable} units={units} />
+              <NutritionGoalDialog key={`targets:${activeMember}`} familyId={activeUnit.id} memberId={activeMember} goal={editable} units={units} />
             )}
             {activeMember && (
               <AddFoodDialog familyId={activeUnit.id} memberId={activeMember} loggedOn={day} units={units} meals={meals} />
@@ -422,6 +422,7 @@ export function NutritionPage() {
           empty={nutEmpty}
           action={(markDone) => (
             <NutritionGoalDialog
+              key={activeMember}
               familyId={activeUnit.id}
               memberId={activeMember}
               goal={editable}

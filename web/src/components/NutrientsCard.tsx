@@ -186,6 +186,7 @@ export function NutrientsCard({
           <WriteGate>
             {/* One shared editor — opens on the micronutrients tab of the Targets dialog. */}
             <NutritionGoalDialog
+              key={member.id}
               familyId={familyId}
               memberId={member.id}
               goal={editableGoal(goal)}

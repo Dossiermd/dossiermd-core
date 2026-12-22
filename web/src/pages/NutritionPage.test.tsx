@@ -9,7 +9,7 @@
 // fetch: they are read from its `__storyMutations` log. GETs go through a fetch spy.
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { MemoryRouter, Route, Routes } from "react-router-dom";
+import { Link, MemoryRouter, Route, Routes } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { fetchUrl } from "@/test/fetchUrl";
 import { demoFeatureFlags, demoFoodEntries, demoMe, demoMembers, demoUnit } from "../../.storybook/withApp";
@@ -117,6 +117,7 @@ function mount(
           >
             <FeatureFlagProvider>
             <ActiveMemberProvider>
+              <Link to={`/nutrition/${demoMembers[1].id}`}>Other person</Link>
               <Routes>
                 <Route path="/nutrition/:memberId" element={<NutritionPage />} />
               </Routes>
@@ -391,6 +392,18 @@ describe("a goal that could not be read", () => {
     await act(() => qc.invalidateQueries({ queryKey: ["nutrition-goal"] }));
     expect((await screen.findAllByText("Using your last saved targets.")).length).toBeGreaterThan(0);
     expect([button("Meals").disabled, button("Targets").disabled]).toEqual([true, true]);
+  });
+
+  it("closes an open editor when the person changes, so one person's goal is never saved to another", async () => {
+    const net = serveGoal();
+    net.ok = true;
+    net.answer();
+    mount(demoFoodEntries, "metric", [], [], "live");
+    await waitFor(() => expect(button("Meals").disabled).toBe(false));
+    fireEvent.click(button("Meals"));
+    await screen.findByLabelText("Meal 1 name");
+    fireEvent.click(screen.getByText("Other person"));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
   });
 
   it("keeps the first-run goals button shut, then opens it on the saved goal", async () => {
