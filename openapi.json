@@ -25492,11 +25492,19 @@
             },
             "title": "Missing Demographics",
             "type": "array"
+          },
+          "problems": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Problems",
+            "type": "array"
           }
         },
         "required": [
           "member_id",
           "missing_demographics",
+          "problems",
           "domains"
         ],
         "title": "MemberDataQuality",
