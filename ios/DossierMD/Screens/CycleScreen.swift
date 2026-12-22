@@ -527,12 +527,6 @@ struct CycleScreen: View {
     // as saved now. A conflict also re-seeds at once, in case that read is already on screen.
     @State private var dayReseedOnRead = false
     @State private var dayReseed = 0
-    // The shown day's revision as the last landed read had it: a re-seed waits for a read that
-    // shows the day changed, so typing is never thrown away for the same day.
-    @State private var lastLandedDay: String?
-    // Cycle-day captures this screen has seen waiting to be sent: only these, once sent,
-    // re-seed the editor. A receipt the queue already held when the screen opened is not news.
-    @State private var seenUnsentDays: Set<String> = []
     @State private var refresh = 0
     // Reminders reuse the calendar/events infra; bump to refetch after create/clear.
     @State private var reminderRefresh = 0
@@ -732,6 +726,8 @@ struct CycleScreen: View {
                         date: date,
                         current: current,
                         landed: dayLanded,
+                        reseed: dayReseedOnRead,
+                        onReseeded: { dayReseedOnRead = false },
                         queuedDay: captures.current(repo).writes.contains { write in
                             write.familyId == fid && write.kind == "cycle_log" && write.willReplay &&
                                 (try? JSONDecoder().decode(CycleLogCreate.self, from: Data(write.bodyJson.utf8)))
@@ -778,16 +774,6 @@ struct CycleScreen: View {
                     // it from that person's retained attempt.
                     .id("editor|\(memberId ?? "")|\(date)|\(reviewDay?.idempotencyKey ?? "")|\(dayReseed)")
                     .onChange(of: memberId) { _, _ in dayReseedOnRead = false }
-                    .onChange(of: dayLanded) { _, landed in
-                        guard let landed else { return }
-                        let previous = lastLandedDay
-                        lastLandedDay = landed
-                        guard dayReseedOnRead else { return }
-                        dayReseedOnRead = false
-                        // The same revision changes nothing; rebuilding would drop what the
-                        // person typed. TWIN: Android re-seeds only for a newer revision.
-                        if landed != previous { dayReseed += 1 }
-                    }
                 }
 
                 CycleCalendarCard(
@@ -876,17 +862,14 @@ struct CycleScreen: View {
                 dayError = nil
             }
         }
-        .onChange(of: Set(captures.writes.filter { $0.kind == "cycle_log" && $0.confirmedId == nil }.map(\.idempotencyKey)), initial: true) { _, unsent in
-            seenUnsentDays.formUnion(unsent)
-        }
         .onChange(of: captures.confirmations) { before, after in
             if captures.writes.contains(where: { $0.familyId == fid && ["cycle_log"].contains($0.kind) && $0.confirmedId != nil }) {
                 // A save of the shown day captured offline has just been sent: the open editor
                 // adopts the day's new revision from the next read, or its next save would name
-                // the old one and be refused. Only a capture seen unsent here and now confirmed
-                // counts. TWIN: Android CycleScreen `shownDayCaptures`.
+                // the old one and be refused. Only a newly confirmed capture counts, and the
+                // editor re-seeds only when the read shows a revision other than its own.
+                // TWIN: Android CycleScreen `shownDayCaptures`.
                 let sent = Set(after.subtracting(before).compactMap { $0.split(separator: "|").first.map(String.init) })
-                    .intersection(seenUnsentDays)
                 if captures.writes.contains(where: { write in
                     sent.contains(write.idempotencyKey) && write.familyId == fid && write.kind == "cycle_log" &&
                         (try? JSONDecoder().decode(CycleLogCreate.self, from: Data(write.bodyJson.utf8)))
@@ -1226,6 +1209,10 @@ private struct DayEditorCard: View {
     let current: CycleLogOut?
     // The day as the last landed read has it (nil: not read yet). See CycleScreen `dayLanded`.
     let landed: String?
+    // A save of the shown day was sent (or refused as changed): the next landed read that shows
+    // the day at a revision other than the editor's own replaces the editor's fields with it.
+    let reseed: Bool
+    let onReseeded: () -> Void
     // This device still has a save of the day to send (CYCLE_DAY_SENDING).
     let queuedDay: Bool
     let draft: CycleLogCreate?
@@ -1270,6 +1257,8 @@ private struct DayEditorCard: View {
         date: String,
         current: CycleLogOut?,
         landed: String?,
+        reseed: Bool = false,
+        onReseeded: @escaping () -> Void = {},
         queuedDay: Bool,
         draft: CycleLogCreate? = nil,
         defaultPrivate: Bool,
@@ -1285,6 +1274,8 @@ private struct DayEditorCard: View {
         self.date = date
         self.current = current
         self.landed = landed
+        self.reseed = reseed
+        self.onReseeded = onReseeded
         self.queuedDay = queuedDay
         self.draft = draft
         self.defaultPrivate = defaultPrivate
@@ -1332,11 +1323,24 @@ private struct DayEditorCard: View {
                   mucus: mucus, activity: activity, keepPrivate: keepPrivate)
     }
 
+    /// Seed from a landed read, never while a form write holds the fields. TWIN: Android
+    /// DayEditorCard's re-seed (`reseed && current?.updated_at != revision`).
+    private func seedOnLanding() {
+        guard landed != nil, !submit.editsLocked else { return }
+        if !seededFromRead {
+            seededFromRead = true
+            seedFromLandedRead()
+        } else if reseed {
+            onReseeded()
+            if current?.updated_at != revision { seedFromLandedRead(overTyping: true) }
+        }
+    }
+
     /// Seed from the day's first landed read (the init's rules, a draft keeping its fields).
-    /// Typed input is never replaced: it keeps the revision it had (none), so a save of a day
-    /// saved meanwhile is refused for review rather than replacing it unseen.
-    private func seedFromLandedRead() {
-        guard fieldsNow == seededFields else { return }
+    /// Typed input is replaced only by a re-seed (`overTyping`); otherwise it keeps the revision
+    /// it had (none), so a save of a day saved meanwhile is refused for review, not replacing it.
+    private func seedFromLandedRead(overTyping: Bool = false) {
+        guard overTyping || fieldsNow == seededFields else { return }
         revision = current?.updated_at
         guard draft == nil else { return }
         let seed = DayFields(
@@ -1460,11 +1464,8 @@ private struct DayEditorCard: View {
             guard !offlineState.offline else { return }
             onClear()
         }
-        .onChange(of: landed) { _, landed in
-            guard landed != nil, !seededFromRead, !submit.editsLocked else { return }
-            seededFromRead = true
-            seedFromLandedRead()
-        }
+        .onChange(of: landed) { _, _ in seedOnLanding() }
+        .onChange(of: submit.editsLocked) { _, _ in seedOnLanding() }
     }
 }
 
