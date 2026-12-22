@@ -106,6 +106,7 @@ import UIKit
     // DECIMAL_FORM_CASE D11.quantity
     // DECIMAL_FORM_CASE D11.nutrients
     func testCustomFoodCommaAndDotReachTheRealSaveAndMalformedNonblankBlocksBothWrites() async throws {
+        executionTimeAllowance = 900 // every nutrient × every vector
         var completed = 0; let host = foodHost { completed += 1 }; defer { host.close() }
         try await host.activate("Custom"); try await host.paste("Synthetic lunch", into: host.field("Food name"))
         try await host.activate("Micronutrients (optional)")
@@ -165,6 +166,7 @@ import UIKit
 
     // DECIMAL_FORM_CASE D14.nutrientTargets
     func testTargetsCommaAndDotReachTheRealSaveAndMalformedNonblankBlocksTheRealSave() async throws {
+        executionTimeAllowance = 900 // every nutrient × every vector
         var saves: [NutritionGoalUpdate] = []
         let host = DecimalFormHost(NutritionTargetsDialog(goal: nil, country: "GB", defaultTab: "micros", onDismiss: {}, onSave: { saves.append($0) }))
         defer { host.close() }
@@ -297,7 +299,8 @@ import UIKit
     private func requestEstimate<C: View>(_ host: DecimalFormHost<C>) async throws {
         try await host.waitFor { host.accessibleObjects.contains { $0 is UITextView } }
         let description = try XCTUnwrap(host.accessibleObjects.compactMap { $0 as? UITextView }.first)
-        XCTAssertTrue(description.becomeFirstResponder())
+        // A text view shown this instant refuses focus until its first layout.
+        try await host.waitFor { description.isFirstResponder || description.becomeFirstResponder() }
         UIPasteboard.general.string = "Synthetic oats"
         description.paste(nil)
         try await host.waitFor { description.text == "Synthetic oats" }

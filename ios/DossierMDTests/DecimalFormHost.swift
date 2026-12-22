@@ -8,6 +8,7 @@ import UIKit
     private let controller: UIHostingController<Content>
     private let clipboard = UIPasteboard.general.items
     private var closed = false
+    private var keyboardShown = false
     private weak var previousWindow: UIWindow?
 
     init(_ content: Content, inScene: Bool = false) {
@@ -116,6 +117,11 @@ import UIKit
 
     func paste(_ text: String, into field: UITextField, file: StaticString = #filePath, line: UInt = #line) async throws {
         XCTAssertTrue(field.becomeFirstResponder())
+        if !keyboardShown {
+            // The first focus brings the keyboard up and redraws the form; text pasted before that is lost.
+            keyboardShown = true
+            try await settle()
+        }
         field.selectedTextRange = field.textRange(from: field.beginningOfDocument, to: field.endOfDocument)
         if text.isEmpty {
             field.deleteBackward()

@@ -166,6 +166,10 @@ import UIKit
                 XCTAssertEqual(row.value, expected); XCTAssertEqual(row.ref_low, expected); XCTAssertEqual(row.ref_high, expected)
                 XCTAssertEqual(saves.last?.member_id, "m1")
                 if source == "extraction" { XCTAssertEqual(saves.last?.document_id, "doc") }
+                // A saved create clears the form back to what it opened on.
+                let opened = source == "extraction" ? "0.0000001" : ""
+                try await host.waitFor { host.fields.first { $0.placeholder == "Value" || $0.accessibilityLabel == "Value" }?.text == opened }
+                if source == "custom" { try await host.paste("Synthetic", into: host.field("Analyte name")) }
             }
             host.close()
         }
@@ -203,6 +207,7 @@ import UIKit
         }
     }
     func testRegimenMalformedNonblankBlocksTheRealSave() async throws {
+        executionTimeAllowance = 600
         var saves = 0
         let host = DecimalFormHost(EditSupplementDialog(supplement: try supplement(), onDismiss: {},
             onSave: { _, _ in saves += 1 }, onDeactivate: {}, onDelete: {}))
@@ -220,6 +225,7 @@ import UIKit
         try await host.activate("Save"); try await host.waitFor { saves == 1 }
     }
     func testEveryNutrientCommaAndDotReachTheRealSave() async throws {
+        executionTimeAllowance = 600
         var saves: [SupplementUpdate] = []
         let host = DecimalFormHost(EditSupplementDialog(supplement: try supplement(), onDismiss: {},
             onSave: { update, _ in saves.append(update) }, onDeactivate: {}, onDelete: {}))
@@ -266,6 +272,7 @@ import UIKit
 
     // DECIMAL_FORM_CASE D07.defaultDose
     func testCustomCatalogAndRegimenShareTheParsedDefaultDose() async throws {
+        executionTimeAllowance = 900 // every nutrient × every vector, five minutes on a CI simulator
         for locale in ["en_US", "de_DE"] { for kind in ["supplement", "medication"] { for (raw, expected) in valid {
             let host = DecimalFormHost(AddSupplementDialog(repo: repo, familyId: "f1", memberId: "m1", kind: kind,
                 onDismiss: {}, onSaved: {}).environment(\.locale, Locale(identifier: locale)))
