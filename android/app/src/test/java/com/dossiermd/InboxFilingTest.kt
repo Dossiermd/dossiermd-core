@@ -1370,7 +1370,7 @@ class InboxScreenTest {
                 (if (partId == "part-2") pdf else "<p>fixture</p>".toByteArray()).toResponseBody(responseType)
         })
         // The host-side page seam (DocumentDetailOfflineStateTest): a page only from the fixture's bytes.
-        val renderer: (java.io.File, Int) -> com.dossiermd.ui.RenderedDocumentPage = { file, _ ->
+        val renderer: (java.io.File, Int, Boolean) -> com.dossiermd.ui.RenderedDocumentPage = { file, _, _ ->
             check(file.readBytes().contentEquals(pdf)) { "not the fixture PDF" }
             com.dossiermd.ui.RenderedDocumentPage(android.graphics.Bitmap.createBitmap(8, 8, android.graphics.Bitmap.Config.ARGB_8888), 1)
         }

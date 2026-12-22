@@ -272,9 +272,9 @@ item says what does not work or is simplified and, where there is one, the worka
   multi-planar reconstruction, multi-pane layout or saved annotations. The phone apps draw
   uncompressed DICOM and offer compressed DICOM as a download. The phone viewers have no
   window/level controls and show no scanner, anatomy or series details.
-- The iOS app refuses to preview images over 100 megapixels, and DICOM images over 4 megapixels.
-- On Android, a PDF preview downloads only when you open it, moves page by page and is deleted
-  when you close it. Document scanning uses the system document scanner, so its screens do not
+- The phone apps refuse to preview images over 100 megapixels, and DICOM images over 4 megapixels.
+- On Android, a PDF or image preview downloads only when you open it and is deleted when you close
+  it. Zooming is in its full-screen view, one page at a time. Document scanning uses the system document scanner, so its screens do not
   match the app's look.
 - Document extraction proposes measurements and lab results only. It does not propose conditions
   or other records.
