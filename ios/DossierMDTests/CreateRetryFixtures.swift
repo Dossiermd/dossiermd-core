@@ -607,20 +607,25 @@ enum CreateRetryFixtures {
                 defer { acknowledgement.release() }
                 try await driver.wait("second response held at the transport boundary") { acknowledgement.isPending }
                 driver.assertLocked()
+                // Bounded by the clock, not by a count: reading a large screen is slow, and an answer
+                // held past the quick-log deadline (6 s) is rightly "not confirmed" once more.
+                let held = Date()
                 // A button can take a moment to show the attempt's disabled state on a busy runner.
-                for _ in 0..<100 where driver.completion(spec, context: context, editor: editor) != nil {
+                while driver.completion(spec, context: context, editor: editor) != nil, Date().timeIntervalSince(held) < 2 {
                     try await Task.sleep(nanoseconds: 20_000_000)
                 }
                 var early = driver.completion(spec, context: context, editor: editor)
                 // Once settled it must STAY unfinished while the answer is held: a control that
                 // comes back mid-flight is the double-submit window this check exists for.
-                for _ in 0..<25 where early == nil {
+                let settled = Date()
+                while early == nil, Date().timeIntervalSince(settled) < 0.5 {
                     try await Task.sleep(nanoseconds: 20_000_000)
                     early = driver.completion(spec, context: context, editor: editor)
                 }
                 XCTAssertNil(early, "\(id): cannot finish before ACK")
                 acknowledgement.release()
-                try await driver.wait("actual editor completion after ACK") { driver.finished(spec, context: context, editor: editor) }
+                let hold = String(format: "%.1f", Date().timeIntervalSince(held))
+                try await driver.wait("actual editor completion after ACK (held \(hold) s)") { driver.finished(spec, context: context, editor: editor) }
                 for endpoint in spec.precedingWrites.keys {
                     XCTAssertEqual(RepoStubURLProtocol.requests(pathSuffix: endpoint, method: "POST").count, 1,
                         "\(id): the acknowledged parent/child must not be created again")
