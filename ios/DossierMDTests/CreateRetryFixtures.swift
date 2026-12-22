@@ -164,7 +164,7 @@ enum CreateRetryFixtures {
             var chain: [String] = []
             var controller = window.rootViewController
             while let next = controller?.presentedViewController { chain.append(String(describing: type(of: next))); controller = next }
-            throw Failure.missingControl("\(id): \(description). Presented: \(chain). \(menuNote) Reads: \(RepoStubURLProtocol.requests(pathSuffix: "", method: "GET").suffix(12).compactMap { $0.request.url?.path }). Fields: \(held). On screen: \(shown.prefix(60))")
+            throw Failure.missingControl("\(id): \(description). Presented: \(chain). \(menuNote) Menus: \(menuInventory(in: window)). Reads: \(RepoStubURLProtocol.requests(pathSuffix: "", method: "GET").suffix(12).compactMap { $0.request.url?.path }). Fields: \(held). On screen: \(shown.prefix(60))")
         }
 
         func elements() -> [NSObject] {

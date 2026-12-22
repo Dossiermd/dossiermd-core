@@ -328,12 +328,44 @@ struct LiveSettingsShell: View {
         }
         return nil
     }
+    // A menu built by its interaction's delegate when it opens (a SwiftUI Menu): ask the delegate
+    // for the configuration and run its action provider, as UIKit does on a tap.
+    typealias Provider = @convention(block) (NSArray) -> UIMenu?
+    func provided(_ interaction: UIContextMenuInteraction, in view: UIView) -> UIMenu? {
+        let center = CGPoint(x: view.bounds.midX, y: view.bounds.midY)
+        guard let configuration = interaction.delegate?.contextMenuInteraction(interaction, configurationForMenuAtLocation: center),
+              configuration.responds(to: NSSelectorFromString("actionProvider")),
+              let block = configuration.value(forKey: "actionProvider") else { return nil }
+        return unsafeBitCast(block as AnyObject, to: Provider.self)([])
+    }
     func walk(_ view: UIView) -> UIAction? {
         if let button = view as? UIButton, let menu = button.menu, let found = find(menu.children) { return found }
+        for case let interaction as UIContextMenuInteraction in view.interactions {
+            if let menu = provided(interaction, in: view), let found = find(menu.children) { return found }
+        }
         for child in view.subviews { if let found = walk(child) { return found } }
         return nil
     }
     return walk(root)
+}
+/// What menus the page's buttons and interactions carry, for a failure text.
+@MainActor func menuInventory(in root: UIView) -> String {
+    var notes: [String] = []
+    func titles(_ elements: [UIMenuElement]) -> [String] {
+        elements.flatMap { element -> [String] in
+            if let menu = element as? UIMenu { return titles(menu.children) }
+            return ["\((element as? UIAction)?.title ?? String(describing: type(of: element)))"]
+        }
+    }
+    func walk(_ view: UIView) {
+        if let button = view as? UIButton, let menu = button.menu { notes.append("\(type(of: button)) menu \(titles(menu.children))") }
+        for case let interaction as UIContextMenuInteraction in view.interactions {
+            notes.append("\(type(of: view)) interaction delegate \(interaction.delegate.map { String(describing: type(of: $0)) } ?? "none")")
+        }
+        view.subviews.forEach(walk)
+    }
+    walk(root)
+    return notes.prefix(12).joined(separator: "; ")
 }
 /// Runs [action] as its menu row would: after any menu on screen has gone.
 @MainActor func performMenuAction(_ action: UIAction) async {

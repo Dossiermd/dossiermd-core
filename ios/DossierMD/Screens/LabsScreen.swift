@@ -1428,7 +1428,10 @@ struct AddLabPanelDialog: View {
         .retainsCreateSubmit(owner: writeOwner, row: submitRow, onShow: { restored in
             if let restored { reseed(from: restored) } else { resetCreateFields() }
         }, onAppearRestored: { reseed(from: $0) })
-        .onReceive(NotificationCenter.default.publisher(for: TokenStore.sessionBoundaryChanged, object: repo?.tokens).receive(on: DispatchQueue.main)) { _ in
+        // The session's own store, matched here rather than through the publisher's object
+        // (this form, whose repo is optional, stayed open with the old entries after a boundary).
+        .onReceive(NotificationCenter.default.publisher(for: TokenStore.sessionBoundaryChanged).receive(on: DispatchQueue.main)) { note in
+            guard let tokens = repo?.tokens, (note.object as AnyObject?) === tokens else { return }
             resetCreateFields(); isPresented?.wrappedValue = false
         }
         .task(id: familyId) {
