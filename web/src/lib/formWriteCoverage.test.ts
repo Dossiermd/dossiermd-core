@@ -371,6 +371,29 @@ it.each(["android", "ios"])("proves the actual %s trailing editor callback", pla
   expect(auditCreateSites({[file]: source.replace('write = onConfirm', 'write = bypass').replace('onConfirm(s)', 'bypass(s)')}, manifest).join('\n')).toContain('canonical sender edge missing');
 });
 
+it("accepts the shared iOS DialogSheet only while it shows the failure it is given", () => {
+  const host = "ios/DossierMD/Screens/Editor.swift", chrome = "ios/DossierMD/UI/DialogSheet.swift";
+  const op = {platform: "ios", adapter: "createEvent", method: "POST", path: "/events", mode: "form"};
+  const source = `struct Editor { var body: View { DialogSheet(title: "Event", error: submit.error) { Text("x") } }
+    func save() { runFormWrite(snapshot: frozen) { s in api.createEvent("f", idempotencyKey: s.key, body: s.body) } } }`;
+  const sources = {[host]: source, [chrome]: `struct DialogSheet { let error: String?; var body: View { FormActionMessage(error: error) } }`};
+  const manifest = {operations: [op], sites: discoverCreateSites(sources, [op]).sites.map(s => ({...s, mode: "form", primitive: "runFormWrite", presenter: "FormActionMessage", testCaseId: "event", editor: `decl:ios:${host}:Editor`}))};
+  const missing = "canonical presenter missing";
+  expect(auditCreateSites(sources, manifest)).toEqual([]);
+  expect(auditCreateSites({...sources, [host]: source.replace("error: submit.error", "edit: submit")}, manifest)).toEqual([]);
+  // A dialog that sends inline names no editor and is judged on its own scope.
+  const inline = {...sources, [host]: `struct Editor { var body: View { DialogSheet(title: "Event", error: submit.error) {
+    Button("Save") { runFormWrite(snapshot: frozen) { s in api.createEvent("f", idempotencyKey: s.key, body: s.body) } } } } }`};
+  const inlineManifest = {operations: [op], sites: discoverCreateSites(inline, [op]).sites.map(s => ({...s, mode: "form", primitive: "runFormWrite", presenter: "FormActionMessage", testCaseId: "event"}))};
+  expect(auditCreateSites(inline, inlineManifest)).toEqual([]);
+  expect(auditCreateSites({...inline, [host]: inline[host].replace("error: submit.error", "busy: false")}, inlineManifest).join("\n")).toContain(missing);
+  // The chrome stops drawing failures, or an editor stops handing it one.
+  expect(auditCreateSites({...sources, [chrome]: sources[chrome].replace("FormActionMessage", "Toast")}, manifest).join("\n")).toContain(missing);
+  for (const dropped of ["busy: false", "error: nil"]) {
+    expect(auditCreateSites({...sources, [host]: source.replace("error: submit.error", dropped)}, manifest).join("\n")).toContain(missing);
+  }
+});
+
 it("resolves a helper's presenter through the enclosing launcher's state argument", () => {
   const host = "ios/DossierMD/Screens/Host.swift", editor = "ios/DossierMD/Screens/Editor.swift";
   const op = {platform: "ios", adapter: "createEvent", method: "POST", path: "/events", mode: "form"};
