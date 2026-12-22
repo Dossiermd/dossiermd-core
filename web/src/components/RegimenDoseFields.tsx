@@ -32,7 +32,7 @@ const amountError = (raw: string): string | undefined => {
 
 /** The one dose group of the medication and supplement forms: amount, unit and "Dose not known".
  *  Callers hold Save while `doseOf` is null. TWIN: Android ui/RegimenCreation.kt ↔ iOS
- *  UI/RegimenDoseFields.swift. */
+ *  UI/RegimenCreation.swift. */
 export function RegimenDoseFields({
   value,
   onChange,
