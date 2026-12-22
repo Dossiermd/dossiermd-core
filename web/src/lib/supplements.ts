@@ -489,6 +489,16 @@ export function inForce(item: Pick<ScoredItem, "spans" | "schedule_from">, day: 
   return !item.spans?.length || item.spans.some((s) => s.started_on <= day && (!s.ended_on || day <= s.ended_on));
 }
 
+/** The doses `item` has as its target on `day`: null for as-needed, 0 on a day not
+ *  {@link inForce}. TWIN: Android `ui/RegimenPresentation.kt`, iOS
+ *  `Screens/SupplementDialogs.swift` `doseTarget`. */
+export function doseTarget(
+  item: Pick<ScoredItem, "spans" | "schedule_from">, schedule: DoseSchedule, day: string,
+): number | null {
+  const due = expectedDoses(schedule, day);
+  return due && !inForce(item, day) ? 0 : due;
+}
+
 /** The days of `[windowStart, windowEnd]` that adherence is measured on: active days
  *  {@link inForce}. TWIN: `app/services/supplement.py` `scored_days`, Android
  *  `ui/RegimenPresentation.kt`. */

@@ -223,7 +223,7 @@ fun buildRegimenLanes(
                             dayLevel(
                                 day,
                                 dayCounts[day] ?: 0,
-                                if (inForce(s, day)) expectedDoses(sched, day) ?: 0 else 0,
+                                doseTarget(s, sched, day) ?: 0,
                                 effStart,
                                 lastEnd?.let(::isoDay),
                                 todayIso,

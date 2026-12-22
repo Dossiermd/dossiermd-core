@@ -490,6 +490,7 @@ def _decode(column: Any, value: Any) -> Any:
             if (column.table.name, column.key)
             in {
                 ("supplements", "schedule"),
+                ("supplements", "previous_schedule"),
                 ("nutrition_goals", "nutrient_targets"),
                 ("meal_presets", "nutrients"),
             }
@@ -988,6 +989,7 @@ def restore_descriptor() -> dict[str, Any]:
                     object=(name, column.key)
                     in {
                         ("supplements", "schedule"),
+                        ("supplements", "previous_schedule"),
                         ("nutrition_goals", "nutrient_targets"),
                         ("meal_presets", "nutrients"),
                     },

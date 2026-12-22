@@ -740,9 +740,9 @@ export function historyWindow(
  *  needed; `start_unknown` without a start (never inferred from intakes); `available` when the
  *  supplied window already clears 3 active days and 3 expected doses (checked first, so an old
  *  regimen is never refused for a start beyond the horizon); else rolling 30-day windows are
- *  projected through at most 400 days, capped by the course end — the first that clears the
- *  floors gives `waiting` (N = the days of history that takes, not days remaining; available the
- *  day after when that day's own doses are needed), none gives `too_sparse`. */
+ *  projected through at most 400 days, capped by the course end — the first day whose
+ *  window clears the floors without that day's own doses (they may still be due) gives `waiting`
+ *  (N = the days of history it takes, not days remaining), none gives `too_sparse`. */
 export function adherenceAvailability(
   s: DoseSchedule,
   startedOn: string | null,
@@ -766,15 +766,16 @@ export function adherenceAvailability(
   if (base > last) return { status: "too_sparse" };
   const prefix = [0];
   for (let dn = base; dn <= last; dn++) prefix.push(prefix[prefix.length - 1] + (expectedDoses(s, isoOfDay(dn)) ?? 0));
-  for (let day = first; day <= last; day++) {
+  // One day past the last, so the day after a course's final dose can be promised too.
+  for (let day = first; day <= last + 1; day++) {
     const lo = Math.max(start, day - (AVAILABILITY_WINDOW_DAYS - 1));
     if (lo > day) continue;
-    const days = day - lo + 1;
-    const expected = prefix[day - base + 1] - prefix[lo - base];
+    // The day itself is active, but its own doses may still be due.
+    const days = Math.min(day, last) - lo + 1;
+    const expected = prefix[day - base] - prefix[lo - base];
     if (days >= AVAILABILITY_MIN_ACTIVE_DAYS && expected >= AVAILABILITY_MIN_EXPECTED_DOSES) {
-      const before = prefix[day - base] - prefix[lo - base];
-      const ready = before >= AVAILABILITY_MIN_EXPECTED_DOSES ? day : day + 1;
-      return { status: "waiting", minimum_days: day - base + 1, available_on: isoOfDay(ready) };
+      const needsDay = day - lo < AVAILABILITY_MIN_ACTIVE_DAYS;
+      return { status: "waiting", minimum_days: day - base + (needsDay ? 1 : 0), available_on: isoOfDay(day) };
     }
   }
   return { status: "too_sparse" };

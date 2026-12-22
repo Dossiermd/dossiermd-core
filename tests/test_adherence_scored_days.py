@@ -254,3 +254,39 @@ def test_the_wait_after_a_pause_counts_the_doses_before_it():
     assert _wait(29, spans, weekly, 14, {}) == (0.0, {"status": "available"})
     # Still paused: nothing more is coming, so no day is promised.
     assert _wait(29, spans[:1], weekly, 17, {}) == (None, {"status": "too_sparse"})
+
+
+@pytest.mark.asyncio
+@pytest.mark.usefixtures("host_restore_runner")
+async def test_a_backup_keeps_a_schedule_change(client, db_session, monkeypatch):
+    from app.backup.archive import create_backup_archive, restore_backup_archive
+    from tests.restore_helpers import restore_in_scope
+    from tests.test_scaling_backup import _ctx as backup_ctx
+
+    token, family, member, recovery = await backup_ctx(client, "backup-change@example.com")
+    _clock(monkeypatch, _ago(40).isoformat())
+    created = await client.post(
+        f"/families/{family}/supplements",
+        headers=_auth(token),
+        json={"member_id": member, "name": "Synthetic regimen", "schedule": _slots(1)},
+    )
+    assert created.status_code == 201, created.text
+    sid = created.json()["id"]
+    _clock(monkeypatch, TODAY.isoformat())
+    await _patch(client, token, family, sid, schedule=_slots(2))
+    async with db.SessionLocal() as session:
+        source = await session.get(Supplement, uuid.UUID(sid))
+        before = (source.schedule_from, source.previous_schedule)
+        spool, _ = await create_backup_archive(
+            session, uuid.UUID(family), Principal.worker("backup")
+        )
+        blob = spool.read()
+        spool.close()
+        await session.commit()
+    await restore_in_scope(
+        restore_backup_archive, db_session, blob, recovery, Principal.worker("restore")
+    )
+    await db_session.commit()
+    restored = await db_session.get(Supplement, uuid.UUID(sid))
+    assert before[0] == _ago(-1) and before[1]["schedule"]["pattern"] == "daily"
+    assert (restored.schedule_from, restored.previous_schedule) == before

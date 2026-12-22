@@ -1381,6 +1381,12 @@ func inForce(_ supplement: SupplementOut, _ day: String) -> Bool {
     return spans.contains { span in span.started_on <= day && (span.ended_on.map { day <= $0 } ?? true) }
 }
 
+/// The doses `supplement` has as its target on `day`: nil for as-needed, 0 on a day not `inForce`.
+/// TWIN: web `lib/supplements.ts`, android `ui/RegimenPresentation.kt` `doseTarget`.
+func doseTarget(_ supplement: SupplementOut, _ schedule: DoseScheduleDto, _ day: String) -> Int? {
+    expectedDoses(schedule, day).map { inForce(supplement, day) ? $0 : 0 }
+}
+
 /// The heatmap level (0/1/2) of any ISO day for one item, from its intakes — `intakeDayLevel` over
 /// the item's own schedule and regimen window. Shared by the intake-history dialog and the hub
 /// adherence tile so both colour a day identically. TWIN: android `intakeLevelOf`.
@@ -1393,7 +1399,7 @@ func intakeLevelOf(_ supplement: SupplementOut, _ intakes: [SupplementIntakeOut]
     return { day in
         guard dayKnown(day) else { return -1 }
         return intakeDayLevel(
-            day, countByDay[day] ?? 0, inForce(supplement, day) ? expectedDoses(schedule, day) : 0,
+            day, countByDay[day] ?? 0, doseTarget(supplement, schedule, day),
             effStart: effStart, endedOn: supplement.ended_on, today: today
         )
     }
@@ -1493,7 +1499,7 @@ struct IntakeHeatmap: View {
             let lvl = levelOf(date)
             let color = lvl < 0 ? Self.none.opacity(0.3) : (lvl == 2 ? Self.full : (lvl == 1 ? Self.partial : Self.none))
             let entries = intakes.filter { $0.taken_on == date }
-            let expected = expectedDoses(scheduleOf(supplement, statusToday ?? today), date)
+            let expected = doseTarget(supplement, scheduleOf(supplement, statusToday ?? today), date)
             let first = supplement.started_on ?? intakes.map(\.taken_on).min() ?? (statusToday ?? today)
             let outside = date < first || supplement.ended_on.map { date > $0 } == true
             let status = lvl < 0 ? "Dose history unavailable" : "\(entries.count) taken · " +

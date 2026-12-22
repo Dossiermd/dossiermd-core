@@ -509,15 +509,21 @@ private fun RegimenContent(
     }
     val window = if(isMed) 49 else 30
     // The generic intake vault has a bounded lookback; exact aggregate history must not silently use it.
-    val history by load(Triple(fid, selectedScope, "$day-$window-$refresh-$extRefresh")) {
+    // Each regimen's figure ends on its own day (regimenAdherence), so the read covers those days.
+    val historyWindow = when (val listed = supplements.readFact()) {
+        is com.dossiermd.ui.design.ReadFact.Known ->
+            doseReadWindow(listed.value.filter { it.active && !it.course_complete }, day, presentationAt, window)
+        else -> day.minusDays(window - 1L) to day
+    }
+    val history by load(Triple(fid, selectedScope, "$day-$refresh-$extRefresh-$historyWindow")) {
         regimenOwnedRequest(onAuthorizationError) {
             if (OfflineState.shortCircuit) throw java.io.IOException("Exact dose history is unavailable offline")
             kotlinx.coroutines.withTimeoutOrNull(OfflinePolicy.READ_DEADLINE_MS) {
                 repo.rawApi.supplementIntakes(
                     fid,
                     memberId = memberId,
-                    start = day.minusDays(window.toLong() - 1).toString(),
-                    end = day.toString(),
+                    start = historyWindow.first.toString(),
+                    end = historyWindow.second.toString(),
                 )
             } ?: throw java.io.IOException("Dose history timed out")
         }
@@ -3753,7 +3759,7 @@ internal fun intakeLevelOf(
     // today). TWIN: web SupplementsPage IntakeHistory.
     val effStart = supplement.started_on ?: intakes.minByOrNull { it.taken_on }?.taken_on ?: today
     return { day ->
-        if (!dayKnown(day)) -1 else intakeDayLevel(day, countByDay[day] ?: 0, if (inForce(supplement, day)) expectedDoses(schedule, day) else 0, effStart, supplement.ended_on, today)
+        if (!dayKnown(day)) -1 else intakeDayLevel(day, countByDay[day] ?: 0, doseTarget(supplement, schedule, day), effStart, supplement.ended_on, today)
     }
 }
 
@@ -3822,7 +3828,7 @@ internal fun IntakeHeatmap(
                                 val iso = date.toString()
                                 val lvl = levelOf(iso)
                                 val entries = intakes.filter { it.taken_on == iso }
-                                val expected = expectedDoses(scheduleOf(supplement, statusToday.toString()), iso)
+                                val expected = doseTarget(supplement, scheduleOf(supplement, statusToday.toString()), iso)
                                 val first = supplement.started_on ?: intakes.minOfOrNull { it.taken_on } ?: statusToday.toString()
                                 val outside = iso < first || supplement.ended_on?.let { iso > it } == true
                                 val status = if (lvl < 0) "Dose history unavailable" else "${entries.size} taken · " +

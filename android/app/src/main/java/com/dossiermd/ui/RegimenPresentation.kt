@@ -83,12 +83,13 @@ internal fun dosesOnScheduleDay(
  * in it: [day] alone for account-zone and zoneless schedules (the common case — the read is
  * unchanged), widened to a zoned schedule's today otherwise (at most two days away: zones differ by
  * up to 26 h). Key the read on it, so a list that reveals such a schedule re-reads the wider window.
+ * [length] is how many days ending on each regimen's own day the read is for.
  */
 internal fun doseReadWindow(
-    regimens: List<SupplementOut>, day: LocalDate, now: Instant = Instant.now(),
+    regimens: List<SupplementOut>, day: LocalDate, now: Instant = Instant.now(), length: Int = 1,
 ): Pair<LocalDate, LocalDate> {
     val days = regimens.mapNotNull { runCatching { LocalDate.parse(scheduleDayOf(it, day.toString(), now)) }.getOrNull() } + day
-    return days.min() to days.max()
+    return days.min().minusDays(length - 1L) to days.max()
 }
 
 /** Whether [day] is inside a recorded period (a pause between two periods expects nothing; a row
@@ -100,6 +101,11 @@ internal fun inForce(regimen: SupplementOut, day: String): Boolean {
     val spans = regimen.spans.orEmpty()
     return spans.isEmpty() || spans.any { it.started_on <= day && (it.ended_on == null || day <= it.ended_on) }
 }
+
+/** The doses [regimen] has as its target on [day]: null for as-needed, 0 on a day not [inForce].
+ *  TWIN: web `lib/supplements.ts`, iOS `Screens/SupplementDialogs.swift` `doseTarget`. */
+internal fun doseTarget(regimen: SupplementOut, schedule: DoseScheduleDto, day: String): Int? =
+    expectedDoses(schedule, day)?.let { if (inForce(regimen, day)) it else 0 }
 
 /** The days from [start] to [end] that adherence is measured on: active days [inForce].
  *  TWIN: `app/services/supplement.py` `scored_days`, web `lib/supplements.ts` `scoredDays`. */

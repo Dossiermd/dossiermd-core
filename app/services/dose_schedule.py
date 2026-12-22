@@ -312,10 +312,10 @@ def adherence_availability(
     ``available`` when the supplied window (live: the last 30 days; an archive: its own span)
     already clears the 3-day / 3-dose floors — checked first, so an old regimen is never
     refused for a start beyond the projection horizon. Otherwise rolling 30-day windows are
-    projected forward through at most 400 days, capped by the course end: the first that clears
-    the floors gives ``waiting`` with ``minimum_days`` = the days of history that takes (not days
-    remaining) and ``available_on``, which is the day after when that day's own doses are
-    needed: they count once the day is over. None gives ``too_sparse`` (a monthly or yearly
+    projected forward through at most 400 days, capped by the course end: the first day
+    whose window clears the floors without that day's own doses (they may still be due) gives
+    ``waiting`` with that day as ``available_on`` and ``minimum_days`` = the days of history it
+    takes (not days remaining). None gives ``too_sparse`` (a monthly or yearly
     schedule never reaches 3 doses in 30 days). ``counts`` says which projected days are scored
     (server only: pauses and days under an older schedule are not)."""
     if s.pattern == "as_needed":
@@ -335,25 +335,28 @@ def adherence_availability(
     span = (last - base).days + 1
     if span <= 0:
         return {"status": "too_sparse"}
+    # One day past the last, so the day after a course's final dose can be promised too.
     scored, prefix = [0], [0]
-    for i in range(span):
+    for i in range(span + 1):
         on = base + datetime.timedelta(days=i)
-        counted = counts(on)
+        counted = on <= last and counts(on)
         scored.append(scored[-1] + counted)
         prefix.append(prefix[-1] + ((expected_doses(s, on) or 0) if counted else 0))
     day = first
-    while day <= last:
+    while day <= last + datetime.timedelta(days=1):
         lo = max(started_on, day - datetime.timedelta(days=AVAILABILITY_WINDOW_DAYS - 1))
         if lo <= day:
             at, before = (day - base).days, (lo - base).days
-            days = scored[at + 1] - scored[before]
-            expected = prefix[at + 1] - prefix[before]
-            if days >= AVAILABILITY_MIN_ACTIVE_DAYS and expected >= AVAILABILITY_MIN_EXPECTED_DOSES:
-                needs_today = prefix[at] - prefix[before] < AVAILABILITY_MIN_EXPECTED_DOSES
+            # The day itself is active, but its own doses may still be due.
+            if (
+                scored[at + 1] - scored[before] >= AVAILABILITY_MIN_ACTIVE_DAYS
+                and prefix[at] - prefix[before] >= AVAILABILITY_MIN_EXPECTED_DOSES
+            ):
+                needs_day = scored[at] - scored[before] < AVAILABILITY_MIN_ACTIVE_DAYS
                 return {
                     "status": "waiting",
-                    "minimum_days": scored[at + 1],
-                    "available_on": (day + datetime.timedelta(days=needs_today)).isoformat(),
+                    "minimum_days": scored[at + needs_day],
+                    "available_on": day.isoformat(),
                 }
         day += datetime.timedelta(days=1)
     return {"status": "too_sparse"}

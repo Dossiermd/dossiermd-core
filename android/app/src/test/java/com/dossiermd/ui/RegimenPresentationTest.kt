@@ -261,6 +261,11 @@ class RegimenPresentationTest {
         val level = intakeLevelOf(row, listOf(once), "2026-09-20")
         // Under the older schedule with and without a dose, scored, paused, scored again.
         assertEquals(listOf(0, 2, 1, 0, 1), listOf("2026-09-02", "2026-09-03", "2026-09-04", "2026-09-07", "2026-09-10").map(level))
+        // The day sheet and the spoken label name the same target: none in a pause.
+        val target = { day: String -> doseTarget(row, scheduleOf(row, day), day) }
+        assertEquals(listOf(0, 2, 0, 2), listOf("2026-09-03", "2026-09-04", "2026-09-07", "2026-09-10").map(target))
+        val asNeeded = row.copy(frequency = "as_needed")
+        assertEquals(null, doseTarget(asNeeded, scheduleOf(asNeeded, "2026-09-07"), "2026-09-07"))
     }
 
     @Test fun adherenceEndsOnTheRegimensOwnDay() {
@@ -271,5 +276,13 @@ class RegimenPresentationTest {
                 slots = listOf(com.dossiermd.data.DoseSlotDto("20:00", null)), tz = "America/New_York"))
         val taken = (1..9).map { SupplementIntakeOut(id = "$it", supplement_id = "r", member_id = "m", taken_on = "2026-09-0$it") }
         assertEquals(1.0, regimenAdherence(listOf(row), taken, LocalDate.parse("2026-09-11"), now = now).fraction!!, 0.0001)
+        // Started before the window: the history read must reach the first day of the regimen's own
+        // window (12 August), a day before the account's.
+        val older = row.copy(started_on = "2026-01-01")
+        val (from, to) = doseReadWindow(listOf(older), LocalDate.parse("2026-09-11"), now, length = 30)
+        assertEquals(LocalDate.parse("2026-08-12") to LocalDate.parse("2026-09-11"), from to to)
+        val read = generateSequence(from) { it.plusDays(1) }.takeWhile { it < LocalDate.parse("2026-09-10") }
+            .map { SupplementIntakeOut(id = "$it", supplement_id = "r", member_id = "m", taken_on = "$it") }.toList()
+        assertEquals(1.0, regimenAdherence(listOf(older), read, LocalDate.parse("2026-09-11"), now = now).fraction!!, 0.0001)
     }
 }

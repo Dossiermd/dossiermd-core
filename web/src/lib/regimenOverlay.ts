@@ -22,8 +22,8 @@
  * This is DESCRIPTIVE, not inferential. A lane says "this was on the regimen", never "this
  * caused that" — the statistical claim lives in the MedChangeCard interrupted-time-series.
  */
-import { type DoseSchedule, expectedDoses, scheduleOf } from "@/lib/doseSchedule";
-import { adherenceDayLevel, inForce } from "@/lib/supplements";
+import { type DoseSchedule, scheduleOf } from "@/lib/doseSchedule";
+import { adherenceDayLevel, doseTarget } from "@/lib/supplements";
 
 /** Render cap, not a fetch cap — the caller fetches once per member and clips here. */
 export const DEFAULT_LANE_CAP = 5;
@@ -252,7 +252,7 @@ export function buildRegimenLanes(
             level: inASpan
               ? adherenceDayLevel(day, dayCounts.get(day) ?? 0, {
                   asNeeded: false,
-                  target: inForce(s, day) ? expectedDoses(sched, day) ?? 0 : 0,
+                  target: doseTarget(s, sched, day) ?? 0,
                   effStart,
                   endedOn: lastEnd == null ? null : isoDay(lastEnd),
                   today: todayIso,

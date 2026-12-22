@@ -52,7 +52,7 @@ struct RegimenDaySheet: View {
             duplicate: rows.filter { regimenInspectionTime($0.taken_at) == time }.count > 1)
     }
     private var summary: String {
-        let expected = expectedDoses(scheduleOf(supplement, date), date)
+        let expected = doseTarget(supplement, scheduleOf(supplement, date), date)
         let first = supplement.started_on ?? history.value?.map(\.taken_on).min() ?? date
         let outside = date < first || supplement.ended_on.map { date > $0 } == true
         let status = outside ? "outside active period" : (expected.map { $0 == 0 ? "not scheduled" : "\($0) expected" } ?? "as needed")

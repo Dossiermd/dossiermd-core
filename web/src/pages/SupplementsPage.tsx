@@ -57,7 +57,6 @@ import { api, ApiError, sessionEpoch, SESSION_ENDED_EVENT } from "@/lib/api";
 import {
   regimenNextDueLabel,
   todayIn,
-  expectedDoses,
   isDueToday,
   scheduleOf,
   slotsCarryWhen,
@@ -81,7 +80,7 @@ import {
   adherenceDayLevel,
   doseChipLabel,
   doseLabel,
-  inForce,
+  doseTarget,
   removeDoseLabel,
   safeHttpUrl,
   regimenClassLabel,
@@ -1028,7 +1027,7 @@ function IntakeHistory({ familyId, supplement, personName }: { familyId: string;
   // days, a cycle's off week, a pause, a day under an older schedule), which adherenceDayLevel
   // never counts as a miss.
   const schedule = scheduleOf(supplement, today);
-  const dayTarget = (d: string) => (inForce(supplement, d) ? expectedDoses(schedule, d) ?? 0 : 0);
+  const dayTarget = (d: string) => doseTarget(supplement, schedule, d) ?? 0;
   // The regimen's active window: don't count days before it started (or after it ended) as
   // missed. Fall back to the earliest logged intake, else today, so a supplement with no
   // start date never paints its whole pre-history orange.

@@ -549,9 +549,9 @@ fun historyWindow(s: DoseScheduleDto, startedOn: String?, endedOn: String?, wind
 /** Whether an adherence figure can exist for this regimen, and if not, when. Null for as needed;
  *  `start_unknown` without a start (never inferred from intakes); `available` when the supplied
  *  window already clears 3 active days and 3 expected doses (checked first); else rolling 30-day
- *  windows projected through at most 400 days, capped by the course end — the first that clears
- *  gives `waiting` (N = the days of history that takes; available the day after when that day's
- *  own doses are needed), none gives `too_sparse`. */
+ *  windows projected through at most 400 days, capped by the course end — the first day whose
+ *  window clears without that day's own doses (they may still be due) gives `waiting` (N = the
+ *  days of history it takes), none gives `too_sparse`. */
 fun adherenceAvailability(
     s: DoseScheduleDto,
     startedOn: String?,
@@ -580,15 +580,18 @@ fun adherenceAvailability(
         val i = (dn - base).toInt()
         prefix[i + 1] = prefix[i] + (expectedDoses(s, LocalDate.ofEpochDay(dn).toString()) ?: 0)
     }
-    for (day in first..last) {
+    // One day past the last, so the day after a course's final dose can be promised too.
+    for (day in first..last + 1) {
         val lo = maxOf(startDay, day - (AVAILABILITY_WINDOW_DAYS - 1))
         if (lo > day) continue
-        val days = (day - lo + 1).toInt()
-        val expected = prefix[(day - base + 1).toInt()] - prefix[(lo - base).toInt()]
+        // The day itself is active, but its own doses may still be due.
+        val days = (minOf(day, last) - lo + 1).toInt()
+        val expected = prefix[(day - base).toInt()] - prefix[(lo - base).toInt()]
         if (days >= AVAILABILITY_MIN_ACTIVE_DAYS && expected >= AVAILABILITY_MIN_EXPECTED_DOSES) {
-            val before = prefix[(day - base).toInt()] - prefix[(lo - base).toInt()]
-            val ready = if (before >= AVAILABILITY_MIN_EXPECTED_DOSES) day else day + 1
-            return AdherenceAvailabilityOut("waiting", (day - base + 1).toInt(), LocalDate.ofEpochDay(ready).toString())
+            val needsDay = day - lo < AVAILABILITY_MIN_ACTIVE_DAYS
+            return AdherenceAvailabilityOut(
+                "waiting", (day - base).toInt() + if (needsDay) 1 else 0, LocalDate.ofEpochDay(day).toString(),
+            )
         }
     }
     return AdherenceAvailabilityOut("too_sparse")

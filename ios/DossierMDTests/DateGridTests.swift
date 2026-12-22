@@ -166,6 +166,9 @@ final class DateGridTests: XCTestCase {
         let level = intakeLevelOf(row, [once], "2026-09-20")
         // Under the older schedule with and without a dose, scored, paused, scored again.
         XCTAssertEqual(["2026-09-02", "2026-09-03", "2026-09-04", "2026-09-07", "2026-09-10"].map(level), [0, 2, 1, 0, 1])
+        // The day sheet and the spoken label name the same target: none in a pause.
+        let target = { (day: String) in doseTarget(row, scheduleOf(row, day), day) }
+        XCTAssertEqual(["2026-09-03", "2026-09-04", "2026-09-07", "2026-09-10"].map(target), [0, 2, 0, 2])
     }
 
     // TWIN: web SupplementsPage.test.tsx / Android RegimenInspectionTest — today is still in progress.

@@ -44,6 +44,16 @@ it("updates the open sheet and confirmation when account date, clock and zone pr
   expect(screen.getByText("Time not recorded")).toBeTruthy();
   expect(remove).not.toHaveBeenCalled();
 });
+it("expects nothing on a paused day or a day under an older schedule", () => {
+  const paused = {...supplement, schedule_from: "2026-09-04",
+    spans: [{id: "a", started_on: "2026-09-01", ended_on: "2026-09-05"}, {id: "b", started_on: "2026-09-10", ended_on: null}]};
+  const { rerender } = render(<RegimenDaySheet {...props} supplement={paused} date="2026-09-07" history={{state: "known", value: []}} />);
+  expect(screen.getByText(/0 taken · not scheduled/)).toBeTruthy();
+  rerender(<RegimenDaySheet {...props} supplement={paused} date="2026-09-03" history={{state: "known", value: []}} />);
+  expect(screen.getByText(/0 taken · not scheduled/)).toBeTruthy();
+  rerender(<RegimenDaySheet {...props} supplement={paused} date="2026-09-04" history={{state: "known", value: []}} />);
+  expect(screen.getByText(/0 taken · \d expected/)).toBeTruthy();
+});
 it.each(["pending", "unavailable"] as const)("does not fabricate zero taken from %s history", state => {
   render(<RegimenDaySheet {...props} history={{state}} />);
   expect(screen.queryByText(/0.*taken/)).toBeNull(); expect(screen.queryByRole("button", {name: "Remove this entry"})).toBeNull();

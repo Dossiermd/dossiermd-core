@@ -35,7 +35,7 @@ internal fun RegimenDaySheet(
 ) {
     var removalId by remember(date, supplement.id, personName) { mutableStateOf<String?>(null) }
     val rows = history?.getOrNull()?.filter { it.taken_on == date }.orEmpty()
-    val expected = expectedDoses(scheduleOf(supplement, date), date)
+    val expected = doseTarget(supplement, scheduleOf(supplement, date), date)
     val first = supplement.started_on ?: history?.getOrNull()?.minOfOrNull { it.taken_on } ?: date
     val outside = date < first || supplement.ended_on?.let { date > it } == true
     fun description(entry: SupplementIntakeOut): String = regimenRemovalDescription(
