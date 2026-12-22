@@ -210,11 +210,20 @@ async def test_report_lists_a_scan_study_once_not_per_slice(client):
         headers=_auth(token),
     )
     assert relabelled.status_code == 200, relabelled.text
+    # So is an image the person named and dated themselves.
+    named = slices.pop()
+    renamed = await client.patch(
+        f"/families/{unit_id}/documents/{named['id']}",
+        json={"display_name": "Best view", "document_date": "2025-02-03"},
+        headers=_auth(token),
+    )
+    assert renamed.status_code == 200, renamed.text
     # Only a scan is one item: the files of any other folder are separate documents.
     await _folder(client, token, unit_id, self_id, "Letters", "letter")
 
     documents = await _shared_documents(client, token, unit_id, self_id)
     assert sorted(d["display_name"] or d["filename"] for d in documents) == [
+        "Best view",
         "Knee MRI",
         letter["filename"],
         "Letters-0.pdf",
@@ -223,6 +232,8 @@ async def test_report_lists_a_scan_study_once_not_per_slice(client):
     ]
     study = next(d for d in documents if d["display_name"] == "Knee MRI")
     assert study["document_type"] == "imaging"
+    assert documents[0]["display_name"] == "Best view"
+    assert documents[0]["document_date"] == "2025-02-03"
     assert study["size_bytes"] == sum(d["size_bytes"] for d in slices)
 
 

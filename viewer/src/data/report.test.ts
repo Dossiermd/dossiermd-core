@@ -565,6 +565,13 @@ describe("a study or link that touches something private", () => {
       .toEqual([study.name, "Radiologist's letter"].sort());
   });
 
+  it("keeps the name and date the person gave one image", () => {
+    const named = { ...two, display_name: "Best view", document_date: "2025-02-03" };
+    const r = buildReport({ ...FIXTURES, documents: [slice, named], collections: [study] }, { memberIds: [MAYA], sections: ["documents"] });
+    expect(r.documents.map((d) => [d.display_name, d.document_date]))
+      .toEqual([[study.name, slice.document_date], ["Best view", "2025-02-03"]]);
+  });
+
   it("keeps the files of an ordinary folder apart", () => {
     expect(listed({ documents: [slice, two], collections: [{ ...study, document_type: "letter" }] })).toHaveLength(2);
   });
