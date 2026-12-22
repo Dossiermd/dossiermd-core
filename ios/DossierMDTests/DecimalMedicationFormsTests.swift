@@ -270,9 +270,25 @@ import UIKit
     }
 
     // DECIMAL_FORM_CASE D07.defaultDose
-    func testCustomCatalogAndRegimenShareTheParsedDefaultDose() async throws {
-        executionTimeAllowance = 900 // every nutrient × every vector, five minutes on a CI simulator
-        for locale in ["en_US", "de_DE"] { for kind in ["supplement", "medication"] { for (raw, expected) in valid {
+    // One test per kind and locale: every nutrient × every vector takes minutes on a CI simulator.
+    func testCustomSupplementAndCatalogShareTheParsedDefaultDose() async throws {
+        try await customCatalogAndRegimen(kind: "supplement", locale: "en_US")
+    }
+
+    func testCustomSupplementAndCatalogShareTheParsedDefaultDoseInGerman() async throws {
+        try await customCatalogAndRegimen(kind: "supplement", locale: "de_DE")
+    }
+
+    func testCustomMedicationAndCatalogShareTheParsedDefaultDose() async throws {
+        try await customCatalogAndRegimen(kind: "medication", locale: "en_US")
+    }
+
+    func testCustomMedicationAndCatalogShareTheParsedDefaultDoseInGerman() async throws {
+        try await customCatalogAndRegimen(kind: "medication", locale: "de_DE")
+    }
+
+    private func customCatalogAndRegimen(kind: String, locale: String) async throws {
+        for (raw, expected) in valid {
             let host = DecimalFormHost(AddSupplementDialog(repo: repo, familyId: "f1", memberId: "m1", kind: kind,
                 onDismiss: {}, onSaved: {}).environment(\.locale, Locale(identifier: locale)))
             defer { host.close() }
@@ -306,7 +322,7 @@ import UIKit
                 }
             }
             host.close()
-        } } }
+        }
     }
 
     // Twin: Android DecimalMedicationFormsTest; saving locks the draft and both writes keep 500 mg.

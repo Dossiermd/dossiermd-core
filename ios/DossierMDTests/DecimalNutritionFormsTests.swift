@@ -106,9 +106,17 @@ import UIKit
 
     // DECIMAL_FORM_CASE D11.quantity
     // DECIMAL_FORM_CASE D11.nutrients
-    func testCustomFoodCommaAndDotReachTheRealSaveAndMalformedNonblankBlocksBothWrites() async throws {
-        executionTimeAllowance = 900 // every nutrient × every vector
-        var completed = 0; let host = foodHost { completed += 1 }; defer { host.close() }
+    // Two halves: every nutrient × every vector takes minutes on a CI simulator.
+    func testCustomFoodFirstNutrientsReachBothWritesAndMalformedNonblankBlocksThem() async throws {
+        try await customFoodNutrients(allKeys.prefix(allKeys.count / 2))
+    }
+
+    func testCustomFoodOtherNutrientsReachBothWritesAndMalformedNonblankBlocksThem() async throws {
+        try await customFoodNutrients(allKeys.dropFirst(allKeys.count / 2))
+    }
+
+    /// A custom food that is also saved to the catalog.
+    private func fillCustomFood(_ host: DecimalFormHost<AddFoodDialog>) async throws {
         try await host.activate("Custom"); try await host.paste("Synthetic lunch", into: host.field("Food name"))
         try await host.activate("Micronutrients (optional)")
         let toggleLabel = "Save to my foods for next time"
@@ -116,8 +124,13 @@ import UIKit
         let toggle = try XCTUnwrap(host.accessibleObjects.first { $0.accessibilityLabel == toggleLabel })
         XCTAssertTrue(toggle.accessibilityActivate())
         try await host.waitFor { host.accessibleObjects.contains { $0.accessibilityLabel == toggleLabel && $0.accessibilityValue == "1" } }
+    }
+
+    private func customFoodNutrients(_ keys: ArraySlice<String>) async throws {
+        var completed = 0; let host = foodHost { completed += 1 }; defer { host.close() }
+        try await fillCustomFood(host)
         try await host.paste("1,5", into: host.field("Number of servings"))
-        for key in allKeys {
+        for key in keys {
             for raw in invalid {
                 try await host.paste(raw, into: host.field(label(key))); try await disabled(host, "Add to diary")
                 XCTAssertEqual(count("food-catalog"), completed); XCTAssertEqual(count("food-entries"), completed)
@@ -133,6 +146,11 @@ import UIKit
             }
             try await host.paste("", into: host.field(label(key)))
         }
+    }
+
+    func testCustomFoodServingsReachTheRealSaveAndMalformedNonblankBlocksIt() async throws {
+        var completed = 0; let host = foodHost { completed += 1 }; defer { host.close() }
+        try await fillCustomFood(host)
         for raw in invalid {
             try await host.paste(raw, into: host.field("Number of servings")); try await disabled(host, "Add to diary")
         }
