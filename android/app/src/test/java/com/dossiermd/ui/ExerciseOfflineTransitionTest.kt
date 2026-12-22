@@ -30,6 +30,7 @@ class ExerciseOfflineTransitionTest {
     private val context get() = RuntimeEnvironment.getApplication()
 
     @Before fun setup() {
+        PendingTrackStore.key = { javax.crypto.spec.SecretKeySpec(ByteArray(32) { 7 }, "AES") }
         ActivePerson.memberId = "mem-1"
         PendingAdd.target = null
         OfflineState.markOnline()
@@ -156,4 +157,93 @@ class ExerciseOfflineTransitionTest {
         Assert.assertNull(runBlocking { PendingTrackStore.load(context) })
     }
 
+    // --- the app closed while recording ---------------------------------------------------------
+
+    private val runPoints = listOf(RoutePoint(51.0, -0.1, t = 1_788_000_000.0), RoutePoint(51.001, -0.1, t = 1_788_000_060.0))
+
+    /** A recording with a checkpoint on disk, then the process dying: memory is gone. */
+    private fun recordThenDie(activity: String = "cycling") {
+        RouteRecorder.begin(activity)
+        RouteRecorder.points.addAll(runPoints)
+        runBlocking { PendingTrackStore.checkpoint(context) }
+        RouteRecorder.discard()
+    }
+
+    @Test fun aRecordingCutShortIsOfferedOnReopenAndCanBeDiscarded() {
+        recordThenDie()
+        val repo = api.repository()
+        compose.renderScreen { ExerciseScreen(repo, testSession(), view = "cardio", todayDate = day) }
+        // Offered without opening the disclosure by hand.
+        compose.awaitText("The app closed while recording.")
+        compose.onNodeWithText("Save track", substring = false).assertIsEnabled()
+        val kept = runBlocking { PendingTrackStore.load(context) }!!
+        Assert.assertEquals(runPoints, kept.points)
+        Assert.assertEquals("cycling", kept.activity)
+        Assert.assertEquals("2026-08-29T10:41:00Z", kept.endedAt)
+        compose.onNodeWithText("Discard track", substring = false).performScrollTo().performClick()
+        compose.awaitText("Start recording")
+        Assert.assertNull(runBlocking { PendingTrackStore.load(context) })
+    }
+
+    @Test fun aRecordingCutShortIsSavedAsTheActivityAndDayItWasRecorded() {
+        recordThenDie()
+        val startMs = runBlocking { PendingTrackStore.load(context) }!!.startMs
+        var sent = ""
+        api.onMethodResponse("$base/workout-sessions", "POST") { request ->
+            sent = request.body.clone().readUtf8()
+            okhttp3.mockwebserver.MockResponse().setHeader("Content-Type", "application/json").setBody("""{"id":"saved-1"}""")
+        }
+        val repo = api.repository()
+        runBlocking { repo.tokens.save(com.dossiermd.data.TokenPair("access", "refresh")) }
+        compose.renderScreen { ExerciseScreen(repo, testSession(), view = "cardio", todayDate = day) }
+        compose.awaitText("Save track")
+        compose.onNodeWithText("Save track", substring = false).performScrollTo().performClick()
+        compose.waitUntil(20_000) { runBlocking { PendingTrackStore.load(context) } == null }
+        Assert.assertTrue(sent, "\"activity_type\":\"cycling\"" in sent)
+        Assert.assertTrue(sent, "\"performed_on\":\"${todayAt(startMs, DateFormatPrefs.context)}\"" in sent)
+    }
+
+    @Test fun discardingARunningRecordingDeletesItsCheckpoint() {
+        RouteRecorder.begin()
+        RouteRecorder.points.addAll(runPoints)
+        runBlocking { PendingTrackStore.checkpoint(context) }
+        val repo = api.repository()
+        compose.renderScreen { ExerciseScreen(repo, testSession(), view = "cardio", todayDate = day) }
+        compose.awaitText("Discard recording")
+        compose.onNodeWithText("Discard recording", substring = false).performScrollTo().performClick()
+        compose.awaitText("Start recording")
+        Assert.assertNull(runBlocking { PendingTrackStore.load(context) })
+    }
+
+    @Test fun aKeptRouteThatCannotBeOpenedSaysSoInsteadOfOfferingANewRecording() {
+        recordThenDie()
+        PendingTrackStore.key = { javax.crypto.spec.SecretKeySpec(ByteArray(32) { 8 }, "AES") }
+        val repo = api.repository()
+        compose.renderScreen { ExerciseScreen(repo, testSession(), view = "cardio", todayDate = day) }
+        compose.awaitText("it can't be opened right now")
+        compose.onNodeWithText("Start recording", substring = false).assertDoesNotExist()
+        compose.onNodeWithText("Discard track", substring = false).performScrollTo().performClick()
+        compose.awaitText("Start recording")
+    }
+
+    @Test fun aLateCheckpointNeverReplacesTheFinishedTrackOrBringsBackADiscardedOne() = runBlocking {
+        RouteRecorder.begin()
+        RouteRecorder.points.addAll(runPoints)
+        val finished = PendingTrackData(runPoints, RouteRecorder.startedAtMs, "2026-08-29T10:42:00Z")
+        // Each hook runs while the checkpoint is being sealed: after it read the recorder, before
+        // it writes.
+        fun during(block: () -> Unit) {
+            val real = javax.crypto.spec.SecretKeySpec(ByteArray(32) { 7 }, "AES")
+            PendingTrackStore.key = { PendingTrackStore.key = { real }; block(); real }
+        }
+        during { RouteRecorder.closing = true; runBlocking { PendingTrackStore.save(context, finished) } }
+        PendingTrackStore.checkpoint(context)
+        Assert.assertEquals(finished, PendingTrackStore.load(context))
+
+        PendingTrackStore.clear(context)
+        RouteRecorder.closing = false
+        during { RouteRecorder.discard() }
+        PendingTrackStore.checkpoint(context)
+        Assert.assertNull(PendingTrackStore.load(context))
+    }
 }

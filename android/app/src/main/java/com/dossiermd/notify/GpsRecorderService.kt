@@ -14,15 +14,26 @@ import android.location.LocationListener
 import android.location.LocationManager
 import android.os.Build
 import android.os.IBinder
+import android.os.SystemClock
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
+import com.dossiermd.DevLog
 import com.dossiermd.MainActivity
 import com.dossiermd.R
 import com.dossiermd.data.RoutePoint
+import com.dossiermd.ui.CHECKPOINT_INTERVAL_MS
+import com.dossiermd.ui.PendingTrackStore
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
 
 const val CHANNEL_RECORDING = "recording"
 
@@ -53,8 +64,16 @@ object RouteRecorder {
     var startedAtMs by mutableStateOf(0L)
         private set
 
-    fun begin() {
+    var activity = "running"
+        private set
+
+    /** Finish or Discard is under way: no further checkpoint may be written. */
+    @Volatile var closing = false
+
+    fun begin(activity: String = "running") {
         points.clear()
+        this.activity = activity
+        closing = false
         startedAtMs = System.currentTimeMillis()
         recording = true
         paused = false
@@ -79,11 +98,13 @@ object RouteRecorder {
     fun finish() {
         recording = false
         paused = false
+        closing = false
     }
 
     fun discard() {
         recording = false
         paused = false
+        closing = false
         points.clear()
     }
 }
@@ -92,7 +113,31 @@ object RouteRecorder {
  *  recorded. Uses the framework LocationManager (no Google Play Services dependency). */
 class GpsRecorderService : Service() {
     private var lm: LocationManager? = null
-    private val listener = LocationListener { loc -> RouteRecorder.addFix(loc) }
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
+    private var checkpoint: Job? = null
+    private var lastCheckpointMs = SystemClock.elapsedRealtime()
+    private val listener = LocationListener { loc ->
+        RouteRecorder.addFix(loc)
+        checkpointIfDue()
+    }
+
+    /** Keep the route on disk as it grows, in case the process dies. Driven by the fixes, not a
+     *  timer: a timer stops while the phone sleeps, and without a fix there is nothing new. */
+    private fun checkpointIfDue() {
+        val now = SystemClock.elapsedRealtime()
+        if (now - lastCheckpointMs < CHECKPOINT_INTERVAL_MS || checkpoint?.isActive == true) return
+        lastCheckpointMs = now
+        checkpoint = scope.launch {
+            try {
+                PendingTrackStore.checkpoint(applicationContext)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                // The recording goes on in memory; the next checkpoint tries again.
+                DevLog.w("GpsRecorder") { "route checkpoint failed: ${e.javaClass.simpleName}" }
+            }
+        }
+    }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         startForeground(NOTIF_ID, buildNotification())
@@ -110,7 +155,8 @@ class GpsRecorderService : Service() {
                 // no-fixes state and the user can stop.
             }
         }
-        // NOT_STICKY: after process death the in-memory RouteRecorder state is gone, so a
+        // NOT_STICKY: after process death the in-memory RouteRecorder state is gone (the last
+        // checkpoint is offered on the Exercise screen instead), so a
         // sticky restart would only show an ongoing "Recording your route" notification
         // whose fixes are all dropped (recording=false) — a zombie recorder.
         return START_NOT_STICKY
@@ -118,6 +164,7 @@ class GpsRecorderService : Service() {
 
     override fun onDestroy() {
         lm?.removeUpdates(listener)
+        scope.cancel()
         super.onDestroy()
     }
 

@@ -5,9 +5,16 @@ import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.dossiermd.data.RoutePoint
+import com.dossiermd.data.TrackKey
+import com.dossiermd.data.offline.VaultCodec
+import com.dossiermd.notify.RouteRecorder
 import com.google.gson.Gson
 import com.google.gson.reflect.TypeToken
+import java.util.Base64
+import javax.crypto.SecretKey
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.withContext
 
 /**
  * Device-local workout-logger persistence (the [com.dossiermd.data.TokenStore] DataStore
@@ -116,6 +123,7 @@ object LocalPhi {
                 prefs.remove(TRACK_KEY)
             }
         }
+        TrackKey.delete()
         // CONTENTS only, per directory. Per-directory `runCatching` so an unreadable `docs/` cannot
         // skip `exports/` — which is the one holding the whole portable archive. The directories
         // themselves stay: `DocumentPreviewFile` uses `createTempFile`, which throws if its
@@ -206,24 +214,71 @@ object WorkoutDraftStore {
     }
 }
 
-/** A finished-but-unsaved GPS track (a failed save never discards a recording).
- *  Persisted on Finish BEFORE the upload attempt and cleared only on a 2xx or an explicit
- *  user discard, so rotation / process death can't destroy a recorded route. */
+/** A GPS track not saved as a workout yet (a failed save never discards a recording).
+ *  Persisted every [CHECKPOINT_INTERVAL_MS] while recording, then on Finish BEFORE the upload
+ *  attempt, and cleared only on a 2xx or an explicit user discard, so rotation / process death
+ *  can't destroy a recorded route. */
 data class PendingTrackData(
     val points: List<RoutePoint> = emptyList(),
     val startMs: Long = 0L,
     val endedAt: String = "",
     val activity: String = "running",
+    /** Written while still recording: seen after a restart, the app closed before Finish. */
+    val interrupted: Boolean = false,
 )
 
+/** How far the copy on disk may fall behind a running recording. */
+const val CHECKPOINT_INTERVAL_MS = 30_000L
+
+/** The one stored track, sealed under [TrackKey]: a route usually starts and ends at home. */
 object PendingTrackStore {
-    suspend fun save(context: Context, t: PendingTrackData) {
-        context.workoutStore.edit { it[TRACK_KEY] = gson.toJson(t) }
+    private val AAD = "gps-track:v1".toByteArray()
+
+    /** The sealing key. Tests replace it: Robolectric has no Android Keystore. */
+    @Volatile internal var key: () -> SecretKey = TrackKey::get
+
+    suspend fun save(context: Context, t: PendingTrackData) = write(context, t) { true }
+
+    /** Keep the running recording. Skipped once Finish, Discard or a sign-out has begun, checked
+     *  inside the edit (edits run one at a time), so a late one never replaces the finished track
+     *  or brings back a deleted one. Call on the main thread, which owns the recorder. */
+    suspend fun checkpoint(context: Context) {
+        val points = RouteRecorder.points.toList()
+        val last = points.lastOrNull() ?: return
+        val startMs = RouteRecorder.startedAtMs
+        val track = PendingTrackData(
+            points = points,
+            startMs = startMs,
+            endedAt = java.time.Instant.ofEpochMilli(last.t?.let { (it * 1000).toLong() } ?: startMs).toString(),
+            activity = RouteRecorder.activity,
+            interrupted = true,
+        )
+        write(context, track) {
+            RouteRecorder.recording && !RouteRecorder.closing && RouteRecorder.startedAtMs == startMs
+        }
     }
 
-    suspend fun load(context: Context): PendingTrackData? =
-        runCatching { gson.fromJson(context.workoutStore.data.first()[TRACK_KEY], PendingTrackData::class.java) }
-            .getOrNull()?.takeIf { it.points.isNotEmpty() }
+    private suspend fun write(context: Context, t: PendingTrackData, stillWanted: () -> Boolean) {
+        val generation = LocalPhi.generation
+        val sealed = withContext(Dispatchers.Default) {
+            val blob = VaultCodec.sealWith(VaultCodec.KEYSTORE_VERSION, key(), gson.toJson(t).toByteArray(), AAD)
+            Base64.getEncoder().encodeToString(blob)
+        }
+        context.workoutStore.edit {
+            if (LocalPhi.generation == generation && stillWanted()) it[TRACK_KEY] = sealed
+        }
+    }
+
+    /** Null when no track is stored. Throws when one is stored but cannot be opened. */
+    suspend fun load(context: Context): PendingTrackData? {
+        val sealed = context.workoutStore.data.first()[TRACK_KEY] ?: return null
+        return withContext(Dispatchers.Default) {
+            val json = checkNotNull(
+                VaultCodec.openStrict(VaultCodec.KEYSTORE_VERSION, key(), Base64.getDecoder().decode(sealed), AAD),
+            ) { "the stored track is malformed" }
+            gson.fromJson(String(json), PendingTrackData::class.java)
+        }.takeIf { it.points.isNotEmpty() }
+    }
 
     suspend fun clear(context: Context) {
         context.workoutStore.edit { it.remove(TRACK_KEY) }

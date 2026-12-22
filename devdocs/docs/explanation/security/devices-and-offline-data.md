@@ -64,12 +64,15 @@ The web app keeps the keys in the memory of a shared worker. To survive a page r
 the key that protects them in two: one share in session storage, the other a non-extractable key
 in IndexedDB. Both are wiped at sign-out.
 
-Some health data sits outside the vault, in the app's private storage, and the app does not
-encrypt it. The home-screen widget snapshot (today's reminders, medications and latest readings)
-is stored for the widgets to read. An unfinished workout and its GPS route are kept as a draft.
+Some health data sits outside the vault, in the app's private storage, and most of it is not
+encrypted by the app. The home-screen widget snapshot (today's reminders, medications and latest readings)
+is stored for the widgets to read. An unfinished workout is kept as a draft. On Android, a GPS route is saved at least every 30
+seconds while it is recorded, and until it is saved as a workout, so it survives the app being closed. It is
+encrypted with its own Android Keystore key
+([`TrackKey.kt`](gh:android/app/src/main/java/com/dossiermd/data/TrackKey.kt)).
 Documents, photos and exports the person opens or saves are written decrypted to the app's cache
 so another app can show them. All of these are cleared when the session ends and by the duress
-PIN ([`LocalPhi`](gh:android/app/src/main/java/com/dossiermd/ui/WorkoutDraft.kt#L42),
+PIN ([`LocalPhi`](gh:android/app/src/main/java/com/dossiermd/ui/WorkoutDraft.kt#L49),
 [`LocalPHI.swift`](gh:ios/DossierMD/Data/LocalPHI.swift)).
 
 ### The snapshot

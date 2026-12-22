@@ -237,6 +237,14 @@ fun ExerciseScreen(
     LaunchedEffect(RouteRecorder.recording) {
         if (RouteRecorder.recording) gpsOpen = true
     }
+    if (editable && view == "cardio") {
+        // A track kept on this phone (the app closed mid-run, or a save failed) is offered at once,
+        // not behind a closed disclosure. One that can't be opened says so there too.
+        val context = androidx.compose.ui.platform.LocalContext.current
+        LaunchedEffect(memberId) {
+            if (runCatching { PendingTrackStore.load(context) != null }.getOrDefault(true)) gpsOpen = true
+        }
+    }
 
     // Saveable so a rotation mid-session brings the logger back (its content restores from
     // the persisted draft; complex states like the trend range stay plain).
@@ -1232,7 +1240,7 @@ private fun GpsRecorderCard(
     // the recording, so it survives process death); Retry resends the same bytes and key.
     val saveWrite = rememberCreateFormWrite(repo, fid, "gps-track/$memberId")
     val connected = !OfflineState.offline
-    // A finished-but-unsaved track lives ON DISK (PendingTrackStore): written on Finish
+    // An unsaved track lives ON DISK (PendingTrackStore): written while recording and on Finish
     // BEFORE the upload attempt and cleared only on a 2xx or an explicit discard — a failed
     // save NEVER discards a recording, and the Retry offer survives rotation AND
     // process death (a plain compose state used to lose the track on recreation).
@@ -1245,7 +1253,8 @@ private fun GpsRecorderCard(
         saveError = null
         val body = WorkoutSessionCreate(
             member_id = memberId,
-            performed_on = today(),
+            // The day it was recorded: a kept track may be saved days later.
+            performed_on = todayAt(t.startMs, DateFormatPrefs.context),
             activity_type = t.activity,
             status = "completed",
             started_at = java.time.Instant.ofEpochMilli(t.startMs).toString(),
@@ -1283,7 +1292,7 @@ private fun GpsRecorderCard(
         ActivityResultContracts.RequestPermission(),
     ) { granted ->
         if (granted && !OfflineState.offline) {
-            RouteRecorder.begin()
+            RouteRecorder.begin(activity)
             GpsRecorderService.start(context)
         }
     }
@@ -1294,7 +1303,7 @@ private fun GpsRecorderCard(
             android.Manifest.permission.ACCESS_FINE_LOCATION,
         ) == android.content.pm.PackageManager.PERMISSION_GRANTED
         if (granted) {
-            RouteRecorder.begin()
+            RouteRecorder.begin(activity)
             GpsRecorderService.start(context)
         } else {
             permLauncher.launch(android.Manifest.permission.ACCESS_FINE_LOCATION)
@@ -1307,8 +1316,21 @@ private fun GpsRecorderCard(
         FormActionMessage(saveWrite.error, onRetry = saveWrite.retryAction,
             failureRevision = saveWrite.failureRevision, onStartNewAfterReview = saveWrite.startNewAction)
         val unsaved = pending
-        if (unsaved != null && !recording) {
-            // Finish failed (or is in flight): the track is safe on-device — retry or discard.
+        if (stashState?.isFailure == true && !recording) {
+            MutedText("A route is kept on this phone, but it can't be opened right now.")
+            Row(horizontalArrangement = Arrangement.spacedBy(Space.rowCardGap)) {
+                Button(onClick = { stashTick++ }, modifier = Modifier.weight(1f)) { Text("Try again") }
+                OutlinedButton(
+                    onClick = { scope.launch { PendingTrackStore.clear(context); stashTick++ } },
+                    modifier = Modifier.weight(1f),
+                ) { Text("Discard track") }
+            }
+        } else if (unsaved != null && !recording) {
+            // Finish failed (or is in flight), or the app closed mid-recording: the track is safe
+            // on-device — save or discard.
+            if (unsaved.interrupted) {
+                MutedText("The app closed while recording. Your route was kept up to ${fmtDateTime(unsaved.endedAt)}.")
+            }
             Text(
                 "${formatDistanceW(routeDistanceM(unsaved.points))} · ${unsaved.points.size} pts recorded",
                 style = MaterialTheme.typography.titleMedium,
@@ -1319,7 +1341,7 @@ private fun GpsRecorderCard(
                     enabled = !saving && !saveWrite.editsLocked && connected,
                     onClick = { saveTrack(unsaved) },
                     modifier = Modifier.weight(1f),
-                ) { Text(if (saving || saveWrite.busy) "Saving…" else "Retry save") }
+                ) { Text(if (saving || saveWrite.busy) "Saving…" else if (unsaved.interrupted) "Save track" else "Retry save") }
                 OutlinedButton(
                     enabled = !saving && !saveWrite.busy,
                     onClick = {
@@ -1338,7 +1360,8 @@ private fun GpsRecorderCard(
                 listOf("running" to "Run", "cycling" to "Ride", "walking" to "Walk"),
                 activity,
             ) { activity = it }
-            Button(enabled = connected, onClick = { startRecording() }, modifier = Modifier.fillMaxWidth()) {
+            // Not before the kept-track read lands: a new recording would replace that track.
+            Button(enabled = connected && stashState != null, onClick = { startRecording() }, modifier = Modifier.fillMaxWidth()) {
                 Text("Start recording")
             }
             MutedText(
@@ -1369,10 +1392,11 @@ private fun GpsRecorderCard(
                             points = RouteRecorder.points.toList(),
                             startMs = RouteRecorder.startedAtMs,
                             endedAt = java.time.Instant.now().toString(),
-                            activity = activity,
+                            activity = RouteRecorder.activity,
                         )
                         if (saving) return@Button
                         saving = true
+                        RouteRecorder.closing = true
                         saveError = null
                         scope.launch {
                             try {
@@ -1383,6 +1407,7 @@ private fun GpsRecorderCard(
                                 saving = false
                                 if (!OfflineState.offline) saveTrack(t)
                             } catch (e: Exception) {
+                                RouteRecorder.closing = false
                                 if (e is kotlinx.coroutines.CancellationException) throw e
                                 saving = false
                                 saveError = "Could not keep your track on this device. Keep the recorder open and retry."
@@ -1392,8 +1417,16 @@ private fun GpsRecorderCard(
                 ) { Text(if (saving) "Saving…" else if (connected) "Finish & save" else "Finish & keep on device") }
             }
             TextButton(enabled = !saving, onClick = {
+                RouteRecorder.closing = true
                 GpsRecorderService.stop(context)
-                RouteRecorder.discard()
+                scope.launch {
+                    // The copy on disk goes first, so it is never offered back.
+                    withContext(kotlinx.coroutines.NonCancellable) {
+                        runCatching { PendingTrackStore.clear(context) }
+                        stashTick++
+                        RouteRecorder.discard()
+                    }
+                }
             }) { Text("Discard recording") }
         }
     }

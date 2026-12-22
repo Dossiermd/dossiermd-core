@@ -2,9 +2,13 @@ package com.dossiermd
 
 import com.dossiermd.data.TokenPair
 import com.dossiermd.data.TokenStore
+import com.dossiermd.notify.GpsRecorderService
 import com.dossiermd.notify.RouteRecorder
 import com.dossiermd.ui.LocalPhi
+import com.dossiermd.ui.PendingTrackStore
 import com.dossiermd.ui.VoiceCaptureLog
+import android.location.LocationManager
+import android.os.Looper
 import java.time.LocalDate
 import java.io.File
 import kotlinx.coroutines.runBlocking
@@ -14,8 +18,10 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
+import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 
 /**
@@ -151,6 +157,43 @@ class LocalPhiTest {
         }
 
         assertTrue("the previous session's GPS track survived sign-out", RouteRecorder.points.isEmpty())
+    }
+
+    private fun fix(lat: Double) = android.location.Location("gps").apply {
+        latitude = lat; longitude = -0.1278
+        time = System.currentTimeMillis(); elapsedRealtimeNanos = android.os.SystemClock.elapsedRealtimeNanos()
+    }
+
+    /** The real recorder service writes the route to disk as fixes arrive, unreadable without the
+     *  key, and signing out deletes it. */
+    @Test
+    fun a_recording_is_kept_sealed_as_it_grows_and_signing_out_deletes_it() {
+        PendingTrackStore.key = { javax.crypto.spec.SecretKeySpec(ByteArray(32) { 7 }, "AES") }
+        shadowOf(app).grantPermissions(android.Manifest.permission.ACCESS_FINE_LOCATION)
+        runBlocking { tokens.save(TokenPair("access", "refresh")) }
+        RouteRecorder.begin()
+        val service = Robolectric.buildService(GpsRecorderService::class.java).create().startCommand(0, 1)
+        val gps = shadowOf(app.getSystemService(LocationManager::class.java))
+        fun stored() = runBlocking { PendingTrackStore.load(app) }
+
+        gps.simulateLocation(fix(51.5074))
+        shadowOf(Looper.getMainLooper()).idle()
+        assertEquals("nothing is due yet", null, stored())
+        shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofSeconds(31))
+        gps.simulateLocation(fix(51.5174))
+        val deadline = System.nanoTime() + 10_000_000_000
+        while (stored() == null && System.nanoTime() < deadline) {
+            shadowOf(Looper.getMainLooper()).idle()
+            Thread.sleep(10)
+        }
+        assertEquals(listOf(51.5074, 51.5174), stored()?.points?.map { it.lat })
+        val onDisk = File(app.filesDir, "datastore/mm_workout.preferences_pb").readBytes()
+        assertTrue("pending_track" in String(onDisk, Charsets.ISO_8859_1))
+        assertFalse("the route is readable on disk", "51.5" in String(onDisk, Charsets.ISO_8859_1))
+
+        runBlocking { tokens.clear() }
+        assertEquals("the kept route survived sign-out", null, stored())
+        service.destroy()
     }
 
     /**
