@@ -72,6 +72,12 @@ it("warns that mail waits while the scanner does not answer", async () => {
   expect(container.querySelector("[role=alert]")?.textContent).toContain("Incoming mail is waiting");
 });
 
+it("says a check still runs, never that scanning is off", async () => {
+  await show({ scanner: { state: "unavailable", checked_at: null } });
+  expect(container.textContent).toContain("The check has not finished yet");
+  expect(container.textContent).not.toContain("Malware scanning is off");
+});
+
 it("does not warn when scanning is off", async () => {
   await show({ scanner: { state: "off", checked_at: null } });
   expect(container.querySelector("[role=alert]")).toBeNull();

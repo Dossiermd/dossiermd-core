@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import datetime
 from collections import defaultdict
 from typing import get_args
@@ -16,6 +17,7 @@ from app.models.inbound_mail import InboundMessage, InboundStatus, InboundVia
 from app.schemas.inbound_mail import InboundDropReason
 from app.services import ai_queue, malware
 from app.services.inbound_mail import health
+from app.services.inbound_mail.policy import processor_policy
 from app.services.inbound_mail.receive import receive_message
 from tests.inbound_mail_fixtures import forward_with_text_attachment, plain_trusted_forward
 from tests.inbound_mail_helpers import (
@@ -242,16 +244,43 @@ async def test_scanner_limits_state(client, monkeypatch, canary, state):
 
 
 @pytest.mark.asyncio
-async def test_a_stalled_scanner_reads_as_unavailable(monkeypatch):
-    async def stall(data):
-        import asyncio
+async def test_a_slow_scanner_is_asked_once_and_its_verdict_answers_the_next_read(monkeypatch):
+    answer = asyncio.Event()
 
-        await asyncio.Event().wait()
+    async def slow(data):
+        await answer.wait()
+        return "stream: Heuristics.Limits.Exceeded.MaxFileSize FOUND\x00"
 
-    FakeClamd(canary_response=stall).install(monkeypatch)
+    clamd = FakeClamd(canary_response=slow).install(monkeypatch)
     monkeypatch.setattr(malware, "_LIMITS_STATE_TIMEOUT_S", 0.5)
+    assert await malware.email_in_limits() == ("unavailable", None)
+    answer.set()
     state, checked_at = await malware.email_in_limits()
-    assert state == "unavailable" and checked_at is not None
+    assert state == "verified" and checked_at is not None
+    assert len(clamd.requests) == 1
+
+
+@pytest.mark.asyncio
+async def test_a_scanner_that_broke_after_a_good_check_shows_within_a_minute(monkeypatch):
+    clamd = FakeClamd().install(monkeypatch)
+    assert (await malware.email_in_limits())[0] == "verified"
+    clamd.canary_response = ConnectionRefusedError("clamd")
+    (check,) = malware._limits_cache.values()
+    check.checked_at -= datetime.timedelta(seconds=61)
+    assert (await malware.email_in_limits())[0] == "unavailable"
+
+
+@pytest.mark.asyncio
+async def test_an_incomplete_processing_statement_reads_as_not_set_up(client, monkeypatch):
+    await setup_account(client, monkeypatch, "health-policy@example.com")
+    headers = auth(await _admin_login(client))
+    body = await _health(client, headers, Store())
+    policy = processor_policy(get_settings())
+    assert [r["via"] for r in body["receipts"] if r["configured"]] in ([], [policy.via])
+    monkeypatch.setattr(get_settings(), "inbound_processor_privacy_url", "")
+    body = await _health(client, headers, Store())
+    assert body["configured"] is False
+    assert not any(r["configured"] for r in body["receipts"])
 
 
 @pytest.mark.asyncio

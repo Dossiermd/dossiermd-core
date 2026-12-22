@@ -31,6 +31,7 @@ from app.schemas.inbound_mail import (
     InboundStatusCount,
 )
 from app.services.inbound_mail.gate import email_in_configured, imap_configured, postmark_configured
+from app.services.inbound_mail.policy import processor_policy
 from app.services.malware import email_in_limits
 
 logger = logging.getLogger("mm.inbound_mail")
@@ -120,17 +121,21 @@ async def inbound_health(session: AsyncSession, redis: Any) -> InboundHealthOut:
     await session.rollback()
     drops = await _drops(redis, now)
     scanner_state, checked_at = await email_in_limits()
+    # Only the entry point that the processing statement names may receive mail.
+    policy = processor_policy(settings)
     configured = {
         InboundVia.postmark: postmark_configured(settings),
         InboundVia.imap: imap_configured(settings),
         InboundVia.cli: email_in_configured(settings),
     }
     return InboundHealthOut(
-        configured=email_in_configured(settings),
+        configured=email_in_configured(settings) and policy is not None,
         statuses=counts,
         receipts=[
             InboundReceiptOut(
-                via=via, configured=configured[via], last_received_at=last_received.get(via)
+                via=via,
+                configured=configured[via] and policy is not None and policy.via == via.value,
+                last_received_at=last_received.get(via),
             )
             for via in InboundVia
         ],

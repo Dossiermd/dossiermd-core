@@ -202,6 +202,9 @@ export function EmailInPage() {
                   rows={dropRows(data.drops, EMAIL_DROPS)}
                   empty="No email dropped in the last 7 days."
                 />
+                <p className="mt-3 text-xs text-muted-foreground">
+                  An email that the mail service delivers again is counted again.
+                </p>
               </Section>
               <Section title="Attachments dropped">
                 <Counts
@@ -230,6 +233,8 @@ export function EmailInPage() {
                 <span>
                   Last checked <Time iso={data.scanner.checked_at} />
                 </span>
+              ) : data.scanner.state !== "off" ? (
+                <span>The check has not finished yet.</span>
               ) : (
                 <span>Malware scanning is off, so attachments are not scanned.</span>
               )}

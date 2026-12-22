@@ -140,7 +140,8 @@ In the operator console, open **Email in**. It shows, for the whole installation
 - whether the malware scanner passed its limits check, and when that last ran.
 
 The page holds counts, times and fixed reasons. It never shows an address, a sender, a subject or
-which family an email belongs to. Three things are not in the drop counts: attachments of emails
+which family an email belongs to. An email that is delivered again, for example because it was
+refused as too large, is counted again. Three things are not in the drop counts: attachments of emails
 marked `#private`, mail dropped by the command-line entry point, and drops that happened while
 Redis was down.
 
