@@ -21,6 +21,7 @@ import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import com.dossiermd.data.SupplementSpanOut
 
 // What the medication and supplement forms check before they save: the dose pair and a course's
 // length, with the one field group for each. TWIN: web lib/regimenCreation.ts and
@@ -46,6 +47,11 @@ internal fun regimenDose(amount: String, unit: String, unknown: Boolean): Regime
 /** A course's length in whole days, 1 to 9999: ASCII digits only. Null for anything else. */
 internal fun parseCourseDays(raw: String): Int? =
     raw.jsTrim().takeIf { Regex("^[0-9]{1,4}$").matches(it) }?.toInt()?.takeIf { it > 0 }
+
+/** The day a course's length counts from: the start of its latest period, so a course started again
+ *  counts from that day and not from its first start. ISO dates; null when none is known. */
+internal fun courseStart(startedOn: String?, spans: List<SupplementSpanOut>?): String? =
+    spans.orEmpty().maxOfOrNull { it.started_on } ?: startedOn
 
 /** The dose as the form holds it. */
 internal data class DoseDraft(val amount: String = "", val unit: String = "", val unknown: Boolean = false) {

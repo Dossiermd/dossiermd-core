@@ -132,6 +132,22 @@ final class RegimenCreationTests: XCTestCase {
         XCTAssertFalse(EditSupplementFields(item(nil, "mg"), today()).dose.unknown)
     }
 
+    func testACourseStartedAgainCountsFromItsNewStart() {
+        var course = item(500, "mg")
+        course.is_course = true
+        course.started_on = "2026-12-01"
+        course.spans = [SupplementSpanOut(started_on: "2026-12-20", ended_on: nil),
+                        SupplementSpanOut(started_on: "2026-12-01", ended_on: "2026-12-05")]
+        var fields = EditSupplementFields(course, "2026-12-22")
+        XCTAssertEqual(fields.courseDays, "")
+        fields.courseDays = "7"
+        XCTAssertEqual(fields.update(course, "2026-12-22").ended_on, "2026-12-26")
+        course.ended_on = "2026-12-26"
+        XCTAssertEqual(EditSupplementFields(course, "2026-12-22").courseDays, "7")
+        XCTAssertEqual(courseStart("2026-12-01", []), "2026-12-01")
+        XCTAssertNil(courseStart(nil, nil))
+    }
+
     func testAnOldCourseWithoutAnEndIsHeldUntilItGetsALengthOrBecomesOngoing() async throws {
         var course = item(500, "mg")
         course.is_course = true

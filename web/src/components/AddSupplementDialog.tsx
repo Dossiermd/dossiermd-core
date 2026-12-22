@@ -44,7 +44,7 @@ import {
 import { editAttemptKey, type EditAttempt, newIdempotencyKey } from "@/lib/idempotency";
 import { nextCatalogParentKey } from "@/lib/catalogParent";
 import { MICRONUTRIENT_KEYS, NUTRIENT_LABELS, NUTRIENT_UNITS } from "@/lib/nutrition";
-import { COURSE_DAYS_REQUIRED, parseCourseDays, REGIMEN_DOSE_PROMPT } from "@/lib/regimenCreation";
+import { COURSE_DAYS_REQUIRED, courseStart, parseCourseDays, REGIMEN_DOSE_PROMPT } from "@/lib/regimenCreation";
 import type { Schemas } from "@/lib/schema";
 import {
   classifySupplement,
@@ -216,7 +216,7 @@ const defaultRegimen = (s?: Supplement): RegimenState => {
     schedule,
     intakeTiming: s?.intake_timing && s.intake_timing !== "no_preference" ? s.intake_timing : "",
     isCourse: s?.is_course ?? false,
-    courseDays: s?.is_course ? courseLength(s.started_on, s.ended_on) : "",
+    courseDays: s?.is_course ? courseLength(courseStart(s.started_on, s.spans), s.ended_on) : "",
     storage: s?.storage ?? "",
     keepPrivate: s ? !!s.exclude_from_processing : null,
     legacyTiming,
@@ -1278,7 +1278,7 @@ const editFields = (s: Supplement): EditFields => ({
 const sameDose = (a: DoseDraft, b: DoseDraft) => a.amount === b.amount && a.unit === b.unit && a.unknown === b.unknown;
 
 /** The PATCH body the edit form makes — and, in collect mode, exactly what the host gets. A course
- *  is dated from `startISO`: the item's own start, else today. `baseline` is the schedule the form
+ *  is dated from `startISO`: its latest period's start (`courseStart`), else today. `baseline` is the schedule the form
  *  opened with (left untouched, it is not sent); `classChanged` false leaves the class out. The dose
  *  pair is left out while it still equals `openedDose`, so an old half-filled one stays as stored;
  *  without `openedDose` it is always there, as the form holds it. Clearing a dose sends two nulls. */
@@ -1304,10 +1304,10 @@ const editBody = (
 });
 
 /** What the edit dialog's body reads from the item itself rather than the form, taken when the
- *  dialog opens: the start date a legacy row without one saves (`editBody`'s `startISO`), and the
+ *  dialog opens: the day a course's length counts from (`editBody`'s `startISO`), and the
  *  class and dose the "changed" tests compare with. */
 const openedItem = (s: Supplement) => ({
-  startedOn: s.started_on ?? todayIso(),
+  startedOn: courseStart(s.started_on, s.spans) ?? todayIso(),
   supplementClass: s.supplement_class ?? "",
   dose: editFields(s).dose,
 });
@@ -1327,7 +1327,7 @@ const openedItem = (s: Supplement) => ({
 export function supplementAsEdited(s: Supplement): Supplement {
   // An untouched Track supply section sends no supply, and a draft host's editor has none:
   // the record as edited keeps its own.
-  const { supply: _untouched, ...body } = editBody(editFields(s), s.started_on ?? todayIso(), { isMed: s.kind === "medication" });
+  const { supply: _untouched, ...body } = editBody(editFields(s), courseStart(s.started_on, s.spans) ?? todayIso(), { isMed: s.kind === "medication" });
   return { ...s, ...body };
 }
 

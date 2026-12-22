@@ -1048,7 +1048,7 @@ struct EditSupplementFields: Hashable {
         form = supplement.form ?? ""
         schedule = editSchedule(supplement, todayIso)
         isCourse = supplement.is_course
-        courseDays = supplement.is_course ? courseDaysBetween(supplement.started_on, supplement.ended_on) : ""
+        courseDays = supplement.is_course ? courseDaysBetween(courseStart(supplement.started_on, supplement.spans), supplement.ended_on) : ""
         intakeTiming = supplement.intake_timing ?? ""
         sourceUrl = supplement.source_url ?? ""
         storage = supplement.storage ?? ""
@@ -1084,7 +1084,7 @@ struct EditSupplementFields: Hashable {
                 supplement_class: classOverride == (supplement.supplement_class ?? "") ? nil : classOverride,
                 is_course: isCourse,
                 ended_on: isCourse
-                    ? courseEnd(supplement.started_on ?? todayIso, courseDays)
+                    ? courseEnd(courseStart(supplement.started_on, supplement.spans) ?? todayIso, courseDays)
                     : nil,
                 exclude_from_processing: keepPrivate,
                 // The whole schedule, reminders included — it replaces the stored one
