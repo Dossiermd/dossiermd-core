@@ -48,7 +48,7 @@ import {
   type LabPointRange,
 } from "@/lib/labs";
 import { readState, sectionReadError } from "@/lib/readState";
-import { inRange, rangeBounds, TIME_RANGE_PRESETS, type TimeRangeSel } from "@/lib/timeRange";
+import { inRange, TIME_RANGE_PRESETS, type TimeRangeSel } from "@/lib/timeRange";
 import type { AnalyteCatalogEntry, LabPanel, Measurement, Member, ResultFlag } from "@/lib/types";
 import { civilNoonIso, cn, formatDate } from "@/lib/utils";
 
@@ -311,11 +311,9 @@ export function LabTrendBox({
   useEffect(() => {
     if (controlledRange || userChosenWindow) return;
     if (chartData.length < 2) return; // single-point card handles this case
-    const { start, end } = rangeBounds(range);
-    const inWindow = chartData.filter((p) => {
-      const t = new Date(p.measured_at).getTime();
-      return (start == null || t >= start) && t <= end;
-    }).length;
+    // By the day's start: today's result is plotted at noon, which may still be ahead of now.
+    const inWindow = plot.points.filter(({ point }) =>
+      inRange(Date.parse(`${point.collected_on}T00:00:00`), range)).length;
     if (inWindow >= 2) {
       // Enough to draw a trend already — clear any stale note.
       if (autoWidenNote) setAutoWidenNote(null);

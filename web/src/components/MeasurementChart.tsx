@@ -30,7 +30,7 @@ import {
 import { laneAriaLabel, laneDetailFor, type RegimenLane } from "@/lib/regimenOverlay";
 import { PER_POINT_RANGES_SPOKEN, type LabPointRange } from "@/lib/labs";
 import { axisLeftPad, formatTick, niceTicks, tickDecimals } from "@/lib/chartAxis";
-import { cn, formatDate, formatDateTime, isoDateInZone, zonedIso } from "@/lib/utils";
+import { cn, effectiveTimeZone, formatDate, formatDateTime, isoDateInZone, zonedIso } from "@/lib/utils";
 
 const H = 208;
 // Regimen lane strip (rendered as a sibling svg below the plot; see `regimenLanes`).
@@ -370,8 +370,9 @@ export function MeasurementChart({
       return { winMin: Math.max(startMs, dataMin), winMax: hi, labelMax: Math.min(hi, endExclusiveMs - 1) };
     }
     if (effSel.preset === "custom" && effSel.start && effSel.end) {
-      const s = new Date(`${effSel.start}T00:00:00`).getTime();
-      const e = new Date(`${effSel.end}T23:59:59`).getTime();
+      // The days as DISPLAYED (the zone `formatDate` and whole-day points use), not the device's.
+      const s = Date.parse(zonedIso(effSel.start, "00:00", effectiveTimeZone()));
+      const e = Date.parse(zonedIso(effSel.end, "23:59", effectiveTimeZone())) + 59_000;
       const lo = Math.min(s, e);
       const hi = Math.max(s, e);
       // Clamp to the data we actually HAVE — the same rule the presets above already follow.
@@ -391,7 +392,7 @@ export function MeasurementChart({
       return { winMin: Math.max(dataMax - days * DAY, dataMin), winMax: reach(dataMax) };
     }
     return { winMin: dataMin, winMax: reach(dataMax) }; // "all"
-  }, [sorted, effSel.preset, effSel.start, effSel.end, zoom, sparse, domainStart, domainEnd, latestNoteMs, measurementWindow]);
+  }, [sorted, effSel.preset, effSel.start, effSel.end, zoom, sparse, domainStart, domainEnd, latestNoteMs, measurementWindow, formatContext]);
 
   // Tell a parent the visible window changed (e.g. to refetch just that span).
   useEffect(() => {

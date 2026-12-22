@@ -6,7 +6,9 @@ import { MemoryRouter } from "react-router-dom";
 import { afterEach, expect, it, vi } from "vitest";
 import { demoFeatureFlags, demoMe, demoUnit } from "../../.storybook/withApp";
 import { formatLabValue, PER_POINT_RANGES_SPOKEN, RANGES_DIFFER_NOTE, SOME_SUGGESTED_NOTE } from "@/lib/labs";
+import type { TimeRangeSel } from "@/lib/timeRange";
 import type { Measurement } from "@/lib/types";
+import { setUserTimeZone } from "@/lib/utils";
 import { UnitContext } from "@/providers/UnitProvider";
 import { AuthContext } from "@/providers/AuthProvider";
 import { LabTrendBox } from "./LabResultsCard";
@@ -160,7 +162,7 @@ it("uses German device punctuation for lab ticks independently of whole-number r
 });
 
 // One report's range is never drawn over another report's results.
-function renderTrend(items: Record<string, unknown>[]) {
+function renderTrend(items: Record<string, unknown>[], range: TimeRangeSel | null = { preset: "all" }) {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity } } });
   qc.setQueryData(["feature-flags", demoMe.id, sessionEpoch(), "f"], demoFeatureFlags);
   qc.setQueryData(["lab-trend", "f", "m", "potassium"], completeHistoryOf(items.map((item, i) => ({
@@ -172,7 +174,7 @@ function renderTrend(items: Record<string, unknown>[]) {
       logout: () => {}, refreshUser: async () => {} }}>
     <UnitContext.Provider value={{units: [demoUnit], activeUnit: {...demoUnit, id: "f"}, setActiveUnitId: () => {}}}><FeatureFlagProvider>
       <LabTrendBox familyId="f" memberId="m" present={["potassium"]}
-        analyteLabel={() => "Potassium"} range={{ preset: "all" }} numberLocale="en-GB" />
+        analyteLabel={() => "Potassium"} range={range ?? undefined} numberLocale="en-GB" />
     </FeatureFlagProvider></UnitContext.Provider></AuthContext.Provider>
   </MemoryRouter></QueryClientProvider>);
 }
@@ -234,4 +236,22 @@ it("captions per-result ranges that all agree, so the whiskers never go unexplai
   expect(screen.getByText(PER_POINT_RANGES_SPOKEN)).toBeTruthy();
   expect(screen.queryByText(RANGES_DIFFER_NOTE)).toBeNull();
   expect(screen.queryByText(SOME_SUGGESTED_NOTE)).toBeNull();
+});
+
+it("counts a result collected today in the default window before noon", () => {
+  vi.useFakeTimers({ toFake: ["Date"], now: new Date(2026, 9, 15, 9) });
+  try {
+    // The oldest result makes a wrong count widen the window to "All".
+    renderTrend([{ value: 4.1 }, { value: 4.4 }, { value: 4.2, collected_on: "2026-01-05" }], null);
+    expect(screen.queryByText(/Showing all results/)).toBeNull();
+  } finally { vi.useRealTimers(); }
+});
+
+it("draws the first and last day of a custom range when the account zone is far from the device's", () => {
+  vi.stubEnv("TZ", "America/New_York");
+  setUserTimeZone("Asia/Tokyo");
+  try {
+    renderTrend([{ value: 4.1 }, { value: 4.3 }, { value: 4.4 }], { preset: "custom", start: "2026-10-14", end: "2026-10-16" });
+    expect(screen.getByRole("img").getAttribute("aria-label")).toContain("3 points");
+  } finally { setUserTimeZone(undefined); vi.unstubAllEnvs(); }
 });
