@@ -72,7 +72,9 @@ def test_every_protected_app_route_has_conformance_vectors():
             # Public/auth/capability ceremonies cannot acquire generic return authority.
             assert safe_app_path(path, origin=RETURN_ORIGIN) == "/"
             continue
-        if pattern == "integrations/callback":  # OAuth code/state belongs to its ceremony.
+        # OAuth code/state belongs to its ceremony; so does a restored family's one-time claim
+        # link, which a sign-in loses anyway (the token rides in the fragment).
+        if pattern in {"integrations/callback", "/claim-family"}:
             assert safe_app_path(path, origin=RETURN_ORIGIN) == "/"
             continue
         assert path in inputs, pattern
