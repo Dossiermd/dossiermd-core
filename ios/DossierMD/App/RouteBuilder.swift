@@ -133,7 +133,7 @@ struct RouteView: View {
                 },
                 onOpenDashboard: { goTop(Dest.Home.route) },
                 // A "Running low" row opens its item (TWIN: Android TodayScreen → regimenSearchRoute).
-                onOpenRegimen: openRegimenItem
+                onOpenRegimen: { openRegimenItem($0.kind, $0.member_id, $0.id) }
             )
         case "home":
             DashboardScreen(
