@@ -260,7 +260,7 @@ final class ReminderPublication: @unchecked Sendable {
     }
 
     /// Take down dose notices that a dose waiting in the offline queue covers. Their record stays, so the
-    /// feed does not post them again before the server has that dose; if it never does, the feed may.
+    /// feed does not post them again; [forget] ends that once a log turns out undone or refused.
     func takeDown(_ ids: [String], lease: ReminderLease) {
         sessionLock.lock(); defer { sessionLock.unlock() }
         guard !ids.isEmpty, isCurrent(lease), let tokens else { return }
@@ -278,6 +278,11 @@ final class ReminderPublication: @unchecked Sendable {
         delivery.remove(ids)
         tokens.removeShownNotificationIds(ids)
         forgetDoses(ids, tokens)
+    }
+
+    func forget(_ ids: [String], lease: ReminderLease) {
+        sessionLock.lock(); defer { sessionLock.unlock() }
+        if isCurrent(lease), let tokens { forgetDoses(ids, tokens) }
     }
 
     func forgetDoses(before: Date, lease: ReminderLease) {
@@ -376,7 +381,14 @@ final class ReminderPublication: @unchecked Sendable {
                 }
             } catch { /* LocalPHI retired after the ownership check. */ }
         }
-        if !isCurrent(lease) || (error == nil && !accepted) {
+        if keptDoses, let dose, dose.neutral {
+            // An app lock landed on this add, and it keeps the waiting doses: this one too.
+            if error == nil {
+                var scheduled = tokens.scheduledDoses()
+                scheduled[request.identifier] = dose
+                tokens.setScheduledDoses(scheduled)
+            }
+        } else if !isCurrent(lease) || (error == nil && !accepted) {
             delivery.remove([request.identifier])
             // Not waiting any more: a record of it would hide the feed's own notice.
             forgetDoses([request.identifier], tokens)

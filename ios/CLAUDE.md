@@ -96,17 +96,19 @@ bodies stay fixed. Family-history/adherence/inbox member-name bodies become "Ope
 Requests already matching armed copy and local notifications are untouched. Disarming leaves
 neutral copy neutral. A dose still waiting for its time keeps its sound and banner, with neutral copy.
 
-- **Doses scheduled ahead.** `Notify/DoseNotices.swift` (pure, `DoseNoticesTests`): after each feed read,
-  `Reminders.poll` reads the regimen and `reconcileDoses` schedules the next 7 days of timed doses (at
-  most 48, soonest first) and removes the ones no longer due. The id is item + day + time, so scheduling
-  again replaces. The text is fixed when scheduled, so only doses in the next 24 hours name the item
-  (`DOSE_NAMED_AHEAD`); later ones read as a "Keep private" item's. `TokenStore.scheduledDoses` records what was handed over: when the feed later lists a
-  dose that was already shown, it is not shown twice. The feed stays the authority on what is on screen.
-  The days come from the item's calendar reminders, so one cancelled or moved there follows. A dose logged
-  on this phone and not sent yet takes its notice down through the offline queue (`doseCovered`); every
-  send of a dose ends in a poll. A failed regimen read leaves what is waiting. Sign-out, a family switch and a session end remove
-  everything; an app lock keeps the waiting doses only when all of them carry the neutral copy, and those
-  have no "✓ Taken". Every add goes through `ReminderPublication`.
+- **Doses scheduled ahead.** `Notify/DoseNotices.swift` (pure, `DoseNoticesTests`): after each feed
+  read, `Reminders.poll` reads the regimen and `reconcileDoses` schedules the next 7 days of timed doses
+  (at most 48, soonest first) and removes the ones no longer due. The id is item + day + time, so
+  scheduling again replaces. The text is fixed when scheduled, so only doses in the next 24 hours name
+  the item (`DOSE_NAMED_AHEAD`); later ones read as a "Keep private" item's. `TokenStore.scheduledDoses`
+  records what was handed over: when the feed later lists a dose that was already shown, it is not shown
+  twice. The feed stays the authority on what is on screen. The days come from the item's calendar
+  reminders, so one cancelled or moved there follows. A dose logged on this phone and not sent yet takes
+  its notice down through the offline queue (`doseCovered`, `takenDown`), and a log that is undone or
+  refused brings it back; every send of a dose ends in a poll. A failed regimen read leaves what is
+  waiting. Sign-out, a family switch and a session end remove everything; an app lock keeps the waiting
+  doses only when all of them carry the neutral copy, and those have no "✓ Taken". Every add goes
+  through `ReminderPublication`.
 
 - **Refusal codes.** `Data/SessionEnd.swift` `RefreshRefusal` ↔ Android `data/SessionEnd.kt`: the
   `detail.code` of `/auth/refresh`'s JSON 401/403 (`refresh_expired`, `revoked`,

@@ -193,15 +193,12 @@ enum Reminders {
             if let slot = doseNoticeId(n) {
                 // The system already showed this dose at its time: never a second notice.
                 if doseWasShown(slot, scheduled: scheduled, pending: pending, now: now()) { continue }
-                // Logged here and not sent yet. Held back, not marked shown: sending it ends in a poll.
-                if let dose = scheduled[slot], doseCovered(slot, dose, by: queuedBefore, familyId: lease.scope.familyId) { continue }
+                // Logged here. Held back, not marked shown: [reconcileDoses] posts it if that log fell through.
+                if let dose = scheduled[slot], dose.takenDown || doseCovered(slot, dose, by: queuedBefore, familyId: lease.scope.familyId) { continue }
                 // Listed while still waiting here (this phone's clock runs behind): the feed's goes out.
                 if pending.contains(slot) { publication.remove([slot], lease: lease) }
             }
-            let request = notificationRequest(n, familyId: lease.scope.familyId,
-                                              lockArmed: repo.tokens.biometricEnabled() || repo.tokens.pinLockEnabled(),
-                                              ownerStamp: lease.requestOwnerStamp)
-            _ = await publication.publish(request, lease: lease, recordShown: true)
+            await postRow(repo, n, lease: lease)
             guard !Task.isCancelled, publication.isCurrent(lease) else { return }
         }
         // Best effort: when this read fails, what is already scheduled stands.
@@ -209,6 +206,13 @@ enum Reminders {
         // Read after the regimen: a dose sent in between must not count twice.
         let queued = await repo.offlineQueue()?.snapshot() ?? []
         await reconcileDoses(repo, lease: lease, feed: notes, regimen: regimen, queued: queued, clock: now)
+    }
+
+    private static func postRow(_ repo: DossierMDRepository, _ n: NotificationOut, lease: ReminderLease) async {
+        let request = notificationRequest(n, familyId: lease.scope.familyId,
+                                          lockArmed: repo.tokens.biometricEnabled() || repo.tokens.pinLockEnabled(),
+                                          ownerStamp: lease.requestOwnerStamp)
+        _ = await repo.tokens.reminderPublication.publish(request, lease: lease, recordShown: true)
     }
 
     /// Take down dose notices that are no longer due, and bring the scheduled doses in line with the
@@ -224,7 +228,8 @@ enum Reminders {
         guard !Task.isCancelled, let scheduled = publication.scheduledDoses(lease: lease) else { return }
 
         let since = now.addingTimeInterval(-DOSE_FEED_GRACE)
-        let slots = regimen.map { upcomingDoseSlots($0, now: now, from: since) }
+        let due = regimen.map { upcomingDoseSlots($0, now: now, from: .distantPast) }
+        let slots = due.map { $0.filter { $0.at >= since } }
         // A slot still to come counts too: its notice may go out while this runs.
         let recent = slots.map { $0.map(\.id) }
             ?? scheduled.filter { $0.value.atMs > Int64(since.timeIntervalSince1970 * 1000) }.map { $0.key }
@@ -233,8 +238,17 @@ enum Reminders {
         }.map(\.identifier)
         publication.remove(staleDoseNotices(onScreen, feed: feed, recent: Set(recent)), lease: lease)
 
-        guard let slots else { return }
+        guard let due, let slots else { return }
         let lockArmed = repo.tokens.biometricEnabled() || repo.tokens.pinLockEnabled()
+        // Taken down for a log that was undone or refused: still due, so it reminds again.
+        let undone = Set(due.filter {
+            scheduled[$0.id]?.takenDown == true
+                && !doseCovered($0.id, $0.scheduled(neutral: lockArmed), by: queued, familyId: lease.scope.familyId)
+        }.map(\.id))
+        publication.forget(Array(undone), lease: lease)
+        for row in feed where !row.read && doseNoticeId(row).map(undone.contains) == true {
+            await postRow(repo, row, lease: lease)
+        }
         let covered = Set(slots.filter {
             doseCovered($0.id, $0.scheduled(neutral: lockArmed), by: queued, familyId: lease.scope.familyId)
         }.map(\.id))

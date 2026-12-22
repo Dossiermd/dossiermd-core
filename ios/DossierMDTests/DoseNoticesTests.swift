@@ -273,6 +273,22 @@ final class DoseNoticesTests: XCTestCase {
         XCTAssertEqual(f.deliveredIds, ["n1"])
     }
 
+    /// The server lists every reminder of a day until its last dose is logged.
+    @MainActor
+    func testLoggingOneOfTwoDosesDoesNotBringItsNoticeBack() async throws {
+        let twice = ["08:00", "20:00"]
+        let f = fixture([item(times: twice)])
+        await f.start().value
+        f.fake.fire(first)
+        f.publication.takeDown([first], lease: try XCTUnwrap(f.publication.capture()))
+        f.clock = Self.at("2026-12-22T07:10:00Z")
+        f.notes = [row("n1")]
+        f.regimen?.supplements = [item(times: twice, today: 1)]
+        await f.start().value
+        XCTAssertTrue(f.deliveredIds.isEmpty)
+        XCTAssertTrue(f.pendingIds.contains("dose:s:2026-12-22:20:00"))
+    }
+
     /// The notice goes out while a poll that read the clock just before it is still running.
     @MainActor
     func testADoseThatFallsDueDuringAPollIsNeitherRemovedNorRepeated() async {
@@ -388,6 +404,29 @@ final class DoseNoticesTests: XCTestCase {
         _ = f.publication.retire()
         XCTAssertTrue(f.pendingIds.isEmpty)
         XCTAssertTrue(f.tokens.scheduledDoses().isEmpty)
+    }
+
+    @MainActor
+    func testAnAppLockDuringAnAddKeepsThatDoseToo() async throws {
+        let f = fixture([item()])
+        f.tokens.setMemoryTokens(f.tokens.accessToken(), f.tokens.refreshToken())
+        try f.tokens.enablePinLock(PinLock.seal("246810", Data("sealed.refresh.token".utf8)), PinLock.sealFillerDuress())
+        await f.start().value
+        XCTAssertEqual(f.pendingIds.count, 7)
+        let lease = try XCTUnwrap(f.publication.capture())
+        let request = try XCTUnwrap(f.fake.pendingRequests.first { $0.identifier == first })
+        let dose = try XCTUnwrap(f.tokens.scheduledDoses()[first])
+        let gate = Parked<Void>("the add is in flight")
+        f.fake.parkAdd(gate)
+        let publication = f.publication
+        let add = Task { await publication.publish(request, lease: lease, recordShown: false, dose: dose) }
+        await fulfillment(of: [gate.entered], timeout: 5)
+        let retirement = f.publication.retire(keepingNeutralDoses: true)
+        gate.release(())
+        _ = await add.value
+        await retirement.finish()
+        XCTAssertEqual(f.pendingIds.count, 7)
+        XCTAssertEqual(f.tokens.scheduledDoses()[first], dose)
     }
 
     @MainActor
