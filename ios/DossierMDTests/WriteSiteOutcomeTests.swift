@@ -199,9 +199,9 @@ final class WriteSiteOutcomeTests: XCTestCase {
         XCTAssertEqual("old-refresh", tokens.refreshToken())
     }
 
-    /// With no session when the change started there is no session to publish into: the repository
-    /// saves nothing, whatever the server answers.
-    func testNoSessionWhenTheChangeStartedSavesNothing() async throws {
+    /// With no session when the change started there is nowhere to seal the change ID: the repository
+    /// sends nothing and saves nothing.
+    func testNoSessionWhenTheChangeStartedSendsAndSavesNothing() async throws {
         AuthStubURLProtocol.reset()
         defer { AuthStubURLProtocol.reset() }
         AuthStubURLProtocol.respond { _ in
@@ -213,9 +213,14 @@ final class WriteSiteOutcomeTests: XCTestCase {
         let api = ApiService(tokens: tokens, session: URLSession(configuration: config), baseURL: { URL(string: "http://localhost/")! })
         let repo = DossierMDRepository(api: api, tokens: tokens)
 
-        try await repo.changePassword(ChangePasswordRequest(current_password: "old-secret", new_password: "new-secret-123"))
+        do {
+            try await repo.changePassword(ChangePasswordRequest(current_password: "old-secret", new_password: "new-secret-123"))
+            XCTFail("a password change was sent with no session to seal its ID in")
+        } catch let error as URLError {
+            XCTAssertEqual(.userAuthenticationRequired, error.code)
+        }
 
-        XCTAssertEqual(1, AuthStubURLProtocol.count(pathSuffix: "/auth/change-password"))
+        XCTAssertEqual(0, AuthStubURLProtocol.count(pathSuffix: "/auth/change-password"))
         XCTAssertNil(tokens.refreshToken())
         XCTAssertNil(tokens.accessToken())
     }

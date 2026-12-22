@@ -219,3 +219,79 @@ async def test_foreign_bridge_mutations_do_not_reveal_ceremony_state(client, act
             f"/links/{lid}/confirm", headers=_auth(foreign), json={"member_id": bm}
         )
     assert response.status_code == 404, response.text
+
+
+async def _refuses_a_second_active_link(client, tag: str) -> None:
+    import uuid
+
+    from sqlalchemy.exc import IntegrityError
+
+    import app.db as db
+    from app.models.member_link import LinkStatus, MemberLink
+
+    a_token, a_unit, a_self = await _ctx(client, f"one-a-{tag}@example.com")
+    b_token, b_unit, b_self = await _ctx(client, f"one-b-{tag}@example.com")
+    conn_id = await _connect(client, a_token, a_unit, b_token, b_unit)
+    a_other = await _member(client, a_token, a_unit, "Brother")
+    b_other = await _member(client, b_token, b_unit, "Sister")
+
+    async def insert(a_member: str, b_member: str | None, status: LinkStatus) -> None:
+        async with db.SessionLocal() as session:
+            session.add(
+                MemberLink(
+                    connection_id=uuid.UUID(conn_id),
+                    a_family_id=uuid.UUID(a_unit),
+                    a_member_id=uuid.UUID(a_member),
+                    b_family_id=uuid.UUID(b_unit),
+                    b_member_id=uuid.UUID(b_member) if b_member else None,
+                    status=status,
+                )
+            )
+            await session.commit()
+
+    # Removed links are history and never count.
+    for _ in range(2):
+        await insert(a_self, b_self, LinkStatus.removed)
+    await insert(a_self, b_self, LinkStatus.confirmed)
+    with pytest.raises(IntegrityError):
+        await insert(a_self, None, LinkStatus.pending)  # the proposer's person again
+    with pytest.raises(IntegrityError):
+        await insert(a_other, b_self, LinkStatus.confirmed)  # the confirmer's person again
+    await insert(a_other, b_other, LinkStatus.confirmed)
+
+
+@pytest.mark.asyncio
+async def test_the_database_refuses_a_second_active_link_for_a_person(client):
+    await _refuses_a_second_active_link(client, "lite")
+
+
+@pytest.mark.pg
+@pytest.mark.pg_race
+@pytest.mark.asyncio
+async def test_postgres_refuses_a_second_active_link_for_a_person(pg_client):
+    import uuid
+
+    await _refuses_a_second_active_link(pg_client, uuid.uuid4().hex)
+
+
+@pytest.mark.pg
+@pytest.mark.pg_race
+@pytest.mark.asyncio
+async def test_two_concurrent_proposals_for_one_person_make_one_link(pg_client):
+    import asyncio
+    import uuid
+
+    tag = uuid.uuid4().hex
+    a_token, a_unit, a_self = await _ctx(pg_client, f"race-a-{tag}@example.com")
+    b_token, b_unit, _ = await _ctx(pg_client, f"race-b-{tag}@example.com")
+    conn_id = await _connect(pg_client, a_token, a_unit, b_token, b_unit)
+
+    async def propose():
+        return await pg_client.post(
+            f"/connections/{conn_id}/links", json={"member_id": a_self}, headers=_auth(a_token)
+        )
+
+    answers = await asyncio.wait_for(asyncio.gather(propose(), propose()), timeout=20)
+    assert sorted(r.status_code for r in answers) == [201, 409], [r.text for r in answers]
+    listed = (await pg_client.get(f"/connections/{conn_id}/links", headers=_auth(a_token))).json()
+    assert [link["status"] for link in listed] == ["pending"]

@@ -139,10 +139,12 @@ struct BrowserSessionOut: Codable, Hashable {
 struct NativeRefreshRequest: Codable, Hashable {
     var refresh_token: String
     var request_id: String
+    var change_id: String? = nil
 }
 
 struct BrowserRefreshRequest: Codable, Hashable {
     var request_id: String
+    var change_id: String? = nil
 }
 
 // Additive browser/flow contracts; optional discriminators tolerate older servers.
@@ -960,6 +962,7 @@ struct ChangePasswordRequest: Codable, Hashable {
     var preauth_nonce: String? = nil
     var attempt_grant: String? = nil
     var totp_code: String? = nil
+    var change_id: String? = nil
 }
 
 struct ChangeEmailRequest: Codable, Hashable {
@@ -1023,6 +1026,7 @@ struct OpaqueChangePasswordFinishIn: Codable, Hashable {
     var totp_code: String? = nil
     var passkey_handle: String? = nil
     var passkey_assertion: [String: JSONValue]? = nil
+    var change_id: String? = nil
 }
 
 struct VerificationSentOut: Codable, Hashable {

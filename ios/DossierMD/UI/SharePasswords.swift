@@ -49,4 +49,9 @@ func copyShareText(_ value: String, sensitive: Bool = false,
     if sensitive { options[.expirationDate] = Date().addingTimeInterval(60) }
     setItems([[UTType.plainText.identifier: value]], options)
 }
+
+/// A share link is the capability (and a device-sealed link carries its decryption key in the
+/// fragment), so it is copied like a password. TWIN: Android ui/SharePasswords.kt `copyShareLink`.
+@MainActor
+func copyShareLink(_ url: String) { copyShareText(url, sensitive: true) }
 #endif

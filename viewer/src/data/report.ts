@@ -9,7 +9,8 @@
  * **The privacy rules are not optional, offline or not.** A report is an egress artifact:
  * a user prints it and hands it to a clinician. So, exactly as the backend does:
  *
- * * Tier-2 (`exclude_from_processing`) records and documents are dropped.
+ * * Tier-2 (`exclude_from_processing`) records and documents are dropped, and so is a lab
+ *   panel read from a document that stays out.
  * * "Keep private" supplements/medications (contraception, HRT, PrEP) are dropped.
  * * Lifestyle carries smoking + alcohol STATUS only — the drug-use fields and every
  *   free-text note stay in the app, never in a report.
@@ -19,6 +20,8 @@
  * cross-unit relatedness BFS in `app/services/tree.py`) and `triggers` (needs the
  * case-crossover engine). Both come back empty rather than half-computed, and neither is
  * listed in `sections` by default, so the report never claims to show them.
+ *
+ * A report is about ONE person, as on the server. Several people are several reports.
  */
 import { analyzeCycles, detectPeriodStarts } from "@/lib/cycle";
 import { describeSchedule, scheduleOf } from "@/lib/doseSchedule";
@@ -27,6 +30,8 @@ import { normalizeSleepEntry, summarise } from "@/lib/sleep";
 import { initialReportSections, REPORT_SECTION_KEYS } from "@/lib/report";
 import { clampMeasurementWindow, measurementFetchBounds } from "@/lib/timeRange";
 import { ageInYears } from "@/lib/age";
+import { ADULT_BMI_MIN_AGE } from "@/lib/analytics";
+import { isFileServable } from "@/lib/fileScan";
 import { effectiveTimeZone, isoDateInZone } from "@/lib/utils";
 import { cycleStatus } from "@/lib/treatment";
 import { formatDistance, sessionDistanceM, sessionDurationSeconds } from "@/lib/workouts";
@@ -85,8 +90,8 @@ export class ReportSelectionError extends Error {
 export interface BuildReportOptions {
   archive?: BootPayload | null;
   measurementsComplete?: boolean;
-  /** Whom the report is about. Omitted/empty = every person in the archive. */
-  memberIds?: string[];
+  /** Whom the report is about. */
+  memberId: string;
   /** Which sections to include; omitted = {@link VIEWER_DEFAULT_SECTIONS}; `[]` throws. */
   sections?: string[];
   /**
@@ -101,7 +106,7 @@ export interface BuildReportOptions {
   generatedAt?: string;
 }
 
-export function buildReport(rows: LoadedRows, opts: BuildReportOptions = {}): Report {
+export function buildReport(rows: LoadedRows, opts: BuildReportOptions): Report {
   const generatedAt = opts.generatedAt ?? new Date().toISOString();
   const windowDays = opts.windowDays ?? null;
   const chosen = opts.sections;
@@ -111,16 +116,14 @@ export function buildReport(rows: LoadedRows, opts: BuildReportOptions = {}): Re
     : VIEWER_DEFAULT_SECTIONS;
   const want = (key: ReportSection) => sections.includes(key);
 
-  const wanted = new Set(opts.memberIds ?? []);
-  const members = (rows.members ?? []).filter((m) => wanted.size === 0 || wanted.has(m.id));
-  const ids = new Set(members.map((m) => m.id));
-  const mine = <T extends { member_id?: string | null }>(list: T[] | undefined): T[] =>
-    (list ?? []).filter((row) => !row.member_id || ids.size === 0 || ids.has(row.member_id));
+  const { memberId } = opts;
+  const member = (rows.members ?? []).find((m) => m.id === memberId);
 
   const since = windowDays == null ? null : isoDaysBefore(generatedAt, windowDays);
   const after = (stamp: string | null | undefined) => !since || (stamp ?? "") >= since;
   const zone = effectiveTimeZone() || "UTC";
   const asOf = Date.parse(generatedAt);
+  const reportDay = isoDateInZone(generatedAt, zone) ?? generatedAt.slice(0, 10);
   const measurementBounds = windowDays == null ? null : clampMeasurementWindow(
     measurementFetchBounds({ preset: "all" }, zone, asOf), windowDays,
   );
@@ -141,31 +144,29 @@ export function buildReport(rows: LoadedRows, opts: BuildReportOptions = {}): Re
   };
 
   const records = want("records")
-    ? mine(rows.records)
+    ? ofPerson(rows.records, memberId)
         .filter((r) => !r.exclude_from_processing)
         .sort(byDesc((r) => r.occurred_on ?? ""))
     : [];
 
-  const nutrition = want("nutrition") ? nutritionOf(rows, ids, after) : [];
+  const nutrition = want("nutrition") ? nutritionOf(rows, memberId, after) : [];
   // The same food-only metadata shape as the live report, against the archive's OWN
-  // frozen reference, only for ONE person (several diets are never assessed together) and with
-  // an unknown population. No reference in the archive → no metadata (scope sentences only).
+  // frozen reference, with an unknown population. No reference in the archive → no metadata
+  // (scope sentences only).
   const reference = archivedReference(opts.archive);
-  if (reference && members.length === 1) {
-    const foods = (rows.food_entries ?? []).filter((f) => f.member_id === members[0].id) as FoodEvidence[];
+  if (reference) {
+    const foods = ofPerson(rows.food_entries, memberId) as FoodEvidence[];
     for (const day of nutrition) {
       day.nutrient_interpretation = foodInterpretationFor(foods.filter((f) => f.logged_on === day.day), reference, true);
     }
   }
-  const measurementRows = want("measurements") && opts.measurementsComplete !== false ? (rows.measurements ?? []).filter(m =>
-    (ids.size === 0 || ids.has(m.member_id)) && measurementContains(m.measured_at)) : [];
+  const measurementRows = want("measurements") && opts.measurementsComplete !== false ? ofPerson(rows.measurements, memberId).filter(m =>
+    measurementContains(m.measured_at)) : [];
   const policy = archiveMeasurementPolicy(opts.archive);
   const included = measurementRows.filter(m => archiveMeasurement(m, policy) !== null).length;
 
   return {
-    // The header is about a person; several people in one report read as a household
-    // summary, which is exactly what "everyone" means here.
-    member_name: members.map((m) => m.display_name).join(", "),
+    member_name: member?.display_name ?? "",
     generated_at: generatedAt,
     // An archive's report is a static file — there is nothing to expire, and the renderer
     // never shows this field (the caller passes its own meta line).
@@ -173,7 +174,7 @@ export function buildReport(rows: LoadedRows, opts: BuildReportOptions = {}): Re
     sections,
     window_days: windowDays,
     measurement_window,
-    profile: want("profile") ? profileOf(members[0]) : null,
+    profile: want("profile") ? profileOf(member, reportDay) : null,
     records: records.map(toReportRecord),
     measurements: measurementsOf(measurementRows, policy),
     measurement_summaries: opts.measurementsComplete === false ? [] : measurementSummariesOf(measurementRows, {
@@ -181,27 +182,26 @@ export function buildReport(rows: LoadedRows, opts: BuildReportOptions = {}): Re
       window: { startMs: measurementStart == null ? null : Date.parse(measurementStart),
         endExclusiveMs: measurementEnd == null ? null : Date.parse(measurementEnd), tz: zone },
     }),
-    people: Object.fromEntries(
-      members.map((m) => [m.id, { name: m.display_name, age: ageInYears(m, isoDateInZone(generatedAt, zone) ?? generatedAt.slice(0, 10))?.years ?? null, sex: m.sex }]),
-    ),
+    adult_bmi_bands: !(member && measurementRows.some((m) => m.metric_type === "bmi") &&
+      isKnownMinor(member, reportDay)),
     measurement_counts: opts.measurementsComplete === false ? undefined : { total: measurementRows.length, included, excluded: measurementRows.length - included },
     measurement_excluded_unconvertible: measurementRows.length - included,
     measurement_unavailable_reason: opts.measurementsComplete === false ? "Measurement data unavailable — this archive could not deliver the complete dataset." :
       policy.status === "unsupported" ? "Unsupported measurement registry — calculations unavailable." : null,
-    labs: want("labs") ? labsOf(rows, ids) : [],
-    immunizations: want("records") ? mine(rows.immunizations).map(toReportImmunization) : [],
+    labs: want("labs") ? labsOf(rows, memberId) : [],
+    immunizations: want("records") ? ofPerson(rows.immunizations, memberId).map(toReportImmunization) : [],
     // Hereditary risk needs the degree-of-relatedness walk that lives server-side; an
     // archive carries the relationships but not that algorithm, so the section stays out.
     hereditary: [],
-    supplements: want("supplements") ? supplementsOf(rows, ids, generatedAt) : [],
-    treatments: want("treatments") ? treatmentsOf(rows, ids, generatedAt) : [],
-    lifestyle: want("lifestyle") ? lifestyleOf(rows, ids, generatedAt) : null,
+    supplements: want("supplements") ? supplementsOf(rows, memberId, generatedAt) : [],
+    treatments: want("treatments") ? treatmentsOf(rows, memberId, generatedAt) : [],
+    lifestyle: want("lifestyle") ? lifestyleOf(rows, memberId, generatedAt) : null,
     nutrition,
-    exercise: want("exercise") ? exerciseOf(rows, ids, after) : [],
-    sleep: want("sleep") ? sleepOf(rows, ids, after) : null,
-    assessments: want("assessments") ? assessmentsOf(rows, ids) : [],
-    documents: want("documents") ? documentsOf(rows, ids) : [],
-    cycle: want("cycle") ? cycleOf(rows, ids) : null,
+    exercise: want("exercise") ? exerciseOf(rows, memberId, after) : [],
+    sleep: want("sleep") ? sleepOf(rows, memberId, after) : null,
+    assessments: want("assessments") ? assessmentsOf(rows, memberId) : [],
+    documents: want("documents") ? documentsOf(rows, memberId) : [],
+    cycle: want("cycle") ? cycleOf(rows, memberId) : null,
     // The trigger/pattern engine is server-side (case-crossover over episodes) — see the
     // module comment. Offline it is honestly absent rather than approximated.
     triggers: [],
@@ -214,9 +214,25 @@ export function buildReport(rows: LoadedRows, opts: BuildReportOptions = {}): Re
   };
 }
 
+/** The rows filed for this person. A row that names nobody belongs to no report. */
+function ofPerson<T extends { member_id?: string | null }>(list: T[] | undefined, memberId: string): T[] {
+  return (list ?? []).filter((row) => row.member_id === memberId);
+}
+
+/** Whether the stored birth date or year makes this person under 18 on `day`, or at their death.
+ *  Either one is enough, because an edit can leave the other stale. TWIN: `is_underage` as
+ *  `app/services/report_share.py` calls it. */
+function isKnownMinor(m: MemberRow, day: string): boolean {
+  const on = (m.is_deceased && m.deceased_on) || day;
+  return [{ birth_date: m.birth_date }, { birth_year: m.birth_year }].some((born) => {
+    const age = ageInYears({ birth_date: null, birth_year: null, ...born }, on);
+    return age != null && age.years < ADULT_BMI_MIN_AGE;
+  });
+}
+
 // --- sections ---------------------------------------------------------------------
 
-function profileOf(member: MemberRow | undefined): Report["profile"] {
+function profileOf(member: MemberRow | undefined, day: string): Report["profile"] {
   if (!member) return null;
   return {
     name: member.display_name,
@@ -226,6 +242,7 @@ function profileOf(member: MemberRow | undefined): Report["profile"] {
     deceased_on: member.deceased_on ?? null,
     deceased_on_approximate: member.deceased_on_approximate ?? false,
     blood_type: member.blood_type ?? null,
+    age_years: ageInYears(member, day)?.years ?? null,
   };
 }
 
@@ -257,11 +274,10 @@ function toReportImmunization(
 }
 
 /**
- * One complete summary per person and series, reduced from the FULL selected rows (before
+ * One complete summary per series, reduced from the FULL selected rows (before
  * any thinning) against the archive's REPORT-scope policy — never the owner's, never a local
  * resolution. A series without an exported report policy gets none (the report says the summary
- * is unavailable). Several people with the same series are never joined into one summary: each
- * keeps their own, which the report view matches on person as well as series.
+ * is unavailable).
  */
 function measurementSummariesOf(
   rows: NonNullable<LoadedRows["measurements"]>,
@@ -304,7 +320,6 @@ function measurementsOf(
     for (const m of thin(list, MAX_POINTS_PER_SERIES)) {
       const checked = archiveMeasurement(m, policy);
       out.push({
-        member_id: m.member_id,
         metric_type: m.metric_type,
         custom_metric: m.custom_metric,
         unit: m.unit,
@@ -322,11 +337,19 @@ function measurementsOf(
   return out.sort(byDesc((m) => m.measured_at));
 }
 
-function labsOf(rows: LoadedRows, ids: Set<string>): ReportLabPanel[] {
-  return (rows.lab_panels ?? [])
-    .filter((p) => ids.size === 0 || ids.has(p.member_id))
+function labsOf(rows: LoadedRows, memberId: string): ReportLabPanel[] {
+  const isOpen = documentPrivacy(rows);
+  const documents = new Map((rows.documents ?? []).map((d) => [d.id, d]));
+  // A panel read from a document leaves only when that document may: it is the person's own, open,
+  // and passed the security check. One this copy can't find counts as private.
+  const sourceOpen = (documentId: string | null | undefined) => {
+    if (!documentId) return true;
+    const d = documents.get(documentId);
+    return !!d && d.member_id === memberId && isOpen(d) && isFileServable(d.scan_status);
+  };
+  return ofPerson(rows.lab_panels, memberId)
     // A "keep private" panel rides the archive but never a report, as on the server.
-    .filter((p) => !p.exclude_from_processing)
+    .filter((p) => !p.exclude_from_processing && sourceOpen(p.document_id))
     .sort(byDesc((p) => p.collected_on))
     .map((p) => ({
       panel_type: p.panel_type,
@@ -349,14 +372,13 @@ function labsOf(rows: LoadedRows, ids: Set<string>): ReportLabPanel[] {
 
 function supplementsOf(
   rows: LoadedRows,
-  ids: Set<string>,
+  memberId: string,
   generatedAt: string,
 ): ReportSupplement[] {
   // A row from an archive that predates `schedule` reads its frequency's legacy schedule,
   // anchored at its start date or, failing that, the export date — as the regimen page does.
   const at = generatedAt.slice(0, 10);
-  return (rows.supplements ?? [])
-    .filter((s) => ids.size === 0 || ids.has(s.member_id))
+  return ofPerson(rows.supplements, memberId)
     .filter((s) => s.active)
     // "Keep private" never leaves in a report.
     .filter((s) => !s.exclude_from_processing)
@@ -380,15 +402,14 @@ function supplementsOf(
 
 function treatmentsOf(
   rows: LoadedRows,
-  ids: Set<string>,
+  memberId: string,
   generatedAt: string,
 ): ReportTreatment[] {
   // The regimen name IS a diagnosis, so "Keep private" holds here exactly as it does for
   // supplements and exactly as it does server-side in `report_share.collect_treatments`.
   // An archive is the owner's own copy, but a report built FROM it is still a report.
   const at = generatedAt.slice(0, 10);
-  return (rows.treatment_cycles ?? [])
-    .filter((t) => ids.size === 0 || ids.has(t.member_id))
+  return ofPerson(rows.treatment_cycles, memberId)
     .filter((t) => !t.exclude_from_processing)
     .sort(byDesc((t) => t.started_on))
     .map((t) => ({
@@ -405,10 +426,10 @@ function treatmentsOf(
 
 function lifestyleOf(
   rows: LoadedRows,
-  ids: Set<string>,
+  memberId: string,
   generatedAt: string,
 ): ReportLifestyle | null {
-  const sh = (rows.social_histories ?? []).find((s) => ids.size === 0 || ids.has(s.member_id));
+  const sh = ofPerson(rows.social_histories, memberId)[0];
   if (!sh) return null;
   const quit = sh.smoking_quit_date ?? null;
   return {
@@ -424,12 +445,12 @@ function lifestyleOf(
 
 function nutritionOf(
   rows: LoadedRows,
-  ids: Set<string>,
+  memberId: string,
   after: (stamp: string | null | undefined) => boolean,
 ): ReportNutritionDay[] {
   const days = new Map<string, ReportNutritionDay>();
-  const entries = (rows.food_entries ?? [])
-    .filter((f) => (ids.size === 0 || ids.has(f.member_id)) && after(f.logged_on))
+  const entries = ofPerson(rows.food_entries, memberId)
+    .filter((f) => after(f.logged_on))
     .sort(byAsc((f) => `${f.logged_on}:${f.meal}:${String(f.position ?? 0).padStart(4, "0")}`));
   for (const f of entries) {
     let day = days.get(f.logged_on);
@@ -474,11 +495,11 @@ function nutritionOf(
 
 function exerciseOf(
   rows: LoadedRows,
-  ids: Set<string>,
+  memberId: string,
   after: (stamp: string | null | undefined) => boolean,
 ): ReportWorkout[] {
-  return (rows.workouts ?? [])
-    .filter((w) => (ids.size === 0 || ids.has(w.member_id)) && after(w.performed_on))
+  return ofPerson(rows.workouts, memberId)
+    .filter((w) => after(w.performed_on))
     // Newest day first. The archive doesn't export a session's within-day `position`, so
     // same-day sessions keep the order the exporter wrote them in.
     .sort(byDesc((w) => w.performed_on))
@@ -525,11 +546,11 @@ function setLine(s: WorkoutSession["exercises"][number]["sets"][number]): string
 
 function sleepOf(
   rows: LoadedRows,
-  ids: Set<string>,
+  memberId: string,
   after: (stamp: string | null | undefined) => boolean,
 ): Report["sleep"] {
-  const entries = (rows.sleep_entries ?? []).map(normalizeSleepEntry)
-    .filter((s) => (ids.size === 0 || ids.has(s.member_id)) && after(s.night_of))
+  const entries = ofPerson(rows.sleep_entries, memberId).map(normalizeSleepEntry)
+    .filter((s) => after(s.night_of))
     .sort(byDesc((s) => s.night_of));
   if (entries.length === 0) return null;
   const nights: ReportSleepNight[] = entries.map((s) => ({
@@ -542,23 +563,19 @@ function sleepOf(
     awakenings: s.awakenings,
   }));
   const summary = summarise(entries);
-  // A household report counts person-nights; the shared reducer counts one person's dates.
-  const perMember = [...new Set(entries.map((s) => s.member_id))]
-    .map((id) => summarise(entries.filter((s) => s.member_id === id)));
   return {
-    nights_logged: perMember.reduce((n, s) => n + s.nightsLogged, 0),
-    eligible_nights: perMember.reduce((n, s) => n + s.eligibleNights, 0),
+    nights_logged: summary.nightsLogged,
+    eligible_nights: summary.eligibleNights,
     avg_duration_min: summary.duration == null ? null : roundHalfAway(summary.duration),
     avg_in_bed_min: summary.inBedDuration == null ? null : roundHalfAway(summary.inBedDuration),
-    in_bed_nights: perMember.reduce((n, s) => n + s.inBedNights, 0),
+    in_bed_nights: summary.inBedNights,
     avg_quality: summary.quality == null ? null : roundHalfAway(summary.quality, 1),
     nights: nights.slice(0, MAX_SLEEP_NIGHTS),
   };
 }
 
-function assessmentsOf(rows: LoadedRows, ids: Set<string>): ReportAssessment[] {
-  return (rows.assessments ?? [])
-    .filter((a) => ids.size === 0 || ids.has(a.member_id))
+function assessmentsOf(rows: LoadedRows, memberId: string): ReportAssessment[] {
+  return ofPerson(rows.assessments, memberId)
     .sort(byDesc((a) => a.taken_on))
     .slice(0, MAX_ASSESSMENTS)
     .map((a) => ({
@@ -574,6 +591,24 @@ function assessmentsOf(rows: LoadedRows, ids: Set<string>): ReportAssessment[] {
     }));
 }
 
+/** Whether a document may leave in a report. Privacy follows the links, as on the server
+ *  (`app/services/private_egress.py`): a file linked to a private record, or to a record or study
+ *  this copy can't resolve or that is filed for someone else, stays out. */
+function documentPrivacy(rows: LoadedRows): (d: DocumentRow) => boolean {
+  const openRecords = new Map(
+    (rows.records ?? []).filter((r) => !r.exclude_from_processing).map((r) => [r.id, r.member_id]),
+  );
+  const linksOpen = (row: { member_id: string; linked_record_ids?: string[] | null }) =>
+    (row.linked_record_ids ?? []).every((id) => openRecords.get(id) === row.member_id);
+  const collections = new Map((rows.collections ?? []).map((c) => [c.id, c]));
+  return (d) => {
+    if (d.exclude_from_processing || !linksOpen(d)) return false;
+    if (!d.collection_id) return true;
+    const c = collections.get(d.collection_id);
+    return !!c && c.member_id === d.member_id && linksOpen(c);
+  };
+}
+
 /** An image slice, including one off a hospital CD, which is often stored as plain bytes. TWIN:
  *  `_is_scan_image` in `app/services/report_share.py`. */
 export function isScanImage(contentType: string, filename: string): boolean {
@@ -583,19 +618,9 @@ export function isScanImage(contentType: string, filename: string): boolean {
   return contentType === "application/dicom" || contentType.startsWith("image/");
 }
 
-function documentsOf(rows: LoadedRows, ids: Set<string>): ReportDocument[] {
-  // Privacy follows the links, as on the server (`app/services/private_egress.py`): a file linked
-  // to a private record, or to a record or study this copy can't resolve, stays out.
-  const openRecords = new Map(
-    (rows.records ?? []).filter((r) => !r.exclude_from_processing).map((r) => [r.id, r.member_id]),
-  );
-  const linksOpen = (row: { member_id: string; linked_record_ids?: string[] | null }) =>
-    (row.linked_record_ids ?? []).every((id) => openRecords.get(id) === row.member_id);
+function documentsOf(rows: LoadedRows, memberId: string): ReportDocument[] {
+  const isOpen = documentPrivacy(rows);
   const allCollections = new Map((rows.collections ?? []).map((c) => [c.id, c]));
-  const isOpen = (d: DocumentRow) => {
-    const c = d.collection_id ? allCollections.get(d.collection_id) : undefined;
-    return !d.exclude_from_processing && linksOpen(d) && (!d.collection_id || (!!c && linksOpen(c)));
-  };
   // A study holding anything private keeps its name out; its other files are listed one by one.
   const mixed = new Set((rows.documents ?? []).filter((d) => !isOpen(d)).map((d) => d.collection_id));
   const collections = new Map(
@@ -603,8 +628,7 @@ function documentsOf(rows: LoadedRows, ids: Set<string>): ReportDocument[] {
   );
   const studies = new Map<string, { line: ReportDocument; name: string; count: number }>();
   const out: ReportDocument[] = [];
-  const kept = (rows.documents ?? [])
-    .filter((d) => ids.size === 0 || ids.has(d.member_id))
+  const kept = ofPerson(rows.documents, memberId)
     // Tier-2 documents never ride a report — the file bytes never do either, only this
     // metadata (hand out a share link for the file itself).
     .filter(isOpen)
@@ -628,7 +652,6 @@ function documentsOf(rows: LoadedRows, ids: Set<string>): ReportDocument[] {
       continue;
     }
     const item: ReportDocument = {
-      member_id: d.member_id,
       filename: d.filename,
       display_name: study ? study.name : d.display_name,
       document_type: d.document_type,
@@ -641,9 +664,8 @@ function documentsOf(rows: LoadedRows, ids: Set<string>): ReportDocument[] {
   return out;
 }
 
-function cycleOf(rows: LoadedRows, ids: Set<string>): Report["cycle"] {
-  const logs = (rows.cycle_logs ?? [])
-    .filter((c) => ids.size === 0 || ids.has(c.member_id))
+function cycleOf(rows: LoadedRows, memberId: string): Report["cycle"] {
+  const logs = ofPerson(rows.cycle_logs, memberId)
     // A "keep private" day rides the archive but never a report, as on the server.
     .filter((c) => !c.exclude_from_processing);
   if (logs.length === 0) return null;

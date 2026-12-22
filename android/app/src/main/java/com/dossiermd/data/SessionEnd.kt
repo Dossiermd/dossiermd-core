@@ -42,3 +42,7 @@ enum class RefreshRefusal(val code: String?) {
 /** A password change the server accepted but answered without a token pair. NOT an IOException:
  *  OfflinePolicy reads those as "offline", and this is DossierMD answering. */
 class PasswordChangedWithoutTokens : Exception("password changed; server sent no tokens")
+
+/** The server never saved a password change whose answer was lost, and now never will.
+ *  TWIN: web `PasswordNotChangedError` ↔ iOS `PasswordNotChanged`. */
+class PasswordNotChanged : Exception("password not changed")

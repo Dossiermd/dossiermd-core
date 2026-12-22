@@ -903,12 +903,30 @@ class DossierMDRepository(
      * TWIN: iOS Data/DossierMDRepository.swift changePassword must serialise the same way.
      */
     suspend fun changePassword(body: ChangePasswordRequest): Unit = credentialChangeLock.withLock {
+        // An earlier change with no known outcome first: a second one would replace its ID.
+        if (!settlePasswordChange()) throw IOException("an earlier password change is unsettled")
         withContext(kotlinx.coroutines.NonCancellable + Dispatchers.IO) {
-            val before = tokens.refreshOwner()
-            before?.let(tokens::beginCredentialChange)
-            var published = false
+            sendPasswordChange { id -> api.changePassword(body.copy(change_id = id)) }
+        }
+    }
+
+    /**
+     * The one send of a password change. Its ID is sealed on this device first
+     * ([TokenStore.beginPasswordChange]), so an unknown outcome is not the end: the next refresh
+     * asks the server, which answers with the session the change issued (a normal return here) or
+     * rules the change out ([PasswordNotChanged]). Still unreachable: the original failure, with the
+     * session, the vault and the unsent queue kept, and every later refresh asks again.
+     * TWIN: web `passwordChange` (shared browserSession.ts) ↔ iOS DossierMDRepository.sendPasswordChange.
+     */
+    private suspend fun sendPasswordChange(send: suspend (changeId: String) -> retrofit2.Response<TokenPair>) {
+        val before = tokens.refreshOwner() ?: throw IOException("no session")
+        tokens.beginCredentialChange(before)
+        var published = false
+        val failure: Exception
+        try {
+            val id = tokens.beginPasswordChange(before) ?: throw IOException("session changed")
             try {
-                val r = kotlinx.coroutines.withTimeoutOrNull(OfflinePolicy.FORM_WRITE_DEADLINE_MS) { api.changePassword(body) }
+                val r = kotlinx.coroutines.withTimeoutOrNull(OfflinePolicy.FORM_WRITE_DEADLINE_MS) { send(id) }
                     ?: throw java.io.InterruptedIOException("change-password timed out")
                 when {
                     r.code() == 204 -> throw PasswordChangedWithoutTokens()
@@ -918,11 +936,37 @@ class DossierMDRepository(
                 if (pair == null || pair.access_token.isNullOrBlank() || pair.refresh_token.isNullOrBlank()) {
                     throw IOException("change-password answer carried no tokens")
                 }
-                published = before != null && tokens.publishCredentialPair(before, pair)
-            } finally {
-                before?.let { tokens.endCredentialChange(it, published) }
+                published = tokens.publishCredentialPair(before, pair)
+                return
+            } catch (e: Exception) {
+                // DossierMD's own refusal, except a 401: the session a committed change replaced
+                // answers 401 too.
+                if (e is retrofit2.HttpException && e.code() in 400..499 && e.code() != 401 &&
+                    OfflinePolicy.isApiRejection(e, setOf(e.code()))) {
+                    tokens.dropPasswordChange(before, id)
+                    throw e
+                }
+                failure = e
             }
+        } finally {
+            tokens.endCredentialChange(before, published)
         }
+        if (!settlePasswordChange()) throw failure
+        val now = tokens.refreshOwner()
+        if (now?.generation != before.generation || before.sessionId == null) throw failure
+        if (now.sessionId == before.sessionId) throw if (authRetry(failure, System.currentTimeMillis() / 1_000.0) != null) failure else PasswordNotChanged()
+    }
+
+    /** Ask the server about a password change with no known outcome. False when it stays unknown. */
+    private suspend fun settlePasswordChange(): Boolean = withContext(Dispatchers.IO) {
+        // The first round may only join a refresh that was already on the wire without the ID.
+        repeat(2) {
+            if (tokens.pendingPasswordChange() == null) return@withContext true
+            val owner = tokens.refreshOwner() ?: return@withContext false
+            try { kotlinx.coroutines.runInterruptible { tokens.refreshSession(owner) } }
+            catch (_: IOException) { return@withContext false }
+        }
+        tokens.pendingPasswordChange() == null
     }
 
     /**
@@ -942,6 +986,8 @@ class DossierMDRepository(
         next: String,
         secondFactor: suspend () -> com.dossiermd.ui.SecondFactor,
     ): Unit = credentialChangeLock.withLock {
+        // An earlier change with no known outcome first: a second one would replace its ID.
+        if (!settlePasswordChange()) throw IOException("an earlier password change is unsettled")
         suspend fun attempt() {
             val (vaultKeys, prepared) = beforeChange(com.dossiermd.security.OpaqueAccount.PASSWORD_CHANGE_NOT_PREPARED) {
                 val vaultKeys = api.vaultKeys()
@@ -957,21 +1003,7 @@ class DossierMDRepository(
                 val factor = secondFactor()
                 val body = finish.copy(totp_code = factor.totpCode, passkey_handle = factor.passkey?.handle, passkey_assertion = factor.passkey?.assertion)
                 withContext(kotlinx.coroutines.NonCancellable + Dispatchers.IO) {
-                    val before = tokens.refreshOwner()
-                    before?.let(tokens::beginCredentialChange)
-                    var published = false
-                    try {
-                        val r = kotlinx.coroutines.withTimeoutOrNull(OfflinePolicy.FORM_WRITE_DEADLINE_MS) { api.opaqueChangePasswordFinish(body) }
-                            ?: throw java.io.InterruptedIOException("change-password timed out")
-                        if (!r.isSuccessful) throw retrofit2.HttpException(r)
-                        val pair = r.body()
-                        if (pair == null || pair.access_token.isNullOrBlank() || pair.refresh_token.isNullOrBlank()) {
-                            throw IOException("change-password answer carried no tokens")
-                        }
-                        published = before != null && tokens.publishCredentialPair(before, pair)
-                    } finally {
-                        before?.let { tokens.endCredentialChange(it, published) }
-                    }
+                    sendPasswordChange { id -> api.opaqueChangePasswordFinish(body.copy(change_id = id)) }
                     runCatching {
                         com.dossiermd.security.VaultCustody.unlockFromVaultKeys(
                             vaultKeys.copy(wrapped_user_keys = finish.wrapped_user_keys, wrapped_vk_journal = finish.wrapped_vk_journal),
@@ -1545,10 +1577,16 @@ class DossierMDRepository(
     /** Sign out: best-effort server-side revoke of THIS device's session (needs the token,
      *  so it runs BEFORE the local clear; failure — offline, already-revoked — is ignored,
      *  and a short timeout keeps sign-out snappy on a dead network), then drop the local
-     *  session. Web twin: AuthProvider.logout. */
+     *  session. A password change with no known outcome is settled first: the session it issued
+     *  is the one to revoke. Web twin: AuthProvider.logout. */
     suspend fun logout() {
         tokens.notifySessionEnding()
-        runCatching { kotlinx.coroutines.withTimeoutOrNull(5_000) { api.logout() } }
+        runCatching {
+            kotlinx.coroutines.withTimeoutOrNull(5_000) {
+                if (tokens.pendingPasswordChange() != null) settlePasswordChange()
+                api.logout()
+            }
+        }
         // NonCancellable: the revoke above swallows a cancellation (the Activity finishing during a
         // stalled revoke), and the clear must not then throw on entry and leave the session on disk.
         withContext(kotlinx.coroutines.NonCancellable) { clearLocalSession() }

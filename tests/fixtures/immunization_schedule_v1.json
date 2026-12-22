@@ -1,0 +1,128 @@
+{
+  "adult_age_months": 216,
+  "labels": {
+    "given": "Given",
+    "date_unknown": "Given, date unknown",
+    "no_record": "No record",
+    "due": "Due now",
+    "overdue": "Overdue",
+    "upcoming": "Upcoming",
+    "unknown": "Age not recorded",
+    "not_applicable": "Not in the routine schedule"
+  },
+  "had_it_date_unknown": "I've had this, date unknown",
+  "has_died": { "name": "Tom", "line": "Tom has died." },
+  "ages": [
+    { "name": "living, on the day of the month", "birth_date": "2026-01-15", "is_deceased": false, "deceased_on": null, "today": "2026-04-15", "months": 3 },
+    { "name": "living, before the day of the month", "birth_date": "2026-01-15", "is_deceased": false, "deceased_on": null, "today": "2026-04-10", "months": 2 },
+    { "name": "no date of birth", "birth_date": null, "is_deceased": false, "deceased_on": null, "today": "2026-04-10", "months": null },
+    { "name": "born after today", "birth_date": "2026-06-01", "is_deceased": false, "deceased_on": null, "today": "2026-01-01", "months": null },
+    { "name": "deceased, measured at death", "birth_date": "2010-03-20", "is_deceased": true, "deceased_on": "2012-05-10", "today": "2026-04-10", "months": 25 },
+    { "name": "deceased, no date of death", "birth_date": "2010-03-20", "is_deceased": true, "deceased_on": null, "today": "2026-04-10", "months": null },
+    { "name": "deceased before birth", "birth_date": "2010-03-20", "is_deceased": true, "deceased_on": "2009-01-01", "today": "2026-04-10", "months": null }
+  ],
+  "schedules": [
+    {
+      "name": "an adult with no records has nothing due or overdue",
+      "age_months": 480,
+      "records": [],
+      "summary": { "recorded": 0, "given": 0, "due": 0, "overdue": 0 },
+      "expect": [
+        { "code": "mmr", "dose": 1, "status": "no_record", "given_on": null, "label": "No record" },
+        { "code": "mmr", "dose": 2, "status": "no_record", "given_on": null, "label": "No record" },
+        { "code": "influenza", "dose": 1, "status": "no_record", "given_on": null, "label": "No record" },
+        { "code": "td", "dose": 1, "status": "no_record", "given_on": null, "label": "No record" },
+        { "code": "hepb", "dose": 1, "status": "not_applicable", "given_on": null, "label": "Not in the routine schedule" }
+      ]
+    },
+    {
+      "name": "the month before adulthood still reads overdue",
+      "age_months": 215,
+      "records": [],
+      "summary": { "recorded": 0, "given": 0, "due": 0, "overdue": 20 },
+      "expect": [
+        { "code": "mmr", "dose": 1, "status": "overdue", "given_on": null, "label": "Overdue" },
+        { "code": "td", "dose": 1, "status": "upcoming", "given_on": null, "label": "Upcoming" }
+      ]
+    },
+    {
+      "name": "the first month of adulthood reads no record, and later doses stay upcoming",
+      "age_months": 216,
+      "records": [],
+      "summary": { "recorded": 0, "given": 0, "due": 0, "overdue": 0 },
+      "expect": [
+        { "code": "mmr", "dose": 1, "status": "no_record", "given_on": null, "label": "No record" },
+        { "code": "hpv", "dose": 1, "status": "no_record", "given_on": null, "label": "No record" },
+        { "code": "td", "dose": 1, "status": "upcoming", "given_on": null, "label": "Upcoming" }
+      ]
+    },
+    {
+      "name": "a child with a missed dose is overdue",
+      "age_months": 24,
+      "records": [{ "code": "mmr", "given_on": "2025-02-01", "dose": 2 }],
+      "summary": { "recorded": 1, "given": 1, "due": 0, "overdue": 23 },
+      "expect": [
+        { "code": "mmr", "dose": 1, "status": "overdue", "given_on": null, "label": "Overdue" },
+        { "code": "mmr", "dose": 2, "status": "given", "given_on": "2025-02-01", "label": "Given" }
+      ]
+    },
+    {
+      "name": "one adult dose without a date is given, and the other stays no record",
+      "age_months": 480,
+      "records": [{ "code": "mmr", "given_on": null, "dose": 1 }],
+      "summary": { "recorded": 1, "given": 1, "due": 0, "overdue": 0 },
+      "expect": [
+        { "code": "mmr", "dose": 1, "status": "given", "given_on": null, "label": "Given, date unknown" },
+        { "code": "mmr", "dose": 2, "status": "no_record", "given_on": null, "label": "No record" }
+      ]
+    },
+    {
+      "name": "a repeating vaccine without a date does not claim to be up to date",
+      "age_months": 480,
+      "records": [{ "code": "influenza", "given_on": null, "dose": 1 }],
+      "summary": { "recorded": 1, "given": 1, "due": 0, "overdue": 0 },
+      "expect": [
+        { "code": "influenza", "dose": 1, "status": "date_unknown", "given_on": null, "label": "Given, date unknown" }
+      ]
+    },
+    {
+      "name": "a repeating vaccine shows its latest dated dose",
+      "age_months": 480,
+      "records": [
+        { "code": "influenza", "given_on": "2025-10-01", "dose": 2 },
+        { "code": "influenza", "given_on": null, "dose": 1 },
+        { "code": "influenza", "given_on": "2024-10-01", "dose": 1 }
+      ],
+      "summary": { "recorded": 3, "given": 1, "due": 0, "overdue": 0 },
+      "expect": [
+        { "code": "influenza", "dose": 1, "status": "given", "given_on": "2025-10-01", "label": "Given" }
+      ]
+    },
+    {
+      "name": "a dated record of a dose replaces an undated one and does not credit the next dose",
+      "age_months": 480,
+      "records": [
+        { "code": "mmr", "given_on": null, "dose": 1 },
+        { "code": "mmr", "given_on": "1990-05-01", "dose": 1 }
+      ],
+      "summary": { "recorded": 2, "given": 1, "due": 0, "overdue": 0 },
+      "expect": [
+        { "code": "mmr", "dose": 1, "status": "given", "given_on": "1990-05-01", "label": "Given" },
+        { "code": "mmr", "dose": 2, "status": "no_record", "given_on": null, "label": "No record" }
+      ]
+    },
+    {
+      "name": "two undated records of one dose number are two doses",
+      "age_months": 60,
+      "records": [
+        { "code": "mmr", "given_on": null, "dose": 1 },
+        { "code": "mmr", "given_on": null, "dose": 1 }
+      ],
+      "summary": { "recorded": 2, "given": 2, "due": 0, "overdue": 25 },
+      "expect": [
+        { "code": "mmr", "dose": 1, "status": "given", "given_on": null, "label": "Given, date unknown" },
+        { "code": "mmr", "dose": 2, "status": "given", "given_on": null, "label": "Given, date unknown" }
+      ]
+    }
+  ]
+}

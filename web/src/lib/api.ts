@@ -433,7 +433,9 @@ if (browserSession.state() === "capability_blocked") clearLocalPHIForSessionBoun
 export function clearLocalPHI() { browserSession.end(); }
 export function clearTokens() { browserSession.end(); }
 function clearTokensIfCurrent(access: string | undefined) {
-  if (access !== undefined && browserSession.snapshot()?.access_token === access) browserSession.end();
+  // While a password change has no known outcome, a 401 may only mean that it went through: the
+  // refresh that asks about it decides whether the session ends.
+  if (access !== undefined && browserSession.snapshot()?.access_token === access && !browserSession.changePending()) browserSession.end();
 }
 export function hasSession(): boolean {
   return browserSession.snapshot() !== null || ["checking", "unverified", "migration_unavailable"].includes(browserSession.state());
@@ -1238,11 +1240,8 @@ export async function applyCredentialTokens(tokens: unknown): Promise<void> {
   }
 }
 
-/** Enter the credential-change lock on a fresh access token. */
-async function credentialChangeOnFreshAccess<T>(
-  send: (owner: BrowserOwner, signal: AbortSignal) => Promise<T>,
-  session?: (result: T) => unknown,
-): Promise<T> {
+/** Renew an access token about to run out before a credential change holds the lock. */
+async function freshAccessForChange(): Promise<void> {
   const owner = currentOwner();
   const left = owner ? accessSecondsLeft(owner) : null;
   if (owner && left !== null && left < CHANGE_ACCESS_MARGIN_S) {
@@ -1252,7 +1251,23 @@ async function credentialChangeOnFreshAccess<T>(
     // "unconfirmed"). With time still left, the change goes ahead on the old token.
     if (outcome !== "ok" && left <= 0) throw new NetworkError(outcome === "offline" ? undefined : SESSION_CHANGED);
   }
+}
+
+/** Enter the credential-change lock on a fresh access token. */
+async function credentialChangeOnFreshAccess<T>(
+  send: (owner: BrowserOwner, signal: AbortSignal) => Promise<T>,
+  session?: (result: T) => unknown,
+): Promise<T> {
+  await freshAccessForChange();
   return browserSession.credentialChange(send, session);
+}
+
+/** The same for a password change, whose lost answer the coordinator settles. */
+async function passwordChangeOnFreshAccess(path: string, body: Record<string, unknown>): Promise<void> {
+  await freshAccessForChange();
+  await browserSession.passwordChange((owner, signal, change_id) => request<Schemas["BrowserSessionOut"]>(path, {
+    method: "POST", body: { ...body, change_id }, retry: false, signal, headers: replacementHeaders(owner.epoch),
+  }));
 }
 
 /** One budget across the original request, shared refresh, retry and response body. Expiring
@@ -1585,9 +1600,7 @@ export const api = {
     request<Schemas["OpaqueChangePasswordStartOut"]>("/auth/opaque/change-password/start", { method: "POST", body, retry: false, read: true }),
   // Replaces the session like /auth/change-password: published through the ONE credential-change lock.
   opaqueChangePasswordFinish: (body: Schemas["OpaqueChangePasswordFinishIn"]) =>
-    credentialChangeOnFreshAccess(async (owner, signal) => request<Schemas["BrowserSessionOut"]>("/auth/opaque/change-password/finish", {
-      method: "POST", body, retry: false, signal, headers: replacementHeaders(owner.epoch),
-    })),
+    passwordChangeOnFreshAccess("/auth/opaque/change-password/finish", body),
   opaqueResetStart: (body: Schemas["OpaqueResetStartIn"]) =>
     request<Schemas["OpaqueResetStartOut"]>("/auth/opaque/reset/start", { method: "POST", body, auth: false, retry: false, read: true }),
   opaqueResetFinish: (body: Schemas["OpaqueResetFinishIn"]) =>
@@ -1872,12 +1885,8 @@ export const api = {
       auth: false,
       read: true,
     }),
-  changePassword: async (current_password: string, new_password: string, proof?: Pick<Schemas["ChangePasswordRequest"], "preauth_nonce" | "attempt_grant" | "totp_code">) => {
-    await credentialChangeOnFreshAccess(async (owner, signal) => request<Schemas["BrowserSessionOut"]>("/auth/change-password", {
-      method: "POST", body: { current_password, new_password, ...proof }, retry: false, signal,
-      headers: replacementHeaders(owner.epoch),
-    }));
-  },
+  changePassword: async (current_password: string, new_password: string, proof?: Pick<Schemas["ChangePasswordRequest"], "preauth_nonce" | "attempt_grant" | "totp_code">) =>
+    passwordChangeOnFreshAccess("/auth/change-password", { current_password, new_password, ...proof }),
   verifySignup: (email: string, code: string, password: string) =>
     request<RegisterResponse>("/auth/register/verify", {
       method: "POST",

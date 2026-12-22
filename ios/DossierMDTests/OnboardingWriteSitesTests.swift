@@ -283,7 +283,12 @@ final class OnboardingWriteSitesTests: XCTestCase {
             XCTAssertEqual(calls.count, 1, "\(name) must make exactly one \(call) write")
             for arguments in calls {
                 XCTAssertTrue(arguments.contains("idempotencyKey: snapshot.key"), "\(name) sends its write without the attempt's key")
-                XCTAssertTrue(arguments.contains("bodyJson: snapshot.bodyJson"), "\(name) does not send the frozen body")
+                // `sendRegimen` hands the medication its frozen body, less a confirmation that no longer applies.
+                XCTAssertTrue(arguments.contains(name == "MedicationStep" ? "bodyJson: body" : "bodyJson: snapshot.bodyJson"),
+                              "\(name) does not send the frozen body")
+            }
+            if name == "MedicationStep" {
+                XCTAssertTrue(text.contains("try await sendRegimen(snapshot) { body in"), "\(name) does not send the frozen body")
             }
             // The wizard holds the attempt (`scope.write`), so an unconfirmed save outlives the step.
             XCTAssertTrue(text.contains("@ObservedObject private var write: FollowUpWrite"), "\(name) lost its retained attempt")

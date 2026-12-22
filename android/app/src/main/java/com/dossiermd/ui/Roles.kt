@@ -213,8 +213,9 @@ fun friendlyWriteError(e: Throwable, fallback: String): String {
     // An exact quota/family/churn refusal — fixed copy, plus the server's own wait for the
     // daily person limit. Capacity, never a session end. TWIN: web api.ts ↔ iOS UI/Roles.swift.
     quotaRefusalMessage(http, System.currentTimeMillis() / 1000.0)?.let { return it }
+    // A PEEK, so a form can still act on the refusal itself after its message was made.
     // Read-safe: an error body, not a read; blank falls back to the general message.
-    val body = runCatching { http.response()?.errorBody()?.string() }.getOrNull().orEmpty()
+    val body = runCatching { http.response()?.errorBody()?.source()?.peek()?.readUtf8() }.getOrNull().orEmpty()
     val detail = serverDetail(body)
     val code = runCatching {
         JsonParser.parseString(body).asJsonObject.getAsJsonObject("detail")

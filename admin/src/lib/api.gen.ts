@@ -11351,6 +11351,11 @@ export interface components {
          */
         BrowserRefreshRequest: {
             /**
+             * Change Id
+             * @description ID of a password change whose answer this client never got, once the client has given that request up. Returns the session that change issued; if the change has not committed, it never will.
+             */
+            change_id?: string | null;
+            /**
              * Request Id
              * @description Persisted operation ID: canonical unpadded base64url of 32 random bytes.
              */
@@ -12054,6 +12059,11 @@ export interface components {
         ChangePasswordRequest: {
             /** Attempt Grant */
             attempt_grant?: string | null;
+            /**
+             * Change Id
+             * @description Fresh random ID of this attempt, stored by the client before it sends the change. A refresh carrying it recovers the new session if this answer is lost.
+             */
+            change_id?: string | null;
             /** Current Password */
             current_password: string;
             /**
@@ -18469,6 +18479,8 @@ export interface components {
         McpAuthorizeFamilyOut: {
             /** Can Write */
             can_write: boolean;
+            /** Existing Connections */
+            existing_connections: number;
             /**
              * Id
              * Format: uuid
@@ -18505,9 +18517,9 @@ export interface components {
         };
         /**
          * McpGrantOut
-         * @description One live connection: a connector token the patient minted, or a hosted assistant they
-         *     approved. ``client_name`` is what the client declared about itself, so the clients show
-         *     ``redirect_host`` beside it.
+         * @description One live connection: a connector token the patient minted, or one sign-in of a hosted
+         *     assistant they approved (signing in again adds another). ``client_name`` is what the client
+         *     declared about itself, so the clients show ``redirect_host`` beside it.
          */
         McpGrantOut: {
             /** Client Name */
@@ -20066,6 +20078,11 @@ export interface components {
          */
         NativeRefreshRequest: {
             /**
+             * Change Id
+             * @description ID of a password change whose answer this client never got, once the client has given that request up. Returns the session that change issued; if the change has not committed, it never will.
+             */
+            change_id?: string | null;
+            /**
              * Refresh Token
              * @description Opaque refresh credential presented by the native adapter.
              */
@@ -20740,6 +20757,11 @@ export interface components {
         OpaqueChangePasswordFinishIn: {
             /** Ceremony Id */
             ceremony_id: string;
+            /**
+             * Change Id
+             * @description Fresh random ID of this attempt, stored by the client before it sends the change. A refresh carrying it recovers the new session if this answer is lost.
+             */
+            change_id?: string | null;
             /** Cred Version */
             cred_version: number;
             /** Ke3 */
@@ -23075,6 +23097,11 @@ export interface components {
          * @description The decrypted, read-only report a physician sees via a share link.
          */
         ReportOut: {
+            /**
+             * Adult Bmi Bands
+             * @default true
+             */
+            adult_bmi_bands: boolean;
             /** Assessments */
             assessments?: components["schemas"]["ReportAssessmentItem"][];
             cycle?: components["schemas"]["ReportCycleSummary"] | null;

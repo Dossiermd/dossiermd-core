@@ -299,9 +299,10 @@ export async function renderNavigationFixture(row: {hidden: string[]; profile?: 
           scope === "section" ? screen.getByRole("navigation", {name: "Settings sections"}) : document.getElementById(scope)!;
         expect(root, `Journey scope ${scope}`).toBeTruthy();
         const query = within(root);
-        const nodes = [...query.queryAllByRole("link", {name: label}), ...query.queryAllByRole("button", {name: label})];
-        expect(nodes, `Exactly one actionable ${step}`).toHaveLength(1);
-        await act(async () => { fireEvent.click(nodes[0]); });
+        const find = () => [...query.queryAllByRole("link", {name: label}), ...query.queryAllByRole("button", {name: label})];
+        // A page's code loads when it is first opened, so its links can come a moment later.
+        await waitFor(() => expect(find(), `Exactly one actionable ${step}`).toHaveLength(1), {timeout: 5000});
+        await act(async () => { fireEvent.click(find()[0]); });
       }
       await waitFor(() => expect(h.router.state.navigation.state).toBe("idle"));
       await waitFor(() => expect(h.qc.isFetching({predicate: query => usageCase !== "loading" || query.queryKey[0] !== "usage"})).toBe(0));
