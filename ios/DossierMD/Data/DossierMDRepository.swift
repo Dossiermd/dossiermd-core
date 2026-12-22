@@ -86,13 +86,15 @@ private func legacyOfflineFeatureFlags(_ flags: [String: Bool]) -> [String: Bool
 /// [sleepImported] / [sleepFailed] count the nights of sleep that did and did not upload — sent one
 /// POST per night, so each fails on its own, and every failure used to vanish into `try?` while the
 /// receipt reported the readings alone. A night already on the record (an ordinary server 409) is
-/// imported, not failed; cloud-precedence skips are counted separately. Twin: Android
+/// neither new nor failed; cloud-precedence skips are counted separately. Twin: Android
 /// `HealthSyncResult.sleepFailed`.
 struct HealthSyncResult {
     let count: Int
     let incremental: Bool
     var sleepImported: Int = 0
     var sleepFailed: Int = 0
+    /// The health store held sleep in this window, whether or not any of it was new.
+    var sleepFound: Bool = false
     /// Readings and nights a connected cloud account supplies instead; neither failed nor unsent.
     var skippedCloud: Int = 0
 }
@@ -175,19 +177,19 @@ struct HcSleepSession {
 }
 
 /// One HealthKit sleep-analysis sample before grouping. `writer` is the identity label
-/// (healthConnectOriginLabel, capped at SOURCE_APP_MAX) to group by; nil merges every writer.
+/// (healthConnectOriginLabel, capped at SOURCE_APP_MAX) to group by.
 struct HealthSleepSample {
-    let writer: String?
+    let writer: String
     let start: Date
     let end: Date
     let stage: String?
 }
 
 /// Groups sleep samples into sessions per writer (the existing > 60-minute gap rule within each
-/// writer); a nil writer is one group, as before this phase. Only groups with an asleep stage.
+/// writer). Only groups with an asleep stage.
 func healthSleepSessions(_ samples: [HealthSleepSample]) -> [HcSleepSession] {
     var out: [HcSleepSession] = []
-    let writers = Set(samples.map(\.writer)).sorted { ($0 ?? "") < ($1 ?? "") }
+    let writers = Set(samples.map(\.writer)).sorted()
     for writer in writers {
         let sorted = samples.filter { $0.writer == writer }.sorted { $0.start < $1.start }
         var current: [HealthSleepSample] = []
@@ -2583,7 +2585,22 @@ final class DossierMDRepository: @unchecked Sendable {
         var unsent = 0
         // Import sleep sessions with their stage segments (powers the hypnogram). Dedup by
         // night_of so re-syncs don't create duplicate health_app entries.
+        func asleepMinutes(_ s: HcSleepSession) -> Double? {
+            deviceStageMinutes(SleepEntryOut(
+                id: "", member_id: memberId, night_of: "",
+                sleep_start: Self.isoInstant.string(from: s.start), sleep_end: Self.isoInstant.string(from: s.end),
+                stages: s.stages.map {
+                    SleepStage(stage: $0.stage, start: Self.isoInstant.string(from: $0.start), end: Self.isoInstant.string(from: $0.end))
+                }
+            ))
+        }
+        // The server keeps one entry per night, so of several sessions ending on one day the most
+        // sleep is offered first. A session without stages counts for half its length: a similar one
+        // with stages wins over it, a nap with stages does not.
         let sessions = try await health.readSleepSessions(since: since, until: until)
+            .map { (session: $0, rank: asleepMinutes($0) ?? $0.end.timeIntervalSince($0.start) / 120) }
+            .sorted { $0.rank > $1.rank }
+            .map(\.session)
         if !sessions.isEmpty {
             // The only duplicate check a night has on this side, so a lookup that failed is not "none
             // on the server yet": send none this time and keep the window open for the next sync.
@@ -2607,8 +2624,7 @@ final class DossierMDRepository: @unchecked Sendable {
                     let stages = s.stages.isEmpty ? nil : s.stages.map {
                         SleepStage(stage:$0.stage,start:Self.isoInstant.string(from:$0.start),end:Self.isoInstant.string(from:$0.end))
                     }
-                    let asleep = deviceStageMinutes(SleepEntryOut(id:"",member_id:memberId,night_of:night,
-                        sleep_start:Self.isoInstant.string(from:s.start),sleep_end:Self.isoInstant.string(from:s.end),stages:stages))
+                    let asleep = asleepMinutes(s)
                     try tokens.withLogin(login)
                     let upload = try await uploadHealthItem {
                         _ = try await api.createSleep(
@@ -2631,9 +2647,11 @@ final class DossierMDRepository: @unchecked Sendable {
                     case .stored:
                         existingNights.insert(night)
                         sleepImported += 1
+                    case .alreadyStored: existingNights.insert(night)
                     case .skippedCloud: skippedCloud += 1
                     case .refused: sleepFailed += 1
-                    case .unsent: sleepFailed += 1; unsent += 1
+                    // The next sync sends it. Another session of that night must not take its place now.
+                    case .unsent: existingNights.insert(night); sleepFailed += 1; unsent += 1
                     }
                 }
             } else {
@@ -2645,8 +2663,18 @@ final class DossierMDRepository: @unchecked Sendable {
         // A non-empty reading window settles even when the cloud supplies every reading instead.
         // An empty sync must NOT pin the window to "now", or backfilled history (older timestamps) is
         // never seen on later syncs. Nor past a night that never reached DossierMD: the cursor
-        // would put it out of reach for good.
-        if !measurements.isEmpty && unsent == 0 {
+        // would put it out of reach for good. Nights count: a phone that shares only sleep has no readings.
+        if (!measurements.isEmpty || !sessions.isEmpty) && unsent == 0 {
+            // Nights alone post no readings, and only the batch records the sync on the source. The
+            // nights are stored already, so a failure here only leaves "last synced" behind.
+            if measurements.isEmpty {
+                try tokens.withLogin(login)
+                do {
+                    _ = try await api.batchDevice(familyId, MeasurementBatch(source_id: sourceId, measurements: []))
+                } catch {
+                    if Self.isCancellation(error) { throw error }
+                }
+            }
             try tokens.withLogin(login) {
                 tokens.setLastSync(Self.isoInstant.string(from: until))
                 // The cursor now covers this window, so a later run is incremental by definition and
@@ -2656,17 +2684,19 @@ final class DossierMDRepository: @unchecked Sendable {
         }
         return HealthSyncResult(
             count: accepted, incremental: incremental,
-            sleepImported: sleepImported, sleepFailed: sleepFailed,
+            sleepImported: sleepImported, sleepFailed: sleepFailed, sleepFound: !sessions.isEmpty,
             skippedCloud: skippedCloud
         )
     }
 
     /// How one health-store sleep session's POST ended. Twin: Android `HealthItemUpload`.
     private enum HealthItemUpload {
-        /// On the server: created, or a 409 — the night was already on the record (the documented
-        /// case is a connector re-syncing a night the user typed in, app/api/sleep.py). A
-        /// cloud-precedence 409 is skippedCloud instead.
+        /// Created on the server by this request.
         case stored
+        /// A 409: the night was already on the record (the documented case is a connector
+        /// re-syncing a night the user typed in, app/api/sleep.py), so nothing new was stored. A
+        /// cloud-precedence 409 is skippedCloud instead.
+        case alreadyStored
         /// A connected cloud account supplies this item for this period (409 cloud_precedence).
         /// Terminal for this attempt: neither failed nor unsent.
         case skippedCloud
@@ -2675,7 +2705,8 @@ final class DossierMDRepository: @unchecked Sendable {
         /// would re-read an ever-growing window on every sync, for good.
         case refused
         /// It never got there — a transport failure, a 5xx, an appliance's or an expired session's
-        /// 401/403, a timeout or a rate limit. A later sync could still send it.
+        /// 401/403, a timeout, a rate limit, or a 428 (this device holds no family keys right now).
+        /// A later sync could still send it.
         case unsent
     }
 
@@ -2691,8 +2722,8 @@ final class DossierMDRepository: @unchecked Sendable {
                 let body = (error as? ApiError)?.body ?? ""
                 let json = try? JSONSerialization.jsonObject(with: Data(body.utf8))
                 let detail = (json as? [String: Any])?["detail"] as? [String: Any]
-                return (detail?["code"] as? String) == "cloud_precedence" ? .skippedCloud : .stored
-            case 401, 403, 408, 429: return .unsent
+                return (detail?["code"] as? String) == "cloud_precedence" ? .skippedCloud : .alreadyStored
+            case 401, 403, 408, 428, 429: return .unsent
             case 400 ..< 500: return .refused
             default: return .unsent
             }

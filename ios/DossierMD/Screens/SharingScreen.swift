@@ -10,6 +10,7 @@ import SwiftUI
 struct SharingScreen: View {
     let repo: DossierMDRepository
     let session: Session
+    let vm: MainViewModel
     var onOpenPerson: (String) -> Void = { _ in }
     var onOpenHelp: () -> Void = {}
     var onOpenSecurity: () -> Void = {}
@@ -35,7 +36,7 @@ struct SharingScreen: View {
             SharingAccessCard(repo: repo, session: session)
             FamilyAccessInventory(repo: repo, session: session, onOpenPerson: onOpenPerson,
                                   onOpenHelp: onOpenHelp, onOpenSecurity: onOpenSecurity)
-            SharingPolicyCard(repo: repo, familyId: fid, manageable: canManage(session))
+            SharingPolicyCard(repo: repo, familyId: fid, manageable: canManage(session), session: session, vm: vm)
         }
         .sheet(isPresented: $doctorOpen) {
             DoctorSharingFlow(repo: repo, session: session, preset: nil, onDismiss: { doctorOpen = false })
@@ -394,6 +395,53 @@ private struct SharingAccessContent: View {
     }
 }
 
+// TWIN: web components/AutoSharingCard.tsx ↔ Android ui/SharingScreen.kt.
+private let SHARE_UP_TO_OPTIONS = [
+    ("1", "1st-degree relatives"),
+    ("2", "Up to 2nd-degree"),
+    ("3", "Up to 3rd-degree"),
+]
+
+/// Whether new entries start private. Read fresh with the card, since another admin may have changed
+/// it. A later read that fails keeps the control, so a save under way is not dropped, but locks it.
+struct PrivateByDefaultSetting: View {
+    @ObservedObject var vm: MainViewModel
+    let session: Session
+    @ObservedObject private var offlineState = OfflineState.shared
+    @StateObject private var planRead = PlanRead()
+    @State private var saving = false
+    @State private var retry = 0
+
+    var body: some View {
+        let owner = planReadOwner(vm.repo, session)
+        Group { content(scopedRead(planRead.usage, readScope: planRead.owner, owner: owner), owner: owner) }
+            .task(id: "\(owner)|\(retry)|\(offlineState.recoveryVersion)") { await planRead.refresh(vm.repo, session) }
+    }
+
+    @ViewBuilder private func content(_ read: LoadState<UsageOut>, owner: String) -> some View {
+        if let usage = read.value {
+            SettingsToggle(vm: vm, label: "Private by default", confirmed: usage.default_private, family: true,
+                           enabled: canManage(session) && !saving && !planRead.usageRefreshFailed && !offlineState.offline) { value in
+                // Also stops the receipt's "Try again" from writing over a value that could not be read.
+                if planRead.usageRefreshFailed { throw LocalWriteRefusal(message: emergencySectionError("“Private by default”")) }
+                saving = true
+                defer { saving = false }
+                let receipt = try await vm.saveFamilySetting(session.activeFamilyId, patch: UnitUpdate(default_private: value), expected: value) { $0.default_private }
+                if case .LoggedIn(let current) = vm.auth, let confirmed = current.usage {
+                    planRead.publishConfirmedUsage(confirmed, owner: planReadOwner(vm.repo, current))
+                }
+                return receipt
+            }
+            MutedText("New records & documents start as “Keep private” — never processed by tools or auto-shared.")
+        } else if case .loading = read {
+            ProgressView().controlSize(.small)
+        }
+        if read.error != nil || planRead.usageRefreshFailed {
+            ReadFactSectionError(message: emergencySectionError("“Private by default”"), retryLabel: "Try again") { retry += 1 }
+        }
+    }
+}
+
 /// Automatic family-sharing policy — mirrors the web Settings "Automatic family
 /// sharing" card. Toggles are persisted immediately via the sharing-policy endpoint.
 struct SharingPolicyCard: View {
@@ -401,8 +449,11 @@ struct SharingPolicyCard: View {
     let repo: DossierMDRepository
     let familyId: String
     let manageable: Bool
+    let session: Session
+    let vm: MainViewModel
 
     @State private var refresh = 0
+    @State private var busy = false
     @State private var policy: LoadState<SharingPolicyOut> = .loading
     @State private var failure: String?
     // A widening change asks for the sharing proof first.
@@ -416,6 +467,8 @@ struct SharingPolicyCard: View {
                 "When you log a hereditary condition, optionally share it (and send a gentle " +
                 "heads-up) to close relatives in connected families."
             )
+            // Outside the switch: a policy save re-reads the policy, which must not end this one's save.
+            PrivateByDefaultSetting(vm: vm, session: session)
             switch policy {
             case .loading:
                 ProgressView().controlSize(.small)
@@ -425,38 +478,27 @@ struct SharingPolicyCard: View {
                 ToggleRow(
                     label: "Auto-share hereditary records",
                     checked: p.enabled,
-                    enabled: manageable && !offlineState.offline
+                    enabled: manageable && !busy && !offlineState.offline
                 ) {
-                    save(SharingPolicyUpdate(
-                        enabled: $0,
-                        max_degree: p.max_degree,
-                        only_hereditary: p.only_hereditary,
-                        receive_history_alerts: p.receive_history_alerts
-                    ))
+                    save(SharingPolicyUpdate(enabled: $0))
                 }
                 ToggleRow(
                     label: "Only hereditary conditions",
                     checked: p.only_hereditary,
-                    enabled: manageable && !offlineState.offline
+                    enabled: manageable && !busy && !offlineState.offline
                 ) {
-                    save(SharingPolicyUpdate(
-                        enabled: p.enabled,
-                        max_degree: p.max_degree,
-                        only_hereditary: $0,
-                        receive_history_alerts: p.receive_history_alerts
-                    ))
+                    save(SharingPolicyUpdate(only_hereditary: $0))
                 }
+                Text("Share up to").font(.subheadline)
+                MutedText("How distant a relative can be.")
+                ChipRow(options: SHARE_UP_TO_OPTIONS, selected: String(p.max_degree)) { save(SharingPolicyUpdate(max_degree: Int($0))) }
+                    .disabled(!manageable || busy || offlineState.offline)
                 ToggleRow(
                     label: "Receive family-history alerts",
                     checked: p.receive_history_alerts,
-                    enabled: manageable && !offlineState.offline
+                    enabled: manageable && !busy && !offlineState.offline
                 ) {
-                    save(SharingPolicyUpdate(
-                        enabled: p.enabled,
-                        max_degree: p.max_degree,
-                        only_hereditary: p.only_hereditary,
-                        receive_history_alerts: $0
-                    ))
+                    save(SharingPolicyUpdate(receive_history_alerts: $0))
                 }
             }
         }
@@ -467,9 +509,11 @@ struct SharingPolicyCard: View {
     }
 
     private func save(_ updated: SharingPolicyUpdate) {
-        guard !offlineState.offline else { return }
+        guard !busy, !offlineState.offline else { return }
+        busy = true
         failure = nil
         Task {
+            defer { busy = false }
             do {
                 _ = try await sharing.runSharing(repo) { [repo, familyId] stepUp in
                     try await repo.api.updateSharingPolicy(familyId, updated, stepUpToken: stepUp)

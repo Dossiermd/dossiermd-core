@@ -158,6 +158,13 @@ private fun HealthConnectContent(
             } finally { historyRetrying = false }
         }
     }
+    // Sleep is stored as nights, not readings, so its tile reads the newest synced night.
+    val showSleep = showContext && session.flag("sleep")
+    val night by key(historyRefresh, refresh, vm.syncMessage) {
+        load(listOf(fid, self, showSleep, historyRefresh, refresh, vm.syncMessage)) {
+            if (showSleep) readLatestHealthNight(repo.api, fid, requireNotNull(self), windowEnd) else null
+        }
+    }
     val permissionLauncher = rememberLauncherForActivityResult(
         contract = PermissionController.createRequestPermissionResultContract(),
     ) { vm.syncHealth(session, integrationsOwner, onAuthorizationError); refresh++ }
@@ -180,10 +187,11 @@ private fun HealthConnectContent(
     val freshnessNote: String? = if (status?.allPermissions == true && showContext) {
         when (val loaded = history?.getOrNull()) {
             null -> null // still loading, or the read failed — no verdict rather than a guess
-            else -> {
+            else -> if (night?.isSuccess != true) null else {
                 val latest = loaded.asSequence()
                     .filter { it.member_id == self && it.source_id == src?.id }
                     .mapNotNull { row -> runCatching { java.time.Instant.parse(row.measured_at) }.getOrNull() }
+                    .plus(listOfNotNull(night?.getOrNull()?.let(::nightEnd)))
                     .maxOrNull()
                 if (latest != null) "last new reading ${healthFreshnessAgo(latest, windowEnd)}" else "nothing filed in 7 days"
             }
@@ -221,7 +229,7 @@ private fun HealthConnectContent(
         }
         if (status != null) {
             SectionLabel("What we read")
-            if (showContext && history?.isFailure == true) {
+            if (showContext && (history?.isFailure == true || night?.isFailure == true)) {
                 Text("Recent readings couldn't be loaded.", color = MaterialTheme.colorScheme.error)
                 TextButton(onClick = { if (!historyRetrying) { historyRetrying = true; historyRefresh++ } }, enabled = !historyRetrying) { Text("Retry recent readings") }
             }
@@ -237,18 +245,23 @@ private fun HealthConnectContent(
                                     style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface)
                                 // Read-safe: the row says "Recent data unavailable" on a failed read.
                                 val reading = if (showContext && granted) latestHealthReading(label, history?.getOrNull().orEmpty(), self, src?.id) else null
+                                val isSleep = isSleepLabel(label)
+                                val read = if (isSleep) night else history
+                                val sleptNight = if (isSleep && granted) night?.getOrNull() else null
+                                val savedAt = reading?.measured_at ?: sleptNight?.sleep_end
                                 val summary = when {
                                     !status.available -> "Requires Health Connect"
                                     !granted -> "Not granted"
-                                    !showContext || healthContextMetric(label) == null -> "Access granted"
-                                    history == null || source == null -> "Loading recent readings…"
-                                    history?.isFailure == true || source?.isFailure == true -> "Recent data unavailable"
+                                    !(if (isSleep) showSleep else showContext && healthContextMetric(label) != null) -> "Access granted"
+                                    read == null || source == null -> "Loading recent readings…"
+                                    read.isFailure || source?.isFailure == true -> "Recent data unavailable"
                                     src == null -> "No linked source"
                                     reading != null -> "${reading.source_app ?: src?.label ?: "Health Connect"} · ${reading.display()}"
+                                    sleptNight != null -> "${sleptNight.source_app ?: "Health Connect"} · ${sleepDurationText(sleptNight)}"
                                     else -> "No reading in past 7 days"
                                 }
                                 Text(summary,
-                                    modifier = Modifier.semantics { if (reading != null) contentDescription = "$summary · ${fmtDateTime(reading.measured_at)} · saved reading" },
+                                    modifier = Modifier.semantics { if (savedAt != null) contentDescription = "$summary · ${fmtDateTime(savedAt)} · saved ${if (isSleep) "night" else "reading"}" },
                                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
                         }

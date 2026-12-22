@@ -23546,7 +23546,6 @@
               "type": "object"
             },
             "maxItems": 2000,
-            "minItems": 1,
             "title": "Measurements",
             "type": "array"
           },
@@ -101465,7 +101464,6 @@
                   "type": "object"
                 },
                 "maxItems": 2000,
-                "minItems": 1,
                 "title": "Measurements",
                 "type": "array"
               },
