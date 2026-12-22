@@ -2455,6 +2455,8 @@ data class MemberDataQuality(
     val member_id: String,
     val is_deceased: Boolean = false,
     val missing_demographics: List<String> = emptyList(),
+    // impossible_dates | ancestry_loop. Null from an older server (Gson skips the default).
+    val problems: List<String>? = null,
     val domains: Map<String, DomainFreshness> = emptyMap(),
 )
 
@@ -2985,6 +2987,9 @@ data class CycleLogOut(
     // "Keep private" (Tier-0): this day is withheld from the physician report, the caregiver
     // digest and the assistant's context — same contract as SupplementOut.
     val exclude_from_processing: Boolean = false,
+    // The day's revision: sent back as CycleLogCreate.expected_updated_at to replace this day.
+    // Null only in an offline copy saved before the server sent one.
+    val updated_at: String? = null,
 )
 
 data class CyclePreferenceOut(
@@ -3021,6 +3026,9 @@ data class CycleLogCreate(
     val cervical_mucus: String? = null,
     val sexual_activity: String? = null,
     val exclude_from_processing: Boolean? = null,
+    // The revision of the saved day this whole-day write replaces (null: none was saved). A
+    // stale one is refused with 409 `cycle_day_conflict`, so a late capture can't erase a newer day.
+    val expected_updated_at: String? = null,
 )
 
 /**
@@ -3040,6 +3048,8 @@ data class CycleLogPatch(
     val cervical_mucus: String? = null,
     val sexual_activity: String? = null,
     val exclude_from_processing: Boolean? = null,
+    // When set, checked like CycleLogCreate's; Gson omits it when null (an unchecked merge).
+    val expected_updated_at: String? = null,
 )
 
 /** Standalone intimacy log — sexual activity only, no period/fertility fields. */
