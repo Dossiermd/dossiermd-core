@@ -117,6 +117,7 @@ import UIKit
         try await host.waitFor { host.accessibleObjects.contains { $0.accessibilityLabel == toggleLabel && $0.accessibilityValue == "1" } }
         try await host.paste("1,5", into: host.field("Number of servings"))
         for key in allKeys {
+            XCTFail("DIAG key \(key) \(Date().timeIntervalSince1970) objects \(host.accessibleObjects.count)")
             for raw in invalid {
                 try await host.paste(raw, into: host.field(label(key))); try await disabled(host, "Add to diary")
                 XCTAssertEqual(count("food-catalog"), completed); XCTAssertEqual(count("food-entries"), completed)

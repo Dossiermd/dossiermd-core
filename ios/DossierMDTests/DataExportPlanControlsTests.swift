@@ -18,6 +18,7 @@ import UIKit
     }
 
     func testFourPlanStatesKeepAllSixActualControlsEnabledAndBehindProof() async throws {
+        for scene in UIApplication.shared.connectedScenes { XCTFail("DIAG scene \(scene.activationState.rawValue) app \(UIApplication.shared.applicationState.rawValue) key \(String(describing: (scene as? UIWindowScene)?.keyWindow))") }
         executionTimeAllowance = 600 // four plans × six controls, each cancelled and then confirmed
         for usage in try portabilityUsageStates() {
             for control in ["archive", "backup", "prepare-archive", "prepare-backup", "ready-archive", "ready-backup"] {

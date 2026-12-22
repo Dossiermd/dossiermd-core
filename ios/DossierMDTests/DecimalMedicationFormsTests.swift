@@ -285,7 +285,9 @@ import UIKit
             XCTAssertTrue(toggle.accessibilityActivate())
             let labels = ["Dose"] + (kind == "supplement" ? nutrientKeys.map { "\(NUTRIENT_LABELS[$0]!) per dose" } : [])
             let before = RepoStubURLProtocol.requests(pathSuffix: "/supplements", method: "POST").count
+            XCTFail("DIAG start \(locale) \(kind) \(raw) \(Date().timeIntervalSince1970) windows \(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.flatMap(\.windows).count) objects \(host.accessibleObjects.count)")
             if before == 0 { for label in labels {
+                XCTFail("DIAG label \(label) \(Date().timeIntervalSince1970)")
                 for bad in invalid {
                     try await host.paste(bad, into: host.field(label)); try await disabled(host, "Add \(kind)")
                     XCTAssertTrue(RepoStubURLProtocol.requests(pathSuffix: "/supplements", method: "POST").isEmpty)
