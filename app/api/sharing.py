@@ -134,8 +134,8 @@ async def _open_sealed_names(
 ) -> None:
     """Put the sealed names of a device-held family's documents and people back in memory.
 
-    Opens the cipher only when something is sealed. Without a usable vault grant (locked,
-    stale) the names stay sealed and the overview keeps its fallback titles, so a person can
+    Opens the cipher only when something is sealed. Without usable vault keys (locked, stale,
+    unrecognised) the names stay sealed and the overview keeps its fallback titles, so a person can
     still see and revoke every link."""
     if not any(d.filename_ciphertext for d in docs) and not any(
         p.display_name_ciphertext for p in people
@@ -144,7 +144,9 @@ async def _open_sealed_names(
     try:
         cipher = await open_tno_grant_cipher(session, family_id, principal)
     except HTTPException as exc:
-        if exc.status_code != status.HTTP_428_PRECONDITION_REQUIRED:
+        # Any refusal of the request's vault keys (locked, stale, unrecognised) keeps the
+        # names sealed; only a server fault fails the page.
+        if exc.status_code >= status.HTTP_500_INTERNAL_SERVER_ERROR:
             raise
         return
     try:

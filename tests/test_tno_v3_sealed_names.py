@@ -17,11 +17,12 @@ import pytest
 from sqlalchemy import select
 
 import app.db as _appdb
+from app.api import sharing as sharing_api
 from app.models.document import DocumentShareLink, DocumentType, ScanStatus
 from app.models.family import Family, FamilyMember
 from app.models.report import ProfileShareLink, ReportSchedule, ReportTemplate
 from app.models.user import User
-from app.security.grant_context import with_vault_bundle
+from app.security.grant_context import vault_keys_unrecognised_exception, with_vault_bundle
 from app.security.principal import Principal
 from app.security.rotation import build_tno_family_key
 from app.security.tno_metadata import REDACTED_FILENAME, hydrate_member_display_names
@@ -57,7 +58,7 @@ async def _sealed_document(v: Vault, member_id: uuid.UUID, filename: str) -> uui
     return docs[0].id
 
 
-async def test_sharing_overview_names_sealed_files_and_people(client):
+async def test_sharing_overview_names_sealed_files_and_people(client, monkeypatch):
     v = await _vault(client, "tno-sealed-overview@example.com")
     me = await _self_id(v)
     doc_id = await _sealed_document(v, me, "Biopsy_Results.pdf")
@@ -106,6 +107,16 @@ async def test_sharing_overview_names_sealed_files_and_people(client):
     locked = await client.get(path, headers={"Authorization": f"Bearer {v.access}"})
     assert locked.status_code == 200, locked.text
     titles = {i["kind"]: i["title"] for i in locked.json()["items"]}
+    assert titles == {"document_link": "Shared file", "report_link": "Profile report"}
+
+    # Any other refusal to open the vault keys (here the 403 for keys that fail the family's
+    # commitments) leaves the overview listing its links the same way.
+    async def _refuse(*_args, **_kwargs):
+        raise vault_keys_unrecognised_exception(family_id=v.fid)
+
+    monkeypatch.setattr(sharing_api, "open_tno_grant_cipher", _refuse)
+    refused = await v.get(path)
+    titles = {i["kind"]: i["title"] for i in refused["items"]}
     assert titles == {"document_link": "Shared file", "report_link": "Profile report"}
 
 
