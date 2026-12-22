@@ -8316,6 +8316,50 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/family-claims/finish": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Finish Family Claim
+         * @description Spend the link: check the possession proof and the signed key copy, make this login the
+         *     restored family's owner, and erase the family it held until now in the same transaction.
+         *     Refused unless that family is this login's only one and it is its only login.
+         */
+        post: operations["finish_family_claim_family_claims_finish_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/family-claims/start": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Start Family Claim
+         * @description Open a family restored from a backup with the operator's one-time link: check the link
+         *     (not spent here) and return the family's phrase-wrapped keys plus a possession challenge
+         *     for this login. The recovery phrase is used on the device only.
+         */
+        post: operations["start_family_claim_family_claims_start_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/feature-flags": {
         parameters: {
             query?: never;
@@ -14297,6 +14341,91 @@ export interface components {
              * @constant
              */
             detail: "Your family is busy. Please try again.";
+        };
+        /**
+         * FamilyClaimFinishIn
+         * @description The claim, plus the erase of the family this login holds now: one account owns one
+         *     family, so the restored family replaces it. Re-authenticated like a family erase (the
+         *     password or an OPAQUE KE3, the enrolled second factor) with a typed ``confirm="DELETE"``.
+         */
+        FamilyClaimFinishIn: {
+            /** Attempt Grant */
+            attempt_grant?: string | null;
+            /** Confirm */
+            confirm: string;
+            /**
+             * Family Id
+             * Format: uuid
+             */
+            family_id: string;
+            /** Key Epoch */
+            key_epoch: number;
+            /** Opaque Ceremony Id */
+            opaque_ceremony_id?: string | null;
+            /** Opaque Ke3 */
+            opaque_ke3?: string | null;
+            /** Passkey Assertion */
+            passkey_assertion?: {
+                [key: string]: unknown;
+            } | null;
+            /** Passkey Handle */
+            passkey_handle?: string | null;
+            /**
+             * Password
+             * @default
+             */
+            password: string;
+            /** Possession Proof */
+            possession_proof: string;
+            /** Preauth Nonce */
+            preauth_nonce?: string | null;
+            /**
+             * Replace Family Id
+             * Format: uuid
+             */
+            replace_family_id: string;
+            /** Signature */
+            signature: string;
+            /** Token */
+            token: string;
+            /** Totp Code */
+            totp_code?: string | null;
+            /** Wrapped Vk */
+            wrapped_vk: string;
+        };
+        /** FamilyClaimFinishOut */
+        FamilyClaimFinishOut: {
+            /**
+             * Family Id
+             * Format: uuid
+             */
+            family_id: string;
+        };
+        /** FamilyClaimStartIn */
+        FamilyClaimStartIn: {
+            /**
+             * Family Id
+             * Format: uuid
+             */
+            family_id: string;
+            /** Token */
+            token: string;
+        };
+        /** FamilyClaimStartOut */
+        FamilyClaimStartOut: {
+            /**
+             * Family Id
+             * Format: uuid
+             */
+            family_id: string;
+            /** Key Epoch */
+            key_epoch: number;
+            /** Possession Challenge */
+            possession_challenge: string;
+            /** Pub Vault */
+            pub_vault: string;
+            /** Recovery Wrapped */
+            recovery_wrapped: string;
         };
         /** FamilyEraseOut */
         FamilyEraseOut: {
@@ -54072,6 +54201,144 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    finish_family_claim_family_claims_finish_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["FamilyClaimFinishIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FamilyClaimFinishOut"];
+                };
+            };
+            /** @description The credential or ceremony could not be verified. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The request or decoded credential exceeds its size limit. */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PayloadError"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Wait for Retry-After before retrying. */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RateLimitError"];
+                };
+            };
+            /** @description Security admission is temporarily unavailable; retry after Retry-After. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SecurityStoreError"];
+                };
+            };
+        };
+    };
+    start_family_claim_family_claims_start_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["FamilyClaimStartIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FamilyClaimStartOut"];
+                };
+            };
+            /** @description The credential or ceremony could not be verified. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The request or decoded credential exceeds its size limit. */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PayloadError"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Wait for Retry-After before retrying. */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RateLimitError"];
+                };
+            };
+            /** @description Security admission is temporarily unavailable; retry after Retry-After. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SecurityStoreError"];
                 };
             };
         };
