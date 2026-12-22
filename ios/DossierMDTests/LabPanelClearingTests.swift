@@ -37,6 +37,12 @@ final class LabPanelClearingTests: XCTestCase {
             body: #"{"detail":"read-only access — needs member role or higher"}"#,
             contentType: "application/json", requestId: nil, retryAfterSeconds: nil)
         XCTAssertEqual(labPanelWriteError(viewOnly, fallback), VIEW_ONLY_MESSAGE)
+        let off = ApiError.http(status: 403, body: #"{"detail":"policy_denied"}"#,
+            contentType: "application/json", requestId: nil, retryAfterSeconds: nil)
+        XCTAssertEqual(labPanelWriteError(off, fallback), POLICY_DENIED_MESSAGE)
+        let field = ApiError.http(status: 422, body: #"{"detail":[{"loc":["body","results",0,"value"],"msg":"Synthetic field refusal","type":"value_error"}]}"#,
+            contentType: "application/json", requestId: nil, retryAfterSeconds: nil)
+        XCTAssertTrue(labPanelWriteError(field, fallback).contains("Synthetic field refusal"))
         XCTAssertEqual(labPanelWriteError(URLError(.notConnectedToInternet), fallback), OFFLINE_WRITE_MESSAGE)
         XCTAssertEqual(labPanelWriteError(URLError(.timedOut), fallback), UNCONFIRMED_WRITE_MESSAGE)
         XCTAssertEqual(labPanelWriteError(CancellationError(), fallback), UNCONFIRMED_WRITE_MESSAGE)
@@ -117,12 +123,12 @@ final class LabPanelClearingTests: XCTestCase {
         let source = try String(contentsOf: url, encoding: .utf8)
         let editor = try block("struct AddLabPanelDialog: View", in: source)
         let body = try block("var body: some View", in: editor)
-        let inset = try block(".safeAreaInset(edge: .top)", in: body)
-        XCTAssertTrue(inset.contains("FormActionMessage(error: error)"))
+        XCTAssertTrue(body.contains(".safeAreaInset(edge: .bottom) { recovery }"))
+        XCTAssertTrue(try block("private var recovery: some View", in: editor).contains("FormActionMessage(error: submit.error, blockedReason:"))
         XCTAssertFalse(try block("ScrollView", in: body).contains("submit.error"))
         let toolbar = try block(".toolbar", in: body)
         XCTAssertTrue(try block("ToolbarItem(placement: .cancellationAction)", in: toolbar).contains(".disabled(submit.saving)"))
-        XCTAssertTrue(body.contains(".interactiveDismissDisabled(submit.saving)"))
+        XCTAssertTrue(body.contains(".interactiveDismissDisabled(submit.editsLocked)"))
         XCTAssertFalse(editor.contains("exclude_from_processing` is deliberately absent"))
         XCTAssertTrue(editor.contains("exclude_from_processing: keepPrivate"))
         XCTAssertTrue(editor.contains("let failure = \"Could not save results. Try again.\""))

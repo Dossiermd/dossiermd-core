@@ -274,7 +274,7 @@ export function ShareLinkDialog({
               <p className="text-sm font-medium">
                 {created.emailed ? "Link created and emailed." : "Link created."}
               </p>
-              {created.url && <CopyRow label="Link" value={created.url} />}
+              {created.url && <CopyRow label="Link" value={created.url} wrap />}
               {sealed && created.url && <ShareSheetButton url={created.url} />}
               {created.password && <CopyRow label="Password" value={created.password} mono />}
               <p className="text-xs text-muted-foreground">

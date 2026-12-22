@@ -63,10 +63,12 @@ from app.schemas import (
     TokenPair,
 )
 from app.schemas.sessions import (
+    CHANGE_ID_SENT,
     SESSION_ERROR_RESPONSES,
     BrowserSessionOut,
     NativeSessionOut,
     PasskeyFactorChallengeOut,
+    RequestId,
     SessionInvitationVerifiedOut,
     SessionOut,
     TwofaChallengeOut,
@@ -2762,6 +2764,7 @@ class OpaqueChangePasswordFinishIn(BaseModel):
     totp_code: str | None = Field(default=None, min_length=4, max_length=64, repr=False)
     passkey_handle: str | None = Field(default=None, min_length=1, max_length=128, repr=False)
     passkey_assertion: dict[str, Any] | None = Field(default=None, repr=False)
+    change_id: RequestId | None = Field(default=None, description=CHANGE_ID_SENT, repr=False)
 
     @model_validator(mode="after")
     def paired_passkey_proof(self) -> Self:
@@ -2915,6 +2918,9 @@ async def opaque_change_password_finish(
                 session, current.user_id, token_version=current.token_version
             )
             await recheck_current_session(session, current)
+            await session_core.refuse_abandoned_change(
+                session, session_id=current.session_id, change_id=req.change_id
+            )
             await _spend_change_factor(session, user, factor)
             link_epoch, email = auth_links.auth_credential_epoch(user), user.email
             await session_core.revoke_user_sessions_locked(
@@ -2932,7 +2938,14 @@ async def opaque_change_password_finish(
                 else None
             )
             out, _ = await auth_api._issue_session(
-                session, request, response, user=user, context=context, device=device
+                session,
+                request,
+                response,
+                user=user,
+                context=context,
+                device=device,
+                replaces=current.session_id,
+                change_id=req.change_id,
             )
         await auth_links.invalidate_auth_links(redis, email=email, credential_epoch=link_epoch)
         return out

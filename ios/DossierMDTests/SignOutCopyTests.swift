@@ -96,6 +96,6 @@ final class SignOutCopyTests: XCTestCase {
 
     /// The banner's Retry lifts the exit dwell (OfflineRecoveryTests.testBannerRetryEndsADwellingEpisodeAtOnce).
     func testTheOfflineBannerRetriesThroughRetryOffline() throws {
-        XCTAssertTrue(try source("App/MainShell.swift").contains("OfflineBanner(onRetry: vm.retryOffline)"))
+        XCTAssertTrue(try source("App/MainShell.swift").contains("OfflineBanner(onRetry: vm.retryOffline,"))
     }
 }

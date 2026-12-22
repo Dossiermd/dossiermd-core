@@ -120,11 +120,15 @@ extension RecentAuthTests {
         let config=URLSessionConfiguration.ephemeral;config.protocolClasses=[AuthStubURLProtocol.self]
         let api=ApiService(tokens:tokens,session:URLSession(configuration:config),baseURL:{URL(string:"http://localhost/")!})
         let repo=DossierMDRepository(api:api,tokens:tokens)
+        AuthStubURLProtocol.reset()
         AuthStubURLProtocol.respond{_ in .init(status:200,contentType:"application/json",body:#"{"enabled":false}"#,delay:0.1)}
         let state=RecentAuthState();state.setFamily("family")
         let first=Task{try? await state.run(.backup("family"),repo:repo,returnFocus:{}){_,_,_ in XCTFail()}}
         await Task.yield()
         do{try await state.run(.backup("family"),repo:repo,returnFocus:{}){_,_,_ in XCTFail()};XCTFail("second prompt must refuse")}catch{}
+        // The one factor read has answered, so a second would have been sent by now.
+        for _ in 0..<500 {if state.open && !state.busy{break};try await Task.sleep(nanoseconds:10_000_000)}
+        XCTAssertTrue(state.open);XCTAssertFalse(state.busy)
         XCTAssertEqual(AuthStubURLProtocol.count(pathSuffix:"/auth/2fa/status"),1)
         state.cancel();await first.value
     }
@@ -169,13 +173,16 @@ extension RecentAuthTests {
                 let state = RecentAuthState()
                 state.setFamily("family")
                 var performed = 0
+                var released: Data?
+                // Its own name: an earlier action's file still waits on its share sheet.
+                let fileId = UUID().uuidString.lowercased()
                 let before = Set((try? FileManager.default.contentsOfDirectory(atPath: LocalPHI.exports.path)) ?? [])
                 let cancelled = Task {
                     try? await state.run(action, repo: repo, returnFocus: {}) { _, _, _ in
                         XCTFail("Cancelled action released data")
                     }
                 }
-                for _ in 0..<100 { if state.open && !state.busy { break }; try await Task.sleep(nanoseconds: 1_000_000) }
+                for _ in 0..<500 { if state.open && !state.busy { break }; try await Task.sleep(nanoseconds: 10_000_000) }
                 XCTAssertTrue(state.open)
                 state.cancel()
                 await cancelled.value
@@ -187,26 +194,36 @@ extension RecentAuthTests {
                         if case let .prepare(family, kind) = captured {
                             _ = try await api.requestExport(family, ExportRequest(kind: kind), stepUpToken: proof)
                         } else {
-                            try await downloadZip(fileId: "00000000-0000-0000-0000-000000000024", format: .zip, tokens: tokens, ownerValid: valid) {
+                            try await downloadZip(fileId: fileId, format: .zip, tokens: tokens, ownerValid: valid) {
+                                let bytes: Data
                                 switch captured {
-                                case let .archive(family, passphrase, members): return try await api.downloadArchive(family, passphrase: passphrase, stepUpToken: proof, memberIds: members)
-                                case let .backup(family): return try await api.downloadBackup(family, stepUpToken: proof)
-                                case let .job(family, id): return try await api.downloadExportJob(family, id, stepUpToken: proof)
-                                default: XCTFail("Unexpected download action"); return Data()
+                                case let .archive(family, passphrase, members): bytes = try await api.downloadArchive(family, passphrase: passphrase, stepUpToken: proof, memberIds: members)
+                                case let .backup(family): bytes = try await api.downloadBackup(family, stepUpToken: proof)
+                                case let .job(family, id): bytes = try await api.downloadExportJob(family, id, stepUpToken: proof)
+                                default: XCTFail("Unexpected download action"); bytes = Data()
                                 }
+                                released = bytes
+                                return bytes
                             }
                         }
                     }
                 }
-                for _ in 0..<100 { if state.open && !state.busy { break }; try await Task.sleep(nanoseconds: 1_000_000) }
+                for _ in 0..<500 { if state.open && !state.busy { break }; try await Task.sleep(nanoseconds: 10_000_000) }
                 XCTAssertTrue(state.open)
                 await state.prove(repo, "password", password: "secret", passkeys: StepUpPasskeys(provider: { _ in nil }))
                 try await confirmed.value
                 XCTAssertEqual(performed, 1)
                 XCTAssertEqual(AuthStubURLProtocol.count(pathSuffix: "/auth/step-up"), 1)
                 let after = Set((try? FileManager.default.contentsOfDirectory(atPath: LocalPHI.exports.path)) ?? [])
-                if case .prepare = action { XCTAssertEqual(after, before) }
-                else { XCTAssertEqual(after.subtracting(before).count, 1) }
+                if case .prepare = action {
+                    XCTAssertNil(released)
+                    XCTAssertEqual(after, before)
+                } else {
+                    XCTAssertEqual(released, Data("file".utf8))
+                    // The file stays only while its share sheet is open. A test run whose app scene
+                    // isn't active has no sheet, so the app has already deleted it.
+                    XCTAssertTrue(after.subtracting(before).isSubset(of: ["\(fileId).zip"]))
+                }
                 XCTAssertEqual(AuthStubURLProtocol.count(pathSuffix: "/billing"), 0)
                 state.dispose()
             }

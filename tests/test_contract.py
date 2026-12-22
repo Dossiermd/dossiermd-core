@@ -344,7 +344,10 @@ def test_session_request_and_result_shapes():
         NativeRefreshRequest(refresh_token="fictional", request_id=request_id).request_id
         == request_id
     )
-    assert BrowserRefreshRequest(request_id=request_id).model_dump() == {"request_id": request_id}
+    assert BrowserRefreshRequest(request_id=request_id).model_dump() == {
+        "request_id": request_id,
+        "change_id": None,
+    }
     for extra in ({"refresh_token": "fictional"}, {"refresh_token": None}, {"unknown": True}):
         with pytest.raises(ValidationError):
             BrowserRefreshRequest.model_validate({"request_id": request_id, **extra})

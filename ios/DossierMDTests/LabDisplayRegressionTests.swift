@@ -27,7 +27,7 @@ import UIKit
     }
 
     func testRenderedSleepDurationAxisKeepsHoursAndMinutes() async throws {
-        let nights = try JSONDecoder().decode([SleepEntryOut].self, from: Data(#"[{"id":"a","member_id":"mem-1","night_of":"2026-10-14","duration_min":420},{"id":"b","member_id":"mem-1","night_of":"2026-10-15","duration_min":480}]"#.utf8))
+        let nights = try JSONDecoder().decode([SleepEntryOut].self, from: Data(#"[{"id":"a","member_id":"mem-1","night_of":"2026-10-14","duration_min":420,"duration_basis":"device"},{"id":"b","member_id":"mem-1","night_of":"2026-10-15","duration_min":480,"duration_basis":"device"}]"#.utf8))
         let host = UIHostingController(rootView: SleepTrendCard(entries: nights, sel: TimeRangeSel(preset: "all")))
         let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 390, height: 500))
         window.rootViewController = host

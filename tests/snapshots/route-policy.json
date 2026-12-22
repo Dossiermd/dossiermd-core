@@ -102387,6 +102387,7 @@
           "app.services.ratelimit.security_store_unavailable",
           "app.services.recovery_hsm_client.cancel_user_holds_or_503",
           "app.services.sessions.SessionRefusal",
+          "app.services.sessions.refuse_abandoned_change",
           "app.services.sessions.revoke_user_sessions_locked"
         ],
         "endpoint": "app.api.opaque_auth.opaque_change_password_finish",
@@ -170146,7 +170147,7 @@
     "sources": [
       {
         "path": "deploy/edge/Caddyfile",
-        "sha256": "59f5c7f3939c5f70aaf6d79efce35d1b33d0c7bcd4b49c13895ea9f5757d6e48"
+        "sha256": "f26d442c686632950dfa5d913e741ad011ee7f936d409f69c9447f1208f1d9f2"
       }
     ]
   },

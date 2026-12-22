@@ -486,6 +486,7 @@ import UIKit
         defer { host.close() }
         try await host.waitFor { host.fields.contains { $0.placeholder == "Amount" || $0.accessibilityLabel == "Amount" } }
         try await host.paste("Synthetic insulin", into: host.field("Name (e.g. Insulin rapid)"))
+        XCTAssertTrue(host.accessibleObjects.contains { $0.accessibilityLabel == "Leave the amount blank for the usual dose. Insulin with no amount is left out of charts and totals." })
         try await host.activate("Log"); try await host.waitFor { saved != nil }
         XCTAssertNil(saved?.amount)
     }
