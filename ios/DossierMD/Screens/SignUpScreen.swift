@@ -11,6 +11,10 @@ let SIGNUP_REPLACED =
 /// Shown under the password after a code step refused it. Byte-identical to web.
 let SIGNUP_RESTART_HINT = "Choose a different password, then restart signup to get a new code."
 
+/// After the recovery phrase of an account this device could not keep signed in. TWIN: Android
+/// ui/SignUpScreen.kt `SIGNUP_SIGN_IN_AFTER`.
+let SIGNUP_SIGN_IN_AFTER = "Your account was created. Sign in to continue."
+
 /// What a refused sign-up says, and whether the code step is over. Read from DossierMD's own
 /// refusal by `detail.code`, never by its words. TWIN: web pages/RegisterPage.tsx ↔ Android
 /// ui/SignUpScreen.kt `signUpFailure`.
