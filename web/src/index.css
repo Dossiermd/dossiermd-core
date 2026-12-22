@@ -42,7 +42,7 @@
     --accent-foreground: 174 74% 25%;
     --destructive: 7 50% 46%;
     --destructive-foreground: 0 0% 100%;
-    --success: 104 27% 43%;
+    --success: 104 27% 39%;
     --success-foreground: 0 0% 100%;
     --border: 40 26% 87%;
     /* border-strong — the heavier edge the design uses on inputs, the search bar and modals. */
@@ -55,11 +55,12 @@
     /* Editorial extras (used directly via the `text-ink-3`, `bg-sage-tint`, … Tailwind
        colours). ink-2 == muted-foreground; ink-3 is the tertiary label tone.
        ink-3 and the three accents are all TEXT colours (SectionCard labels, verdict
-       headlines, status lines) at 10.5–13px, so each must clear WCAG AA 4.5:1 on --card.
+       headlines, status lines) at 10.5–13px, so each must clear WCAG AA 4.5:1 on --card,
+       and ink-3 on --muted and --sidebar too (scripts/check-contrast.mjs checks every theme).
        ink-3 was 57% (2.9:1 — every card label on every page failed) and the accents 43/52/49%
        (3.4–3.8:1). Hierarchy against ink-2 is carried by size, weight and tracking, not by
        fading the text below legibility. The `*-tint` fills are separate tokens and unchanged. */
-    --ink-3: 39 9% 40%;
+    --ink-3: 39 9% 38%;
     --teal-bright: 173 72% 31%;
     --sage: 104 30% 34%;
     --sage-tint: 92 35% 90%;
@@ -122,31 +123,32 @@
   }
 
   /* Accent themes — override the primary/accent/ring hue. Teal is the default (no
-     attribute). Each accent keeps the same saturation/lightness recipe as teal so it
-     reads consistently in light + dark. Mirrors the Android accent palette. */
+     attribute). Each --primary is as close to its hue's natural tone as AA allows: it is
+     link and label text on the page, cards, chips, the sidebar and its own 10-20% wash, so
+     run scripts/check-contrast.mjs after changing one. Same hues as the Android palette. */
   :root[data-accent="green"] {
-    --primary: 142 64% 34%;
+    --primary: 142 64% 27%;
     --accent: 142 50% 94%;
     --accent-foreground: 142 64% 22%;
-    --ring: 142 64% 34%;
+    --ring: 142 64% 27%;
   }
   .dark[data-accent="green"] {
-    --primary: 142 52% 46%;
+    --primary: 142 52% 49%;
     --accent: 142 34% 20%;
     --accent-foreground: 142 56% 70%;
-    --ring: 142 52% 46%;
+    --ring: 142 52% 49%;
   }
   :root[data-accent="blue"] {
-    --primary: 217 78% 48%;
+    --primary: 217 78% 45%;
     --accent: 217 60% 95%;
     --accent-foreground: 217 78% 32%;
-    --ring: 217 78% 48%;
+    --ring: 217 78% 45%;
   }
   .dark[data-accent="blue"] {
-    --primary: 213 80% 60%;
+    --primary: 213 80% 66%;
     --accent: 217 40% 22%;
     --accent-foreground: 213 80% 76%;
-    --ring: 213 80% 60%;
+    --ring: 213 80% 66%;
   }
   :root[data-accent="violet"] {
     --primary: 263 62% 52%;
@@ -155,38 +157,38 @@
     --ring: 263 62% 52%;
   }
   .dark[data-accent="violet"] {
-    --primary: 263 70% 66%;
+    --primary: 263 70% 74%;
     /* Neutral dark on-primary — the teal-tinted base on-teal dips below AA on this lighter hue. */
     --primary-foreground: 263 32% 10%;
     --accent: 263 36% 24%;
     --accent-foreground: 263 70% 80%;
-    --ring: 263 70% 66%;
+    --ring: 263 70% 74%;
   }
   :root[data-accent="rose"] {
-    --primary: 346 70% 48%;
+    --primary: 346 70% 43%;
     --accent: 346 70% 95%;
     --accent-foreground: 346 70% 34%;
-    --ring: 346 70% 48%;
+    --ring: 346 70% 43%;
   }
   .dark[data-accent="rose"] {
-    --primary: 346 74% 60%;
+    --primary: 346 74% 71%;
     /* Neutral dark on-primary — the teal-tinted base on-teal dips below AA on this lighter hue. */
     --primary-foreground: 346 32% 10%;
     --accent: 346 40% 24%;
     --accent-foreground: 346 74% 78%;
-    --ring: 346 74% 60%;
+    --ring: 346 74% 71%;
   }
   :root[data-accent="orange"] {
-    --primary: 24 80% 46%;
+    --primary: 24 80% 35%;
     --accent: 28 80% 94%;
     --accent-foreground: 24 80% 32%;
-    --ring: 24 80% 46%;
+    --ring: 24 80% 35%;
   }
   .dark[data-accent="orange"] {
-    --primary: 28 84% 56%;
+    --primary: 28 84% 58%;
     --accent: 26 44% 22%;
     --accent-foreground: 30 84% 74%;
-    --ring: 28 84% 56%;
+    --ring: 28 84% 58%;
   }
 
   /* High-contrast mode (accessibility — visual impairment / colour-blindness). Boosts text,
@@ -303,7 +305,8 @@
    avoid awkward page breaks inside a section/card. */
 @media print {
   :root,
-  .dark {
+  .dark,
+  .dark.high-contrast {
     --background: 0 0% 100%;
     --foreground: 222 24% 14%;
     --card: 0 0% 100%;
@@ -311,6 +314,17 @@
     --muted: 0 0% 96%;
     --muted-foreground: 220 9% 35%;
     --border: 220 14% 80%;
+  }
+  /* The dark theme's light inks vanish on white paper, whatever the accent or contrast. */
+  .dark,
+  .dark[data-accent],
+  .dark.high-contrast {
+    --primary: 174 74% 25%;
+    --primary-foreground: 0 0% 100%;
+    --accent: 165 25% 91%;
+    --accent-foreground: 174 74% 25%;
+    --ink-3: 39 9% 38%;
+    --success: 104 27% 39%;
   }
   body {
     background: #fff;
