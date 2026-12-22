@@ -2551,7 +2551,14 @@ twin, `tests/fixtures/lab_reference_ranges_v1.json`) so our number is never read
 the lab's. A parsed report's printed bounds win WHOLE (`seedRange` twin): one printed
 side is never completed from the catalogue, and a suggestion holds only in a unit it can be
 stated in (`suggestedRangeIn`): a row whose range is still ours re-derives it when its unit
-changes, or blanks its bounds (it stays ours, so restoring the unit restores it). **The report's own flag** is recorded per
+changes, or blanks its bounds (it stays ours, so restoring the unit restores it).
+**What the parser reads after a value** (`_read_lab_tail` in `app/services/extract.py`): the
+unit, one range ("3.5 - 5.1") or one-sided bound ("< 41", "≥ 90", "up to 5"), and the report's
+marker ("H", "LL", "CRITICAL", "↑") as `ExtractedLabResult.report_flag`, which seeds "Flag on the
+report". It never returns "normal". Two ranges, a second bare number, a marker that contradicts
+the range, words that make it a cut-off ("<25 deficient"), or a value equal to an exclusive bound return neither, with `range_unread: true`: the
+seeded row then shows `RANGE_UNREAD_NOTE` and keeps a BLANK range on every client, because a suggested one could call the value
+normal against the report. A result printed only as a limit ("< 0.5") is not a candidate. **The report's own flag** is recorded per
 result ("Flag on the report": low/high/critical low/critical high/abnormal) through the
 existing `flag` input (`flag_source: "user"`) and read back as `LabResultOut.report_flag`
 so editors round-trip it. A panel edit still REPLACES its results (a row sent without
@@ -3525,7 +3532,9 @@ regex+OCR result):
 - **The LLM second reader** (`app/services/extract_llm.py`, `POST /extract-entities`) — a
   schema-constrained model reads the same text and its candidates are MERGED with the regexes,
   stamping `source` (`regex`/`llm`/`both`) + `confidence` + `conflict`. **It can never drop or
-  demote a regex candidate** (unit-tested invariant); every field is re-validated locally
+  demote a regex candidate** (unit-tested invariant); for labs it also never supplies a range or
+  flag: one it saw differently becomes a `conflict` note plus `range_unread`, and a range that would then
+  call the value normal is left out; every field is re-validated locally
   against `MetricType`/`lab_catalog`, and `context` is located in the document rather than
   taken from the model. Stored encrypted (`llm_candidates_ciphertext`,
   rotation-registered, rides backup) because the pass is far too slow for the interactive
