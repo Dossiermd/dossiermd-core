@@ -196,9 +196,9 @@ shared collection ZIP, and from the public API's document download
   of a motion photo are left behind, so an HDR photo arrives in standard range. The API accepts the
   result only if every byte is one the cleaner itself would write
   ([`strip_heif`](gh:parser_runner/heif.py)). Because the picture is not decoded, the padding a
-  camera adds at the right and bottom edges stays in the file: less than one tile, so at most 511
-  pixels, which a viewer never shows. A crop that small, made by changing only the declared size
-  of a tiled photo, is not detected. Photo apps do not crop that way.
+  camera adds at the edges stays in the file, although a viewer never shows it: less than one tile
+  (at most 511 pixels) at the right and bottom, and a few rows or columns more where the encoder
+  rounds up to its block size. A crop that small is not detected. Photo apps do not crop that way.
 - An image that cannot be cleaned is never sent with its metadata. That covers AVIF, HEIC photos
   with transparency or with a crop that leaves the hidden pixels in the file, animated images,
   images over 20 MB or 50 megapixels, and files that cannot be read. A link answers the same `404` as any unavailable link, and a

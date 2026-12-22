@@ -13,7 +13,8 @@ file passes only when every byte in it is one this module would have written.
 
 Refused (``ValueError``), never passed on: AVIF and other codecs, image sequences, pictures with
 transparency, crops that keep the hidden pixels in the file, and anything malformed. The size the
-container declares must be the size the HEVC stream declares.
+container declares must be the size the HEVC stream declares. The kept slices and parameter sets
+are copied as they are: checking what is inside them needs a decoder.
 """
 
 from __future__ import annotations
@@ -249,9 +250,9 @@ def _coded_picture(data: bytes, length_size: int, limit: int) -> tuple[bytes, in
     """The coded slices of the base layer, and how many units were read. Every other unit is
     dropped (an ``hvc1`` item has its parameter sets in ``hvcC``); a second picture, or a second
     layer, is refused."""
-    kept, at, units = [], 0, 0
     kept: list[bytes] = []
     at, units = 0, 0
+    while at < len(data):
         size = _uint(data, at, length_size)
         unit = _cut(data, at, length_size + size)
         at += length_size + size
@@ -392,9 +393,13 @@ def _size(item: _Item) -> tuple[int, int]:
 def _check_crop(item: _Item) -> None:
     """A crop (``clap``) leaves the hidden pixels in the file. Only the few rows and columns an
     encoder adds to reach its block size may be hidden, and less than is shown; a real crop is
-    refused."""
+    refused. The crop comes before any rotation (ISO/IEC 23000-22), so its sides are ``ispe``'s."""
+    turned = False
     for _, kind, body in item.properties:
+        turned = turned or kind == b"irot"
         if kind == b"clap":
+            if turned:
+                raise ValueError("heif crop")
             for full, at in zip(_size(item), (0, 8), strict=True):
                 shown, unit = _uint(body, at, 4), _uint(body, at + 4, 4)
                 if not unit or not max(full - 64, full / 2) * unit < shown <= full * unit:

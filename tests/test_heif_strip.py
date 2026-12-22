@@ -289,6 +289,19 @@ REFUSED = {
     "crop centred outside the picture": build(
         {1: (b"hvc1", SLICE, [*BASE, box(b"clap", *map(u32, (63, 1, 31, 1, 7, 2, 0, 2)))])}
     ),
+    "crop after a rotation": build(
+        {
+            1: (
+                b"hvc1",
+                SLICE,
+                [
+                    *picture(1000, 1060),
+                    box(b"irot", b"\1"),
+                    box(b"clap", *map(u32, (940, 1, 997, 1, 0, 2, 0, 2))),
+                ],
+            )
+        }
+    ),
     "crop without a scale": build(
         {1: (b"hvc1", SLICE, [*BASE, box(b"clap", *map(u32, (63, 1, 31, 1, 0, 0, 0, 2)))])}
     ),
@@ -344,6 +357,7 @@ REASONS = {
     "grid of itself": "codec",
     "grid hiding most of one large tile": "heif grid",
     "crop centred outside the picture": "crop",
+    "crop after a rotation": "crop",
     "crop without a scale": "crop",
     "smaller declared size": "picture size",
     "crop inside the stream": "crop",
