@@ -38,6 +38,13 @@ import UIKit
         XCTAssertEqual(agpRuns(summary.profile.filter { $0.slot != 19 }).count, 2)
     }
 
+    func testASlotWithNoNeighboursSpansItsOwnWidth() throws {
+        let profile = try summaryCase("complete").profile
+        // Slot 18 is 09:00-09:30. Alone it is drawn edge to edge; in a run, at each midpoint.
+        XCTAssertEqual(agpRunPoints([profile[0]]).map(\.minute), [540, 570])
+        XCTAssertEqual(agpRunPoints(Array(profile.prefix(2))).map(\.minute), [555, 585])
+    }
+
     func testSharedVectorsMatchTheServer() throws {
         let agp = try JSONDecoder().decode(Policy.self, from: resource("measurement_summary_policy_v1")).agp
         for v in agp.quantiles {
