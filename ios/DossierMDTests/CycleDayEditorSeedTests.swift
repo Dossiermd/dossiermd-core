@@ -50,4 +50,22 @@ import UIKit
         // The fields came from the saved day too, not the blank editor made before the read.
         XCTAssertEqual(saved["flow"] as? String, "light")
     }
+
+    /// An edited editor takes a landed revision only when it shows that day, allowing for what a
+    /// save normalises (trimmed notes, how a temperature was typed). TWIN: Android `showsSameCycleDay`.
+    func testAnEditedEditorShowsTheSavedDayOnlyWhenItsFieldsMatch() {
+        let saved = DayFields(flow: "light", symptoms: ["cramps"], mood: nil, notes: "tired", bbt: "36.5",
+                              lhTest: nil, mucus: nil, activity: nil, keepPrivate: false)
+        func shows(notes: String = "tired ", bbt: String = "36,50", keepPrivate: Bool = false,
+                   symptoms: Set<String> = ["cramps"]) -> Bool {
+            DayFields(flow: "light", symptoms: symptoms, mood: nil, notes: notes, bbt: bbt, lhTest: nil,
+                      mucus: nil, activity: nil, keepPrivate: keepPrivate).showsSameDay(as: saved)
+        }
+        XCTAssertTrue(shows())
+        XCTAssertFalse(shows(notes: "tired, later"))
+        XCTAssertFalse(shows(bbt: "36.7"))
+        XCTAssertFalse(shows(bbt: ""))
+        XCTAssertFalse(shows(keepPrivate: true))
+        XCTAssertFalse(shows(symptoms: []))
+    }
 }

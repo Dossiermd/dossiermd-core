@@ -742,8 +742,7 @@ private fun CycleContent(vm: MainViewModel, session: Session, preselectMemberId:
 
     // Days captured on this device and not yet sent. The editor and the calendar both read
     // them so a logged day is visible where it was logged.
-    val pendingRead = rememberPendingCaptures(repo, fid, session.me.id)
-    val pending = pendingRead.writes
+    val pending = rememberPendingCaptures(repo, fid, session.me.id).writes
     OnCaptureConfirmed(pending, fid, setOf("cycle_log")) { refresh++ }
     val queuedByDay = remember(pending, fid, memberId, logs) {
         if (memberId == null) {
@@ -778,24 +777,6 @@ private fun CycleContent(vm: MainViewModel, session: Session, preselectMemberId:
     // Set after a sent save and after a `cycle_day_conflict`: the editor re-seeds from the day
     // once a read brings a newer revision than the one it holds (DayEditorCard).
     var dayReseed by dayMemory.state("reseed") { false }
-    // Set once a capture of the shown day has been sent from the offline queue: the editor takes
-    // the next newer revision, keeping anything typed since (DayEditorCard `adopt`).
-    var dayAdopt by dayMemory.state("adopt") { false }
-    // A save of the shown day captured offline that has now been sent: the open editor adopts
-    // the day's new revision from the next read, or its next save would name the old one and be
-    // refused. Receipts already sent when this screen first read the queue are not news, and a
-    // change of day is not a confirmation. TWIN: iOS CycleScreen `.onChange(of: captures.confirmations)`.
-    val sentCycleDays = pending.filter { it.familyId == fid && it.kind == "cycle_log" && it.confirmedId != null }
-        .map { it.idempotencyKey }.toSet()
-    var knownSentCycleDays by remember(fid) { mutableStateOf<Set<String>?>(null) }
-    LaunchedEffect(fid, pendingRead.ready, sentCycleDays) {
-        if (!pendingRead.ready) return@LaunchedEffect
-        val known = knownSentCycleDays
-        knownSentCycleDays = sentCycleDays
-        if (known == null || memberId == null) return@LaunchedEffect
-        val fresh = sentCycleDays - known
-        if (queuedCycleLogs(pending, fid, memberId).any { it.idempotencyKey in fresh && it.body.logged_on == date }) dayAdopt = true
-    }
     val reminderWrite = rememberCreateFormWrite(repo, fid, "cycle-reminder/$memberId")
     val settingsWrite = rememberFormWrite("cycle-settings/$memberId")
     // The add sheet's "Cycle day" (and Today's way in) lands here with PendingAdd.target = "cycle":
@@ -1260,6 +1241,21 @@ internal fun isCycleDayConflict(e: Throwable): Boolean {
 // Twin: ios/DossierMD/Screens/CycleScreen.swift. New days can queue; existing-day edits need a connection.
 internal fun cycleDaySubmitAllowed(existing: Boolean, offline: Boolean): Boolean = !existing || !offline
 
+/** The editor's fields show `day`, allowing for what a save normalises: notes are trimmed and a
+ *  temperature is a number however it was typed ("36,5", "36.50"), converted back from the shown
+ *  unit with rounding. TWIN: iOS `DayFields.showsSameDay`. */
+internal fun showsSameCycleDay(
+    day: CycleLogOut, flow: String?, symptoms: Set<String>, mood: String?, notes: String, bbt: String,
+    lhTest: String?, mucus: String?, activity: String?, keepPrivate: Boolean,
+): Boolean {
+    val typed = parseNumber(bbt)
+    val saved = day.bbt?.let { metricValueOrNull("temperature", it, "°C", tempUnitLabel()) }
+    if ((typed == null) != (saved == null) || (typed != null && saved != null && kotlin.math.abs(typed - saved) >= 0.05)) return false
+    return flow == day.flow && symptoms == day.symptoms.toSet() && mood == day.mood &&
+        notes.trim() == (day.notes ?: "").trim() && lhTest == day.lh_test && mucus == day.cervical_mucus &&
+        activity == day.sexual_activity && keepPrivate == day.exclude_from_processing
+}
+
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun DayEditorCard(
@@ -1312,22 +1308,24 @@ private fun DayEditorCard(
     // Set after a sent save or a `cycle_day_conflict`: the first read with a newer revision
     // re-seeds over typed input, so the editor shows, and replaces, the day as saved now.
     val reseed by memory.state("reseed") { false }
-    // Set when this device's capture of the day has been sent: an edited editor takes the next
-    // newer revision and keeps what was typed (an untouched one re-seeds, which clears this).
-    var adopt by memory.state("adopt") { false }
     fun fieldsNow() = listOf<Any?>(flow, symptoms, mood, notes, bbt, lhTest, mucus, activity, chosenPrivacy)
-    LaunchedEffect(date, current, draft, prefill, reseed, adopt, write.busy) {
+    LaunchedEffect(date, current, draft, prefill, reseed, write.busy) {
         if (write.editsLocked || write.busy) return@LaunchedEffect
         val from = seeded
         val source = listOf<Any?>(date, draft, prefill)
         val newer = reseed && current?.updated_at != revision
         val edited = from != null && from.source == source && from.fields != fieldsNow()
-        if (!newer && edited && adopt && current != null && current.updated_at != revision) {
-            revision = current.updated_at
-            adopt = false
+        if (!newer && edited) {
+            // Typed input stays. It takes the read's revision only when it shows exactly the
+            // saved day: its own save, sent from the offline queue, has landed. Anything else
+            // keeps the old revision, so a save is refused for review, never replacing a day
+            // changed elsewhere. TWIN: iOS DayEditorCard `followLandedRead`.
+            val keepPrivate = chosenPrivacy ?: seed?.exclude_from_processing ?: defaultPrivate ?: true
+            if (draft == null && current != null && current.updated_at != revision &&
+                showsSameCycleDay(current, flow, symptoms, mood, notes, bbt, lhTest, mucus, activity, keepPrivate)
+            ) revision = current.updated_at
             return@LaunchedEffect
         }
-        if (!newer && edited) return@LaunchedEffect
         memory.resetFields()
         seeded = CycleDaySeed(source, fieldsNow())
     }

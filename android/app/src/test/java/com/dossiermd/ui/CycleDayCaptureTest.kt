@@ -238,7 +238,7 @@ class CycleDayCaptureTest {
         compose.awaitText(OFFLINE_RECEIPT)
 
         val saved = """{"id":"c2","member_id":"mem-1","logged_on":"$today","symptoms":[],"notes":"First",""" +
-            """"exclude_from_processing":true,"updated_at":"2026-09-07T08:00:00.000001Z"}"""
+            """"exclude_from_processing":false,"updated_at":"2026-09-07T08:00:00.000001Z"}"""
         api.on("$base/members", members)
         api.on("$base/cycle-logs", "[${logs.removePrefix("[").removeSuffix("]")},$saved]")
         api.on("$base/events", "[]")
@@ -256,6 +256,8 @@ class CycleDayCaptureTest {
         OfflineState.markOnline()
         runBlocking { drainOfflineQueue(repo) { error("Nothing was refused") } }
         assertEquals(1, posts.size)
+        // The stored day is what the editor still shows: Keep private was switched off.
+        assertEquals(false, JsonParser.parseString(posts[0]).asJsonObject["exclude_from_processing"].asBoolean)
         // The sent day is read again (the editor's new revision comes from that read).
         compose.waitUntilShowing(20_000) { api.requests.any { it.startsWith("GET ") && it.contains("cycle-logs") } }
         compose.settleFakeApi()

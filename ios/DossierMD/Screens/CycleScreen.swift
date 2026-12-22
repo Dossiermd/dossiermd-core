@@ -1435,7 +1435,7 @@ private struct DayEditorCard: View {
 }
 
 /// A day editor's fields, as shown. Equal fields mean the editor shows that day.
-private struct DayFields: Equatable {
+struct DayFields: Equatable {
     var flow: String?, symptoms: Set<String>, mood: String?, notes: String, bbt: String
     var lhTest: String?, mucus: String?, activity: String?, keepPrivate: Bool
 
