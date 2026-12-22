@@ -23,6 +23,7 @@ from app.services.inbound_mail import retention
 from app.services.malware import get_scanner
 from app.tasks import InlineDispatcher
 from tests.erasure_helpers import _add_member
+from tests.event_helpers import resolve_body
 from tests.quota_cases import family_owner
 from tests.recent_auth_cases import proof_headers
 from tests.test_api_v1 import _auth, _ctx
@@ -138,7 +139,7 @@ async def test_row_lock_cycles_serialize_without_losing_source_privacy(
         response = await pg_client.post(
             f"/families/{family}/events/{own}/resolve",
             headers=_auth(token),
-            json={"status": "completed"},
+            json=await resolve_body(own),
         )
         assert response.status_code == 200, response.text
         return response.json()

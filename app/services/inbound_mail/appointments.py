@@ -232,6 +232,9 @@ async def _match_one(
         CalendarEvent.member_id == member_id,
         CalendarEvent.event_type == EventType.appointment,
         CalendarEvent.status == EventStatus.scheduled,
+        # Filing refuses to change these: they follow a treatment course or a medication.
+        CalendarEvent.treatment_cycle_id.is_(None),
+        CalendarEvent.supplement_id.is_(None),
         CalendarEvent.scheduled_for >= _shift_days(proposal.date, -MATCH_WINDOW_DAYS),
         CalendarEvent.scheduled_for <= _shift_days(proposal.date, MATCH_WINDOW_DAYS),
         # Automated processing never reads, nor proposes changes to, a private event.

@@ -99,6 +99,7 @@ struct EventCreate: Codable, Hashable {
 
 struct EventResolve: Codable, Hashable {
     var status: String // completed | cancelled | missed
+    var scheduled_for: String // the occurrence the person answered for; the row may have moved on
 }
 
 // --- family history ---------------------------------------------------------
