@@ -54,6 +54,8 @@ final class CaptureOrderingTests: XCTestCase {
         XCTAssertFalse(tokens.isCurrentRejection())
         XCTAssertTrue(KeychainStore.readCredential(account: "native_credentials_v1") == before)
         tokens.beforeCredentialRead = {}
+        // TWIN: Android CaptureOrderingTest. Recovery revalidates the stored record before the owner is usable.
+        guard case .present = tokens.credentialState() else { return XCTFail("the readable session did not come back") }
         XCTAssertEqual(tokens.refreshToken(), "refresh")
     }
 
