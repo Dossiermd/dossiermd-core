@@ -242,6 +242,11 @@ The root [package.json](gh:package.json) has shortcuts that build `shared` first
 
    The build ends with `BUILD SUCCESSFUL`.
 
+Gradle checks every plugin and library it downloads against the SHA-256 in
+[android/gradle/verification-metadata.xml](gh:android/gradle/verification-metadata.xml). If you
+change a version, the build stops with `Dependency verification failed` until you add the new
+checksums: see "Dependency checksums" in [android/README.md](gh:android/README.md).
+
 Debug builds call `http://10.0.2.2:7400/`, which is your computer as seen from the Android
 emulator. For a physical device, set `mm.apiBaseUrl` in the git-ignored
 `android/local.properties`, for example `mm.apiBaseUrl=http://192.168.1.20:7400/`, and rebuild.
