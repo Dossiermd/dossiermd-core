@@ -132,15 +132,17 @@ export function StickySectionNav({
   // Keep the active chip in view within the horizontally-scrollable rail (for
   // mobile / narrow screens). No-op on desktop where the rail doesn't overflow.
   useEffect(() => {
-    if (!active || !containerRef.current) return;
-    const chip = containerRef.current.querySelector<HTMLElement>(`[data-chip-id="${active}"]`);
-    if (!chip) return;
+    const rail = containerRef.current;
+    const chip = active ? rail?.querySelector<HTMLElement>(`[data-chip-id="${active}"]`) : null;
+    if (!rail || !chip) return;
+    // Scroll the rail itself, never chip.scrollIntoView(): that also moves the browser's
+    // keyboard position, so the next Tab could jump from the page's content up to this rail.
+    const railBox = rail.getBoundingClientRect();
+    const chipBox = chip.getBoundingClientRect();
+    const left = Math.min(0, chipBox.left - railBox.left) || Math.max(0, chipBox.right - railBox.right);
     const reduce = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
-    chip.scrollIntoView({
-      behavior: reduce ? "auto" : "smooth",
-      block: "nearest",
-      inline: "nearest",
-    });
+    // Also when left is 0: that stops a smooth scroll still on its way to an earlier chip.
+    rail.scrollBy({ left, behavior: reduce ? "auto" : "smooth" });
   }, [active]);
 
   const handleClick = useMemo(
