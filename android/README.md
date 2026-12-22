@@ -87,8 +87,8 @@ changing a version (a Dependabot pull request included), add the new checksums f
 ```
 
 Then read the diff: only the artifacts you meant to change, and what they pull in, should be new.
-A changed checksum for a version that was already listed means the published file changed. Find out
-why before you commit it.
+A new `also-trust` line means the file published for a version already listed has changed: Gradle
+keeps the old checksum and trusts the new file beside it. Find out why before you commit it.
 
 Gradle records only the files your own computer needs. AGP's `aapt2` has one jar per operating
 system, so after an AGP bump add the other two by hand (`linux`, `osx`, `windows`); a test in

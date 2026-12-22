@@ -65,6 +65,8 @@ def test_gradle_verifies_every_artifact_it_downloads() -> None:
         hashes = artifact.findall("v:sha256", NS)
         assert len(hashes) == len(artifact), artifact.get("name")  # sha256 and nothing weaker
         assert all(re.fullmatch(r"[0-9a-f]{64}", h.get("value", "")) for h in hashes)
+        # A nested <also-trust> is how Gradle records a second file for the same version.
+        assert not [h for h in hashes if len(h)], artifact.get("name")
 
 
 def test_the_checksums_cover_the_android_plugin_on_every_developer_platform() -> None:
@@ -84,3 +86,4 @@ def test_no_workflow_or_setting_turns_gradle_verification_off() -> None:
     for path in files:
         text = path.read_text()
         assert not re.search(r"dependency[-.]verification|write-verification", text), path.name
+        assert not re.search(r"gradlew[^\n]*\s-F", text), path.name  # the short form
