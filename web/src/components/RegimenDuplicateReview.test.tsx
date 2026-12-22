@@ -92,7 +92,10 @@ describe("adding a medication the person already has", () => {
     expect(calls()[1][2]).toEqual(calls()[0][2]);
   });
 
-  it("ends the attempt with the dialog, so the next one opens empty", async () => {
+  it.each([
+    ["ends the attempt with the dialog, so the next one opens empty", "Go back", ""],
+    ["keeps what was typed while the person looks at the entry they have", "View existing", "Ramipril"],
+  ])("%s", async (_, leave, kept) => {
     mocked.addSupplement.mockRejectedValueOnce(required);
     function Host() {
       const [open, setOpen] = useState(true);
@@ -107,11 +110,15 @@ describe("adding a medication the person already has", () => {
     const button = screen.getByRole("button", { name: "Add medication" });
     await waitFor(() => expect(button).toHaveProperty("disabled", false));
     await user.click(button);
-    await user.click(within(await review()).getByRole("button", { name: "Go back" }));
-    await user.click(screen.getByRole("button", { name: "Close" }));
+    const dialog = await review();
+    if (leave === "View existing") await user.click(within(dialog).getByRole("link", { name: /^View existing/ }));
+    else {
+      await user.click(within(dialog).getByRole("button", { name: "Go back" }));
+      await user.click(screen.getByRole("button", { name: "Close" }));
+    }
     await user.click(await screen.findByRole("button", { name: "Reopen" }));
     await user.click(await screen.findByRole("tab", { name: "Custom" }));
-    expect((await screen.findByLabelText<HTMLInputElement>("Name")).value).toBe("");
+    expect((await screen.findByLabelText<HTMLInputElement>("Name")).value).toBe(kept);
   });
 
   it("asks again about a changed list instead of confirming it", async () => {

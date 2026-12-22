@@ -839,15 +839,18 @@ function SearchTab({
   const timing = useTimingRefusal(add, regimen.schedule);
   const addButton = useRef<HTMLButtonElement>(null);
   const duplicate = createDuplicateReview(add, (b) => b.payload, (b, payload) => ({ ...b, payload }));
+  const viewingExisting = useRef(false);
   const latestSearch = useRef({ draft });
   latestSearch.current = { draft };
   const seededSearch = useRef(seedVersion);
   useEffect(() => {
     if (seededSearch.current === seedVersion) return;
     seededSearch.current = seedVersion;
-    // An unresolved create keeps its fields and its frozen attempt; one taken back from the
-    // duplicate review stored nothing, so it ends with the dialog.
-    if (add.snapshot && add.phase !== "editing") return;
+    // An unresolved create keeps its fields and its frozen attempt, and so does a visit to an
+    // existing entry. One taken back from the duplicate review stored nothing: it ends with the dialog.
+    const viewing = viewingExisting.current;
+    viewingExisting.current = false;
+    if (add.snapshot && (viewing || add.phase !== "editing")) return;
     add.clear();
     setQ("");
     setSelected(null);
@@ -912,7 +915,7 @@ function SearchTab({
         onStartNewAfterReview={timing.refused ? undefined : add.startNewAfterReview} />}
       <SavedRegimenLink failure={add.failure} kind={kind} onLeave={onLeave} />
       <RegimenDuplicateReview familyId={familyId} review={duplicate.review} returnFocus={addButton}
-        onConfirm={duplicate.confirm} onBack={duplicate.back} onLeave={() => { duplicate.back(); onLeave(); }} />
+        onConfirm={duplicate.confirm} onBack={duplicate.back} onLeave={() => { viewingExisting.current = true; duplicate.back(); onLeave(); }} />
       </>
     ));
   }
@@ -1089,6 +1092,7 @@ function CustomTab({
   const timing = useTimingRefusal(add, regimen.schedule);
   const addButton = useRef<HTMLButtonElement>(null);
   const duplicate = createDuplicateReview(add, (b) => b.payload, (b, payload) => ({ ...b, payload }));
+  const viewingExisting = useRef(false);
 
   const latestCustom = useRef({ draft, initialName });
   latestCustom.current = { draft, initialName };
@@ -1096,9 +1100,11 @@ function CustomTab({
   useEffect(() => {
     if (seededCustom.current === seedVersion) return;
     seededCustom.current = seedVersion;
-    // An unresolved create keeps its fields and its frozen attempt; one taken back from the
-    // duplicate review stored nothing, so it ends with the dialog.
-    if (add.snapshot && add.phase !== "editing") return;
+    // An unresolved create keeps its fields and its frozen attempt, and so does a visit to an
+    // existing entry. One taken back from the duplicate review stored nothing: it ends with the dialog.
+    const viewing = viewingExisting.current;
+    viewingExisting.current = false;
+    if (add.snapshot && (viewing || add.phase !== "editing")) return;
     add.clear();
     const { draft: d, initialName: n } = latestCustom.current;
     setName(n || (d?.name ?? ""));
@@ -1266,7 +1272,7 @@ function CustomTab({
         onStartNewAfterReview={timing.refused ? undefined : add.startNewAfterReview} />}
     <SavedRegimenLink failure={add.failure} kind={kind} onLeave={onLeave} />
     <RegimenDuplicateReview familyId={familyId} review={duplicate.review} returnFocus={addButton}
-      onConfirm={duplicate.confirm} onBack={duplicate.back} onLeave={() => { duplicate.back(); onLeave(); }} />
+      onConfirm={duplicate.confirm} onBack={duplicate.back} onLeave={() => { viewingExisting.current = true; duplicate.back(); onLeave(); }} />
     </>
   ));
 }
