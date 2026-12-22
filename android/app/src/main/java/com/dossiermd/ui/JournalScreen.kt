@@ -451,7 +451,8 @@ fun JournalScreen(
     val waiting = remember(conflicts, day) {
         conflicts.filter { it.second.body.entry_date == day }.mapNotNull { capturedJournalDraft(it.second, session.me.id, fid, null) }
     }
-    val settled = draftReady && dayKnown && journalWrite.snapshot == null
+    val ready = draftReady && dayKnown
+    val settled = ready && journalWrite.snapshot == null
     LaunchedEffect(editor, day, settled, dayContent, dayRevision, waiting) {
         if (!settled) return@LaunchedEffect
         if (waiting.any { editor.draft.sameAs(it) }) editor.seed(dayContent, dayRevision)
@@ -552,7 +553,7 @@ fun JournalScreen(
             CenteredLoader()
         } else if (editable) {
             val isToday = day == todayIso
-            val moved = settled && !sending && !landing && !dayUndecrypted && editor.moved(dayRevision)
+            val moved = ready && !sending && !landing && !dayUndecrypted && editor.moved(dayRevision)
             SectionCard(
                 if (!isToday) "Entry for ${fmtDate(day)}" else if (dayEntry == null) "Today's entry" else "Edit today's entry",
             ) {
@@ -769,7 +770,7 @@ fun JournalScreen(
                         val sent = editor.draft.copy(text = rawText, tags = editor.tags.take(10))
                         val base = editor.base
                         // Captures that will never be sent, refused or too old: this save replaces them.
-                        val replaced = dayCaptures.map { it.idempotencyKey }
+                        val replaced = dayCaptures.map { it.idempotencyKey }.filter { it != journalWrite.snapshot?.key }
                         var changed = false
                         val body =
                             JournalEntryUpsert(
@@ -801,7 +802,11 @@ fun JournalScreen(
                                 }
                             },
                             onSuccess = {
-                                if (!changed) { editor.seed(sent, base); finishDay() }
+                                val typed = editor.draft.copy(tags = editor.tags.take(10))
+                                // Words changed since (after a refusal that left the form open, then
+                                // Retry) stay as unsaved words on top of what was just saved.
+                                if (!changed && !typed.sameAs(sent)) editor.keepMine(sent, base)
+                                else if (!changed) { editor.seed(sent, base); finishDay() }
                                 refresh++
                             },
                         )
@@ -809,7 +814,7 @@ fun JournalScreen(
                     // The read is vault-served offline, so the save waits only for the day's own
                     // entry to be KNOWN — not for a live network read. A save is also held while an
                     // earlier one of the same day is unsent, and while a different entry is saved.
-                    enabled = !locked && !dayUndecrypted && settled && !sending && !landing && !moved &&
+                    enabled = !locked && !dayUndecrypted && ready && !sending && !landing && !moved &&
                         journalSaveEnabled(entriesState, editor.text, hasOtherContent),
                     modifier = Modifier.fillMaxWidth(),
                 ) {

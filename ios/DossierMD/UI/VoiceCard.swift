@@ -692,8 +692,8 @@ func sealDictatedNotes(
     hasKey: (String) -> Bool = { VaultCustody.hasJournalKey($0) },
     dayEntry: (_ memberId: String, _ dayIso: String) async throws -> JournalEntryOut?
 ) async throws -> [VoiceApplyRequest] {
-    // "person|day" -> the prose that day holds so far and its entry id.
-    var held: [String: (text: String, entryId: String?)] = [:]
+    // "person|day" -> the prose that day holds so far, its entry id and that entry's revision.
+    var held: [String: (text: String, entryId: String?, revision: String?)] = [:]
     var out: [VoiceApplyRequest] = []
     for (index, request) in requests.enumerated() {
         guard let author = sealAuthors[index], request.needsJournalSeal(author) else {
@@ -703,7 +703,7 @@ func sealDictatedNotes(
         guard hasKey(author) else { throw JournalKeyLocked() }
         let day = entryDays[index]
         let slot = "\(request.member_id)|\(day)"
-        let before: (text: String, entryId: String?)
+        let before: (text: String, entryId: String?, revision: String?)
         if let known = held[slot] {
             before = known
         } else {
@@ -718,13 +718,15 @@ func sealDictatedNotes(
             let entry = read.map { VaultCustody.decryptJournalEntry($0, familyId: familyId) }
             // Still sealed after opening: this device cannot read it, so it must not replace it.
             if let entry, entry.text.isEmpty, !(entry.encrypted_text ?? "").isEmpty { throw JournalDayUnread() }
-            before = (text: entry?.text ?? "", entryId: entry?.id)
+            before = (text: entry?.text ?? "", entryId: entry?.id, revision: entry?.updated_at)
         }
-        held[slot] = (text: joinedJournalText(before.text, request.journal_text ?? ""), entryId: before.entryId)
-        out.append(try request.sealedJournal(
+        held[slot] = (text: joinedJournalText(before.text, request.journal_text ?? ""), entryId: before.entryId, revision: before.revision)
+        var sealed = try request.sealedJournal(
             familyId: familyId, sealAuthorUserId: author, entryDayIso: day, occurredAtIso: occurredAtIso,
             dayText: before.text, entryId: before.entryId
-        ))
+        )
+        sealed.journal_expected_updated_at = before.revision
+        out.append(sealed)
     }
     return out
 }

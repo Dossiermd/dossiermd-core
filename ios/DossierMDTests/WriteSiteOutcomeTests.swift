@@ -415,8 +415,8 @@ final class WriteSiteOutcomeTests: XCTestCase {
                 "syncBuildFailureMessage(error, \"backup\", canPrepare: editable, passphraseSet: false)",
             ],
             "JournalScreen.swift": [
-                "saving || !journalSaveEnabled(",
-                "try await repo.saveJournalEntry(fid, body)",
+                "&& journalSaveEnabled(",
+                "try await repo.saveJournalEntry(snapshot.owner.familyId, ",
             ],
         ]
         for (name, needed) in calls {

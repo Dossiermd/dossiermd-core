@@ -109,7 +109,8 @@ struct RefusedCaptureReceipt: View {
             if let reviewLabel, let onReview { Button(reviewLabel, action: onReview) }
             HStack {
                 // TWIN: Android RefusedEntryActions. Measurement Retry lives in the shell.
-                if write.kind != "measurement" {
+                // A journal save refused for a changed day would be refused again: the journal asks which to keep.
+                if write.kind != "measurement" && !isJournalConflict(write) {
                     Button("Retry sync") { change { queue in
                         guard let current = await queue.snapshot().first(where: { $0.idempotencyKey == write.idempotencyKey }), current.retryBlockedReason == nil else { return }
                         try await queue.setFailure(write.idempotencyKey, nil)

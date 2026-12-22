@@ -161,9 +161,11 @@ func journalCaptureMatchesRead(_ write: OfflineQueue.PendingWrite, _ saved: [Jou
     return sameDay.suffix(from: index).contains { candidate in
         guard let b = try? JSONDecoder().decode(JournalEntryUpsert.self, from: Data(candidate.bodyJson.utf8)) else { return false }
         return saved.contains { row in
-            row.id == candidate.confirmedId && row.member_id == b.member_id && row.entry_date == b.entry_date &&
-            (row.text == b.text || (!(b.encrypted_text ?? "").isEmpty && row.encrypted_text == b.encrypted_text)) &&
-            row.mood == b.mood && row.tags == b.tags && row.record_ids == b.record_ids
+            guard row.id == candidate.confirmedId, row.member_id == b.member_id, row.entry_date == b.entry_date else { return false }
+            // A saved entry with another revision than the one this save replaced is this save, or newer.
+            if let revision = row.updated_at, revision != b.expected_updated_at { return true }
+            return (row.text == b.text || (!(b.encrypted_text ?? "").isEmpty && row.encrypted_text == b.encrypted_text)) &&
+                row.mood == b.mood && row.tags == b.tags && row.record_ids == b.record_ids
         }
     }
 }
@@ -182,6 +184,12 @@ func projectJournal(_ saved: [JournalEntryOut], _ writes: [OfflineQueue.PendingW
             var row = item
             if !(row.encrypted_text ?? "").isEmpty && row.author_user_id == nil {
                 row.author_user_id = authorUserId
+            }
+            // Sealed for the entry it replaces, so it is opened from the capture itself.
+            if row.text.isEmpty, let author = authorUserId, let write = scoped.first(where: { "pending:\($0.idempotencyKey)" == row.id }) {
+                let synced = saved.first { $0.entry_date == row.entry_date }?.id
+                row.text = capturedJournalDraft(write, author, familyId, synced)?.text ?? ""
+                return row
             }
             return VaultCustody.decryptJournalEntry(row)
         }

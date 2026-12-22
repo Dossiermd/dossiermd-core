@@ -294,6 +294,8 @@ struct JournalEntryOut: Codable, Hashable, Identifiable {
     @DefaultEmptyList var tags: [String] = []
     // Linked condition/record ids — kept inside the encrypted payload, never a cleartext join.
     @DefaultEmptyList var record_ids: [String] = []
+    // The entry's revision, sent back as [JournalEntryUpsert.expected_updated_at]. Opaque: never parsed.
+    var updated_at: String? = nil
 }
 
 struct JournalEntryUpsert: Codable, Hashable {
@@ -304,6 +306,8 @@ struct JournalEntryUpsert: Codable, Hashable {
     var mood: Int?
     @DefaultEmptyList var tags: [String] = []
     @DefaultEmptyList var record_ids: [String] = []
+    // The revision this save replaces; nil = no entry was saved. A stale one is refused (409).
+    var expected_updated_at: String? = nil
 }
 
 // --- lifestyle: social history + weight goals -------------------------------------
