@@ -14,6 +14,7 @@ final class PasswordChangeLostAnswerTests: XCTestCase {
         private let lock = NSLock()
         private var changes: [String?] = []
         private var refreshes: [String?] = []
+        private var signedOut: [String?] = []
         private var refused = 0
         private var change: (String?) -> Reply = { _ in PasswordChangeLostAnswerTests.lost }
         private var refresh: (String?) -> Reply = { _ in PasswordChangeLostAnswerTests.lost }
@@ -21,6 +22,7 @@ final class PasswordChangeLostAnswerTests: XCTestCase {
         private func locked<T>(_ body: () -> T) -> T { lock.lock(); defer { lock.unlock() }; return body() }
         var changeIds: [String?] { locked { changes } }
         var refreshIds: [String?] { locked { refreshes } }
+        var signOuts: [String?] { locked { signedOut } }
         var refusals: Int { locked { refused } }
         func refuse() { locked { refused += 1 } }
         func onChange(_ reply: @escaping (String?) -> Reply) { locked { change = reply } }
@@ -35,6 +37,10 @@ final class PasswordChangeLostAnswerTests: XCTestCase {
             }
             if path.hasSuffix("/auth/refresh") {
                 return locked { () -> (String?) -> Reply in refreshes.append(id); return refresh }(id)
+            }
+            if path.hasSuffix("/auth/logout") {
+                locked { signedOut.append(request.value(forHTTPHeaderField: "Authorization")) }
+                return Reply(status: 204, contentType: nil, body: "")
             }
             return Reply(status: 404, contentType: "application/json", body: #"{"detail":"Not Found"}"#)
         }
@@ -257,6 +263,17 @@ final class PasswordChangeLostAnswerTests: XCTestCase {
         XCTAssertEqual(server.changeIds.first, server.refreshIds.last)
         XCTAssertNotEqual(server.changeIds.first, server.changeIds.last)
         XCTAssertEqual(NativeRefreshFixtures.OTHER_SID, tokens.refreshOwner()?.sessionId)
+    }
+
+    /// The replaced session is already over: only its replacement can still be revoked.
+    func testSigningOutEndsTheSessionALostChangeIssued() async throws {
+        let failure = await change()
+        XCTAssertNotNil(failure)
+        let id = try XCTUnwrap(server.changeIds.last ?? nil)
+        server.onRefresh { $0 == id ? Self.issued : Self.revoked }
+        try await repo.revokeSession()
+        let issued = NativeRefreshFixtures.pair(generation: 0, sid: NativeRefreshFixtures.OTHER_SID)
+        XCTAssertEqual(["Bearer \(issued.access_token)"], server.signOuts)
     }
 
     /// A record that cannot be written sends nothing: a lost answer could not be settled.

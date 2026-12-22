@@ -54,6 +54,7 @@ class PasswordChangeLostAnswerTest {
     private val base get() = server.url("/").toString()
     private val changes = CopyOnWriteArrayList<JsonObject>()
     private val refreshes = CopyOnWriteArrayList<JsonObject>()
+    private val signOuts = CopyOnWriteArrayList<String>()
     private var refusals = 0
     private var onChange: () -> MockResponse = { lost() }
     private var onRefresh: (JsonObject) -> MockResponse = { lost() }
@@ -75,6 +76,7 @@ class PasswordChangeLostAnswerTest {
                 return when (request.path) {
                     "/auth/change-password" -> { changes.add(body()); onChange() }
                     "/auth/refresh" -> body().let { refreshes.add(it); onRefresh(it) }
+                    "/auth/logout" -> { signOuts.add(request.getHeader("Authorization").orEmpty()); MockResponse().setResponseCode(204) }
                     else -> json(404, """{"detail":"Not Found"}""")
                 }
             }
@@ -242,6 +244,17 @@ class PasswordChangeLostAnswerTest {
         assertEquals(changes[0].changeId(), refreshes.last().changeId())
         assertNotEquals(changes[0].changeId(), changes[1].changeId())
         assertEquals(NativeRefreshFixtures.OTHER_SID, tokens.refreshOwner()?.sessionId)
+    }
+
+    /** The replaced session is already over: only its replacement can still be revoked. */
+    @Test fun signingOutEndsTheSessionALostChangeIssued() {
+        start()
+        requireNotNull(change())
+        onRefresh = { if (it.changeId() == changes.single().changeId()) issued() else revoked() }
+        runBlocking { repo.logout() }
+        val issued = NativeRefreshFixtures.pair(0, NativeRefreshFixtures.OTHER_SID)
+        assertEquals(listOf("Bearer ${issued.access_token}"), signOuts)
+        assertNull(tokens.refreshOwner())
     }
 
     /** A record that cannot be written sends nothing: a lost answer could not be settled. */

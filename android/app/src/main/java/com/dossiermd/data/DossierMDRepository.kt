@@ -1555,10 +1555,16 @@ class DossierMDRepository(
     /** Sign out: best-effort server-side revoke of THIS device's session (needs the token,
      *  so it runs BEFORE the local clear; failure — offline, already-revoked — is ignored,
      *  and a short timeout keeps sign-out snappy on a dead network), then drop the local
-     *  session. Web twin: AuthProvider.logout. */
+     *  session. A password change with no known outcome is settled first: the session it issued
+     *  is the one to revoke. Web twin: AuthProvider.logout. */
     suspend fun logout() {
         tokens.notifySessionEnding()
-        runCatching { kotlinx.coroutines.withTimeoutOrNull(5_000) { api.logout() } }
+        runCatching {
+            kotlinx.coroutines.withTimeoutOrNull(5_000) {
+                if (tokens.pendingPasswordChange() != null) settlePasswordChange()
+                api.logout()
+            }
+        }
         // NonCancellable: the revoke above swallows a cancellation (the Activity finishing during a
         // stalled revoke), and the clear must not then throw on entry and leave the session on disk.
         withContext(kotlinx.coroutines.NonCancellable) { clearLocalSession() }

@@ -1435,6 +1435,13 @@ final class DossierMDRepository: @unchecked Sendable {
         return tokens.pendingPasswordChange() == nil
     }
 
+    /// The server half of signing out. A password change with no known outcome is settled first:
+    /// the session it issued is the one to revoke. Twin: Android `logout`.
+    func revokeSession() async throws {
+        _ = await settlePasswordChange()
+        try await api.logout()
+    }
+
     func logout() {
         clearLocalSession()
     }
