@@ -168639,7 +168639,7 @@
     "sources": [
       {
         "path": "deploy/edge/Caddyfile",
-        "sha256": "4082d7f1be8c2198b34e58b5496a666d2ec6872d5ac0e73a1d152cc3ce322e57"
+        "sha256": "74e7016ee77978324df85559435c9b6ce5ef166eb0e24c34ebd1bfcdc3e67dfe"
       }
     ]
   },
