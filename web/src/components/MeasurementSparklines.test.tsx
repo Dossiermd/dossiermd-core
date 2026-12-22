@@ -447,9 +447,26 @@ describe("MeasurementSparklines over rollup buckets", () => {
     ["a server fault", new ApiError(500, "fault")],
   ])("falls back to the raw read after %s", async (_name, error) => {
     vi.spyOn(api, "listMeasurements").mockResolvedValue([reading("weight", "kg", 71.5)]);
-    const { listRaw } = renderBuckets({ days: [bucket("weight", "kg")], latest: null, latestRefused: error });
+    const { qc, listRaw } = renderBuckets({ days: [bucket("weight", "kg")], latest: null, latestRefused: error });
     await waitFor(() => expect(listRaw).toHaveBeenCalledTimes(1));
     expect(await screen.findByText("71.5")).toBeTruthy();
+
+    // Those rows stay whatever their age, and through another failed try.
+    const { mock } = vi.mocked(api.listLatestMeasurements);
+    const later = vi.spyOn(Date, "now").mockReturnValue(Date.now() + 10 * 60_000);
+    act(() => { void qc.invalidateQueries({ queryKey: tileLatestKey(FAM, MEM) }); });
+    await waitFor(() => expect(mock.calls.length).toBeGreaterThan(1));
+    expect(screen.getByText("71.5")).toBeTruthy();
+    expect(screen.queryByText("Latest reading unavailable")).toBeNull();
+    later.mockRestore();
+  });
+
+  it("never replaces a figure it has with a later refusal", async () => {
+    const { qc, listLatest } = renderBuckets({ days: [bucket("weight", "kg")], latest: [reading("weight", "kg", 71.5)] });
+    listLatest.mockRejectedValue(new ApiError(429, "refused"));
+    act(() => { void qc.invalidateQueries({ queryKey: tileLatestKey(FAM, MEM) }); });
+    await waitFor(() => expect(qc.getQueryState(tileLatestKey(FAM, MEM))?.status).toBe("error"));
+    expect(screen.getByText("71.5")).toBeTruthy();
   });
 
   it("states no date for a one-day line when the newest readings are refused", async () => {

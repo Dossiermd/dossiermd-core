@@ -41,7 +41,6 @@ const tileLabel = (key: string, latest: Measurement) =>
 const LATEST_RETRY_MS = 60_000;
 /** How long raw rows held in the cache may stand in for refused newest readings. */
 const RAW_HELD_MS = 5 * 60_000;
-/** The server is busy, so a larger read is not the answer. */
 const isBusy = (error: unknown) => error instanceof ApiError && (error.status === 429 || error.status === 503);
 
 /** A tiny dependency-free sparkline of a metric series' recent values. */
@@ -86,18 +85,22 @@ export function MeasurementSparklines({
   });
   const source = buckets.isError ? "raw"
     : buckets.data ? tileReadSource({ coverage: buckets.data.coverage, days: buckets.data.days ?? [] }) : null;
+  const latestKey = tileLatestKey(familyId, memberId);
   const latestReadings = useQuery({
-    queryKey: tileLatestKey(familyId, memberId),
-    queryFn: () => api.listLatestMeasurements(familyId, { member_id: memberId, active_days: TILE_WINDOW_DAYS }),
+    queryKey: latestKey,
+    // null: the server is too busy to answer, so a larger raw read must not follow.
+    queryFn: () => api.listLatestMeasurements(familyId, { member_id: memberId, active_days: TILE_WINDOW_DAYS })
+      .catch((error: unknown) => {
+        if (isBusy(error) && !queryClient.getQueryData(latestKey)) return null;
+        throw error;
+      }),
     enabled: on && source === "buckets",
-    // No raw read stands behind a busy server's refusal, so ask again until the figures land.
-    refetchInterval: ({ state }) => !state.data && isBusy(state.error) ? LATEST_RETRY_MS : false,
+    refetchInterval: ({ state }) => state.data === null ? LATEST_RETRY_MS : false,
   });
   const measurements = useQuery({
     queryKey: ["measurements", familyId, memberId],
     queryFn: () => api.listMeasurements(familyId, { member_id: memberId, max_points: 1000 }),
-    enabled: on && (source === "raw"
-      || (latestReadings.isError && !latestReadings.data && !isBusy(latestReadings.error))),
+    enabled: on && (source === "raw" || (latestReadings.isError && !latestReadings.data)),
   });
   // Favourited metrics (starred) are pinned into the snapshot regardless of recency.
   const ranges = useQuery({
@@ -120,16 +123,13 @@ export function MeasurementSparklines({
   }, []);
   const cutoff = days > 0 ? Date.now() - days * 86_400_000 : 0;
 
-  // Refused newest readings: recent raw rows that the page holds keep heading the tiles, but not
-  // old rows, or rows that a write replaced and no page is reading again. Without them the lines stay and each
-  // figure says it is unavailable. A refetch clears the read's error, so the refusal stands until
-  // an answer lands.
+  // While the server is too busy, recent raw rows that the page holds keep heading the tiles, but
+  // not old rows, or rows that a write replaced and no page is reading again. Without them the
+  // lines stay and each figure says it is unavailable.
   const rawHeld = !!measurements.data?.length
-    && Date.now() - measurements.dataUpdatedAt < RAW_HELD_MS
+    && latestReadings.dataUpdatedAt - measurements.dataUpdatedAt < RAW_HELD_MS
     && (measurements.isFetching || !queryClient.getQueryState(["measurements", familyId, memberId])?.isInvalidated);
-  // The error count comes before the rows: the tiles redraw only for the query fields they read.
-  const headlineRefused = source === "buckets" && !latestReadings.data
-    && latestReadings.errorUpdateCount > 0 && !rawHeld;
+  const headlineRefused = source === "buckets" && latestReadings.data === null && !latestReadings.isError && !rawHeld;
   const fromBuckets = source === "buckets" && (!!latestReadings.data || headlineRefused);
   const all = fromBuckets ? [] : measurements.data ?? [];
   const groups = new Map<string, Measurement[]>();
