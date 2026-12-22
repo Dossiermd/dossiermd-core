@@ -46,6 +46,7 @@ fun RecipientEmailField(
     val providers by load(familyId) {
         documentsOwnedRequest(onReadFailure) { repo.api.careProviderHistory(familyId).items }
     }
+    // Read-safe: address suggestions; typing one always works.
     val withEmail = providers?.getOrNull().orEmpty().filter { !it.email.isNullOrBlank() }
     val q = value.trim().lowercase()
     // Once the field already equals one of the suggestions exactly, the list is just noise.
