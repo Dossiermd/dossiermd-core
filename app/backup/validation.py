@@ -116,13 +116,12 @@ _POLICY_FIELDS = {
         "family_id=families.id member_id=family_members.id metric_type custom_metric? unit? "
         "measured_at source source_id?=health_data_sources.id source_app? "
         "origin_id?=measurements.id !written_by_user_id?=users.id "
-        "value_ciphertext notes_ciphertext? original_unit? canonical_value_ciphertext? "
-        "canonical_unit? canonical_version? canonical_status id created_at updated_at"
+        "value_ciphertext notes_ciphertext? original_unit? id created_at updated_at"
     ),
     "measurement_chunks": (
         "family_id=families.id member_id=family_members.id metric_type custom_metric? unit? source "
         "source_id?=health_data_sources.id source_app? day start_at end_at count "
-        "payload_ciphertext? original_unit? canonical_version? "
+        "payload_ciphertext? original_unit? "
         "id created_at updated_at"
     ),
     "metric_ranges": (

@@ -7,7 +7,7 @@ description: "Every command of the operator CLI (python -m app.cli), with its fl
 
 # Operator command line
 
-The operator CLI is the self-hoster's tool for work the apps do not do: generating keys, backups and restores, rotating keys, creating operator accounts, erasing data, importing catalogues and running maintenance. It calls the same code the API uses. This page lists every command and flag, as defined in [`build_parser`](gh:app/cli.py#L2001), [`app/operator_cli.py`](gh:app/operator_cli.py), [`app/secops_cli.py`](gh:app/secops_cli.py) and [`app/selfhost_cli.py`](gh:app/selfhost_cli.py). For step-by-step procedures, follow the [self-hosting how-to guides](../how-to/self-hosting/configure.md).
+The operator CLI is the self-hoster's tool for work the apps do not do: generating keys, backups and restores, rotating keys, creating operator accounts, erasing data, importing catalogues and running maintenance. It calls the same code the API uses. This page lists every command and flag, as defined in [`build_parser`](gh:app/cli.py#L1954), [`app/operator_cli.py`](gh:app/operator_cli.py), [`app/secops_cli.py`](gh:app/secops_cli.py) and [`app/selfhost_cli.py`](gh:app/selfhost_cli.py). For step-by-step procedures, follow the [self-hosting how-to guides](../how-to/self-hosting/configure.md).
 
 ## Running the CLI
 
@@ -47,7 +47,7 @@ The `api` and `worker` containers have a read-only root filesystem. Write output
 | [Operator accounts](#operator-accounts) | `create-admin`, `issue-admin-enrollment`, `reset-admin-factor`, `invalidate-operator-auth`, `grant-admin` |
 | [Security operations](#security-operations) | `secops status`, `secops test-alert`, `secops block`, `secops unblock`, `secops secure-account`, `secops revoke-token`, `secops subject-report`, `secops after-restore` |
 | [Catalogues](#catalogues) | `import-off`, `import-usda`, `import-icd10`, `import-snomed`, `import-loinc`, `import-dsld` |
-| [Data maintenance](#data-maintenance) | `migrate`, `reindex`, `compact`, `backfill-rollups`, `backfill-measurement-canonical`, `backfill-sleep-semantics`, `backfill-condition-catalog`, `backfill-shared-parents`, `rescan`, `repair-audit-log` |
+| [Data maintenance](#data-maintenance) | `migrate`, `reindex`, `compact`, `backfill-rollups`, `backfill-sleep-semantics`, `backfill-condition-catalog`, `backfill-shared-parents`, `rescan`, `repair-audit-log` |
 | [Email in](#email-in) | `ingest-mail` |
 | [Upgrade maintenance](#upgrade-maintenance) | `expire-invite-proofs`, `repair-authority` |
 
@@ -550,20 +550,12 @@ python -m app.cli backfill-rollups [--family <family id>] [--since YYYY-MM-DD] [
 
 | Flag | Meaning |
 | --- | --- |
-| `--family` | One family. Default: families whose rollup cache is missing or out of date |
+| `--family` | One family, retried even if an earlier rebuild stopped on data it could not read. Default: families whose rollup cache is missing or out of date |
 | `--since` | Resume from this date |
 | `--pace-ms` | Pause between windows. Default: `DM_ROLLUP_BACKFILL_PACE_MS` |
 | `--max-families` | Cap on families per run. Default: `DM_ROLLUP_BACKFILL_MAX_FAMILIES` |
 
-Rebuilds the hourly and daily measurement rollups that wide charts read. Needed after a backup restore, an archive import or a bulk seed; until it runs, charts fall back to raw readings. Resumable and safe to rerun. Prints the number of days rebuilt per family.
-
-### `backfill-measurement-canonical`
-
-```bash
-python -m app.cli backfill-measurement-canonical [--family <family id>] [--batch-size <1-500>]
-```
-
-Repairs the canonical values stored beside each original measurement and rebuilds the rollups. `--family` retries one family, including a paused repair. `--batch-size` defaults to 500. Prints per-family results and exits `1` unless every family is complete with nothing pending.
+Rebuilds the hourly and daily measurement rollups that wide charts read. Needed after a backup restore, an archive import or a bulk seed; until it runs, charts fall back to raw readings. Resumable and safe to rerun. Prints the number of days rebuilt per family and whether its rollups are now `complete`. Exits `1` when any family's are not, because a reading could not be read, the family was busy or `--since` skipped older days.
 
 ### `backfill-sleep-semantics`
 

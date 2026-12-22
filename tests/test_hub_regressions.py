@@ -57,10 +57,10 @@ async def test_chart_and_stats_share_one_decrypt_budget_charge(client, monkeypat
     monkeypatch.setattr(FamilyCipher, "decrypt", count_decrypt)
     result = await hub_data(client, token, fid, me, tiles, window={"preset": "14d"})
     assert all(r["status"] == "ok" for r in result.values())
-    # Two readings, each stored as an entered value plus its canonical value = 2
-    # decrypts per read; the chart reads the series once and ALL stat tiles share ONE summary
-    # read (a per-tile read would make this 12 and exhaust the budget of 4: two reads of two rows).
-    assert calls == 8
+    # Two readings = 2 decrypts per read; the chart reads the series once and ALL stat tiles
+    # share ONE summary read (a per-tile read would make this 6 and exhaust the budget of 4:
+    # two reads of two rows).
+    assert calls == 4
 
 
 @pytest.mark.asyncio
