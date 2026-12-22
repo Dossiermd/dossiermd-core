@@ -347,7 +347,9 @@ function EventDetailContent({
         <Row label="Reminder">{event.reminder_days_before} day(s) before</Row>
       </dl>
 
-      <FormWriteError id="event-resolve-error" write={resolve} onRetry={resolve.retry} onStartNewAfterReview={() => { resolve.startNewAfterReview(); forgetPendingEventResolve(familyId, event.id); refresh(); }} />
+      <FormWriteError id="event-resolve-error" write={resolve} onRetry={resolve.retry} onStartNewAfterReview={() => { resolve.startNewAfterReview(); forgetPendingEventResolve(familyId, event.id); refresh();
+        // A dialog holds the event as it was opened; close it so the person reopens the current one.
+        if (inDialog) onDone(); }} />
       <FormWriteError id="event-reschedule-error" write={reschedule} onRetry={reschedule.retry} onStartNewAfterReview={reschedule.startNewAfterReview} />
       {/* Past, still-scheduled → prompt for what happened. */}
       {overdue && (

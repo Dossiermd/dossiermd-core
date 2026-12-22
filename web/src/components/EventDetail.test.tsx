@@ -520,6 +520,20 @@ it("deletes an expired pending resolve so a reviewed new attempt can proceed", a
   } finally { vi.useRealTimers(); }
 });
 
+it("closes a dialog that holds a moved event once the person has reviewed it", async () => {
+  state.resolveEvent.mockRejectedValueOnce(new ApiError(409, "This event has moved to another date.", undefined, true));
+  const onOpenChange = vi.fn();
+  render(<QueryClientProvider client={new QueryClient()}><MemoryRouter>
+    <EventDetailDialog familyId="family-1" event={event({ id: "moved-event" })} memberName="Alice" onOpenChange={onOpenChange} />
+  </MemoryRouter></QueryClientProvider>);
+  fireEvent.click(await screen.findByRole("button", { name: /mark done/i }));
+  fireEvent.click(await screen.findByRole("button", { name: "Start a new entry" }));
+  expect(onOpenChange).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole("button", { name: "Start new entry" }));
+  await waitFor(() => expect(onOpenChange).toHaveBeenCalledWith(false));
+  expect(state.resolveEvent).toHaveBeenCalledTimes(1);
+});
+
 it("requires review before starting a new resolve and sends only after a fresh action", async () => {
   state.resolveEvent.mockRejectedValueOnce(new ApiError(409, "spent", undefined, true)).mockResolvedValue({ id: "reviewed-event" });
   renderBody(event({ id: "reviewed-event" }));

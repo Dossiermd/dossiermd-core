@@ -2038,6 +2038,32 @@ async def test_a_late_taken_logs_the_day_it_was_for_once(client):
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("final", [False, True])
+async def test_a_late_taken_adds_nothing_to_a_day_logged_elsewhere(client, final):
+    """The dose was logged from the medication itself, so the reminder holds no record of it."""
+    token, unit_id, self_id = await _ctx(client, f"logged-elsewhere-{final}@example.com")
+    supplement_id, event_id = await _supplement_reminder(client, token, unit_id, self_id)
+    body = await resolve_body(event_id)
+    day = body["scheduled_for"]
+    if final:
+        await _move(client, token, unit_id, event_id, day, recurrence_count=1)
+    url = f"/families/{unit_id}/events/{event_id}/resolve"
+    missed = await client.post(url, json={**body, "status": "missed"}, headers=_auth(token))
+    assert missed.status_code == 200, missed.text
+    logged = await client.post(
+        f"/families/{unit_id}/supplements/{supplement_id}/log",
+        json={"taken_on": day},
+        headers=_auth(token),
+    )
+    assert logged.status_code == 201, logged.text
+
+    late = await client.post(url, json=body, headers=_auth(token))
+    assert late.status_code == 200, late.text
+    assert late.json()["status"] == ("completed" if final else "scheduled")
+    assert await _intake_days(client, token, unit_id, supplement_id) == [day]
+
+
+@pytest.mark.asyncio
 async def test_a_final_reminder_marked_missed_can_still_be_taken_once(client):
     token, unit_id, self_id = await _ctx(client, "final-late@example.com")
     supplement_id, event_id = await _supplement_reminder(client, token, unit_id, self_id)

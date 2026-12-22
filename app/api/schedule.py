@@ -718,8 +718,13 @@ async def _resolve(
                 earlier_dose.reminder_on = None
                 await session.flush()
                 earlier_dose = None
+            # A late answer adds nothing to a day whose doses are already recorded, wherever
+            # they were logged.
+            day_met = not is_open and bool(
+                await satisfied_supplement_days(session, {(event.supplement_id, occurrence_day)})
+            )
             supp = await session.get(Supplement, event.supplement_id)
-            if supp is not None and earlier_dose is None:
+            if supp is not None and earlier_dose is None and not day_met:
                 await log_intake(
                     session,
                     supp=supp,
@@ -747,10 +752,14 @@ async def _resolve(
                     )
                     is not None
                 )
-                if event.scheduled_for == occurrence_day and not is_open:
-                    # The last occurrence was recorded as missed or cancelled, then taken.
-                    event.status = EventStatus.completed
-                    event.completed_on = _today()
+            if (
+                not is_open
+                and event.scheduled_for == occurrence_day
+                and event.status != EventStatus.completed
+            ):
+                # The last occurrence was recorded as missed or cancelled, then taken.
+                event.status = EventStatus.completed
+                event.completed_on = _today()
         # An occurrence the row has already left, or whose outcome is recorded, rolls nothing.
         if is_open:
             if not roll_reminder_forward(

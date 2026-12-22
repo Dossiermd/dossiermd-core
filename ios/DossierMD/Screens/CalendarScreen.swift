@@ -416,7 +416,13 @@ struct EventAgenda<HeaderAction: View, TopContent: View>: View {
                 error: resolveLine?.text,
                 busy: resolvingKey != nil,
                 onRetry: { if let snapshot = actionWrites[e.id]?.snapshot { dispatchAction(snapshot) } },
-                onStartNewAfterReview: { actionWrites[e.id]?.startNewAfterReview(); refresh += 1 },
+                onStartNewAfterReview: {
+                    // The sheet holds the event as it was opened; close it and read the list again.
+                    actionWrites[e.id]?.startNewAfterReview()
+                    capturedEvents[e.id] = nil
+                    detail = nil
+                    refresh += 1
+                },
                 onResolve: { status in
                     guard !offlineState.offline else { return }
                     do {
