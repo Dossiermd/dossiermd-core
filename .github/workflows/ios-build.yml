@@ -105,7 +105,7 @@ jobs:
             -scheme DossierMD \
             -destination "platform=iOS Simulator,id=$SIMULATOR_UDID" \
             -destination-timeout 90 \
-            -parallel-testing-enabled NO \
+            -parallel-testing-enabled NO -test-iterations 3 \
             -only-testing:DossierMDTests/RecordExplanationTests \
             -only-testing:DossierMDTests/GuidedRecordExplanationLayoutTests \
             -resultBundlePath RecordExplanationTests.xcresult \
@@ -139,7 +139,7 @@ jobs:
             -scheme DossierMD \
             -destination "platform=iOS Simulator,id=$SIMULATOR_UDID" \
             -destination-timeout 90 \
-            -parallel-testing-enabled NO \
+            -parallel-testing-enabled NO -test-iterations 3 \
             -only-testing:DossierMDTests/ApiKeysCreateTests \
             -only-testing:DossierMDTests/AuditClientTests \
             -only-testing:DossierMDTests/ConnectionCodeTests \
