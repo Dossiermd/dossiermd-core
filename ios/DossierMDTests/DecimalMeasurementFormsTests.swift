@@ -14,12 +14,13 @@ import UIKit
         (".5", 0.5), ("6,", 6), ("6.", 6), ("1,234", 1.234)]
 
     override func setUp() async throws {
+        CreateSubmitStore.shared.clearAll()
         RepoStubURLProtocol.reset()
         tokens = TokenStore()
         let api = ApiService(tokens: tokens, session: RepoStubURLProtocol.session(), baseURL: { URL(string: "https://fixture.invalid/")! })
         repo = DossierMDRepository(api: api, tokens: tokens)
         let me = try JSONDecoder().decode(Me.self, from: Data(#"{"id":"u1","email":"synthetic@example.com","display_name":"Alex","country":"GB","disclaimer_acknowledged_at":"2026-10-19T08:05:00Z","onboarding":{}}"#.utf8))
-        session = Session(me: me, activeFamilyId: "f1", selfMemberId: "m1", featureFlags: ["voice": true, "lab_extraction": true], role: "owner", flagResolution: .resolved)
+        session = Session(me: me, activeFamilyId: "f1", selfMemberId: "m1", featureFlags: ["voice": true, "lab_extraction": true, "documents": true, "labs": true], role: "owner", flagResolution: .resolved)
         OfflineState.shared.markOnline()
         RepoStubURLProtocol.respond { request in
             let path = request.url!.path
@@ -43,10 +44,21 @@ import UIKit
     private func json(_ seen: RepoStubURLProtocol.Seen) throws -> [String: Any] {
         try XCTUnwrap(JSONSerialization.jsonObject(with: XCTUnwrap(seen.body)) as? [String: Any])
     }
-    private func setupHost(_ metric: String) async throws -> DecimalFormHost<GettingStartedCard> {
+    /// The dashboard's reads land after the card is on screen, so its sheet never opens in the first render.
+    private struct SetupMount: View {
+        let vm: MainViewModel
+        let session: Session
+        @State private var loaded = false
+        var body: some View {
+            GettingStartedCard(vm: vm, session: session, forceOpen: true,
+                members: loaded ? [MemberDto(id: "m1", display_name: "Alex", is_self: true)] : nil,
+                records: loaded ? [] : nil, measurements: loaded ? [] : nil, documents: loaded ? [] : nil)
+                .onAppear { loaded = true }
+        }
+    }
+    private func setupHost(_ metric: String) async throws -> DecimalFormHost<SetupMount> {
         let vm = MainViewModel(repo: repo, startBackgroundWork: false)
-        let host = DecimalFormHost(GettingStartedCard(vm: vm, session: session, forceOpen: true,
-            members: [MemberDto(id: "m1", display_name: "Alex", is_self: true)], records: [], measurements: [], documents: []))
+        let host = DecimalFormHost(SetupMount(vm: vm, session: session))
         for _ in 0..<3 { try await host.activate("Skip step") }
         try await host.activate(metric)
         return host
@@ -172,6 +184,7 @@ import UIKit
             let field = try XCTUnwrap(host.fields.first { $0.placeholder == "Tap to enter" })
             try await host.paste(raw, into: field)
             try await host.activate("Save")
+            try await host.waitFor { saved != nil || host.accessibleObjects.contains { $0.accessibilityLabel == "Save anyway" } }
             if saved == nil, host.accessibleObjects.contains(where: { $0.accessibilityLabel == "Save anyway" }) { try await host.activate("Save anyway") }
             try await host.waitFor { saved != nil }
             XCTAssertEqual(saved?.value, expected); XCTAssertEqual(saved?.unit, "mmol/L"); XCTAssertEqual(saved?.member_id, "m1")
@@ -396,8 +409,7 @@ import UIKit
             return .init(status: 200, contentType: "application/json", body: "[]")
         }
         let vm = MainViewModel(repo: repo, startBackgroundWork: false)
-        let host = DecimalFormHost(GettingStartedCard(vm: vm, session: session, forceOpen: true,
-            members: [MemberDto(id: "m1", display_name: "Alex", is_self: true)], records: [], measurements: [], documents: []))
+        let host = DecimalFormHost(SetupMount(vm: vm, session: session))
         defer { host.close() }
         for _ in 0..<3 { try await host.activate("Skip step") }
         try await host.activate("Blood glucose")

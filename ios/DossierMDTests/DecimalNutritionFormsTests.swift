@@ -14,6 +14,7 @@ import UIKit
     private var allKeys: [String] { MACRO_KEYS + MICRO_KEYS }
     private var targetKeys: [String] { Array(MACRO_KEYS.dropFirst(4)) + MICRO_KEYS }
     override func setUp() async throws {
+        CreateSubmitStore.shared.clearAll()
         RepoStubURLProtocol.reset(); tokens = TokenStore(); OfflineState.shared.markOnline()
         let api = ApiService(tokens: tokens, session: RepoStubURLProtocol.session(), baseURL: { URL(string: "https://fixture.invalid/")! })
         repo = DossierMDRepository(api: api, tokens: tokens)
@@ -300,7 +301,9 @@ import UIKit
         UIPasteboard.general.string = "Synthetic oats"
         description.paste(nil)
         try await host.waitFor { description.text == "Synthetic oats" }
+        try await host.settle()
         description.resignFirstResponder()
+        try await host.settle()
         try await host.activate("Estimate")
         try await host.waitFor { host.fields.contains { $0.accessibilityLabel == "Amount" } }
     }

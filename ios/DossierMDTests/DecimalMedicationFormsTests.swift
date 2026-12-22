@@ -13,6 +13,7 @@ import UIKit
         "6,,2", "6..2", "1e3", "1E-7", "0x10", "NaN", "Infinity", "+", ",", "−6", "６.２"]
     private var nutrientKeys: [String] { ["protein_g", "fiber_g"] + MICRO_KEYS }
     override func setUp() async throws {
+        CreateSubmitStore.shared.clearAll()
         RepoStubURLProtocol.reset()
         tokens = TokenStore()
         let api = ApiService(tokens: tokens, session: RepoStubURLProtocol.session(), baseURL: { URL(string: "https://fixture.invalid/")! })

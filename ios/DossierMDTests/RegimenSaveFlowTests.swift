@@ -20,6 +20,7 @@ final class RegimenSaveFlowTests: XCTestCase {
 
     override func setUp() async throws {
         AuthStubURLProtocol.reset()
+        CreateSubmitStore.shared.clearAll()
         tokens.clear()
         try tokens.save(TokenPair(access_token: "old-access", refresh_token: "old-refresh", token_type: "bearer"))
         let config = URLSessionConfiguration.ephemeral

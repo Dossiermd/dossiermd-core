@@ -82,6 +82,17 @@ import UIKit
             control.setOn(!control.isOn, animated: false)
             control.sendActions(for: .valueChanged)
         } else { XCTAssertTrue(element.accessibilityActivate()) }
+        try await settle()
+    }
+
+    /// Lets SwiftUI render the state the last action wrote. A text field resigned before its form
+    /// redraws falls back to the text SwiftUI last gave it, and a tab's fields exist only after a redraw.
+    func settle() async throws {
+        for _ in 0..<2 {
+            window.layoutIfNeeded()
+            try await Task.sleep(nanoseconds: 20_000_000)
+        }
+        window.layoutIfNeeded()
     }
 
     func field(_ label: String, file: StaticString = #filePath, line: UInt = #line) throws -> UITextField {
@@ -106,7 +117,9 @@ import UIKit
             field.paste(nil)
         }
         try await waitFor(file: file, line: line) { field.text == text }
+        try await settle()
         field.resignFirstResponder()
+        try await settle()
         XCTAssertEqual(field.text, text, "after resigning\(where_(file, line))", file: file, line: line)
     }
 
@@ -119,6 +132,7 @@ import UIKit
         XCTAssertFalse(button.accessibilityTraits.contains(.notEnabled))
         if let control = button as? UIButton { control.sendActions(for: .touchUpInside) }
         else { XCTAssertTrue(button.accessibilityActivate()) }
+        try await settle()
     }
 
     func waitFor(file: StaticString = #filePath, line: UInt = #line, _ predicate: () -> Bool) async throws {
@@ -131,7 +145,13 @@ import UIKit
         // Name what is on screen and what was sent, so a stuck form says where it stopped.
         let shown = accessibleObjects.compactMap(\.accessibilityLabel).filter { !$0.isEmpty }.prefix(40)
         let sent = RepoStubURLProtocol.requests.map { "\($0.request.httpMethod ?? "") \($0.request.url?.path ?? "")" }
-        XCTFail("Decimal form did not settle within ten seconds\(where_(file, line)). On screen: \(Array(shown)); sent: \(sent)", file: file, line: line)
+        let typed = fields.map { "\($0.accessibilityLabel ?? $0.placeholder ?? "")=\($0.text ?? "")" }
+        let disabled = accessibleObjects.filter { $0.accessibilityTraits.contains(.button) && $0.accessibilityTraits.contains(.notEnabled) }
+            .compactMap(\.accessibilityLabel)
+        var presented: [String] = []
+        var next = controller.presentedViewController
+        while let shown = next { presented.append("\(type(of: shown))\(shown.isBeingDismissed ? " (dismissing)" : "")"); next = shown.presentedViewController }
+        XCTFail("Decimal form did not settle within ten seconds\(where_(file, line)). On screen: \(Array(shown)); fields: \(typed); disabled: \(disabled); presented: \(presented); sent: \(sent)", file: file, line: line)
         throw NSError(domain: "DecimalFormHost.waitFor", code: 1)
     }
 
