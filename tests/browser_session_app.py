@@ -88,7 +88,7 @@ def create_session_test_app():
     from redis.asyncio import Redis
     from sqlalchemy import delete, func, select, update
 
-    from app import db
+    from app import db, realtime
     from app.config import get_settings
     from app.deps import get_redis
     from app.main import create_app
@@ -190,6 +190,10 @@ def create_session_test_app():
     browser_sessions.read_context = read_context
     store = Redis.from_url(redis_url)
     app.dependency_overrides[get_redis] = lambda: store
+    # GET /events reads the app's own Redis, which only the real lifespan sets. Without it every
+    # stream was refused, so a page kept asking for a new ticket and never settled: a request sent
+    # as the page was left evicted it from the back/forward cache for the wrong reason.
+    app.state.redis = store
     harness = LocalHarness(db.engine)
 
     async def command(message):
@@ -409,6 +413,7 @@ def create_session_test_app():
         finally:
             task.cancel()
             await command({"action": "dispose"})
+            await realtime.close_subscriber()
             await store.aclose()
             await db.engine.dispose()
 
