@@ -482,19 +482,19 @@ final class TokenStore: @unchecked Sendable {
     /// a restart: the server then hands this device the session the change issued, or rules the
     /// change out. Nil when the login moved on or an earlier change is unsettled; a failed write
     /// throws. Nothing was sent then.
-    /// Twin: Android `TokenStore.beginPasswordChange`.
-    func beginPasswordChange(_ owner: RefreshOwner) async throws -> String? {
-        guard pendingPasswordChange() == nil else { return nil } // its outcome is still unknown
+    /// Twin: Android `TokenStore.beginChange`.
+    func beginChange(_ owner: RefreshOwner) async throws -> String? {
+        guard pendingChange() == nil else { return nil } // its outcome is still unknown
         let id = try requestIdFactory()
         return try await editRecord(owner) { $0.pending_change_id = id } ? id : nil
     }
 
     /// DossierMD refused the change `id`: nothing was saved, so nothing needs settling.
-    func dropPasswordChange(_ owner: RefreshOwner, _ id: String) async throws {
+    func dropChange(_ owner: RefreshOwner, _ id: String) async throws {
         _ = try await editRecord(owner) { if $0.pending_change_id == id { $0.pending_change_id = nil } }
     }
 
-    func pendingPasswordChange() -> String? { mutation { (try? currentRecord())?.pending_change_id } }
+    func pendingChange() -> String? { mutation { (try? currentRecord())?.pending_change_id } }
 
     /// Rewrite the record of `owner`'s login under its seal. A refresh that rotated it meanwhile
     /// only means "read it again", as in ``publishCredentialPair(before:pair:)``.
@@ -516,7 +516,7 @@ final class TokenStore: @unchecked Sendable {
 
     /// The password change sent from `owner`'s session is over. If it `published` its pair the
     /// refusal held meanwhile was for the revoked tokens it replaced, and is dropped, as it is for a
-    /// password change with no known outcome (``pendingPasswordChange()``); otherwise it
+    /// password change with no known outcome (``pendingChange()``); otherwise it
     /// is applied now, through [rejectRefresh], which re-checks that its owner is still the live
     /// session. Twin: Android `TokenStore.endCredentialChange`.
     func endCredentialChange(_ owner: RefreshOwner, published: Bool) {
@@ -527,7 +527,7 @@ final class TokenStore: @unchecked Sendable {
         let deferred = deferredRefusal
         deferredRefusal = nil
         sessionMutationLock.unlock()
-        if !published, let deferred, pendingPasswordChange() == nil { rejectRefresh(deferred.owner, deferred.refusal) }
+        if !published, let deferred, pendingChange() == nil { rejectRefresh(deferred.owner, deferred.refusal) }
     }
 
     /// Publish the pair a password change minted into the session that sent it (`before`, read

@@ -10,6 +10,7 @@ import UIKit
 // TWIN: Android ui/Screens.kt twofaEnableError ↔ web components/SecurityCards.tsx.
 func twofaEnableError(_ error: Error) -> String {
     if let message = authErrorMessage(error) { return message }
+    if let notSaved = error as? ChangeNotSaved { return notSaved.message }
     if formWriteOutcomeUnknown(error) { return UNCONFIRMED_WRITE_MESSAGE }
     if error is KnownOfflineError { return OFFLINE_WRITE_MESSAGE }
     if let http = error as? ApiError {
@@ -24,6 +25,7 @@ func twofaEnableError(_ error: Error) -> String {
 // TWIN: Android ui/Screens.kt twofaDisableError ↔ web components/SecurityCards.tsx.
 func twofaDisableError(_ error: Error) -> String {
     if let message = authErrorMessage(error) { return message }
+    if let notSaved = error as? ChangeNotSaved { return notSaved.message }
     if formWriteOutcomeUnknown(error) { return UNCONFIRMED_WRITE_MESSAGE }
     if error is KnownOfflineError { return OFFLINE_WRITE_MESSAGE }
     if let http = error as? ApiError {
@@ -41,6 +43,11 @@ func twofaEnableRecoveryNote(_ enabled: Bool) -> String {
     enabled ? "Two-factor authentication is on, but the recovery codes weren't received. Press Get recovery codes to replace them and see the codes that work."
         : "Two-factor authentication is off. Press Confirm & enable to try again."
 }
+
+/// The change's own deadline, then the two refreshes that may ask what became of it
+/// (`DossierMDRepository.sendChange`). Ending earlier would drop recovery codes that did arrive.
+/// TWIN: Android ui/Screens.kt FACTOR_CHANGE_DEADLINE_MS.
+private let factorChangeDeadline = OfflinePolicy.formWriteDeadline + 2 * OfflinePolicy.readDeadline
 
 /// Two-factor (TOTP) enrolment/management — twin of the web Settings TwoFactorCard.
 struct TwoFactorSettings: View {
@@ -122,6 +129,7 @@ struct TwoFactorSettings: View {
 
         if let step = recovery {
             if step.phase == .replaced { MutedText(RECOVERY_REPLACED) }
+            if step.phase == .notShown { MutedText(RECOVERY_NOT_SHOWN) }
             if !step.codes.isEmpty {
                 SectionCard("Save your recovery codes") {
                     MutedText("Each works once if you lose your device — store them safely; shown only now.")
@@ -166,7 +174,7 @@ struct TwoFactorSettings: View {
                             let request = TwoFACodeRequest(code: code.trimmingCharacters(in: .whitespaces),
                                 current_password: password)
                             try await ownerCode.perform(repo, request) { body in
-                                try await boundedFormWrite { try await repo.twofaDisable(body) }
+                                try await boundedFormWrite(deadline: factorChangeDeadline) { try await repo.twofaDisable(body) }
                             }
                             retries.clear("disable")
                             code = ""
@@ -202,10 +210,10 @@ struct TwoFactorSettings: View {
                         do {
                             let request = TwoFAEnableRequest(code: reissueCode.trimmingCharacters(in: .whitespaces), current_password: password)
                             let r = try await ownerCode.perform(repo, request) { body in
-                                try await boundedFormWrite { try await repo.twofaEnable(body) }
+                                try await boundedFormWrite(deadline: factorChangeDeadline) { try await repo.twofaEnable(body) }
                             }
                             retries.clear("reissue")
-                            recovery = recoveryStepFrom(r.recovery_codes, r.recovery_generation)
+                            recovery = r.map { recoveryStepFrom($0.recovery_codes, $0.recovery_generation) } ?? recoveryStepNotShown()
                             reissueCode = ""
                             password = ""
                             refresh += 1
@@ -261,10 +269,10 @@ struct TwoFactorSettings: View {
                             do {
                                 let request = TwoFAEnableRequest(code: code.trimmingCharacters(in: .whitespaces), current_password: password)
                                 let r = try await ownerCode.perform(repo, request) { body in
-                                    try await boundedFormWrite { try await repo.twofaEnable(body) }
+                                    try await boundedFormWrite(deadline: factorChangeDeadline) { try await repo.twofaEnable(body) }
                                 }
                                 retries.clear("enable")
-                                recovery = recoveryStepFrom(r.recovery_codes, r.recovery_generation)
+                                recovery = r.map { recoveryStepFrom($0.recovery_codes, $0.recovery_generation) } ?? recoveryStepNotShown()
                                 self.setup = nil
                                 enableUnknown = false
                                 code = ""

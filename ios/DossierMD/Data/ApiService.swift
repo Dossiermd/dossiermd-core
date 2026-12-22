@@ -615,7 +615,7 @@ class ApiService: @unchecked Sendable {
                     let refusal = RefreshRefusal.of(error)
                     // Sent while a password change was on the wire: the refusal may only mean that
                     // the change went through. The refresh that asks about it decides.
-                    if askedAbout == nil, tokens.pendingPasswordChange() != nil {
+                    if askedAbout == nil, tokens.pendingChange() != nil {
                         _ = tokens.holdRefreshRefusal(owner, refusal)
                         return .unreachable
                     }

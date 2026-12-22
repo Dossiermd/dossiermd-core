@@ -957,6 +957,15 @@ func strictModeFailureMessage(_ error: Error) -> String {
     }
 }
 
+/// `sent`: the request that binds the new key went out, so a lost answer may have bound it.
+/// TWIN: Android ui/Screens.kt secretKeyFailureMessage.
+func secretKeyFailureMessage(_ error: Error, sent: Bool) -> String {
+    if let notSaved = error as? ChangeNotSaved { return notSaved.message }
+    if let refusal = error as? ReauthPasskeyRefusal { return refusal.message }
+    if sent && outcomeUnknown(error) { return SECRET_KEY_UNCONFIRMED }
+    return reauthFactorMessage(error) ?? "Could not activate Secret Key — check your password."
+}
+
 /// Key custody card: parity with web `SecurityCards.tsx` "Key custody" and Android `Screens.kt`.
 /// The visible copy is the web card's; keep the strings identical.
 private struct ZeroKnowledgeCustodyCard: View {
@@ -1153,6 +1162,7 @@ private struct ZeroKnowledgeCustodyCard: View {
                             errorMsg = nil
                             Task {
                                 defer { busy = false }
+                                var sent = false
                                 do {
                                     let st = try TnoCrypto.opaqueClientStartLogin(
                                         password: confirmPassword,
@@ -1193,7 +1203,8 @@ private struct ZeroKnowledgeCustodyCard: View {
                                         rebindKe3: TnoCrypto.b64uEncode(fin.ke3)
                                     )
                                     let factor = try await reauth.secondFactor(repo.api, familyId: familyId, totpCode: factorCode)
-                                    try await repo.setStrictTno(factor.on(rebindBody))
+                                    sent = true
+                                    try await repo.activateSecretKey(factor.on(rebindBody))
                                     confirmPassword = ""
                                     currentSecretKey = ""
                                     factorCode = ""
@@ -1201,9 +1212,7 @@ private struct ZeroKnowledgeCustodyCard: View {
                                     refreshTick += 1
                                 } catch {
                                     reauth.learn(error)
-                                    errorMsg = (error as? ReauthPasskeyRefusal)?.message
-                                        ?? reauthFactorMessage(error)
-                                        ?? "Could not activate Secret Key — check your password."
+                                    errorMsg = secretKeyFailureMessage(error, sent: sent)
                                 }
                             }
                         } label: {
