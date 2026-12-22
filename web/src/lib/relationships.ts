@@ -1,3 +1,4 @@
+import { ApiError } from "./api";
 import type { Schemas } from "./schema";
 import type { BiologicalSex, Relationship, RelationType } from "./types";
 
@@ -98,8 +99,15 @@ export function relationshipChoiceReady(
 /** Ids of a member's parents (stored parent edges where they are the child). */
 export function parentIdsOf(rels: Relationship[], memberId: string): string[] {
   return rels
-    .filter((r) => r.relation_type === "parent" && r.to_member_id === memberId)
+    .filter((r) => r.relation_type === "parent" && r.biological !== false && r.to_member_id === memberId)
     .map((r) => r.from_member_id);
+}
+
+/** The server's own sentence for a relationship it refuses as a correctable 422 (full siblings
+ *  with different parents), or null. A structured `detail` is a validation list, not a sentence. */
+export function relationshipRefusal(error: unknown): string | null {
+  return error instanceof ApiError && error.isApiResponse && error.status === 422
+    && error.detail == null ? error.message : null;
 }
 
 /**

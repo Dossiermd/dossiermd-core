@@ -24,6 +24,7 @@ from app.services.tree import (
     ANCESTRY_LOOP,
     DIFFERENT_PARENTS,
     PARENT_IS_SIBLING,
+    SIBLING_HAS_OTHER_PARENTS,
     SIBLING_IS_ANCESTOR,
     EdgeGuard,
     edges_that_fit,
@@ -524,10 +525,30 @@ async def test_full_sibling_with_different_parents_rejected(client):
     assert (ids["M2"], ids["A"], "parent") not in before
 
     refused = await _relate(client, token, unit, ids["A"], ids["B"], "sibling")
-    assert refused.status_code == 409 and refused.json()["detail"] == DIFFERENT_PARENTS
+    assert refused.status_code == 422 and refused.json()["detail"] == DIFFERENT_PARENTS
     assert _edges(await _rels(client, token, unit)) == before
     half = await _relate(client, token, unit, ids["A"], ids["B"], "sibling", half=True)
     assert half.status_code == 201, half.text
+
+
+@pytest.mark.asyncio
+async def test_parent_that_splits_full_siblings_rejected(client):
+    """The same contradiction, with the sibling link recorded before the parent."""
+    token, unit, _ = await _context(client, "late-parent@example.com")
+    ids = {n: await _add(client, token, unit, display_name=n) for n in ("P1", "P2", "P3", "A", "B")}
+    for parent in ("P1", "P2"):
+        r = await _relate(client, token, unit, ids[parent], ids["B"], "parent")
+        assert r.status_code == 201, r.text
+    r = await _relate(client, token, unit, ids["A"], ids["B"], "sibling", link_shared_parents=False)
+    assert r.status_code == 201, r.text
+    before = _edges(await _rels(client, token, unit))
+
+    refused = await _relate(client, token, unit, ids["P3"], ids["A"], "parent")
+    assert refused.status_code == 422, refused.text
+    assert refused.json()["detail"] == SIBLING_HAS_OTHER_PARENTS
+    assert _edges(await _rels(client, token, unit)) == before
+    step = await _relate(client, token, unit, ids["P3"], ids["A"], "parent", biological=False)
+    assert step.status_code == 201, step.text
 
 
 @pytest.mark.asyncio

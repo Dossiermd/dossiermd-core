@@ -15,7 +15,7 @@ import { useFormWrite } from "@/lib/useFormWrite";
 import { FormWriteError } from "@/components/FormWriteError";
 import { useAuth } from "@/providers/AuthProvider";
 import { readState, sectionReadError } from "@/lib/readState";
-import { sharedParentLinks } from "@/lib/relationships";
+import { relationshipRefusal, sharedParentLinks } from "@/lib/relationships";
 import type { Member, Relationship } from "@/lib/types";
 
 // Person-centric relations map to the stored (from, to, type) edges.
@@ -82,6 +82,7 @@ export function RelationshipsCard({ familyId, member }: { familyId: string; memb
     send: async (snapshot) => ({ outcome: "confirmed", result: await api.createRelationship(
       snapshot.owner.familyId, snapshot.body, { idempotencyKey: snapshot.key },
     ) }),
+    failureMessage: relationshipRefusal,
     onAcknowledged: () => {
       invalidate();
       toast.success("Relationship added");

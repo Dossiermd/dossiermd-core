@@ -624,7 +624,7 @@ are ordinary `FamilyMember` rows with optional demographics (`sex`, `birth_year`
   `sibling` edge links both to each other's parents; a new `parent` edge links
   that parent to the child's existing siblings (so adding a parent *later* still
   reaches them), but never to a recorded half-sibling or as anyone's third blood parent
-  (a full-sibling edge between people whose recorded parents differ is a 409).
+  (an edge that leaves recorded full siblings with different parents is a 422, `splits_full_siblings`).
   An import or backfill (`closure_parent_edges`) has nobody to ask, so it shares parents
   only between people RECORDED as full siblings, never because two children share a parent. Pure logic in `app/services/tree.py` `shared_parent_edges`
   (mirrors the parent→sibling inference, the other direction), applied in

@@ -150,13 +150,14 @@ from app.services.share_link import preflight_then_prepare, require_capability_r
 from app.services.tree import (
     DEFAULT_MAX_DEGREE,
     DIFFERENT_PARENTS,
+    SIBLING_HAS_OTHER_PARENTS,
     EdgeGuard,
     ParentEdge,
     classify_relations,
     compute_tree,
-    have_different_parents,
     relation_label,
     shared_parent_edges,
+    splits_full_siblings,
 )
 from app.tasks import TaskDispatcher, commit_and_run_followups, wake_erasure_safely
 
@@ -1074,16 +1075,6 @@ async def _add_relationship(
     # already non-genetic, so keep it biological=True there to avoid confusion.
     biological = req.biological or not req.relation_type.is_genetic
 
-    # A full-sibling edge between half-siblings would carry each one's other parent, and that
-    # parent's conditions, to the other as blood relatives.
-    if (
-        req.relation_type == RelationType.sibling
-        and biological
-        and not half
-        and have_different_parents(existing, req.from_member_id, req.to_member_id)
-    ):
-        raise HTTPException(status.HTTP_409_CONFLICT, DIFFERENT_PARENTS)
-
     # Maintain shared parentage so full siblings sit under the same parents (and a
     # parent added later reaches existing siblings). Gated by link_shared_parents
     # so half-/step-siblings can opt out; the extra edges stay removable. Computed
@@ -1111,9 +1102,20 @@ async def _add_relationship(
         half=half,
         biological=biological,
     )
-    refusal = EdgeGuard(existing).add(rel, *(ParentEdge(p, c) for p, c in implied))
+    parent_edges = [ParentEdge(p, c) for p, c in implied]
+    refusal = EdgeGuard(existing).add(rel, *parent_edges)
     if refusal is not None:
         raise HTTPException(status.HTTP_409_CONFLICT, refusal)
+    # Full siblings with different parents would carry each one's other parent, and that
+    # parent's conditions, to the other as blood relatives. A 422, not a 409: the form stays
+    # editable, so the person can record half-siblings instead.
+    if splits_full_siblings(existing, [rel, *parent_edges]):
+        raise HTTPException(
+            422,
+            DIFFERENT_PARENTS
+            if req.relation_type == RelationType.sibling
+            else SIBLING_HAS_OTHER_PARENTS,
+        )
     session.add(rel)
     await session.flush()
     await record_audit(

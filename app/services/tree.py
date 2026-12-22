@@ -131,9 +131,7 @@ def _adjacency(
 MAX_BLOOD_PARENTS = 2
 
 
-def have_different_parents(
-    relationships: Iterable[MemberRelationship], a: uuid.UUID, b: uuid.UUID
-) -> bool:
+def have_different_parents(relationships: Iterable[Any], a: uuid.UUID, b: uuid.UUID) -> bool:
     """Whether the recorded blood parents rule out ``a`` and ``b`` being full siblings: each
     has one the other lacks, and together they are more than two. One person's own extra
     parent is not a disagreement between the two."""
@@ -143,6 +141,28 @@ def have_different_parents(
             parents[r.to_member_id].add(r.from_member_id)
     one, other = parents[a], parents[b]
     return bool(one - other and other - one) and len(one | other) > MAX_BLOOD_PARENTS
+
+
+def splits_full_siblings(existing: Iterable[Any], added: Iterable[Any]) -> bool:
+    """Whether the ``added`` edges leave a recorded full-sibling pair with different parents,
+    whichever of the two came last. A pair that already disagreed is not reported, so an old
+    contradiction never blocks an unrelated edit."""
+    before = list(existing)
+    after = [*before, *added]
+    old_pairs = {edge_key(r) for r in before if _full_sibling(r)}
+    return any(
+        have_different_parents(after, r.from_member_id, r.to_member_id)
+        and not (
+            edge_key(r) in old_pairs
+            and have_different_parents(before, r.from_member_id, r.to_member_id)
+        )
+        for r in after
+        if _full_sibling(r)
+    )
+
+
+def _full_sibling(r: Any) -> bool:
+    return r.relation_type == RelationType.sibling and _bio(r) and not r.half
 
 
 def shared_parent_edges(
@@ -235,6 +255,10 @@ def shared_parent_edges(
 DIFFERENT_PARENTS = (
     "These two have different parents recorded, so they can't be full siblings. Turn off "
     "sharing parents to add them as half-siblings."
+)
+SIBLING_HAS_OTHER_PARENTS = (
+    "This person has a full sibling with different parents recorded. Remove that sibling link "
+    "and add it again as half-siblings first."
 )
 ANCESTRY_LOOP = (
     "That would make someone their own ancestor — check which person is the parent "

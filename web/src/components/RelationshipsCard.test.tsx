@@ -278,3 +278,21 @@ describe("RelationshipsCard removal", () => {
     expect(vi.mocked(api.deleteRelationship).mock.calls).toEqual([["f1", "partner"]]);
   });
 });
+
+describe("RelationshipsCard refusal", () => {
+  it("shows why two people can't be full siblings and keeps the form editable", async () => {
+    const reason = "These two have different parents recorded, so they can't be full siblings.";
+    const create = vi.spyOn(api, "createRelationship")
+      .mockRejectedValue(new ApiError(422, reason, undefined, true));
+    const user = userEvent.setup();
+    mount();
+    await user.selectOptions(await screen.findByLabelText("Relation"), "sibling");
+    await user.selectOptions(screen.getByLabelText("Person"), "mum");
+    await user.click(screen.getByRole("button", { name: "Add" }));
+
+    expect(await screen.findByText(new RegExp(reason))).toBeTruthy();
+    expect(create).toHaveBeenCalledTimes(1);
+    await waitFor(() => expect(screen.getByLabelText<HTMLSelectElement>("Person").disabled).toBe(false));
+    expect(screen.getByRole<HTMLButtonElement>("button", { name: "Add" }).disabled).toBe(false);
+  });
+});
