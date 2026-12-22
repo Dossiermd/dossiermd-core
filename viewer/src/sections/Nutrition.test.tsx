@@ -187,5 +187,7 @@ describe("nutrition reference upper limits", () => {
     expect(screen.getAllByRole("button", { name: /800 \/ /}).length).toBe(1);
     expect(screen.getAllByRole("button", { name: /95 \/ /}).length).toBe(1);
     expect(screen.queryByRole("button", { name: /895/ })).toBeNull();
+    // One person's targets are never shown as the household's.
+    expect(screen.queryByRole("heading", { name: "Daily targets" })).toBeNull();
   });
 });

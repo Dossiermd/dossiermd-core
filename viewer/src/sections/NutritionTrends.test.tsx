@@ -71,6 +71,17 @@ describe("nutrition trends", () => {
     expect(screen.getByText("95 kcal")).toBeTruthy();
   });
 
+  it("never adds several people's food together under Everyone", () => {
+    deliverFixtureArchive();
+    showMember(null);
+    show();
+    // Maya and Theo both logged food on 2026-07-20: a blended day would read 895 kcal.
+    expect(screen.getByText("Choose one person")).toBeTruthy();
+    expect(screen.queryByText(/Avg calories|within calorie target/)).toBeNull();
+    expect(screen.queryByRole("heading", { name: "Trend" })).toBeNull();
+    expect(screen.queryByRole("img")).toBeNull();
+  });
+
   it("says so plainly when the archive holds no food diary", () => {
     deliverFixtureArchive({}, ["food_entries"]);
     show();
