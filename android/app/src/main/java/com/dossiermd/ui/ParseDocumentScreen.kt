@@ -108,6 +108,7 @@ private fun ScopedParseDocumentScreen(
             if (doc != null && !doc.exclude_from_processing && scanGateFor(doc) == ScanGate.OPEN && editable && session.flag("labs")) {
                 DocumentLabPanelButton(repo, session, doc) { refresh++ }
             } else if (docId == null) {
+                // Read-safe: the picker shows the failure with a retry.
                 docs?.getOrNull().orEmpty().forEach { d ->
                     RowItem(
                         title = d.displayName,

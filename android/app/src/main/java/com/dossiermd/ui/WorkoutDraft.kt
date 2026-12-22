@@ -243,6 +243,7 @@ object ExerciseFavourites {
     suspend fun load(context: Context): List<FavouriteExercise> =
         runCatching {
             gson.fromJson<List<FavouriteExercise>>(context.workoutStore.data.first()[FAVS_KEY], listType)
+        // Read-safe: this device's own starred list; unreadable means nothing is starred.
         }.getOrNull().orEmpty()
 
     /** Star/unstar by name (case-insensitive) — returns the new list. */

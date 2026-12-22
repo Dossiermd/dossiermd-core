@@ -58,6 +58,7 @@ class ExerciseDeleteRetryTest {
         }
         compose.awaitText("Workouts, goals & details")
         compose.onNodeWithText("Workouts, goals & details", substring = true).performScrollTo().performClick()
+        compose.settleFakeApi()
         if (kind != "workout") compose.onNodeWithText("Manage routines, plans & goal", substring = true).performScrollTo().performClick()
         // The shell/details header can finish before this kind's independent data request.
         val deleteAction = hasClickAction() and isEnabled() and

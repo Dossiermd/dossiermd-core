@@ -205,7 +205,9 @@ private fun CareTeamContent(
     val records by featureLoad(session, emptyList(),fid) {
         careTeamOwnedRequest(onAuthorizationError) { repo.api.records(fid) }
     }
+    // Read-safe: people's names and the picker; a failed roster only drops names.
     val memberList = members?.getOrNull().orEmpty()
+    // Read-safe: titles for linked conditions; the provider list has its own read state.
     val conditions = records?.getOrNull().orEmpty().filter { it.record_type == "condition" }
     fun memberName(id: String?): String? = memberList.firstOrNull { it.id == id }?.display_name
     fun conditionTitle(id: String): String? = conditions.firstOrNull { it.id == id }?.title

@@ -643,6 +643,7 @@ private fun DocumentsContent(
     // A missing original is never scanned, so it never keeps the list polling.
     ScanPolling(listedDocs?.any { it.scan_status == "pending" && it.file_available } == true) { refresh++ }
     val names = members?.getOrNull()?.associate { it.id to it.display_name } ?: emptyMap()
+    // Read-safe: options for the condition filter, which shows its own failure.
     val recordList = records?.getOrNull().orEmpty()
     val inboxEnabled = editable && session.flag("email_in")
     var inboxRetry by remember { mutableStateOf(0) }
@@ -652,6 +653,7 @@ private fun DocumentsContent(
 
     // Years available across loaded docs (for the year filter), newest first.
     val years = remember(docs) {
+        // Read-safe: the library shows a partial or failed read below.
         (docs?.getOrNull().orEmpty())
             .mapNotNull { it.document_date?.take(4)?.takeIf { y -> y.length == 4 } }
             .distinct().sortedDescending()
@@ -664,9 +666,11 @@ private fun DocumentsContent(
         effectiveConditions.isEmpty() || linked.any { it in effectiveConditions }
 
     val shownCollections = if (tagFilter.isNotBlank()) emptyList() else
+        // Read-safe: the library shows a partial or failed read below.
         collections?.getOrNull().orEmpty().filter {
             matchesCondition(it.linked_record_ids) && (type.isBlank() || it.document_type == type) && (year.isBlank() || it.collection_date?.startsWith(year) == true)
         }
+    // Read-safe: the library shows a partial or failed read below.
     val shownDocs = docs?.getOrNull().orEmpty().filter {
         matchesCondition(it.linked_record_ids) && (tagFilter.isBlank() || tagFilter in it.tags)
     }
@@ -807,6 +811,7 @@ private fun DocumentsContent(
             SectionCard("Filter") {
                 MutedText("Person")
                 ChipRow(
+                    // Read-safe: people's names and the picker; a failed roster only drops names.
                     listOf("" to "All people") + (members?.getOrNull().orEmpty().map { it.id to it.display_name }),
                     memberId,
                 ) {
@@ -840,6 +845,7 @@ private fun DocumentsContent(
                 }
                 // Folder tags across the loaded documents (mirrors the web Folders view). A
                 // selected tag shows only its loose documents (collections carry no tags).
+                // Read-safe: the library shows a partial or failed read below.
                 val allTags = (docs?.getOrNull().orEmpty()).flatMap { it.tags }.distinct().sorted()
                 if (allTags.isNotEmpty()) {
                     MutedText("Folder")
@@ -1112,6 +1118,7 @@ private fun DocumentsContent(
         // key); Retry after a lost answer replays the first upload rather than storing (and
         // parsing) a second copy.
         UploadDocumentDialog(
+            // Read-safe: people's names and the picker; a failed roster only drops names.
             members = members?.getOrNull().orEmpty(),
             defaultMemberId = session.selfMemberId,
             initialRoute = uploadRoute,
@@ -1129,6 +1136,7 @@ private fun DocumentsContent(
     }
     if (collectionUploadOpen) {
         UploadCollectionDialog(
+            // Read-safe: people's names and the picker; a failed roster only drops names.
             members = members?.getOrNull().orEmpty(),
             defaultMemberId = session.selfMemberId,
             onDismiss = { collectionUploadOpen = false },
@@ -1286,6 +1294,7 @@ private fun ScopedCollectionDetailScreen(
             familyId = fid,
             document = null,
             collection = c,
+            // Read-safe: choices for linking; saved links are untouched.
             records = ownerRecords?.getOrNull().orEmpty(),
             onDismiss = { linkOpen = false },
             onChanged = { refresh++; ownerRefresh++; DocumentsRefresh.bump() },
@@ -1467,6 +1476,7 @@ private fun ScopedDocumentDetailScreen(
                 if (!missing) TextButton(onClick = { OfflineState.retry(); refresh++ }) { Text("Try again") }
             }
             else -> {
+                // Read-safe: titles for linked conditions.
                 val recs = records?.getOrNull().orEmpty()
                 val names = members?.getOrNull()?.associate { it.id to it.display_name } ?: emptyMap()
                 actionError?.let { Text(it, color = MaterialTheme.colorScheme.error) }

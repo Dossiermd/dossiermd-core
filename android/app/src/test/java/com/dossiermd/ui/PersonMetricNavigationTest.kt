@@ -100,7 +100,7 @@ class PersonMetricNavigationTest {
                 onOpenMetric = { member, metric -> metricTarget = member to metric },
                 onOpenLabs = { labTarget = it })
         }
-        compose.awaitText("Couldn't load vitals.")
+        compose.awaitText(com.dossiermd.ui.design.sectionReadError("this person's measurements"))
         // The labs section is its own read, and the golden below includes its recovery action: wait for it
         // before scrolling and capturing, not only for the vitals' failure text.
         compose.awaitText("Open lab results")

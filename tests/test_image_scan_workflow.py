@@ -175,7 +175,13 @@ sys.exit(0)
 """
 
 
-def _run(tmp_path: Path, components: dict[str, str], plan: dict[str, str], compose: str = ""):
+def _run(
+    tmp_path: Path,
+    components: dict[str, str],
+    plan: dict[str, str],
+    compose: str = "",
+    extra: tuple[str, ...] = (),
+):
     bin_dir = tmp_path / "bin"
     bin_dir.mkdir()
     docker = bin_dir / "docker"
@@ -205,6 +211,7 @@ def _run(tmp_path: Path, components: dict[str, str], plan: dict[str, str], compo
             *source,
             "--cache",
             str(tmp_path / "cache"),
+            *extra,
         ],
         env=env,
         capture_output=True,
@@ -240,6 +247,21 @@ def test_clean_images_pass_and_each_is_reported_then_gated(tmp_path) -> None:
         assert call[call.index("--timeout") + 1] == "25m"
         assert call[call.index("-v") + 1] == f"{tmp_path / 'cache'}:/root/.cache/trivy"
     assert "Images scanned: 2" in summary
+
+
+def test_a_platform_is_asked_of_every_registry_scan(tmp_path) -> None:
+    # Trivy reads a registry index as linux/amd64 by default, so an image pushed for arm64
+    # alone could not be scanned (the v0.2.0 release run): each leg names its architecture.
+    result, calls, _ = _run(
+        tmp_path, {"api": API, "clamav": CLAMAV}, {}, extra=("--platform", "linux/arm64")
+    )
+    assert result.returncode == 0, result.stdout
+    assert len(calls) == 4
+    for call in calls:
+        assert call[call.index("--platform") + 1] == "linux/arm64"
+    (tmp_path / "plain").mkdir()
+    _, plain, _ = _run(tmp_path / "plain", {"api": API}, {})
+    assert all("--platform" not in call for call in plain)
 
 
 def test_the_registry_credential_is_mounted_only_for_our_own_images(tmp_path) -> None:

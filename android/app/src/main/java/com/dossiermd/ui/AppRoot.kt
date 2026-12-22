@@ -1299,6 +1299,7 @@ private fun MainShellContent(
     val shellMembers by androidx.compose.runtime.key(state.session.activeFamilyId) {
         load(MembersRefresh.version) { vm.repo.api.members(state.session.activeFamilyId) }
     }
+    // Read-safe: names for the shell; no list or count is drawn from it.
     val shellMemberList = shellMembers?.getOrNull().orEmpty()
     val targetPerson = quickAddPerson(shellMemberList, ActivePerson.memberId, selfId)
     val openQuickAddVoice: ((Boolean) -> Unit)? =
