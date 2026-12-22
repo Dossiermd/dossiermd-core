@@ -526,11 +526,13 @@ final class DossierMDRepository: @unchecked Sendable {
     /// A finished sign-up. `session` is nil when the account was made but the session could not be
     /// read yet: the recovery phrase is still shown, and the session is read again afterwards.
     /// `signInRequired` is set when the account was made but this device could not keep its session
-    /// or keys: the phrase is still shown, then the person signs in. TWIN: Android `RegisterOutcome`.
+    /// or keys: the phrase is still shown, then the person signs in. `keyProblem` is the server key
+    /// check's own message when that is why the keys were not kept. TWIN: Android `RegisterOutcome`.
     struct OpaqueRegisterOutcome {
         let session: Session?
         let recoveryPhrase: String
         var signInRequired = false
+        var keyProblem: String?
     }
 
     /// Fetch `GET /auth/vault-epoch` and check the server's issuer & recovery keys against the
@@ -679,8 +681,10 @@ final class DossierMDRepository: @unchecked Sendable {
                 appLockEnabled: lockEnabled
             )
         } catch {
+            // The server key check's refusal keeps its own warning.
+            let keyProblem = (error as? VaultCustody.ServerKeyUnverifiedError)?.errorDescription
             abandonSignIn()
-            return OpaqueRegisterOutcome(session: nil, recoveryPhrase: phrase, signInRequired: true)
+            return OpaqueRegisterOutcome(session: nil, recoveryPhrase: phrase, signInRequired: true, keyProblem: keyProblem)
         }
         let session: Session?
         do {

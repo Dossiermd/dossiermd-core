@@ -58,10 +58,35 @@ class SignUpPhraseSafetyTest {
 
         assertEquals(phrase, outcome.recoveryPhrase)
         assertTrue(outcome.signInRequired)
+        // The server key check refused the keys: its own warning is kept for the sign-in screen.
+        assertEquals(com.dossiermd.security.VaultCustody.PIN_UNVERIFIED_MESSAGE, outcome.keyProblem)
         assertNull(outcome.session)
         // No keys, no session: the tokens the finish answered with are not kept.
         assertFalse(repo.hasSession())
         assertTrue(step.bundle.dkStandard.all { it == 0.toByte() })
+    }
+
+    @Test fun aSignUpThatCannotKeepItsSessionForAnotherReasonAsksForASignIn() {
+        val vm = testViewModel(api.repository())
+        vm.signedUp(com.dossiermd.data.RegisterOutcome(session = null, recoveryPhrase = phrase, signInRequired = true))
+        assertEquals(SIGNUP_SIGN_IN_AFTER, vm.loginError)
+    }
+
+    @Test fun aRefusedFinishIsKeptInTheViewModelForTheScreen() {
+        api.on("auth/opaque/register/finish", """{"detail":{"code":"code_invalid"}}""", statusCode = 400)
+        val vm = testViewModel(api.repository())
+        val step = pending()
+        vm.signupPending = step
+        vm.finishSignup(step, "000000")
+        val deadline = System.currentTimeMillis() + 10_000
+        while (vm.signupFinishFailure == null && System.currentTimeMillis() < deadline) {
+            ShadowLooper.idleMainLooper()
+            Thread.sleep(10)
+        }
+        assertNotNull(vm.signupFinishFailure)
+        assertTrue(vm.signupFinishFailure!!.step === step)
+        assertTrue(vm.signupPending === step)
+        assertNull(vm.signupDone)
     }
 
     @Test fun theViewModelFinishesTheSignUpAndAsksForASignInAfterThePhrase() {
@@ -69,23 +94,21 @@ class SignUpPhraseSafetyTest {
         val vm = testViewModel(api.repository())
         val step = pending()
         vm.signupPending = step
-        var failure: Exception? = null
-
-        vm.finishSignup(step, "123456") { failure = it }
+        vm.finishSignup(step, "123456")
         val deadline = System.currentTimeMillis() + 10_000
-        while (vm.signupDone == null && failure == null && System.currentTimeMillis() < deadline) {
+        while (vm.signupDone == null && vm.signupFinishFailure == null && System.currentTimeMillis() < deadline) {
             ShadowLooper.idleMainLooper()
             Thread.sleep(10)
         }
 
-        assertNull(failure)
+        assertNull(vm.signupFinishFailure)
         assertNotNull(vm.signupDone)
         val done = vm.signupDone!!
         assertEquals(phrase, done.recoveryPhrase)
         assertNull(vm.signupPending)
         assertFalse(vm.signupFinishing)
         vm.signedUp(done)
-        assertEquals(SIGNUP_SIGN_IN_AFTER, vm.loginError)
+        assertEquals(com.dossiermd.security.VaultCustody.PIN_UNVERIFIED_MESSAGE, vm.loginError)
         assertNull(vm.signupDone)
     }
 }

@@ -2105,7 +2105,7 @@ final class MainViewModel: ObservableObject {
     func signedUp(_ outcome: DossierMDRepository.OpaqueRegisterOutcome) {
         signupOpen = false
         if outcome.signInRequired {
-            loginError = SIGNUP_SIGN_IN_AFTER
+            loginError = outcome.keyProblem ?? SIGNUP_SIGN_IN_AFTER
         } else if let session = outcome.session {
             Task { await onLoggedIn(session) }
         } else {

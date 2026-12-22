@@ -940,6 +940,11 @@ final class TnoCryptoTwinTests: XCTestCase {
         XCTAssertNil(outcome.session)
         XCTAssertEqual(outcome.recoveryPhrase.split(separator: " ").count, 24)
         XCTAssertFalse(tokens.hasSession(), "no keys, no session")
+        // The key epoch could not be read, so the server key check refused the keys: its own
+        // warning is kept. (An unsigned simulator fails earlier, at the keychain, with none.)
+        if let problem = outcome.keyProblem {
+            XCTAssertEqual(problem, VaultCustody.ServerKeyUnverifiedError().errorDescription)
+        }
         XCTAssertEqual(SIGNUP_SIGN_IN_AFTER, "Your account was created. Sign in to continue.")
     }
 

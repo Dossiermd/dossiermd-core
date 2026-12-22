@@ -160,6 +160,18 @@ internal fun SignUpScreen(vm: MainViewModel, onClose: () -> Unit) {
         error = failure.message
     }
 
+    // A refused finish, read from the view model so it is shown after a rotation too.
+    LaunchedEffect(vm.signupFinishFailure) {
+        val failure = vm.signupFinishFailure ?: return@LaunchedEffect
+        vm.signupFinishFailure = null
+        if (failure.step.needsCode) {
+            if (!retries.record("confirm", failure.error)) apply(signUpFailure(failure.error, atCodeStep = true))
+        } else {
+            failure.step.wipe()
+            if (!retries.record("register", failure.error)) apply(signUpFailure(failure.error, atCodeStep = false))
+        }
+    }
+
     vm.signupDone?.let { outcome ->
         RecoveryPhraseResultDialog(phrase = outcome.recoveryPhrase, title = "Save your recovery phrase", onAcknowledged = {
             vm.signedUp(outcome)
@@ -181,9 +193,7 @@ internal fun SignUpScreen(vm: MainViewModel, onClose: () -> Unit) {
                     error = null
                     // No deadline here: once the finish is accepted the phrase must come back, and
                     // the request has its own network timeouts.
-                    vm.finishSignup(step, code) { e ->
-                        if (!retries.record("confirm", e)) apply(signUpFailure(e, atCodeStep = true))
-                    }
+                    vm.finishSignup(step, code)
                 },
                 modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("signup.confirm"),
                 shape = RoundedCornerShape(12.dp),
@@ -262,10 +272,7 @@ internal fun SignUpScreen(vm: MainViewModel, onClose: () -> Unit) {
                                 if (started.needsCode) {
                                     vm.signupPending = started
                                 } else {
-                                    vm.finishSignup(started, emailCode = null) { e ->
-                                        started.wipe()
-                                        if (!retries.record("register", e)) apply(signUpFailure(e, atCodeStep = false))
-                                    }
+                                    vm.finishSignup(started, emailCode = null)
                                 }
                             } catch (e: kotlinx.coroutines.CancellationException) {
                                 throw e

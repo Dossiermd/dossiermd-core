@@ -199,9 +199,15 @@ enum class QuickLogOutcome { SYNCED, SAVED_OFFLINE, CAPTURED }
 /** A finished sign-up and its one-time recovery phrase. [session] is null when the account was made
  *  but the session could not be read yet: the phrase is still shown, and the session is read again
  *  afterwards. [signInRequired] is set when the account was made but this device could not keep its
- *  session or keys: the phrase is still shown, then the person signs in.
+ *  session or keys: the phrase is still shown, then the person signs in. [keyProblem] is the server
+ *  key check's own message when that is why the keys were not kept.
  *  TWIN: iOS Data/DossierMDRepository.swift `OpaqueRegisterOutcome`. */
-data class RegisterOutcome(val session: Session?, val recoveryPhrase: String, val signInRequired: Boolean = false) {
+data class RegisterOutcome(
+    val session: Session?,
+    val recoveryPhrase: String,
+    val signInRequired: Boolean = false,
+    val keyProblem: String? = null,
+) {
     override fun toString() = "RegisterOutcome([redacted])"
 }
 
@@ -799,6 +805,7 @@ class DossierMDRepository(
         // The account exists from here on: its one-time recovery phrase is returned whatever
         // happens next, or it would be lost. A session or keys this device could not keep are
         // dropped (no keys, no session) and the person signs in after saving the phrase.
+        var keyProblem: String? = null
         val kept = withContext(kotlinx.coroutines.NonCancellable) {
             try {
                 tokens.save(pair)
@@ -811,14 +818,16 @@ class DossierMDRepository(
                     appLockEnabled = lockEnabled,
                 )
                 true
-            } catch (_: Exception) {
+            } catch (e: Exception) {
+                // The server key check's refusal is a SecurityException; keep its warning.
+                if (e is SecurityException) keyProblem = e.message
                 runCatching { abandonSignIn() }
                 false
             } finally {
                 pending.wipe()
             }
         }
-        if (!kept) return RegisterOutcome(session = null, recoveryPhrase = phrase, signInRequired = true)
+        if (!kept) return RegisterOutcome(session = null, recoveryPhrase = phrase, signInRequired = true, keyProblem = keyProblem)
         val session = try {
             loadSession()
         } catch (e: kotlinx.coroutines.CancellationException) {
