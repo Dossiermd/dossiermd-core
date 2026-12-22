@@ -1666,6 +1666,12 @@ def test_measurement_reference_sealed_input_amendment():
         ("POST", "/admin/auth/step-up/options"),
         ("POST", "/admin/auth/step-up/complete"),
         ("POST", "/admin/admins/{admin_id}/factor-reset"),
+        # The operator's own password and passkeys.
+        ("POST", "/admin/auth/password"),
+        ("GET", "/admin/auth/passkeys"),
+        ("POST", "/admin/auth/passkeys/options"),
+        ("POST", "/admin/auth/passkeys/complete"),
+        ("DELETE", "/admin/auth/passkeys/{passkey_id}"),
     }
     assert operator_operations <= reviewed_keys
     # The security console's routes (no baseline or debt rows).

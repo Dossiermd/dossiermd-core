@@ -713,6 +713,9 @@ console access. Operators sign in with a password plus a user-verified passkey; 
 issuer is the passkey step. Provisioning and recovery are the audited CLI commands
 `create-admin` (one-shot first operator), `issue-admin-enrollment` and `reset-admin-factor`,
 which write a one-use enrollment code to a private file; there is no env bootstrap.
+A signed-in operator changes their own password and adds or removes passkeys in the console,
+each behind a fresh step-up; a password change or a removal ends all of their sessions, and
+the last passkey can't be removed.
 The console is a smaller surface but a
 real one — it can read instance-wide metadata (counts, the global audit log) and
 toggle features; it does **not** get family DEKs, so it still cannot read Tier-1/2
@@ -1086,9 +1089,13 @@ personal API keys) pass the decrypted bytes through `app/services/image_sanitize
 `clean_image_for_egress`: the family-bound parser runner applies the EXIF orientation, then
 re-encodes the image in the same format at the same pixel size with no EXIF/GPS, XMP, IPTC,
 maker notes or comments (JPEG, PNG, WebP, GIF, BMP, TIFF), and the API re-walks the output's
-structure (`parser_runner/file_previews.py` `metadata_free`) before serving it. It runs after the
-reading transaction commits, never under a crypto or egress lock. **It fails closed:** an image it
-cannot clean (HEIC/HEIF/AVIF, animated, over 20 MiB or 50 MP, undecodable, a timed-out or
+structure (`parser_runner/file_previews.py` `metadata_free`) before serving it. A HEIC photo is
+not decoded: `parser_runner/heif.py` copies the primary picture's coded data, unchanged, into a
+new file with an allowlist of display properties, so EXIF, XMP, thumbnails, depth and gain maps,
+other pictures and a motion photo's video stay behind, and the API accepts only a file that
+rewrites to the same bytes. It runs after the reading transaction commits, never under a crypto
+or egress lock. **It fails closed:** an image it cannot clean (AVIF, a HEIC with transparency or a
+crop that keeps the hidden pixels, animated, over 20 MiB or 50 MP, undecodable, a timed-out or
 misbehaving runner) is never served; a share link answers its uniform 404 (or the work lease's
 503 when the runner is busy), a collection ZIP is refused whole, and the public API answers 409
 `image_metadata_unremovable` (or the parser's 503 when the runner is busy or unavailable).
@@ -1730,8 +1737,10 @@ GitHub issues, which are the source of truth.
   name. Pending requests (600 s) and codes (60 s, single use, stored by digest) live in Redis;
   without it these answer 503 `security_store_unavailable`. A refresh token presented after it
   was rotated revokes the whole grant (`mcp_refresh_reuse`), and every rotation ends the
-  grant's earlier access tokens, so a grant holds one live access token at a time (a stolen
-  access token still works until the next refresh or its hour runs out). `authorize` never
+  earlier access tokens of its own refresh chain, so a chain holds one live access token at a
+  time (a stolen access token still works until that chain's next refresh or its hour runs out).
+  A grant holds one chain per completed sign-in, and each needs its own consent under the
+  `sharing` proof. `authorize` never
   redirects an error to the client: anyone can register a redirect URI, so every refusal is
   DossierMD's own 400 page and only the consent page's explicit Allow or deny returns to the
   client. The anonymous routes take closed per-network budgets before any lookup, separate for

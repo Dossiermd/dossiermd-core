@@ -3617,7 +3617,9 @@ the link's bytes (single file in `document_content_action`, collection ZIP via
 `image_sanitize.clean_image_for_egress` AFTER the reading commit: parser-runner operation
 `image_strip` (`image_worker._strip`) re-encodes JPEG/PNG/WebP/GIF/BMP/TIFF in the same format and
 size with orientation applied and no EXIF/GPS/XMP/IPTC/comments, and the parent re-walks the output
-(`parser_runner.file_previews.metadata_free`). Fail closed: an uncleanable image (HEIC/AVIF,
+(`parser_runner.file_previews.metadata_free`). HEIC is not decoded (the HEVC codec wheels are GPL):
+`parser_runner/heif.py` copies the primary picture's coded data into a new, bare container, and the
+parent accepts only its canonical bytes. Fail closed: an uncleanable image (AVIF, HEIC with alpha,
 animated, over 20 MiB/50 MP, undecodable) is never served — link 404 (503 when the runner is busy),
 whole ZIP refused, PAT 409 `image_metadata_unremovable` (parser 503 when busy/unavailable).
 Non-images pass byte for byte; own downloads, archive and backups keep the original. Any NEW
@@ -3723,6 +3725,10 @@ The link and cadence commit before SMTP with "Link created; email delivery uncon
 SMTP runs without locks; outcome writes reacquire the family lock and preserve later
 replacement/access-loss/erasure status. Delivered mail remains counted if outcome persistence
 fails. There is no durable mail outbox: a crash can lose a send or its recorded outcome.
+A definite failure revokes its link and retries the same run on the next sweep. Only the relay's
+permanent refusals (`MailReservation.refused`, 5xx; never an outage or a 4xx) count in
+`delivery_failures`; at `MAX_DELIVERY_ATTEMPTS` (3) the schedule moves to its next date. Any edit
+of the schedule starts the count again.
 Password hashing runs off the event loop before the schedule row lock. Recipient changes clear
 the hash and require a new password. Access-loss and person-erasure explanations take precedence
 over the missing-password prompt; clients render server `last_status` verbatim. Native
@@ -3774,6 +3780,12 @@ share no table, no token, and no code path.
   bootstrap. Sign-in is password -> UV passkey (`POST /admin/auth/factor/complete`, the only
   issuer, `admin_factors.complete_operator_signin`); admin access is always session-bound
   with `AdminSessionAssurance`.
+- **An operator's own credentials** (`app/services/admin_account.py`, `POST /admin/auth/password`,
+  `/admin/auth/passkeys…`, console page Your account): each change spends its own step-up purpose
+  (`own_password`, `own_passkey_add`, `own_passkey_remove`; any role, own account only), writes an
+  `admin_account_update` audit row and a security notice, and is emailed. A password change and a
+  removal revoke every session; a removal is confirmed with a different passkey and never takes the
+  last one. `PATCH /admin/admins/{id}` refuses a password for the caller's own row.
 - **Instance settings (operator-tunable config)**: `InstanceSetting` (`app/models/
   instance_setting.py`) is a tiny `key→JSON` KV for config that shouldn't
   need an env change + restart, read via `app/services/instance_settings.py` (resilient: missing
@@ -4831,7 +4843,7 @@ always keeps its 401), `mcp.patient.token` (120, keyed on the GRANT so every tok
 connection shares it), `mcp.patient.family` (250 across every assistant into the family),
 commit `last_used_at`. `search` and each prompt render also charge
 `mcp.patient.family.heavy` (15 across every grant of the family): ≈ 250 + 15×16 = 490
-unwraps/min worst case, under the 600/min family KMS pool. A refresh rotation ends the grant's earlier access tokens.
+unwraps/min worst case, under the 600/min family KMS pool. A code exchange starts a refresh chain (`McpToken.chain_id`; null on `dmc_`), and a refresh rotation ends only its own chain's earlier access tokens.
 OAuth: separate closed per-network buckets `mcp.oauth.token.network` (token, revoke; 600),
 `mcp.oauth.authorize.network` (authorize, register; 60), `mcp.oauth.discovery.network` (120),
 and `mcp.oauth.global` (600) charged only when a client, code or refresh token matches

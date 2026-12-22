@@ -3,6 +3,7 @@ package com.dossiermd.ui
 import android.app.Activity
 import android.content.Context
 import android.net.Uri
+import android.os.CancellationSignal
 import android.provider.OpenableColumns
 import okio.buffer
 import okio.source
@@ -59,16 +60,23 @@ import androidx.core.content.FileProvider
 import com.dossiermd.data.MemberDto
 import com.dossiermd.data.TokenStore
 import com.dossiermd.data.isMetered
+import com.dossiermd.data.offline.OfflinePolicy
 import com.dossiermd.data.shouldConfirmLargeTransfer
 import com.google.mlkit.vision.documentscanner.GmsDocumentScannerOptions
 import com.google.mlkit.vision.documentscanner.GmsDocumentScanning
 import com.google.mlkit.vision.documentscanner.GmsDocumentScanningResult
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
 import kotlinx.coroutines.cancelChildren
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import java.io.File
+import java.io.IOException
+import java.io.InputStream
+import java.util.concurrent.atomic.AtomicReference
 
 private val DOC_TYPES = listOf(
     "email", "other", "letter", "lab_report", "imaging", "prescription",
@@ -102,21 +110,56 @@ internal fun pickedSizeBytes(context: Context, uris: List<Uri>): Long? {
 
 /** Reads one picked file into an immutable upload part: copied bytes, the
  *  provider's display name and type. Off the main thread; a failed read throws BEFORE any HTTP,
- *  so it never starts a send, rotates a key or claims an upload. */
-internal suspend fun readUploadPart(context: Context, uri: Uri, field: String, fallbackName: String = "document"): WriteUploadPart =
-    withContext(Dispatchers.IO) {
-        val resolver = context.contentResolver
+ *  so it never starts a send, rotates a key or claims an upload.
+ *
+ *  A cloud provider can block the open or the read until its download arrives, and cancelling a
+ *  coroutine does not end a blocking call. So the blocking work runs outside the caller's job:
+ *  cancelling the caller returns at once, then signals the provider and closes the stream. A read
+ *  that outlives the long-transfer deadline is a failed read. */
+internal suspend fun readUploadPart(
+    context: Context,
+    uri: Uri,
+    field: String,
+    fallbackName: String = "document",
+    deadlineMs: Long = OfflinePolicy.LONG_REQUEST_DEADLINE_MS,
+): WriteUploadPart {
+    val resolver = context.contentResolver
+    val signal = CancellationSignal()
+    val opened = AtomicReference<InputStream?>()
+    val io = CoroutineScope(Dispatchers.IO)
+    val read = io.async {
         val name = runCatching {
-            resolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
+            resolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null, signal)?.use { c ->
                 if (c.moveToFirst() && !c.isNull(0)) c.getString(0) else null
             }
         }.getOrNull() ?: uri.lastPathSegment ?: fallbackName
         val type = runCatching { resolver.getType(uri) }.getOrNull() ?: "application/octet-stream"
+        // openInputStream takes no signal; this is the call it makes, with one.
+        val file = requireNotNull(resolver.openAssetFileDescriptor(uri, "r", signal)) { "Couldn't read the selected file" }
         // One immutable copy of the bytes: read straight into the ByteString the attempt keeps.
-        val bytes = requireNotNull(resolver.openInputStream(uri)) { "Couldn't read the selected file" }
-            .use { stream -> stream.source().buffer().readByteString() }
+        val bytes = file.createInputStream().use { stream ->
+            opened.set(stream)
+            // Cancelled between the open and the line above: nobody else will close this stream.
+            ensureActive()
+            stream.source().buffer().readByteString()
+        }
         WriteUploadPart(field, name, type, bytes)
     }
+    try {
+        // Default, not IO: a stalled provider's thread must never delay the way out.
+        return withContext(Dispatchers.Default) { withTimeoutOrNull(deadlineMs) { read.await() } }
+            ?: throw IOException("Reading the selected file timed out")
+    } finally {
+        if (!read.isCompleted) {
+            read.cancel()
+            // Off the caller's thread: closing a stalled provider's file can block too.
+            io.launch {
+                signal.cancel()
+                runCatching { opened.get()?.close() }
+            }
+        }
+    }
+}
 
 /** One frozen upload attempt: a retained attempt keeps its key and capture time (a Retry or a
  *  password correction resends under the same key); a new one mints both. */
@@ -549,21 +592,22 @@ internal fun DocumentUploadRoutes(
 }
 
 /**
- * The upload sheets' header button — and, while an upload is running, their one way out.
+ * The upload sheets' header button — and, while an upload is running, their one way out. The
+ * onboarding document form shows the same button while it reads or uploads.
  *
  * It used to be disabled while busy along with back and the scrim, so on a one-bar link a study
  * held the sheet, inert, for as long as the upload took. Now it stays live: it cancels whatever the
- * sheet has in flight ([scope] is the sheet's own, so that is only its upload — Retrofit turns the
+ * sheet has in flight ([scope] is the sheet's own, so that is only its read or upload — Retrofit turns the
  * cancellation into `Call.cancel()`, and the view model releases its upload claim on the way out)
  * and closes the sheet. Back and the scrim stay inert while busy, so a stray swipe cannot throw a
  * long upload away.
  */
 @Composable
-private fun UploadSheetExit(label: String, scope: CoroutineScope, write: FormWriteState, onDismiss: () -> Unit) {
+internal fun UploadSheetExit(label: String, scope: CoroutineScope, write: FormWriteState, onDismiss: () -> Unit) {
     // A send stopped mid-flight may still have been stored: the attempt becomes UNKNOWN (its late
     // answer ignored) before the cancel, so a host that keeps the sheet offers Retry of the same
     // key, never a fresh upload (canonical in-flight rule).
-    TextButton(onClick = { write.hide(); scope.coroutineContext.cancelChildren(); onDismiss() }) { Text(label) }
+    TextButton(onClick = { write.cancelSend(); scope.coroutineContext.cancelChildren(); onDismiss() }) { Text(label) }
 }
 
 /** The scan-first interruption uses the same sheet surface as canonical Quick add. */

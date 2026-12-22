@@ -12,6 +12,7 @@ const dates = ["2026-06-01", "2026-09-01"];
 it("static rich charts show the entire resolved period, without another date selector", () => {
   const doses = dates.map((date, i) => ({ id: String(i), member_id: "m", kind: "insulin", taken_at: `${date}T12:00:00Z`, amount: 5, unit: "units" }));
   render(<><InsulinChart doses={doses as never} /><CarbsTrendChart days={dates.map((day) => ({ day, carbs_g: 60 }))} memberId="m" caption="Daily carbs" /><OrthostaticSummaryView memberId="m" summary={{ count: 2, threshold: 30, trend: dates.map((date) => ({ date, peak_delta: 32 })) } as never} /></>);
+  expect(document.body.innerHTML).not.toContain("Date unavailable");
   const charts = screen.getAllByRole("img");
   expect(charts).toHaveLength(3);
   charts.forEach((chart) => expect(chart.getAttribute("aria-label")).toContain("2 points"));

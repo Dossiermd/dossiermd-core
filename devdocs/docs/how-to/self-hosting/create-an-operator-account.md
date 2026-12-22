@@ -85,6 +85,30 @@ exists, it refuses unless you ask for an offline recovery (see below).
 The enrollment code works once, and only for 10 minutes. If it has expired, make a new one with
 `issue-admin-enrollment`, described below.
 
+## Add a backup passkey
+
+With only one passkey, losing the device that holds it locks you out until someone resets it on the
+server. Add a second one on another device or a security key:
+
+1. Open **Your account**.
+
+2. Type a name for the new passkey and select **Add a passkey**.
+
+3. Confirm with the passkey you already have.
+
+4. Select **Create passkey** and use the device or security key you want to add.
+
+You can now sign in with either one. To remove a passkey, you confirm with a different one, and you
+are signed out everywhere. The last passkey cannot be removed.
+
+## Change your password
+
+Open **Your account**, enter your current password and the new one, and confirm with your passkey.
+You are signed out on every device and sign in again with the new password.
+
+If you have forgotten your password, another `super_admin` can set a new one on the **Admins** page.
+If nobody can, use the offline recovery below.
+
 ## Roles
 
 | Role | Can |
@@ -125,8 +149,11 @@ with their passkey again.
 
 ## If an operator loses their passkey
 
-There is no email or password-only recovery for operators. Reset the passkey from the command
-line:
+An operator with a backup passkey signs in with that one and removes the lost one on **Your
+account**.
+
+Otherwise there is no email or password-only recovery. Reset the operator's passkeys from the
+command line:
 
 ```bash
 docker compose exec worker python -m app.cli reset-admin-factor \
@@ -134,7 +161,7 @@ docker compose exec worker python -m app.cli reset-admin-factor \
   --enrollment-file /tmp/operator/reset.txt
 ```
 
-The command removes the passkey, ends all of that operator's sessions and writes a new enrollment
+The command removes every passkey they have, ends all of that operator's sessions and writes a new enrollment
 code. Read it and delete the file as before.
 
 If no operator can sign in at all, `create-admin --offline-recovery --reason-code

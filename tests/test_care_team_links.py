@@ -211,6 +211,70 @@ async def test_provider_links_round_trip_portable_archive(client):
 
 
 @pytest.mark.asyncio
+async def test_emergency_contact_roles_round_trip_portable_archive(client):
+    """An emergency contact keeps its role and relationship through the portable archive,
+    on its remapped person; an archive row written before roles rode it imports as a plain
+    care provider, a role this server doesn't know is dropped, and cleared roles stay cleared."""
+    token, unit_id, self_id = await _ctx(client, "cp-ice-src@example.com")
+    made = await client.post(
+        f"/families/{unit_id}/care-providers",
+        json={
+            "member_id": self_id,
+            "name": "Maya Lee",
+            "phone": "+44 20 7946 0101",
+            "roles": ["emergency_contact"],
+            "contact_relationship": "Daughter",
+        },
+        headers=_auth(token),
+    )
+    assert made.status_code == 201, made.text
+
+    archive = (
+        await client.get(
+            f"/families/{unit_id}/archive",
+            headers=await proof_headers(client, _auth(token), unit_id),
+        )
+    ).content
+    with zipfile.ZipFile(io.BytesIO(archive)) as z:
+        providers = json.loads(z.read("data/care_providers.json"))
+        assert [(p["roles"], p["contact_relationship"]) for p in providers] == [
+            (["emergency_contact"], "Daughter")
+        ]
+        old = {k: v for k, v in providers[0].items() if k not in ("roles", "contact_relationship")}
+        unknown = {**providers[0], "roles": ["next_of_kin", "care_provider"]}
+        cleared = {**providers[0], "roles": [], "contact_relationship": None}
+        providers += [
+            {**old, "name": "Dr Old"},
+            {**unknown, "name": "Dr Unknown", "contact_relationship": None},
+            {**cleared, "name": "Cleared"},
+        ]
+        rewritten = io.BytesIO()
+        with zipfile.ZipFile(rewritten, "w") as out:
+            for name in z.namelist():
+                data = json.dumps(providers) if name == "data/care_providers.json" else z.read(name)
+                out.writestr(name, data)
+
+    token2, unit2, _ = await _ctx(client, "cp-ice-dst@example.com")
+    imp = await client.post(
+        f"/families/{unit2}/archive/import",
+        files={"file": ("archive.zip", rewritten.getvalue(), "application/zip")},
+        headers=_auth(token2),
+    )
+    assert imp.status_code == 200, imp.text
+    assert imp.json()["counts"]["care_providers"] == 4
+    listed = (await client.get(f"/families/{unit2}/care-providers", headers=_auth(token2))).json()
+    by_name = {p["name"]: p for p in listed}
+    contact = by_name["Maya Lee"]
+    assert contact["roles"] == ["emergency_contact"]
+    assert contact["contact_relationship"] == "Daughter"
+    assert contact["member_id"] is not None
+    for name in ("Dr Old", "Dr Unknown"):
+        assert by_name[name]["roles"] == ["care_provider"]
+        assert by_name[name]["contact_relationship"] is None
+    assert by_name["Cleared"]["roles"] == []
+
+
+@pytest.mark.asyncio
 async def test_emergency_contact_roles_preserve_omit_and_clear(client):
     token, family, member = await _ctx(client, "s07-contact@example.com")
     path = f"/families/{family}/care-providers"

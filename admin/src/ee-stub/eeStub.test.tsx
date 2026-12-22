@@ -51,6 +51,7 @@ it("the navigation lists only the public pages", () => {
     "Audit log",
     "Data sources",
     "Admins",
+    "Your account",
   ]);
 });
 

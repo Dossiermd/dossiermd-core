@@ -80,7 +80,9 @@ def test_cycle_keeps_the_private_whole_day_body_when_the_date_owner_changes():
     assert 'DateField("Date", value: date, max: cycleTodayIso(), enabled:' not in editor
     # Owner/session retirement moved into CreateSubmitStore: the day and reminder
     # attempts are retained per owner, and the store erases them at the session boundary.
-    assert '.retainsCreateSubmit(owner: dayOwner(memberId ?? ""), row: Self.dayRow)' in swift
+    assert (
+        '.retainsCreateSubmit(owner: dayOwner(memberId ?? ""), row: Self.dayRow, onShow:' in swift
+    )
     assert (
         '.retainsCreateSubmit(owner: reminderOwner(memberId ?? ""), row: Self.reminderRow)' in swift
     )

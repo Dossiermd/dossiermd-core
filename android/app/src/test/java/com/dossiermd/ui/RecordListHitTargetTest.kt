@@ -1,5 +1,7 @@
 package com.dossiermd.ui
 
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createComposeRule
@@ -8,6 +10,7 @@ import com.dossiermd.ui.design.RecordListBody
 import com.dossiermd.ui.design.RecordRow
 import com.dossiermd.ui.design.RecordSection
 import com.dossiermd.ui.design.RowTrail
+import com.dossiermd.ui.design.recordSectionItems
 import com.dossiermd.ui.theme.Space
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -68,6 +71,20 @@ class RecordListHitTargetTest {
             assertTrue("$trail ends inside the rounded row", row.right - trailBounds.right >= safeHorizontal)
             assertTrue("$title clears the rounded row top", titleBounds.top - row.top >= safeVertical)
         }
+    }
+
+    @Test
+    fun sectionLabelsAreAnnouncedAsWrittenNotInCapitals() {
+        val sections = listOf(RecordSection(label = "Past records", rows = listOf(RecordRow("Asthma"))))
+        compose.renderScreen {
+            Column {
+                RecordListBody(sections)
+                LazyColumn { recordSectionItems("past", "Past records", 1, rowAt = { sections[0].rows[it] }) }
+            }
+        }
+
+        compose.onAllNodesWithText("Past records", substring = false).assertCountEquals(2)
+        compose.onAllNodesWithText("PAST RECORDS", substring = false).assertCountEquals(0)
     }
 
     private fun verifyRows(fontScale: Float) {
