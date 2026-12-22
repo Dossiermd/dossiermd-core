@@ -152,6 +152,20 @@ final class StarterNavigationTests: XCTestCase {
         XCTAssertTrue(h.recordedMethods.allSatisfy { $0 == "GET" })
     }
 
+    @MainActor func testGoingOfflineDuringTheCancellationCheckSaysNothingWasSent() async throws {
+        let h = try await openConnection("pending")
+        let gate = RecoveryResponseGate()
+        defer { gate.release(); h.close(); OfflineState.shared.markOnline() }
+        try await h.assertText("Cancel this connection request?")
+        RecoveryURLProtocol.route("/connections", .init(body: connection("pending"), gate: gate))
+        chooseCancelRequest()
+        try await waitUntil { gate.isPending }
+        OfflineState.shared.markOffline(nil)
+        gate.release()
+        try await h.assertText(OFFLINE_WRITE_MESSAGE)
+        XCTAssertTrue(h.recordedMethods.allSatisfy { $0 == "GET" })
+    }
+
     @MainActor func testConnectionPreserveAndRemoveForwardTheSeparateRevokeChoice() async throws {
         for remove in [false, true] {
             let h = try await openConnection()

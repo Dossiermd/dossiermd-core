@@ -336,7 +336,9 @@ private struct SharingAccessContent: View {
             var writeStarted = false
             do {
                 let connections = try await boundedFormWrite { try await repo.api.connections(session.activeFamilyId) }
-                guard currentOwner, !Task.isCancelled, !offlineState.offline else { return }
+                guard currentOwner, !Task.isCancelled else { return }
+                // The prompt has closed, so say that nothing was sent.
+                guard !offlineState.offline else { disconnectError = OFFLINE_WRITE_MESSAGE; return }
                 guard let connection = connections.first(where: { $0.id == id }),
                       ["accepted", "pending"].contains(connection.status) else {
                     cancelRequestFor = nil; refresh += 1
