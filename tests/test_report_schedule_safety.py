@@ -505,6 +505,26 @@ async def test_editing_a_schedule_gives_its_email_fresh_attempts(client, monkeyp
         assert row.delivery_failures == 0
 
 
+async def test_a_cadence_edited_during_a_refused_send_keeps_its_new_date(client, monkeypatch):
+    token, fid, mid = await _ctx(client, "refused-race@example.com")
+    created = await _schedule(client, token, fid, mid)
+    now = report_schedule._now()
+    await _make_due(created["id"], now=now)
+
+    async def edited_while_sending(**kwargs):
+        edited = await client.patch(
+            f"/families/{fid}/report-schedules/{created['id']}",
+            json={"cadence": "monthly"},
+            headers=_auth(token),
+        )
+        assert edited.status_code == 200, edited.text
+        return await _refused(**kwargs)
+
+    _, row, links = await _daily_sweep(created["id"], monkeypatch, now, edited_while_sending)
+    assert report_schedule._aware(row.next_run_at) > now + datetime.timedelta(days=27)
+    assert row.delivery_failures == 0 and links[0].revoked_at is not None
+
+
 @pytest.mark.parametrize("ok", [True, False])
 async def test_cron_sends_after_commit_and_audits_real_link_id(client, monkeypatch, ok):
     token, fid, mid = await _ctx(client, "commit-schedule@example.com")

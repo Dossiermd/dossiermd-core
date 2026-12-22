@@ -661,8 +661,9 @@ async def send_due_report_schedules(
                 if not ok and not uncertain:
                     # Definite non-delivery: retry the same occurrence/event, with a
                     # new capability (the original raw token was never stored). After the
-                    # last attempt the schedule keeps the next date it already moved to.
-                    if outcome == DELIVERY_RETRY_STATUS:
+                    # last attempt the schedule keeps the next date it already moved to, and
+                    # a cadence edited during SMTP keeps the date the edit set.
+                    if outcome == DELIVERY_RETRY_STATUS and _aware(sched.next_run_at) == nxt:
                         sched.next_run_at = run_at
                         sched.delivery_failures = refusals
                     unsent_link = await session.get(ProfileShareLink, link_id)
