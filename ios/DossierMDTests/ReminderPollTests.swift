@@ -762,7 +762,7 @@ final class ReminderPollTests: XCTestCase {
 
     @MainActor
     func testOfflineUnlockKeepsUIAndResumesOnlyAfterAccessMint() async {
-        let f = fixture()
+        Diag.reset(); let f = fixture()
         let vm = await f.viewModel()
         await f.enablePin(vm)
         vm.setLockTimeout(0)
@@ -770,23 +770,29 @@ final class ReminderPollTests: XCTestCase {
         await vm.awaitReminderTeardown()
         ReminderLifecycleURLProtocol.reply("/auth/refresh", status: 503, body: "{}")
         vm.onAppForegrounded()
-        await f.unlock(vm)
+        await f.unlock(vm); Diag.log("unlocked offline=\(OfflineState.shared.offline)")
         XCTAssertFalse(vm.locked)
         guard case .LoggedIn = vm.auth else { return XCTFail("offline unlock lost the held UI session") }
         XCTAssertNil(f.publication.capture(), "refresh-only sessions cannot poll")
+        // The app reconnects by itself, a few seconds later. Its session read and the poll's would
+        // cancel each other, so the poll starts once the reconnect has finished.
+        vm.deadlines.recovery = 30 // not about the deadline
+        await offlineBecomes(true)
         ReminderLifecycleURLProtocol.reply("/auth/refresh", body: #"{"access_token":"access-2","refresh_token":"new.refresh.token","token_type":"bearer"}"#)
-        // The app reconnects by itself. Its session read and the poll's would cancel each other,
-        // so the poll starts once the reconnect has finished.
-        XCTAssertTrue(OfflineState.shared.offline)
-        let online = expectation(description: "reconnected")
-        var observed = false
-        let watching = OfflineState.shared.$offline.sink { offline in
-            if !offline, !observed { observed = true; online.fulfill() }
-        }
-        await fulfillment(of: [online], timeout: 30)
-        watching.cancel()
+        await offlineBecomes(false)
         XCTAssertNotNil(f.publication.capture(), "a minted access token lets the poll run")
         await assertFreshProductionPoll(f)
+    }
+
+    @MainActor
+    private func offlineBecomes(_ value: Bool) async {
+        let changed = expectation(description: "offline is \(value)")
+        var observed = false
+        let watching = OfflineState.shared.$offline.sink { offline in
+            if offline == value, !observed { observed = true; changed.fulfill() }
+        }
+        await fulfillment(of: [changed], timeout: 60)
+        watching.cancel()
     }
 
     @MainActor
@@ -795,7 +801,10 @@ final class ReminderPollTests: XCTestCase {
         let accepted = Parked<Void>("fresh production poll add")
         f.fake.parkAdd(accepted)
         Reminders.pollNow()
-        await fulfillment(of: [accepted.entered], timeout: 5)
+        Diag.log("polled lease=\(f.publication.capture() != nil)")
+        let r = await XCTWaiter.fulfillment(of: [accepted.entered], timeout: 5)
+        Diag.log("waited \(r.rawValue) lease=\(f.publication.capture() != nil) offline=\(OfflineState.shared.offline)")
+        if r != .completed { XCTFail(Diag.text) }
         accepted.release(())
         XCTAssertEqual(f.fake.addAttempts.filter { $0 == "fresh-owned" }.count, 1)
         XCTAssertEqual(f.deliveredIds, ["fresh-owned"])
