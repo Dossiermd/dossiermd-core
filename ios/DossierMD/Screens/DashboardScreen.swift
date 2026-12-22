@@ -18,6 +18,7 @@ struct DashboardScreen: View {
     var onOpen: (String) -> Void = { _ in }
 
     @ObservedObject private var welcomeWizard = WelcomeWizard.shared
+    @StateObject private var actions = ActionWrites()
     @State private var refresh = 0
 
     // The records/documents fetches exist ONLY to drive the getting-started wizard (shown once,
@@ -141,10 +142,9 @@ struct DashboardScreen: View {
                                     .compactMap { $0 }
                                     .joined(separator: " · ") + " · tap to mark read",
                                 onClick: {
-                                    Task {
-                                        try? await repo.api.markNotificationRead(fid, n.id)
-                                        refresh += 1
-                                    }
+                                    actions.run("read|\(n.id)", "Could not mark this notification read. Try again.") {
+                                        try await repo.api.markNotificationRead(fid, n.id)
+                                    } onDone: { refresh += 1 }
                                 }
                             )
                         }
@@ -172,6 +172,7 @@ struct DashboardScreen: View {
             }
             .buttonStyle(.bordered)
         }
+        .actionWriteErrors(actions)
         .loadTask(id: fid, into: $members) {
             try await repo.api.members(fid)
         }

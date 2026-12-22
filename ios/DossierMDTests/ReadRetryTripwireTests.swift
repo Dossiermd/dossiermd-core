@@ -92,7 +92,7 @@ final class ReadRetryTripwireTests: XCTestCase {
     func testTreeAndTravelErrorLinesAreAnnounced() throws {
         XCTAssertTrue(try source("TravelScreen.swift").contains("FormActionMessage("))
         XCTAssertTrue(try source("TreeScreen.swift").contains("AddMemberDialog("))
-        XCTAssertTrue(try source("PeopleDialogs.swift").contains("FormActionMessage("))
+        XCTAssertTrue(try source("PeopleDialogs.swift").contains("DialogSheet(title: \"Edit person\""))
     }
 
     /// The person and their relationship are one POST /members, so the tree has no separate

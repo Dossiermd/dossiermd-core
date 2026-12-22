@@ -164,7 +164,7 @@ class DecimalNutritionFormsTest {
     @Test fun targetsCommaAndDotReachTheRealSaveAndMalformedNonblankBlocksTheRealSave() {
         val saves = mutableListOf<NutritionGoalUpdate>(); val imperial = mutableStateOf(false)
         compose.renderScreen { key(imperial.value) {
-            NutritionTargetsDialog(null, "GB", defaultTab = "micros", imperial = imperial.value, onDismiss = {}, onSave = { saves += it })
+            NutritionTargetsDialog(NutritionGoalOut("mem-1"), "GB", defaultTab = "micros", imperial = imperial.value, onDismiss = {}, onSave = { saves += it })
         } }
         for (key in targetKeys) {
             val label = "${NUTRIENT_LABELS[key]} daily target"

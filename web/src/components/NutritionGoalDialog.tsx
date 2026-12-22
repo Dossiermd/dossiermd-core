@@ -1,8 +1,9 @@
-import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { type UseQueryResult, useMutation, useQueryClient } from "@tanstack/react-query";
 import { Target } from "lucide-react";
 import { type ReactNode, useState } from "react";
 import { toast } from "sonner";
 import { DecimalInput } from "@/components/DecimalInput";
+import { PollReadError } from "@/components/PollReadError";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -31,6 +32,28 @@ import type { NutritionGoal, NutritionUnits } from "@/lib/types";
 import { formatDecimalInput, parseNumber } from "@/lib/utils";
 import { useAuth } from "@/providers/AuthProvider";
 
+/** The saved goal an editor may open on. Saving replaces the whole record, so a goal that was not
+ *  read, or whose last re-read failed, is not one: its old values would overwrite newer ones.
+ *  TWIN: Android `RetainedRead.current`. */
+export const editableGoal = (query: UseQueryResult<NutritionGoal>) => (query.isError ? undefined : query.data);
+
+/** Says why the target and meal editors are shut after a failed goal read, with a retry.
+ *  TWIN: Android `TargetsReadError` (ui/NutrientsCard.kt). */
+export function TargetsReadError({ query, defaultsShown = true }: {
+  query: UseQueryResult<NutritionGoal>;
+  defaultsShown?: boolean;
+}) {
+  if (!query.isError) return null;
+  return (
+    <PollReadError
+      message={query.data ? "Using your last saved targets."
+        : `Couldn't load your targets.${defaultsShown ? " The defaults are shown." : ""}`}
+      onRetry={() => void query.refetch()}
+      checking={query.isFetching}
+    />
+  );
+}
+
 /**
  * Edit a person's daily nutrition **targets** — calories + macros on one tab, and (for those who
  * don't align with general population guidance) a per-nutrient micronutrient override tab that
@@ -47,7 +70,8 @@ export function NutritionGoalDialog({
 }: {
   familyId: string;
   memberId: string;
-  goal?: NutritionGoal;
+  /** From `editableGoal`; the editor can't be opened while it is undefined. */
+  goal: NutritionGoal | undefined;
   trigger?: ReactNode;
   defaultTab?: "macros" | "micros";
   /** Food/water unit system — the water target is shown/entered in ml or fl oz. */
@@ -69,11 +93,12 @@ export function NutritionGoalDialog({
 
   // Load the current goal into the form each time the dialog opens.
   const sync = () => {
-    setCal(String(goal?.calorie_target ?? 2000));
-    setProtein(String(goal?.protein_g ?? 100));
-    setCarbs(String(goal?.carbs_g ?? 250));
-    setFat(String(goal?.fat_g ?? 67));
-    setWater(formatDecimalInput(waterToDisplay(goal?.water_target_ml ?? 2000, units)));
+    if (!goal) return;
+    setCal(String(goal.calorie_target));
+    setProtein(String(goal.protein_g));
+    setCarbs(String(goal.carbs_g));
+    setFat(String(goal.fat_g));
+    setWater(formatDecimalInput(waterToDisplay(goal.water_target_ml, units)));
     setPreset(resolvePreset(goal, user?.country));
     const o: Record<string, string> = {};
     for (const [k, v] of Object.entries(goal?.nutrient_targets ?? {})) o[k] = formatDecimalInput(v);
@@ -94,7 +119,9 @@ export function NutritionGoalDialog({
 
   const save = useMutation({
     mutationFn: (body: Parameters<typeof api.setNutritionGoal>[2]) => api.setNutritionGoal(familyId, memberId, body),
-    onSuccess: () => {
+    onSuccess: (stored) => {
+      // The next edit starts from what was just stored, even if the re-read fails.
+      qc.setQueryData(["nutrition-goal", familyId, memberId], stored);
       qc.invalidateQueries({ queryKey: ["nutrition-goal", familyId, memberId] });
       toast.success("Targets updated");
       setOpen(false);
@@ -134,7 +161,7 @@ export function NutritionGoalDialog({
         if (o) sync();
       }}
     >
-      <DialogTrigger asChild>
+      <DialogTrigger asChild disabled={!goal}>
         {trigger ?? (
           <Button variant="outline">
             <Target /> Targets
