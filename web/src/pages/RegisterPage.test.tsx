@@ -572,10 +572,29 @@ describe("RegisterPage email verification", () => {
     expect(Object.values(localStorage).join("\n")).not.toContain("zebra");
   });
 
+  it("still reveals the recovery phrase when this browser could not keep the keys", async () => {
+    vi.mocked(api.opaqueRegister).mockResolvedValue(ceremony as never);
+    ceremony.finish.mockImplementation(() => publishedSession({
+      ...browserAccess(1, "tok-verified"),
+      token_type: "bearer",
+      recovery_code: PHRASE,
+      keys_not_stored: true,
+    }));
+    await renderAndSubmit();
+    await screen.findByText(codeSentCopy("ada@example.com"));
+    fireEvent.change(screen.getByRole("textbox", { name: "6-digit code" }), { target: { value: "012345" } });
+    fireEvent.click(screen.getByRole("button", { name: "Continue" }));
+
+    await screen.findByText("Save your recovery phrase");
+    expect(screen.getByText("zebra")).toBeTruthy();
+    expect(screen.getByText(/this browser couldn't keep your encryption keys/)).toBeTruthy();
+  });
+
   it("keeps the existing immediate-registration handoff", async () => {
     await renderAndSubmit();
     await screen.findByText("Save your recovery phrase");
     expect(storedSession()).toMatchObject({ access_token: "tok-A", transport: "browser", token_type: "bearer" });
+    expect(screen.queryByText(/couldn't keep your encryption keys/)).toBeNull();
     expect(api.verifySignup).not.toHaveBeenCalled();
     expect(screen.queryByRole("textbox", { name: "6-digit code" })).toBeNull();
   });

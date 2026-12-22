@@ -821,13 +821,13 @@ it("starts and ends a dense custom account window at its readings, like the pres
   expect(changed).toHaveBeenLastCalledWith(new Date(first), new Date(last));
 });
 
-it("keeps generic custom charts on device civil dates with a New York account", () => {
+it("bounds a generic custom chart by the days shown, with a New York account on a UTC device", () => {
   vi.stubEnv("TZ", "UTC");
   setUserTimeZone("America/New_York");
   try {
-    // Run in a UTC device zone: the first lab point is midnight on the selected first date.
-    const start = Date.parse("2026-10-02T00:00:00Z");
-    const end = Date.parse("2026-10-16T23:59:59Z");
+    // Whole-day points are noon in the display zone, so the bounds must be that zone's days too.
+    const start = Date.parse("2026-10-02T04:00:00Z");
+    const end = Date.parse("2026-10-17T03:59:59Z");
     const changed = vi.fn();
     const {container} = render(
       <MeasurementChart data={series([start, start + DAY, end, end + 500])} discrete
@@ -975,4 +975,10 @@ it("invalidates mounted chart dates and its cached accessible description", () =
     act(() => setUserFormatPreferences({ country: "US", timezone: "UTC" }));
     expect(container.querySelector("svg[role=img]")?.getAttribute("aria-label")).toContain("06/22/2026");
   } finally { act(clearUserFormatPreferences); }
+});
+
+it("shows no readings, and does not crash, for a custom range with a mistyped year", () => {
+  render(<MeasurementChart data={series([Date.parse("2026-10-02T12:00:00Z"), Date.parse("2026-10-03T12:00:00Z")])}
+    showControls={false} range={{preset: "custom", start: "2026-10-01", end: "20261-10-16"}} />);
+  expect(screen.getByText(/No readings/)).toBeTruthy();
 });

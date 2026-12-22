@@ -50,6 +50,7 @@ class ExerciseGoalRetryTest {
         }
         compose.awaitText("Workouts, goals & details")
         compose.onNodeWithText("Workouts, goals & details", substring = true).performScrollTo().performClick()
+        compose.settleFakeApi()
         compose.onNodeWithText("Manage routines, plans & goal", substring = true).performScrollTo().performClick()
         compose.onNodeWithText("Weekly goal").performScrollTo().performClick()
         compose.awaitText("Weekly training goal")
@@ -88,6 +89,7 @@ class ExerciseGoalRetryTest {
         compose.renderScreen { ExerciseScreen(repo, testSession(), todayDate = java.time.LocalDate.of(2026, 9, 8)) }
         compose.awaitText("Workouts, goals & details")
         compose.onNodeWithText("Workouts, goals & details", substring = true).performScrollTo().performClick()
+        compose.settleFakeApi()
         compose.onNodeWithText("Manage routines, plans & goal", substring = true).performScrollTo().performClick()
         compose.onNodeWithText("Weekly goal").performScrollTo().performClick()
         compose.awaitText("Weekly training goal")

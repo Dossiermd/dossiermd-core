@@ -1496,7 +1496,7 @@ def test_generator_inventory_needs_no_database_or_redis(monkeypatch, capsys):
 
     monkeypatch.setattr(db, "SessionLocal", no_database)
     monkeypatch.setattr(main, "SessionLocal", no_database)
-    monkeypatch.setattr(main, "_open_redis", AsyncMock(side_effect=AssertionError("Redis access")))
+    monkeypatch.setattr(main, "open_redis", AsyncMock(side_effect=AssertionError("Redis access")))
     monkeypatch.setattr(sys, "argv", ["generate_route_policy.py", "--inventory"])
     assert generator.main() == 0
     observed = json.loads(capsys.readouterr().out)["operations"]
@@ -1532,7 +1532,7 @@ async def test_strict_policy_startup_after_sqlite_fixture_keeps_erasure_guard(
     monkeypatch.setattr(ledger, "get_settings", lambda: settings)
     monkeypatch.setattr(db, "SessionLocal", async_sessionmaker(db_session.bind))
     monkeypatch.setattr(main, "engine", SimpleNamespace(dispose=AsyncMock()))
-    monkeypatch.setattr(main, "_open_redis", AsyncMock(return_value=AsyncMock()))
+    monkeypatch.setattr(main, "open_redis", AsyncMock(return_value=AsyncMock()))
     monkeypatch.setattr(main, "_snapshot_loop", AsyncMock())
     # db_session creates tables without running the migrations' startup repairs.
     # Supply their completion metadata while leaving both startup guards real.
@@ -1745,6 +1745,8 @@ def test_measurement_reference_sealed_input_amendment():
         ("POST", "/auth/recovery-escrow/release"),
         ("GET", "/units/{family_id}/member-keys/public"),
         ("POST", "/units/{family_id}/member-keys"),
+        # The recovery wrap a device opens to check a phrase without sending it.
+        ("GET", "/units/{family_id}/recovery-phrase/wrap"),
         # The password-never-sent invitation, re-auth, password-change and reset ceremonies,
         # each closed-admitted on its own call path (no baseline or debt row).
         ("POST", "/auth/opaque/invitations/start"),
@@ -2229,6 +2231,26 @@ def test_check_is_read_only_even_when_generated_snapshot_is_stale(tmp_path):
     with pytest.raises(InventoryError, match="stale_artifact"):
         generate_fixture(tmp_path, write=False)
     assert before == {p: p.read_bytes() for p in directory.iterdir()}
+
+
+def test_committed_parser_runner_policy_snapshot_is_current():
+    # Nothing else regenerates or checks this snapshot, so a policy field added to the
+    # dataclasses would otherwise leave it stale without any gate noticing.
+    result = subprocess.run(  # noqa: S603 -- fixed local script; no shell
+        [
+            sys.executable,
+            "scripts/generate_route_policy.py",
+            "--check",
+            "--service",
+            "parser-runner",
+        ],
+        cwd=ROOT,
+        env={**os.environ, "PYTHONPATH": str(ROOT), "PYTHONDONTWRITEBYTECODE": "1"},
+        capture_output=True,
+        text=True,
+        timeout=120,
+    )
+    assert result.returncode == 0, result.stdout + result.stderr
 
 
 def test_removed_operation_requires_review_removal_and_refresh(tmp_path):
@@ -3313,6 +3335,7 @@ def test_job_b_registry_pins_purpose_budgets_and_strict_regressions():
                     or ref.call_chain[0]
                     in (
                         "app.api.units.list_member_public_keys",
+                        "app.api.units.get_unit_recovery_wrap",
                         "app.api.units.wrap_family_key_for_member",
                     )
                     else "tests/test_auth_admission_mutations.py::test_real_redis_mutation_enforcement"

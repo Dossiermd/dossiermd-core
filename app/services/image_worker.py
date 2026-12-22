@@ -70,6 +70,7 @@ def _strip(data: bytes, image_format: str) -> tuple[bytes, int, int]:
     and PNG text never reach the encoder; only the ICC colour profile and the pixel density
     are passed on. An animated image refuses (a share is never a partial copy); a multi-page
     TIFF keeps every page. JPEG keeps its own quantisation tables, so quality does not drop.
+    HEIC is not decoded: ``strip_heif`` copies the coded picture into a new, bare container.
     """
     from PIL import Image, ImageOps, JpegImagePlugin
 
@@ -80,7 +81,10 @@ def _strip(data: bytes, image_format: str) -> tuple[bytes, int, int]:
         STRIP_MAX_PIXELS,
     )
     from parser_runner.file_previews import metadata_free
+    from parser_runner.heif import strip_heif
 
+    if image_format == "heif":
+        return strip_heif(data)
     pil_format = _PIL_FORMATS.get(image_format)
     if pil_format is None or not data or len(data) > STRIP_MAX_INPUT_BYTES:
         raise ValueError("image limit")

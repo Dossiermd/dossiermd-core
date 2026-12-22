@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ApiError, LOCAL_PHI_CLEARED_EVENT, sessionEpoch } from "@/lib/api";
-import { dropsCreateKey, useCreateKey } from "@/lib/idempotency";
-import { outcomeUnknown } from "@/lib/writeOutcome";
+import { createOutcomeUnknown, dropsCreateKey, useCreateKey } from "@/lib/idempotency";
 import { quotaRefusalOf } from "@/lib/quotaMessages";
 
 export type WriteOwner = { epoch: number; userId: string; familyId: string; subjectId: string; endpoint: string };
@@ -128,7 +127,7 @@ function freeze<T>(value: T): T {
  * session boundary, mounted forms or not) empties it. TWIN: Android MainViewModel.supplyMemoryFor /
  * iOS CreateSubmitStore (both keyed by session generation and family, erased at the boundary).
  */
-const retained = new Map<string, Parked<unknown, unknown, WriteScope>>();
+const retained = new Map<string, unknown>();
 let retainedListener = false;
 let retainedSession: string | null = null;
 /** The signed-in user and active family the session lot serves. UnitProvider adopts them on every
@@ -146,6 +145,14 @@ function retainedLot<B, R, O extends WriteScope>(owner: WriteOwner): Map<string,
   }
   for (const key of retained.keys()) if (!key.startsWith(scopeKey(owner))) retained.delete(key);
   return retained as unknown as Map<string, Parked<B, R, O>>;
+}
+/** A form's own attempt record in the same session memory, under the same erasing rules, for a form
+ * whose replay policy needs more than `retainAcrossUnmount` parks (the report schedule create).
+ * The first read makes it with `create`. Never put a shown-once secret in it. */
+export function retainedAttempt<T>(owner: WriteOwner, create: () => T): T {
+  const lot = retainedLot(owner) as unknown as Map<string, T>, key = `${parkKey(owner)}\u0000attempt`;
+  if (!lot.has(key)) lot.set(key, create());
+  return lot.get(key)!;
 }
 function copyBody<B>(body: B): Readonly<B> {
   // File/Blob bytes are immutable; retain them while copying every mutable JSON container.
@@ -301,8 +308,9 @@ export function useFormWrite<B, R, O extends WriteScope = WriteOwner>(options: {
       s.failure = failure;
       // A form's definite refusal (a 503 the server answers before storing anything) is known,
       // though a lost earlier answer still keeps the attempt uncertain.
-      s.uncertain ||= outcomeUnknown(failure) && !latest.current.correctable?.(failure);
       const status = (failure as { status?: unknown } | null)?.status;
+      const spent = dropsCreateKey(failure);
+      s.uncertain ||= createOutcomeUnknown(failure) && !latest.current.correctable?.(failure);
       // A sharing proof declined or refused (always a 428): nothing was stored, the form stays as
       // typed and Retry sends the same key.
       const proofNeeded = status === 428;
@@ -312,7 +320,6 @@ export function useFormWrite<B, R, O extends WriteScope = WriteOwner>(options: {
       const quota = failure instanceof ApiError && failure.isApiResponse && !!quotaRefusalOf(failure);
       const correctable = status === 422 || proofNeeded || quota || failure instanceof LocalWriteRefusal || !!latest.current.correctable?.(failure);
       s.correctable = correctable && !s.uncertain;
-      const spent = dropsCreateKey(failure);
       const guidance = spent ? latest.current.reviewCopy?.spent ?? SPENT : s.uncertain ? UNKNOWN : status === 422
         ? "Check the highlighted details and try again." : status === 429
           ? "Too many requests. Wait a moment and retry." : "Couldn't save this entry. Please retry.";

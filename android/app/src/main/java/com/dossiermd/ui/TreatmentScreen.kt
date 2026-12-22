@@ -50,6 +50,8 @@ import com.dossiermd.ui.theme.Tone
 import kotlinx.coroutines.launch
 import java.time.LocalDate
 import com.dossiermd.ui.design.WriteError
+import com.dossiermd.ui.design.SectionReadError
+import com.dossiermd.ui.design.sectionReadError
 
 // Treatment-cycle math — the "C3D8 of FOLFOX" computation. TWIN: web/src/lib/treatment.ts and
 // iOS Screens/TreatmentScreen.swift (cycleStatus, cycleStartDate, nextInfusion, cycleSchedule,
@@ -257,6 +259,7 @@ private fun TreatmentContent(repo: DossierMDRepository, session: Session, todayD
     var confirmDelete by remember { mutableStateOf<TreatmentCycleOut?>(null) }
 
     val members by androidx.compose.runtime.key(fid) { load(fid to MembersRefresh.version) { repo.api.members(fid) } }
+    // Read-safe: people's names and the picker; a failed roster only drops names.
     val memberList = members?.getOrNull().orEmpty()
     val memberId = ActivePerson.memberId ?: session.selfMemberId
         ?: memberList.firstOrNull { it.is_self }?.id ?: memberList.firstOrNull()?.id
@@ -765,7 +768,16 @@ private fun NumberField(value: String, label: String, enabled: Boolean = true, o
  */
 @Composable
 fun TreatmentsPersonSection(repo: DossierMDRepository, fid: String, memberId: String) {
-    val cycles by load(memberId) { repo.api.treatmentCycles(fid, memberId) }
+    var refresh by remember(memberId) { mutableStateOf(0) }
+    val cycles by load(memberId to refresh) { repo.api.treatmentCycles(fid, memberId) }
+    // The section hides itself for a person with no courses, so a failed read may not look like that.
+    if (cycles?.isFailure == true) {
+        SectionCard("Treatment cycles") {
+            SectionReadError(sectionReadError("this person's treatment cycles"), onRetry = { refresh++ })
+        }
+        return
+    }
+    // Read-safe: the failure returned above.
     val rows = cycles?.getOrNull().orEmpty()
     val active = rows.filter { it.status == "active" }
     // Finished courses used to be invisible here: the section returned early unless something

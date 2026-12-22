@@ -7558,8 +7558,10 @@ export interface paths {
          * Shares Overview
          * @description Every active OUTBOUND grant of access this unit has made, in one place — public
          *     document/collection links, physician report links and schedules, connected units, and shared
-         *     records — so the user can review and revoke from a single screen. Tier-0 metadata
-         *     only (no decryption); revoke via the per-kind endpoints (see ShareOverviewItem).
+         *     records — so the user can review and revoke from a single screen. Tier-0 metadata, plus
+         *     the file and person names a device-held family keeps sealed (opened with the request's
+         *     vault grant, when it carries one); revoke via the per-kind endpoints (see
+         *     ShareOverviewItem).
          */
         get: operations["shares_overview_families__family_id__shares_overview_get"];
         put?: never;
@@ -8275,6 +8277,9 @@ export interface paths {
          *
          *     A KMS outage answers 503 here but leaves ``/healthz`` green: the platform should stop
          *     routing to an instance that cannot open the crypto boundary, never restart it.
+         *
+         *     A Redis outage stays 200 with ``"redis": "degraded"``: the app is built to run through one
+         *     (no live updates, background work inline, most rate limits open), so it only shows here.
          */
         get: operations["readyz_health_ready_get"];
         put?: never;
@@ -8894,6 +8899,9 @@ export interface paths {
          *
          *     A KMS outage answers 503 here but leaves ``/healthz`` green: the platform should stop
          *     routing to an instance that cannot open the crypto boundary, never restart it.
+         *
+         *     A Redis outage stays 200 with ``"redis": "degraded"``: the app is built to run through one
+         *     (no live updates, background work inline, most rate limits open), so it only shows here.
          */
         get: operations["readyz_readyz_get"];
         put?: never;
@@ -9393,13 +9401,38 @@ export interface paths {
         put?: never;
         /**
          * Verify Unit Recovery Phrase
-         * @description Check that a saved recovery phrase actually unwraps this unit's key — read-only, it
-         *     changes nothing. This is the phrase's redemption path in-app: it lets a user confirm the
-         *     words they wrote down are correct (and current) instead of discovering a typo only during
-         *     a real disaster restore. Rate-limited so it can't be used to grind guesses (moot at 144 or
+         * @description Check that a saved recovery phrase actually unwraps a LEGACY unit's key — read-only, it
+         *     changes nothing. A zero-standing-key family's phrase is checked on the device against
+         *     ``GET …/recovery-phrase/wrap`` instead, so this refuses one (409 ``check_on_device``)
+         *     without touching the phrase. Rate-limited so it can't be used to grind guesses (moot at
          *     256 bits of entropy, but defence in depth).
          */
         post: operations["verify_unit_recovery_phrase_units__family_id__recovery_phrase_verify_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/units/{family_id}/recovery-phrase/wrap": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Unit Recovery Wrap
+         * @description The recovery-phrase wrap of a zero-standing-key family, so "Check your recovery phrase"
+         *     runs on the device and the phrase never reaches the server. The wrap is an Argon2id-sealed
+         *     copy of the family keys: without the phrase it opens nothing. The family's published vault
+         *     key comes with it, so a phrase that opens a stale wrap is not reported as correct. A legacy
+         *     family answers null: its phrase is a BIP39 mnemonic the server checks
+         *     (``POST …/recovery-phrase/verify``), because the server already holds that family's key.
+         */
+        get: operations["get_unit_recovery_wrap_units__family_id__recovery_phrase_wrap_get"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -11552,6 +11585,8 @@ export interface components {
             overdue_reminders: number;
             /** Supplement Adherence */
             supplement_adherence?: number | null;
+            /** Supplement Adherence Window Days */
+            supplement_adherence_window_days?: number | null;
             /**
              * Supplements Assessed
              * @default 0
@@ -22049,6 +22084,18 @@ export interface components {
             valid: boolean;
             /** Well Formed */
             well_formed: boolean;
+        };
+        /**
+         * RecoveryWrapOut
+         * @description A zero-standing-key family's recovery wrap (base64url), for checking a phrase on the
+         *     device, with the family's published vault key (base64url) the opened bundle must match;
+         *     both null for a legacy family, whose phrase the server checks.
+         */
+        RecoveryWrapOut: {
+            /** Pub Vault */
+            pub_vault?: string | null;
+            /** Recovery Wrapped */
+            recovery_wrapped: string | null;
         };
         /**
          * RecurrenceUnit
@@ -56632,6 +56679,73 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["RecoveryVerifyResponse"];
+                };
+            };
+            /** @description The credential or ceremony could not be verified. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The request or decoded credential exceeds its size limit. */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PayloadError"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Wait for Retry-After before retrying. */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RateLimitError"];
+                };
+            };
+            /** @description Security admission is temporarily unavailable; retry after Retry-After. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SecurityStoreError"];
+                };
+            };
+        };
+    };
+    get_unit_recovery_wrap_units__family_id__recovery_phrase_wrap_get: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string;
+            };
+            path: {
+                family_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RecoveryWrapOut"];
                 };
             };
             /** @description The credential or ceremony could not be verified. */

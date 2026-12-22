@@ -162,6 +162,7 @@ _TABLES = [
     "metric_ranges",
     "health_data_sources",
     "integrations",
+    "connector_deletions",
     "food_catalog_items",
     "medical_codes",
     "cycle_logs",
@@ -1161,7 +1162,7 @@ def memory_auth_policy(monkeypatch, request):
 @pytest_asyncio.fixture
 async def foreground_redis():
     """A REAL ARQ pool on the explicit disposable ``DM_TEST_REDIS_URL`` with the
-    app's own JSON-only job codec (app/main.py ``_open_redis``). Only the ARQ queue keys this
+    app's own JSON-only job codec (app/services/redis_pool.py ``open_redis``). Only the ARQ queue keys this
     test enqueues are touched; they are deleted on teardown. Skips without the URL."""
     from arq import create_pool
     from arq.connections import RedisSettings

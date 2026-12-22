@@ -14,8 +14,8 @@ let DOCUMENT_PREVIEW_PIXEL_BUDGET = 100_000_000
 /// (`CGImageSourceCopyPropertiesAtIndex`), anything over [DOCUMENT_PREVIEW_PIXEL_BUDGET] or without
 /// a readable size is refused (nil), and the rest is decoded as an ImageIO thumbnail no larger than
 /// [DOCUMENT_PREVIEW_MAX_PIXEL_SIZE] on its longest side, decoded now rather than at first draw.
-/// Pure and synchronous: callers run it off the main actor. Android does not preview document
-/// images inline, and web leaves decoding to the browser's sandboxed image element.
+/// Pure and synchronous: callers run it off the main actor. Twin: Android `ui/DocumentPreview.kt`
+/// `renderDocumentImage` (same budget); web leaves decoding to the browser's sandboxed image element.
 func boundedPreviewImage(_ bytes: Data) -> UIImage? {
     let sourceOptions: [CFString: Any] = [kCGImageSourceShouldCache: false]
     guard let source = CGImageSourceCreateWithData(bytes as CFData, sourceOptions as CFDictionary),
