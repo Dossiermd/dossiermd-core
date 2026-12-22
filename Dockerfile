@@ -160,7 +160,7 @@ COPY LICENSE NOTICE /usr/share/doc/dossiermd/
 LABEL org.opencontainers.image.licenses="LicenseRef-PolyForm-Shield-1.0.0"
 # The two site addresses. A bare host name gets a certificate; ":7401" serves plain HTTP.
 ENV DM_APP_ADDRESS=app.example.com \
-    DM_ADMIN_ADDRESS=admin.example.com
+    DM_ADMIN_ADDRESS=admin.example.com:7402
 
 # --- The quick-start server (target `server`, compose.quickstart.yml, ADR-0071) --------------
 # The api image plus the key service and the edge, run as separate users by
@@ -190,7 +190,7 @@ RUN useradd --create-home --uid 10002 kms \
     && mkdir -p /data /config \
     && chown edge:edge /data /config \
     && install -m 0111 /usr/local/bin/python3.14 /opt/venv/bin/python-sealed
-EXPOSE 80 443
+EXPOSE 80 443 7402
 # Starts as root only to run each process as its own user (compose.quickstart.yml allows no
 # other privilege).
 CMD ["/usr/local/bin/python", "/usr/local/bin/dossiermd-server"]

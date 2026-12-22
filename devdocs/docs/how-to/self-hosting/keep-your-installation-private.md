@@ -42,8 +42,9 @@ a computer uses to talk to itself:
 
 Other devices, on your home network or on the internet, cannot reach them.
 [`compose.selfhost.yml`](gh:compose.selfhost.yml), the server file the install guide uses,
-publishes only its proxy, on ports 80 and 443, on every network interface unless you set
-`DM_EDGE_BIND`.
+publishes only its proxy: ports 80 and 443, for the web app, on every network interface unless you
+set `DM_EDGE_BIND`, and port 7402, for the operator console, on `127.0.0.1` unless you set
+`DM_ADMIN_BIND`. [`compose.quickstart.yml`](gh:compose.quickstart.yml) does the same.
 
 :::danger[A host firewall may not protect a published port]
 On Linux, Docker publishes a port with its own firewall rules, and they apply before the rules
@@ -113,6 +114,10 @@ connections to the proxy only on that address. Give the server a fixed address, 
 an address reservation in the router. If the address changes, the `edge` container fails to
 start.
 
+The operator console stays on the server's own `127.0.0.1`, and you reach it through an SSH tunnel.
+To open it to your home network or VPN too, add `DM_ADMIN_BIND` with the same private address. [Open
+the console on a server](create-an-operator-account.md#open-the-console-on-a-server) describes both.
+
 :::warning[The address must exist when Docker starts]
 If the address belongs to a tunnel, start the tunnel before Docker. Docker cannot publish a port
 on an address the server does not have yet, and the `edge` container then fails to start. After a
@@ -173,7 +178,7 @@ Do this once after the install, and again after you change the network.
    The browser cannot connect. If the sign-in page appears, the installation is on the internet.
 
 3. Find the public address of your home connection or your rented server. On the same phone, open
-   `https://<public address>` and `http://<public address>:7400`.
+   `https://<public address>`, `https://<public address>:7402` and `http://<public address>:7400`.
 
    Neither shows DossierMD. A different page, such as your router's own, is not DossierMD, but
    find out what answers there. The name alone proves little when it resolves only inside your network, so
@@ -188,8 +193,9 @@ Do this once after the install, and again after you change the network.
    docker compose ps
    ```
 
-   Only `edge` shows an entry with `->` in the `PORTS` column, and it starts with the private
-   address. An entry without `->`, such as `5432/tcp`, is not published.
+   Only `edge` (`server` on the quick start) shows entries with `->` in the `PORTS` column. Each
+   starts with the private address, except the console's port 7402, which starts with `127.0.0.1`
+   unless you set `DM_ADMIN_BIND`. An entry without `->`, such as `5432/tcp`, is not published.
 
 ## If you need it on the internet
 
@@ -197,9 +203,8 @@ Follow [Install DossierMD on a server](install-on-a-server.md) as written. Then:
 
 - work through [Check your installation before real data goes in](go-to-production-checklist.md)
   before anyone enters a record
-- limit the operator console to your own network or a tunnel if you can. Leaving its name out of
-  public DNS does not do that: the proxy answers anyone who sends that name to the server's
-  public address. It needs a rule in the proxy, and we do not document a tested one.
+- leave the operator console off the internet, as it is by default, and [open it through an SSH
+  tunnel or a VPN](create-an-operator-account.md#open-the-console-on-a-server)
 - turn on a passkey or an authenticator app for every account
 - update promptly, as below
 

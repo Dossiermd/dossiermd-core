@@ -34,7 +34,7 @@ export interface Answers {
 export const DEFAULT_ANSWERS: Answers = {
   purpose: "server",
   appAddress: "https://app.example.com",
-  consoleAddress: "https://admin.example.com",
+  consoleAddress: "https://admin.example.com:7402",
   installName: "home",
   keyBackend: "service",
   email: "smtp",
@@ -171,7 +171,8 @@ function serverAssignments(a: Answers, s: Secrets, errors: Generated["errors"]):
     errors.installName = "Use lowercase letters, digits and hyphens, up to 32 characters, and not development.";
   }
   const appUrl = app.value ?? "";
-  const adminUrl = admin.value ?? "";
+  // compose.selfhost.yml serves the console on its own port, whatever port is typed.
+  const adminUrl = admin.host ? `https://${admin.host}:7402` : "";
   const out: Assignment[] = [
     // compose.selfhost.yml reads these three itself.
     ["COMPOSE_FILE", "compose.selfhost.yml"],

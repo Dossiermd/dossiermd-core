@@ -749,6 +749,10 @@ struct ExtractedLabResult: Codable, Hashable {
     var unit: String?
     var ref_low: Double?
     var ref_high: Double?
+    /// The report's own marker (nil when none could be read).
+    var report_flag: String?
+    /// The report prints a range or marker the parser couldn't read: suggest no range.
+    var range_unread: Bool?
     @DefaultEmptyString var label: String = ""
     @DefaultEmptyString var context: String = ""
 }

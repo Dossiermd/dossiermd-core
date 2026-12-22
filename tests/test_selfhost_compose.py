@@ -27,7 +27,34 @@ def test_only_the_edge_publishes_ports() -> None:
     assert SERVICES["edge"]["ports"] == [
         "${DM_EDGE_BIND:-0.0.0.0}:80:80",
         "${DM_EDGE_BIND:-0.0.0.0}:443:443",
+        "${DM_ADMIN_BIND:-127.0.0.1}:7402:7402",
     ]
+
+
+@pytest.mark.parametrize(
+    ("file", "service"), [("compose.selfhost.yml", "edge"), ("compose.quickstart.yml", "server")]
+)
+def test_the_operator_console_is_off_the_public_ports(file: str, service: str) -> None:
+    """The console is served only on its own port, and that port opens on this server alone
+    unless the operator names an address in DM_ADMIN_BIND."""
+    compose = yaml.safe_load((ROOT / file).read_text(encoding="utf-8"))
+    edge = compose["services"][service]
+    assert [p for p in edge["ports"] if "127.0.0.1" in p] == [
+        "${DM_ADMIN_BIND:-127.0.0.1}:7402:7402"
+    ]
+    app = compose.get("x-app-env") or edge["environment"]
+    host = r"\$\{DM_ADMIN_HOST(:\?[^}]*)?\}"
+    assert re.fullmatch(host + ":7402", edge["environment"]["DM_ADMIN_ADDRESS"])
+    # Every address the API builds for the console carries the port, or sign-in is refused.
+    named = {k: v for k, v in app.items() if "DM_ADMIN_HOST" in str(v)}
+    assert set(named) - {"DM_ADMIN_ADDRESS"} == {
+        "DM_AUTH_ADMIN_ISSUER",
+        "DM_BROWSER_ADMIN_ORIGINS",
+        "DM_ADMIN_CONSOLE_ORIGIN",
+        "DM_CORS_ORIGINS",
+    }
+    for name, value in named.items():
+        assert re.search(host + ":7402", value), name
 
 
 def test_every_long_running_service_comes_back_after_a_reboot() -> None:
