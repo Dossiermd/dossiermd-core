@@ -139,6 +139,25 @@ final class DoseNoticesTests: XCTestCase {
         XCTAssertEqual(doseReminderTitle(item(extra: ["exclude_from_processing": true, "kind": "supplement"])), "Supplement reminder")
     }
 
+    /// Fixed text can't follow a "Keep private" set elsewhere, so only the next day's doses are named.
+    @MainActor
+    func testOnlyTheNextDaysDosesAreNamed() async {
+        let f = fixture([item()])
+        await f.start().value
+        func title(_ day: String) -> String? {
+            f.fake.pendingRequests.first { $0.identifier == "dose:s:\(day):08:00" }?.content.title
+        }
+        XCTAssertEqual(title("2026-12-22"), "Take Metformin")
+        XCTAssertEqual(title("2026-12-23"), "Medication reminder", "25 hours away")
+        XCTAssertEqual(title("2026-12-28"), "Medication reminder")
+        f.clock = Self.at("2026-12-22T07:30:00Z")
+        await f.start().value
+        XCTAssertEqual(title("2026-12-23"), "Take Metformin", "named once it is a day away")
+        f.regimen?.supplements = [item(extra: ["exclude_from_processing": true])]
+        await f.start().value
+        XCTAssertEqual(title("2026-12-23"), "Medication reminder")
+    }
+
     func testTakenIsFiledOnTheNoticesDay() {
         let zone = TimeZone(identifier: "Europe/Zurich")!
         let past = takenIntake(dueOn: "2026-12-21", now: morning, zone: zone)

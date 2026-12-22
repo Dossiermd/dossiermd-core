@@ -99,7 +99,8 @@ neutral copy neutral. A dose still waiting for its time keeps its sound and bann
 - **Doses scheduled ahead.** `Notify/DoseNotices.swift` (pure, `DoseNoticesTests`): after each feed read,
   `Reminders.poll` reads the regimen and `reconcileDoses` schedules the next 7 days of timed doses (at
   most 48, soonest first) and removes the ones no longer due. The id is item + day + time, so scheduling
-  again replaces. `TokenStore.scheduledDoses` records what was handed over: when the feed later lists a
+  again replaces. The text is fixed when scheduled, so only doses in the next 24 hours name the item
+  (`DOSE_NAMED_AHEAD`); later ones read as a "Keep private" item's. `TokenStore.scheduledDoses` records what was handed over: when the feed later lists a
   dose that was already shown, it is not shown twice. The feed stays the authority on what is on screen.
   The days come from the item's calendar reminders, so one cancelled or moved there follows. A dose logged
   on this phone and not sent yet takes its notice down through the offline queue (`doseCovered`); every

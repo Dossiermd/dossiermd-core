@@ -174,7 +174,9 @@ each poll the app schedules a local notification for each dose of the next seven
 ([`DoseNotices.swift`](gh:ios/DossierMD/Notify/DoseNotices.swift)), and removes the ones already
 logged, paused or changed. A dose logged on another device is removed at the next poll, so until then
 its notification can still arrive. If the app stays closed for seven days, the reminders stop until it
-is opened. Signing out removes them. With an app lock on, they name no medication and no person.
+is opened. Signing out removes them. A notification's text is fixed when it is
+scheduled, so only doses in the next 24 hours name the medication; later ones say "Medication
+reminder" or "Supplement reminder" until a poll brings them within a day. With an app lock on, they name no medication and no person.
 
 :::note
 The iOS port is newer than the other two clients. Its compile check is a manually started

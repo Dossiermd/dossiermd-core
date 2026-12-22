@@ -10,6 +10,10 @@ import Foundation
 let DOSE_NOTICE_DAYS = 7
 let DOSE_NOTICE_LIMIT = 48
 
+/// How far ahead a notice names the item. Its text is fixed when it is scheduled, so while the app stays
+/// closed it can't follow a "Keep private" set on another device. Each poll names the next day's again.
+let DOSE_NAMED_AHEAD: TimeInterval = 24 * 3600
+
 /// The server lists a dose on a five-minute tick, so one just shown may not be in the feed yet.
 let DOSE_FEED_GRACE: TimeInterval = 10 * 60
 
@@ -65,9 +69,9 @@ func doseNoticeId(_ n: NotificationOut) -> String? {
 }
 
 /// The title the server gives a dose reminder (`app/services/supplement.py reminder_title`): a
-/// "Keep private" item is never named.
-func doseReminderTitle(_ item: SupplementOut) -> String {
-    guard item.exclude_from_processing else { return "Take \(item.name)" }
+/// "Keep private" item is never named, and here neither is a dose more than [DOSE_NAMED_AHEAD] away.
+func doseReminderTitle(_ item: SupplementOut, named: Bool = true) -> String {
+    guard item.exclude_from_processing || !named else { return "Take \(item.name)" }
     return item.kind == "supplement" ? "Supplement reminder" : "Medication reminder"
 }
 
@@ -104,7 +108,8 @@ func upcomingDoseSlots(_ regimen: DoseRegimen, now: Date, from: Date) -> [DoseSl
                 let at = doseDueAt(day, time, zone)
                 guard cover > 0, at >= from else { continue }
                 out.append(DoseSlot(supplementId: item.id, memberId: item.member_id, memberName: memberName,
-                                    title: doseReminderTitle(item), day: day, time: time, zone: zone, at: at, cover: cover))
+                                    title: doseReminderTitle(item, named: at <= now.addingTimeInterval(DOSE_NAMED_AHEAD)),
+                                    day: day, time: time, zone: zone, at: at, cover: cover))
             }
         }
     }
