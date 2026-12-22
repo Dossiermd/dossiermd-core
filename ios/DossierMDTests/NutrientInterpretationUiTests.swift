@@ -43,7 +43,7 @@ final class NutrientInterpretationUiTests: XCTestCase {
             let path = request.url?.path ?? ""
             let body: String
             if path.hasSuffix("/members/\(memberId)") {
-                body = #"{"id":"\#(memberId)","display_name":"Maya","is_self":true,"birth_date":"1980-01-02","birth_year":1980}"#
+                body = #"{"id":"\#(memberId)","display_name":"Maya","is_self":true,"birth_date":"1980-01-02","birth_year":1980,"journal_visibility":"private"}"#
             } else if path.hasSuffix("/food-entries") { body = foods }
             else if path.hasSuffix("/supplements") { body = supplement }
             else if path.hasSuffix("/supplement-intakes") { body = intakes }

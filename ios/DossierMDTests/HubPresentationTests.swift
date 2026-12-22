@@ -25,8 +25,8 @@ final class HubPresentationTests: XCTestCase {
             let path = request.url!.path
             let body: String
             if path.hasSuffix("/members/m1/hubs") { body = hubs }
-            else if path.hasSuffix("/members/m1") { body = #"{"id":"m1","display_name":"Maya Ellison","is_self":true}"# }
-            else if path.hasSuffix("/members") { body = #"[{"id":"m1","display_name":"Maya Ellison","is_self":true}]"# }
+            else if path.hasSuffix("/members/m1") { body = #"{"id":"m1","display_name":"Maya Ellison","is_self":true,"journal_visibility":"private"}"# }
+            else if path.hasSuffix("/members") { body = #"[{"id":"m1","display_name":"Maya Ellison","is_self":true,"journal_visibility":"private"}]"# }
             else if path.hasSuffix("/usage") { body = "{}" }
             else { body = "[]" }
             return .init(status: 200, contentType: "application/json", body: body)
@@ -116,7 +116,7 @@ final class HubPresentationTests: XCTestCase {
                 }
                 body = #"{"window":{"start":"2026-10-01T00:00:00Z","end":"2026-10-16T23:59:59Z"},"tz":"UTC","generated_at":"2026-10-16T12:00:00Z","tiles":[]}"#
             } else if path.hasSuffix("/members/m1") {
-                body = #"{"id":"m1","display_name":"Maya Ellison","is_self":true}"#
+                body = #"{"id":"m1","display_name":"Maya Ellison","is_self":true,"journal_visibility":"private"}"#
             } else if path.hasSuffix("/hub-templates") {
                 body = #"[{"key":"asthma","label":"Asthma","title":"Asthma","tiles":[]}]"#
             } else { body = "[]" }
