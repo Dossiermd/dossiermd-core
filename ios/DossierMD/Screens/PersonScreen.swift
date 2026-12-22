@@ -546,6 +546,7 @@ private struct MemberPhotoHeader: View {
         .onChange(of: pickedItem) { _, item in
             guard let item, !uploading else { return }
             uploading = true
+            let generation = repo.tokens.displayGeneration()
             Task {
                 do {
                     guard let bytes = try await item.loadTransferable(type: Data.self) else {
@@ -561,7 +562,8 @@ private struct MemberPhotoHeader: View {
                     )
                     // Only after the server answered: the uploader sees their own photo while it
                     // is still being virus-checked (the server would 409 a fetch until then).
-                    if updated.photo_scan_status == "pending" {
+                    // Never after this login ended: sign-out cleared these copies.
+                    if updated.photo_scan_status == "pending", repo.tokens.displayGeneration() == generation {
                         PendingUploads.shared.put(member.id, bytes: bytes, contentType: mime ?? "image/jpeg")
                     }
                     invalidateMemberAvatar(member.id) // drop the cached photo so the new one loads
