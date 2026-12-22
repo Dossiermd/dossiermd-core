@@ -951,7 +951,7 @@ struct PersonHealthSections: View {
         }
 
         NutrientsCard(repo: repo, familyId: fid, memberId: memberId, country: country, day: today(),
-                      zone: displayZone().identifier, imperial: nutImperial.value ?? false)
+                      zone: displayZone().identifier, imperial: nutImperial.value ?? false, editable: editable)
 
         if workouts.isLoading {
             SectionCard("Exercise") { ProgressView().controlSize(.small) }
