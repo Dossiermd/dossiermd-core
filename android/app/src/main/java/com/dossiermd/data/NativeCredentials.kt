@@ -166,6 +166,8 @@ data class CredentialRecord(
     val idle_expires_at: String? = null,
     val pending_request_id: String? = null,
     val refresh_superseded: Boolean = false,
+    // A password change that was sent and has no known outcome yet ([TokenStore.beginPasswordChange]).
+    val pending_change_id: String? = null,
 ) {
     override fun toString() = "CredentialRecord([redacted])"
 
@@ -175,6 +177,7 @@ data class CredentialRecord(
         access_token?.let { credentialText(it) }
         metadata(session_id, refresh_generation, session_expires_at, idle_expires_at)
         pending_request_id?.let { validateRequestId(it) }
+        pending_change_id?.let { validateRequestId(it) }
     }
 
     fun encode(includeAccess: Boolean): String {
@@ -209,6 +212,7 @@ data class CredentialRecord(
                 idle_expires_at = json.optionalString("idle_expires_at"),
                 pending_request_id = json.optionalString("pending_request_id"),
                 refresh_superseded = superseded?.asBoolean ?: false,
+                pending_change_id = json.optionalString("pending_change_id"),
             ).also { it.validate(apiBase) }
         }
 
@@ -253,7 +257,8 @@ data class StoredCredentials(
     }
 }
 
-// TWIN: iOS NativeCredentials.swift; only the captured credential fence may replace a sid.
+// TWIN: iOS NativeCredentials.swift; only the captured credential fence, or a refresh that asked
+// about a password change ([TokenStore.saveRefreshed]), may replace a sid.
 internal fun isSameSessionSuccessor(current: CredentialRecord, incoming: TokenPair): Boolean {
     val metadata = incoming.sessionMetadata() ?: return false
     val generation = current.refresh_generation ?: return false

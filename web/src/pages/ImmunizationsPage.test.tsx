@@ -1,11 +1,11 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import type { ReactNode } from "react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { ImmunizationsPage } from "./ImmunizationsPage";
-import { api } from "@/lib/api";
+import { api, NetworkError } from "@/lib/api";
 
 vi.mock("@/providers/AuthProvider", () => ({ useAuth: () => ({ user: { id: "u1" } }) }));
 vi.mock("@/providers/UnitProvider", () => ({ useUnit: () => ({ activeUnit: { id: "f1", role: "viewer" } }) }));
@@ -76,5 +76,52 @@ describe("manual dose free text (16 KiB of UTF-8 per field)", () => {
     fireEvent.click(screen.getByRole("button", { name: "Record dose" }));
     await waitFor(() => expect(api.createImmunization).toHaveBeenCalledTimes(1));
     expect(screen.queryByText(TOO_LONG)).toBeNull();
+  });
+});
+
+describe("an adult with no vaccine records", () => {
+  const adult = { ...person, birth_date: "1980-01-01" };
+  async function open(records: unknown[] = []) {
+    gate.writable = true;
+    vi.mocked(api.listMembers).mockResolvedValue([adult] as Awaited<ReturnType<typeof api.listMembers>>);
+    vi.mocked(api.listImmunizations).mockResolvedValue(records as Awaited<ReturnType<typeof api.listImmunizations>>);
+    page();
+    await screen.findByText("Full schedule");
+  }
+
+  it("reads No record, and nothing needs attention", async () => {
+    await open();
+    expect(screen.getAllByText("No record").length).toBeGreaterThan(0);
+    expect(screen.queryByText("Needs attention")).toBeNull();
+    // The one "Overdue" and the one "Due now" left are the summary tiles, both at zero.
+    expect(screen.getAllByText("Overdue")).toHaveLength(1);
+    expect(screen.getByText("Overdue").parentElement!.textContent).toBe("0Overdue");
+    expect(screen.getByText("Due now").parentElement!.textContent).toBe("0Due now");
+  });
+
+  it("records a dose with no date, and retries a lost answer unchanged", async () => {
+    await open();
+    vi.mocked(api.createImmunization).mockReset().mockRejectedValueOnce(new NetworkError("lost"))
+      .mockResolvedValue({ id: "i1" } as Awaited<ReturnType<typeof api.createImmunization>>);
+    await userEvent.click(screen.getByRole("button", { name: /^MMR.*12–15 months: I've had this, date unknown$/ }));
+    expect(screen.queryByLabelText("Date given", { selector: "#mark-date" })).toBeNull();
+    await userEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Record dose" }));
+    await userEvent.click(await screen.findByRole("button", { name: /Try again|Retry/ }));
+    await waitFor(() => expect(api.createImmunization).toHaveBeenCalledTimes(2));
+    const [first, second] = vi.mocked(api.createImmunization).mock.calls;
+    expect(first[1]).toEqual({ member_id: "m1", vaccine_code: "mmr", dose_number: 1, given_on: null });
+    expect(second).toEqual(first);
+  });
+
+  it("shows an undated dose as given with its date unknown, and flu still offers a new dose", async () => {
+    await open([
+      { id: "a", member_id: "m1", vaccine_code: "tdap", dose_number: 1, given_on: null },
+      { id: "b", member_id: "m1", vaccine_code: "influenza", dose_number: 1, given_on: null },
+    ]);
+    expect(screen.getAllByText("Given, date unknown").length).toBeGreaterThan(0);
+    expect(screen.getAllByText("Date unknown")).toHaveLength(2);
+    expect(screen.queryByRole("button", { name: "Record Tdap booster as given" })).toBeNull();
+    expect(screen.getByRole("button", { name: "Record Influenza (flu) as given" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /^Influenza.*date unknown/ })).toBeNull();
   });
 });

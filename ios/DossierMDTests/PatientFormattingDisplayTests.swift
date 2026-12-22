@@ -221,10 +221,10 @@ final class PatientFormattingDisplayTests: XCTestCase {
         let window = mount(host)
         defer { window.isHidden = true }
         try await waitFor { self.hasLabel(host.view, "~22/06/2026 → 23/06/2026") }
-        XCTAssertTrue(hasLabel(host.view, "22/06/2026", exact: true))
+        XCTAssertTrue(hasLabel(host.view, "22/06/2026 · Onset age unknown", exact: true))
         DateFormatPrefs.apply(AccountFormatPreferences(country: "US", timezone: "Asia/Kathmandu"))
         try await waitFor { self.hasLabel(host.view, "~06/22/2026 → 06/23/2026") }
-        XCTAssertTrue(hasLabel(host.view, "06/22/2026", exact: true))
+        XCTAssertTrue(hasLabel(host.view, "06/22/2026 · Onset age unknown", exact: true))
         XCTAssertEqual(risk.occurred_on, "2026-06-22")
     }
 
@@ -244,15 +244,15 @@ final class PatientFormattingDisplayTests: XCTestCase {
             familyId: "family-1", noun: "medication", editable: false, inactive: inactive, onSaved: {}))
         let window = mount(host)
         defer { window.isHidden = true }
-        try await waitFor { self.hasLabel(host.view, "stopped 22/06/2026") }
-        XCTAssertTrue(hasLabel(host.view, "stopped Date unavailable"))
+        try await waitFor { self.hasLabel(host.view, "Stopped taking 22/06/2026") }
+        XCTAssertTrue(hasLabel(host.view, "Stopped taking Date unavailable"))
         XCTAssertTrue(hasLabel(host.view, "Missing date"))
         DateFormatPrefs.apply(AccountFormatPreferences(country: "US", timezone: "Asia/Kathmandu"))
-        try await waitFor { self.hasLabel(host.view, "stopped 06/22/2026") }
+        try await waitFor { self.hasLabel(host.view, "Stopped taking 06/22/2026") }
         host.rootView = StoppedRegimensSection(repo: fixture.repository, session: session,
             familyId: "family-1", noun: "medication", editable: true, inactive: inactive, onSaved: {})
-        try await waitFor { self.hasLabel(host.view, "stopped 06/22/2026") }
-        XCTAssertTrue(hasLabel(host.view, "Reactivate"))
+        try await waitFor { self.hasLabel(host.view, "Stopped taking 06/22/2026") }
+        XCTAssertTrue(hasLabel(host.view, "Start taking again"))
         XCTAssertEqual(inactive[0].ended_on, "2026-06-22")
     }
 
@@ -354,25 +354,7 @@ final class PatientFormattingDisplayTests: XCTestCase {
         else { _ = control.accessibilityActivate() }
     }
     @MainActor private func button(_ root: NSObject, _ label: String) -> NSObject? {
-        var seen = Set<ObjectIdentifier>()
-        func find(_ object: NSObject) -> NSObject? {
-            guard seen.insert(ObjectIdentifier(object)).inserted else { return nil }
-            if object.accessibilityLabel == label && object.accessibilityTraits.contains(.button) { return object }
-            if let view = object as? UIView {
-                for child in view.subviews { if let match = find(child) { return match } }
-            }
-            if let elements = object.accessibilityElements {
-                for case let child as NSObject in elements { if let match = find(child) { return match } }
-            }
-            let count = object.accessibilityElementCount()
-            if count > 0 && count < 500 {
-                for index in 0..<count {
-                    if let child = object.accessibilityElement(at: index) as? NSObject, let match = find(child) { return match }
-                }
-            }
-            return nil
-        }
-        return find(root)
+        AccessibilityTree.button(root, label)
     }
 
     @MainActor func testGrowthKeepsTheIsoDateKeyAndSleepKeepsItsWireClock() {
@@ -390,23 +372,7 @@ final class PatientFormattingDisplayTests: XCTestCase {
     }
     @MainActor private func hasLabel(_ root: UIView, _ text: String, exact: Bool = false) -> Bool {
         root.layoutIfNeeded()
-        var seen = Set<ObjectIdentifier>()
-        func find(_ object: NSObject) -> Bool {
-            guard seen.insert(ObjectIdentifier(object)).inserted else { return false }
-            if (exact ? object.accessibilityLabel == text : object.accessibilityLabel?.contains(text) == true) { return true }
-            if let view = object as? UIView, view.subviews.contains(where: { find($0) }) { return true }
-            if let elements = object.accessibilityElements {
-                return elements.contains { ($0 as? NSObject).map(find) ?? false }
-            }
-            let count = object.accessibilityElementCount()
-            if count > 0 && count < 500 {
-                for index in 0..<count {
-                    if let child = object.accessibilityElement(at: index) as? NSObject, find(child) { return true }
-                }
-            }
-            return false
-        }
-        return find(root)
+        return AccessibilityTree.labels(root).contains { exact ? $0 == text : $0.contains(text) }
     }
     @MainActor private func waitFor(_ condition: () -> Bool) async throws {
         for _ in 0..<100 { if condition() { return }; try await Task.sleep(nanoseconds: 20_000_000) }

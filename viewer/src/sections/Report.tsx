@@ -7,7 +7,8 @@ import { useFormatPreferences } from "@/lib/formatPreferences";
  * the same `Report` shape the server assembles (privacy rules included — Tier-2 records,
  * "keep private" medications and free-text lifestyle notes never ride it), and web's
  * `ReportView` — the ONE renderer behind the share link, the in-app builder and the print
- * route — draws it unchanged.
+ * route — draws it unchanged. A report is about one person, so choosing several people builds
+ * one after another: each starts its own printed page under its own name.
  *
  * **Building is an explicit act, and it loads only what was asked for.** A report can touch
  * nearly every dataset in the archive, including every reading, so the page opens as pickers
@@ -51,7 +52,8 @@ export const REPORT_SECTION_DATASETS: Record<ReportSection, DatasetKey[]> = {
   // Immunisations ride the records section — the backend's report puts them together.
   records: ["records", "immunizations"],
   measurements: ["measurements"],
-  labs: ["lab_panels"],
+  // The source document decides whether a panel read from it may leave.
+  labs: ["lab_panels", "documents", "collections", "records"],
   // Both are computed server-side (the relatedness walk, the case-crossover engine), so an
   // archive genuinely cannot fill them — see `~/data/report`.
   hereditary: [],
@@ -68,7 +70,7 @@ export const REPORT_SECTION_DATASETS: Record<ReportSection, DatasetKey[]> = {
   documents: ["documents", "collections", "records"],
 };
 
-/** Read for every report, whatever the sections: the report is ABOUT people. */
+/** Read for every report, whatever the sections: the report is ABOUT a person. */
 const ALWAYS: DatasetKey[] = ["members"];
 
 /** Every dataset a report can read — the registry/coverage answer for this section. */
@@ -88,14 +90,14 @@ export function datasetsForSections(sections: readonly string[]): DatasetKey[] {
 export function Report() {
   const boot = useBoot();
   const { members, memberId } = useMemberScope();
-  // Default to whoever the shell is showing — a report about "everyone" is a household
-  // summary, which is rarely what someone prints for an appointment.
+  // Default to whoever the shell is showing: an appointment is about one person.
   const [chosen, setChosen] = useState<string[] | null>(null);
   // A fresh report opens with the safe defaults; sensitive sections are opt-in.
   const [sections, setSections] = useState<ReportSection[]>(VIEWER_DEFAULT_SECTIONS);
   const [built, setBuilt] = useState(false);
 
-  const selected = chosen ?? (memberId ? [memberId] : members.map((m) => m.id));
+  const selected = members.map((m) => m.id)
+    .filter((id) => (chosen ? chosen.includes(id) : !memberId || id === memberId));
   const empty = selected.length === 0 || sections.length === 0;
 
   // An edit changes what the report would say, so the built one (and its Print) is discarded
@@ -197,7 +199,7 @@ export function Report() {
   );
 }
 
-/** The report itself — mounted only once the reader asks, so nothing loads before then. */
+/** The reports themselves, one per person — mounted only once the reader asks, so nothing loads before then. */
 function ReportBody({
   sections,
   memberIds,
@@ -213,23 +215,26 @@ function ReportBody({
   const boot = useBoot();
   const keys = useMemo(() => datasetsForSections(sections), [sections]);
   const { rows, ready, loaded, total, errors } = useLoadedRows(keys);
-  const report = useMemo(
+  const reports = useMemo(
     () =>
       ready
-        ? buildReport(rows, {
-            memberIds,
-            sections,
-            // An archive is a snapshot: the report is "as of" the export, never as of today.
-            generatedAt,
-            archive: boot,
-            measurementsComplete: rangeDelivered("measurements"),
-          })
+        ? memberIds.map((memberId) => ({
+            memberId,
+            report: buildReport(rows, {
+              memberId,
+              sections,
+              // An archive is a snapshot: the report is "as of" the export, never as of today.
+              generatedAt,
+              archive: boot,
+              measurementsComplete: rangeDelivered("measurements"),
+            }),
+          }))
         : null,
     [ready, rows, memberIds, sections, generatedAt, boot],
   );
 
   // Print only a complete, fully loaded report.
-  const printable = report != null && errors.length === 0;
+  const printable = reports != null && errors.length === 0;
   const actions = (
     <div className="mb-4 flex justify-end print:hidden">
       <button
@@ -245,7 +250,7 @@ function ReportBody({
     </div>
   );
 
-  if (!report) {
+  if (!reports) {
     return (
       <>
         {actions}
@@ -262,26 +267,30 @@ function ReportBody({
   return (
     <>
       {actions}
-      {sections.includes("measurements") && report.measurement_counts && <p className="mb-3 text-sm text-muted-foreground">
-        {report.measurement_counts.included} eligible readings · {report.measurement_counts.excluded} excluded from calculations.
-        {/* Summaries come from the archive's report-scope policy; an older archive has none. */}
-        {archivePolicies(boot).status !== "ready" && " Summary unavailable — offline measurement policy is not available for this window."}
-      </p>}
-      {sections.includes("measurements") && report.measurement_unavailable_reason && <p>{report.measurement_unavailable_reason}</p>}
       {errors.length > 0 && (
         <p className="mb-3 text-sm text-muted-foreground print:hidden">
           {errors.length} part{errors.length === 1 ? "" : "s"} of this archive couldn&rsquo;t be
           read ({errors.join(", ")}), so the report below leaves them out.
         </p>
       )}
-      <ReportView
-        report={report}
-        forPrint
-        showPrint={false}
-        metaLine={`From an archive exported ${formatDate(
-          generatedAt ?? new Date().toISOString(),
-        )} · ${familyName ?? "this family"}`}
-      />
+      {reports.map(({ memberId, report }, i) => (
+        <div key={memberId} className={i > 0 ? "mt-12 break-before-page border-t pt-8 print:mt-0 print:border-0 print:pt-0" : undefined}>
+          {sections.includes("measurements") && report.measurement_counts && <p className="mb-3 text-sm text-muted-foreground">
+            {report.measurement_counts.included} eligible readings · {report.measurement_counts.excluded} excluded from calculations.
+            {/* Summaries come from the archive's report-scope policy; an older archive has none. */}
+            {archivePolicies(boot).status !== "ready" && " Summary unavailable — offline measurement policy is not available for this window."}
+          </p>}
+          {sections.includes("measurements") && report.measurement_unavailable_reason && <p>{report.measurement_unavailable_reason}</p>}
+          <ReportView
+            report={report}
+            forPrint
+            showPrint={false}
+            metaLine={`From an archive exported ${formatDate(
+              generatedAt ?? new Date().toISOString(),
+            )} · ${familyName ?? "this family"}`}
+          />
+        </div>
+      ))}
     </>
   );
 }

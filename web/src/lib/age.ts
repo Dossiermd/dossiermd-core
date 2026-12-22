@@ -40,9 +40,18 @@ function parts(iso: string | null | undefined): [number, string] | null {
   return m ? [Number(m[1]), m[2]] : null;
 }
 
+/** The day an age is measured on: today, or the date of death. Null for a deceased person whose
+ *  date of death isn't recorded, who has no age. TWIN: Android/iOS `ageReferenceDay`. */
+export function ageReferenceDay(p: LifeDates, todayIso: string): string | null {
+  return (p.is_deceased ? p.deceased_on : todayIso) || null;
+}
+
+/** The line shown in place of a plan. TWIN: Android/iOS `hasDiedLine`. */
+export const hasDiedLine = (name: string): string => `${name} has died.`;
+
 /** Age in whole years at `todayIso` — or, for the deceased, at their death. */
 export function ageInYears(p: LifeDates, todayIso: string): Age | null {
-  const ref = parts(p.is_deceased ? p.deceased_on : todayIso);
+  const ref = parts(ageReferenceDay(p, todayIso));
   if (!ref) return null;
   const [refYear, refDay] = ref;
   const deathApprox = !!(p.is_deceased && p.deceased_on_approximate);
