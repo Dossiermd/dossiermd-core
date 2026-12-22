@@ -6,7 +6,6 @@ import { useFormatPreferences } from "@/lib/formatPreferences";
  * (`@/lib/allergies`), so a life-threatening allergy reads as urgently offline as online —
  * which is the whole reason this page is not flag-gated in the app's nav either.
  */
-import { EmptyState } from "@/components/ui/feedback";
 import {
   allergenIcon,
   allergyPatternLabel,
@@ -23,6 +22,7 @@ import { IconTile } from "@dossiermd/shared/ui/section";
 import { TriangleAlert } from "lucide-react";
 import { useMemo } from "react";
 import { PageHeader } from "~/components/PageHeader";
+import { SectionEmpty } from "~/components/SectionEmpty";
 import { recordDates } from "~/data/display";
 import { useMemberRows } from "~/data/hooks";
 import { useMemberScope } from "~/data/scope";
@@ -52,9 +52,11 @@ export function Allergies() {
         subtitle="Allergies and intolerances recorded in this archive, most serious first."
       />
       {allergies.length === 0 ? (
-        <EmptyState
+        <SectionEmpty
+          status={status}
           icon={<TriangleAlert />}
-          title={status === "loading" ? "Loading records…" : "No allergies in this archive"}
+          loading="Loading records…"
+          title="No allergies in this archive"
           description="Allergies and intolerances recorded in the app appear here with their reaction and severity."
         />
       ) : (

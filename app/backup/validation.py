@@ -152,7 +152,7 @@ _POLICY_FIELDS = {
     ),
     "sleep_entries": (
         "family_id=families.id member_id=family_members.id night_of source source_app? "
-        "payload_ciphertext id created_at updated_at"
+        "synced_night_of? payload_ciphertext id created_at updated_at"
     ),
     "supplements": (
         "family_id=families.id member_id=family_members.id kind active frequency schedule? "
@@ -336,9 +336,13 @@ _POLICY_FIELDS = {
     ),
     "integrations": (
         "family_id=families.id member_id=family_members.id provider status region? last_synced_at? "
-        "last_error? unavailable? connected_at registration_confirmed_at? reading_count "
-        "last_attempt_at? id created_at updated_at !credentials_ciphertext "
+        "last_error? unavailable? coverage_withheld? connected_at registration_confirmed_at? "
+        "reading_count last_attempt_at? id created_at updated_at !credentials_ciphertext "
         "!connected_by_user_id?=users.id"
+    ),
+    "connector_deletions": (
+        "family_id=families.id member_id=family_members.id provider item_key "
+        "id created_at updated_at"
     ),
 }
 

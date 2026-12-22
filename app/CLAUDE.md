@@ -395,7 +395,10 @@ Three distinct guarantees — keep them distinct (`devdocs/docs/how-to/self-host
   `runner.py` reuses the parser runner's staged `parser_runner/runtime.py` isolation controls,
   reserves ciphertext spool capacity and independently revalidates the child's
   graph before the same atomic apply. CLI admission precedes the destination
-  Session and whole-restore timeout; no same-UID production fallback exists.
+  Session and whole-restore timeout; no same-UID production fallback exists,
+  except the Compose `restore-runner` (ADR-0072): `SocketRestoreRunner` speaks the
+  same frames over a Unix socket to `restore_runner/sidecar.py`, a network-less,
+  same-UID container whose first process serves one worker and then exits.
   `preflight_backup` streams bounded ciphertext/JSON in one refreshed snapshot;
   FS/S3 objects and DB document columns stream in chunks. Actual runtime and
   frozen/largest-corpus resource/recovery gates remain owner release evidence.
@@ -2287,6 +2290,25 @@ provider label; a manual, phone-synced or other-source night wins. The internal-
 (`journal`, `quality`, latency, awakenings, nocturia) survive vendor corrections. The seam reuses
 one cipher per sync via `family_cipher_scope`; the fingerprint never reaches API/portable/viewer
 output, while encrypted backup retains it.
+**Deleted stays deleted:** both DELETE endpoints call `remember_deleted` under the family crypto
+lock; for a connector-owned night or workout it writes a Tier-0 `ConnectorDeletion` (person,
+provider, `night:<vendor's date>` or the `external_id`; never a medical value, never expired, kept
+across reconnect). `drop_deleted` filters each pull before route requests and again under the lock.
+Any new way to delete a night or workout must call `remember_deleted` too. Moving a synced night to
+another date records its vendor date the same way and keeps it in `SleepEntry.synced_night_of`;
+recreating the night (Undo) forgets the record. A recreated night whose own wake date differs from
+its `night_of` was moved: `create_sleep_entry` sets `synced_night_of` again. A synced workout has no Undo: create cannot restore
+it whole. `log_sleep`
+also refuses the phone's copy of a deleted synced night. The records are backed up and follow a
+move-out and a claimed profile, but are not in the portable archive.
+**Skipped rows withhold coverage:** a mapper reports malformed rows through `_note_skipped`, which
+names the endpoint in `FetchResult.skipped`; a night or workout the canonical service refuses goes
+in `FetchResult.rejected`. The sync stores the affected kinds in `Integration.coverage_withheld`
+(server-only) and `device_precedence` accepts the phone's copy until a clean complete pull. That
+pull restores only the period it read (`next_withheld`), so an older skipped row stays the phone's.
+A measurement without a value is no data, not a skip; an Oura night without a sleep total is a
+skip, because the phone may have it. Never put a skip in `unavailable`: the clients read
+that as "reconnect".
 
 **Endpoints:** `POST` / `GET` / `PATCH` / `DELETE /families/{id}/sleep-entries`. `PATCH`
 (`SleepEntryUpdate`, all-optional, no `member_id` — a night can't change person) is a
@@ -2350,7 +2372,9 @@ is LOGICAL accepted bytes, admitted at the canonical writer before any row/blob 
 `_apply_route` (exact UTF-8 of the canonical `{"points": …}`; replacement minus the old
 route; create/PUT/file import/connectors all converge). The four size columns carry `>= 0`
 checks. External blobs go through `app/services/blob_mutation.py`: a
-new ref is `stage_blob`-ed (deleted again on rollback) and a replaced old ref is
+new ref is `stage_blob`-ed (deleted again on rollback; a commit that raised may still have
+landed, so then a background check under the family lock deletes it only when its row is not
+there, and keeps it when that can't be read) and a replaced old ref is
 `defer_blob_delete`-d (deleted only after the root commit); `get_session` (and the test
 override) call `settle_blob_writes`. Connector sync turns a storage refusal into the
 retryable `<kind>:quota` failure (savepoint rolled back, nothing counted, cursor held).
@@ -3358,6 +3382,9 @@ Two complementary mechanisms, each the right tool for its case:
   `form_endpoint` = `<kind>:<family hex>`, the ordinary 7-day window). They call `reserve`
   (before any write, after the upload is validated and sized; the malware scan runs later, in the worker) and on `Replayed` re-read the resource and answer
   with the route's full `response_model`, not the queue's `{id, idempotent_replay}`.
+  A create passes `resource=<model>`, so a key whose row was deleted since creates again
+  instead of answering 404; the kinds that must keep replaying, each with its reason, are in
+  `tests/test_idempotency_deleted_resource.py`.
   `/api/v1` `POST /events` rides the same path (kind `event`). Details:
   ADR-0031.
 - **Session refresh** (`POST /auth/refresh`) checks user → `token_version` → device →
@@ -4617,7 +4644,10 @@ Forward-to-ingest: each login gets a private address; forwarded mail waits in an
 
 `app/services/record_explanations/` owns authorized source adapters, selected evidence, encrypted
 lifecycle, bounded generation and durable worker phases. `app/api/record_explanations.py` exposes
-the shared contract; the default-off `record_explanations` flag fails closed when absent. The
+the shared contract; the default-off `record_explanations` flag fails closed when absent.
+Reads check a saved result against the AI service's identity call alone
+(`lifecycle.resolve_read_context`), which touches no provider; only create, `/capability` and the
+worker run the full capability probe (`resolve_operation_context`). The
 feature `metrics.py` stages only closed dimensions at root-transaction outcomes; source callers
 retain their transaction ownership. Demo seed writes a genuine basic saved result without flags
 or model calls. Web's canonical `record-explanations/` reader/pure renderer, Android

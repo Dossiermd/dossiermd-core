@@ -11,7 +11,6 @@
  */
 import { FamilyTreeGraph } from "@/components/FamilyTreeGraph";
 import { MemberAvatar } from "@/components/MemberAvatar";
-import { EmptyState } from "@/components/ui/feedback";
 import { lifespan } from "@/lib/age";
 import { soloMembers } from "@/lib/solo";
 import { treeToGraphData } from "@/lib/treeGraph";
@@ -21,6 +20,7 @@ import { Users } from "lucide-react";
 import { useMemo } from "react";
 import { Link, Navigate } from "react-router-dom";
 import { PageHeader } from "~/components/PageHeader";
+import { SectionEmpty } from "~/components/SectionEmpty";
 import type { MemberRow } from "~/data/datasets";
 import { useBoot, useDataset, useViewerContext } from "~/data/hooks";
 import { buildTreeResponse } from "~/data/tree";
@@ -43,7 +43,7 @@ export function memberSummary(member: MemberRow): string {
 export function People() {
   const boot = useBoot();
   const ctx = useViewerContext();
-  const { rows: members } = useDataset("members");
+  const { rows: members, status } = useDataset("members");
   const { rows: relationships } = useDataset("relationships");
   const { rows: records } = useDataset("records");
   const { rows: documents } = useDataset("documents");
@@ -76,7 +76,12 @@ export function People() {
         subtitle="Everyone tracked in this archive, and the family tree their relationships describe."
       />
       {members.length === 0 ? (
-        <EmptyState icon={<Users />} title="This archive lists no people" />
+        <SectionEmpty
+          status={status}
+          icon={<Users />}
+          loading="Loading people…"
+          title="This archive lists no people"
+        />
       ) : (
         <div className="space-y-8">
           <section aria-labelledby="people-cards">

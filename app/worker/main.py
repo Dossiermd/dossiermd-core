@@ -1992,7 +1992,13 @@ async def build_export_job(ctx: dict[str, Any], job_id: str) -> int:
     ticket = await fetch_job_ticket(redis, "export", job_uuid)
     try:
         async with SessionLocal() as session:
-            await run_export_job(session, job_uuid, redis=redis, worker_ticket=ticket)
+            await run_export_job(
+                session,
+                job_uuid,
+                redis=redis,
+                worker_ticket=ticket,
+                resume=ctx.get("job_try", 1) > 1,
+            )
     except ExportBuildBusy:
         # ZIP admission refused the build; the job is pending with fixed copy.
         if ctx.get("job_try", 1) < EXPORT_BUILD_TRIES:
