@@ -525,9 +525,14 @@ enum CreateRetryFixtures {
             let label = spec.successLabel ?? spec.submit
             // A control, not a text of the same name beside it ("Remind me to check in daily"
             // labels both its row text and its switch).
-            guard let control = all.first(where: { $0.accessibilityLabel == label &&
-                ($0.accessibilityTraits.contains(.button) || $0 is UISwitch) }) else { return nil }
-            return control.accessibilityTraits.contains(.notEnabled) ? nil : "\(label) is enabled"
+            if let control = all.first(where: { $0.accessibilityLabel == label &&
+                ($0.accessibilityTraits.contains(.button) || $0 is UISwitch) }) {
+                return control.accessibilityTraits.contains(.notEnabled) ? nil : "\(label) is enabled"
+            }
+            // A success label that is no control (the next step's heading, a "Recorded" note)
+            // succeeds by being shown.
+            guard spec.successLabel != nil, all.contains(where: { $0.accessibilityLabel == label }) else { return nil }
+            return "\(label) is shown"
         }
     }
 
