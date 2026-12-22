@@ -56,6 +56,7 @@ import { FormattedDateInput, Input, Select } from "@/components/ui/input";
 import { Switch } from "@/components/ui/switch";
 import { measurementForComputation } from "@/lib/units";
 import { expendedEnergyKcal } from "@/lib/nutrition";
+import { deleteFailure, deleteLanded } from "@/lib/deleteFailure";
 import { ApiError, api, sessionEpoch } from "@/lib/api";
 import { historyWindow } from "@/lib/historyPage";
 import { HistoryContinuation, HistoryTotalsUnavailable } from "@/components/HistoryContinuation";
@@ -120,7 +121,7 @@ import {
 } from "@/lib/workouts";
 import type { WorkoutGoal, WorkoutPlan, WorkoutPlanCreate, WorkoutRoutine } from "@/lib/types";
 import { measurementFetchBounds, measurementContains, rangeDays, type TimeRangeSel } from "@/lib/timeRange";
-import { cn, effectiveTimeZone, formatDate, today as todayIso } from "@/lib/utils";
+import { civilNoonIso, cn, effectiveTimeZone, formatDate, today as todayIso } from "@/lib/utils";
 import { useAuth } from "@/providers/AuthProvider";
 import { useUnit } from "@/providers/UnitProvider";
 
@@ -325,11 +326,10 @@ export function ExercisePage({ view = "overview" }: { view?: ExerciseView } = {}
   const delRoutine = useMutation({
     mutationFn: (id: string) => api.deleteRoutine(familyId!, id),
     onSuccess: () => {
-      qc.invalidateQueries({ queryKey: ["routines", familyId] });
       setPendingRoutine(null);
       toast.success("Routine deleted");
     },
-    onError: () => toast.error("Could not delete."),
+    onSettled: (_done, error) => { if (deleteLanded(error)) void qc.invalidateQueries({ queryKey: ["routines", familyId] }); },
   });
   const toggleShare = useMutation({
     mutationFn: ({ id, shared }: { id: string; shared: boolean }) =>
@@ -378,11 +378,10 @@ export function ExercisePage({ view = "overview" }: { view?: ExerciseView } = {}
   const delPlan = useMutation({
     mutationFn: (id: string) => api.deletePlan(familyId!, id),
     onSuccess: () => {
-      qc.invalidateQueries({ queryKey: ["plans", familyId] });
       setPendingPlan(null);
       toast.success("Plan deleted");
     },
-    onError: () => toast.error("Could not delete."),
+    onSettled: (_done, error) => { if (deleteLanded(error)) void qc.invalidateQueries({ queryKey: ["plans", familyId] }); },
   });
   const [plansSaved, setPlansSaved] = useState(0);
   const createPlan = useFormWrite<WorkoutPlanCreate, WorkoutPlan>({
@@ -481,19 +480,22 @@ export function ExercisePage({ view = "overview" }: { view?: ExerciseView } = {}
   const del = useMutation({
     mutationFn: (s: WorkoutSession) => api.deleteWorkout(familyId!, s.id),
     onSuccess: (_res, s) => {
-      qc.invalidateQueries({ queryKey: ["workouts", familyId, activeMember] });
       setPendingSession(null);
       // No Undo for a routed session: the GPS track went with it, so an "Undo" here would
       // quietly restore a lesser workout. Say what happened instead of half-recovering it.
       if (s.has_route) {
         toast.success("Workout removed — the GPS track can't be restored");
+      } else if (s.external_id) {
+        // Nor for a synced one: create takes no heart rate, calories or vendor id, and later
+        // syncs leave a deleted workout out.
+        toast.success("Workout removed — a synced workout can't be restored");
       } else {
         toast.success("Workout removed", {
           action: { label: "Undo", onClick: () => restoreSession(s) },
         });
       }
     },
-    onError: () => toast.error("Could not remove."),
+    onSettled: (_done, error) => { if (deleteLanded(error)) void qc.invalidateQueries({ queryKey: ["workouts", familyId, activeMember] }); },
   });
 
   // Sessions scoped to this sub-page's activity family (overview = all types). Everything below
@@ -874,7 +876,8 @@ export function ExercisePage({ view = "overview" }: { view?: ExerciseView } = {}
           same copy Android and iOS use. */}
       <ConfirmDialog
         open={pendingSession !== null}
-        onOpenChange={(o) => !o && setPendingSession(null)}
+        onOpenChange={(o) => { if (!o) { setPendingSession(null); del.reset(); } }}
+        error={deleteFailure(del.error, "Could not delete the workout. Try again.")}
         title="Delete workout"
         description={
           pendingSession
@@ -883,7 +886,9 @@ export function ExercisePage({ view = "overview" }: { view?: ExerciseView } = {}
               `Delete “${pendingSession.title || activityLabel(pendingSession.activity_type)}”?` +
               (pendingSession.has_route
                 ? " Its GPS track is deleted with it and can't be restored."
-                : "")
+                : pendingSession.external_id
+                  ? " It came from a connected account and can't be restored."
+                  : "")
             : undefined
         }
         confirmLabel="Delete"
@@ -893,7 +898,8 @@ export function ExercisePage({ view = "overview" }: { view?: ExerciseView } = {}
       />
       <ConfirmDialog
         open={pendingRoutine !== null}
-        onOpenChange={(o) => !o && setPendingRoutine(null)}
+        onOpenChange={(o) => { if (!o) { setPendingRoutine(null); delRoutine.reset(); } }}
+        error={deleteFailure(delRoutine.error, "Could not delete the routine. Try again.")}
         title="Delete routine"
         description={
           pendingRoutine
@@ -907,7 +913,8 @@ export function ExercisePage({ view = "overview" }: { view?: ExerciseView } = {}
       />
       <ConfirmDialog
         open={pendingPlan !== null}
-        onOpenChange={(o) => !o && setPendingPlan(null)}
+        onOpenChange={(o) => { if (!o) { setPendingPlan(null); delPlan.reset(); } }}
+        error={deleteFailure(delPlan.error, "Could not delete the plan. Try again.")}
         title="Delete plan"
         description={
           pendingPlan
@@ -1584,6 +1591,7 @@ function SportBreakdownCard({ sessions }: { sessions: WorkoutSession[] }) {
 }
 
 function ExerciseProgressCard({ sessions }: { sessions: WorkoutSession[] }) {
+  const formatContext = useFormatPreferences();
   const { user } = useAuth();
   const unitSystem: UnitSystem = user?.unit_system === "imperial" ? "imperial" : "metric";
   const unit = weightUnitLabel(unitSystem);
@@ -1607,7 +1615,7 @@ function ExerciseProgressCard({ sessions }: { sessions: WorkoutSession[] }) {
         metric_type: "other",
         custom_metric: active,
         unit: prs?.hasWeight ? unit : null,
-        measured_at: `${p.date}T12:00:00`,
+        measured_at: civilNoonIso(p.date),
         value: prs?.hasWeight ? kgToDisplay(p.e1rm, unitSystem) : p.topReps,
         value2: null,
         notes: null,
@@ -1615,7 +1623,7 @@ function ExerciseProgressCard({ sessions }: { sessions: WorkoutSession[] }) {
         source_id: null,
         source_label: null,
       })),
-    [progression, prs, active, unit, unitSystem],
+    [progression, prs, active, unit, unitSystem, formatContext],
   );
 
   // Trend-delta chip: latest est-1RM (or top reps), tinted by change vs a month-scale

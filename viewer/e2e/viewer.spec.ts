@@ -1101,6 +1101,37 @@ test("walks record → study → record → file and filters by condition, offli
   expect(network).toEqual([]);
 });
 
+// A copied archive can lose a file. The page says so; it never says there was nothing in it.
+test("a missing data file is reported as unreadable, not as an empty record", async ({ page, problems }) => {
+  const boot = readFileSync(BOOT_JS, "utf8");
+  const datasets: { key: string; files: string[] }[] = JSON.parse(
+    boot.slice(boot.indexOf("push(") + 5, boot.lastIndexOf(");")),
+  )[2].datasets;
+  const removed = datasets
+    .filter(({ key }) => key === "members" || key === "genetic_variants")
+    .flatMap(({ files }) => files)
+    .map((name) => {
+      const path = fileURLToPath(new URL(`viewer/data/${name}`, ARCHIVE_DIR));
+      return { path, bytes: readFileSync(path) };
+    });
+  expect(removed).toHaveLength(2);
+  try {
+    for (const { path } of removed) unlinkSync(path);
+    await open(page, "/people");
+    await expect(main(page)).toContainText("Couldn’t read part of this archive");
+    await expect(main(page)).not.toContainText("This archive lists no people");
+    await go(page, "/genetics");
+    await expect(main(page).getByRole("heading", { level: 1 })).toContainText("Genetics");
+    await expect(main(page)).toContainText("Couldn’t read part of this archive");
+    await expect(main(page)).not.toContainText("No genetic variants in this archive");
+  } finally {
+    for (const { path, bytes } of removed) writeFileSync(path, bytes);
+  }
+  // The browser itself logs each file it can't find. Anything else is still a problem.
+  const others = problems.filter((problem) => !problem.includes("ERR_FILE_NOT_FOUND"));
+  problems.splice(0, problems.length, ...others);
+});
+
 // Family history pinned to a subject, a relative opened in that context, Back after a
 // reload — over file://, with the emitted onset and zero network requests.
 test("family history keeps its subject through a relative, a reload and Back", async ({ page }) => {

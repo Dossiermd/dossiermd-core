@@ -8,10 +8,6 @@ import SwiftUI
 // PersonSections.swift composes `SocialHistorySection` and `WeightGoalSection` (verbatim Kotlin
 // names) — do not rename.
 
-fileprivate extension String {
-    var trimmed: String { trimmingCharacters(in: .whitespacesAndNewlines) }
-    var isBlank: Bool { trimmed.isEmpty }
-}
 
 // --- Social history ---------------------------------------------------------------
 

@@ -615,7 +615,7 @@ final class MainViewModel: ObservableObject {
         let previous = familySettingsTail
         let job = Task { @MainActor () async throws -> T in
             await previous?.value
-            func current() throws -> Session {
+            @MainActor func current() throws -> Session {
                 try Task.checkCancellation()
                 guard !self.sessionEnding, self.settingsOwnerKey(family: true) == owner,
                       case .LoggedIn(let session) = self.auth, session.activeFamilyId == family, canManage(session) else { throw SettingsQueueError.retired }

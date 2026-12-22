@@ -455,19 +455,17 @@ def boot(client, monkeypatch):
 
 @pytest.mark.asyncio
 async def test_redis_down_at_boot_rearms_to_arq_when_redis_comes_back(boot, monkeypatch):
-    import arq
-
     pool = _FakePool()
     attempts = 0
 
-    async def create_pool(*_a: Any, **_kw: Any) -> _FakePool:
+    async def open_redis(*_a: Any, **_kw: Any) -> _FakePool:
         nonlocal attempts
         attempts += 1
         if attempts <= 3:  # the boot attempt + two re-arm attempts find Redis down
             raise ConnectionError("redis is down")
         return pool
 
-    monkeypatch.setattr(arq, "create_pool", create_pool)
+    monkeypatch.setattr(boot, "open_redis", open_redis)
     test_app = FastAPI()
     async with boot.lifespan(test_app):
         assert isinstance(test_app.state.dispatcher, InlineDispatcher)
@@ -481,16 +479,14 @@ async def test_redis_down_at_boot_rearms_to_arq_when_redis_comes_back(boot, monk
 
 @pytest.mark.asyncio
 async def test_shutdown_while_redis_is_still_down_stops_the_rearm(boot, monkeypatch):
-    import arq
-
     attempts = 0
 
-    async def create_pool(*_a: Any, **_kw: Any) -> _FakePool:
+    async def open_redis(*_a: Any, **_kw: Any) -> _FakePool:
         nonlocal attempts
         attempts += 1
         raise ConnectionError("redis is down")
 
-    monkeypatch.setattr(arq, "create_pool", create_pool)
+    monkeypatch.setattr(boot, "open_redis", open_redis)
     test_app = FastAPI()
     async with boot.lifespan(test_app):
         await asyncio.wait_for(_until(lambda: attempts >= 2), timeout=5)
@@ -533,7 +529,7 @@ async def test_cancelled_startup_during_dns_refresh_cleans_up(boot, monkeypatch,
             await asyncio.sleep(0)  # Cleanup must be awaited, not just cancellation requested.
             stopped.add(name)
 
-    monkeypatch.setattr(boot, "_open_redis", open_redis)
+    monkeypatch.setattr(boot, "open_redis", open_redis)
     monkeypatch.setattr(proxy_peers, "_resolve_service", resolve)
     monkeypatch.setattr(boot, "_snapshot_loop", lambda *_args: background("snapshot"))
     monkeypatch.setattr(boot, "_rearm_redis", lambda *_args: background("redis-retry"))
@@ -598,12 +594,10 @@ async def test_snapshot_loop_reads_redis_live_from_app_state(monkeypatch):
 
 
 def _healthy_redis(monkeypatch: pytest.MonkeyPatch) -> None:
-    import arq
-
-    async def create_pool(*_a: Any, **_kw: Any) -> _FakePool:
+    async def open_redis(*_a: Any, **_kw: Any) -> _FakePool:
         return _FakePool()
 
-    monkeypatch.setattr(arq, "create_pool", create_pool)
+    monkeypatch.setattr("app.main.open_redis", open_redis)
 
 
 @pytest.mark.asyncio
@@ -655,8 +649,6 @@ async def test_a_stuck_email_does_not_hold_shutdown(boot, monkeypatch):
 async def test_redis_password_never_reaches_the_log(boot, monkeypatch, caplog):
     import logging
 
-    import arq
-
     s = boot.get_settings().model_copy(update={"redis_url": "redis://u:s3cret@h:6379/0"})
     monkeypatch.setattr(boot, "get_settings", lambda: s)
     caplog.set_level(logging.INFO)
@@ -670,14 +662,14 @@ async def test_redis_password_never_reaches_the_log(boot, monkeypatch, caplog):
     pool = _FakePool()
     attempts = 0
 
-    async def create_pool(*_a: Any, **_kw: Any) -> _FakePool:
+    async def open_redis(*_a: Any, **_kw: Any) -> _FakePool:
         nonlocal attempts
         attempts += 1
         if attempts <= 2:
             raise ConnectionError("redis is down")
         return pool
 
-    monkeypatch.setattr(arq, "create_pool", create_pool)
+    monkeypatch.setattr(boot, "open_redis", open_redis)
     test_app = FastAPI()
     async with boot.lifespan(test_app):
         await asyncio.wait_for(_until(lambda: test_app.state.redis is pool), timeout=5)

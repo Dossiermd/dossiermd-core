@@ -87,6 +87,7 @@ const config: Config = {
       {
         redirects: [
           { from: "/self-hosting", to: "/how-to/self-hosting" },
+          { from: "/quick-start", to: "/how-to/self-hosting/generate-configuration" },
           { from: "/security", to: "/explanation/security" },
           { from: "/contributing", to: "/how-to/contributing" },
           { from: "/api", to: "/reference/api/dossiermd-api" },
@@ -160,10 +161,16 @@ const config: Config = {
         { to: "/reference/api/dossiermd-api", label: "API", position: "left" },
         { to: "/playground", label: "Playground", position: "left" },
         {
+          to: "/how-to/self-hosting/generate-configuration",
+          label: "Quick start",
+          position: "right",
+          className: "navbar-pill",
+        },
+        {
           href: "https://github.com/Dossiermd/dossiermd-core",
           label: "GitHub",
           position: "right",
-          className: "navbar-pill",
+          className: "navbar-pill navbar-github",
         },
       ],
     },
@@ -173,6 +180,7 @@ const config: Config = {
         {
           title: "Self-host",
           items: [
+            { label: "Quick-start builder", to: "/how-to/self-hosting/generate-configuration" },
             { label: "Run DossierMD locally", to: "/tutorials/run-locally" },
             { label: "Install on a server", to: "/how-to/self-hosting/install-on-a-server" },
             { label: "Back up and restore", to: "/how-to/self-hosting/back-up-and-restore" },

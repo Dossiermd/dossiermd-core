@@ -788,7 +788,11 @@ async def create_food(
     session: AsyncSession = Depends(get_session),
 ) -> SupplementCatalogItemOut:
     reservation = await reserve(
-        session, request, current.user_id, form_endpoint("supp_catalog", family_id)
+        session,
+        request,
+        current.user_id,
+        form_endpoint("supp_catalog", family_id),
+        resource=SupplementCatalogItem,
     )
     if isinstance(reservation, Replayed):
         row = await session.get(

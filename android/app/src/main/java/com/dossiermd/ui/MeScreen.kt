@@ -12,8 +12,12 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.text.TextStyle
 import com.dossiermd.ui.design.DossierScreen
-import com.dossiermd.ui.design.SectionReadError
+import com.dossiermd.ui.design.ReadFact
+import com.dossiermd.ui.design.ReadFactSection
 import com.dossiermd.ui.design.ValueUnit
+import com.dossiermd.ui.design.map
+import com.dossiermd.ui.design.readFact
+import com.dossiermd.ui.design.zipKnown
 import com.dossiermd.ui.theme.CardShape
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -139,6 +143,7 @@ private fun MeScreenContent(
         DossierScreen { repeat(3) { Card(Modifier.fillMaxWidth().height(if(it == 0) 84.dp else 104.dp)) {} }; MutedText("Loading your profile…") }
         return
     }
+    // Read-safe: a failed read is told apart from a missing profile just below.
     val me = meProfile(membersState?.getOrNull().orEmpty(), session.me.id)
     if (me == null) {
         DossierScreen {
@@ -187,13 +192,16 @@ private fun MeScreenContent(
     val scope = rememberCoroutineScope()
     var favRefresh by remember { mutableStateOf(0) }
     val ranges by load(meId to favRefresh) { repo.api.metricRanges(fid, meId) }
-    val activeMeds = meds?.getOrNull().orEmpty().filter { it.active && !it.course_complete && aggregateRegimenVisible(it, session.selfMemberId, !vm.locked, false) }
-    val activeSupps = supps?.getOrNull().orEmpty().filter { it.active && !it.course_complete && aggregateRegimenVisible(it, session.selfMemberId, !vm.locked, false) }
-    val allergyRecords = records?.getOrNull().orEmpty().filter { it.record_type in listOf("allergy", "intolerance") && it.ended_on == null }
-    val upcoming = events?.getOrNull().orEmpty().filter { it.status == "scheduled" && it.scheduled_for >= today.toString() }.sortedBy { it.scheduled_for }
-    val nextAppt = upcoming.firstOrNull { it.event_type in listOf("appointment", "test") }
+    fun List<SupplementOut>.taking() = filter { it.active && !it.course_complete && aggregateRegimenVisible(it, session.selfMemberId, !vm.locked, false) }
+    val medsFact = meds.readFact().map { it.taking() }
+    val suppsFact = supps.readFact().map { it.taking() }
+    val allergyFact = records.readFact().map { list -> list.filter { it.record_type in listOf("allergy", "intolerance") && it.ended_on == null } }
+    val upcomingFact = events.readFact().map { list -> list.filter { it.status == "scheduled" && it.scheduled_for >= today.toString() }.sortedBy { it.scheduled_for } }
+    val nextAppt = (upcomingFact as? ReadFact.Known)?.value?.firstOrNull { it.event_type in listOf("appointment", "test") }
+    // Read-safe: the card adds a line when either read failed.
     val vitals = meVitals(summaryReadings?.getOrNull().orEmpty(), sleepEntries?.getOrNull().orEmpty(), today, session.me)
     DossierScreen(contentSpacing = 11.dp) {
+        // Read-safe: no note from no readings; the vitals card shows the failure.
         measurementExclusionNote(summaryReadings?.getOrNull().orEmpty())?.let { MutedText(it) }
         SectionCard(onClick = { onOpenPerson(meId) }) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(14.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -209,9 +217,9 @@ private fun MeScreenContent(
         }
         ReadinessCard(summaryReadings?.getOrDefault(emptyList()), sleepEntries?.getOrDefault(emptyList()), checkins?.getOrNull(), compact = true, on = today.toString())
         val tiles = buildList {
-            if (medsEnabled) add(MeCount("Medications", if(meds?.isSuccess == true) activeMeds.size.toString() else "—", "active", openMedications))
-            if (suppsEnabled) add(MeCount("Supplements", if(supps?.isSuccess == true) activeSupps.size.toString() else "—", "active", openSupplements))
-            add(MeCount("Allergies", if(records?.isSuccess == true) allergyRecords.size.toString() else "—", "", openAllergies))
+            if (medsEnabled) add(MeCount("Medications", countOrDash(medsFact), "active", openMedications))
+            if (suppsEnabled) add(MeCount("Supplements", countOrDash(suppsFact), "active", openSupplements))
+            add(MeCount("Allergies", countOrDash(allergyFact), "", openAllergies))
             add(MeCount("Next appt.", nextAppt?.let { fmtShortDate(it.scheduled_for) } ?: "—", "") { onOpenCalendar(meId) })
         }
         tiles.chunked(if(LocalDensity.current.fontScale >= 1.6f) 1 else 2).forEach { row ->
@@ -226,12 +234,10 @@ private fun MeScreenContent(
             if(summaryReadings?.isFailure == true || sleepEntries?.isFailure == true) MutedText("Some vitals couldn't be loaded. Open the full view to retry.")
         }
         if(medsEnabled || suppsEnabled) SectionCard("Taking") {
-            val taking = activeMeds.map { it to "Medication" } + activeSupps.map { it to "Supplement" }
-            when {
-                (medsEnabled && meds == null) || (suppsEnabled && supps == null) -> MutedText("Loading your regimen…")
-                meds?.isFailure == true || supps?.isFailure == true -> MutedText("Your regimen couldn't be loaded. Open Medications or Supplements to retry.")
-                taking.isEmpty() -> MutedText("No active medications or supplements.")
-                else -> taking.forEach { (item, kind) ->
+            val takingFact = zipKnown(medsFact, suppsFact) { m, s -> m.map { it to "Medication" } + s.map { it to "Supplement" } }
+            ReadFactSection(takingFact, "your medications and supplements", onRetry = { readRefresh++ }) { taking ->
+                if (taking.isEmpty()) MutedText("No active medications or supplements.")
+                taking.forEach { (item, kind) ->
                     RowItem(item.name + (doseText(item.dose, item.dose_unit)?.let { " · $it" } ?: ""), listOfNotNull(kind, if (item.exclude_from_processing) "Kept private" else null).joinToString(" · "),
                         onClick = if(kind == "Medication") openMedications else openSupplements,
                         trailing = { Text(takingStatus(item, today.toString()),
@@ -245,32 +251,31 @@ private fun MeScreenContent(
             SectionCard("Pinned & recent metrics") {
                 ListState(measurements, empty = "No readings yet.", onRetry = { readRefresh++ }) { readings -> MeasurementSparklines(readings,
                     me = session.me, repo = repo, familyId = fid,
+                    // Read-safe: without ranges a tile shows its value and no verdict.
                     onPick = { onOpenMeasurements(meId) }, overrides = ranges?.getOrNull().orEmpty(),
                     onToggleFavorite = if(canEdit(session)) { mt, cm, fav -> scope.launch {
                         runCatching { repo.api.setMetricFavorite(fid, com.dossiermd.data.MetricRangeFavorite(meId, mt, cm, fav)) }; favRefresh++
                     } } else null)
                 }
             }
-            if(medsEnabled) TakingCard("Medications", activeMeds, "No active medications.", openMedications,
-                readFailed = meds?.isFailure == true, onRetry = { readRefresh++ }, todayIso = today.toString())
-            if(suppsEnabled) TakingCard("Supplements", activeSupps, "No active supplements.", openSupplements,
-                readFailed = supps?.isFailure == true, onRetry = { readRefresh++ }, todayIso = today.toString())
+            if(medsEnabled) TakingCard("Medications", medsFact, "No active medications.", openMedications,
+                subject = "your medications", onRetry = { readRefresh++ }, todayIso = today.toString())
+            if(suppsEnabled) TakingCard("Supplements", suppsFact, "No active supplements.", openSupplements,
+                subject = "your supplements", onRetry = { readRefresh++ }, todayIso = today.toString())
             SectionCard("Upcoming", action = { TextButton(onClick = { onOpenCalendar(meId) }) { Text("Calendar") } }) {
-                RegimenDisplayFeedback(upcoming.take(5).any { it.supplement_id != null })
-                if(upcoming.isEmpty()) {
-                    if(events?.isFailure == true) SectionReadError("Your calendar could not be loaded, so nothing is listed here.", onRetry = { readRefresh++ })
-                    else MutedText("Nothing scheduled.")
+                ReadFactSection(upcomingFact, "your calendar", onRetry = { readRefresh++ }) { upcoming ->
+                    RegimenDisplayFeedback(upcoming.take(5).any { it.supplement_id != null })
+                    if(upcoming.isEmpty()) MutedText("Nothing scheduled.")
+                    upcoming.take(5).forEach { event -> RowItem(LocalRegimenEventDisplay.current(event).title.ifBlank { event.event_type }, listOfNotNull(fmtDate(event.scheduled_for), if (LocalRegimenEventDisplay.current(event).keptPrivate) "Kept private" else null).joinToString(" · "), onClick = { onOpenCalendar(meId) }) }
                 }
-                upcoming.take(5).forEach { event -> RowItem(LocalRegimenEventDisplay.current(event).title.ifBlank { event.event_type }, listOfNotNull(fmtDate(event.scheduled_for), if (LocalRegimenEventDisplay.current(event).keptPrivate) "Kept private" else null).joinToString(" · "), onClick = { onOpenCalendar(meId) }) }
             }
             SectionCard("Allergies & intolerances", action = { TextButton(onClick = openAllergies) { Text("Manage") } }) {
                 // "None recorded." about an allergy is the one empty state that can get someone
                 // hurt if it is really a failed read, so it is said only after a successful one.
-                if(allergyRecords.isEmpty()) {
-                    if(records?.isFailure == true) SectionReadError("Your allergies could not be loaded — this is not a record that you have none.", onRetry = { readRefresh++ })
-                    else MutedText("None recorded.")
+                ReadFactSection(allergyFact, "your allergies", onRetry = { readRefresh++ }) { allergyRecords ->
+                    if(allergyRecords.isEmpty()) MutedText("None recorded.")
+                    allergyRecords.sortedByDescending { allergySeverityRank(it.details?.get("severity")) }.forEach { AllergyRow(it) }
                 }
-                allergyRecords.sortedByDescending { allergySeverityRank(it.details?.get("severity")) }.forEach { AllergyRow(it) }
             }
             SectionCard("Explore") {
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -284,6 +289,8 @@ private fun MeScreenContent(
         }
     }
 }
+
+private fun countOrDash(fact: ReadFact<List<*>>): String = (fact as? ReadFact.Known)?.value?.size?.toString() ?: "—"
 
 private data class MeCount(val label: String, val value: String, val hint: String, val onOpen: () -> Unit)
 
@@ -321,10 +328,10 @@ private fun MeVitalRow(vital: MeVital, onOpen: () -> Unit) {
 @Composable
 private fun TakingCard(
     title: String,
-    items: List<SupplementOut>,
+    fact: ReadFact<List<SupplementOut>>,
     empty: String,
     onManage: () -> Unit,
-    readFailed: Boolean,
+    subject: String,
     onRetry: () -> Unit,
     todayIso: String,
 ) {
@@ -333,13 +340,8 @@ private fun TakingCard(
             Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
             TextButton(onClick = onManage) { Text("Manage") }
         }
-        if (items.isEmpty()) {
-            if (readFailed) {
-                SectionReadError("$title could not be loaded, so none are listed here.", onRetry)
-            } else {
-                MutedText(empty)
-            }
-        } else {
+        ReadFactSection(fact, subject, onRetry) { items ->
+            if (items.isEmpty()) MutedText(empty)
             items.forEach { s ->
                 Row(
                     Modifier.fillMaxWidth().padding(vertical = 3.dp),

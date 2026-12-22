@@ -2761,6 +2761,7 @@ data class RecoveryReissueRequest(val password: String, val preauth_nonce: Strin
 data class RecoveryReissueOut(val recovery_phrase: String)
 data class RecoveryVerifyRequest(val phrase: String)
 data class RecoveryVerifyResponse(val valid: Boolean = false, val well_formed: Boolean = false)
+data class RecoveryWrapOut(val recovery_wrapped: String? = null, val pub_vault: String? = null)
 
 // Move a login member out to their own personal family (seeded with their slice; their person
 // stays here as managed). create_connection auto-links the two families (default true).

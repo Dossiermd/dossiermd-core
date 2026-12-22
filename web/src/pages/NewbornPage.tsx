@@ -1,11 +1,11 @@
 import { useAuth } from "@/providers/AuthProvider";
 import { FormWriteError } from "@/components/FormWriteError";
-import { useFormWrite } from "@/lib/useFormWrite";
+import { useFormWrite, type FormWriteHandle, type WriteSnapshot } from "@/lib/useFormWrite";
 import { DecimalInput } from "@/components/DecimalInput";
 import { useFormatPreferences } from "@/lib/formatPreferences";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Baby, CircleStop, DropletsIcon, Milk, Trash2 } from "lucide-react";
-import { useState, useId } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { toast } from "sonner";
 import { PageHeader } from "@/components/PageHeader";
 import { WriteGate } from "@/components/WriteGate";
@@ -69,19 +69,29 @@ export function NewbornPage() {
 
   const invalidate = () => qc.invalidateQueries({ queryKey: ["newborn", familyId] });
   const quickErrorId = useId();
-  const quick = useFormWrite<Parameters<typeof api.createNewbornLog>[1], Awaited<ReturnType<typeof api.createNewbornLog>>>({
-    owner: { epoch: sessionEpoch(), userId: useAuth().user?.id ?? "", familyId: familyId ?? "", subjectId: activeMember, endpoint: "newborn-logs" },
-    send: async ({ owner, body, key }) => ({ outcome: "confirmed", result: await api.createNewbornLog(owner.familyId, body, { idempotencyKey: key }) }),
-    onAcknowledged: invalidate,
+  const [bottleOpen, setBottleOpen] = useState(false);
+  const bottleErrorId = useId();
+  const owner = { epoch: sessionEpoch(), userId: useAuth().user?.id ?? "", familyId: familyId ?? "", subjectId: activeMember, endpoint: "newborn-logs" };
+  const quick = useFormWrite({
+    owner,
+    send: async ({ owner, body, key }: WriteSnapshot<Parameters<typeof api.createNewbornLog>[1]>) => ({ outcome: "confirmed" as const, result: await api.createNewbornLog(owner.familyId, body, { idempotencyKey: key }) }),
+    onAcknowledged: () => void invalidate(),
+  });
+  // The bottle dialog is its own attempt: a failed one-tap entry must never be what its Retry sends.
+  const bottle = useFormWrite({
+    owner,
+    send: async ({ owner, body, key }: WriteSnapshot<Parameters<typeof api.createNewbornLog>[1]>) => ({ outcome: "confirmed" as const, result: await api.createNewbornLog(owner.familyId, body, { idempotencyKey: key }) }),
+    onAcknowledged: () => { setBottleOpen(false); void invalidate(); },
   });
 
-  function submitQuick(body: Record<string, unknown>) {
+  function submitLog(write: typeof quick, body: Record<string, unknown>) {
     const capturedBody = (() => { 
       return { member_id: activeMember, ...body };
     })();
-    quick.correct(capturedBody);
-    void quick.submit(capturedBody);
+    write.correct(capturedBody);
+    void write.submit(capturedBody);
   }
+  const submitQuick = (body: Record<string, unknown>) => submitLog(quick, body);
   const finish = useMutation({
     mutationFn: (id: string) =>
       api.updateNewbornLog(familyId, id, { ended_at: new Date().toISOString() }),
@@ -154,12 +164,16 @@ export function NewbornPage() {
                   <Baby /> Nurse · right
                 </Button>
                 <BottleDialog
-                  onLog={(volume, kind) =>
+                  key={activeMember}
+                  open={bottleOpen}
+                  onOpenChange={setBottleOpen}
+                  write={bottle}
+                  onLog={(volume, kind, at) =>
                     // A logged volume means the feed/session already happened — closed interval.
-                    submitQuick({
+                    submitLog(bottle, {
                       kind,
-                      started_at: new Date().toISOString(),
-                      ended_at: new Date().toISOString(),
+                      started_at: at,
+                      ended_at: at,
                       volume_ml: volume,
                     })
                   }
@@ -181,7 +195,9 @@ export function NewbornPage() {
                   </Button>
                 ))}
               </fieldset>
-<FormWriteError id={quickErrorId} write={quick} onRetry={quick.retry} onStartNewAfterReview={quick.startNewAfterReview} />
+              <FormWriteError id={quickErrorId} write={quick} onRetry={quick.retry} onStartNewAfterReview={quick.startNewAfterReview} />
+              {/* While the bottle dialog is open it shows its own failure. */}
+              {!bottleOpen && <FormWriteError id={bottleErrorId} write={bottle} onRetry={bottle.retry} onStartNewAfterReview={bottle.startNewAfterReview} />}
 
               {running.map((e) => (
                 <div
@@ -276,18 +292,36 @@ function StatTile({ label, value }: { label: string; value: string }) {
   );
 }
 
+/** Stays open, with what was typed, until the entry is confirmed as saved. */
 function BottleDialog({
+  open,
+  onOpenChange,
+  write,
   onLog,
 }: {
-  onLog: (volumeMl: number, kind: "bottle" | "pump") => void;
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  write: Pick<FormWriteHandle<unknown, unknown>, "phase" | "error" | "busy" | "canRetry" | "failureRevision" | "editsLocked" | "retry" | "startNewAfterReview">;
+  onLog: (volumeMl: number, kind: "bottle" | "pump", at: string) => void;
 }) {
-  const [open, setOpen] = useState(false);
+  const errorId = useId();
   const [volume, setVolume] = useState("");
   const [kind, setKind] = useState<"bottle" | "pump">("bottle");
   const volumeValue = parseNumber(volume);
   const valid = volumeValue != null && volumeValue > 0;
+  // When the feed was first logged: a corrected second try records the same moment.
+  const loggedAt = useRef<string | null>(null);
+  useEffect(() => {
+    if (write.phase !== "confirmed") return;
+    setVolume("");
+    loggedAt.current = null;
+  }, [write.phase]);
   return (
-    <Dialog open={open} onOpenChange={setOpen}>
+    <Dialog open={open} onOpenChange={(next) => {
+      if (!next && write.busy) return;
+      loggedAt.current = null; // A retry resends its own captured body; anything else is a new feed.
+      onOpenChange(next);
+    }}>
       <DialogTrigger asChild>
         <Button variant="outline">
           <Milk /> Bottle / pump
@@ -295,19 +329,19 @@ function BottleDialog({
       </DialogTrigger>
       <DialogContent>
         <form
+          aria-describedby={errorId}
           onSubmit={(e) => {
             e.preventDefault();
-            if (!valid) return;
-            onLog(volumeValue!, kind);
-            setOpen(false);
-            setVolume("");
+            if (!valid || write.editsLocked) return;
+            loggedAt.current ??= new Date().toISOString();
+            onLog(volumeValue!, kind, loggedAt.current);
           }}
         >
           <DialogHeader>
             <DialogTitle>Log a bottle or pumping session</DialogTitle>
             <DialogDescription>Volume in millilitres.</DialogDescription>
           </DialogHeader>
-          <div className="mt-4 space-y-4">
+          <fieldset disabled={write.editsLocked} className="mt-4 space-y-4">
             <div className="grid grid-cols-2 gap-3">
               <Field label="What" htmlFor="nb-kind">
                 <Select
@@ -324,7 +358,12 @@ function BottleDialog({
             <Button type="submit" className="w-full" disabled={!valid}>
               Log
             </Button>
-          </div>
+          </fieldset>
+          {write.error && (
+            <div className="mt-3">
+              <FormWriteError id={errorId} write={write} onRetry={write.retry} onStartNewAfterReview={write.startNewAfterReview} />
+            </div>
+          )}
         </form>
       </DialogContent>
     </Dialog>

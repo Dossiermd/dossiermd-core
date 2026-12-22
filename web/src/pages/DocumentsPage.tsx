@@ -25,6 +25,7 @@ import { Select } from "@/components/ui/input";
 import { api, ApiError } from "@/lib/api";
 import { scanRefetchInterval } from "@/lib/fileScan";
 import { useFeatureFlags } from "@/lib/featureFlags";
+import { updateDocumentLists } from "@/lib/documentLists";
 import { DOCUMENT_TYPES } from "@/lib/documents";
 import { documentConditionOptions, validConditionSelection } from "@/lib/documentLinks";
 import { useMemberRoute } from "@/lib/memberRoute";
@@ -163,9 +164,7 @@ export function DocumentsPage() {
   const del = useMutation({
     mutationFn: (id: string) => api.deleteDocument(familyId!, id),
     onSuccess: (_data, id) => {
-      qc.setQueriesData<DocumentMeta[]>({ queryKey: ["documents", familyId] }, (old) =>
-        old ? old.filter((d) => d.id !== id) : old,
-      );
+      updateDocumentLists(qc, familyId!, (items) => items.filter((d) => d.id !== id));
       qc.invalidateQueries({ queryKey: ["documents", familyId] });
       toast.success("Document deleted");
     },

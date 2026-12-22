@@ -200,7 +200,7 @@ private struct PendingCustomName: Identifiable {
 /// The login a workout editor captures for: its offline queue, its session generation and the vault
 /// user its draft is filed under. `@unchecked Sendable` so it can be read off the main thread: the
 /// queue is thread-safe (OfflineQueue.swift) and is only ever compared by identity here.
-private struct CaptureIdentity: @unchecked Sendable {
+private struct WorkoutCaptureIdentity: @unchecked Sendable {
     let queue: OfflineQueue?
     let owner: Int?
     let user: String?
@@ -289,7 +289,7 @@ struct AddWorkoutDialog: View {
     // vault scope on every render. `refreshOwner()` takes TokenStore's session lock and reads the
     // Keychain, so each of those put Keychain I/O on the main thread, queued behind whatever token
     // save or sign-out held that lock. Twin of Android `captureIdentity`.
-    @State private var capture: CaptureIdentity? = nil
+    @State private var capture: WorkoutCaptureIdentity? = nil
     @ObservedObject private var offlineState = OfflineState.shared
     // Skip-first latch: an untouched blank retrospective form shouldn't leave a draft behind.
     @State private var draftArmed = false
@@ -481,10 +481,10 @@ struct AddWorkoutDialog: View {
 
     /// The pinned capture identity. The first caller reads it off the main thread and every later one
     /// gets that same answer; a save awaits the pin, never skips it.
-    @MainActor private func pinnedCapture() async -> CaptureIdentity {
+    @MainActor private func pinnedCapture() async -> WorkoutCaptureIdentity {
         if let capture { return capture }
         let read = await Task.detached { [repo] in
-            CaptureIdentity(
+            WorkoutCaptureIdentity(
                 queue: repo.offlineQueue(),
                 owner: repo.tokens.refreshOwner()?.generation,
                 user: repo.offlineScope()?.user

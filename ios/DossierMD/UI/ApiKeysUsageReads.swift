@@ -55,8 +55,10 @@ final class ApiKeysUsageReads: ObservableObject {
         expanded = []
         acknowledgedRevokes = []
     }
-    private func settled<T>(_ operation: @escaping () async throws -> T) async -> (LoadState<T>?, Bool) {
-        var unreachable = false
+    /// One bounded read as a `ReadOutcome` for `RetainedRead.accept`: a deadline is a
+    /// transport failure (unreachable), the caller's cancellation is `.cancelled`.
+    private func settled<T>(_ operation: @escaping () async throws -> T) async -> ReadOutcome<T> {
+        var thrown: Error?
         let result = await LoadState<T>.bounded {
             do { return try await operation() }
             catch {
@@ -65,12 +67,17 @@ final class ApiKeysUsageReads: ObservableObject {
                     self.rejected = true
                     self.tokens.result = .failed("Access to API keys was rejected.")
                 }
-                unreachable = OfflinePolicy.isUnreachable(error)
+                thrown = error
                 throw error
             }
         }
-        return (result, unreachable || result?.error == LoadState<T>.timedOutMessage)
+        switch result {
+        case nil: return .cancelled
+        case .loaded(let value)?: return .loaded(value)
+        default: return .failed(thrown ?? URLError(.timedOut))
+        }
     }
+    private func nowMs() -> Int64 { Int64(Date().timeIntervalSince1970 * 1000) }
     private func canRefresh(_ epoch: Int) -> Bool {
         !Task.isCancelled && !retired && generation == epoch && visible &&
             (refreshPollEpoch == nil || (refreshPollEpoch == pollGeneration && !expanded.isEmpty))
@@ -93,13 +100,13 @@ final class ApiKeysUsageReads: ObservableObject {
             guard canRefresh(epoch) else { return }
             repeat {
                 refreshQueued = false
-                let (next, unreachable) = await settled {
+                let next = await settled {
                     // The bounded-read worker is queued too; fence at the endpoint.
                     guard self.canRefresh(epoch) else { throw CancellationError() }
                     return try await self.loadTokens()
                 }
                 guard canRefresh(epoch) else { return }
-                if let next { tokens.accept(next, unreachable: unreachable) }
+                tokens.accept(next, at: nowMs())
                 if let rows = tokens.result.value {
                     let active = Set(rows.filter { $0.revoked_at == nil && !acknowledgedRevokes.contains($0.id) }.map(\.id))
                     expanded.formIntersection(active)
@@ -107,14 +114,14 @@ final class ApiKeysUsageReads: ObservableObject {
                 }
                 for id in expanded.sorted() {
                     guard expanded.contains(id) else { continue }
-                    let (next, unreachable) = await settled {
+                    let next = await settled {
                         guard self.canRefresh(epoch), self.expanded.contains(id) else { throw CancellationError() }
                         return try await self.loadUsage(id)
                     }
                     guard canRefresh(epoch) else { return }
-                    if let next, expanded.contains(id) {
+                    if expanded.contains(id) {
                         var retained = usage[id] ?? RetainedRead()
-                        retained.accept(next, unreachable: unreachable)
+                        retained.accept(next, at: nowMs())
                         usage[id] = retained
                     }
                 }

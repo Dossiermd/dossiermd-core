@@ -5,6 +5,9 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.HorizontalDivider
 import com.dossiermd.ui.design.ConfirmDialog
 import com.dossiermd.ui.design.FormDialog
+import com.dossiermd.ui.design.ReadFactSection
+import com.dossiermd.ui.design.readFact
+import com.dossiermd.ui.design.zipKnown
 import com.dossiermd.ui.design.SectionReadError
 import kotlinx.coroutines.CancellationException
 import androidx.compose.foundation.horizontalScroll
@@ -210,6 +213,7 @@ private fun ConnectionsContent(repo: DossierMDRepository, session: Session, onBa
         }
     }
 
+    // Read-safe: the intro counts wait for the read and the list below shows the failure.
     val rows = conns?.getOrNull().orEmpty()
     val incomingCount = rows.count { it.status == "pending" && it.direction == "incoming" }
     val acceptedCount = rows.count { it.status == "accepted" }
@@ -414,7 +418,7 @@ private fun ConnectionLinksPanel(
     var refresh by remember { mutableStateOf(0) }
     val links by load(connectionId to refresh) { repo.api.connectionLinks(connectionId) }
     val candidates by load(connectionId to refresh) { repo.api.candidateMembers(connectionId) }
-    val members by load(fid) { repo.api.members(fid) }
+    val members by load(fid to refresh) { repo.api.members(fid) }
     var mine by remember { mutableStateOf<String?>(null) }
     var theirs by remember { mutableStateOf<String?>(null) }
 
@@ -524,9 +528,10 @@ private fun ConnectionLinksPanel(
                     var confirmDismiss by remember(link.id) { mutableStateOf(false) }
                     Column(Modifier.fillMaxWidth()) {
                         MutedText("They want to link “${link.a_member_name}” to one of your people:")
-                        val myList = members?.getOrNull().orEmpty()
-                        ChipRow(myList.map { it.id to it.display_name }, link.suggested_member_id ?: "") { chosen ->
-                            act { repo.api.confirmLink(link.id, MemberLinkConfirm(chosen)) }
+                        ReadFactSection(members.readFact(), "your people", onRetry = { refresh++ }) { myList ->
+                            ChipRow(myList.map { it.id to it.display_name }, link.suggested_member_id ?: "") { chosen ->
+                                act { repo.api.confirmLink(link.id, MemberLinkConfirm(chosen)) }
+                            }
                         }
                         OutlinedButton(enabled = !busy, onClick = { confirmDismiss = true }) {
                             Text("Dismiss", color = MaterialTheme.colorScheme.error)
@@ -575,22 +580,23 @@ private fun ConnectionLinksPanel(
         }
 
         // Propose a new link: my person ↔ their person.
-        val myList = members?.getOrNull().orEmpty()
-        val theirList = candidates?.getOrNull().orEmpty()
-        if (myList.isNotEmpty() && theirList.isNotEmpty()) {
-            MutedText("Link a person")
-            MutedText("Your person")
-            ChipRow(myList.map { it.id to it.display_name }, mine ?: "") { mine = it }
-            MutedText("Their person")
-            ChipRow(theirList.map { it.id to it.display_name }, theirs ?: "") { theirs = it }
-            Button(
-                enabled = mine != null && theirs != null && !busy,
-                onClick = {
-                    val request = MemberLinkPropose(mine!!, theirs)
-                    act(onSuccess = { mine = null; theirs = null }) { repo.api.proposeLink(connectionId, request) }
-                },
-                modifier = Modifier.fillMaxWidth(),
-            ) { Text("Propose link") }
+        val linkable = zipKnown(members.readFact(), candidates.readFact()) { ours, others -> ours to others }
+        ReadFactSection(linkable, "who can be linked", onRetry = { refresh++ }) { (myList, theirList) ->
+            if (myList.isNotEmpty() && theirList.isNotEmpty()) {
+                MutedText("Link a person")
+                MutedText("Your person")
+                ChipRow(myList.map { it.id to it.display_name }, mine ?: "") { mine = it }
+                MutedText("Their person")
+                ChipRow(theirList.map { it.id to it.display_name }, theirs ?: "") { theirs = it }
+                Button(
+                    enabled = mine != null && theirs != null && !busy,
+                    onClick = {
+                        val request = MemberLinkPropose(mine!!, theirs)
+                        act(onSuccess = { mine = null; theirs = null }) { repo.api.proposeLink(connectionId, request) }
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                ) { Text("Propose link") }
+            }
         }
     }
 }

@@ -126,6 +126,13 @@ Background work runs as WorkManager workers: reminders and the notification feed
 sync, offline replay (`ReplayWorker`) and widget expiry. The sync workers follow the user's Data
 and background settings, such as Wi-Fi only.
 
+Timed doses do not wait for a worker, which the system may hold back for hours on an idle phone.
+After each poll the app arms a system alarm for the next dose of the coming day
+([`DoseAlarms.kt`](gh:android/app/src/main/java/com/dossiermd/notify/DoseAlarms.kt)). The alarm
+reads the notification feed at once, so a dose that is already logged stays quiet. If the server
+cannot be reached, it shows "1 reminder due" with no name. The alarms are armed again after a
+restart, an app update or a clock change, and signing out or locking the app clears them.
+
 **The offline vault.** The app keeps an encrypted snapshot of the family's core data (people,
 records, medications, recent measurements, events and more) so the main screens open without a
 signal, with a banner saying how old the data is. Quick logs made offline go into a queue and are

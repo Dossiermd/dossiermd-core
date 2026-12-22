@@ -15,8 +15,9 @@ name: Warm CI caches
 #   * Gradle — setup-gradle restores the newest entry saved by a job with the same id, else the
 #            newest on the same OS, so every Gradle job of android.yml starts from the one saved
 #            here (named `android` like android.yml's first job). It resolves the dependencies,
-#            lints, assembles and compiles the app and its unit tests with the build cache on, so
-#            the Gradle home it saves holds the build cache too (caches/build-cache-1): a pull
+#            the test run's and the coverage report's included, lints, assembles and compiles the
+#            app and its unit tests with the build cache on, so the Gradle home it saves holds the
+#            build cache too (caches/build-cache-1): a pull
 #            request's job takes every task whose inputs it did not change from there.
 #
 # It runs when a lock file or the Android sources change on the default branch (so the build
@@ -121,3 +122,8 @@ jobs:
           chmod +x ./gradlew
           ./gradlew --no-daemon --build-cache lintDebug assembleDebug
           ./gradlew --no-daemon --build-cache compileDebugUnitTestKotlin
+          # Compiling does not resolve what only a test run or the coverage report needs (the JaCoCo
+          # agent, for one), so without this every shard downloaded those from Maven Central, which
+          # answers 429 when many pull requests run at once. A dry run resolves them and runs nothing.
+          # -x keeps Robolectric's three runtimes (580 MB, from Google's mirror) out of the cache.
+          ./gradlew --no-daemon --dry-run verifyRoborazziDebug createDebugUnitTestCoverageReport -x :robolectricJars

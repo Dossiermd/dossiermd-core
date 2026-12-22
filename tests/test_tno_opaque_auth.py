@@ -659,6 +659,7 @@ _TNO_ADMISSION_OPERATIONS = (
     ("POST", "/auth/opaque/reset/finish"),
     ("GET", "/units/{family_id}/member-keys/public"),
     ("POST", "/units/{family_id}/member-keys"),
+    ("GET", "/units/{family_id}/recovery-phrase/wrap"),
 )
 
 
@@ -749,6 +750,11 @@ async def _tno_admission_flow(
 
         vk = await client.get("/auth/vault-keys", headers={"Authorization": f"Bearer {access}"})
         assert vk.status_code == 200
+
+        wrap = await client.get(
+            f"/units/{fid}/recovery-phrase/wrap", headers={"Authorization": f"Bearer {access}"}
+        )
+        assert wrap.status_code == 200, wrap.text
 
         rcid, rke3 = await _opaque_rebind_proof_helper(
             client,

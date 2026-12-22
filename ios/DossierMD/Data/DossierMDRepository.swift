@@ -439,7 +439,7 @@ final class DossierMDRepository: @unchecked Sendable {
     /// Explicit saved-record repair; never queued. Twins: Android repairCatalogRecord / web RecordDetailDialog.
     @MainActor
     func repairCatalogRecord(_ familyId: String, _ recordId: String) async throws -> RecordOut {
-        guard !OfflineState.shared.offline else { throw RepositoryError(message: "Catalogue correction needs a connection") }
+        guard !OfflineState.shared.offline else { throw RepositoryError("Catalogue correction needs a connection") }
         let generation = tokens.displayGeneration()
         let stamp = vault?.scopeStamp()
         let publication = withSweepState { vaultPublication }
@@ -463,7 +463,7 @@ final class DossierMDRepository: @unchecked Sendable {
                         try v.withScope(stamp) {
                             try RecordExplanationCache(v).removeSource(stamp, SourceRef(id: recordId, kind: .record))
                             guard v.write(user, familyId, VaultDatasets.RECORDS, json) else {
-                                throw RepositoryError(message: "Couldn't refresh the record")
+                                throw RepositoryError("Couldn't refresh the record")
                             }
                         }
                     }
