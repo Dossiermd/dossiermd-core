@@ -43,7 +43,9 @@ entry in a closed list
 how the file may be previewed (image, PDF, text, Word, RTF, email, CDA, DICOM, or not at all) and
 whether it is ever sent inline or always as an attachment. Anything unrecognised is stored with its
 original bytes but served as `application/octet-stream` with a `.bin` suffix, always as an
-attachment. Only images, PDFs and plain text may be sent inline.
+attachment. Only images, PDFs and plain text may be sent inline. HEIC photos, the iPhone default,
+are the exception among images: they keep their type and a `.heic` name but are always an
+attachment, because most browsers cannot draw them.
 
 Identification is deliberately separate from approval. Knowing a file is a PDF says nothing about
 whether it is safe; only the scan verdict below decides whether it may leave the server. The same
