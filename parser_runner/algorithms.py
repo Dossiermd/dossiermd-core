@@ -625,9 +625,11 @@ def _compare_lab_details(r: LabCandidate, other: LabCandidate) -> tuple[LabCandi
     # A lower limit of 0 says the same as none.
     theirs, ours = ((c.ref_low or None, c.ref_high) for c in (other, r))
     new_range = theirs not in ((None, None), ours)
-    # Its "abnormal" (also a "CRITICAL" without a side) agrees with any marker.
+    # Its "abnormal" agrees with any marker, but one from a "CRITICAL" without a side (also
+    # `range_unread`) says more than "high" or "low".
     same_flags = (None, r.report_flag, "abnormal" if r.report_flag else None)
-    new_flag = other.report_flag not in same_flags
+    vague = other.report_flag == "abnormal" and other.range_unread
+    new_flag = other.report_flag not in same_flags or (vague and r.report_flag in ("high", "low"))
     no_range = r.ref_low is None and r.ref_high is None
     if new_range or new_flag or (other.range_unread and (no_range or r.report_flag is None)):
         r = _replace(r, range_unread=True)
@@ -805,8 +807,7 @@ def _coerce_optional(data: dict[str, Any], index: SourceContextIndex) -> Candida
         return finite_number(re.sub(r"(?<=\d)\s*[a-zµμ%][\w./µμ%]*$", "", text, flags=re.I).strip())
 
     def marker(value: object) -> str | None:
-        flag = lab_marker(value.strip(" ()[]*!")) if isinstance(value, str) else None
-        return "abnormal" if flag == "critical" else flag
+        return lab_marker(value.strip(" ()[]*!")) if isinstance(value, str) else None
 
     for row in data.get("measurements", []):
         if not isinstance(row, dict):
@@ -857,9 +858,10 @@ def _coerce_optional(data: dict[str, Any], index: SourceContextIndex) -> Candida
                 str(row.get("unit") or cat.get("unit") or ""),
                 ref_low,
                 ref_high,
-                report_flag=flag,
+                report_flag="abnormal" if flag == "critical" else flag,
                 # A bound or marker we can't use still says that the report prints one.
-                range_unread=(flag is None and printed_flag not in _NOT_PRINTED)
+                range_unread=flag == "critical"
+                or (flag is None and printed_flag not in _NOT_PRINTED)
                 or (ref_low is None and printed_low not in _NOT_PRINTED)
                 or (ref_high is None and printed_high not in _NOT_PRINTED),
                 label=name,

@@ -401,3 +401,11 @@ def test_a_lower_limit_of_zero_is_no_disagreement():
         [_l("alt", 30.0, "U/L", ref_low=0.0, ref_high=41.0)],
     )
     assert (row.ref_high, row.range_unread, row.conflict) == (41, False, None)
+
+
+def test_a_critical_marker_only_the_second_reader_saw_is_raised():
+    seen = _coerce_labs([{"name": "Potassium", "value": 6.9, "flag": "CRITICAL"}])
+    high = _l("potassium", 6.9, "mmol/L", ref_low=3.5, ref_high=5.1, report_flag="high")
+    (row,) = merge_labs([high], seen)
+    assert (row.ref_high, row.report_flag, row.range_unread) == (5.1, "high", True)
+    assert row.conflict == "second reader read marker abnormal"

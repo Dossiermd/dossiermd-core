@@ -1010,10 +1010,11 @@ _LAB_TOKEN_RE = re.compile(
     rf"(?P<date>{_LAB_DATE}|\b\d{{1,2}}:\d{{2}}(?::\d{{2}})?(?:\s?[ap]m)?\b)"
     rf"|(?P<unit>(?:x\s?10[\s^*e]?\d{{1,2}}|10[\^*e]\d{{1,2}})(?:\s?/?\s?[uµμ]?L)?(?![\w/])"
     rf"|(?:mL/min/1\.73\s?m(?:2|²|\^2)|{_LAB_UNIT_PATTERN})(?![^\W\d]|/)|%"
-    r"|[a-zµμ][\wµμ.^*]*(?:/[\wµμ.^*]+)+)"
+    r"|(?!(?:h|l|hh|ll|hi|lo|high|low|n|abn\w*|crit\w*|panic|above|below|out|pos\w*|neg\w*)/)"
+    r"[a-zµμ][\wµμ.^*]*(?:/[\wµμ.^*]+)+)"
     rf"|(?P<range>{_LAB_RANGE})|(?P<one_sided>{_LAB_BOUND})"
     rf"|(?P<comparison>{_LAB_COMPARATOR})|(?P<number>{_LAB_NUM}(?![^\s()\[\],;:]))"
-    rf"|(?P<ignored>\b(?:reference|ref)\b\.?(?:\s?(?:range|interval|limits)\b)?"
+    rf"|(?P<ignored>\bn/a\b|\b(?:reference|ref)\b\.?(?:\s?(?:range|interval|limits)\b)?"
     r"|\bnormal(?:\s(?:range|limits))?\b|\b(?:range|interval|flag)\b|(?-i:\bN\b)"
     r"|\b(?:serum|plasma|blood|venous|(?:non-?)?fasting|random|final|secs?|seconds)\b"
     # "F" is a final result, unless it says whose range follows.
@@ -1059,7 +1060,7 @@ _LAB_NORMAL_SIDE_RE = re.compile(
     re.I,
 )
 # A marker printed before the value: "Potassium ↑ 5.0". The star of "eGFR* 85" is a footnote.
-_LAB_LEAD_MARKER_RE = re.compile(r"[↑↓!]$|\s\*+$")
+_LAB_LEAD_MARKER_RE = re.compile(r"(?:[↑↓▲▼△▽⬆⬇!]|[\s(\[]\*+)[)\]]*$")
 _LAB_SPACED_PAIR_RE = re.compile(rf"(?<=\s)({_LAB_NUM})(?=\s+(?:[-–—]|to)\s+{_LAB_NUM})", re.I)
 _LAB_SPACED_UNIT_RE = re.compile(
     r"(?<![/\w])([a-zµμ]{1,5}) ?/ ?(?=(?:[duµμ]?L|mol|min|hr)\b)|(?<=min) ?/ ?(?=1\.73)",
@@ -1168,9 +1169,9 @@ def _read_lab_tail(value: float, tail: str) -> _LabTail:
 
     # "<25 deficient" and "25-50 insufficient" are cut-offs, not what is usual: words after a
     # range need a marker that confirms it. Two capitals are the code of the lab that ran the
-    # test, except for diabetes and "abnormal".
+    # test, unless they can be a marker ("CH", "PL", "AB") or diabetes.
     explained = any(
-        kind == "word" and not re.fullmatch(r"(?!DM|AB)[A-Z]{2}", m[0])
+        kind == "word" and not re.fullmatch(r"(?!DM)[BD-GI-KM-OQ-Z]{2}", m[0])
         for kind, m in tokens[ranges[0] if ranges else len(tokens) :]
     )
 

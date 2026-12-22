@@ -202,6 +202,11 @@ def test_report_flags_and_one_sided_ranges_are_read():
         ("Creatinine 82 umol/L Jaffe 60-110", 82, 60, 110, None, False),
         ("HbA1c 6.0 % 5.7-6.4 DM", 6, None, None, None, True),
         ("eGFR 85 mL/min/1.73 m² >60 mL/min/1.73m2", 85, 60, None, None, False),
+        ("Potassium 6.9 mmol/L 3.5-5.1 CH", 6.9, None, None, None, True),
+        ("Potassium 5.0 mmol/L High/Abnormal", 5.0, None, None, None, True),
+        ("Potassium 5.6 mmol/L 3.5-5.1 N/A", 5.6, 3.5, 5.1, None, False),
+        ("Potassium (↑) 5.0 mmol/L", 5.0, None, None, None, True),
+        ("Potassium ▲ 5.0 mmol/L 3.5-5.1", 5.0, None, None, None, True),
         # A marker before the value.
         ("Potassium ↑ 5.0 mmol/L", 5.0, None, None, None, True),
         ("Potassium ↓↓ 5.0 mmol/L 3.5-5.1", 5.0, None, None, None, True),
