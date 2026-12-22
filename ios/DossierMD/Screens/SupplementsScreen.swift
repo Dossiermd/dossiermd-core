@@ -78,6 +78,7 @@ private struct RegimenScreenContent: View {
     }
 
     @State private var members: LoadState<[MemberDto]> = .loading
+    @State private var membersRetry = 0
     @State private var supplements: LoadState<[SupplementOut]> = .loading
     @State private var todayIntakes: LoadState<[SupplementIntakeOut]> = .loading
     // The other kind's regimens: the dose sheet logs either kind, so a dose of it logged from here
@@ -126,13 +127,13 @@ private struct RegimenScreenContent: View {
                 }
             } else {
                 ScreenColumn("Supplements") {
-                    ListState(state: members, empty: "Add a person first.") { (_: [MemberDto]) in
+                    ListState(state: members, empty: "Add a person first.", onRetry: { membersRetry += 1 }) { (_: [MemberDto]) in
                         CenteredLoader()
                     }
                 }
             }
         }
-        .loadTask(id: fid, into: $members) { [vm] in
+        .loadTask(id: "\(fid)|\(membersRetry)", into: $members) { [vm] in
             try await vm.repo.api.members(fid)
         }
     }
@@ -223,6 +224,7 @@ private struct RegimenScreenContent: View {
             ListState(
                 state: supplements,
                 empty: "No \(noun)s yet.",
+                onRetry: { refresh += 1 },
                 emptyContent: {
                     // First run: the skippable setup card. Once skipped/done (or for a read-only
                     // viewer) PageSetup shows the compact empty state below instead — never a
