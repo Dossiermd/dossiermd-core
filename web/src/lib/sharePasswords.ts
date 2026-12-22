@@ -10,6 +10,16 @@ export const SCHEDULE_CREATE_NOTE =
 export const SCHEDULE_CREATE_FAILED = "Couldn't create the schedule. Try again.";
 export const SCHEDULE_CREATE_RETRY_NOTE =
   "Press Schedule again to finish — it won't create a second schedule, and you'll see its password.";
+/** Web only: the attempt lives in this tab's memory, which a reload empties. */
+export const SCHEDULE_CREATE_RELOAD_NOTE =
+  "If you've set a new password for this schedule since, finishing replaces that one too. You can visit other pages first. If you reload or close this tab, sign out or switch family, check your email schedules before you start again.";
+/** Web only: leaving the page while a schedule password is on its way or on screen. */
+export const SCHEDULE_PASSWORD_LEAVE = {
+  title: "Leave without the password?",
+  description: "You won't be able to see this password later. If you haven't copied it, you'll need to set a new one.",
+  cancelLabel: "Stay",
+  confirmLabel: "Leave",
+};
 export const SCHEDULE_PASSWORD_RETRY_NOTE =
   "Press New password again — the password you see next is the one that works.";
 export const SCHEDULE_PASSWORD_REPLACE_FAILED = "Couldn't set a new password. Try again.";

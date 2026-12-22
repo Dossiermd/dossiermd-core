@@ -100,7 +100,7 @@ values. In `staging` or `production`, both the API and the key service refuse to
    curl -fsS http://localhost:7400/readyz
    ```
 
-   You see `{"status":"ready"}`. The readiness check makes one real wrap through the key service.
+   You see `{"status":"ready","redis":"ok"}`. The readiness check makes one real wrap through the key service.
    On a server where the API has no published port, use `https://app.example.com/api/readyz`.
 
 If the `kms` container exits, the API and the worker still start, because Compose treats it as an

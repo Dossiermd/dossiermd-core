@@ -250,7 +250,7 @@ async def test_production_startup_refuses_unreachable_redis(monkeypatch, environ
     settings = Settings(environment=environment, auto_create_schema=False)
     monkeypatch.setattr(Settings, "validate_for_production", lambda self: None)
     monkeypatch.setattr(main, "get_settings", lambda: settings)
-    monkeypatch.setattr(main, "_open_redis", AsyncMock(side_effect=ConnectionError("not logged")))
+    monkeypatch.setattr(main, "open_redis", AsyncMock(side_effect=ConnectionError("not logged")))
     with pytest.raises(RuntimeError, match="DM_REDIS_URL"):
         async with main.lifespan(FastAPI()):
             pytest.fail("production started without security admission")

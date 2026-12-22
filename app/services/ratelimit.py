@@ -134,8 +134,8 @@ async def network_rate_limit(
             await rate_limit(redis, key, limit=limit, window_seconds=window_seconds)
 
 
-# The shared pool sets no socket timeout, so a half-open or black-holed Redis never errors;
-# it just never answers. Callers may hold a lock (AI rate limit: the family crypto lock).
+# One deadline for a whole check, shorter than the shared pool's per-reply timeout, because
+# callers may hold a lock (AI rate limit: the family crypto lock).
 _REDIS_TIMEOUT_S = 1
 
 # SET EX creates the first count with its expiry; INCR retains that expiry.

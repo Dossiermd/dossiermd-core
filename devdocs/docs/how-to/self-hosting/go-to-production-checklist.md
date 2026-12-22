@@ -74,7 +74,7 @@ is in the zero-standing-key mode (see [Rotate the master key](rotate-the-master-
 ## The master key lives only in the key service
 
 - [ ] `docker compose logs kms` shows no start-up error.
-- [ ] `curl -fsS https://app.example.com/api/readyz` answers `{"status":"ready"}`.
+- [ ] `curl -fsS https://app.example.com/api/readyz` answers `{"status":"ready","redis":"ok"}`.
 
 The ready answer proves that the API reached the key service and that the key service accepted
 the API's readiness token. [Keep the master key in the KMS sidecar](run-the-kms-sidecar.md) explains
