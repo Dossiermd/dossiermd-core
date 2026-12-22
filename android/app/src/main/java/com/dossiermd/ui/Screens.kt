@@ -1040,7 +1040,7 @@ fun SecurityScreen(
         }
         ZeroKnowledgeCustodyCard(repo, session.activeFamilyId, session.me.email, canReissue, offline, session.me)
     }
-    if (changePwOpen) ChangePasswordDialog(repo) { changePwOpen = false }
+    if (changePwOpen) ChangePasswordDialog(repo, familyId = session.activeFamilyId, me = session.me) { changePwOpen = false }
     if (changeEmailOpen) {
         ChangeEmailDialog(
             repo,
@@ -1870,8 +1870,17 @@ internal fun changePasswordFailureMessage(e: Throwable, policyError: PasswordPol
 /** Dedicated Sharing & access tab (promoted out of Settings): review/revoke external
  *  grants + privacy/auto-share preferences. Mirrors the web SharingPage. */
 @Composable
-fun ChangePasswordDialog(repo: DossierMDRepository, onDismiss: () -> Unit) {
+fun ChangePasswordDialog(
+    repo: DossierMDRepository,
+    familyId: String? = null,
+    me: com.dossiermd.data.Me? = null,
+    onDismiss: () -> Unit,
+) {
     val owner = rememberSigninCodeState(repo)
+    // A login whose password is never sent proves it with an exchange on this device; the
+    // enrolled factor (a code, or the passkey) rides the finish.
+    val totpStatus by load(Unit) { repo.api.twofaStatus() }
+    val reauth = rememberReauthPasskey(repo.api, me = me, twoFactorEnabled = totpStatus?.getOrNull()?.enabled)
     val dismissOwner: () -> Unit = { owner.clear(); onDismiss() }
     val retries = rememberAuthRetryState(repo.tokens.sessionOwnerGeneration())
     val retryNow = authRetryNow()
@@ -1882,6 +1891,10 @@ fun ChangePasswordDialog(repo: DossierMDRepository, onDismiss: () -> Unit) {
     var passwordError by remember { mutableStateOf<String?>(null) }
     val passwordFocus = remember { FocusRequester() }
     var busy by remember { mutableStateOf(false) }
+    // A password-never-sent login enters its authenticator code here; the sign-in-code entry
+    // below is the legacy path's.
+    val opaque = remember(repo) { repo.zeroKnowledgeAccount() }
+    var factorCode by remember { mutableStateOf("") }
     val valid = current.isNotBlank() && next.isNotEmpty()
     LaunchedEffect(passwordError) {
         if (passwordError != null) passwordFocus.requestFocus()
@@ -1896,24 +1909,33 @@ fun ChangePasswordDialog(repo: DossierMDRepository, onDismiss: () -> Unit) {
                 enabled = valid && !busy && !owner.busy && (owner.ready || retries.canRetry("password", retryNow)),
                 onClick = {
                     if (busy || owner.busy || (!owner.ready && !retries.canRetry("password"))) return@TextButton
-                    // A password-never-sent account never posts its password to this endpoint.
-                    if (repo.zeroKnowledgeAccount()) { passwordError = null; error = ZERO_KNOWLEDGE_UNAVAILABLE; return@TextButton }
                     busy = true
                     scope.launch {
                         error = null
                         passwordError = null
                         // Through the repository, which publishes the pair the change answers
                         // with: the change kills this device's own tokens too.
-                        val r = runCatching { owner.attempt { proof -> repo.changePassword(ChangePasswordRequest(current, next, preauth_nonce = proof?.nonce, attempt_grant = proof?.grant, totp_code = owner.factor.ifBlank { null })) } }
+                        val r = runCatching {
+                            if (opaque) {
+                                val email = me?.email ?: repo.api.me().email
+                                repo.changeOpaquePassword(email, current, next) { reauth.secondFactor(familyId, factorCode) }
+                            } else {
+                                owner.attempt { proof -> repo.changePassword(ChangePasswordRequest(current, next, preauth_nonce = proof?.nonce, attempt_grant = proof?.grant, totp_code = owner.factor.ifBlank { null })) }
+                            }
+                        }
                         val failure = r.exceptionOrNull()
                         if (failure is kotlinx.coroutines.CancellationException) throw failure
                         busy = false
                         if (failure == null) dismissOwner()
                         else {
                             retries.record("password", failure)
+                            reauth.learn(failure)
                             val issue = AuthMessages.passwordPolicyError(failure)
                             if (issue != null) passwordError = issue.message
-                            else error = changePasswordFailureMessage(failure, issue)
+                            else error = (failure as? com.dossiermd.security.OpaqueAccount.Refusal)?.message
+                                ?: (failure as? ReauthPasskeyRefusal)?.message
+                                ?: (failure as? retrofit2.HttpException)?.let(::reauthFactorMessage)
+                                ?: changePasswordFailureMessage(failure, issue)
                         }
                     }
                 },
@@ -1945,7 +1967,12 @@ fun ChangePasswordDialog(repo: DossierMDRepository, onDismiss: () -> Unit) {
                     visualTransformation = PasswordVisualTransformation(),
                     modifier = Modifier.fillMaxWidth().focusRequester(passwordFocus),
                 )
-                SigninCodeEntry(repo, owner, enabled = !busy)
+                if (opaque) {
+                    SecondFactorFields(totpStatus?.getOrNull()?.enabled == true, factorCode, { factorCode = it }, reauth, !busy)
+                } else {
+                    SigninCodeEntry(repo, owner, enabled = !busy)
+                    if (reauth.needed) Text(REAUTH_PASSKEY_NOTE, style = MaterialTheme.typography.bodySmall)
+                }
                 error?.let { Text(retries.errorMessage(it, retryNow, "password"), color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
             }
         },
@@ -2116,15 +2143,16 @@ fun ChangeEmailDialog(
                 enabled = valid && !busy && !owner.busy && (owner.ready || retries.canRetry("email", retryNow)),
                 onClick = {
                     if (!valid || busy || owner.busy || (!owner.ready && !retries.canRetry("email"))) return@TextButton
-                    // A password-never-sent account never posts its password to this endpoint.
-                    if (repo.zeroKnowledgeAccount()) { error = ZERO_KNOWLEDGE_UNAVAILABLE; return@TextButton }
                     busy = true
                     error = null
                     scope.launch {
                         try {
                             val response = reauth.send(familyId) { passkey -> owner.attempt { proof ->
-                                repo.api.changeEmail(ChangeEmailRequest(email.trim(), current, preauth_nonce = proof?.nonce, attempt_grant = proof?.grant, totp_code = owner.factor.ifBlank { null },
-                                    passkey_handle = passkey?.handle, passkey_assertion = passkey?.assertion)).also {
+                                val body = ChangeEmailRequest(email.trim(), current, preauth_nonce = proof?.nonce, attempt_grant = proof?.grant, totp_code = owner.factor.ifBlank { null },
+                                    passkey_handle = passkey?.handle, passkey_assertion = passkey?.assertion)
+                                // A login whose password is never sent proves it and rebuilds its
+                                // record under the new address on this device.
+                                (if (repo.zeroKnowledgeAccount()) repo.opaqueEmailChange(me?.email ?: repo.api.me().email, body) else repo.api.changeEmail(body)).also {
                                     if (!it.isSuccessful) throw retrofit2.HttpException(it)
                                 }
                             } }
@@ -2144,6 +2172,7 @@ fun ChangeEmailDialog(
                         } catch (e: Exception) {
                             retries.record("email", e)
                             error = authRetryMessage(e) ?: securityHoldMessage(e) ?: (e as? ReauthPasskeyRefusal)?.message
+                                ?: (e as? com.dossiermd.security.OpaqueAccount.Refusal)?.message
                                 ?: (e as? retrofit2.HttpException)?.let(::reauthFactorMessage) ?: if (outcomeUnknown(e)) CHANGE_EMAIL_UNCONFIRMED
                             else "Couldn't change email — check your password, or it may be in use."
                         } finally {
@@ -2410,7 +2439,6 @@ internal fun TwoFactorSettings(repo: DossierMDRepository) {
         if ((!owner.ready && !retries.canRetry("enable"))) return
         var codes: RecoveryStep? = null
         write.run("Could not enable two-factor authentication.", write = {
-            if (repo.zeroKnowledgeAccount()) throw IllegalStateException(ZERO_KNOWLEDGE_UNAVAILABLE)
             try { codes = owner.attempt { proof -> repo.twofaEnable(com.dossiermd.data.TwoFAEnableRequest(code.trim(), password, proof?.nonce, proof?.grant)).let { recoveryStepFrom(it.recovery_codes, it.recovery_generation) } } }
             catch (failure: Exception) {
                 retries.record("enable", failure)
@@ -2515,7 +2543,6 @@ internal fun TwoFactorSettings(repo: DossierMDRepository) {
                     if (busy || owner.busy || password.isBlank() || (!owner.ready && !retries.canRetry("disable"))) return@OutlinedButton
                     msg = null
                     write.run("Could not disable two-factor authentication.", write = {
-                        if (repo.zeroKnowledgeAccount()) throw IllegalStateException(ZERO_KNOWLEDGE_UNAVAILABLE)
                         try { owner.attempt { proof -> repo.twofaDisable(com.dossiermd.data.TwoFACodeRequest(code.trim(), proof?.nonce, proof?.grant, password)) } }
                         catch (failure: Exception) {
                             retries.record("disable", failure)
@@ -2546,7 +2573,6 @@ internal fun TwoFactorSettings(repo: DossierMDRepository) {
                     msg = null
                     var step: RecoveryStep? = null
                     write.run("Could not create new recovery codes.", write = {
-                        if (repo.zeroKnowledgeAccount()) throw IllegalStateException(ZERO_KNOWLEDGE_UNAVAILABLE)
                         try { step = owner.attempt { proof -> repo.twofaEnable(com.dossiermd.data.TwoFAEnableRequest(reissueCode.trim(), password, proof?.nonce, proof?.grant)).let { recoveryStepFrom(it.recovery_codes, it.recovery_generation) } } }
                         catch (failure: Exception) {
                             retries.record("reissue", failure)
@@ -2619,7 +2645,6 @@ internal fun TwoFactorSettings(repo: DossierMDRepository) {
                     if (busy || password.isEmpty() || !retries.canRetry("setup")) return@OutlinedButton
                     msg = null
                     write.run("Could not start setup.", write = {
-                        if (repo.zeroKnowledgeAccount()) throw IllegalStateException(ZERO_KNOWLEDGE_UNAVAILABLE)
                         try { setup = repo.twofaSetup(com.dossiermd.data.TwoFASetupRequest(current_password = password)) }
                         catch (failure: Exception) {
                             retries.record("setup", failure)

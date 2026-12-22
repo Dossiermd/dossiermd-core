@@ -106,6 +106,9 @@ struct MonthEvents: Sendable {
     let events: [EventOut]
 }
 
+private let monthLoadingText = "Loading this month…"
+private let monthFailedText = "Couldn't load this month. Try again."
+
 struct MonthRead {
     let events: [EventOut]?
     let loading: Bool
@@ -213,9 +216,9 @@ struct CalendarScreen: View {
                 }
                 SectionCard {
                     if let monthRead, monthRead.loading {
-                        MutedText("Loading this month…")
+                        MutedText(monthLoadingText)
                     } else if let monthRead, monthRead.failed {
-                        Text("Couldn't load this month. Try again.").foregroundStyle(Color.brandDestructive)
+                        Text(monthFailedText).foregroundStyle(Color.brandDestructive)
                         Button("Retry month", action: monthRead.onRetry)
                     }
                     MonthGrid(
@@ -224,6 +227,8 @@ struct CalendarScreen: View {
                         hidePast: hidePast,
                         today: gridToday,
                         month: $gridMonth,
+                        readMessage: monthRead?.loading == true ? monthLoadingText
+                            : monthRead?.failed == true ? monthFailedText : nil,
                         onEventClick: openDetail
                     )
                 }
@@ -466,7 +471,9 @@ struct EventAgenda<HeaderAction: View, TopContent: View>: View {
             id: "\(gridWindow?.start.description ?? "")|\(refresh)|\(monthRetry)", into: $monthEvents
         ) { [repo, gridWindow] in
             guard let gridWindow else { return nil }
-            return MonthEvents(window: gridWindow, events: try await repo.api.events(
+            // Never from the saved copy, which holds only the default read: it would show an old
+            // month as empty.
+            return MonthEvents(window: gridWindow, events: try await repo.rawApi.events(
                 fid, start: gridWindow.start.description, end: gridWindow.end.description))
         }
         .loadTask(id: fid, into: $members) { try await repo.api.members(fid) }

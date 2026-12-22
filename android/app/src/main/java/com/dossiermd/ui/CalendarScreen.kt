@@ -120,6 +120,9 @@ private data class MonthRead(
     val onRetry: () -> Unit,
 )
 
+private const val MONTH_LOADING = "Loading this month…"
+private const val MONTH_FAILED = "Couldn't load this month. Try again."
+
 private fun calendarOwner(
     repo: DossierMDRepository,
     session: Session,
@@ -249,9 +252,9 @@ fun CalendarScreen(
                     }
                     SectionCard {
                         if (monthRead?.loading == true) {
-                            MutedText("Loading this month…")
+                            MutedText(MONTH_LOADING)
                         } else if (monthRead?.failed == true) {
-                            Text("Couldn't load this month. Try again.", color = MaterialTheme.colorScheme.error)
+                            Text(MONTH_FAILED, color = MaterialTheme.colorScheme.error)
                             TextButton(onClick = monthRead.onRetry) { Text("Retry month") }
                         }
                         MonthGrid(
@@ -266,6 +269,11 @@ fun CalendarScreen(
                             onWindowChange = invalidateSelection,
                             onFilterChange = invalidateSelection,
                             month = gridMonth,
+                            readMessage = when {
+                                monthRead?.loading == true -> MONTH_LOADING
+                                monthRead?.failed == true -> MONTH_FAILED
+                                else -> null
+                            },
                         )
                     }
                 }
@@ -599,7 +607,9 @@ private fun EventAgendaContent(
             refresh = listOf(window, refresh, monthRetry),
         ) {
             calendarOwnedRequest(onAuthorizationError) {
-                window to repo.api.events(fid, start = window.start.toString(), end = window.end.toString())
+                // Never from the saved copy, which holds only the default read: it would show an
+                // old month as empty.
+                window to repo.rawApi.events(fid, start = window.start.toString(), end = window.end.toString())
             }
         }
         // A month not read yet must not look empty; a reload of the one on screen says nothing.

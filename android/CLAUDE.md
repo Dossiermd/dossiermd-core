@@ -599,18 +599,23 @@ Code: `security/VaultCustody.kt`, `security/TnoCrypto.kt`, the sign-in block of
   unlock. The second step's unlock key lives five minutes (`PENDING_TWOFA_TTL_MS`).
 - **The account password is never sent.** A session opened by the OPAQUE sign-in or sign-up is
   marked (`VaultCustody.markZeroKnowledgeAccount`, cleared by `clearAll`). Then
-  `ReauthPasskeyState.send` refuses the eight password-confirmed forms, the other password forms
-  (change password, change email, two-factor setup/enable/disable/reissue, the step-up prompt's
-  password method, the held-reset cancel) refuse up front, and `ZeroKnowledgePasswordGuard`
-  (`data/Network.kt`) answers any request whose JSON carries `password` / `current_password` /
-  `new_password` with a local 409, so it never reaches the wire. All show
-  `ZERO_KNOWLEDGE_UNAVAILABLE`. A new password-bearing request needs no registration: the guard
-  reads the body.
-- **No in-app sign-up yet.** The server's sign-up finishes with an emailed code (`email_code` on
-  `/auth/opaque/register/finish`), which the app cannot enter, so "Create account" refuses before
-  anything is sent with `SIGNUP_UNAVAILABLE` (`ui/AuthScreens.kt`). `repo.opaqueRegister` and
-  `AccountPolicyOut.acceptance` (the server's consent versions, never constants) stay for when the
-  code step is built (tracked as an issue).
+  `OpaquePasswordProofInterceptor` (`data/Network.kt`, the first interceptor) turns any request
+  whose JSON carries `password` / `current_password` / `new_password` into the web's proof: it
+  runs `POST /auth/opaque/reauth/start` with the typed password on this device
+  (`security/OpaqueAccount.kt` `reauthProof`) and sends `opaque_ceremony_id` + `opaque_ke3` with
+  the password field emptied (dropped for `/auth/step-up` and the held-reset cancel). A wrong
+  password is caught on the device and answers as the server's 400 "current password is
+  incorrect". Change password (`repo.changeOpaquePassword`, `/auth/opaque/change-password/*`)
+  and change email (`repo.opaqueEmailChange`, with `opaque_rebind`) have their own flows; the
+  interceptor refuses their legacy bodies. An account with a Secret Key is refused with
+  `SECRET_KEY_UNAVAILABLE` (the app cannot ask for it yet). A new password-bearing request needs no
+  registration: the interceptor reads the body.
+- **Sign-up** is `ui/SignUpScreen.kt` (twin: web `pages/RegisterPage.tsx`, iOS
+  `Screens/SignUpScreen.swift`): the live `GET /auth/account-policy` (a closed server shows its
+  `signup_closed_message` and nothing else), `repo.startSignup` (keys and recovery phrase made on
+  the device), the emailed code when the start says `verification_required` (`finishSignup` with
+  `email_code`; a wrong code may be tried again, `signUpFailure` reads every refusal by
+  `detail.code`), then the recovery phrase shown once before `MainViewModel.signedUp`.
 - **Device-sync uploads carry no keys, and say so on the wire.** `ApiService.batch` /
   `batchDevice` take the marker `X-DossierMD-Background-Write: 1`
   (`Network.BACKGROUND_WRITE_HEADER`). The auth interceptor seals no `X-Vault-Grant` for a marked
