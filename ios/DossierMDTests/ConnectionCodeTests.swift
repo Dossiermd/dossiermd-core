@@ -101,13 +101,26 @@ final class ConnectionCodeTests: XCTestCase {
         XCTAssertEqual(vault.read("user", "family", "members")?.json, "[]")
         XCTAssertEqual(try snapshotFiles(root), before)
         let sent = try XCTUnwrap(AuthStubURLProtocol.requests.last)
-        let data = try XCTUnwrap(sent.httpBody)
+        let data = try bodyData(sent)
         let json = try JSONSerialization.jsonObject(with: data) as! [String: Any]
         XCTAssertEqual(json["connection_code"] as? String, code)
         XCTAssertNil(json["target_family_id"])
         XCTAssertFalse(String(describing: UserDefaults.standard.dictionaryRepresentation()).contains(code))
         XCTAssertFalse((tokens.accessToken() ?? "").contains(code))
         XCTAssertFalse((tokens.refreshToken() ?? "").contains(code))
+    }
+    /// URLSession hands a protocol the body as a stream.
+    private func bodyData(_ request: URLRequest) throws -> Data {
+        if let body = request.httpBody { return body }
+        let stream = try XCTUnwrap(request.httpBodyStream)
+        stream.open(); defer { stream.close() }
+        var data = Data(), buffer = [UInt8](repeating: 0, count: 1024)
+        while stream.hasBytesAvailable {
+            let count = stream.read(&buffer, maxLength: buffer.count)
+            guard count > 0 else { break }
+            data.append(contentsOf: buffer.prefix(count))
+        }
+        return data
     }
     func testRetryRefusalsKeepTheSession() async throws {
         OfflineState.shared.markOnline()
@@ -217,8 +230,8 @@ final class ConnectionCodeTests: XCTestCase {
     }
     private func confirmCodeAction(_ label: String, in host: UIViewController) async throws {
         try await activate(label, in: host)
-        try await settle { host.presentedViewController != nil }
-        try await activate(label, in: host)
+        try await settle { AlertActions.presentedAlert() != nil }
+        XCTAssertTrue(AlertActions.choose(label), label)
         try await settle { host.presentedViewController == nil }
     }
     private func primeCode(_ host: UIViewController, _ server: ConnectionCodeServer) async throws {

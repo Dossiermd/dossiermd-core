@@ -87,7 +87,7 @@ final class FamilyAccessInventoryTests: XCTestCase {
     func testAdminSeesInvitationsButCannotActOnAnOwnerInvitation() async throws {
         let host = DecimalFormHost(AnyView(UsersScreen(repo: fixture.repository, session: try session(role: "admin"), onOpenSecurity: {})))
         defer { host.close() }
-        try await host.waitFor { self.has(host, "sam@example.com") }
+        try await host.waitFor { self.has(host, "sam@example.com") && self.has(host, "Maya Ellison") }
         XCTAssertEqual(invitationReads(), 1)
         XCTAssertTrue(has(host, "Resend invite to sam@example.com"))
         XCTAssertTrue(has(host, "co-owner@example.com"))
@@ -192,7 +192,8 @@ final class FamilyAccessInventoryTests: XCTestCase {
         XCTAssertTrue(users.contains("FamilyAccessInventory("))
         XCTAssertTrue(inventory.contains("Button(\"Keep access\", role: .cancel)"))
         XCTAssertTrue(inventory.contains("removing = current"), "Remove from family opens the confirmation")
-        XCTAssertFalse(inventory.contains("remove_placeholder"))
+        let code = inventory.components(separatedBy: "\n").filter { !$0.trimmingCharacters(in: .whitespaces).hasPrefix("//") }
+        XCTAssertFalse(code.contains { $0.contains("remove_placeholder") })
         XCTAssertTrue(inventory.contains("guard familyAccessReadsInvitations(session) else { return [] }"))
         let entry = try XCTUnwrap(sharing.range(of: "accessibilityIdentifier(\"doctor.entry\")"))
         let grants = try XCTUnwrap(sharing.range(of: "SharingAccessCard(repo: repo, session: session)"))
@@ -209,7 +210,7 @@ final class FamilyAccessInventoryTests: XCTestCase {
             let host = DecimalFormHost(AnyView(SharingScreen(repo: fixture.repository, session: try session(role: role),
                                                                vm: MainViewModel(repo: fixture.repository, startBackgroundWork: false))))
             try await host.waitFor { self.has(host, "Maya Ellison") }
-            XCTAssertEqual(host.accessibleObjects.contains { ($0 as? UIAccessibilityIdentification)?.accessibilityIdentifier == "doctor.entry" }, shown, role)
+            XCTAssertEqual(host.accessibleObjects.contains { $0.accessibilityLabel == DoctorSharingCopy.ENTRY && $0.accessibilityTraits.contains(.button) }, shown, role)
             host.close()
         }
     }

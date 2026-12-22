@@ -33,9 +33,15 @@ final class LocalPHITests: XCTestCase {
 
     func testDecryptedFilesUseCompleteProtection() throws {
         let file = LocalPHI.reports.appendingPathComponent("protected-fixture.pdf")
+        defer { try? FileManager.default.removeItem(at: file) }
         try LocalPHI.write(Data("fixture".utf8), to: file, generation: LocalPHI.generation)
+        XCTAssertEqual(try Data(contentsOf: file), Data("fixture".utf8))
+        XCTAssertEqual(LocalPHI.writeOptions, [.atomic, .completeFileProtection])
+        let source = try String(contentsOf: URL(fileURLWithPath: #filePath).deletingLastPathComponent()
+            .deletingLastPathComponent().appendingPathComponent("DossierMD/Data/LocalPHI.swift"), encoding: .utf8)
+        XCTAssertTrue(source.contains("try bytes.write(to: file, options: writeOptions)"))
         let attributes = try FileManager.default.attributesOfItem(atPath: file.path)
-        XCTAssertEqual(attributes[.protectionKey] as? String, FileProtectionType.complete.rawValue)
+        XCTAssertEqual(attributes[.protectionKey] as? FileProtectionType, .complete)
     }
 
     func testAnUnreadableFolderDoesNotStopTheOtherSweeps() throws {

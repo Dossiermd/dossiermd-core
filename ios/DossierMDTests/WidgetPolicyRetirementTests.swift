@@ -20,6 +20,8 @@ final class WidgetPolicyRetirementTests: XCTestCase {
     private func snapshot(_ family: String = "fam-1") -> WidgetSnapshot {
         var s = WidgetSnapshot()
         s.familyId = family; s.memberId = "mem-1"; s.vitals = [labelled, unitReview]
+        // The store refuses a snapshot that names no sign-in.
+        s.sessionGeneration = WidgetSnapshotStore.read().sessionGeneration
         return s
     }
 

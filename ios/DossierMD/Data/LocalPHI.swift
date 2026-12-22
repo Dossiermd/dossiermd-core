@@ -56,11 +56,14 @@ enum LocalPHI {
         }
     }
 
+    /// Decrypted files are unreadable while the phone is locked.
+    static let writeOptions: Data.WritingOptions = [.atomic, .completeFileProtection]
+
     /// A fetch/photo pick started before teardown must not recreate plaintext after the sweep.
     static func write(_ bytes: Data, to file: URL, generation expected: UInt64) throws {
         try withGeneration(expected) {
             try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
-            try bytes.write(to: file, options: [.atomic, .completeFileProtection])
+            try bytes.write(to: file, options: writeOptions)
         }
     }
 
