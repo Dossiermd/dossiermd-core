@@ -472,7 +472,7 @@ func downloadZip(fileId: String, format: GeneratedFileFormat, tokens:TokenStore,
     guard ownerValid() else{throw RecentAuthCancelled()}
     do {
         try LocalPHI.write(data,to:out,generation:generation)
-        await presentationSettled()
+        await presentationClosed()
         guard ownerValid() else{throw RecentAuthCancelled()}
         try tokens.withSessionGeneration(sessionGeneration) {
             try LocalPHI.withGeneration(generation){presentShareSheet(url:out)}
@@ -480,18 +480,12 @@ func downloadZip(fileId: String, format: GeneratedFileFormat, tokens:TokenStore,
     }catch{try? FileManager.default.removeItem(at:out);throw error}
 }
 
-/// Waits until no sheet is opening or closing. A small export is ready while the password prompt is
-/// still closing, and UIKit drops a share sheet presented on it. Bounded: about three seconds.
+/// Waits until the password prompt (or "Use mobile data?") is gone. A small export can be ready before
+/// SwiftUI starts to close it; a share sheet presented on it then would close with it, unseen. Bounded:
+/// after about three seconds the share sheet opens over whatever the person has open.
 @MainActor
-private func presentationSettled() async {
-    for _ in 0..<60 {
-        var moving = false
-        var next = foregroundRoot()?.presentedViewController
-        while let shown = next {
-            if shown.isBeingPresented || shown.isBeingDismissed { moving = true }
-            next = shown.presentedViewController
-        }
-        if !moving { return }
+private func presentationClosed() async {
+    for _ in 0..<60 where foregroundRoot()?.presentedViewController != nil {
         try? await Task.sleep(nanoseconds: 50_000_000)
     }
 }
