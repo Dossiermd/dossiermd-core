@@ -402,6 +402,9 @@ mypy app                               # type check (strict)
 # stylelints staged CSS). Thresholds still to raise are tracked as issues.
 #   Backend:  pytest --cov=app        (branch coverage; global fail_under=55 blocking; diff-cover
 #                                       gives advisory patch-coverage on PRs)
+#   Speed:    tests/test_read_cost.py    (queries, decryptions and lines of app/ code per main-page read;
+#                                       web: web/scripts/check-first-load.mjs after a build, and Home's
+#                                       request list in HomePage.test.tsx)
 #   Web:      cd web && npm run test:coverage   (src/lib thresholds BLOCKING; ALSO runs the stories —
 #                                       src/stories.test.tsx composeStories→play+axe in jsdom, so ui/
 #                                       primitive coverage + a11y are enforced here, ~88% on ui/)
