@@ -7,12 +7,14 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import com.dossiermd.data.CycleLogOut
+import com.dossiermd.data.NutritionGoalUpdate
 import com.dossiermd.data.WorkoutSessionOut
 import com.dossiermd.ui.design.sectionReadError
 import com.google.gson.Gson
 import java.time.LocalDate
 import kotlinx.coroutines.runBlocking
 import org.junit.After
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
@@ -194,6 +196,54 @@ class FailedReadSectionsTest {
         api.on("$base/food-entries", FOOD)
         compose.renderScreen { NutritionScreen(vm, testSession(), currentDay = today.toString()) }
         failsThenRecovers("$base/meal-presets", "your saved meals", "No saved meals yet.")
+    }
+
+    // Saving targets or meal slots replaces the whole record, so neither editor may open on an
+    // unread goal. Twins: web NutritionPage.test.tsx/NutrientsCard.test.tsx ↔ iOS FailedReadEmptyStateTests.
+    @Test fun targetsAndMealSlotsStayShutUntilTheSavedGoalIsRead() {
+        api.on("$base/nutrition-goal", "{}", 503)
+        api.on("$base/food-entries", FOOD)
+        val vm = testViewModel(api.repository())
+        compose.renderScreen { NutritionScreen(vm, testSession(), currentDay = today.toString()) }
+        compose.awaitText("Couldn't load targets")
+        compose.settleFakeApi()
+        compose.onNodeWithText("Meal slots").assertIsNotEnabled()
+        compose.onNodeWithText("Couldn't load targets").assertHasNoClickAction()
+        // The nutrients card's own way in.
+        compose.onNode(hasText("Targets") and hasClickAction()).assertIsNotEnabled()
+
+        api.on("$base/nutrition-goal", GOAL)
+        compose.onAllNodesWithText("Try again").onFirst().performScrollTo().performClick()
+        compose.awaitText("1,700 kcal")
+        compose.settleFakeApi()
+        compose.onNodeWithText("Meal slots").performScrollTo().performClick()
+        compose.awaitText("Feed 1")
+        api.onMethod("$base/nutrition-goal", "PUT", GOAL, 200)
+        api.on("$base/nutrition-goal", "{}", 503)
+        compose.onNodeWithText("Save").performClick()
+        compose.waitUntilShowing(10_000) { api.requestBodies.any { it.first == "PUT" } }
+        val body = Gson().fromJson(api.requestBodies.first { it.first == "PUT" }.third, NutritionGoalUpdate::class.java)
+        assertEquals(NutritionGoalUpdate(1700, 90, 180, 55, 2600, "eu", mapOf("iron_mg" to 18.0), listOf("Feed 1", "Feed 2")), body)
+
+        // The re-read after that save failed: the retained values could overwrite newer ones.
+        compose.awaitText("Using your last saved targets.")
+        compose.onNodeWithText("Meal slots").assertIsNotEnabled()
+    }
+
+    @Test fun firstRunGoalsStayShutUntilTheSavedGoalIsRead() {
+        api.on("$base/nutrition-goal", "{}", 503)
+        val vm = testViewModel(api.repository())
+        compose.renderScreen { NutritionScreen(vm, testSession(), currentDay = today.toString()) }
+        compose.awaitText("Couldn't load your targets.")
+        compose.settleFakeApi()
+        val start = compose.onNode(hasText("Set your daily goals") and hasClickAction())
+        start.assertIsNotEnabled()
+        api.on("$base/nutrition-goal", GOAL)
+        compose.onNodeWithText("Try again").performScrollTo().performClick()
+        compose.settleFakeApi()
+        start.assertIsEnabled().performScrollTo().performClick()
+        compose.awaitText("Daily nutrition targets")
+        compose.onNodeWithText("1700").assertExists()
     }
 
     @Test fun exerciseNeverSaysNothingLoggedAfterAFailedHistory() {
@@ -392,6 +442,7 @@ class FailedReadSectionsTest {
         const val CYCLE_LOG = """[{"id":"c1","member_id":"mem-1","logged_on":"2026-09-01","flow":"medium","symptoms":[]}]"""
         const val ASTHMA = """[{"id":"r1","member_id":"mem-1","record_type":"condition","title":"Asthma"}]"""
         const val DOCUMENT = """[{"id":"d1","member_id":"mem-1","filename":"spirometry.pdf","content_type":"application/pdf","scan_status":"clean","document_type":"letter","size_bytes":4096,"parse_status":"parsed","linked_record_ids":["r1"],"tags":[]}]"""
+        const val GOAL = """{"member_id":"mem-1","calorie_target":1700,"protein_g":90,"carbs_g":180,"fat_g":55,"water_target_ml":2600,"dri_preset":"eu","nutrient_targets":{"iron_mg":18},"meals":["Feed 1","Feed 2"]}"""
         const val FOOD = """[{"id":"f1","member_id":"mem-1","logged_on":"2026-09-07","meal":"lunch","name":"Soup","quantity":1,"nutrients":{"calories":200}}]"""
         val WORKOUTS: String = Gson().toJson(listOf(WorkoutSessionOut("w1", "mem-1", "2026-09-05", duration_min = 40.0)))
     }

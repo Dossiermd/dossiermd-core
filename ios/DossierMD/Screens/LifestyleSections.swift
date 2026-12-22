@@ -78,7 +78,7 @@ struct SocialHistorySection: View {
             case .loading:
                 MutedText("Loading…")
             case .failed:
-                MutedText("Couldn't load social history.")
+                SectionReadError(message: "Couldn't load social history.") { refresh += 1 }
             case .loaded(let h):
                 if isEmptySocial(h) {
                     MutedText(
@@ -137,7 +137,7 @@ private struct EditSocialHistoryDialog: View {
     @State private var units: String
     @State private var alcoholNotes: String
     @State private var drugNotes: String
-    @State private var saving = false
+    @State private var submit = CreateSubmit()
 
     init(
         repo: DossierMDRepository,
@@ -163,7 +163,8 @@ private struct EditSocialHistoryDialog: View {
     }
 
     var body: some View {
-        LifestyleDialogSheet(title: "Social history", valid: !saving && [cigs, years, units].allSatisfy { $0.isBlank || parseNumber($0) != nil }, onDismiss: onDismiss, onSave: save) {
+        DialogSheet(title: "Social history", valid: [cigs, years, units].allSatisfy { $0.isBlank || parseNumber($0) != nil },
+            edit: submit, onDismiss: onDismiss, onSaved: onSaved, onSave: save) {
             Text("Smoking").fontWeight(.medium)
             ChipRow(
                 options: [
@@ -190,7 +191,6 @@ private struct EditSocialHistoryDialog: View {
 
     private func save() {
         guard [cigs, years, units].allSatisfy({ $0.isBlank || parseNumber($0) != nil }) else { return }
-        saving = true
         let body = SocialHistoryUpdate(
             smoking_status: status.isBlank ? nil : status,
             smoking_quit_date: status == "former" ? (quitDate.isBlank ? nil : quitDate) : nil,
@@ -200,11 +200,9 @@ private struct EditSocialHistoryDialog: View {
             alcohol_notes: alcoholNotes.isBlank ? nil : alcoholNotes,
             drug_use_notes: drugNotes.isBlank ? nil : drugNotes
         )
-        Task {
-            _ = try? await repo.api.setSocialHistory(familyId, memberId, body)
-            saving = false
-            onSaved()
-        }
+        sendEdit($submit, failure: "Could not save social history.", {
+            _ = try await repo.api.setSocialHistory(familyId, memberId, body)
+        }, onSaved: onSaved)
     }
 }
 
@@ -229,6 +227,7 @@ struct WeightGoalSection: View {
     let memberId: String
     let editable: Bool
 
+    @StateObject private var actions = ActionWrites()
     @State private var refresh = 0
     @State private var goalState: LoadState<WeightGoalOut?> = .loading
     // Latest weight ever (far-past start so an older-than-90-day weigh-in still anchors progress).
@@ -243,22 +242,26 @@ struct WeightGoalSection: View {
         SectionCard("Weight goal", action: {
             if editable, goal != nil {
                 Button {
-                    Task {
-                        try? await repo.api.deleteWeightGoal(familyId, memberId)
-                        refresh += 1
-                    }
+                    actions.run("delete", "Couldn't remove the weight goal. Try again.", deleting: true) {
+                        try await repo.api.deleteWeightGoal(familyId, memberId)
+                    } onDone: { refresh += 1 }
                 } label: {
                     Image(systemName: "trash")
                 }
                 .accessibilityLabel("Remove weight goal")
             }
         }) {
+            ActionWriteErrors(writes: actions)
             if let latest, let note=measurementExclusionNote([latest]) { MutedText(note) }
             if let goal {
                 WeightGoalProgress(goal: goal, latestKg: latestKg)
                 if editable {
                     Button("Edit goal") { editOpen = true }
                 }
+            } else if case .failed = goalState {
+                SectionReadError(message: "Couldn't load the weight goal.") { refresh += 1 }
+            } else if goalState.isLoading {
+                MutedText("Loading…")
             } else {
                 MutedText("Set a target weight — progress, a sustainable pace, and a daily calorie hint.")
                 if editable {
@@ -266,11 +269,14 @@ struct WeightGoalSection: View {
                         .disabled(latestKg == nil)
                 }
             }
+            if case .failed = latestState {
+                SectionReadError(message: "Couldn't load the latest weight.") { refresh += 1 }
+            }
         }
         .loadTask(id: "\(memberId)|\(refresh)", into: $goalState) {
             try await repo.api.weightGoal(familyId, memberId)
         }
-        .loadTask(id: ("\(memberId)|wg-latest") + "|\(displayZone().identifier)", into: $latestState) {
+        .loadTask(id: "\(memberId)|\(refresh)|wg-latest|\(displayZone().identifier)", into: $latestState) {
             try await repo.api.measurements(
                 familyId,
                 memberId: memberId,
@@ -372,7 +378,7 @@ private struct EditWeightGoalDialog: View {
     @State private var target: String
     @State private var unit: String
     @State private var targetDate: String
-    @State private var saving = false
+    @State private var submit = CreateSubmit()
 
     init(
         repo: DossierMDRepository,
@@ -395,10 +401,10 @@ private struct EditWeightGoalDialog: View {
         _targetDate = State(initialValue: existing?.target_date ?? "")
     }
 
-    private var valid: Bool { !saving && (parseNumber(target) ?? 0) > 0 }
+    private var valid: Bool { (parseNumber(target) ?? 0) > 0 }
 
     var body: some View {
-        LifestyleDialogSheet(title: "Weight goal", valid: valid, onDismiss: onDismiss, onSave: save) {
+        DialogSheet(title: "Weight goal", valid: valid, edit: submit, onDismiss: onDismiss, onSaved: onSaved, onSave: save) {
             DecimalField("Target weight", text: $target, error: !target.isBlank && parseNumber(target) == nil ? "Enter a number." : nil) { _, _ in }
             ChipRow(options: [("kg", "kg"), ("lb", "lb")], selected: unit) { unit = $0 }
             DateField("Target date (optional)", value: targetDate) { targetDate = $0 }
@@ -408,7 +414,6 @@ private struct EditWeightGoalDialog: View {
 
     private func save() {
         guard let tgt = parseNumber(target), tgt > 0 else { return }
-        saving = true
         // Keep the start on edits (progress doesn't reset when the target moves). Stored in kg.
         let startKg = existing?.start_value ?? latest.flatMap { measurementForDisplay($0,"kg") }?.value
         let body = WeightGoalUpdate(
@@ -419,61 +424,27 @@ private struct EditWeightGoalDialog: View {
             target_date: targetDate.isBlank ? nil : targetDate,
             active: true
         )
-        Task {
-            _ = try? await repo.api.setWeightGoal(familyId, memberId, body)
+        sendEdit($submit, failure: "Could not save the weight goal.", {
+            _ = try await repo.api.setWeightGoal(familyId, memberId, body)
             // One target concept: the weight chart's reference line is MetricRange.target.
-            _ = try? await repo.api.setMetricRange(
-                familyId,
-                MetricRangeUpsert(
-                    member_id: memberId,
-                    metric_type: "weight",
-                    custom_metric: nil,
-                    unit: unit,
-                    low: nil,
-                    high: nil,
-                    target: tgt
+            do {
+                _ = try await repo.api.setMetricRange(
+                    familyId,
+                    MetricRangeUpsert(
+                        member_id: memberId,
+                        metric_type: "weight",
+                        custom_metric: nil,
+                        unit: unit,
+                        low: nil,
+                        high: nil,
+                        target: tgt
+                    )
                 )
-            )
-            saving = false
-            onSaved()
-        }
+            } catch {
+                // Name the half that landed. TWIN: Android LifestyleSections.kt.
+                throw PartialWriteRefusal(message: "Goal saved, but the chart target wasn't set. Save again to retry it.")
+            }
+        }, onSaved: onSaved)
     }
 }
 
-/// Shared sheet chrome for this file's form dialogs (the `AlertDialog` → `.sheet` substitution),
-/// mirroring the per-dialog-file `DialogSheet` pattern in the codebase.
-/// Named apart from the shared `DialogSheet` (UI/DialogSheet.swift) so the two never
-/// collide in type lookup; this chrome differs and is not yet consolidated (tracked as an issue).
-private struct LifestyleDialogSheet<Content: View>: View {
-    let title: String
-    var saveLabel: String = "Save"
-    let valid: Bool
-    let onDismiss: () -> Void
-    let onSave: () -> Void
-    @ViewBuilder let content: () -> Content
-
-    var body: some View {
-        NavigationStack {
-            ScrollView {
-                ContentColumn {
-                    VStack(alignment: .leading, spacing: 10) { content() }
-                        .padding(16)
-                }
-            }
-            .background(Color.brandBackground)
-            .navigationTitle(title)
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button("Cancel", action: onDismiss)
-                }
-                ToolbarItem(placement: .confirmationAction) {
-                    Button(saveLabel, action: onSave)
-                        .fontWeight(.semibold)
-                        .disabled(!valid)
-                }
-            }
-        }
-        .presentationDetents([.medium, .large])
-    }
-}

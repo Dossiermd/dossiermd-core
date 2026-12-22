@@ -91,6 +91,7 @@ class CalendarAdaptiveTest {
         }
         compose.awaitText(FOURTH_TITLE)
         compose.onNodeWithText("Month view").performClick()
+        compose.awaitText("2026 September") // the grid also waits for the members
         assertCalendarTextFits(compose.onNodeWithText("2026 September", useUnmergedTree = true))
         for (day in listOf("Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday")) {
             assertEquals(1, assertCalendarTextFits(
