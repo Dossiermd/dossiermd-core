@@ -401,7 +401,7 @@ describe("MeasurementSparklines over rollup buckets", () => {
     expect(listRaw).not.toHaveBeenCalled();
   });
 
-  it("asks again after a minute when the server refused", async () => {
+  it("asks again after a minute when the server names no wait", async () => {
     vi.useFakeTimers();
     try {
       const { listRaw, listLatest } = renderBuckets({ days: [bucket("weight", "kg")], latest: null, latestRefused: true });
@@ -423,7 +423,24 @@ describe("MeasurementSparklines over rollup buckets", () => {
     }
   });
 
-  it("starts no minute retries while raw rows are held", async () => {
+  it("asks again when the server says", async () => {
+    vi.useFakeTimers();
+    try {
+      const { listLatest } = renderBuckets({
+        days: [bucket("weight", "kg")], latest: null,
+        latestRefused: new ApiError(429, "refused", undefined, true, undefined, 20),
+      });
+      await act(async () => { await vi.advanceTimersByTimeAsync(0); });
+      await act(async () => { await vi.advanceTimersByTimeAsync(19_000); });
+      expect(listLatest).toHaveBeenCalledTimes(1);
+      await act(async () => { await vi.advanceTimersByTimeAsync(1_100); });
+      expect(listLatest).toHaveBeenCalledTimes(2);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("starts no retries while raw rows are held", async () => {
     vi.useFakeTimers();
     try {
       const { listLatest } = renderBuckets({

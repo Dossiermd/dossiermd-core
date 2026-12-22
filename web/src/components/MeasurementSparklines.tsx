@@ -38,10 +38,15 @@ import { rangeVerdictLabel } from "@/lib/ranges";
 const tileLabel = (key: string, latest: Measurement) =>
   `${seriesLabel(key.split("|")[0])}${latest.metric_type === "other" ? ` (${latest.unit || "no unit"})` : ""}`;
 
-const LATEST_RETRY_MS = 60_000;
 /** A missing rate-limit store also answers 503, but the raw read does not need that store. */
-const isBusy = (error: unknown) => error instanceof ApiError && (error.status === 429
+const isBusy = (error: unknown): error is ApiError => error instanceof ApiError && (error.status === 429
   || (error.status === 503 && (error.detail as { code?: string } | undefined)?.code !== "security_store_unavailable"));
+
+/** When to ask a busy server again: when it says, from five seconds to an hour, else in a minute. */
+const busyRetryMs = (error: ApiError) => {
+  const seconds = error.foregroundRetry?.wait.retryAfterSeconds ?? error.retryAfterSeconds ?? 60;
+  return Math.min(Math.max(seconds, 5), 3600) * 1000;
+};
 
 /** A tiny dependency-free sparkline of a metric series' recent values. */
 
@@ -92,7 +97,7 @@ export function MeasurementSparklines({
     queryFn: () => api.listLatestMeasurements(familyId, { member_id: memberId, active_days: TILE_WINDOW_DAYS }),
     enabled: on && source === "buckets",
     // Not while raw rows are held: each try would turn their read off and on, and so repeat it.
-    refetchInterval: ({ state }) => !state.data && isBusy(state.error) && !rawRowsHeld() ? LATEST_RETRY_MS : false,
+    refetchInterval: ({ state }) => !state.data && isBusy(state.error) && !rawRowsHeld() ? busyRetryMs(state.error) : false,
   });
   // A busy server gets no raw read behind its refusal, unless raw rows are held already: those
   // head the tiles, so they are kept up to date.
