@@ -16,24 +16,24 @@ vi.mock("@/components/AppShell", () => ({ AppShell: ({ children }: { children: R
 afterEach(() => { cleanup(); policy.signedIn = true; vi.restoreAllMocks(); });
 
 describe("authenticated Help receiving policy", () => {
-  it.each<Record<string, boolean>>([{}, { email_in: false }])("keeps Inbox management guidance when receiving is unavailable: %j", (flags) => {
+  it.each<Record<string, boolean>>([{}, { email_in: false }])("keeps Inbox management guidance when receiving is unavailable: %j", async (flags) => {
     policy.flags = flags;
     render(<MemoryRouter initialEntries={["/help/email-in"]}><Routes>
       <Route path="/help/:slug" element={<HelpCenter />} />
       <Route path="/settings" element={<p>Email-in settings destination</p>} />
     </Routes></MemoryRouter>);
-    expect(screen.getByRole("heading", { name: "Forward emails into DossierMD" })).toBeTruthy();
+    expect(await screen.findByRole("heading", { name: "Forward emails into DossierMD" })).toBeTruthy();
     fireEvent.click(screen.getByRole("link", { name: "Settings → Email in" }));
     expect(screen.getByText("Email-in settings destination")).toBeTruthy();
   });
 
-  it("still hides guidance for a feature whose read route is disabled", () => {
+  it("still hides guidance for a feature whose read route is disabled", async () => {
     policy.flags = {};
     render(<MemoryRouter initialEntries={["/help/genetics"]}><Routes>
       <Route path="/help/:slug" element={<HelpCenter />} />
     </Routes></MemoryRouter>);
+    expect(await screen.findByRole("heading", { name: "Article not found" })).toBeTruthy();
     expect(screen.queryByRole("heading", { name: "Record genetic test results" })).toBeNull();
-    expect(screen.getByRole("heading", { name: "Article not found" })).toBeTruthy();
   });
 });
 

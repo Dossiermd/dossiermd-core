@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import datetime
 import json
+import time
 import uuid
 
 import pytest
@@ -1542,7 +1543,7 @@ async def test_zoneless_replayed_dose_is_dated_on_the_account_day_of_its_capture
 
 
 @pytest.mark.asyncio
-async def test_zoneless_dose_keeps_the_server_day_without_an_account_zone(client, monkeypatch):
+async def test_zoneless_dose_is_on_the_utc_day_without_an_account_zone(client, monkeypatch):
     """No account zone: the clients use the device's day, which the server cannot know."""
     _freeze_at(monkeypatch, datetime.datetime(2026, 9, 7, 20, 0, tzinfo=datetime.UTC))
     h, unit, sid = await _legacy_regimen(client, "zoneless-none@example.com", None)
@@ -1555,11 +1556,230 @@ def test_account_day_falls_back_without_a_valid_zone():
     from app.services.supplement import account_day
 
     at = datetime.datetime(2026, 9, 7, 20, 0, tzinfo=datetime.UTC)
-    server = datetime.date(2026, 9, 7)
-    assert account_day("Pacific/Auckland", at, server) == datetime.date(2026, 9, 8)
-    assert account_day("America/Los_Angeles", at, server) == datetime.date(2026, 9, 7)
-    assert account_day(None, at, server) == server
-    assert account_day("Not/AZone", at, server) == server
-    assert account_day("Pacific/Auckland", at.replace(tzinfo=None), server) == datetime.date(
-        2026, 9, 8
+    utc_day = datetime.date(2026, 9, 7)
+    assert account_day("Pacific/Auckland", at) == datetime.date(2026, 9, 8)
+    assert account_day("America/Los_Angeles", at) == datetime.date(2026, 9, 7)
+    assert account_day(None, at) == utc_day
+    assert account_day("Not/AZone", at) == utc_day
+    assert account_day("Pacific/Auckland", at.replace(tzinfo=None)) == datetime.date(2026, 9, 8)
+
+
+@pytest.fixture
+def auckland_server_clock(monkeypatch):
+    """A self-hosted server whose own clock is not on UTC."""
+    monkeypatch.setenv("TZ", "Pacific/Auckland")
+    time.tzset()
+    yield
+    monkeypatch.undo()
+    time.tzset()
+
+
+@pytest.mark.asyncio
+async def test_no_account_zone_reads_the_utc_day_on_a_non_utc_server(client, auckland_server_clock):
+    """The day a zoneless item is on and the day its count is dated in are both UTC's when the
+    account has no zone, whatever the server's own clock says (09-08 here)."""
+    import app.api.supplement as api
+    from app.schemas import DoseSchedule
+    from app.services.dose_schedule import local_today
+    from app.services.supplement import account_day
+    from app.services.supply import count_day_zone
+
+    at = datetime.datetime(2026, 9, 7, 20, 0, tzinfo=datetime.UTC)
+    assert at.astimezone().date() == datetime.date(2026, 9, 8)
+    legacy = DoseSchedule(pattern="daily", slots=[{"time": "08:00", "label": None}])
+    assert account_day(None, at) == local_today(count_day_zone(legacy, None), at)
+    assert account_day(None, at) == datetime.date(2026, 9, 7)
+
+    h, unit, sid = await _legacy_regimen(client, "zoneless-utc@example.com", None)
+    with pytest.MonkeyPatch.context() as clock:
+        clock.setattr(api, "_now", lambda: at)
+        r = await client.post(f"/families/{unit}/supplements/{sid}/log", json={}, headers=h)
+        # An item added now starts on the same day, so its first dose is never before it.
+        me = (await client.get(f"/families/{unit}/members", headers=h)).json()[0]["id"]
+        added = await _create(client, unit, h, {"member_id": me, "name": "Iron"})
+    assert r.status_code == 201, r.text
+    assert r.json()["taken_on"] == "2026-09-07"
+    assert added["started_on"] == "2026-09-07"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("schedule_tz", [None, "America/Los_Angeles"])
+async def test_an_item_added_or_resumed_in_the_evening_starts_on_its_dose_day(
+    client, monkeypatch, schedule_tz
+):
+    """02:00Z on 09-08 is still the evening of 09-07 in Los Angeles: the item's start, the
+    stop, the resumed period and the dose logged after it all carry 09-07. An item with its
+    own zone follows that zone even when the account is already on 09-08."""
+    _freeze_at(monkeypatch, datetime.datetime(2026, 9, 8, 2, 0, tzinfo=datetime.UTC))
+    account_tz = "Pacific/Auckland" if schedule_tz else "America/Los_Angeles"
+    token, unit, me = await _ctx(client, f"evening-{bool(schedule_tz)}@example.com")
+    h = _auth(token)
+    r = await client.patch("/me", headers=h, json={"timezone": account_tz})
+    assert r.status_code == 200, r.text
+    body = {"member_id": me, "name": "Iron"}
+    if schedule_tz:
+        body["schedule"] = {
+            "pattern": "daily",
+            "slots": [{"time": "20:00", "label": None}],
+            "tz": schedule_tz,
+        }
+    added = await _create(client, unit, h, body)
+    assert added["started_on"] == "2026-09-07"
+    await _patch(client, unit, h, added["id"], {"active": False})
+    resumed = await _patch(client, unit, h, added["id"], {"active": True})
+    r = await client.post(f"/families/{unit}/supplements/{added['id']}/log", json={}, headers=h)
+    assert r.status_code == 201, r.text
+    assert r.json()["taken_on"] == "2026-09-07"
+    assert resumed["spans"]
+    days = {d for s in resumed["spans"] for d in (s["started_on"], s["ended_on"]) if d}
+    assert days == {"2026-09-07"}
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("at", "account_tz", "ends", "live"),
+    [
+        # 18:00 on 09-07 in Los Angeles: a course ending that day is still running.
+        ((2026, 9, 8, 1), "America/Los_Angeles", "2026-09-07", True),
+        # 08:00 on 09-08 in Auckland: a course that ended on 09-07 is over.
+        ((2026, 9, 7, 20), "Pacific/Auckland", "2026-09-07", False),
+    ],
+)
+async def test_a_duplicate_course_is_judged_on_the_account_day(
+    client, monkeypatch, at, account_tz, ends, live
+):
+    _freeze_at(monkeypatch, datetime.datetime(*at, tzinfo=datetime.UTC))
+    token, unit, me = await _ctx(client, f"course-day-{live}@example.com")
+    h = _auth(token)
+    r = await client.patch("/me", headers=h, json={"timezone": account_tz})
+    assert r.status_code == 200, r.text
+    course = {"member_id": me, "name": "Iron", "is_course": True}
+    await _create(client, unit, h, {**course, "started_on": "2026-09-01", "ended_on": ends})
+    r = await client.post(
+        f"/families/{unit}/supplements", headers=h, json={"member_id": me, "name": "Iron"}
     )
+    assert r.status_code == (409 if live else 201), r.text
+
+
+@pytest.mark.asyncio
+async def test_reminder_times_sent_without_a_zone_are_in_the_account_zone(client, monkeypatch):
+    """Without one the reminder worker is on the UTC date, so a weekly item added in the
+    evening west of UTC lost its first reminder."""
+    import app.db as db
+    from app.models.schedule import CalendarEvent
+
+    _freeze_at(monkeypatch, datetime.datetime(2026, 9, 8, 1, tzinfo=datetime.UTC))
+    token, unit, me = await _ctx(client, "zoneless-times@example.com")
+    h = _auth(token)
+    r = await client.patch("/me", headers=h, json={"timezone": "America/Los_Angeles"})
+    assert r.status_code == 200, r.text
+    added = await _create(
+        client,
+        unit,
+        h,
+        {"member_id": me, "name": "Iron", "frequency": "weekly", "reminder_times": ["21:00"]},
+    )
+    assert added["started_on"] == "2026-09-07"
+    assert added["schedule"]["tz"] == "America/Los_Angeles"
+    async with db.SessionLocal() as session:
+        zones = await session.scalars(
+            select(CalendarEvent.timezone).where(
+                CalendarEvent.supplement_id == uuid.UUID(added["id"])
+            )
+        )
+        assert zones.all() == ["America/Los_Angeles"]
+
+
+@pytest.mark.asyncio
+async def test_an_edit_without_a_zone_keeps_its_reminders_in_the_persons_zone(client, monkeypatch):
+    """Reminders switched on by an edit are in the account's zone, and an edit that echoes the
+    schedule as first sent (no zone) keeps the item's own zone, even after the account moves."""
+    import app.db as db
+    from app.models.schedule import CalendarEvent
+
+    async def reminders(sid: str) -> list[tuple]:
+        async with db.SessionLocal() as session:
+            rows = await session.execute(
+                select(CalendarEvent.id, CalendarEvent.timezone, CalendarEvent.scheduled_for).where(
+                    CalendarEvent.supplement_id == uuid.UUID(sid)
+                )
+            )
+            return [tuple(r) for r in rows]
+
+    _freeze_at(monkeypatch, datetime.datetime(2026, 9, 8, 1, tzinfo=datetime.UTC))
+    token, unit, me = await _ctx(client, "zoneless-edit@example.com")
+    h = _auth(token)
+    zone = "America/Los_Angeles"
+    r = await client.patch("/me", headers=h, json={"timezone": zone})
+    assert r.status_code == 200, r.text
+    added = await _create(client, unit, h, {"member_id": me, "name": "Iron", "frequency": "weekly"})
+    assert added["schedule"]["tz"] is None
+    edited = await _patch(client, unit, h, added["id"], {"reminder_times": ["21:00"]})
+    assert edited["schedule"]["tz"] == zone
+    assert [r[1] for r in await reminders(added["id"])] == [zone]
+
+    sent = {"pattern": "daily", "slots": [{"time": "21:00", "label": None}], "remind": True}
+    item = await _create(client, unit, h, {"member_id": me, "name": "Zinc", "schedule": sent})
+    before = await reminders(item["id"])
+    r = await client.patch("/me", headers=h, json={"timezone": "Pacific/Auckland"})
+    assert r.status_code == 200, r.text
+    echoed = await _patch(client, unit, h, item["id"], {"name": "Zinc 2", "schedule": sent})
+    assert echoed["schedule"] == item["schedule"]
+    assert echoed["schedule"]["tz"] == zone
+    assert await reminders(item["id"]) == before
+
+
+@pytest.mark.asyncio
+async def test_a_resumed_item_anchors_its_new_schedule_on_the_day_it_resumes(client, monkeypatch):
+    _freeze_at(monkeypatch, datetime.datetime(2026, 9, 8, 2, tzinfo=datetime.UTC))
+    token, unit, me = await _ctx(client, "resume-anchor@example.com")
+    h = _auth(token)
+    r = await client.patch("/me", headers=h, json={"timezone": "Pacific/Auckland"})
+    assert r.status_code == 200, r.text
+    added = await _create(client, unit, h, {"member_id": me, "name": "Iron"})
+    await _patch(client, unit, h, added["id"], {"active": False, "started_on": None})
+    schedule = {"pattern": "interval", "every": 2, "slots": [{"time": "20:00"}]}
+    resumed = await _patch(
+        client,
+        unit,
+        h,
+        added["id"],
+        {"active": True, "schedule": {**schedule, "tz": "America/Los_Angeles"}},
+    )
+    assert resumed["started_on"] == resumed["schedule"]["anchor_date"] == "2026-09-07"
+
+
+@pytest.mark.asyncio
+async def test_a_back_dated_new_item_ignores_a_course_that_has_ended(client):
+    """Voice starts a new item on the spoken day, up to 30 days back. A course is judged as
+    live or ended at the real time, so one that ended since does not refuse the item."""
+    import app.db as db
+    from app.schemas import SupplementCreate
+    from app.security.principal import Principal
+    from app.services.supplement import create_supplement
+
+    token, unit, me = await _ctx(client, "back-dated@example.com")
+    today = datetime.datetime.now(datetime.UTC).date()
+    spoken = today - datetime.timedelta(days=10)
+    await _create(
+        client,
+        unit,
+        _auth(token),
+        {
+            "member_id": me,
+            "name": "Course",
+            "is_course": True,
+            "started_on": (today - datetime.timedelta(days=20)).isoformat(),
+            "ended_on": (today - datetime.timedelta(days=5)).isoformat(),
+            "exclude_from_processing": True,
+        },
+    )
+    async with db.SessionLocal() as session:
+        supp = await create_supplement(
+            session,
+            family_id=uuid.UUID(unit),
+            req=SupplementCreate(member_id=uuid.UUID(me), name="Vitamin D", started_on=spoken),
+            principal=Principal.worker("test"),
+            today=today,
+        )
+        assert supp.started_on == spoken
