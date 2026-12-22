@@ -2956,6 +2956,7 @@ data class SleepEntryOut(
     val duration_basis: String? = null,
     val in_bed_min: Double? = null,
     val legacy_duration_min: Double? = null,
+    val synced_night_of: String? = null, // the vendor's date of a synced night that was moved
 )
 
 data class SleepEntryCreate(
@@ -2974,6 +2975,7 @@ data class SleepEntryCreate(
     val source: String = "manual",
     val source_app: String? = null,
     val duration_basis: String? = null,
+    val synced_night_of: String? = null,
 )
 
 // Edit a logged night in place (PATCH). No member_id — a night can't change person. Gson omits
