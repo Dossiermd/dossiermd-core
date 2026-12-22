@@ -163,6 +163,14 @@ eliminating standing per-family decryption keys from both PostgreSQL and the KMS
   **The gap that remains:** a database writer can replace the commitments together
   with the wraps. Rollback protection is the clients' job (they keep the highest epoch seen);
   client checking of the commitments is tracked as an issue.
+- **Claiming a restored family.** A family restored from an encrypted backup has no logins. The
+  operator's `claim-link` issues a one-time, 24-hour link (only its digest is stored); a signed-in
+  person who also knows the family's recovery phrase can use it to become owner. The browser opens
+  the family's keys with the phrase and writes the claimant's own wrap; the server checks a
+  possession proof bound to its own challenge and the claimant's keys, and the wrap's signature.
+  Neither the phrase nor the password reaches the server. The claim needs the same
+  re-authentication as erasing a family, because it erases the claimant's current family in the
+  same transaction, and it is refused for a family anyone has a login on.
 - **Stale-epoch fence:** a write lease on a `tno_v3` family records the epoch it opened at in
   `session.info`. A `before_commit` hook on every `Session` (`app/security/boundary.py`, skipped
   inside a savepoint) re-reads `family_keys.key_epoch` (`FOR SHARE` on PostgreSQL, so a rotation's
