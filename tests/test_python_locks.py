@@ -131,6 +131,7 @@ PATCHED_FLOORS = {
     "opentelemetry-api": "1.45.1",  # tracestate regex
     "setuptools": "84.1.0",
     "filelock": "4.2.1",
+    "transformers": "5.25.0",  # `transformers serve` loads any model a client names
 }
 
 
@@ -347,6 +348,23 @@ def test_generator_rejects_conflicting_upgrade_modes(monkeypatch, capsys, argume
     assert message in capsys.readouterr().err
 
 
+def test_pillow_audit_exception_still_holds():
+    # security.yml ignores CVE-2026-137940 (ImageMath) because 13.0.0 has no fixed successor and
+    # nothing here uses ImageMath. A Pillow bump must drop that ignore and this test.
+    assert _packages()["pillow"]["version"] == "13.0.0"
+    for folder in (
+        "app",
+        "ai",
+        "kms",
+        "parser_runner",
+        "recovery_hsm",
+        "restore_runner",
+        "scripts",
+    ):
+        for path in (ROOT / folder).rglob("*.py"):
+            assert "ImageMath" not in path.read_text(encoding="utf-8"), path
+
+
 def test_security_audits_are_strict_and_include_public_torch_version(tmp_path):
     workflow = yaml.safe_load((ROOT / ".github/workflows/security.yml").read_text())
     steps = workflow["jobs"]["python-deps"]["steps"]
@@ -370,6 +388,7 @@ def test_security_audits_are_strict_and_include_public_torch_version(tmp_path):
         assert export in exported
         assert re.search(r'-r "\$RUNNER_TEMP/(locks/)?[a-z]+(-audit)?\.txt"', audit), audit
     assert '-r "$DM_EXTENSION_DIR/backend/requirements-extension.txt"' in audits[7]
+    assert re.findall(r"--ignore-vuln (\S+)", audits[0]) == ["CVE-2026-137940"]
     assert set(re.findall(r"--ignore-vuln (\S+)", audits[1])) == {
         "PYSEC-2026-139",
         "PYSEC-2025-194",
@@ -392,10 +411,10 @@ def test_security_audits_are_strict_and_include_public_torch_version(tmp_path):
         "CVE-2026-115563",
         "CVE-2026-132276",
     }
-    for script in (audits[1], audits[4]):
+    for script in (audits[0], audits[1], audits[4]):
         for vuln in re.findall(r"--ignore-vuln (\S+)", script):
             assert f"# {vuln}: " in script, vuln
-    assert all("--ignore-vuln" not in audits[index] for index in (0, 2, 3, 5, 6, 7))
+    assert all("--ignore-vuln" not in audits[index] for index in (2, 3, 5, 6, 7))
     for script in audits:
         assert "--strict" in script
         assert "--require-hashes" in script

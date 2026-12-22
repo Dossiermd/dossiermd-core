@@ -428,17 +428,24 @@ class SignedInOperator:
 _SIGNED_IN: dict[str, SignedInOperator] = {}
 
 
-async def step_up_receipt(client: Any, token: str, purpose: str, target: Any) -> str:
+async def step_up_receipt(
+    client: Any,
+    token: str,
+    purpose: str,
+    target: Any,
+    key: VirtualOperatorAuthenticator | None = None,
+) -> str:
     """A REAL fresh step-up for ``token``'s own session: options -> UV assertion on the
-    same passkey -> one-use receipt. Never a seeded receipt or patched verifier."""
+    same passkey (or ``key``) -> one-use receipt. Never a seeded receipt or patched verifier."""
     import app.db as appdb
     from app.models.admin_security import AdminWebauthnCredential
 
     state = _SIGNED_IN[token]
+    key = key or state.key
     async with appdb.SessionLocal() as session:
         stored = await session.scalar(
             select(AdminWebauthnCredential).where(
-                AdminWebauthnCredential.admin_user_id == state.admin_id
+                AdminWebauthnCredential.credential_id == key.credential_id
             )
         )
         count = stored.sign_count + 1 if stored is not None else 1
@@ -458,9 +465,7 @@ async def step_up_receipt(client: Any, token: str, purpose: str, target: Any) ->
                 "/admin/auth/step-up/complete",
                 json={
                     "challenge_id": body["challenge_id"],
-                    "credential": state.key.assertion(
-                        body["options"], origin=state.origin, count=count
-                    ),
+                    "credential": key.assertion(body["options"], origin=state.origin, count=count),
                 },
                 headers=headers,
             )
@@ -468,9 +473,15 @@ async def step_up_receipt(client: Any, token: str, purpose: str, target: Any) ->
             return done.json()["receipt"]
 
 
-async def step_up_headers(client: Any, token: str, purpose: str, target: Any) -> dict[str, str]:
+async def step_up_headers(
+    client: Any,
+    token: str,
+    purpose: str,
+    target: Any,
+    key: VirtualOperatorAuthenticator | None = None,
+) -> dict[str, str]:
     """Bearer plus ONE fresh receipt for exactly this purpose/target (one operation)."""
-    receipt = await step_up_receipt(client, token, purpose, target)
+    receipt = await step_up_receipt(client, token, purpose, target, key)
     return {"Authorization": f"Bearer {token}", "X-Operator-Step-Up": receipt}
 
 

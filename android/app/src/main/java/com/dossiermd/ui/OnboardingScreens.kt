@@ -751,6 +751,9 @@ internal fun OnboardDocumentForm(vm: MainViewModel, session: Session, memberId: 
         singleLine = true, modifier = Modifier.fillMaxWidth(),
     )
     OnboardSaveButton(!locked && picked != null) { requestUpload() }
+    // The upload sheet's own Cancel. A stopped read leaves the form as it was; a stopped send may
+    // have been stored, so the form stays and offers Retry of the same upload.
+    if (reading || write.busy) UploadSheetExit("Cancel", scope, write, onDismiss = {})
     mobileConfirm?.let { p ->
         MobileDataConfirmDialog(
             sizeBytes = p.sizeBytes,

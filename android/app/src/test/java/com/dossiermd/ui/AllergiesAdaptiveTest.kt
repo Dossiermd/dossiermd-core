@@ -1105,8 +1105,8 @@ class AllergiesAdaptiveTest {
         const val AUTH_ERROR_TITLE = "Could not load allergies"
         const val OUTSIDE = "Outside allergies"
         const val PULL_REFRESH_TAG = "dossier-pull-to-refresh"
-        const val EMERGENCY_SECTION = "EMERGENCY — SEVERE ALLERGIES"
-        const val ACTIVE_SECTION = "ACTIVE"
+        const val EMERGENCY_SECTION = "Emergency — severe allergies"
+        const val ACTIVE_SECTION = "Active"
         const val OWNER_DELAY_MS = 900L
         const val PENDING_WRITE_DELAY_MS = 600L
         const val DELETE_DELAY_MS = 500L

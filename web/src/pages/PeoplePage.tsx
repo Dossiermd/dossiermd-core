@@ -269,6 +269,7 @@ export function PeoplePage() {
                         hasPhoto={m.has_photo}
                         photoScanStatus={m.photo_scan_status}
                         className="size-[42px] text-sm"
+                        decorative
                       />
                     }
                     title={

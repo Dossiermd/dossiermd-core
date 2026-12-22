@@ -56,8 +56,6 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.semantics.text
-import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -69,6 +67,7 @@ import com.dossiermd.ui.design.LocalScreenTrailing
 import com.dossiermd.ui.design.ScreenFooter
 import com.dossiermd.ui.design.ScreenHeader
 import com.dossiermd.ui.design.ScreenTitleVariant
+import com.dossiermd.ui.design.announcedAs
 import com.dossiermd.ui.theme.LocalHighContrast
 import com.dossiermd.ui.theme.Space
 import com.dossiermd.ui.theme.Tone
@@ -80,7 +79,7 @@ import com.dossiermd.ui.theme.toneColor
  *  `SectionLabel`). `tone = TEAL` for an eyebrow above a page title; default is muted.
  *
  *  The uppercasing is visual only: [text] is what a screen reader announces, via
- *  `clearAndSetSemantics` (same fix `StatusTag` already carries) — otherwise the glyphs' own
+ *  [announcedAs] (as `StatusTag` does) — otherwise the glyphs' own
  *  `.uppercase()` leaked into the semantics tree too, so anything that read this label back (a
  *  test's `onNodeWithText`, TalkBack) saw shouted text nothing on screen actually says that way. */
 @Composable
@@ -89,7 +88,6 @@ fun SectionLabel(
     modifier: Modifier = Modifier,
     tone: Tone = Tone.MUTED,
 ) {
-    val announced = AnnotatedString(text)
     Text(
         text.uppercase(),
         // 10.5sp, semibold, 0.1em tracking — all three from `labelSmall`, which is the eyebrow's
@@ -100,7 +98,7 @@ fun SectionLabel(
         } else {
             MaterialTheme.colorScheme.onSurfaceVariant
         },
-        modifier = modifier.clearAndSetSemantics { this.text = announced },
+        modifier = modifier.announcedAs(text),
     )
 }
 
