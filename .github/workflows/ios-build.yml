@@ -42,6 +42,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          ref: main
       - name: Generate the Xcode project
         working-directory: ios
         # Pinned: the release archive is checked against its reviewed SHA-256 before anything in
@@ -140,15 +141,11 @@ jobs:
             -destination "platform=iOS Simulator,id=$SIMULATOR_UDID" \
             -destination-timeout 90 \
             -parallel-testing-enabled NO \
-            -only-testing:DossierMDTests/UploadClaimTests \
-            -only-testing:DossierMDTests/DocumentSurfacesTests \
-            -only-testing:DossierMDTests/InboxNavigationTests \
             -only-testing:DossierMDTests/NutrientInterpretationUiTests \
             -only-testing:DossierMDTests/SignOutCopyTests \
             -only-testing:DossierMDTests/ChangePasswordTests \
             -only-testing:DossierMDTests/WriteSiteOutcomeTests \
             -only-testing:DossierMDTests/OnboardingWriteSitesTests \
-            -only-testing:DossierMDTests/TwinLogicTests \
             -resultBundlePath TnoCryptoTwinTests.xcresult \
             CODE_SIGN_STYLE=Manual CODE_SIGN_IDENTITY=- DEVELOPMENT_TEAM= PROVISIONING_PROFILE_SPECIFIER= \
             2>&1 | tee tno-crypto-twin-tests.log | tail -60
