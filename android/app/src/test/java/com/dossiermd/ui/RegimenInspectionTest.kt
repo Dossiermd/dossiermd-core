@@ -80,7 +80,7 @@ class RegimenInspectionTest {
         }
         compose.onNodeWithContentDescription("${fmtDate(day.toString())} — 1 taken · 2 expected · Pat · Example medicine", substring = true)
             .assertExists()
-        compose.onNodeWithText("Full · Incomplete · Not yet complete today / not scheduled / outside active period · Unknown")
+        compose.onNodeWithText("Full · Incomplete · Not yet complete today / not scheduled / earlier schedule / outside active period · Unknown")
             .assertIsDisplayed()
         noWrites()
     }

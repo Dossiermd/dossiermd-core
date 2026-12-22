@@ -157,7 +157,8 @@ _POLICY_FIELDS = {
     "supplements": (
         "family_id=families.id member_id=family_members.id kind active frequency schedule? "
         "is_course "
-        "started_on? ended_on? code_system? exclude_from_processing "
+        "started_on? ended_on? schedule_from? previous_schedule? "
+        "code_system? exclude_from_processing "
         "tracks_supply payload_ciphertext id created_at updated_at"
     ),
     "supplement_intakes": (
@@ -489,6 +490,7 @@ def _decode(column: Any, value: Any) -> Any:
             if (column.table.name, column.key)
             in {
                 ("supplements", "schedule"),
+                ("supplements", "previous_schedule"),
                 ("nutrition_goals", "nutrient_targets"),
                 ("meal_presets", "nutrients"),
             }
@@ -987,6 +989,7 @@ def restore_descriptor() -> dict[str, Any]:
                     object=(name, column.key)
                     in {
                         ("supplements", "schedule"),
+                        ("supplements", "previous_schedule"),
                         ("nutrition_goals", "nutrient_targets"),
                         ("meal_presets", "nutrients"),
                     },
