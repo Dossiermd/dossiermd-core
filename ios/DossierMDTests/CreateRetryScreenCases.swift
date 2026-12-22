@@ -506,7 +506,7 @@ import SwiftUI
 
     private static let meal = #"{"id":"meal-1","name":"Fixture meal","meal":"breakfast","nutrients":{"calories":250},"created_at":"2026-10-20T12:00:00Z"}"#
     /// A child: an adult has no due or overdue dose to tap.
-    private static let childMember = #"[{"id":"m","display_name":"Fixture Person","is_self":true,"birth_date":"2019-01-01"}]"#
+    private static let childMember = #"[{"id":"m","display_name":"Fixture Person","is_self":true,"birth_date":"2019-01-01","journal_visibility":"private"}]"#
     private static let immunization = #"{"id":"saved-1","member_id":"m","vaccine_code":"yellow_fever","dose_number":1,"given_on":"2026-10-20","provider":"Fixture clinic"}"#
     private static let pregnancy = #"{"id":"pregnancy-1","member_id":"m","started_on":"2026-06-01","due_date":"2027-03-08","active":true}"#
     private static let reportTemplate = #"{"id":"template-1","member_id":"m","name":"Fixture template","sections":["records"],"selection_policy_version":"doctor-v1","created_at":"2026-10-20T12:00:00Z"}"#
