@@ -1216,6 +1216,18 @@
       ]
     },
     {
+      "id": "local-direct-unknown-key-backend",
+      "title": "On your computer without Compose and with a key backend that does not exist",
+      "base": "local-development",
+      "run": "direct",
+      "set": {
+        "DM_KMS_BACKEND": "vault"
+      },
+      "fail": [
+        "DM_KMS_BACKEND"
+      ]
+    },
+    {
       "id": "auto-schema",
       "title": "Automatic schema creation left on",
       "base": "server-production",

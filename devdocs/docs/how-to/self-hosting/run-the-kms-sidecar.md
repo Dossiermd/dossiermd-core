@@ -162,10 +162,12 @@ services:
     environment:
       DM_KMS_BACKEND: local
       DM_MASTER_KEY: ${DM_MASTER_KEY}
+      DM_KHS_SEED: ${DM_KHS_SEED:-}
   worker:
     environment:
       DM_KMS_BACKEND: local
       DM_MASTER_KEY: ${DM_MASTER_KEY}
+      DM_KHS_SEED: ${DM_KHS_SEED:-}
 ```
 
 Only the `service` backend keeps the keys behind sign-in and behind zero-standing-key families'

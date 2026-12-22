@@ -521,9 +521,12 @@ def _prod_settings(**over):
     return Settings(**base)  # type: ignore[arg-type]
 
 
-def test_production_refuses_an_unknown_kms_backend() -> None:
+@pytest.mark.parametrize("environment", ["production", "development"])
+def test_an_unknown_kms_backend_is_refused_at_startup(environment) -> None:
+    """Development too: it would otherwise start, then fail on the first wrapped key."""
+    settings = _prod_settings(kms_backend="vault", environment=environment)
     with pytest.raises(RuntimeError, match="is not implemented"):
-        _prod_settings(kms_backend="vault").validate_for_production()
+        settings.validate_for_production()
 
 
 def test_production_warns_about_local_kms_unless_explicitly_accepted() -> None:

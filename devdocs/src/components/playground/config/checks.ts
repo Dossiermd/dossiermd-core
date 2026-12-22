@@ -290,6 +290,7 @@ class View {
 
 type Problem = { setting: string; reason: string; fix: string; fileSetting?: string };
 
+const UNKNOWN_KMS_BACKEND: Problem = { setting: "DM_KMS_BACKEND", reason: "is not local or service.", fix: "Under Compose, leave it as it is: Compose uses service." };
 const DEGENERATE_KEY: Problem = {
   setting: "DM_MASTER_KEY",
   reason: "is a degenerate key (fewer than 8 different byte values, such as all zeros), so it protects nothing.",
@@ -621,7 +622,7 @@ function productionRound(v: View, file: Env, component: Component): Problem[] {
   const backend = v.str("DM_KMS_BACKEND").trim().toLowerCase();
   const workerToken = component === "worker" && "DM_KMS_WORKER_TOKEN";
   if (!["local", "service"].includes(backend)) {
-    add("DM_KMS_BACKEND", "is not local or service.", "Under Compose, leave it as it is: Compose uses service.");
+    out.push(UNKNOWN_KMS_BACKEND);
   } else if (backend === "service") {
     if (!v.str("DM_KMS_SERVICE_URL")) add("DM_KMS_SERVICE_URL", "is empty.", "Use http://kms:8002, the key service container.");
     const token = v.str("DM_KMS_SERVICE_TOKEN");
@@ -708,6 +709,7 @@ function secretsRound(v: View): Problem[] {
     out.push({ setting: "DM_JWT_SECRET", reason: "carries less than 32 bytes of randomness, so it is too weak to sign sign-in tokens.", fix: `Generate one: ${GENERATE_TOKEN}` });
   }
   if (degenerateKey(v.str("DM_MASTER_KEY"))) out.push(DEGENERATE_KEY);
+  if (!["local", "service"].includes(v.str("DM_KMS_BACKEND").trim().toLowerCase())) out.push(UNKNOWN_KMS_BACKEND);
   return out;
 }
 

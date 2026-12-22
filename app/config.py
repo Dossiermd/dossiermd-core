@@ -1205,8 +1205,14 @@ class Settings(BaseSettings):
             return False
         return key == base64.b64decode(PUBLISHED_TEST_MASTER_KEY)
 
+    def _kms_backend_problem(self) -> str | None:
+        if self.kms_backend.strip().lower() in ("local", "service"):
+            return None
+        return f"DM_KMS_BACKEND={self.kms_backend!r} is not implemented (local|service)."
+
     def validate_startup_secrets(self) -> None:
-        """Refuse published or degenerate secrets in EVERY environment, development included.
+        """Refuse published or degenerate secrets, and a key backend that doesn't exist, in
+        EVERY environment, development included.
 
         Runs from validate_for_production, so the API lifespan and the worker startup both
         reach it. It is a startup check, not a Settings validator, on purpose: operator tools
@@ -1228,6 +1234,9 @@ class Settings(BaseSettings):
         master = self._degenerate_master_key_problem()
         if master:
             problems.append(master)
+        kms_backend = self._kms_backend_problem()
+        if kms_backend:
+            problems.append(kms_backend)
         if problems:
             raise RuntimeError(
                 f"Insecure {self.environment.lower()} configuration:\n- " + "\n- ".join(problems)
@@ -1483,10 +1492,9 @@ class Settings(BaseSettings):
                 "set: the ai service refuses every call without it. Generate it with: "
                 "python3 scripts/make_env.py"
             )
-        if backend not in ("local", "service"):
-            problems.append(
-                f"DM_KMS_BACKEND={self.kms_backend!r} is not implemented (local|service)."
-            )
+        kms_backend = self._kms_backend_problem()
+        if kms_backend:
+            problems.append(kms_backend)
         elif backend == "service":
             if not self.kms_service_url:
                 problems.append("DM_KMS_SERVICE_URL is required when DM_KMS_BACKEND=service.")
@@ -1574,8 +1582,8 @@ class Settings(BaseSettings):
             )
         elif blob == "fs" and not self.blob_fs_root:
             problems.append("DM_BLOB_BACKEND=fs requires DM_BLOB_FS_ROOT.")
-        # Only the `local` backend needs a master key in THIS process. With `service` or
-        # `vault` the key lives elsewhere by design — demanding it here would force operators to
+        # Only the `local` backend needs a master key in THIS process. With `service`
+        # the key lives elsewhere by design — demanding it here would force operators to
         # put the very secret we're trying to remove back into the app's environment.
         if backend == "local":
             try:

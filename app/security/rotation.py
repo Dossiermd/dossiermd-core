@@ -1351,7 +1351,7 @@ async def _rewrap_family(
     try:
         await new_kms.unwrap_async(row.wrapped_dek, aad=aad)
         already_rewrapped = True
-    except (InvalidTag, UnicodeDecodeError):
+    except InvalidTag:
         pass
     except httpx.HTTPStatusError as exc:
         if exc.response.status_code != 400:
