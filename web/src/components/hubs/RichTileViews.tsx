@@ -5,7 +5,7 @@ import { describeSchedule } from "@/lib/doseSchedule";
 import { episodeKindLabel } from "@/lib/episodes";
 import { HubCopy } from "@/lib/hubs";
 import { severityBadgeClass } from "@/lib/questionnaires";
-import type { screeningPlan, ScreeningStatus } from "@/lib/screening";
+import { NO_PAST_SCREENINGS, type screeningPlan, type ScreeningStatus } from "@/lib/screening";
 import { FREQUENCY_LABELS, rowSchedule } from "@/lib/supplements";
 import { cn, formatClock, formatDate, formatDateTime, today } from "@/lib/utils";
 
@@ -131,8 +131,10 @@ export function MedicationsListView({ items }: { items: MedicationLike[] }) {
   );
 }
 
-export function ScreeningListView({ statuses }: { statuses: ScreeningStatus[] }) {
-  if (statuses.length === 0) return empty("None of these checks apply yet.");
+export function ScreeningListView({ statuses: all, deceased }: { statuses: ScreeningStatus[]; deceased?: boolean | null }) {
+  // Someone who has died has past checks only: no gaps, and nothing recommended.
+  const statuses = deceased ? all.filter((p) => p.state === "past") : all;
+  if (statuses.length === 0) return empty(deceased ? NO_PAST_SCREENINGS : "None of these checks apply yet.");
   return (
     <>
       <DividedList>
@@ -140,9 +142,11 @@ export function ScreeningListView({ statuses }: { statuses: ScreeningStatus[] })
           <ScreeningStatusRow key={p.def.key} p={p} />
         ))}
       </DividedList>
-      <p className="mt-2 text-xs text-muted-foreground">
-        Recommended checks for this condition — your local programme may differ.
-      </p>
+      {!deceased && (
+        <p className="mt-2 text-xs text-muted-foreground">
+          Recommended checks for this condition — your local programme may differ.
+        </p>
+      )}
     </>
   );
 }

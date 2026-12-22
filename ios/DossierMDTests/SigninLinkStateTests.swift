@@ -272,7 +272,10 @@ final class SigninLinkApiTests: XCTestCase {
         let repo = DossierMDRepository(api: api, tokens: tokens)
         AuthStubURLProtocol.reset()
         AuthStubURLProtocol.respond { request in
-            if request.url?.path.hasSuffix("auth/login") == true {
+            if request.url?.path.hasSuffix("opaque/login/start") == true {
+                return .init(status: 200, contentType: "application/json", body: OpaqueLoginStub.loginStartBody)
+            }
+            if request.url?.path.hasSuffix("opaque/login/finish") == true {
                 return .init(status: 200, contentType: "application/json", body: #"{"totp_required":true,"challenge":"signed-owner-challenge"}"#)
             }
             if request.url?.path.hasSuffix("2fa/verify") == true {
@@ -280,14 +283,20 @@ final class SigninLinkApiTests: XCTestCase {
             }
             return .init(status: 204, contentType: nil, body: "")
         }
-        let outcome = try await repo.login(email: "person@example.test", password: "password", proof: SigninAttemptProof(preauth_nonce: "receiving-device", attempt_grant: "once"))
+        try OpaqueLoginStub.arm()
+        defer { OpaqueLoginStub.disarm() }
+        let outcome = try await repo.login(email: OpaqueLoginStub.email, password: OpaqueLoginStub.password,
+            proof: SigninAttemptProof(preauth_nonce: "receiving-device", attempt_grant: "once"), secretKey: OpaqueLoginStub.secretKey)
         guard case .totp(let challenge) = outcome else { XCTFail("owner proof must not replace enrolled factor"); return }
         XCTAssertEqual(challenge, "signed-owner-challenge")
         XCTAssertFalse(tokens.hasSession())
-        let login = try JSONDecoder().decode(LoginRequest.self, from: bodyData(XCTUnwrap(AuthStubURLProtocol.requests.last)))
-        XCTAssertEqual(login.password, "password")
-        XCTAssertEqual(login.preauth_nonce, "receiving-device")
-        XCTAssertEqual(login.attempt_grant, "once")
+        // The OPAQUE sign-in has no field for the owner proof (a contract gap tracked as an issue, as
+        // Android SigninCodeFlowTest records), and the password never crosses the wire.
+        let signIn = AuthStubURLProtocol.requests
+        XCTAssertEqual(signIn.compactMap { $0.url?.path }, ["/auth/opaque/login/start", "/auth/opaque/login/finish"])
+        let sent = try signIn.map { try XCTUnwrap(JSONSerialization.jsonObject(with: bodyData($0)) as? [String: Any]) }
+        XCTAssertEqual(sent.map { Set($0.keys) }, [["email", "ke1"], ["ceremony_id", "ke3"]])
+        XCTAssertFalse(sent.contains { $0.values.contains { ($0 as? String)?.contains(OpaqueLoginStub.password) == true } })
         _ = try await api.twofaVerify(TwoFAVerifyRequest(challenge: challenge, code: "123456"))
         let factor = try JSONDecoder().decode(TwoFAVerifyRequest.self, from: bodyData(XCTUnwrap(AuthStubURLProtocol.requests.last)))
         XCTAssertEqual(factor.code, "123456")

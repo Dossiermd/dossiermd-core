@@ -42,9 +42,13 @@ final class FocusHandoffTests: XCTestCase {
         })
     }
 
+    /// The controller holds a launcher weakly; its view keeps it alive in the app.
+    private var anchors: [FocusAnchor] = []
+
     /// A registered launcher (as the shell's Add), mounted until the test detaches it.
     private func anchor(_ name: String) -> FocusAnchor {
         let anchor = FocusAnchor()
+        anchors.append(anchor)
         attach(anchor, name)
         return anchor
     }

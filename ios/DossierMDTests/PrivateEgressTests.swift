@@ -5,7 +5,7 @@ import XCTest
 /// Twins: Android ui/PrivateEgressTest.kt ↔ web components/PrivateEgress.test.tsx.
 /// Real HTTP parsing, no queued shares or credential teardown.
 final class PrivateEgressTests: XCTestCase {
-    func test_only_private_codes_block_and_refusals_preserve_local_state() async throws {
+    @MainActor func test_only_private_codes_block_and_refusals_preserve_local_state() async throws {
         let tmp = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: tmp, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: tmp) }
@@ -16,11 +16,14 @@ final class PrivateEgressTests: XCTestCase {
         let queue = vault.queue("u1")
         let capture = OfflineQueue.PendingWrite(idempotencyKey: "capture-key-aaaa", kind: "measurement", familyId: "f1", pathSuffix: "measurements", bodyJson: "{}", capturedAtEpochMs: 1)
         try await queue.enqueue(capture)
-        var credentialRemovals = 0
         let credential = try StoredCredentials(mode: "none", payload: NativeRefreshFixtures.record().encode(includeAccess: true)).encode()
         let tokens = TokenStore(apiBase: { NativeRefreshFixtures.BASE },
             credentialReader: { account in account == "native_credentials_v1" ? .present(Data(credential.utf8)) : .absent },
-            credentialRemover: { _ in credentialRemovals += 1; return true })
+            credentialRemover: { _ in true })
+        // Every session end runs this hook first. Removals are no signal: each credential read also
+        // clears the retired storage slots.
+        var sessionEndings = 0
+        tokens.onSessionEnding = { sessionEndings += 1 }
         XCTAssertTrue(tokens.hasSession())
         let initialCredential = tokens.loadCredentials()
         let configuration = URLSessionConfiguration.ephemeral
@@ -47,7 +50,7 @@ final class PrivateEgressTests: XCTestCase {
             let queued = await queue.snapshot()
             XCTAssertEqual([capture.idempotencyKey], queued.map(\.idempotencyKey))
             XCTAssertEqual(capture.bodyJson, queued.first?.bodyJson)
-            XCTAssertEqual(0, credentialRemovals)
+            XCTAssertEqual(0, sessionEndings)
             XCTAssertTrue(tokens.hasSession())
             XCTAssertEqual(initialCredential, tokens.loadCredentials())
         }

@@ -84,6 +84,54 @@ async def test_dose_log_crud(client):
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("amount", ["0", "-0.0", "-6", "NaN", "Infinity", "1e999"])
+async def test_a_dose_amount_must_be_finite_and_above_zero(client, amount):
+    """Sent as raw JSON: the client library refuses to write NaN or Infinity itself."""
+    token, unit, me = await _ctx(client, "dose-amount@example.com")
+    headers = _auth(token) | {"content-type": "application/json"}
+
+    logged = await client.post(
+        f"/families/{unit}/doses",
+        content=f'{{"member_id": "{me}", "name": "Ibuprofen", "amount": {amount}}}',
+        headers=headers,
+    )
+    assert logged.status_code == 422, logged.text
+
+    action = (
+        f'{{"kind": "dose", "member_id": "{me}", "dose_name": "Ibuprofen", '
+        f'"dose_amount": {amount}}}'
+    )
+    for path, body in (("apply", action), ("apply-batch", f'{{"actions": [{action}]}}')):
+        spoken = await client.post(
+            f"/families/{unit}/voice-intent/{path}", content=body, headers=headers
+        )
+        assert spoken.status_code == 422, spoken.text
+
+    assert (await client.get(f"/families/{unit}/doses", headers=headers)).json() == []
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("body", [{}, {"amount": None}])
+async def test_a_blank_dose_amount_is_stored_without_an_amount(client, body):
+    token, unit, me = await _ctx(client, "dose-blank@example.com")
+    logged = await client.post(
+        f"/families/{unit}/doses",
+        json={"member_id": me, "name": "Ibuprofen"} | body,
+        headers=_auth(token),
+    )
+    assert logged.status_code == 201, logged.text
+    spoken = await client.post(
+        f"/families/{unit}/voice-intent/apply",
+        json={"kind": "dose", "member_id": me, "dose_name": "Ibuprofen"}
+        | ({"dose_amount": None} if body else {}),
+        headers=_auth(token),
+    )
+    assert spoken.status_code == 200, spoken.text
+    listed = (await client.get(f"/families/{unit}/doses", headers=_auth(token))).json()
+    assert [d["amount"] for d in listed] == [None, None]
+
+
+@pytest.mark.asyncio
 async def test_annotation_crud(client):
     token, unit, me = await _ctx(client, "annot@example.com")
 

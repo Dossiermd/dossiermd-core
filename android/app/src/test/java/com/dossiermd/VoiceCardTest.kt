@@ -10,6 +10,7 @@ import com.dossiermd.ui.clampDose
 import com.dossiermd.ui.VoiceDraft
 import com.dossiermd.ui.VoiceFoodDraft
 import com.dossiermd.ui.VoiceLabels
+import com.dossiermd.ui.doseAmountProblem
 import com.dossiermd.ui.isVoiceOffline
 import com.dossiermd.ui.occurredAtIso
 import com.dossiermd.ui.selectSupplement
@@ -322,6 +323,10 @@ class VoiceCardTest {
         assertTrue(row("measurement").copy(metricType = "blood_pressure", value = "120", value2 = "80", unit = "mmHg").valid())
         assertFalse(row("measurement").copy(metricType = "other", value = "3").valid())
         assertTrue(row("measurement").copy(metricType = "other", customMetric = "Ketones", value = "3").valid())
+        for ((amount, ok) in listOf("0" to false, "-1" to false, "0,5" to true, " " to true)) {
+            assertEquals(amount, ok, row("dose").copy(doseName = "Ibuprofen", doseAmount = amount).valid())
+        }
+        assertEquals("Enter a positive amount.", row("dose").copy(doseAmount = "0").doseAmountProblem())
         assertTrue(row("journal").copy(mood = 3).valid())
         assertFalse(row("journal").valid())
         val found = VoiceFoodDraft("banana", "1", "", "105", mapOf("calories" to 105.0), 0.95)
