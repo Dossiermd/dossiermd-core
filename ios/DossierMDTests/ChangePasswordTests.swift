@@ -191,6 +191,25 @@ final class ChangePasswordTests: XCTestCase {
         XCTAssertEqual(["policy-queued"], queued.map { $0.idempotencyKey })
     }
 
+    /// The strict-mode change answers with a replacement pair too. Saving it as a new sign-in turned
+    /// the app lock off.
+    func testAStrictModeChangeKeepsThePinLock() async throws {
+        let (repo, _) = repository()
+        let pin = "246810"
+        let plaintext = try XCTUnwrap(tokens.credentialsToSeal(XCTUnwrap(tokens.refreshOwner())))
+        try tokens.enablePinLock(PinLock.seal(pin, Data(plaintext.utf8)), PinLock.sealFillerDuress(), realPin: pin)
+        RecoveryURLProtocol.route("/auth/strict-tno", .init(body:
+            #"{"family_id":"family-1","strict_tno":true,"recovery_escrow_active":false,"has_secret_key":false,"tokens":\#(Self.changed)}"#))
+
+        try await repo.setStrictTno(StrictTnoIn(family_id: "family-1", strict_tno: true))
+
+        XCTAssertTrue(tokens.pinMode, "the change turned the PIN lock off")
+        XCTAssertEqual("pw-access", tokens.accessToken())
+        let sealed = try XCTUnwrap(tokens.pinSealedRefresh().flatMap { PinLock.open(pin, $0) })
+        let record = try CredentialRecord.decodeUnlocked(String(decoding: sealed, as: UTF8.self), apiBase: Network.baseURL.absoluteString)
+        XCTAssertEqual("pw-refresh", record.refresh_token)
+    }
+
     /// Start the change, and once its POST is on the wire, send a request under the old access token.
     /// DossierMD has committed the `token_version` bump, so that request is a JSON 401, and the refresh
     /// it triggers is refused `revoked`. Returns the change's task and the request's error.

@@ -1149,6 +1149,24 @@ final class DossierMDRepository: @unchecked Sendable {
         try await runCredentialChange { [self] in try await changePasswordNow(body, deadline: deadline) }
     }
 
+    /// The committing strict-mode or Secret Key change. It replaces this device's tokens like a
+    /// password change, so the pair goes through the same fence and an app lock stays on.
+    /// Twin: Android `DossierMDRepository.setStrictTno`.
+    @discardableResult
+    func setStrictTno(_ body: StrictTnoIn, deadline: TimeInterval = OfflinePolicy.formWriteDeadline) async throws -> StrictTnoOut {
+        try await runCredentialChange { [self] in
+            let before = tokens.refreshOwner()
+            if let before { tokens.beginCredentialChange(before) }
+            var published = false
+            defer { if let before { tokens.endCredentialChange(before, published: published) } }
+            guard let out = try await OfflinePolicy.withDeadline(deadline, { [api] in try await api.setStrictTno(body) }) else {
+                throw URLError(.timedOut)
+            }
+            if let before, let pair = out.tokens { published = try await tokens.publishCredentialPair(before: before, pair: pair) }
+            return out
+        }
+    }
+
     /// The password change of a login whose password is never sent: an OPAQUE exchange
     /// on this device proves `current`, the record is rebuilt for `next` and the SAME keys are
     /// wrapped again (`OpaqueAccount.changePasswordFinish`); neither password leaves the device.
