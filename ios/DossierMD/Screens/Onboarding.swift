@@ -80,6 +80,13 @@ struct GettingStartedCard: View {
         memberDraft.submit.snapshot != nil || recordDraft.submit.snapshot != nil
             || followUpWrites.contains { $0.submit.snapshot != nil }
     }
+    /// The step holding an unresolved attempt, if any. TWIN: Android `heldStep`.
+    private var heldStep: String? {
+        if memberDraft.submit.snapshot != nil { return "member" }
+        if recordDraft.submit.snapshot != nil { return "record" }
+        return [FollowUpKey.medication, FollowUpKey.lab, FollowUpKey.relatives, FollowUpKey.invite]
+            .first { followUpWrite($0)?.submit.snapshot != nil }
+    }
     private var busy: Bool {
         memberDraft.submit.saving || recordDraft.submit.saving
             || followUpWrites.contains { $0.submit.saving }
@@ -282,7 +289,12 @@ struct GettingStartedCard: View {
             .accessibilityHidden(true)
             .onChange(of: forceOpen) { _, force in
                 // A replay starts over at the first step with no leftovers from the last run.
-                if force { closed = false; step = 0; goals = nil; goalsError = nil; recapItems = []; formDirty = false }
+                // Reopened over an unresolved attempt (left with "Leave form"), it starts on that
+                // attempt's own step: its locked form and Retry. TWIN: Android `heldStep`.
+                if force {
+                    closed = false; goals = nil; goalsError = nil; recapItems = []; formDirty = false
+                    step = replayStartStep(wizard?.steps.map(\.key) ?? [], heldStep)
+                }
             }
             .sheet(
                 isPresented: Binding(
@@ -433,9 +445,6 @@ private let ONBOARD_METRICS: [(String, String)] = [
     "weight", "height", "blood_pressure", "heart_rate", "blood_glucose", "temperature",
 ].map { key in (key, METRIC_OPTIONS.first(where: { $0.0 == key })?.1 ?? "") }
 
-private extension String {
-    var trimmed: String { trimmingCharacters(in: .whitespacesAndNewlines) }
-}
 
 /// Shared "Save" button for the inline onboarding forms (the follow-up steps reuse it).
 struct OnboardSaveButton: View {

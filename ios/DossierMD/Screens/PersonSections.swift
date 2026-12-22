@@ -145,8 +145,49 @@ struct PersonHealthSections: View {
     // and medication/lab-result records remain readable in general clinical history.
     private let dedicatedTypes = ["allergy", "intolerance"]
 
-    var body: some View {
-        let labTicket = labLifetime
+    // Split into stages: as one expression the page passed the type checker's time limit.
+    private func repairPersonRecord(_ rec: RecordOut) async throws {
+        _ = try await repo.repairCatalogRecord(fid, rec.id)
+        try Task.checkCancellation()
+        guard editRecord?.id == rec.id else { throw CancellationError() }
+        editRecord = nil
+        recRefresh += 1
+        HubsRefresh.shared.bump(.DATA)
+    }
+
+    private func editRecordDialog(_ rec: RecordOut) -> some View {
+        var repair: (@MainActor () async throws -> Void)? = nil
+        if editable { repair = { @MainActor () async throws -> Void in try await repairPersonRecord(rec) } }
+        return AddRecordDialog(
+            memberId: memberId,
+            repo: repo,
+            familyId: fid,
+            session: session, currentSession: currentSession,
+            onDismiss: { editRecord = nil },
+            onSave: { upd, _ in
+                // An edit is a PATCH: no key. A throw keeps the edit open with its reason
+                // instead of closing as if it had saved.
+                _ = try await repo.api.updateRecord(fid, rec.id, upd)
+                editRecord = nil
+                recRefresh += 1
+            },
+            preferredTaxonomy: preferred,
+            existing: rec,
+            onDelete: { deletePersonRecord(rec) },
+            onRepairCatalogCode: repair
+        )
+        .id("\(fid)|\(rec.member_id)|\(rec.id)|\(repo.tokens.displayGeneration())")
+    }
+
+    private func deletePersonRecord(_ rec: RecordOut) {
+        Task {
+            try? await repo.api.deleteRecord(fid, rec.id)
+            editRecord = nil
+            recRefresh += 1
+        }
+    }
+
+    private var sections: some View {
         VStack(alignment: .leading, spacing: 12) {
             ExpandSection("Records", defaultOpen: true) { recordsCard }
             if hubsEnabled {
@@ -222,6 +263,10 @@ struct PersonHealthSections: View {
             domainCards
             if session.flag("documents") { documentsCard }
         }
+    }
+
+    private var loadedSections: some View {
+        sections
         .loadTask(id: "\(memberId)|\(recRefresh)|records", session: session, flags: [], currentSession: currentSession, into: $records) {
             try await repo.api.records(fid, memberId: memberId)
         }
@@ -289,6 +334,10 @@ struct PersonHealthSections: View {
         .loadTask(id: "\(fid)|nutunits", into: $nutImperial) {
             try await repo.api.usage(fid).nutrition_units == "imperial"
         }
+    }
+
+    private var withRecordSheets: some View {
+        loadedSections
         .background {
             AddRecordDialog(
                 memberId: memberId,
@@ -332,40 +381,7 @@ struct PersonHealthSections: View {
             )
             .id("\(session.me.id)|\(fid)|\(memberId)|addRecordOpen|\(addRecordOpenRevision)")
         }
-        .sheet(item: $editRecord) { rec in
-            AddRecordDialog(
-                memberId: memberId,
-                repo: repo,
-                familyId: fid,
-                session: session, currentSession: currentSession,
-                onDismiss: { editRecord = nil },
-                onSave: { upd, _ in
-                    // An edit is a PATCH: no key. A throw keeps the edit open with its reason
-                    // instead of closing as if it had saved.
-                    _ = try await repo.api.updateRecord(fid, rec.id, upd)
-                    editRecord = nil
-                    recRefresh += 1
-                },
-                preferredTaxonomy: preferred,
-                existing: rec,
-                onDelete: {
-                    Task {
-                        try? await repo.api.deleteRecord(fid, rec.id)
-                        editRecord = nil
-                        recRefresh += 1
-                    }
-                },
-                onRepairCatalogCode: editable ? {
-                    _ = try await repo.repairCatalogRecord(fid, rec.id)
-                    try Task.checkCancellation()
-                    guard editRecord?.id == rec.id else { throw CancellationError() }
-                    editRecord = nil
-                    recRefresh += 1
-                    HubsRefresh.shared.bump(.DATA)
-                } : nil
-            )
-            .id("\(fid)|\(rec.member_id)|\(rec.id)|\(repo.tokens.displayGeneration())")
-        }
+        .sheet(item: $editRecord) { rec in editRecordDialog(rec) }
         .onChange(of: fid) { _, _ in editRecord = nil }
         .onChange(of: memberId) { _, _ in editRecord = nil }
         .onChange(of: editable) { _, _ in editRecord = nil }
@@ -395,6 +411,11 @@ struct PersonHealthSections: View {
         }
         // One dialog serves create AND edit — `panel` + `onUpdate` switch it to PATCH.
         // TWIN: Android PersonScreen. (The catalog gate lives on the row's `onEdit` above.)
+    }
+
+    var body: some View {
+        let labTicket = labLifetime
+        return withRecordSheets
         .sheet(item: $editLabPanel, onDismiss: { labLifetime = UUID() }) { target in
             AddLabPanelDialog(repo: repo, familyId: fid, 
                 memberId: memberId,
@@ -1439,8 +1460,7 @@ private struct MeasurementsBody: View {
     var body: some View {
         let override = findRangeOverride(overrides, activeMetric, activeCustom)
         let current = deliveredPolicy
-        var policyRange: ResolvedRangeOut? = nil
-        if case .ready(let delivered) = current { policyRange = delivered.resolved_range }
+        let policyRange: ResolvedRangeOut? = { if case .ready(let delivered) = current { return delivered.resolved_range }; return nil }()
         // What the server SUGGESTS where no range is set (canonical unit, as received); nil otherwise.
         let policySuggestion: ResolvedRangeOut? = { if case .ready(let delivered) = current { return delivered.suggested_range }; return nil }()
         // Whether a ready summary arrived at all: only without one does the range editor fall back to the built-in band.
@@ -1671,7 +1691,7 @@ struct DosesSection: View {
         }
         // A person switch hides an unresolved dose (restored, same key, when
         // that person is shown again); the session boundary erases every one.
-        .retainsCreateSubmit(owner: doseOwner) { _ in addOpen = false; receipt = nil }
+        .retainsCreateSubmit(owner: doseOwner, onShow: { _ in addOpen = false; receipt = nil })
         .onReceive(NotificationCenter.default.publisher(for: TokenStore.sessionBoundaryChanged, object: repo.tokens).receive(on: DispatchQueue.main)) { _ in
             addOpen = false; receipt = nil
         }

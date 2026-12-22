@@ -4,6 +4,8 @@ import SwiftUI
 let CAPTURE_RECEIPT = "Saved — will sync"
 // TWIN: Android MEASUREMENT_CAPTURE_RECEIPT.
 let MEASUREMENT_CAPTURE_RECEIPT = "Saved on this device — waiting to sync."
+// TWIN: Android OfflineState.kt OFFLINE_RECEIPT — the in-place receipt for a quick log saved offline.
+let OFFLINE_RECEIPT = "Saved on this device — it will send when you're back online."
 func captureReceipt(_ outcome: QuickLogOutcome?) -> String? {
     switch outcome {
     case .CAPTURED: return CAPTURE_RECEIPT
