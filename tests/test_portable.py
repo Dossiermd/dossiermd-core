@@ -3040,3 +3040,27 @@ async def test_family_names_are_bounded_on_every_entry(client):
         headers=_auth(token),
     )
     assert created.status_code == 422, created.text
+
+
+def test_readme_contents_counts_lab_panels():
+    from app.export.portable import _render_readme
+
+    readme = _render_readme(
+        {
+            "family": {"name": "Example"},
+            "created_at": "2026-12-21",
+            "format": "dossiermd.archive.v1",
+            "schema_version": 1,
+            "counts": {
+                "members": 1,
+                "relationships": 0,
+                "records": 0,
+                "measurements": 4,
+                "lab_panels": 3,
+                "events": 0,
+                "documents": 0,
+                "photos": 0,
+            },
+        }
+    )
+    assert "- 4 measurements, 3 lab panels\n" in readme

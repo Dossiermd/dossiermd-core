@@ -24,6 +24,7 @@ import { StatusPill } from "@dossiermd/shared/ui/section";
 import { ShieldCheck } from "lucide-react";
 import { useMemo } from "react";
 import { PageHeader } from "~/components/PageHeader";
+import { combinedStatus, SectionEmpty } from "~/components/SectionEmpty";
 import type { DatasetRows, MemberRow } from "~/data/datasets";
 import { useBoot, useDataset } from "~/data/hooks";
 import { useMemberScope } from "~/data/scope";
@@ -51,13 +52,16 @@ const STATE_TONE: Record<ScreeningState, string> = {
 export function Screening() {
   useFormatPreferences();
   const boot = useBoot();
-  const { member, members } = useMemberScope();
+  const { member, members, status: membersStatus } = useMemberScope();
   // Deliberately NOT member-scoped: a screening plan is about ONE person, and the hereditary
   // tightening needs their RELATIVES' records — so the page reads the whole family and
   // narrows itself.
-  const { rows: events, status } = useDataset("events");
-  const { rows: records } = useDataset("records");
-  const { rows: relationships } = useDataset("relationships");
+  const { rows: events, status: eventsStatus } = useDataset("events");
+  const { rows: records, status: recordsStatus } = useDataset("records");
+  const { rows: relationships, status: relationshipsStatus } = useDataset("relationships");
+  // Every shard has to be read before the plan says anything: with the events missing, a check
+  // someone has had would read "Nothing recorded", or overdue.
+  const statuses = [membersStatus, eventsStatus, recordsStatus, relationshipsStatus];
   const exportedOn = (boot?.manifest.created_at ?? "").slice(0, 10);
   const subject = member ?? members.find((m) => m.is_self) ?? members[0];
 
@@ -94,17 +98,18 @@ export function Screening() {
             : "Routine checks, as they stood when this archive was exported."
         }
       />
-      {!subject ? (
-        <EmptyState icon={<ShieldCheck />} title="This archive lists no people" />
+      {!subject || combinedStatus(...statuses) !== "settled" ? (
+        <SectionEmpty
+          status={statuses}
+          icon={<ShieldCheck />}
+          loading="Working out the plan…"
+          title="This archive lists no people"
+        />
       ) : shown.length === 0 ? (
         <EmptyState
           icon={<ShieldCheck />}
           title={
-            status === "loading"
-              ? "Working out the plan…"
-              : birthUnknown
-                ? "Age unknown"
-                : "No routine screening applies yet"
+            birthUnknown ? "Age unknown" : "No routine screening applies yet"
           }
           description={
             birthUnknown

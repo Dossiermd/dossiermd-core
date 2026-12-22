@@ -6,11 +6,14 @@ definition the session-authenticated app also uses.
 
 from __future__ import annotations
 
+import contextlib
 import json
+import logging
 import uuid
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request, Response, status
 from fastapi.responses import JSONResponse
+from redis.exceptions import RedisError
 from sqlalchemy import inspect
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -28,6 +31,8 @@ from app.schemas.measurement_reference import (
 )
 from app.services.measurement import latest_per_series
 from app.services.members import get_member
+
+logger = logging.getLogger(__name__)
 
 router = APIRouter(tags=["v1-measurements"])
 
@@ -113,10 +118,16 @@ async def _idempotent(redis, key_id: uuid.UUID, endpoint: str, idem_key: str | N
                 else {"id": str(result.id)}
             )
         )
-        await redis.set(cache_key, json.dumps(marker), ex=86_400)
+        # The write is committed: a Redis that stops answering now must not turn it into an
+        # error, which the client would retry and store twice.
+        try:
+            await redis.set(cache_key, json.dumps(marker), ex=86_400)
+        except (RedisError, OSError) as exc:
+            logger.warning("idempotency marker not stored (%s)", type(exc).__name__)
         return result
     finally:
-        await redis.delete(lock_key)
+        with contextlib.suppress(RedisError, OSError):  # the lock expires on its own
+            await redis.delete(lock_key)
 
 
 @router.get(

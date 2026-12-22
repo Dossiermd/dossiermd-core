@@ -8,7 +8,14 @@ import { useUnit } from "@/providers/UnitProvider";
 // Twins: Android ui/SettingsDraftGuard.kt ↔ iOS UI/SettingsDraftGuard.swift.
 // Drafts are memory-only and the provider is keyed by the account/session/family owner.
 // The shell and Settings share this guard for voluntary exits; forced session retirement never waits.
-type Draft = { dirty: boolean; clear: () => void };
+// The router honours only one useBlocker, so a page with its own reason to hold a voluntary exit
+// registers here too (useLeaveGuard), with its own words.
+type LeaveCopy = { title: string; description: string; cancelLabel: string; confirmLabel: string };
+type Draft = { dirty: boolean; clear: () => void; copy?: LeaveCopy };
+const SETTINGS_COPY: LeaveCopy = {
+  title: "Unsaved changes", description: "Leave Settings and discard your changes?",
+  cancelLabel: "Keep editing", confirmLabel: "Discard changes",
+};
 type Guard = { register: (id: string, draft: Draft | null) => void; requestLeave: (action: () => void) => void };
 const Context = createContext<Guard | null>(null);
 export const useSettingsDraftGuard = () => useContext(Context);
@@ -40,19 +47,36 @@ function DraftProvider({children}: {children: ReactNode}) {
   const stay = () => { setPending(null); if (blocker.state === "blocked") blocker.reset(); };
   const discardAndLeave = () => {
     for (const draft of drafts.current.values()) draft.clear();
-    dirtyNow.current = false; setDirty(false);
+    // proceed() passes the blocker whatever is still registered, and a page that stays mounted keeps
+    // its hold. A pending action navigates by itself, so it needs the guard open.
     const action = pending; setPending(null);
-    if (blocker.state === "blocked") blocker.proceed(); else action?.();
+    if (blocker.state === "blocked") { blocker.proceed(); return; }
+    dirtyNow.current = false; setDirty(false);
+    action?.();
   };
+  // Kept after the draft is gone, so the closing dialog doesn't change its words.
+  const copy = useRef(SETTINGS_COPY);
+  const held = [...drafts.current.values()].find(d => d.dirty);
+  if (held) copy.current = held.copy ?? SETTINGS_COPY;
   return <Context.Provider value={{register, requestLeave: action => {
     if (dirtyNow.current) setPending(() => action); else action();
   }}}>
     {children}
     <ConfirmDialog open={pending !== null || blocker.state === "blocked"}
-      onOpenChange={open => { if (!open) stay(); }} title="Unsaved changes"
-      description="Leave Settings and discard your changes?" cancelLabel="Keep editing"
-      confirmLabel="Discard changes" onConfirm={discardAndLeave} />
+      onOpenChange={open => { if (!open) stay(); }} {...copy.current} onConfirm={discardAndLeave} />
   </Context.Provider>;
+}
+
+/** Ask before a voluntary exit (in-app navigation, reload, tab close) while `active`. `copy` must be
+ *  a constant. */
+export function useLeaveGuard(id: string, active: boolean, copy: LeaveCopy, onLeave: () => void) {
+  const hold = useSettingsDraftGuard()?.register;
+  const leave = useRef(onLeave); leave.current = onLeave;
+  useEffect(() => {
+    if (!active) return;
+    hold?.(id, {dirty: true, clear: () => leave.current(), copy});
+    return () => hold?.(id, null);
+  }, [hold, id, active, copy]);
 }
 
 /** Shared explicit-form policy: remote events refresh pristine forms, never a dirty draft. */

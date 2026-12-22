@@ -7,7 +7,6 @@ import { useFormatPreferences } from "@/lib/formatPreferences";
  * difference offline: "C3D8" is only true on one day, and an archive read a year later must
  * say where the person was when it was made, not pretend the cycle kept running.
  */
-import { EmptyState } from "@/components/ui/feedback";
 import {
   cycleSchedule,
   cycleStatus,
@@ -20,6 +19,7 @@ import { Card } from "@dossiermd/shared/ui/card";
 import { Table, TBody, TD, TH, THead, TR } from "@dossiermd/shared/ui/table";
 import { Cross } from "lucide-react";
 import { PageHeader } from "~/components/PageHeader";
+import { SectionEmpty } from "~/components/SectionEmpty";
 import type { DatasetRows } from "~/data/datasets";
 import { useBoot, useMemberRows } from "~/data/hooks";
 import { useMemberScope } from "~/data/scope";
@@ -46,9 +46,11 @@ export function Treatments() {
         }
       />
       {rows.length === 0 ? (
-        <EmptyState
+        <SectionEmpty
+          status={status}
           icon={<Cross />}
-          title={status === "loading" ? "Loading treatments…" : "No treatments in this archive"}
+          loading="Loading treatments…"
+          title="No treatments in this archive"
           description="Cycle regimens recorded in the app appear here with their day count and schedule."
         />
       ) : (

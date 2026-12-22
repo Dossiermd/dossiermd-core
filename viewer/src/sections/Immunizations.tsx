@@ -10,7 +10,6 @@ import { useFormatPreferences } from "@/lib/formatPreferences";
  * made. Recomputing it against the reader's clock would turn a complete childhood schedule
  * into a wall of red the moment the child grew up.
  */
-import { EmptyState } from "@/components/ui/feedback";
 import {
   ageInMonths,
   scheduleStatus,
@@ -27,6 +26,7 @@ import { Table, TBody, TD, TH, THead, TR } from "@dossiermd/shared/ui/table";
 import { Syringe } from "lucide-react";
 import { useMemo } from "react";
 import { PageHeader } from "~/components/PageHeader";
+import { SectionEmpty } from "~/components/SectionEmpty";
 import type { MemberRow } from "~/data/datasets";
 import { useBoot, useMemberRows } from "~/data/hooks";
 import { useMemberScope } from "~/data/scope";
@@ -57,9 +57,11 @@ export function Immunizations() {
         subtitle="Every vaccination in this archive, and how the recorded doses line up with the routine schedule."
       />
       {rows.length === 0 ? (
-        <EmptyState
+        <SectionEmpty
+          status={status}
           icon={<Syringe />}
-          title={status === "loading" ? "Loading vaccinations…" : "No vaccinations in this archive"}
+          loading="Loading vaccinations…"
+          title="No vaccinations in this archive"
           description="Vaccinations recorded in the app appear here with their date, provider and batch."
         />
       ) : (

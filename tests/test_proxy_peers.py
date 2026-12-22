@@ -230,7 +230,7 @@ async def test_lifespan_initializes_refreshes_and_cancels_peers(monkeypatch):
     monkeypatch.setattr("app.services.sessions.startup_guard", AsyncMock())
     monkeypatch.setattr(main, "engine", SimpleNamespace(dispose=AsyncMock()))
     monkeypatch.setattr(
-        main, "_open_redis", AsyncMock(return_value=SimpleNamespace(aclose=AsyncMock()))
+        main, "open_redis", AsyncMock(return_value=SimpleNamespace(aclose=AsyncMock()))
     )
     monkeypatch.setattr(main, "_snapshot_loop", AsyncMock())
     monkeypatch.setattr(main, "run_queue_ready", AsyncMock())

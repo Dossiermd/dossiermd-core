@@ -241,7 +241,7 @@ async def create(
     response.status_code = 202 if out.state in {"queued", "working"} else 200
     if out.state == "queued" and redis is not None:
         try:
-            # The shared pool has no socket timeout; a silent Redis must not hold the answer.
+            # Shorter than the shared pool's timeout: a silent Redis must not hold the answer.
             async with asyncio.timeout(_WAKE_TIMEOUT_S):
                 await redis.enqueue_job("ai_queue_wake")
         except Exception:  # noqa: S110 — no raw transport errors in feature logs
