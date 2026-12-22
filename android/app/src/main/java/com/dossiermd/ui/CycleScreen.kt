@@ -778,6 +778,9 @@ private fun CycleContent(vm: MainViewModel, session: Session, preselectMemberId:
     // Set after a sent save and after a `cycle_day_conflict`: the editor re-seeds from the day
     // once a read brings a newer revision than the one it holds (DayEditorCard).
     var dayReseed by dayMemory.state("reseed") { false }
+    // Set once a capture of the shown day has been sent from the offline queue: the editor takes
+    // the next newer revision, keeping anything typed since (DayEditorCard `adopt`).
+    var dayAdopt by dayMemory.state("adopt") { false }
     // A save of the shown day captured offline that has now been sent: the open editor adopts
     // the day's new revision from the next read, or its next save would name the old one and be
     // refused. Receipts already sent when this screen first read the queue are not news, and a
@@ -791,7 +794,7 @@ private fun CycleContent(vm: MainViewModel, session: Session, preselectMemberId:
         knownSentCycleDays = sentCycleDays
         if (known == null || memberId == null) return@LaunchedEffect
         val fresh = sentCycleDays - known
-        if (queuedCycleLogs(pending, fid, memberId).any { it.idempotencyKey in fresh && it.body.logged_on == date }) dayReseed = true
+        if (queuedCycleLogs(pending, fid, memberId).any { it.idempotencyKey in fresh && it.body.logged_on == date }) dayAdopt = true
     }
     val reminderWrite = rememberCreateFormWrite(repo, fid, "cycle-reminder/$memberId")
     val settingsWrite = rememberFormWrite("cycle-settings/$memberId")
@@ -1309,13 +1312,22 @@ private fun DayEditorCard(
     // Set after a sent save or a `cycle_day_conflict`: the first read with a newer revision
     // re-seeds over typed input, so the editor shows, and replaces, the day as saved now.
     val reseed by memory.state("reseed") { false }
+    // Set when this device's capture of the day has been sent: an edited editor takes the next
+    // newer revision and keeps what was typed (an untouched one re-seeds, which clears this).
+    var adopt by memory.state("adopt") { false }
     fun fieldsNow() = listOf<Any?>(flow, symptoms, mood, notes, bbt, lhTest, mucus, activity, chosenPrivacy)
-    LaunchedEffect(date, current, draft, prefill, reseed, write.busy) {
+    LaunchedEffect(date, current, draft, prefill, reseed, adopt, write.busy) {
         if (write.editsLocked || write.busy) return@LaunchedEffect
         val from = seeded
         val source = listOf<Any?>(date, draft, prefill)
         val newer = reseed && current?.updated_at != revision
-        if (!newer && from != null && from.source == source && from.fields != fieldsNow()) return@LaunchedEffect
+        val edited = from != null && from.source == source && from.fields != fieldsNow()
+        if (!newer && edited && adopt && current != null && current.updated_at != revision) {
+            revision = current.updated_at
+            adopt = false
+            return@LaunchedEffect
+        }
+        if (!newer && edited) return@LaunchedEffect
         memory.resetFields()
         seeded = CycleDaySeed(source, fieldsNow())
     }

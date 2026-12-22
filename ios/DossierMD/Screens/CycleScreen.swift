@@ -1232,6 +1232,8 @@ private struct DayEditorCard: View {
     @State private var revision: String?
     // The fields as last seeded: while they are untouched the editor follows each landed read.
     @State private var seededFields: DayFields
+    // Made before any read of the day landed: a draft editor takes the first landed revision.
+    @State private var awaitingRead: Bool
     // Clearing a day wipes flow, symptoms, mood, temperature and fertility notes at once, so
     // it asks first (the twin of the web ConfirmDialog).
     @State private var confirmClear = false
@@ -1278,6 +1280,7 @@ private struct DayEditorCard: View {
         self._activity = State(initialValue: seed.activity)
         self._keepPrivate = State(initialValue: seed.keepPrivate)
         self._seededFields = State(initialValue: seed)
+        self._awaitingRead = State(initialValue: landed == nil)
         // Always the saved day's revision, a reviewed capture included: the person opened the
         // refusal that says the day changed elsewhere and chose to save their capture over it.
         self._revision = State(initialValue: current?.updated_at)
@@ -1297,13 +1300,20 @@ private struct DayEditorCard: View {
     private func followLandedRead() {
         guard landed != nil, !submit.editsLocked else { return }
         let saved = DayFields(day: current, defaultPrivate: defaultPrivate)
+        let firstRead = awaitingRead
+        awaitingRead = false
+        if draft != nil {
+            // A draft keeps the revision it was opened against: a newer day landing under it is
+            // a change elsewhere for the person to review, never one to replace unseen.
+            if firstRead && fieldsNow == seededFields { revision = current?.updated_at }
+            return
+        }
         if fieldsNow == seededFields {
             revision = current?.updated_at
-            guard draft == nil else { return }
             flow = saved.flow; symptoms = saved.symptoms; mood = saved.mood; notes = saved.notes; bbt = saved.bbt
             lhTest = saved.lhTest; mucus = saved.mucus; activity = saved.activity; keepPrivate = saved.keepPrivate
             seededFields = saved
-        } else if current != nil && fieldsNow == saved {
+        } else if current != nil && fieldsNow.showsSameDay(as: saved) {
             revision = current?.updated_at
             seededFields = saved
         }
@@ -1445,6 +1455,19 @@ private struct DayFields: Equatable {
         self.init(flow: draft.flow, symptoms: Set(draft.symptoms), mood: draft.mood, notes: draft.notes ?? "",
                   bbt: Self.shownBbt(draft.bbt), lhTest: draft.lh_test, mucus: draft.cervical_mucus,
                   activity: draft.sexual_activity, keepPrivate: draft.exclude_from_processing ?? defaultPrivate)
+    }
+
+    /// The same day as `saved`, allowing for what a save normalises: notes are trimmed and a
+    /// temperature is a number however it was typed ("36,5", "36.50"), converted back from the
+    /// shown unit with rounding.
+    func showsSameDay(as saved: DayFields) -> Bool {
+        var mine = self, theirs = saved
+        mine.notes = mine.notes.trimmingCharacters(in: .whitespacesAndNewlines)
+        theirs.notes = theirs.notes.trimmingCharacters(in: .whitespacesAndNewlines)
+        let a = parseNumber(mine.bbt), b = parseNumber(theirs.bbt)
+        guard (a == nil) == (b == nil), a.map({ abs($0 - b!) < 0.05 }) ?? true else { return false }
+        mine.bbt = ""; theirs.bbt = ""
+        return mine == theirs
     }
 
     // BBT is stored canonically in °C; the editor shows it in the preferred unit.
