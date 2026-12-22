@@ -4,6 +4,7 @@
 // provider and the real exchange, with the key read held open while /me answers at once.
 import { vi } from "vitest";
 vi.unmock("@/lib/api");
+vi.mock("@noble/hashes/argon2.js", () => import("@/test/fastArgon2"));
 const passkey = vi.hoisted(() => ({ prompt: async (): Promise<unknown> => ({ id: "cred-1" }) }));
 vi.mock("@simplewebauthn/browser", () => ({ startAuthentication: () => passkey.prompt() }));
 
