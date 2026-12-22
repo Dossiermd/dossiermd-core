@@ -49,7 +49,7 @@ flowchart TB
 ## How a reading is stored
 
 A reading is a row in the `measurements` table, defined by
-[`Measurement`](gh:app/models/measurement.py#L111) in `app/models/measurement.py`. Its columns fall into
+[`Measurement`](gh:app/models/measurement.py#L110) in `app/models/measurement.py`. Its columns fall into
 the two [data tiers](../security/data-tiers.md) that matter here.
 
 **Tier 0, in plain text**, is the series identity: which family and person, `metric_type`,
@@ -59,25 +59,25 @@ database select, order and page a series without a key.
 
 **Tier 1, encrypted** under the family's data key, is everything that says something about the
 person's body: the value or values, stored as JSON `{value, value2}` in `value_ciphertext` (the
-second value is the diastolic reading for blood pressure), any note, and the canonical value
-described below. The server decrypts these only inside the audited
+second value is the diastolic reading for blood pressure), and any note. The server decrypts these
+only inside the audited
 [encryption boundary](../security/encryption-model.md).
 
 `metric_type` is stored as a plain string column rather than a database enum, so adding a new
 metric needs no migration. A custom series uses `metric_type=other` with a `custom_metric` name,
 which gives it a stable identity for grouping and trends.
 
-### Canonical values beside the originals
+### Original and canonical values
 
 People enter values in the unit they think in. One person logs weight in stones, another in
-kilograms; a glucose meter reports mg/dL in one country and mmol/L in the next. We keep both what
-was entered and a normalised form:
+kilograms; a glucose meter reports mg/dL in one country and mmol/L in the next. Every reading has
+two forms, and only the first is stored:
 
 - The **original** value and unit stay as entered. They are what the person sees when they edit
   a reading, and they are never rewritten.
 - The **canonical** value is the same reading converted into the metric's one canonical unit. It
-  is encrypted in `canonical_value_ciphertext`, with `canonical_unit`, `canonical_version` and
-  `canonical_status` beside it in plain text.
+  is worked out from the original every time the reading is read, in one shared function
+  ([`derive_canonical`](gh:app/services/measurement.py)), so there is no second copy to keep in step.
 
 Arithmetic uses the canonical value, so a series logged partly in pounds and partly in kilograms
 still has one correct mean.
@@ -94,23 +94,22 @@ write:
   (`measurement_value_out_of_bounds`). The bounds are generous; they catch corruption such as a
   negative weight, not unusual bodies.
 - A value outside the **soft** bounds is accepted, and the clients ask the person to confirm it.
-- A new reading is marked `ready` (converted) or `custom` (a custom series, kept in its own
-  unit).
 
-The registry carries a version, `MEASUREMENT_REGISTRY_VERSION`. Rows written before a rule
-existed are `pending` until a resumable repair job classifies them. The job marks a row `ready`,
-`custom`, or `unconvertible` when its stored unit cannot be converted; an unconvertible row is
-kept but left out of arithmetic. Operators can also run the job with
-`python -m app.cli backfill-measurement-canonical`. The client twins of the conversion logic are
-listed in the [twins reference](../../reference/shared-logic-twins.md#measurements-and-charts).
-The decision is [ADR-0045](/adr/0045-canonical-measurement-values).
+On a read, each reading is `ready` (converted), `custom` (a custom series, kept in its own unit)
+or `unconvertible`, when an older or imported reading has a unit or a value the registry does not
+accept. An unconvertible reading is kept and shown but left out of arithmetic. The registry carries
+a version, `MEASUREMENT_REGISTRY_VERSION`, which every converted reading reports. The client twins
+of the conversion logic are listed in the
+[twins reference](../../reference/shared-logic-twins.md#measurements-and-charts). The decisions are
+[ADR-0045](/adr/0045-canonical-measurement-values) and
+[ADR-0077](/adr/0077-canonical-values-are-derived-on-read).
 
 ## Compaction: packing old device history
 
 High-rate device data would mean one encrypted row, and one decryption, per reading for ever.
 **Compaction** packs it. A nightly job, `compact_measurements`, takes device and health-app
 readings older than a watermark and packs each series-day into one immutable
-[`MeasurementChunk`](gh:app/models/measurement.py#L295): one chunk per person, metric, custom name,
+[`MeasurementChunk`](gh:app/models/measurement.py#L275): one chunk per person, metric, custom name,
 unit, source, originating app and UTC day. The chunk is a delta-encoded, zstd-compressed sample document
 ([`app/services/measurement_codec.py`](gh:app/services/measurement_codec.py)), encrypted under the
 family key and bound to its own id through associated data. The packed rows are then deleted. This
@@ -129,7 +128,7 @@ Compaction is **off by default**. An operator sets `DM_MEASUREMENT_COMPACTION` t
 A chunk's plain-text columns hold only its identity, its time window and a reading count. They
 never hold a minimum, maximum, average or sum: those are health data even in aggregate.
 
-Every reader goes through one function, [`read_series`](gh:app/services/measurement.py#L1591),
+Every reader goes through one function, [`read_series`](gh:app/services/measurement.py#L1922),
 which merges rows and unpacked chunks into one ascending series. If a row and a packed sample
 share an exact timestamp, the row wins. Unpacked readings carry synthetic ids made from the
 chunk id and sample index, so editing or deleting one still works: the server rewrites the chunk.
@@ -149,7 +148,7 @@ leaves that family's readings as ordinary rows
 
 A 90-day chart of glucose-monitor data read raw would decrypt about 26,000 readings. Instead,
 wide charts read **rollup buckets** from `measurement_daily_rollups`
-([`MeasurementDailyRollup`](gh:app/models/measurement.py#L201)). There are two grains in one table:
+([`MeasurementDailyRollup`](gh:app/models/measurement.py#L181)). There are two grains in one table:
 
 | Grain | One row per |
 | --- | --- |
@@ -229,7 +228,7 @@ cannot compute from buckets, and relabel what they can.
 The same rule applies to sampled data. `GET /families/{id}/measurements` takes `max_points`, which
 thins a long series for plotting. It keeps both the lowest and the highest whole reading in each
 slice, and for blood pressure the lowest and highest diastolic too, so no spike is lost (`_minmax_decimate` in
-[`app/services/measurement.py`](gh:app/services/measurement.py#L3000)). It replaced a common
+[`app/services/measurement.py`](gh:app/services/measurement.py#L3500)). It replaced a common
 visual downsampling algorithm that, measured on realistic noisy series, could drop the global
 maximum. But a thinned payload is still not the data. Keeping the extremes and discarding the
 middle inflates the spread: on one 90-day glucose series, the coefficient of variation computed

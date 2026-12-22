@@ -184,7 +184,7 @@ async def test_a_damaged_reading_in_the_mirror_unit_does_not_stop_the_delete(rcl
         )
         blob = bytearray(copy.value_ciphertext)
         blob[-1] ^= 1
-        copy.value_ciphertext = copy.canonical_value_ciphertext = bytes(blob)
+        copy.value_ciphertext = bytes(blob)
         await session.commit()
         unwraps = (
             select(func.count())

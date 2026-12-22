@@ -420,17 +420,10 @@ def test_rowreading_aad_matches_the_orm_model() -> None:
         notes_ciphertext=None,
         value_ciphertext=b"x",
         original_unit=None,
-        canonical_value_ciphertext=None,
-        canonical_unit=None,
-        canonical_status=None,
-        canonical_version=None,
     )
     orm = Measurement(id=rid)
     for column in ("value_ciphertext", "notes_ciphertext"):
         assert row.aad_context(column) == orm.aad_context(column)
-    assert row.canonical_aad_context("canonical_value_ciphertext") == orm.canonical_aad_context(
-        "canonical_value_ciphertext"
-    )
 
 
 @pytest.mark.asyncio

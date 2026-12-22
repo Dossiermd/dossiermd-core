@@ -582,7 +582,7 @@ async def test_two_sleep_workers_count_once_and_leave_measurement_checkpoint(
         session.add(
             ClinicalDataRepairState(
                 family_id=fid,
-                repair_key="measurement_canonical_v1",
+                repair_key="measurement_rollup_v1",
                 phase="chunks",
                 cursor=uuid.uuid4(),
                 registry_version=9,
@@ -621,7 +621,7 @@ async def test_two_sleep_workers_count_once_and_leave_measurement_checkpoint(
                 await session.execute(
                     select(ClinicalDataRepairState.__table__).where(
                         ClinicalDataRepairState.family_id == fid,
-                        ClinicalDataRepairState.repair_key == "measurement_canonical_v1",
+                        ClinicalDataRepairState.repair_key == "measurement_rollup_v1",
                     )
                 )
             )

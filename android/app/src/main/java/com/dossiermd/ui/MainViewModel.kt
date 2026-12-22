@@ -777,7 +777,6 @@ class MainViewModel(
         showSavedLock()
         if (biometricEnabled || pinLockEnabled) runCatching { Reminders.clearShadeForAppLock(getApplication()) }
         biometricCapability = AppLock.capability(getApplication())
-        lockTimeoutMinutes = runCatching { repo.tokens.lockTimeoutMinutes() }.getOrDefault(lockTimeoutMinutes)
         // Lock armed + no live session → show the lock screen; we restore the session only after an
         // unlock decrypts the sealed refresh token (biometric [unlock] or [unlockWithPin]).
         if (credentials is com.dossiermd.data.CredentialLoadState.Locked) {
@@ -2401,11 +2400,12 @@ class MainViewModel(
         pendingServerPinCheck = check
     }
 
-    /** The lock switches show what the credential store holds: a fresh sign-in saves its tokens
-     *  with no app lock. TWIN: iOS `showSavedLock`. */
-    private fun showSavedLock() {
+    /** The lock switches and the auto-lock time show what the store holds: a fresh sign-in saves its
+     *  tokens with no app lock, and a sign-out clears the time. TWIN: iOS `showSavedLock`. */
+    private suspend fun showSavedLock() {
         biometricEnabled = repo.tokens.biometricMode
         pinLockEnabled = repo.tokens.pinMode
+        lockTimeoutMinutes = runCatching { repo.tokens.lockTimeoutMinutes() }.getOrDefault(lockTimeoutMinutes)
     }
 
     private suspend fun onLoggedIn(session: Session) {

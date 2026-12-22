@@ -8,7 +8,9 @@
  *
  * Anything the buckets cannot answer exactly keeps the raw 90-day read, so no one sees a worse
  * tile: an unbuilt, rebuilding or truncated cache, mixed units, and a sparse window, where
- * raw costs little and every reading stays on the line.
+ * raw costs little and every reading stays on the line. A headline read that a
+ * busy server refuses (429, 503) is never replaced by the raw one: the line stays and the figure
+ * is unavailable.
  */
 import { bucketFetchWindow, bucketToPoint, canRenderBuckets, shouldPromoteToRaw } from "@/lib/rollup";
 import { isCumulativeMetric, measurementSeriesKey } from "@/lib/schedule";
@@ -87,4 +89,26 @@ export function bucketTileLine(days: MeasurementDaily[], latest: Measurement, { 
     if (point) values.push(point.value);
   }
   return { values, count, excluded };
+}
+
+/**
+ * The tiles while the newest readings are refused: each series' last day stands in for its reading,
+ * so the line stays and the caller shows the figure as unavailable. The day is stamped at midday,
+ * as a chart's day bucket is.
+ */
+export function lastBucketPerSeries(days: MeasurementDaily[]): Measurement[] {
+  const last = new Map<string, MeasurementDaily>();
+  for (const d of days) {
+    const key = tileSeriesKey(d);
+    if (d.day > (last.get(key)?.day ?? "")) last.set(key, d);
+  }
+  return [...last.values()].map(d => ({
+    id: tileSeriesKey(d),
+    member_id: d.member_id,
+    metric_type: d.metric_type,
+    custom_metric: d.custom_metric ?? null,
+    unit: d.unit ?? "",
+    value: Number.NaN,
+    measured_at: `${d.day}T12:00:00Z`,
+  }) as Measurement);
 }
