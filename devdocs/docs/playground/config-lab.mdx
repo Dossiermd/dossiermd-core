@@ -51,6 +51,7 @@ For a server, the file sets what step 2 of the install guide tells you to write 
 | `DM_AUTH_REGION` and the four issuer and audience settings | Your installation name and your two addresses |
 | `DM_WEB_BASE_URL`, the browser origins, `DM_ADMIN_CONSOLE_ORIGIN`, `DM_CORS_ORIGINS`, `DM_WEBAUTHN_RP_ID`, `DM_WEBAUTHN_ORIGINS` | Your web app and operator console addresses |
 | `DM_CLIENT_IP_MODE`, `DM_TRUSTED_PROXY_PEERS` | `caddy`, `service:edge`, for the proxy the install guide sets up |
+| `DM_EDGE_BIND`, `DM_EDGE_GLOBAL_OPTIONS` | The server's private address and `local_certs`, so only your home network or VPN can open the web app. Left out only if you choose the internet, which we strongly advise against |
 | The email settings | Your SMTP server, or `console` with `DM_EMAIL_VERIFICATION=false` and `DM_SIGNUP_MODE=invite` |
 | `DM_ACCOUNT_POLICY_CONTROLLER`, `DM_ACCOUNT_TERMS_URL`, `DM_ACCOUNT_PRIVACY_URL` | Your name and documents, if you give them |
 
