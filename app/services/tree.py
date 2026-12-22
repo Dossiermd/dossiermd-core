@@ -131,16 +131,18 @@ def _adjacency(
 MAX_BLOOD_PARENTS = 2
 
 
-def can_be_full_siblings(
+def have_different_parents(
     relationships: Iterable[MemberRelationship], a: uuid.UUID, b: uuid.UUID
 ) -> bool:
-    """Whether the blood parents recorded for ``a`` and ``b`` fit one pair of parents."""
-    parents = {
-        r.from_member_id
-        for r in relationships
-        if r.relation_type == RelationType.parent and _bio(r) and r.to_member_id in (a, b)
-    }
-    return len(parents) <= MAX_BLOOD_PARENTS
+    """Whether the recorded blood parents rule out ``a`` and ``b`` being full siblings: each
+    has one the other lacks, and together they are more than two. One person's own extra
+    parent is not a disagreement between the two."""
+    parents: dict[uuid.UUID, set[uuid.UUID]] = {a: set(), b: set()}
+    for r in relationships:
+        if r.relation_type == RelationType.parent and _bio(r) and r.to_member_id in parents:
+            parents[r.to_member_id].add(r.from_member_id)
+    one, other = parents[a], parents[b]
+    return bool(one - other and other - one) and len(one | other) > MAX_BLOOD_PARENTS
 
 
 def shared_parent_edges(

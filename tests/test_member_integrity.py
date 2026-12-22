@@ -531,6 +531,23 @@ async def test_full_sibling_with_different_parents_rejected(client):
 
 
 @pytest.mark.asyncio
+async def test_full_sibling_of_someone_with_three_parents_accepted(client):
+    """One person's own third parent (an old import, a donor) is no disagreement."""
+    token, unit, me = await _context(client, "three-parents@example.com")
+    for n in ("P1", "P2", "P3"):
+        parent = await _add(client, token, unit, display_name=n)
+        assert (await _relate(client, token, unit, parent, me, "parent")).status_code == 201
+    sister = await _add(client, token, unit, display_name="Sister")
+    r = await _relate(client, token, unit, sister, me, "sibling")
+    assert r.status_code == 201, r.text
+    assert not any(
+        e["to_member_id"] == sister
+        for e in await _rels(client, token, unit)
+        if e["relation_type"] == "parent"
+    )
+
+
+@pytest.mark.asyncio
 async def test_rejected_cycle_leaves_tree_risk_and_export_unchanged(client):
     token, unit, me = await _context(client, "h2f@example.com")
     child = await _add(client, token, unit, display_name="Kid")

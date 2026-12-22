@@ -152,9 +152,9 @@ from app.services.tree import (
     DIFFERENT_PARENTS,
     EdgeGuard,
     ParentEdge,
-    can_be_full_siblings,
     classify_relations,
     compute_tree,
+    have_different_parents,
     relation_label,
     shared_parent_edges,
 )
@@ -1080,7 +1080,7 @@ async def _add_relationship(
         req.relation_type == RelationType.sibling
         and biological
         and not half
-        and not can_be_full_siblings(existing, req.from_member_id, req.to_member_id)
+        and have_different_parents(existing, req.from_member_id, req.to_member_id)
     ):
         raise HTTPException(status.HTTP_409_CONFLICT, DIFFERENT_PARENTS)
 
