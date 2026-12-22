@@ -220,7 +220,7 @@ export const EXITS: readonly Exit[] = [
     },
     cites: [
       { path: "app/models/breakglass.py", from: 54, contains: "include_private: Mapped[bool] = mapped_column(Boolean, default=False)" },
-      { path: "app/services/breakglass.py", from: 533, contains: "include_tier2=grant.include_private" },
+      { path: "app/services/breakglass.py", from: 541, contains: "include_tier2=grant.include_private" },
       { path: "app/services/report_share.py", from: 761, to: 765, contains: 'if include_tier2 and section in {"records", "documents"}' },
       { path: "app/api/breakglass.py", from: 133, to: 139, contains: "member.user_id is not None and member.user_id != user_id" },
     ],
