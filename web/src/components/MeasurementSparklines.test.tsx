@@ -333,14 +333,13 @@ describe("MeasurementSparklines over rollup buckets", () => {
     measured_at: new Date().toISOString(), ...over,
   }) as Measurement;
 
-  function renderBuckets({ days, latest = [], latestRefused = false, coverage = covered, raw, rawAt, pageReadsRaw = false, policy }: {
+  function renderBuckets({ days, latest = [], latestRefused = false, coverage = covered, raw, pageReadsRaw = false, policy }: {
     days: MeasurementDaily[];
     /** null: the read has not landed yet. */
     latest?: Measurement[] | null;
     latestRefused?: boolean | Error;
     coverage?: MeasurementDailyResponse["coverage"];
     raw?: Measurement[];
-    rawAt?: number;
     pageReadsRaw?: boolean;
     policy?: [Measurement, Partial<SeriesSummary>];
   }) {
@@ -351,7 +350,7 @@ describe("MeasurementSparklines over rollup buckets", () => {
     if (latest) qc.setQueryData(tileLatestKey(FAM, MEM), latest);
     else if (latestRefused) listLatest.mockRejectedValue(latestRefused === true ? new ApiError(429, "refused") : latestRefused);
     else listLatest.mockReturnValue(new Promise(() => {}));
-    if (raw) qc.setQueryData(["measurements", FAM, MEM], raw, { updatedAt: rawAt });
+    if (raw) qc.setQueryData(["measurements", FAM, MEM], raw);
     if (pageReadsRaw) {
       const page = new QueryObserver(qc, { queryKey: ["measurements", FAM, MEM], queryFn: () => raw ?? [], staleTime: Infinity });
       onTestFinished(page.subscribe(() => {}));
@@ -407,70 +406,36 @@ describe("MeasurementSparklines over rollup buckets", () => {
     expect(listRaw).not.toHaveBeenCalled();
   });
 
-  it("keeps the raw figures a page already holds when the newest readings are refused", async () => {
-    const { qc, listRaw, listLatest } = renderBuckets({
-      days: [bucket("weight", "kg")], latest: null, latestRefused: true, raw: [reading("weight", "kg", 71.5)],
-    });
-    await waitFor(() => expect(listLatest).toHaveBeenCalled());
-    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
-    expect(screen.getByText("71.5")).toBeTruthy();
-    expect(screen.queryByText("Latest reading unavailable")).toBeNull();
-
-    // A write makes the held rows old, so they no longer count as the latest.
-    vi.spyOn(api, "getMeasurementsDaily").mockResolvedValue({ coverage: covered, days: [bucket("weight", "kg")] } as Awaited<ReturnType<typeof api.getMeasurementsDaily>>);
-    act(() => { void qc.invalidateQueries({ queryKey: ["measurements", FAM, MEM] }); });
-    expect(await screen.findByText("Latest reading unavailable")).toBeTruthy();
-    expect(screen.queryByText("71.5")).toBeNull();
-    expect(listRaw).not.toHaveBeenCalled();
-
-    // Nor when the next try and the raw read behind it are both lost.
-    listLatest.mockRejectedValue(new NetworkError("timed out"));
-    listRaw.mockRejectedValue(new NetworkError("timed out"));
-    act(() => { void qc.invalidateQueries({ queryKey: tileLatestKey(FAM, MEM) }); });
-    await waitFor(() => expect(qc.getQueryState(["measurements", FAM, MEM])?.status).toBe("error"));
-    expect(await screen.findByText("Latest reading unavailable")).toBeTruthy();
-    expect(screen.queryByText("71.5")).toBeNull();
-  });
-
   it("asks again after a minute when the server refused", async () => {
     vi.useFakeTimers();
     try {
-      const { listLatest } = renderBuckets({ days: [bucket("weight", "kg")], latest: null, latestRefused: true });
+      const { listRaw, listLatest } = renderBuckets({ days: [bucket("weight", "kg")], latest: null, latestRefused: true });
       await act(async () => { await vi.advanceTimersByTimeAsync(0); });
       expect(listLatest).toHaveBeenCalledTimes(1);
       await act(async () => { await vi.advanceTimersByTimeAsync(60_100); });
       expect(listLatest).toHaveBeenCalledTimes(2);
 
-      // A next try that is lost keeps the tiles while the raw read runs.
-      vi.spyOn(api, "listMeasurements").mockReturnValue(new Promise(() => {}));
+      // A next try that is lost changes nothing.
       listLatest.mockRejectedValue(new NetworkError("timed out"));
       await act(async () => { await vi.advanceTimersByTimeAsync(60_100); });
       expect(listLatest).toHaveBeenCalledTimes(3);
       expect(screen.getByText("Latest reading unavailable")).toBeTruthy();
+      expect(listRaw).not.toHaveBeenCalled();
     } finally {
       vi.useRealTimers();
     }
   });
 
-  it("does not head a tile with raw rows held for longer than five minutes", async () => {
-    const { listRaw } = renderBuckets({
-      days: [bucket("weight", "kg")], latest: null, latestRefused: true, raw: [reading("weight", "kg", 71.5)],
-      rawAt: Date.now() - 6 * 60_000,
-    });
-    expect(await screen.findByText("Latest reading unavailable")).toBeTruthy();
-    expect(screen.queryByText("71.5")).toBeNull();
-    expect(listRaw).not.toHaveBeenCalled();
-  });
-
-  it("heads a tile with older raw rows while the page itself reads them", async () => {
-    const { qc, listLatest } = renderBuckets({
-      days: [bucket("weight", "kg")], latest: null, latestRefused: true, raw: [reading("weight", "kg", 71.5)],
-      rawAt: Date.now() - 6 * 60_000, pageReadsRaw: true,
+  it.each([
+    ["shows the raw figure where the page itself reads raw", true],
+    ["never shows raw rows that another page left in the cache", false],
+  ])("%s, when the newest readings are refused", async (_name, pageReadsRaw) => {
+    const { qc } = renderBuckets({
+      days: [bucket("weight", "kg")], latest: null, latestRefused: true, raw: [reading("weight", "kg", 71.5)], pageReadsRaw,
     });
     await waitFor(() => expect(qc.getQueryData(tileLatestKey(FAM, MEM))).toBeNull());
-    expect(listLatest).toHaveBeenCalled();
-    expect(screen.getByText("71.5")).toBeTruthy();
-    expect(screen.queryByText("Latest reading unavailable")).toBeNull();
+    await waitFor(() => expect(!!screen.queryByText("Latest reading unavailable")).toBe(!pageReadsRaw));
+    expect(!!screen.queryByText("71.5")).toBe(pageReadsRaw);
   });
 
   it.each([

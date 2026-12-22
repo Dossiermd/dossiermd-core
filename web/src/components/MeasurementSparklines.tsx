@@ -39,8 +39,6 @@ const tileLabel = (key: string, latest: Measurement) =>
   `${seriesLabel(key.split("|")[0])}${latest.metric_type === "other" ? ` (${latest.unit || "no unit"})` : ""}`;
 
 const LATEST_RETRY_MS = 60_000;
-/** How long raw rows held in the cache may stand in for refused newest readings. */
-const RAW_HELD_MS = 5 * 60_000;
 /** A missing rate-limit store also answers 503, but the raw read does not need that store. */
 const isBusy = (error: unknown) => error instanceof ApiError && (error.status === 429
   || (error.status === 503 && (error.detail as { code?: string } | undefined)?.code !== "security_store_unavailable"));
@@ -90,10 +88,12 @@ export function MeasurementSparklines({
   const latestKey = tileLatestKey(familyId, memberId);
   const latestReadings = useQuery({
     queryKey: latestKey,
-    // null: the server is too busy to answer, so a larger raw read must not follow.
+    // null: the server is too busy to answer, so a larger raw read must not follow. It stays null
+    // until an answer lands, whatever way the next tries fail.
     queryFn: () => api.listLatestMeasurements(familyId, { member_id: memberId, active_days: TILE_WINDOW_DAYS })
       .catch((error: unknown) => {
-        if (isBusy(error) && !queryClient.getQueryData(latestKey)) return null;
+        const held = queryClient.getQueryData(latestKey);
+        if (held === null || (held === undefined && isBusy(error))) return null;
         throw error;
       }),
     enabled: on && source === "buckets",
@@ -125,14 +125,11 @@ export function MeasurementSparklines({
   }, []);
   const cutoff = days > 0 ? Date.now() - days * 86_400_000 : 0;
 
-  // While the server is too busy, raw rows keep heading the tiles if the page itself reads them or
-  // they are recent, but never once a write has replaced them. Without them the lines stay and
-  // each figure says it is unavailable.
-  const rawQuery = queryClient.getQueryCache().find({ queryKey: ["measurements", familyId, memberId], exact: true });
-  const rawHeld = !!measurements.data?.length && (measurements.isFetching || !rawQuery?.state.isInvalidated)
-    && (latestReadings.isError || !!rawQuery?.isActive()
-      || latestReadings.dataUpdatedAt - measurements.dataUpdatedAt < RAW_HELD_MS);
-  const headlineRefused = source === "buckets" && latestReadings.data === null && !rawHeld;
+  // While the server is too busy, the tiles show the raw rows only where the page itself reads
+  // them, so both agree. Elsewhere the lines stay and each figure says it is unavailable.
+  const pageReadsRaw = !!measurements.data?.length
+    && !!queryClient.getQueryCache().find({ queryKey: ["measurements", familyId, memberId], exact: true })?.isActive();
+  const headlineRefused = source === "buckets" && latestReadings.data === null && !pageReadsRaw;
   const fromBuckets = source === "buckets" && (!!latestReadings.data || headlineRefused);
   const all = fromBuckets ? [] : measurements.data ?? [];
   const groups = new Map<string, Measurement[]>();
