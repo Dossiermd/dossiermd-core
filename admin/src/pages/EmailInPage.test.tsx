@@ -11,6 +11,7 @@ vi.mock("@/lib/api", async (original) => ({
 
 const HEALTHY: EmailInHealth = {
   configured: true,
+  switched_on: true,
   statuses: [{ status: "held", last_24h: 2, last_7d: 1234 }],
   receipts: [
     { via: "imap", configured: true, last_received_at: "2026-12-22T14:03:22Z" },
@@ -73,9 +74,20 @@ it("warns that mail waits while the scanner does not answer", async () => {
 });
 
 it("says a check still runs, never that scanning is off", async () => {
-  await show({ scanner: { state: "unavailable", checked_at: null } });
-  expect(container.textContent).toContain("The check has not finished yet");
+  await show({ scanner: { state: "checking", checked_at: null } });
+  expect(container.textContent).toContain("The first check is still running");
   expect(container.textContent).not.toContain("Malware scanning is off");
+});
+
+it("does not warn about a scanner while Email in is not set up", async () => {
+  await show({ configured: false, scanner: { state: "unverified", checked_at: null } });
+  expect(container.querySelector("[role=alert]")).toBeNull();
+  expect(container.textContent).toContain("Email in is not set up");
+});
+
+it("says when the feature flag is off", async () => {
+  await show({ switched_on: false });
+  expect(container.textContent).toContain("turned off in Feature flags");
 });
 
 it("does not warn when scanning is off", async () => {

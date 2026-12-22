@@ -321,13 +321,15 @@ class InboundReceiptOut(BaseModel):
 
 class InboundScannerOut(BaseModel):
     # off: no scanner is set. unverified: it answers, but without the size limits Email in
-    # needs, so every attachment is dropped. unavailable: it did not answer.
-    state: Literal["off", "verified", "unverified", "unavailable"]
+    # needs, so every attachment is dropped. unavailable: it did not answer. checking: the
+    # check is still running; checked_at is then the previous one.
+    state: Literal["off", "checking", "verified", "unverified", "unavailable"]
     checked_at: datetime.datetime | None
 
 
 class InboundHealthOut(BaseModel):
     configured: bool
+    switched_on: bool  # the email_in flag lets at least somebody use it
     statuses: list[InboundStatusCount]
     receipts: list[InboundReceiptOut]
     drops: list[InboundDropCount] | None  # null: the counts could not be read

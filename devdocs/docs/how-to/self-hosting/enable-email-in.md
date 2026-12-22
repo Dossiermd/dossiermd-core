@@ -141,9 +141,13 @@ In the operator console, open **Email in**. It shows, for the whole installation
 
 The page holds counts, times and fixed reasons. It never shows an address, a sender, a subject or
 which family an email belongs to. An email that is delivered again, for example because it was
-refused as too large, is counted again. Three things are not in the drop counts: attachments of emails
-marked `#private`, mail dropped by the command-line entry point, and drops that happened while
-Redis was down.
+refused as too large, is counted again. These
+are not in the drop counts:
+
+- attachments of emails marked `#private`, and attachments of held emails until they are accepted
+- mail dropped by the command-line entry point
+- messages that DossierMD cannot read at all, and mail refused while the `email_in` flag is off
+- drops that happened while Redis was down.
 
 ## If nothing arrives
 

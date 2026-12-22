@@ -2708,6 +2708,7 @@ data class InboundHealthOut(
     val receipts: List<InboundReceiptOut>,
     val scanner: InboundScannerOut,
     val statuses: List<InboundStatusCount>,
+    val switched_on: Boolean,
 )
 
 data class InboundProcessorConsent(

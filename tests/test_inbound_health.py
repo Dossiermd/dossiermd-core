@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import datetime
 from collections import defaultdict
+from time import monotonic
 from typing import get_args
 
 import pytest
@@ -151,7 +152,7 @@ async def test_counts_statuses_receipts_and_drops_and_nothing_else(client, monke
     await _deliver(plain_trusted_forward(sender="d@mail.example"), ctx.address, store)
 
     body = await _health(client, headers, store)
-    assert body["configured"] is True
+    assert body["configured"] is True and body["switched_on"] is False  # set_flag above
     assert body["statuses"] == [{"status": "held", "last_24h": 1, "last_7d": 2}]
     receipts = {r["via"]: r for r in body["receipts"]}
     assert set(receipts) == {"postmark", "imap", "cli"}
@@ -169,7 +170,7 @@ async def test_counts_statuses_receipts_and_drops_and_nothing_else(client, monke
     }
     assert body["scanner"] == {"state": "off", "checked_at": None}
     # The whole answer is these fields: nothing that could name a person or an email.
-    assert set(body) == {"configured", "statuses", "receipts", "drops", "scanner"}
+    assert set(body) == {"configured", "switched_on", "statuses", "receipts", "drops", "scanner"}
     assert ctx.address not in str(body) and str(ctx.unit_id) not in str(body)
     # The counters hold only an hour and fixed codes, and expire.
     assert all(key.removeprefix("inbound:drops:").isdigit() for key in store.hashes)
@@ -253,7 +254,7 @@ async def test_a_slow_scanner_is_asked_once_and_its_verdict_answers_the_next_rea
 
     clamd = FakeClamd(canary_response=slow).install(monkeypatch)
     monkeypatch.setattr(malware, "_LIMITS_STATE_TIMEOUT_S", 0.5)
-    assert await malware.email_in_limits() == ("unavailable", None)
+    assert await malware.email_in_limits() == ("checking", None)
     answer.set()
     state, checked_at = await malware.email_in_limits()
     assert state == "verified" and checked_at is not None
@@ -266,8 +267,19 @@ async def test_a_scanner_that_broke_after_a_good_check_shows_within_a_minute(mon
     assert (await malware.email_in_limits())[0] == "verified"
     clamd.canary_response = ConnectionRefusedError("clamd")
     (check,) = malware._limits_cache.values()
-    check.checked_at -= datetime.timedelta(seconds=61)
+    assert check.next_probe <= monotonic() + 60
+    check.next_probe = 0
     assert (await malware.email_in_limits())[0] == "unavailable"
+
+
+@pytest.mark.asyncio
+async def test_the_page_never_changes_the_verdict_that_scans_use(monkeypatch):
+    clamd = FakeClamd().install(monkeypatch)
+    scanner = malware.get_email_in_scanner()
+    await scanner.scan(b"letter")
+    clamd.canary_response = ConnectionRefusedError("clamd")
+    assert (await malware.email_in_limits())[0] == "unavailable"
+    await scanner.scan(b"letter")
 
 
 @pytest.mark.asyncio

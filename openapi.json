@@ -17341,10 +17341,15 @@
             },
             "title": "Statuses",
             "type": "array"
+          },
+          "switched_on": {
+            "title": "Switched On",
+            "type": "boolean"
           }
         },
         "required": [
           "configured",
+          "switched_on",
           "statuses",
           "receipts",
           "drops",
@@ -17487,6 +17492,7 @@
           "state": {
             "enum": [
               "off",
+              "checking",
               "verified",
               "unverified",
               "unavailable"

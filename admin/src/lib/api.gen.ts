@@ -16599,6 +16599,8 @@ export interface components {
             scanner: components["schemas"]["InboundScannerOut"];
             /** Statuses */
             statuses: components["schemas"]["InboundStatusCount"][];
+            /** Switched On */
+            switched_on: boolean;
         };
         /** InboundProcessorConsent */
         InboundProcessorConsent: {
@@ -16642,7 +16644,7 @@ export interface components {
              * State
              * @enum {string}
              */
-            state: "off" | "verified" | "unverified" | "unavailable";
+            state: "off" | "checking" | "verified" | "unverified" | "unavailable";
         };
         /**
          * InboundStatus

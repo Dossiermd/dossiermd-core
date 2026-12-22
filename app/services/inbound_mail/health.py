@@ -30,6 +30,7 @@ from app.schemas.inbound_mail import (
     InboundScannerOut,
     InboundStatusCount,
 )
+from app.services.feature_flags import feature_may_be_enabled
 from app.services.inbound_mail.gate import email_in_configured, imap_configured, postmark_configured
 from app.services.inbound_mail.policy import processor_policy
 from app.services.malware import email_in_limits
@@ -117,6 +118,7 @@ async def inbound_health(session: AsyncSession, redis: Any) -> InboundHealthOut:
         )
     )
     last_received = {via: at for via, at in newest.all()}
+    switched_on = await feature_may_be_enabled(session, "email_in")
     # Nothing below needs the database: give the connection back before asking the scanner.
     await session.rollback()
     drops = await _drops(redis, now)
@@ -130,6 +132,7 @@ async def inbound_health(session: AsyncSession, redis: Any) -> InboundHealthOut:
     }
     return InboundHealthOut(
         configured=email_in_configured(settings) and policy is not None,
+        switched_on=switched_on,
         statuses=counts,
         receipts=[
             InboundReceiptOut(

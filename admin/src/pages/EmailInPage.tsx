@@ -50,6 +50,7 @@ const ATTACHMENT_DROPS: Partial<Record<Reason, string>> = {
 
 const SCANNER: Record<Scanner["state"], { label: string; tone: "muted" | "success" | "destructive" }> = {
   off: { label: "Off", tone: "muted" },
+  checking: { label: "Checking", tone: "muted" },
   verified: { label: "Verified", tone: "success" },
   unverified: { label: "Failed", tone: "destructive" },
   unavailable: { label: "No answer", tone: "destructive" },
@@ -119,7 +120,7 @@ function ScannerWarning({ state }: { state: Scanner["state"] }) {
         <p>
           {state === "unverified"
             ? "ClamAV is running without the size limits Email in needs. This happens when it still runs with an old configuration. Recreate it:"
-            : "Email in retries by itself once ClamAV answers. It can take a few minutes to load its signatures after a start. If this lasts, read its log and recreate it:"}
+            : "ClamAV can take a few minutes to load its signatures after a start. Email in tries each email again for a few minutes; one that already reads Failed needs Try again in the person's Inbox. If this lasts, read ClamAV's log and recreate it:"}
         </p>
         <pre className="overflow-x-auto rounded bg-muted px-3 py-2 font-mono text-xs">
           docker compose --profile scan up -d --force-recreate clamav
@@ -156,10 +157,16 @@ export function EmailInPage() {
       {error && <EmptyState title="Couldn't load Email in" hint={error} />}
       {data && !error && (
         <>
-          <ScannerWarning state={data.scanner.state} />
+          {data.configured && <ScannerWarning state={data.scanner.state} />}
           {!data.configured && (
             <p className="mt-4 text-sm">
               Email in is not set up on this installation, or its processing statement is incomplete.
+            </p>
+          )}
+
+          {data.configured && !data.switched_on && (
+            <p className="mt-4 text-sm">
+              Email in is turned off in Feature flags, so incoming mail is refused and not counted here.
             </p>
           )}
 
@@ -234,7 +241,7 @@ export function EmailInPage() {
                   Last checked <Time iso={data.scanner.checked_at} />
                 </span>
               ) : data.scanner.state !== "off" ? (
-                <span>The check has not finished yet.</span>
+                <span>The first check is still running. Refresh in a moment.</span>
               ) : (
                 <span>Malware scanning is off, so attachments are not scanned.</span>
               )}
