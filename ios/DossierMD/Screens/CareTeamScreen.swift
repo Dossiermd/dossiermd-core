@@ -51,6 +51,7 @@ struct CareTeamScreen: View {
             ListState(
                 state: providers,
                 empty: "",
+                onRetry: { refresh += 1 },
                 emptyContent: {
                     BlurredPreview(
                         title: "No providers yet",
