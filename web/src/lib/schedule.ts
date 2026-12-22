@@ -620,7 +620,7 @@ export function isOverdue(iso: string): boolean {
 // --- Event order and due reminders. TWIN: Android ui/CalendarOrdering.kt ↔ iOS UI/CalendarOrdering.swift
 // (and the server's list order). Shared vectors: tests/fixtures/reminder_due_v1.json.
 type Ordered = Pick<CalendarEvent, "id" | "scheduled_for" | "scheduled_time">;
-type Due = Pick<CalendarEvent, "id" | "status" | "reminder_due_at">;
+type Due = Pick<CalendarEvent, "id" | "status" | "scheduled_for" | "reminder_due_at">;
 const compare = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
 
 /** One day's events: by clock time, untimed last, then id. */
@@ -633,8 +633,8 @@ export function eventChronologicalOrder(a: Ordered, b: Ordered): number {
   return compare(a.scheduled_for, b.scheduled_for) || eventTimeOrder(a, b);
 }
 
-// The server resolved the instant (`reminder_due_at`); null on a resolved event.
-const dueMs = (e: Due) => (e.reminder_due_at ? Date.parse(e.reminder_due_at) : Number.POSITIVE_INFINITY);
+// The server resolved the instant (`reminder_due_at`); without one, the start of its day (UTC).
+const dueMs = (e: Due) => Date.parse(e.reminder_due_at ?? `${e.scheduled_for}T00:00:00Z`);
 
 /** Reminders by the instant they are due, then id. */
 export function reminderDueOrder(a: Due, b: Due): number {
@@ -645,6 +645,13 @@ export function reminderDueOrder(a: Due, b: Due): number {
 /** Due now: its instant has come and nobody has resolved it. */
 export function isReminderDue(event: Due, nowMs: number): boolean {
   return event.status === "scheduled" && dueMs(event) <= nowMs;
+}
+
+/** Its day has passed, and a reminder isn't still to come: in a zone behind the reader's, a
+ *  reminder dated yesterday can still be hours away. */
+export function isEventOverdue(event: Due & Pick<CalendarEvent, "event_type">, nowMs: number): boolean {
+  return event.status === "scheduled" && isOverdue(event.scheduled_for) &&
+    (!isReminderEvent(event.event_type) || isReminderDue(event, nowMs));
 }
 
 export const ANY_TIME_TODAY = "Any time today";

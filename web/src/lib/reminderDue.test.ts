@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { eventChronologicalOrder, isReminderDue, reminderDueOrder, reminderTimeNote } from "./schedule";
+import { eventChronologicalOrder, isEventOverdue, isReminderDue, reminderDueOrder, reminderTimeNote } from "./schedule";
 import type { CalendarEvent } from "./types";
 import { adoptZoneLabel } from "./zoneNote";
 
@@ -27,6 +27,13 @@ describe("reminder due vectors", () => {
     expect(ids(open.filter((e) => isReminderDue(e, at)))).toEqual(due);
     expect(ids(open.filter((e) => !isReminderDue(e, at)))).toEqual(upcoming);
     expect(fixture.events.filter((e) => e.status !== "scheduled" && isReminderDue(e, at))).toEqual([]);
+  });
+
+  it("calls a reminder overdue only once it is due, wherever its zone is", () => {
+    const event = (event_type: string) => ({ id: "x", event_type, status: "scheduled", scheduled_for: "2026-06-21", reminder_due_at: "2026-06-22T03:00:00Z" }) as CalendarEvent;
+    expect(isEventOverdue(event("measurement"), Date.parse("2026-06-22T00:00:00Z"))).toBe(false);
+    expect(isEventOverdue(event("measurement"), Date.parse("2026-06-22T03:00:00Z"))).toBe(true);
+    expect(isEventOverdue(event("appointment"), Date.parse("2026-06-22T00:00:00Z"))).toBe(true);
   });
 
   it("notes an untimed reminder today and one whose zone is unknown", () => {

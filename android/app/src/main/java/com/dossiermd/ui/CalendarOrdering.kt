@@ -23,9 +23,9 @@ internal val eventTimeOrder = compareBy<EventOut>(
 // Agenda spans different dates, unlike Month's Today panel: compare dates before the same clocks.
 internal val eventChronologicalOrder = compareBy<EventOut> { it.scheduled_for }.then(eventTimeOrder)
 
-// The server resolved the instant (`reminder_due_at`); null on a resolved event.
+// The server resolved the instant (`reminder_due_at`); without one, the start of its day (UTC).
 private fun EventOut.dueMs(): Long =
-    reminder_due_at?.let { OffsetDateTime.parse(it).toInstant().toEpochMilli() } ?: Long.MAX_VALUE
+    OffsetDateTime.parse(reminder_due_at ?: "${scheduled_for}T00:00:00Z").toInstant().toEpochMilli()
 
 /** Reminders by the instant they are due, then id. */
 internal val reminderDueOrder = compareBy<EventOut>({ it.dueMs() }, { it.id })

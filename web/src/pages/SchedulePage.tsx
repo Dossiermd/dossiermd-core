@@ -41,6 +41,7 @@ import { api, ApiError, sessionEpoch } from "@/lib/api";
 import {
   eventStatusBadge,
   eventTypeLabel,
+  isEventOverdue,
   isOverdue,
   eventChronologicalOrder,
   isReminderDue,
@@ -112,7 +113,7 @@ function EventRow({
   const [confirmDel, setConfirmDel] = useState(false);
   const { display } = useLiveRegimenDisplay();
   const view = display(event);
-  const overdue = event.status === "scheduled" && isOverdue(event.scheduled_for);
+  const overdue = isEventOverdue(event, Date.now());
   const recur = recurrenceLabel(event.recurrence_interval, event.recurrence_unit);
   const statusBadge = eventStatusBadge(event.status);
 

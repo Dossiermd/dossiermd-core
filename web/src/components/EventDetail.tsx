@@ -49,8 +49,9 @@ import { useFormWrite } from "@/lib/useFormWrite";
 import { FormWriteError } from "@/components/FormWriteError";
 import { useAuth } from "@/providers/AuthProvider";
 import type { Schemas } from "@/lib/schema";
-import { eventStatusBadge, eventTypeLabel, isOverdue, recurrenceLabel, relativeDay } from "@/lib/schedule";
+import { eventStatusBadge, eventTypeLabel, isEventOverdue, recurrenceLabel, relativeDay } from "@/lib/schedule";
 import type { CalendarEvent, EventType } from "@/lib/types";
+import { useMinuteClock } from "@/lib/useMinuteClock";
 import { cn, formatDate, today } from "@/lib/utils";
 
 /** Per-event-type tinted tile tone + glyph for the detail header (mirrors the
@@ -290,7 +291,7 @@ function EventDetailContent({
   const recurring = event.recurrence_interval != null;
   // Cancel: recurring → ask occurrence vs series; one-off → cancel straight away.
   const startCancel = () => (recurring ? setCancelChoice(true) : resolveStatus("cancelled"));
-  const overdue = event.status === "scheduled" && isOverdue(event.scheduled_for);
+  const overdue = isEventOverdue(event, useMinuteClock());
   const busy = resolve.editsLocked || reschedule.editsLocked;
   const statusBadge = eventStatusBadge(event.status);
 

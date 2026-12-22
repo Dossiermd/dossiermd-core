@@ -71,7 +71,28 @@ async def test_a_time_without_a_zone_uses_the_account_then_the_device_then_utc(c
     r = await client.patch("/me", json={"timezone": "Asia/Tokyo"}, headers=h)
     assert r.status_code == 200, r.text
     assert await due({"viewer_tz": LA}) == "2031-01-15T12:00:00+00:00"
-    assert (await client.get(url, params={"viewer_tz": "Mars/Base"}, headers=h)).status_code == 422
+
+
+@pytest.mark.asyncio
+async def test_a_device_zone_the_server_does_not_know_never_blocks_the_list(client):
+    h, unit, me = await _ctx(client, "due-odd-zone@example.com")
+    await _reminder(client, h, unit, me, WINTER, timezone=None)
+    await client.patch("/me", json={"timezone": None}, headers=h)
+    r = await client.get(f"/families/{unit}/events", params={"viewer_tz": "GMT+05:30"}, headers=h)
+    assert r.status_code == 200, r.text
+    assert _utc(r.json()[0]["reminder_due_at"]).isoformat() == "2031-01-15T21:00:00+00:00"
+
+
+@pytest.mark.asyncio
+async def test_a_date_at_the_edge_of_the_calendar_never_blocks_the_list(client):
+    h, unit, me = await _ctx(client, "due-edge@example.com")
+    for day, before in ((datetime.date.max, 0), (datetime.date.min, 7)):
+        made = await _reminder(
+            client, h, unit, me, day, recurrence_interval=None, reminder_days_before=before
+        )
+        assert (made["reminder_due_at"], made["reminder_due_on"]) == (None, None)
+    r = await client.get(f"/families/{unit}/events", headers=h)
+    assert r.status_code == 200, r.text
 
 
 @pytest.mark.asyncio

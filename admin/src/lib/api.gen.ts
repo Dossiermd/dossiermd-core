@@ -43017,7 +43017,7 @@ export interface operations {
                 end?: string | null;
                 /** @description Most recent N events. */
                 limit?: number | null;
-                /** @description The device's IANA timezone, used for `reminder_due_at` when neither the event nor the account has one. */
+                /** @description The device's IANA timezone, used for `reminder_due_at` when neither the event nor the account has one. A name the server doesn't know is ignored. */
                 viewer_tz?: string | null;
             };
             header?: {

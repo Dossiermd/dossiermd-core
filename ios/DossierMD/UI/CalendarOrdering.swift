@@ -16,9 +16,9 @@ func eventChronologicalOrder(_ lhs: EventOut, _ rhs: EventOut) -> Bool {
     return eventTimeOrder(lhs, rhs)
 }
 
-// The server resolved the instant (`reminder_due_at`); nil on a resolved event.
+// The server resolved the instant (`reminder_due_at`); without one, the start of its day (UTC).
 private func dueInstant(_ event: EventOut) -> Date {
-    guard let raw = event.reminder_due_at else { return .distantFuture }
+    let raw = event.reminder_due_at ?? "\(event.scheduled_for)T00:00:00Z"
     return (try? Date(raw, strategy: .iso8601)) ?? .distantFuture
 }
 

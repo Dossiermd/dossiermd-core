@@ -74192,21 +74192,21 @@
             }
           },
           {
-            "description": "The device's IANA timezone, used for `reminder_due_at` when neither the event nor the account has one.",
+            "description": "The device's IANA timezone, used for `reminder_due_at` when neither the event nor the account has one. A name the server doesn't know is ignored.",
             "in": "query",
             "name": "viewer_tz",
             "required": false,
             "schema": {
               "anyOf": [
                 {
+                  "maxLength": 64,
                   "type": "string"
                 },
                 {
                   "type": "null"
                 }
               ],
-              "description": "The device's IANA timezone, used for `reminder_due_at` when neither the event nor the account has one.",
-              "maxLength": 64,
+              "description": "The device's IANA timezone, used for `reminder_due_at` when neither the event nor the account has one. A name the server doesn't know is ignored.",
               "title": "Viewer Tz"
             }
           },

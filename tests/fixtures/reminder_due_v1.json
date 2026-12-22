@@ -101,9 +101,20 @@
       "timezone": "Europe/London",
       "supplement_id": null,
       "reminder_due_at": "2026-06-21T23:00:00Z"
+    },
+    {
+      "id": "k",
+      "event_type": "measurement",
+      "status": "scheduled",
+      "scheduled_for": "2026-06-20",
+      "scheduled_time": null,
+      "timezone": "UTC",
+      "supplement_id": null,
+      "reminder_due_at": null
     }
   ],
   "chronological": [
+    "k",
     "h",
     "g",
     "d",
@@ -119,6 +130,7 @@
     {
       "now": "2026-06-22T08:00:00Z",
       "due": [
+        "k",
         "h",
         "e",
         "j",
@@ -135,6 +147,7 @@
     {
       "now": "2026-06-22T18:59:59.999Z",
       "due": [
+        "k",
         "h",
         "e",
         "j",
@@ -151,6 +164,7 @@
     {
       "now": "2026-06-22T19:00:00Z",
       "due": [
+        "k",
         "h",
         "e",
         "j",

@@ -11,7 +11,7 @@ from __future__ import annotations
 import contextlib
 import datetime
 import uuid
-from typing import Annotated, Any
+from typing import Any
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request, status
 from sqlalchemy import ColumnElement, and_, not_, or_, select
@@ -21,6 +21,7 @@ from sqlalchemy.orm.attributes import set_committed_value
 from app.audit.log import record_audit
 from app.db import get_session
 from app.deps import CurrentUser, get_redis, require_family_access, require_family_member
+from app.localization import is_valid_timezone
 from app.models.audit import ActorType, AuditAction
 from app.models.document import Document
 from app.models.family import FamilyMember
@@ -35,7 +36,6 @@ from app.schemas import (
     EventCreate,
     EventOut,
     EventResolve,
-    EventTimezone,
     EventUpdate,
     NextDueOut,
     NotificationOut,
@@ -335,15 +335,12 @@ async def list_calendar_events(
     start: datetime.date | None = Query(default=None, description="Events on/after this date."),
     end: datetime.date | None = Query(default=None, description="Events on/before this date."),
     limit: int | None = Query(default=None, ge=1, le=2000, description="Most recent N events."),
-    # Annotated: as a default value, Query would drop the type's own zone check.
-    viewer_tz: Annotated[
-        EventTimezone,
-        Query(
-            max_length=64,
-            description="The device's IANA timezone, used for `reminder_due_at` when neither the "
-            "event nor the account has one.",
-        ),
-    ] = None,
+    viewer_tz: str | None = Query(
+        default=None,
+        max_length=64,
+        description="The device's IANA timezone, used for `reminder_due_at` when neither the "
+        "event nor the account has one. A name the server doesn't know is ignored.",
+    ),
     current: CurrentUser = Depends(require_family_access),
     session: AsyncSession = Depends(get_session),
 ) -> list[EventOut]:
@@ -414,7 +411,9 @@ async def _list_calendar_events(
     events = [event for event, _ in rows]
     if limit is not None:
         events.reverse()  # response stays ascending
-    zone = current.user.timezone or viewer_tz
+    zone = current.user.timezone
+    if not zone and viewer_tz and is_valid_timezone(viewer_tz):
+        zone = viewer_tz
 
     out: list[EventOut] = []
     if events:
