@@ -12,7 +12,7 @@ describe("StickySectionNav", () => {
   // the page scrolled sent the next Tab from the page's content up to the rail.
   it("brings the highlighted chip into view by scrolling only the rail", () => {
     const intoView = vi.spyOn(Element.prototype, "scrollIntoView");
-    const scrollBy = vi.fn();
+    const scrollBy = vi.spyOn(Element.prototype, "scrollBy");
     // A 300 px rail holding 100 px chips.
     vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(function (this: Element) {
       const id = this.getAttribute("data-chip-id");
@@ -20,14 +20,15 @@ describe("StickySectionNav", () => {
     });
     const nav = (activeId: string) => <StickySectionNav items={ITEMS} activeId={activeId} />;
     const { rerender } = render(nav("units"));
-    screen.getByRole("link", { name: "Units" }).parentElement!.scrollBy = scrollBy;
-
+    const rail = screen.getByRole("link", { name: "Units" }).parentElement;
     rerender(nav("plan"));
     expect(scrollBy).toHaveBeenLastCalledWith({ left: 60, behavior: "smooth" });
     rerender(nav("profile"));
     expect(scrollBy).toHaveBeenLastCalledWith({ left: -150, behavior: "smooth" });
+    // Already in view: still stops a smooth scroll on its way to an earlier chip.
     rerender(nav("units"));
-    expect(scrollBy).toHaveBeenCalledTimes(2);
+    expect(scrollBy).toHaveBeenLastCalledWith({ left: 0, behavior: "smooth" });
+    expect(scrollBy.mock.contexts.every((el) => el === rail)).toBe(true);
     expect(intoView).not.toHaveBeenCalled();
   });
 });

@@ -140,8 +140,8 @@ export function StickySectionNav({
     const railBox = rail.getBoundingClientRect();
     const chipBox = chip.getBoundingClientRect();
     const left = Math.min(0, chipBox.left - railBox.left) || Math.max(0, chipBox.right - railBox.right);
-    if (left === 0) return;
     const reduce = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+    // Also when left is 0: that stops a smooth scroll still on its way to an earlier chip.
     rail.scrollBy({ left, behavior: reduce ? "auto" : "smooth" });
   }, [active]);
 
