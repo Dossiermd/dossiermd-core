@@ -1473,6 +1473,11 @@ class InboxScreenTest {
 
         restoration.emulateSavedInstanceStateRestore()
         compose.awaitUiWithFrames { reads.get() == 2 && compose.countOf("Save or share original") > 0 }
+        // A failed refresh of the item leaves it open, as it does before a turn.
+        api.on(path, """{"detail":"fixture outage"}""", 503)
+        compose.runOnIdle { com.dossiermd.ui.InboxRefresh.bump() }
+        compose.awaitText("Couldn't load — pull again later.")
+        compose.onNodeWithText("Save or share original").assertExists()
         compose.onNodeWithText("Close", substring = false).performClick()
         compose.awaitUiWithFrames { compose.countOf("Save or share original") == 0 }
     }
