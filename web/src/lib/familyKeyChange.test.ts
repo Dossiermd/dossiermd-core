@@ -132,6 +132,21 @@ describe("asking for the change", () => {
     expectNeverOnWire(server, PASSWORD, phrase);
   });
 
+  it("makes a 72-hour copy only for a family that has one", async () => {
+    const [epoch, keys] = [await api.vaultEpoch(), await api.vaultKeys()];
+    vi.spyOn(api, "vaultEpoch").mockResolvedValue({ ...epoch, pub_recovery: b64uEncode(otherKeys.publicKey) });
+    const vaultKeys = vi.spyOn(api, "vaultKeys");
+    try {
+      for (const active of [false, true]) {
+        vaultKeys.mockResolvedValue({ ...keys, family_keys: keys.family_keys!.map((k) => ({ ...k, recovery_escrow_active: active })) });
+        await ask();
+        expect(JSON.parse(sent().slice(-1)[0].body).recovery_hsm_wrapped !== null).toBe(active);
+      }
+    } finally {
+      vi.restoreAllMocks();
+    }
+  });
+
   it("a wrong password asks for nothing", async () => {
     await expect(ask("Wrong-Horse-Battery-77!")).rejects.toMatchObject({ status: 400, message: "current password is incorrect" });
     expect(sent()).toHaveLength(0);

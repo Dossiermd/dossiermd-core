@@ -336,7 +336,8 @@ export async function requestKeyChange(params: {
   const family = (vaultKeys.family_keys ?? []).find((k) => k.family_id === familyId);
   const epoch = parseSignedEpoch(server.epoch);
   if (!family || !epoch) throw new PasswordProofRefusal(KEY_CHANGE_COPY.not_prepared);
-  const pubRecovery = !family.strict_tno && server.pub_recovery ? b64uDecode(server.pub_recovery) : null;
+  // A family without a 72-hour copy does not gain one here.
+  const pubRecovery = family.recovery_escrow_active && !family.strict_tno && server.pub_recovery ? b64uDecode(server.pub_recovery) : null;
   await ensureServerKeysPinned({ epoch, pubRecovery, requireConfirmation: true });
   if (pubRecovery) await verifyPinnedRecoveryKey(pubRecovery);
 
