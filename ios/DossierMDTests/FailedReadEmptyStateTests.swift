@@ -273,7 +273,7 @@ import XCTest
         RecoveryURLProtocol.route("/nutrition-goal", refused)
         let host = DecimalFormHost(ScrollView {
             NutrientsCard(repo: fixture.repository, familyId: "family-1", memberId: "member-1", country: "GB",
-                          day: today(), zone: "UTC", imperial: false)
+                          day: today(), zone: "UTC", imperial: false, editable: true)
         })
         defer { host.close() }
         func targetsUsable() -> Bool {
