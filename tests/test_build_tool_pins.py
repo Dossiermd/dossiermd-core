@@ -21,6 +21,14 @@ SECURITY = ROOT / ".github/workflows/security.yml"
 METADATA = ROOT / "android/gradle/verification-metadata.xml"
 NS = {"v": "https://schema.gradle.org/dependency-verification"}
 
+VERIFICATION_OFF = re.compile(
+    r"(?i:dependency[-.]?verification|write-verification)"
+    # The short forms: any -F or -M on a Gradle command, and their values on any line.
+    r"|(?i:gradle)[^\n]*[\s\"']-[a-zA-Z]*[FM]"
+    r"|[\s\"']-[a-zA-Z]*F[\s\"',=]*(?i:off|lenient)"
+    r"|[\s\"']-[a-zA-Z]*M[\s\"',=]*(?i:sha|md5|pgp)"
+)
+
 
 def _steps(job: str) -> list[dict]:
     return yaml.safe_load(SECURITY.read_text())["jobs"][job]["steps"]
@@ -83,6 +91,20 @@ def test_the_checksums_cover_the_android_plugin_on_every_developer_platform() ->
         assert [n for n in names if n.endswith(f"-{platform}.jar")], platform
 
 
+def test_the_verification_check_finds_the_known_ways_to_write_the_switch() -> None:
+    for line in (
+        './gradlew -F "$MODE" lintDebug',
+        "./gradlew -qF OFF lintDebug",
+        '"$GRADLE" -F lenient lintDebug',
+        'args("-F", "off")',
+        "./gradlew -M sha256 lintDebug",
+        'compile="$compile -M sha256"',
+        "org.gradle.dependency.verification=off",
+    ):
+        assert VERIFICATION_OFF.search(line), line
+    assert not VERIFICATION_OFF.search('grep -qxF "$path"')
+
+
 def test_nothing_turns_gradle_verification_off() -> None:
     android = ROOT / "android"
     files = [
@@ -93,12 +115,6 @@ def test_nothing_turns_gradle_verification_off() -> None:
         *(p for glob in ("*.gradle*", "*/*.gradle*") for p in android.glob(glob) if p.is_file()),
     ]
     assert android / "licences/verify.gradle" in files
-    off = re.compile(
-        r"(?i:dependency[-.]?verification|write-verification)"
-        # The short forms: any -F or -M on a Gradle command, and the off values on any line.
-        r"|(?i:gradle)[^\n]*[\s\"']-[a-zA-Z]*[FM]"
-        r"|[\s\"']-[a-zA-Z]*F[\s\"',=]*(?i:off|lenient)"
-    )
     for path in files:
         text = path.read_text().replace("\\\n", " ")  # a continued command is one line
-        assert not off.search(text), path.name
+        assert not VERIFICATION_OFF.search(text), path.name
