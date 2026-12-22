@@ -687,3 +687,36 @@ async def test_pg_create_still_waits_out_a_row_lock_longer_than_its_family_wait(
         assert not task.done()
         await holder.rollback()
     assert (await asyncio.wait_for(task, 5))["state"] == "queued"
+
+
+@pytest.mark.parametrize("route", ["create", "save-questions", "delete"])
+async def test_pg_a_row_locked_by_another_request_answers_busy(
+    pg_case, model_transport, lock_bounded_db, route
+):
+    """The source guard never waits (NOWAIT), so a member being edited refuses it with 55P03.
+    That used to be a 500."""
+    client, ctx, uid, ref = pg_case
+    base, headers = endpoint(ctx), _auth(ctx[0])
+    payload = {"source": ref.model_dump(mode="json")}
+    created = await create_auto(client, ctx, ref)
+
+    async def send():
+        if route == "create":
+            return await client.post(base, headers=headers, json=payload)
+        one = f"{base}/{created['id']}"
+        if route == "save-questions":
+            return await client.put(f"{one}/saved-questions", headers=headers, json={"indices": []})
+        return await client.delete(one, headers=headers)
+
+    held, row_id = (RecordExplanation, UUID(created["id"])) if route == "delete" else (User, uid)
+    async with lock_bounded_db() as holder:
+        await holder.execute(select(held.id).where(held.id == row_id).with_for_update())
+        response = await asyncio.wait_for(send(), 10)
+        await holder.rollback()
+    assert response.status_code == 503, response.text
+    assert response.json()["detail"] == {
+        "code": "record_explanation_busy",
+        "message": "This is busy. Please try again.",
+    }
+    assert response.headers["retry-after"] == "1"
+    assert (await send()).status_code != 503  # nothing is left held or half-written

@@ -693,10 +693,13 @@ class ApiService: @unchecked Sendable {
     }
 
     private func request<T: Decodable, B: Encodable>(
-        _ method: String, _ path: String, query: [(String, String?)] = [], body: B, headers: [String: String] = [:]
+        _ method: String, _ path: String, query: [(String, String?)] = [], body: B, headers: [String: String] = [:],
+        timeout: TimeInterval? = nil
     ) async throws -> T {
         let encoded = try await encodeBody(body)
-        let (data, _) = try await execute(makeRequest(method, path, query: query, bodyData: encoded, contentType: "application/json", headers: headers))
+        var request = makeRequest(method, path, query: query, bodyData: encoded, contentType: "application/json", headers: headers)
+        if let timeout { request.timeoutInterval = timeout }
+        let (data, _) = try await execute(request)
         return try path.contains("/record-explanations") ? ExplanationJSONCodec.decode(T.self, from: data) : decodeBody(data)
     }
 
@@ -1909,9 +1912,11 @@ class ApiService: @unchecked Sendable {
         try await requestVoid("DELETE", "families/\(p(familyId))/health-sources/\(p(sourceId))")
     }
 
+    /// Both batch calls wait `longRequestDeadline`: the server answers only after it has encrypted
+    /// and committed up to 2,000 readings. Twin: Android `LongDownloadTimeoutInterceptor`.
     func batch(_ familyId: String, _ body: MeasurementBatch) async throws -> [MeasurementOut] {
         try await request("POST", "families/\(p(familyId))/measurements/batch", body: body,
-                          headers: [Self.backgroundWriteHeader: "1"])
+                          headers: [Self.backgroundWriteHeader: "1"], timeout: OfflinePolicy.longRequestDeadline)
     }
 
     /// The phone sync's batch: same route, counted receipt (with cloud precedence).
@@ -1922,7 +1927,8 @@ class ApiService: @unchecked Sendable {
     func batchDevice(_ familyId: String, _ body: MeasurementBatch, reportRejections: Bool = false) async throws -> MeasurementBatchOut {
         try await request("POST", "families/\(p(familyId))/measurements/batch",
                           query: [("report_skipped_cloud", "true"), ("report_rejections", String(reportRejections))],
-                          body: body, headers: [Self.backgroundWriteHeader: "1"])
+                          body: body, headers: [Self.backgroundWriteHeader: "1"],
+                          timeout: OfflinePolicy.longRequestDeadline)
     }
 
     func importMeasurements(_ familyId: String, _ memberId: String, _ fmt: String, _ file: MultipartPart) async throws -> MeasurementImportResult {

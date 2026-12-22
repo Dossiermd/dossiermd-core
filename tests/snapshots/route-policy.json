@@ -7779,6 +7779,9 @@
           "app.audit.log.record_audit",
           "app.deps.require_flag",
           "app.realtime.publish_change",
+          "app.security.locks.FamilyBusy",
+          "app.security.locks.acquire_family_crypto_lock",
+          "app.security.locks.lock_clash_as",
           "app.services.feature_flags.PolicyAction",
           "app.services.measurement.require_keys_to_replace"
         ],
@@ -8156,6 +8159,9 @@
           "app.audit.log.record_audit",
           "app.deps.require_flag",
           "app.realtime.publish_change",
+          "app.security.locks.FamilyBusy",
+          "app.security.locks.acquire_family_crypto_lock",
+          "app.security.locks.lock_clash_as",
           "app.services.feature_flags.PolicyAction",
           "app.services.measurement.require_keys_to_replace"
         ],
@@ -10843,6 +10849,9 @@
           "app.audit.log.record_audit",
           "app.deps.require_flag",
           "app.realtime.publish_change",
+          "app.security.locks.FamilyBusy",
+          "app.security.locks.acquire_family_crypto_lock",
+          "app.security.locks.lock_clash_as",
           "app.services.feature_flags.PolicyAction",
           "app.services.measurement.require_keys_to_replace"
         ],
@@ -13924,10 +13933,12 @@
           }
         ],
         "direct_calls": [
+          "app.api.record_explanations.busy",
           "app.api.record_explanations.unavailable",
           "app.audit.log.record_audit",
           "app.realtime.publish_change",
           "app.security.locks.acquire_family_crypto_lock",
+          "app.security.locks.lock_clash_as",
           "app.services.measurement.require_keys_to_replace",
           "app.services.record_explanations.lifecycle.authorize_operation",
           "app.services.record_explanations.sources.ExplanationUnavailable"
@@ -148151,9 +148162,11 @@
           }
         ],
         "direct_calls": [
+          "app.api.record_explanations.busy",
           "app.api.record_explanations.unavailable",
           "app.audit.log.record_audit",
           "app.realtime.publish_change",
+          "app.security.locks.lock_clash_as",
           "app.services.record_explanations.lifecycle.request_explanation"
         ],
         "endpoint": "app.api.record_explanations.create",
@@ -167848,8 +167861,10 @@
           }
         ],
         "direct_calls": [
+          "app.api.record_explanations.busy",
           "app.api.record_explanations.unavailable",
           "app.realtime.publish_change",
+          "app.security.locks.lock_clash_as",
           "app.services.record_explanations.lifecycle.save_questions"
         ],
         "endpoint": "app.api.record_explanations.update_saved_questions",
