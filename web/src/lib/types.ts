@@ -467,6 +467,9 @@ export interface Supplement {
   // period — reactivation clears the end date — so this is the history the regimen overlay
   // draws. Optional because an archive exported before an earlier migration has no spans.
   spans?: { started_on: string; ended_on: string | null }[];
+  // The first day the current schedule set the doses; null = since the start. Adherence leaves
+  // earlier days out. Optional because older archives and cached snapshots predate it.
+  schedule_from?: string | null;
   name: string;
   brand: string | null;
   dose: number | null;

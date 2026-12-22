@@ -14,7 +14,7 @@ from sqlalchemy import select, update
 from app import db
 from app.api import supplement as api
 from app.models.supplement import Supplement, SupplementSpan
-from app.services.supplement import compute_adherence
+from app.services.supplement import compute_adherence, spans_for
 from tests.recent_auth_cases import proof_headers
 from tests.test_labs import _auth, _ctx
 
@@ -207,20 +207,28 @@ SEQUENCES = [
 ]
 
 
-def _daily_ratio(start, end, taken, today, window):
+def _daily_ratio(start, end, spans, taken, today, window):
     if start is None:
         return None
     first = max(datetime.date.fromisoformat(start), today - datetime.timedelta(days=window - 1))
     last = min(datetime.date.fromisoformat(end), today) if end else today
-    days = (last - first).days + 1
-    if days < 3:
+    days = {
+        day
+        for day in (
+            (first + datetime.timedelta(days=i)).isoformat() for i in range((last - first).days + 1)
+        )
+        if not spans or any(s["started_on"] <= day and day <= (s["ended_on"] or day) for s in spans)
+    }
+    # Today's dose is not missed until the day is over.
+    expected = len(days) - (today.isoformat() in days and today.isoformat() not in taken)
+    if expected < 3:
         return None
-    return min(1, sum(first.isoformat() <= day <= last.isoformat() for day in taken) / days)
+    return sum(day in days for day in taken) / expected
 
 
 async def _check_snapshot(client, token, family, sid, out, today, sequence):
     taken = ["2026-10-11", "2026-10-12", "2026-10-13"]
-    want = _daily_ratio(out["started_on"], out["ended_on"], taken, today, 30)
+    want = _daily_ratio(out["started_on"], out["ended_on"], out["spans"], taken, today, 30)
     assert (
         out["adherence_30d"] == pytest.approx(want)
         if want is not None
@@ -228,10 +236,9 @@ async def _check_snapshot(client, token, family, sid, out, today, sequence):
     )
     async with db.SessionLocal() as session:
         supp = await session.get(Supplement, uuid.UUID(sid))
-        assert (
-            compute_adherence(supp, {datetime.date.fromisoformat(day): 1 for day in taken}, today)
-            == out["adherence_30d"]
-        )
+        spans = await spans_for(session, supp)
+        counts = {datetime.date.fromisoformat(day): 1 for day in taken}
+        assert compute_adherence(supp, counts, today, spans=spans) == out["adherence_30d"]
     archive = await client.get(
         f"/families/{family}/archive", headers=await proof_headers(client, _auth(token), family)
     )
@@ -252,15 +259,16 @@ async def _check_snapshot(client, token, family, sid, out, today, sequence):
         else 30
     )
     archive_ratio = _daily_ratio(
-        out["started_on"], out["ended_on"], taken, exported_on, max(days, 1)
+        out["started_on"], out["ended_on"], out["spans"], taken, exported_on, max(days, 1)
     )
     async with db.SessionLocal() as session:
         supp = await session.get(Supplement, uuid.UUID(sid))
         assert (
             compute_adherence(
                 supp,
-                {datetime.date.fromisoformat(day): 1 for day in taken},
+                counts,
                 exported_on,
+                spans=spans,
                 window=max(days, 1),
             )
             == archive_ratio

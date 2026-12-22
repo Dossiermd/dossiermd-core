@@ -29,7 +29,7 @@ import {
 import { ScatterChart } from "@/components/hubs/ScatterChart";
 import { StatTile } from "@/components/hubs/StatTile";
 import { DividedList, ListRow } from "@/components/ui/section";
-import { resolvedWindowDates, resultWindowMs, tileHeading } from "@/lib/hubChart";
+import { resolvedWindowDates, resultWindowMs, tileHeading, windowToday } from "@/lib/hubChart";
 import { HubCopy, tileDescription, tilePresentationState, tileStatusMessage, type HubTilePresentation } from "@/lib/hubs";
 import type { HubTile as HubTileConfig, TileResult } from "@/lib/hubTypes";
 import { egressSummaryState } from "@/lib/measurementSummary";
@@ -110,8 +110,8 @@ function staticPresentation(tile: HubTileConfig, result: TileResult, content: bo
     if (tile.kind === "glucose" && (result.glucose_summary?.mixed_units || (resultWindowMs(result).endMs - resultWindowMs(result).startMs) / DAY_MS > RAW_TIR_DAYS)) return "unavailable";
     if (tile.kind === "adherence") {
       const dates = resolvedWindowDates(result.window, timeZone);
-      const measurable = result.supplements?.some((s) => adherenceOver(rowSchedule(s, dates.end), s.started_on ?? null, s.ended_on ?? null,
-        result.intakes!.filter((i) => i.supplement_id === s.id).map((i) => i.taken_on), dates.start, dates.end) != null);
+      const measurable = result.supplements?.some((s) => adherenceOver(rowSchedule(s, dates.end), s,
+        result.intakes!.filter((i) => i.supplement_id === s.id).map((i) => i.taken_on), dates.start, dates.end, windowToday(result.window, timeZone)) != null);
       if (!measurable) return "unavailable";
     }
   }
@@ -174,6 +174,7 @@ function Body({ tile, result, memberId, subject, timeZone, asOfDate, numberLocal
           intakes={result.intakes!}
           windowStart={dates.start}
           windowEnd={dates.end}
+          today={windowToday(result.window, timeZone)}
         />
       );
     }

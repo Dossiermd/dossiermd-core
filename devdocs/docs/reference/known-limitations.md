@@ -425,6 +425,8 @@ item says what does not work or is simplified and, where there is one, the worka
   logged by voice keeps its real amount on the record.
 - Adherence reads "As needed" only for as-needed items. Any other item without a 30-day figure
   reads "Not enough history".
+- Adherence covers only the days since the last change to a schedule's doses, and starts the day
+  after that change. Earlier schedules are not kept, so earlier days cannot be scored.
 - A monthly dose schedule can use days 1 to 28 only. A schedule holds at most 12 dose times a day.
 - The duplicate check when you add or restart a medication matches the exact name only (ignoring
   case and spacing) for the same person and kind. It does no fuzzy or class-based matching and

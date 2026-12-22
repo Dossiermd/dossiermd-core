@@ -439,8 +439,9 @@ async def test_caregiver_minimum_history(db_session, started_on):
 @pytest.mark.asyncio
 @pytest.mark.parametrize("ended_on", [None, TODAY])
 async def test_caregiver_three_day_floor_and_inclusive_end(db_session, ended_on):
+    # Three whole days: the dose still due today counts tomorrow.
     row = await _single_regimen(
-        db_session, started_on=datetime.date(2026, 10, 17), ended_on=ended_on
+        db_session, started_on=datetime.date(2026, 10, 16), ended_on=ended_on
     )
     assert _regimen_counts(row) == (1, 1, 1, 0, 0.0)
 

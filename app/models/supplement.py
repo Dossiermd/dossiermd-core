@@ -76,6 +76,10 @@ class Supplement(UUIDPrimaryKey, Timestamps, Base):
     is_course: Mapped[bool] = mapped_column(default=False, server_default="false")
     started_on: Mapped[datetime.date | None] = mapped_column(Date, default=None)
     ended_on: Mapped[datetime.date | None] = mapped_column(Date, default=None)
+    # The first day the current `schedule` set the doses: the day after its last change (the day
+    # of the change is part old, part new). Null = since `started_on`. Adherence never scores an
+    # earlier day, whose doses an older schedule set. Tier-0.
+    schedule_from: Mapped[datetime.date | None] = mapped_column(Date, default=None)
     # Coded-substance system: 'unii' when a UNII is set, else null. Tier-0 like
     # MedicalRecord.code_system (reveals nothing alone); the code+display are as revealing as
     # the name, so they ride in the encrypted payload (unii_code/unii_display), not here.

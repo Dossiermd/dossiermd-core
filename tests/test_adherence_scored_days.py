@@ -1,0 +1,205 @@
+"""Adherence leaves out pauses, days under an older schedule and a dose still due today."""
+
+import datetime
+import io
+import json
+import uuid
+import zipfile
+
+import pytest
+
+import app.db as db
+from app.models.supplement import Supplement, SupplementSpan
+from app.security.principal import Principal
+from app.services.caregiver import _recent_adherence, find_adherence_drops
+from app.services.supplement import compute_adherence
+from tests.recent_auth_cases import proof_headers
+from tests.test_labs import _auth, _ctx
+from tests.test_regimen_history import _clock
+
+TODAY = datetime.date(2026, 10, 30)
+
+
+def _ago(days: int) -> datetime.date:
+    return TODAY - datetime.timedelta(days=days)
+
+
+def _supp(started_ago: int, schedule: dict, **fields) -> Supplement:
+    return Supplement(
+        id=uuid.uuid4(),
+        family_id=uuid.uuid4(),
+        member_id=uuid.uuid4(),
+        kind="medication",
+        active=True,
+        frequency="custom",
+        started_on=_ago(started_ago),
+        schedule=schedule,
+        payload_ciphertext=b"",
+        **fields,
+    )
+
+
+def _slots(n: int) -> dict:
+    return {"pattern": "daily", "slots": [{"time": f"{8 + 4 * i:02d}:00"} for i in range(n)]}
+
+
+def _span(first_ago: int, last_ago: int | None) -> SupplementSpan:
+    return SupplementSpan(
+        started_on=_ago(first_ago), ended_on=None if last_ago is None else _ago(last_ago)
+    )
+
+
+def test_a_pause_is_not_missed():
+    supp = _supp(29, _slots(1))
+    # Days 1 to 5 and 20 to 30 of the window, every dose taken.
+    spans = [_span(29, 25), _span(10, None)]
+    taken = {_ago(n): 1 for n in [*range(25, 30), *range(11)]}
+    assert compute_adherence(supp, taken, TODAY, spans=spans) == 1.0
+    # A dose logged during the pause makes up for none missed outside it.
+    del taken[_ago(3)]
+    taken[_ago(15)] = 1
+    assert compute_adherence(supp, taken, TODAY, spans=spans) == pytest.approx(15 / 16)
+    # The minimum history applies to the days left: two of them give no figure.
+    assert compute_adherence(supp, taken, TODAY, spans=[_span(29, 28)]) is None
+    # A stop and a restart on one day count that day once.
+    both = [_span(29, 10), _span(10, None)]
+    assert compute_adherence(supp, {_ago(n): 1 for n in range(30)}, TODAY, spans=both) == 1.0
+    # Without period rows, the item's own dates decide.
+    assert compute_adherence(supp, taken, TODAY, spans=()) == pytest.approx(16 / 30)
+
+
+@pytest.mark.parametrize(
+    "started, schedule, taken, want",
+    [
+        (2, _slots(1), {2: 1, 1: 1}, None),
+        (2, _slots(1), {2: 1, 1: 1, 0: 1}, 1.0),
+        (12, {**_slots(1), "pattern": "interval", "every": 6}, {12: 1, 6: 1}, None),
+        (3, _slots(1), {3: 1, 2: 1}, 2 / 3),  # yesterday's missed dose counts
+        (3, _slots(2), {3: 2, 2: 2, 1: 2, 0: 1}, 1.0),  # the evening dose is still to come
+        (3, _slots(2), {3: 2, 2: 1, 1: 2, 0: 1}, 6 / 7),
+    ],
+    ids=["third-day", "third-day-taken", "every-6-days", "yesterday", "half-day", "half-day-miss"],
+)
+def test_a_dose_still_due_today_is_not_missed(started, schedule, taken, want):
+    supp = _supp(started, {"anchor_date": _ago(started).isoformat(), **schedule})
+    counts = {_ago(n): c for n, c in taken.items()}
+    got = compute_adherence(supp, counts, TODAY, spans=())
+    assert got == (None if want is None else pytest.approx(want))
+
+
+async def _item(client, email: str, schedule: dict, monkeypatch, start: str):
+    token, family, member = await _ctx(client, email)
+    _clock(monkeypatch, start)
+    created = await client.post(
+        f"/families/{family}/supplements",
+        headers=_auth(token),
+        json={"member_id": member, "name": "Synthetic", "started_on": start, "schedule": schedule},
+    )
+    assert created.status_code == 201, created.text
+    return token, family, created.json()["id"]
+
+
+async def _log(client, token, family, sid, days: dict[datetime.date, int]) -> None:
+    for day, n in days.items():
+        for _ in range(n):
+            logged = await client.post(
+                f"/families/{family}/supplements/{sid}/log",
+                headers=_auth(token),
+                json={"taken_on": day.isoformat()},
+            )
+            assert logged.status_code == 201, logged.text
+
+
+async def _patch(client, token, family, sid, **fields) -> dict:
+    edited = await client.patch(
+        f"/families/{family}/supplements/{sid}", headers=_auth(token), json=fields
+    )
+    assert edited.status_code == 200, edited.text
+    return edited.json()
+
+
+@pytest.mark.asyncio
+async def test_a_more_frequent_schedule_is_scored_from_the_change(client, monkeypatch):
+    start = _ago(40)
+    token, family, sid = await _item(
+        client, "more-often@example.com", _slots(1), monkeypatch, start.isoformat()
+    )
+    # Once a day until the change 10 days ago, twice a day since, every dose taken.
+    await _log(client, token, family, sid, {_ago(n): 1 for n in range(10, 41)})
+    _clock(monkeypatch, _ago(10).isoformat())
+    changed = await _patch(client, token, family, sid, schedule=_slots(2))
+    assert changed["schedule_from"] == _ago(9).isoformat()
+    # No figure until enough of the new schedule has passed, and the wait says when.
+    assert changed["adherence_30d"] is None
+    assert changed["adherence_availability"]["status"] == "waiting"
+    _clock(monkeypatch, TODAY.isoformat())
+    await _log(client, token, family, sid, {_ago(n): 2 for n in range(10)})
+    async with db.SessionLocal() as session:
+        supp = await session.get(Supplement, uuid.UUID(sid))
+        recent = await _recent_adherence(session, [supp], TODAY, None, 14, 28)
+        assert recent[supp.id][1:] == (1.0, 14, 10)
+    # A new reminder time changes no dose, so the history stays.
+    times = {"pattern": "daily", "slots": [{"time": "09:00"}, {"time": "21:00"}]}
+    same = await _patch(client, token, family, sid, schedule=times)
+    assert same["schedule_from"] == _ago(9).isoformat()
+    assert same["adherence_30d"] == 1.0
+    assert same["adherence_availability"]["status"] == "available"
+
+
+@pytest.mark.asyncio
+async def test_a_less_frequent_schedule_does_not_borrow_older_doses(client, monkeypatch):
+    start = _ago(40)
+    token, family, sid = await _item(
+        client, "less-often@example.com", _slots(1), monkeypatch, start.isoformat()
+    )
+    await _log(client, token, family, sid, {_ago(n): 1 for n in range(15, 41)})
+    _clock(monkeypatch, _ago(14).isoformat())
+    weekly = {**_slots(1), "pattern": "weekdays", "weekdays": [_ago(8).weekday()]}
+    await _patch(client, token, family, sid, schedule=weekly)
+    # Both weekly doses since were missed: too few for a figure, and never 100%.
+    _clock(monkeypatch, TODAY.isoformat())
+    [row] = (await client.get(f"/families/{family}/supplements", headers=_auth(token))).json()
+    assert row["adherence_30d"] is None
+    assert row["adherence_availability"]["status"] == "waiting"
+    # The archive carries the date, and an import keeps it.
+    archive = await client.get(
+        f"/families/{family}/archive", headers=await proof_headers(client, _auth(token), family)
+    )
+    with zipfile.ZipFile(io.BytesIO(archive.content)) as zf:
+        [stored] = json.loads(zf.read("data/supplements.json"))
+    assert stored["schedule_from"] == _ago(13).isoformat()
+    other, unit, _ = await _ctx(client, "less-often-import@example.com")
+    imported = await client.post(
+        f"/families/{unit}/archive/import",
+        headers=_auth(other),
+        files={"file": ("a.zip", archive.content, "application/zip")},
+    )
+    assert imported.status_code == 200, imported.text
+    [copy] = (await client.get(f"/families/{unit}/supplements", headers=_auth(other))).json()
+    assert copy["schedule_from"] == _ago(13).isoformat()
+
+
+@pytest.mark.asyncio
+async def test_a_correction_on_the_first_day_applies_from_the_start(client, monkeypatch):
+    token, family, sid = await _item(
+        client, "first-day@example.com", _slots(1), monkeypatch, TODAY.isoformat()
+    )
+    edited = await _patch(client, token, family, sid, schedule=_slots(2))
+    assert edited["schedule_from"] is None
+
+
+@pytest.mark.asyncio
+async def test_an_alert_waits_for_enough_days_since_a_restart(client, monkeypatch):
+    token, family, sid = await _item(
+        client, "restart-alert@example.com", _slots(1), monkeypatch, _ago(40).isoformat()
+    )
+    _clock(monkeypatch, _ago(30).isoformat())
+    await _patch(client, token, family, sid, active=False)
+    _clock(monkeypatch, _ago(4).isoformat())
+    await _patch(client, token, family, sid, active=True)
+    fid, principal = uuid.UUID(family), Principal.worker("test")
+    async with db.SessionLocal() as session:
+        # Nothing was taken since, but five days are too few for an alert nobody asked for.
+        assert await find_adherence_drops(session, fid, TODAY, principal) == []
+        later = TODAY + datetime.timedelta(days=2)
+        assert len(await find_adherence_drops(session, fid, later, principal)) == 1

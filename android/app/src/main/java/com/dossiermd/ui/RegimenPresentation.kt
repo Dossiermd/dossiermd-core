@@ -92,23 +92,42 @@ internal fun doseReadWindow(
 }
 
 /**
- * The doses [regimen]'s schedule expected over [start]..[end] (inclusive), counted only on days
- * it was active — `compute_adherence`'s denominator (Σ `expectedDoses` over the active days), so a
- * Mon/Wed/Fri regimen expects nothing on the other days and a weekly one is judged on its own
- * weekday, never as 1/7 a day. Null for as-needed: nothing to be adherent to.
+ * The days of [start]..[end] that adherence is measured on: active days inside a recorded period
+ * (a pause between two periods expects nothing; an item without periods uses its dates alone) and
+ * under the current schedule (`schedule_from`).
+ * TWIN: `app/services/supplement.py` `scored_days`, web `lib/supplements.ts` `scoredDays`.
  */
-internal fun expectedDosesBetween(regimen: SupplementOut, start: LocalDate, end: LocalDate): Int? {
+internal fun scoredDays(regimen: SupplementOut, start: LocalDate, end: LocalDate): List<String> {
+    val first = listOfNotNull(start.toString(), regimen.started_on?.take(10), regimen.schedule_from).max()
+    val last = minOf(regimen.ended_on?.take(10) ?: end.toString(), end.toString())
+    val spans = regimen.spans.orEmpty()
+    return generateSequence(LocalDate.parse(first)) { it.plusDays(1) }.map { it.toString() }.takeWhile { it <= last }
+        .filter { day -> spans.isEmpty() || spans.any { it.started_on <= day && (it.ended_on == null || day <= it.ended_on) } }
+        .toList()
+}
+
+/** Doses a schedule expected and doses logged, over the same days. */
+internal data class ScoredDoses(val expected: Int, val logged: Int)
+
+/**
+ * `compute_adherence`'s two sums over [scoredDays]: a Mon/Wed/Fri regimen expects nothing on the
+ * other days and a weekly one is judged on its own weekday, never as 1/7 a day. A dose still due
+ * [today] is not missed yet, so today expects no more than was taken. [taken] is doses per day.
+ * Null for as-needed: nothing to be adherent to.
+ */
+internal fun scoredDoses(
+    regimen: SupplementOut, taken: Map<String, Int>, start: LocalDate, end: LocalDate, today: LocalDate,
+): ScoredDoses? {
     val schedule = scheduleOf(regimen, end.toString())
     if (schedule.pattern == "as_needed") return null
-    val first = maxOf(regimen.started_on?.let { LocalDate.parse(it.take(10)) } ?: start, start)
-    val last = minOf(regimen.ended_on?.let { LocalDate.parse(it.take(10)) } ?: end, end)
-    var total = 0
-    var d = first
-    while (!d.isAfter(last)) {
-        total += expectedDoses(schedule, d.toString()) ?: 0
-        d = d.plusDays(1)
-    }
-    return total
+    val days = scoredDays(regimen, start, end)
+    return ScoredDoses(
+        expected = days.sumOf { day ->
+            val due = expectedDoses(schedule, day) ?: 0
+            if (day == today.toString()) minOf(due, taken[day] ?: 0) else due
+        },
+        logged = days.sumOf { taken[it] ?: 0 },
+    )
 }
 
 internal fun regimenDoseRows(
@@ -164,8 +183,7 @@ internal fun regimenDoseRows(
 
 internal data class RegimenAdherence(val fraction: Double?, val points: List<Double>)
 
-/** Exact twin of backend compute_adherence (Σ the schedule's expected doses over the active days
- * — [expectedDosesBetween]), combined by expected dose weight.
+/** Exact twin of backend compute_adherence's sums ([scoredDoses]), combined by expected dose weight.
  * No mean of regimen percentages; cap each regimen at 100% before combining.
  *
  * [includePrivate] is false for the Everyone scope, which mirrors the caregiver overview's
@@ -175,16 +193,16 @@ internal fun regimenAdherence(
     regimens: List<SupplementOut>, intakes: List<SupplementIntakeOut>, day: LocalDate, window: Int = 30,
     includePrivate: Boolean = false,
 ): RegimenAdherence {
+    val takenBy = intakes.groupBy { it.supplement_id }
+        .mapValues { (_, rows) -> rows.groupingBy { it.taken_on }.eachCount() }
     fun fraction(end: LocalDate, days: Int): Double? {
         val start = end.minusDays(days.toLong() - 1)
         var expected = 0.0
         var taken = 0.0
         regimens.filter { it.active && !it.course_complete && (includePrivate || !it.exclude_from_processing) }.forEach { regimen ->
-            val denominator = expectedDosesBetween(regimen, start, end)?.toDouble() ?: return@forEach
-            if (denominator <= 0) return@forEach
-            val count = intakes.count { it.supplement_id == regimen.id && it.taken_on >= start.toString() && it.taken_on <= end.toString() }
-            expected += denominator
-            taken += count.toDouble().coerceAtMost(denominator)
+            val doses = scoredDoses(regimen, takenBy[regimen.id].orEmpty(), start, end, day) ?: return@forEach
+            expected += doses.expected
+            taken += minOf(doses.logged, doses.expected)
         }
         return if (expected > 0) taken / expected else null
     }

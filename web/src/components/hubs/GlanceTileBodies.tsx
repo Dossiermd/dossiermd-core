@@ -161,11 +161,13 @@ export function AdherenceTileBody({
   intakes,
   windowStart,
   windowEnd,
+  today,
 }: {
   supplements: SupplementRow[];
   intakes: IntakeRow[];
   windowStart: string;
   windowEnd: string;
+  today: string | null;
 }) {
   // TWIN: Android/iOS HubPanels.HubAdherenceBody; shared by live, print and viewer.
   if (supplements.length === 0) return <p className="py-4 text-sm text-muted-foreground">No schedule to measure against</p>;
@@ -173,7 +175,7 @@ export function AdherenceTileBody({
     <ul className="space-y-2">
       {supplements.map((s) => {
         const taken = intakes.filter((i) => i.supplement_id === s.id).map((i) => i.taken_on);
-        const a = adherenceOver(rowSchedule(s, windowEnd), s.started_on ?? null, s.ended_on ?? null, taken, windowStart, windowEnd);
+        const a = adherenceOver(rowSchedule(s, windowEnd), s, taken, windowStart, windowEnd, today);
         return (
           <li key={s.id} className="flex items-center gap-3">
             {a ? (

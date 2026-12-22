@@ -782,14 +782,18 @@ def test_compute_adherence_floors_unchanged():
     from app.services.supplement import compute_adherence
 
     daily = S(pattern="daily", slots=[slot("08:00")])
-    supp = SimpleNamespace(started_on=A, ended_on=None, schedule=None, frequency="daily")
+    supp = SimpleNamespace(
+        started_on=A, ended_on=None, schedule=None, frequency="daily", schedule_from=None
+    )
     many = {A: 5, A + dt.timedelta(days=1): 5}
-    assert compute_adherence(supp, many, A, schedule=daily) is None
-    assert compute_adherence(supp, many, A + dt.timedelta(days=1), schedule=daily) is None
-    assert compute_adherence(supp, {}, A + dt.timedelta(days=2), schedule=daily) == 0.0
+    assert compute_adherence(supp, many, A, spans=(), schedule=daily) is None
+    assert compute_adherence(supp, many, A + dt.timedelta(days=1), spans=(), schedule=daily) is None
+    # The third day: its own dose is still due, so it is not in the count until it is taken.
+    assert compute_adherence(supp, {}, A + dt.timedelta(days=2), spans=(), schedule=daily) is None
+    assert compute_adherence(supp, {}, A + dt.timedelta(days=3), spans=(), schedule=daily) == 0.0
     weekly = S(pattern="weekdays", weekdays=[0], slots=[slot("08:00")])
-    assert compute_adherence(supp, {}, A + dt.timedelta(days=14), schedule=weekly) == 0.0
-    assert compute_adherence(supp, {}, A + dt.timedelta(days=13), schedule=weekly) is None
+    assert compute_adherence(supp, {}, A + dt.timedelta(days=15), spans=(), schedule=weekly) == 0.0
+    assert compute_adherence(supp, {}, A + dt.timedelta(days=14), spans=(), schedule=weekly) is None
     for day in (A + dt.timedelta(days=2), A + dt.timedelta(days=14)):
         schedule = daily if day == A + dt.timedelta(days=2) else weekly
         assert ds.adherence_availability(schedule, A, None, day, day - dt.timedelta(days=29)) == {

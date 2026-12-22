@@ -4,7 +4,7 @@ import type { DoseSchedule } from "./doseSchedule";
 import * as supplements from "./supplements";
 import { adherenceOver, rowSchedule, adherenceDayLevel, derivedSupplementNutrient, doseChipLabel, removeDoseLabel, FREQUENCY_LABELS, supplementSummary, TREATMENT_CYCLES_POINTER } from "./supplements";
 import type { Supplement } from "./types";
-import { formatClock } from "./utils";
+import { addDaysIso, formatClock } from "./utils";
 
 // Twin of the backend `derive_supplement_nutrients` (app/services/supplement.py) — keep the
 // cases in sync with tests/test_nutrient_targets.py so the live hint matches what's stored.
@@ -202,29 +202,62 @@ describe("adherenceOver (server compute_adherence over a window)", () => {
 
   it("is logged / expected over the regimen's days inside the window", () => {
     const taken = ["2026-09-01", "2026-09-02", "2026-09-03", "2026-09-05"];
-    expect(adherenceOver(daily, "2026-09-01", null, taken, null, "2026-09-10")).toEqual({ ratio: 0.4, days: 10 });
+    expect(adherenceOver(daily, { started_on: "2026-09-01" }, taken, null, "2026-09-10", null)).toEqual({ ratio: 0.4, days: 10 });
   });
 
   it("starts at the window when the regimen began earlier", () => {
     const taken = ["2026-09-06", "2026-09-07"];
-    expect(adherenceOver(daily, "2026-09-01", null, taken, "2026-09-06", "2026-09-10")).toEqual({ ratio: 0.4, days: 5 });
+    expect(adherenceOver(daily, { started_on: "2026-09-01" }, taken, "2026-09-06", "2026-09-10", null)).toEqual({ ratio: 0.4, days: 5 });
   });
 
   it("clamps an over-logged window at 1 and refuses what can't be measured", () => {
     const taken = ["2026-09-01", "2026-09-01", "2026-09-01", "2026-09-02"];
-    expect(adherenceOver(daily, "2026-09-01", null, taken, null, "2026-09-03")?.ratio).toBe(1);
+    expect(adherenceOver(daily, { started_on: "2026-09-01" }, taken, null, "2026-09-03", null)?.ratio).toBe(1);
     const asNeeded = rowSchedule({ frequency: "as_needed", started_on: "2026-09-01", schedule: null }, "2026-09-10");
-    expect(adherenceOver(asNeeded, "2026-09-01", null, [], null, "2026-09-10")).toBeNull();
-    expect(adherenceOver(daily, null, null, [], null, "2026-09-10")).toBeNull();
-    expect(adherenceOver(daily, "2026-09-01", "2026-08-01", [], null, "2026-09-10")).toBeNull();
+    expect(adherenceOver(asNeeded, { started_on: "2026-09-01" }, [], null, "2026-09-10", null)).toBeNull();
+    expect(adherenceOver(daily, { started_on: null }, [], null, "2026-09-10", null)).toBeNull();
+    expect(adherenceOver(daily, { started_on: "2026-09-01", ended_on: "2026-08-01" }, [], null, "2026-09-10", null)).toBeNull();
+  });
+});
+
+// TWIN: tests/test_adherence_scored_days.py, Android RegimenPresentationTest.kt.
+describe("the days adherence is scored on", () => {
+  const today = "2026-10-30";
+  const ago = (n: number) => addDaysIso(today, -n);
+  const from = (first: number, last: number) => Array.from({ length: first - last + 1 }, (_, i) => ago(last + i));
+  const daily = rowSchedule({ frequency: "daily", started_on: ago(40), schedule: null }, today);
+  const over = (schedule: DoseSchedule, item: Parameters<typeof adherenceOver>[1], taken: string[], on: string | null = today) =>
+    adherenceOver(schedule, item, taken, ago(29), today, on)?.ratio ?? null;
+
+  it("leaves out a pause, and doses logged during it", () => {
+    const paused = { started_on: ago(29), spans: [{ started_on: ago(29), ended_on: ago(25) }, { started_on: ago(10), ended_on: null }] };
+    expect(adherenceOver(daily, paused, [...from(29, 25), ...from(10, 0)], ago(29), today, today)).toEqual({ ratio: 1, days: 16 });
+    expect(over(daily, paused, [...from(29, 25), ...from(9, 0), ago(15)])).toBeCloseTo(15 / 16);
+  });
+
+  it("starts at the last change of the schedule", () => {
+    const twice = rowSchedule({ frequency: "twice_daily", started_on: ago(40), schedule: null }, today);
+    const changed = { started_on: ago(40), schedule_from: ago(9) };
+    expect(over(twice, changed, [...from(29, 0), ...from(9, 0)])).toBe(1);
+    // Daily, then weekly two weeks ago, and both weekly doses missed: no figure, never 100%.
+    const weekly = rowSchedule({ frequency: "weekly", started_on: ago(43), schedule: null }, today);
+    expect(over(weekly, { started_on: ago(40), schedule_from: ago(13) }, from(29, 14))).toBeNull();
+  });
+
+  it("does not count a dose still due today as missed", () => {
+    expect(over(daily, { started_on: ago(2) }, [ago(2), ago(1)])).toBeNull();
+    expect(over(daily, { started_on: ago(2) }, from(2, 0))).toBe(1);
+    expect(over(daily, { started_on: ago(3) }, [ago(3), ago(2)])).toBeCloseTo(2 / 3);
+    // A window that is over has no dose left to take.
+    expect(over(daily, { started_on: ago(3) }, [ago(3), ago(2)], null)).toBe(0.5);
   });
 });
 
 it("withholds adherence below the server's evidence floors", () => {
   const daily = rowSchedule({ frequency: "daily", started_on: "2026-09-01" }, "2026-09-02");
-  expect(adherenceOver(daily, "2026-09-01", null, [], null, "2026-09-02")).toBeNull();
+  expect(adherenceOver(daily, { started_on: "2026-09-01" }, [], null, "2026-09-02", null)).toBeNull();
   const weekly = rowSchedule({ frequency: "weekly", started_on: "2026-09-01" }, "2026-09-10");
-  expect(adherenceOver(weekly, "2026-09-01", null, [], null, "2026-09-10")).toBeNull();
+  expect(adherenceOver(weekly, { started_on: "2026-09-01" }, [], null, "2026-09-10", null)).toBeNull();
 });
 
 describe("kind vocabulary and classes", () => {

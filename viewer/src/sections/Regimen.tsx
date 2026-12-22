@@ -21,7 +21,7 @@ import { SavedExplanationLinks } from "./RecordExplanations";
  * **Adherence mirrors the server's, over the archive's own window.** The number web's
  * `AdherenceRing` shows is `SupplementOut.adherence_30d`, which the server computes in
  * `app/services/supplement.py compute_adherence` as `doses logged / Σ expectedDoses(day)` over
- * the days the regimen was active. An archive carries no server-derived field and has no
+ * its scored days (no pause, no day under an older schedule). An archive carries no server-derived field and has no
  * "last 30 days" against a live clock, so {@link adherenceOver} re-derives that same ratio over
  * the regimen's EXPORTED window (start → export date). Same formula, honest window — including
  * the server's minimum-history floors, or an archive covering three days would show 100% where
@@ -30,9 +30,7 @@ import { SavedExplanationLinks } from "./RecordExplanations";
 import { RegimenDaySheet } from "@/components/RegimenDaySheet";
 import { AdherenceRing } from "@/components/AdherenceRing";
 import {
-  adherenceAvailability,
   describeSchedule,
-  historyWindow,
   nextDue,
   nextDueLabel,
   todayIn,
@@ -44,6 +42,8 @@ import {
 import {
   adherenceOver,
   ADHERENCE_BUILDING,
+  ADHERENCE_MIN_ACTIVE_DAYS,
+  ADHERENCE_MIN_EXPECTED_DOSES,
   ADHERENCE_NO_HISTORY,
   classifySupplement,
   doseLabel,
@@ -51,6 +51,7 @@ import {
   SUPPLEMENT_TIMES_OF_DAY,
   regimenClassLabel,
   regimenVocabulary,
+  scoredDoses,
 } from "@/lib/supplements";
 import { stockEventLine, SUPPLY_COPY, supplyLine } from "@/lib/supply";
 import { formatClock, formatDate, formatDateTime } from "@/lib/utils";
@@ -172,7 +173,7 @@ function RegimenCard({
   const klass = row.supplement_class || (row.kind === "medication" ? "other" : classifySupplement(row.name));
   const schedule = useMemo(() => scheduleOf(row, exportedOn), [row, exportedOn]);
   const adherence = useMemo(
-    () => exportedOn && intakesKnown ? adherenceOver(schedule, row.started_on, row.ended_on ?? null, intakes.map((i) => i.taken_on), null, exportedOn) : null,
+    () => exportedOn && intakesKnown ? adherenceOver(schedule, row, intakes.map((i) => i.taken_on), null, exportedOn, exportedOn) : null,
     [schedule, row, intakes, exportedOn, intakesKnown],
   );
   // Why there is no figure, from the archive's OWN window (its start to the export),
@@ -180,10 +181,11 @@ function RegimenCard({
   // days and expected doses it covers, identically however long after export it is opened.
   const frozenHistory = useMemo(() => {
     if (!exportedOn) return ADHERENCE_BUILDING;
-    const window = historyWindow(schedule, row.started_on, row.ended_on ?? null, null, exportedOn);
-    const availability = adherenceAvailability(schedule, row.started_on, row.ended_on ?? null, exportedOn, row.started_on);
-    return ADHERENCE_NO_HISTORY(availability, window) ?? ADHERENCE_BUILDING;
-  }, [schedule, row, exportedOn]);
+    const window = scoredDoses(schedule, row, intakes.map((i) => i.taken_on), null, exportedOn, exportedOn);
+    const enough = window.days >= ADHERENCE_MIN_ACTIVE_DAYS && window.expected >= ADHERENCE_MIN_EXPECTED_DOSES;
+    const status = !row.started_on ? "start_unknown" : enough ? "available" : "too_sparse";
+    return ADHERENCE_NO_HISTORY({ status }, window) ?? ADHERENCE_BUILDING;
+  }, [schedule, row, intakes, exportedOn]);
   const at = new Date(exportedAt);
   const nextText = row.active && !["daily", "as_needed"].includes(schedule.pattern) && intakesKnown && Number.isFinite(at.getTime())
     ? nextDueLabel(nextDue(schedule, row.started_on, row.ended_on ?? null, at,

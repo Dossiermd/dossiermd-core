@@ -47,6 +47,7 @@ describe("AdherenceTileBody", () => {
       <AdherenceTileBody
         windowStart="2026-09-01"
         windowEnd="2026-09-10"
+        today={null}
         supplements={[{ id: "s1", name: "Metformin", frequency: "daily", schedule: null, started_on: "2026-09-01", ended_on: null, reminder_times: [] }] as never}
         intakes={["2026-09-01", "2026-09-02", "2026-09-03", "2026-09-04"].map((d, i) => ({ id: `i${i}`, supplement_id: "s1", member_id: "m", taken_on: d })) as never}
       />,
@@ -59,6 +60,7 @@ describe("AdherenceTileBody", () => {
       <AdherenceTileBody
         windowStart="2026-09-01"
         windowEnd="2026-09-10"
+        today={null}
         supplements={[{ id: "s2", name: "Inhaler", frequency: "as_needed", schedule: null, started_on: "2026-09-01", ended_on: null, reminder_times: [] }] as never}
         intakes={[]}
       />,

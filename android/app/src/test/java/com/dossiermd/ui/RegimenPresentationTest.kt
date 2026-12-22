@@ -126,7 +126,7 @@ class RegimenPresentationTest {
         val taken = regimenDoseRows(listOf(mwf), listOf(dose("x", "mwf", tuesday.toString())), tuesday)
         assertEquals(listOf("Taken"), taken.map { it.status })
         // Its adherence expects the Mon/Wed/Fri doses only: 09-07..09-13 holds three.
-        assertEquals(3, expectedDosesBetween(mwf.copy(started_on = "2026-09-01"), day, day.plusDays(6)))
+        assertEquals(3, scoredDoses(mwf.copy(started_on = "2026-09-01"), emptyMap(), day, day.plusDays(6), day.plusDays(7))!!.expected)
     }
 
     @Test fun `extra intakes survive and queued doses reserve remaining targets`() {
@@ -140,9 +140,28 @@ class RegimenPresentationTest {
     @Test fun `weighted adherence follows frequency active days and per regimen cap`() {
         val once = regimen("once").copy(started_on = day.toString())
         val twice = regimen("twice", "twice_daily", 2).copy(started_on = day.toString())
-        val result = regimenAdherence(listOf(once, twice), listOf(dose("a","once"), dose("b","once"), dose("c","twice")), day, 1)
+        val result = regimenAdherence(listOf(once, twice), listOf(dose("a","once"), dose("b","once"), dose("c","twice")), day.plusDays(1), 2)
         assertEquals(2.0/3.0, result.fraction!!, 0.000001)
         assertEquals(200.0/3.0, result.points.single(), 0.000001)
+    }
+
+    // TWIN: tests/test_adherence_scored_days.py, web supplements.test.ts.
+    @Test fun `pauses older schedules and a dose still due today are not missed`() {
+        fun fraction(row: SupplementOut, vararg taken: Int) = regimenAdherence(
+            listOf(row), taken.mapIndexed { i, ago -> dose("$i", date = day.minusDays(ago.toLong()).toString()) }, day,
+        ).fraction
+        fun ago(days: Long) = day.minusDays(days).toString()
+        val paused = regimen().copy(started_on = ago(29),
+            spans = listOf(SupplementSpanOut(ago(29), ago(25)), SupplementSpanOut(ago(10), null)))
+        assertEquals(1.0, fraction(paused, *(25..29).toList().toIntArray(), *(0..10).toList().toIntArray())!!, 1e-9)
+        // A dose logged during the pause makes up for none missed outside it.
+        assertEquals(15.0 / 16.0, fraction(paused, *(25..29).toList().toIntArray(), *(0..9).toList().toIntArray(), 15)!!, 1e-9)
+        // Twice a day for 10 days, once a day before that.
+        val changed = regimen("med", "twice_daily", 2).copy(started_on = ago(29), schedule_from = ago(9))
+        assertEquals(1.0, fraction(changed, *(0..29).toList().toIntArray(), *(0..9).toList().toIntArray())!!, 1e-9)
+        val daily = regimen().copy(started_on = ago(3))
+        assertEquals(2.0 / 3.0, fraction(daily, 3, 2)!!, 1e-9)
+        assertEquals(0.75, fraction(daily, 3, 2, 0)!!, 1e-9)
     }
 
     @Test fun `weekly expectation is its own weekday and private or stopped rows are excluded`() {
@@ -163,17 +182,17 @@ class RegimenPresentationTest {
     @Test fun `a persons own scope counts their private regimens in the aggregate`() {
         val open = regimen("open").copy(started_on = day.toString())
         val private = regimen("private").copy(started_on = day.toString(), exclude_from_processing = true)
-        val everyone = regimenAdherence(listOf(open, private), listOf(dose("a", "open")), day, 1)
+        val everyone = regimenAdherence(listOf(open, private), listOf(dose("a", "open")), day.plusDays(1), 2)
         assertEquals(1.0, everyone.fraction!!, 0.000001)
         val ownScope = regimenAdherence(
-            listOf(open, private), listOf(dose("a", "open")), day, 1, includePrivate = true,
+            listOf(open, private), listOf(dose("a", "open")), day.plusDays(1), 2, includePrivate = true,
         )
         assertEquals(0.5, ownScope.fraction!!, 0.000001)
         // A person whose ONLY regimen is private no longer reads as having nothing scheduled.
-        assertNull(regimenAdherence(listOf(private), emptyList(), day, 1).fraction)
+        assertNull(regimenAdherence(listOf(private), emptyList(), day.plusDays(1), 2).fraction)
         assertEquals(
             0.0,
-            regimenAdherence(listOf(private), emptyList(), day, 1, includePrivate = true).fraction!!,
+            regimenAdherence(listOf(private), emptyList(), day.plusDays(1), 2, includePrivate = true).fraction!!,
             0.000001,
         )
     }
