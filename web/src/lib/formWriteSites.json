@@ -27482,31 +27482,31 @@
       "reason": "Repository or headless producer using the existing capture/replay flow; no interactive form; refreshMeasurements -> refresh"
     },
     {
-      "id": "ios:ios/DossierMD/Data/WidgetRefresh.swift:drainPendingActions:logMeasurement:2",
+      "id": "ios:ios/DossierMD/Data/WidgetRefresh.swift:sendPendingActions:logMeasurement:2",
       "platform": "ios",
       "file": "ios/DossierMD/Data/WidgetRefresh.swift",
-      "scope": "drainPendingActions",
+      "scope": "sendPendingActions",
       "adapter": "logMeasurement",
       "ordinal": 2,
       "operation": "POST /families/{}/measurements",
       "mode": "headless",
       "primitive": "runFormWrite",
       "presenter": "FormActionMessage",
-      "testCaseId": "ios:ios/DossierMD/Data/WidgetRefresh.swift:drainPendingActions:logMeasurement:2",
+      "testCaseId": "ios:ios/DossierMD/Data/WidgetRefresh.swift:sendPendingActions:logMeasurement:2",
       "reason": "Headless widget water drain -> logMeasurement under the tap's own stored key (explicit idempotencyKey); captures/sends through the existing repository."
     },
     {
-      "id": "ios:ios/DossierMD/Data/WidgetRefresh.swift:drainPendingActions:logSupplementIntake:2",
+      "id": "ios:ios/DossierMD/Data/WidgetRefresh.swift:sendPendingActions:logSupplementIntake:2",
       "platform": "ios",
       "file": "ios/DossierMD/Data/WidgetRefresh.swift",
-      "scope": "drainPendingActions",
+      "scope": "sendPendingActions",
       "adapter": "logSupplementIntake",
       "ordinal": 2,
       "operation": "POST /families/{}/supplements/{}/log",
       "mode": "headless",
       "primitive": "runFormWrite",
       "presenter": "FormActionMessage",
-      "testCaseId": "ios:ios/DossierMD/Data/WidgetRefresh.swift:drainPendingActions:logSupplementIntake:2",
+      "testCaseId": "ios:ios/DossierMD/Data/WidgetRefresh.swift:sendPendingActions:logSupplementIntake:2",
       "reason": "Headless widget dose drain -> logSupplementIntake under the tap's own stored key (explicit idempotencyKey); captures/sends through the existing repository."
     },
     {
@@ -33885,10 +33885,10 @@
       "reason": "X-auth: the queued send's credential refresh (prepareQueuedSend -> refreshAccess) reached through the keyed quick-log wrapper; not a create"
     },
     {
-      "id": "ios:ios/DossierMD/Data/WidgetRefresh.swift:drainPendingActions:logMeasurement:1",
+      "id": "ios:ios/DossierMD/Data/WidgetRefresh.swift:sendPendingActions:logMeasurement:1",
       "platform": "ios",
       "file": "ios/DossierMD/Data/WidgetRefresh.swift",
-      "scope": "drainPendingActions",
+      "scope": "sendPendingActions",
       "adapter": "logMeasurement",
       "ordinal": 1,
       "operation": "POST /auth/refresh",
@@ -33899,10 +33899,10 @@
       "reason": "X-auth: the queued send's credential refresh (prepareQueuedSend -> refreshAccess) reached through the keyed quick-log wrapper; not a create"
     },
     {
-      "id": "ios:ios/DossierMD/Data/WidgetRefresh.swift:drainPendingActions:logSupplementIntake:1",
+      "id": "ios:ios/DossierMD/Data/WidgetRefresh.swift:sendPendingActions:logSupplementIntake:1",
       "platform": "ios",
       "file": "ios/DossierMD/Data/WidgetRefresh.swift",
-      "scope": "drainPendingActions",
+      "scope": "sendPendingActions",
       "adapter": "logSupplementIntake",
       "ordinal": 1,
       "operation": "POST /auth/refresh",
@@ -34463,6 +34463,44 @@
       "mode": "headless",
       "reason": "Headless widget forwarding edge (no form): the drain sends each queued tap under the tap's own stored key (explicit idempotencyKey), so a re-drain replays that tap.",
       "editor": "decl:ios:ios/DossierMD/Data/WidgetRefresh.swift:drainPendingActions"
+    },
+    {
+      "id": "ios:ios/DossierMD/Data/WidgetRefresh.swift:drainPendingActions:sendPendingActions:1",
+      "platform": "ios",
+      "file": "ios/DossierMD/Data/WidgetRefresh.swift",
+      "scope": "drainPendingActions",
+      "adapter": "sendPendingActions",
+      "ordinal": 1,
+      "operation": "POST /auth/refresh",
+      "mode": "protocol",
+      "primitive": "runFormWrite",
+      "presenter": "FormActionMessage",
+      "testCaseId": "",
+      "reason": "X-auth: the queued send's credential refresh (prepareQueuedSend -> refreshAccess) reached through the keyed quick-log wrapper; not a create"
+    },
+    {
+      "id": "ios:ios/DossierMD/Data/WidgetRefresh.swift:drainPendingActions:sendPendingActions:2",
+      "platform": "ios",
+      "file": "ios/DossierMD/Data/WidgetRefresh.swift",
+      "scope": "drainPendingActions",
+      "adapter": "sendPendingActions",
+      "ordinal": 2,
+      "operation": "POST /families/{}/measurements",
+      "mode": "headless",
+      "reason": "Headless widget forwarding edge (no form): the drain sends each queued tap under the tap's own stored key (explicit idempotencyKey), so a re-drain replays that tap.",
+      "editor": "decl:ios:ios/DossierMD/Data/WidgetRefresh.swift:sendPendingActions"
+    },
+    {
+      "id": "ios:ios/DossierMD/Data/WidgetRefresh.swift:drainPendingActions:sendPendingActions:3",
+      "platform": "ios",
+      "file": "ios/DossierMD/Data/WidgetRefresh.swift",
+      "scope": "drainPendingActions",
+      "adapter": "sendPendingActions",
+      "ordinal": 3,
+      "operation": "POST /families/{}/supplements/{}/log",
+      "mode": "headless",
+      "reason": "Headless widget forwarding edge (no form): the drain sends each queued tap under the tap's own stored key (explicit idempotencyKey), so a re-drain replays that tap.",
+      "editor": "decl:ios:ios/DossierMD/Data/WidgetRefresh.swift:sendPendingActions"
     },
     {
       "id": "ios:ios/DossierMD/Screens/PersonScreen.swift:AddMeasurementDialog:submitMeasurement:1",
