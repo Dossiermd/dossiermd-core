@@ -95,6 +95,7 @@ function mountRouted(rows = [schedule]) {
       if (confirm) fireEvent.click(await screen.findByRole("button", { name: SCHEDULE_PASSWORD_LEAVE.confirmLabel }));
       await screen.findByText("Another page");
     },
+    go: (to: string) => act(() => router.navigate(to)),
     back: () => act(() => router.navigate("/reports")),
   };
 }
@@ -289,6 +290,55 @@ it.each(["create", "replace"] as const)("asks before leaving while a %s is still
   expect(screen.getByLabelText("Send to")).toHaveProperty("value", "");
 });
 
+it("keeps holding a password that arrives after a confirmed navigation within the page", async () => {
+  let resolve!: (result: { password: string }) => void;
+  vi.spyOn(api, "replaceReportSchedulePassword").mockImplementation(() => new Promise((done) => { resolve = done; }));
+  const nav = mountRouted();
+  fireEvent.click(await screen.findByRole("button", { name: "New password for Weekly summary" }));
+  fireEvent.click(screen.getByRole("button", { name: "Replace password" }));
+  await waitFor(() => expect(api.replaceReportSchedulePassword).toHaveBeenCalled());
+  await nav.go("/reports?member=person");
+  fireEvent.click(await screen.findByRole("button", { name: SCHEDULE_PASSWORD_LEAVE.confirmLabel }));
+  await act(async () => resolve({ password: "late-password" }));
+  expect(await screen.findByText("late-password")).toBeTruthy();
+  expect(window.dispatchEvent(new Event("beforeunload", { cancelable: true }))).toBe(false);
+  fireEvent.click(screen.getByText("Elsewhere"));
+  expect(await screen.findByRole("dialog", { name: SCHEDULE_PASSWORD_LEAVE.title })).toBeTruthy();
+});
+
+it.each([["the same recipient", "recipient@example.com", true], ["another recipient", "other@example.com", false]] as const)(
+  "a new password for %s decides whether a lost create can still replay", async (_name, recipient, retired) => {
+  vi.spyOn(api, "createReportSchedule").mockRejectedValue(new NetworkError("response lost"));
+  vi.spyOn(api, "replaceReportSchedulePassword").mockResolvedValue({ password: "given-away" });
+  mount();
+  await submitSchedule(recipient);
+  await screen.findByText(SCHEDULE_CREATE_RETRY_NOTE);
+  fireEvent.click(screen.getByRole("button", { name: "Close" }));
+  fireEvent.click(await screen.findByRole("button", { name: "New password for Weekly summary" }));
+  fireEvent.click(screen.getByRole("button", { name: "Replace password" }));
+  await screen.findByText("given-away");
+  fireEvent.click(screen.getByRole("button", { name: "Done" }));
+  fireEvent.click(screen.getByRole("button", { name: "Schedule Weekly summary by email" }));
+  expect(screen.queryByText(SCHEDULE_CREATE_RETRY_NOTE) === null).toBe(retired);
+});
+
+it("lets a reopened lost create be given up after a review, with a fresh key", async () => {
+  const create = vi.spyOn(api, "createReportSchedule").mockRejectedValue(new NetworkError("response lost"));
+  mount();
+  await submitSchedule();
+  await screen.findByText(SCHEDULE_CREATE_RETRY_NOTE);
+  fireEvent.click(screen.getByRole("button", { name: "Close" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Schedule Weekly summary by email" }));
+  fireEvent.click(screen.getByRole("button", { name: "Start a new entry" }));
+  fireEvent.click(screen.getByRole("button", { name: "Start new entry" }));
+  expect(screen.queryByText(SCHEDULE_CREATE_RETRY_NOTE)).toBeNull();
+  fireEvent.change(screen.getByLabelText("Send to"), { target: { value: "second@example.com" } });
+  fireEvent.click(screen.getByRole("button", { name: "Schedule" }));
+  await waitFor(() => expect(create).toHaveBeenCalledTimes(2));
+  expect(create.mock.calls[1][1].recipient_email).toBe("second@example.com");
+  expect(create.mock.calls[1][2]?.idempotencyKey).not.toBe(create.mock.calls[0][2]?.idempotencyKey);
+});
+
 it.each([
   ["a session end", () => window.dispatchEvent(new Event(LOCAL_PHI_CLEARED_EVENT))],
   ["a family switch", () => { adoptRetainedWriteScope("user", "family"); adoptRetainedWriteScope("user", "other-family"); adoptRetainedWriteScope("user", "family"); }],
@@ -321,6 +371,7 @@ it("starts over after an attempt too old to replay", async () => {
   fireEvent.click(await screen.findByRole("button", { name: "Start a new entry" }));
   fireEvent.click(screen.getByRole("button", { name: "Start new entry" }));
   expect(screen.queryByText(SCHEDULE_CREATE_RETRY_NOTE)).toBeNull();
+  fireEvent.change(screen.getByLabelText("Send to"), { target: { value: "recipient@example.com" } });
   fireEvent.click(screen.getByRole("button", { name: "Schedule" }));
   await waitFor(() => expect(create).toHaveBeenCalledTimes(2));
   expect(create.mock.calls[1][2]?.idempotencyKey).not.toBe(create.mock.calls[0][2]?.idempotencyKey);

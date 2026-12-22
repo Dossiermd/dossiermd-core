@@ -47,9 +47,12 @@ function DraftProvider({children}: {children: ReactNode}) {
   const stay = () => { setPending(null); if (blocker.state === "blocked") blocker.reset(); };
   const discardAndLeave = () => {
     for (const draft of drafts.current.values()) draft.clear();
+    // proceed() passes the blocker whatever is still registered, and a page that stays mounted keeps
+    // its hold. A pending action navigates by itself, so it needs the guard open.
+    if (blocker.state === "blocked") { blocker.proceed(); return; }
     dirtyNow.current = false; setDirty(false);
     const action = pending; setPending(null);
-    if (blocker.state === "blocked") blocker.proceed(); else action?.();
+    action?.();
   };
   // Kept after the draft is gone, so the closing dialog doesn't change its words.
   const copy = useRef(SETTINGS_COPY);

@@ -270,12 +270,11 @@ export function ReportsPage() {
   const [deleteTemplate, setDeleteTemplate] = useState<ReportTemplate | null>(null);
   // A lost create may have committed. Closing its modal, or leaving the page, must not give that
   // template a new key: one attempt per login, family and template lives in the session's memory.
-  const scheduleAttempt = scheduleFor
-    ? retainedAttempt<ScheduleAttempt>(
-      { epoch: sessionEpoch(), userId: user?.id ?? "", familyId, subjectId: "", endpoint: `report-schedules/${scheduleFor.id}` },
-      () => ({ unknown: false }),
-    )
-    : undefined;
+  const attemptFor = (templateId: string) => retainedAttempt<ScheduleAttempt>(
+    { epoch: sessionEpoch(), userId: user?.id ?? "", familyId, subjectId: "", endpoint: `report-schedules/${templateId}` },
+    () => ({ unknown: false }),
+  );
+  const scheduleAttempt = scheduleFor ? attemptFor(scheduleFor.id) : undefined;
   const replacingPassword = useRef(false);
   // ADR-0061: a device-sealed family's schedule password is made on this device and only
   // its derived keys are sent, wrapped under that schedule's own id.
@@ -292,6 +291,10 @@ export function ReportsPage() {
       passwordAdmission.clear(`password:${attempt.schedule.id}`);
       if (currentScope.current === attempt.scope) {
         setSchedulePassword({ password: result.password, recipient: attempt.schedule.recipient_email, scope: attempt.scope });
+        // This may be the schedule a lost create made. Replaying that create would replace the
+        // password just shown, so it is over.
+        const lost = attemptFor(attempt.schedule.template_id);
+        if (lost.unknown && lost.firstRequest && comparableRecipient(lost.firstRequest.recipient_email) === comparableRecipient(attempt.schedule.recipient_email)) retireAttempt(lost);
       }
       void qc.invalidateQueries({ queryKey: ["report-schedules", attempt.family] });
       replacePassword.reset();
@@ -1135,6 +1138,12 @@ function ScheduleDialog({
     return () => { mounted = false; };
   }, [pendingCreate]);
   const busy = !!pendingCreate || create.busy;
+  const startOver = () => {
+    create.startNewAfterReview();
+    retireAttempt(attempt!);
+    setEmail("");
+    setCadence("monthly");
+  };
   return (
     <Dialog
       open={template !== null}
@@ -1206,14 +1215,13 @@ function ScheduleDialog({
           {create.snapshot ? (
             <FormWriteError id={errorId} write={create} onRetry={schedule}
               recoveryHint={unknownOutcome ? SCHEDULE_CREATE_RETRY_NOTE : undefined}
-              onStartNewAfterReview={() => { create.startNewAfterReview(); retireAttempt(attempt!); }} />
-          ) : (createError || unknownOutcome) && (
+              onStartNewAfterReview={startOver} />
+          ) : unknownOutcome ? (
             // A reopened dialog: the session-held attempt, replayed by Schedule with its key.
-            <div id={errorId} role="alert" className="space-y-1 text-sm text-destructive">
-              <p>{unknownOutcome ? UNCONFIRMED_WRITE_MESSAGE : createError}</p>
-              {unknownOutcome && <p>{SCHEDULE_CREATE_RETRY_NOTE}</p>}
-            </div>
-          )}
+            <FormWriteError id={errorId} onRetry={schedule} recoveryHint={SCHEDULE_CREATE_RETRY_NOTE}
+              write={{ phase: "failed", error: UNCONFIRMED_WRITE_MESSAGE, busy, canRetry: false, failureRevision: 0 }}
+              onStartNewAfterReview={startOver} />
+          ) : createError && <p id={errorId} role="alert" className="text-sm text-destructive">{createError}</p>}
           {unknownOutcome && !busy && <p className="text-xs text-muted-foreground">{SCHEDULE_CREATE_RELOAD_NOTE}</p>}
           <Button type="submit" className="w-full" disabled={!email.trim() || busy}>
             Schedule
