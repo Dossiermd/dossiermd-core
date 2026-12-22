@@ -5658,6 +5658,7 @@ WORKOUT_SECONDS_VECTORS_V1_END */
         XCTAssertEqual(copy["suggested_suffix"], SUGGESTED_SUFFIX)
         XCTAssertEqual(copy["report_flag_label"], REPORT_FLAG_LABEL)
         XCTAssertEqual(copy["report_flag_not_marked"], REPORT_FLAG_NOT_MARKED)
+        XCTAssertEqual(copy["range_unread_note"], RANGE_UNREAD_NOTE)
         XCTAssertEqual(copy["lab_dialog_intro"], LAB_DIALOG_INTRO)
         XCTAssertEqual(copy["lab_disclaimer"], LAB_DISCLAIMER)
         XCTAssertEqual(fixture["report_flag_options"] as? [String], REPORT_FLAG_OPTIONS)

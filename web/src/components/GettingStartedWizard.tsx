@@ -70,6 +70,7 @@ import {
   RELATIONSHIP_PLACEHOLDER,
   relationshipChoiceReady,
   relationshipPreview,
+  relationshipRefusal,
   UNSELECTED_RELATIONSHIP,
 } from "@/lib/relationships";
 import { METRICS, glucoseDefaultUnit } from "@/lib/schedule";
@@ -567,6 +568,7 @@ export function MemberForm({ familyId, self, onDone, renderContent = (form) => f
     send: async (snapshot) => ({ outcome: "confirmed", result: await api.createMember(
       snapshot.owner.familyId, snapshot.body, { idempotencyKey: snapshot.key },
     ) }),
+    failureMessage: relationshipRefusal,
     onAcknowledged: (ack, snapshot) => {
       qc.invalidateQueries({ queryKey: ["members", familyId] });
       qc.invalidateQueries({ queryKey: ["relationships", familyId] });

@@ -11426,6 +11426,11 @@
             "title": "Label",
             "type": "string"
           },
+          "range_unread": {
+            "default": false,
+            "title": "Range Unread",
+            "type": "boolean"
+          },
           "ref_high": {
             "anyOf": [
               {
@@ -11447,6 +11452,16 @@
               }
             ],
             "title": "Ref Low"
+          },
+          "report_flag": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ResultFlag"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "source": {
             "default": "regex",
@@ -79383,7 +79398,7 @@
     },
     "/families/{family_id}/integrations/oauth/{provider}/complete": {
       "post": {
-        "description": "Finish an OAuth connect: exchange the authorization code for tokens, store them\nencrypted, and run an initial sync. The signed state must match this request.",
+        "description": "Finish an OAuth connect: exchange the authorization code for tokens, store them\nencrypted, and run an initial sync. The signed state must match this request. Answers 201\nboth for a new connection and for a reconnect that replaces an existing one.",
         "operationId": "oauth_complete_families__family_id__integrations_oauth__provider__complete_post",
         "parameters": [
           {

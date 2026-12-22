@@ -35,6 +35,7 @@ from urllib.parse import urlencode
 
 import httpx
 import jwt
+from cryptography.exceptions import InvalidTag
 from fastapi import HTTPException
 from pydantic import SecretStr
 from sqlalchemy import select, update
@@ -70,6 +71,7 @@ from app.services.health_import import ImportedSample
 from app.services.route_import import MAX_ROUTE_POINTS, valid_route_points
 
 if TYPE_CHECKING:
+    from app.security.envelope import FamilyCipher
     from app.services.connector_ingest import PulledCounts
 
 logger = logging.getLogger("dossiermd.oauth_health")
@@ -721,84 +723,120 @@ _WITHINGS_UNIT = {
 }
 
 
-def map_withings(body: dict) -> list[ImportedSample]:
+# One malformed row is skipped and counted; only a wrong top-level shape fails the endpoint.
+# The same errors a bad field raises while mapping.
+_ROW_ERRORS: tuple[type[Exception], ...] = (
+    ValueError,
+    TypeError,
+    KeyError,
+    AttributeError,
+    OverflowError,
+)
+
+
+def _map_rows(
+    rows: object, what: str, map_row: Callable[[Any], list[ImportedSample]]
+) -> list[ImportedSample]:
+    if not isinstance(rows, list):
+        raise ValueError(f"malformed {what} collection")
     out: list[ImportedSample] = []
     skipped = 0
-    for grp in (body.get("body") or body).get("measuregrps") or []:
-        ts = datetime.datetime.fromtimestamp(int(grp.get("date", 0)), tz=datetime.UTC)
-        vals: dict[int, float] = {}
-        for m in grp.get("measures") or []:
+    for row in rows:
+        try:
+            out.extend(map_row(row))
+        except _ROW_ERRORS:
+            skipped += 1
+    _note_skipped(skipped, what)
+    return out
+
+
+def _row_number(value: Any) -> float:
+    """A vendor number (or numeric text); anything else raises one of ``_ROW_ERRORS``."""
+    number = float(value)
+    if isinstance(value, bool) or not math.isfinite(number):
+        raise ValueError("not a number")
+    return number
+
+
+def _row_instant(at: datetime.datetime | None) -> datetime.datetime:
+    if at is None:
+        raise ValueError("unreadable time")
+    at.astimezone(datetime.UTC)  # OverflowError when the instant has no UTC form
+    return at
+
+
+_EPOCH = datetime.datetime(1970, 1, 1, tzinfo=datetime.UTC)
+
+
+def _withings_group(grp: dict[str, Any]) -> list[ImportedSample]:
+    # Not ``fromtimestamp``: an oversized value there can raise ``OSError``.
+    ts = _EPOCH + datetime.timedelta(seconds=int(grp["date"]))
+    out: list[ImportedSample] = []
+    skipped = 0
+    vals: dict[int, float] = {}
+    for m in grp.get("measures") or []:
+        try:
             # The exponent is vendor JSON. A bounded plain int only
             # (real units are about -5..0), so ``10 ** unit`` can never build a huge integer.
             unit = m.get("unit", 0)
             if type(unit) is not int or not -10 <= unit <= 10:
-                skipped += 1
-                continue
-            try:
-                vals[int(m["type"])] = float(m["value"]) * 10.0**unit
-            except (KeyError, TypeError, ValueError, OverflowError):
-                skipped += 1
-                continue
-        for mtype, (metric, custom, scale) in _WITHINGS_SINGLE.items():
-            if mtype in vals:
-                unit = _WITHINGS_CUSTOM_UNIT.get(custom) if custom else _WITHINGS_UNIT.get(metric)
-                out.append(
-                    ImportedSample(metric, vals[mtype] * scale, None, unit, ts, custom, None)
-                )
-        if 10 in vals and 9 in vals:  # systolic + diastolic -> one BP reading
-            out.append(
-                ImportedSample(MetricType.blood_pressure, vals[10], vals[9], "mmHg", ts, None, None)
-            )
+                raise ValueError("exponent")
+            vals[int(m["type"])] = _row_number(m["value"]) * 10.0**unit
+        except _ROW_ERRORS:
+            skipped += 1
+    for mtype, (metric, custom, scale) in _WITHINGS_SINGLE.items():
+        if mtype in vals:
+            unit = _WITHINGS_CUSTOM_UNIT.get(custom) if custom else _WITHINGS_UNIT.get(metric)
+            out.append(ImportedSample(metric, vals[mtype] * scale, None, unit, ts, custom, None))
+    if 10 in vals and 9 in vals:  # systolic + diastolic -> one BP reading
+        out.append(
+            ImportedSample(MetricType.blood_pressure, vals[10], vals[9], "mmHg", ts, None, None)
+        )
     _note_skipped(skipped, "Withings measure")
     return out
 
 
+def map_withings(body: dict) -> list[ImportedSample]:
+    groups = (body.get("body") or body).get("measuregrps") or []
+    return _map_rows(groups, "Withings group", _withings_group)
+
+
+def _oura_heartrate_row(row: dict[str, Any]) -> list[ImportedSample]:
+    value = row.get("bpm")
+    if value is None:
+        return []
+    ts = _row_instant(_iso(row.get("timestamp")))
+    return [ImportedSample(MetricType.heart_rate, _row_number(value), None, "bpm", ts, None, None)]
+
+
 def map_oura_heartrate(body: dict) -> list[ImportedSample]:
-    out: list[ImportedSample] = []
-    skipped = 0
-    for r in body.get("data") or []:
-        ts = _iso(r.get("timestamp"))
-        bpm = r.get("bpm")
-        if ts is None and bpm is not None:
-            skipped += 1
-        elif ts is not None and bpm is not None:
-            out.append(
-                ImportedSample(MetricType.heart_rate, float(bpm), None, "bpm", ts, None, None)
-            )
-    _note_skipped(skipped, "Oura heart-rate")
-    return out
+    return _map_rows(body.get("data") or [], "Oura heart-rate", _oura_heartrate_row)
+
+
+def _oura_activity_row(row: dict[str, Any]) -> list[ImportedSample]:
+    value = row.get("steps")
+    if value is None:
+        return []
+    ts = _row_instant(_day_noon(row.get("day")))
+    return [ImportedSample(MetricType.steps, _row_number(value), None, "steps", ts, None, None)]
 
 
 def map_oura_activity(body: dict) -> list[ImportedSample]:
-    out: list[ImportedSample] = []
-    skipped = 0
-    for r in body.get("data") or []:
-        ts = _day_noon(r.get("day"))
-        steps = r.get("steps")
-        if ts is None and steps is not None:
-            skipped += 1
-        elif ts is not None and steps is not None:
-            out.append(
-                ImportedSample(MetricType.steps, float(steps), None, "steps", ts, None, None)
-            )
-    _note_skipped(skipped, "Oura activity")
-    return out
+    return _map_rows(body.get("data") or [], "Oura activity", _oura_activity_row)
+
+
+def _oura_spo2_row(row: dict[str, Any]) -> list[ImportedSample]:
+    value = (row.get("spo2_percentage") or {}).get("average")
+    if value is None:
+        return []
+    ts = _row_instant(_day_noon(row.get("day")))
+    return [
+        ImportedSample(MetricType.oxygen_saturation, _row_number(value), None, "%", ts, None, None)
+    ]
 
 
 def map_oura_spo2(body: dict) -> list[ImportedSample]:
-    out: list[ImportedSample] = []
-    skipped = 0
-    for r in body.get("data") or []:
-        ts = _day_noon(r.get("day"))
-        avg = (r.get("spo2_percentage") or {}).get("average")
-        if ts is None and avg is not None:
-            skipped += 1
-        elif ts is not None and avg is not None:
-            out.append(
-                ImportedSample(MetricType.oxygen_saturation, float(avg), None, "%", ts, None, None)
-            )
-    _note_skipped(skipped, "Oura SpO2")
-    return out
+    return _map_rows(body.get("data") or [], "Oura SpO2", _oura_spo2_row)
 
 
 # Oura returns naps alongside overnight sleep; nap physiology is not a resting baseline, so
@@ -1087,28 +1125,26 @@ def map_oura_sleep(body: dict[str, Any]) -> list[ImportedSample]:
     return out
 
 
-def map_oura_readiness(body: dict) -> list[ImportedSample]:
+def _oura_readiness_row(row: dict[str, Any]) -> list[ImportedSample]:
     """Oura's nightly skin-temperature DEVIATION (°C relative to the wearer's own baseline).
 
     Stays a custom metric on purpose: it is a delta, not an absolute body temperature, so
     filing it under `MetricType.temperature` would put a −0.2 next to a 36.8 in the same
     series and shade it against the fever band.
     """
-    out: list[ImportedSample] = []
-    skipped = 0
-    for r in body.get("data") or []:
-        ts = _day_noon(r.get("day"))
-        dev = r.get("temperature_deviation")
-        if ts is None and dev is not None:
-            skipped += 1
-        elif ts is not None and dev is not None:
-            out.append(
-                ImportedSample(
-                    MetricType.other, float(dev), None, "°C", ts, "temperature_deviation", None
-                )
-            )
-    _note_skipped(skipped, "Oura readiness")
-    return out
+    value = row.get("temperature_deviation")
+    if value is None:
+        return []
+    ts = _row_instant(_day_noon(row.get("day")))
+    return [
+        ImportedSample(
+            MetricType.other, _row_number(value), None, "°C", ts, "temperature_deviation", None
+        )
+    ]
+
+
+def map_oura_readiness(body: dict) -> list[ImportedSample]:
+    return _map_rows(body.get("data") or [], "Oura readiness", _oura_readiness_row)
 
 
 def map_oura_vo2max(body: dict[str, Any]) -> list[ImportedSample]:
@@ -1254,50 +1290,19 @@ def map_fitbit_vo2max(body: dict) -> list[ImportedSample]:
     return out
 
 
+def _dexcom_row(row: dict[str, Any]) -> list[ImportedSample]:
+    value = row.get("value")
+    if value is None:
+        return []
+    ts = _row_instant(_iso(row.get("systemTime") or row.get("displayTime")))
+    unit = "mmol/L" if "mmol" in str(row.get("unit", "")).lower() else "mg/dL"
+    return [
+        ImportedSample(MetricType.blood_glucose, _row_number(value), None, unit, ts, None, None)
+    ]
+
+
 def map_dexcom(body: dict) -> list[ImportedSample]:
-    out: list[ImportedSample] = []
-    skipped = 0
-    for r in body.get("records") or body.get("egvs") or []:
-        ts = _iso(r.get("systemTime") or r.get("displayTime"))
-        value = r.get("value")
-        if value is None:
-            continue
-        if ts is None:
-            skipped += 1
-            continue
-        unit = "mmol/L" if "mmol" in str(r.get("unit", "")).lower() else "mg/dL"
-        out.append(
-            ImportedSample(MetricType.blood_glucose, float(value), None, unit, ts, None, None)
-        )
-    _note_skipped(skipped, "Dexcom")
-    return out
-
-
-# One malformed row is skipped and counted; only a wrong top-level shape fails the endpoint.
-# The same errors a bad field raises while mapping.
-_ROW_ERRORS: tuple[type[Exception], ...] = (
-    ValueError,
-    TypeError,
-    KeyError,
-    AttributeError,
-    OverflowError,
-)
-
-
-def _map_rows(
-    rows: object, what: str, map_row: Callable[[Any], list[ImportedSample]]
-) -> list[ImportedSample]:
-    if not isinstance(rows, list):
-        raise ValueError(f"malformed {what} collection")
-    out: list[ImportedSample] = []
-    skipped = 0
-    for row in rows:
-        try:
-            out.extend(map_row(row))
-        except _ROW_ERRORS:
-            skipped += 1
-    _note_skipped(skipped, what)
-    return out
+    return _map_rows(body.get("records") or body.get("egvs") or [], "Dexcom", _dexcom_row)
 
 
 def _polar_at(value: str) -> datetime.datetime:
@@ -3258,7 +3263,7 @@ def sync_resources(integration: Integration, created: int) -> tuple[str, ...]:
 
 
 class CredentialsReplaced(Exception):
-    """A reconnect replaced this integration's grant while a sync of it was running."""
+    """This integration's grant was replaced, disabled or removed while a sync was running."""
 
 
 # The one bounded wait before re-sealing refreshed tokens (a test seam).
@@ -3370,18 +3375,44 @@ async def _load_bundle(
 async def _persist_one(
     session: AsyncSession,
     result: FetchResult,
-    kind: str,
     counts: PulledCounts,
-    write: Awaitable[str],
+    item: PulledNight | PulledWorkout,
+    *,
+    family_id: uuid.UUID,
+    member_id: uuid.UUID,
+    provider: str,
+    principal: Principal,
+    cipher: FamilyCipher,
 ) -> None:
     """One pulled night/workout in its own savepoint. A value a canonical service rejects
     (``ValueError`` — pydantic's ``ValidationError`` is one) is skipped and counted and never
-    holds the cursor; a database error marks ``<kind>:persist`` failed and a storage-quota
-    refusal ``<kind>:quota``, so the window is retried. Cancellation (a ``BaseException``)
-    propagates."""
+    holds the cursor; a database error, or a stored row or file that can't be read or opened,
+    marks ``<kind>:persist`` failed and a storage-quota refusal ``<kind>:quota``, so the
+    window is retried. Cancellation (a ``BaseException``) propagates."""
+    kind = "nights" if isinstance(item, PulledNight) else "workouts"
+    outcome: str
     try:
         async with session.begin_nested():
-            outcome = await write
+            if isinstance(item, PulledNight):
+                outcome = await upsert_pulled_night(
+                    session,
+                    family_id=family_id,
+                    member_id=member_id,
+                    provider=provider,
+                    night=item,
+                    principal=principal,
+                    cipher=cipher,
+                )
+            else:
+                outcome = await upsert_pulled_workout(
+                    session,
+                    family_id=family_id,
+                    member_id=member_id,
+                    provider=provider,
+                    workout=item,
+                    principal=principal,
+                    cipher=cipher,
+                )
             await session.flush()
     except ValueError:
         counts.skipped += 1
@@ -3399,11 +3430,13 @@ async def _persist_one(
         if failure not in result.failures:
             result.failures.append(failure)
         logger.info("pulled %s held: family storage limit reached", kind)
-    except SQLAlchemyError:
+    except (SQLAlchemyError, InvalidTag, OSError) as exc:
+        # An unreadable stored row fails only its own item. A failure, not a skip: nothing
+        # else shows that the stored row needs attention.
         failure = f"{kind}:persist"
         if failure not in result.failures:
             result.failures.append(failure)
-        logger.warning("pulled %s failed to persist", kind)
+        logger.warning("pulled %s failed to persist: %s", kind, type(exc).__name__)
     else:
         setattr(counts, outcome, getattr(counts, outcome) + 1)
 
@@ -3458,33 +3491,25 @@ async def _persist_pulled_activities(
             await _persist_one(
                 session,
                 result,
-                "nights",
                 nights,
-                upsert_pulled_night(
-                    session,
-                    family_id=family_id,
-                    member_id=member_id,
-                    provider=provider,
-                    night=pulled_night,
-                    principal=principal,
-                    cipher=cipher,
-                ),
+                pulled_night,
+                family_id=family_id,
+                member_id=member_id,
+                provider=provider,
+                principal=principal,
+                cipher=cipher,
             )
         for pulled_workout in pending_workouts:
             await _persist_one(
                 session,
                 result,
-                "workouts",
                 workouts,
-                upsert_pulled_workout(
-                    session,
-                    family_id=family_id,
-                    member_id=member_id,
-                    provider=provider,
-                    workout=pulled_workout,
-                    principal=principal,
-                    cipher=cipher,
-                ),
+                pulled_workout,
+                family_id=family_id,
+                member_id=member_id,
+                provider=provider,
+                principal=principal,
+                cipher=cipher,
             )
     return nights, workouts
 
@@ -3838,9 +3863,14 @@ async def sync_oauth_integration(
                 if counts.refused:
                     result.failures.append("persist")
     except CredentialsReplaced:
-        # A reconnect replaced the grant before anything was persisted: it owns the row now
-        # (new bundle, cursor reset, nudge cleared) and its own sync re-reads the window.
-        logger.info("oauth sync for %s (%s) superseded by a reconnect", integration.id, provider)
+        # The grant was reconnected, disabled or removed before anything was persisted. A
+        # reconnect owns the row now (new bundle, cursor reset, nudge cleared) and its own
+        # sync re-reads the window.
+        logger.info(
+            "oauth sync for %s (%s) stopped: grant changed or removed during sync",
+            captured.id,
+            provider,
+        )
         return 0
     except Exception as exc:  # noqa: BLE001 — never let a sync crash the caller
         if isinstance(exc, HTTPException) and exc.status_code == 409:
