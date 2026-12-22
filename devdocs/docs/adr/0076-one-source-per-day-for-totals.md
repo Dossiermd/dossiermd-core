@@ -1,13 +1,13 @@
 ---
-title: "ADR-0075: A day's steps or calories come from one automatic source"
-sidebar_label: "0075: One source per day total"
+title: "ADR-0076: A day's steps or calories come from one automatic source"
+sidebar_label: "0076: One source per day total"
 sidebar_position: 75
 sidebar_custom_props:
   area: "Health data"
 description: "When a phone and a cloud wearable both report the same day, the day's total uses one of them, the cloud connection first. Every reading stays stored."
 ---
 
-# ADR-0075: A day's steps or calories come from one automatic source
+# ADR-0076: A day's steps or calories come from one automatic source
 
 - **Status:** Accepted
 - **Date:** 2026-12-22

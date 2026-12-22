@@ -214,7 +214,7 @@ export function expendedEnergyKcal(m: Measurement): number | null {
     ? checked.value : null;
 }
 
-/** One day's readings → its total, from one automatic source (ADR-0075); null without a usable one. */
+/** One day's readings → its total, from one automatic source (ADR-0076); null without a usable one. */
 function dayTotal(rows: Measurement[], amount: (m: Measurement) => number | null): number | null {
   const counted = countedInDayTotal(rows.filter((m) => amount(m) != null), () => "");
   return counted.length ? counted.reduce((sum, m) => sum + (amount(m) ?? 0), 0) : null;

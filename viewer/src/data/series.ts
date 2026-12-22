@@ -331,7 +331,7 @@ export function buildSeries(input: {
  */
 export function edgeBuckets(input: {
   /** Also the rest of each edge's local day where the archive has it: a day total takes one
-   *  source, which may have reported outside the slice (ADR-0075). */
+   *  source, which may have reported outside the slice (ADR-0076). */
   id: SeriesId;
   readings: Measurement[];
   edges: BucketEdge[];

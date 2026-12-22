@@ -1,7 +1,7 @@
 """Which readings make up a day's total of a cumulative metric (steps, calories, …).
 
 A phone and a cloud wearable both report the same walk, so adding every reading counts it
-twice (ADR-0075). For one person, series, unit and day the total takes ONE automatic source:
+twice (ADR-0076). For one person, series, unit and day the total takes ONE automatic source:
 
 1. a cloud connection that reported the day (several: the first label in alphabetical
    order, so the choice never changes between two reads);

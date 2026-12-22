@@ -16,15 +16,17 @@ import hashlib
 import hmac
 import secrets
 import uuid
+from collections.abc import Coroutine
 from dataclasses import dataclass
 from typing import Any, Literal, cast
 from uuid import uuid4
 
 from cryptography.hazmat.primitives import hashes
 from cryptography.hazmat.primitives.kdf.hkdf import HKDF
-from sqlalchemy import CursorResult, delete, or_, select, text, update
+from sqlalchemy import ColumnElement, CursorResult, and_, case, delete, or_, select, text, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app import db as appdb
 from app.audit.log import record_audit
 from app.config import get_settings
 from app.models.audit import ActorType, AuditAction
@@ -35,6 +37,7 @@ from app.security.passwords import verify_password_async
 from app.services.email import (
     MailIntent,
     MailReservation,
+    MailResult,
     reserve_email,
     send_email,
     spawn_email,
@@ -151,12 +154,26 @@ def code_hmac(challenge_id: uuid.UUID, code: str) -> str:
     return hmac.new(_code_key(), f"{challenge_id}:{code}".encode(), hashlib.sha256).hexdigest()
 
 
+def _previous_live(ch: EmailChallenge) -> bool:
+    return ch.previous_expires_at is not None and _utc(ch.previous_expires_at) > _now()
+
+
 def _arm(ch: EmailChallenge, reservation: MailReservation | None = None) -> IssuedChallenge:
+    """Give the row a fresh code and link. A code that still works stays valid as the previous
+    one until the new mail is accepted (``retiring_previous``), and no later than its own expiry.
+    An already kept previous code wins over an unconfirmed current one, so at most two are ever
+    valid. Both share one attempt count, so a resend never buys more guesses at the old code."""
+    if ch.expires_at is None or not is_live(ch):
+        ch.previous_code_hmac = ch.previous_link_hash = ch.previous_expires_at = None
+        ch.attempts = 0
+    elif not _previous_live(ch):
+        ch.previous_code_hmac = ch.code_hmac
+        ch.previous_link_hash = ch.link_hash
+        ch.previous_expires_at = ch.expires_at
     code = f"{secrets.randbelow(10**CODE_LENGTH):0{CODE_LENGTH}d}"
     token = secrets.token_urlsafe(32)
     ch.code_hmac = code_hmac(ch.id, code)
     ch.link_hash = hash_token(token)
-    ch.attempts = 0
     ch.expires_at = _now() + EMAIL_CHALLENGE_TTL
     return IssuedChallenge(challenge=ch, code=code, link_token=token, reservation=reservation)
 
@@ -180,6 +197,41 @@ async def _lock_scope(session: AsyncSession, key: str) -> None:
         )
 
 
+type _Scope = tuple[ColumnElement[bool], ...]
+
+
+async def _lock_rearmable(
+    session: AsyncSession,
+    scope: _Scope,
+    purpose: ChallengePurpose,
+    email: str,
+    user_id: uuid.UUID | None,
+) -> EmailChallenge | None:
+    """The live challenge in ``scope`` whose code went to this exact inbox, for this purpose and
+    this login (none for a new account). A code never carries over to anything else."""
+    return cast(
+        EmailChallenge | None,
+        await session.scalar(
+            select(EmailChallenge)
+            .where(
+                *scope,
+                EmailChallenge.purpose == purpose.value,
+                EmailChallenge.email == email,
+                EmailChallenge.user_id == user_id,
+                EmailChallenge.expires_at > _now(),
+            )
+            .order_by(EmailChallenge.created_at.desc())
+            .limit(1)
+            .with_for_update()
+            .execution_options(populate_existing=True)
+        ),
+    )
+
+
+def _except(ch: EmailChallenge | None) -> _Scope:
+    return () if ch is None else (EmailChallenge.id != ch.id,)
+
+
 async def issue_challenge(
     session: AsyncSession,
     *,
@@ -191,7 +243,10 @@ async def issue_challenge(
     invite_id: uuid.UUID | None = None,
 ) -> IssuedChallenge:
     """Create a challenge, deleting the unconsumed one it supersedes (at most one per signup
-    address, and one change-or-verify per user). Invitation purposes instead expire and clear
+    address, and one change-or-verify per user). A live one for the same purpose, inbox and
+    login is re-armed instead: it takes this start's payload, and the code already in that inbox
+    keeps working until the new one is delivered. The code only proves the inbox; the payload
+    decides whose credentials finish. Invitation purposes expire and clear
     superseded proofs per invitation ID, across both invitation purposes; their caller reserves
     invitation mail before issuance and passes that reservation through delivery."""
     if reservation is None and purpose.value not in _INVITE_PURPOSES:
@@ -200,13 +255,15 @@ async def issue_challenge(
         if invite_id is None:
             raise ValueError("invite_id is required for invitation challenges")
         await _lock_scope(session, f"email-challenge:invite:{invite_id}")
+        scope: _Scope = (
+            EmailChallenge.purpose.in_(_INVITE_PURPOSES),
+            EmailChallenge.payload["invite_id"].as_string() == str(invite_id),
+            EmailChallenge.consumed_at.is_(None),
+        )
+        ch = await _lock_rearmable(session, scope, purpose, email, user_id)
         await session.execute(
             update(EmailChallenge)
-            .where(
-                EmailChallenge.purpose.in_(_INVITE_PURPOSES),
-                EmailChallenge.payload["invite_id"].as_string() == str(invite_id),
-                EmailChallenge.consumed_at.is_(None),
-            )
+            .where(*scope, *_except(ch))
             .values(expires_at=_now(), payload=None)
         )
         payload = {**(payload or {}), "invite_id": str(invite_id)}
@@ -218,26 +275,23 @@ async def issue_challenge(
         )
         await _lock_scope(session, key)
         if purpose is ChallengePurpose.signup:
-            stale = delete(EmailChallenge).where(
+            scope = (
                 EmailChallenge.purpose == purpose.value,
                 EmailChallenge.email == email,
                 EmailChallenge.consumed_at.is_(None),
             )
         else:
-            stale = delete(EmailChallenge).where(
+            scope = (
                 EmailChallenge.user_id == user_id,
                 EmailChallenge.purpose.in_(_USER_PURPOSES),
                 EmailChallenge.consumed_at.is_(None),
             )
-        await session.execute(stale)
-    ch = EmailChallenge(
-        id=uuid.uuid4(),
-        purpose=purpose.value,
-        email=email,
-        user_id=user_id,
-        payload=payload,
-        created_at=_now(),
-    )
+        ch = await _lock_rearmable(session, scope, purpose, email, user_id)
+        await session.execute(delete(EmailChallenge).where(*scope, *_except(ch)))
+    if ch is None:
+        ch = EmailChallenge(id=uuid.uuid4(), purpose=purpose.value, email=email, user_id=user_id)
+    ch.payload = payload
+    ch.created_at = _now()
     issued = _arm(ch, reservation)
     session.add(ch)
     await session.flush()
@@ -258,8 +312,8 @@ async def discard_user_challenges(session: AsyncSession, user_id: uuid.UUID) -> 
 def rotate_challenge(
     ch: EmailChallenge, reservation: MailReservation | None = None
 ) -> IssuedChallenge:
-    """Resend: fresh code and link on the same row (payload kept), attempts reset. The old
-    code and link stop working."""
+    """Resend: fresh code and link on the same row (payload kept). The old code and link stop
+    working once the new mail is accepted; see ``_arm``."""
     return _arm(ch, reservation)
 
 
@@ -302,13 +356,82 @@ def _count_miss(ch: EmailChallenge) -> None:
         ch.expires_at = _now()
 
 
+def code_matches(ch: EmailChallenge, raw_code: str) -> bool:
+    """The current code, or the previous one while it still stands. Not a liveness check."""
+    presented = code_hmac(ch.id, normalize_code(raw_code))
+    return hmac.compare_digest(ch.code_hmac, presented) or (
+        ch.previous_code_hmac is not None
+        and _previous_live(ch)
+        and hmac.compare_digest(ch.previous_code_hmac, presented)
+    )
+
+
+def link_matches(ch: EmailChallenge, link_hash: str) -> bool:
+    """``code_matches`` for a mailed link's hash."""
+    return hmac.compare_digest(ch.link_hash, link_hash) or (
+        ch.previous_link_hash is not None
+        and _previous_live(ch)
+        and hmac.compare_digest(ch.previous_link_hash, link_hash)
+    )
+
+
+def has_link(link_hash: str) -> ColumnElement[bool]:
+    """Finds the row by either link; the caller still checks ``link_matches``."""
+    return or_(
+        EmailChallenge.link_hash == link_hash, EmailChallenge.previous_link_hash == link_hash
+    )
+
+
+def retiring_previous(
+    issued: IssuedChallenge, send: Coroutine[Any, Any, MailResult]
+) -> Coroutine[Any, Any, MailResult]:
+    """Wrap the send so the previous code and link stop working once the relay has accepted the
+    new ones. A failed or uncertain send changes nothing: the old code keeps its own expiry.
+    Captures plain values now; the coroutine owns no ORM state."""
+    ch = issued.challenge
+    challenge_id, new_code, carried = ch.id, ch.code_hmac, ch.attempts
+    new_expiry = ch.expires_at
+    replaces = ch.previous_code_hmac is not None
+
+    async def deliver() -> MailResult:
+        result = await send
+        if result == "sent" and replaces:
+            async with appdb.SessionLocal() as session:
+                await session.execute(
+                    update(EmailChallenge)
+                    .where(EmailChallenge.id == challenge_id, EmailChallenge.code_hmac == new_code)
+                    .values(
+                        previous_code_hmac=None,
+                        previous_link_hash=None,
+                        previous_expires_at=None,
+                        # Drop only the misses that came before this code existed.
+                        attempts=EmailChallenge.attempts - carried,
+                        # Those misses may have burned the row while the mail was in flight.
+                        expires_at=case(
+                            (
+                                and_(
+                                    EmailChallenge.attempts >= MAX_CODE_ATTEMPTS,
+                                    EmailChallenge.attempts - carried < MAX_CODE_ATTEMPTS,
+                                ),
+                                new_expiry,
+                            ),
+                            else_=EmailChallenge.expires_at,
+                        ),
+                    )
+                )
+                await session.commit()
+        return result
+
+    return deliver()
+
+
 def check_code(ch: EmailChallenge, raw_code: str) -> bool:
     """True when `raw_code` matches a LIVE challenge. A miss counts toward MAX_CODE_ATTEMPTS
     and the last allowed miss expires the challenge (resend revives it). Caller commits
     either way, so the attempt count survives the refusal."""
     if not is_live(ch):
         return False
-    if hmac.compare_digest(ch.code_hmac, code_hmac(ch.id, normalize_code(raw_code))):
+    if code_matches(ch, raw_code):
         return True
     _count_miss(ch)
     return False
@@ -341,17 +464,15 @@ async def challenge_for_link(
 async def challenge_for_link_hash(
     session: AsyncSession, link_hash: str, *, lock: bool = True
 ) -> EmailChallenge | None:
-    """The live challenge whose CURRENT link hash this is. A resend rotates the hash, so a
-    capability handle opened before it stops naming the challenge."""
+    """The live challenge this link hash opens. A resend rotates the hash, so a capability
+    handle opened before it stops naming the challenge once the new mail is accepted."""
     stmt = (
-        select(EmailChallenge)
-        .where(EmailChallenge.link_hash == link_hash)
-        .execution_options(populate_existing=True)
+        select(EmailChallenge).where(has_link(link_hash)).execution_options(populate_existing=True)
     )
     if lock:
         stmt = stmt.with_for_update()
     ch = (await session.execute(stmt)).scalars().first()
-    return ch if ch is not None and is_live(ch) else None
+    return ch if ch is not None and is_live(ch) and link_matches(ch, link_hash) else None
 
 
 def consume(ch: EmailChallenge) -> None:
@@ -412,13 +533,16 @@ def spawn_code_mail(issued: IssuedChallenge) -> None:
             "The code expires in 30 minutes. If this wasn't you, you can ignore this email."
         )
     spawn_email(
-        send_email(
-            issued.reservation.intent
-            if issued.reservation
-            else MailIntent("verification", ch.email, ch.link_hash, ch.user_id),
-            reservation=issued.reservation,
-            subject=f"Your DossierMD code: {issued.code}",
-            text=text,
+        retiring_previous(
+            issued,
+            send_email(
+                issued.reservation.intent
+                if issued.reservation
+                else MailIntent("verification", ch.email, ch.link_hash, ch.user_id),
+                reservation=issued.reservation,
+                subject=f"Your DossierMD code: {issued.code}",
+                text=text,
+            ),
         ),
         label="verification",
     )

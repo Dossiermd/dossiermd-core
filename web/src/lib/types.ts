@@ -764,7 +764,7 @@ export interface ReportMeasurement extends Pick<Measurement, "canonical_value" |
   measured_at: string;
   value: number | null;
   value2: number | null;
-  /** False: another source supplies that day's total (ADR-0075), so the chart leaves this
+  /** False: another source supplies that day's total (ADR-0076), so the chart leaves this
    *  reading out of it. Absent on an older payload. */
   counted_in_day_total?: boolean;
   /** Whose reading it is. Only the offline viewer's report covers several people; a server

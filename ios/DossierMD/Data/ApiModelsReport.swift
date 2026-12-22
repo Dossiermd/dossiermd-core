@@ -66,7 +66,7 @@ struct ReportMeasurementItem: Codable, Hashable {
     var measured_at: String
     var value: Double?
     var value2: Double?
-    /// False: another source supplies that day's total (ADR-0075). nil on an older server.
+    /// False: another source supplies that day's total (ADR-0076). nil on an older server.
     var counted_in_day_total: Bool? = nil
 }
 

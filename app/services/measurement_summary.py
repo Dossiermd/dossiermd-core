@@ -847,7 +847,7 @@ def _within(at: datetime.datetime, window: MeasurementWindow) -> bool:
 
 def _whole_days(window: MeasurementWindow) -> MeasurementWindow:
     """The window grown to whole days in its own zone: a chart asks for part of a day, and
-    the source that supplies the day may have reported outside that part (ADR-0075)."""
+    the source that supplies the day may have reported outside that part (ADR-0076)."""
     zone = ZoneInfo(window.tz)
 
     def midnight(at: datetime.datetime, days: int = 0) -> datetime.datetime:

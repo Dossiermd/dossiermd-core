@@ -1,4 +1,4 @@
-"""One source per day for steps, calories and other per-day totals (ADR-0075)."""
+"""One source per day for steps, calories and other per-day totals (ADR-0076)."""
 
 from __future__ import annotations
 

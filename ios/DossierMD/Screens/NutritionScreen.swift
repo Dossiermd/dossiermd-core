@@ -1628,7 +1628,7 @@ private func trimNum(_ d: Double) -> String {
         : String(d)
 }
 
-/// One day's readings → its total, from one automatic source (ADR-0075); nil without a usable one.
+/// One day's readings → its total, from one automatic source (ADR-0076); nil without a usable one.
 private func dayTotal(_ rows: [MeasurementOut], _ amount: (MeasurementOut) -> Double?) -> Double? {
     let values = countedInDayTotal(rows.filter { amount($0) != nil }) { _ in "" }.compactMap(amount)
     return values.isEmpty ? nil : values.reduce(0, +)

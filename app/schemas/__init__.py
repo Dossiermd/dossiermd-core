@@ -3424,7 +3424,7 @@ class ReportMeasurementItem(BaseModel):
     value: float | None = None
     value2: float | None = None
     # False: another source supplies that day's steps, calories or other per-day total
-    # (ADR-0075), so a chart that adds the readings up must leave this one out.
+    # (ADR-0076), so a chart that adds the readings up must leave this one out.
     counted_in_day_total: bool = True
 
 

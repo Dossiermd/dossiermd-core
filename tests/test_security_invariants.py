@@ -316,7 +316,7 @@ def test_production_refuses_local_kms_without_an_explicit_decision():
     reviewed.
 
     NOTE: this is a deployment-breaking change by design — an existing hosted instance must
-    either move to DM_KMS_BACKEND=vault or set DM_ALLOW_LOCAL_KMS_IN_PROD=true before deploying.
+    either move to DM_KMS_BACKEND=service or set DM_ALLOW_LOCAL_KMS_IN_PROD=true before deploying.
     """
     import pytest
 
@@ -1072,3 +1072,15 @@ def test_an_empty_console_origin_means_no_console_and_still_starts(environment):
         assert "DM_ADMIN_CONSOLE_ORIGIN" not in str(exc)
     with pytest.raises(ValueError):
         settings.operator_console()
+
+
+def test_a_malformed_sign_in_seed_stops_startup_on_the_local_backend() -> None:
+    """Otherwise the API reports ready and every sign-in fails."""
+    from app.config import Settings
+    from app.main import _verify_master_key_loadable
+    from tests.auth_settings import AUTH_SETTINGS
+
+    key = "DossierMDTestOnlyMasterKeyNotARealSecret000="
+    settings = Settings(**AUTH_SETTINGS, kms_backend="local", master_key=key, khs_seed="truncated")  # type: ignore[arg-type]
+    with pytest.raises(ValueError, match="DM_KHS_SEED"):
+        _verify_master_key_loadable(settings)

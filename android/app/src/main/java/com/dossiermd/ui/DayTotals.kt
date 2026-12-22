@@ -5,7 +5,7 @@ import com.dossiermd.data.MeasurementOut
 // Which readings make up a day's total of a cumulative metric (steps, calories, …).
 //
 // A phone and a cloud wearable both report the same walk, so adding every reading counts it twice
-// (ADR-0075). For one person, series and day the total takes ONE automatic source: a cloud
+// (ADR-0076). For one person, series and day the total takes ONE automatic source: a cloud
 // connection that reported the day (several: the first label alphabetically), else the phone's
 // merged total (`health_app` with no writer named), else every other automatic reading added up.
 // Readings a person entered themselves are always added on top. Only day TOTALS leave readings

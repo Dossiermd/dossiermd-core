@@ -12,7 +12,7 @@ import { reduceMeasurementSummary, seriesKeyOf } from "./measurementSummary";
 import { buildReport } from "./report";
 import { edgeBuckets } from "./series";
 
-// The archive's own totals follow the live app's rule (ADR-0075): one automatic source per day.
+// The archive's own totals follow the live app's rule (ADR-0076): one automatic source per day.
 const rowsOf = (readings: (typeof shared.cases)[number]["readings"]) => readings.map((r) => ({
   ...FIXTURES.measurements[0], id: r.id, member_id: MAYA, metric_type: "steps" as const, custom_metric: null,
   measured_at: r.at, value: r.value, value2: null, unit: "steps", canonical_value: r.value, canonical_value2: null,

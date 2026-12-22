@@ -2211,7 +2211,7 @@ private fun NumberField(label: String, value: String, enabled: Boolean = true, i
     )
 }
 
-/** One day's readings → its total, from one automatic source (ADR-0075); null without a usable one. */
+/** One day's readings → its total, from one automatic source (ADR-0076); null without a usable one. */
 private fun dayTotal(rows: List<MeasurementOut>, amount: (MeasurementOut) -> Double?): Double? =
     countedInDayTotal(rows.filter { amount(it) != null }) { "" }.mapNotNull(amount).takeIf { it.isNotEmpty() }?.sum()
 

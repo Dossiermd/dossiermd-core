@@ -722,7 +722,7 @@ item says what does not work or is simplified and, where there is one, the worka
   sources are not de-duplicated. The connection card lists every kind it might cover. Daily totals
   that mix sources, LibreLinkUp pulls on the phone and glucose broadcasts are never skipped. When the
   phone and a cloud connection both report a day's steps or calories, the day's total counts the
-  cloud connection only ([ADR-0075](/adr/0075-one-source-per-day-for-totals)). A total you type in
+  cloud connection only ([ADR-0076](/adr/0076-one-source-per-day-for-totals)). A total you type in
   yourself is still added on top. A
   connection revoked after a successful pull can keep phone readings of its kinds skipped for up to
   the 90-day window. When a pull skips a malformed row, phone copies of that kind are accepted until
@@ -998,10 +998,7 @@ item says what does not work or is simplified and, where there is one, the worka
   can be rotated on an installation that has such families only after `DM_KHS_SEED` is pinned. The operator commands that take
   no recovery phrase, such as `reindex`, `compact` and `import-archive`, cannot open such a family. See [Rotate a family key](../how-to/self-hosting/rotate-a-family-key.md) and
   [Rotate the master key](../how-to/self-hosting/rotate-the-master-key.md).
-- Keys wrapped by HashiCorp Vault and keys wrapped locally use different formats. Moving between
-  them needs a `rewrap-master` run with both reachable. If you use Vault, it becomes a hard
-  dependency for reading data and must stay available. The key service sidecar runs as a single
-  instance. See [Run the KMS sidecar](../how-to/self-hosting/run-the-kms-sidecar.md).
+- The key service sidecar runs as a single instance. See [Run the KMS sidecar](../how-to/self-hosting/run-the-kms-sidecar.md).
 - Nothing updates an installation by itself. Each release publishes signed images for amd64 and
   arm64, and the Compose file in the repository still builds its images from the checkout. See
   [Upgrade](../how-to/self-hosting/upgrade.md) and

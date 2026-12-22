@@ -1045,7 +1045,7 @@ def test_tripwires_cannot_see_is_pinned():
         ("service", {"read_state": "absent"}, "unsupported"),
         ("service", {}, "degraded"),
         ("local", {}, "unsupported"),
-        ("vault", READ_OK, "unsupported"),
+        ("local", READ_OK, "unsupported"),
     ],
 )
 async def test_tripwires_state(db_session, settings, monkeypatch, backend, baseline, expected):
