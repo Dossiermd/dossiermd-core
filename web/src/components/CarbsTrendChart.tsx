@@ -1,6 +1,8 @@
 import { useMemo } from "react";
 import { MeasurementChart } from "@/components/MeasurementChart";
+import { useFormatPreferences } from "@/lib/formatPreferences";
 import type { FoodEntry, Measurement } from "@/lib/types";
+import { civilNoonIso } from "@/lib/utils";
 
 export interface CarbDay {
   day: string;
@@ -17,6 +19,7 @@ export function carbDaysFrom(entries: Pick<FoodEntry, "logged_on" | "nutrients">
 
 /** Daily carbohydrate trend (PURE). Nothing below two days. */
 export function CarbsTrendChart({ days, memberId, caption, showControls = false }: { days: CarbDay[]; memberId: string; caption: string; showControls?: boolean }) {
+  const formatContext = useFormatPreferences();
   const series: Measurement[] = useMemo(
     () =>
       days.map((d) => ({
@@ -25,7 +28,7 @@ export function CarbsTrendChart({ days, memberId, caption, showControls = false 
         metric_type: "other" as const,
         custom_metric: "Carbs",
         unit: "g",
-        measured_at: `${d.day}T12:00:00`,
+        measured_at: civilNoonIso(d.day),
         value: Math.round(d.carbs_g),
         value2: null,
         notes: null,
@@ -33,7 +36,7 @@ export function CarbsTrendChart({ days, memberId, caption, showControls = false 
         source_id: null,
         source_label: null,
       })),
-    [days, memberId],
+    [days, memberId, formatContext],
   );
   if (series.length < 2) return null;
   return (

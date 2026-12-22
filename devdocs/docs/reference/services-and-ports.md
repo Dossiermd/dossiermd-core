@@ -45,8 +45,8 @@ No other service publishes a port. The database, Redis, the key service, the rec
 | `api` | built from the root [`Dockerfile`](gh:Dockerfile) | The FastAPI backend (`uvicorn app.main:app`) | 127.0.0.1:7400 → 8000 | `default`, `ai_internal`, `data_internal`, `kms_internal`, `recovery_hsm_internal`, `scan_internal` | no |
 | `worker` | the same image as `api` | The arq background worker (`arq app.worker.main.WorkerSettings`) | none | `default`, `ai_internal`, `data_internal`, `kms_internal`, `recovery_hsm_internal`, `scan_internal` | no |
 | `edge` | built from [`deploy/edge/Dockerfile`](gh:deploy/edge/Dockerfile) | Caddy serving the built web app and operator console with their browser security headers, and passing `/api` to the API | 127.0.0.1:7401, 127.0.0.1:7402 | `default`, `recovery_cancel_internal` | no |
-| `web` | `node:20-alpine` | Patient web app, run as a Vite dev server from `./web` | 127.0.0.1:7401 | `default`, `recovery_cancel_internal` | yes, profile `dev` |
-| `admin` | `node:20-alpine` | Operator console, run as a Vite dev server from `./admin` | 127.0.0.1:7402 | `default` | yes, profile `dev` |
+| `web` | `node:24-alpine` | Patient web app, run as a Vite dev server from `./web` | 127.0.0.1:7401 | `default`, `recovery_cancel_internal` | yes, profile `dev` |
+| `admin` | `node:24-alpine` | Operator console, run as a Vite dev server from `./admin` | 127.0.0.1:7402 | `default` | yes, profile `dev` |
 | `clamav` | `clamav/clamav:1.4` | Local ClamAV daemon for upload scanning | none | `scan_internal` | yes, profile `scan` |
 | `clamav-update` | `clamav/clamav:1.4` | The scanner's signature updater (`freshclam`) | none | `default` | yes, profile `scan` |
 | `ollama-pull` | `ollama/ollama:0.31.1` | One-shot job that downloads the chat model (and the vision model, if set) | none | `default` | yes, profile `setup` |
@@ -103,7 +103,7 @@ A Caddy image holding the built web app and operator console, the same image `co
 
 ### `web` and `admin`
 
-Started only with the `dev` profile, in place of `edge`: stop the edge first (`docker compose stop edge`), because they publish the same ports. Each runs `npm ci --ignore-scripts` (the lock file exactly, with no package install scripts) and then a Vite dev server inside `node:20-alpine`, with no Linux capabilities, with the source directory bind-mounted and `node_modules` kept in a named volume. `web` and `admin` set `VITE_API_URL=/api` and proxy `/api` to `DM_API_PROXY_TARGET=http://api:8000`, so the browser talks only to port 7401 or 7402. Both also mount [`shared/`](gh:shared/), the shared UI package. The operator console is a separate app with its own sign-in realm; see [The operator console](../explanation/architecture/operator-console.md).
+Started only with the `dev` profile, in place of `edge`: stop the edge first (`docker compose stop edge`), because they publish the same ports. Each runs `npm ci --ignore-scripts` (the lock file exactly, with no package install scripts) and then a Vite dev server inside `node:24-alpine`, with no Linux capabilities, with the source directory bind-mounted and `node_modules` kept in a named volume. `web` and `admin` set `VITE_API_URL=/api` and proxy `/api` to `DM_API_PROXY_TARGET=http://api:8000`, so the browser talks only to port 7401 or 7402. Both also mount [`shared/`](gh:shared/), the shared UI package. The operator console is a separate app with its own sign-in realm; see [The operator console](../explanation/architecture/operator-console.md).
 
 :::warning
 These are development servers. They send none of the security headers, such as the Content Security Policy, that a public installation needs. For a real installation, serve built apps behind a reverse proxy; see [Browser and HTTP hardening](../explanation/security/web-hardening.md).
@@ -121,10 +121,17 @@ The scanner's signature updater, started with the `scan` profile. It runs `fresh
 
 A one-shot helper, run with `docker compose --profile setup run --rm ollama-pull`. It starts a temporary Ollama server on the `ollama_models` volume and pulls `llama3.2:3b`, plus `DM_AI_VISION_MODEL` when that is set. It is the only model-related container with internet access, and it never sees health data. Run it again when you change the chat or vision model.
 
+### `restore-runner`
+
+Started with the `restore` profile, only when the `restore` job runs. It checks an untrusted backup file before a restore writes any of it ([`restore_runner/`](gh:restore_runner/)). It has no network at all, no environment, no keys and no database, runs read-only as a non-root user with all capabilities dropped, and is capped at one CPU, 2.5 GiB of memory with no swap and 32 processes. It serves one connection on a Unix socket in the `restore-socket` volume, then exits, which ends every process in the container. See [ADR-0072](/adr/0072-compose-restore-runner).
+
+### `restore`
+
+A one-shot job, run with `docker compose --profile restore run --rm restore --in /restore/<file>`. It is the worker's container running `python -m app.cli restore`, with the backup folder (`DM_RESTORE_DIR`, default `./restore`) mounted read-only at `/restore` and a disk-backed spool in an unnamed volume that `run --rm` removes with the job. See [Back up and restore](../how-to/self-hosting/back-up-and-restore.md#restore-a-family-from-an-encrypted-backup).
+
 ### Not in the Compose file
 
 - **Parser runner.** The restricted document parser ([`parser_runner/`](gh:parser_runner/)) is not in `docker-compose.yml`. With `DM_PARSER_RUNNER_URL` empty, the API has no runner to call, so document text extraction is unavailable. `compose.selfhost.yml` runs it as the `parser-runner` sidecar. See [Uploaded files, parsing and malware scanning](../explanation/security/files-and-scanning.md).
-- **Restore runner.** The bounded restore child ([`restore_runner/`](gh:restore_runner/)) is an operator-side image used by `python -m app.cli restore`. See `DM_RESTORE_RUNNER_IMAGE` in [Configuration settings](./configuration.md#backup-and-restore).
 
 ## Networks
 
@@ -179,6 +186,7 @@ flowchart LR
 | `api-tmp` | `api` | Disk-backed `/tmp` for spooled uploads and archives |
 | `worker-tmp` | `worker` | Disk-backed `/tmp` for bulk catalogue imports |
 | `ollama_models` | `ollama`, `ollama-pull` | Downloaded language models |
+| `restore-socket` | `restore-runner`, `restore` | The restore runner's socket, in memory (64 KiB) |
 | `clamav_db` | `clamav` | Virus signature database |
 | `edge_data`, `edge_config` | `edge` | Caddy's state |
 | `web_node_modules`, `admin_node_modules` | the frontend dev servers | Installed npm packages |
@@ -209,6 +217,8 @@ With `DM_BLOB_BACKEND=fs`, encrypted files live under `DM_BLOB_FS_ROOT`, which t
 - **`migrate`** is a one-shot job that applies the database migrations. `api` and `worker` start only after it succeeds.
 - **Optional services are profiles**: `ai` (`ai` and `ollama`), `scan` (`clamav` and `clamav-update`), `recovery` (`recovery-hsm`) and `setup` (`ollama-pull`). Name the ones you want in `COMPOSE_PROFILES`.
 - **Every long-running service has `restart: unless-stopped`**, so the stack comes back after a reboot.
+- **Every long-running service has a health check** except `clamav-update`. Besides the checks above, `parser-runner` opens a connection to its port 8004 every 15 s; `worker` checks every 30 s that its Redis key `dossiermd:worker:heartbeat:<container id>` exists, which it rewrites every 20 s once start-up has finished and which lapses after 90 s (start-up may take up to 10 minutes when it replays an unfinished restore); and `edge` asks Caddy's admin endpoint, `http://127.0.0.1:2019/config/` inside the container, every 30 s. Setting `admin off` in `DM_EDGE_GLOBAL_OPTIONS` turns that endpoint off and the edge reads as unhealthy.
+- **Every service's log is rotated**: the `json-file` driver keeps five files of 10 MB.
 - **Images come from `DM_IMAGE_*` settings**, for example `DM_IMAGE_API` and `DM_IMAGE_EDGE`. Each one left empty is built from the checkout.
 - The `edge` volumes are `caddy_data` (certificates) and `caddy_config`.
 

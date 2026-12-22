@@ -146,7 +146,7 @@ class PreparedRestore:
     backup: ValidatedBackup
     spool: RestoreSpool
     extents: dict[str, tuple[int, int]]
-    runner: OperatorRestoreRunner
+    runner: OperatorRestoreRunner | SocketRestoreRunner
 
     @property
     def blobs(self) -> Mapping[str, BinaryIO]:
@@ -492,10 +492,108 @@ class OperatorRestoreRunner:
             self._closed = True
 
 
+class SocketRestoreRunner:
+    """The Compose restore runner (ADR-0072): no container engine, no privileged container.
+
+    The `restore-runner` service is a locked-down container with no network that accepts ONE
+    connection on a Unix socket in a volume only it and the operator container mount, then
+    becomes the fixed inventory worker with that socket as its stdin and stdout. The frames are
+    the same as the container runtime's; only the transport differs. The container exits when
+    the job ends, so every restore starts a fresh one.
+    """
+
+    profile = RestoreProfile()
+    connect_seconds = 30
+
+    def __init__(self, *, path: str | None = None, directory: Path | None = None):
+        self.path = path if path is not None else os.environ.get("DM_RESTORE_RUNNER_SOCKET", "")
+        self.directory = directory or Path(
+            os.environ.get("DM_RESTORE_SPOOL_DIR", "/var/lib/dossiermd/restore")
+        )
+        self._writer: asyncio.StreamWriter | None = None
+
+    async def acquire(self) -> None:
+        if not self.path:
+            raise BackupValidationError("runner_unavailable")
+        try:
+            self.directory.mkdir(mode=0o700, parents=True, exist_ok=True)
+            info = self.directory.lstat()
+        except OSError:
+            raise BackupValidationError("runner_unavailable") from None
+        if not stat.S_ISDIR(info.st_mode) or info.st_uid != os.getuid() or info.st_mode & 0o077:
+            raise BackupValidationError("runner_unavailable")
+        # Linux PR_SET_DUMPABLE: the operator retains keys, the runner never does.
+        if ctypes.CDLL(None, use_errno=True).prctl(4, 0, 0, 0, 0) != 0:
+            raise BackupValidationError("runner_unavailable")
+
+    async def _connect(self) -> tuple[asyncio.StreamReader, asyncio.StreamWriter]:
+        # The runner container may still be starting: wait for its socket, bounded.
+        deadline = time.monotonic() + self.connect_seconds
+        while True:
+            try:
+                return await asyncio.open_unix_connection(self.path)
+            except (FileNotFoundError, ConnectionRefusedError):
+                if time.monotonic() >= deadline:
+                    raise BackupValidationError("runner_unavailable") from None
+                await asyncio.sleep(0.25)
+
+    async def run(self, source: BinaryIO, sink: RestoreSpool) -> ValidatedInventoryResult:
+        try:
+            reader, writer = await self._connect()
+            self._writer = writer
+
+            async def receive() -> tuple[bytes, bytes]:
+                raw = await reader.readexactly(4)
+                length = struct.unpack("!I", raw)[0]
+                if not 1 <= length <= self.profile.frame_bytes:
+                    raise BackupValidationError("input_limit_exceeded")
+                data = await reader.readexactly(length)
+                return data[:1], data[1:]
+
+            async def send(kind: bytes, raw: bytes) -> None:
+                writer.write(frame(kind, raw))
+                await writer.drain()
+
+            source.seek(0, 2)
+            descriptor = restore_descriptor()
+            await send(
+                b"J",
+                json.dumps(
+                    {"operation": OPERATION, "size": source.tell(), "descriptor": descriptor},
+                    separators=(",", ":"),
+                ).encode(),
+            )
+            result = await receive_inventory(source, sink, receive, send, descriptor=descriptor)
+            # The worker exits once it has the acknowledgement: anything more is a failure.
+            if await reader.read(1):
+                raise BackupValidationError("runner_unavailable")
+            return result
+        except BackupValidationError:
+            raise
+        except (OSError, ValueError, asyncio.IncompleteReadError):
+            raise BackupValidationError("runner_unavailable") from None
+        finally:
+            await self.close()
+
+    async def close(self) -> None:
+        writer, self._writer = self._writer, None
+        if writer is not None:
+            writer.close()
+            try:
+                await writer.wait_closed()
+            except OSError:
+                pass
+
+
 async def prepare_backup_restore(
-    src: BinaryIO, *, runner: OperatorRestoreRunner | None = None
+    src: BinaryIO, *, runner: OperatorRestoreRunner | SocketRestoreRunner | None = None
 ) -> PreparedRestore:
-    runner = runner or OperatorRestoreRunner()
+    if runner is None:
+        runner = (
+            SocketRestoreRunner()
+            if os.environ.get("DM_RESTORE_RUNNER_SOCKET")
+            else OperatorRestoreRunner()
+        )
     spool = None
     try:
         async with asyncio.timeout(runner.profile.wall_seconds):

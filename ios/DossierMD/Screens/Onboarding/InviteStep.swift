@@ -3,9 +3,6 @@ import SwiftUI
 // TWIN: web/src/components/onboarding/InviteStep.tsx ↔ Android ui/onboarding/InviteStep.kt.
 // Roles, body, intro and recap: Onboarding/OnboardingStepsLogic.swift.
 
-fileprivate extension String {
-    var trimmed: String { trimmingCharacters(in: .whitespacesAndNewlines) }
-}
 
 /// Follow-up step: give a partner or relative their own login (email + role), inline in the wizard,
 /// through the same keyed `inviteMember` call as the Users screen, and show the shared invite result

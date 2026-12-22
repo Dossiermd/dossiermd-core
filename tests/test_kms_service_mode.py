@@ -311,7 +311,7 @@ def test_readyz_is_unready_when_the_key_service_is_down(monkeypatch, tmp_path):
 
     health, _ = _health(monkeypatch, tmp_path, backend="service", wrap=down)
     with pytest.raises(HTTPException) as unready:
-        asyncio.run(health.readyz())
+        asyncio.run(health.readyz(redis=None))
     assert unready.value.status_code == 503
     assert unready.value.detail == "kms unavailable"  # the cause stays in the log
 
@@ -326,7 +326,7 @@ def test_readyz_is_unready_when_the_key_service_hangs(monkeypatch, tmp_path):
     health, _ = _health(monkeypatch, tmp_path, backend="service", wrap=hang)
     monkeypatch.setattr(health, "_KMS_PROBE_TIMEOUT_S", 0.05)
     with pytest.raises(HTTPException) as unready:
-        asyncio.run(health.readyz())
+        asyncio.run(health.readyz(redis=None))
     assert unready.value.status_code == 503
 
 
@@ -337,7 +337,7 @@ def test_readyz_is_ready_when_the_key_service_answers(monkeypatch, tmp_path):
         return b"wrapped"
 
     health, _ = _health(monkeypatch, tmp_path, backend="service", wrap=ok)
-    assert asyncio.run(health.readyz()) == {"status": "ready"}
+    assert asyncio.run(health.readyz(redis=None))["status"] == "ready"
 
 
 def test_readyz_does_not_probe_a_local_kms(monkeypatch, tmp_path):
@@ -347,7 +347,7 @@ def test_readyz_does_not_probe_a_local_kms(monkeypatch, tmp_path):
         raise AssertionError("a local KMS has nothing to ask")
 
     health, calls = _health(monkeypatch, tmp_path, backend="local", wrap=boom)
-    assert asyncio.run(health.readyz()) == {"status": "ready"}
+    assert asyncio.run(health.readyz(redis=None))["status"] == "ready"
     assert calls["n"] == 0
 
 
@@ -361,7 +361,7 @@ def test_readyz_caches_the_probe_so_health_checks_do_not_hammer_the_kms(monkeypa
 
     async def many():
         for _ in range(5):
-            await health.readyz()
+            await health.readyz(redis=None)
 
     asyncio.run(many())
     assert calls["n"] == 1
@@ -379,10 +379,10 @@ def test_a_burst_of_readyz_calls_shares_one_kms_probe(monkeypatch, tmp_path):
     health, calls = _health(monkeypatch, tmp_path, backend="service", wrap=slow_ok)
 
     async def burst():
-        return await asyncio.gather(*(health.readyz() for _ in range(50)))
+        return await asyncio.gather(*(health.readyz(redis=None) for _ in range(50)))
 
     results = asyncio.run(burst())
-    assert all(r == {"status": "ready"} for r in results)
+    assert all(r["status"] == "ready" for r in results)
     assert calls["n"] == 1
 
 
@@ -398,7 +398,9 @@ def test_a_burst_during_an_outage_is_also_one_probe_and_all_503(monkeypatch, tmp
     health, calls = _health(monkeypatch, tmp_path, backend="service", wrap=slow_down)
 
     async def burst():
-        return await asyncio.gather(*(health.readyz() for _ in range(50)), return_exceptions=True)
+        return await asyncio.gather(
+            *(health.readyz(redis=None) for _ in range(50)), return_exceptions=True
+        )
 
     results = asyncio.run(burst())
     assert all(isinstance(r, HTTPException) and r.status_code == 503 for r in results)
@@ -439,15 +441,15 @@ def test_a_caller_cancelled_mid_probe_does_not_cost_the_kms_another_call(monkeyp
     health, calls = _health(monkeypatch, tmp_path, backend="service", wrap=slow_ok)
 
     async def scenario():
-        first = asyncio.ensure_future(health.readyz())
+        first = asyncio.ensure_future(health.readyz(redis=None))
         await asyncio.sleep(0.01)  # first is now mid-probe
-        second = asyncio.ensure_future(health.readyz())
+        second = asyncio.ensure_future(health.readyz(redis=None))
         await asyncio.sleep(0)
         first.cancel()
-        third = asyncio.ensure_future(health.readyz())
+        third = asyncio.ensure_future(health.readyz(redis=None))
         return await asyncio.gather(second, third)
 
-    assert asyncio.run(scenario()) == [{"status": "ready"}, {"status": "ready"}]
+    assert [r["status"] for r in asyncio.run(scenario())] == ["ready", "ready"]
     assert calls["n"] == 1
 
 

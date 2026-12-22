@@ -14,6 +14,7 @@ import {
 } from "@/components/ui/dialog";
 import { Spinner } from "@/components/ui/feedback";
 import { DecimalInput } from "@/components/DecimalInput";
+import { FormError } from "@/components/ui/form-error";
 import { api, ApiError } from "@/lib/api";
 import { rangeBandError, rangeFieldError } from "@/lib/measurementBounds";
 import { hasPersonalBounds, RangeCopy, shouldPrefillFromSuggestion, suggestedUpsert, suggestionBandText, suggestionNote, suggestionSource } from "@/lib/ranges";
@@ -151,8 +152,9 @@ export function EditRangeDialog({
       setConfirmRemove(false);
       setOpen(false);
     },
-    onError: (err) => toast.error(err instanceof ApiError ? err.message : "Could not save range."),
   });
+  const saveError = save.error &&
+    (save.error instanceof ApiError ? save.error.message : "Could not save the range. Try again.");
 
   const label = metric === "other" ? (customMetric ?? "Custom metric") : metricLabel(metric);
   const u = unit ?? "";
@@ -177,7 +179,9 @@ export function EditRangeDialog({
     <Dialog
       open={open}
       onOpenChange={(o) => {
+        if (save.isPending) return;
         setOpen(o);
+        save.reset();
         if (o) sync();
       }}
     >
@@ -274,6 +278,7 @@ export function EditRangeDialog({
                 {bandError}
               </p>
             )}
+            {!confirmRemove && <FormError message={saveError} />}
             <Button type="submit" className="w-full" disabled={save.isPending || !!bandError}>
               {save.isPending && <Spinner className="size-4 text-primary-foreground" />}
               Save range
@@ -286,7 +291,7 @@ export function EditRangeDialog({
                   </Button>
                 )}
                 {hasPersonalBounds(override) && (
-                  <Button type="button" variant="ghost" size="sm" disabled={save.isPending} onClick={() => setConfirmRemove(true)}>
+                  <Button type="button" variant="ghost" size="sm" disabled={save.isPending} onClick={() => { save.reset(); setConfirmRemove(true); }}>
                     {RangeCopy.REMOVE_RANGE}
                   </Button>
                 )}
@@ -298,8 +303,9 @@ export function EditRangeDialog({
         <ConfirmDialog
           open={confirmRemove}
           onOpenChange={(o) => {
-            if (!o && !save.isPending) setConfirmRemove(false);
+            if (!o) { setConfirmRemove(false); save.reset(); }
           }}
+          error={saveError}
           destructive
           title={RangeCopy.REMOVE_CONFIRM_TITLE}
           description={RangeCopy.REMOVE_CONFIRM_BODY}

@@ -20,11 +20,28 @@ struct RouteView: View {
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
+        let (base, args, _) = parseRoute(route)
         VStack(spacing: 0) {
             FeatureAvailabilityNotice(session: session)
-            routeContent
+            // Every flagged page is gated, whatever opens it (a deep link, a notification, a
+            // restored route), not only the routes that wrap their own RequireFlag below.
+            if let flag = routeGateFlag(base, args) {
+                RequireFlag(flag, session: session, vm: vm, onRedirect: { goTop(Dest.Me.route) }, onManageFeatures: { goTop("settings?panel=features") }) {
+                    routeContent
+                }
+            } else {
+                routeContent
+            }
         }.environment(\.currentFeatureSession, { vm.currentFeatureSession() })
             .environment(\.refreshFeatureAvailability, { vm.reloadSession() })
+    }
+
+    /// The flag that gates a route's page. TWIN: Android AppRoot `routeGateFlag`/`featureFlagForRoute`.
+    /// Receiving can be off while existing Inbox data and sender revocation remain available.
+    private func routeGateFlag(_ base: String, _ args: [String]) -> String? {
+        if base == "inbox" { return nil }
+        if base == "cycle" && args.dropFirst().first == "intimacy" { return "intimacy_log" }
+        return flagByRoute[base]
     }
 
     /// A regimen row of the other kind opens on its own page (TWIN: Android AppRoot `openRegimenItem`).

@@ -8201,7 +8201,8 @@
       "operation": "HOST NewbornPage",
       "mode": "local-only",
       "editors": [
-        "web:web/src/pages/NewbornPage.tsx:NewbornPage:createNewbornLog:1"
+        "web:web/src/pages/NewbornPage.tsx:NewbornPage:createNewbornLog:1",
+        "web:web/src/pages/NewbornPage.tsx:NewbornPage:createNewbornLog:2"
       ],
       "reason": "Saving host <module> / NewbornPage delegates to the explicitly listed create/protocol senders.",
       "testCaseId": "web:web/src/App.tsx:<module>:NewbornPage:1"
@@ -11115,10 +11116,24 @@
       "testCaseId": "web:web/src/components/SecurityCards.tsx:RecoveryPhraseCard:form:1"
     },
     {
-      "id": "web:web/src/components/SecurityCards.tsx:EncryptionKeysCard:verifyRecoveryPhrase:1",
+      "id": "web:web/src/components/SecurityCards.tsx:EncryptionKeysCard:checkRecoveryPhrase:1",
       "platform": "web",
       "file": "web/src/components/SecurityCards.tsx",
       "scope": "EncryptionKeysCard",
+      "adapter": "checkRecoveryPhrase",
+      "ordinal": 1,
+      "operation": "POST /units/{}/recovery-phrase/verify",
+      "mode": "protocol",
+      "primitive": "useFormWrite",
+      "presenter": "FormWriteError",
+      "testCaseId": "",
+      "reason": "X-security; EncryptionKeysCard -> checkRecoveryPhrase"
+    },
+    {
+      "id": "web:web/src/lib/opaqueAccount.ts:checkRecoveryPhrase:verifyRecoveryPhrase:1",
+      "platform": "web",
+      "file": "web/src/lib/opaqueAccount.ts",
+      "scope": "checkRecoveryPhrase",
       "adapter": "verifyRecoveryPhrase",
       "ordinal": 1,
       "operation": "POST /units/{}/recovery-phrase/verify",
@@ -11126,7 +11141,7 @@
       "primitive": "useFormWrite",
       "presenter": "FormWriteError",
       "testCaseId": "",
-      "reason": "X-security; EncryptionKeysCard -> verifyRecoveryPhrase"
+      "reason": "X-security; checkRecoveryPhrase -> verifyRecoveryPhrase (a legacy family only)"
     },
     {
       "id": "web:web/src/components/SecurityCards.tsx:DevicesCardContent:revokeDevice:1",
@@ -14387,6 +14402,20 @@
       "reason": "Q newborn_log; NewbornPage -> createNewbornLog"
     },
     {
+      "id": "web:web/src/pages/NewbornPage.tsx:NewbornPage:createNewbornLog:2",
+      "platform": "web",
+      "file": "web/src/pages/NewbornPage.tsx",
+      "scope": "NewbornPage",
+      "adapter": "createNewbornLog",
+      "ordinal": 2,
+      "operation": "POST /families/{}/newborn-logs",
+      "mode": "queue",
+      "primitive": "useFormWrite",
+      "presenter": "FormWriteError",
+      "testCaseId": "web:web/src/pages/NewbornPage.tsx:NewbornPage:createNewbornLog:2",
+      "reason": "Q newborn_log; NewbornPage bottle -> createNewbornLog"
+    },
+    {
       "id": "web:web/src/pages/NewbornPage.tsx:BottleDialog:form:1",
       "platform": "web",
       "file": "web/src/pages/NewbornPage.tsx",
@@ -15525,7 +15554,7 @@
       "operation": "HOST EncryptionKeysCard",
       "mode": "local-only",
       "editors": [
-        "web:web/src/components/SecurityCards.tsx:EncryptionKeysCard:verifyRecoveryPhrase:1"
+        "web:web/src/components/SecurityCards.tsx:EncryptionKeysCard:checkRecoveryPhrase:1"
       ],
       "reason": "Saving host SecurityPage / EncryptionKeysCard delegates to the explicitly listed create/protocol senders.",
       "testCaseId": "web:web/src/pages/SecurityPage.tsx:SecurityPage:EncryptionKeysCard:1"
@@ -23967,18 +23996,18 @@
       "reason": "X-auth; SecurityScreen -> resendEmailCode"
     },
     {
-      "id": "android:android/app/src/main/java/com/dossiermd/ui/Screens.kt:SecurityScreen:verifyRecoveryPhrase:1",
+      "id": "android:android/app/src/main/java/com/dossiermd/ui/Screens.kt:SecurityScreen:checkRecoveryPhrase:1",
       "platform": "android",
       "file": "android/app/src/main/java/com/dossiermd/ui/Screens.kt",
       "scope": "SecurityScreen",
-      "adapter": "verifyRecoveryPhrase",
+      "adapter": "checkRecoveryPhrase",
       "ordinal": 1,
       "operation": "POST /units/{}/recovery-phrase/verify",
       "mode": "protocol",
       "primitive": "runKeyed",
       "presenter": "FormActionMessage",
       "testCaseId": "",
-      "reason": "X-security; SecurityScreen -> verifyRecoveryPhrase"
+      "reason": "X-security; SecurityScreen -> checkRecoveryPhrase"
     },
     {
       "id": "android:android/app/src/main/java/com/dossiermd/ui/Screens.kt:SecurityScreen:ChangePasswordDialog:1",
@@ -23992,7 +24021,7 @@
       "editors": [
         "android:android/app/src/main/java/com/dossiermd/ui/Screens.kt:SecurityScreen:startEmailVerify:1",
         "android:android/app/src/main/java/com/dossiermd/ui/Screens.kt:SecurityScreen:resendEmailCode:1",
-        "android:android/app/src/main/java/com/dossiermd/ui/Screens.kt:SecurityScreen:verifyRecoveryPhrase:1",
+        "android:android/app/src/main/java/com/dossiermd/ui/Screens.kt:SecurityScreen:checkRecoveryPhrase:1",
         "android:android/app/src/main/java/com/dossiermd/ui/Screens.kt:SecurityScreen:logout:1",
         "android:android/app/src/main/java/com/dossiermd/ui/Screens.kt:ChangePasswordDialog:changePassword:1"
       ],
@@ -24011,7 +24040,7 @@
       "editors": [
         "android:android/app/src/main/java/com/dossiermd/ui/Screens.kt:SecurityScreen:startEmailVerify:1",
         "android:android/app/src/main/java/com/dossiermd/ui/Screens.kt:SecurityScreen:resendEmailCode:1",
-        "android:android/app/src/main/java/com/dossiermd/ui/Screens.kt:SecurityScreen:verifyRecoveryPhrase:1",
+        "android:android/app/src/main/java/com/dossiermd/ui/Screens.kt:SecurityScreen:checkRecoveryPhrase:1",
         "android:android/app/src/main/java/com/dossiermd/ui/Screens.kt:SecurityScreen:logout:1",
         "android:android/app/src/main/java/com/dossiermd/ui/Screens.kt:ChangeEmailDialog:changeEmail:1"
       ],
@@ -24045,7 +24074,7 @@
         "android:android/app/src/main/java/com/dossiermd/ui/RecoveryPhraseScreen.kt:ReissueRecoveryDialog:reissueRecoveryPhrase:1",
         "android:android/app/src/main/java/com/dossiermd/ui/Screens.kt:SecurityScreen:startEmailVerify:1",
         "android:android/app/src/main/java/com/dossiermd/ui/Screens.kt:SecurityScreen:resendEmailCode:1",
-        "android:android/app/src/main/java/com/dossiermd/ui/Screens.kt:SecurityScreen:verifyRecoveryPhrase:1",
+        "android:android/app/src/main/java/com/dossiermd/ui/Screens.kt:SecurityScreen:checkRecoveryPhrase:1",
         "android:android/app/src/main/java/com/dossiermd/ui/Screens.kt:SecurityScreen:logout:1"
       ],
       "reason": "Saving host SecurityScreen / ReissueRecoveryDialog delegates to the explicitly listed create/protocol senders.",
@@ -30752,7 +30781,7 @@
       "editors": [
         "ios:ios/DossierMD/Screens/PersonSections.swift:PersonHealthSections:createRecord:1",
         "ios:ios/DossierMD/Screens/PersonSections.swift:PersonHealthSections:createRecord:2",
-        "ios:ios/DossierMD/Screens/PersonSections.swift:PersonHealthSections:repairCatalogRecord:1",
+        "ios:ios/DossierMD/Screens/PersonSections.swift:repairPersonRecord:repairCatalogRecord:1",
         "ios:ios/DossierMD/Screens/PersonSections.swift:PersonHealthSections:createLabPanel:1"
       ],
       "reason": "Saving host unlinkedContent / PersonHealthSections delegates to the explicitly listed create/protocol senders.",
@@ -30799,7 +30828,7 @@
       "editors": [
         "ios:ios/DossierMD/Screens/PersonSections.swift:PersonHealthSections:createRecord:1",
         "ios:ios/DossierMD/Screens/PersonSections.swift:PersonHealthSections:createRecord:2",
-        "ios:ios/DossierMD/Screens/PersonSections.swift:PersonHealthSections:repairCatalogRecord:1",
+        "ios:ios/DossierMD/Screens/PersonSections.swift:repairPersonRecord:repairCatalogRecord:1",
         "ios:ios/DossierMD/Screens/PersonSections.swift:PersonHealthSections:createLabPanel:1",
         "ios:ios/DossierMD/Screens/PersonSections.swift:DosesSection:logDose:2"
       ],
@@ -30818,7 +30847,7 @@
       "editors": [
         "ios:ios/DossierMD/Screens/PersonSections.swift:PersonHealthSections:createRecord:1",
         "ios:ios/DossierMD/Screens/PersonSections.swift:PersonHealthSections:createRecord:2",
-        "ios:ios/DossierMD/Screens/PersonSections.swift:PersonHealthSections:repairCatalogRecord:1",
+        "ios:ios/DossierMD/Screens/PersonSections.swift:repairPersonRecord:repairCatalogRecord:1",
         "ios:ios/DossierMD/Screens/PersonSections.swift:PersonHealthSections:createLabPanel:1"
       ],
       "reason": "Saving host PersonHealthSections / AddRecordDialog delegates to the explicitly listed create/protocol senders.",
@@ -30851,7 +30880,7 @@
       "editors": [
         "ios:ios/DossierMD/Screens/PersonSections.swift:PersonHealthSections:createRecord:1",
         "ios:ios/DossierMD/Screens/PersonSections.swift:PersonHealthSections:createRecord:2",
-        "ios:ios/DossierMD/Screens/PersonSections.swift:PersonHealthSections:repairCatalogRecord:1",
+        "ios:ios/DossierMD/Screens/PersonSections.swift:repairPersonRecord:repairCatalogRecord:1",
         "ios:ios/DossierMD/Screens/PersonSections.swift:PersonHealthSections:createLabPanel:1"
       ],
       "reason": "Saving host PersonHealthSections / AddRecordDialog delegates to the explicitly listed create/protocol senders.",
@@ -30873,28 +30902,28 @@
       "editor": "decl:ios:ios/DossierMD/Screens/WriteDialogs.swift:AddRecordDialog"
     },
     {
-      "id": "ios:ios/DossierMD/Screens/PersonSections.swift:PersonHealthSections:AddRecordDialog:3",
+      "id": "ios:ios/DossierMD/Screens/PersonSections.swift:editRecordDialog:AddRecordDialog:1",
       "platform": "ios",
       "file": "ios/DossierMD/Screens/PersonSections.swift",
-      "scope": "PersonHealthSections",
+      "scope": "editRecordDialog",
       "adapter": "AddRecordDialog",
-      "ordinal": 3,
+      "ordinal": 1,
       "operation": "HOST AddRecordDialog",
       "mode": "local-only",
       "editors": [
         "ios:ios/DossierMD/Screens/PersonSections.swift:PersonHealthSections:createRecord:1",
         "ios:ios/DossierMD/Screens/PersonSections.swift:PersonHealthSections:createRecord:2",
-        "ios:ios/DossierMD/Screens/PersonSections.swift:PersonHealthSections:repairCatalogRecord:1",
+        "ios:ios/DossierMD/Screens/PersonSections.swift:repairPersonRecord:repairCatalogRecord:1",
         "ios:ios/DossierMD/Screens/PersonSections.swift:PersonHealthSections:createLabPanel:1"
       ],
-      "reason": "Saving host PersonHealthSections / AddRecordDialog delegates to the explicitly listed create/protocol senders.",
-      "testCaseId": "ios:ios/DossierMD/Screens/PersonSections.swift:PersonHealthSections:AddRecordDialog:3"
+      "reason": "Saving host editRecordDialog / AddRecordDialog delegates to the explicitly listed create/protocol senders.",
+      "testCaseId": "ios:ios/DossierMD/Screens/PersonSections.swift:editRecordDialog:AddRecordDialog:1"
     },
     {
-      "id": "ios:ios/DossierMD/Screens/PersonSections.swift:PersonHealthSections:repairCatalogRecord:1",
+      "id": "ios:ios/DossierMD/Screens/PersonSections.swift:repairPersonRecord:repairCatalogRecord:1",
       "platform": "ios",
       "file": "ios/DossierMD/Screens/PersonSections.swift",
-      "scope": "PersonHealthSections",
+      "scope": "repairPersonRecord",
       "adapter": "repairCatalogRecord",
       "ordinal": 1,
       "operation": "POST /families/{}/records/{}/repair-catalog",
@@ -30902,7 +30931,7 @@
       "primitive": "runFormWrite",
       "presenter": "FormActionMessage",
       "testCaseId": "",
-      "reason": "R-compute: explicit catalogue repair action with status reconciliation; PersonHealthSections -> repairCatalogRecord"
+      "reason": "R-compute: explicit catalogue repair action with status reconciliation; repairPersonRecord -> repairCatalogRecord"
     },
     {
       "id": "ios:ios/DossierMD/Screens/PersonSections.swift:PersonHealthSections:AddMeasurementDialog:1",
@@ -30917,7 +30946,7 @@
         "ios:ios/DossierMD/Screens/PersonScreen.swift:AddMeasurementDialog:submitMeasurement:2",
         "ios:ios/DossierMD/Screens/PersonSections.swift:PersonHealthSections:createRecord:1",
         "ios:ios/DossierMD/Screens/PersonSections.swift:PersonHealthSections:createRecord:2",
-        "ios:ios/DossierMD/Screens/PersonSections.swift:PersonHealthSections:repairCatalogRecord:1",
+        "ios:ios/DossierMD/Screens/PersonSections.swift:repairPersonRecord:repairCatalogRecord:1",
         "ios:ios/DossierMD/Screens/PersonSections.swift:PersonHealthSections:createLabPanel:1"
       ],
       "reason": "Saving host PersonHealthSections / AddMeasurementDialog delegates to the explicitly listed create/protocol senders.",
@@ -30935,7 +30964,7 @@
       "editors": [
         "ios:ios/DossierMD/Screens/PersonSections.swift:PersonHealthSections:createRecord:1",
         "ios:ios/DossierMD/Screens/PersonSections.swift:PersonHealthSections:createRecord:2",
-        "ios:ios/DossierMD/Screens/PersonSections.swift:PersonHealthSections:repairCatalogRecord:1",
+        "ios:ios/DossierMD/Screens/PersonSections.swift:repairPersonRecord:repairCatalogRecord:1",
         "ios:ios/DossierMD/Screens/PersonSections.swift:PersonHealthSections:createLabPanel:1"
       ],
       "reason": "Saving host PersonHealthSections / AddLabPanelDialog delegates to the explicitly listed create/protocol senders.",
@@ -30953,7 +30982,7 @@
       "editors": [
         "ios:ios/DossierMD/Screens/PersonSections.swift:PersonHealthSections:createRecord:1",
         "ios:ios/DossierMD/Screens/PersonSections.swift:PersonHealthSections:createRecord:2",
-        "ios:ios/DossierMD/Screens/PersonSections.swift:PersonHealthSections:repairCatalogRecord:1",
+        "ios:ios/DossierMD/Screens/PersonSections.swift:repairPersonRecord:repairCatalogRecord:1",
         "ios:ios/DossierMD/Screens/PersonSections.swift:PersonHealthSections:createLabPanel:1"
       ],
       "reason": "Saving host PersonHealthSections / AddLabPanelDialog delegates to the explicitly listed create/protocol senders.",
@@ -30986,7 +31015,7 @@
       "editors": [
         "ios:ios/DossierMD/Screens/PersonSections.swift:PersonHealthSections:createRecord:1",
         "ios:ios/DossierMD/Screens/PersonSections.swift:PersonHealthSections:createRecord:2",
-        "ios:ios/DossierMD/Screens/PersonSections.swift:PersonHealthSections:repairCatalogRecord:1",
+        "ios:ios/DossierMD/Screens/PersonSections.swift:repairPersonRecord:repairCatalogRecord:1",
         "ios:ios/DossierMD/Screens/PersonSections.swift:PersonHealthSections:createLabPanel:1"
       ],
       "reason": "Saving host PersonHealthSections / NutrientsCard delegates to the explicitly listed create/protocol senders.",
@@ -31305,18 +31334,18 @@
       "reason": "X-auth; SecurityScreen -> resendEmailCode"
     },
     {
-      "id": "ios:ios/DossierMD/Screens/SecurityScreen.swift:SecurityScreen:verifyRecoveryPhrase:1",
+      "id": "ios:ios/DossierMD/Screens/SecurityScreen.swift:SecurityScreen:checkRecoveryPhrase:1",
       "platform": "ios",
       "file": "ios/DossierMD/Screens/SecurityScreen.swift",
       "scope": "SecurityScreen",
-      "adapter": "verifyRecoveryPhrase",
+      "adapter": "checkRecoveryPhrase",
       "ordinal": 1,
       "operation": "POST /units/{}/recovery-phrase/verify",
       "mode": "protocol",
       "primitive": "runFormWrite",
       "presenter": "FormActionMessage",
       "testCaseId": "",
-      "reason": "X-security; SecurityScreen -> verifyRecoveryPhrase"
+      "reason": "X-security; SecurityScreen -> checkRecoveryPhrase"
     },
     {
       "id": "ios:ios/DossierMD/Screens/SecurityScreen.swift:SecurityScreen:logout:1",
@@ -32278,7 +32307,7 @@
         "ios:ios/DossierMD/Screens/MedicalHistoryScreen.swift:MedicalHistoryScreen:AddRecordDialog:1",
         "ios:ios/DossierMD/Screens/PersonSections.swift:PersonHealthSections:AddRecordDialog:1",
         "ios:ios/DossierMD/Screens/PersonSections.swift:PersonHealthSections:AddRecordDialog:2",
-        "ios:ios/DossierMD/Screens/PersonSections.swift:PersonHealthSections:AddRecordDialog:3"
+        "ios:ios/DossierMD/Screens/PersonSections.swift:editRecordDialog:AddRecordDialog:1"
       ],
       "testCaseId": "ios:ios/DossierMD/Screens/WriteDialogs.swift:AddRecordDialog:DialogSheet:1"
     },
@@ -32383,6 +32412,35 @@
       "presenter": "FormActionMessage",
       "testCaseId": "ios:ios/DossierMD/UI/HubPanels.swift:TriggersPanel:logEpisode:2",
       "reason": "Q episode; one-tap attack -> one retained keyed send (closure sender). TWIN: Android TriggersPanel episodeWrite."
+    },
+    {
+      "id": "ios:ios/DossierMD/Screens/SupplementsScreen.swift:MedChangeCard:logEpisode:1",
+      "platform": "ios",
+      "file": "ios/DossierMD/Screens/SupplementsScreen.swift",
+      "scope": "MedChangeCard",
+      "adapter": "logEpisode",
+      "ordinal": 1,
+      "operation": "POST /auth/refresh",
+      "mode": "protocol",
+      "primitive": "runFormWrite",
+      "presenter": "FormActionMessage",
+      "testCaseId": "",
+      "reason": "X-auth: the queued send's credential refresh (prepareQueuedSend -> refreshAccess) reached through the keyed quick-log wrapper; not a create"
+    },
+    {
+      "id": "ios:ios/DossierMD/Screens/SupplementsScreen.swift:MedChangeCard:logEpisode:2",
+      "platform": "ios",
+      "file": "ios/DossierMD/Screens/SupplementsScreen.swift",
+      "scope": "MedChangeCard",
+      "adapter": "logEpisode",
+      "ordinal": 2,
+      "operation": "POST /families/{}/episodes",
+      "mode": "queue",
+      "primitive": "runFormWrite",
+      "presenter": "FormActionMessage",
+      "testCaseId": "ios:ios/DossierMD/Screens/SupplementsScreen.swift:MedChangeCard:logEpisode:2",
+      "reason": "Q episode; dose-change dialog -> one retained keyed attempt per person (closure sender). TWIN: Android MedChangeCard changeWrite.",
+      "presentation": "decl:ios:ios/DossierMD/Screens/SupplementsScreen.swift:DoseChangeDialog"
     },
     {
       "id": "ios:ios/DossierMD/UI/HubPanels.swift:TriggersPanel:setReminder:1",

@@ -9,6 +9,9 @@ import com.dossiermd.data.McpGrantOut
 // web-only: consent always runs in a browser, so the natives have no consent screen.
 
 const val AI_ASSISTANTS_TITLE = "AI assistants"
+// "Sign out everywhere" ends sessions only; assistant connections survive it.
+const val SIGN_OUT_EVERYWHERE_ASSISTANTS_NOTE =
+    "AI assistants stay connected. Disconnect them on the AI assistants page."
 const val AI_ASSISTANTS_INTRO =
     "Let an AI assistant such as Claude or ChatGPT read your family's health records. If you allow it, it can also add readings, doses and calendar entries. It shows you each entry first and adds nothing until you confirm."
 const val AI_ASSISTANTS_LIMITS =

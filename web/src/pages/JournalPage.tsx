@@ -41,6 +41,7 @@ import { LoadingScreen, Spinner } from "@/components/ui/feedback";
 import { Input } from "@/components/ui/input";
 import { Field } from "@/components/ui/label";
 import { DividedList, ListRow, SectionCard, Segmented } from "@/components/ui/section";
+import { deleteFailure, deleteLanded } from "@/lib/deleteFailure";
 import { api, sessionEpoch, LOCAL_PHI_CLEARED_EVENT } from "@/lib/api";
 import { clinicalTextError } from "@/lib/clinicalText";
 import { currentRead } from "@/lib/readState";
@@ -278,11 +279,8 @@ export function JournalPage() {
 
   const del = useMutation({
     mutationFn: (id: string) => api.deleteJournalEntry(familyId, id),
-    onSuccess: () => {
-      qc.invalidateQueries({ queryKey: ["journal", familyId, activeMember] });
-      setConfirmDel(null);
-    },
-    onError: () => toast.error("Could not delete the entry."),
+    onSuccess: () => setConfirmDel(null),
+    onSettled: (_done, error) => { if (deleteLanded(error)) void qc.invalidateQueries({ queryKey: ["journal", familyId, activeMember] }); },
   });
 
   const logged = useMemo(
@@ -624,7 +622,8 @@ export function JournalPage() {
 
       <ConfirmDialog
         open={confirmDel !== null}
-        onOpenChange={(o) => !o && setConfirmDel(null)}
+        onOpenChange={(o) => { if (!o) { setConfirmDel(null); del.reset(); } }}
+        error={deleteFailure(del.error, "Could not delete the entry. Try again.")}
         destructive
         title={confirmDel ? `Delete the entry for ${formatDate(confirmDel.entry_date)}?` : ""}
         description="This permanently deletes that day's journal entry."

@@ -194,11 +194,19 @@ EXPECTED: dict[str, list[tuple[str, str | None]]] = {
     ],
     "ibd": [
         ("chart", "weight"),
+        ("triggers", "ibd"),
         ("medications", None),
         ("episodes", "ibd_flare"),
+        ("assessment", "hbi"),
+        ("assessment", "phq9"),
+        ("assessment", "gad7"),
+        ("lab_trend", "calprotectin"),
         ("lab_trend", "crp"),
-        ("lab_trend", "haemoglobin"),
+        ("lab_trend", "hemoglobin"),
         ("lab_trend", "ferritin"),
+        ("lab_trend", "albumin"),
+        ("lab_trend", "vitamin_b12"),
+        ("screening", "ibd_surveillance_colonoscopy,bone_density_scan"),
         ("documents", None),
         ("appointments", "90"),
     ],
@@ -352,3 +360,20 @@ def test_a_catalog_instrument_naming_a_template_gets_its_tile(monkeypatch):
         for t in default_tiles(TEMPLATES_BY_KEY["hypertension"])
         if t.kind == "assessment"
     ]
+
+
+def test_template_references_name_real_catalog_entries():
+    """A template key that names no catalogue entry draws a tile that never fills: the IBD hub
+    once asked for "haemoglobin" while lab results are stored as "hemoglobin"."""
+    from app.services import condition_pack_catalog, lab_catalog
+    from app.services.hubs.screening import SCREENINGS
+
+    for h in CONDITION_HUBS:
+        for analyte in h.analytes:
+            assert analyte in lab_catalog.CATALOG, f"{h.key}: {analyte}"
+        for q in h.questionnaires:
+            assert qcatalog.get(q) is not None, f"{h.key}: {q}"
+        for s in h.screenings:
+            assert s in SCREENINGS, f"{h.key}: {s}"
+        if "triggers" in h.rich_panels:
+            assert condition_pack_catalog.get_pack(h.key) is not None, h.key

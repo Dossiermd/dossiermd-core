@@ -23,6 +23,13 @@ class AiAssistantsTest {
         assertEquals("AI assistants", AI_ASSISTANTS_TITLE)
     }
 
+    @Test fun saysSignOutEverywhereLeavesAssistantsConnected() {
+        assertEquals(
+            "AI assistants stay connected. Disconnect them on the AI assistants page.",
+            SIGN_OUT_EVERYWHERE_ASSISTANTS_NOTE,
+        )
+    }
+
     @Test fun warnsWhatAReadGrantSharesAndWhereItGoes() {
         assertEquals(
             "Claude will be able to read the health records of the people in Rivera family. Your data will be sent to claude.ai.",

@@ -37,7 +37,7 @@ def test_screening_catalog_matches_the_web_twin():
     entries = re.findall(
         r'key: "([^"]+)",\s+label: "([^"]+)".*?aliases: \[([^\]]*)\]', source, re.S
     )
-    assert len(entries) == 11
+    assert len(entries) == 13
     assert SCREENINGS == {
         key: (label, json.loads(f"[{aliases}]")) for key, label, aliases in entries
     }

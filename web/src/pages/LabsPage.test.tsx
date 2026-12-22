@@ -209,9 +209,21 @@ describe("LabsPage reference range sources", () => {
         potassium({ id: "na-before", analyte: "sodium", value: 130, ref_low: 135, ref_high: 145, flag: "low" }),
       ] },
     ]);
-    expect(await screen.findByText("Everything in range except Sodium — high.")).toBeTruthy();
+    expect(await screen.findByText("Sodium is high.")).toBeTruthy();
+    expect(screen.queryByText(/Everything in range/)).toBeNull();
     expect(screen.queryByText(/unchanged since/)).toBeNull();
     expect(screen.queryByText("Unchanged")).toBeNull();
+  });
+
+  // "Everything in range except" needs something else in range to be true.
+  it("keeps the exception wording only when another result is in range", async () => {
+    renderLabs("/labs?member=mem_self", [
+      { ...older, collected_on: "2026-10-16", results: [
+        potassium({ id: "na-now", analyte: "sodium", value: 150, ref_low: 135, ref_high: 145 }),
+        potassium({ id: "k-now", value: 4.2, flag: "normal" }),
+      ] },
+    ]);
+    expect(await screen.findByText("Everything in range except Sodium — high.")).toBeTruthy();
   });
 
   it("explains where flags come from when nothing can be compared yet", async () => {

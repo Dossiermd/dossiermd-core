@@ -260,6 +260,7 @@ dependencies {
     // Biometric app-lock (fingerprint/face unlock) + whole-app background detector.
     implementation(libs.androidx.biometric)
     implementation(libs.androidx.credentials)
+    implementation(libs.androidx.exifinterface)
     implementation(libs.androidx.lifecycle.process)
     // Vetted crypto primitives (ML-KEM-768, SHA-3/SHAKE, P-256, X25519, Ed25519, Argon2id).
     implementation(libs.bouncycastle.bcprov)
