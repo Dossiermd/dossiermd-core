@@ -31,6 +31,7 @@ quota counts only referenced rows, so it never inflates or reduces a family's ch
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import logging
 import uuid
 from collections import Counter
@@ -144,11 +145,7 @@ def _abandon_rolled_back(session: Session, transaction: SessionTransaction) -> N
             session.info.pop(_DEFERRED, None)
             if unknown:
                 for store, ref in deferred:
-                    logger.warning(
-                        "a commit's outcome is unknown; the blob %s:%s may be unreferenced",
-                        store.backend,
-                        ref,
-                    )
+                    _log_unknown(store.backend, ref)
             _schedule(session)
         else:
             for key, owners in list(deferred.items()):
@@ -178,9 +175,11 @@ async def settle_blob_writes(session: AsyncSession) -> None:
     COMMITTED replacement released. Never an old ref of a rolled-back replacement."""
     abandoned: list[tuple[BlobStore, str]] = session.info.pop(_ABANDONED, [])
     abandoned += session.info.pop(_RELEASED, [])
-    if abandoned and (task := _spawn(_delete_all(abandoned))) is not None:
+    tried = asyncio.Event()
+    if abandoned and _spawn(_delete_all(abandoned, tried)) is not None:
         # The task outlives this wait, so neither a hanging store nor a cancelled request drops it.
-        await asyncio.wait({task}, timeout=_SETTLE_WAIT_S)
+        with contextlib.suppress(TimeoutError):
+            await asyncio.wait_for(tried.wait(), _SETTLE_WAIT_S)
 
 
 def mark_settle_owner(session: AsyncSession) -> None:
@@ -215,12 +214,17 @@ def _spawn(settlement: Coroutine[Any, Any, None]) -> asyncio.Task[None] | None:
     return task
 
 
-async def _delete_all(pending: list[tuple[BlobStore, str]]) -> None:
+async def _delete_all(
+    pending: list[tuple[BlobStore, str]], tried: asyncio.Event | None = None
+) -> None:
+    """Delete each ref, trying again what failed; ``tried`` is set after the first round."""
     left = dict.fromkeys(pending)
     try:
         for pause in (0.0, *_RETRY_PAUSES_S):
             await asyncio.sleep(pause)
             await _try_deletes(left)
+            if tried is not None:
+                tried.set()
             if not left:
                 return
     finally:  # also when the process is stopping
@@ -237,6 +241,8 @@ async def _try_deletes(left: dict[tuple[BlobStore, str], None]) -> None:
             await store.delete(ref)
         except Exception:  # noqa: BLE001 - tried again, then logged
             failed_in_a_row[store.backend] += 1
+            # Last in the next round, so files that never go do not keep the others.
+            left[(store, ref)] = left.pop((store, ref))
         else:
             failed_in_a_row[store.backend] = 0
             del left[(store, ref)]
@@ -247,24 +253,38 @@ def _log_kept(backend: str, ref: str) -> None:
     logger.warning("could not delete the unreferenced blob %s:%s", backend, ref)
 
 
+def _log_unknown(backend: str, ref: str) -> None:
+    logger.warning(
+        "a commit's outcome is unknown; the blob %s:%s may be unreferenced", backend, ref
+    )
+
+
 async def _delete_unreferenced(staged: list[tuple[tuple[BlobStore, str], _Staged]]) -> None:
     """After a commit that raised: delete each new ref only once its row is known not to
     exist. Any doubt keeps the file, since an orphan is harmless and a lost file is not."""
     import app.db as _db  # late-bind: the test harness rebinds SessionLocal
 
-    for (store, ref), entry in staged:
-        try:
-            async with asyncio.timeout(_OUTCOME_TIMEOUT_S), _db.SessionLocal() as fresh:
-                await grant_session_rls_family(fresh, entry.family_id)
-                await acquire_family_crypto_lock(fresh, entry.family_id, blocking=True)
-                referenced = await fresh.scalar(
-                    select(entry.column).where(entry.column == ref).limit(1)
-                )
-        except Exception:  # noqa: BLE001 - an unknown outcome keeps the file
-            logger.warning("could not establish a commit's outcome; new blob kept")
-            continue
-        if referenced is None:
-            await _delete_all([(store, ref)])
+    left = dict(staged)  # not checked yet, or known to be unreferenced
+    try:
+        for (store, ref), entry in staged:
+            try:
+                async with asyncio.timeout(_OUTCOME_TIMEOUT_S), _db.SessionLocal() as fresh:
+                    await grant_session_rls_family(fresh, entry.family_id)
+                    await acquire_family_crypto_lock(fresh, entry.family_id, blocking=True)
+                    referenced = await fresh.scalar(
+                        select(entry.column).where(entry.column == ref).limit(1)
+                    )
+            except Exception:  # noqa: BLE001 - an unknown outcome keeps the file
+                _log_unknown(store.backend, ref)
+                del left[(store, ref)]
+                continue
+            if referenced is not None:
+                del left[(store, ref)]
+    except asyncio.CancelledError:  # the process is stopping
+        for store, ref in left:
+            _log_unknown(store.backend, ref)
+        raise
+    await _delete_all(list(left))
 
 
 async def drain_scheduled_settlements(timeout: float = 30.0) -> None:

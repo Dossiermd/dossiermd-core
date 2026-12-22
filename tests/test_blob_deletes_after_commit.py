@@ -13,6 +13,7 @@ import pytest
 from sqlalchemy import func, select
 from sqlalchemy.engine.base import RootTransaction
 from sqlalchemy.exc import OperationalError
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from app import db
 from app.config import get_settings
@@ -197,8 +198,50 @@ async def test_a_short_outage_leaves_no_file_behind(monkeypatch, caplog):
 
     store = Store()
     await blob_mutation._delete_all([(store, str(n)) for n in range(8)])
-    assert deleted == [str(n) for n in range(8)]
+    assert sorted(deleted) == [str(n) for n in range(8)]
     assert "could not delete" not in caplog.text
+
+
+class _RefusingStore:
+    backend = "s3"
+
+    def __init__(self, refused):
+        self.refused, self.deleted = refused, []
+
+    async def delete(self, ref):
+        if ref in self.refused:
+            raise OSError("access denied")
+        self.deleted.append(ref)
+
+
+async def test_files_that_never_go_do_not_keep_the_others(monkeypatch, caplog):
+    monkeypatch.setattr(blob_mutation, "_RETRY_PAUSES_S", (0.0,))
+    store = _RefusingStore({"0", "1", "2"})
+    await blob_mutation._delete_all([(store, str(n)) for n in range(8)])
+    assert store.deleted == ["3", "4", "5", "6", "7"]
+    assert caplog.text.count("could not delete") == 3
+
+
+async def test_a_refused_delete_does_not_hold_the_request_for_the_retries(caplog):
+    session = AsyncSession(info={blob_mutation._RELEASED: [(_RefusingStore({"0"}), "0")]})
+    async with asyncio.timeout(2):  # the first pause alone is longer
+        await blob_mutation.settle_blob_writes(session)
+    assert "could not delete" not in caplog.text
+    await drain_scheduled_settlements(timeout=0.05)
+    assert "s3:0" in caplog.text
+
+
+async def test_a_stopping_server_names_the_new_files_it_did_not_check(monkeypatch, caplog):
+    async def waiting(*_args, **_kwargs):
+        await asyncio.Event().wait()
+
+    monkeypatch.setattr(blob_mutation, "grant_session_rls_family", waiting)
+    store, column = _RefusingStore(set()), Document.storage_ref
+    staged = [((store, str(n)), blob_mutation._Staged((), uuid.uuid4(), column)) for n in range(3)]
+    blob_mutation._spawn(blob_mutation._delete_unreferenced(staged))
+    await drain_scheduled_settlements(timeout=0.05)
+    for n in range(3):
+        assert f"s3:{n} may be unreferenced" in caplog.text
 
 
 async def test_a_delete_with_an_unknown_outcome_names_its_file(

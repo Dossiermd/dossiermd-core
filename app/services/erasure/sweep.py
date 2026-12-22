@@ -314,10 +314,13 @@ async def delete_children(
     *,
     request_id: uuid.UUID | None = None,
     checkpoint: Checkpoint | None = None,
+    keep: frozenset[str] = frozenset(),
 ) -> None:
     """Delete the CASCADE children of matching rows, grandchildren first, so that every
-    checkpoint commits a state the foreign keys allow."""
+    checkpoint commits a state the foreign keys allow. Tables named in ``keep`` are left."""
     for child, fk_col, parent_col in cascade_children(table):
+        if child.name in keep:
+            continue
         parent_ids = select(parent_col).where(predicate)
         for name, stmt in child_deletes(
             child, fk_col.in_(parent_ids), frozenset({table.name, child.name})

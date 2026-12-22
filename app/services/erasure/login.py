@@ -12,6 +12,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.audit.log import MAX_AUDIT_EVIDENCE_IDS, AuditDetails, record_audit
 from app.extensions import erasure_participants
+from app.models.api_key import PersonalAccessToken
 from app.models.audit import ActorType, AuditAction
 from app.models.erasure import ErasureRequest
 from app.models.family import Family, Membership, Role
@@ -124,7 +125,8 @@ async def execute_login(
     if user is not None and checkpoint is not None:
         # One table per transaction first, so a long sweep keeps its heartbeat. The pass below
         # repeats it all in the transaction that completes the request, for rows that arrived
-        # meanwhile; the login's own row goes only there, because a retry reads it.
+        # meanwhile. The login's own row goes only there, because a retry reads it, and so do its
+        # API tokens: an extension's ``on_login_scrub`` finds what names them through them.
         await _sweep_login_rows(session, user.id, user.email, counts)
         await checkpoint(counts)
         await sweep.delete_children(
@@ -134,6 +136,7 @@ async def execute_login(
             counts,
             request_id=req.id,
             checkpoint=checkpoint,
+            keep=frozenset({PersonalAccessToken.__tablename__}),
         )
     await enqueue_side_effect(session, req.id, "hsm_purge", {"user_id": str(req.target_user_id)})
     if user is None:

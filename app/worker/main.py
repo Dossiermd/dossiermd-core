@@ -2330,8 +2330,9 @@ async def on_shutdown(ctx: dict[str, Any]) -> None:
     try:
         from app.services.blob_mutation import drain_scheduled_settlements
 
-        # Background deletes of replaced/abandoned blob refs scheduled after commits.
-        await drain_scheduled_settlements()
+        # Background deletes of replaced/abandoned blob refs scheduled after commits. Short:
+        # what is still waiting must be logged before the container is killed (Docker: 10 s).
+        await drain_scheduled_settlements(timeout=5.0)
     except Exception as exc:  # noqa: BLE001 - class-only log; shutdown carries on
         logging.getLogger("mm.worker").warning(
             "blob settlement drain failed (%s)", type(exc).__name__

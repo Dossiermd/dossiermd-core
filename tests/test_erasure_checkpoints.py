@@ -16,9 +16,10 @@ import pytest
 from sqlalchemy import func, select
 
 from app import db
+from app.models.api_key import PersonalAccessToken
 from app.models.document import Document, DocumentType
 from app.models.erasure import ErasureRequest, ErasureSideEffect
-from app.models.family import FamilyMember
+from app.models.family import Family, FamilyMember
 from app.models.user import User
 from app.services.erasure import engine, login, person
 from app.services.erasure.outbox import backoff
@@ -197,6 +198,36 @@ async def test_a_retried_person_sweep_counts_each_row_once(client, monkeypatch, 
         request = await session.get(ErasureRequest, request_id)
         assert request.status == "completed" and request.counts["documents"] == 1
         assert await _blob_refs(session, request_id) == ["early"]
+
+
+async def test_the_last_login_scrub_still_finds_the_api_tokens(client, monkeypatch):
+    user_id, request_id = await _login_request(client)
+    async with db.SessionLocal() as session:
+        session.add(
+            PersonalAccessToken(
+                user_id=user_id,
+                family_id=await session.scalar(select(Family.id)),
+                name="dashboard",
+                token_hash=uuid.uuid4().hex * 2,
+                last_four="abcd",
+                scopes=["measurements:read"],
+            )
+        )
+        await session.commit()
+    seen = []
+    scrub = login.scrub_login
+
+    async def counting(session, *, user_id, email):
+        tokens = select(func.count()).where(PersonalAccessToken.user_id == user_id)
+        seen.append(await session.scalar(tokens))
+        return await scrub(session, user_id=user_id, email=email)
+
+    monkeypatch.setattr(login, "scrub_login", counting)
+    assert await engine.run_due_erasures() == 1
+    assert seen == [1, 1]
+    async with db.SessionLocal() as session:
+        assert (await session.get(ErasureRequest, request_id)).status == "completed"
+        assert await session.scalar(select(func.count()).select_from(PersonalAccessToken)) == 0
 
 
 async def test_a_retried_login_sweep_notifies_and_purges_once(client, monkeypatch):
