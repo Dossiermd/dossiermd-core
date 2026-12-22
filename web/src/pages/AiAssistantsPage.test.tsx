@@ -75,7 +75,7 @@ describe("AiAssistantsPage", () => {
     expect(await screen.findByText(ENDPOINT)).toBeTruthy();
     expect(screen.getByText("Claude")).toBeTruthy();
     expect(screen.getByText("Data goes to claude.ai")).toBeTruthy();
-    expect(screen.getByText(/Signed in · Read only · Rivera family · Never used/)).toBeTruthy();
+    expect(screen.getByText(/Signed in .+ · Read only · Rivera family · Never used/)).toBeTruthy();
   });
 
   it("does not repeat a host the grant's name already carries", async () => {
@@ -154,7 +154,7 @@ describe("AiAssistantsPage", () => {
   it("revoke grant", async () => {
     const user = userEvent.setup();
     mount();
-    await user.click(await screen.findByRole("button", { name: "Disconnect Claude" }));
+    await user.click(await screen.findByRole("button", { name: /^Disconnect Claude, signed in / }));
     const confirm = within(await screen.findByRole("dialog"));
     expect(confirm.getByText("Disconnect “Claude”?")).toBeTruthy();
     vi.mocked(api.mcpOverview).mockResolvedValue({ endpoint_url: ENDPOINT, grants: [], available: true });
@@ -170,7 +170,7 @@ describe("AiAssistantsPage", () => {
       grants: [grant(), grant({ id: "g2", kind: "connector", name: "Laptop", redirect_host: null, client_name: null })],
     });
     mount();
-    expect(await screen.findByRole("button", { name: "Disconnect Claude" })).toBeTruthy();
+    expect(await screen.findByRole("button", { name: /^Disconnect Claude, signed in / })).toBeTruthy();
     expect(screen.getByRole("button", { name: "Disconnect Laptop" })).toBeTruthy();
   });
 

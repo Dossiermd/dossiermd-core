@@ -75,10 +75,10 @@ class AiAssistantsScreenTest {
         compose.onNodeWithText("Data goes to claude.ai").assertIsDisplayed()
         compose.onNodeWithText(ENDPOINT_LABEL).assertIsDisplayed()
         compose.onNodeWithContentDescription("Disconnect Laptop").assertExists()
-        compose.onNodeWithContentDescription("Disconnect Claude").performScrollTo().performClick()
+        compose.onNodeWithContentDescription("Disconnect Claude, signed in", substring = true).performScrollTo().performClick()
         assertFalse(api.requests.contains("DELETE me/mcp/grants/g1"))
         compose.onNodeWithText("Disconnect “Claude”?").assertIsDisplayed()
-        compose.onNodeWithText(DISCONNECT_DESCRIPTION).assertIsDisplayed()
+        compose.onNodeWithText(DISCONNECT_DESCRIPTION, substring = true).assertIsDisplayed()
         compose.inDialog(DISCONNECT).performClick()
         compose.waitUntil(5_000) { api.requests.contains("DELETE me/mcp/grants/g1") }
         compose.awaitText(DISCONNECTED)

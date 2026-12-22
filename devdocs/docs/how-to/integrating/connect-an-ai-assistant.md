@@ -498,6 +498,9 @@ Readings an assistant adds are labelled with the source **Assistant** and the as
 
    The connection stops working at once.
 
+If you signed in to the same assistant more than once, each sign-in is listed on its own with the
+time you signed in. Disconnect the ones you no longer use.
+
 Changing your password, resetting it, recovering the account, changing its email address or
 closing it also disconnects every assistant.
 

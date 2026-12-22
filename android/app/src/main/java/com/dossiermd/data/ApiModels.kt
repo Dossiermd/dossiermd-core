@@ -117,8 +117,8 @@ data class BrowserSessionOut(
     val token_type: String? = null,
 )
 
-data class NativeRefreshRequest(val refresh_token: String, val request_id: String)
-data class BrowserRefreshRequest(val request_id: String)
+data class NativeRefreshRequest(val refresh_token: String, val request_id: String, val change_id: String? = null)
+data class BrowserRefreshRequest(val request_id: String, val change_id: String? = null)
 
 // Additive browser/flow contracts; optional discriminators tolerate older servers.
 data class BrowserContextRead(
@@ -2701,7 +2701,7 @@ data class BreakGlassRequestOut(
 )
 
 data class BreakGlassRequestCreate(val member_id: String, val reason: String? = null)
-data class ChangePasswordRequest(val current_password: String, val new_password: String, val preauth_nonce: String? = null, val attempt_grant: String? = null, val totp_code: String? = null)
+data class ChangePasswordRequest(val current_password: String, val new_password: String, val preauth_nonce: String? = null, val attempt_grant: String? = null, val totp_code: String? = null, val change_id: String? = null)
 
 data class ChangeEmailRequest(
     val new_email: String, val current_password: String, val preauth_nonce: String? = null, val attempt_grant: String? = null, val totp_code: String? = null, val passkey_handle: String? = null, val passkey_assertion: com.google.gson.JsonObject? = null,
@@ -2748,6 +2748,7 @@ data class OpaqueChangePasswordFinishIn(
     val totp_code: String? = null,
     val passkey_handle: String? = null,
     val passkey_assertion: com.google.gson.JsonObject? = null,
+    val change_id: String? = null,
 ) {
     override fun toString() = "OpaqueChangePasswordFinishIn([redacted])"
 }

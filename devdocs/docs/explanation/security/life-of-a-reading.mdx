@@ -135,7 +135,7 @@ After the commit, the API publishes `{"resource": "measurements", "family_id": â
 - **Plaintext:** the Tier 0 columns.
 - **Ciphertext:** the value, the second value, the note and the standard-unit value; the rollup statistics.
 - **Key:** none in the clear. `family_keys` holds the DEK twice, wrapped by the master key and by the key derived from the family's recovery phrase.
-- **Code:** [`Measurement`](gh:app/models/measurement.py#L109-L190), [`MeasurementDailyRollup`](gh:app/models/measurement.py#L193-L254), [`publish_change`](gh:app/realtime.py#L56-L78)
+- **Code:** [`Measurement`](gh:app/models/measurement.py#L111-L198), [`MeasurementDailyRollup`](gh:app/models/measurement.py#L201-L262), [`publish_change`](gh:app/realtime.py#L56-L78)
 
 </Facts>
 

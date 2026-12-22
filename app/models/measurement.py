@@ -111,17 +111,14 @@ def promoted_metric_for(custom_metric: str | None) -> MetricType | None:
 class Measurement(UUIDPrimaryKey, Timestamps, Base):
     __tablename__ = "measurements"
 
-    family_id: Mapped[uuid.UUID] = mapped_column(
-        ForeignKey("families.id", ondelete="CASCADE"), index=True
-    )
+    # family_id, member_id and metric_type have no index of their own: see __table_args__.
+    family_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("families.id", ondelete="CASCADE"))
     member_id: Mapped[uuid.UUID] = mapped_column(
-        ForeignKey("family_members.id", ondelete="CASCADE"), index=True
+        ForeignKey("family_members.id", ondelete="CASCADE")
     )
 
     # --- Tier 0: series metadata (plaintext, indexable) ---------------------
-    metric_type: Mapped[MetricType] = mapped_column(
-        Enum(MetricType, native_enum=False, length=40), index=True
-    )
+    metric_type: Mapped[MetricType] = mapped_column(Enum(MetricType, native_enum=False, length=40))
     # When metric_type == other, the user's canonical name for this custom metric
     # (Tier-0 so the series can be grouped/trended without a key). Reusing the same
     # name later groups into one series — giving custom metrics a stable identity.
@@ -177,10 +174,10 @@ class Measurement(UUIDPrimaryKey, Timestamps, Base):
 
     __table_args__ = (
         # The series read path: WHERE member_id AND metric_type ORDER BY measured_at —
-        # one composite serves filter + ordering. The single-column indexes stay for
-        # other predicates (redundant for this query, but dropping them is riskier
-        # than the write amplification right now).
+        # one composite serves filter + ordering, and its first column every read (and the
+        # delete cascade) by person alone.
         Index("ix_measurements_member_metric_time", "member_id", "metric_type", "measured_at"),
+        # Its first column also serves every read (and the delete cascade) by family alone.
         Index(
             "ix_measurements_canonical_candidates",
             "family_id",

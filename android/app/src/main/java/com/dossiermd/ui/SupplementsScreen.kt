@@ -183,7 +183,7 @@ fun SupplementsScreen(
     onOpenRegimen: (kind: String, memberId: String) -> Unit = { _, _ -> },
     onOpenTreatments: (() -> Unit)? = null,
     /** Opens a regimen of the OTHER kind, whose doses this screen lists but cannot open itself. */
-    onOpenItem: (SupplementOut) -> Unit = {},
+    onOpenItem: OpenRegimen = { _, _, _ -> },
     preselectItemId: String? = null,
 ) {
     val repository = vm.repo
@@ -305,7 +305,7 @@ private fun RegimenAuthorizationOwner(
     onOpenRegimen: (kind: String, memberId: String) -> Unit = { _, _ -> },
     onOpenTreatments: (() -> Unit)? = null,
     /** Opens a regimen of the OTHER kind, whose doses this screen lists but cannot open itself. */
-    onOpenItem: (SupplementOut) -> Unit = {},
+    onOpenItem: OpenRegimen = { _, _, _ -> },
     preselectItemId: String? = null,
 ) {
     var authorizationFailure by remember { mutableStateOf<Pair<Throwable, Long>?>(null) }
@@ -391,7 +391,7 @@ private fun RegimenContent(
     onOpenRegimen: (kind: String, memberId: String) -> Unit = { _, _ -> },
     onOpenTreatments: (() -> Unit)? = null,
     /** Opens a regimen of the OTHER kind, whose doses this screen lists but cannot open itself. */
-    onOpenItem: (SupplementOut) -> Unit = {},
+    onOpenItem: OpenRegimen = { _, _, _ -> },
     preselectItemId: String? = null,
 ) {
     val repo = owner.repository
@@ -734,7 +734,7 @@ private fun RegimenContent(
                         enabled = false,
                         compact = compactLandscape && isMed,
                         onLog = {},
-                        onOpen = { onOpenItem(row.regimen) },
+                        onOpen = { onOpenItem(row.regimen.kind, row.regimen.member_id, row.regimen.id) },
                     )
                 }
             }
@@ -890,7 +890,7 @@ private fun RegimenContent(
     }
 
     /** One small detail write at a time; a failure is reported in place and never signs out. */
-    fun detailWrite(failure: String, success: String? = null, write: suspend () -> Unit) {
+    fun detailWrite(failure: String, success: String? = null, handled: (Exception) -> Boolean = { false }, write: suspend () -> Unit) {
         if (detailBusy) return
         detailBusy = true
         scope.launch {
@@ -901,7 +901,7 @@ private fun RegimenContent(
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (error: Exception) {
-                if (!OfflinePolicy.isSessionRejected(error)) message = friendlyWriteError(error, failure)
+                if (!OfflinePolicy.isSessionRejected(error) && !handled(error)) message = friendlyWriteError(error, failure)
             } finally { detailBusy = false }
         }
     }
@@ -912,8 +912,15 @@ private fun RegimenContent(
         // No `ended_on`: the server ends the period on the schedule's own day.
         repo.api.updateSupplement(fid, regimen.id, SupplementUpdate(active = false).toBody())
     }
-    fun reactivateRegimen(regimen: SupplementOut) = detailWrite("Couldn't reactivate ${regimen.name}.", regimenVocabulary(regimen.kind).start) {
-        repo.api.updateSupplement(fid, regimen.id, SupplementUpdate(active = true).toBody())
+    // A restart that would make a second active entry of one name asks first; never confirmed by itself.
+    var restartReview by remember { mutableStateOf<Pair<SupplementOut, com.dossiermd.data.RegimenDuplicateReviewDetail>?>(null) }
+    fun reactivateRegimen(regimen: SupplementOut, review: com.dossiermd.data.RegimenDuplicateReviewDetail? = null) = detailWrite(
+        "Couldn't reactivate ${regimen.name}.", regimenVocabulary(regimen.kind).start,
+        handled = { failure -> duplicateReview(failure, regimen.member_id, regimen.kind)?.let { restartReview = regimen to it } != null },
+    ) {
+        sendRegimen(confirmingDuplicate("""{"active":true}""", review)) {
+            repo.api.updateSupplement(fid, regimen.id, it.toRequestBody(JSON_BODY))
+        }
     }
     // The two-pane detail pane. Controls DISABLE while this regimen's dose is pending — they
     // never unmount, so a swipe elsewhere cannot make Edit and Log dose vanish for five seconds.
@@ -1275,6 +1282,7 @@ private fun RegimenContent(
             defaultPrivate = session.usage?.default_private,
             onAuthorizationError = onAuthorizationError,
             onDismiss = { addOpen = false },
+            onOpenItem = { k, person, id -> addOpen = false; onOpenItem(k, person, id) },
             onSaved = { savedFor ->
                 message = regimenVocabulary(kind).added
                 addOpen = false
@@ -1301,6 +1309,48 @@ private fun RegimenContent(
         var editAttempt by key(repo, session.me.id, fid, selectedScope, "edit", s.id) {
             remember { mutableStateOf<EditAttempt?>(null) }
         }
+        // More days on a finished course start it again, beside an active entry of the same name.
+        var editReview by key(repo, session.me.id, fid, selectedScope, "edit-review", s.id) {
+            remember { mutableStateOf<Pair<String, com.dossiermd.data.RegimenDuplicateReviewDetail>?>(null) }
+        }
+        // The review [editAttempt] confirmed. The attempt is named by the form's own body, so an
+        // unchanged Save after a lost confirmation sends the confirmation again under its key.
+        var confirmedReview by key(repo, session.me.id, fid, selectedScope, "edit-confirmed", s.id) {
+            remember { mutableStateOf<com.dossiermd.data.RegimenDuplicateReviewDetail?>(null) }
+        }
+        fun saveEdit(bodyJson: String, review: com.dossiermd.data.RegimenDuplicateReviewDetail? = null) {
+            editRefusal = null // a new attempt answers for itself
+            editReview = null
+            editWrite.run("Couldn't save ${s.name}. Your changes have not been saved.",
+                write = {
+                    // The form's exact bytes name the attempt; they go on the wire, with the
+                    // confirmation when there is one.
+                    val attempt = editAttemptKey(editAttempt, bodyJson)
+                    val confirmed = review ?: confirmedReview.takeIf { attempt.key == editAttempt?.key }
+                    editAttempt = attempt
+                    confirmedReview = confirmed
+                    val sent = if (confirmed == null) bodyJson else confirmingDuplicate(bodyJson, confirmed)
+                    try {
+                        regimenOwnedRequest(onAuthorizationError) {
+                            sendRegimen(sent) { repo.api.updateSupplement(fid, s.id, it.toRequestBody(JSON_BODY), attempt.key) }
+                        }
+                    } catch (failure: Exception) {
+                        // Captured before the generic failure message; rethrown so the
+                        // success branch (dismiss + refresh) never runs.
+                        scheduleTimingRefusal(failure)?.let { editRefusal = it }
+                        duplicateReview(failure, s.member_id, s.kind)?.let { editReview = bodyJson to it }
+                        // DossierMD's own refusal stored nothing: the next Save is a new
+                        // attempt. A lost answer (deadline, transport, 5xx) keeps this one.
+                        if (!outcomeUnknown(failure)) editAttempt = null
+                        throw failure
+                    }
+                    editAttempt = null
+                },
+                onSuccess = {
+                    editTarget = null
+                    refresh++
+                })
+        }
         EditSupplementDialog(
             supplement = s,
             owner = memberList.find { it.id == s.member_id }?.display_name,
@@ -1309,33 +1359,24 @@ private fun RegimenContent(
             onDismiss = { if (!editWrite.busy) editTarget = null },
             timingRefusal = editRefusal,
             onTimingRefusalResolved = { editRefusal = null },
-            onSave = { body ->
-                editRefusal = null // a new attempt answers for itself
-                editWrite.run("Couldn't save ${s.name}. Your changes have not been saved.",
-                    write = {
-                        // The body's exact bytes name the attempt; the same bytes go on the wire.
-                        val attempt = editAttemptKey(editAttempt, okio.Buffer().also(body::writeTo).readUtf8())
-                        editAttempt = attempt
-                        try {
-                            regimenOwnedRequest(onAuthorizationError) {
-                                repo.api.updateSupplement(fid, s.id, body, attempt.key)
-                            }
-                        } catch (failure: Exception) {
-                            // Captured before the generic failure message; rethrown so the
-                            // success branch (dismiss + refresh) never runs.
-                            scheduleTimingRefusal(failure)?.let { editRefusal = it }
-                            // DossierMD's own refusal stored nothing: the next Save is a new
-                            // attempt. A lost answer (deadline, transport, 5xx) keeps this one.
-                            if (!outcomeUnknown(failure)) editAttempt = null
-                            throw failure
-                        }
-                        editAttempt = null
-                    },
-                    onSuccess = {
-                        editTarget = null
-                        refresh++
-                    })
-            },
+            onSave = { body -> saveEdit(okio.Buffer().also(body::writeTo).readUtf8()) },
+        )
+        editReview?.let { (body, review) ->
+            RegimenDuplicateReview(
+                review = review, person = memberList.find { it.id == review.member_id }?.display_name, restart = true,
+                onConfirm = { saveEdit(body, review) },
+                onBack = { editReview = null; editWrite.clear() },
+                onView = { k, person, id -> editTarget = null; onOpenItem(k, person, id) },
+            )
+        }
+    }
+
+    restartReview?.let { (regimen, review) ->
+        RegimenDuplicateReview(
+            review = review, person = memberList.find { it.id == review.member_id }?.display_name, restart = true,
+            onConfirm = { restartReview = null; reactivateRegimen(regimen, review) },
+            onBack = { restartReview = null },
+            onView = { k, person, id -> restartReview = null; onOpenItem(k, person, id) },
         )
     }
 
@@ -2836,6 +2877,8 @@ internal fun AddSupplementDialog(
     onSaved: (memberId: String) -> Unit,
     draft: SupplementCreate? = null,
     onDraft: ((SupplementCreate) -> Unit)? = null,
+    /** Leaves for an entry the person already has. */
+    onOpenItem: OpenRegimen? = null,
 ) {
     val noun = if (kind == "medication") "medication" else "supplement"
     val draftMode = onDraft != null
@@ -3014,7 +3057,9 @@ internal fun AddSupplementDialog(
                 members = members,
                 selectedId = memberId,
                 enabled = !busy,
-                onSelect = onMemberChange,
+                // An attempt belongs to one person. One still open to editing stored nothing, so
+                // another person's Save starts a new one.
+                onSelect = { addWrite.clear(); onMemberChange(it) },
             )
         }),
         confirmButton = {
@@ -3025,6 +3070,7 @@ internal fun AddSupplementDialog(
                 // the refused bytes: no Retry while it is pending.
                 FormActionMessage(addWrite.error, onRetry = addWrite.retryAction.takeIf { !lastRefused },
                     failureRevision = addWrite.failureRevision, onStartNewAfterReview = addWrite.startNewAction)
+                CreateDuplicateReview(addWrite, { id -> members.find { it.id == id }?.display_name }, onView = onOpenItem)
                 Button(
                     modifier = Modifier.fillMaxWidth().heightIn(min = 44.dp),
                     shape = RoundedCornerShape(12.dp),
@@ -3080,7 +3126,7 @@ internal fun AddSupplementDialog(
                                 }
                                 try {
                                     regimenOwnedRequest(onAuthorizationError) {
-                                        repo.api.addSupplement(frozen.owner.familyId, frozen.requestBody(), frozen.key)
+                                        sendRegimen(frozen.bodyJson) { repo.api.addSupplement(frozen.owner.familyId, frozen.copy(bodyJson = it).requestBody(), frozen.key) }
                                     }
                                 } catch (refused: retrofit2.HttpException) {
                                     // Captured BEFORE the generic failure path, then

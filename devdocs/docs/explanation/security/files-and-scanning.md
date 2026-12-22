@@ -231,7 +231,7 @@ A file's bytes are never altered, but how they are served is narrow.
   are checked byte by byte before they are decoded.
 - Downloads are named with the file's random UUID and an approved suffix. The original name is
   kept as a label and is not put in the `Content-Disposition` header
-  ([`file_response_headers`](gh:app/services/file_safety.py#L252-L259),
+  ([`file_response_headers`](gh:app/services/file_safety.py#L272-L279),
   [`app/services/output_encoding.py`](gh:app/services/output_encoding.py)).
 - The measurement CSV prefixes an apostrophe to any text cell that starts with `=`, `+`, `-` or
   `@`, so a spreadsheet does not run it as a formula

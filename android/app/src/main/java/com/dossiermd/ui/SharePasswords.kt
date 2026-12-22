@@ -43,7 +43,7 @@ fun comparableRecipient(value: String): String {
 }
 
 /** A share link on the clipboard, always marked sensitive: the link is the capability, and a
- *  sealed link carries its decryption key in the fragment. TWIN: iOS `copyShareLink`. */
+ *  sealed link carries its decryption key in the fragment. TWIN: iOS UI/SharePasswords.swift `copyShareLink`. */
 fun copyShareLink(context: Context, label: String, url: String) = copyShareText(context, label, url, sensitive = true)
 
 /** Clipboard writes for links and shown-once secrets, including recovery phrases. */
