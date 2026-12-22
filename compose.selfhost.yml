@@ -325,6 +325,7 @@ services:
     profiles: ["restore"]
     network_mode: none
     <<: *hardened
+    logging: *logging
     entrypoint: ["/usr/local/bin/python", "-I", "/runner/restore_runner/sidecar.py"]
     # The same caps as the per-restore container: one CPU, no swap, no shared IPC. The worker
     # holds itself to 2 GiB of address space and 256 MiB of scratch.
@@ -345,6 +346,7 @@ services:
     extends: worker
     profiles: ["restore"]
     restart: "no"
+    logging: *logging
     entrypoint: ["python", "-m", "app.cli", "restore"]
     command: ["--help"]
     environment:
