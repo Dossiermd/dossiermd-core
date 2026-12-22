@@ -3,10 +3,10 @@
 // updates the chart band + analytics but leaves the sparkline chip frozen on the default
 // (the reported "insights don't update" bug). blood_glucose default is 3.9–7.8 mmol/L, so a
 // reading of 7.0 is "Normal" by default but "High" under a 4–6.5 override — the chip must say High.
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { QueryClient, QueryClientProvider, QueryObserver } from "@tanstack/react-query";
 import { render, screen, waitFor } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { MeasurementSparklines } from "./MeasurementSparklines";
 import { ApiError, NetworkError, api } from "@/lib/api";
 import { tileBucketsKey, tileFetchWindow, tileLatestKey } from "@/lib/tileSeries";
@@ -333,7 +333,7 @@ describe("MeasurementSparklines over rollup buckets", () => {
     measured_at: new Date().toISOString(), ...over,
   }) as Measurement;
 
-  function renderBuckets({ days, latest = [], latestRefused = false, coverage = covered, raw, rawAt, policy }: {
+  function renderBuckets({ days, latest = [], latestRefused = false, coverage = covered, raw, rawAt, pageReadsRaw = false, policy }: {
     days: MeasurementDaily[];
     /** null: the read has not landed yet. */
     latest?: Measurement[] | null;
@@ -341,6 +341,7 @@ describe("MeasurementSparklines over rollup buckets", () => {
     coverage?: MeasurementDailyResponse["coverage"];
     raw?: Measurement[];
     rawAt?: number;
+    pageReadsRaw?: boolean;
     policy?: [Measurement, Partial<SeriesSummary>];
   }) {
     const listRaw = vi.spyOn(api, "listMeasurements");
@@ -351,6 +352,10 @@ describe("MeasurementSparklines over rollup buckets", () => {
     else if (latestRefused) listLatest.mockRejectedValue(latestRefused === true ? new ApiError(429, "refused") : latestRefused);
     else listLatest.mockReturnValue(new Promise(() => {}));
     if (raw) qc.setQueryData(["measurements", FAM, MEM], raw, { updatedAt: rawAt });
+    if (pageReadsRaw) {
+      const page = new QueryObserver(qc, { queryKey: ["measurements", FAM, MEM], queryFn: () => raw ?? [], staleTime: Infinity });
+      onTestFinished(page.subscribe(() => {}));
+    }
     qc.setQueryData(["metric-ranges", FAM, MEM], []);
     if (policy) seedReadingPolicy(qc, FAM, [policy[0]], null, policy[1]);
     render(
@@ -427,6 +432,13 @@ describe("MeasurementSparklines over rollup buckets", () => {
       expect(listLatest).toHaveBeenCalledTimes(1);
       await act(async () => { await vi.advanceTimersByTimeAsync(60_100); });
       expect(listLatest).toHaveBeenCalledTimes(2);
+
+      // A next try that is lost keeps the tiles while the raw read runs.
+      vi.spyOn(api, "listMeasurements").mockReturnValue(new Promise(() => {}));
+      listLatest.mockRejectedValue(new NetworkError("timed out"));
+      await act(async () => { await vi.advanceTimersByTimeAsync(60_100); });
+      expect(listLatest).toHaveBeenCalledTimes(3);
+      expect(screen.getByText("Latest reading unavailable")).toBeTruthy();
     } finally {
       vi.useRealTimers();
     }
@@ -442,9 +454,21 @@ describe("MeasurementSparklines over rollup buckets", () => {
     expect(listRaw).not.toHaveBeenCalled();
   });
 
+  it("heads a tile with older raw rows while the page itself reads them", async () => {
+    const { qc, listLatest } = renderBuckets({
+      days: [bucket("weight", "kg")], latest: null, latestRefused: true, raw: [reading("weight", "kg", 71.5)],
+      rawAt: Date.now() - 6 * 60_000, pageReadsRaw: true,
+    });
+    await waitFor(() => expect(qc.getQueryData(tileLatestKey(FAM, MEM))).toBeNull());
+    expect(listLatest).toHaveBeenCalled();
+    expect(screen.getByText("71.5")).toBeTruthy();
+    expect(screen.queryByText("Latest reading unavailable")).toBeNull();
+  });
+
   it.each([
     ["a lost connection", new NetworkError("timed out")],
     ["a server fault", new ApiError(500, "fault")],
+    ["a missing rate-limit store", new ApiError(503, "down", { code: "security_store_unavailable" })],
   ])("falls back to the raw read after %s", async (_name, error) => {
     vi.spyOn(api, "listMeasurements").mockResolvedValue([reading("weight", "kg", 71.5)]);
     const { qc, listRaw } = renderBuckets({ days: [bucket("weight", "kg")], latest: null, latestRefused: error });

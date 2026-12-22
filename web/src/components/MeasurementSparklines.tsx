@@ -41,7 +41,9 @@ const tileLabel = (key: string, latest: Measurement) =>
 const LATEST_RETRY_MS = 60_000;
 /** How long raw rows held in the cache may stand in for refused newest readings. */
 const RAW_HELD_MS = 5 * 60_000;
-const isBusy = (error: unknown) => error instanceof ApiError && (error.status === 429 || error.status === 503);
+/** A missing rate-limit store also answers 503, but the raw read does not need that store. */
+const isBusy = (error: unknown) => error instanceof ApiError && (error.status === 429
+  || (error.status === 503 && (error.detail as { code?: string } | undefined)?.code !== "security_store_unavailable"));
 
 /** A tiny dependency-free sparkline of a metric series' recent values. */
 
@@ -123,13 +125,13 @@ export function MeasurementSparklines({
   }, []);
   const cutoff = days > 0 ? Date.now() - days * 86_400_000 : 0;
 
-  // While the server is too busy, recent raw rows that the page holds keep heading the tiles, but
-  // not old rows, or rows that a write replaced and no page is reading again. Without them the
-  // lines stay and each figure says it is unavailable.
-  const rawHeld = !!measurements.data?.length
-    && latestReadings.dataUpdatedAt - measurements.dataUpdatedAt < RAW_HELD_MS
-    && (measurements.isFetching || !queryClient.getQueryState(["measurements", familyId, memberId])?.isInvalidated);
-  const headlineRefused = source === "buckets" && latestReadings.data === null && !latestReadings.isError && !rawHeld;
+  // While the server is too busy, raw rows keep heading the tiles if the page itself reads them,
+  // or if they are recent and no write has replaced them. Without them the lines stay and each
+  // figure says it is unavailable.
+  const rawQuery = queryClient.getQueryCache().find({ queryKey: ["measurements", familyId, memberId], exact: true });
+  const rawHeld = !!measurements.data?.length && (latestReadings.isError || !!rawQuery?.isActive()
+    || (latestReadings.dataUpdatedAt - measurements.dataUpdatedAt < RAW_HELD_MS && !rawQuery?.state.isInvalidated));
+  const headlineRefused = source === "buckets" && latestReadings.data === null && !rawHeld;
   const fromBuckets = source === "buckets" && (!!latestReadings.data || headlineRefused);
   const all = fromBuckets ? [] : measurements.data ?? [];
   const groups = new Map<string, Measurement[]>();
