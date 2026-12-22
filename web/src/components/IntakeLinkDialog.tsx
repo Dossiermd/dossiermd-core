@@ -220,6 +220,7 @@ export function IntakeLinkDialog({
                       .filter((r) => r.toLowerCase().includes(email.trim().toLowerCase()))
                       .map((label) => ({ label }))}
                     filter={false}
+                    highlightFirst={false}
                     onOpenChange={trackSuggestions}
                     className="pl-8"
                   />

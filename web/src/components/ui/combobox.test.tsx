@@ -99,3 +99,38 @@ describe("Combobox open-state reporting", () => {
     expect(input.value).toBe("Ketones");
   });
 });
+
+describe("Combobox highlight", () => {
+  afterEach(cleanup);
+  const Field = ({ highlightFirst }: { highlightFirst?: boolean }) => {
+    const [value, setValue] = useState("");
+    return <Combobox value={value} onChange={setValue} items={ITEMS} highlightFirst={highlightFirst} />;
+  };
+  const input = () => screen.getByRole("combobox") as HTMLInputElement;
+  const highlighted = () => {
+    const id = input().getAttribute("aria-activedescendant");
+    return id && document.getElementById(id)?.textContent;
+  };
+
+  it("tells assistive tech which suggestion is highlighted", () => {
+    render(<Field />);
+    fireEvent.change(input(), { target: { value: "ke" } });
+    expect(input().getAttribute("aria-controls")).toBe(screen.getByRole("listbox").id);
+    expect(highlighted()).toBe("Ketones");
+    fireEvent.keyDown(input(), { key: "ArrowDown" });
+    expect(highlighted()).toBe("Kefir");
+  });
+
+  it("without a first highlight, Enter keeps the typed text until an arrow key picks", () => {
+    render(<Field highlightFirst={false} />);
+    fireEvent.change(input(), { target: { value: "ke" } });
+    fireEvent.mouseEnter(screen.getAllByRole("option")[0]);
+    expect(highlighted()).toBeNull();
+    fireEvent.keyDown(input(), { key: "Enter" });
+    expect(input().value).toBe("ke");
+    fireEvent.keyDown(input(), { key: "ArrowDown" });
+    expect(highlighted()).toBe("Ketones");
+    fireEvent.keyDown(input(), { key: "Enter" });
+    expect(input().value).toBe("Ketones");
+  });
+});

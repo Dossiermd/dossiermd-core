@@ -1,4 +1,4 @@
-import { forwardRef, useEffect, useRef, useState } from "react";
+import { forwardRef, useEffect, useId, useRef, useState } from "react";
 import { Input } from "@/components/ui/input";
 import { cn } from "@/lib/utils";
 
@@ -30,6 +30,10 @@ interface ComboboxProps {
   filter?: boolean;
   /** Keep an exact result selectable until a coded picker has captured the choice. */
   hideExactMatch?: boolean;
+  /** Whether the first suggestion starts highlighted, so Enter picks it (default `true`). Set
+   *  `false` where a wrong pick is worse than no pick, such as an address health data is sent
+   *  to: only an arrow key highlights a suggestion, and Enter keeps what was typed until then. */
+  highlightFirst?: boolean;
   /** Notified when the suggestion popover becomes VISIBLE or hidden — so a parent dialog can
    *  guard its own Escape handling (a stray Escape must close the popover, not the whole
    *  dialog). Reports false on unmount, so a guard never outlives the field. */
@@ -60,12 +64,15 @@ export const Combobox = forwardRef<HTMLInputElement, ComboboxProps>(function Com
   className,
   filter = true,
   hideExactMatch = true,
+  highlightFirst = true,
   onOpenChange,
   "aria-invalid": ariaInvalid,
   "aria-describedby": ariaDescribedBy,
 }, ref) {
   const [open, setOpen] = useState(false);
-  const [active, setActive] = useState(0);
+  const unset = highlightFirst ? 0 : -1;
+  const [active, setActive] = useState(unset);
+  const listboxId = useId();
   const wrapRef = useRef<HTMLDivElement>(null);
 
   const q = value.trim().toLowerCase();
@@ -88,7 +95,8 @@ export const Combobox = forwardRef<HTMLInputElement, ComboboxProps>(function Com
   // A field that unmounts while open (the parent switched it away) must not leave the guard on.
   useEffect(() => () => onOpenChange?.(false), [onOpenChange]);
 
-  useEffect(() => setActive(0), [value]);
+  // A new text or a reopened list starts over: a highlight never outlives what it was chosen from.
+  useEffect(() => setActive(unset), [value, open, unset]);
 
   useEffect(() => {
     if (!open) return;
@@ -118,6 +126,8 @@ export const Combobox = forwardRef<HTMLInputElement, ComboboxProps>(function Com
         role="combobox"
         aria-expanded={visible}
         aria-autocomplete="list"
+        aria-controls={visible ? listboxId : undefined}
+        aria-activedescendant={visible && shown[active] ? `${listboxId}-option-${active}` : undefined}
         aria-invalid={ariaInvalid || undefined}
         aria-describedby={ariaDescribedBy}
         className={className}
@@ -154,7 +164,7 @@ export const Combobox = forwardRef<HTMLInputElement, ComboboxProps>(function Com
             setActive((a) => Math.min(a + 1, shown.length - 1));
           } else if (e.key === "ArrowUp") {
             e.preventDefault();
-            setActive((a) => Math.max(a - 1, 0));
+            setActive((a) => Math.max(a - 1, unset));
           } else if (e.key === "Enter") {
             if (open && shown[active]) {
               e.preventDefault();
@@ -165,6 +175,7 @@ export const Combobox = forwardRef<HTMLInputElement, ComboboxProps>(function Com
       />
       {visible && (
         <ul
+          id={listboxId}
           role="listbox"
           // Keep focus in the field while pressing anywhere in the list (its scrollbar too), so
           // the blur-close above never shuts it mid-interaction.
@@ -174,6 +185,7 @@ export const Combobox = forwardRef<HTMLInputElement, ComboboxProps>(function Com
           {shown.map((it, i) => (
             <li
               key={it.label}
+              id={`${listboxId}-option-${i}`}
               role="option"
               aria-selected={i === active}
               // mousedown (not click) so we pick before the input's blur fires.
@@ -181,9 +193,9 @@ export const Combobox = forwardRef<HTMLInputElement, ComboboxProps>(function Com
                 e.preventDefault();
                 pick(it.label);
               }}
-              onMouseEnter={() => setActive(i)}
+              onMouseEnter={highlightFirst ? () => setActive(i) : undefined}
               className={cn(
-                "flex cursor-pointer items-center justify-between gap-3 px-3 py-1.5 text-sm",
+                "flex cursor-pointer items-center justify-between gap-3 px-3 py-1.5 text-sm hover:bg-accent hover:text-accent-foreground",
                 i === active && "bg-accent text-accent-foreground",
               )}
             >

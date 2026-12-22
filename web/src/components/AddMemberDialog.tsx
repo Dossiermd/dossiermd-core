@@ -81,6 +81,9 @@ export function AddMemberDialog({
   const [internalOpen, setInternalOpen] = useState(controlledOpen ?? false);
   const open = internalOpen;
   const setOpen = (next: boolean) => { setInternalOpen(next); onOpenChange?.(next); };
+  // Counts form resets: a new entry gets a fresh birth-date field, so the date it remembers for
+  // one person never comes back for the next.
+  const [entry, setEntry] = useState(0);
   const [name, setName] = useState("");
   // UNSELECTED_RELATIONSHIP until the person picks; NO_RELATIONSHIP is a deliberate no-edge
   // choice — there is no silent first-option default.
@@ -155,6 +158,7 @@ export function AddMemberDialog({
   })();
 
   const reset = () => {
+    setEntry((n) => n + 1);
     setName("");
     setRelationLabel(UNSELECTED_RELATIONSHIP);
     setTargetId(initialAnchor);
@@ -406,6 +410,7 @@ export function AddMemberDialog({
                 </Select>
               </Field>
               <BirthDateField
+                key={entry}
                 birthDate={birthDate}
                 birthYear={birthYear}
                 allowUnknown

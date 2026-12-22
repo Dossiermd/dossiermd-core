@@ -514,6 +514,21 @@ describe("AddMemberDialog create key", () => {
     expect(second[2]?.idempotencyKey).not.toBe(first[2]?.idempotencyKey);
   });
 
+  it("a new entry in the same dialog never gets the last person's exact birth date", async () => {
+    state.createMember.mockRejectedValueOnce(new ApiError(404, "member not found"));
+    renderDialog();
+    openAndFill("Jane");
+    fireEvent.click(screen.getByRole("tab", { name: "Year only" }));
+    await submitAndWait(1);
+    fireEvent.click(await screen.findByRole("button", { name: "I've checked saved history" }));
+    fireEvent.click(screen.getByRole("button", { name: "Start a new entry" }));
+
+    fireEvent.click(screen.getByRole("tab", { name: "Year only" }));
+    fireEvent.change(screen.getByRole("dialog").querySelector("#bdf-input")!, { target: { value: "1990" } });
+    fireEvent.click(screen.getByRole("tab", { name: "Exact date" }));
+    expect((screen.getByRole("dialog").querySelector("#bdf-input") as HTMLInputElement).value).toBe("");
+  });
+
   // A quota refusal stored nothing — fixed copy, values and key kept, never "spent".
   it.each([
     [409, "member_limit_reached", "This family has reached its person limit. Remove a person you no longer track, or ask your operator to raise the limit."],

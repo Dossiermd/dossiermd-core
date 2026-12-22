@@ -122,3 +122,12 @@ it("offers recent addresses, and Escape closes them before the dialog", async ()
   await user.keyboard("{Escape}");
   await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
 });
+
+it("Enter never swaps a typed address for a recent one that contains it", async () => {
+  rememberShareRecipient("joann@example.com");
+  mount();
+  const user = userEvent.setup();
+  const field = screen.getByLabelText(/Email to recipient/) as HTMLInputElement;
+  await user.type(field, "ann@example.com{Enter}");
+  expect(field.value).toBe("ann@example.com");
+});
