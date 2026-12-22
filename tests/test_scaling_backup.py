@@ -2455,12 +2455,12 @@ async def test_canonical_restore_classifies_serialized_backup(
             )
         assert sorted(chunk_originals, key=repr) == sorted(repaired_originals, key=repr)
     cov = await rollup_coverage(db_session, restored_id)
-    assert cov["version"] == 3 and cov["complete"] and not cov["rebuilding"]
+    assert cov["version"] == 4 and cov["complete"] and not cov["rebuilding"]
     for grain in ("hour", "day"):
         buckets = await list_daily_rollups(
             db_session, restored_id, None, None, Principal.worker("test"), grain=grain
         )
-        assert buckets and all(payload["v"] == 3 for _, payload in buckets)
+        assert buckets and all(payload["v"] == 4 for _, payload in buckets)
     await db_session.commit()
     await rotate_family_dek(db_session, restored_id, Principal.worker("test"))
     await db_session.commit()
