@@ -586,6 +586,53 @@ final class HealthSyncCursorTests: XCTestCase {
         XCTAssertFalse(UserDefaults.standard.bool(forKey: "health_first_sync_started"))
     }
 
+    /// Nor are the first person's nights sent on the next login's credentials.
+    func testNoNightIsSentAfterASignOutDuringTheReadings() async throws {
+        health.samples = [Self.reading]
+        health.sleep = [Self.night]
+        let serve = Self.server()
+        RepoStubURLProtocol.respond { [self] request in
+            if request.url?.path.hasSuffix("/measurements/batch") == true { switchLogin() }
+            return serve(request)
+        }
+
+        _ = try? await repo.syncHealth(session())
+
+        XCTAssertEqual(batches(), 1)
+        XCTAssertEqual(sleepPosts(), 0)
+    }
+
+    /// Re-import: the wipe was answered after the sign-out. The next login keeps its own cursor.
+    func testAReimportThatOutlivesASignOutSendsNothing() async throws {
+        health.samples = [Self.reading]
+        let kept = "2026-09-01T00:00:00Z"
+        RepoStubURLProtocol.respond { [self] request in
+            guard request.httpMethod == "DELETE" else { return Self.server()(request) }
+            switchLogin()
+            tokens.setLastSync(kept)
+            return Self.json(200, #"{"deleted":0}"#)
+        }
+
+        do { _ = try await repo.resyncHealthFromScratch(session()); XCTFail("the login had ended") } catch {}
+
+        XCTAssertEqual(batches(), 0)
+        XCTAssertEqual(tokens.lastSync(), kept)
+    }
+
+    /// An app lock is not a sign-out: the upload it interrupted on screen still counts.
+    func testASyncThatOutlivesAnAppLockKeepsItsCursor() async throws {
+        health.samples = [Self.reading]
+        let serve = Self.server()
+        RepoStubURLProtocol.respond { [self] request in
+            if request.url?.path.hasSuffix("/measurements/batch") == true { tokens.clearMemory() }
+            return serve(request)
+        }
+
+        _ = try await repo.syncHealth(session())
+
+        XCTAssertNotNil(tokens.lastSync())
+    }
+
     /// The source lookup was answered after the sign-out: the id is not the next login's, and the
     /// readings are not sent on their credentials.
     func testAGlucoseUploadThatOutlivesASignOutSendsNothing() async throws {

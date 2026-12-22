@@ -2309,6 +2309,7 @@ final class DossierMDRepository: @unchecked Sendable {
         guard let memberId = session.selfMemberId else {
             throw RepositoryError("no personal record to sync into")
         }
+        let login = tokens.loginGeneration()
         // Scope the wipe to the registered health-store source so FILE imports (which also carry
         // source='health_app' but a different/absent source_id) are NOT destroyed by "Re-import".
         // Both must succeed BEFORE the cursor is cleared (Android
@@ -2318,22 +2319,22 @@ final class DossierMDRepository: @unchecked Sendable {
         try await api.deleteMeasurementsBySource(
             session.activeFamilyId, memberId: memberId, source: "health_app", sourceId: hcSourceId
         )
-        tokens.clearLastSync()
-        return try await syncHealth(session)
+        try tokens.withLogin(login) { tokens.clearLastSync() }
+        return try await syncHealth(session, login: login)
     }
 
     /// Read the health store since the last sync and push to the encrypted record via
     /// the batch endpoint (stamped with our registered source). [HealthSyncResult.incremental]
     /// is true when we'd synced before, so a zero count means "no NEW data" rather
     /// than "the health store is empty".
-    func syncHealth(_ session: Session) async throws -> HealthSyncResult {
+    func syncHealth(_ session: Session, login: Int? = nil) async throws -> HealthSyncResult {
         guard let memberId = session.selfMemberId else {
             throw RepositoryError("no personal record to sync into")
         }
         let familyId = session.activeFamilyId
-        // An upload can outlast a sign-out. Everything this sync stores on the phone belongs to the
-        // login it began under: the next one must not inherit a cursor for history it never sent.
-        let generation = tokens.displayGeneration()
+        // An upload can outlast a sign-out. Everything this sync sends or stores on the phone belongs
+        // to the login it began under: the next one must not inherit a cursor for history it never sent.
+        let login = login ?? tokens.loginGeneration()
         let sourceId = try await ensureSource(familyId, memberId)
         let until = Date()
         // First sync (or after a reset): look back a full year so existing history is
@@ -2368,14 +2369,14 @@ final class DossierMDRepository: @unchecked Sendable {
             samples: samples, memberId: memberId, overwrite: incremental || firstSyncResumed
         )
         if !incremental && !measurements.isEmpty {
-            try tokens.withSessionGeneration(generation) {
+            try tokens.withLogin(login) {
                 UserDefaults.standard.set(true, forKey: Self.HEALTH_FIRST_SYNC_STARTED)
             }
         }
         var accepted = 0
         var skippedCloud = 0
         for chunk in measurements.chunked(2000) {
-            try tokens.withSessionGeneration(generation) {}
+            try tokens.withLogin(login)
             do {
                 let receipt = try await api.batchDevice(familyId, MeasurementBatch(source_id: sourceId, measurements: chunk))
                 accepted += receipt.measurements.count
@@ -2403,6 +2404,7 @@ final class DossierMDRepository: @unchecked Sendable {
         if !sessions.isEmpty {
             // The only duplicate check a night has on this side, so a lookup that failed is not "none
             // on the server yet": send none this time and keep the window open for the next sync.
+            try tokens.withLogin(login)
             let listed: [SleepEntryOut]?
             do {
                 listed = try await api.sleepEntries(familyId, memberId: memberId)
@@ -2424,6 +2426,7 @@ final class DossierMDRepository: @unchecked Sendable {
                     }
                     let asleep = deviceStageMinutes(SleepEntryOut(id:"",member_id:memberId,night_of:night,
                         sleep_start:Self.isoInstant.string(from:s.start),sleep_end:Self.isoInstant.string(from:s.end),stages:stages))
+                    try tokens.withLogin(login)
                     let upload = try await uploadHealthItem {
                         _ = try await api.createSleep(
                             familyId,
@@ -2461,7 +2464,7 @@ final class DossierMDRepository: @unchecked Sendable {
         // never seen on later syncs. Nor past a night that never reached DossierMD: the cursor
         // would put it out of reach for good.
         if !measurements.isEmpty && unsent == 0 {
-            try tokens.withSessionGeneration(generation) {
+            try tokens.withLogin(login) {
                 tokens.setLastSync(Self.isoInstant.string(from: until))
                 // The cursor now covers this window, so a later run is incremental by definition and
                 // the resume flag has done its job.
@@ -2586,7 +2589,7 @@ final class DossierMDRepository: @unchecked Sendable {
     /// registered source keeps the fast insert path. Twin: Android `ensureSource`.
     private func ensureSource(_ familyId: String, _ memberId: String) async throws -> String {
         if let id = tokens.healthSourceId() { return id }
-        let generation = tokens.displayGeneration()
+        let login = tokens.loginGeneration()
         let existing = try await api.healthSources(familyId, memberId: memberId)
             .first { $0.kind == "apple_health" }
         let id: String
@@ -2603,7 +2606,7 @@ final class DossierMDRepository: @unchecked Sendable {
             ).id
         }
         // Throws if the person signed out meanwhile, so nothing is stored or sent for the next login.
-        try tokens.withSessionGeneration(generation) {
+        try tokens.withLogin(login) {
             if existing != nil, tokens.lastSync() == nil {
                 UserDefaults.standard.set(true, forKey: Self.HEALTH_FIRST_SYNC_STARTED)
             }
@@ -2689,7 +2692,7 @@ final class DossierMDRepository: @unchecked Sendable {
         region: String?
     ) async throws -> CgmSyncResult {
         guard let store = cgmCreds else { return CgmSyncResult(created: 0, error: "CGM storage unavailable") }
-        let generation = tokens.displayGeneration()
+        let login = tokens.loginGeneration()
         let familyId = session.activeFamilyId
         // 1. Validate the credentials with a live login+pull. A LibreView-side failure (bad login,
         //    no follower) throws HERE, before anything is persisted — so bad creds are never stored.
@@ -2705,7 +2708,7 @@ final class DossierMDRepository: @unchecked Sendable {
             return CgmSyncResult(created: 0, error: "CGM storage unavailable")
         }
         //    Throws if the person signed out during the pull: the next login must not hold them.
-        try tokens.withSessionGeneration(generation) {
+        try tokens.withLogin(login) {
             tokens.saveCgmConnection(sealed, pull.region ?? region, memberId, pull.patientId)
         }
         // 3. Initial ingest. A failure HERE is our own backend/network (not the credentials), so it's
@@ -2716,7 +2719,7 @@ final class DossierMDRepository: @unchecked Sendable {
         do {
             let outcome = try await ingestGlucose(familyId, memberId, pull.readings, nil)
             // Only for the login this began under: another's watermark would skip their readings.
-            try tokens.withSessionGeneration(generation) {
+            try tokens.withLogin(login) {
                 if let maxMillis = outcome.maxMillis { tokens.setCgmWatermark(maxMillis) }
                 tokens.addCgmReadingCount(outcome.created)
                 tokens.setCgmLastSync(Self.isoInstant.string(from: Date()))
@@ -2724,7 +2727,7 @@ final class DossierMDRepository: @unchecked Sendable {
             }
             return CgmSyncResult(created: outcome.created, error: nil)
         } catch {
-            tokens.withDisplayGeneration(generation) {
+            try? tokens.withLogin(login) {
                 tokens.setCgmLastError("Connected, but the first sync didn't complete — it'll retry.")
             }
             return CgmSyncResult(created: 0, error: nil) // connection established; not a hard failure
@@ -2735,7 +2738,7 @@ final class DossierMDRepository: @unchecked Sendable {
     /// status (called from the background refresh + a manual "Sync now"), never throws.
     func syncCgm(_ session: Session) async -> CgmSyncResult {
         guard let store = cgmCreds else { return CgmSyncResult(created: 0, error: "CGM storage unavailable") }
-        let generation = tokens.displayGeneration()
+        let login = tokens.loginGeneration()
         let familyId = session.activeFamilyId
         guard let memberId = tokens.cgmMemberId() else { return CgmSyncResult(created: 0, error: "Not connected") }
         guard let sealed = tokens.cgmSealedCreds() else { return CgmSyncResult(created: 0, error: "Not connected") }
@@ -2751,25 +2754,25 @@ final class DossierMDRepository: @unchecked Sendable {
                 email: creds.email, password: creds.password, region: tokens.cgmRegion(), patientId: pinned
             )
         } catch let e as LibreLinkUpException {
-            tokens.withDisplayGeneration(generation) { tokens.setCgmLastError(e.message) }
+            try? tokens.withLogin(login) { tokens.setCgmLastError(e.message) }
             return CgmSyncResult(created: 0, error: e.message)
         } catch {
-            tokens.withDisplayGeneration(generation) { tokens.setCgmLastError("Sync failed") }
+            try? tokens.withLogin(login) { tokens.setCgmLastError("Sync failed") }
             return CgmSyncResult(created: 0, error: "Sync failed")
         }
         // Signed out during the pull: nothing here is the next login's to store or send.
-        guard tokens.withDisplayGeneration(generation, {
+        guard (try? tokens.withLogin(login) {
             tokens.setCgmRegion(pull.region)
             // A connection made before patients were pinned pins on its first unambiguous sync.
             // Only if this is still the same, unpinned connection: a reconnect during the pull owns the pin.
             if pinned == nil, tokens.cgmPatientId() == nil, tokens.cgmSealedCreds() == sealed {
                 tokens.setCgmPatientId(pull.patientId)
             }
-        }) else { return CgmSyncResult(created: 0, error: "Sync failed") }
+        }) != nil else { return CgmSyncResult(created: 0, error: "Sync failed") }
         do {
             let outcome = try await ingestGlucose(familyId, memberId, pull.readings, tokens.cgmWatermark())
             // Only for the login this began under: another's watermark would skip their readings.
-            try tokens.withSessionGeneration(generation) {
+            try tokens.withLogin(login) {
                 if let maxMillis = outcome.maxMillis { tokens.setCgmWatermark(maxMillis) }
                 tokens.addCgmReadingCount(outcome.created)
                 tokens.setCgmLastSync(Self.isoInstant.string(from: Date()))
@@ -2777,7 +2780,7 @@ final class DossierMDRepository: @unchecked Sendable {
             }
             return CgmSyncResult(created: outcome.created, error: nil)
         } catch {
-            tokens.withDisplayGeneration(generation) { tokens.setCgmLastError("Could not save readings") }
+            try? tokens.withLogin(login) { tokens.setCgmLastError("Could not save readings") }
             return CgmSyncResult(created: 0, error: "Could not save readings")
         }
     }
@@ -2799,7 +2802,7 @@ final class DossierMDRepository: @unchecked Sendable {
     /// Reuse this device's registered CGM source, or create one once (kind="device").
     private func ensureCgmSource(_ familyId: String, _ memberId: String) async throws -> String {
         if let id = tokens.cgmSourceId() { return id }
-        let generation = tokens.displayGeneration()
+        let login = tokens.loginGeneration()
         let existing = ((try? await api.healthSources(familyId, memberId: memberId)) ?? [])
             .first { $0.kind == "device" && $0.label == Self.CGM_SOURCE_LABEL }
         let id: String
@@ -2811,7 +2814,7 @@ final class DossierMDRepository: @unchecked Sendable {
                 HealthSourceCreate(member_id: memberId, kind: "device", label: Self.CGM_SOURCE_LABEL)
             ).id
         }
-        try tokens.withSessionGeneration(generation) { tokens.setCgmSourceId(id) }
+        try tokens.withLogin(login) { tokens.setCgmSourceId(id) }
         return id
     }
 
