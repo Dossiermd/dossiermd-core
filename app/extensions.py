@@ -37,7 +37,7 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger(__name__)
 
-EXTENSION_API_VERSION = 1
+EXTENSION_API_VERSION = 2
 
 Job = Callable[..., Awaitable[Any]]
 Instrument = Callable[[Job], Job]
