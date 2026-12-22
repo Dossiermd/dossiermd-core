@@ -283,8 +283,8 @@ def test_health_issue_collector_spans_stream_chunks_and_members():
     assert streamed == issues
     assert len(samples) == 1 and count_failed_rows(errors) == 40
     assert len(issues) == 25 and issues[0].row == 3
-    # Garmin deliberately selects its first CSV; Fitbit silently drops bad records.
-    # Neither member selection nor those omissions may acquire new skipped counts.
+    # Garmin deliberately selects its first CSV, and the unread one adds no count. Fitbit
+    # reads every member, so a bad record in one file is counted beside the other's reading.
     for fmt, members in [
         (
             "garmin",
@@ -301,7 +301,7 @@ def test_health_issue_collector_spans_stream_chunks_and_members():
         issues = []
         samples, errors = IMPORTERS[fmt](fixed_zip(members), issues=issues)
         assert (len(samples), count_failed_rows(errors), len(issues)) == (
-            (0, 1, 1) if fmt == "garmin" else (1, 0, 0)
+            (0, 1, 1) if fmt == "garmin" else (1, 1, 1)
         )
 
 

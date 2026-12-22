@@ -163,4 +163,48 @@ class ReminderNotificationContentTest {
             }
         }
     }
+
+    @Test
+    fun `each kind of notice has its own channel, so muting one never mutes doses`() {
+        val expected = mapOf(
+            dose to CHANNEL_MEDICATION,
+            NotificationOut(id = "a", kind = "reminder", event_type = "medication") to CHANNEL_MEDICATION,
+            NotificationOut(id = "b", kind = "reminder", event_type = "appointment") to CHANNEL_REMINDERS,
+            NotificationOut(id = "c", kind = "reminder", event_type = "measurement") to CHANNEL_REMINDERS,
+            NotificationOut(id = "d", kind = "family_history") to CHANNEL_HEALTH,
+            // Carries a supplement_id, but it is not a dose reminder.
+            NotificationOut(id = "e", kind = "supply_low", supplement_id = "s-1") to CHANNEL_HEALTH,
+            NotificationOut(id = "f", kind = "security") to CHANNEL_ACCOUNT,
+            NotificationOut(id = "g", kind = "break_glass") to CHANNEL_ACCOUNT,
+            NotificationOut(id = "h", kind = "from_a_newer_server") to CHANNEL_REMINDERS,
+        )
+        for ((note, channel) in expected) {
+            val n = build(LockScreenDisclosure.FULL, note)
+            assertEquals(note.kind, channel, n.channelId)
+            assertEquals("${note.kind} on the lock screen", channel, n.publicVersion?.channelId)
+            assertEquals(note.kind, if (channel == CHANNEL_MEDICATION || channel == CHANNEL_REMINDERS)
+                NotificationCompat.CATEGORY_REMINDER else null, n.category)
+        }
+    }
+
+    @Test
+    fun `losing Health Connect access is a status notice, and arming a lock clears every channel`() {
+        val manager = context.getSystemService(android.app.NotificationManager::class.java)
+        org.robolectric.Shadows.shadowOf(context as android.app.Application)
+            .grantPermissions(android.Manifest.permission.POST_NOTIFICATIONS)
+        ensureNotificationChannel(context)
+        assertEquals(setOf("DossierMD"), manager.notificationChannelGroups.map { it.name.toString() }.toSet())
+        val ours = manager.notificationChannels.filter { it.group != null }.map { it.id }
+        assertEquals(5, ours.size)
+        postHealthAccessLost(context)
+        val lost = manager.activeNotifications.single().notification
+        assertEquals(CHANNEL_STATUS, lost.channelId)
+        assertEquals(NotificationCompat.CATEGORY_STATUS, lost.category)
+        (ours + CHANNEL_CGM_LIVE).forEachIndexed { i, channel ->
+            manager.notify(i, Notification.Builder(context, channel)
+                .setSmallIcon(android.R.drawable.ic_dialog_info).build())
+        }
+        Reminders.clearShadeForAppLock(context)
+        assertEquals(listOf(CHANNEL_CGM_LIVE), manager.activeNotifications.map { it.notification.channelId })
+    }
 }

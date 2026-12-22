@@ -72,10 +72,11 @@ No figure exists. These use the most CPU:
 
 ## Building the apps
 
-Building the `edge` image, which builds the web app and the console, takes several gigabytes of
-memory for a few minutes. If your server is small, build the images on another computer and load
-them on the server, or use published images through the `DM_IMAGE_*` settings, as [Install
-DossierMD on a server](install-on-a-server.md#3-build-the-images) describes.
+With the published images, the server builds nothing. If you build the images yourself, the
+`edge` image, which builds the web app and the console, takes several gigabytes of memory for a
+few minutes: on a small server, use the published images, as [Install DossierMD on a
+server](install-on-a-server.md#3-get-the-images) describes, or build on another computer and load
+the images on the server.
 
 ## Disk
 

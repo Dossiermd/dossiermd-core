@@ -13,6 +13,7 @@ non-PG backend (e.g. the SQLite test engine) degrades to empty rather than error
 
 from __future__ import annotations
 
+import asyncio
 import contextlib
 import datetime
 from typing import Any
@@ -142,6 +143,10 @@ async def db_health(session: AsyncSession) -> dict[str, Any]:
     return health
 
 
+# One deadline for every Redis read together, so a silent Redis costs only its own gauges.
+_REDIS_HEALTH_DEADLINE_S = 1.0
+
+
 async def redis_health(redis: Any) -> dict[str, Any]:
     """Redis memory/clients + the **ARQ queue depth** — the pending background-job backlog, i.e.
     the "is the worker keeping up?" signal that nothing else surfaced. Best-effort: ``{}`` when
@@ -150,15 +155,17 @@ async def redis_health(redis: Any) -> dict[str, Any]:
         return {}
     out: dict[str, Any] = {}
     # Each read is independent + best-effort: a restricted/unreachable Redis just omits that gauge.
-    with contextlib.suppress(Exception):
-        info = await redis.info()
-        out["used_memory_bytes"] = int(info.get("used_memory", 0) or 0)
-        out["used_memory_peak_bytes"] = int(info.get("used_memory_peak", 0) or 0)
-        out["connected_clients"] = int(info.get("connected_clients", 0) or 0)
-    with contextlib.suppress(Exception):
-        from arq.constants import default_queue_name
+    with contextlib.suppress(TimeoutError):
+        async with asyncio.timeout(_REDIS_HEALTH_DEADLINE_S):
+            with contextlib.suppress(Exception):
+                info = await redis.info()
+                out["used_memory_bytes"] = int(info.get("used_memory", 0) or 0)
+                out["used_memory_peak_bytes"] = int(info.get("used_memory_peak", 0) or 0)
+                out["connected_clients"] = int(info.get("connected_clients", 0) or 0)
+            with contextlib.suppress(Exception):
+                from arq.constants import default_queue_name
 
-        out["queue_depth"] = int(await redis.zcard(default_queue_name))
+                out["queue_depth"] = int(await redis.zcard(default_queue_name))
     return out
 
 

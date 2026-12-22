@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   AI_ASSISTANTS_TITLE,
+  SIGN_OUT_EVERYWHERE_ASSISTANTS_NOTE,
   AI_ASSISTANTS_UNAVAILABLE,
   BRIDGE_PATH,
   claudeCodeCommand,
@@ -29,6 +30,12 @@ function grant(over: Partial<Schemas["McpGrantOut"]>): Schemas["McpGrantOut"] {
 describe("AI assistants copy", () => {
   it("names the page", () => {
     expect(AI_ASSISTANTS_TITLE).toBe("AI assistants");
+  });
+
+  it("says sign out everywhere leaves assistants connected", () => {
+    expect(SIGN_OUT_EVERYWHERE_ASSISTANTS_NOTE).toBe(
+      "AI assistants stay connected. Disconnect them on the AI assistants page.",
+    );
   });
 
   it("warns what a read grant shares and where it goes", () => {

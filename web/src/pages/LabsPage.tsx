@@ -301,7 +301,12 @@ function buildLabVerdict(
       tone,
       eyebrow,
       metrics,
-      headline: `Everything in range except ${label(n.analyte)} — ${FLAG_PHRASE[n.current.flag]}${clause}.`,
+      // "Everything in range except X" only when something else WAS in range: a lone compared
+      // result is the whole picture, so it is named plainly.
+      headline:
+        determinate.length === 1
+          ? `${label(n.analyte)} is ${FLAG_PHRASE[n.current.flag]}${clause}.`
+          : `Everything in range except ${label(n.analyte)} — ${FLAG_PHRASE[n.current.flag]}${clause}.`,
       detail: `${label(n.analyte)} is ${resultValue(n.current)} against a reference of ${referenceText(n.current)}${refSourceSuffix(n.current.ref_source)}${
         n.previous ? `, from ${resultValue(n.previous)} on ${when}` : ""
       }.${caveat} ${RANGE_CAVEAT}`,

@@ -35,7 +35,7 @@ from app.schemas import CaregiverMemberRow, CaregiverOverviewOut, DoseSchedule
 from app.security.boundary import open_family_cipher
 from app.security.principal import Principal
 from app.services.digest import overdue_events
-from app.services.dose_schedule import effective_schedule
+from app.services.dose_schedule import effective_schedule, expected_doses
 from app.services.lab import decrypt_result, resolve_flag
 from app.services.private_egress import source_predicate
 from app.services.schedule import SELF_LOG_REMINDER_TYPES
@@ -58,7 +58,11 @@ _CRITICAL_FLAGS = {ResultFlag.critical_low.value, ResultFlag.critical_high.value
 
 # A supplement counts as "below target" for the overview if recent adherence < this.
 _OVERVIEW_ADHERENCE_TARGET = 0.8
-DIGEST_ADHERENCE_WINDOW = 14
+_OVERVIEW_ADHERENCE_WINDOW = 14
+# A regimen with too few doses in that window for a figure (a weekly one) is scored over this one
+# instead. Whole weeks: 30 days hold 4 or 5 weekly doses depending on the day, so one missed dose
+# would switch between "behind" and not. The digest's intake locks cover this wider window.
+WIDEST_ADHERENCE_WINDOW = 28
 
 
 def attention_events(family_id: uuid.UUID, today: datetime.date) -> ColumnElement[bool]:
@@ -126,8 +130,10 @@ async def _recent_adherence(
     today: datetime.date,
     now: datetime.datetime | None,
     window: int,
-) -> dict[uuid.UUID, tuple[datetime.date, float | None]]:
-    """Each supplement's day and its adherence over the ``window`` days ending on it. The day is
+    widest: int | None = None,
+) -> dict[uuid.UUID, tuple[datetime.date, float | None, int]]:
+    """Each supplement's day, its adherence over the ``window`` days ending on it and the window
+    that figure used: ``widest`` days when ``window`` holds too few doses for one. The day is
     the schedule's own (``schedule_today`` at ``now``, default the real clock) — the one its
     reminders and one-tap doses are dated by, as in ``list_supplements``; a schedule
     without a timezone keeps the server's ``today``. Tier-0: intake counts only."""
@@ -139,21 +145,30 @@ async def _recent_adherence(
         await session.execute(
             select(SupplementIntake.supplement_id, SupplementIntake.taken_on, func.count())
             .where(
-                adherence_intakes(day_of, window),
+                adherence_intakes(day_of, widest or window),
             )
             .group_by(SupplementIntake.supplement_id, SupplementIntake.taken_on)
         )
     ).all():
         counts.setdefault(sid, {})[taken_on] = n
-    out: dict[uuid.UUID, tuple[datetime.date, float | None]] = {}
+    out: dict[uuid.UUID, tuple[datetime.date, float | None, int]] = {}
     for s in supps:
-        day = day_of[s.id]
-        out[s.id] = (
-            day,
-            compute_adherence(
-                s, counts.get(s.id, {}), day, window=window, schedule=schedule_of[s.id]
-            ),
-        )
+        day, schedule, taken = day_of[s.id], schedule_of[s.id], counts.get(s.id, {})
+        used = window
+        adherence = compute_adherence(s, taken, day, window=window, schedule=schedule)
+        if adherence is None and widest is not None:
+            used = widest
+            # With 3 or 4 doses expected, one still to be taken today would read as "behind", so
+            # today counts only once it is taken.
+            pending = int(taken.get(day, 0) < (expected_doses(schedule, day) or 0))
+            adherence = compute_adherence(
+                s,
+                taken,
+                day - datetime.timedelta(days=pending),
+                window=widest - pending,
+                schedule=schedule,
+            )
+        out[s.id] = (day, adherence, used)
     return out
 
 
@@ -166,7 +181,7 @@ async def caregiver_overview(
     caller_user_id: uuid.UUID | None = None,
     upcoming_days: int = 14,
     lab_window_days: int = 90,
-    adherence_window: int = 14,
+    adherence_window: int = _OVERVIEW_ADHERENCE_WINDOW,
     now: datetime.datetime | None = None,
 ) -> CaregiverOverviewOut:
     """Per-member health pulse for a family. One crypto-boundary open for the lab flags."""
@@ -253,19 +268,21 @@ async def caregiver_overview(
             )
         ).scalars()
     )
-    recent = await _recent_adherence(session, supps, today, now, adherence_window)
+    recent = await _recent_adherence(
+        session, supps, today, now, adherence_window, WIDEST_ADHERENCE_WINDOW
+    )
     # Per member: worst-case (min) adherence across measurable supplements + how many are behind.
-    worst_adherence: dict[uuid.UUID, float] = {}
+    worst_adherence: dict[uuid.UUID, tuple[float, int]] = {}
     tracked: dict[uuid.UUID, int] = {}
     assessed: dict[uuid.UUID, int] = {}
     behind: dict[uuid.UUID, int] = {}
     for s in supps:
-        day, adh = recent[s.id]
+        day, adh, used = recent[s.id]
         # "Tracked" is whether we are tracking the regimen, NOT whether we have a percentage
         # for it — the two came apart when compute_adherence gained a minimum-history floor:
-        # over this 14-day window a weekly regimen never reaches the floor, so counting
+        # a monthly regimen never reaches the floor in either window, so counting
         # only the ones that produced a number showed "no regimen" on the tile of someone whose
-        # only medication is weekly. A completed course keeps active=True; exclude it from
+        # only medication is monthly. A completed course keeps active=True; exclude it from
         # all counts and the minimum once its end is before the schedule-local day.
         if not _coverage_eligible(s, day, adherence_window):
             continue
@@ -275,8 +292,8 @@ async def caregiver_overview(
             continue
         assessed[s.member_id] = assessed.get(s.member_id, 0) + 1
         prev = worst_adherence.get(s.member_id)
-        if prev is None or adh < prev:
-            worst_adherence[s.member_id] = adh
+        if prev is None or adh < prev[0]:
+            worst_adherence[s.member_id] = (adh, used)
         if adh < _OVERVIEW_ADHERENCE_TARGET:
             behind[s.member_id] = behind.get(s.member_id, 0) + 1
 
@@ -342,7 +359,8 @@ async def caregiver_overview(
             supplements_assessed=assessed.get(m.id, 0),
             supplements_unassessed=tracked.get(m.id, 0) - assessed.get(m.id, 0),
             supplements_behind=behind.get(m.id, 0),
-            supplement_adherence=worst_adherence.get(m.id),
+            supplement_adherence=worst_adherence.get(m.id, (None, None))[0],
+            supplement_adherence_window_days=worst_adherence.get(m.id, (None, None))[1],
         )
         for m in members
     ]
@@ -366,7 +384,7 @@ async def members_needing_attention(
     family_id: uuid.UUID,
     today: datetime.date,
     *,
-    adherence_window: int = DIGEST_ADHERENCE_WINDOW,
+    adherence_window: int = _OVERVIEW_ADHERENCE_WINDOW,
     now: datetime.datetime | None = None,
 ) -> int:
     """Tier-0 count of living members with an overdue appointment OR a supplement they're behind
@@ -404,9 +422,11 @@ async def members_needing_attention(
             )
         ).scalars()
     )
-    recent = await _recent_adherence(session, supps, today, now, adherence_window)
+    recent = await _recent_adherence(
+        session, supps, today, now, adherence_window, WIDEST_ADHERENCE_WINDOW
+    )
     for s in supps:
-        day, adh = recent[s.id]
+        day, adh, _ = recent[s.id]
         if not _coverage_eligible(s, day, adherence_window):
             continue
         if adh is not None and adh < _OVERVIEW_ADHERENCE_TARGET:

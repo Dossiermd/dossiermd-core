@@ -159,7 +159,7 @@ async def test_unkeyed_upload_keeps_per_post_behaviour(client, case, key):
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("case", CASES, ids=lambda c: c.kind)
-async def test_spent_key_for_a_deleted_upload_is_404_not_a_second_upload(client, case):
+async def test_the_key_of_a_deleted_upload_stores_it_again(client, case):
     token, family, member = await _ctx(client, f"w2b-g-delete-{case.kind}@example.com")
     first = await _post(client, token, family, case, member, f"w2b-g-del-{case.kind}")
     assert first.status_code == 201, first.text
@@ -172,9 +172,15 @@ async def test_spent_key_for_a_deleted_upload_is_404_not_a_second_upload(client,
             )
         await session.execute(delete(table).where(table.c.id == uuid.UUID(first.json()["id"])))
         await session.commit()
-    replay = await _post(client, token, family, case, member, f"w2b-g-del-{case.kind}")
-    assert replay.status_code == 404, replay.text
-    assert await _counts(case, family) == (0, 1)
+    again = await _post(client, token, family, case, member, f"w2b-g-del-{case.kind}")
+    if case.kind == "collection":
+        # Deleting a collection can keep its files, so its key is never used again.
+        assert again.status_code == 404, again.text
+        assert await _counts(case, family) == (0, 1)
+        return
+    assert again.status_code == 201, again.text
+    assert again.json()["id"] != first.json()["id"]
+    assert await _counts(case, family) == (1, 1)
 
 
 @pytest.mark.asyncio

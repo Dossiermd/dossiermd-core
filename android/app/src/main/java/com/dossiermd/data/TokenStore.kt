@@ -561,6 +561,7 @@ class TokenStore(
     private val accountTimeZone = stringPreferencesKey("account_time_zone")
     private val accountDisplay = stringPreferencesKey("account_display_v1")
     private val shownNotes = stringPreferencesKey("shown_notification_ids")
+    private val doseSlots = stringPreferencesKey("dose_alarm_slots")
     // User ids that have dismissed/finished the getting-started wizard. Keyed by
     // user so the flag doesn't leak between accounts on a shared device.
     private val gettingStartedDone = stringPreferencesKey("getting_started_dismissed")
@@ -759,7 +760,7 @@ class TokenStore(
                 editPrefs {
                     it[credentialKey] = raw; removeLegacy(it)
                     if (clearDeadline) { it.remove(lockDueAt); it.remove(widgetLockDeadline) }
-                    if (clearAccountDisplay) { it.remove(accountDisplay); it.remove(accountTimeZone) }
+                    if (clearAccountDisplay) { it.remove(accountDisplay); it.remove(accountTimeZone); it.remove(doseSlots) }
                 }
                 durableTransition()
             }
@@ -1791,6 +1792,12 @@ class TokenStore(
     }.let { }
 
     internal suspend fun clearShownNotificationIds() = editPrefs { it.remove(shownNotes) }.let { }
+
+    /** The coming dose times the alarms are armed from (notify/DoseAlarms.kt): times and item ids,
+     *  never a name. Dropped with the reminder owner and by every new sign-in. */
+    internal suspend fun doseSlots(): String? = context.dataStore.data.first()[doseSlots]
+    internal suspend fun setDoseSlots(raw: String) = editPrefs { it[doseSlots] = raw }.let { }
+    internal suspend fun clearDoseSlots() = editPrefs { it.remove(doseSlots) }.let { }
 
     /** Has [userId] dismissed (or finished) the getting-started wizard? */
     suspend fun gettingStartedDismissed(userId: String): Boolean =
