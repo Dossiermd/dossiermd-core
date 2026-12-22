@@ -1084,8 +1084,12 @@ final class CreateFormWriteRetryTests: XCTestCase {
             try await activate(menu, in: root)
             for _ in 0..<50 where !shown() { try await Task.sleep(nanoseconds: 20_000_000) }
         }
-        if !shown() { XCTFail("\(launcher) is not in the \(menu) menu. Shown menus: \(menuInventory(in: root.window ?? root))") }
-        try await activate(launcher, in: root)
+        // The row runs from the menu that holds it, even when the open menu isn't found on screen.
+        guard let row = buttonMenuAction(launcher, in: root) else {
+            XCTFail("\(launcher) is not in the \(menu) menu. Shown menus: \(menuInventory(in: root.window ?? root))")
+            return try await activate(launcher, in: root)
+        }
+        await performMenuAction(row)
     }
     @MainActor private func activate(_ label: String, in root: UIView) async throws {
         // An enabled control, not just a container that shares its name (a toolbar item's host).

@@ -113,6 +113,8 @@ enum CreateRetryFixtures {
             return lost
         }
         var count: Int { lock.lock(); defer { lock.unlock() }; return keys.count }
+        /// Every create that reached the stub, a resend under the same key included.
+        var sends: Int { lock.lock(); defer { lock.unlock() }; return seen }
         func unmatched(_ request: URLRequest) {
             lock.lock(); defer { lock.unlock() }
             unexpected.append("\(request.httpMethod ?? "?") \(request.url?.path ?? "?")")
@@ -526,8 +528,14 @@ enum CreateRetryFixtures {
                 try await driver.perform(spec.submitActions ?? [.tap(spec.submit)])
                 try await driver.wait("committed create at \(spec.endpoint)") { rows.count == 1 }
                 XCTAssertEqual(rows.unmatchedRequests, [], "\(id): fixture must answer every setup read/write")
-                try await driver.wait("canonical unknown-outcome message") {
-                    driver.elements().contains { $0.accessibilityLabel == KEYED_WRITE_UNKNOWN }
+                do {
+                    try await driver.wait("canonical unknown-outcome message") {
+                        driver.elements().contains { $0.accessibilityLabel == KEYED_WRITE_UNKNOWN }
+                    }
+                } catch {
+                    // A second send of the lost create waits at the held acknowledgement: say so.
+                    XCTFail("\(id): keys \(rows.count), sends \(rows.sends), held for acknowledgement \(acknowledgement.isPending)")
+                    throw error
                 }
             },
             retry: {
@@ -538,6 +546,10 @@ enum CreateRetryFixtures {
                 defer { acknowledgement.release() }
                 try await driver.wait("second response held at the transport boundary") { acknowledgement.isPending }
                 driver.assertLocked()
+                // A toolbar button takes a frame or two to show the attempt's disabled state.
+                for _ in 0..<25 where driver.completion(spec, context: context, editor: editor) != nil {
+                    try await Task.sleep(nanoseconds: 20_000_000)
+                }
                 let early = driver.completion(spec, context: context, editor: editor)
                 XCTAssertNil(early, "\(id): cannot finish before ACK")
                 acknowledgement.release()

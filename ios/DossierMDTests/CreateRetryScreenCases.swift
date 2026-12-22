@@ -109,6 +109,8 @@ import SwiftUI
         Spec(ids: ["ios:ios/DossierMD/Screens/Onboarding/InviteStep.swift:dispatch:inviteMember:1"],
             group: "people", endpoint: "/units/family-1/invitations", response: invitation,
             fill: [.text("Email", "relative@example.test")], submit: "Create invite",
+            // The step finishes on the invite's result, which offers Done.
+            successLabel: "Done",
             view: { c in AnyView(FollowUpRetryHost(context: c, key: FollowUpKey.invite)) }),
     ] }
 
