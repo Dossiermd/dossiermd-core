@@ -19,9 +19,9 @@ This page lists every setting a self-hoster can set: the `DM_*` settings of the 
 
 ### Startup checks
 
-`DM_ENVIRONMENT` is `development`, `test`, `staging` or `production`; any other value refuses to start, so a typo such as `prod` cannot skip the checks. In `staging` and `production`, [`validate_for_production`](gh:app/config.py#L1191-L1560) runs at API and worker startup and refuses to start on any insecure value. Rows below that say **Startup check** describe what it requires. A few checks run only when `DM_ENVIRONMENT=production`; those rows say so.
+`DM_ENVIRONMENT` is `development`, `test`, `staging` or `production`; any other value refuses to start, so a typo such as `prod` cannot skip the checks. In `staging` and `production`, [`validate_for_production`](gh:app/config.py#L1236-L1642) runs at API and worker startup and refuses to start on any insecure value. Rows below that say **Startup check** describe what it requires. A few checks run only when `DM_ENVIRONMENT=production`; those rows say so.
 
-Some checks run in every environment: [`validate_startup_secrets`](gh:app/config.py#L1163-L1189) refuses an empty `DM_JWT_SECRET`, the published default or one with less than 32 bytes of entropy, and a degenerate `DM_MASTER_KEY` (the `kms` container refuses that key too); browser origins must be exact `scheme://host[:port]` values, the patient and operator origin lists must not overlap, `DM_TRUSTED_PROXY_PEERS` must match `DM_CLIENT_IP_MODE`, and `DM_MEASUREMENT_COMPACT_AFTER_DAYS` must be at least 7. With `DM_KMS_BACKEND=service` the API also checks `DM_KMS_PROBE_TOKEN` at startup in every environment.
+Some checks run in every environment: [`validate_startup_secrets`](gh:app/config.py#L1208-L1234) refuses an empty `DM_JWT_SECRET`, the published default or one with less than 32 bytes of entropy, and a degenerate `DM_MASTER_KEY` (the `kms` container refuses that key too); browser origins must be exact `scheme://host[:port]` values, the patient and operator origin lists must not overlap, `DM_TRUSTED_PROXY_PEERS` must match `DM_CLIENT_IP_MODE`, and `DM_MEASUREMENT_COMPACT_AFTER_DAYS` must be at least 7. With `DM_KMS_BACKEND=service` the API also checks `DM_KMS_PROBE_TOKEN` at startup in every environment.
 
 ## Required secrets
 
@@ -134,18 +134,11 @@ These three settings open a bounded window in which refresh tokens issued by a r
 
 | Setting | Type | Default | Description |
 | --- | --- | --- | --- |
-| `DM_KMS_BACKEND` | `local` \| `service` \| `vault` | `local` | Where the master key lives. `local`: in the API and worker processes. `service`: in the separate key service; `docker-compose.yml` sets this on the API and worker, and a `local` or `vault` installation overrides it in `docker-compose.override.yml`. `vault`: in a HashiCorp Vault transit engine. `local` and `service` share one wrap format, so switching between them needs no re-wrap; Vault wraps use a different format. **Startup check:** any other value is refused, and `local` is refused unless `DM_ALLOW_LOCAL_KMS_IN_PROD=true`. See [Keep the master key in the KMS sidecar](../how-to/self-hosting/run-the-kms-sidecar.md). |
+| `DM_KMS_BACKEND` | `local` \| `service` | `local` | Where the master key lives. `local`: in the API and worker processes. `service`: in the separate key service; `docker-compose.yml` sets this on the API and worker, and a `local` installation overrides it in `docker-compose.override.yml`. `local` and `service` share one wrap format, so switching between them needs no re-wrap. **Startup check:** any other value is refused, and `local` is refused unless `DM_ALLOW_LOCAL_KMS_IN_PROD=true`. See [Keep the master key in the KMS sidecar](../how-to/self-hosting/run-the-kms-sidecar.md). |
 | `DM_ALLOW_LOCAL_KMS_IN_PROD` | bool | `false` | Accepts the `local` backend in production. Reasonable for a single-household installation where the operator is the data subject. |
 | `DM_TNO_MODE` | `compat` \| `enforce` | `compat` | The key custody mode. `enforce`: the key service refuses to wrap or unwrap a family's key, and the API refuses the older paths that relied on it, so a family's keys reach the server only on its own members' requests. `compat`: families created before this mode keep working through the key service. The code's default is `compat`; `.env.example` and `docker-compose.yml` set `enforce`. Set the same value on the API, the worker and the key service. **Startup check:** must be `enforce`, and `DM_KMS_BACKEND=local` is then refused unless `DM_ALLOW_LOCAL_KMS_IN_PROD=true`. See [ADR-0059](/adr/0059-tno-zero-standing-key). |
 | `DM_KMS_SERVICE_URL` | string | `http://kms:8002` | URL of the key service. **Startup check (with `service`):** set, and on a private network: a hostname with dots must end in `.internal`. |
 | `DM_KMS_SERVICE_TIMEOUT_SECONDS` | float | `5.0` | Timeout for one key-service call. |
-| `DM_VAULT_ADDR` | string | empty | Vault address. **Startup check (with `vault`):** set, and `https://`. |
-| `DM_VAULT_TOKEN` | secret | empty | A static Vault token. Use AppRole instead where you can. |
-| `DM_VAULT_ROLE_ID`, `DM_VAULT_SECRET_ID` | secret | empty | AppRole credentials. **Startup check:** either these or `DM_VAULT_TOKEN`. |
-| `DM_VAULT_NAMESPACE` | string | empty | Vault Enterprise or HCP namespace. |
-| `DM_VAULT_TRANSIT_MOUNT` | string | `transit` | Mount path of the transit engine. |
-| `DM_VAULT_TRANSIT_KEY` | string | `dossiermd-dek` | Transit key name. Create it with `derived=true`, so each family's context is bound into its wrap. On a key without derivation Vault rejects every wrap and unwrap, so the mistake shows on first use. |
-| `DM_VAULT_TIMEOUT_SECONDS` | float | `5.0` | Timeout for one Vault call. |
 
 For the key hierarchy these settings protect, see [The encryption model](../explanation/security/encryption-model.md).
 

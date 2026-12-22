@@ -115,7 +115,7 @@ Everything sensitive flows through a **two-level key hierarchy**:
 KMS master key  --wraps-->  per-family DEK  --encrypts (AES-256-GCM)-->  Tier 1/2 fields
 ```
 
-- **`app/security/kms.py`** — KMS interface + `LocalKMS` / `ServiceKMS` / `VaultKMS`. The root
+- **`app/security/kms.py`** — KMS interface + `LocalKMS` / `ServiceKMS`. The root
   of trust. `LocalKMS` holds the master key in process memory for the process lifetime — in the
   same process that parses uploaded PDFs/images/zips — so **production deployments run
   `DM_KMS_BACKEND=service`**: the `kms/` component holds the key and the app gets only a token
@@ -124,9 +124,7 @@ KMS master key  --wraps-->  per-family DEK  --encrypts (AES-256-GCM)-->  Tier 1/
   needs **no re-wrap**; `validate_for_production` refuses to boot if `DM_MASTER_KEY` is still
   set alongside it. `local` is refused in prod/staging unless `DM_ALLOW_LOCAL_KMS_IN_PROD=true`.
   Remote backends override `wrap_async`/`unwrap_async` so a network round trip never blocks the
-  event loop — **use the async variants at every call site**. `VaultKMS` is implemented and
-  verified against OpenBao but not deployed (unseal lifecycle — tracked as an issue).
-  See **`devdocs/docs/how-to/self-hosting/run-the-kms-sidecar.md`** and ADR-0032. Docker Compose also runs `service` (the key only in the `kms`
+  event loop — **use the async variants at every call site**. See **`devdocs/docs/how-to/self-hosting/run-the-kms-sidecar.md`** and ADR-0032. Docker Compose also runs `service` (the key only in the `kms`
   container). The `kms/` process is where bulk-theft tripwires live, because an api
   compromise can't touch it: separate api/worker tokens (`DM_KMS_WORKER_TOKEN`), a
   distinct-family alert and api-only cap per window, and canary units
@@ -3523,7 +3521,7 @@ detection boxes back into physical LINES, which the analyte↔value matching and
 reviewer's `context` line both depend on) **in a sandboxed child process**
 (`app/services/sandbox.py` → `extract_text_isolated`, the ONE entry point — never call
 `extract_text` directly from app code). Those parsers eat attacker-supplied bytes while the
-API/worker holds the master key, a DB session and Vault credentials, so the child is spawned
+API/worker holds the master key, a DB session and service tokens, so the child is spawned
 (never forked — a fork copies the key), gets a scrubbed env, resource limits and no core
 dumps, and `sandbox_worker` must not import `app.config`/`app.db`/`app.security`/`app.models`
 (there's a static test). It stores the extracted text encrypted

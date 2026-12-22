@@ -54,13 +54,13 @@ containers whose configuration changed.
 `DM_ENVIRONMENT` is `development` (the default), `staging` or `production`. In `staging` and
 `production`, the API and the worker check the configuration at start-up and refuse to run with
 an insecure default. The check is `validate_for_production` in
-[`app/config.py`](gh:app/config.py#L1191). It lists every problem at once, under
+[`app/config.py`](gh:app/config.py#L1236). It lists every problem at once, under
 `Insecure production configuration:`.
 
 In every environment, development included, they also refuse the published `DM_JWT_SECRET`
 (`dev-only-change-me`), an empty one or one with less than 32 bytes of entropy, and a degenerate master key (fewer than 8 different byte
 values, such as all zeros). The `kms` container refuses the degenerate key too. The check is
-[`validate_startup_secrets`](gh:app/config.py#L1163-L1189).
+[`validate_startup_secrets`](gh:app/config.py#L1208-L1234).
 
 Use `production` for any installation that holds real data. The settings in
 [Install DossierMD on a server](install-on-a-server.md#2-write-the-production-settings) pass the

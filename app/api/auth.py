@@ -661,7 +661,7 @@ async def _enforced_signin(
 async def _enc_totp(secret: str, user_id: uuid.UUID) -> str:
     """KMS-wrap the TOTP secret under the master key (AAD-bound to the user), base64 for storage.
 
-    Async because a REMOTE KMS (Vault) is a network round trip — a sync call here would block
+    Async because a REMOTE KMS is a network round trip — a sync call here would block
     the event loop for every other request on the worker while 2FA is enrolled or verified."""
     wrapped = await get_kms().wrap_async(secret.encode(), aad=f"totp:{user_id}".encode())
     return base64.b64encode(wrapped).decode()

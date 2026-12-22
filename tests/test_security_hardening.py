@@ -1,8 +1,7 @@
 """Hardening guarantees that are easy to regress silently.
 
 Each test here pins a property that only shows up under attack: a key that outlives its unit
-of work, a secret reaching the parser sandbox, a Vault wrap that lost its family binding. None
-of them need a database.
+of work, a secret reaching the parser sandbox. None of them need a database.
 """
 
 from __future__ import annotations
@@ -13,7 +12,7 @@ import pathlib
 import pytest
 
 from app.security.envelope import FamilyCipher, generate_dek
-from app.security.kms import LocalKMS, VaultKMS
+from app.security.kms import LocalKMS
 
 # --- DEK zeroization -----------------------------------------------------------------------
 
@@ -155,8 +154,7 @@ def test_sandbox_child_env_carries_no_secrets(monkeypatch: pytest.MonkeyPatch) -
     for var in (
         "DM_MASTER_KEY",
         "DM_JWT_SECRET",
-        "DM_VAULT_TOKEN",
-        "DM_VAULT_SECRET_ID",
+        "DM_KMS_SERVICE_TOKEN",
         "DM_DATABASE_URL",
         "AWS_SECRET_ACCESS_KEY",
         "POSTGRES_PASSWORD",
@@ -284,8 +282,7 @@ def test_service_kms_wraps_are_wire_compatible_with_local() -> None:
 
     Both use AES-256-GCM over the same master key with the same `nonce||ciphertext` framing, so
     a wrap made by either must be readable by the other. If this ever diverges, switching
-    backends silently bricks every existing family until a rewrap-master pass runs — which is
-    exactly the trap Vault's `vault:v1:…` envelope sets, and the reason this backend exists.
+    backends silently bricks every existing family until a rewrap-master pass runs.
     """
     import base64
 
@@ -497,107 +494,6 @@ def test_staging_keeps_console_email_and_localhost_webauthn() -> None:
     ).validate_for_production()  # must not raise
 
 
-# --- Vault KMS -----------------------------------------------------------------------------
-
-
-def test_vault_binds_the_wrap_to_the_family_via_context() -> None:
-    """The per-family binding must survive the move off LocalKMS.
-
-    With LocalKMS that binding is GCM's AAD. Vault transit gets it from `context` on a
-    derived key — if this stopped being sent, a wrapped DEK lifted from one family's row
-    would unwrap against another and the blast radius would silently become the whole instance.
-    """
-    kms = VaultKMS(addr="https://vault:8200", key_name="k", token="t")
-    enc = kms._payload("encrypt", b"dek-bytes", b"family:abc")  # noqa: SLF001
-    dec = kms._payload("decrypt", b"vault:v1:zzz", b"family:abc")  # noqa: SLF001
-
-    import base64
-
-    assert base64.b64decode(enc["context"]) == b"family:abc"
-    assert base64.b64decode(dec["context"]) == b"family:abc"
-    assert base64.b64decode(enc["plaintext"]) == b"dek-bytes"
-    assert dec["ciphertext"] == "vault:v1:zzz"
-
-
-def test_vault_requires_credentials_and_an_address() -> None:
-    with pytest.raises(ValueError, match="vault_addr"):
-        VaultKMS(addr="", key_name="k", token="t")
-    with pytest.raises(ValueError, match="vault_token"):
-        VaultKMS(addr="https://vault:8200", key_name="k")
-
-
-def test_vault_round_trip_against_a_fake_transport() -> None:
-    """End-to-end wrap/unwrap over a stubbed Vault — no network, real client code path."""
-    import httpx
-
-    store: dict[str, bytes] = {}
-
-    def handler(request: httpx.Request) -> httpx.Response:
-        body = __import__("json").loads(request.content)
-        assert request.headers["X-Vault-Token"] == "root-token"
-        if request.url.path.endswith("/encrypt/dek-key"):
-            ct = f"vault:v1:{body['plaintext']}"
-            store[ct] = body["context"].encode()
-            return httpx.Response(200, json={"data": {"ciphertext": ct}})
-        # decrypt: refuse if the context doesn't match what was encrypted — this is exactly
-        # the binding Vault enforces for a derived key.
-        if store.get(body["ciphertext"]) != body["context"].encode():
-            return httpx.Response(400, json={"errors": ["context mismatch"]})
-        return httpx.Response(200, json={"data": {"plaintext": body["ciphertext"].split(":")[-1]}})
-
-    kms = VaultKMS(addr="https://vault:8200", key_name="dek-key", token="root-token")
-    transport = httpx.MockTransport(handler)
-    original = httpx.Client
-    try:
-        httpx.Client = lambda **kw: original(transport=transport, **kw)  # type: ignore[misc,assignment]
-        dek = generate_dek()
-        wrapped = kms.wrap(dek, aad=b"family:aaa")
-        assert wrapped.startswith(b"vault:v1:")
-        assert kms.unwrap(wrapped, aad=b"family:aaa") == dek
-        with pytest.raises(httpx.HTTPStatusError):
-            kms.unwrap(wrapped, aad=b"family:bbb")  # wrong family → refused
-    finally:
-        httpx.Client = original  # type: ignore[misc]
-
-
-def test_vault_reuses_one_pooled_client_across_calls() -> None:
-    """Vault sits on the hot path — one round trip per crypto boundary open, i.e. per request
-    that touches encrypted data. A client per call means a TLS handshake per call, which would
-    put tens of milliseconds on every such request. Pin the reuse.
-    """
-    import httpx
-
-    built: list[int] = []
-    real = httpx.Client
-
-    def counting_client(**kw):
-        built.append(1)
-        return real(transport=httpx.MockTransport(_always_ok), **kw)
-
-    kms = VaultKMS(addr="https://vault:8200", key_name="k", token="t")
-    try:
-        httpx.Client = counting_client  # type: ignore[misc,assignment]
-        for _ in range(5):
-            kms.wrap(b"dek", aad=b"family:aaa")
-    finally:
-        httpx.Client = real  # type: ignore[misc]
-
-    assert len(built) == 1, f"expected one pooled client, built {len(built)}"
-
-
-def _always_ok(request):
-    import httpx
-
-    return httpx.Response(200, json={"data": {"ciphertext": "vault:v1:AAAA"}})
-
-
-def test_local_and_vault_wraps_are_not_interchangeable() -> None:
-    """Switching backends on an existing DB needs a re-wrap pass; make that visible."""
-    local = LocalKMS(bytes(range(32)))
-    wrapped = local.wrap(generate_dek(), aad=b"family:aaa")
-    assert not wrapped.startswith(b"vault:"), "LocalKMS wraps are raw bytes, Vault's are tagged"
-
-
 # --- Production config guardrails -----------------------------------------------------------
 
 
@@ -625,24 +521,9 @@ def _prod_settings(**over):
     return Settings(**base)  # type: ignore[arg-type]
 
 
-def test_production_rejects_plaintext_vault_address() -> None:
-    s = _prod_settings(kms_backend="vault", vault_addr="http://vault:8200", vault_token="t")
-    with pytest.raises(RuntimeError, match="https"):
-        s.validate_for_production()
-
-
-def test_production_requires_vault_credentials() -> None:
-    s = _prod_settings(kms_backend="vault", vault_addr="https://vault:8200")
-    with pytest.raises(RuntimeError, match="DM_VAULT_TOKEN"):
-        s.validate_for_production()
-
-
-def test_production_refuses_vault_under_zero_standing_key_custody() -> None:
-    """The sign-in keys and worker key epochs live only in the key service; Vault transit
-    cannot serve them."""
-    s = _prod_settings(kms_backend="vault", vault_addr="https://vault:8200", vault_token="t" * 32)
-    with pytest.raises(RuntimeError, match="DM_KMS_BACKEND=vault cannot run with"):
-        s.validate_for_production()
+def test_production_refuses_an_unknown_kms_backend() -> None:
+    with pytest.raises(RuntimeError, match="is not implemented"):
+        _prod_settings(kms_backend="vault").validate_for_production()
 
 
 def test_production_warns_about_local_kms_unless_explicitly_accepted() -> None:

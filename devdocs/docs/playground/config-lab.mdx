@@ -110,10 +110,10 @@ stops each part at its first failing round, as the server does:
   values: origins must be exact, the web app and the console need different origins, loopback
   cookies only in development on `localhost`, the client address profile and its trusted proxies,
   the compaction floor of 7 days, and the length of the terms versions.
-- **The secrets check** ([`validate_startup_secrets`](gh:app/config.py#L1163-L1189), in every
+- **The secrets check** ([`validate_startup_secrets`](gh:app/config.py#L1208-L1234), in every
   other environment, development included). An empty, published or weak (under 32 bytes of entropy)
   `DM_JWT_SECRET`, and a degenerate `DM_MASTER_KEY` (fewer than 8 different byte values, such as all zeros).
-- **The production check** ([`validate_for_production`](gh:app/config.py#L1191), in `staging`
+- **The production check** ([`validate_for_production`](gh:app/config.py#L1236), in `staging`
   and `production`). Every rule in it that applies to a self-hosted installation: the JWT secret,
   the master key, the key backend and its tokens, the sign-in token settings (the two issuers and
   the two audiences must differ), the session lifetimes, the schema,
@@ -122,11 +122,11 @@ stops each part at its first failing round, as the server does:
 - **The readiness token and the master key** ([the API's start-up](gh:app/main.py#L220-L230), every
   environment). `DM_KMS_PROBE_TOKEN` with the key service, and `DM_MASTER_KEY` with the `local`
   backend.
-- **The key service** ([`kms/main.py`](gh:kms/main.py#L160-L257), every environment). The master
+- **The key service** ([`kms/main.py`](gh:kms/main.py#L154-L251), every environment). The master
   key, the three tokens, the alert settings, the canary list and the rate limit.
 - **Operator sign-in.** The API starts with a mismatched console address, but the console cannot
   sign anyone in. The checker applies the same rules as
-  [`operator_console`](gh:app/config.py#L1080-L1130).
+  [`operator_console`](gh:app/config.py#L1059-L1109).
 
 It also notes things that do not stop the start-up but are worth knowing: `prepare` sessions, a
 `DM_ENVIRONMENT` value the server does not recognise (none of the production checks run then), terms
@@ -134,7 +134,7 @@ that still name the hosted service, a server whose web app is not on a private a
 
 ## What it leaves to the server
 
-[`validate_for_production`](gh:app/config.py#L1191) and the start-up code are the authority. The
+[`validate_for_production`](gh:app/config.py#L1236) and the start-up code are the authority. The
 lab does not check:
 
 - settings for the project's hosted service (`DM_DEPLOYMENT_KIND=hosted`, billing, the inbound mail

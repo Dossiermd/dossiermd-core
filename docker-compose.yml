@@ -337,7 +337,7 @@ services:
         condition: service_healthy
       kms:
         condition: service_healthy
-        # Optional, so a vault or local install that runs no kms container still starts.
+        # Optional, so a local install that runs no kms container still starts.
         required: false
     healthcheck:
       # Ready only once the app is serving and the DB is reachable (covers the
@@ -402,7 +402,7 @@ services:
         condition: service_healthy
       kms:
         condition: service_healthy
-        # Optional, so a vault or local install that runs no kms container still starts.
+        # Optional, so a local install that runs no kms container still starts.
         required: false
       # On a new database the api creates the tables at startup; a worker started earlier stops.
       api:

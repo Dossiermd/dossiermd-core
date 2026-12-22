@@ -316,7 +316,7 @@ def test_production_refuses_local_kms_without_an_explicit_decision():
     reviewed.
 
     NOTE: this is a deployment-breaking change by design — an existing hosted instance must
-    either move to DM_KMS_BACKEND=vault or set DM_ALLOW_LOCAL_KMS_IN_PROD=true before deploying.
+    either move to DM_KMS_BACKEND=service or set DM_ALLOW_LOCAL_KMS_IN_PROD=true before deploying.
     """
     import pytest
 

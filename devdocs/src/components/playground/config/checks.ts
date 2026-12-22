@@ -620,8 +620,8 @@ function productionRound(v: View, file: Env, component: Component): Problem[] {
   }
   const backend = v.str("DM_KMS_BACKEND").trim().toLowerCase();
   const workerToken = component === "worker" && "DM_KMS_WORKER_TOKEN";
-  if (!["local", "service", "vault"].includes(backend)) {
-    add("DM_KMS_BACKEND", "is not one of local, service or vault.", "Under Compose, leave it as it is: Compose uses service.");
+  if (!["local", "service"].includes(backend)) {
+    add("DM_KMS_BACKEND", "is not local or service.", "Under Compose, leave it as it is: Compose uses service.");
   } else if (backend === "service") {
     if (!v.str("DM_KMS_SERVICE_URL")) add("DM_KMS_SERVICE_URL", "is empty.", "Use http://kms:8002, the key service container.");
     const token = v.str("DM_KMS_SERVICE_TOKEN");
@@ -637,14 +637,6 @@ function productionRound(v: View, file: Env, component: Component): Problem[] {
     }
     if (v.str("DM_MASTER_KEY").trim()) {
       add("DM_MASTER_KEY", "is visible to the API although the key service holds the key.", "Under Compose this cannot happen: Compose blanks it. Without Compose, remove it from the API's environment.");
-    }
-  } else if (backend === "vault") {
-    if (!v.str("DM_VAULT_ADDR")) add("DM_VAULT_ADDR", "is empty, but DM_KMS_BACKEND=vault needs it.", "Set your Vault address, starting with https://.");
-    if (!v.str("DM_VAULT_TOKEN") && !(v.str("DM_VAULT_ROLE_ID") && v.str("DM_VAULT_SECRET_ID"))) {
-      add("DM_KMS_BACKEND", "is vault, but no Vault credential is set.", "Set DM_VAULT_ROLE_ID and DM_VAULT_SECRET_ID (preferred), or DM_VAULT_TOKEN.");
-    }
-    if (v.str("DM_VAULT_ADDR") && !v.str("DM_VAULT_ADDR").toLowerCase().startsWith("https://")) {
-      add("DM_VAULT_ADDR", "does not start with https://. Data keys come back over this connection.", "Use the https:// address of your Vault.");
     }
   } else if (!v.bool("DM_ALLOW_LOCAL_KMS_IN_PROD")) {
     add(
