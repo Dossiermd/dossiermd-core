@@ -173,6 +173,7 @@ async def test_chunk_replacement_needs_this_familys_keys_for_every_caller(client
                 drafts=[draft],
                 overwrites=[True],
                 raw_overwrites=[draft],
+                replaced=[],
                 principal=Principal.worker("test"),
             ):
                 pass

@@ -199,3 +199,21 @@ def test_the_server_runs_the_key_service_files_the_kms_image_runs() -> None:
     files = sorted(f for group in copied for f in group.split())
     line = re.search(r"^COPY (kms/.*) /opt/kms/kms/$", (ROOT / "Dockerfile").read_text(), re.M)
     assert line and sorted(line.group(1).split()) == files
+
+
+def test_every_service_rotates_its_log() -> None:
+    # db, redis and parser-runner take theirs from compose.selfhost.yml through `extends`.
+    rotation = {"driver": "json-file", "options": {"max-size": "10m", "max-file": "5"}}
+    assert SERVICES["server"]["logging"] == rotation
+    for name, service in SERVICES.items():
+        if name != "server":
+            assert FULL["services"][service["extends"]["service"]]["logging"] == rotation, name
+
+
+def test_the_server_health_check_reads_the_api_and_the_worker() -> None:
+    from app.worker.main import WORKER_HEARTBEAT_KEY
+
+    check = " ".join(SERVICES["server"]["healthcheck"]["test"])
+    assert supervisor.API_URL in check
+    prefix = WORKER_HEARTBEAT_KEY.split("{")[0]
+    assert f"'{prefix}' + socket.gethostname()" in check

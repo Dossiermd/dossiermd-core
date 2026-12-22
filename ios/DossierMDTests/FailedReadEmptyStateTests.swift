@@ -70,10 +70,11 @@ import XCTest
     }
 
     func testMeRetryReadsAgainAndAnEmptyAnswerKeepsItsCopy() async throws {
-        RecoveryURLProtocol.route("/records", refused, empty)
+        RecoveryURLProtocol.route("/records", refused)
         let host = try me()
         defer { host.close() }
         try await host.waitFor { self.has(host, self.unread("your allergies")) && self.has(host, "No active medications.") }
+        RecoveryURLProtocol.route("/records", empty)
         try await host.activate("Try again")
         try await host.waitFor { self.has(host, "None recorded.") }
         XCTAssertTrue(has(host, "No active supplements."))

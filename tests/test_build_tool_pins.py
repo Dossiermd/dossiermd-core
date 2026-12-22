@@ -2,7 +2,8 @@
 
 A tag can be moved to other bytes after review, so security.yml names its scanner images by
 digest, and Gradle checks every plugin and library it downloads against
-android/gradle/verification-metadata.xml. A JDK that Gradle downloads is not covered.
+android/gradle/verification-metadata.xml. That file does not cover a JDK, so Gradle may not
+download one.
 """
 
 from __future__ import annotations
@@ -10,6 +11,7 @@ from __future__ import annotations
 import re
 import tomllib
 import xml.etree.ElementTree as ET
+from datetime import date
 from pathlib import Path
 
 import yaml
@@ -43,9 +45,17 @@ def test_trufflehog_runs_an_image_pinned_by_digest() -> None:
 
 
 def test_the_filesystem_scan_runs_the_same_trivy_image_as_the_image_scan() -> None:
-    assert re.search(r":[\d.]+@sha256:[0-9a-f]{64}$", scan_images.TRIVY)
+    assert re.fullmatch(r"aquasec/trivy:[\d.]+@sha256:[0-9a-f]{64}", scan_images.TRIVY)
+    # One FROM line holds the pin, and Dependabot reads it.
+    dockerfile = (ROOT / "scripts/trivy/Dockerfile").read_text()
+    lines = [line for line in dockerfile.splitlines() if not line.startswith("#")]
+    assert lines == [f"FROM {scan_images.TRIVY}"]
+    dependabot = yaml.safe_load((ROOT / ".github/dependabot.yml").read_text())
+    (docker,) = [u for u in dependabot["updates"] if u["package-ecosystem"] == "docker"]
+    assert "/scripts/trivy" in docker["directories"]
     (run,) = [s["run"] for s in _steps("trivy") if "run" in s]
-    assert scan_images.TRIVY in run.split()
+    assert """trivy="$(sed -n 's/^FROM //p' scripts/trivy/Dockerfile)"\n""" in run
+    assert '-w /repo "$trivy" ' in run
     assert "--exit-code 1" in run and "--severity HIGH,CRITICAL" in run
     assert not [s for s in _steps("trivy") if "trivy" in s.get("uses", "")]
 
@@ -57,6 +67,37 @@ def test_every_trivy_exception_names_one_file_and_a_reason() -> None:
         (path,) = entry["paths"]
         assert (ROOT / path).is_file(), path
         assert entry["statement"].strip()
+
+
+def test_every_image_scan_exception_names_one_file_one_version_and_a_reason() -> None:
+    exceptions = yaml.safe_load(scan_images.EXCEPTIONS.read_text())
+    assert set(exceptions) == {"vulnerabilities"}
+    for entry in exceptions["vulnerabilities"]:
+        assert set(entry) == {"id", "paths", "purls", "expired_at", "statement"}
+        assert isinstance(entry["expired_at"], date)
+        (path,), (purl,) = entry["paths"], entry["purls"]
+        assert "*" not in path
+        assert re.fullmatch(r"pkg:[a-z]+/[^@*]+@[^@*]+", purl)
+        assert entry["statement"].strip()
+
+
+def test_gradle_downloads_no_jdk_and_ci_checks_the_signature_of_one_it_downloads() -> None:
+    properties = (ROOT / "android/gradle.properties").read_text().splitlines()
+    assert "org.gradle.java.installations.auto-download=false" in properties
+    daemon = (ROOT / "android/gradle/gradle-daemon-jvm.properties").read_text()
+    version = re.search(r"^toolchainVersion=(\d+)$", daemon, re.MULTILINE)
+    assert version
+    installs = [
+        step["with"]
+        for workflow in (ROOT / ".github/workflows").glob("*.yml")
+        for job in yaml.safe_load(workflow.read_text())["jobs"].values()
+        for step in job.get("steps", [])
+        if step.get("uses", "").startswith("actions/setup-java@")
+    ]
+    assert installs
+    for install in installs:
+        assert install["java-version"] == version[1]
+        assert install["verify-signature"] is True
 
 
 def test_gradle_verifies_every_artifact_it_downloads() -> None:
