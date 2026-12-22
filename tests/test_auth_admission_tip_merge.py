@@ -114,7 +114,7 @@ def tip_route_inventory():
 )
 def test_tip_invitation_registry_has_actual_call_paths(handler, controls, tip_route_inventory):
     from app.config import Settings
-    from app.route_policy import enforcement_matches
+    from scripts.route_policy import enforcement_matches
 
     observed = next(row for row in tip_route_inventory if row.endpoint == handler)
     registry = limits.limiter_registry(Settings())

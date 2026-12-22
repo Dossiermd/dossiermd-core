@@ -14,10 +14,10 @@ from app.deps import get_redis
 from app.main import app
 from app.models.family import Membership, Role
 from app.models.user import User
-from app.route_policy import OperationKey
 from app.security.tokens import create_token
 from app.services import admission_observer
 from app.services import ratelimit as limits
+from scripts.route_policy import OperationKey
 from tests.route_policy_evidence import AdmissionEvidence
 from tests.test_devices import _auth, _register
 from tests.test_recovery_acknowledgement import (

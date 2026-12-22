@@ -241,11 +241,6 @@ class Extension:
     inbound_disclosure: Callable[[Settings, str, str, str, int, str], str | None] | None = None
     # Erasure of the extension's own tables.
     erasure: ErasureParticipant | None = None
-    # The reviewed route policy of the extension's own routes: ``OperationKey`` ->
-    # ``OperationPolicy``, generated into the extension's ``route_policy.py`` by
-    # ``scripts/generate_route_policy.py``. A callable, because the types live in
-    # ``app.route_policy``.
-    operation_policies: Callable[[], Mapping[Any, Any]] | None = None
     # Schema migrations for the extension's own tables, run after the core's.
     migrations: Migrations | None = None
     # Retention rules for the extension's tables: table name -> ``retention.Rule``. A callable,
@@ -511,34 +506,6 @@ def _merged(
     return merged
 
 
-def extension_operation_policies(core: Mapping[Any, Any]) -> dict[Any, Any]:
-    """Every loaded extension's reviewed route policies. A route the core already has is
-    refused: an extension never replaces a core route's policy."""
-    return _merged(
-        core,
-        "route policy",
-        [
-            (name, extension.operation_policies())
-            for name, extension in loaded_extensions()
-            if extension.operation_policies is not None
-        ],
-    )
-
-
-def extension_operation_policy_modules() -> dict[str, str]:
-    """Loaded extension name -> the file its route policies are generated into."""
-    import importlib
-    from pathlib import Path
-
-    found = {}
-    for name, extension in loaded_extensions():
-        if extension.operation_policies is not None:
-            # nosemgrep: non-literal-import -- imports an extension that is already loaded
-            module = importlib.import_module(name)
-            found[name] = str(Path(module.__file__ or "").resolve().parent / "route_policy.py")
-    return found
-
-
 def extension_retention_rules(core: Mapping[str, Any]) -> dict[str, Any]:
     """Every extension's retention rules. A table the core already has a rule for is refused."""
     return _merged(
@@ -711,5 +678,5 @@ def extension_capability_adapters() -> tuple[str, ...]:
 
 def extension_module_prefixes() -> tuple[str, ...]:
     """``"name."`` for each loaded extension: the route inventory follows calls into these
-    modules as it does into the core's own (``app/route_policy.py``)."""
+    modules as it does into the core's own (``scripts/route_policy.py``)."""
     return tuple(f"{name}." for name, _ in loaded_extensions())

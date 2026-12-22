@@ -18,8 +18,8 @@ from starlette.responses import Response
 from starlette.routing import Mount
 
 from app.extensions import extension_module_prefixes
-from app.route_policy import _call_target, callable_marker
 from scripts.generate_route_policy import _effective, inventory_app
+from scripts.route_policy import _call_target, callable_marker
 from tests.edition import HOSTED_SNAPSHOTS
 
 ROOT = Path(__file__).resolve().parents[1]

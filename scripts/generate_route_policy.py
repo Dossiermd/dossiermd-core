@@ -1,16 +1,18 @@
-"""Inventory and generate only from explicit review; never write baseline or debt."""
+"""Check the application's routes against their review, and keep the inventory snapshot fresh.
+
+The reviewed policies live once, in ``route-policy-review.json``. The snapshot holds only what the
+review does not say: how each route is registered. Neither the review, the sealed baseline nor the
+debt ledger is ever written here."""
 
 from __future__ import annotations
 
 import argparse
-import ast
 import asyncio
+import functools
 import hashlib
-import io
+import importlib
 import json
-import subprocess
 import sys
-import tokenize
 from contextlib import AsyncExitStack, asynccontextmanager, contextmanager
 from dataclasses import asdict, fields, replace
 from pathlib import Path
@@ -22,8 +24,9 @@ from fastapi.routing import APIRoute, APIWebSocketRoute, _IncludedRouter
 from starlette.routing import Mount, Route, WebSocketRoute
 from starlette.staticfiles import StaticFiles
 
-from app.extensions import extension_module_prefixes, extension_operation_policy_modules
-from app.route_policy import (
+from app.extensions import extension_module_prefixes, loaded_extensions
+from app.services.ratelimit import EnforcementRef
+from scripts.route_policy import (
     AuthorityPolicy,
     BaselineOperation,
     CallableMarker,
@@ -42,7 +45,6 @@ from app.route_policy import (
     source_cost_evidence,
     validate_policies,
 )
-from app.services.ratelimit import EnforcementRef
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -368,12 +370,15 @@ def _reference(value):
 
 
 def extension_review_dirs():
-    """Loaded extension -> the directory beside its route_policy.py that holds its review,
-    its sealed inputs and its snapshot (``route_policy_review/``)."""
-    return {
-        name: Path(path).parent / "route_policy_review"
-        for name, path in extension_operation_policy_modules().items()
-    }
+    """Loaded extension -> the directory in its package that holds the review, the sealed inputs
+    and the snapshot of its own routes (``route_policy_review/``)."""
+    found = {}
+    for name, _ in loaded_extensions():
+        # nosemgrep: non-literal-import -- imports an extension that is already loaded
+        package = Path(importlib.import_module(name).__file__).parent
+        if (package / "route_policy_review").is_dir():
+            found[name] = package / "route_policy_review"
+    return found
 
 
 def moved_handlers(root=ROOT):
@@ -494,69 +499,6 @@ def _json(value):
     return json.dumps(value, indent=2, sort_keys=True, ensure_ascii=False) + "\n"
 
 
-def _wrap_literals(source: str) -> str:
-    tokens = []
-    for token in tokenize.generate_tokens(io.StringIO(source).readline):
-        value = token.string
-        if token.type == tokenize.STRING and len(value) > 56:
-            # Split by encoded literal length so escaped characters also fit.
-            # Adjacent literals preserve every character, including whitespace.
-            chunks, chunk = [], ""
-            for char in ast.literal_eval(value):
-                if chunk and len(repr(chunk + char)) > 56:
-                    chunks.append(repr(chunk))
-                    chunk = ""
-                chunk += char
-            chunks.append(repr(chunk))
-            value = "(\n" + "\n".join(chunks) + "\n)"
-        tokens.append((token.type, value))
-    return tokenize.untokenize(tokens)
-
-
-def _generated_module(source, policies, filename="app/route_policy.py"):
-    begin = "# BEGIN GENERATED OPERATION POLICIES\n"
-    end = "# END GENERATED OPERATION POLICIES"
-    if source.count(begin) != 1 or source.count(end) != 1:
-        raise InventoryError("invalid generated-section sentinels")
-    prefix, remaining = source.split(begin)
-    _, suffix = remaining.split(end)
-    rows = "\n".join(f"    {key!r}: {policies[key]!r}," for key in sorted(policies))
-    literal = (
-        "OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType({\n"
-        + rows
-        + "\n})\n"
-    )
-    result = subprocess.run(  # noqa: S603 -- fixed local formatter command; no shell
-        [
-            sys.executable,
-            "-m",
-            "ruff",
-            "format",
-            "--config",
-            str(ROOT / "pyproject.toml"),
-            "--stdin-filename",
-            filename,
-            "-",
-        ],
-        input=_wrap_literals(literal),
-        capture_output=True,
-        text=True,
-        timeout=60,
-    )
-    if result.returncode:
-        raise InventoryError("generated table could not be formatted")
-    # S106 mistakes this descriptor for a credential. Scope the exception to
-    # the generated kind field; actual tokens are never part of this table.
-    formatted = (
-        "\n".join(
-            line + "  # noqa: S106" if line.lstrip().startswith("token_kind=") else line
-            for line in result.stdout.splitlines()
-        )
-        + "\n"
-    )
-    return prefix.rstrip() + "\n\n\n" + begin + formatted + end + suffix
-
-
 def load_inputs(root=ROOT):
     """The reviewed policies, their endpoints, the sealed baseline and debt ledger, and each
     row's owning extension (None for the core): the core's files merged with those of every
@@ -605,15 +547,71 @@ def load_inputs(root=ROOT):
     )
 
 
+@functools.cache
+def reviewed_policies():
+    """Every reviewed policy, the core's and those of each loaded extension."""
+    return load_inputs()[0]
+
+
+def _marker(marker):
+    arguments = ", ".join(f"{key}={value!r}" for key, value in marker.arguments)
+    return f"{marker.callable}({arguments})" if arguments else marker.callable
+
+
+def _inventory(observed):
+    """The inventory part of a snapshot: every operation in registration order, each middleware
+    stack once, and only the facts that differ from a plain API route."""
+    stacks, operations = [], []
+    for row in sorted(observed, key=lambda row: (row.registration_order, row.key)):
+        stack = [_marker(marker) for marker in row.middleware]
+        if stack not in stacks:
+            stacks.append(stack)
+        facts = {
+            "operation": f"{row.key.method} {row.key.path}",
+            "endpoint": row.endpoint,
+            "middleware": stacks.index(stack),
+            "dependencies": [
+                f"{_marker(edge.parent)} > {_marker(edge.marker)}" for edge in row.dependencies
+            ],
+            "direct_calls": row.direct_calls,
+        }
+        if row.route_kind != "api":
+            facts["route_kind"] = row.route_kind
+        if row.methods != (row.key.method,):
+            facts["methods"] = row.methods
+        if row.mounts:
+            facts["mounts"] = row.mounts
+        if row.cost_evidence:
+            facts["cost_evidence"] = [
+                f"{cost}: {' > '.join(chain)}" for cost, chain in row.cost_evidence
+            ]
+        if row.credential_response:
+            facts["credential_response"] = True
+        operations.append(facts)
+    return {"middleware": stacks, "operations": operations}
+
+
+def _ingress_sources(review, root):
+    """The edge files a review's ingress review names, hashed so that an edge change makes the
+    snapshot stale. A source is a file in the repository: the core reviews the public self-host
+    sample, an extension its own deployment's edge."""
+    sources = {}
+    for path in review.get("reachability_review", {}).get("sources", ()):
+        file = (root / path).resolve()
+        if not file.is_file() or not file.is_relative_to(root.resolve()):
+            raise InventoryError("invalid_ingress_source")
+        sources[path] = hashlib.sha256(file.read_bytes()).hexdigest()
+    return sources
+
+
 def generate(observed, *, root=ROOT, budgets, write=False):
-    """Validate everything before touching the two generated outputs.
+    """Validate everything before touching a snapshot.
 
     The review, sealed baseline and finite ledger are read-only inputs, including in
     write mode. No classification, cost, owner or grant is inferred by this code.
     """
     directory = root / "tests/snapshots"
     policies, endpoints, baseline, debt, owners = load_inputs(root)
-    review_dirs = extension_review_dirs() if root == ROOT else {}
     violations = validate_policies(
         observed, policies, budgets=budgets, baseline=baseline, debt=debt
     )
@@ -631,94 +629,23 @@ def generate(observed, *, root=ROOT, budgets, write=False):
             errors.append(f"review_identity_changed: {row.key.method} {row.key.path}")
     if errors:
         raise InventoryError("\n".join(errors))
-    # Each row is written beside its handler: an extension's routes go to that extension's
-    # route_policy.py, every other row to the core's table.
-    extension_files = {
-        name: Path(path)
-        for name, path in extension_operation_policy_modules().items()
-        if name in review_dirs
-    }
-
-    def owner(key):
-        return owners.get(key)
-
-    module = root / "app/route_policy.py"
-    source = _generated_module(
-        module.read_text(), {k: v for k, v in policies.items() if owner(k) is None}
-    )
-    extension_outputs = {
-        path: _generated_module(
-            path.read_text(),
-            {k: v for k, v in policies.items() if owner(k) == name},
-            filename=str(path.relative_to(root)) if path.is_relative_to(root) else str(path),
-        )
-        for name, path in extension_files.items()
-    }
-
-    def reachability(review):
-        """A review's ingress review and the reviewed edge files it names, hashed so that an
-        edge change makes the snapshot stale. A source is a file in the repository: the core
-        reviews the public self-host sample, an extension its own deployment's edge."""
-        reachability_review = review.get("reachability_review", {})
-        ingress_sources = []
-        for path in reachability_review.get("sources", ()):
-            file = (root / path).resolve()
-            if not file.is_file() or not file.is_relative_to(root.resolve()):
-                raise InventoryError("invalid_ingress_source")
-            ingress_sources.append(
-                {"path": path, "sha256": hashlib.sha256(file.read_bytes()).hexdigest()}
-            )
-        return {"review": reachability_review, "sources": ingress_sources}
-
-    review = json.loads((directory / "route-policy-review.json").read_text())
-
-    def operations(name):
-        rows = [row for row in observed if owner(row.key) == name]
-        # Registration order is recorded as the rank among the file's own rows, so the core's
-        # snapshot reads the same whether or not an extension's routers were registered.
-        rank = {
-            id(row): index
-            for index, row in enumerate(sorted(rows, key=lambda row: row.registration_order))
-        }
-        return [
+    # An extension's routes are recorded beside its own review, every other row in the core's
+    # snapshot, which therefore reads the same with and without an extension.
+    outputs = {}
+    folders = {None: directory, **(extension_review_dirs() if root == ROOT else {})}
+    for name, folder in folders.items():
+        review = json.loads((folder / "route-policy-review.json").read_text())
+        rows = [row for row in observed if owners.get(row.key) == name]
+        outputs[folder / "route-policy.json"] = _json(
             {
-                "observation": {**asdict(row), "registration_order": rank[id(row)]},
-                "policy": asdict(policies[row.key]),
+                "schema_version": 2,
+                "ingress_sources": _ingress_sources(review, root),
+                **_inventory(rows),
             }
-            for row in sorted(rows, key=lambda row: row.key)
-        ]
-
-    snapshot = _json(
-        {
-            "schema_version": 1,
-            "reachability": reachability(review),
-            "payload_validation_review": review.get("payload_validation_review", []),
-            "operations": operations(None),
-        }
-    )
-
-    def extension_snapshot(name):
-        own_review = json.loads((review_dirs[name] / "route-policy-review.json").read_text())
-        extra = (
-            {"reachability": reachability(own_review)}
-            if "reachability_review" in own_review
-            else {}
         )
-        return _json({"schema_version": 1, **extra, "operations": operations(name)})
-
-    extension_snapshots = {
-        review_dirs[name] / "route-policy.json": extension_snapshot(name)
-        for name in extension_files
-    }
-    outputs = {
-        module: source,
-        **extension_outputs,
-        directory / "route-policy.json": snapshot,
-        **extension_snapshots,
-    }
     protected = tuple(
         folder / f"route-policy-{name}.json"
-        for folder in (directory, *review_dirs.values())
+        for folder in folders.values()
         for name in ("review", "baseline", "legacy-debt", "moved-handlers")
     )
     for path in outputs:
@@ -786,14 +713,7 @@ def main():
                     )
                 snapshot = ROOT / "tests/snapshots/parser-runner-policy.json"
                 expected = _json(
-                    {
-                        "schema_version": 1,
-                        "service": "parser-runner",
-                        "operations": [
-                            {"observation": asdict(row), "policy": asdict(policies[row.key])}
-                            for row in sorted(observed, key=lambda row: row.key)
-                        ],
-                    }
+                    {"schema_version": 2, "service": "parser-runner", **_inventory(observed)}
                 )
                 if options.write:
                     snapshot.write_text(expected)

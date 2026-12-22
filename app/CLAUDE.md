@@ -63,13 +63,15 @@ by name. The stand-in `tests/fixtures/sample_extension/` uses every extension po
 configuration name it in `DM_EXTENSIONS`; run the suite with `DM_EXTENSIONS=` (empty) for the core
 alone. The source-scanning gates (`test_audit_callsites.py`, `test_form_write_inventory.py`,
 `test_security_foundation_workflow.py`, `test_export_recent_auth.py`, `test_mcp_realm_guard.py`)
-read every extension's sources as well as `app/`. An extension route's reviewed policy is
-generated into the extension (`Extension.operation_policies`; the generator writes each row beside
-its handler), and its limiters come from `Extension.limiters`, so no file under `app/` names an
-extension package. Each extension also keeps its own review, sealed baseline, debt ledger and
-snapshot in `route_policy_review/` beside its `route_policy.py`; the generator merges them, and the
-core's files describe only core routes. Run the check with `DM_EXTENSIONS` empty and with the
-hosted extension: both must pass.
+read every extension's sources as well as `app/`. The reviewed route policy lives once, in
+`tests/snapshots/route-policy-review.json`: the types and checks are in `scripts/route_policy.py`,
+the tests load the review through `scripts/generate_route_policy.py`, and none of it ships in the
+server. `route-policy.json` beside it is the generated inventory: how each route is registered
+(order, middleware, dependencies, direct calls, cost evidence). An extension keeps the review,
+sealed baseline, debt ledger and inventory of its own routes in `route_policy_review/` in its
+package, and its limiters come from `Extension.limiters`, so no file under `app/` names an
+extension package and the core's files describe only core routes. Run the check with
+`DM_EXTENSIONS` empty and with the hosted extension: both must pass.
 
 **The public demo is in the hosted extension.** The core reaches it through four extension points:
 `demo_enabled()` (the demo-family key check in `app/security/boundary.py`), `demo_user_resolver()`

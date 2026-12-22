@@ -616,8 +616,8 @@ async def test_change_email_kdf_has_reviewed_executed_binding(
     from pathlib import Path
 
     from app.main import create_app
-    from app.route_policy import OperationKey, enforcement_matches
     from scripts.generate_route_policy import inventory_app, load_review
+    from scripts.route_policy import OperationKey, enforcement_matches
     from tests.route_policy_evidence import AdmissionEvidence, regression_node
 
     evidence = AdmissionEvidence()

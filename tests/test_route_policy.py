@@ -5,7 +5,7 @@ import os
 import subprocess
 import sys
 from contextlib import asynccontextmanager, contextmanager
-from dataclasses import FrozenInstanceError, asdict, replace
+from dataclasses import FrozenInstanceError, asdict, fields, replace
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
@@ -21,20 +21,27 @@ from starlette.staticfiles import StaticFiles
 
 from app.config import Settings
 from app.deps import require_scope as scope_factory
-from app.route_policy import (
-    OPERATION_POLICIES,
+from app.services.ratelimit import EnforcementRef, LimiterDefinition, limiter_registry
+from scripts.generate_route_policy import (
+    InventoryError,
+    callable_marker,
+    inventory_app,
+    reviewed_policies,
+)
+from scripts.route_policy import (
     AuthorityPolicy,
     BaselineOperation,
+    CallableMarker,
     CapabilityPolicy,
     DenialProofResult,
+    DependencyEdge,
     FeatureAction,
     LegacyCostDebt,
     OperationKey,
     OperationPolicy,
+    RouteObservation,
     validate_policies,
 )
-from app.services.ratelimit import EnforcementRef, LimiterDefinition, limiter_registry
-from scripts.generate_route_policy import InventoryError, callable_marker, inventory_app
 from tests.edition import HOSTED_REVIEW_DIR, hosted
 from tests.shared_inventory import registered_inventory, registered_openapi
 
@@ -468,7 +475,7 @@ def test_strict_budget_evidence_is_executed_for_exact_operation(tmp_path, case):
 
     extra = (
         "from tests.test_route_policy import execution_fixture_inputs\n"
-        "import app.route_policy as policy\n"
+        "import scripts.route_policy as policy\n"
         "policy._regression_exists = lambda node: node == 'test_synthetic.py::test_observed'\n"
         f"foundation._policy_inputs = lambda: (foundation.PolicyInputs('api', *execution_fixture_inputs('test_synthetic.py::test_observed', dead={case in ('dead', 'forged')!r})), foundation.PolicyInputs('parser-runner', (), {{}}, {{}}, {{}}, {{}}))\n"
     )
@@ -479,7 +486,7 @@ def test_observed():
     import asyncio
     from httpx import ASGITransport, AsyncClient
     from tests.test_route_policy import fixture_app, recorded_budget, dead_recorded_budget
-    from app.route_policy import OperationKey
+    from scripts.route_policy import OperationKey
     async def request():
         app = fixture_app(OperationKey("GET", PATH), dependencies=(DEPENDENCY,))
         async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
@@ -645,12 +652,12 @@ def fixture_budget(id="fixture.kdf", required_dependency=enforced_budget):
     )
 
 
-def test_policy_models_and_generated_mapping_are_immutable():
+def test_policy_models_and_reviewed_mapping_are_immutable():
     policy = cheap_policy()
     with pytest.raises(FrozenInstanceError):
         policy.realm = "PAT"
     with pytest.raises(TypeError):
-        OPERATION_POLICIES[policy.key] = policy
+        reviewed_policies()[policy.key] = policy
     assert codes(observe_fixture(), {policy.key: policy}) == set()
 
 
@@ -1429,10 +1436,10 @@ def _validate_current_app(observed, *, launch=False):
     from scripts.generate_route_policy import load_inputs
 
     # The core's sealed inputs merged with those of each loaded extension.
-    _, _, baseline, debt, _ = load_inputs()
+    policies, _, baseline, debt, _ = load_inputs()
     return validate_policies(
         observed,
-        OPERATION_POLICIES,
+        policies,
         budgets=limiter_registry(Settings()),
         baseline=baseline,
         debt=debt,
@@ -1551,7 +1558,7 @@ async def test_strict_policy_startup_after_sqlite_fixture_keeps_erasure_guard(
     strict_request = SimpleNamespace(config=SimpleNamespace(getoption=lambda _: True))
     with contextmanager(policy_startup.__wrapped__)(strict_request):
         observed = await started_inventory(main.create_app())
-        assert {row.key for row in observed} == set(OPERATION_POLICIES)
+        assert {row.key for row in observed} == set(reviewed_policies())
 
         now = dt.datetime.now(dt.UTC)
         db_session.add(
@@ -1834,13 +1841,8 @@ def test_measurement_reference_sealed_input_amendment():
     # The change retires the request's live proposal; the sealed historical debt stays intact.
     connection_request = {"method": "POST", "path": "/units/{family_id}/connections"}
     assert any(row["key"] == connection_request for row in debt)
-    assert not any(row["key"] == connection_request for row in review["debt_proposals"])
-    # 519 proposals in all: the hosted extension's review holds the 47 of its moved handlers.
-    assert len(review["debt_proposals"]) == 519 - 47 - len(retired_operations)
-    if hosted():
-        hosted_review = ROOT / HOSTED_REVIEW_DIR / "route-policy-review.json"
-        assert len(json.loads(hosted_review.read_text())["debt_proposals"]) == 47
-    assert [row for row in review["debt_proposals"] if row["key"] == key] == [expected_debt]
+    reviewed = {(r["key"]["method"], r["key"]["path"]): r for r in review["operations"]}
+    assert reviewed["POST", "/units/{family_id}/connections"]["legacy_cost_debt"] is None
     policy = next(row for row in review["operations"] if row["key"] == key)
     assert policy["legacy_cost_debt"] == expected_debt
     bounds_policy = next(
@@ -1853,7 +1855,7 @@ def test_measurement_reference_sealed_input_amendment():
 @pytest.mark.asyncio
 async def test_every_effective_operation_has_a_reviewed_policy(started_app_inventory):
     observed = started_app_inventory
-    assert {row.key for row in observed} == set(OPERATION_POLICIES)
+    assert {row.key for row in observed} == set(reviewed_policies())
     assert validate_current_app(observed) == ()
 
 
@@ -1881,7 +1883,6 @@ async def test_record_document_links_policy_requires_closed_admission(started_ap
         None,
         "viewer|member|admin|owner",
     )
-    assert not any(debt["key"] == key for debt in review["debt_proposals"])
     budget = limiter_registry(Settings())["record-links.family"]
     assert (
         budget.key_source,
@@ -1915,7 +1916,6 @@ async def test_secops_policies_require_closed_admission(started_app_inventory):
     if hosted():
         extra = json.loads(hosted_review.read_text())
         review["operations"] = [*review["operations"], *extra["operations"]]
-        review["debt_proposals"] = [*review["debt_proposals"], *extra["debt_proposals"]]
     rows = [row for row in review["operations"] if row["key"]["path"].startswith(prefix)]
     observed = started_app_inventory
     secops = tuple(row for row in observed if row.key.path.startswith(prefix))
@@ -1926,7 +1926,6 @@ async def test_secops_policies_require_closed_admission(started_app_inventory):
         assert row["realm"] == "operator-session"
         assert row["legacy_cost_debt"] is None
         assert len(row["limiter_ids"]) == 1
-        assert not any(debt["key"] == row["key"] for debt in review["debt_proposals"])
         # A GET holds the read budget, and every effect holds the smaller one.
         expected = "read" if row["key"]["method"] == "GET" else "respond"
         assert row["limiter_ids"] == [f"admin.secops.{expected}.user"]
@@ -1947,7 +1946,7 @@ async def test_secops_policies_require_closed_admission(started_app_inventory):
 
     assert [v for v in validate_current_app(observed) if v.operation.path.startswith(prefix)] == []
     for row in secops:
-        policy = OPERATION_POLICIES[row.key]
+        policy = reviewed_policies()[row.key]
         assert "expensive_without_budget" in codes(
             (row,), {row.key: replace(policy, limiter_ids=())}, budgets=budgets
         )
@@ -1975,7 +1974,7 @@ async def test_sse_ticket_policies_bind_the_hash_and_the_live_session(started_ap
             debt={k: v for k, v in debt.items() if k == key},
         )
 
-    get_policy, post_policy = OPERATION_POLICIES[get_key], OPERATION_POLICIES[post_key]
+    get_policy, post_policy = reviewed_policies()[get_key], reviewed_policies()[post_key]
     assert check(get_key, get_policy) == set() and check(post_key, post_policy) == set()
     cap = get_policy.capability
     assert (cap.token_kind, cap.stored_family_binding, get_policy.family_source) == (
@@ -2049,7 +2048,7 @@ async def test_application_policy_for_selected_profile(request, started_app_inve
 @pytest.mark.security_foundation
 def test_invitation_admission_regressions_are_selected_by_strict_lane():
     refs = [ref for budget in limiter_registry(Settings()).values() for ref in budget.enforcement]
-    for policy in OPERATION_POLICIES.values():
+    for policy in reviewed_policies().values():
         refs.extend(policy.authentication)
         refs.extend(policy.authority.enforcement)
         refs.extend(bound.enforcement for bound in policy.payload_bounds)
@@ -2132,8 +2131,6 @@ def generator_tree(tmp_path, policy=None):
     policy = policy or cheap_policy()
     directory = tmp_path / "tests/snapshots"
     directory.mkdir(parents=True)
-    (tmp_path / "app").mkdir()
-    (tmp_path / "app/route_policy.py").write_text((ROOT / "app/route_policy.py").read_text())
     review = {"endpoint": name(probe), **asdict(policy)}
     (directory / "route-policy-review.json").write_text(
         json.dumps({"schema_version": 1, "operations": [review]})
@@ -2176,44 +2173,14 @@ def test_generation_is_deterministic_and_never_writes_review_baseline_or_debt(tm
     directory = generator_tree(tmp_path)
     protected = {p: p.read_bytes() for p in directory.iterdir()}
     generate_fixture(tmp_path)
-    paths = [directory / "route-policy.json", tmp_path / "app/route_policy.py"]
-    first = {p: p.read_bytes() for p in paths}
+    snapshot = directory / "route-policy.json"
+    first = snapshot.read_bytes()
     generate_fixture(tmp_path)
-    assert first == {p: p.read_bytes() for p in paths}
-    before = {p: (p.read_bytes(), p.stat().st_mtime_ns) for p in paths}
+    before = (snapshot.read_bytes(), snapshot.stat().st_mtime_ns)
     generate_fixture(tmp_path, write=False)
-    assert before == {p: (p.read_bytes(), p.stat().st_mtime_ns) for p in paths}
+    assert before == (snapshot.read_bytes(), snapshot.stat().st_mtime_ns)
     assert protected == {p: p.read_bytes() for p in protected}
-    assert all(p.read_bytes().endswith(b"\n") for p in paths)
-
-
-def test_generator_writes_a_ruff_formatted_complete_module(tmp_path):
-    generator_tree(tmp_path)
-    # Reproduce the former missing spacing at the hand-written/generated seam.
-    module = tmp_path / "app/route_policy.py"
-    module.write_text(
-        module.read_text().replace(
-            "    return tuple(violations)\n\n\n# BEGIN GENERATED",
-            "    return tuple(violations)\n# BEGIN GENERATED",
-        )
-    )
-    generate_fixture(tmp_path)
-    result = subprocess.run(  # noqa: S603 -- fixed local formatter; no shell
-        [
-            sys.executable,
-            "-m",
-            "ruff",
-            "format",
-            "--check",
-            "--config",
-            str(ROOT / "pyproject.toml"),
-            str(module),
-        ],
-        capture_output=True,
-        text=True,
-        timeout=30,
-    )
-    assert result.returncode == 0, result.stdout + result.stderr
+    assert before[0] == first and first.endswith(b"\n")
 
 
 @pytest.mark.parametrize("which", ["review", "baseline", "legacy-debt"])
@@ -2269,6 +2236,33 @@ def test_committed_parser_runner_policy_snapshot_is_current():
         timeout=120,
     )
     assert result.returncode == 0, result.stdout + result.stderr
+
+
+INVENTORY_CHANGES = {
+    "key": OperationKey("GET", "/elsewhere"),
+    "route_kind": "websocket",
+    "methods": ("GET", "HEAD"),
+    "endpoint": "app.other",
+    "dependencies": (DependencyEdge(CallableMarker("a"), CallableMarker("b", (("k", "v"),)), 0),),
+    "registration_order": 2,
+    "middleware": (CallableMarker("app.Middleware"),),
+    "mounts": ("/nested",),
+    "cost_evidence": (("kdf", ("a", "b")),),
+    "direct_calls": ("app.called",),
+    "credential_response": True,
+}
+
+
+def test_every_observed_fact_is_in_the_inventory_snapshot():
+    from scripts.generate_route_policy import _inventory
+
+    rows = [
+        RouteObservation(OperationKey("GET", path), "api", ("GET",), "app.probe", (), order)
+        for order, path in enumerate(("/first", "/second"))
+    ]
+    assert set(INVENTORY_CHANGES) == {field.name for field in fields(RouteObservation)}
+    for field, value in INVENTORY_CHANGES.items():
+        assert _inventory([replace(rows[0], **{field: value}), rows[1]]) != _inventory(rows), field
 
 
 def test_removed_operation_requires_review_removal_and_refresh(tmp_path):
@@ -2372,19 +2366,6 @@ def test_current_app_inventory_includes_outer_cors_configuration():
         assert cors and dict(cors[0].arguments)["allow_credentials"] is True
 
 
-def test_generator_preserves_handwritten_module_bytes(tmp_path):
-    generator_tree(tmp_path)
-    path = tmp_path / "app/route_policy.py"
-    source = path.read_text().replace("Cost = Literal[", "Cost  =  Literal[")
-    path.write_text(source)
-    before, rest = source.split("# BEGIN GENERATED OPERATION POLICIES\n")
-    _, after = rest.split("# END GENERATED OPERATION POLICIES")
-    generate_fixture(tmp_path)
-    actual = path.read_text()
-    assert actual.split("# BEGIN GENERATED OPERATION POLICIES\n")[0] == before
-    assert actual.split("# END GENERATED OPERATION POLICIES")[1] == after
-
-
 def test_real_v1_inventory_records_direct_roster_edge():
 
     row = next(r for r in registered_inventory() if r.key == OperationKey("GET", "/api/v1/members"))
@@ -2432,7 +2413,7 @@ async def test_real_outer_cors_answers_preflight_before_routing():
 
 def test_pat_registry_bindings_match_the_actual_resolver_call_chain():
     from app.deps import require_scope
-    from app.route_policy import enforcement_matches
+    from scripts.route_policy import enforcement_matches
 
     row = observe_fixture(dependencies=(require_scope("profile:read"),))[0]
     for id in ("pat.minute", "pat.day"):
@@ -2465,11 +2446,9 @@ def test_generation_order_is_independent_of_review_and_inventory_iteration(tmp_p
     observed = inventory_app(app)
     generate_fixture(tmp_path, observed)
     first = (directory / "route-policy.json").read_bytes()
-    source = (tmp_path / "app/route_policy.py").read_bytes()
     edit_review(directory, lambda rows: rows.reverse())
     generate_fixture(tmp_path, tuple(reversed(observed)))
     assert (directory / "route-policy.json").read_bytes() == first
-    assert (tmp_path / "app/route_policy.py").read_bytes() == source
 
 
 @pytest.mark.parametrize("direct", [False, True])
@@ -2511,7 +2490,7 @@ def test_conditional_feature_alternatives_are_not_all_required(tmp_path):
 @pytest.mark.parametrize("endpoint", ["list_outgoing_requests", "reissue_break_glass_link"])
 def test_passwordless_break_glass_does_not_claim_a_kdf(endpoint):
     from app.api import breakglass
-    from app.route_policy import source_cost_evidence
+    from scripts.route_policy import source_cost_evidence
 
     evidence = source_cost_evidence(getattr(breakglass, endpoint))
     assert "kdf" not in {cost for cost, _ in evidence}
@@ -2524,14 +2503,14 @@ def conditional_report_link(password):
 
 
 def test_unknown_report_password_remains_expensive():
-    from app.route_policy import source_cost_evidence
+    from scripts.route_policy import source_cost_evidence
 
     assert "kdf" in {cost for cost, _ in source_cost_evidence(conditional_report_link)}
 
 
 def test_independent_body_bound_cannot_supply_admission_or_decode_bounds():
     from app.main import PublicBodyCapMiddleware
-    from app.route_policy import PayloadBound
+    from scripts.route_policy import PayloadBound
 
     key = OperationKey("POST", "/families/{family_id}/measurements/import")
     app = fixture_app(key)
@@ -2577,7 +2556,7 @@ def test_independent_body_bound_cannot_supply_admission_or_decode_bounds():
 def test_admin_role_factory_capture_detects_role_weakening():
     from app.deps import require_admin_role
     from app.models.admin_user import AdminRole
-    from app.route_policy import resolve_callable
+    from scripts.route_policy import resolve_callable
 
     admin = require_admin_role(AdminRole.admin)
     marker = callable_marker(admin)
@@ -2594,7 +2573,7 @@ def test_admin_role_factory_capture_detects_role_weakening():
 
 
 def test_reviewed_counter_bindings_match_their_actual_operations():
-    from app.route_policy import RouteObservation, enforcement_matches
+    from scripts.route_policy import RouteObservation, enforcement_matches
 
     expected = {
         "app.api.assistant.chat": ("ai.minute", "ai.day"),
@@ -2679,7 +2658,7 @@ async def test_bound_counter_refuses_before_handler_work(endpoint, prefix, clien
 
     from fastapi import HTTPException
 
-    from app.route_policy import resolve_callable
+    from scripts.route_policy import resolve_callable
 
     user_id = UUID("00000000-0000-0000-0000-000000000001")
     seen = []
@@ -2765,8 +2744,8 @@ async def test_bound_counter_refuses_before_handler_work(endpoint, prefix, clien
     ],
 )
 def test_fragment_a_debt_derivation_is_reconciled(endpoint, body_debt):
-    from app.route_policy import BaselineOperation, RouteObservation
     from scripts.generate_route_policy import load_inputs
+    from scripts.route_policy import BaselineOperation, RouteObservation
 
     policies, endpoints, _, _, _ = load_inputs()
     policy = next(p for k, p in policies.items() if endpoints[k] == endpoint)
@@ -2825,7 +2804,7 @@ def test_fragment_a_debt_derivation_is_reconciled(endpoint, body_debt):
     )
     middleware = ()
     if any(b.enforcement.kind == "middleware" for b in policy.payload_bounds):
-        from app.route_policy import CallableMarker
+        from scripts.route_policy import CallableMarker
 
         middleware = (CallableMarker("app.main.PublicBodyCapMiddleware"),)
     observed = (
@@ -2845,23 +2824,6 @@ def test_fragment_a_debt_derivation_is_reconciled(endpoint, body_debt):
     )
 
 
-def test_payload_validation_review_survives_generation_and_is_freshness_checked(tmp_path):
-    directory = generator_tree(tmp_path)
-    review_path = directory / "route-policy-review.json"
-    review = json.loads(review_path.read_text())
-    review["payload_validation_review"] = [
-        {"guard": "decoded-field", "mutation_result": "HTTP denial regression failed"}
-    ]
-    review_path.write_text(json.dumps(review))
-    generate_fixture(tmp_path)
-    snapshot = json.loads((directory / "route-policy.json").read_text())
-    assert snapshot["payload_validation_review"] == review["payload_validation_review"]
-    review["payload_validation_review"][0]["mutation_result"] = "rechecked"
-    review_path.write_text(json.dumps(review))
-    with pytest.raises(InventoryError, match="stale_artifact"):
-        generate_fixture(tmp_path, write=False)
-
-
 def test_ingress_source_changes_make_reachability_snapshot_stale(tmp_path):
     directory = generator_tree(tmp_path)
     source = tmp_path / "deploy/edge/Caddyfile"
@@ -2877,8 +2839,7 @@ def test_ingress_source_changes_make_reachability_snapshot_stale(tmp_path):
     review_path.write_text(json.dumps(review))
     generate_fixture(tmp_path)
     snapshot = json.loads((directory / "route-policy.json").read_text())
-    assert snapshot["reachability"]["review"] == review["reachability_review"]
-    assert snapshot["reachability"]["sources"][0]["path"] == "deploy/edge/Caddyfile"
+    assert list(snapshot["ingress_sources"]) == ["deploy/edge/Caddyfile"]
     source.write_text("respond 404\n")
     with pytest.raises(InventoryError, match="stale_artifact"):
         generate_fixture(tmp_path, write=False)
@@ -2907,7 +2868,7 @@ def explicit_none_then_reassigned():
 
 
 def test_explicit_none_cannot_hide_a_reassigned_password(monkeypatch):
-    from app.route_policy import source_cost_evidence
+    from scripts.route_policy import source_cost_evidence
 
     monkeypatch.setattr(reassign_report_password, "__module__", "app.test_cost_fixture")
     assert "kdf" in {cost for cost, _ in source_cost_evidence(explicit_none_then_reassigned)}
@@ -2928,36 +2889,6 @@ async def test_upload_readers_refuse_over_limit_before_returning(reader):
         assert refusal.value.status_code == 413
     finally:
         await file.close()
-
-
-def test_generated_long_review_rationales_pass_line_length_lint(tmp_path):
-    import runpy
-
-    policy = replace(
-        cheap_policy(), authority=AuthorityPolicy(reason='Reviewed "rationale". \\ \n' * 30)
-    )
-    generator_tree(tmp_path, policy)
-    generate_fixture(tmp_path)
-    table = runpy.run_path(str(tmp_path / "app/route_policy.py"))["OPERATION_POLICIES"]
-    assert asdict(next(iter(table.values()))) == asdict(policy)
-    result = subprocess.run(  # noqa: S603 -- fixed local linter command; no shell
-        [
-            sys.executable,
-            "-m",
-            "ruff",
-            "check",
-            "--config",
-            str(ROOT / "pyproject.toml"),
-            "--select",
-            "E501",
-            "app/route_policy.py",
-        ],
-        cwd=tmp_path,
-        capture_output=True,
-        text=True,
-        timeout=30,
-    )
-    assert result.returncode == 0, result.stdout
 
 
 def exception_binds_password(password=None):
@@ -3012,7 +2943,7 @@ def literal_none_binding_caller():
     ],
 )
 def test_literal_none_cannot_hide_other_python_bindings(monkeypatch, helper):
-    from app.route_policy import source_cost_evidence
+    from scripts.route_policy import source_cost_evidence
 
     monkeypatch.setattr(helper, "__module__", "app.test_cost_fixture")
     monkeypatch.setattr(sys.modules[__name__], "exception_binds_password", helper)
@@ -3035,14 +2966,12 @@ def test_docs_absence_has_explicit_reachability_classifications():
 
     keys = {OperationKey(method, path) for method in ("GET", "HEAD") for path in DOC_PATHS}
     assert keys.isdisjoint({row.key for row in registered_inventory()})
-    assert keys.isdisjoint(OPERATION_POLICIES)
+    assert keys.isdisjoint(reviewed_policies())
     review = json.loads((ROOT / "tests/snapshots/route-policy-review.json").read_text())
     rows = review["reachability_review"]["disabled_docs"]
     assert len(rows) == len(keys)
     assert {(row["method"], row["path"]) for row in rows} == {(k.method, k.path) for k in keys}
     assert all(row["classification"] == "disabled-generated-doc" and row["reason"] for row in rows)
-    snapshot = json.loads((ROOT / "tests/snapshots/route-policy.json").read_text())
-    assert snapshot["reachability"]["review"] == review["reachability_review"]
 
 
 def test_core_reachability_is_reviewed_against_the_edge_caddyfile():
@@ -3143,26 +3072,6 @@ def test_algorithm_route_policy_requires_its_exact_observation():
         v.code == "missing_admission_observation" and v.operation == key
         for v in validate({"unrelated-node": evidence[expected]})
     )
-
-
-@pytest.mark.security_foundation
-@pytest.mark.parametrize("artifact", ["registry", "snapshot"])
-def test_algorithm_route_generated_policy_matches_review(artifact):
-    from scripts.generate_route_policy import load_review
-
-    key = OperationKey("POST", "/families/{family_id}/workout-sessions/import")
-    policies, _ = load_review(ROOT / "tests/snapshots/route-policy-review.json")
-    expected = json.loads(json.dumps(asdict(policies[key])))
-    if artifact == "registry":
-        actual = json.loads(json.dumps(asdict(OPERATION_POLICIES[key])))
-    else:
-        snapshot = json.loads((ROOT / "tests/snapshots/route-policy.json").read_text())
-        actual = next(
-            row["policy"]
-            for row in snapshot["operations"]
-            if row["policy"]["key"] == expected["key"]
-        )
-    assert actual == expected
 
 
 def test_algorithm_route_contract_preserves_canonical_point_and_describes_errors():
@@ -3404,7 +3313,7 @@ def test_job_b_registry_pins_purpose_budgets_and_strict_regressions():
 @pytest.mark.security_foundation
 def test_connection_request_policy_keeps_path_source_and_secondary_target_proof():
     key = OperationKey("POST", "/units/{family_id}/connections")
-    policy = OPERATION_POLICIES[key]
+    policy = reviewed_policies()[key]
     assert policy.realm == "patient-session"
     assert policy.family_source == "path"
     assert policy.capability is None
@@ -3497,33 +3406,9 @@ def health_registry_cost_probe(format, data):
 
 @pytest.mark.security_foundation
 def test_algorithm_health_registry_cannot_hide_parser_cost():
-    from app.route_policy import source_cost_evidence
+    from scripts.route_policy import source_cost_evidence
 
     assert "parser" in {cost for cost, _ in source_cost_evidence(health_registry_cost_probe)}
-
-
-@pytest.mark.security_foundation
-@pytest.mark.parametrize("entry", ["legacy", "preview"])
-@pytest.mark.parametrize("artifact", ["registry", "snapshot"])
-def test_algorithm_health_generated_policy_matches_review(entry, artifact):
-    from scripts.generate_route_policy import load_review
-
-    key = OperationKey(
-        "POST",
-        "/families/{family_id}/measurements/import" + ("/preview" if entry == "preview" else ""),
-    )
-    policies, _ = load_review(ROOT / "tests/snapshots/route-policy-review.json")
-    expected = json.loads(json.dumps(asdict(policies[key])))
-    if artifact == "registry":
-        actual = json.loads(json.dumps(asdict(OPERATION_POLICIES[key])))
-    else:
-        snapshot = json.loads((ROOT / "tests/snapshots/route-policy.json").read_text())
-        actual = next(
-            row["policy"]
-            for row in snapshot["operations"]
-            if row["policy"]["key"] == expected["key"]
-        )
-    assert actual == expected
 
 
 def health_registry_module_cost_probe(format, data):
@@ -3544,7 +3429,7 @@ def health_registry_get_cost_probe(format, data):
     "probe", [health_registry_module_cost_probe, health_registry_get_cost_probe]
 )
 def test_algorithm_health_registry_aliases_cannot_hide_parser_cost(probe):
-    from app.route_policy import source_cost_evidence
+    from scripts.route_policy import source_cost_evidence
 
     assert "parser" in {cost for cost, _ in source_cost_evidence(probe)}
 
@@ -3705,27 +3590,26 @@ def intake_export_observations():
     ],
 )
 def test_create_receipt_policy_requires_locked_membership(intake_export_observations, suffix):
-    from app.route_policy import enforcement_matches
     from scripts.generate_route_policy import load_review
+    from scripts.route_policy import enforcement_matches
 
-    reviewed, _ = load_review(ROOT / "tests/snapshots/route-policy-review.json")
+    policies, _ = load_review(ROOT / "tests/snapshots/route-policy-review.json")
     key = OperationKey("POST", f"/families/{{family_id}}/{suffix}")
     observation = intake_export_observations[key]
-    for policies in (reviewed, OPERATION_POLICIES):
-        refs = {ref.callable: ref for ref in policies[key].authority.enforcement}
-        # Both the write role and its locked parent are required: naming the outer
-        # wrapper alone would allow it to regress to unlocked membership checks.
-        for name in ("require_locked_family_member", "require_locked_family_access"):
-            marker = f"app.deps.{name}"
-            assert marker in refs
-            assert enforcement_matches(refs[marker], observation)
-            unlocked = replace(
-                observation,
-                dependencies=tuple(
-                    edge for edge in observation.dependencies if edge.marker.callable != marker
-                ),
-            )
-            assert not enforcement_matches(refs[marker], unlocked)
+    refs = {ref.callable: ref for ref in policies[key].authority.enforcement}
+    # Both the write role and its locked parent are required: naming the outer
+    # wrapper alone would allow it to regress to unlocked membership checks.
+    for name in ("require_locked_family_member", "require_locked_family_access"):
+        marker = f"app.deps.{name}"
+        assert marker in refs
+        assert enforcement_matches(refs[marker], observation)
+        unlocked = replace(
+            observation,
+            dependencies=tuple(
+                edge for edge in observation.dependencies if edge.marker.callable != marker
+            ),
+        )
+        assert not enforcement_matches(refs[marker], unlocked)
 
 
 @pytest.mark.security_foundation
@@ -3733,8 +3617,8 @@ def test_create_receipt_policy_requires_locked_membership(intake_export_observat
 def test_intake_export_routes_require_current_authority_refs(
     intake_export_observations, method, path, endpoint, node, required
 ):
-    from app.route_policy import enforcement_matches
     from scripts.generate_route_policy import load_review
+    from scripts.route_policy import enforcement_matches
 
     policies, endpoints = load_review(ROOT / "tests/snapshots/route-policy-review.json")
     key = OperationKey(method, path)

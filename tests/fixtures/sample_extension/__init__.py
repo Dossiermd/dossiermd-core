@@ -240,7 +240,6 @@ EXTENSION = Extension(
     capability_openers={"gift": _open_gift, "support": _open_support},
     capability_adapters=("tests.fixtures.sample_extension.capability_adapter",),
     recovery_policies=_recovery_policies,
-    operation_policies=lambda: {"sample-policy": object()},
     decoys=Decoys(
         table="sample_extension_decoy",
         subject_hashes=lambda: frozenset({DECOY_SUBJECT}),

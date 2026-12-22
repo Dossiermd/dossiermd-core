@@ -655,7 +655,6 @@ def _real_startup_inventory():
 
 def _policy_inputs():
     from app.config import get_settings
-    from app.route_policy import OPERATION_POLICIES
     from app.services.ratelimit import limiter_registry
     from parser_runner.main import create_app as broker_app
     from parser_runner.policy import policy_inputs
@@ -663,11 +662,11 @@ def _policy_inputs():
     from tests.parser_runner_helpers import InventoryRefusalRuntime
 
     # The core seals merged with each extension's own (ADR-0063).
-    _, _, baseline, debt, _ = load_inputs()
+    policies, _, baseline, debt, _ = load_inputs()
     yield PolicyInputs(
         "api",
         _real_startup_inventory(),
-        OPERATION_POLICIES,
+        policies,
         limiter_registry(get_settings()),
         baseline,
         debt,
@@ -801,7 +800,7 @@ def validate_session(evidence, migration_calls, fail) -> set[str]:
 
     ``fail(line)`` is called once per failure line. Returns the names to add to ``bad``.
     """
-    from app.route_policy import validate_policies
+    from scripts.route_policy import validate_policies
 
     bad: set[str] = set()
     try:

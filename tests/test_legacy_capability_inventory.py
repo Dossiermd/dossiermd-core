@@ -43,7 +43,7 @@ SCAN_ROOTS: dict[str, str] = {
     "viewer/src": "viewer/src/registry.tsx",
 }
 SUFFIXES = {".py", ".ts", ".tsx", ".kt", ".swift", ".js", ".mjs", ".html"}
-EXCLUDED_FILES = {"app/route_policy.py"}  # generated from the reviewed policy JSON
+EXCLUDED_FILES: set[str] = set()  # the hosted extension names its own
 # The retired landing prefixes and raw-token API paths. The hosted extension adds its own
 # source roots when it is loaded.
 PATH_TOKEN_PREFIXES = ["s", "report", "intake"]
