@@ -40,8 +40,8 @@ Rules for the pre-merge workflow:
 - **Lanes skip what a pull request does not touch.** The **Changes** job runs one script,
   [scripts/ci_changes.py](gh:scripts/ci_changes.py), which holds the paths each lane reads and
   answers `true` or `false` for every lane that can skip. Only the answer `false` skips a lane, and
-  a skipped lane counts as passed for **CI passed**. When the change list cannot be read, or the
-  script or `ci.yml` itself changed, every lane runs. When the job fails, **CI passed** fails.
+  a skipped lane counts as passed for **CI passed**. When the change list cannot be read, or
+  `ci.yml`, that script or one it uses changed, every lane runs. When the job fails, **CI passed** fails.
 - **A new input of a lane goes in that script.** `tests/test_ci_changes.py` fails when a client's
   test names a repository file that its lane does not cover, or a backend test reads one that the
   backend lane skips.

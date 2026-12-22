@@ -379,6 +379,21 @@ def test_ci_runs_every_lane_on_ready_pull_requests_and_skips_drafts() -> None:
             assert "with" not in job, name
 
 
+def test_a_job_whose_check_reads_the_extension_tree_loads_it_first() -> None:
+    """Without the step these scripts pass over an extension's files and still succeed."""
+    checks = ("check_android_dtos.py", "check_decimal_inputs.py", "check_patient_formatting.py")
+    found = set()
+    for path in sorted(WORKFLOWS.glob("*.yml")):
+        for name, job in yaml.safe_load(path.read_text())["jobs"].items():
+            runs = [step.get("run") or "" for step in job.get("steps", [])]
+            for index, run in enumerate(runs):
+                if used := {check for check in checks if check in run}:
+                    found |= used
+                    loaded = "python3 scripts/load_extension_env.py" in runs[:index]
+                    assert loaded, f"{path.name} {name}: {used}"
+    assert found == set(checks)
+
+
 def test_the_changes_job_passes_on_every_answer_of_the_script() -> None:
     jobs = yaml.safe_load((WORKFLOWS / "ci.yml").read_text())["jobs"]
     changes = jobs["changes"]

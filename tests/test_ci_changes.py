@@ -120,7 +120,14 @@ def test_lanes_add_up_over_a_pull_request():
 
 @pytest.mark.parametrize(
     "changed",
-    [None, [], [".github/workflows/ci.yml"], ["README.md", "scripts/ci_changes.py"]],
+    [
+        None,
+        [],
+        [".github/workflows/ci.yml"],
+        ["README.md", "scripts/ci_changes.py"],
+        ["scripts/load_extension_env.py"],
+        ["scripts/select_backend_tests.py"],
+    ],
 )
 def test_an_unknown_list_or_a_change_to_the_decision_itself_runs_everything(changed):
     assert decide(changed, CORE) == FULL
@@ -254,6 +261,14 @@ def test_a_client_lane_covers_every_file_its_tests_name(lane):
     }
     assert named, "the scan found nothing"
     assert sorted(path for path in named if not ci_changes.touches(LANES[lane], [path])) == []
+
+
+@pytest.mark.parametrize(
+    "folder", ["android/app/src/test", "ios/DossierMDTests", "viewer", "web/src"]
+)
+def test_a_changed_client_test_runs_the_scan_above(folder):
+    answers = lanes([f"{folder}/NewTest.swift"])
+    assert answers["backend"] == "true"
 
 
 def test_the_web_lane_covers_the_folders_the_create_form_audit_walks():

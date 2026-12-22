@@ -41,6 +41,9 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      # The extension tree this checkout holds, if any: the DTO check compares its classes too.
+      - name: Load the extension tree
+        run: python3 scripts/load_extension_env.py
       # Fail in seconds (before the ~7-min Gradle build) on a stale package decl, a
       # binary/NUL byte in a .kt file — both compile/grep cleanly but break the build — or
       # platform logging from a tree that SHIPS (src/main, src/release, any flavour; only

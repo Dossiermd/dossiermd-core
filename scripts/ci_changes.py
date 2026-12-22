@@ -14,8 +14,8 @@ its answer. One ``name=value`` line per answer goes to stdout, for ``$GITHUB_OUT
 
 Every rule is deliberately generous: a wrongly skipped lane lets a broken change merge, a wrongly
 run one costs minutes. So everything runs in full outside a pull request, when the change list
-cannot be read or is empty, and when this file or ci.yml changed. ci.yml skips a lane only on the
-exact answer ``false``, so a missing answer runs it too.
+cannot be read or is empty, and when what decides (``DECIDERS``) changed. ci.yml skips a lane only
+on the exact answer ``false``, so a missing answer runs it too.
 
     python3 -m scripts.ci_changes      # EVENT and BASE from the environment, as ci.yml sets them
 
@@ -31,8 +31,13 @@ import sys
 
 from scripts.select_backend_tests import select
 
-# A change here can wrongly skip any lane, so it runs them all.
-DECIDERS = {".github/workflows/ci.yml", "scripts/ci_changes.py"}
+# What makes the decision. A change here can wrongly skip any lane, so it runs them all.
+DECIDERS = {
+    ".github/workflows/ci.yml",
+    "scripts/ci_changes.py",
+    "scripts/load_extension_env.py",
+    "scripts/select_backend_tests.py",
+}
 
 INERT = re.compile(
     r"^(devdocs/"
@@ -90,8 +95,7 @@ LANES: dict[str, tuple[str, ...]] = {
         r"android/([^/]+/)?[^/]+\.gradle(\.kts)?$",
         r"ios/(project\.yml|known-test-failures\.txt)$",
         _IOS_APP,
-        r"ios/DossierMDTests/"
-        r"(TwinLogicTests|HelpContentTests|ImportPreviewTests|LabPanelDecimalInputTests)\.swift$",
+        r"ios/DossierMDTests/",
     ),
     # The docs link to and cite source files across the repository. The C4 model check also fails
     # on a top-level directory the model does not place, so any directory not named in the last
