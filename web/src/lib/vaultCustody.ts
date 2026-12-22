@@ -984,6 +984,32 @@ export function parseSignedEpoch(raw: unknown): SignedGrantEpochWire | null {
   return null;
 }
 
+const openings = new Set<Promise<void>>();
+
+/**
+ * Hold the app back while a sign-in stores its session and then opens the keys. The session is
+ * active before the keys are in place, and a record read in that gap is answered `vault_locked`,
+ * which would ask for the password that was typed a moment ago. Returns the release, to call
+ * whether or not the keys opened, so a vault that really stays locked still asks. Never held
+ * across a step that waits for the person: any session this tab adopts meanwhile waits too. A
+ * sign-up needs no hold: nobody is published until its recovery phrase is acknowledged
+ * (`recovery_pending`).
+ */
+export function holdForVaultOpening(): () => void {
+  let settle!: () => void;
+  const opening = new Promise<void>((resolve) => { settle = resolve; });
+  openings.add(opening);
+  return () => {
+    openings.delete(opening);
+    settle();
+  };
+}
+
+/** Resolves once no sign-in is still opening its keys. Never rejects. */
+export async function vaultOpeningSettled(): Promise<void> {
+  while (openings.size) await Promise.all(openings);
+}
+
 /**
  * Record that the OPAQUE flow opened this login's session. From then on that login's own journal
  * is always sealed in the browser (`mustSealOwnJournal`), whether or not a key happens to be in
