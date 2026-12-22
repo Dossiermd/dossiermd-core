@@ -18,11 +18,13 @@ import XCTest
     /// The day the stub server holds, and whether it accepts the next save.
     private final class Server: @unchecked Sendable {
         private let lock = NSLock()
-        private var _entries = "[]", _visibility = "family", _refuses = false, _gate: RecoveryResponseGate?
+        private var _entries = "[]", _visibility = "family", _refuses = false, _gate: RecoveryResponseGate?, _older: [String: String] = [:]
         private func locked<T>(_ body: () -> T) -> T { lock.lock(); defer { lock.unlock() }; return body() }
         var entries: String { get { locked { _entries } } set { locked { _entries = newValue } } }
         var visibility: String { get { locked { _visibility } } set { locked { _visibility = newValue } } }
         var refuses: Bool { get { locked { _refuses } } set { locked { _refuses = newValue } } }
+        /// Entries answered only to a read of that one day.
+        var older: [String: String] { get { locked { _older } } set { locked { _older = newValue } } }
         var gate: RecoveryResponseGate? { get { locked { _gate } } set { locked { _gate = newValue } } }
     }
     private var server: Server!
@@ -57,7 +59,9 @@ import XCTest
                         ? .init(status: 409, contentType: "application/json", body: #"{"detail":{"code":"journal_entry_conflict","message":"x"}}"#)
                         : .init(status: 200, contentType: "application/json", body: #"{"id":"j1"}"#)
                 }
-                return .init(status: 200, contentType: "application/json", body: server.entries, gate: server.gate)
+                return .init(status: 200, contentType: "application/json", 
+                    body: URLComponents(url: request.url!, resolvingAgainstBaseURL: false)?.queryItems?
+                        .first { $0.name == "end" }?.value.flatMap { server.older[$0] } ?? server.entries, gate: server.gate)
             }
             return .init(status: 200, contentType: "application/json", body: "[]")
         }
@@ -176,6 +180,39 @@ import XCTest
         XCTAssertTrue(isJournalConflict(held))
         XCTAssertEqual(try puts().count, 1, "never sent again as it stands")
         XCTAssertEqual(capturedJournalDraft(held, "user-1", "family-1", nil)?.text, "Typed on the train.")
+    }
+
+    func testARefusedSaveOlderThanTheListIsComparedWithItsOwnDay() async throws {
+        let day = LocalDate.now().minusDays(200).description
+        server.older = [day: entry("Written on the laptop.", "r2", day)]
+        OfflineState.shared.markOffline(nil)
+        _ = try await repo.saveJournalEntry("family-1", JournalEntryUpsert(member_id: "m1", entry_date: day, text: "Typed on the train.", expected_updated_at: "r1"))
+        server.refuses = true
+        OfflineState.shared.markOnline()
+        await ReplayWorker.drain(repo)
+        server.refuses = false
+        let host = render()
+        defer { host.close() }
+        try await shows("Written on the laptop.", host)
+        try await host.activate(JournalConflictCopy.KEEP_MINE)
+        try await host.waitFor { (try? self.puts().count) == 2 }
+        XCTAssertEqual(try puts().last?.expected_updated_at, "r2")
+        XCTAssertEqual(try puts().last?.text, "Typed on the train.")
+    }
+
+    func testADayIsSavableAgainAfterItsSavedEntryWasDeleted() async throws {
+        // The save lands and the entry is deleted elsewhere before this device reads it back.
+        let host = render()
+        defer { host.close() }
+        try await type("First words.", host)
+        try await host.activate("Save today's entry")
+        try await host.waitFor { (try? self.puts().count) == 1 }
+        try await holds("", host)
+        try await type("Second words.", host)
+        try await host.activate("Save today's entry")
+        try await host.waitFor { (try? self.puts().count) == 2 }
+        XCTAssertNil(try puts().last?.expected_updated_at)
+        XCTAssertEqual(try puts().last?.text, "Second words.")
     }
 
     func testAnUnsavedPrivateDraftIsKeptSealedAndComesBack() async throws {

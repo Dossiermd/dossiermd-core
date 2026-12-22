@@ -171,6 +171,21 @@ internal object JournalConflictCopy {
 internal const val JOURNAL_CONFLICT_CODE = "journal_entry_conflict"
 
 /** DossierMD's own 409 for a journal save over a version the person has not seen, as the queue keeps it. */
+/** One live answer about the journal. [answered]: this device's captures that DossierMD had already
+ *  confirmed or refused when the read was sent, so the answer is newer than them. [olderDays]: days
+ *  before the listed window that were read too. Both are empty for an answer from the offline copy.
+ *  TWIN: iOS UI/JournalDraft.swift. */
+internal data class JournalRead(
+    val entries: List<com.dossiermd.data.JournalEntryOut>,
+    val answered: Set<String> = emptySet(),
+    val olderDays: Set<String> = emptySet(),
+)
+
+/** The same refusal answered directly to a write that is not captured. */
+internal fun isJournalConflict(error: Throwable): Boolean =
+    com.dossiermd.data.offline.OfflinePolicy.isApiRejection(error, setOf(409)) &&
+        (error as? retrofit2.HttpException)?.let(::httpDetailCode) == JOURNAL_CONFLICT_CODE
+
 internal fun isJournalConflict(write: OfflineQueue.PendingWrite): Boolean =
     write.kind == "journal_entry" && write.failureStatus == 409 && write.failureBody?.let(::refusalCode) == JOURNAL_CONFLICT_CODE
 

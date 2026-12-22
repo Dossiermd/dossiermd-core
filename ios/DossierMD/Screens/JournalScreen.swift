@@ -215,7 +215,9 @@ struct JournalScreen: View {
     @State private var savedCapture: CaptureReceipt?
     @State private var refresh = 0
     @State private var membersState: LoadState<[MemberDto]> = .loading
-    @State private var entriesState: LoadState<[JournalEntryOut]> = .loading
+    @State private var journalRead: LoadState<JournalRead> = .loading
+    /// The day the editor holds, when it is not today (JournalDayEditor).
+    @State private var editorDay: String?
     @State private var recordsState: LoadState<[RecordOut]> = .loading
     /// The same window of nights, for the derived short-night factor. Read-only: nothing
     /// about the journal leaves the device, and this adds no call beyond the sleep list.
@@ -240,6 +242,14 @@ struct JournalScreen: View {
     private var editable: Bool { mayShare }
     private var todayIso: String { LocalDate.now().description }
     private var since: String { LocalDate.now().minusDays(90).description }
+    private var entriesState: LoadState<[JournalEntryOut]> { journalRead.map(\.entries) }
+    /// A draft or a refused save can be older than the listed window; its day is then read on its own.
+    private var olderDays: [String] {
+        guard let memberId else { return [] }
+        let refused = JournalCapture.of(captures.current(repo).writes.filter { isJournalConflict($0) }, fid, memberId).map(\.body.entry_date)
+        return Set(refused + [editorDay].compactMap { $0 }).filter { $0 < since }.sorted()
+    }
+    private func dayRead(_ iso: String) -> Bool { iso >= since || journalRead.value?.olderDays.contains(iso) == true }
 
     /// The days as this device knows them: what was read, with this device's own unsent saves over it.
     /// A save refused because its day changed is not the day's entry: it waits for the person to
@@ -252,6 +262,7 @@ struct JournalScreen: View {
         }.sorted { $0.capturedAtEpochMs < $1.capturedAtEpochMs }
         let saved = entriesState.value ?? []
         let pending = projection.update(writes, Set(saved.map(\.id)), scope: "\(fid)|\(memberId)",
+            answered: journalRead.value?.answered ?? [],
             matchesRead: { journalCaptureMatchesRead($0, saved, writes) })
         let queued = pending.filter { !isJournalConflict($0) }
         return JournalFeed(
@@ -310,10 +321,17 @@ struct JournalScreen: View {
         // A save was refused because its day changed: read the day again to choose against it.
         .onChange(of: feed.conflicts.map(\.write.idempotencyKey)) { _, keys in if !keys.isEmpty { refresh += 1 } }
         .loadTask(id: fid, into: $membersState) { try await repo.api.members(fid) }
-        .loadTask(id: "\(fid)|\(memberId ?? "")|\(refresh)", into: $entriesState) {
-            guard let m = memberId else { return [] }
-            return try await repo.api.journalEntries(fid, memberId: m, start: since)
-                .map { VaultCustody.decryptJournalEntry($0, familyId: fid) }
+        .loadTask(id: "\(fid)|\(memberId ?? "")|\(refresh)|\(olderDays.joined(separator: ","))", into: $journalRead) {
+            guard let m = memberId else { return JournalRead() }
+            let older = olderDays
+            let known = await repo.offlineQueue()?.projectionSnapshot() ?? []
+            let answered = known.filter { $0.kind == "journal_entry" && ($0.confirmedId != nil || isJournalConflict($0)) }.map(\.idempotencyKey)
+            var rows = try await repo.api.journalEntries(fid, memberId: m, start: since)
+            for day in older { rows += try await repo.api.journalEntries(fid, memberId: m, start: day, end: day) }
+            let entries = rows.map { VaultCustody.decryptJournalEntry($0, familyId: fid) }
+            // The offline copy says nothing about what this device just sent, or about older days.
+            if OfflineState.shared.offline { return JournalRead(entries: entries) }
+            return JournalRead(entries: entries, answered: Set(answered), olderDays: Set(older))
         }
         .loadTask(id: "rec|\(fid)|\(memberId ?? "")|\(refresh)", session: session, flags: [], into: $recordsState) {
             guard let m = memberId else { return [] }
@@ -358,7 +376,7 @@ struct JournalScreen: View {
                 repo: repo, familyId: fid, capture: capture,
                 mine: capturedJournalDraft(capture.write, session.me.id, fid, saved?.id),
                 saved: saved,
-                seen: entriesState.value != nil && !offline.offline,
+                seen: journalRead.value?.answered.contains(capture.write.idempotencyKey) == true && dayRead(capture.body.entry_date) && !offline.offline,
                 editable: editable && !feed.queued.contains { $0.body.entry_date == capture.body.entry_date && $0.write.willReplay },
                 sealAuthor: journalSealAuthor(activeMemberDto, session.me.id),
                 recordName: recordName,
@@ -370,7 +388,8 @@ struct JournalScreen: View {
             JournalDayEditor(
                 repo: repo, session: session, fid: fid, memberId: memberId, member: activeMemberDto,
                 todayIso: todayIso, entriesState: entriesState, feed: feed, records: records,
-                recordName: recordName,
+                recordName: recordName, dayRead: dayRead,
+                onDay: { editorDay = $0 },
                 onSaved: { savedCapture = $0 },
                 onRefresh: { refresh += 1 }
             )
@@ -437,6 +456,8 @@ private struct JournalDayEditor: View {
     let feed: JournalFeed
     let records: [RecordOut]
     let recordName: (String) -> String
+    let dayRead: (String) -> Bool
+    let onDay: (String) -> Void
     let onSaved: (CaptureReceipt) -> Void
     let onRefresh: () -> Void
 
@@ -459,10 +480,11 @@ private struct JournalDayEditor: View {
 
     init(repo: DossierMDRepository, session: Session, fid: String, memberId: String, member: MemberDto?,
          todayIso: String, entriesState: LoadState<[JournalEntryOut]>, feed: JournalFeed, records: [RecordOut],
-         recordName: @escaping (String) -> String, onSaved: @escaping (CaptureReceipt) -> Void, onRefresh: @escaping () -> Void) {
+         recordName: @escaping (String) -> String, dayRead: @escaping (String) -> Bool, onDay: @escaping (String) -> Void,
+         onSaved: @escaping (CaptureReceipt) -> Void, onRefresh: @escaping () -> Void) {
         self.repo = repo; self.session = session; self.fid = fid; self.memberId = memberId; self.member = member
         self.todayIso = todayIso; self.entriesState = entriesState; self.feed = feed; self.records = records
-        self.recordName = recordName; self.onSaved = onSaved; self.onRefresh = onRefresh
+        self.recordName = recordName; self.dayRead = dayRead; self.onDay = onDay; self.onSaved = onSaved; self.onRefresh = onRefresh
         _day = State(initialValue: todayIso)
     }
 
@@ -486,7 +508,7 @@ private struct JournalDayEditor: View {
     // known yet: a second save is held, as on the cycle day editor.
     private var sending: Bool { dayCaptures.contains { $0.write.willReplay } }
     private var landing: Bool { dayCaptures.contains { $0.write.confirmedId != nil } }
-    private var dayKnown: Bool { draftReady && feed.capturesReady && (entriesState.value != nil || !dayCaptures.isEmpty) }
+    private var dayKnown: Bool { draftReady && feed.capturesReady && ((entriesState.value != nil && dayRead(day)) || !dayCaptures.isEmpty) }
     private var moved: Bool { dayKnown && !sending && !landing && !dayUndecrypted && editor.moved(dayRevision) }
     /// Words that wait in a refused capture are shown there, not twice.
     private var waiting: [JournalDraft] {
@@ -518,6 +540,7 @@ private struct JournalDayEditor: View {
             if draftReady { card } else { ProgressView().frame(maxWidth: .infinity) }
         }
         .task(id: draftRound) { await loadDraft() }
+        .onChange(of: day, initial: true) { _, now in onDay(now) }
         // What the day holds has landed or changed. An unresolved save pins the editor.
         .onChange(of: DayKey(day: day, settled: dayKnown && journalSubmit.snapshot == nil, content: dayContent,
                              revision: dayRevision, waiting: waiting), initial: true) { _, now in
@@ -566,7 +589,7 @@ private struct JournalDayEditor: View {
     @ViewBuilder private var notices: some View {
         if sending {
             MutedText(CYCLE_DAY_SENDING)
-        } else if landing {
+        } else if landing || (entriesState.value != nil && !dayRead(day)) {
             MutedText(JOURNAL_DAY_LOADING)
         } else if entriesState.error != nil {
             MutedText(

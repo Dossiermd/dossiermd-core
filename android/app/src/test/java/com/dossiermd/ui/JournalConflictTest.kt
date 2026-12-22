@@ -5,6 +5,7 @@ import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isEnabled
 import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
@@ -183,6 +184,44 @@ class JournalConflictTest {
         assertTrue(puts.isEmpty())
     }
 
+    @Test fun aRefusedSaveOlderThanTheListIsComparedWithItsOwnDay() {
+        val day = "2026-03-01"
+        api.onMethodResponse("$base/journal-entries", "GET") { request ->
+            json(if (request.requestUrl!!.queryParameter("start") == day) entry("Written on the laptop.", "r2", day) else "[]")
+        }
+        val repo = api.signedInRepository(vault)
+        runBlocking {
+            repo.offlineQueue()!!.apply {
+                enqueue(OfflineQueue.PendingWrite("stale-key", "journal_entry", FAMILY_ID, "journal-entries",
+                    Gson().toJson(JournalEntryUpsert("mem-1", day, "Typed on the train.", expected_updated_at = "r1")),
+                    System.currentTimeMillis(), method = "PUT"))
+                setFailure("stale-key", 409, refusal)
+            }
+        }
+        render(repo)
+        compose.awaitText("Typed on the train.")
+        compose.awaitText("Written on the laptop.")
+        tap(JournalConflictCopy.KEEP_MINE)
+        until { puts.isNotEmpty() }
+        assertEquals("r2", puts.single().expected_updated_at)
+        assertEquals("Typed on the train.", puts.single().text)
+    }
+
+    @Test fun aDayIsSavableAgainAfterItsSavedEntryWasDeleted() {
+        // The save lands and the entry is deleted elsewhere before this device reads it back.
+        render(api.signedInRepository(vault))
+        compose.awaitText("How was your day?")
+        type("First words.")
+        tap("Save today's entry")
+        until { puts.size == 1 }
+        holds("")
+        type("Second words.")
+        tap("Save today's entry")
+        until { puts.size == 2 }
+        assertNull(puts.last().expected_updated_at)
+        assertEquals("Second words.", puts.last().text)
+    }
+
     @Test fun aConflictWaitsForALiveReadBeforeOfferingAChoice() {
         vault.write("user-1", FAMILY_ID, VaultDatasets.MEMBERS,
             """[{"id":"mem-1","display_name":"Robert Ellison","is_self":true,"user_id":"user-1","journal_visibility":"family"}]""")
@@ -203,6 +242,33 @@ class JournalConflictTest {
         compose.awaitText("Typed on the train.")
         compose.awaitText(JournalConflictCopy.UNREAD)
         assertEquals(0, compose.countOf(JournalConflictCopy.USE_SAVED))
+    }
+
+    @Test fun aDictatedNoteIsSealedOntoTheNewerEntryByRetry() {
+        members("private")
+        val now = LocalDate.now(displayZone()).toString() // the card dates a note by the real clock
+        stored = entry("Version one.", "r1", now)
+        val sent = java.util.concurrent.CopyOnWriteArrayList<String>()
+        val revisions = java.util.concurrent.CopyOnWriteArrayList<String?>()
+        api.onMethod("$base/voice-intent", "POST", """{"kind":"journal","confidence":0.91,"transcript":"felt tired",
+            "member_id":"mem-1","member_name":"Robert Ellison","summary":"Note","journal_text":"felt tired"}""")
+        api.onMethodResponse("$base/voice-intent/apply-batch", "POST") { request ->
+            sent += request.getHeader("Idempotency-Key").orEmpty()
+            revisions += JsonParser.parseString(request.body.readUtf8()).asJsonObject["actions"].asJsonArray.single()
+                .asJsonObject["journal_expected_updated_at"]?.asString
+            if (sent.size == 1) { stored = entry("Version two.", "r2", now); json(refusal, 409) } else json("""{"results":[]}""")
+        }
+        compose.renderScreen { VoiceAssistant(api.signedInRepository(vault), session, {}, initialMemberId = "mem-1") }
+        compose.awaitText("Type instead"); compose.onNodeWithText("Type instead").performClick()
+        compose.onNodeWithText("Type what to log").performScrollTo().performTextReplacement("felt tired")
+        compose.onNodeWithText("Parse").performClick()
+        compose.awaitText("91% sure")
+        compose.onNodeWithTag("voice-confirm-save").performClick()
+        compose.awaitText(VOICE_JOURNAL_DAY_CHANGED); compose.awaitText("Retry")
+        compose.onNodeWithText("Retry").performClick()
+        until { sent.size == 2 }
+        assertEquals(listOf("r1", "r2"), revisions.toList())
+        assertEquals("the refused batch spent no receipt", sent[0], sent[1])
     }
 
     @Test fun anUnsavedPrivateDraftIsKeptSealedAndComesBack() {

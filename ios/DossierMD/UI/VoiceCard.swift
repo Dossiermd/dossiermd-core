@@ -671,6 +671,10 @@ extension VoiceApplyRequest {
 /// TWIN: Android ui/VoiceCard.kt `VOICE_JOURNAL_DAY_UNREAD` — byte-identical.
 let VOICE_JOURNAL_DAY_UNREAD = "Couldn't open that day's journal, so your note wasn't added. Try again."
 
+/// The day changed between reading it and saving the note onto it.
+/// TWIN: web components/VoiceAssistantDialog.tsx ↔ Android ui/VoiceCard.kt.
+let VOICE_JOURNAL_DAY_CHANGED = "The journal entry changed on another device. Nothing was saved."
+
 /// The day a dictated note belongs to could not be read or opened; the copy is
 /// `VOICE_JOURNAL_DAY_UNREAD`. TWIN: Android ui/VoiceCard.kt `JournalDayUnreadException`.
 struct JournalDayUnread: Error {}

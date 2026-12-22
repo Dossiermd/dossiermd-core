@@ -326,21 +326,39 @@ fun JournalScreen(
     val todayIso = todayDate.toString()
     val since = todayDate.minusDays(89).toString()
 
-    val entriesState by androidx.compose.runtime.key(fid, memberId, mayRead) { load(listOf(fid, memberId, refresh, mayRead)) {
-        if (memberId == null || !mayRead) emptyList()
-        else repo.api.journalEntries(fid, memberId, start = since, end = todayIso)
-            .map { com.dossiermd.security.VaultCustody.decryptJournalEntry(it, familyId = fid) }
+    // The day in the editor: today, but words being typed keep their own day past midnight, and an
+    // unsaved draft of an earlier day is offered back under that day.
+    val editor = remember(session.me.id, fid, memberId) { JournalEditorState() }
+    var day by remember(editor) { mutableStateOf(todayIso) }
+    val captureRead = rememberPendingCaptures(repo, fid, session.me.id)
+    val captures = captureRead.writes
+    // A draft or a refused save can be older than the listed window; its day is then read on its own.
+    val olderDays = remember(captures, fid, memberId, day, since) {
+        val refused = if (memberId == null) emptyList() else queuedJournalEntries(captures.filter(::isJournalConflict), fid, memberId)
+        (refused.map { it.body.entry_date } + day).filter { it < since }.distinct().sorted()
+    }
+    val journalRead by androidx.compose.runtime.key(fid, memberId, mayRead) { load(listOf(fid, memberId, refresh, mayRead, olderDays)) {
+        if (memberId == null || !mayRead) JournalRead(emptyList())
+        else {
+            val answered = repo.offlineQueue()?.projectionSnapshot().orEmpty()
+                .filter { it.kind == "journal_entry" && (it.confirmedId != null || isJournalConflict(it)) }.map { it.idempotencyKey }.toSet()
+            val rows = repo.api.journalEntries(fid, memberId, start = since, end = todayIso) +
+                olderDays.flatMap { repo.api.journalEntries(fid, memberId, start = it, end = it) }
+            val entries = rows.distinctBy { it.id }.map { com.dossiermd.security.VaultCustody.decryptJournalEntry(it, familyId = fid) }
+            if (OfflineState.offline) JournalRead(entries) else JournalRead(entries, answered, olderDays.toSet())
+        }
     } }
+    val entriesState = remember(journalRead) { journalRead?.map { it.entries } }
+    val answered = journalRead?.getOrNull()?.answered.orEmpty()
+    fun dayRead(iso: String) = iso >= since || iso in journalRead?.getOrNull()?.olderDays.orEmpty()
     // Read-safe: the entry list and Save both wait for a landed read.
     val syncedEntries = (entriesState?.getOrNull()) ?: emptyList()
     // A queued save IS the day's entry until it replays: the PUT is a
     // whole-day replace, so the latest capture for a day stands in for whatever the vault still
     // holds. Reopening the day offline therefore shows what was typed, tagged "Queued".
-    val captureRead = rememberPendingCaptures(repo, fid, session.me.id)
-    val captures = captureRead.writes
     OnCaptureConfirmed(captures, fid, setOf("journal_entry")) { refresh++ }
     val projection = remember(fid, session.me.id, memberId) { com.dossiermd.data.offline.PendingProjection<JournalEntryOut>() }
-    val pending = projection.update(captures, syncedEntries.map { it.id }.toSet()) {
+    val pending = projection.update(captures, syncedEntries.map { it.id }.toSet(), answered) {
         journalCaptureMatchesRead(it, syncedEntries, captures)
     }
     // A save refused because its day changed is not the day's entry: it waits for the person to
@@ -391,10 +409,6 @@ fun JournalScreen(
     val logged = entries.map { it.entry_date }.toSet()
     val streak = journalStreak(logged, todayIso)
 
-    // The day in the editor: today, but words being typed keep their own day past midnight, and an
-    // unsaved draft of an earlier day is offered back under that day.
-    val editor = remember(session.me.id, fid, memberId) { JournalEditorState() }
-    var day by remember(editor) { mutableStateOf(todayIso) }
     val dayEntry = entries.firstOrNull { it.entry_date == day }
     val dayUndecrypted = dayEntry?.encrypted_text != null && dayEntry.text.isEmpty()
     val dayCaptures = queued.filter { it.body.entry_date == day }
@@ -403,7 +417,7 @@ fun JournalScreen(
     // known yet: a second save is held, as on the cycle day editor. TWIN: iOS JournalScreen.
     val sending = dayCaptures.any { it.willReplay }
     val landing = dayCaptures.any { q -> captures.any { it.idempotencyKey == q.idempotencyKey && it.confirmedId != null } }
-    val dayKnown = mayRead && captureRead.ready && (entriesState?.isSuccess == true || dayCapture != null)
+    val dayKnown = mayRead && captureRead.ready && (entriesState?.isSuccess == true && dayRead(day) || dayCapture != null)
     val dayContent = remember(dayEntry) { dayEntry?.toDraft() ?: JournalDraft() }
     val dayRevision = if (dayCapture != null) dayCapture.body.expected_updated_at else seenRevision(dayEntry)
     val sealAuthor = journalSealAuthor(activeMemberDto, session.me.id)
@@ -538,7 +552,7 @@ fun JournalScreen(
                     repo, fid, write, q.body,
                     mine = remember(q, savedEntry?.id) { capturedJournalDraft(q, session.me.id, fid, savedEntry?.id) },
                     saved = savedEntry,
-                    seen = entriesState?.isSuccess == true && !OfflineState.offline,
+                    seen = write.idempotencyKey in answered && dayRead(q.body.entry_date) && !OfflineState.offline,
                     editable = editable && queued.none { it.body.entry_date == q.body.entry_date && it.willReplay },
                     sealAuthor = sealAuthor,
                     recordName = { recordName(it) },
@@ -577,7 +591,7 @@ fun JournalScreen(
                 // The editor is blank because the day is still loading or could not be read, not
                 // because nothing was written — say WHICH, rather than leaving Save disabled with
                 // no reason, or claiming a failure while the read is still in flight.
-                val notice = if (sending) CYCLE_DAY_SENDING else if (landing) JOURNAL_DAY_LOADING else journalEditorNotice(entriesState)
+                val notice = if (sending) CYCLE_DAY_SENDING else if (landing || !dayRead(day)) JOURNAL_DAY_LOADING else journalEditorNotice(entriesState)
                 notice?.let {
                     Spacer(Modifier.height(6.dp))
                     MutedText(it)

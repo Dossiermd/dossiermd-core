@@ -25,13 +25,15 @@ final class PendingProjection<T> {
 
     // Keep PendingWrite's replay decision, including clock/age parks and acknowledgements.
     // TWIN: Android ui/EntryFeedState.kt copies PendingWrite.willReplay into QueuedWrite.
-    func update(_ writes: [OfflineQueue.PendingWrite], _ savedIds: Set<String>, scope: String? = nil,
+    // [answered]: captures already confirmed when the read behind [savedIds] was sent. That read
+    // answers for them even without their row, which was then deleted since.
+    func update(_ writes: [OfflineQueue.PendingWrite], _ savedIds: Set<String>, scope: String? = nil, answered: Set<String> = [],
         matchesRead: (OfflineQueue.PendingWrite) -> Bool = { _ in true }) -> [OfflineQueue.PendingWrite] {
         setScope(scope)
         var next = held.filter { $0.value.confirmedId != nil }
         for write in writes { next[write.idempotencyKey] = write }
         for write in next.values {
-            if let id = write.confirmedId, savedIds.contains(id), matchesRead(write) { reconciled.insert(write.idempotencyKey) }
+            if let id = write.confirmedId, answered.contains(write.idempotencyKey) || (savedIds.contains(id) && matchesRead(write)) { reconciled.insert(write.idempotencyKey) }
         }
         held = next.filter { !reconciled.contains($0.key) }
         return held.values.sorted { $0.capturedAtEpochMs < $1.capturedAtEpochMs }

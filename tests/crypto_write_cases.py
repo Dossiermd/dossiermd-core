@@ -617,11 +617,13 @@ async def prepare_journal(session, seed):
 
 
 async def write_journal_edit(session, seed):
-    from app.services.journal import upsert_journal_entry
+    from app.services.journal import journal_day_revision, upsert_journal_entry
 
     payload = {"mood": 3, "text": "Edited journal", "factors": ["walk"]}
+    base = _base(seed)
+    saved = await journal_day_revision(session, base["family_id"], base["member_id"], DAY)
     row = await upsert_journal_entry(
-        session, **_base(seed), entry_date=DAY, payload=payload, expected_updated_at=None
+        session, **base, entry_date=DAY, payload=payload, expected_updated_at=saved
     )
     return [_cell(row, payload)]
 

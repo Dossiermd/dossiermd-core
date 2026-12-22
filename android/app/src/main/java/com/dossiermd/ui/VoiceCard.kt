@@ -592,6 +592,9 @@ internal fun VoiceApplyRequest.sealedJournal(
  *  note alone would replace what the day already holds. Nothing was sent. */
 internal const val VOICE_JOURNAL_DAY_UNREAD = "Couldn't open that day's journal, so your note wasn't added. Try again."
 
+/** The day changed between reading it and saving the note onto it. TWIN: web VoiceAssistantDialog.tsx ↔ iOS UI/VoiceCard.swift. */
+internal const val VOICE_JOURNAL_DAY_CHANGED = "The journal entry changed on another device. Nothing was saved."
+
 /** The day a dictated note belongs to could not be read or opened; see [VOICE_JOURNAL_DAY_UNREAD]. */
 internal class JournalDayUnreadException : IllegalStateException(VOICE_JOURNAL_DAY_UNREAD)
 

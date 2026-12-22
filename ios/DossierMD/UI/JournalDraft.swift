@@ -146,6 +146,15 @@ enum JournalConflictCopy {
     static let LOCKED = "This entry is locked. Sign in again to choose which one to keep."
 }
 
+/// One answer about the journal. `answered`: this device's captures that DossierMD had already
+/// confirmed or refused when the read was sent, so the answer is newer than them. `olderDays`: days
+/// before the listed window that were read too. TWIN: Android ui/JournalDraft.kt.
+struct JournalRead {
+    var entries: [JournalEntryOut] = []
+    var answered: Set<String> = []
+    var olderDays: Set<String> = []
+}
+
 let JOURNAL_CONFLICT_CODE = "journal_entry_conflict"
 
 /// DossierMD's own 409 for a journal save over a version the person has not seen, as the queue keeps it.

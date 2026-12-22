@@ -25,12 +25,14 @@ class PendingProjection<T> {
     private var held = emptyMap<String, OfflineQueue.PendingWrite>()
     private val reconciled = mutableSetOf<String>()
 
-    fun update(writes: List<OfflineQueue.PendingWrite>, savedIds: Set<String>,
+    /** [answered]: captures already confirmed when the read behind [savedIds] was sent. That read
+     *  answers for them even without their row, which was then deleted since. */
+    fun update(writes: List<OfflineQueue.PendingWrite>, savedIds: Set<String>, answered: Set<String> = emptySet(),
         matchesRead: (OfflineQueue.PendingWrite) -> Boolean = { true }): List<OfflineQueue.PendingWrite> {
         // A confirmed receipt removed by the vault sweep stays in the displayed model until
         // this read sees its server row. A discarded/unconfirmed capture does not stay.
         val next = held.filterValues { it.confirmedId != null } + writes.associateBy { it.idempotencyKey }
-        next.values.filter { it.confirmedId in savedIds && matchesRead(it) }.forEach { reconciled += it.idempotencyKey }
+        next.values.filter { it.confirmedId != null && (it.idempotencyKey in answered || it.confirmedId in savedIds && matchesRead(it)) }.forEach { reconciled += it.idempotencyKey }
         held = next.filterKeys { it !in reconciled }
         return held.values.toList()
     }
