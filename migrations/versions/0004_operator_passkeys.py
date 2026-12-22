@@ -86,6 +86,11 @@ def downgrade() -> None:
         "DELETE FROM admin_webauthn_challenges "
         "WHERE purpose = 'passkey_add' OR step_up_purpose LIKE 'own_%'"
     )
+    # The older API can't answer these notice kinds. The audit log keeps the changes.
+    op.execute(
+        "DELETE FROM admin_security_notices "
+        "WHERE kind IN ('password_change', 'passkey_added', 'passkey_removed')"
+    )
     _replace_check(
         "admin_step_up_receipts", "ck_admin_receipt_purpose", f"purpose IN ({_OLD_STEP_UP})"
     )
