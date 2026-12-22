@@ -729,6 +729,16 @@ fun ComposeContentTestRule.awaitText(text: String) {
     }
 }
 
+/** Waits until no section still says "Checking …". A section that lands after a scroll moves the
+ *  page behind a dialog, so a golden taken before that depends on timing. */
+fun ComposeContentTestRule.awaitReads() {
+    waitUntilAnswered(timeoutMillis = 20_000) {
+        ShadowLooper.idleMainLooper()
+        androidx.compose.runtime.snapshots.Snapshot.sendApplyNotifications()
+        transientLayoutAsFalse { countOf("Checking ") == 0 }
+    }
+}
+
 /** [waitUntil] whose timeout says what the screen showed instead of a bare "condition not satisfied".
  *
  *  Each poll also delivers pending snapshot-apply notifications by hand. A state write made outside

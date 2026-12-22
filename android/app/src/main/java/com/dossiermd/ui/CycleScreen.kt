@@ -810,6 +810,11 @@ private fun CycleContent(vm: MainViewModel, session: Session, preselectMemberId:
             }
             statsBasis is ReadFact.Known -> CurrentStatusCard(stats, editable)
             statsBasis is ReadFact.Unavailable -> SectionCard {
+                // The day count needs only the logs, which open offline when the settings do not.
+                val fromLogs = remember(logs, currentDay) { analyzeCycles(logs, today = currentDay) }
+                fromLogs.lastPeriodStart?.let { start ->
+                    MutedText("Day ${fromLogs.currentCycleDay}. Your last logged period started ${fmtDate(start)}.")
+                }
                 SectionReadError(
                     "Your pregnancies or cycle settings could not be loaded, so the current phase and " +
                         "next-period prediction are not shown.",

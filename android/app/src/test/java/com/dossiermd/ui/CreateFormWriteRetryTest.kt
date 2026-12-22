@@ -1647,7 +1647,7 @@ class CreateFormWriteRetryTest {
         assessmentReads()
         compose.runSessionIo { WorkoutDraftStore.clear(RuntimeEnvironment.getApplication()); PendingTrackStore.clear(RuntimeEnvironment.getApplication()); repo.tokens.save(TokenPair("access", "refresh")) }
     }
-    private fun expandExercise() { tap("▸  Workouts, goals & details"); tap("▸  Manage routines, plans & goal") }
+    private fun expandExercise() { tap("▸  Workouts, goals & details"); compose.awaitReads(); tap("▸  Manage routines, plans & goal") }
     private fun exerciseCases() = listOf(
         formCase(source("ExerciseScreen", "ExerciseScreen", "resolveEvent"), "exercise_uploads", "events/event-1/resolve", event,
             fixture = { exerciseReads(); api.on("$base/events", """[{"id":"event-1","member_id":"mem-1","event_type":"class","scheduled_for":"2026-10-16","status":"scheduled","title":"Fictional Pilates"}]""") },

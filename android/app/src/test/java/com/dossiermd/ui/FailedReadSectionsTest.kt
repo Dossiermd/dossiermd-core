@@ -6,6 +6,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createComposeRule
+import com.dossiermd.data.CycleLogOut
 import com.dossiermd.data.WorkoutSessionOut
 import com.dossiermd.ui.design.sectionReadError
 import com.google.gson.Gson
@@ -127,6 +128,25 @@ class FailedReadSectionsTest {
         failsThenRecovers("$base/documents", "this person's documents", "No documents yet.")
     }
 
+    /** The picked condition also limits what is shared with a doctor, so a failed read never drops it. */
+    @Test fun aFailedConditionsReadKeepsThePickedDocumentLimit() {
+        api.on("$base/documents", DOCUMENT)
+        api.on("$base/records", ASTHMA)
+        person("Docs")
+        compose.awaitText("Asthma")
+        compose.onNodeWithText("Asthma").performScrollTo().performClick()
+        compose.awaitText("Share these with a physician")
+
+        // Another tab drops the read, so coming back asks again.
+        compose.onNodeWithText("Vitals").performScrollTo().performClick()
+        compose.waitUntilGone("Share these with a physician")
+        api.on("$base/records", "{}", 503)
+        compose.onNodeWithText("Docs").performScrollTo().performClick()
+        compose.awaitText(sectionReadError("this person's conditions"))
+        compose.awaitText("Share these with a physician")
+        absent("Share documents with a physician")
+    }
+
     @Test fun caregiverOverviewSeparatesFailedReadsFromNone() {
         api.on("$base/supplements", "{}", 503)
         api.on("$base/records", "{}", 503)
@@ -174,6 +194,9 @@ class FailedReadSectionsTest {
         compose.awaitText(sectionReadError("this person's workouts"))
         absent("No workouts logged yet")
         absent("Nothing logged today yet.")
+        // The range decides how much the failed read asks for, so it stays.
+        compose.shows("Training volume")
+        absent("Log strength workouts to see your volume trend.")
     }
 
     @Test fun exerciseRoutinesSayTheyFailed() {
@@ -227,6 +250,10 @@ class FailedReadSectionsTest {
         api.on("$base/cycle-preference", "{}", 503)
         cycle()
         compose.awaitText(basisFailed)
+        // The day count needs only the logs, and offline the settings never load.
+        val period = analyzeCycles(listOf(CycleLogOut("c1", "mem-1", "2026-09-01", flow = "medium")), today = today())
+        compose.shows("Day ${period.currentCycleDay}. Your last logged period started")
+        absent("Likely")
         compose.onNodeWithText("Cycle tools").performScrollTo().performClick()
         compose.awaitText(sectionReadError("your cycle settings"))
     }
@@ -307,7 +334,7 @@ class FailedReadSectionsTest {
         compose.onNodeWithText("Continue", substring = false).performClick()
         compose.awaitText(sectionReadError("this person's conditions"))
         absent("Limit to conditions (optional)")
-        api.on("$base/records", """[{"id":"r1","member_id":"mem-1","record_type":"condition","title":"Asthma"}]""")
+        api.on("$base/records", ASTHMA)
         compose.onNodeWithText("Try again").performScrollTo().performClick()
         compose.awaitText("Limit to conditions (optional)")
     }
@@ -331,6 +358,8 @@ class FailedReadSectionsTest {
 
     private companion object {
         const val CYCLE_LOG = """[{"id":"c1","member_id":"mem-1","logged_on":"2026-09-01","flow":"medium","symptoms":[]}]"""
+        const val ASTHMA = """[{"id":"r1","member_id":"mem-1","record_type":"condition","title":"Asthma"}]"""
+        const val DOCUMENT = """[{"id":"d1","member_id":"mem-1","filename":"spirometry.pdf","content_type":"application/pdf","scan_status":"clean","document_type":"letter","size_bytes":4096,"parse_status":"parsed","linked_record_ids":["r1"],"tags":[]}]"""
         const val FOOD = """[{"id":"f1","member_id":"mem-1","logged_on":"2026-09-07","meal":"lunch","name":"Soup","quantity":1,"nutrients":{"calories":200}}]"""
         val WORKOUTS: String = Gson().toJson(listOf(WorkoutSessionOut("w1", "mem-1", "2026-09-05", duration_min = 40.0)))
     }

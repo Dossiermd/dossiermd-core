@@ -1612,13 +1612,15 @@ private fun PersonHealthSections(
     // Scoped to family + person: a chip picked for one person never filters another's.
     var docConditionIds by remember(fid, memberId) { mutableStateOf<Set<String>>(emptySet()) }
     var shareDocsOpen by remember { mutableStateOf(false) }
+    // Read-safe: the filter shows its own failure, and a picked condition is kept until a read lands.
+    val recordList = records?.getOrNull().orEmpty()
+    // Twin: web PersonDocumentsCard — the library's own labels, this person only.
+    val conditions = documentConditionOptions(recordList, mapOf(memberId to memberName), memberId)
+    // Only a landed read may drop a pick: this also limits what is shared with a doctor.
+    val effectiveConditions =
+        if (records?.isSuccess == true) validConditionSelection(docConditionIds, conditions) else docConditionIds
     if (docs) {
     SectionCard("Documents") {
-        // Read-safe: options for the condition filter, which shows its own failure.
-        val recordList = records?.getOrNull().orEmpty()
-        // Twin: web PersonDocumentsCard — the library's own labels, this person only.
-        val conditions = documentConditionOptions(recordList, mapOf(memberId to memberName), memberId)
-        val effectiveConditions = validConditionSelection(docConditionIds, conditions)
         // Read-safe: the card says which half failed and claims none only from both.
         val cols = collections?.getOrNull().orEmpty()
         val docs = documents?.getOrNull().orEmpty()
@@ -1729,14 +1731,7 @@ private fun PersonHealthSections(
         DoctorSharingFlow(
             repo = repo,
             session = session,
-            preset = documentDoctorSharingPreset(
-                memberId,
-                validConditionSelection(
-                    docConditionIds,
-                    // Read-safe: options for the condition filter, which shows its own failure.
-                    documentConditionOptions(records?.getOrNull().orEmpty(), mapOf(memberId to memberName), memberId),
-                ),
-            ),
+            preset = documentDoctorSharingPreset(memberId, effectiveConditions),
             onDismiss = { shareDocsOpen = false },
             onReadFailure = onDocumentReadFailure,
         )

@@ -98,7 +98,7 @@ class ReadHonestyRatchetTest {
      * something from a failed read (the person page, Me, Nutrition, Exercise, Cycle, Connections)
      * now go through `ui/design/ReadFact.kt`, and each one left says why it is safe ([SAFE]).
      */
-    private val CEILING = 155
+    private val CEILING = 154
 
     /** The reason a site may stay: a comment naming what tells the failure, or why nothing needs to. */
     private val SAFE = "// Read-safe: "

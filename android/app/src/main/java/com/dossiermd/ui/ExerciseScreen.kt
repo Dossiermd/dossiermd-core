@@ -649,8 +649,9 @@ fun ExerciseScreen(
             if (prComplete) ExerciseProgressCard(prWindow)
         }
 
-        if (windowKnown && (showStrengthCards || view == "cardio")) {
-            VolumeTrendCard(window, day, trendDays, trendRange, view) { trendRange = it }
+        // Kept after a failed read: its range decides how much that read asks for.
+        if (showStrengthCards || view == "cardio") {
+            VolumeTrendCard(window.takeIf { windowKnown }, day, trendDays, trendRange, view) { trendRange = it }
         }
 
         if (windowKnown && showStrengthCards && muscles is ReadFact.Known) {
@@ -1943,7 +1944,8 @@ private fun ElevationCanvas(points: List<RoutePoint>) {
 
 @Composable
 private fun VolumeTrendCard(
-    window: List<WorkoutSessionOut>,
+    /** Null until the workouts have been read: only the range is drawn then. */
+    window: List<WorkoutSessionOut>?,
     day: String,
     trendDays: Int,
     range: TimeRangeSel,
@@ -1958,7 +1960,7 @@ private fun VolumeTrendCard(
     val weekly = trendDays > 60
     val buckets = remember(window, day, trendDays, cardio, system) {
         val byDay = HashMap<String, Double>()
-        for (s in window) {
+        for (s in window.orEmpty()) {
             val v = if (cardio) sessionDistanceM(s) / 1000.0 else kgToDisplayWeight(sessionVolume(s), system)
             byDay[s.performed_on] = (byDay[s.performed_on] ?: 0.0) + v
         }
@@ -1983,6 +1985,7 @@ private fun VolumeTrendCard(
         // not a header control — `ChartTitleRow` owns the largeText-stacked pattern shared with
         // Measurements/Sleep/Nutrition Trends.
         ChartTitleRow(range, onRangeChange = onRangeChange) { SectionLabel(trendTitle) }
+        if (window == null) return@SectionCard
         Spacer(Modifier.height(Space.rowCardGap))
         val values = buckets.map { it.second }
         if (values.none { it > 0.0 }) {

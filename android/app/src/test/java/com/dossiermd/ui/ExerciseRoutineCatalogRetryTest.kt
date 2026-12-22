@@ -37,6 +37,7 @@ class ExerciseRoutineCatalogRetryTest {
         compose.renderScreen { ExerciseScreen(repo, testSession()) }
         compose.awaitText("Workouts, goals & details")
         compose.onNodeWithText("Workouts, goals & details", substring = true).performScrollTo().performClick()
+        compose.awaitReads()
     }
     @Test fun saveAsNewRoutineFailureKeepsWorkoutAndRetriesSameExerciseBody() {
         val routine = RoutineOut("routine-1", "Strength A", member_id = "mem-1",

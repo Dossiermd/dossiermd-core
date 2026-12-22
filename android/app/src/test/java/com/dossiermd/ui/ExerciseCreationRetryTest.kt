@@ -39,6 +39,7 @@ class ExerciseCreationRetryTest {
         compose.renderScreen { ExerciseScreen(repo, testSession(), todayDate = java.time.LocalDate.of(2026, 9, 21)) }
         compose.awaitText("Workouts, goals & details")
         compose.onNodeWithText("Workouts, goals & details", substring = true).performScrollTo().performClick()
+        compose.awaitReads()
     }
     @Test fun planFailureRetainsNameNotesAndRoutineDayMapping() {
         val path = "$base/workout-plans"
