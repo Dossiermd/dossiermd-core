@@ -46,7 +46,7 @@ final class RegimenCreationTests: XCTestCase {
     }
 
     /// The Inbox's draft mode: the real form, with nothing read or written.
-    private func add(onDraft: @escaping (SupplementCreate) -> Void) async throws -> DecimalFormHost {
+    private func add(onDraft: @escaping (SupplementCreate) -> Void) async throws -> DecimalFormHost<AddSupplementDialog> {
         let tokens = TokenStore()
         let api = ApiService(tokens: tokens, session: RepoStubURLProtocol.session(), baseURL: { URL(string: "https://fixture.invalid/")! })
         RepoStubURLProtocol.respond { _ in .init(status: 200, contentType: "application/json", body: "[]") }
@@ -58,7 +58,7 @@ final class RegimenCreationTests: XCTestCase {
         return host
     }
 
-    private func button(_ host: DecimalFormHost, _ label: String, enabled: Bool) async throws {
+    private func button<C: View>(_ host: DecimalFormHost<C>, _ label: String, enabled: Bool) async throws {
         try await host.waitFor { host.accessibleObjects.contains {
             $0.accessibilityLabel == label && $0.accessibilityTraits.contains(.button)
                 && $0.accessibilityTraits.contains(.notEnabled) != enabled
