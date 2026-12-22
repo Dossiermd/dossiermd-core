@@ -42,10 +42,10 @@ struct HubsScreen: View {
                 if offline { MutedText(HubCopy.OFFLINE) }
             }
             if let error { Text(error).font(.footnote).foregroundStyle(Color.brandDestructive) }
-            if hubs.error != nil { Button("Try again") { retry += 1 } }
             ListState(
                 state: hubs,
                 empty: "",
+                onRetry: { retry += 1 },
                 emptyContent: {
                     // The first-run hubs index uses PageSetup with the `hubs` key — only where a
                     // hub can actually be created (else the plain explanation).
@@ -187,11 +187,9 @@ struct NewHubDialog: View {
                         Field("Name", text: Binding(get: { title }, set: { title = String($0.prefix(120)) }), placeholder: "e.g. My energy")
                         SectionLabel(HubCopy.START_FROM_TEMPLATE)
                         if templates.isLoading { MutedText(HubCopy.LOADING_TEMPLATES) }
-                        else if templates.error != nil {
-                            MutedText(HubCopy.TEMPLATES_READ_ERROR)
-                            Button("Try again") { templateRetry += 1 }
-                        } else {
-                            ListState(state: templates, empty: HubCopy.NO_TEMPLATES) { list in
+                        else {
+                            ListState(state: templates, empty: HubCopy.NO_TEMPLATES, failed: HubCopy.TEMPLATES_READ_ERROR,
+                                      onRetry: { templateRetry += 1 }) { list in
                                 ChipRow(options: [("", "Blank")] + list.map { ($0.key, $0.label) }, selected: templateKey ?? "", wrap: true) { k in
                                     templateKey = k.isEmpty ? nil : k
                                 }
@@ -304,6 +302,7 @@ struct PersonHubsSection: View {
     var session: Session? = nil
     let onOpenHub: (String) -> Void
     let onOpenAll: () -> Void
+    let onRetry: () -> Void
     var memberName: String = "this person"
 
     @ObservedObject private var connection = OfflineState.shared
@@ -311,7 +310,7 @@ struct PersonHubsSection: View {
 
     var body: some View {
         SectionCard("Hubs", action: { Button("All hubs", action: onOpenAll).font(.subheadline) }) {
-            ListState(state: hubs, empty: "", emptyContent: { MutedText(hubEmptyListMessage(memberName, editable, builderEnabled)) }) { list in
+            ListState(state: hubs, empty: "", onRetry: onRetry, emptyContent: { MutedText(hubEmptyListMessage(memberName, editable, builderEnabled)) }) { list in
                 let visible = list.filter { !$0.hidden }.sorted { $0.position < $1.position }
                 if visible.isEmpty { MutedText(HubCopy.ALL_HIDDEN.replacingOccurrences(of: "{person}", with: memberName)) }
                 ForEach(Array(visible.prefix(5)), id: \.id) { h in HubRow(hub: h, repo: repo, session: session) { onOpenHub(h.id) } }
@@ -345,6 +344,7 @@ struct ConditionHubRedirect: View {
 
     @State private var records: LoadState<[RecordOut]> = .loading
     @State private var hubs: LoadState<[HubSummaryOut]?> = .loading
+    @State private var retry = 0
 
     var body: some View {
         let fid = session.activeFamilyId
@@ -354,7 +354,8 @@ struct ConditionHubRedirect: View {
             if records.isLoading {
                 CenteredLoader()
             } else if records.error != nil || hubs.error != nil {
-                MutedText("Couldn't load this hub — try again when you're connected.")
+                PollReadError(message: "Couldn't load this hub. Nothing has been lost — try reading it again.",
+                              checking: false, retryLabel: "Try again", onRetry: { retry += 1 })
             } else if record == nil {
                 MutedText("That record wasn't found.")
             } else if hubs.isLoading {
@@ -365,8 +366,8 @@ struct ConditionHubRedirect: View {
                 CenteredLoader()
             }
         }
-        .loadTask(id: "\(fid)|\(recordId)|redirect-records", session: session, flags: [], into: $records) { try await readHubShortcutRecords(repo, fid, currentSession: currentSession) }
-        .loadTask(id: "\(fid)|\(record?.member_id ?? "")|redirect-hubs", into: $hubs) {
+        .loadTask(id: "\(fid)|\(recordId)|\(retry)|redirect-records", session: session, flags: [], into: $records) { try await readHubShortcutRecords(repo, fid, currentSession: currentSession) }
+        .loadTask(id: "\(fid)|\(record?.member_id ?? "")|\(retry)|redirect-hubs", into: $hubs) {
             guard let mid = record?.member_id else { return nil }
             return try await repo.api.memberHubs(fid, mid)
         }

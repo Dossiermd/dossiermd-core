@@ -534,6 +534,11 @@ async def test_a_linked_part_that_prepares_no_file_is_refused_before_storing(cli
             409,
             "That claim no longer exists",
         ),
+        (  # Both gone: the target's 409 wins over the reference's.
+            {"claims": [{"claim_id": "GONE", "update": {"policy_id": "FOREIGN_POLICY"}}]},
+            409,
+            "That claim no longer exists",
+        ),
         (
             {"expenses": [{"expense_id": "FOREIGN_EXPENSE", "update": {"amount": 5}}]},
             409,
