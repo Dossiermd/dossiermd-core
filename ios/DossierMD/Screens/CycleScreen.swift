@@ -527,9 +527,6 @@ struct CycleScreen: View {
     // as saved now. A conflict also re-seeds at once, in case that read is already on screen.
     @State private var dayReseedOnRead = false
     @State private var dayReseed = 0
-    // Cycle-day receipts already sent when this screen first read the queue: not news, so they
-    // never re-seed the editor. TWIN: Android `knownSentCycleDays`.
-    @State private var knownSentDays: Set<String>?
     @State private var refresh = 0
     // Reminders reuse the calendar/events infra; bump to refetch after create/clear.
     @State private var reminderRefresh = 0
@@ -668,7 +665,7 @@ struct CycleScreen: View {
         let current = logByDay[date]
         // The shown day as the last landed read has it: nil while the day is being read (a read
         // shows no logs until it lands, so `current` is nil then), "" for no saved day, else its
-        // revision. The editor seeds and re-seeds only from a landed read.
+        // revision. The editor follows only a landed read.
         let dayLanded: String? = logsRead.map { _ in current?.updated_at ?? "" }
 
         ScreenColumn("Cycle") {
@@ -728,8 +725,6 @@ struct CycleScreen: View {
                         date: date,
                         current: current,
                         landed: dayLanded,
-                        reseed: dayReseedOnRead,
-                        onReseeded: { dayReseedOnRead = false },
                         queuedDay: captures.current(repo).writes.contains { write in
                             write.familyId == fid && write.kind == "cycle_log" && write.willReplay &&
                                 (try? JSONDecoder().decode(CycleLogCreate.self, from: Data(write.bodyJson.utf8)))
@@ -776,6 +771,11 @@ struct CycleScreen: View {
                     // it from that person's retained attempt.
                     .id("editor|\(memberId ?? "")|\(date)|\(reviewDay?.idempotencyKey ?? "")|\(dayReseed)")
                     .onChange(of: memberId) { _, _ in dayReseedOnRead = false }
+                    .onChange(of: current?.updated_at) { _, _ in
+                        guard dayReseedOnRead else { return }
+                        dayReseedOnRead = false
+                        dayReseed += 1
+                    }
                 }
 
                 CycleCalendarCard(
@@ -864,27 +864,8 @@ struct CycleScreen: View {
                 dayError = nil
             }
         }
-        .onChange(of: fid) { _, _ in knownSentDays = nil }
-        .onChange(of: date) { _, _ in dayReseedOnRead = false }
-        .onChange(of: captures.loaded, initial: true) { _, loaded in
-            if loaded && knownSentDays == nil { knownSentDays = captures.confirmations }
-        }
-        .onChange(of: captures.confirmations) { _, after in
-            let known = knownSentDays
-            if captures.loaded { knownSentDays = after }
+        .onChange(of: captures.confirmations) { _, _ in
             if captures.writes.contains(where: { $0.familyId == fid && ["cycle_log"].contains($0.kind) && $0.confirmedId != nil }) {
-                // A save of the shown day captured offline has just been sent: the open editor
-                // adopts the day's new revision from the next read, or its next save would name
-                // the old one and be refused. Only a newly confirmed capture counts, and the
-                // editor re-seeds only when the read shows a revision other than its own.
-                // TWIN: Android CycleScreen `shownDayCaptures`.
-                guard captures.loaded, let known else { refresh += 1; return }
-                let sent = Set(after.subtracting(known).compactMap { $0.split(separator: "|").first.map(String.init) })
-                if captures.writes.contains(where: { write in
-                    sent.contains(write.idempotencyKey) && write.familyId == fid && write.kind == "cycle_log" &&
-                        (try? JSONDecoder().decode(CycleLogCreate.self, from: Data(write.bodyJson.utf8)))
-                            .map { $0.member_id == memberId && $0.logged_on == date } == true
-                }) { dayReseedOnRead = true }
                 refresh += 1
             }
         }
@@ -1219,13 +1200,9 @@ private struct DayEditorCard: View {
     let current: CycleLogOut?
     // The day as the last landed read has it (nil: not read yet). See CycleScreen `dayLanded`.
     let landed: String?
-    // A save of the shown day was sent (or refused as changed): the next landed read that shows
-    // the day at a revision other than the editor's own replaces the editor's fields with it.
-    let reseed: Bool
-    let onReseeded: () -> Void
+    let draft: CycleLogCreate?
     // This device still has a save of the day to send (CYCLE_DAY_SENDING).
     let queuedDay: Bool
-    let draft: CycleLogCreate?
     /// The unit's default_private setting — seeds "Keep private" on a day with no log yet.
     let defaultPrivate: Bool
     let saving: Bool
@@ -1250,14 +1227,10 @@ private struct DayEditorCard: View {
     @State private var activity: String?
     // Tier-2 opt-out for this day (the same "Keep private" medications and records have).
     @State private var keepPrivate: Bool
-    // The saved day's revision this editor was seeded from (nil: none was saved). It is fixed at
-    // seeding, so a newer day read under typed input never lends it its revision.
+    // The saved day's revision this editor was seeded from (nil: none was saved). It moves only
+    // with `followLandedRead`, so a newer day read under typed input never lends it its revision.
     @State private var revision: String?
-    // Whether the fields and revision came from a landed read of the day. An editor made while
-    // the day was still being read seeds again, once, when the read lands, so it never saves a
-    // saved day under no revision.
-    @State private var seededFromRead: Bool
-    // The fields as seeded, so a landed read never replaces what the person has typed since.
+    // The fields as last seeded: while they are untouched the editor follows each landed read.
     @State private var seededFields: DayFields
     // Clearing a day wipes flow, symptoms, mood, temperature and fertility notes at once, so
     // it asks first (the twin of the web ConfirmDialog).
@@ -1267,8 +1240,6 @@ private struct DayEditorCard: View {
         date: String,
         current: CycleLogOut?,
         landed: String?,
-        reseed: Bool = false,
-        onReseeded: @escaping () -> Void = {},
         queuedDay: Bool,
         draft: CycleLogCreate? = nil,
         defaultPrivate: Bool,
@@ -1284,10 +1255,8 @@ private struct DayEditorCard: View {
         self.date = date
         self.current = current
         self.landed = landed
-        self.reseed = reseed
-        self.onReseeded = onReseeded
-        self.queuedDay = queuedDay
         self.draft = draft
+        self.queuedDay = queuedDay
         self.defaultPrivate = defaultPrivate
         self.saving = saving
         self.error = error
@@ -1297,16 +1266,8 @@ private struct DayEditorCard: View {
         self.onSelectDate = onSelectDate
         self.onSave = onSave
         self.onClear = onClear
-        let seed = DayFields(
-            flow: draft == nil ? current?.flow : draft?.flow,
-            symptoms: Set(draft == nil ? (current?.symptoms ?? []) : (draft?.symptoms ?? [])),
-            mood: draft == nil ? current?.mood : draft?.mood,
-            notes: (draft == nil ? current?.notes : draft?.notes) ?? "",
-            bbt: ((draft == nil ? current?.bbt : draft?.bbt)).map { formatDecimalInput(tidyNumber(metricValueOrNull("temperature",$0, "°C", tempUnitLabel())!)) } ?? "",
-            lhTest: draft == nil ? current?.lh_test : draft?.lh_test,
-            mucus: draft == nil ? current?.cervical_mucus : draft?.cervical_mucus,
-            activity: draft == nil ? current?.sexual_activity : draft?.sexual_activity,
-            keepPrivate: (draft == nil ? current?.exclude_from_processing : draft?.exclude_from_processing) ?? defaultPrivate)
+        let seed = draft.map { DayFields(draft: $0, defaultPrivate: defaultPrivate) }
+            ?? DayFields(day: current, defaultPrivate: defaultPrivate)
         self._flow = State(initialValue: seed.flow)
         self._symptoms = State(initialValue: seed.symptoms)
         self._mood = State(initialValue: seed.mood)
@@ -1316,16 +1277,10 @@ private struct DayEditorCard: View {
         self._mucus = State(initialValue: seed.mucus)
         self._activity = State(initialValue: seed.activity)
         self._keepPrivate = State(initialValue: seed.keepPrivate)
+        self._seededFields = State(initialValue: seed)
         // Always the saved day's revision, a reviewed capture included: the person opened the
         // refusal that says the day changed elsewhere and chose to save their capture over it.
         self._revision = State(initialValue: current?.updated_at)
-        self._seededFromRead = State(initialValue: landed != nil)
-        self._seededFields = State(initialValue: seed)
-    }
-
-    private struct DayFields: Equatable {
-        var flow: String?, symptoms: Set<String>, mood: String?, notes: String, bbt: String
-        var lhTest: String?, mucus: String?, activity: String?, keepPrivate: Bool
     }
 
     private var fieldsNow: DayFields {
@@ -1333,38 +1288,25 @@ private struct DayEditorCard: View {
                   mucus: mucus, activity: activity, keepPrivate: keepPrivate)
     }
 
-    /// Seed from a landed read, never while a form write holds the fields. TWIN: Android
-    /// DayEditorCard's re-seed (`reseed && current?.updated_at != revision`).
-    private func seedOnLanding() {
+    /// A landed read of the day. An untouched editor shows it and takes its revision (so an
+    /// editor made while the day was still being read never saves a saved day under none). An
+    /// edited editor keeps what was typed, and takes the revision only when what it shows is
+    /// exactly the saved day: its own save, sent from the offline queue or online, has landed.
+    /// Anything else keeps the old revision, so a save is refused for review, never replacing a
+    /// day changed elsewhere. Never while a form write holds the fields.
+    private func followLandedRead() {
         guard landed != nil, !submit.editsLocked else { return }
-        if reseed && current?.updated_at != revision {
-            // The flag clears only when it re-seeds: a read from before the save shows the old
-            // revision and must leave it waiting for the next one.
-            seededFromRead = true
-            onReseeded()
-            seedFromLandedRead(overTyping: true)
-        } else if !seededFromRead {
-            seededFromRead = true
-            seedFromLandedRead()
+        let saved = DayFields(day: current, defaultPrivate: defaultPrivate)
+        if fieldsNow == seededFields {
+            revision = current?.updated_at
+            guard draft == nil else { return }
+            flow = saved.flow; symptoms = saved.symptoms; mood = saved.mood; notes = saved.notes; bbt = saved.bbt
+            lhTest = saved.lhTest; mucus = saved.mucus; activity = saved.activity; keepPrivate = saved.keepPrivate
+            seededFields = saved
+        } else if current != nil && fieldsNow == saved {
+            revision = current?.updated_at
+            seededFields = saved
         }
-    }
-
-    /// Seed from the day's first landed read (the init's rules, a draft keeping its fields).
-    /// Typed input is replaced only by a re-seed (`overTyping`); otherwise it keeps the revision
-    /// it had (none), so a save of a day saved meanwhile is refused for review, not replacing it.
-    private func seedFromLandedRead(overTyping: Bool = false) {
-        guard overTyping || fieldsNow == seededFields else { return }
-        revision = current?.updated_at
-        guard draft == nil else { return }
-        let seed = DayFields(
-            flow: current?.flow, symptoms: Set(current?.symptoms ?? []), mood: current?.mood,
-            notes: current?.notes ?? "",
-            bbt: current?.bbt.map { formatDecimalInput(tidyNumber(metricValueOrNull("temperature", $0, "°C", tempUnitLabel())!)) } ?? "",
-            lhTest: current?.lh_test, mucus: current?.cervical_mucus, activity: current?.sexual_activity,
-            keepPrivate: current?.exclude_from_processing ?? defaultPrivate)
-        flow = seed.flow; symptoms = seed.symptoms; mood = seed.mood; notes = seed.notes; bbt = seed.bbt
-        lhTest = seed.lhTest; mucus = seed.mucus; activity = seed.activity; keepPrivate = seed.keepPrivate
-        seededFields = seed
     }
 
     var body: some View {
@@ -1477,8 +1419,37 @@ private struct DayEditorCard: View {
             guard !offlineState.offline else { return }
             onClear()
         }
-        .onChange(of: landed) { _, _ in seedOnLanding() }
-        .onChange(of: submit.editsLocked) { _, _ in seedOnLanding() }
+        .onChange(of: landed) { _, _ in followLandedRead() }
+        .onChange(of: submit.editsLocked) { _, _ in followLandedRead() }
+    }
+}
+
+/// A day editor's fields, as shown. Equal fields mean the editor shows that day.
+private struct DayFields: Equatable {
+    var flow: String?, symptoms: Set<String>, mood: String?, notes: String, bbt: String
+    var lhTest: String?, mucus: String?, activity: String?, keepPrivate: Bool
+
+    init(flow: String?, symptoms: Set<String>, mood: String?, notes: String, bbt: String,
+         lhTest: String?, mucus: String?, activity: String?, keepPrivate: Bool) {
+        self.flow = flow; self.symptoms = symptoms; self.mood = mood; self.notes = notes; self.bbt = bbt
+        self.lhTest = lhTest; self.mucus = mucus; self.activity = activity; self.keepPrivate = keepPrivate
+    }
+
+    init(day: CycleLogOut?, defaultPrivate: Bool) {
+        self.init(flow: day?.flow, symptoms: Set(day?.symptoms ?? []), mood: day?.mood, notes: day?.notes ?? "",
+                  bbt: Self.shownBbt(day?.bbt), lhTest: day?.lh_test, mucus: day?.cervical_mucus,
+                  activity: day?.sexual_activity, keepPrivate: day?.exclude_from_processing ?? defaultPrivate)
+    }
+
+    init(draft: CycleLogCreate, defaultPrivate: Bool) {
+        self.init(flow: draft.flow, symptoms: Set(draft.symptoms), mood: draft.mood, notes: draft.notes ?? "",
+                  bbt: Self.shownBbt(draft.bbt), lhTest: draft.lh_test, mucus: draft.cervical_mucus,
+                  activity: draft.sexual_activity, keepPrivate: draft.exclude_from_processing ?? defaultPrivate)
+    }
+
+    // BBT is stored canonically in °C; the editor shows it in the preferred unit.
+    private static func shownBbt(_ celsius: Double?) -> String {
+        celsius.map { formatDecimalInput(tidyNumber(metricValueOrNull("temperature", $0, "°C", tempUnitLabel())!)) } ?? ""
     }
 }
 

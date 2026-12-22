@@ -63,8 +63,6 @@ func captureRead(_ queue: OfflineQueue?, _ observed: [OfflineQueue.PendingWrite]
 // TWIN: Android ui/PendingCaptures.kt. Disk/crypto never runs on the UI thread.
 @MainActor final class PendingCaptures: ObservableObject {
     @Published private(set) var writes: [OfflineQueue.PendingWrite] = []
-    // The queue has been read for the current owner (an empty `writes` before that is unknown).
-    @Published private(set) var loaded = false
     private var requestVersion = 0
     private var owner: OfflineQueue?
     var confirmations: Set<String> { Set(writes.compactMap { write in write.confirmedId.map { "\(write.idempotencyKey)|\($0)" } }) }
@@ -75,11 +73,10 @@ func captureRead(_ queue: OfflineQueue?, _ observed: [OfflineQueue.PendingWrite]
     func refresh(_ repo: DossierMDRepository, snapshot: @escaping @Sendable (OfflineQueue) async -> [OfflineQueue.PendingWrite] = { await $0.projectionSnapshot() }) async {
         requestVersion += 1
         let version = requestVersion
-        guard let queue = repo.offlineQueue() else { loaded = true; writes = []; owner = nil; return }
-        if owner !== queue { owner = queue; loaded = false; writes = [] }
+        guard let queue = repo.offlineQueue() else { writes = []; owner = nil; return }
+        if owner !== queue { owner = queue; writes = [] }
         let rows = await Task.detached { await snapshot(queue) }.value
         guard repo.offlineQueue() === queue, owner === queue, version == requestVersion else { return }
-        loaded = true
         writes = rows
     }
 }

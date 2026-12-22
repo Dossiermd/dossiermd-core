@@ -785,7 +785,7 @@ private fun CycleContent(vm: MainViewModel, session: Session, preselectMemberId:
     val sentCycleDays = pending.filter { it.familyId == fid && it.kind == "cycle_log" && it.confirmedId != null }
         .map { it.idempotencyKey }.toSet()
     var knownSentCycleDays by remember(fid) { mutableStateOf<Set<String>?>(null) }
-    LaunchedEffect(pendingRead.ready, sentCycleDays) {
+    LaunchedEffect(fid, pendingRead.ready, sentCycleDays) {
         if (!pendingRead.ready) return@LaunchedEffect
         val known = knownSentCycleDays
         knownSentCycleDays = sentCycleDays
