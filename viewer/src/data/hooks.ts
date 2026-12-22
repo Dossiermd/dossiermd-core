@@ -96,6 +96,13 @@ export function useDatasets(keys: readonly DatasetKey[]): {
   }, [signature, version]);
 }
 
+/** Whether any of these datasets failed to load. Only watches: it asks for nothing, so a page
+ *  that reads a dataset lazily (one night's sensors) isn't made to load all of it. */
+export function useAnyFailed(keys: readonly DatasetKey[]): boolean {
+  useStoreVersion();
+  return keys.some((key) => datasetState(key).status === "error");
+}
+
 /**
  * Load a RUNTIME-CHOSEN set of datasets and read them all back at once.
  *

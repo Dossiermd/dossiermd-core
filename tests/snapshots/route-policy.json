@@ -63939,6 +63939,7 @@
           }
         ],
         "direct_calls": [
+          "app.api.sharing._open_sealed_names",
           "app.schemas.ReportScheduleOverviewItem",
           "app.schemas.ShareOverviewItem",
           "app.schemas.SharesOverview",
@@ -68650,9 +68651,22 @@
       "observation": {
         "cost_evidence": [],
         "credential_response": false,
-        "dependencies": [],
+        "dependencies": [
+          {
+            "marker": {
+              "arguments": [],
+              "callable": "app.deps.get_redis"
+            },
+            "order": 0,
+            "parent": {
+              "arguments": [],
+              "callable": "app.api.health.readyz"
+            }
+          }
+        ],
         "direct_calls": [
           "app.api.health.kms_ready",
+          "app.api.health.redis_status",
           "app.config.get_settings",
           "app.services.erasure.restore.replay_incomplete_predicate"
         ],
@@ -71859,9 +71873,22 @@
       "observation": {
         "cost_evidence": [],
         "credential_response": false,
-        "dependencies": [],
+        "dependencies": [
+          {
+            "marker": {
+              "arguments": [],
+              "callable": "app.deps.get_redis"
+            },
+            "order": 0,
+            "parent": {
+              "arguments": [],
+              "callable": "app.api.health.readyz"
+            }
+          }
+        ],
         "direct_calls": [
           "app.api.health.kms_ready",
+          "app.api.health.redis_status",
           "app.config.get_settings",
           "app.services.erasure.restore.replay_incomplete_predicate"
         ],

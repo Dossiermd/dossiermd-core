@@ -61,7 +61,7 @@ export function RecordExplanations() {
     <PageHeader title="Saved explanations" subtitle="Derived explanations saved with this archive. Read the original records alongside them." />
     {!selected && unchecked > 0 && <p className="rounded-lg border p-3 text-sm">{unchecked} saved explanation{unchecked === 1 ? " was" : "s were"} preserved as historical copies because model configuration could not be checked.</p>}
     {unavailable && <p role="alert">Some saved explanations are unavailable because their data is damaged or uses an unsupported version.</p>}
-    {!visible.length && !unavailable && <p>{status === "loading" ? "Loading saved explanations…" : "No saved explanations in this archive."}</p>}
+    {!visible.length && !unavailable && <p>{status === "loading" || status === "idle" ? "Loading saved explanations…" : "No saved explanations in this archive."}</p>}
     {!selected && visible.map(row => <div key={row.id} className="rounded-lg border p-3">
       <p className="font-semibold">{row.result.sources[0].title}</p>
       <p className="text-sm text-muted-foreground">{formatDateTime(row.result.generated_at)}</p>

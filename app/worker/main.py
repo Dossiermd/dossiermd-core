@@ -837,7 +837,7 @@ def _digest_dispatch_callbacks(
     from app.models.family import Family
     from app.models.supplement import Supplement, SupplementIntake
     from app.services.caregiver import (
-        DIGEST_ADHERENCE_WINDOW,
+        WIDEST_ADHERENCE_WINDOW,
         adherence_intakes,
         adherence_schedules,
         attention_events,
@@ -946,7 +946,7 @@ def _digest_dispatch_callbacks(
                         select(SupplementIntake.id)
                         .where(
                             SupplementIntake.family_id == family_id,
-                            adherence_intakes(day_of, DIGEST_ADHERENCE_WINDOW),
+                            adherence_intakes(day_of, WIDEST_ADHERENCE_WINDOW),
                         )
                         .order_by(SupplementIntake.id)
                         .with_for_update(read=True)
@@ -1992,7 +1992,13 @@ async def build_export_job(ctx: dict[str, Any], job_id: str) -> int:
     ticket = await fetch_job_ticket(redis, "export", job_uuid)
     try:
         async with SessionLocal() as session:
-            await run_export_job(session, job_uuid, redis=redis, worker_ticket=ticket)
+            await run_export_job(
+                session,
+                job_uuid,
+                redis=redis,
+                worker_ticket=ticket,
+                resume=ctx.get("job_try", 1) > 1,
+            )
     except ExportBuildBusy:
         # ZIP admission refused the build; the job is pending with fixed copy.
         if ctx.get("job_try", 1) < EXPORT_BUILD_TRIES:

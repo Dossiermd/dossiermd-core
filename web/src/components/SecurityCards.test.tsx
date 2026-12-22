@@ -46,8 +46,11 @@ vi.mock("@/lib/vaultCustody", async (importOriginal) => {
 // The cards read the active unit (and the caller's role in it) from UnitProvider. Mutable so a
 // test can switch units the way the top-bar switcher does (the card stays mounted).
 const unit = vi.hoisted(() => ({ active: { id: "fam-1", role: "owner" } }));
-const features = vi.hoisted(() => ({ publicApi: false }));
-vi.mock("@/lib/featureFlags", () => ({ useFeatureFlags: () => () => features.publicApi }));
+const features = vi.hoisted(() => ({ publicApi: false, mcpConnector: false }));
+vi.mock("@/lib/featureFlags", () => ({
+  useFeatureFlags: () => () => features.publicApi,
+  useOperatorFlag: () => (key: string) => key === "mcp_connector" && features.mcpConnector,
+}));
 vi.mock("@/providers/UnitProvider", () => ({
   useUnit: () => ({
     activeUnit: unit.active,
@@ -109,6 +112,7 @@ let sessionEnded: Mock<() => void>;
 beforeEach(async () => {
   unit.active = { id: "fam-1", role: "owner" };
   features.publicApi = false;
+  features.mcpConnector = false;
   resetOfflineState();
   await saveTokens(OLD);
   fetchMock = vi.fn();
@@ -822,6 +826,27 @@ describe("DevicesCard provenance", () => {
     expect(document.body.textContent).not.toContain("172.18.0.9");
     expect(screen.getAllByRole("button", { name: /^Sign out (?!everywhere)/ })).toHaveLength(4);
     expect(screen.getByRole("button", { name: "Sign out everywhere" })).toBeDefined();
+  });
+});
+
+describe("DevicesCard AI-assistant sign-out note", () => {
+  const note = "AI assistants stay connected. Disconnect them on the AI assistants page.";
+
+  beforeEach(() => {
+    fetchMock.mockImplementation(async (url: string) => {
+      if (url.endsWith("/me")) return jsonResp(200, { id: "usr_1", email: "a@example.com" });
+      if (url.endsWith("/me/devices")) return jsonResp(200, []);
+      if (url.endsWith("/auth/refresh")) return jsonResp(401, { detail: "Session expired" });
+      throw new Error(`unexpected fetch ${url}`);
+    });
+  });
+
+  it.each([true, false])("says assistants stay connected only while the connector is on (%s)", async (on) => {
+    features.mcpConnector = on;
+    const user = renderCards(<AuthProvider><DevicesCard /></AuthProvider>);
+    await user.click(await screen.findByRole("button", { name: "Sign out everywhere" }));
+    const dialog = await screen.findByRole("dialog");
+    expect(dialog.textContent?.includes(note)).toBe(on);
   });
 });
 

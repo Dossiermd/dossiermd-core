@@ -210,7 +210,8 @@ jobs:
           packages: platform-tools
       - uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
       # Robolectric's android-all runtimes are Gradle dependencies used offline (app/wear
-      # build.gradle.kts), so setup-gradle's cache above covers them; its own Maven fetch is off.
+      # build.gradle.kts); its own Maven fetch is off. cache-warm.yml leaves these three large jars
+      # out of the cache, so each shard downloads them from Google's mirror (settings.gradle.kts).
       # Evidence for the load-sensitive Compose timeouts: what the machine was doing when a
       # 20 s wait ran out. A sample every 15 s (load, memory, top CPU users) beside the test JVM's GC
       # log (app/build.gradle.kts), both uploaded with the failure reports.
