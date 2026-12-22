@@ -82,6 +82,22 @@ class AssembledTree:
     # root + households the ROOT confirmed-linked with
     direct_units: set[uuid.UUID] = field(default_factory=set)
     truncated: bool = False  # a reachable household was not loaded (max_units spent)
+    # Every stored edge on logical ids, not deduped, with its half/biological flags.
+    relationships: list[RelEdge] = field(default_factory=list)
+
+
+async def own_person(
+    session: AsyncSession, family_id: uuid.UUID, user_id: uuid.UUID
+) -> FamilyMember | None:
+    """This login's own person in the family: the default root of the tree they see."""
+    return (
+        await session.execute(
+            select(FamilyMember)
+            .where(FamilyMember.family_id == family_id, FamilyMember.user_id == user_id)
+            .order_by(FamilyMember.is_self.desc(), FamilyMember.id)
+            .limit(1)
+        )
+    ).scalar_one_or_none()
 
 
 async def assemble_connected_tree(
@@ -91,7 +107,11 @@ async def assemble_connected_tree(
     *,
     max_degree: int = DEFAULT_MAX_DEGREE,
     max_units: int = DEFAULT_MAX_UNITS,
+    load_first: uuid.UUID | None = None,
+    without_connection: uuid.UUID | None = None,
 ) -> AssembledTree:
+    """``load_first`` is the household the budget may never cut when it is reachable at the
+    level being read; ``without_connection`` walks as if that connection were already gone."""
     units: dict[uuid.UUID, str] = {}
     members: dict[uuid.UUID, FamilyMember] = {}
     relationships: list[MemberRelationship] = []
@@ -150,6 +170,8 @@ async def assemble_connected_tree(
                 conn = conns.get(link.connection_id)
                 if conn is None or conn.status != ConnectionStatus.accepted:
                     continue
+                if conn.id == without_connection:
+                    continue
                 links[link.id] = link
                 other = link.other_family(fam)
                 if other not in scheduled:
@@ -157,7 +179,7 @@ async def assemble_connected_tree(
         # Hard budget, spent BEFORE the next level is read: nearest households first, ties
         # by family id, so the same graph is always cut the same way.
         room = max(max_units - len(scheduled), 0)
-        level = sorted(discovered)[:room]
+        level = sorted(discovered, key=lambda f: (f != load_first, f))[:room]
         truncated = truncated or len(discovered) > room
         scheduled.update(level)
 
@@ -206,6 +228,7 @@ async def assemble_connected_tree(
         root_logical_id=root_logical_id,
         direct_units=direct_units,
         truncated=truncated,
+        relationships=logical_edges,
     )
 
 

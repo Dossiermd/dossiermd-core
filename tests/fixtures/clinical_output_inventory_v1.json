@@ -810,6 +810,14 @@
         "saved-policy band",
         "complete window only"
        ]
+      },
+      {
+       "test_file": "viewer/src/data/measurementSummary.test.ts",
+       "test_name": "cuts the daily glucose pattern like the server, on the person's own clock",
+       "fixture_file": "agp_profile_v1.json",
+       "checks": [
+        "AGP profile equals the server's"
+       ]
       }
      ],
      "sites": [
@@ -916,6 +924,13 @@
        "owner": "ArchiveSummary",
        "kind": "call",
        "callee": "reduceMeasurementSummary",
+       "ordinal": 1
+      },
+      {
+       "path": "viewer/src/sections/Measurements.tsx",
+       "owner": "ArchiveSummary",
+       "kind": "call",
+       "callee": "summaryForDisplay",
        "ordinal": 1
       },
       {

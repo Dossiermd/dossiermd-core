@@ -62,8 +62,9 @@ const event = (over: Partial<CalendarEvent> = {}) =>
     ...over,
   }) as CalendarEvent;
 
-type Call = [string, string, string, { idempotencyKey?: string } | undefined];
-const keyOf = (i: number) => (state.resolveEvent.mock.calls[i] as Call)[3]?.idempotencyKey;
+type Call = [string, string, string, string, { idempotencyKey?: string } | undefined];
+const keyOf = (i: number) => (state.resolveEvent.mock.calls[i] as Call)[4]?.idempotencyKey;
+const dayOf = (i: number) => (state.resolveEvent.mock.calls[i] as Call)[3];
 
 function renderBody(ev: CalendarEvent, onDone = vi.fn()) {
   const queryClient = new QueryClient({ defaultOptions: { mutations: { retry: false } } });
@@ -142,6 +143,8 @@ describe("EventDetailBody resolve keys", () => {
 
     expect(keyOf(0)).toMatch(/^[A-Za-z0-9_-]{8,64}$/);
     expect(keyOf(1)).toBe(keyOf(0));
+    // The retry still answers for the day the person tapped, not the day now on screen.
+    expect([dayOf(0), dayOf(1)]).toEqual([ev.scheduled_for, ev.scheduled_for]);
   });
 
   it("anUnconfirmedAttemptLocksOtherOutcomesAndRetriesTheOriginal", async () => {
@@ -179,6 +182,7 @@ describe("EventDetailBody resolve keys", () => {
     await waitFor(() => expect(state.resolveEvent).toHaveBeenCalledTimes(3));
     expect(keyOf(2)).toMatch(/^[A-Za-z0-9_-]{8,64}$/);
     expect(keyOf(2)).not.toBe(keyOf(0));
+    expect(dayOf(2)).toBe(addDaysIso(ev.scheduled_for, 1));
   });
 
   it("aRemountKeepsTheUnconfirmedKey", async () => {
@@ -514,6 +518,20 @@ it("deletes an expired pending resolve so a reviewed new attempt can proceed", a
     expect(state.resolveEvent).toHaveBeenCalledTimes(2);
     expect(keyOf(1)).toBe("reviewed-new-key");
   } finally { vi.useRealTimers(); }
+});
+
+it("closes a dialog that holds a moved event once the person has reviewed it", async () => {
+  state.resolveEvent.mockRejectedValueOnce(new ApiError(409, "This event has moved to another date.", undefined, true));
+  const onOpenChange = vi.fn();
+  render(<QueryClientProvider client={new QueryClient()}><MemoryRouter>
+    <EventDetailDialog familyId="family-1" event={event({ id: "moved-event" })} memberName="Alice" onOpenChange={onOpenChange} />
+  </MemoryRouter></QueryClientProvider>);
+  fireEvent.click(await screen.findByRole("button", { name: /mark done/i }));
+  fireEvent.click(await screen.findByRole("button", { name: "Start a new entry" }));
+  expect(onOpenChange).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole("button", { name: "Start new entry" }));
+  await waitFor(() => expect(onOpenChange).toHaveBeenCalledWith(false));
+  expect(state.resolveEvent).toHaveBeenCalledTimes(1);
 });
 
 it("requires review before starting a new resolve and sends only after a fresh action", async () => {

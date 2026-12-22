@@ -19,6 +19,7 @@ from types import SimpleNamespace
 import pytest
 from sqlalchemy import event
 
+import app.db as db
 from app.models.connection import ConnectionStatus, UnitConnection
 from app.models.family import Family, FamilyMember
 from app.models.member_link import LinkStatus, MemberLink
@@ -277,10 +278,10 @@ async def _three_households(client, tag: str, *, confirm_bc: bool = True) -> Sim
     await _relate(client, s.c_token, s.c_unit, s.carl, s.cousin, "parent")
     await _relate(client, s.c_token, s.c_unit, s.carl, s.wife, "partner")
 
-    ab = await _connect(client, s.a_token, s.a_unit, s.b_token, s.b_unit)
-    await _confirm(client, await _propose(client, ab, s.a_token, s.dad), s.b_token, s.bob)
-    bc = await _connect(client, s.b_token, s.b_unit, s.c_token, s.c_unit)
-    s.bc_link = await _propose(client, bc, s.b_token, s.brother)
+    s.ab = await _connect(client, s.a_token, s.a_unit, s.b_token, s.b_unit)
+    await _confirm(client, await _propose(client, s.ab, s.a_token, s.dad), s.b_token, s.bob)
+    s.bc = await _connect(client, s.b_token, s.b_unit, s.c_token, s.c_unit)
+    s.bc_link = await _propose(client, s.bc, s.b_token, s.brother)
     if confirm_bc:
         await _confirm(client, s.bc_link, s.c_token, s.carl)
     return s
@@ -454,18 +455,138 @@ async def test_connected_tree_reports_truncation(client):
     assert "UmaMum" in _names(whole)
 
 
+async def _keep(client, s, connection_id: str) -> list[str]:
+    """Ann disconnects and keeps the people; returns her household's names afterwards."""
+    revoked = await client.post(
+        f"/connections/{connection_id}/revoke?mode=preserve", headers=_auth(s.a_token)
+    )
+    assert revoked.status_code == 200, revoked.text
+    members = await client.get(f"/families/{s.a_unit}/members", headers=_auth(s.a_token))
+    return [m["display_name"] for m in members.json()]
+
+
 async def test_disconnect_keep_copies_only_people_the_tree_shows(client):
     s = await _three_households(client, "keep")
-    # A and C are connected but NOT identity-linked: C stays a farther household for A.
+    names = await _keep(client, s, s.ab)
+    # Bob is AnnDad, already here. The rest of his household is kept.
+    assert names.count("BobBrother") == names.count("BobStepmum") == 1
+    # Carl's household is not the one being disconnected: its people aren't copied, whether
+    # A's tree showed them (his child) or not (his wife, the lodger).
+    assert not {"CarlCousin", "CarlWife", "Lodger"} & set(names)
+
+
+async def test_disconnect_keep_copies_nobody_when_the_tree_loses_nobody(client):
+    s = await _three_households(client, "none")
+    # A and C are connected but NOT identity-linked: C's people reach A's tree through B.
     ac = await _connect(client, s.a_token, s.a_unit, s.c_token, s.c_unit)
+    assert set(await _keep(client, s, ac)) == {s.ann_name, "AnnDad", "AnnsPartner"}
 
-    revoked = await client.post(f"/connections/{ac}/revoke?mode=preserve", headers=_auth(s.a_token))
-    assert revoked.status_code == 200, revoked.text
 
-    members = (await client.get(f"/families/{s.a_unit}/members", headers=_auth(s.a_token))).json()
-    names = [m["display_name"] for m in members]
-    # Carl (Ann's uncle — the BobBrother person) and his child are blood relatives: kept.
-    assert names.count(s.carl_name) == 1
+async def _link_carl(client, s) -> str:
+    """Ann's household links Carl directly too (as her uncle). Returns that connection."""
+    uncle = await _member(client, s.a_token, s.a_unit, "AnnUncle")
+    await _relate(client, s.a_token, s.a_unit, s.dad, uncle, "sibling")
+    ac = await _connect(client, s.a_token, s.a_unit, s.c_token, s.c_unit)
+    await _confirm(client, await _propose(client, ac, s.a_token, uncle), s.c_token, s.carl)
+    return ac
+
+
+async def test_disconnect_keep_skips_people_still_shown_through_another_household(client):
+    s = await _three_households(client, "still")
+    ac = await _link_carl(client, s)
+
+    names = await _keep(client, s, ac)
+    # Still blood relatives in the tree through Bob's household: a copy would show them twice.
+    assert "CarlCousin" not in names and s.carl_name not in names
+    # Only the direct link showed these two.
+    assert names.count("CarlWife") == names.count("Lodger") == 1
+    tree = (await _tree(client, s.a_token, s.a_unit)).json()
+    shown = [n["display_name"] for n in tree["nodes"]]
+    assert shown.count("CarlCousin") == 1
+
+
+async def test_disconnect_keep_carries_half_and_adoptive_flags(client):
+    s = await _three_households(client, "flags")
+    adopted = await _member(client, s.b_token, s.b_unit, "Adopted")
+    half = await _member(client, s.b_token, s.b_unit, "HalfBrother")
+    for frm, to, kind, flags in (
+        (s.stepmum, adopted, "parent", {"biological": False}),
+        (s.brother, half, "sibling", {"half": True}),
+    ):
+        r = await client.post(
+            f"/families/{s.b_unit}/relationships",
+            json={"from_member_id": frm, "to_member_id": to, "relation_type": kind, **flags},
+            headers=_auth(s.b_token),
+        )
+        assert r.status_code == 201, r.text
+
+    await _keep(client, s, s.ab)
+    headers = _auth(s.a_token)
+    people = (await client.get(f"/families/{s.a_unit}/members", headers=headers)).json()
+    name = {m["id"]: m["display_name"] for m in people}
+    rels = (await client.get(f"/families/{s.a_unit}/relationships", headers=headers)).json()
+    [adoptive] = [r for r in rels if name[r["to_member_id"]] == "Adopted"]
+    assert adoptive["relation_type"] == "parent" and adoptive["biological"] is False
+    [sibling] = [
+        r for r in rels if "HalfBrother" in {name[r["from_member_id"]], name[r["to_member_id"]]}
+    ]
+    assert sibling["relation_type"] == "sibling" and sibling["half"] is True
+
+
+async def test_disconnect_keep_never_mixes_two_households_flags(client):
+    """B calls two people adoptive siblings, C calls them blood half-siblings. The tree goes by
+    the blood edge; the copy must not become a full blood sibling."""
+    s = await _three_households(client, "mix")
+    adopted = await _member(client, s.b_token, s.b_unit, "Pair")
+    half = await _member(client, s.c_token, s.c_unit, "Pair")
+    for token, unit, frm, to, flags in (
+        (s.b_token, s.b_unit, s.brother, adopted, {"biological": False}),
+        (s.c_token, s.c_unit, s.carl, half, {"half": True}),
+    ):
+        r = await client.post(
+            f"/families/{unit}/relationships",
+            json={"from_member_id": frm, "to_member_id": to, "relation_type": "sibling", **flags},
+            headers=_auth(token),
+        )
+        assert r.status_code == 201, r.text
+    await _confirm(client, await _propose(client, s.bc, s.b_token, adopted), s.c_token, half)
+
+    await _keep(client, s, s.ab)
+    headers = _auth(s.a_token)
+    people = (await client.get(f"/families/{s.a_unit}/members", headers=headers)).json()
+    [pair] = [m["id"] for m in people if m["display_name"] == "Pair"]
+    rels = (await client.get(f"/families/{s.a_unit}/relationships", headers=headers)).json()
+    [sibling] = [r for r in rels if pair in (r["from_member_id"], r["to_member_id"])]
+    assert (sibling["half"], sibling["biological"]) == (True, True)
+
+
+async def test_disconnect_keep_uses_the_callers_own_tree(client):
+    """Two people marked as a login's own: what is kept follows the tree the caller sees."""
+    s = await _three_households(client, "selves")
+    ac = await _link_carl(client, s)
+    async with db.SessionLocal() as session:
+        ann = await session.get(FamilyMember, uuid.UUID(s.ann))
+        partner = await session.get(FamilyMember, uuid.UUID(s.partner))
+        partner.user_id, partner.is_self, ann.user_id = ann.user_id, True, None
+        await session.commit()
+
+    # Carl's child is a blood relative of Ann, not of her partner: once the direct link is
+    # gone the partner's tree no longer shows them, so they are kept.
+    names = await _keep(client, s, ac)
     assert names.count("CarlCousin") == 1
-    # Carl's wife and the lodger were never shown in A's tree, so they aren't copied.
-    assert "CarlWife" not in names and "Lodger" not in names
+
+
+async def test_disconnect_keep_reaches_past_the_household_budget(client):
+    """60 linked households, more than one tree loads: the one being disconnected is still
+    read, so its people are kept."""
+    token, unit, ann = await _ctx(client, "many@example.com")
+    root = (uuid.UUID(unit), uuid.UUID(ann))
+    async with db.SessionLocal() as session:
+        user = await _user(session)
+        leaves = [await _household(session, f"Leaf {i}") for i in range(60)]
+        conns = {leaf[0]: await _seed_link(session, user.id, root, leaf) for leaf in leaves}
+        last = max(conns)  # the tie-break cuts the highest family id first
+        await _person(session, last, "Kept cousin")
+        await session.commit()
+    s = SimpleNamespace(a_token=token, a_unit=unit)
+    assert "Kept cousin" in await _keep(client, s, str(conns[last]))
