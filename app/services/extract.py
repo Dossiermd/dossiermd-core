@@ -1026,16 +1026,16 @@ _LAB_PRINTED_RE = re.compile(rf"{_LAB_DATE}|{_LAB_RANGE}|{_LAB_BOUND}", re.I)
 # silently DROPPED rather than mis-read. A missing reading is worse than a wrong one: nothing
 # signals it.
 _LAB_VALUE_RE = re.compile(
-    rf"(?:^|\s)(-?\d+(?:\.\d+)?)"
+    rf"(?:^|\s)(?!10[*^]\d)(-?\d+(?:\.\d+)?)"  # not the 10 of "10*9/L"
     rf"(?=$|[\s%(\[*<>≤≥↑↓]|(?:{_LAB_UNIT_PATTERN})|{_LAB_LETTER_FLAG})",
     re.I,
 )
 
 
 # A number that belongs to the analyte's name: "Vitamin D 25(OH)", "Glucose 2 (h)", "24H".
-_LAB_NAME_NUMBER_RE = re.compile(
-    r"\d+[\s(\[\-]*(?:OH|hydroxy\w*|(?-i:h)|hrs?|hours?)\b|(?:[123]|24)H\b", re.I
-)
+_LAB_NAME_NUMBER_RE = re.compile(r"\d+[\s(\[\-]*(?:OH|hydroxy\w*|(?-i:h)|hrs?|hours?)\b", re.I)
+_LAB_HOURS_RE = re.compile(r"(?:[123]|24)( ?)H\b")
+_LAB_SPACED_PAIR_RE = re.compile(rf"(?<=\s)({_LAB_NUM})(?=\s+(?:[-–—]|to)\s+{_LAB_NUM})", re.I)
 _LAB_SPACED_UNIT_RE = re.compile(
     r"(?<![/\w])([a-zµμ]{1,5}) ?/ ?(?=(?:[duµμ]?L|mol|min|hr)\b)|(?<=min) ?/ ?(?=1\.73)",
     re.I,
@@ -1059,6 +1059,7 @@ class _LabTail:
     ref_high: float | None = None
     report_flag: str | None = None  # as `lab_marker` reads it: "critical" can still lack a side
     unread: bool = False
+    doubt: bool = False  # unread, and the line says something about the value
 
 
 def _read_lab_tail(value: float, tail: str) -> _LabTail:
@@ -1084,7 +1085,8 @@ def _read_lab_tail(value: float, tail: str) -> _LabTail:
     marked = any(kind == "mark" for kind, _ in tokens)
     tokens = [t for t in tokens if t[0] != "mark"]
     kinds = [kind for kind, _ in tokens]
-    unread = _LabTail(unit=unit, unread=True)
+    doubt = marked or "flag" in kinds or "word" in kinds
+    unread = _LabTail(unit=unit, unread=True, doubt=doubt)
 
     ranges = [i for i, kind in enumerate(kinds) if kind in ("range", "one_sided")]
     if (
@@ -1106,7 +1108,8 @@ def _read_lab_tail(value: float, tail: str) -> _LabTail:
         m = tokens[at][1]
         if kinds[at] == "range":
             low, high = float(m["low"]), float(m["high"])
-            if low >= high:
+            # A dash printed before "0.4-4.0" is not a minus sign.
+            if low >= high or low < 0:
                 return unread
         else:
             comparator, bound = m["comparator"].lower(), float(m["bound"])
@@ -1205,6 +1208,13 @@ def _settle_lab(c: LabCandidate, lines: list[tuple[_LabTail, str, str | None]]) 
         or len(flags) > 1
         or len({_lab_unit_key(u) for u in units}) > 1
         or (ranges and not _lab_flag_agrees(c.value, low, high, flag))
+        # One line marks the value in a way we couldn't read; the range would call it normal.
+        or (
+            ranges
+            and flag is None
+            and any(t.doubt for t in tails)
+            and not _lab_flag_agrees(c.value, low, high, "abnormal")
+        )
     ):
         c.range_unread = True
         return
@@ -1242,6 +1252,12 @@ def _extract_lab_results(
             for m in _LAB_VALUE_RE.finditer(text)
             if not any(p.start() <= m.start(1) < p.end() for p in printed)
         ]
+        unsure = False
+        if not nums and (pair := _LAB_SPACED_PAIR_RE.search(text)):
+            # "Sodium 142 - 140": more likely two results than a range with no result.
+            nums = [pair]
+            printed = [p for p in printed if p.start() != pair.start(1)]
+            unsure = True
         if not nums:
             continue
         first = nums[0].start(1)
@@ -1257,32 +1273,37 @@ def _extract_lab_results(
         # The VALUE is the first number after the name, and a name can hold a number itself
         # ("Vitamin D 25-OH 45 nmol/L", "Vitamin D 25 45 nmol/L", "Glucose 75 g 7.4 mmol/L").
         mval = nums[0]
-        unsure = False
         if len(nums) > 1:
-            follows = [_LAB_TOKEN_RE.match(text, m.end(1) + 1) for m in nums]
-            word, later = follows[0], follows[1]
-            if (
-                _LAB_NAME_NUMBER_RE.match(text, mval.start(1))
-                or (
-                    key == "vitamin_d"
-                    and mval[1] in ("2", "3", "25")
-                    and nums[1].start() == mval.end()
-                )
-                or (
-                    word
-                    and word["word"]
-                    and not re.match(r"prev|prior|last|was", word[0], re.I)
-                    and later
-                    and later["unit"]
+            word, later = (_LAB_TOKEN_RE.match(text[m.end(1) :].lstrip()) for m in nums[:2])
+            adjacent = nums[1].start() == mval.end()
+            unit_later = bool(later and later["unit"])
+            hours = _LAB_HOURS_RE.match(text, mval.start(1))
+            if _LAB_NAME_NUMBER_RE.match(text, mval.start(1)) or (
+                unit_later
+                and (
+                    (hours and not hours[1])
+                    or (key == "vitamin_d" and mval[1] in ("2", "3", "25") and adjacent)
+                    or (
+                        word
+                        and word["word"]
+                        and not re.match(r"prev|prior|last|was", word[0], re.I)
+                    )
                 )
             ):
                 mval = nums[1]
-            elif nums[1].start() == mval.end():
-                # Two bare numbers. The second is usually the previous result, but not after a
-                # year or a footnote number. Either way the review asks the person to check.
+            elif hours and unit_later:
+                # "Glucose 2 H 7.4 mmol/L" is hours; "CRP 24 H 5 mg/L" could be a marker.
+                mval, unsure = nums[1], True
+            elif adjacent:
+                # Two bare numbers. The second is usually the previous result, but not when it has
+                # the unit and the first looks like a year or a footnote number. Either way the
+                # review asks the person to check.
                 unsure = True
-                if re.fullmatch(r"(?:19|20)\d\d", mval[1]) or (
-                    re.fullmatch(r"[1-9]", mval[1]) and float(nums[1][1]) >= 10 * float(mval[1])
+                if unit_later and (
+                    re.fullmatch(r"(?:19|20)\d\d", mval[1])
+                    or (
+                        re.fullmatch(r"[1-9]", mval[1]) and float(nums[1][1]) >= 10 * float(mval[1])
+                    )
                 ):
                     mval = nums[1]
         value = float(mval.group(1))
