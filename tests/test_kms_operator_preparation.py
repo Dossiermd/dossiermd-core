@@ -16,16 +16,18 @@ import uuid
 import httpx
 import pytest
 from cryptography.exceptions import InvalidTag
-from sqlalchemy import select
+from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
 from app.models.family_key import FamilyKey
 from app.models.inbound_mail import InboundAddress
 from app.models.integration import Integration
 from app.models.user import User
-from app.security.kms import KMSBusy, LocalKMS, ServiceKMS
+from app.security import rotation
+from app.security.kms import KMSBusy, LocalKMS, ServiceKMS, VaultKMS
 from app.security.kms_preparation import OperatorPacer
 from app.security.rotation import _family_aad, rewrap_all
+from app.services.oauth_health import join_kms_credential, kms_credential_aad
 from kms.budgets import Budgets
 from tests.kms_cases import SERVICE_TOKEN, load_service
 
@@ -119,6 +121,94 @@ async def _seed(session, local: LocalKMS, *, families: int, users: int):
         )
     await session.commit()
     return deks, secrets_by_user, tokens
+
+
+@pytest.mark.asyncio
+async def test_master_rewrap_can_run_again_after_it_finished(scaled_service):
+    """The key service answers 400 for a wrap that is not under the old key. That never stops
+    the command: what an earlier run moved is left alone, and what opens under neither key is
+    counted as skipped, so a second run with a different new key is not mistaken for success."""
+    clock, old, local_old, _ = scaled_service
+    new = LocalKMS(secrets.token_bytes(32))
+    engine = await _engine()
+
+    async def sleep(seconds: float) -> None:
+        clock.now += seconds
+
+    async def stored(session):
+        return (
+            list(await session.scalars(select(FamilyKey.wrapped_dek))),
+            list(await session.scalars(select(User.totp_secret))),
+            list(await session.scalars(select(InboundAddress.token_wrapped))),
+            list(await session.scalars(select(Integration.credentials_ciphertext))),
+        )
+
+    try:
+        async with async_sessionmaker(engine)() as session:
+            await _seed(session, local_old, families=1, users=2)
+            connector = uuid.uuid4()
+            session.add(
+                Integration(
+                    id=connector,
+                    family_id=uuid.UUID(int=1),
+                    member_id=uuid.uuid4(),
+                    provider="synthetic",
+                    credentials_ciphertext=join_kms_credential(
+                        local_old.wrap(b"K" * 32, aad=kms_credential_aad(connector)), b"s" * 40
+                    ),
+                )
+            )
+            await session.commit()
+            first = await rewrap_all(
+                session, old, new, pacer=OperatorPacer(clock=clock, sleep=sleep)
+            )
+            await session.commit()
+            assert (first["inbound_rewrapped"], first["integrations_rewrapped"]) == (2, 1)
+            moved = await stored(session)
+
+            for key, skipped in ((new, (0, 0, 0)), (LocalKMS(secrets.token_bytes(32)), (2, 2, 1))):
+                # A family's own key still stops a wrong new key; these have none to stop it.
+                if key is not new:
+                    await session.execute(delete(FamilyKey))
+                again = await rewrap_all(
+                    session, old, key, pacer=OperatorPacer(clock=clock, sleep=sleep)
+                )
+                await session.commit()
+                assert again == {
+                    "families": 0,
+                    "totp_rewrapped": 0,
+                    "totp_skipped": skipped[0],
+                    "inbound_rewrapped": 0,
+                    "inbound_skipped": skipped[1],
+                    "integrations_rewrapped": 0,
+                    "integrations_skipped": skipped[2],
+                }
+                assert (await stored(session))[1:] == moved[1:]
+
+            # A credential too short to be a wrap is skipped without asking the key service.
+            row = await session.get(Integration, connector)
+            row.credentials_ciphertext = join_kms_credential(b"", b"s" * 40)
+            await session.commit()
+            _, values, skipped_rows = await rotation._prepare_integrations(session, old, new, None)
+            assert (values, skipped_rows) == ({}, 1)
+            row.credentials_ciphertext = join_kms_credential(
+                local_old.wrap(b"K" * 32, aad=kms_credential_aad(connector)), b"s" * 40
+            )
+            await session.commit()
+
+            # Vault's own wraps are ASCII: a binary one is not its, and asking would crash.
+            vault = VaultKMS(addr="https://kms.invalid", key_name="test", token="synthetic")
+            assert not await rotation.opens_wrap(vault, b"\xff" * 40, aad=b"totp:x")
+
+            # An answer that is no verdict on the wrap still stops the command.
+            async def unreadable(*_args, **_kwargs):
+                raise ValueError("unreadable answer")
+
+            old.unwrap_async = unreadable
+            with pytest.raises(ValueError, match="unreadable answer"):
+                await rotation._prepare_integrations(session, old, new, None)
+    finally:
+        await engine.dispose()
 
 
 @pytest.mark.asyncio
