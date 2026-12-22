@@ -209,7 +209,7 @@ private fun ConnectionsContent(repo: DossierMDRepository, session: Session, onBa
             try { block(); onSuccess(); refresh++ }
             catch (e: TimeoutCancellationException) { error = UNCONFIRMED_WRITE_MESSAGE; recheck = true }
             catch (e: CancellationException) { throw e }
-            catch (e: Exception) { error = connectionWriteFailure(e); recheck = connectionOutcomeUnknown(e) }
+            catch (e: Exception) { error = connectionWriteFailure(e); if (connectionOutcomeUnknown(e)) recheck = true }
             finally { busy = false }
         }
     }
@@ -472,7 +472,7 @@ private fun ConnectionLinksPanel(
         scope.launch {
             try { block(); onSuccess(); refresh++ }
             catch (e: CancellationException) { throw e }
-            catch (e: Exception) { error = connectionWriteFailure(e); recheck = connectionOutcomeUnknown(e) }
+            catch (e: Exception) { error = connectionWriteFailure(e); if (connectionOutcomeUnknown(e)) recheck = true }
             finally { busy = false }
         }
     }
