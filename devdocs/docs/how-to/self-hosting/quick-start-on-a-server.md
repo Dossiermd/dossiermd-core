@@ -37,7 +37,7 @@ python3 scripts/make_env.py --quick-start
 
 Use the newest release tag (`git tag --sort=-v:refname` lists them) in place of `<tag>`, and
 check its signature as in [step 3 of the upgrade
-guide](upgrade.md#3-check-the-release-before-you-build-it).
+guide](upgrade.md#3-check-the-release-before-you-use-it).
 
 The script asks for your two names, who runs the server, your terms links and your SMTP
 server, then writes `.env` with fresh secrets, readable only by you. `--quick-start` adds
