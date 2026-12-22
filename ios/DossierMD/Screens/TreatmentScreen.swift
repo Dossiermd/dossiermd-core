@@ -462,20 +462,8 @@ struct TreatmentScreen: View {
 
     private func markCompleted(_ c: TreatmentCycleOut, fid: String) {
         actions.run("complete|\(c.id)", "Could not complete treatment.") {
-            _ = try await repo.api.updateTreatmentCycle(
-                fid,
-                c.id,
-                TreatmentCycleCreate(
-                    member_id: c.member_id,
-                    regimen: c.regimen,
-                    started_on: c.started_on,
-                    cycle_length_days: c.cycle_length_days,
-                    cycles_planned: c.cycles_planned,
-                    status: "completed",
-                    notes: c.notes,
-                    exclude_from_processing: c.exclude_from_processing
-                )
-            )
+            // The status alone: a retry must not put back details, or privacy, edited since the tap.
+            _ = try await repo.api.setTreatmentStatus(fid, c.id, TreatmentStatusUpdate(status: "completed"))
         } onDone: { refresh += 1 }
     }
 

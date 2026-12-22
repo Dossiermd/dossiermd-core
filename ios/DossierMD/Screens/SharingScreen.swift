@@ -301,7 +301,10 @@ private struct SharingAccessContent: View {
                         }
                     } catch let refused as LinkRevokeRefused {
                         revokeError = refused.message
-                    } catch {}
+                    } catch {
+                        revokeError = formWriteFailureMessage(error, item.kind == "report_schedule"
+                            ? "Could not pause these reports. Try again." : "Could not revoke this access. Try again.")
+                    }
                     pending = nil
                     refresh += 1
                 }

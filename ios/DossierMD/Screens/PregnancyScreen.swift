@@ -955,7 +955,7 @@ private struct RecentLogsCard: View {
             if !trailing.isEmpty {
                 MutedText(trailing)
             }
-            if onDelete != nil {
+            if onDelete != nil && !l.id.hasPrefix("pending:") {
                 Button {
                     pendingDelete = l
                     confirmDelete = true

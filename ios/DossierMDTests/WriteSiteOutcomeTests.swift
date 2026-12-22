@@ -399,6 +399,8 @@ final class WriteSiteOutcomeTests: XCTestCase {
             XCTAssertEqual(allowed[file.lastPathComponent] ?? 0, found, file.lastPathComponent)
             XCTAssertNil(source.range(of: #"private struct \w*DialogSheet"#, options: .regularExpression),
                          "\(file.lastPathComponent): form sheets share UI/DialogSheet.swift")
+            XCTAssertNil(source.range(of: #"\brepo\.(api\.)?(delete|remove|submit)[A-Z]\w*\([^{}]*\}\s*catch\s*\{\s*(return)?\s*\}"#,
+                                      options: .regularExpression), "\(file.lastPathComponent): a caught failure is said")
         }
     }
 

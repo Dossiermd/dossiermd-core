@@ -631,6 +631,11 @@ struct TreatmentCycleCreate: Codable, Hashable {
     var exclude_from_processing: Bool?
 }
 
+/// TreatmentCycleUpdate with only its status: the PATCH leaves every field it does not carry alone.
+struct TreatmentStatusUpdate: Codable, Hashable {
+    var status: String
+}
+
 // --- immunizations -------------------------------------------------------
 
 struct ImmunizationOut: Codable, Hashable, Identifiable {

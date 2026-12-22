@@ -16,7 +16,7 @@ plugins {
     jacoco
 }
 
-// Pin JaCoCo to a JDK-17-compatible release (the CI android job runs on Java 17).
+// Pin JaCoCo to a release that supports JDK 21, which the Gradle daemon runs on.
 jacoco { toolVersion = "0.8.12" }
 
 // On CI, rerun a failed test once in the same build: a few load-sensitive tests can fail on a
