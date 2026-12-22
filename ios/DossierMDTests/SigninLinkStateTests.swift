@@ -290,7 +290,7 @@ final class SigninLinkApiTests: XCTestCase {
         guard case .totp(let challenge) = outcome else { XCTFail("owner proof must not replace enrolled factor"); return }
         XCTAssertEqual(challenge, "signed-owner-challenge")
         XCTAssertFalse(tokens.hasSession())
-        // The OPAQUE sign-in has no field for the owner proof (a contract gap on every client, as
+        // The OPAQUE sign-in has no field for the owner proof (a contract gap tracked as an issue, as
         // Android SigninCodeFlowTest records), and the password never crosses the wire.
         let signIn = AuthStubURLProtocol.requests
         XCTAssertEqual(signIn.compactMap { $0.url?.path }, ["/auth/opaque/login/start", "/auth/opaque/login/finish"])
