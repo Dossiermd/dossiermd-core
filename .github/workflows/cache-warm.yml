@@ -125,4 +125,5 @@ jobs:
           # Compiling does not resolve what only a test run or the coverage report needs (the JaCoCo
           # agent, for one), so without this every shard downloaded those from Maven Central, which
           # answers 429 when many pull requests run at once. A dry run resolves them and runs nothing.
-          ./gradlew --no-daemon --dry-run verifyRoborazziDebug createDebugUnitTestCoverageReport
+          # -x keeps Robolectric's three runtimes (580 MB, from Google's mirror) out of the cache.
+          ./gradlew --no-daemon --dry-run verifyRoborazziDebug createDebugUnitTestCoverageReport -x :robolectricJars
