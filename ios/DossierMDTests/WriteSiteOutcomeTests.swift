@@ -400,6 +400,8 @@ final class WriteSiteOutcomeTests: XCTestCase {
             let source = try String(contentsOf: file, encoding: .utf8)
             let found = swallowed.numberOfMatches(in: source, range: NSRange(source.startIndex..., in: source))
             XCTAssertEqual(allowed[file.lastPathComponent] ?? 0, found, file.lastPathComponent)
+            XCTAssertNil(source.range(of: #"\brepo\.(api\.)?(delete|remove|submit)[A-Z]\w*\([^{}]*\}\s*catch\s*\{\s*(return)?\s*\}"#,
+                                      options: .regularExpression), "\(file.lastPathComponent): a caught failure is said")
         }
     }
 

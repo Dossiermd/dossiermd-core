@@ -129,6 +129,7 @@ import com.dossiermd.ui.design.ListReadError
 import com.dossiermd.ui.design.ListReadLoading
 import com.dossiermd.ui.design.ListReadSkeletonSection
 import com.dossiermd.ui.design.StatusTag
+import com.dossiermd.ui.design.WriteError
 import com.dossiermd.ui.theme.Motion
 import com.dossiermd.ui.theme.ThemeMode
 import com.dossiermd.ui.theme.Tone
@@ -1229,6 +1230,7 @@ fun FeedbackDialog(repo: DossierMDRepository, page: String?, onDismiss: () -> Un
     var message by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
     var done by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf<String?>(null) }
     AlertDialog(
         onDismissRequest = onDismiss,
         confirmButton = {
@@ -1240,11 +1242,13 @@ fun FeedbackDialog(repo: DossierMDRepository, page: String?, onDismiss: () -> Un
                     onClick = {
                         scope.launch {
                             busy = true
+                            error = null
                             val r = runCatching {
                                 repo.api.submitFeedback(FeedbackCreate(category, message.trim(), page))
                             }
                             busy = false
                             if (r.isSuccess) done = true
+                            r.onFailure { error = friendlyWriteError(it, "Could not send your feedback. Try again.") }
                         }
                     },
                 ) { Text("Send") }
@@ -1274,6 +1278,7 @@ fun FeedbackDialog(repo: DossierMDRepository, page: String?, onDismiss: () -> Un
                         minLines = 3,
                         modifier = Modifier.fillMaxWidth(),
                     )
+                    WriteError(error)
                 }
             }
         },

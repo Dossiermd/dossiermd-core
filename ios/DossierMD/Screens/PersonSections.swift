@@ -522,17 +522,9 @@ struct PersonHealthSections: View {
             presenting: confirmDeletePanel
         ) { p in
             Button("Delete", role: .destructive) {
-                Task {
-                    do {
-                        try session.assertCurrentWrite(["labs"], currentSession: currentSession)
-                        guard labTicket == labLifetime else { throw CancellationError() }
-                        try await repo.api.deleteLabPanel(fid, p.id)
-                        try session.assertCurrentRead(["labs"], currentSession: currentSession)
-                        guard labTicket == labLifetime else { throw CancellationError() }
-                    } catch { return }
-                    confirmDeletePanel = nil
-                    labRefresh += 1
-                }
+                actions.run("panel|\(p.id)", "Could not delete this panel. Try again.", deleting: true) {
+                    try await repo.api.deleteLabPanel(fid, p.id)
+                } onDone: { labRefresh += 1 }
             }
             Button("Cancel", role: .cancel) {}
         } message: { _ in

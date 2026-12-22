@@ -341,7 +341,7 @@ struct EpisodesScreen: View {
                         )
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
-                    if editable {
+                    if editable && !e.id.hasPrefix("pending:") {
                         Button("End now") {
                             // A retry keeps the end time of the tap.
                             let ended = EpisodeUpdate(ended_at: nowIso())
@@ -473,7 +473,7 @@ struct EpisodesScreen: View {
                         )
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
-                    if editable {
+                    if editable && !e.id.hasPrefix("pending:") {
                         Button("✕") { confirmDelete = e }
                             .accessibilityLabel("Delete this episode")
                     }

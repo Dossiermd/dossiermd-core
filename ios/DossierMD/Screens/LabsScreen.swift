@@ -42,6 +42,7 @@ struct LabsScreen: View {
     @State private var abnormalOnly = false
     @State private var refresh = 0
     @State private var labLifetime = UUID()
+    @StateObject private var actions = ActionWrites()
     @State private var addOpen = false
     @State private var editPanel: LabPanelOut? = nil
     @State private var confirmDelete: LabPanelOut? = nil
@@ -136,6 +137,7 @@ struct LabsScreen: View {
                 }
             }
         }
+        .actionWriteErrors(actions)
         .loadTask(id: fid, session: session, flags: ["labs"], into: $members) { try await repo.api.members(fid) }
         .loadTask(id: fid, session: session, flags: ["labs"], into: $catalog) { try await repo.api.labCatalog(fid) }
         .loadTask(id: "\(fid)|\(memberId)|\(refresh)", session: session, flags: ["labs"], into: $panels) {
@@ -195,17 +197,9 @@ struct LabsScreen: View {
             presenting: confirmDelete
         ) { p in
             Button("Delete", role: .destructive) {
-                Task {
-                    do {
-                        try session.assertCurrentWrite(["labs"], currentSession: currentSession)
-                        guard labTicket == labLifetime else { throw CancellationError() }
-                        try await repo.api.deleteLabPanel(fid, p.id)
-                        try session.assertCurrentRead(["labs"], currentSession: currentSession)
-                        guard labTicket == labLifetime else { throw CancellationError() }
-                    } catch { return }
-                    confirmDelete = nil
-                    refresh += 1
-                }
+                actions.run("panel|\(p.id)", "Could not delete this panel. Try again.", deleting: true) {
+                    try await repo.api.deleteLabPanel(fid, p.id)
+                } onDone: { refresh += 1 }
             }
             Button("Cancel", role: .cancel) {}
         } message: { _ in

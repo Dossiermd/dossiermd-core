@@ -244,9 +244,10 @@ private fun MeScreenContent(
             }
         }
         TextButton(onClick = { expanded = !expanded }, modifier = Modifier.fillMaxWidth()) { Text(if(expanded) "Less on Me" else "More about your health") }
+        // Outside the disclosure: "Less on Me" must not cancel a pin that is being sent.
+        val favoriteWrite = rememberFormWrite(listOf(repo, fid, meId, "favorite"))
         if(expanded) {
             val measurements by load(listOf(Triple(meId, "all-metrics", readRefresh), displayZone().id)) { repo.measurements(fid, meId) }
-            val favoriteWrite = rememberFormWrite(listOf(repo, fid, meId, "favorite"))
             SectionCard("Pinned & recent metrics") {
                 WriteError(favoriteWrite.error)
                 ListState(measurements, empty = "No readings yet.", onRetry = { readRefresh++ }) { readings -> MeasurementSparklines(readings,

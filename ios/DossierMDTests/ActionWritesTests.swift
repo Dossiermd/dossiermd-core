@@ -4,7 +4,11 @@ import XCTest
 
 /// One-tap writes (a delete, "End now", a pin) say when they failed and offer the same action again.
 @MainActor final class ActionWritesTests: XCTestCase {
-    private struct Refused: Error {}
+    private func answer(_ status: Int, _ body: String, json: Bool = true) -> ApiError {
+        .http(status: status, body: body, contentType: json ? "application/json" : "text/html", requestId: nil, retryAfterSeconds: nil)
+    }
+
+    private struct Refused: Error, LocalizedError { var errorDescription: String? { "Could not delete entry." } }
 
     private func has(_ host: DecimalFormHost<AnyView>, _ label: String) -> Bool {
         host.accessibleObjects.contains { $0.accessibilityLabel?.contains(label) == true }
@@ -66,13 +70,34 @@ import XCTest
     func testADeleteThatIsAlreadyGoneLandsButAnUpdateDoesNot() async throws {
         let writes = ActionWrites()
         var done = 0
-        let gone = ApiError.http(status: 404, body: #"{"detail":"not found"}"#, contentType: "application/json",
-                                 requestId: nil, retryAfterSeconds: nil)
+        let gone = answer(404, #"{"detail":"not found"}"#)
         writes.run("delete", "Failed", deleting: true) { throw gone } onDone: { done += 1 }
         try await eventually("the delete lands") { done == 1 }
         writes.run("update", "Failed") { throw gone } onDone: { done += 1 }
         try await eventually("the update is refused") { writes.failures.map(\.id) == ["update"] }
-        XCTAssertEqual(1, done)
+        XCTAssertEqual(2, done, "the row it refused is read again")
+    }
+
+    /// 404 "feature not available" is a refusal, not a record that is already gone.
+    func testADeleteThePersonMayNoLongerMakeIsSaid() async throws {
+        let writes = ActionWrites()
+        var landed = 0
+        var reads = 0
+        let denied = answer(404, #"{"detail":"feature not available"}"#)
+        writes.run("delete", "Failed", deleting: true) { throw denied } onLanded: { landed += 1 } onDone: { reads += 1 }
+        try await eventually("the refusal is shown") { writes.failures.map(\.message) == [POLICY_DENIED_MESSAGE] }
+        XCTAssertEqual(0, landed)
+        XCTAssertEqual(1, reads)
+    }
+
+    /// A proxy's error page says nothing about the record, so nothing is read again.
+    func testAnAnswerThatIsNotDossierMDsReadsNothingAgain() async throws {
+        let writes = ActionWrites()
+        var reads = 0
+        let proxy = answer(404, "<html></html>", json: false)
+        writes.run("delete", "Failed", deleting: true) { throw proxy } onDone: { reads += 1 }
+        try await eventually("the failure is shown") { writes.failures.count == 1 }
+        XCTAssertEqual(0, reads)
     }
 
     func testAnotherPersonNeverSeesTheLastPersonsFailure() async throws {

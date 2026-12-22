@@ -438,7 +438,7 @@ private struct ConnectionLinksPanel: View {
         .alert(removal?.title ?? "", isPresented: Binding(get: { removal != nil }, set: { if !$0 { removal = nil } }),
                presenting: removal) { removal in
             Button(removal.confirmLabel, role: .destructive) {
-                act("remove|\(removal.link.id)", deleting: true) { _ = try await repo.api.removeLink(removal.link.id) }
+                act("remove|\(removal.link.id)") { _ = try await repo.api.removeLink(removal.link.id) }
             }
             Button("Keep link", role: .cancel) {}
         } message: { Text($0.message) }
@@ -475,12 +475,10 @@ private struct ConnectionLinksPanel: View {
         }
     }
 
-    private func act(_ id: String, deleting: Bool = false, onSuccess: @escaping @MainActor () -> Void = {},
+    // A removal is not `deleting`: DossierMD also answers 404 to someone who may no longer remove it.
+    private func act(_ id: String, onSuccess: @escaping @MainActor () -> Void = {},
                      _ block: @escaping @Sendable () async throws -> Void) {
-        actions.run(id, "Couldn't save this change. Try again.", deleting: deleting, block) {
-            onSuccess()
-            refresh += 1
-        }
+        actions.run(id, "Couldn't save this change. Try again.", block, onLanded: onSuccess) { refresh += 1 }
     }
 }
 

@@ -31,11 +31,15 @@ import SwiftUI
 
     /// [id] names the action and its target, so a second tap on the same one is ignored while it is
     /// sent, and another row's action is never dropped. With [deleting], DossierMD's own 404 means the
-    /// record is already gone, which is what was asked for. Nothing refreshes after a failure: with
-    /// the connection down that read fails too and would take the rows off the screen.
+    /// record is already gone, which is what was asked for, unless it says the feature is no longer
+    /// open to this person. [onDone] reads again, and runs once DossierMD has answered that the
+    /// record changed: also after a refusal that means the row on screen is out of date. It does not
+    /// run after no answer: with the connection down that read fails too and would take the rows off
+    /// the screen. [onLanded] runs only when the write landed.
     func run(_ id: String, _ failure: String, deleting: Bool = false,
              deadline: TimeInterval = OfflinePolicy.formWriteDeadline,
              _ write: @escaping @Sendable () async throws -> Void,
+             onLanded: @escaping @MainActor () -> Void = {},
              onDone: @escaping @MainActor () -> Void) {
         guard inFlight.insert(id).inserted else { return }
         failures.removeAll { $0.id == id }
@@ -44,11 +48,13 @@ import SwiftUI
             var refused: Error?
             do { try await boundedFormWrite(deadline: deadline, write) } catch { refused = error }
             if started == generation { inFlight.remove(id) }
-            if deleting, let error = refused, OfflinePolicy.isApiRejection(error, statusCodes: [404]) { refused = nil }
-            guard let error = refused else { onDone(); return }
+            if deleting, let error = refused, OfflinePolicy.isApiRejection(error, statusCodes: [404]),
+               policyDeniedMessage((error as? ApiError)?.detail) == nil { refused = nil }
+            guard let error = refused else { onLanded(); onDone(); return }
             guard started == generation else { return }
+            if OfflinePolicy.isApiRejection(error, statusCodes: [403, 404, 409, 410]) { onDone() }
             failures.append(Failure(id: id, message: formWriteFailureMessage(error, failure)) { [weak self] in
-                self?.run(id, failure, deleting: deleting, deadline: deadline, write, onDone: onDone)
+                self?.run(id, failure, deleting: deleting, deadline: deadline, write, onLanded: onLanded, onDone: onDone)
             })
         }
     }
