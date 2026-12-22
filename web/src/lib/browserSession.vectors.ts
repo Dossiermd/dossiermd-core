@@ -442,6 +442,40 @@ export function realmVectors(realm: "user" | "admin") {
       await Promise.all([a, b]); expect(h.count("logout")).toBe(1);
       expect(h.pending("logout")).toBeNull(); expect(second.state()).toBe("signed_out"); h.session.dispose(); second.dispose();
     });
+    it("sends one logout when a second tab signs out before it can see the first", async () => {
+      const h = sessionHarness(realm); await h.establishSession();
+      // Storage writes reach another tab late: hide the first tab's sign-out from the second.
+      const shared = h.browser.tab(); let hidden: Map<string, string | null> | null = null;
+      const second = h.make({ events: shared.events, storage: { ...h.browser.storage,
+        getItem: (key: string) => hidden?.has(key) ? hidden.get(key)! : shared.storage.getItem(key),
+        setItem: (key: string, value: string) => { hidden?.delete(key); shared.storage.setItem(key, value); },
+        removeItem: (key: string) => { shared.storage.removeItem(key); } } as Storage });
+      await second.bootstrap(); expect(second.snapshot()).not.toBeNull();
+      const boundaryKey = realm === "user" ? "dm-session-boundary" : "dm-admin-session-boundary";
+      const logoutKey = realm === "user" ? "dm-auth-logout-pending" : "dm-admin-auth-logout-pending";
+      hidden = new Map([boundaryKey, logoutKey].map((key) => [key, h.storage.getItem(key)] as const));
+      const answer = deferred<Response>(); const sent = deferred<void>();
+      h.queue(() => { sent.resolve(); return answer.promise; });
+      const a = h.session.logout(); await sent.promise;
+      const first = h.pending("logout").operation_id;
+      const b = second.logout();
+      expect(h.pending("logout").operation_id).not.toBe(first); // both tabs passed the check
+      expect(h.session.identity()).toBeGreaterThan(0); // the first tab observes the second's boundary
+      expect(h.session.snapshot()).toBeNull(); expect(second.snapshot()).toBeNull();
+      expect(h.sent[h.sent.length - 1].init.signal?.aborted).toBe(false);
+      answer.resolve(new Response(null, { status: 204 })); await Promise.all([a, b]);
+      expect(h.count("logout")).toBe(1); expect(h.pending("logout")).toBeNull();
+      expect(h.session.state()).toBe("signed_out"); expect(second.state()).toBe("signed_out");
+      h.session.dispose(); second.dispose();
+    });
+    it("a second tab still ends the session when the first tab's logout fails", async () => {
+      const h = sessionHarness(realm); const second = h.make(); await Promise.all([h.session.bootstrap(), second.bootstrap()]);
+      h.queue(async () => { throw new TypeError("Failed to fetch"); });
+      await Promise.all([h.session.logout(), second.logout()]);
+      expect(h.count("logout")).toBe(2); expect(h.pending("logout")).toBeNull();
+      expect(h.session.snapshot()).toBeNull(); expect(second.state()).toBe("signed_out");
+      h.session.dispose(); second.dispose();
+    });
     it("fences a delayed body at logout and drains its operation before sign-in", async () => {
       const h = sessionHarness(realm); await h.establishSession();
       const body = deferred<unknown>(); const started = deferred<void>();
