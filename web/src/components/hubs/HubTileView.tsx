@@ -92,7 +92,7 @@ function staticContent(tile: HubTileConfig, result: TileResult, subject?: Screen
     case "episodes": return result.episodes ? result.episodes.some((e) => !tile.kinds?.length || tile.kinds.includes(e.kind)) : null;
     case "assessment": return result.assessments ? result.assessments.some((a) => !tile.questionnaire_key || a.questionnaire_key === tile.questionnaire_key) : null;
     case "documents": return result.documents ? result.documents.length > 0 : null;
-    case "screening": return subject && result.events && tile.keys?.length && (subject.birth_date || subject.birth_year) && subject.sex
+    case "screening": return subject && result.events && tile.keys?.length && (subject.is_deceased || ((subject.birth_date || subject.birth_year) && subject.sex))
       ? true : null;
     case "medications": return result.supplements ? result.supplements.length > 0 : null;
   }
@@ -216,7 +216,7 @@ function Body({ tile, result, memberId, subject, timeZone, asOfDate, numberLocal
       if (!subject) return nothing("Screening needs the person's age and sex, which this view doesn't include.");
       const defs = SCREENINGS.filter((d) => (tile.keys ?? []).includes(d.key));
       const events = result.events as unknown as CalendarEvent[];
-      return <ScreeningListView statuses={screeningPlan(subject, events, [], asOfDate, defs)} />;
+      return <ScreeningListView statuses={screeningPlan(subject, events, [], asOfDate, defs)} deceased={subject.is_deceased} />;
     }
     case "medications":
       return <MedicationsListView items={result.supplements!} />;

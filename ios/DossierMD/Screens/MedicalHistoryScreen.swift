@@ -158,10 +158,9 @@ struct MedicalHistoryScreen: View {
             }
         }
         for im in immsState.value ?? [] {
-            if let d = im.given_on, !d.isEmpty {
-                let title = vaccineName(im.vaccine_code) + (im.dose_number.map { " · dose \($0)" } ?? "")
-                items.append(HistoryItem(date: d, title: title, kind: "Immunisation"))
-            }
+            let title = vaccineName(im.vaccine_code) + (im.dose_number.map { " · dose \($0)" } ?? "")
+            let day = im.given_on ?? ""
+            items.append(HistoryItem(date: day, title: title, kind: "Immunisation", dateLabel: day.isEmpty ? "Date unknown" : nil))
         }
         // Symptom/illness episodes (a week of flu, a migraine) are dated history too — a week
         // logged as an episode must not leave the history looking empty. The duration rides the
