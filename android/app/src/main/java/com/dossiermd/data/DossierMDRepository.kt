@@ -2587,6 +2587,14 @@ class DossierMDRepository(
         memberId: String,
         since: Instant,
         until: Instant,
+    ): CycleImportResult =
+        tokens.duringLogin { importCycleFromHealthConnectNow(familyId, memberId, since, until) }
+
+    private suspend fun importCycleFromHealthConnectNow(
+        familyId: String,
+        memberId: String,
+        since: Instant,
+        until: Instant,
     ): CycleImportResult {
         val days = health.readCycleDays(since, until)
         if (days.isEmpty()) return CycleImportResult(found = 0, imported = 0)
@@ -2640,7 +2648,10 @@ class DossierMDRepository(
     /** Clear all previously-synced Health Connect readings + reset the cursor, then sync
      *  afresh — so inflated/duplicated history (from before the de-dup fix) is replaced with
      *  correct de-duplicated daily totals. */
-    suspend fun resyncHealthFromScratch(session: Session): HealthSyncResult {
+    suspend fun resyncHealthFromScratch(session: Session): HealthSyncResult =
+        tokens.duringLogin { resyncHealthFromScratchNow(session) }
+
+    private suspend fun resyncHealthFromScratchNow(session: Session): HealthSyncResult {
         val memberId = session.selfMemberId ?: error("no personal record to sync into")
         // Scope the wipe to the registered Health Connect source so FILE imports (which also carry
         // source='health_app' but a different/absent source_id) are NOT destroyed by "Re-import".
@@ -2656,7 +2667,10 @@ class DossierMDRepository(
         return syncHealth(session)
     }
 
-    suspend fun syncHealth(session: Session): HealthSyncResult {
+    suspend fun syncHealth(session: Session): HealthSyncResult =
+        tokens.duringLogin { syncHealthNow(session) }
+
+    private suspend fun syncHealthNow(session: Session): HealthSyncResult {
         val memberId = session.selfMemberId ?: error("no personal record to sync into")
         val familyId = session.activeFamilyId
         val sourceId = ensureSource(familyId, memberId)
@@ -3081,6 +3095,15 @@ class DossierMDRepository(
         email: String,
         password: String,
         region: String?,
+    ): CgmSyncResult =
+        tokens.duringLogin { connectCgmNow(session, memberId, email, password, region) }
+
+    private suspend fun connectCgmNow(
+        session: Session,
+        memberId: String,
+        email: String,
+        password: String,
+        region: String?,
     ): CgmSyncResult {
         val store = cgmCreds ?: return CgmSyncResult(0, "CGM storage unavailable")
         val familyId = session.activeFamilyId
@@ -3115,7 +3138,10 @@ class DossierMDRepository(
 
     /** Pull new glucose since the watermark and push it. Swallows its own errors onto the stored
      *  status (called from the background worker + a manual "Sync now"), never throws. */
-    suspend fun syncCgm(session: Session): CgmSyncResult {
+    suspend fun syncCgm(session: Session): CgmSyncResult =
+        tokens.duringLogin { syncCgmNow(session) }
+
+    private suspend fun syncCgmNow(session: Session): CgmSyncResult {
         val store = cgmCreds ?: return CgmSyncResult(0, "CGM storage unavailable")
         val familyId = session.activeFamilyId
         val memberId = tokens.cgmMemberId() ?: return CgmSyncResult(0, "Not connected")
@@ -3173,6 +3199,14 @@ class DossierMDRepository(
         memberId: String,
         readings: List<GlucoseReading>,
         sourceApp: String?,
+    ): CgmSyncResult =
+        tokens.duringLogin { ingestBroadcastGlucoseNow(familyId, memberId, readings, sourceApp) }
+
+    private suspend fun ingestBroadcastGlucoseNow(
+        familyId: String,
+        memberId: String,
+        readings: List<GlucoseReading>,
+        sourceApp: String?,
     ): CgmSyncResult {
         if (readings.isEmpty()) return CgmSyncResult(0, null)
         return try {
@@ -3205,6 +3239,7 @@ class DossierMDRepository(
     private suspend fun ensureCgmSource(familyId: String, memberId: String): String {
         tokens.cgmSourceId()?.let { return it }
         val existing = runCatching { rawApi.healthSources(familyId, memberId) }
+            .onFailure { if (it is kotlinx.coroutines.CancellationException) throw it }
             .getOrDefault(emptyList())
             .firstOrNull { it.kind == "device" && it.label == CGM_SOURCE_LABEL }
         val id = existing?.id ?: rawApi.registerHealthSource(
@@ -3235,7 +3270,10 @@ class DossierMDRepository(
     }
 
     /** Turn on screen-time sync for [memberId] and run an initial sync. Requires usage access. */
-    suspend fun enableScreenTime(session: Session, memberId: String): ScreenTimeSyncResult {
+    suspend fun enableScreenTime(session: Session, memberId: String): ScreenTimeSyncResult =
+        tokens.duringLogin { enableScreenTimeNow(session, memberId) }
+
+    private suspend fun enableScreenTimeNow(session: Session, memberId: String): ScreenTimeSyncResult {
         val ctx = appContext ?: return ScreenTimeSyncResult(0, "Screen time unavailable on this device")
         if (!ScreenTimeManager.hasUsageAccess(ctx)) {
             return ScreenTimeSyncResult(0, "Usage access isn't granted yet")
@@ -3252,7 +3290,10 @@ class DossierMDRepository(
 
     /** Read daily screen time and push it as `screen_time` measurements. Swallows its own errors
      *  onto the stored status (called from the worker + a manual "Sync now"), never throws. */
-    suspend fun syncScreenTime(session: Session): ScreenTimeSyncResult {
+    suspend fun syncScreenTime(session: Session): ScreenTimeSyncResult =
+        tokens.duringLogin { syncScreenTimeNow(session) }
+
+    private suspend fun syncScreenTimeNow(session: Session): ScreenTimeSyncResult {
         val ctx = appContext ?: return ScreenTimeSyncResult(0, "Screen time unavailable on this device")
         if (!ScreenTimeManager.hasUsageAccess(ctx)) {
             val m = "Usage access isn't granted — turn it on in Settings."
