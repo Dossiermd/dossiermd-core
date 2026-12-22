@@ -107,8 +107,6 @@ class RecentAuthState(private val repo:DossierMDRepository,private val purpose:S
     suspend fun prove(method:String,password:String?,code:String?,passkeys:StepUpPasskeys){
         val reply=pending ?:return;val captured=owner ?:return
         if(busy || signinCode.busy || (!signinCode.ready && !retry.canRetry(method)))return
-        // A password-never-sent account never sends its password; the passkey method is unchanged.
-        if(method=="password" && repo.zeroKnowledgeAccount()){error=ZERO_KNOWLEDGE_UNAVAILABLE;return}
         busy=true;error=null
         try{
             val body=if(method=="password")StepUpRequest(captured.family_id,current_password=password,totp_code=code,purpose=purpose) else {
