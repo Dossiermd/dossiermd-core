@@ -9071,6 +9071,7 @@
           "amount": {
             "anyOf": [
               {
+                "exclusiveMinimum": 0.0,
                 "type": "number"
               },
               {
@@ -49568,6 +49569,7 @@
           "dose_amount": {
             "anyOf": [
               {
+                "exclusiveMinimum": 0.0,
                 "type": "number"
               },
               {

@@ -89,11 +89,12 @@ struct CreateSubmit {
     @discardableResult
     mutating func settle(frozen: WriteSnapshot, attempt sent: Int, result: FormWriteResult) -> Bool {
         guard saving, snapshot == frozen, attempt == sent else { return false }
-        end(outcome: result.outcome, error: result.error, fallback: result.fallback)
+        end(outcome: result.outcome, error: result.error, fallback: result.fallback, failureMessage: result.failureMessage)
         return true
     }
 
-    mutating func end(outcome: QuickLogOutcome?, error failure: Error?, fallback: String? = nil) {
+    mutating func end(outcome: QuickLogOutcome?, error failure: Error?, fallback: String? = nil,
+        failureMessage: ((Error, String) -> String)? = nil) {
         guard saving, snapshot != nil else { return }
         saving = false
         lastFailure = failure
@@ -129,7 +130,8 @@ struct CreateSubmit {
         } else {
             phase = .FAILED
             error = local ? "Could not save on this device. Your details are still here."
-                : refused?.message ?? partial?.message ?? friendlyWriteError(failure, fallback ?? "Couldn't save the reading.")
+                : refused?.message ?? partial?.message
+                ?? (failureMessage ?? friendlyWriteError)(failure, fallback ?? "Couldn't save the reading.")
         }
         failureRevision += 1
     }
