@@ -643,6 +643,7 @@ data class BrowserLogoutRequest(
 )
 
 data class BrowserRefreshRequest(
+    val change_id: String? = null,
     val request_id: String,
 )
 
@@ -887,6 +888,7 @@ data class ChangeEmailStartOut(
 
 data class ChangePasswordRequest(
     val attempt_grant: String? = null,
+    val change_id: String? = null,
     val current_password: String,
     val new_password: String,
     val opaque_ceremony_id: String? = null,
@@ -4120,6 +4122,7 @@ data class NativeLogoutRequest(
 )
 
 data class NativeRefreshRequest(
+    val change_id: String? = null,
     val refresh_token: String,
     val request_id: String,
 )
@@ -4331,6 +4334,7 @@ data class OmittedSeries(
 
 data class OpaqueChangePasswordFinishIn(
     val ceremony_id: String,
+    val change_id: String? = null,
     val cred_version: Int,
     val ke3: String,
     val opaque_record: String,

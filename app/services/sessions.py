@@ -191,6 +191,11 @@ def hash_request_id(raw: str) -> str:
     return hashlib.sha256(b"dossiermd/refresh-request/v1\0" + raw.encode()).hexdigest()
 
 
+def _hash_change_id(raw: str) -> str:
+    __tracebackhide__ = True
+    return hashlib.sha256(b"dossiermd/change-id/v1\0" + raw.encode()).hexdigest()
+
+
 def hash_browser_secret(raw: str, realm: TokenRealm) -> str:
     """Separate patient and console context namespaces, including install binding."""
     __tracebackhide__ = True
@@ -225,13 +230,23 @@ def _mint_refresh(policy: SessionPolicy, realm: TokenRealm) -> str:
     return _SecretString(f"dmr1.{policy.region}.{realm}.{secrets.token_urlsafe(32)}")
 
 
-def _retry_key(secret: bytes, salt: bytes) -> bytes:
+def _retry_key(secret: bytes, salt: bytes, info: bytes = b"dossiermd/refresh-retry/v1") -> bytes:
     __tracebackhide__ = True
     return _SecretBytes(
-        HKDF(
-            algorithm=hashes.SHA256(), length=32, salt=salt, info=b"dossiermd/refresh-retry/v1"
-        ).derive(secret)
+        HKDF(algorithm=hashes.SHA256(), length=32, salt=salt, info=info).derive(secret)
     )
+
+
+def _change_key(change_id: str, salt: bytes) -> bytes:
+    __tracebackhide__ = True
+    secret = _decode_random(change_id)
+    if secret is None:
+        raise _Refused(401, "invalid")
+    return _retry_key(secret, salt, b"dossiermd/change-recovery/v1")
+
+
+def _change_aad(replaced: UUID, replacement: UUID) -> bytes:
+    return json.dumps([str(replaced), str(replacement)], separators=(",", ":")).encode()
 
 
 def _retry_aad(chain: AuthSession, credential: RefreshCredential, region: str) -> bytes:
@@ -586,6 +601,8 @@ async def revoke_user_sessions_locked(
             credential.retry_envelope = None
         for exchange in locked.legacy_exchanges:
             exchange.retry_envelope = None
+        for chain in locked.sessions:
+            chain.change_envelope = None
         user.token_version = user.token_version + 1
         await session.flush()
 
@@ -878,6 +895,43 @@ async def create_session_locked(
     if outcome.result is None:  # pragma: no cover - _create_locked always succeeds or raises
         raise _Refused(503, "session_unavailable", 5)
     return outcome.result
+
+
+# How long the device that changed a password may fetch the session a lost answer held.
+CHANGE_RECOVERY = timedelta(hours=24)
+
+
+async def refuse_abandoned_change(
+    session: AsyncSession, *, session_id: UUID | None, change_id: str | None
+) -> None:
+    """Under the account lock: a change its client already gave up must not commit late."""
+    __tracebackhide__ = True
+    if change_id is None or session_id is None:
+        return
+    chain = await session.get(AuthSession, session_id, populate_existing=True)
+    if chain is not None and chain.change_id_hash == _hash_change_id(change_id):
+        raise _Refused(409, "change_superseded")
+
+
+async def record_change_locked(
+    session: AsyncSession, *, replaced_id: UUID, change_id: str, result: SessionResult
+) -> None:
+    """Keep the replacement's first refresh credential for the device that made the change,
+    sealed under the change ID only that device holds. Commits with the change itself."""
+    __tracebackhide__ = True
+    chain = await session.get(AuthSession, replaced_id, populate_existing=True)
+    if chain is None:
+        return
+    salt = secrets.token_bytes(16)
+    chain.change_id_hash = _hash_change_id(change_id)
+    chain.replacement_session_id = result.session_id
+    chain.change_envelope = _seal_retry(
+        _change_key(change_id, salt),
+        salt,
+        result.refresh_token,
+        _change_aad(chain.id, result.session_id),
+    )
+    await session.flush()
 
 
 async def create_session(
@@ -1348,6 +1402,82 @@ async def record_reuse_locked(session: AsyncSession, chain: AuthSession, now: da
         chain.reuse_alerted_at = now
 
 
+async def _recover_change_locked(
+    session: AsyncSession,
+    *,
+    locator: _Locator,
+    change_id: str,
+    realm: TokenRealm,
+    transport: str,
+    browser: BrowserBinding | None,
+    policy: SessionPolicy,
+    now: datetime,
+) -> SessionOutcome | None:
+    """The session a committed change issued, when its own device never got the answer.
+
+    Context and account are locked. None means this credential's chain made no such change,
+    and the caller continues exactly as if no change ID had been sent. The replacement must
+    pass every check a rotation of it would: signing out, revoking the device, a reset or a
+    later change ends recovery too. Its first rotation removes the record.
+    """
+    __tracebackhide__ = True
+    replaced = await session.get(AuthSession, locator.session_id, populate_existing=True)
+    if (
+        replaced is None
+        or replaced.replacement_session_id is None
+        or replaced.change_id_hash is None
+        or not secrets.compare_digest(replaced.change_id_hash, _hash_change_id(change_id))
+    ):
+        return None
+    # The current credential, or its predecessor when the last rotation answer was lost too.
+    if locator.generation < replaced.current_generation - 1:
+        raise _Refused(401, "revoked")
+    digest = await session.scalar(
+        select(RefreshCredential.secret_hash).where(
+            RefreshCredential.session_id == replaced.replacement_session_id,
+            RefreshCredential.generation == 0,
+        )
+    )
+    if digest is None:
+        raise _Refused(401, "revoked")
+    chain, _device = await _rotation_authority(
+        session, await _locate(session, digest), realm, transport, browser, policy, now
+    )
+    if (
+        chain.user_id != replaced.user_id
+        or chain.device_id != replaced.device_id
+        or chain.current_generation != 0
+    ):
+        raise _Refused(401, "revoked")
+    # From here the device is proven and still welcome: a refusal asks for a sign-in only.
+    if (
+        now >= _utc(chain.idle_expires_at)
+        or now >= _utc(chain.absolute_expires_at)
+        or replaced.change_envelope is None
+        or replaced.revoked_at is None
+        or now >= _utc(replaced.revoked_at) + CHANGE_RECOVERY
+    ):
+        raise _Refused(401, "refresh_expired")
+    try:
+        raw = _open_retry(
+            _change_key(change_id, _envelope_salt(replaced.change_envelope)),
+            replaced.change_envelope,
+            _change_aad(replaced.id, chain.id),
+        )
+    except (InvalidTag, ValueError, UnicodeError):
+        raise _Refused(401, "refresh_expired") from None
+    if hash_refresh(raw) != digest:
+        raise _Refused(401, "refresh_expired")
+    await record_audit(
+        session,
+        actor_type=ActorType.user,
+        actor_id=str(chain.user_id),
+        action=AuditAction.session_change_recovered,
+        resource=str(chain.id),
+    )
+    return _result(chain, raw)
+
+
 async def _rotate_locked(
     session: AsyncSession,
     *,
@@ -1482,6 +1612,13 @@ async def _rotate_locked(
             .where(LegacyRefreshExchange.session_id == chain.id)
             .values(retry_envelope=None)
         )
+        # The device holds this session: the change that issued it needs no recovery.
+        await session.execute(
+            update(AuthSession)
+            .where(AuthSession.replacement_session_id == chain.id)
+            .values(replacement_session_id=None, change_envelope=None)
+            .execution_options(synchronize_session=False)
+        )
     chain.current_generation = successor.generation
     chain.last_refreshed_at = now
     chain.idle_expires_at = min(
@@ -1553,9 +1690,15 @@ async def rotate(
     policy: SessionPolicy,
     now: datetime,
     write_reuse_notice: ReuseNoticeWriter,
+    change_id: str | None = None,
 ) -> SessionOutcome:
-    """Commit authority changes before responding; reuse notices follow without those locks."""
+    """Commit authority changes before responding; reuse notices follow without those locks.
+
+    ``change_id`` (patient only) names a password change whose answer the client never got:
+    a committed one answers with the session it issued, an uncommitted one is ruled out."""
     __tracebackhide__ = True
+    if change_id is not None:
+        change_id = _SecretString(change_id)
     presented, request_id = _SecretString(presented), _SecretString(request_id)
     _require_clean(session)
     now = _utc(now)
@@ -1575,6 +1718,23 @@ async def rotate(
                 try:
                     async with session.begin_nested():
                         locator = await _locate(session, digest)
+                        if change_id is not None and locator.user_id is not None:
+                            # Before reading the change: one still committing holds these.
+                            await _lock_browser(session, browser, realm)
+                            await _lock_principal(session, locator.user_id, realm)
+                            recovered = await _recover_change_locked(
+                                session,
+                                locator=locator,
+                                change_id=change_id,
+                                realm=realm,
+                                transport=transport,
+                                browser=browser,
+                                policy=policy,
+                                now=now,
+                            )
+                            if recovered is not None:
+                                await session.commit()
+                                return recovered
                         candidate, key = None, None
                         salt = b""
                         if locator.consumed_at is None:
@@ -1590,6 +1750,8 @@ async def rotate(
                         chain, device = await _rotation_authority(
                             session, locator, realm, transport, browser, policy, now
                         )
+                        if change_id is not None and realm == "user":
+                            chain.change_id_hash = _hash_change_id(change_id)
                         outcome = await _rotate_locked(
                             session,
                             locator=locator,
@@ -1701,7 +1863,9 @@ async def _prune_chain(
     )
     proof = valid and chain.realm == "user" and chain.transport == "native"
     detail_due = now >= _utc(chain.absolute_expires_at) + timedelta(days=30)
-    remove_chain = detail_due and not proof
+    # A replaced chain outlives its unused replacement, so a phone that was offline for weeks
+    # is still told to sign in again and never reads as an unknown device.
+    remove_chain = detail_due and not proof and chain.replacement_session_id is None
     credential_filter = RefreshCredential.session_id == chain.id
     if not remove_chain:
         credential_filter &= or_(
@@ -1861,7 +2025,9 @@ async def prune(
                 .where(
                     or_(
                         ((expired | ~valid) & transient),
-                        (AuthSession.absolute_expires_at <= cutoff) & (~proof | obsolete),
+                        (AuthSession.absolute_expires_at <= cutoff)
+                        & AuthSession.replacement_session_id.is_(None)
+                        & (~proof | obsolete),
                     )
                 )
                 .order_by(AuthSession.id)

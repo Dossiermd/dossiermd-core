@@ -131,7 +131,10 @@ neutral copy neutral.
 - **Credential-change fence.** `DossierMDRepository.changePassword` opens
   `TokenStore.beginCredentialChange` before the call: a `revoked` refusal from a request still in
   flight under the old token is held (the request fails as unreachable) until the new pair is
-  published. `endCredentialChange` applies it only if nothing was published.
+  published. `endCredentialChange` applies it only if nothing was published and no
+  change is unsettled. `sendPasswordChange` seals a change ID first (`beginPasswordChange`); after a
+  lost answer the next refresh carries it, also after a restart, and brings the session the change
+  issued or rules the change out (`PasswordNotChanged`). Twin: Android, `PasswordChangeLostAnswerTests`.
 - **Copy.** `MainViewModel.sessionExpiredKeepsEntries` ↔ Android `SESSION_EXPIRED_KEEPS_ENTRIES` and
   `MainViewModel.sessionExpired` ↔ Android `SESSION_EXPIRED` (`ui/MainViewModel.kt`), chosen by
   `expiredSessionCopy()` over `holdsOfflineDataForSignIn()` on both. Keep the strings identical.

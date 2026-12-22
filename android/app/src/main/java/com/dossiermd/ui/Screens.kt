@@ -1849,13 +1849,17 @@ fun RowItem(
  *  DossierMD's body) says nothing about it; calling that "check your current one" sent people back
  *  to a password the server had already retired. Only DossierMD's own 4xx refuses up front. */
 internal fun outcomeUnknown(e: Throwable): Boolean =
-    authRetryMessage(e) == null && (!(e is retrofit2.HttpException && e.code() in 400..499) || OfflinePolicy.isUnreachable(e))
+    e !is com.dossiermd.data.PasswordNotChanged && authRetryMessage(e) == null && (!(e is retrofit2.HttpException && e.code() in 400..499) || OfflinePolicy.isUnreachable(e))
+
+/** TWIN: web `PASSWORD_NOT_CHANGED` (shared browserSession.ts) ↔ iOS `passwordNotChangedMessage`. */
+internal const val PASSWORD_NOT_CHANGED = "Your password wasn't changed. Check your connection and try again."
 
 /** What a failed password change says. "Check your current one" only
  *  when DossierMD refused the change; a lost answer may have changed the password. */
 internal fun changePasswordFailureMessage(e: Throwable, policyError: PasswordPolicyIssue? = AuthMessages.passwordPolicyError(e)): String = when {
     policyError != null -> policyError.message
     authRetryMessage(e) != null -> authRetryMessage(e)!!
+    e is com.dossiermd.data.PasswordNotChanged -> PASSWORD_NOT_CHANGED
     // An older server's 204: it changed the password and revoked this device's tokens.
     e is com.dossiermd.data.PasswordChangedWithoutTokens ->
         "Your password was changed. Sign in again with your new password."

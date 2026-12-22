@@ -565,7 +565,11 @@ twins. Read `data/TokenStore.kt` before changing any of it.
   `repo.changePassword` brackets the call with `beginCredentialChange`/`endCredentialChange`
   (under IO + `NonCancellable`, bounded by `FORM_WRITE_DEADLINE_MS`); a refusal landing inside the
   fence is deferred, dropped if the new pair published (`publishCredentialPair`, which retries while
-  the generation holds), applied otherwise. A 204 with no tokens is `PasswordChangedWithoutTokens`,
+  the generation holds), applied otherwise. `sendPasswordChange` seals a change ID first
+  (`beginPasswordChange`): while it is unsettled (`pendingPasswordChange`), a refused refresh signs
+  nobody out, and every refresh after the fence closes carries the ID, also after a restart. The
+  answer brings the session the change issued or rules the change out (`PasswordNotChanged`).
+  Pinned by `PasswordChangeLostAnswerTest`. A 204 with no tokens is `PasswordChangedWithoutTokens`,
   never an offline error.
 - **Every `mm_session` edit goes through `TokenStore.editPrefs` (on `Dispatchers.IO`), never a
   bare `context.dataStore.edit`.** DataStore runs an edit's transform in the caller's context and

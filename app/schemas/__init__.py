@@ -37,6 +37,7 @@ from app.schemas.measurement_reference import (
 )
 from app.schemas.measurement_summary import SeriesSummaryOut
 from app.schemas.measurement_window import MeasurementWindowOut
+from app.schemas.sessions import CHANGE_ID_SENT, RequestId
 from app.schemas.sessions import BrowserContextBegin as BrowserContextBegin
 from app.schemas.sessions import BrowserContextOut as BrowserContextOut
 from app.schemas.sessions import BrowserContextRead as BrowserContextRead
@@ -576,6 +577,7 @@ class ChangePasswordRequest(OwnerProofRequest):
         description="12 to 256 Unicode code points; at most 1,024 UTF-8 bytes.",
         json_schema_extra={"minLength": 12, "maxLength": 256},
     )
+    change_id: RequestId | None = Field(default=None, description=CHANGE_ID_SENT, repr=False)
 
 
 class OpaqueRebindRequest(BaseModel):

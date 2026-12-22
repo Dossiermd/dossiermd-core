@@ -265,6 +265,14 @@ itself been used, is treated as theft: the chain is revoked and the person is to
 the original request id after the successor has been used is refused with
 `409 refresh_superseded` and revokes nothing.
 
+A password change ends every session and answers with a replacement for the device that made it.
+If that answer is lost, the device can fetch the replacement again for 24 hours. It presents the
+refresh credential it still holds and the random change id it stored before sending the change;
+either one alone is refused. If the change never reached the server, the same request rules it
+out for good, so the app can say that the password was not changed. Using the replacement, or
+anything that ends it, closes this path
+([`_recover_change_locked`](gh:app/services/sessions.py), [ADR-0074](/adr/0074-recover-a-lost-password-change)).
+
 The two clients carry the refresh credential differently.
 
 - On the web, the refresh credential is an `HttpOnly`, `SameSite=Strict` cookie. In the default

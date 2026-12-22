@@ -140,6 +140,7 @@ or address.
 | 0050 | [Live updates authenticate with one-use tickets](/adr/0050-one-use-live-update-tickets) | 2026-10-26 |
 | 0052 | [Account-takeover defences: rescue links, a passkey factor, a reset hold and a new-device hold](/adr/0052-account-takeover-defences) | 2026-11-07 |
 | 0055 | [MCP servers for AI assistants, in two separate realms, off by default](/adr/0055-mcp-servers-behind-flags) | 2026-11-14 |
+| 0074 | [A device can fetch the session its password change issued once more](/adr/0074-recover-a-lost-password-change) | 2026-12-22 |
 
 ### Health data
 
@@ -263,3 +264,4 @@ or address.
 | 0070 | [Python dependencies are one uv workspace with one hash lock](/adr/0070-python-dependencies-in-a-uv-workspace) | 2026-12-17 |
 | 0071 | [A three-container quick start beside the full setup](/adr/0071-three-container-quick-start) | 2026-12-21 |
 | 0072 | [A Compose install checks a backup in a locked-down runner on the same server](/adr/0072-compose-restore-runner) | 2026-12-21 |
+| 0074 | [A device can fetch the session its password change issued once more](/adr/0074-recover-a-lost-password-change) | 2026-12-22 |

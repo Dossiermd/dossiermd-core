@@ -296,7 +296,7 @@ describe("password change", () => {
     expect(paths(server)).toEqual(["/auth/vault-keys", "/auth/vault-keys", "/auth/opaque/change-password/start", "/auth/opaque/change-password/finish"]);
     expect(Object.keys(bodyOf(server, "/auth/opaque/change-password/start")).sort()).toEqual(["blinded_element", "ke1"]);
     expect(Object.keys(bodyOf(server, "/auth/opaque/change-password/finish")).sort())
-      .toEqual(["ceremony_id", "cred_version", "ke3", "opaque_record", "wrapped_user_keys", "wrapped_vk_journal"]);
+      .toEqual(["ceremony_id", "change_id", "cred_version", "ke3", "opaque_record", "wrapped_user_keys", "wrapped_vk_journal"]);
     expect(paths(server)).not.toContain("/auth/change-password");
     expectNeverOnWire(server, PASSWORD, NEW_PASSWORD);
     // This session keeps working with the answer's session, and the vault stays unlocked.

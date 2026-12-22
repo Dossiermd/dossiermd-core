@@ -269,8 +269,10 @@ class TokenStore(
         live?.access_token
     }
 
-    suspend fun saveRefreshed(owner: RefreshOwner, tokens: TokenPair): Boolean =
-        publishPair(owner, tokens, replacement = false)
+    /** [changeId] is the password change this refresh asked about: its answer settles that change,
+     *  with the session the change issued or with the next pair of the same session. */
+    suspend fun saveRefreshed(owner: RefreshOwner, tokens: TokenPair, changeId: String? = null): Boolean =
+        publishPair(owner, tokens, replacement = false, changeId = changeId)
 
     // The password change in flight ([beginCredentialChange]) and the first refresh refusal that
     // landed while it was open. Guarded by [sessionMutationLock]. TWIN: iOS Data/TokenStore.swift.
@@ -299,6 +301,37 @@ class TokenStore(
         }
     }
 
+    /**
+     * Seal a new change ID into [owner]'s record, under the open fence and before the change is
+     * sent. If the answer is lost, every refresh after the fence closes carries the ID, also after
+     * a restart: the server then hands this device the session the change issued, or rules the
+     * change out. Null when the login moved on; a failed write throws. Nothing was sent then.
+     */
+    suspend fun beginPasswordChange(owner: RefreshOwner): String? {
+        val id = requestIdFactory()
+        return if (editRecord(owner) { it.copy(pending_change_id = id) }) id else null
+    }
+
+    /** DossierMD refused the change [id]: nothing was saved, so nothing needs settling. */
+    suspend fun dropPasswordChange(owner: RefreshOwner, id: String) {
+        editRecord(owner) { if (it.pending_change_id == id) it.copy(pending_change_id = null) else it }
+    }
+
+    fun pendingPasswordChange(): String? = lockedSession { currentRecord()?.pending_change_id }
+
+    /** Rewrite the record of [owner]'s login under its seal. A refresh that rotated it meanwhile
+     *  only means "read it again", as in [publishCredentialPair]. */
+    private suspend fun editRecord(owner: RefreshOwner, edit: (CredentialRecord) -> CredentialRecord): Boolean {
+        while (true) {
+            val live = refreshOwner()?.takeIf { it.generation == owner.generation } ?: return false
+            val s = snapshot(live, false) ?: if (refreshOwner() == live) return false else continue
+            val current = withContext(Dispatchers.Default) { decodeSnapshot(s) }
+            if (!matchesCredential(live, current)) return false
+            val next = edit(current)
+            if (commit(s, next, sealSnapshot(s, next), false)) return true
+        }
+    }
+
     /** Explicit repository refreshes must respect the same password-change fence as the
      * authenticator. The caller may decide to sign out only when this returns false. */
     internal fun holdRefreshRefusal(owner: RefreshOwner, refusal: RefreshRefusal): Boolean = lockedSession {
@@ -311,7 +344,8 @@ class TokenStore(
     }
 
     /** Close the fence [beginCredentialChange] opened. A pair that [published] makes a deferred
-     *  refusal stale, so it is dropped; otherwise the refusal is applied now, through
+     *  refusal stale, so it is dropped, and so does a password change with no known outcome
+     *  ([pendingPasswordChange]); otherwise the refusal is applied now, through
      *  [rejectRefresh]'s own ownership check. Outside the lock, as any rejection's cleanup. */
     fun endCredentialChange(owner: RefreshOwner, published: Boolean) {
         val deferred = synchronized(sessionMutationLock) {
@@ -320,7 +354,7 @@ class TokenStore(
             credentialChangeSessionId = null
             deferredRefusal.also { deferredRefusal = null }
         }
-        if (!published && deferred != null) rejectRefresh(deferred.first, deferred.second)
+        if (!published && deferred != null && pendingPasswordChange() == null) rejectRefresh(deferred.first, deferred.second)
     }
 
     /**
@@ -429,10 +463,12 @@ class TokenStore(
             if (refreshOwner() != owner) return@refreshOnce newerDurableAccess(owner) ?: RefreshResult.Rejected
             if (requiresRefreshSignIn()) return@refreshOnce RefreshResult.SignInRequired
             if (!rotationReady(owner) || transport.base != normalizedApiBase(apiBase())) return@refreshOnce RefreshResult.Unreachable
+            var askedAbout: String? = null
             try {
                 val pending = prepareRefresh(owner) ?: return@refreshOnce newerDurableAccess(owner) ?: RefreshResult.Rejected
+                askedAbout = pending.request.change_id
                 val pair = transport.service.refresh(pending.request)
-                if (saveRefreshed(owner, pair)) RefreshResult.Refreshed(pair.access_token)
+                if (saveRefreshed(owner, pair, askedAbout)) RefreshResult.Refreshed(pair.access_token)
                 else newerDurableAccess(owner) ?: RefreshResult.Rejected
             } catch (cancelled: CancellationException) { throw cancelled }
             catch (e: Exception) {
@@ -443,7 +479,12 @@ class TokenStore(
                     newerDurableAccess(owner) ?: if (markRefreshSuperseded(owner)) RefreshResult.SignInRequired else RefreshResult.Rejected
                 } else if (com.dossiermd.data.offline.OfflinePolicy.isApiRejection(e)) {
                     val refusal = RefreshRefusal.of(e)
-                    if (rejectRefresh(owner, refusal)) RefreshResult.Refused(refusal) else RefreshResult.Unreachable
+                    if (askedAbout == null && pendingPasswordChange() != null) {
+                        // Sent while a password change was on the wire: the refusal may only mean
+                        // that the change went through. The refresh that asks about it decides.
+                        holdRefreshRefusal(owner, refusal)
+                        RefreshResult.Unreachable
+                    } else if (rejectRefresh(owner, refusal)) RefreshResult.Refused(refusal) else RefreshResult.Unreachable
                 } else RefreshResult.Unreachable
             }
         }
@@ -990,7 +1031,11 @@ class TokenStore(
             val stored = try { if (current.pending_request_id != null) s.stored else sealSnapshot(s, next) }
                 catch (e: Exception) { if (staleOrThrow(owner, e)) return null else storageFailure() }
             if (commit(s, next, stored, false, pendingRetry = current.pending_request_id != null)) {
-                return PendingRefresh(NativeRefreshRequest(next.refresh_token, next.pending_request_id!!), owner)
+                // Never while the change itself is on the wire: asking would rule it out.
+                val changeId = next.pending_change_id?.takeIf {
+                    synchronized(sessionMutationLock) { credentialChangeGeneration != owner.generation }
+                }
+                return PendingRefresh(NativeRefreshRequest(next.refresh_token, next.pending_request_id!!, changeId), owner)
             }
             if (refreshOwner() != owner) return null
         }
@@ -1014,8 +1059,8 @@ class TokenStore(
         return marked
     }
 
-    private suspend fun publishPair(owner: RefreshOwner, pair: TokenPair, replacement: Boolean): Boolean {
-        val incoming = CredentialRecord.fromPair(pair, apiBase())
+    private suspend fun publishPair(owner: RefreshOwner, pair: TokenPair, replacement: Boolean, changeId: String? = null): Boolean {
+        val received = CredentialRecord.fromPair(pair, apiBase())
         while (true) {
             val s = snapshot(owner, replacement) ?: return false
             val current = try { withContext(Dispatchers.Default) { decodeSnapshot(s) } }
@@ -1028,7 +1073,12 @@ class TokenStore(
                 }
                 return false
             }
-            if (current.session_id != null) {
+            // A refresh that did not ask about a pending password change leaves it pending.
+            val settles = replacement || changeId == current.pending_change_id
+            val incoming = if (settles) received else received.copy(pending_change_id = current.pending_change_id)
+            val recovered = changeId != null && settles && incoming.session_id != null &&
+                incoming.session_id != current.session_id && incoming.refresh_generation == 0L
+            if (current.session_id != null && !recovered) {
                 val valid = if (replacement) incoming.session_id != null && incoming.session_id != s.replacementSid && incoming.refresh_generation == 0L &&
                         (incoming.session_id != current.session_id ||
                             (current.refresh_generation == 0L && incoming.refresh_token == current.refresh_token))

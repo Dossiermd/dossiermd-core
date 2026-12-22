@@ -144,6 +144,8 @@ struct CredentialRecord: CustomStringConvertible, CustomDebugStringConvertible {
     var idle_expires_at: String? = nil
     var pending_request_id: String? = nil
     var refresh_superseded: Bool = false
+    /// A password change that was sent and has no known outcome yet (`TokenStore.beginPasswordChange`).
+    var pending_change_id: String? = nil
 
     var description: String { "CredentialRecord([redacted])" }
     var debugDescription: String { description }
@@ -154,6 +156,7 @@ struct CredentialRecord: CustomStringConvertible, CustomDebugStringConvertible {
         if let access_token { _ = try credentialText(access_token) }
         _ = try metadata(session_id, refresh_generation, session_expires_at, idle_expires_at)
         if let pending_request_id { try validateRequestId(pending_request_id) }
+        if let pending_change_id { try validateRequestId(pending_change_id) }
     }
 
     static func fromPair(_ pair: TokenPair, apiBase: String) throws -> CredentialRecord {
@@ -198,7 +201,7 @@ struct CredentialRecord: CustomStringConvertible, CustomDebugStringConvertible {
 extension CredentialRecord: Codable {
     private enum CodingKeys: String, CodingKey {
         case version, api_base, access_token, refresh_token, session_id, refresh_generation
-        case session_expires_at, idle_expires_at, pending_request_id, refresh_superseded
+        case session_expires_at, idle_expires_at, pending_request_id, refresh_superseded, pending_change_id
     }
 
     init(from decoder: Decoder) throws {
@@ -214,7 +217,8 @@ extension CredentialRecord: Codable {
             session_expires_at: try c.decodeIfPresent(String.self, forKey: .session_expires_at),
             idle_expires_at: try c.decodeIfPresent(String.self, forKey: .idle_expires_at),
             pending_request_id: try c.decodeIfPresent(String.self, forKey: .pending_request_id),
-            refresh_superseded: superseded
+            refresh_superseded: superseded,
+            pending_change_id: try c.decodeIfPresent(String.self, forKey: .pending_change_id)
         )
     }
 }
@@ -254,7 +258,8 @@ struct StoredCredentials: Codable, CustomStringConvertible, CustomDebugStringCon
     }
 }
 
-// TWIN: Android NativeCredentials.kt. Only the captured credential fence may replace a sid.
+// TWIN: Android NativeCredentials.kt. Only the captured credential fence, or a refresh that asked
+// about a password change (`TokenStore.saveRefreshed`), may replace a sid.
 func isSameSessionSuccessor(_ current: CredentialRecord, _ incoming: TokenPair) throws -> Bool {
     guard let metadata = try incoming.sessionMetadata(), let generation = current.refresh_generation else { return false }
     return metadata.session_id == current.session_id && (metadata.refresh_generation > generation ||

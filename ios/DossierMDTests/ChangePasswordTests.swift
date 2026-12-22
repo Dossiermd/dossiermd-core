@@ -318,6 +318,7 @@ final class ChangePasswordTests: XCTestCase {
     func testAStalledChangeIsAnUnknownOutcome() async throws {
         let (repo, _) = repository()
         RecoveryURLProtocol.route("/auth/change-password", .init(body: Self.changed, delay: 3))
+        RecoveryURLProtocol.route("/auth/refresh", .init(failure: .notConnectedToInternet))
         let started = Date()
 
         do {
