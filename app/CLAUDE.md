@@ -3459,6 +3459,8 @@ Two complementary mechanisms, each the right tool for its case:
   offline vault and queue for the same user — and an expired
   token never stamps its device (`last_seen_at`/`last_ip`). `POST /auth/change-password`
   answers 200 with a fresh `TokenPair` (N7; an older server's 204 is handled by the clients).
+  A client whose answer was lost refreshes with the `change_id` it sent and gets that session
+  again for 24 h, or rules the change out (`_recover_change_locked`, ADR-0074).
   The password-reset mail (`/auth/request-reset`) and the recover-account notice
   (`/auth/recover-account`) are spawned (`spawn_email`, labelled with the recipient), never
   awaited.

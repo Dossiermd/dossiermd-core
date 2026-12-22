@@ -39,3 +39,7 @@ enum RefreshRefusal: String, Sendable, Equatable {
         return fromCode(detail["code"] as? String)
     }
 }
+
+/// The server never saved a password change whose answer was lost, and now never will.
+/// TWIN: web `PasswordNotChangedError` ↔ Android `PasswordNotChanged`.
+struct PasswordNotChanged: Error {}

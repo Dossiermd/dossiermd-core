@@ -2495,8 +2495,8 @@ final class MainViewModel: ObservableObject {
             // session actually dies (not just locally). BEFORE clearing — the call needs
             // the access token; failure (offline, demo) changes nothing. Bounded so signing out
             // on a dead network stays snappy instead of sitting on the request timeout (Android
-            // twin: `withTimeoutOrNull(5_000) { api.logout() }`).
-            _ = try? await OfflinePolicy.withDeadline(5) { [repo] in try await repo.api.logout() }
+            // twin: `withTimeoutOrNull(5_000)` in DossierMDRepository.logout).
+            _ = try? await OfflinePolicy.withDeadline(5) { [repo] in try await repo.revokeSession() }
             guard epoch == reminderLifecycleEpoch else { return }
             repo.logout()
             if await finishLoggedOutState() { loginError = message }
