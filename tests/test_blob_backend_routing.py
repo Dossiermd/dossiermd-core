@@ -5,7 +5,9 @@ from types import SimpleNamespace
 
 import pytest
 
-from app.services import documents, export_jobs, photo
+import app.db as db
+from app.services import blob_mutation, documents, export_jobs, photo
+from app.services.blob_mutation import run_due_blob_deletes
 
 
 class _Store:
@@ -30,13 +32,19 @@ def calls(monkeypatch):
     for module in (documents, export_jobs, photo):
         monkeypatch.setattr(module, "get_blob_store", active)
         monkeypatch.setattr(module, "blob_store_for", lambda backend: _Store(seen, backend))
+    monkeypatch.setattr(blob_mutation, "blob_store_for", lambda backend: _Store(seen, backend))
     return seen
 
 
-async def test_documents_read_and_delete_on_their_recorded_backend(calls):
+async def test_documents_read_and_delete_on_their_recorded_backend(client, calls):
     doc = SimpleNamespace(file_available=True, storage_backend="fs", storage_ref="fam/doc")
     assert await documents.load_document_blob(None, doc) == b"ciphertext"
-    await documents.delete_document_blob(doc)
+    async with db.SessionLocal() as session:
+        await session.begin()
+        documents.delete_document_blob(session, doc)
+        assert calls == [("get", "fs", "fam/doc")]  # never before the commit
+        await session.commit()
+    await run_due_blob_deletes()
     assert calls == [("get", "fs", "fam/doc"), ("delete", "fs", "fam/doc")]
 
 

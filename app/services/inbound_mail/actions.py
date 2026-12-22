@@ -20,15 +20,15 @@ from app.models.user import User
 from app.security.locks import acquire_family_crypto_lock
 from app.security.principal import Principal
 from app.services.ai_queue import enqueue_ai_job
+from app.services.blob_mutation import defer_blob_delete
 from app.services.inbound_mail.constants import KIND_INBOUND_MAIL, MAX_TRUSTED_SENDERS
 from app.services.inbound_mail.gate import inbound_eligibility, require_eligibility
 from app.services.inbound_mail.process import NOTIFY_HELD, NOTIFY_READY
 from app.services.inbound_mail.senders import SenderConflict, SenderLimit, add_accepted_sender
-from app.services.inbound_mail.storage import decrypt_raw, delete_blob_ref, delete_raw
+from app.services.inbound_mail.storage import decrypt_raw, delete_raw
 from app.services.inbound_mail.trust import from_address
 
 INBOX_NOTIFICATION_KINDS = (NOTIFY_READY, NOTIFY_HELD)
-_STALE_BLOB_REFS = "inbound_mail_stale_blob_refs"
 
 
 def _now() -> datetime.datetime:
@@ -69,14 +69,13 @@ async def purge_payload(
 ) -> None:
     """Clear payload pointers, keep a dedup tombstone, and drop its bell rows.
 
-    Without a durable blob_receipt, drain purge_inbound_blobs after a successful commit.
+    The stored file is queued for deletion in this transaction, by blob_receipt when given.
     Physical bytes remain intact if this transaction rolls back.
     """
-    if msg.raw_storage_ref:
-        if blob_receipt is None:
-            session.info.setdefault(_STALE_BLOB_REFS, set()).add(msg.raw_storage_ref)
-        else:
-            await blob_receipt(msg.raw_storage_backend, msg.raw_storage_ref)
+    if blob_receipt is None:
+        defer_blob_delete(session, backend=msg.raw_storage_backend, ref=msg.raw_storage_ref)
+    elif msg.raw_storage_ref:
+        await blob_receipt(msg.raw_storage_backend, msg.raw_storage_ref)
     await delete_raw(msg)
     msg.raw_ciphertext = None
     msg.summary_ciphertext = None
@@ -88,12 +87,6 @@ async def purge_payload(
             Notification.source_record_id == msg.id,
         )
     )
-
-
-async def purge_inbound_blobs(session: AsyncSession) -> None:
-    """Drain refs captured by purge_payload, ONLY after the purge transaction commits."""
-    for ref in session.info.pop(_STALE_BLOB_REFS, set()):
-        await delete_blob_ref(ref)
 
 
 async def _enqueue(session: AsyncSession, msg: InboundMessage) -> None:

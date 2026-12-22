@@ -26,6 +26,9 @@ from app.services.blobstore import BACKEND_DB
 from app.services.erasure.outbox import enqueue_side_effect
 from app.services.event_privacy import preserve_linked_event_privacy
 
+# Persists the cumulative counts, refreshes the request's heartbeat and commits.
+Checkpoint = Callable[[dict[str, int]], Awaitable[None]]
+
 # Tables deliberately outside family erasure, including account auth state, with reasons.
 # Checked by the drift tests (tests/test_family_erase.py, tests/test_scaling_backup.py).
 ERASE_EXCLUDED_TABLES: dict[str, str] = {
@@ -297,17 +300,38 @@ async def delete_where(
     request_id: uuid.UUID | None = None,
 ) -> None:
     """Delete matching rows after their CASCADE children, accumulating nonzero counts."""
+    await delete_children(session, table, predicate, counts, request_id=request_id)
+    deleted = await delete_rows(session, delete(table).where(predicate), request_id=request_id)
+    if deleted:
+        counts[table.name] = counts.get(table.name, 0) + deleted
+
+
+async def delete_children(
+    session: AsyncSession,
+    table: Table,
+    predicate: Any,
+    counts: dict[str, int],
+    *,
+    request_id: uuid.UUID | None = None,
+    checkpoint: Checkpoint | None = None,
+) -> None:
+    """Delete the CASCADE children of matching rows, grandchildren first.
+
+    With a ``checkpoint``, which commits after each table, a child that has children of its own
+    is left for a later call without one: a row that arrived under it between two commits would
+    go by the database's cascade, and its stored file would never be queued for deletion."""
     for child, fk_col, parent_col in cascade_children(table):
         parent_ids = select(parent_col).where(predicate)
         for name, stmt in child_deletes(
             child, fk_col.in_(parent_ids), frozenset({table.name, child.name})
         ):
+            if checkpoint is not None and cascade_children(stmt.table):
+                continue
             deleted = await delete_rows(session, stmt, request_id=request_id)
             if deleted:
                 counts[name] = counts.get(name, 0) + deleted
-    deleted = await delete_rows(session, delete(table).where(predicate), request_id=request_id)
-    if deleted:
-        counts[table.name] = counts.get(table.name, 0) + deleted
+            if checkpoint is not None:
+                await checkpoint(counts)
 
 
 async def erase_bridge_rows(session: AsyncSession, family_id: uuid.UUID) -> dict[str, int]:
@@ -350,7 +374,7 @@ async def sweep_family(
     *,
     request_id: uuid.UUID | None = None,
     initial_counts: dict[str, int] | None = None,
-    checkpoint: Callable[[dict[str, int]], Awaitable[None]] | None = None,
+    checkpoint: Checkpoint | None = None,
 ) -> dict[str, int]:
     """Sweep bridge rows, all family-owned tables and finally the family itself.
 
@@ -383,18 +407,7 @@ async def sweep_family(
     return counts
 
 
-async def sweep_person_rows(
-    session: AsyncSession,
-    family_id: uuid.UUID,
-    member_id: uuid.UUID,
-    *,
-    keep_hereditary_records: bool,
-    request_id: uuid.UUID | None = None,
-) -> dict[str, int]:
-    """Sweep one member's rows, retaining the placeholder and optional hereditary records.
-
-    Does not commit or retire sidecar grants; records files for the supplied request.
-    """
+async def _lock_person(session: AsyncSession, family_id: uuid.UUID, member_id: uuid.UUID) -> None:
     await acquire_family_crypto_lock(session, family_id, blocking=True)
     # Block child-source insertions before selecting any rows. Otherwise a late source
     # could escape marking and then be removed by the final person's FK cascade.
@@ -403,13 +416,34 @@ async def sweep_person_rows(
         .where(FamilyMember.family_id == family_id, FamilyMember.id == member_id)
         .with_for_update()
     )
-    counts: dict[str, int] = {}
+
+
+async def sweep_person_rows(
+    session: AsyncSession,
+    family_id: uuid.UUID,
+    member_id: uuid.UUID,
+    *,
+    keep_hereditary_records: bool,
+    request_id: uuid.UUID | None = None,
+    initial_counts: dict[str, int] | None = None,
+    checkpoint: Checkpoint | None = None,
+) -> dict[str, int]:
+    """Sweep one member's rows, retaining the placeholder and optional hereditary records.
+
+    Commits only through ``checkpoint``, after each table; without one the caller owns the
+    whole transaction. Does not retire sidecar grants; records files for the supplied request.
+    """
+    await _lock_person(session, family_id, member_id)
+    counts = dict(initial_counts or {})
     from app.services.assistant_threads import erase_person_threads
 
-    counts["assistant_threads"] = await erase_person_threads(
+    counts["assistant_threads"] = counts.get("assistant_threads", 0) + await erase_person_threads(
         session, family_id=family_id, member_id=member_id
     )
     for table in purge_tables():
+        if checkpoint is not None:
+            await checkpoint(counts)
+            await _lock_person(session, family_id, member_id)
         clauses = [table.c.family_id == family_id, table.c.member_id == member_id]
         if table.name == "notifications":
             # The departure announcement is operational, contains only ids, and must
@@ -426,23 +460,23 @@ async def sweep_person_rows(
     return counts
 
 
-async def sweep_person(
+async def _sweep_person_tables(
     session: AsyncSession,
     family_id: uuid.UUID,
     member_id: uuid.UUID,
-    *,
     stays: str,
-    request_id: uuid.UUID | None = None,
+    request_id: uuid.UUID | None,
+    counts: dict[str, int],
+    checkpoint: Checkpoint | None,
 ) -> dict[str, int]:
-    """Sweep all person FKs, retaining only the subject's chosen placeholder data."""
-    if stays == "everything":
-        return {}
     counts = await sweep_person_rows(
         session,
         family_id,
         member_id,
         keep_hereditary_records=stays == "placeholder_hereditary",
         request_id=request_id,
+        initial_counts=counts,
+        checkpoint=checkpoint,
     )
     already_swept = {(table.name, "member_id") for table in purge_tables()}
     for table, col in person_fk_columns():
@@ -456,10 +490,45 @@ async def sweep_person(
             "shared_records",
         }:
             continue
+        if checkpoint is not None:
+            await checkpoint(counts)
+            await _lock_person(session, family_id, member_id)
         predicate = col == member_id
         if "family_id" in table.c:
             predicate = and_(predicate, table.c.family_id == family_id)
         await delete_where(session, table, predicate, counts, request_id=request_id)
+    return counts
+
+
+async def sweep_person(
+    session: AsyncSession,
+    family_id: uuid.UUID,
+    member_id: uuid.UUID,
+    *,
+    stays: str,
+    request_id: uuid.UUID | None = None,
+    initial_counts: dict[str, int] | None = None,
+    checkpoint: Checkpoint | None = None,
+) -> dict[str, int]:
+    """Sweep all person FKs, retaining only the subject's chosen placeholder data.
+
+    With a ``checkpoint`` every table is first swept in a transaction of its own, so a long
+    sweep keeps its heartbeat. Each commit lets writers back in, so the whole sweep then runs
+    again in ONE transaction, which the caller commits with the request's completion: a row
+    that arrived in an already swept table goes there, before the person is removed or shown
+    again as a placeholder.
+    """
+    if stays == "everything":
+        return {}
+    counts = dict(initial_counts or {})
+    if checkpoint is not None:
+        counts = await _sweep_person_tables(
+            session, family_id, member_id, stays, request_id, counts, checkpoint
+        )
+        await checkpoint(counts)
+    counts = await _sweep_person_tables(
+        session, family_id, member_id, stays, request_id, counts, None
+    )
     if stays == "nothing":
         await delete_where(
             session,

@@ -212,8 +212,8 @@ async def test_archive_paths_are_inert_and_original_metadata_survives(file_world
 async def test_conditional_photo_validates_format_before_304(file_world):
     from app.models.family import FamilyMember
     from app.security.principal import Principal
-    from app.services.file_scan import commit_and_purge
     from app.services.photo import set_member_photo
+    from app.tasks import commit_and_run_followups
 
     world = file_world
     await seed_photo(world)
@@ -238,7 +238,7 @@ async def test_conditional_photo_validates_format_before_304(file_world):
         )
         member.photo_scan_status = ScanStatus.clean
         member.updated_at = PHOTO_B_VERSION
-        await commit_and_purge(session)
+        await commit_and_run_followups(session)
     response = await world.client.get(url, headers=headers)
     assert response.status_code == 200
     assert response.content == replacement

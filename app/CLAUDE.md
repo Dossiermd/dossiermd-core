@@ -160,7 +160,7 @@ KMS master key  --wraps-->  per-family DEK  --encrypts (AES-256-GCM)-->  Tier 1/
   every Tier-1/2 field under a fresh DEK via the declarative `ENCRYPTED_MODELS` registry
   (a drift test asserts every `*_ciphertext` column is covered or explicitly special-cased —
   keep it green when you add an encrypted column), mints a new recovery phrase, bumps
-  `key_version` (CLI `rotate-dek`). Recovery-phrase reissue is `boundary.reissue_recovery_phrase`.
+  `key_version` (CLI `rotate-dek`). Replaced files go through `defer_blob_delete`. Recovery-phrase reissue is `boundary.reissue_recovery_phrase`.
 - **`app/security/boundary.py`** — **the only sanctioned path to plaintext.**
   `open_family_cipher(...)` is an async context manager that unwraps the family
   DEK, writes a `key_unwrap` audit row, yields a `FamilyCipher` for a single
@@ -300,7 +300,7 @@ Three distinct guarantees — keep them distinct (`devdocs/docs/how-to/self-host
   `.zip.enc`; a `.zip` ref, or a `db` value starting with the ZIP magic, is a readable artifact
   from an earlier release. `rotate_family_dek` retires them rather than re-encrypting
   (`_retire_export_artifacts`: db bytes cleared, file refs left to the pruner, a running import
-  left to its worker). A failed import deletes its source; an unopenable source fails with
+  left to its worker, its file queued for deletion). A failed import deletes its source; an unopenable source fails with
   `SOURCE_GONE_ERROR`; one artifact is at most `max_artifact_bytes()` (2 GiB, or just under
   1 GiB on the `db` file store). A running job touches its row every minute (`_sign_of_life`);
   the `end_stale_exports_job` cron fails one that has been silent for 15 minutes and deletes an
@@ -910,7 +910,11 @@ row-deleting loop in an endpoint or CLI.
   unreadable because the key is gone. Plaintext demographics remain readable until
   the sweep deletes them. The worker's `sweep_family` removes bridge
   rows, child rows, all family-owned rows, then the family last, checkpointing
-  counts/heartbeat and committing between table batches. All erasure row deletes
+  counts/heartbeat and committing between table batches. Person and login sweeps do the same
+  (`sweep_person(checkpoint=…)`, `execute_login`), then repeat the whole sweep in the ONE
+  transaction that completes the request: a commit releases the family lock and the member row,
+  so a row can land in a table already swept. Only that last pass removes the person or the
+  login, or shows the placeholder again. All erasure row deletes
   go through the shared helpers in `sweep.py`, including login deletion.
   Before deleting measurements, the same transaction clears `origin_id` on mirrors
   in other families; those independently encrypted copies become ordinary readings
@@ -1118,8 +1122,13 @@ row-deleting loop in an endpoint or CLI.
   A sole-family close hard-deletes both family and login in that wake when the due
   queue drains within the bound; larger queues need another wake or cron.
   A running heartbeat older than
-  **10 minutes** is reclaimed. Both requests and effects retry at **1 minute**,
-  doubling to **60 minutes**, stopping after **12 attempts**. Effects are
+  **10 minutes** is reclaimed. A sweep refreshes its heartbeat at every checkpoint and, for a
+  table that takes long, once a minute from a session of its own, for at most an hour
+  without a checkpoint (a hung sweep is reclaimed after that). The heartbeats a worker wrote
+  name its claim: `_hold_claim` locks the request on it before every checkpoint, completion, reschedule or
+  failure write, and a worker whose request was reclaimed rolls back and writes nothing. Both requests and effects retry at **1 minute**,
+  doubling to **60 minutes**, stopping after **12 attempts** (a request: 12 in a row that
+  deleted nothing). Effects are
   `blob_delete` ({backend, ref}, always the recorded backend), `notice` ({user_id, template},
   address read at send time), `ledger_mirror`, and any kind a loaded extension registers
   (`ErasureParticipant.side_effects`). Unknown blob backends retry. Console notices are
@@ -2446,9 +2455,13 @@ route; create/PUT/file import/connectors all converge). The four size columns ca
 checks. External blobs go through `app/services/blob_mutation.py`: a
 new ref is `stage_blob`-ed (deleted again on rollback; a commit that raised may still have
 landed, so then a background check under the family lock deletes it only when its row is not
-there, and keeps it when that can't be read) and a replaced old ref is
-`defer_blob_delete`-d (deleted only after the root commit); `get_session` (and the test
-override) call `settle_blob_writes`. Connector sync turns a storage refusal into the
+there, and keeps it when that can't be read); `get_session` (and the test override) call
+`settle_blob_writes`. The old ref of a replaced or deleted row is `defer_blob_delete`-d: a
+`blob_deletes` row in the caller's transaction, which the minute cron `blob_delete_sweep`
+works off (`run_due_blob_deletes`: file first, then the row, retried up to hourly without end).
+Never call `store.delete` for a committed ref yourself: a store outage would leave the file. The
+table has no `family_id`, so erasing a family keeps its queued deletes; the erasure sweep queues
+its own files as side effects of the request. Connector sync turns a storage refusal into the
 retryable `<kind>:quota` failure (savepoint rolled back, nothing counted, cursor held).
 Aggregate imports are all-or-nothing on what they WRITE: `quota_baseline` freezes the
 family first and `admit_import_growth` admits the created people and stored bytes after the
@@ -4608,8 +4621,8 @@ Forward-to-ingest: each login gets a private address; forwarded mail waits in an
       publishes `insurance-claims`/`medical-expenses`/`supplements` when it wrote them.
   - `dispatcher.parse_document` is called **before** the commit, because the job row rides the
     transaction.
-  - Raw/summary pointers are cleared inside the transaction, then `purge_inbound_blobs` drains
-    external refs best-effort **after commit**, never before. Private `.ics` parts file as opaque
+  - Raw/summary pointers are cleared inside the transaction, which also queues the external file
+    (`defer_blob_delete`). Private `.ics` parts file as opaque
     documents with `exclude_from_processing`; non-private `.ics` parts become proposals.
   - Password-needed parts accept an optional filing password; missing passwords preserve the
     protected file, while an incorrect password returns 422 `password_incorrect`.
