@@ -110,6 +110,7 @@ async def test_needs_an_operator_session(client, monkeypatch):
     assert (await client.get(PATH, headers=auth(ctx.token))).status_code == 401
 
 
+@pytest.mark.security_foundation
 @pytest.mark.asyncio
 async def test_budget_denies_before_any_read(client, monkeypatch):
     headers = auth(await _admin_login(client))
