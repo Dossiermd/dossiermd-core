@@ -231,12 +231,24 @@ private fun ConnectionsContent(repo: DossierMDRepository, session: Session, onBa
                     SectionCard(tone = Tone.TEAL) {
                         ConnHeader(c)
                         if (manageable) {
+                            var confirmAccept by remember(c.id) { mutableStateOf(false) }
                             var confirmReject by remember(c.id) { mutableStateOf(false) }
                             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                Button(enabled = !busy, modifier = Modifier.weight(1f), onClick = { act { sharing.runSharing { stepUp -> repo.api.acceptConnection(c.id, stepUp) } } }) { Text("Accept") }
+                                Button(enabled = !busy, modifier = Modifier.weight(1f), onClick = { error = null; confirmAccept = true }) { Text("Accept") }
                                 OutlinedButton(enabled = !busy, modifier = Modifier.weight(1f), onClick = { confirmReject = true }) {
                                     Text("Reject", color = MaterialTheme.colorScheme.error)
                                 }
+                            }
+                            if (confirmAccept) {
+                                ConfirmDialog(
+                                    title = "Connect with ${c.other_family_name}?",
+                                    body = connectionScopeText(ConnectionScopeStage.CONNECT),
+                                    confirmLabel = "Accept & connect",
+                                    busy = busy,
+                                    error = error,
+                                    onConfirm = { act(onSuccess = { confirmAccept = false }) { sharing.runSharing { stepUp -> repo.api.acceptConnection(c.id, stepUp) } } },
+                                    onDismiss = { if (!busy) confirmAccept = false },
+                                )
                             }
                             if (confirmReject) {
                                 ConfirmDialog(
@@ -281,7 +293,7 @@ private fun ConnectionsContent(repo: DossierMDRepository, session: Session, onBa
                         var details by remember(c.id) { mutableStateOf(false) }
                         TextButton(onClick = { details = !details }) { Text(if (details) "Hide people and access" else "People and access") }
                         if (details) {
-                            ConnectionLinksPanel(repo, session, c.id, manageable = manageable)
+                            ConnectionLinksPanel(repo, session, c.id, c.other_family_name, manageable = manageable)
                             if (session.flag("break_glass")) BreakGlassPanel(repo, session, c)
                         }
                     }
@@ -360,6 +372,8 @@ private fun ConnectionsContent(repo: DossierMDRepository, session: Session, onBa
 
         if (manageable) {
             SectionCard("Connect with a relative") {
+                // Above both ways to send: a scanned code sends its request straight away.
+                ConnectionScopeNotice(ConnectionScopeStage.CONNECT)
                 MutedText(CONNECTION_COPY.getValue("scanAlternative"))
                 OutlinedTextField(
                     value = requestCode,
@@ -410,6 +424,7 @@ private fun ConnectionLinksPanel(
     repo: DossierMDRepository,
     session: Session,
     connectionId: String,
+    otherFamilyName: String,
     // Propose/confirm/remove are family management (server: admin); false = summary only.
     manageable: Boolean,
 ) {
@@ -421,6 +436,7 @@ private fun ConnectionLinksPanel(
     val members by load(fid to refresh) { repo.api.members(fid) }
     var mine by remember { mutableStateOf<String?>(null) }
     var theirs by remember { mutableStateOf<String?>(null) }
+    var confirmPropose by remember { mutableStateOf(false) }
 
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
@@ -529,8 +545,21 @@ private fun ConnectionLinksPanel(
                     Column(Modifier.fillMaxWidth()) {
                         MutedText("They want to link “${link.a_member_name}” to one of your people:")
                         ReadFactSection(members.readFact(), "your people", onRetry = { refresh++ }) { myList ->
-                            ChipRow(myList.map { it.id to it.display_name }, link.suggested_member_id ?: "") { chosen ->
-                                act { repo.api.confirmLink(link.id, MemberLinkConfirm(chosen)) }
+                            var chosen by remember(link.id) { mutableStateOf(link.suggested_member_id) }
+                            var confirmLink by remember(link.id) { mutableStateOf(false) }
+                            val person = myList.find { it.id == chosen }
+                            ChipRow(myList.map { it.id to it.display_name }, chosen ?: "", enabled = !busy) { chosen = it }
+                            Button(enabled = person != null && !busy, onClick = { error = null; confirmLink = true }) { Text("Confirm") }
+                            if (confirmLink && person != null) {
+                                ConfirmDialog(
+                                    title = "Link “${link.a_member_name}” to “${person.display_name}”?",
+                                    body = connectionScopeText(ConnectionScopeStage.LINK, otherFamilyName),
+                                    confirmLabel = "Confirm link",
+                                    busy = busy,
+                                    error = error,
+                                    onConfirm = { act(onSuccess = { confirmLink = false }) { repo.api.confirmLink(link.id, MemberLinkConfirm(person.id)) } },
+                                    onDismiss = { if (!busy) confirmLink = false },
+                                )
                             }
                         }
                         OutlinedButton(enabled = !busy, onClick = { confirmDismiss = true }) {
@@ -588,14 +617,27 @@ private fun ConnectionLinksPanel(
                 ChipRow(myList.map { it.id to it.display_name }, mine ?: "") { mine = it }
                 MutedText("Their person")
                 ChipRow(theirList.map { it.id to it.display_name }, theirs ?: "") { theirs = it }
+                val mineRow = myList.find { it.id == mine }
+                val theirsRow = theirList.find { it.id == theirs }
                 Button(
-                    enabled = mine != null && theirs != null && !busy,
-                    onClick = {
-                        val request = MemberLinkPropose(mine!!, theirs)
-                        act(onSuccess = { mine = null; theirs = null }) { repo.api.proposeLink(connectionId, request) }
-                    },
+                    enabled = mineRow != null && theirsRow != null && !busy,
+                    onClick = { error = null; confirmPropose = true },
                     modifier = Modifier.fillMaxWidth(),
                 ) { Text("Propose link") }
+                if (confirmPropose && mineRow != null && theirsRow != null) {
+                    ConfirmDialog(
+                        title = "Link “${mineRow.display_name}” to “${theirsRow.display_name}”?",
+                        body = connectionScopeText(ConnectionScopeStage.LINK, otherFamilyName),
+                        confirmLabel = "Propose link",
+                        busy = busy,
+                        error = error,
+                        onConfirm = {
+                            val request = MemberLinkPropose(mineRow.id, theirsRow.id)
+                            act(onSuccess = { confirmPropose = false; mine = null; theirs = null }) { repo.api.proposeLink(connectionId, request) }
+                        },
+                        onDismiss = { if (!busy) confirmPropose = false },
+                    )
+                }
             }
         }
     }

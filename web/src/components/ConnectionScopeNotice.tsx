@@ -38,6 +38,9 @@ export function connectionScopeText(
  * "keep connected" toggles ("link"). The link text starts "While your families are linked"
  * so it is also true where the link is made automatically.
  *
+ * TWIN: Android ui/ConnectionScope.kt ↔ iOS UI/ConnectionScope.swift, pinned by
+ * tests/fixtures/connection_scope_v1.json.
+ *
  * Keep the text in step with what the server actually exposes — never soften or broaden it:
  * the roster (who's in the other family) is owner/admin-only (`app/api/links.py
  * list_candidate_members`), and the connected tree shows direct-link households whole but

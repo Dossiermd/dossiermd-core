@@ -513,7 +513,7 @@ struct RouteView: View {
         case "connections":
             ConnectionsScreen(repo: vm.repo, session: session)
         case "sharing":
-            SharingScreen(repo: vm.repo, session: session,
+            SharingScreen(repo: vm.repo, session: session, vm: vm,
                           onOpenPerson: { navigate("person/\($0)") },
                           onOpenHelp: { navigate(Dest.Help.route) },
                           onOpenSecurity: { navigate(Dest.Security.route) })

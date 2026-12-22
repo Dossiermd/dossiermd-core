@@ -10,6 +10,7 @@ import SwiftUI
 struct SharingScreen: View {
     let repo: DossierMDRepository
     let session: Session
+    let vm: MainViewModel
     var onOpenPerson: (String) -> Void = { _ in }
     var onOpenHelp: () -> Void = {}
     var onOpenSecurity: () -> Void = {}
@@ -35,7 +36,7 @@ struct SharingScreen: View {
             SharingAccessCard(repo: repo, session: session)
             FamilyAccessInventory(repo: repo, session: session, onOpenPerson: onOpenPerson,
                                   onOpenHelp: onOpenHelp, onOpenSecurity: onOpenSecurity)
-            SharingPolicyCard(repo: repo, familyId: fid, manageable: canManage(session))
+            SharingPolicyCard(repo: repo, familyId: fid, manageable: canManage(session), session: session, vm: vm)
         }
         .sheet(isPresented: $doctorOpen) {
             DoctorSharingFlow(repo: repo, session: session, preset: nil, onDismiss: { doctorOpen = false })
@@ -391,6 +392,35 @@ private struct SharingAccessContent: View {
     }
 }
 
+// TWIN: web components/AutoSharingCard.tsx ↔ Android ui/SharingScreen.kt.
+private let SHARE_UP_TO_OPTIONS = [
+    ("1", "1st-degree relatives"),
+    ("2", "Up to 2nd-degree"),
+    ("3", "Up to 3rd-degree"),
+]
+
+/// Whether new entries start private. Never shown as off while the family's usage is unread.
+struct PrivateByDefaultSetting: View {
+    @ObservedObject var vm: MainViewModel
+    let session: Session
+    @ObservedObject private var offlineState = OfflineState.shared
+    @State private var saving = false
+
+    var body: some View {
+        if let usage = session.usage {
+            SettingsToggle(vm: vm, label: "Private by default", confirmed: usage.default_private, family: true,
+                           enabled: canManage(session) && !saving && !offlineState.offline) { value in
+                saving = true
+                defer { saving = false }
+                return try await vm.saveFamilySetting(session.activeFamilyId, patch: UnitUpdate(default_private: value), expected: value) { $0.default_private }
+            }
+            MutedText("New records & documents start as “Keep private” — never processed by tools or auto-shared.")
+        } else {
+            ReadFactSectionError(message: emergencySectionError("“Private by default”"), retryLabel: "Try again") { vm.reloadSession() }
+        }
+    }
+}
+
 /// Automatic family-sharing policy — mirrors the web Settings "Automatic family
 /// sharing" card. Toggles are persisted immediately via the sharing-policy endpoint.
 struct SharingPolicyCard: View {
@@ -398,8 +428,11 @@ struct SharingPolicyCard: View {
     let repo: DossierMDRepository
     let familyId: String
     let manageable: Bool
+    let session: Session
+    let vm: MainViewModel
 
     @State private var refresh = 0
+    @State private var busy = false
     @State private var policy: LoadState<SharingPolicyOut> = .loading
     @State private var failure: String?
     // A widening change asks for the sharing proof first.
@@ -419,41 +452,31 @@ struct SharingPolicyCard: View {
             case .failed:
                 MutedText("Couldn't load your sharing settings.")
             case .loaded(let p):
+                PrivateByDefaultSetting(vm: vm, session: session)
                 ToggleRow(
                     label: "Auto-share hereditary records",
                     checked: p.enabled,
-                    enabled: manageable && !offlineState.offline
+                    enabled: manageable && !busy && !offlineState.offline
                 ) {
-                    save(SharingPolicyUpdate(
-                        enabled: $0,
-                        max_degree: p.max_degree,
-                        only_hereditary: p.only_hereditary,
-                        receive_history_alerts: p.receive_history_alerts
-                    ))
+                    save(SharingPolicyUpdate(enabled: $0))
                 }
                 ToggleRow(
                     label: "Only hereditary conditions",
                     checked: p.only_hereditary,
-                    enabled: manageable && !offlineState.offline
+                    enabled: manageable && !busy && !offlineState.offline
                 ) {
-                    save(SharingPolicyUpdate(
-                        enabled: p.enabled,
-                        max_degree: p.max_degree,
-                        only_hereditary: $0,
-                        receive_history_alerts: p.receive_history_alerts
-                    ))
+                    save(SharingPolicyUpdate(only_hereditary: $0))
                 }
+                Text("Share up to").font(.subheadline)
+                MutedText("How distant a relative can be.")
+                ChipRow(options: SHARE_UP_TO_OPTIONS, selected: String(p.max_degree)) { save(SharingPolicyUpdate(max_degree: Int($0))) }
+                    .disabled(!manageable || busy || offlineState.offline)
                 ToggleRow(
                     label: "Receive family-history alerts",
                     checked: p.receive_history_alerts,
-                    enabled: manageable && !offlineState.offline
+                    enabled: manageable && !busy && !offlineState.offline
                 ) {
-                    save(SharingPolicyUpdate(
-                        enabled: p.enabled,
-                        max_degree: p.max_degree,
-                        only_hereditary: p.only_hereditary,
-                        receive_history_alerts: $0
-                    ))
+                    save(SharingPolicyUpdate(receive_history_alerts: $0))
                 }
             }
         }
@@ -464,9 +487,11 @@ struct SharingPolicyCard: View {
     }
 
     private func save(_ updated: SharingPolicyUpdate) {
-        guard !offlineState.offline else { return }
+        guard !busy, !offlineState.offline else { return }
+        busy = true
         failure = nil
         Task {
+            defer { busy = false }
             do {
                 _ = try await sharing.runSharing(repo) { [repo, familyId] stepUp in
                     try await repo.api.updateSharingPolicy(familyId, updated, stepUpToken: stepUp)

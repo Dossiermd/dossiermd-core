@@ -86,6 +86,77 @@ class ConnectionsScreenTest {
         compose.waitUntil(5_000) { api.requests.contains("POST connections/c1/reject") }
     }
 
+    @Test fun acceptingShowsWhatTheOtherFamilyWillSeeBeforeItWrites() {
+        api.on(
+            "connections/c1/accept",
+            """{"id":"c1","status":"accepted","direction":"incoming","other_family_id":"fam-2","other_family_name":"Nguyen household"}""",
+        )
+        val repo = api.repository()
+        compose.renderScreen { ConnectionsScreen(repo, testSession()) }
+        compose.awaitText("Nguyen household")
+        compose.onNodeWithText("Accept").performClick()
+        compose.onNodeWithText("Connect with Nguyen household?").assertIsDisplayed()
+        compose.onNodeWithText(connectionScopeText(ConnectionScopeStage.CONNECT)).assertExists()
+        Assert.assertFalse(api.requests.contains("POST connections/c1/accept"))
+        compose.onNodeWithText("Accept & connect").performClick()
+        compose.waitUntil(5_000) { api.requests.contains("POST connections/c1/accept") }
+    }
+
+    @Test fun sendingARequestShowsTheNoticeBesideTheCodeField() {
+        val repo = api.repository()
+        compose.renderScreen { ConnectionsScreen(repo, testSession()) }
+        compose.onNodeWithText("Connect with a relative").performScrollTo().performClick()
+        compose.onNodeWithText("Send request").performScrollTo()
+        compose.onNodeWithText(connectionScopeText(ConnectionScopeStage.CONNECT)).assertExists()
+    }
+
+    private fun openLinks(links: String) {
+        api.on(path, """[{"id":"c1","status":"accepted","direction":"incoming","other_family_id":"fam-2","other_family_name":"Nguyen household"}]""")
+            .on("connections/c1/links", links)
+            .on("connections/c1/candidate-members", """[{"id":"x1","display_name":"Linh Nguyen"}]""")
+            .on("families/$FAMILY_ID/members", """[{"id":"mem-1","display_name":"Robert Ellison"},{"id":"mem-2","display_name":"Maya Ellison"}]""")
+        val repo = api.repository()
+        compose.renderScreen { ConnectionsScreen(repo, testSession()) }
+        compose.awaitText("Nguyen household")
+        compose.onNodeWithText("People and access").performScrollTo().performClick()
+        compose.settleFakeApi()
+    }
+
+    private val linkNotice = connectionScopeText(ConnectionScopeStage.LINK, "Nguyen household")
+
+    @Test fun confirmingALinkTakesAPersonThenANoticeThenAConfirmation() {
+        api.on("links/l1/confirm", "{}")
+        openLinks("""[{"id":"l1","connection_id":"c1","status":"pending","a_family_id":"fam-2","a_member_id":"x1","a_member_name":"Linh Nguyen","b_family_id":"$FAMILY_ID","suggested_member_id":"mem-1"}]""")
+        fun writes() = api.requestBodies.filter { it.first == "POST" }
+        compose.onNodeWithText("Maya Ellison").performScrollTo().performClick()
+        compose.waitForIdle()
+        Assert.assertEquals("picking a person writes nothing", emptyList<Any>(), writes())
+        compose.onNodeWithText("Confirm").performScrollTo().performClick()
+        compose.onNodeWithText("Link “Linh Nguyen” to “Maya Ellison”?").assertIsDisplayed()
+        compose.onNodeWithText(linkNotice).assertExists()
+        Assert.assertEquals(emptyList<Any>(), writes())
+        compose.onNodeWithText("Confirm link").performClick()
+        compose.waitUntil(5_000) { writes().isNotEmpty() }
+        Assert.assertEquals("links/l1/confirm", writes().single().second)
+        Assert.assertEquals("""{"member_id":"mem-2"}""", writes().single().third)
+    }
+
+    @Test fun proposingALinkShowsTheNoticeBeforeItWrites() {
+        api.onMethod("connections/c1/links", "POST", "{}")
+        openLinks("[]")
+        compose.onNodeWithText("Maya Ellison").performScrollTo().performClick()
+        compose.onNodeWithText("Linh Nguyen").performScrollTo().performClick()
+        compose.onNodeWithText("Propose link").performScrollTo().performClick()
+        compose.onNodeWithText("Link “Maya Ellison” to “Linh Nguyen”?").assertIsDisplayed()
+        compose.onNodeWithText(linkNotice).assertExists()
+        Assert.assertFalse(api.requests.any { it.startsWith("POST") })
+        compose.onAllNodesWithText("Propose link").onLast().performClick()
+        compose.waitUntil(5_000) { api.requests.any { it.startsWith("POST") } }
+        val sent = api.requestBodies.single { it.first == "POST" }
+        Assert.assertEquals("connections/c1/links", sent.second)
+        Assert.assertEquals("""{"member_id":"mem-2","suggested_member_id":"x1"}""", sent.third)
+    }
+
     @Test fun cancellingASentRequestNeedsConfirmationNotAnArmedToggle() {
         api.on(
             "connections/c2/revoke",

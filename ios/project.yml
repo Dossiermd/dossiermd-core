@@ -185,6 +185,8 @@ targets:
         buildPhase: resources
       - path: ../tests/fixtures/key_commitments_v1.json
         buildPhase: resources
+      - path: ../tests/fixtures/connection_scope_v1.json
+        buildPhase: resources
       # The widget chart maths + snapshot schema are pure, so they are testable without a device —
       # the same reason the Kotlin twin lives in its own file (widget rendering is device-only and
       # unverifiable in CI, so everything that CAN be checked is pulled out of the views).

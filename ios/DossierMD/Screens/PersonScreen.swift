@@ -257,7 +257,8 @@ struct PersonScreen: View {
                         MembersRefresh.shared.bump()
                         vm.reloadSession()
                     },
-                    me: session.me
+                    me: session.me,
+                    movingSelf: m.user_id == session.me.id
                 )
             }
         }

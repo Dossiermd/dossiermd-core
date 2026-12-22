@@ -1,0 +1,5 @@
+{
+  "connect": "Connecting shares no health records. Once the request is accepted, owners and admins in each family can see the other family's list of people — names, sex, birth year, whether they have died, and who holds the account — so relatives can be matched. Either family can disconnect later, but what has already been seen can't be taken back.",
+  "link": "While your families are linked, your family tree shows everyone in {family} — names, sex, birth year, whether they've died and how they're related — and everyone with access to {family} sees everyone in yours. From families linked only through them, you see just the close blood relatives of people in your family, and families that {family} is linked with, now or later, see the people in yours who are their close blood relatives. After linking, a hereditary condition recorded for someone can be shared automatically with a linked family that holds their parent, child or sibling, if the recording family's sharing settings allow it (they do by default). Records marked private are never shared.",
+  "link_family_fallback": "their family"
+}

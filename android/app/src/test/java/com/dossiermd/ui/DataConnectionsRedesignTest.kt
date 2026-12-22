@@ -159,9 +159,10 @@ class DataConnectionsRedesignTest {
         api.on(path, "{}", statusCode = 503)
         connections(null)
         compose.onNodeWithText("Accept").performClick()
+        compose.onNodeWithText("Accept & connect").performClick()
         compose.awaitText("Couldn't save this change. Try again.")
         api.on(path, incoming)
-        compose.onNodeWithText("Accept").performClick()
+        compose.onNodeWithText("Accept & connect").performClick()
         compose.waitUntil(20_000) { api.requests.count { it == "POST $path" } == 2 }
     }
     @Test fun connectionDisconnectPreservesChosenModeAfterFailure() {

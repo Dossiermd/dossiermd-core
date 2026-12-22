@@ -65,6 +65,7 @@ fun MoveOutDialog(
     onDismiss: () -> Unit,
     onMovedOut: () -> Unit,
     me: com.dossiermd.data.Me? = null,
+    movingSelf: Boolean = false,
 ) {
     val scope = rememberCoroutineScope()
     var keepConnected by remember { mutableStateOf(true) }
@@ -153,6 +154,13 @@ fun MoveOutDialog(
                 MutedText(
                     BRIDGE_REQUEST_HINT,
                 )
+                // Moving yourself out links you to the family you leave; moving someone else, to their new one.
+                if (keepConnected) {
+                    ConnectionScopeNotice(
+                        ConnectionScopeStage.LINK,
+                        if (movingSelf) me?.units?.find { it.id == familyId }?.name else "their new family",
+                    )
+                }
                 MutedText(MOVE_OUT_REAUTH_HINT)
                 DossierTextField(value = password, onChange = { password = it }, label = "Your password", enabled = !busy, password = true)
                 if (totpEnabled) DossierTextField(value = totpCode, onChange = { totpCode = it }, label = "Authentication code",

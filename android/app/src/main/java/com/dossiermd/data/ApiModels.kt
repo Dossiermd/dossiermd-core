@@ -3778,11 +3778,13 @@ data class SharingPolicyOut(
     val receive_history_alerts: Boolean = true,
 )
 
+/** A partial update: set only what changed. Resending the other fields from a stale read could undo
+ *  another admin's narrowing. An omitted field must stay out of the body (null is refused). */
 data class SharingPolicyUpdate(
-    val enabled: Boolean,
-    val max_degree: Int,
-    val only_hereditary: Boolean,
-    val receive_history_alerts: Boolean,
+    val enabled: Boolean? = null,
+    val max_degree: Int? = null,
+    val only_hereditary: Boolean? = null,
+    val receive_history_alerts: Boolean? = null,
 )
 
 // --- temporary document share links ---------------------------------------
