@@ -11,6 +11,7 @@ from __future__ import annotations
 import re
 import tomllib
 import xml.etree.ElementTree as ET
+from datetime import date
 from pathlib import Path
 
 import yaml
@@ -72,7 +73,8 @@ def test_every_image_scan_exception_names_one_file_one_version_and_a_reason() ->
     exceptions = yaml.safe_load(scan_images.EXCEPTIONS.read_text())
     assert set(exceptions) == {"vulnerabilities"}
     for entry in exceptions["vulnerabilities"]:
-        assert set(entry) == {"id", "paths", "purls", "statement"}
+        assert set(entry) == {"id", "paths", "purls", "expired_at", "statement"}
+        assert isinstance(entry["expired_at"], date)
         (path,), (purl,) = entry["paths"], entry["purls"]
         assert "*" not in path
         assert re.fullmatch(r"pkg:[a-z]+/[^@*]+@[^@*]+", purl)
