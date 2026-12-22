@@ -21,6 +21,7 @@ from app.models.api_key import PersonalAccessToken
 from app.models.document import Document, DocumentType
 from app.models.erasure import ErasureRequest, ErasureSideEffect
 from app.models.family import Family, FamilyMember
+from app.models.inbound_mail import InboundAddress, InboundMessage, InboundVia
 from app.models.user import User
 from app.services.erasure import engine, login, person
 from app.services.erasure.outbox import backoff
@@ -203,6 +204,48 @@ async def test_a_retried_person_sweep_counts_each_row_once(client, monkeypatch, 
         request = await session.get(ErasureRequest, request_id)
         assert request.status == "completed" and request.counts["documents"] == 1
         assert await _blob_refs(session, request_id) == ["early"]
+
+
+async def test_mail_that_arrives_during_a_login_sweep_loses_its_file_too(client, monkeypatch):
+    user_id, request_id = await _login_request(client)
+    now = datetime.datetime.now(datetime.UTC)
+    async with db.SessionLocal() as session:
+        address = InboundAddress(
+            family_id=await session.scalar(select(Family.id)),
+            user_id=user_id,
+            token_hash="synthetic",
+            token_wrapped="synthetic",
+            slug="synthetic",
+        )
+        session.add(address)
+        await session.commit()
+        address_id, family_id = address.id, address.family_id
+
+    async def receive(number):
+        async with db.SessionLocal() as session:
+            if await session.get(InboundAddress, address_id) is None:
+                return
+            session.add(
+                InboundMessage(
+                    family_id=family_id,
+                    address_id=address_id,
+                    owner_user_id=user_id,
+                    received_at=now,
+                    expires_at=now,
+                    via=InboundVia.cli,
+                    dedup_hash=str(number),
+                    raw_storage_backend="fs",
+                    raw_storage_ref=f"mail-{number:02}",
+                )
+            )
+            await session.commit()
+
+    done = _after_each_checkpoint(monkeypatch, "login", receive)
+    assert await engine.run_due_erasures() == 1
+    async with db.SessionLocal() as session:
+        assert await _blob_refs(session, request_id) == [
+            f"mail-{number:02}" for number in range(1, len(done) + 1)
+        ]
 
 
 async def test_a_stalled_beat_lets_the_next_checkpoint_go_on(monkeypatch):
