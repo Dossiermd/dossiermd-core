@@ -1947,7 +1947,8 @@ inlined in `app/api/measurement.py`, all crypto via `open_family_cipher`:
 - **`DoseLog`** (`app/models/dose.py`) — a one-off dose taken at a time (insulin units, a
   painkiller, a rescue inhaler), distinct from the supplement regimen. Tier-0: `taken_at`, `kind`
   (insulin/medication/other), `source`. Tier-1 payload `{name, amount, unit, notes}`. `GET/POST/DELETE
-  .../doses` (realtime `doses`, audited). The person page **`DosesCard`** (web) / Doses section
+  .../doses` (realtime `doses`, audited). `amount` is above zero, or absent: blank means the
+  usual dose and is never stored as zero (the form, the voice card and both endpoints agree). The person page **`DosesCard`** (web) / Doses section
   (Android `DosesBody`+`LogDoseDialog`) logs + lists doses and **charts insulin** (kind=insulin,
   amount over time) by mapping into the shared chart. `source` is the seam for a future connected
   insulin-pen / CGM import (insulin pens report to CGM apps) — the insulin chart aggregates *all*

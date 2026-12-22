@@ -302,6 +302,13 @@ final class VoiceCardTests: XCTestCase {
         XCTAssertFalse(custom.valid())
         custom.customMetric = "Ketones"
         XCTAssertTrue(custom.valid())
+        var dose = row("dose"); dose.doseName = "Ibuprofen"
+        for (amount, ok) in [("0", false), ("-1", false), ("0,5", true), (" ", true)] {
+            dose.doseAmount = amount
+            XCTAssertEqual(dose.valid(), ok, amount)
+        }
+        dose.doseAmount = "0"
+        XCTAssertEqual(dose.doseAmountProblem(), "Enter a positive amount.")
         var j = row("journal")
         XCTAssertFalse(j.valid())
         j.mood = 3
