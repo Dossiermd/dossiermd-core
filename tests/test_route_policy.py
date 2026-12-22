@@ -2231,6 +2231,26 @@ def test_check_is_read_only_even_when_generated_snapshot_is_stale(tmp_path):
     assert before == {p: p.read_bytes() for p in directory.iterdir()}
 
 
+def test_committed_parser_runner_policy_snapshot_is_current():
+    # Nothing else regenerates or checks this snapshot, so a policy field added to the
+    # dataclasses would otherwise leave it stale without any gate noticing.
+    result = subprocess.run(  # noqa: S603 -- fixed local script; no shell
+        [
+            sys.executable,
+            "scripts/generate_route_policy.py",
+            "--check",
+            "--service",
+            "parser-runner",
+        ],
+        cwd=ROOT,
+        env={**os.environ, "PYTHONPATH": str(ROOT), "PYTHONDONTWRITEBYTECODE": "1"},
+        capture_output=True,
+        text=True,
+        timeout=120,
+    )
+    assert result.returncode == 0, result.stdout + result.stderr
+
+
 def test_removed_operation_requires_review_removal_and_refresh(tmp_path):
     directory = generator_tree(tmp_path)
     generate_fixture(tmp_path)
