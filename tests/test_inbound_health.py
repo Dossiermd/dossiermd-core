@@ -273,6 +273,22 @@ async def test_a_scanner_that_broke_after_a_good_check_shows_within_a_minute(mon
 
 
 @pytest.mark.asyncio
+async def test_a_hanging_scanner_keeps_its_last_verdict(monkeypatch):
+    clamd = FakeClamd(canary_response=ConnectionRefusedError("clamd")).install(monkeypatch)
+    failed = await malware.email_in_limits()
+    assert failed[0] == "unavailable"
+
+    async def hang(data):
+        await asyncio.Event().wait()
+
+    clamd.canary_response = hang
+    monkeypatch.setattr(malware, "_LIMITS_STATE_TIMEOUT_S", 0.5)
+    (check,) = malware._limits_cache.values()
+    check.next_probe = 0
+    assert await malware.email_in_limits() == failed
+
+
+@pytest.mark.asyncio
 async def test_the_page_never_changes_the_verdict_that_scans_use(monkeypatch):
     clamd = FakeClamd().install(monkeypatch)
     scanner = malware.get_email_in_scanner()

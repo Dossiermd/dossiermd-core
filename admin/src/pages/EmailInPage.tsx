@@ -166,7 +166,9 @@ export function EmailInPage() {
 
           {data.configured && !data.switched_on && (
             <p className="mt-4 text-sm">
-              Email in is turned off in Feature flags, so incoming mail is refused and not counted here.
+              Email in is turned off in Feature flags, so new mail is not accepted. Mail from an IMAP
+              mailbox is dropped and counted below. The Postmark webhook refuses it, and that is not
+              counted.
             </p>
           )}
 

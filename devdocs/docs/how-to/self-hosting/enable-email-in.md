@@ -146,7 +146,8 @@ are not in the drop counts:
 
 - attachments of emails marked `#private`, and attachments of held emails until they are accepted
 - mail dropped by the command-line entry point
-- messages that DossierMD cannot read at all, and mail refused while the `email_in` flag is off
+- messages that DossierMD cannot read at all, and mail that the Postmark webhook
+  refuses while the `email_in` flag is off
 - drops that happened while Redis was down.
 
 ## If nothing arrives

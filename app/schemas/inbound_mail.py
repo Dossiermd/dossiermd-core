@@ -322,7 +322,7 @@ class InboundReceiptOut(BaseModel):
 class InboundScannerOut(BaseModel):
     # off: no scanner is set. unverified: it answers, but without the size limits Email in
     # needs, so every attachment is dropped. unavailable: it did not answer. checking: the
-    # check is still running; checked_at is then the previous one.
+    # first check is still running.
     state: Literal["off", "checking", "verified", "unverified", "unavailable"]
     checked_at: datetime.datetime | None
 
