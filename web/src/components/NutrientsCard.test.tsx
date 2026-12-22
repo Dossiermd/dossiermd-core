@@ -240,3 +240,18 @@ describe("adultComparisonSuppressesSourceEncouragement", () => {
     });
   }
 });
+
+// Saving targets replaces the whole record, so the editor never opens on an unread goal.
+// Twins: Android FailedReadSectionsTest ↔ iOS FailedReadEmptyStateTests.
+it("keeps Targets shut after a failed goal read, then opens on the saved goal", async () => {
+  const calls = serve({ foods: [food(400)] });
+  calls.goal.mockRejectedValueOnce(new Error("offline"));
+  mount();
+  expect(await screen.findByText("Couldn't load your targets. The defaults are shown.")).toBeVisible();
+  expect(screen.getByRole("button", { name: "Targets" })).toBeDisabled();
+  calls.goal.mockResolvedValue({ ...goal(5000)!, dri_preset: "eu" } as NutritionGoal);
+  fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+  await waitFor(() => expect(screen.getByRole("button", { name: "Targets" })).toBeEnabled());
+  fireEvent.click(screen.getByRole("button", { name: "Targets" }));
+  expect(await screen.findByLabelText("Vitamin D target")).toHaveValue("5000");
+});

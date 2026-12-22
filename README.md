@@ -9,22 +9,21 @@ and the operator console.
 There is no installer. You run DossierMD with Docker Compose from a checkout of this
 repository. Two rules come before anything else.
 
-**1. Keep it off the internet.** DossierMD holds health records, and its sign-in and sign-up
-pages answer anyone who can reach them. Run it where only your own devices can: on your home
-network, or behind a private tunnel (a VPN such as WireGuard) for when you are
-away. Put it on the public internet only if someone must reach it from a device you cannot add
-to a tunnel.
+**1. Never put it on the public internet.** We strongly advise against it. DossierMD holds health
+records, and its sign-in and sign-up pages answer anyone who can reach them, so on the internet
+anyone can use any fault found in it. Run it on your home network, and use a VPN such as Tailscale
+or WireGuard when you are away.
 
 - `docker-compose.yml` is for local use on your own computer. It binds ports 7400 to 7402 to
   `127.0.0.1` only and serves plain HTTP, with no TLS. To reach DossierMD from other devices on
-  your network or from the internet, follow the server install: it runs `compose.selfhost.yml`,
+  your network, follow the server install: it runs `compose.selfhost.yml`,
   which puts DossierMD behind HTTPS with production settings.
 - Do not forward ports on your router to it, and do not edit the compose file to publish the
   ports on other interfaces: on Linux, Docker's port publishing bypasses host firewalls such as
   `ufw` and `firewalld`.
 - [Keep your installation private](devdocs/docs/how-to/self-hosting/keep-your-installation-private.md)
-  gives the steps: the private variant of the server install, and how to check from outside that
-  nothing is reachable.
+  gives the steps: the private address and certificate, what works differently without the internet,
+  and how to check from outside that nothing is reachable.
 - [Install DossierMD on a server](devdocs/docs/how-to/self-hosting/install-on-a-server.md) is the
   full install for a family, with production settings and HTTPS.
 - [Quick start on a server](devdocs/docs/how-to/self-hosting/quick-start-on-a-server.md) is the
@@ -32,8 +31,8 @@ to a tunnel.
 
 **Quick start:** the [quick-start builder](https://docs.dossiermd.com/quick-start) asks a few
 questions in your browser and writes your server's `.env`, any Compose addition your choices
-need and the commands to run, using the signed release images. Answer its
-question "Who can reach it" with rule 1 in mind.
+need and the commands to run, using the signed release images. Its default answers keep
+the server private.
 
 **2. Install and update only from a release you have checked.** Nothing updates an
 installation by itself. You install and upgrade by hand, from a release tag, after checking its

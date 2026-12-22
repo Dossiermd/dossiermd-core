@@ -32,7 +32,7 @@ vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn(), message: v
 function renderPage(
   // null leaves the integrations list unseeded, so the page reads it (stub listIntegrations).
   integrations: Integration[] | null = [],
-  options: { featureFlags?: Record<string, boolean>; role?: "owner" | "viewer" } = {},
+  options: { featureFlags?: Record<string, boolean>; role?: "owner" | "viewer"; healthSources?: object[] } = {},
 ) {
   const qc = new QueryClient({
     defaultOptions: { queries: { retry: false, staleTime: Infinity, gcTime: Infinity } },
@@ -40,7 +40,7 @@ function renderPage(
   // Seed the complete current-user/family policy map; absent values never grant an offer.
   qc.setQueryData(["members", "fam_demo"], demoMembers);
   if (integrations) qc.setQueryData(["integrations", "fam_demo"], integrations);
-  qc.setQueryData(["health-sources", "fam_demo", "mem_self"], []);
+  qc.setQueryData(["health-sources", "fam_demo", "mem_self"], options.healthSources ?? []);
   qc.setQueryData(["feature-flags", demoMe.id, sessionEpoch(), "fam_demo"], {
     integration_withings: true, integration_oura: true, integration_dexcom: true,
     integration_fitbit: true, integration_strava: true, integration_polar: false,
@@ -88,6 +88,12 @@ afterEach(() => {
 });
 
 describe("/integrations after file import moved to /import-data", () => {
+  it("shows a phone that shares only sleep as synced, without a reading count", () => {
+    renderPage([], { healthSources: [{ id: "src", member_id: "mem_self", kind: "apple_health",
+      label: "iPhone", reading_count: 0, last_synced_at: "2026-06-23T10:00:00Z" }] });
+    expect(screen.getByText(/^Synced/).textContent).toMatch(/^\s*Synced · /);
+  });
+
   it("keeps policy-paused connections removable and retries only after an explicit tap", async () => {
     const row: Integration = { id: "paused", provider: "polar", beta: false, member_id: "mem_self",
       member_name: "Jane", status: "disabled", region: null, last_synced_at: null,

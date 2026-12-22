@@ -69,6 +69,8 @@ struct PersonHealthSections: View {
     let memberId: String
     let memberName: String
     let editable: Bool
+    /// The person page's own: it shows a failed action at the foot of the page.
+    @ObservedObject var actions: ActionWrites
     let onOpenCollection: (String) -> Void
     let onOpenSleep: () -> Void
     let onOpenCycle: () -> Void
@@ -205,11 +207,11 @@ struct PersonHealthSections: View {
     }
 
     private func deletePersonRecord(_ rec: RecordOut) {
-        Task {
-            try? await repo.api.deleteRecord(fid, rec.id)
-            editRecord = nil
-            recRefresh += 1
-        }
+        // The sheet goes first: a failure is said, with its retry, on the page behind it.
+        editRecord = nil
+        actions.run("record|\(rec.id)", "Couldn't delete the record.", deleting: true) {
+            try await repo.api.deleteRecord(fid, rec.id)
+        } onDone: { recRefresh += 1 }
     }
 
     private var sections: some View {
@@ -506,11 +508,9 @@ struct PersonHealthSections: View {
             presenting: deleteReading
         ) { m in
             Button("Delete", role: .destructive) {
-                Task {
-                    try? await repo.api.deleteMeasurement(fid, m.id)
-                    deleteReading = nil
-                    measRefresh += 1
-                }
+                actions.run("reading|\(m.id)", "Couldn't delete this reading.", deleting: true) {
+                    try await repo.api.deleteMeasurement(fid, m.id)
+                } onDone: { measRefresh += 1 }
             }
             Button("Cancel", role: .cancel) {}
         } message: { m in
@@ -522,17 +522,9 @@ struct PersonHealthSections: View {
             presenting: confirmDeletePanel
         ) { p in
             Button("Delete", role: .destructive) {
-                Task {
-                    do {
-                        try session.assertCurrentWrite(["labs"], currentSession: currentSession)
-                        guard labTicket == labLifetime else { throw CancellationError() }
-                        try await repo.api.deleteLabPanel(fid, p.id)
-                        try session.assertCurrentRead(["labs"], currentSession: currentSession)
-                        guard labTicket == labLifetime else { throw CancellationError() }
-                    } catch { return }
-                    confirmDeletePanel = nil
-                    labRefresh += 1
-                }
+                actions.run("panel|\(p.id)", "Could not delete this panel. Try again.", deleting: true) {
+                    try await repo.api.deleteLabPanel(fid, p.id)
+                } onDone: { labRefresh += 1 }
             }
             Button("Cancel", role: .cancel) {}
         } message: { _ in
@@ -815,19 +807,9 @@ struct PersonHealthSections: View {
                     onPick: { _ in onOpenMeasurements() },
                     overrides: metricRanges.value ?? [],
                     onToggleFavorite: editable ? { mt, cm, fav in
-                        Task {
-                            _ = try? await repo.api.setMetricFavorite(
-                                fid,
-                                MetricRangeFavorite(
-                                    member_id: memberId,
-                                    metric_type: mt,
-                                    custom_metric: cm,
-                                    favorite: fav
-                                )
-                            )
-                            measRefresh += 1
-                        }
+                    actions.setFavorite(repo, fid, MetricRangeFavorite(member_id: memberId, metric_type: mt, custom_metric: cm, favorite: fav)) { measRefresh += 1 }
                     } : nil,
+                    favoriteBusy: actions.busy(ActionWrites.FAVORITE),
                     me: explanationSession?.me,
                     repo: repo,
                     familyId: fid
@@ -1656,6 +1638,7 @@ struct DosesSection: View {
     @StateObject private var captures = PendingCaptures()
     @State private var projection = PendingProjection<DoseLogOut>()
     @State private var receipt: CaptureReceipt?
+    @StateObject private var actions = ActionWrites()
     @State private var refresh = 0
     @State private var addOpen = false
     // The dose's save in flight, and why the last one failed (LogDoseDialog has no slot).
@@ -1723,14 +1706,14 @@ struct DosesSection: View {
                 "Insulin, a painkiller, a rescue inhaler — one-off doses." +
                     (editable ? " Tap a dose to delete." : "")
             )
+            ActionWriteErrors(writes: actions)
             ListState(state: displayed, empty: "No doses logged.", onRetry: { refresh += 1 }) { list in
                 DosesBody(
                     list: list,
                     onDelete: !editable ? nil : { d in
-                        Task {
-                            try? await repo.api.deleteDose(fid, d.id)
-                            refresh += 1
-                        }
+                        actions.run("delete|\(d.id)", "Couldn't delete this dose.", deleting: true) {
+                            try await repo.api.deleteDose(fid, d.id)
+                        } onDone: { refresh += 1 }
                     }
                 )
             }

@@ -2866,7 +2866,7 @@ final class MainViewModel: ObservableObject {
                 if Task.isCancelled { return }
                 if healthSyncHasFigure(r) {
                     syncMessage = "Synced \(healthSyncFigure(r)) from Apple Health."
-                } else if r.incremental {
+                } else if r.incremental || r.sleepFound {
                     syncMessage = "Up to date — no new readings since your last sync."
                 } else {
                     syncMessage = "Apple Health has no data yet for the selected types. " +
@@ -2991,6 +2991,10 @@ func mimeType(for url: URL) -> String? {
 /// same clauses, same order, same "; ". iOS reports no submitted count or workout uploads.
 func healthSyncFigure(_ result: HealthSyncResult) -> String {
     let readings = "\(result.count) \(result.count == 1 ? "reading" : "readings")"
+    // A night is stored only as a sleep entry, so new nights are named beside the readings, or alone.
+    let nights = "\(result.sleepImported) \(result.sleepImported == 1 ? "sleep session" : "sleep sessions")"
+    let synced = result.sleepImported == 0 ? readings
+        : result.count == 0 ? nights : "\(readings) and \(nights)"
     var clauses: [String] = []
     if result.sleepFailed > 0 {
         clauses.append("\(result.sleepFailed) \(result.sleepFailed == 1 ? "sleep session" : "sleep sessions") did not upload")
@@ -2998,12 +3002,12 @@ func healthSyncFigure(_ result: HealthSyncResult) -> String {
     if result.skippedCloud > 0 {
         clauses.append("\(result.skippedCloud) skipped — a cloud connection supplies them")
     }
-    return clauses.isEmpty ? readings : "\(readings) (\(clauses.joined(separator: "; ")))"
+    return clauses.isEmpty ? synced : "\(synced) (\(clauses.joined(separator: "; ")))"
 }
 
 /// True when a sync has something for ``healthSyncFigure(_:)`` to report. Keyed on the reading
 /// count alone, a sync that stored nothing but lost a night said "Up to date". Twin of Android
 /// `healthSyncHasFigure`.
 func healthSyncHasFigure(_ result: HealthSyncResult) -> Bool {
-    result.count > 0 || result.sleepFailed > 0 || result.skippedCloud > 0
+    result.count > 0 || result.sleepImported > 0 || result.sleepFailed > 0 || result.skippedCloud > 0
 }

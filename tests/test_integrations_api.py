@@ -2612,3 +2612,26 @@ async def test_health_algorithm_new_unlocked_destination_refuses_atomically(
             )
             == 0
         )
+
+
+@pytest.mark.parametrize("query", ["", "?report_skipped_cloud=true"])
+async def test_an_empty_batch_records_the_sync_on_its_source(client, query):
+    """A phone that shares only sleep has no readings: its sync still shows on the source."""
+    token, unit, member = await _ctx(client, f"empty{len(query)}@example.com")
+    src = (
+        await client.post(
+            f"/families/{unit}/health-sources",
+            headers=_auth(token),
+            json={"member_id": member, "kind": "google_health", "label": "Phone"},
+        )
+    ).json()
+    assert src["last_synced_at"] is None
+    r = await client.post(
+        f"/families/{unit}/measurements/batch{query}",
+        headers=_auth(token),
+        json={"source_id": src["id"], "measurements": []},
+    )
+    assert r.status_code in (200, 201), r.text
+    (row,) = (await client.get(f"/families/{unit}/health-sources", headers=_auth(token))).json()
+    assert row["last_synced_at"] is not None
+    assert row["reading_count"] == 0

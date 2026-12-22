@@ -305,6 +305,7 @@ class FailedReadEmptyStateTest {
         api.on("$base/cycle-logs", cycleLog)
         api.on("$base/pregnancies", "[]")
         api.on("$base/cycle-preference", "{}", 503)
+        api.on("$base/nutrition-goal", """{"member_id":"mem-1"}""")
         val repo = api.repository()
         compose.renderScreen { PersonScreen(testViewModel(repo), personSession(), "mem-1", {}, today = today) }
 

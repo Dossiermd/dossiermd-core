@@ -1,17 +1,17 @@
 [
   {
     "path": "android/app/src/main/java/com/dossiermd/data/DossierMDRepository.kt",
-    "symbol": "DossierMDRepository.syncHealth.upload",
+    "symbol": "DossierMDRepository.syncHealthNow.upload",
     "expression": "minutes . toDouble ( )",
     "count": 1,
-    "reason": "E10: Typed numeric arithmetic/cast in DossierMDRepository.syncHealth.upload; no editable string input."
+    "reason": "E10: Typed numeric arithmetic/cast in DossierMDRepository.syncHealthNow.upload; no editable string input."
   },
   {
     "path": "android/app/src/main/java/com/dossiermd/data/DossierMDRepository.kt",
-    "symbol": "DossierMDRepository.syncHealth.upload",
+    "symbol": "DossierMDRepository.syncHealthNow.upload",
     "expression": "it . t . epochSecond . toDouble ( )",
     "count": 1,
-    "reason": "E10: Typed numeric arithmetic/cast in DossierMDRepository.syncHealth.upload; no editable string input."
+    "reason": "E10: Typed numeric arithmetic/cast in DossierMDRepository.syncHealthNow.upload; no editable string input."
   },
   {
     "path": "android/app/src/main/java/com/dossiermd/data/DossierMDRepository.kt",
@@ -1101,14 +1101,14 @@
   {
     "path": "android/app/src/main/java/com/dossiermd/ui/NutritionScreen.kt",
     "symbol": "NutritionTargetsDialog.water",
-    "expression": "( goal ?. water_target_ml ?: 2000 ) . toDouble ( )",
+    "expression": "goal . water_target_ml . toDouble ( )",
     "count": 1,
     "reason": "E10: Typed numeric arithmetic/cast in NutritionTargetsDialog.water; no editable string input."
   },
   {
     "path": "android/app/src/main/java/com/dossiermd/ui/NutritionScreen.kt",
     "symbol": "NutritionTargetsDialog.water",
-    "expression": "waterToDisplay ( ( goal ?. water_target_ml ?: 2000 ) . toDouble ( ) , imperial ) . toDouble ( )",
+    "expression": "waterToDisplay ( goal . water_target_ml . toDouble ( ) , imperial ) . toDouble ( )",
     "count": 1,
     "reason": "E10: Typed numeric arithmetic/cast in NutritionTargetsDialog.water; no editable string input."
   },

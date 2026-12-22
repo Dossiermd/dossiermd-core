@@ -293,13 +293,16 @@ struct GettingStartedCard: View {
                 // attempt's own step: its locked form and Retry. TWIN: Android `heldStep`.
                 if force {
                     closed = false; goals = nil; goalsError = nil; recapItems = []; formDirty = false
+                    leaving = false; pendingDiscard = nil
                     step = replayStartStep(wizard?.steps.map(\.key) ?? [], heldStep)
                 }
             }
             .sheet(
                 isPresented: Binding(
                     get: { wizard != nil && !closed },
-                    set: { presented in if !presented { requestDismiss() } }
+                    // Only a dismiss the person started asks first: the sheet closing after
+                    // `finish` reports here too, and must not leave a stale prompt for a reopen.
+                    set: { presented in if !presented && !closed { requestDismiss() } }
                 )
             ) {
                 if let data = wizard {
@@ -470,6 +473,7 @@ private struct OnboardProfileForm: View {
 
     @State private var birthYear: String
     @State private var sex: String
+    @State private var submit = CreateSubmit()
 
     init(repo: DossierMDRepository, fid: String, member: MemberDto, onDirty: @escaping (Bool) -> Void, onSaved: @escaping () -> Void) {
         self.repo = repo
@@ -482,6 +486,7 @@ private struct OnboardProfileForm: View {
     }
 
     var body: some View {
+        FormActionMessage(error: submit.error)
         Field("Birth year", text: $birthYear, keyboard: .numberPad)
             .onChange(of: birthYear) { _, value in
                 let digits = value.filter(\.isNumber)
@@ -495,20 +500,19 @@ private struct OnboardProfileForm: View {
         ) { sex = $0 }
         // Typed input not yet saved (the stored values are the defaults, not input).
         let dirty = birthYear != (member.birth_year.map(String.init) ?? "") || sex != (member.sex ?? "")
-        OnboardSaveButton(enabled: !birthYear.trimmed.isEmpty || !sex.trimmed.isEmpty) {
-            Task {
-                _ = try? await repo.api.updateMember(
-                    fid,
-                    member.id,
-                    FamilyMemberCreate(
-                        display_name: member.display_name,
-                        sex: sex.isEmpty ? nil : sex,
-                        birth_year: Int(birthYear)
-                    )
-                )
+        OnboardSaveButton(enabled: !submit.saving && (!birthYear.trimmed.isEmpty || !sex.trimmed.isEmpty),
+                          label: submit.saving ? "Saving…" : "Save") {
+            let update = FamilyMemberCreate(
+                display_name: member.display_name,
+                sex: sex.isEmpty ? nil : sex,
+                birth_year: Int(birthYear)
+            )
+            sendEdit($submit, failure: "Couldn't save this person.", {
+                _ = try await repo.api.updateMember(fid, member.id, update)
+            }, onSaved: {
                 MembersRefresh.shared.bump()
                 onSaved()
-            }
+            })
         }
         .onChange(of: dirty, initial: true) { _, isDirty in onDirty(isDirty) }
     }

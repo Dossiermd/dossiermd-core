@@ -174,6 +174,25 @@ data class AdminLoginRequest(
     val password: String,
 )
 
+data class AdminOwnerAssignedOut(
+    val family_id: String,
+    val user_id: String,
+)
+
+data class AdminOwnerCandidateOut(
+    val blocker: String? = null,
+    val display_name: String,
+    val email: String,
+    val membership_id: String,
+    val role: Role,
+    val user_id: String,
+)
+
+data class AdminOwnerlessFamilyOut(
+    val family_id: String,
+    val members: List<AdminOwnerCandidateOut>,
+)
+
 data class AdminPasskeyCompleteRequest(
     val challenge_id: String,
     val credential: Map<String, Any?>,

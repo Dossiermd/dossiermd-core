@@ -153,11 +153,13 @@ struct SharingPolicyOut: Codable, Hashable, Identifiable {
     @DefaultTrue var receive_history_alerts: Bool = true
 }
 
+/// A partial update: set only what changed. Resending the other fields from a stale read could undo
+/// another admin's narrowing. Nil fields stay out of the body (null is refused).
 struct SharingPolicyUpdate: Codable, Hashable {
-    var enabled: Bool
-    var max_degree: Int
-    var only_hereditary: Bool
-    var receive_history_alerts: Bool
+    var enabled: Bool?
+    var max_degree: Int?
+    var only_hereditary: Bool?
+    var receive_history_alerts: Bool?
 }
 
 // --- temporary document share links ---------------------------------------

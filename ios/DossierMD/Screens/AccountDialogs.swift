@@ -979,6 +979,7 @@ struct FeedbackDialog: View {
     @State private var message = ""
     @State private var busy = false
     @State private var done = false
+    @State private var error: String?
 
     private let categories: [(String, String)] = [
         ("bug", "Bug"), ("idea", "Idea"), ("praise", "Praise"), ("other", "Other"),
@@ -995,6 +996,7 @@ struct FeedbackDialog: View {
                             MutedText("Report a bug, suggest an idea, or tell us what's working.")
                             ChipRow(options: categories, selected: category) { category = $0 }
                             MultilineField("Your message", text: $message)
+                            if let error { WriteErrorText(message: error) }
                         }
                     }
                     .padding(16)
@@ -1011,6 +1013,7 @@ struct FeedbackDialog: View {
                     ToolbarItem(placement: .confirmationAction) {
                         Button("Send") {
                             busy = true
+                            error = nil
                             Task {
                                 do {
                                     try await repo.api.submitFeedback(
@@ -1021,7 +1024,9 @@ struct FeedbackDialog: View {
                                         )
                                     )
                                     done = true
-                                } catch {}
+                                } catch {
+                                    self.error = formWriteFailureMessage(error, "Could not send your feedback. Try again.")
+                                }
                                 busy = false
                             }
                         }
