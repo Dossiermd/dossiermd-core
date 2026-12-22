@@ -20,6 +20,7 @@ from app.models.supplement import Supplement, SupplementIntake
 from app.models.user import User
 from app.schemas import SupplementCreate
 from app.security.kms import KMSBusy
+from app.services import supplement as supplement_service
 from app.services.digest import digest_counts
 from app.services.supplement import create_supplement
 from app.services.supply import alert_due_at, find_supply_alerts
@@ -27,6 +28,7 @@ from tests.crypto_write_cases import DAY, PRINCIPAL, seed_crypto_family
 from tests.test_supplements import _auth
 from tests.test_supply_api import _backdate_ledger, _restamp, _tracked
 
+AUCKLAND_DAILY = {"pattern": "daily", "slots": [{"time": "08:00"}], "tz": "Pacific/Auckland"}
 SUPPLY_KINDS = ("supply_low", "supply_out")
 # 18:00 UTC: inside civil hours for a family whose people have no zone (UTC).
 NOW = dt.datetime(2026, 11, 14, 18, 0, tzinfo=dt.UTC)
@@ -738,3 +740,52 @@ async def test_bell_drops_supply_alert_once_the_course_is_complete(client):
     assert (listed[ended]["course_complete"], listed[ended]["supply"]["status"]) == (True, "paused")
     assert listed[running]["course_complete"] is False
     assert [n["id"] for n in await _bell(client, token, unit_id)] == [str(shown)]
+
+
+@pytest.mark.parametrize(
+    ("now", "ended"),
+    [
+        # The course's last day, 11-14, is over in Auckland while Los Angeles is still on it...
+        (dt.datetime(2026, 11, 14, 18, 0, tzinfo=dt.UTC), True),
+        # ...and is still running there late on the 14th, when both are on it.
+        (dt.datetime(2026, 11, 14, 10, 30, tzinfo=dt.UTC), False),
+    ],
+)
+@pytest.mark.parametrize("account_tz", ["America/Los_Angeles", "Pacific/Kiritimati"])
+async def test_scan_list_and_bell_agree_on_a_courses_last_day(
+    client, monkeypatch, now, ended, account_tz
+):
+    """A course ends on its schedule's own day everywhere, whatever zone the reader is in."""
+    token, unit_id, me, sid = await _tracked(
+        client, f"supply-last-day-{ended}-{account_tz[:4]}@example.com"
+    )
+    patched = await client.patch("/me", json={"timezone": account_tz}, headers=_auth(token))
+    assert patched.status_code == 200, patched.text
+    last_day = dt.date(2026, 11, 14)
+    async with _appdb.SessionLocal() as session:
+        item = await session.get(Supplement, uuid.UUID(sid))
+        assert item is not None
+        item.schedule = {**(item.schedule or {}), **AUCKLAND_DAILY}
+        item.is_course, item.started_on, item.ended_on = True, dt.date(2026, 11, 1), last_day
+        await session.commit()
+    await _alert(uuid.UUID(unit_id), uuid.UUID(me), uuid.UUID(sid))
+    monkeypatch.setattr("app.api.supplement._now", lambda: now)
+    monkeypatch.setattr("app.api.schedule._now", lambda: now)
+
+    listed = await client.get(f"/families/{unit_id}/supplements", headers=_auth(token))
+    [row] = [r for r in listed.json() if r["id"] == sid]
+    assert row["course_complete"] is ended
+    assert row["days_remaining"] == (None if ended else 0)
+    assert (row["supply"]["status"] == "paused") is ended
+    assert (await _bell(client, token, unit_id) == []) is ended
+
+    scanned: list[uuid.UUID] = []
+    real = supplement_service.decrypt_payload
+    monkeypatch.setattr(
+        supplement_service,
+        "decrypt_payload",
+        lambda cipher, supp: scanned.append(supp.id) or real(cipher, supp),
+    )
+    async with _appdb.SessionLocal() as session:
+        await find_supply_alerts(session, uuid.UUID(unit_id), now, PRINCIPAL)
+    assert (scanned == []) is ended

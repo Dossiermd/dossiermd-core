@@ -1,18 +1,30 @@
 import { isValidElement, type ReactElement } from "react";
 import { createMemoryRouter, matchRoutes, RouterProvider } from "react-router-dom";
 import { cleanup, render, screen } from "@testing-library/react";
-import { afterEach, expect, it } from "vitest";
+import { afterEach, expect, it, vi } from "vitest";
 import * as AppModule from "./App";
 import { AuthContext } from "@/providers/AuthProvider";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { ThemeProvider } from "@/providers/ThemeProvider";
 
+// A lazy page has no name of its own until it loads, so note the name each one resolves to.
+const pages = vi.hoisted(() => new Map<unknown, string>());
+vi.mock("@/components/ErrorBoundary", async (original) => {
+  const actual = await original<typeof import("@/components/ErrorBoundary")>();
+  return { ...actual, lazyPage: ((load) => {
+    const page = actual.lazyPage(load);
+    pages.set(page, /\.(\w+)\)*;?$/.exec(String(load))?.[1] ?? "");
+    return page;
+  }) as typeof actual.lazyPage };
+});
 const routes = () => AppModule.APP_ROUTES;
 afterEach(cleanup);
 const names = (value: unknown): string[] => {
   if (!isValidElement(value)) return [];
   const node = value as ReactElement<{children?: unknown}>;
   const type = node.type as {name?: string};
+  const lazy = pages.get(node.type);
+  if (lazy) return [lazy];
   const children = Array.isArray(node.props.children) ? node.props.children : [node.props.children];
   return [type.name ?? String(node.type), ...children.flatMap(names)];
 };
@@ -55,3 +67,8 @@ it("uses the existing protected redirect with the data router", async () => {
   expect(router.state.location.pathname).toBe("/login");
   router.dispose(); qc.clear();
 });
+it.each([["/settings", "SettingsPage"], ["/measurements", "MeasurementsPage"], ["/labs", "LabsPage"], ["/documents", "DocumentsPage"]])(
+  "leaves the code of %s out of the first download", (path, page) => {
+    expect(matchRoutes(routes(), path)!.flatMap((m) => names(m.route.element))).toContain(page);
+    expect([...pages.values()]).toContain(page);
+  });
