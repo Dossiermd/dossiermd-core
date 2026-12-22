@@ -447,7 +447,8 @@ private struct NutritionBody: View {
                     day: day,
                     zone: displayZone().identifier,
                     imperial: usage.value?.nutrition_units == "imperial",
-                    parentRefresh: refresh
+                    parentRefresh: refresh,
+                    editable: editable
                 )
             }
         }
