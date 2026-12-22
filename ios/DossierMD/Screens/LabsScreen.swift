@@ -1428,11 +1428,12 @@ struct AddLabPanelDialog: View {
         .retainsCreateSubmit(owner: writeOwner, row: submitRow, onShow: { restored in
             if let restored { reseed(from: restored) } else { resetCreateFields() }
         }, onAppearRestored: { reseed(from: $0) })
-        // The session's own store, matched here rather than through the publisher's object
-        // (this form, whose repo is optional, stayed open with the old entries after a boundary).
-        .onReceive(NotificationCenter.default.publisher(for: TokenStore.sessionBoundaryChanged).receive(on: DispatchQueue.main)) { note in
-            guard let tokens = repo?.tokens, (note.object as AnyObject?) === tokens else { return }
-            resetCreateFields(); isPresented?.wrappedValue = false
+        // Handled as posted when on main, not re-queued: the same post clears CreateSubmitStore,
+        // which this form observes, and the re-render that follows resubscribed and dropped a
+        // queued delivery (the form stayed open with the old entries).
+        .onReceive(NotificationCenter.default.publisher(for: TokenStore.sessionBoundaryChanged, object: repo?.tokens)) { _ in
+            let close = { resetCreateFields(); isPresented?.wrappedValue = false }
+            if Thread.isMainThread { close() } else { DispatchQueue.main.async(execute: close) }
         }
         .task(id: familyId) {
             guard !editing, let repo, !familyId.isEmpty else { return }

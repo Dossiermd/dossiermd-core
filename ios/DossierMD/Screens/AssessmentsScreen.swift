@@ -1156,11 +1156,12 @@ struct TakeAssessmentDialog: View {
             if let restored, reseed(from: restored) { return }
             attemptDef = nil; answers = [:]; rawCounts = [:]; notes = ""; pickerQuery = ""; takenOn = today()
         }, onAppearRestored: { _ = reseed(from: $0) })
-        // The session's own store, matched here rather than through the publisher's object
-        // (this form, whose repo is optional, stayed open with the old entries after a boundary).
-        .onReceive(NotificationCenter.default.publisher(for: TokenStore.sessionBoundaryChanged).receive(on: DispatchQueue.main)) { note in
-            guard let tokens = repo?.tokens, (note.object as AnyObject?) === tokens else { return }
-            attemptDef = nil; answers = [:]; rawCounts = [:]; notes = ""; pickerQuery = ""; takenOn = today(); isPresented?.wrappedValue = false
+        // Handled as posted when on main, not re-queued: the same post clears CreateSubmitStore,
+        // which this form observes, and the re-render that follows resubscribed and dropped a
+        // queued delivery (the form stayed open with the old entries).
+        .onReceive(NotificationCenter.default.publisher(for: TokenStore.sessionBoundaryChanged, object: repo?.tokens)) { _ in
+            let close = { attemptDef = nil; answers = [:]; rawCounts = [:]; notes = ""; pickerQuery = ""; takenOn = today(); isPresented?.wrappedValue = false }
+            if Thread.isMainThread { close() } else { DispatchQueue.main.async(execute: close) }
         }
         .presentationDetents([.medium, .large])
         .interactiveDismissDisabled(submit.editsLocked)
