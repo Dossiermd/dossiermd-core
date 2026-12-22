@@ -805,7 +805,7 @@ async def resolve_appointments(ctx: ResolveContext, tile: Any, win: Win) -> Tile
         ).scalars()
     )
     ctx.budget.charge(len(rows))
-    events = [event_out(e, decrypt_event(ctx.cipher, e), zone=ctx.tz) for e in rows]
+    events = [event_out(e, decrypt_event(ctx.cipher, e), zone=ctx.tz.key) for e in rows]
     if ctx.mode == "egress":
         events = [egress_event(e) for e in events]
     return envelope(tile, fwd, "ok" if events else "empty", events=events)

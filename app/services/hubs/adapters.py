@@ -428,7 +428,7 @@ async def screening(ctx: ResolveContext, tile: Any, win: Win) -> TileResult:
         data = decrypt_event(ctx.cipher, e)
         if not any(matches(data.title, key) for key in tile.keys):
             continue
-        item = event_out(e, data, zone=ctx.tz)
+        item = event_out(e, data, zone=ctx.tz.key)
         if ctx.mode == "egress":
             # One status input per selected screening; never export the source title.
             events.extend(
