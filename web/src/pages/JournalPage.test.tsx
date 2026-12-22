@@ -1,11 +1,11 @@
 import { ResolvedFlagFixture } from "@/test/ResolvedFlagFixture";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { JournalEntry, Member } from "@/lib/types";
-import { draftKey } from "@/lib/journal";
+import { draftKey, JOURNAL_CONFLICT_COPY } from "@/lib/journal";
 import { clearUserFormatPreferences, formatDate, localDaysAgo, setUserFormatPreferences, today } from "@/lib/utils";
 import { b64uDecode, decryptJournalProse } from "@/lib/tnoCrypto";
 import { clearVaultCustody, markOpaqueSession, serverPinStorageKey, storeJournalKey } from "@/lib/vaultCustody";
@@ -244,7 +244,7 @@ describe("JournalPage never saves over a day it has not read", () => {
   it("discardingARestoredDraftDoesNotAskToReplace", async () => {
     state.listJournalEntries.mockResolvedValue([entry(today(), "What is stored")]);
     localStorage.setItem(
-      draftKey("person-1", today()),
+      draftKey("user-1", "person-1", today()),
       JSON.stringify({ text: "Words never saved", mood: 3, tags: [], conditions: [] }),
     );
     renderPage();
@@ -540,5 +540,135 @@ describe("JournalPage unconditional 0x04 sealing & entry_id AAD", () => {
     } finally {
       window.removeEventListener("dm-vault-locked", onLocked);
     }
+  });
+});
+
+describe("JournalPage keeps typed words when the day holds another entry", () => {
+  const saved = (text: string, revision: string, more: Partial<JournalEntry> = {}): JournalEntry => ({
+    ...entry(today(), text),
+    updated_at: revision,
+    ...more,
+  });
+  const conflict = () =>
+    Object.assign(new Error("conflict"), {
+      status: 409,
+      isApiResponse: true,
+      detail: { code: "journal_entry_conflict", message: "x" },
+    });
+  const field = () => screen.getByLabelText("Journal entry") as HTMLTextAreaElement;
+  const type = (value: string) => fireEvent.change(field(), { target: { value } });
+  const button = (name: string) => screen.findByRole("button", { name });
+  const sentBody = (call: number) => state.putJournalEntry.mock.calls[call]![1];
+  const key = () => draftKey("user-1", "person-1", today());
+
+  it("a late read keeps the text and offers both entries", async () => {
+    let land!: (rows: JournalEntry[]) => void;
+    state.listJournalEntries.mockReturnValue(new Promise((resolve) => { land = resolve; }));
+    renderPage();
+    await screen.findByLabelText("Journal entry");
+    type("Typed before the read");
+    await act(async () => land([saved("Stored earlier", "r1")]));
+
+    expect(await screen.findByText(JOURNAL_CONFLICT_COPY.changed)).toBeTruthy();
+    expect(field().value).toBe("Typed before the read");
+    expect(within(screen.getByRole("alert")).getByText("Stored earlier")).toBeTruthy();
+    expect((saveButton() as HTMLButtonElement).disabled).toBe(true);
+
+    fireEvent.click(await button(JOURNAL_CONFLICT_COPY.useSaved));
+    expect(field().value).toBe("Stored earlier");
+    expect(screen.queryByText(JOURNAL_CONFLICT_COPY.changed)).toBeNull();
+    expect(state.putJournalEntry).not.toHaveBeenCalled();
+  });
+
+  it("a refused save keeps the text, and Keep mine sends it over the version shown", async () => {
+    state.listJournalEntries.mockResolvedValue([saved("First", "r1")]);
+    renderPage();
+    await screen.findByDisplayValue("First");
+    type("Mine");
+    state.putJournalEntry.mockRejectedValueOnce(conflict());
+    state.listJournalEntries.mockResolvedValue([saved("Theirs", "r2")]);
+    fireEvent.click(saveButton());
+    fireEvent.click(await button("Replace entry"));
+
+    expect(await screen.findByText(JOURNAL_CONFLICT_COPY.refused)).toBeTruthy();
+    expect(field().value).toBe("Mine");
+    expect(sentBody(0)).toMatchObject({ text: "Mine", expected_updated_at: "r1" });
+
+    fireEvent.click(await button(JOURNAL_CONFLICT_COPY.keepMine));
+    await waitFor(() => expect(state.putJournalEntry).toHaveBeenCalledTimes(2));
+    expect(sentBody(1)).toMatchObject({ text: "Mine", expected_updated_at: "r2" });
+    const keys = state.putJournalEntry.mock.calls.map((c) => c[2].idempotencyKey);
+    expect(keys[0]).not.toBe(keys[1]);
+  });
+
+  it("a refused save whose entry was deleted offers to keep or discard the text", async () => {
+    state.listJournalEntries.mockResolvedValue([saved("First", "r1")]);
+    renderPage();
+    await screen.findByDisplayValue("First");
+    type("Mine");
+    state.putJournalEntry.mockRejectedValueOnce(conflict());
+    state.listJournalEntries.mockResolvedValue([]);
+    fireEvent.click(saveButton());
+    fireEvent.click(await button("Replace entry"));
+
+    expect(await screen.findByText(JOURNAL_CONFLICT_COPY.deleted)).toBeTruthy();
+    expect(field().value).toBe("Mine");
+    fireEvent.click(await button(JOURNAL_CONFLICT_COPY.keepMine));
+    await waitFor(() => expect(state.putJournalEntry).toHaveBeenCalledTimes(2));
+    expect(sentBody(1).expected_updated_at).toBeNull();
+  });
+
+  it("when the day cannot be read again after a refusal, the text stays and Save stays off", async () => {
+    state.listJournalEntries.mockResolvedValue([saved("First", "r1")]);
+    renderPage();
+    await screen.findByDisplayValue("First");
+    type("Mine");
+    state.putJournalEntry.mockRejectedValueOnce(conflict());
+    state.listJournalEntries.mockRejectedValue(new Error("offline"));
+    fireEvent.click(saveButton());
+    fireEvent.click(await button("Replace entry"));
+
+    await waitFor(() => expect(state.listJournalEntries.mock.calls.length).toBeGreaterThan(1));
+    await waitFor(() => expect((saveButton() as HTMLButtonElement).disabled).toBe(true));
+    expect(field().value).toBe("Mine");
+    expect(state.putJournalEntry).toHaveBeenCalledTimes(1);
+
+    state.listJournalEntries.mockResolvedValue([saved("Theirs", "r2")]);
+    fireEvent.click((await screen.findAllByRole("button", { name: "Try again" }))[0]!);
+    expect(await screen.findByText(JOURNAL_CONFLICT_COPY.refused)).toBeTruthy();
+    expect(field().value).toBe("Mine");
+  });
+
+  it("a draft from an older version asks instead of saving over the newer one", async () => {
+    localStorage.setItem(
+      key(),
+      JSON.stringify({ text: "Written yesterday", mood: null, tags: [], conditions: [], base: "r1" }),
+    );
+    state.listJournalEntries.mockResolvedValue([saved("Newer", "r2")]);
+    renderPage();
+    expect(await screen.findByText(JOURNAL_CONFLICT_COPY.changed)).toBeTruthy();
+    expect(field().value).toBe("Written yesterday");
+  });
+
+  it("a draft from the version still saved is restored without a question", async () => {
+    localStorage.setItem(
+      key(),
+      JSON.stringify({ text: "More words", mood: 3, tags: [], conditions: [], base: "r1" }),
+    );
+    state.listJournalEntries.mockResolvedValue([saved("First", "r1")]);
+    renderPage();
+    expect(await screen.findByText(JOURNAL_CONFLICT_COPY.restored)).toBeTruthy();
+    await waitFor(() => expect((saveButton() as HTMLButtonElement).disabled).toBe(false));
+    expect(field().value).toBe("More words");
+    expect(screen.queryByText(JOURNAL_CONFLICT_COPY.changed)).toBeNull();
+  });
+
+  it("leaving straight after typing keeps the draft and the version it started from", async () => {
+    state.listJournalEntries.mockResolvedValue([saved("First", "r1")]);
+    const view = renderPage();
+    await screen.findByDisplayValue("First");
+    type("Half a thought");
+    view.unmount();
+    expect(JSON.parse(localStorage.getItem(key())!)).toMatchObject({ text: "Half a thought", base: "r1" });
   });
 });

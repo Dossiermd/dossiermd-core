@@ -613,14 +613,14 @@ internal suspend fun sealDictatedNotes(
     hasKey: (String) -> Boolean = { com.dossiermd.security.VaultCustody.hasJournalKey(it) },
     dayEntry: suspend (memberId: String, dayIso: String) -> com.dossiermd.data.JournalEntryOut?,
 ): List<VoiceApplyRequest> {
-    // (person, day) -> the prose that day holds so far and its entry id.
-    val held = HashMap<Pair<String, String>, Pair<String, String?>>()
+    // (person, day) -> the prose that day holds so far, its entry id and that entry's revision.
+    val held = HashMap<Pair<String, String>, Triple<String, String?, String?>>()
     return requests.mapIndexed { index, request ->
         val author = sealAuthors[index]?.takeIf { request.needsJournalSeal(it) } ?: return@mapIndexed request
         if (!hasKey(author)) throw JournalKeyLockedException()
         val day = entryDays[index]
         val slot = request.member_id to day
-        val (dayText, entryId) = held[slot] ?: run {
+        val (dayText, entryId, revision) = held[slot] ?: run {
             val read = try {
                 dayEntry(request.member_id, day)
             } catch (cancelled: kotlinx.coroutines.CancellationException) {
@@ -631,10 +631,11 @@ internal suspend fun sealDictatedNotes(
             val entry = read?.let { com.dossiermd.security.VaultCustody.decryptJournalEntry(it, familyId = familyId) }
             // Still sealed after opening: this device cannot read it, so it must not replace it.
             if (entry != null && entry.text.isEmpty() && !entry.encrypted_text.isNullOrBlank()) throw JournalDayUnreadException()
-            entry?.text.orEmpty() to entry?.id
+            Triple(entry?.text.orEmpty(), entry?.id, entry?.updated_at)
         }
-        held[slot] = joinedJournalText(dayText, request.journal_text.orEmpty()) to entryId
+        held[slot] = Triple(joinedJournalText(dayText, request.journal_text.orEmpty()), entryId, revision)
         request.sealedJournal(familyId, author, day, occurredAtIso, dayText = dayText, entryId = entryId)
+            .copy(journal_expected_updated_at = revision)
     }
 }
 

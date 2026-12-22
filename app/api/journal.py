@@ -36,6 +36,7 @@ from app.services.idempotency import queue_endpoint, reserve_idempotent
 from app.services.journal import (
     DEFAULT_PAGE_SIZE,
     MAX_PAGE_SIZE,
+    JournalEntryConflictError,
     list_journal_entries,
     require_journal_access,
     satisfied_journal_days,
@@ -67,6 +68,19 @@ def _out(entry: JournalEntry, payload: dict) -> JournalEntryOut:
         mood=payload.get("mood"),
         tags=payload.get("tags") or [],
         record_ids=payload.get("record_ids") or [],
+        updated_at=entry.updated_at,
+    )
+
+
+def journal_conflict() -> HTTPException:
+    # No journal content in the answer: phones keep a refusal's body on the device, and the
+    # client re-reads the entry it may open.
+    return HTTPException(
+        status.HTTP_409_CONFLICT,
+        detail={
+            "code": "journal_entry_conflict",
+            "message": "This entry changed since you opened it. Nothing was replaced.",
+        },
     )
 
 
@@ -133,7 +147,8 @@ async def put_entry(
     session: AsyncSession = Depends(get_session),
     redis=Depends(get_redis),
 ) -> JournalEntryOut | JSONResponse:
-    """Upsert the entry for (person, day) — saving again replaces that day's content."""
+    """Upsert the entry for (person, day) — saving again replaces that day's content, and only
+    over the version named by ``expected_updated_at`` (else 409 ``journal_entry_conflict``)."""
     # Sharing a journal grants READ only — a co-member never writes in someone else's
     # diary, even when it is shared with the family.
     member = await require_journal_access(
@@ -190,9 +205,8 @@ async def put_entry(
     if enc_text is not None:
         payload["encrypted_text"] = enc_text
         payload["author_user_id"] = str(current.user.id)
-    # The upsert makes an identical replay a no-op already; the receipt
-    # is what stops a LATE replay of a queued draft from
-    # overwriting the entry the person rewrote on another device in the meantime.
+    # The receipt is read before the revision, so the replay of a write that already committed is
+    # acknowledged rather than refused against the revision it made itself.
     # A PUT answers 200, so the replay must too.
     reservation = await reserve_idempotent(
         session,
@@ -206,14 +220,18 @@ async def put_entry(
     notifications_changed = await has_self_log_reminder_notifications(
         session, family_id, req.member_id, EventType.journal, {req.entry_date}
     ) and not await satisfied_journal_days(session, {(req.member_id, req.entry_date)})
-    entry = await upsert_journal_entry(
-        session,
-        family_id=family_id,
-        member_id=req.member_id,
-        entry_date=req.entry_date,
-        payload=payload,
-        principal=current.principal,
-    )
+    try:
+        entry = await upsert_journal_entry(
+            session,
+            family_id=family_id,
+            member_id=req.member_id,
+            entry_date=req.entry_date,
+            payload=payload,
+            principal=current.principal,
+            expected_updated_at=req.expected_updated_at,
+        )
+    except JournalEntryConflictError:
+        raise journal_conflict() from None
     if reservation is not None:
         reservation.resource_id = entry.id
     await record_audit(

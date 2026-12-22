@@ -1729,8 +1729,12 @@ class VoiceApplyRequest(BaseModel):
     journal_tags: list[ClinicalText] = Field(default_factory=list, max_length=10)
     journal_text: str | None = Field(default=None, max_length=2000)
     # Client-sealed diary prose (same 0x04 form as ``JournalEntryUpsert.encrypted_text``). The
-    # server cannot append to sealed prose, so the client sends the day's WHOLE sealed text.
+    # server cannot append to sealed prose, so the client sends the day's WHOLE sealed text and,
+    # because that replaces the day's prose, the `updated_at` of the entry it was built on (null:
+    # no entry was saved). A mismatch is 409 `journal_entry_conflict`. Two notes for one day in a
+    # batch both name the version saved before the batch.
     encrypted_text: str | None = Field(default=None, max_length=24_000)
+    journal_expected_updated_at: datetime.datetime | None = None
     symptom_kind: str | None = Field(default=None, max_length=40)
     severity: int | None = Field(default=None, ge=0, le=10)
     ongoing: bool | None = None
@@ -5100,6 +5104,10 @@ class JournalEntryUpsert(BaseModel):
     # join — the association is as sensitive as the entry). Validated against the member's
     # own records on write.
     record_ids: list[uuid.UUID] = Field(default_factory=list)
+    # The `updated_at` of the saved entry this write replaces, as the client read it. Null (or
+    # absent) means no entry was saved: the write may create the day but never replace one. A
+    # mismatch is 409 `journal_entry_conflict`, so a stale save can't erase newer text.
+    expected_updated_at: datetime.datetime | None = None
 
 
 class JournalEntryOut(BaseModel):
@@ -5112,6 +5120,8 @@ class JournalEntryOut(BaseModel):
     mood: int | None = None
     tags: list[str] = []
     record_ids: list[uuid.UUID] = []
+    # The revision a save sends back as `expected_updated_at`. Null only when unknown (an archive).
+    updated_at: datetime.datetime | None
 
 
 class JournalVisibilityUpdate(BaseModel):

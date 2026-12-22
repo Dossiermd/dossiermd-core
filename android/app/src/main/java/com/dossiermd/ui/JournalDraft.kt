@@ -1,0 +1,285 @@
+package com.dossiermd.ui
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.dp
+import com.dossiermd.data.DossierMDRepository
+import com.dossiermd.data.JournalEntryOut
+import com.dossiermd.data.JournalEntryUpsert
+import com.dossiermd.data.offline.OfflineQueue
+import com.dossiermd.security.VaultCustody
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+// Unsaved journal words, and the choice when the day holds another entry.
+// TWIN: web/src/lib/journal.ts (`draftWorthRestoring`, `JOURNAL_CONFLICT_COPY`) and
+// pages/JournalPage.tsx EntryEditor ↔ iOS UI/JournalDraft.swift. A save names the revision it
+// replaces (`expected_updated_at`, null when no entry was saved); the server refuses a stale one
+// with 409 `journal_entry_conflict` and writes nothing.
+
+internal data class JournalDraft(
+    val text: String = "",
+    val mood: Int? = null,
+    val tags: List<String> = emptyList(),
+    val conditions: List<String> = emptyList(),
+) {
+    val isEmpty: Boolean get() = text.isBlank() && mood == null && tags.isEmpty() && conditions.isEmpty()
+
+    fun sameAs(other: JournalDraft): Boolean = text.trim() == other.text.trim() && mood == other.mood &&
+        tags.sorted() == other.tags.sorted() && conditions.sorted() == other.conditions.sorted()
+}
+
+internal fun JournalEntryOut.toDraft() = JournalDraft(text, mood, tags, record_ids)
+
+/** Is this draft worth offering back? Only if it holds something AND differs from what is already
+ *  saved for that day. TWIN: web `draftWorthRestoring`. */
+internal fun draftWorthRestoring(draft: JournalDraft?, saved: JournalDraft?): Boolean =
+    draft != null && !draft.isEmpty && (saved == null || !draft.sameAs(saved))
+
+/**
+ * An unsaved draft as this device keeps it, in the encrypted offline vault: one per login (the
+ * vault's directory), person and day, together with [base], the revision it was started from. The
+ * author's own private journal is sealed on this device before it goes anywhere, so its draft text
+ * is kept sealed too ([encrypted_text], with [text] empty).
+ */
+internal data class StoredJournalDraft(
+    val text: String = "",
+    val mood: Int? = null,
+    val tags: List<String> = emptyList(),
+    val conditions: List<String> = emptyList(),
+    val base: String? = null,
+    val encrypted_text: String? = null,
+) {
+    /** The draft in the clear, or null while its sealed text cannot be opened here. */
+    fun open(userId: String, day: String): JournalDraft? {
+        val words = if (encrypted_text == null) text else VaultCustody.decryptJournalText(userId, day, encrypted_text) ?: return null
+        return JournalDraft(words, mood, tags, conditions)
+    }
+
+    companion object {
+        /** Null when the text must be sealed and the key is not here: it is then kept in memory only. */
+        fun of(draft: JournalDraft, base: String?, sealAuthor: String?, day: String): StoredJournalDraft? {
+            val stored = StoredJournalDraft(draft.text, draft.mood, draft.tags, draft.conditions, base)
+            if (sealAuthor == null || draft.text.isEmpty()) return stored
+            val sealed = VaultCustody.encryptJournalText(sealAuthor, day, draft.text) ?: return null
+            return stored.copy(text = "", encrypted_text = sealed)
+        }
+    }
+}
+
+/**
+ * What the editor holds and what it was filled from. TWIN: web EntryEditor's `savedDraft`/`base` ↔
+ * iOS `JournalEditorState`. [saved] and [base] stay put while the person types: a read of a newer
+ * entry must never lend its revision to words written before it.
+ */
+internal class JournalEditorState {
+    var text by mutableStateOf("")
+    var mood by mutableStateOf<Int?>(null)
+    var tagsInput by mutableStateOf("")
+    var conditions by mutableStateOf<Set<String>>(emptySet())
+    var saved by mutableStateOf(JournalDraft())
+        private set
+    var base by mutableStateOf<String?>(null)
+        private set
+    var restored by mutableStateOf(false)
+        private set
+
+    val tags: List<String> get() = tagsInput.split(",").map { it.trim() }.filter { it.isNotEmpty() }
+    val draft: JournalDraft get() = JournalDraft(text, mood, tags, conditions.toList())
+    val dirty: Boolean get() = draftWorthRestoring(draft, saved)
+
+    private fun fill(content: JournalDraft) {
+        text = content.text
+        mood = content.mood
+        tagsInput = content.tags.joinToString(", ")
+        conditions = content.conditions.toSet()
+    }
+
+    /** Fill the form (and what it is compared with) from [content], saved as [revision]. */
+    fun seed(content: JournalDraft, revision: String?) {
+        saved = content
+        base = revision
+        restored = false
+        fill(content)
+    }
+
+    /** Put unsaved words back, with the revision they were started from. */
+    fun restore(draft: JournalDraft, startedFrom: String?) {
+        fill(draft)
+        base = startedFrom
+        restored = true
+    }
+
+    /** What the day holds has landed or changed. An untouched form follows it; typed words stay, and
+     *  move to the new revision only when the content they were started from is what is saved. */
+    fun follow(content: JournalDraft, revision: String?) {
+        if (content == saved && revision == base) return
+        if (!dirty || draft.sameAs(content)) seed(content, revision)
+        else if (base == revision || (!restored && saved.sameAs(content))) keepMine(content, revision)
+    }
+
+    /** The typed words replace [content], now that the person has seen it. */
+    fun keepMine(content: JournalDraft, revision: String?) {
+        saved = content
+        base = revision
+    }
+
+    /** Typed words were started from another version than the one saved now. */
+    fun moved(revision: String?): Boolean = dirty && base != revision
+}
+
+/** The revision of the saved entry as the person has seen it: null when none is saved, or while its
+ *  sealed text is still locked, so words typed before that never replace it unseen. */
+internal fun seenRevision(entry: JournalEntryOut?): String? =
+    entry?.takeUnless { it.text.isEmpty() && !it.encrypted_text.isNullOrBlank() }?.updated_at
+
+// Copy byte-identical with web `JOURNAL_CONFLICT_COPY` and iOS `JournalConflictCopy`. [REFUSED] is
+// also the server's message in `app/api/journal.py`. The last three are the phones' own.
+internal object JournalConflictCopy {
+    const val REFUSED = "This entry changed since you opened it. Nothing was replaced."
+    const val CHANGED = "A different entry is saved for this day. What you typed is still here."
+    const val DELETED = "The saved entry for this day was deleted. What you typed is still here."
+    const val SAVED_HEADING = "Saved entry"
+    const val KEEP_MINE = "Keep mine"
+    const val USE_SAVED = "Use the saved one"
+    const val DISCARD_MINE = "Discard mine"
+    const val RESTORED = "Restored what you were writing."
+    const val DISCARD_DRAFT = "Discard draft"
+    const val MINE_HEADING = "What you wrote"
+    const val UNREAD = "Connect to see the saved entry, then choose which one to keep."
+    const val LOCKED = "This entry is locked. Sign in again to choose which one to keep."
+}
+
+internal const val JOURNAL_CONFLICT_CODE = "journal_entry_conflict"
+
+/** DossierMD's own 409 for a journal save over a version the person has not seen, as the queue keeps it. */
+internal fun isJournalConflict(write: OfflineQueue.PendingWrite): Boolean =
+    write.kind == "journal_entry" && write.failureStatus == 409 && write.failureBody?.let(::refusalCode) == JOURNAL_CONFLICT_CODE
+
+@Composable
+private fun DraftSummary(heading: String, content: JournalDraft, recordName: (String) -> String) {
+    Text(heading, style = MaterialTheme.typography.labelMedium)
+    if (content.text.isNotBlank()) Text(content.text, style = MaterialTheme.typography.bodyMedium)
+    val rest = listOfNotNull(MOODS.firstOrNull { it.value == content.mood }?.label) +
+        content.tags.map { "#$it" } + content.conditions.map(recordName)
+    if (rest.isNotEmpty()) MutedText(rest.joinToString(" · "))
+}
+
+/** The day's saved entry is not the one these words started from: show it and let the person
+ *  choose. [mine] is null when the words are in the editor below. TWIN: web `JournalConflict` ↔ iOS. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+internal fun JournalConflictNotice(
+    message: String,
+    saved: JournalDraft?,
+    recordName: (String) -> String,
+    enabled: Boolean,
+    mine: JournalDraft? = null,
+    onKeepMine: () -> Unit,
+    onUseSaved: () -> Unit,
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Text(message, modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
+        mine?.let { DraftSummary(JournalConflictCopy.MINE_HEADING, it, recordName) }
+        saved?.let { DraftSummary(JournalConflictCopy.SAVED_HEADING, it, recordName) }
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedButton(enabled = enabled, onClick = onKeepMine) { Text(JournalConflictCopy.KEEP_MINE) }
+            OutlinedButton(enabled = enabled, onClick = onUseSaved) {
+                Text(if (saved == null) JournalConflictCopy.DISCARD_MINE else JournalConflictCopy.USE_SAVED)
+            }
+        }
+    }
+}
+
+/**
+ * A captured save the server refused because the day changed. It is held here for the person: never
+ * resent as it stands (the same revision would be refused for ever), never dropped. The saved entry
+ * is shown only from a live read ([seen]), so nobody chooses against a copy from before the change.
+ */
+@Composable
+internal fun RefusedJournalCapture(
+    repo: DossierMDRepository,
+    familyId: String,
+    capture: OfflineQueue.PendingWrite,
+    body: JournalEntryUpsert,
+    /** The captured words in the clear, or null while they cannot be opened. */
+    mine: JournalDraft?,
+    saved: JournalEntryOut?,
+    seen: Boolean,
+    editable: Boolean,
+    sealAuthor: String?,
+    recordName: (String) -> String,
+    onReadAgain: () -> Unit,
+    onSettled: () -> Unit,
+) {
+    val scope = rememberCoroutineScope()
+    var busy by remember(capture.idempotencyKey) { mutableStateOf(false) }
+    var error by remember(capture.idempotencyKey) { mutableStateOf<String?>(null) }
+    fun settle(action: suspend () -> Unit) {
+        if (busy) return
+        busy = true
+        error = null
+        scope.launch {
+            try {
+                action()
+                onSettled()
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (e: Exception) {
+                error = friendlyWriteError(e, "Could not save your choice. Try again.")
+            } finally {
+                busy = false
+            }
+        }
+    }
+    SectionCard("Journal · ${fmtDate(body.entry_date)}") {
+        val locked = mine == null || (saved != null && saved.text.isEmpty() && !saved.encrypted_text.isNullOrBlank())
+        when {
+            !seen || locked -> Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text(JournalConflictCopy.REFUSED)
+                mine?.let { DraftSummary(JournalConflictCopy.MINE_HEADING, it, recordName) }
+                MutedText(if (locked) JournalConflictCopy.LOCKED else JournalConflictCopy.UNREAD)
+                if (!locked) TextButton(onClick = onReadAgain) { Text("Try again") }
+            }
+            else -> JournalConflictNotice(
+                message = if (saved == null) JournalConflictCopy.DELETED else JournalConflictCopy.REFUSED,
+                saved = saved?.toDraft(), mine = mine, recordName = recordName, enabled = editable && !busy,
+                onKeepMine = {
+                    settle {
+                        // Sealed again for the entry it now replaces; the revision is the one on screen.
+                        val corrected = body.copy(
+                            text = mine!!.text, encrypted_text = null, expected_updated_at = saved?.updated_at,
+                        )
+                        recaptureReviewed(repo, capture, corrected) {
+                            repo.saveJournalEntry(
+                                familyId, corrected, entryId = saved?.id, sealAuthorUserId = sealAuthor,
+                            )
+                        }
+                    }
+                },
+                onUseSaved = {
+                    settle { withContext(Dispatchers.IO) { repo.offlineQueue()?.remove(capture.idempotencyKey) } }
+                },
+            )
+        }
+        error?.let { com.dossiermd.ui.design.WriteError(it) }
+    }
+}

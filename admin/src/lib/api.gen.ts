@@ -5501,7 +5501,8 @@ export interface paths {
         get: operations["get_entries_families__family_id__journal_entries_get"];
         /**
          * Put Entry
-         * @description Upsert the entry for (person, day) — saving again replaces that day's content.
+         * @description Upsert the entry for (person, day) — saving again replaces that day's content, and only
+         *     over the version named by ``expected_updated_at`` (else 409 ``journal_entry_conflict``).
          */
         put: operations["put_entry_families__family_id__journal_entries_put"];
         post?: never;
@@ -17798,6 +17799,8 @@ export interface components {
             tags: string[];
             /** Text */
             text: string;
+            /** Updated At */
+            updated_at: string | null;
         };
         /**
          * JournalEntryUpsert
@@ -17812,6 +17815,8 @@ export interface components {
              * Format: date
              */
             entry_date: string;
+            /** Expected Updated At */
+            expected_updated_at?: string | null;
             /**
              * Member Id
              * Format: uuid
@@ -28239,6 +28244,8 @@ export interface components {
             food_items?: components["schemas"]["VoiceFoodItemIn"][];
             /** Intake Dose */
             intake_dose?: string | null;
+            /** Journal Expected Updated At */
+            journal_expected_updated_at?: string | null;
             /** Journal Tags */
             journal_tags?: string[];
             /** Journal Text */

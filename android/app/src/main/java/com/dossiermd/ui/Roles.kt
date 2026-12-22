@@ -190,8 +190,11 @@ fun privateProcessingMessage(error: Throwable): String? {
 
 /** The structured ``detail.code`` of an HTTP refusal, read from a PEEK of the body so other
  *  readers still see it; null for a string detail or a non-JSON body. */
-fun httpDetailCode(http: retrofit2.HttpException): String? = runCatching {
-    val body = http.response()?.errorBody()?.source()?.peek()?.readUtf8() ?: return@runCatching null
+fun httpDetailCode(http: retrofit2.HttpException): String? =
+    runCatching { http.response()?.errorBody()?.source()?.peek()?.readUtf8() }.getOrNull()?.let(::refusalCode)
+
+/** `detail.code` of a refusal body, as read live or kept by the offline queue. */
+internal fun refusalCode(body: String): String? = runCatching {
     JsonParser.parseString(body).asJsonObject.getAsJsonObject("detail")
         ?.get("code")?.takeIf { it.isJsonPrimitive && it.asJsonPrimitive.isString }?.asString
 }.getOrNull()

@@ -604,7 +604,9 @@ async def write_journal(session, seed):
     from app.services.journal import upsert_journal_entry
 
     payload = {"mood": 4, "text": "Synthetic journal", "factors": ["walk"]}
-    row = await upsert_journal_entry(session, **_base(seed), entry_date=DAY, payload=payload)
+    row = await upsert_journal_entry(
+        session, **_base(seed), entry_date=DAY, payload=payload, expected_updated_at=None
+    )
     return [_cell(row, payload)]
 
 
@@ -618,7 +620,9 @@ async def write_journal_edit(session, seed):
     from app.services.journal import upsert_journal_entry
 
     payload = {"mood": 3, "text": "Edited journal", "factors": ["walk"]}
-    row = await upsert_journal_entry(session, **_base(seed), entry_date=DAY, payload=payload)
+    row = await upsert_journal_entry(
+        session, **_base(seed), entry_date=DAY, payload=payload, expected_updated_at=None
+    )
     return [_cell(row, payload)]
 
 

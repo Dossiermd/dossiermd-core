@@ -88,8 +88,10 @@ internal fun journalCaptureMatchesRead(write: com.dossiermd.data.offline.Offline
         val capture = body(candidate) ?: return@any false
         saved.any { row -> row.id == candidate.confirmedId && row.member_id == capture.member_id &&
             row.entry_date == capture.entry_date &&
+            // A saved entry with another revision than the one this save replaced is this save, or newer.
+            ((row.updated_at != null && row.updated_at != capture.expected_updated_at) ||
             (row.text == capture.text || (!capture.encrypted_text.isNullOrEmpty() && row.encrypted_text == capture.encrypted_text)) &&
             row.mood == capture.mood &&
-            row.tags == capture.tags && row.record_ids == capture.record_ids }
+            row.tags == capture.tags && row.record_ids == capture.record_ids) }
     }
 }

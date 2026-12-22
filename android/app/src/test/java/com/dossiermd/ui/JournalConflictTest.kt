@@ -1,0 +1,312 @@
+package com.dossiermd.ui
+
+import androidx.compose.ui.test.assert
+import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isEnabled
+import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performTextReplacement
+import com.dossiermd.data.DossierMDRepository
+import com.dossiermd.data.JournalEntryOut
+import com.dossiermd.data.JournalEntryUpsert
+import com.dossiermd.data.offline.OfflineQueue
+import com.dossiermd.data.offline.OfflineVault
+import com.dossiermd.data.offline.VaultDatasets
+import com.dossiermd.data.offline.journalCaptureMatchesRead
+import com.dossiermd.security.VaultCustody
+import com.google.gson.Gson
+import com.google.gson.JsonParser
+import java.time.LocalDate
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import javax.crypto.spec.SecretKeySpec
+import kotlinx.coroutines.runBlocking
+import okhttp3.mockwebserver.MockResponse
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.TemporaryFolder
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+
+/** Words typed into the journal outlive a late read, a save refused because the day changed, and a
+ *  closed app. TWIN: web JournalPage.test.tsx ↔ iOS JournalConflictTests.swift. */
+@RunWith(RobolectricTestRunner::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+@Config(sdk = [36], application = android.app.Application::class)
+class JournalConflictTest {
+    @get:Rule val sessionCleanup = SessionHarnessCleanupRule()
+    @get:Rule val compose = createComposeRule()
+    @get:Rule val tmp = TemporaryFolder()
+    private lateinit var api: FakeApi
+    private val base = "families/$FAMILY_ID"
+    private val today = LocalDate.of(2026, 9, 7)
+    private val session = testSession()
+    private val puts = java.util.concurrent.CopyOnWriteArrayList<JournalEntryUpsert>()
+    @Volatile private var stored = "[]"
+    private val vault by lazy {
+        OfflineVault(tmp.newFolder("vault")) { SecretKeySpec(ByteArray(32) { 7 }, "AES") }.also { it.setActiveScope("user-1", FAMILY_ID) }
+    }
+
+    @Before fun setup() {
+        ActivePerson.memberId = null
+        VaultCustody.storeJournalKey("user-1", ByteArray(32) { 9 })
+        OfflineState.markOnline()
+        api = FakeApi()
+        members("family")
+        api.on("$base/sleep-entries", "[]").on("$base/records", "[]")
+        api.onMethodResponse("$base/journal-entries", "GET") { json(stored) }
+        savesAre { json("""{"id":"j1"}""") }
+    }
+
+    @After fun teardown() {
+        OfflineState.markOnline(); api.stop(); ActivePerson.memberId = null; VaultCustody.lockInMemory()
+    }
+
+    private fun json(body: String, code: Int = 200) =
+        MockResponse().setResponseCode(code).setHeader("content-type", "application/json").setBody(body)
+
+    private fun members(visibility: String) = api.on("$base/members",
+        """[{"id":"mem-1","display_name":"Robert Ellison","is_self":true,"user_id":"user-1","journal_visibility":"$visibility"}]""")
+
+    private fun savesAre(answer: () -> MockResponse) = api.onMethodResponse("$base/journal-entries", "PUT") { request ->
+        puts += Gson().fromJson(request.body.readUtf8(), JournalEntryUpsert::class.java)
+        answer()
+    }
+
+    private fun entry(text: String, revision: String, date: String = today.toString()) =
+        """[{"id":"j1","member_id":"mem-1","entry_date":"$date","text":"$text","mood":null,"tags":[],"record_ids":[],"updated_at":"$revision"}]"""
+
+    private val refusal =
+        """{"detail":{"code":"journal_entry_conflict","message":"${JournalConflictCopy.REFUSED}"}}"""
+
+    private fun render(repo: DossierMDRepository) =
+        compose.renderScreen { JournalScreen(repo, session, preselectMemberId = "mem-1", todayDate = today) }
+
+    private val field = hasText("How was your day?") and hasSetTextAction()
+    private fun type(text: String) { compose.onNode(field).performScrollTo().performTextReplacement(text) }
+    private fun holds(text: String) = compose.waitUntil(10_000) {
+        compose.onAllNodes(field and hasText(text)).fetchSemanticsNodes().size == 1
+    }
+    /** A wait on something off screen: reading the tree each time lets the screen's own work run. */
+    private fun until(condition: () -> Boolean) = compose.waitUntil(10_000) { compose.waitForIdle(); condition() }
+    private fun tap(label: String) {
+        compose.waitUntil(10_000) { compose.onAllNodes(hasText(label) and isEnabled()).fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithText(label).performScrollTo().performClick()
+    }
+
+    @Test fun aLateReadNeverReplacesTypedWords() {
+        val release = CountDownLatch(1)
+        api.onMethodResponse("$base/journal-entries", "GET") { release.await(20, TimeUnit.SECONDS); json(entry("Written on the laptop.", "r1")) }
+        render(api.signedInRepository(vault))
+        compose.awaitText("How was your day?")
+        type("Typed before it loaded.")
+        release.countDown()
+        compose.awaitText(JournalConflictCopy.CHANGED)
+        holds("Typed before it loaded.")
+        compose.onNodeWithText("Written on the laptop.").assertExists()
+        assertTrue("Save waits for the choice", compose.onAllNodes(hasText("Save today's entry") and isEnabled()).fetchSemanticsNodes().isEmpty())
+
+        tap(JournalConflictCopy.KEEP_MINE)
+        tap("Save today's entry")
+        until { puts.isNotEmpty() }
+        assertEquals("r1", puts.single().expected_updated_at)
+        assertEquals("Typed before it loaded.", puts.single().text)
+    }
+
+    @Test fun theSavedEntryCanReplaceTypedWords() {
+        val release = CountDownLatch(1)
+        api.onMethodResponse("$base/journal-entries", "GET") { release.await(20, TimeUnit.SECONDS); json(entry("Written on the laptop.", "r1")) }
+        render(api.signedInRepository(vault))
+        compose.awaitText("How was your day?")
+        type("Typed before it loaded.")
+        release.countDown()
+        compose.awaitText(JournalConflictCopy.CHANGED)
+        tap(JournalConflictCopy.USE_SAVED)
+        holds("Written on the laptop.")
+        assertTrue(puts.isEmpty())
+    }
+
+    @Test fun aRefusedSaveIsHeldAndKeepMineReplacesTheVersionShown() {
+        stored = entry("Version one.", "r1")
+        savesAre { stored = entry("Someone else's words.", "r2"); json(refusal, 409) }
+        val repo = api.signedInRepository(vault)
+        render(repo)
+        holds("Version one.")
+        type("My words.")
+        tap("Save today's entry")
+        compose.awaitText(JournalConflictCopy.MINE_HEADING)
+        compose.awaitText("My words.")
+        // The words wait in one place: the form shows what is saved now.
+        holds("Someone else's words.")
+        assertEquals("r1", puts.single().expected_updated_at)
+        val held = runBlocking { repo.offlineQueue()!!.snapshot() }.single()
+        assertTrue(isJournalConflict(held) && !held.willReplay)
+
+        savesAre { stored = entry("My words.", "r3"); json("""{"id":"j1"}""") }
+        tap(JournalConflictCopy.KEEP_MINE)
+        until { puts.size == 2 }
+        assertEquals("r2", puts.last().expected_updated_at)
+        assertEquals("My words.", puts.last().text)
+        holds("My words.")
+        until { runBlocking { repo.offlineQueue()!!.snapshot() }.none(::isJournalConflict) }
+    }
+
+    @Test fun aReplayedStaleSaveOfAnEarlierDayIsHeldForThePerson() {
+        val day = "2026-09-05"
+        stored = entry("Written on the laptop.", "r2", day)
+        val repo = api.signedInRepository(vault)
+        runBlocking {
+            repo.offlineQueue()!!.apply {
+                enqueue(OfflineQueue.PendingWrite("stale-key", "journal_entry", FAMILY_ID, "journal-entries",
+                    Gson().toJson(JournalEntryUpsert("mem-1", day, "Typed on the train.", expected_updated_at = "r1")),
+                    System.currentTimeMillis(), method = "PUT"))
+                setFailure("stale-key", 409, refusal)
+            }
+        }
+        render(repo)
+        compose.awaitText("Typed on the train.")
+        compose.awaitText(JournalConflictCopy.SAVED_HEADING)
+        assertEquals("retrying the same save can never work", 0, compose.countOf("Retry sync"))
+        tap(JournalConflictCopy.USE_SAVED)
+        until { runBlocking { repo.offlineQueue()!!.snapshot() }.isEmpty() }
+        assertTrue(puts.isEmpty())
+    }
+
+    @Test fun aConflictWaitsForALiveReadBeforeOfferingAChoice() {
+        vault.write("user-1", FAMILY_ID, VaultDatasets.MEMBERS,
+            """[{"id":"mem-1","display_name":"Robert Ellison","is_self":true,"user_id":"user-1","journal_visibility":"family"}]""")
+        vault.write("user-1", FAMILY_ID, VaultDatasets.JOURNAL_ENTRIES, entry("An old copy.", "r1"))
+        vault.write("user-1", FAMILY_ID, VaultDatasets.SLEEP_ENTRIES, "[]")
+        vault.write("user-1", FAMILY_ID, VaultDatasets.RECORDS, "[]")
+        OfflineState.markOffline(1_788_851_100_000L)
+        val repo = api.repository(vault)
+        runBlocking {
+            repo.offlineQueue()!!.apply {
+                enqueue(OfflineQueue.PendingWrite("stale-key", "journal_entry", FAMILY_ID, "journal-entries",
+                    Gson().toJson(JournalEntryUpsert("mem-1", today.toString(), "Typed on the train.", expected_updated_at = "r1")),
+                    1_788_851_100_000L, method = "PUT"))
+                setFailure("stale-key", 409, refusal)
+            }
+        }
+        render(repo)
+        compose.awaitText("Typed on the train.")
+        compose.awaitText(JournalConflictCopy.UNREAD)
+        assertEquals(0, compose.countOf(JournalConflictCopy.USE_SAVED))
+    }
+
+    @Test fun anUnsavedPrivateDraftIsKeptSealedAndComesBack() {
+        members("private")
+        val repo = api.signedInRepository(vault)
+        val day = "2026-09-05"
+        val dataset = VaultDatasets.journalDraft("mem-1", day)
+        val kept = StoredJournalDraft.of(JournalDraft("Half a thought", 4, listOf("work")), null, "user-1", day)!!
+        assertEquals("", kept.text)
+        repo.keepJournalDraft("user-1", FAMILY_ID, "mem-1", day, kept)
+        render(repo)
+        compose.awaitText(JournalConflictCopy.RESTORED)
+        holds("Half a thought")
+        compose.awaitText("Entry for ${fmtDate(day)}")
+
+        type("Half a thought more")
+        until {
+            val raw = vault.read("user-1", FAMILY_ID, dataset)?.first
+            raw != null && !raw.contains("Half") &&
+                Gson().fromJson(raw, StoredJournalDraft::class.java).open("user-1", day)?.text == "Half a thought more"
+        }
+        // Another login never sees it, and giving it up removes it and returns to today.
+        assertNull(runBlocking { repo.journalDraft("user-2", FAMILY_ID, "mem-1") })
+        tap(JournalConflictCopy.DISCARD_DRAFT)
+        compose.awaitText("Today's entry")
+        holds("")
+        until { vault.read("user-1", FAMILY_ID, dataset) == null }
+    }
+
+    @Test fun aRestoredDraftOfAnotherVersionAsksWhichToKeep() {
+        stored = entry("Written on the laptop.", "r2")
+        val repo = api.signedInRepository(vault)
+        repo.keepJournalDraft("user-1", FAMILY_ID, "mem-1", today.toString(), StoredJournalDraft("Started yesterday", base = "r1"))
+        render(repo)
+        compose.awaitText(JournalConflictCopy.CHANGED)
+        holds("Started yesterday")
+    }
+
+    @Test fun aSavedEntryLeavesNoDraft() {
+        savesAre { stored = entry("All done.", "r1"); json("""{"id":"j1"}""") }
+        val repo = api.signedInRepository(vault)
+        render(repo)
+        compose.awaitText("How was your day?")
+        type("All done.")
+        val dataset = VaultDatasets.journalDraft("mem-1", today.toString())
+        until { vault.read("user-1", FAMILY_ID, dataset) != null }
+        tap("Save today's entry")
+        until { vault.read("user-1", FAMILY_ID, dataset) == null }
+        assertNull("the first save of a day says that none was saved", puts.single().expected_updated_at)
+        // The next save names the version the first one made.
+        until { runBlocking { repo.offlineQueue()!!.snapshot() }.isEmpty() }
+        type("All done, and more.")
+        tap("Save today's entry")
+        until { puts.size == 2 }
+        assertEquals("r1", puts.last().expected_updated_at)
+    }
+
+    // TWIN: web journal.test.ts draftWorthRestoring ↔ iOS JournalConflictTests.
+    @Test fun onlyWordsThatDifferFromTheSavedEntryAreWorthRestoring() {
+        val saved = JournalDraft("Slept well", 4, listOf("work", "social"), listOf("r1", "r2"))
+        assertFalse(draftWorthRestoring(null, saved))
+        assertFalse(draftWorthRestoring(JournalDraft("   "), null))
+        assertTrue(draftWorthRestoring(JournalDraft(mood = 3), null))
+        assertTrue(draftWorthRestoring(JournalDraft("Slept well"), null))
+        assertFalse(draftWorthRestoring(saved.copy(tags = listOf("social", "work"), conditions = listOf("r2", "r1")), saved))
+        assertFalse(draftWorthRestoring(saved.copy(text = "Slept well  "), saved))
+        assertTrue(draftWorthRestoring(saved.copy(mood = 2), saved))
+        assertTrue(draftWorthRestoring(saved.copy(text = "Slept badly"), saved))
+    }
+
+    @Test fun typedWordsNeverBorrowANewerRevision() {
+        val editor = JournalEditorState()
+        editor.follow(JournalDraft("one"), "r1")
+        assertEquals("r1", editor.base)
+        editor.text = "one and a half"
+        editor.follow(JournalDraft("two"), "r2")
+        assertEquals("one and a half", editor.text)
+        assertEquals("r1", editor.base)
+        assertTrue(editor.moved("r2"))
+        // The same content under a new revision is this editor's own save landing.
+        editor.follow(JournalDraft("one"), "r3")
+        assertEquals("r3", editor.base)
+        assertFalse(editor.moved("r3"))
+    }
+
+    @Test fun aConfirmedSaveIsReconciledByAnyNewerRevision() {
+        val body = JournalEntryUpsert("mem-1", today.toString(), "Mine", expected_updated_at = "r1")
+        val write = OfflineQueue.PendingWrite("k", "journal_entry", FAMILY_ID, "journal-entries", Gson().toJson(body), 1, method = "PUT", confirmedId = "j1")
+        fun row(text: String, revision: String?) = JournalEntryOut("j1", "mem-1", today.toString(), text, null, updated_at = revision)
+        assertFalse(journalCaptureMatchesRead(write, listOf(row("Before", "r1")), listOf(write)))
+        assertFalse(journalCaptureMatchesRead(write, listOf(row("Before", null)), listOf(write)))
+        assertTrue(journalCaptureMatchesRead(write, listOf(row("Changed again since", "r3")), listOf(write)))
+    }
+
+    @Test fun aFailedTopUpOfTheOfflineCopyIsTriedAgain() {
+        val reads = java.util.concurrent.atomic.AtomicInteger()
+        api.onMethodResponse("$base/journal-entries", "GET") {
+            if (reads.incrementAndGet() == 1) json("""{"detail":"busy"}""", 503) else json(entry("Saved.", "r1"))
+        }
+        val repo = api.signedInRepository(vault)
+        runBlocking { repo.saveJournalEntry(FAMILY_ID, JournalEntryUpsert("mem-1", today.toString(), "Saved.")) }
+        until { vault.read("user-1", FAMILY_ID, VaultDatasets.JOURNAL_ENTRIES)?.first?.contains("r1") == true }
+        assertEquals(2, reads.get())
+        assertEquals("Saved.", JsonParser.parseString(vault.read("user-1", FAMILY_ID, VaultDatasets.JOURNAL_ENTRIES)!!.first)
+            .asJsonArray.single().asJsonObject["text"].asString)
+    }
+}
