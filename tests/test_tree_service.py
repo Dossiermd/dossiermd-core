@@ -10,7 +10,12 @@ import pytest
 
 from app.models.relationship import MemberRelationship, RelationType
 from app.services.family_tree import RelEdge
-from app.services.tree import closure_parent_edges, compute_tree, shared_parent_edges
+from app.services.tree import (
+    closure_parent_edges,
+    compute_tree,
+    shared_parent_edges,
+    splits_full_siblings,
+)
 
 
 def _rel(frm: uuid.UUID, to: uuid.UUID, t: RelationType, half: bool = False) -> MemberRelationship:
@@ -134,6 +139,21 @@ def test_a_new_full_sibling_never_overrides_a_recorded_half_link():
     assert shared_parent_edges(rels, new_from=c, new_to=b, relation_type=S) == [(mum, c)]
     half = _rel(a, c, S, half=True)
     assert shared_parent_edges([*rels, half], new_from=c, new_to=b, relation_type=S) == []
+
+
+def test_full_siblings_clash_over_a_half_link_or_a_step_parent():
+    dad, a, b, c = (uuid.uuid4() for _ in range(4))
+    P, S = RelationType.parent, RelationType.sibling
+    chain = [_rel(a, b, S), _rel(b, c, S)]
+    assert not splits_full_siblings(chain[:1], chain[1])
+    half = _rel(a, c, S, half=True)
+    assert splits_full_siblings([chain[0], half], chain[1])
+    assert splits_full_siblings(chain, half)
+    step = _rel(dad, a, P)
+    step.biological = False
+    assert splits_full_siblings([step, _rel(dad, b, P)], chain[0])
+    # An old clash never blocks the next edit.
+    assert not splits_full_siblings([*chain, half], _rel(dad, a, P))
 
 
 def test_a_new_full_sibling_never_gets_a_third_parent():

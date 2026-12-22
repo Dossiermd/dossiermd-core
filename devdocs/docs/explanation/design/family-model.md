@@ -247,8 +247,8 @@ one parent may be half-siblings, so it leaves them as the file has them. The ser
 relationship that would make someone their own ancestor, or that would make two people both blood
 siblings and blood ancestor and descendant (`EdgeGuard`). An import leaves such a relationship out
 and reports how many it skipped. When you add a relationship yourself, the server also refuses one
-that leaves two recorded full siblings with different blood parents, and asks you to record
-half-siblings instead (`splits_full_siblings`). These functions are in
+that makes people linked as full siblings disagree, over their blood parents or a half-sibling
+link, and says how to record a half-sibling instead (`splits_full_siblings`). These functions are in
 [`app/services/tree.py`](gh:app/services/tree.py).
 
 ### Blood relatives and kinship are different walks
@@ -256,7 +256,7 @@ half-siblings instead (`splits_full_siblings`). These functions are in
 The tree answers two different questions, and they use different edges.
 
 **Degree of relatedness** decides hereditary reach: which relatives a condition is relevant to.
-[`compute_tree`](gh:app/services/tree.py#L617) walks only genetic edges (biological parent and
+[`compute_tree`](gh:app/services/tree.py#L619) walks only genetic edges (biological parent and
 sibling). It is a breadth-first search over states of (person, still ascending). From a person
 you may step up to a parent only while ascending, sideways to a full sibling, and down to a child,
 which ends ascending. That rule stops a path from going down to a shared child and back up to

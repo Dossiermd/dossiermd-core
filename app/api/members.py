@@ -149,8 +149,7 @@ from app.services.schedule import silence_member_reminders
 from app.services.share_link import preflight_then_prepare, require_capability_release
 from app.services.tree import (
     DEFAULT_MAX_DEGREE,
-    DIFFERENT_PARENTS,
-    SIBLING_HAS_OTHER_PARENTS,
+    FULL_SIBLINGS_CLASH,
     EdgeGuard,
     ParentEdge,
     classify_relations,
@@ -1108,13 +1107,8 @@ async def _add_relationship(
     # Full siblings with different parents would carry each one's other parent, and that
     # parent's conditions, to the other as blood relatives. A 422, not a 409: the form stays
     # editable, so the person can record half-siblings instead.
-    if splits_full_siblings(existing, [rel]):
-        raise HTTPException(
-            422,
-            DIFFERENT_PARENTS
-            if req.relation_type == RelationType.sibling
-            else SIBLING_HAS_OTHER_PARENTS,
-        )
+    if splits_full_siblings(existing, rel):
+        raise HTTPException(422, FULL_SIBLINGS_CLASH)
     session.add(rel)
     await session.flush()
     await record_audit(

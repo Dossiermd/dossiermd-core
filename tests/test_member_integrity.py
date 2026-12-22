@@ -22,9 +22,8 @@ from app.models.family import FamilyMember
 from app.models.relationship import MemberRelationship, RelationType
 from app.services.tree import (
     ANCESTRY_LOOP,
-    DIFFERENT_PARENTS,
+    FULL_SIBLINGS_CLASH,
     PARENT_IS_SIBLING,
-    SIBLING_HAS_OTHER_PARENTS,
     SIBLING_IS_ANCESTOR,
     EdgeGuard,
     edges_that_fit,
@@ -525,7 +524,7 @@ async def test_full_sibling_with_different_parents_rejected(client):
     assert (ids["M2"], ids["A"], "parent") not in before
 
     refused = await _relate(client, token, unit, ids["A"], ids["B"], "sibling")
-    assert refused.status_code == 422 and refused.json()["detail"] == DIFFERENT_PARENTS
+    assert refused.status_code == 422 and refused.json()["detail"] == FULL_SIBLINGS_CLASH
     assert _edges(await _rels(client, token, unit)) == before
     half = await _relate(client, token, unit, ids["A"], ids["B"], "sibling", half=True)
     assert half.status_code == 201, half.text
@@ -545,27 +544,47 @@ async def test_parent_that_splits_full_siblings_rejected(client):
 
     refused = await _relate(client, token, unit, ids["P3"], ids["A"], "parent")
     assert refused.status_code == 422, refused.text
-    assert refused.json()["detail"] == SIBLING_HAS_OTHER_PARENTS
+    assert refused.json()["detail"] == FULL_SIBLINGS_CLASH
     assert _edges(await _rels(client, token, unit)) == before
     step = await _relate(client, token, unit, ids["P3"], ids["A"], "parent", biological=False)
     assert step.status_code == 201, step.text
 
 
 @pytest.mark.asyncio
-async def test_guessed_parents_never_refuse_a_relationship(client):
-    """Only the relationship asked for can be refused; a guess that doesn't fit is dropped."""
-    token, unit, _ = await _context(client, "guessed-parent@example.com")
+async def test_full_siblings_of_full_siblings_must_agree(client):
+    """A link refused between two people can't be made through a third instead."""
+    token, unit, _ = await _context(client, "sibling-chain@example.com")
     ids = {
         n: await _add(client, token, unit, display_name=n) for n in ("D", "M", "P", "X", "A", "B")
     }
-    for parent, child in (("D", "X"), ("M", "X"), ("P", "B")):
-        r = await _relate(client, token, unit, ids[parent], ids[child], "parent")
+    off = {"link_shared_parents": False}
+    for parent, child in (("D", "X"), ("M", "X"), ("D", "B"), ("P", "B")):
+        r = await _relate(client, token, unit, ids[parent], ids[child], "parent", **off)
         assert r.status_code == 201, r.text
-    r = await _relate(client, token, unit, ids["A"], ids["X"], "sibling", link_shared_parents=False)
+    r = await _relate(client, token, unit, ids["A"], ids["X"], "sibling", **off)
     assert r.status_code == 201, r.text
-    r = await _relate(client, token, unit, ids["A"], ids["B"], "sibling")
+    refused = await _relate(client, token, unit, ids["A"], ids["B"], "sibling")
+    assert refused.status_code == 422 and refused.json()["detail"] == FULL_SIBLINGS_CLASH
+    half = await _relate(client, token, unit, ids["A"], ids["B"], "sibling", half=True)
+    assert half.status_code == 201, half.text
+
+
+@pytest.mark.asyncio
+async def test_a_guessed_parent_never_refuses_the_one_asked_for(client):
+    """K and X are full siblings; C only shares a father with them, so C's mother is fine."""
+    token, unit, _ = await _context(client, "guessed-parent@example.com")
+    ids = {
+        n: await _add(client, token, unit, display_name=n) for n in ("D", "M", "N", "K", "X", "C")
+    }
+    off = {"link_shared_parents": False}
+    for parent, child in (("D", "K"), ("D", "X"), ("M", "X"), ("D", "C")):
+        r = await _relate(client, token, unit, ids[parent], ids[child], "parent", **off)
+        assert r.status_code == 201, r.text
+    r = await _relate(client, token, unit, ids["K"], ids["X"], "sibling", **off)
     assert r.status_code == 201, r.text
-    assert (ids["P"], ids["A"], "parent") not in _edges(await _rels(client, token, unit))
+    r = await _relate(client, token, unit, ids["N"], ids["C"], "parent")
+    assert r.status_code == 201, r.text
+    assert (ids["N"], ids["K"], "parent") not in _edges(await _rels(client, token, unit))
 
 
 @pytest.mark.asyncio

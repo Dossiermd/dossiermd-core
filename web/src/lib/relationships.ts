@@ -138,14 +138,21 @@ export function siblingIdsOf(all: Relationship[], memberId: string): string[] {
     }
   }
   const NEW = "";  // the parent being added, who has no id yet
-  const parentsAfter = (id: string) => [...parentIdsOf(rels, id), ...(id === memberId ? [NEW] : [])];
+  const stepParentsOf = (id: string) => all
+    .filter((r) => r.relation_type === "parent" && r.biological === false && r.to_member_id === id)
+    .map((r) => r.from_member_id);
   return [...out].filter((id) => {
-    const parents = [...parentsAfter(id), NEW];
-    return parents.length <= 2 && !siblings(id, false).some((sib) => {
-      const theirs = parentsAfter(sib);
-      return parents.some((p) => !theirs.includes(p)) && theirs.some((p) => !parents.includes(p))
-        && new Set([...parents, ...theirs]).size > 2;
-    });
+    const parentsAfter = (who: string) =>
+      [...parentIdsOf(rels, who), ...(who === id || who === memberId ? [NEW] : [])];
+    if (parentsAfter(id).length > 2) return false;
+    // TWIN: `full_siblings_clash` in app/services/tree.py.
+    const group = [...withFullSiblings([id])];
+    return !group.some((a) => siblings(a, true).some((h) => group.includes(h)) || group.some((b) => {
+      const [one, other] = [parentsAfter(a), parentsAfter(b)];
+      return one.some((p) => stepParentsOf(b).includes(p))
+        || (a !== b && one.some((p) => !other.includes(p)) && other.some((p) => !one.includes(p))
+          && new Set([...one, ...other]).size > 2);
+    }));
   });
 }
 
