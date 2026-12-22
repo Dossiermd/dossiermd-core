@@ -57275,6 +57275,65 @@
       "absence_reasons": [
         [
           "capability",
+          "No FAMILY capability applies."
+        ],
+        [
+          "feature",
+          "No registered feature evaluator gates the recovery phrase check."
+        ]
+      ],
+      "authentication": [
+        {
+          "arguments": [],
+          "call_chain": [],
+          "callable": "app.deps.require_family_member",
+          "kind": "dependency",
+          "phase": "handler",
+          "regression_node": ""
+        }
+      ],
+      "authority": {
+        "enforcement": [
+          {
+            "arguments": [],
+            "call_chain": [],
+            "callable": "app.deps.require_family_member",
+            "kind": "dependency",
+            "phase": "handler",
+            "regression_node": ""
+          }
+        ],
+        "reason": "Validated family write membership and closed security_read admission precede reading the stored Argon2id-sealed recovery wrap for family_id, so the phrase is checked on the device; no KDF runs on the server.",
+        "role": "owner|admin|member",
+        "scope": null,
+        "subject_rule": "Active member with at least member write rank of the path family_id."
+      },
+      "capability": null,
+      "cost": [
+        "bounded-db"
+      ],
+      "endpoint": "app.api.units.get_unit_recovery_wrap",
+      "exposure": "public",
+      "family_source": "path",
+      "feature_actions": [],
+      "key": {
+        "method": "GET",
+        "path": "/units/{family_id}/recovery-phrase/wrap"
+      },
+      "legacy_cost_debt": null,
+      "limiter_ids": [
+        "auth.security_read.user"
+      ],
+      "overlap_reasons": [],
+      "payload_bounds": [],
+      "realm": "patient-session",
+      "session_adapter": null,
+      "terminal_refusal": null
+    },
+    {
+      "absence_reasons": [
+        [
+          "capability",
           "No public capability authenticates this operation; minted tokens are outputs, and PAT proof is recorded in its separate realm."
         ],
         [

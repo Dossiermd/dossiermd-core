@@ -8190,7 +8190,8 @@
       "operation": "HOST NewbornPage",
       "mode": "local-only",
       "editors": [
-        "web:web/src/pages/NewbornPage.tsx:NewbornPage:createNewbornLog:1"
+        "web:web/src/pages/NewbornPage.tsx:NewbornPage:createNewbornLog:1",
+        "web:web/src/pages/NewbornPage.tsx:NewbornPage:createNewbornLog:2"
       ],
       "reason": "Saving host <module> / NewbornPage delegates to the explicitly listed create/protocol senders.",
       "testCaseId": "web:web/src/App.tsx:<module>:NewbornPage:1"
@@ -11104,10 +11105,24 @@
       "testCaseId": "web:web/src/components/SecurityCards.tsx:RecoveryPhraseCard:form:1"
     },
     {
-      "id": "web:web/src/components/SecurityCards.tsx:EncryptionKeysCard:verifyRecoveryPhrase:1",
+      "id": "web:web/src/components/SecurityCards.tsx:EncryptionKeysCard:checkRecoveryPhrase:1",
       "platform": "web",
       "file": "web/src/components/SecurityCards.tsx",
       "scope": "EncryptionKeysCard",
+      "adapter": "checkRecoveryPhrase",
+      "ordinal": 1,
+      "operation": "POST /units/{}/recovery-phrase/verify",
+      "mode": "protocol",
+      "primitive": "useFormWrite",
+      "presenter": "FormWriteError",
+      "testCaseId": "",
+      "reason": "X-security; EncryptionKeysCard -> checkRecoveryPhrase"
+    },
+    {
+      "id": "web:web/src/lib/opaqueAccount.ts:checkRecoveryPhrase:verifyRecoveryPhrase:1",
+      "platform": "web",
+      "file": "web/src/lib/opaqueAccount.ts",
+      "scope": "checkRecoveryPhrase",
       "adapter": "verifyRecoveryPhrase",
       "ordinal": 1,
       "operation": "POST /units/{}/recovery-phrase/verify",
@@ -11115,7 +11130,7 @@
       "primitive": "useFormWrite",
       "presenter": "FormWriteError",
       "testCaseId": "",
-      "reason": "X-security; EncryptionKeysCard -> verifyRecoveryPhrase"
+      "reason": "X-security; checkRecoveryPhrase -> verifyRecoveryPhrase (a legacy family only)"
     },
     {
       "id": "web:web/src/components/SecurityCards.tsx:DevicesCardContent:revokeDevice:1",
@@ -14376,6 +14391,20 @@
       "reason": "Q newborn_log; NewbornPage -> createNewbornLog"
     },
     {
+      "id": "web:web/src/pages/NewbornPage.tsx:NewbornPage:createNewbornLog:2",
+      "platform": "web",
+      "file": "web/src/pages/NewbornPage.tsx",
+      "scope": "NewbornPage",
+      "adapter": "createNewbornLog",
+      "ordinal": 2,
+      "operation": "POST /families/{}/newborn-logs",
+      "mode": "queue",
+      "primitive": "useFormWrite",
+      "presenter": "FormWriteError",
+      "testCaseId": "web:web/src/pages/NewbornPage.tsx:NewbornPage:createNewbornLog:2",
+      "reason": "Q newborn_log; NewbornPage bottle -> createNewbornLog"
+    },
+    {
       "id": "web:web/src/pages/NewbornPage.tsx:BottleDialog:form:1",
       "platform": "web",
       "file": "web/src/pages/NewbornPage.tsx",
@@ -15514,7 +15543,7 @@
       "operation": "HOST EncryptionKeysCard",
       "mode": "local-only",
       "editors": [
-        "web:web/src/components/SecurityCards.tsx:EncryptionKeysCard:verifyRecoveryPhrase:1"
+        "web:web/src/components/SecurityCards.tsx:EncryptionKeysCard:checkRecoveryPhrase:1"
       ],
       "reason": "Saving host SecurityPage / EncryptionKeysCard delegates to the explicitly listed create/protocol senders.",
       "testCaseId": "web:web/src/pages/SecurityPage.tsx:SecurityPage:EncryptionKeysCard:1"
@@ -23956,18 +23985,18 @@
       "reason": "X-auth; SecurityScreen -> resendEmailCode"
     },
     {
-      "id": "android:android/app/src/main/java/com/dossiermd/ui/Screens.kt:SecurityScreen:verifyRecoveryPhrase:1",
+      "id": "android:android/app/src/main/java/com/dossiermd/ui/Screens.kt:SecurityScreen:checkRecoveryPhrase:1",
       "platform": "android",
       "file": "android/app/src/main/java/com/dossiermd/ui/Screens.kt",
       "scope": "SecurityScreen",
-      "adapter": "verifyRecoveryPhrase",
+      "adapter": "checkRecoveryPhrase",
       "ordinal": 1,
       "operation": "POST /units/{}/recovery-phrase/verify",
       "mode": "protocol",
       "primitive": "runKeyed",
       "presenter": "FormActionMessage",
       "testCaseId": "",
-      "reason": "X-security; SecurityScreen -> verifyRecoveryPhrase"
+      "reason": "X-security; SecurityScreen -> checkRecoveryPhrase"
     },
     {
       "id": "android:android/app/src/main/java/com/dossiermd/ui/Screens.kt:SecurityScreen:ChangePasswordDialog:1",
@@ -23981,7 +24010,7 @@
       "editors": [
         "android:android/app/src/main/java/com/dossiermd/ui/Screens.kt:SecurityScreen:startEmailVerify:1",
         "android:android/app/src/main/java/com/dossiermd/ui/Screens.kt:SecurityScreen:resendEmailCode:1",
-        "android:android/app/src/main/java/com/dossiermd/ui/Screens.kt:SecurityScreen:verifyRecoveryPhrase:1",
+        "android:android/app/src/main/java/com/dossiermd/ui/Screens.kt:SecurityScreen:checkRecoveryPhrase:1",
         "android:android/app/src/main/java/com/dossiermd/ui/Screens.kt:SecurityScreen:logout:1",
         "android:android/app/src/main/java/com/dossiermd/ui/Screens.kt:ChangePasswordDialog:changePassword:1"
       ],
@@ -24000,7 +24029,7 @@
       "editors": [
         "android:android/app/src/main/java/com/dossiermd/ui/Screens.kt:SecurityScreen:startEmailVerify:1",
         "android:android/app/src/main/java/com/dossiermd/ui/Screens.kt:SecurityScreen:resendEmailCode:1",
-        "android:android/app/src/main/java/com/dossiermd/ui/Screens.kt:SecurityScreen:verifyRecoveryPhrase:1",
+        "android:android/app/src/main/java/com/dossiermd/ui/Screens.kt:SecurityScreen:checkRecoveryPhrase:1",
         "android:android/app/src/main/java/com/dossiermd/ui/Screens.kt:SecurityScreen:logout:1",
         "android:android/app/src/main/java/com/dossiermd/ui/Screens.kt:ChangeEmailDialog:changeEmail:1"
       ],
@@ -24034,7 +24063,7 @@
         "android:android/app/src/main/java/com/dossiermd/ui/RecoveryPhraseScreen.kt:ReissueRecoveryDialog:reissueRecoveryPhrase:1",
         "android:android/app/src/main/java/com/dossiermd/ui/Screens.kt:SecurityScreen:startEmailVerify:1",
         "android:android/app/src/main/java/com/dossiermd/ui/Screens.kt:SecurityScreen:resendEmailCode:1",
-        "android:android/app/src/main/java/com/dossiermd/ui/Screens.kt:SecurityScreen:verifyRecoveryPhrase:1",
+        "android:android/app/src/main/java/com/dossiermd/ui/Screens.kt:SecurityScreen:checkRecoveryPhrase:1",
         "android:android/app/src/main/java/com/dossiermd/ui/Screens.kt:SecurityScreen:logout:1"
       ],
       "reason": "Saving host SecurityScreen / ReissueRecoveryDialog delegates to the explicitly listed create/protocol senders.",
@@ -31294,18 +31323,18 @@
       "reason": "X-auth; SecurityScreen -> resendEmailCode"
     },
     {
-      "id": "ios:ios/DossierMD/Screens/SecurityScreen.swift:SecurityScreen:verifyRecoveryPhrase:1",
+      "id": "ios:ios/DossierMD/Screens/SecurityScreen.swift:SecurityScreen:checkRecoveryPhrase:1",
       "platform": "ios",
       "file": "ios/DossierMD/Screens/SecurityScreen.swift",
       "scope": "SecurityScreen",
-      "adapter": "verifyRecoveryPhrase",
+      "adapter": "checkRecoveryPhrase",
       "ordinal": 1,
       "operation": "POST /units/{}/recovery-phrase/verify",
       "mode": "protocol",
       "primitive": "runFormWrite",
       "presenter": "FormActionMessage",
       "testCaseId": "",
-      "reason": "X-security; SecurityScreen -> verifyRecoveryPhrase"
+      "reason": "X-security; SecurityScreen -> checkRecoveryPhrase"
     },
     {
       "id": "ios:ios/DossierMD/Screens/SecurityScreen.swift:SecurityScreen:logout:1",

@@ -1017,6 +1017,11 @@ struct RecoveryVerifyResponse: Codable, Hashable {
     @DefaultFalse var well_formed: Bool = false
 }
 
+struct RecoveryWrapOut: Codable, Hashable {
+    var recovery_wrapped: String?
+    var pub_vault: String?
+}
+
 // Move a login member out to their own personal family (seeded with their slice; their person
 // stays here as managed). create_connection auto-links the two families (default true).
 struct MoveOutRequest: Codable, Hashable {

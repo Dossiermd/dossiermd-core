@@ -194,6 +194,7 @@ private fun FamilyAccessInventoryContent(
                 SectionReadError(INVITATIONS_READ_ERROR, onRetry = { invitationRetry++ }, heading = INVITATIONS_READ_HEADING)
             }
             ExpandSection("Manage access", open = manageOpen, onOpenChange = { manageOpen = it }) {
+                // Read-safe: the inventory above shows the failure.
                 RecordListBody(listOf(RecordSection("Change access", memberships?.getOrNull().orEmpty().filter { !it.is_self && canManageMembership(session.role, it.role) }.map { member ->
                     RecordRow(member.display_name, roleLabel(member.role), RowTrail.Chevron, { actWrite.clear(); editing = member })
                 })))

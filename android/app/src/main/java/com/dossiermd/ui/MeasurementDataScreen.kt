@@ -57,6 +57,7 @@ fun MeasurementDataScreen(vm: MainViewModel, session: Session, onBack: () -> Uni
     }
 
     val members by load(fid) { repo.api.members(fid) }
+    // Read-safe: people's names and the picker; a failed roster only drops names.
     val memberList = members?.getOrNull().orEmpty()
     val mid = memberId.ifBlank { session.selfMemberId ?: memberList.firstOrNull()?.id ?: "" }
     // All-time raw table, paginated SERVER-SIDE (most-recent-first) via `limit` grown by the
@@ -69,6 +70,7 @@ fun MeasurementDataScreen(vm: MainViewModel, session: Session, onBack: () -> Uni
         if (mid.isBlank()) emptyList() else repo.api.measurements(fid, memberId = mid, maxPoints = 100)
     }
     val metrics = remember(seriesReadings) {
+        // Read-safe: the table shows its own read state.
         (seriesReadings?.getOrNull().orEmpty()).map { it.custom_metric ?: it.metric_type }
             .distinct().sorted()
     }
@@ -78,6 +80,7 @@ fun MeasurementDataScreen(vm: MainViewModel, session: Session, onBack: () -> Uni
         if (metricFilter.isBlank()) {
             null
         } else {
+            // Read-safe: the table shows its own read state.
             (seriesReadings?.getOrNull().orEmpty())
                 .firstOrNull { (it.custom_metric ?: it.metric_type) == metricFilter }?.metric_type
         }
@@ -96,6 +99,7 @@ fun MeasurementDataScreen(vm: MainViewModel, session: Session, onBack: () -> Uni
 ) }
         }
     }
+    // Read-safe: the table shows its own read state.
     val all = readings?.getOrNull().orEmpty()
     val rows = all
         .filter { metricFilter.isBlank() || (it.custom_metric ?: it.metric_type) == metricFilter }

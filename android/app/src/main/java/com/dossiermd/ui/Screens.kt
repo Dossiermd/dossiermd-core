@@ -109,7 +109,6 @@ import com.dossiermd.data.NotificationOut
 import com.dossiermd.data.ProfileUpdate
 import com.dossiermd.data.QuickLogOutcome
 import com.dossiermd.data.RecordCreate
-import com.dossiermd.data.RecoveryVerifyRequest
 import com.dossiermd.data.RecoveryVerifyResponse
 import com.dossiermd.data.ReferralEntryOut
 import com.dossiermd.data.RelationshipCreate
@@ -123,6 +122,7 @@ import com.dossiermd.data.parseBackgroundLevel
 import com.dossiermd.data.shouldConfirmLargeTransfer
 import com.dossiermd.health.SAMSUNG_HEALTH_PACKAGE
 import com.dossiermd.health.samsungHealthContributing
+import com.dossiermd.security.checkRecoveryPhrase
 import com.dossiermd.ui.design.ConfirmDialog
 import com.dossiermd.ui.design.ListReadEmpty
 import com.dossiermd.ui.design.ListReadError
@@ -992,10 +992,7 @@ fun SecurityScreen(
                     checkError = null
                     scope.launch {
                         checkResult = runCatching {
-                            repo.api.verifyRecoveryPhrase(
-                                session.activeFamilyId,
-                                RecoveryVerifyRequest(checkPhrase.trim()),
-                            )
+                            checkRecoveryPhrase(repo.api, session.activeFamilyId, checkPhrase.trim())
                         }.onFailure { e ->
                             if (e is kotlinx.coroutines.CancellationException) throw e
                             retries.record("check-phrase", e)

@@ -1980,6 +1980,12 @@
     "reason": "JSON/status metadata only; no file response. Exact resolved edges are sealed for this operation.",
     "regression": "tests/test_file_egress_inventory.py::test_non_file_exclusions_reject_new_byte_sinks"
   },
+  "GET /units/{family_id}/recovery-phrase/wrap": {
+    "edges": [],
+    "endpoint": "app.api.units.get_unit_recovery_wrap",
+    "reason": "JSON/status metadata only; no file response. Exact resolved edges are sealed for this operation.",
+    "regression": "tests/test_file_egress_inventory.py::test_non_file_exclusions_reject_new_byte_sinks"
+  },
   "GET /voice/status": {
     "edges": [],
     "endpoint": "app.api.voice.voice_status",

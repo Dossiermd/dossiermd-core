@@ -4028,11 +4028,15 @@ export const api = {
     const match = /filename="?([^"]+)"?/.exec(disp);
     return { blob: await readBlob(res), filename: match?.[1] ?? "measurements.csv" };
   },
+  /** A legacy family's phrase check; a zero-standing-key family's runs on the device
+   *  (`checkRecoveryPhrase` in `opaqueAccount.ts`). */
   verifyRecoveryPhrase: (familyId: string, phrase: string) =>
     request<{ valid: boolean; well_formed: boolean }>(
       `/units/${seg(familyId)}/recovery-phrase/verify`,
       { method: "POST", body: { phrase } },
     ),
+  recoveryPhraseWrap: (familyId: string) =>
+    request<Schemas["RecoveryWrapOut"]>(`/units/${seg(familyId)}/recovery-phrase/wrap`),
   importArchive: (familyId: string, file: File, passphrase?: string, force = false) => {
     const fd = new FormData();
     fd.append("file", file);

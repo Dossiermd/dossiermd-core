@@ -59,6 +59,7 @@ fun NutritionTrendsScreen(
     val fid = session.activeFamilyId
 
     val members by load(fid) { repo.api.members(fid) }
+    // Read-safe: people's names and the picker; a failed roster only drops names.
     val memberList = members?.getOrNull().orEmpty()
     val memberId = preselectMemberId ?: ActivePerson.memberId ?: session.selfMemberId ?: memberList.firstOrNull()?.id
 
@@ -133,6 +134,7 @@ fun NutritionTrendsScreen(
     val readsKnown = readFailure == null && entries != null && waterReadings != null
     val targets = effectiveTargets(goalRes?.getOrNull(), session.me.country)
     val days = remember(entries, windowStart, day) {
+        // Read-safe: the summary and chart wait for both reads.
         dailyTotals(entries?.getOrNull().orEmpty(), windowStart, day)
     }
     val chartPoints = remember(days, metric, memberId) { nutritionChartData(days, metric, memberId) }
@@ -228,6 +230,7 @@ fun NutritionTrendsScreen(
                         "Dashed line marks the $targetStr target · $periodLabel"
                     } ?: periodLabel
                     MutedText(targetLine)
+                    // Read-safe: drawn only once both reads landed.
                     val estimateLine = estimatedShareLine(estimatedShare(entries?.getOrNull().orEmpty().filter {
                         it.logged_on in windowStart..day
                     }))

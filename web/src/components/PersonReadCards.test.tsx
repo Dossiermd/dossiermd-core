@@ -376,7 +376,7 @@ describe("LogDoseDialog idempotency", () => {
   // No retry under that key can ever succeed, so the next Log is a fresh create.
   it.each([409, 404])("aDefinitiveAnswerDropsTheDoseKey (%s)", async (status) => {
     vi.mocked(api.createDose)
-      .mockRejectedValueOnce(new ApiError(status, "Idempotency-Key reused"))
+      .mockRejectedValueOnce(new ApiError(status, "Idempotency-Key reused", undefined, true))
       .mockResolvedValue({ id: "d1" } as never);
     renderUi(<DosesCard familyId="f1" member={member} />);
     await open();

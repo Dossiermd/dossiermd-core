@@ -36,9 +36,12 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
+import { FormError } from "@/components/ui/form-error";
+import { Spinner } from "@/components/ui/feedback";
 import { Input } from "@/components/ui/input";
 import { Field } from "@/components/ui/label";
 import { IconTile, type Tone } from "@/components/ui/section";
+import { deleteFailure, deleteLanded } from "@/lib/deleteFailure";
 import { api, ApiError, LOCAL_PHI_CLEARED_EVENT, sessionEpoch } from "@/lib/api";
 import { canRescheduleEvent, rescheduledEventCreate } from "@/lib/eventActions";
 import { newIdempotencyKey } from "@/lib/idempotency";
@@ -150,13 +153,13 @@ export async function resolveEventKeyed(
       const age = Date.now() - pending.capturedAt;
       if (age < 0 || age >= 6 * 86400000) {
         pendingResolveKeys.delete(scope);
-        throw new ApiError(409, "Check saved history before starting a new attempt.");
+        throw new ApiError(409, "Check saved history before starting a new attempt.", undefined, true);
       }
       const ownsAttempt = createKey === pending.key;
       const sameOccurrence = event.scheduled_for === pending.day;
       if (!ownsAttempt && !sameOccurrence && today() > pending.on) pending = undefined;
       else if (!ownsAttempt && (!sameOccurrence || status !== pending.status)) {
-        throw new ApiError(409, "Check saved history before starting a different resolve.");
+        throw new ApiError(409, "Check saved history before starting a different resolve.", undefined, true);
       }
     }
     if (!pending) {
@@ -265,11 +268,10 @@ function EventDetailContent({
   const del = useMutation({
     mutationFn: () => api.deleteEvent(familyId, event.id),
     onSuccess: () => {
-      refresh();
       toast.success("Event removed");
       onDone();
     },
-    onError: (err) => toast.error(err instanceof ApiError ? err.message : "Could not remove."),
+    onSettled: (_done, error) => { if (deleteLanded(error)) refresh(); },
   });
 
   // Cancelling the whole series stops all future occurrences. A recurring event is one row
@@ -278,12 +280,10 @@ function EventDetailContent({
   const cancelSeries = useMutation({
     mutationFn: () => api.deleteEvent(familyId, event.id),
     onSuccess: () => {
-      refresh();
       toast.success("Series cancelled — no more occurrences");
       onDone();
     },
-    onError: (err) =>
-      toast.error(err instanceof ApiError ? err.message : "Could not cancel the series."),
+    onSettled: (_done, error) => { if (deleteLanded(error)) refresh(); },
   });
 
   const recur = recurrenceLabel(event.recurrence_interval, event.recurrence_unit);
@@ -442,7 +442,8 @@ function EventDetailContent({
 
       <ConfirmDialog
         open={confirmDel}
-        onOpenChange={setConfirmDel}
+        onOpenChange={(o) => { setConfirmDel(o); if (!o) del.reset(); }}
+        error={deleteFailure(del.error, "Could not delete the event. Try again.")}
         destructive
         title={`Delete “${view.title}”?`}
         description="This removes the event. This can't be undone."
@@ -452,7 +453,7 @@ function EventDetailContent({
       />
 
       {/* Recurring cancel: this occurrence (series continues) vs the whole series. */}
-      <Dialog open={cancelChoice} onOpenChange={setCancelChoice}>
+      <Dialog open={cancelChoice} onOpenChange={(o) => { if (!cancelSeries.isPending) { setCancelChoice(o); cancelSeries.reset(); } }}>
         <DialogContent>
           <DialogHeader>
             <DialogTitle>Cancel “{view.title}”?</DialogTitle>
@@ -464,9 +465,10 @@ function EventDetailContent({
           <div className="mt-2 grid gap-2">
             <Button
               variant="outline"
-              disabled={busy}
+              disabled={busy || cancelSeries.isPending}
               onClick={() => {
                 setCancelChoice(false);
+                cancelSeries.reset();
                 resolveStatus("cancelled");
               }}
             >
@@ -476,13 +478,11 @@ function EventDetailContent({
               variant="outline"
               className="text-destructive hover:text-destructive"
               disabled={cancelSeries.isPending}
-              onClick={() => {
-                setCancelChoice(false);
-                cancelSeries.mutate();
-              }}
+              onClick={() => cancelSeries.mutate()}
             >
-              <CircleSlash /> This and all future (the series)
+              {cancelSeries.isPending ? <Spinner className="size-4" /> : <CircleSlash />} This and all future (the series)
             </Button>
+            <FormError message={deleteFailure(cancelSeries.error, "Could not cancel the series. Try again.")} />
           </div>
         </DialogContent>
       </Dialog>

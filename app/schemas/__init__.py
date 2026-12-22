@@ -869,6 +869,15 @@ class RecoveryVerifyResponse(BaseModel):
     well_formed: bool
 
 
+class RecoveryWrapOut(BaseModel):
+    """A zero-standing-key family's recovery wrap (base64url), for checking a phrase on the
+    device, with the family's published vault key (base64url) the opened bundle must match;
+    both null for a legacy family, whose phrase the server checks."""
+
+    recovery_wrapped: str | None
+    pub_vault: str | None = None
+
+
 class UnitCreate(PasskeyReauthRequest):
     name: str = Field(
         min_length=1, max_length=200, description="e.g. 'The Marshalls' or 'Mum & Dad'."
