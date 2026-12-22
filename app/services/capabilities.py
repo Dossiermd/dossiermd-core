@@ -425,7 +425,8 @@ async def _open_verify_email(session: AsyncSession, token: str) -> CapabilityRef
     # Invitation proofs never enter the generic verification path.
     if ch is None or ch.purpose not in ("signup", "change", "verify"):
         return None
-    return _ref("verify_email", "verify_email", ch.id, ch.link_hash, ch.expires_at)
+    # The link presented, not the row's current one: a handle never outlives its own link.
+    return _ref("verify_email", "verify_email", ch.id, hash_token(token), ch.expires_at)
 
 
 async def _open_invite(session: AsyncSession, token: str) -> CapabilityReference | None:
@@ -439,9 +440,8 @@ async def _open_invite(session: AsyncSession, token: str) -> CapabilityReference
         invitation = None
     if invitation is not None:
         # A plain offer proves no inbox; acceptance still needs a separate proof.
-        return _ref(
-            "invite", "invite_offer", invitation.id, invitation.token, invitation.expires_at
-        )
+        # The handle names the link presented, so it never outlives that link.
+        return _ref("invite", "invite_offer", invitation.id, digest, invitation.expires_at)
     proof = await ip.lookup_invite_proof_reference(session, proof_hash=digest)
     if proof is None:
         return None

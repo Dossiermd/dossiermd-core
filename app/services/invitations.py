@@ -14,9 +14,10 @@ import logging
 import uuid
 
 from fastapi import HTTPException, status
-from sqlalchemy import select
+from sqlalchemy import and_, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app import db as appdb
 from app.models.family import (
     Family,
     FamilyMember,
@@ -62,6 +63,29 @@ async def require_inviter_access(
         raise HTTPException(status.HTTP_404_NOT_FOUND, "invitation not found or already used")
 
 
+def live_previous_token(invitation: Invitation) -> str | None:
+    """The hash of the link a resend replaced, while that link still stands."""
+    expires_at = invitation.previous_expires_at
+    if expires_at is None:
+        return None
+    if expires_at.tzinfo is None:
+        expires_at = expires_at.replace(tzinfo=datetime.UTC)
+    return invitation.previous_token if expires_at > datetime.datetime.now(datetime.UTC) else None
+
+
+async def retire_previous_link(invitation_id: uuid.UUID, token_hash: str) -> None:
+    """The relay accepted the mail carrying ``token_hash``, so the link it replaced stops
+    working. A no-op when a later resend has already moved on. Its own short transaction: the
+    send outlives the request that started it."""
+    async with appdb.SessionLocal() as session:
+        await session.execute(
+            update(Invitation)
+            .where(Invitation.id == invitation_id, Invitation.token == token_hash)
+            .values(previous_token=None, previous_expires_at=None)
+        )
+        await session.commit()
+
+
 async def _validate_invitation(
     session: AsyncSession, inv: Invitation | None, *, lock: bool = True
 ) -> Invitation:
@@ -87,10 +111,16 @@ async def get_valid_invitation_by_hash(
     """The token resolver's twin for a capability handle, which holds only the stored
     offer hash (and the row id it opened). Identical live-policy checks on every use."""
     pinned = (Invitation.id == invitation_id,) if invitation_id is not None else ()
+    # The current link, or the one a resend replaced until the new mail is accepted.
+    offered = or_(
+        Invitation.token == digest,
+        and_(
+            Invitation.previous_token == digest,
+            Invitation.previous_expires_at > datetime.datetime.now(datetime.UTC),
+        ),
+    )
     with session.no_autoflush:
-        family_id = await session.scalar(
-            select(Invitation.family_id).where(Invitation.token == digest, *pinned)
-        )
+        family_id = await session.scalar(select(Invitation.family_id).where(offered, *pinned))
     if family_id is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "invitation not found or already used")
     if not lock:
@@ -106,7 +136,7 @@ async def get_valid_invitation_by_hash(
             raise HTTPException(404, "invitation not found or already used") from None
     inv = await session.scalar(
         select(Invitation)
-        .where(Invitation.token == digest, Invitation.family_id == family_id, *pinned)
+        .where(offered, Invitation.family_id == family_id, *pinned)
         .execution_options(populate_existing=True)
     )
     return await _validate_invitation(session, inv, lock=lock)

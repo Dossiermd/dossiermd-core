@@ -1101,14 +1101,14 @@
   {
     "path": "android/app/src/main/java/com/dossiermd/ui/NutritionScreen.kt",
     "symbol": "NutritionTargetsDialog.water",
-    "expression": "( goal ?. water_target_ml ?: 2000 ) . toDouble ( )",
+    "expression": "goal . water_target_ml . toDouble ( )",
     "count": 1,
     "reason": "E10: Typed numeric arithmetic/cast in NutritionTargetsDialog.water; no editable string input."
   },
   {
     "path": "android/app/src/main/java/com/dossiermd/ui/NutritionScreen.kt",
     "symbol": "NutritionTargetsDialog.water",
-    "expression": "waterToDisplay ( ( goal ?. water_target_ml ?: 2000 ) . toDouble ( ) , imperial ) . toDouble ( )",
+    "expression": "waterToDisplay ( goal . water_target_ml . toDouble ( ) , imperial ) . toDouble ( )",
     "count": 1,
     "reason": "E10: Typed numeric arithmetic/cast in NutritionTargetsDialog.water; no editable string input."
   },

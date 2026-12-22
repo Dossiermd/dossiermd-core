@@ -135,7 +135,7 @@ def account_tz(ctx: ToolContext) -> str | None:
 
 
 def today(ctx: ToolContext) -> datetime.date:
-    return account_day(user(ctx).timezone, ctx.now, ctx.now.date())
+    return account_day(user(ctx).timezone, ctx.now)
 
 
 def closed(value: Any, vocabulary: type[enum.Enum] | frozenset[str]) -> str | None:

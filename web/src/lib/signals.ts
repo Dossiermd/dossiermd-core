@@ -1,4 +1,3 @@
-import { measurementForComputation } from "./units";
 import { calendarEventPath } from "@/lib/calendarRoutes";
 import { documentName, documentReviewPath } from "@/lib/documents";
 import { regimenItemPath } from "@/lib/linkedItem";
@@ -7,6 +6,7 @@ import {
   bpBandStatus,
   drawableBand,
   type GoodDirection,
+  isCumulativeMetric,
   measurementSeriesKey,
   metricGoodDirection,
   seriesLabel,
@@ -14,11 +14,12 @@ import {
 } from "@/lib/schedule";
 import { eventTypeLabel } from "@/lib/schedule";
 import { rangeVerdictLabel } from "@/lib/ranges";
+import { bucketToPoint } from "@/lib/rollup";
 import type {
   CalendarEvent,
   DocumentMeta,
   LabPanel,
-  Measurement,
+  MeasurementDaily,
   Member,
   MetricRange,
   MetricType,
@@ -154,8 +155,8 @@ export const SEVERITY_LABEL: Record<SignalSeverity, string> = {
 export interface SignalInput {
   members: Member[];
   events?: CalendarEvent[];
-  /** Drawing input only (sparklines); never a verdict. */
-  measurements?: Measurement[];
+  /** Day buckets of the same fourteen days. Drawing input only (sparklines); never a verdict. */
+  dailyReadings?: MeasurementDaily[];
   ranges?: MetricRange[];
   /** Complete server summaries of the CURRENT fourteen account days, every person and series. */
   measurementSummaries?: SeriesSummary[];
@@ -268,17 +269,19 @@ export function upcomingEvents(input: SignalInput, name: (id: string) => string)
  * current fourteen account days (`measurementSummaries`). The out-of-range share, the
  * blood-pressure category, the window trend and every band are the response's, under its
  * server-resolved policy (personal → eligible condition → general — including the CGM target
- * for a person with diabetes). The decimated reading list is drawing input only (`spark`); it
- * never supplies a verdict, a share or a trend. No summary → no measurement verdict.
+ * for a person with diabetes). The day buckets are drawing input only (`spark`); they
+ * never supply a verdict, a share or a trend. No summary → no measurement verdict.
  */
 export function measurementSignals(input: SignalInput, name: (id: string) => string): Signal[] {
   const out: Signal[] = [];
   const sparks = new Map<string, number[]>();
-  for (const original of [...(input.measurements ?? [])].sort((a, b) => a.measured_at.localeCompare(b.measured_at))) {
-    const m = measurementForComputation(original);
-    if (!m || m.value == null) continue;
-    const key = `${m.member_id}|${measurementSeriesKey(m)}|${m.metric_type === "other" ? (m.unit ?? "") : ""}`;
-    sparks.set(key, [...(sparks.get(key) ?? []), m.value]);
+  for (const d of [...(input.dailyReadings ?? [])].sort((a, b) => a.day.localeCompare(b.day))) {
+    const point = bucketToPoint(d, isCumulativeMetric(d.metric_type, d.custom_metric));
+    if (!point) continue;
+    const key = `${d.member_id}|${measurementSeriesKey({ metric_type: d.metric_type, custom_metric: d.custom_metric ?? null })}|${d.metric_type === "other" ? (d.unit ?? "") : ""}`;
+    const line = sparks.get(key);
+    if (line) line.push(point.value);
+    else sparks.set(key, [point.value]);
   }
 
   for (const s of input.measurementSummaries ?? []) {
@@ -641,9 +644,9 @@ export function inputAsOf(input: SignalInput, asOf: string): SignalInput {
   return {
     ...input,
     now: asOf,
-    measurements: (input.measurements ?? []).filter((m) => m.measured_at.slice(0, 10) <= asOf),
+    dailyReadings: (input.dailyReadings ?? []).filter((d) => d.day <= asOf),
     // A current summary cannot be sliced into a historical verdict: an earlier day
-    // replays dated readings and non-measurement findings only.
+    // replays its day buckets and non-measurement findings only.
     measurementSummaries: asOf >= (input.now ?? today()) ? input.measurementSummaries : [],
     previousMeasurementSummaries: [],
     labPanels: (input.labPanels ?? []).filter((p) => p.collected_on <= asOf),
