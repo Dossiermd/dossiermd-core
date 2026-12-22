@@ -64,6 +64,7 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import androidx.compose.ui.test.*
 import com.dossiermd.ui.renderScreen
+import com.dossiermd.ui.toggleDoseNotKnown
 import com.dossiermd.ui.advanceVirtualTime
 import com.dossiermd.ui.awaitText
 import com.dossiermd.ui.awaitUiWithFrames
@@ -1799,6 +1800,7 @@ class InboxScreenTest {
         compose.awaitText("Add medication")
         compose.onNodeWithText("Custom", substring = false).performClick()
         compose.onNode(hasSetTextAction() and hasText("Name")).performTextInput("Fixture med")
+        compose.toggleDoseNotKnown()
         compose.clickRegimenAdd()
         compose.waitUntil(5_000) {
             compose.onAllNodesWithContentDescription(draftEditLabel("New medication")).fetchSemanticsNodes().isNotEmpty()
@@ -1977,6 +1979,7 @@ class InboxScreenTest {
         compose.awaitText("Add medication")
         compose.onNodeWithText("Custom", substring = false).performClick()
         compose.onNode(hasSetTextAction() and hasText("Name")).performTextInput("Fixture med")
+        compose.toggleDoseNotKnown()
         compose.clickRegimenAdd()
         compose.waitUntil(5_000) {
             compose.onAllNodesWithContentDescription(draftEditLabel("New medication")).fetchSemanticsNodes().isNotEmpty()

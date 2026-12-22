@@ -27441,7 +27441,7 @@
         "type": "object"
       },
       "NextDueOut": {
-        "description": "Earliest upcoming timed reminder the bell would show once due \u2014 the Android\npoller arms a one-shot wake for it.",
+        "description": "Earliest upcoming timed reminder or held refill alert the bell would show once due \u2014\nthe Android poller arms a one-shot wake for it.",
         "properties": {
           "next_due_at": {
             "anyOf": [
@@ -87444,7 +87444,7 @@
     },
     "/families/{family_id}/notifications/next-due": {
       "get": {
-        "description": "The earliest instant a timed reminder the bell would show falls due (null when none) \u2014\nthe Android poller arms a one-shot wake for it. Same scoping as the bell and the same\nsuppression (inactive supplement, satisfied day, deceased member, non-null\nunknown/unavailable questionnaire key); key-less assessment reminders keep their legacy\nbehaviour. Tier-0 only, so the cipher stays shut.",
+        "description": "The earliest instant a timed reminder or held refill alert the bell would show falls due\n(null when none) \u2014 the Android poller arms a one-shot wake for it. Same scoping as the bell\nand the same suppression (inactive supplement, satisfied day, deceased member, non-null\nunknown/unavailable questionnaire key, a refill alert whose item no longer has a supply to\nalert on); key-less assessment reminders keep their legacy behaviour. Tier-0 only, so the\ncipher stays shut.",
         "operationId": "next_due_notification_families__family_id__notifications_next_due_get",
         "parameters": [
           {

@@ -74,6 +74,7 @@ class RegimenDraftEditorsTest {
         compose.onNodeWithText("Custom", substring = false).performClick()
         compose.onNode(hasSetTextAction() and hasText("Name")).performTextInput("Metformin")
         compose.onNode(hasSetTextAction() and hasText("Dose")).performTextInput("500")
+        compose.pickDoseUnit("mg")
         // Saving to the catalogue is a write of its own, so a draft does not offer it.
         compose.onNodeWithText("Save to my medications for next time").assertDoesNotExist()
         compose.clickRegimenAdd()
@@ -85,6 +86,7 @@ class RegimenDraftEditorsTest {
         assertEquals("medication", body.kind)
         assertEquals("Metformin", body.name)
         assertEquals(500.0, body.dose)
+        assertEquals("mg", body.dose_unit)
         assertEquals(false, body.exclude_from_processing)
         assertEquals(today(), body.started_on)
         assertTrue("a draft reads and writes nothing: ${api.requests}", api.requests.isEmpty())
@@ -177,6 +179,7 @@ class RegimenDraftEditorsTest {
         compose.awaitText("Add medication")
         compose.onNodeWithText("Custom", substring = false).performClick()
         compose.onNode(hasSetTextAction() and hasText("Name")).performTextInput("Metformin")
+        compose.toggleDoseNotKnown()
         compose.clickRegimenAdd()
         compose.waitUntil(5_000) { reopened != null }
 
@@ -187,6 +190,7 @@ class RegimenDraftEditorsTest {
         assertEquals(1, dismissed)
 
         // Once it differs from the draft, Close asks first.
+        compose.toggleDoseNotKnown()
         compose.onNode(hasSetTextAction() and hasText("Dose")).performTextInput("500")
         compose.onNodeWithContentDescription("Close").performClick()
         compose.awaitText("Discard this medication?")
@@ -226,9 +230,9 @@ class RegimenDraftEditorsTest {
     }
 
     @Test fun theChangeDraftIsTheSameJsonThePatchSends() {
-        val update = SupplementUpdate(name = "Metformin", brand = null, dose_unit = "mg", notes = null)
-        val patch = supplementEditPatch(update, legacyTiming = "morning", doseText = "")
-        val wire = Buffer().also { supplementEditBody(update, legacyTiming = "morning", doseText = "").writeTo(it) }.readUtf8()
+        val update = SupplementUpdate(name = "Metformin", brand = null, notes = null)
+        val patch = supplementEditPatch(update, legacyTiming = "morning", dose = RegimenDose(null, null))
+        val wire = Buffer().also { supplementEditBody(update, legacyTiming = "morning", dose = RegimenDose(null, null)).writeTo(it) }.readUtf8()
 
         assertEquals(wire, GsonBuilder().serializeNulls().create().toJson(patch))
         assertTrue(patch["dose"].isJsonNull)
@@ -237,8 +241,8 @@ class RegimenDraftEditorsTest {
 
         // A schedule that says nothing about when sends the stored time of day back with it.
         val scheduled = update.copy(schedule = DoseScheduleDto(slots = listOf(DoseSlotDto()), tz = "UTC"))
-        val scheduledPatch = supplementEditPatch(scheduled, legacyTiming = "morning", doseText = "")
-        val scheduledWire = Buffer().also { supplementEditBody(scheduled, legacyTiming = "morning", doseText = "").writeTo(it) }.readUtf8()
+        val scheduledPatch = supplementEditPatch(scheduled, legacyTiming = "morning", dose = RegimenDose(null, null))
+        val scheduledWire = Buffer().also { supplementEditBody(scheduled, legacyTiming = "morning", dose = RegimenDose(null, null)).writeTo(it) }.readUtf8()
         assertEquals(scheduledWire, GsonBuilder().serializeNulls().create().toJson(scheduledPatch))
         assertEquals("morning", scheduledPatch["timing"].asString)
     }
@@ -261,6 +265,7 @@ class RegimenDraftEditorsTest {
         compose.awaitText("Add medication")
         compose.onNodeWithText("Custom", substring = false).performClick()
         compose.onNode(hasSetTextAction() and hasText("Name")).performTextInput("Metformin")
+        compose.toggleDoseNotKnown()
         compose.onNodeWithContentDescription("Keep private").assertDoesNotExist()
         compose.clickRegimenAdd()
         compose.waitForIdle()
@@ -319,6 +324,7 @@ class RegimenDraftEditorsTest {
         compose.awaitText("Add medication")
         compose.onNodeWithText("Custom", substring = false).performClick()
         compose.onNode(hasSetTextAction() and hasText("Name")).performTextInput("Metformin")
+        compose.toggleDoseNotKnown()
         compose.clickRegimenAdd()
         compose.waitUntil(5_000) { reopened != null }
         // "File to" moves to another person. The Inbox re-stamps the person when it files, so the
@@ -469,11 +475,11 @@ class RegimenDraftEditorsTest {
         assertEquals(JsonObject(), untouchedChange(padded))
     }
 
-    /** Save sends the unit, form, food timing and notes as typed, trailing space and all, so the record
+    /** Save sends the form, food timing and notes as typed, trailing space and all, so the record
      *  they are compared with keeps it too. Trimmed there, an untouched Save would send them back as a
      *  change. */
-    @Test fun anUntouchedMedicationKeepsTheSpacesSaveKeepsInItsUnitFormFoodTimingAndNotes() {
-        val spaced = fullMedication.copy(dose_unit = "mg ", form = "capsule ", intake_timing = "with_food ", notes = "Finish the course ")
+    @Test fun anUntouchedMedicationKeepsTheSpacesSaveKeepsInItsFormFoodTimingAndNotes() {
+        val spaced = fullMedication.copy(form = "capsule ", intake_timing = "with_food ", notes = "Finish the course ")
         assertEquals(JsonObject(), untouchedChange(spaced))
     }
 
@@ -524,6 +530,7 @@ class RegimenDraftEditorsTest {
         compose.awaitText("Add medication")
         compose.onNodeWithText("Custom", substring = false).performClick()
         compose.onNode(hasSetTextAction() and hasText("Name")).performTextInput("Metformin")
+        compose.toggleDoseNotKnown()
         compose.onNodeWithText(SUPPLY_COPY.section_title).assertDoesNotExist()
         compose.clickRegimenAdd()
         compose.waitForIdle()
