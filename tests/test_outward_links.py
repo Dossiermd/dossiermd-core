@@ -911,7 +911,7 @@ async def test_deleting_a_scan_study_retires_the_sealed_copy_that_names_it(clien
     path = f"/families/{dev.fid}/collections"
     made = await dev.client.post(
         path,
-        files=[("files", ("IM1.pdf", b"%PDF-1.4 slice", "application/pdf"))],
+        files=[("files", ("IM1.dcm", b"\0" * 128 + b"DICM slice", "application/dicom"))],
         data={"member_id": mid, "name": "Knee MRI", "document_type": "imaging"},
         headers=dev.headers("POST", path),
     )

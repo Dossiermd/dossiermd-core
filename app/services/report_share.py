@@ -1745,13 +1745,15 @@ async def assemble_report(
             }
         studies: dict[tuple[uuid.UUID, datetime.date | None], ReportDocumentItem] = {}
         for d in drows:
-            # One line per scan study, not one per image slice. A letter filed with the scan, an
-            # image the person named, images dated differently and every other folder's files stay
-            # apart. TWIN: the offline viewer's `documentsOf` (viewer/src/data/report.ts).
+            # One line per scan study, not one per image slice. A written report filed with the
+            # scan, an image the person named, images dated differently and every other folder's
+            # files stay apart. TWIN: the offline viewer's `documentsOf`
+            # (viewer/src/data/report.ts).
             study = (
                 collections.get(d.collection_id)
                 if d.collection_id
                 and d.document_type == DocumentType.imaging
+                and (d.content_type == "application/dicom" or d.content_type.startswith("image/"))
                 and not d.display_name
                 else None
             )

@@ -172,11 +172,17 @@ async def test_condition_scoped_report_only_includes_that_condition(client):
     assert filenames == {"asthma-spiro.pdf"}  # only its linked document
 
 
-async def _folder(client, token, unit_id, self_id, name, document_type):
+_DICOM = b"\0" * 128 + b"DICM slice"
+
+
+async def _folder(client, token, unit_id, self_id, name, document_type, extra=()):
+    scan = document_type == "imaging"
+    page = ("dcm", _DICOM, "application/dicom") if scan else ("pdf", b"%PDF-1.4", "application/pdf")
     made = await client.post(
         f"/families/{unit_id}/collections",
         files=[
-            ("files", (f"{name}-{i}.pdf", b"%PDF-1.4 page", "application/pdf")) for i in range(3)
+            *(("files", (f"{name}-{i}.{page[0]}", *page[1:])) for i in range(3)),
+            *(("files", (name, b"%PDF-1.4", "application/pdf")) for name in extra),
         ],
         data={"member_id": self_id, "name": name, "document_type": document_type},
         headers=_auth(token),
@@ -201,15 +207,11 @@ async def _shared_documents(client, token, unit_id, self_id, **scope):
 @pytest.mark.asyncio
 async def test_report_lists_a_scan_study_once_not_per_slice(client):
     token, unit_id, self_id = await _ctx(client, "report-study@example.com")
-    slices = await _folder(client, token, unit_id, self_id, "Knee MRI", "imaging")
-    # The radiologist's letter filed with the scan is a document of its own.
-    letter = slices.pop()
-    relabelled = await client.patch(
-        f"/families/{unit_id}/documents/{letter['id']}",
-        json={"document_type": "letter"},
-        headers=_auth(token),
+    slices = await _folder(
+        client, token, unit_id, self_id, "Knee MRI", "imaging", extra=["radiology.pdf"]
     )
-    assert relabelled.status_code == 200, relabelled.text
+    # The radiologist's written report filed with the scan is a document of its own.
+    slices = [d for d in slices if d["filename"] != "radiology.pdf"]
     # So is an image the person named and dated themselves.
     named = slices.pop()
     renamed = await client.patch(
@@ -225,10 +227,10 @@ async def test_report_lists_a_scan_study_once_not_per_slice(client):
     assert sorted(d["display_name"] or d["filename"] for d in documents) == [
         "Best view",
         "Knee MRI",
-        letter["filename"],
         "Letters-0.pdf",
         "Letters-1.pdf",
         "Letters-2.pdf",
+        "radiology.pdf",
     ]
     study = next(d for d in documents if d["display_name"] == "Knee MRI")
     assert study["document_type"] == "imaging"
@@ -299,7 +301,7 @@ async def test_report_never_names_a_study_that_holds_a_private_file(client):
         await session.commit()
 
     documents = await _shared_documents(client, token, unit_id, self_id)
-    assert sorted(d["filename"] for d in documents) == ["Scan-1.pdf", "Scan-2.pdf"]
+    assert sorted(d["filename"] for d in documents) == ["Scan-1.dcm", "Scan-2.dcm"]
     assert all(d["display_name"] is None for d in documents)
 
 

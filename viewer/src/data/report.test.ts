@@ -560,7 +560,9 @@ describe("a study or link that touches something private", () => {
       .toEqual([slice.display_name || slice.filename]);
   });
 
-  it("lists a letter filed with the scan on its own line", () => {
+  it("lists a written report filed with the scan on its own line, whatever its type says", () => {
+    expect(listed({ documents: [slice, { ...two, filename: "radiology.pdf", content_type: "application/pdf" }], collections: [study] }).sort())
+      .toEqual([study.name, "radiology.pdf"].sort());
     expect(listed({ documents: [slice, { ...two, display_name: "Radiologist's letter", document_type: "letter" }], collections: [study] }).sort())
       .toEqual([study.name, "Radiologist's letter"].sort());
   });

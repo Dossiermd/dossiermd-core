@@ -604,10 +604,10 @@ function documentsOf(rows: LoadedRows, ids: Set<string>): ReportDocument[] {
     .filter((d) => d.scan_status !== "blocked")
     .sort(byDesc((d) => d.document_date ?? ""));
   for (const d of kept) {
-    // One line per scan study, not one per image slice. A letter filed with the scan, an image
-    // the person named, images dated differently and every other folder's files stay apart.
-    // TWIN: the server's report (`app/services/report_share.py`).
-    const groups = d.document_type === "imaging" && !d.display_name;
+    // One line per scan study, not one per image slice. A written report filed with the scan,
+    // an image the person named, images dated differently and every other folder's files stay
+    // apart. TWIN: the server's report (`app/services/report_share.py`).
+    const groups = d.document_type === "imaging" && /^(application\/dicom$|image\/)/.test(d.content_type) && !d.display_name;
     const study = groups && d.collection_id ? collections.get(d.collection_id) : undefined;
     const key = `${study?.id}|${d.document_date}`;
     const listed = study && studies.get(key);
