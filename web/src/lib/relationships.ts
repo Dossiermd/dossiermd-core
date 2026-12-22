@@ -131,12 +131,11 @@ export function siblingIdsOf(all: Relationship[], memberId: string): string[] {
   const halfSide = withFullSiblings([...withFullSiblings([memberId])].flatMap((id) => siblings(id, true)));
   const out = new Set(siblings(memberId, false).filter((id) => !recordedHalf.includes(id)));
   const myParents = new Set(parentIdsOf(rels, memberId));
-  for (const r of rels) {
-    if (r.relation_type === "parent" && myParents.has(r.from_member_id) && r.to_member_id !== memberId
-      && !halfSide.has(r.to_member_id)) {
-      out.add(r.to_member_id);
-    }
-  }
+  const guessed = rels
+    .filter((r) => r.relation_type === "parent" && myParents.has(r.from_member_id)
+      && r.to_member_id !== memberId && !halfSide.has(r.to_member_id))
+    .map((r) => r.to_member_id);
+  for (const id of guessed) if (!siblings(id, true).some((sib) => guessed.includes(sib))) out.add(id);
   const NEW = "";  // the parent being added, who has no id yet
   const stepParentsOf = (id: string) => all
     .filter((r) => r.relation_type === "parent" && r.biological === false && r.to_member_id === id)
@@ -147,12 +146,12 @@ export function siblingIdsOf(all: Relationship[], memberId: string): string[] {
     if (parentsAfter(id).length > 2) return false;
     // TWIN: `full_siblings_clash` in app/services/tree.py.
     const group = [...withFullSiblings([id])];
-    return !group.some((a) => siblings(a, true).some((h) => group.includes(h)) || group.some((b) => {
-      const [one, other] = [parentsAfter(a), parentsAfter(b)];
-      return one.some((p) => stepParentsOf(b).includes(p))
-        || (a !== b && one.some((p) => !other.includes(p)) && other.some((p) => !one.includes(p))
-          && new Set([...one, ...other]).size > 2);
-    }));
+    const blood = group.map(parentsAfter);
+    const everyone = new Set(blood.flat());
+    const without = new Set(blood.filter((p) => p.length < everyone.size).flat());
+    return without.size <= 2 && !group.some((m, i) =>
+      siblings(m, true).some((sib) => group.includes(sib))
+      || stepParentsOf(m).some((p) => everyone.has(p) && !blood[i].includes(p)));
   });
 }
 

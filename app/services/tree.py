@@ -134,9 +134,9 @@ MAX_BLOOD_PARENTS = 2
 def full_siblings_clash(relationships: Iterable[Any], member: uuid.UUID) -> bool:
     """Whether what is recorded rules out that everyone linked to ``member`` as a full
     sibling, directly or through another, really is one: two of them are recorded as
-    half-siblings, one's blood parent is another's step- or adoptive parent, or two of them
-    each have a blood parent the other lacks and together more than two. One person's own
-    extra parent is not a disagreement."""
+    half-siblings, one's blood parent is another's step- or adoptive parent, or together they
+    have more than two blood parents. One person's own extra parent is not a disagreement, so
+    whoever has every recorded parent is left out of that count."""
     parents: dict[uuid.UUID, set[uuid.UUID]] = defaultdict(set)
     step_parents: dict[uuid.UUID, set[uuid.UUID]] = defaultdict(set)
     full: dict[uuid.UUID, set[uuid.UUID]] = defaultdict(set)
@@ -153,25 +153,24 @@ def full_siblings_clash(relationships: Iterable[Any], member: uuid.UUID) -> bool
     group = _reachable(member, full) | {member}
     if any(pair <= group for pair in half):
         return True
-    for a, b in combinations(group, 2):
-        one, other = parents.get(a, set()), parents.get(b, set())
-        if one & step_parents.get(b, set()) or other & step_parents.get(a, set()):
-            return True
-        if one - other and other - one and len(one | other) > MAX_BLOOD_PARENTS:
-            return True
-    return False
+    blood = [parents.get(m, set()) for m in group]
+    everyone = set().union(*blood)
+    if any(step_parents.get(m, set()) & everyone - parents.get(m, set()) for m in group):
+        return True
+    return len(set().union(*(p for p in blood if p != everyone))) > MAX_BLOOD_PARENTS
 
 
 def splits_full_siblings(existing: Iterable[Any], new: Any) -> bool:
     """Whether the ``new`` edge is what makes full siblings clash, whichever edge came last.
-    An old clash is not reported, so it never blocks an unrelated edit."""
+    An old clash is not reported, so it never blocks an unrelated edit, but nobody new can
+    be linked into it as a full sibling."""
     if new.relation_type == RelationType.partner:
         return False
     before = list(existing)
     ends = [new.to_member_id]
-    if new.relation_type == RelationType.sibling:
+    if new.relation_type == RelationType.sibling and _bio(new) and not new.half:
         ends.append(new.from_member_id)
-    return full_siblings_clash([*before, new], new.to_member_id) and not any(
+    return full_siblings_clash([*before, new], new.to_member_id) and not all(
         full_siblings_clash(before, end) for end in ends
     )
 
@@ -267,7 +266,10 @@ def shared_parent_edges(
         halves: set[uuid.UUID] = set().union(*(recorded_half.get(g, set()) for g in group))
         half_side = halves.union(*(_reachable(h, full_siblings) for h in halves))
         recorded = full_siblings.get(new_to, set()) - recorded_half.get(new_to, set())
-        for sib in recorded | (implicit_siblings.get(new_to, set()) - half_side):
+        guessed = implicit_siblings.get(new_to, set()) - half_side
+        # Two guesses recorded as each other's half-siblings can't both be full ones.
+        guessed = {s for s in guessed if not recorded_half.get(s, set()) & guessed}
+        for sib in recorded | guessed:
             share({new_from}, sib)
     known: list[Any] = [*relationships, ParentEdge(new_from, new_to, relation_type)]
     fits: list[tuple[uuid.UUID, uuid.UUID]] = []
@@ -283,7 +285,8 @@ def shared_parent_edges(
 FULL_SIBLINGS_CLASH = (
     "Full siblings share both parents, but the parents or half-sibling links recorded for these "
     "people or their full siblings don't agree. Correct the wrong link first. To add a "
-    "half-sibling, turn off sharing parents."
+    "half-sibling, turn off sharing parents. To add an adopted or step-sibling, turn off "
+    "Biological relative."
 )
 ANCESTRY_LOOP = (
     "That would make someone their own ancestor — check which person is the parent "
@@ -448,9 +451,9 @@ def closure_parent_edges(
 
     Nobody is there to ask, so unlike a live edit this never guesses: children who only
     share a parent may be half-siblings, and stay as they are. Siblings of siblings count.
-    A group with more than two recorded parents, or that ``full_siblings_clash`` rules out,
-    is left alone. Pure: returns ``(parent_id, child_id)`` pairs not already present; the
-    caller persists them.
+    A group with more than two recorded parents, one with a parent among its own members, or
+    one that ``full_siblings_clash`` rules out is left alone. Pure: returns ``(parent_id,
+    child_id)`` pairs not already present; the caller persists them.
     """
     relationships = list(relationships)
     parents_of: dict[uuid.UUID, set[uuid.UUID]] = defaultdict(set)
@@ -473,7 +476,11 @@ def closure_parent_edges(
         group = _reachable(start, full_siblings)
         done |= group
         parents = {p for child in group for p in parents_of.get(child, ())}
-        if len(parents) <= MAX_BLOOD_PARENTS and not full_siblings_clash(relationships, start):
+        if (
+            len(parents) <= MAX_BLOOD_PARENTS
+            and not parents & group
+            and not full_siblings_clash(relationships, start)
+        ):
             added += [
                 (p, child)
                 for child in group

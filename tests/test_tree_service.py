@@ -108,6 +108,9 @@ def test_a_new_parent_reaches_siblings_unless_the_family_recorded_otherwise():
         _rel(kid2, kid3, S, half=True),
     ]
     assert _reach(on_sibling, mum1, kid1) == {(mum1, kid2)}
+    # Two guesses recorded as each other's half-siblings: neither is taken.
+    between = [*shared_dad, _rel(dad, kid3, P), _rel(kid2, kid3, S, half=True)]
+    assert _reach(between, mum1, kid1) == set()
     # Nor is a guess added to a pair whose parents already disagree.
     other = uuid.uuid4()
     clash = [*shared_dad, _rel(kid2, kid3, S), _rel(mum2, kid3, P), _rel(other, kid3, P)]
@@ -152,8 +155,12 @@ def test_full_siblings_clash_over_a_half_link_or_a_step_parent():
     step = _rel(dad, a, P)
     step.biological = False
     assert splits_full_siblings([step, _rel(dad, b, P)], chain[0])
-    # An old clash never blocks the next edit.
+    # Three people with one different parent each.
+    one_each = [_rel(uuid.uuid4(), m, P) for m in (a, b, c)]
+    assert splits_full_siblings([*one_each, chain[0]], chain[1])
+    # An old clash never blocks the next edit, but nobody new is linked into it.
     assert not splits_full_siblings([*chain, half], _rel(dad, a, P))
+    assert splits_full_siblings([*chain, half], _rel(a, uuid.uuid4(), S))
 
 
 def test_a_new_full_sibling_never_gets_a_third_parent():
