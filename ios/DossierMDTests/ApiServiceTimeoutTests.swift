@@ -37,6 +37,17 @@ final class ApiServiceTimeoutTests: XCTestCase {
         XCTAssertEqual(sent.timeoutInterval, OfflinePolicy.longRequestDeadline)
     }
 
+    /// The batch is answered only after up to 2,000 readings are encrypted and committed.
+    func testBothMeasurementBatchesWaitTheLongRequestBudget() async throws {
+        let body = MeasurementBatch(source_id: "s", measurements: [])
+        _ = try? await api.batch("f", body)
+        _ = try? await api.batchDevice("f", body)
+
+        let sent = AuthStubURLProtocol.requests.filter { $0.url?.path == "/families/f/measurements/batch" }
+        XCTAssertEqual(sent.count, 2)
+        XCTAssertEqual(sent.map(\.timeoutInterval), [OfflinePolicy.longRequestDeadline, OfflinePolicy.longRequestDeadline])
+    }
+
     // TWIN: Android LongDownloadReadTimeoutTest ↔ web api.test.ts.
     func testInboxFilingWaitsTheLongRequestBudget() async throws {
         _ = try? await api.fileInboxItem("f", "i", InboxFileRequest(member_id: "m"))

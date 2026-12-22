@@ -48,7 +48,7 @@ struct AppRoot: View {
                         CenteredLoader()
                     }
                 case .LoggedOut:
-                    LoginScreen()
+                    if vm.signupOpen { SignUpScreen() } else { LoginScreen() }
                 case .LoggedIn(let session):
                     MainShell(session: session)
                         // One-time "informational only, not medical advice" gate, over
@@ -436,6 +436,8 @@ struct LoginScreen: View {
     @State private var recoveryNoticeId = UUID()
     // "I don't have my recovery phrase": the start section, which takes the pasted reset link.
     @State private var noPhraseOpen = false
+    @State private var phraseRecoveryOpen = false
+    @Environment(\.openURL) private var openURL
 
     var body: some View {
         let resetAction = AuthMessages.resetRequestAction(priorSigninCode)
@@ -535,11 +537,16 @@ struct LoginScreen: View {
                     }
                     .buttonStyle(.borderedProminent)
                     .disabled(vm.loggingIn || email.isEmpty || password.isEmpty || !signinLink.canSubmit(vm.authRetries, "signin"))
-                    // Refused up front: nothing is sent and no form opens (see
-                    // `MainViewModel.signUpUnavailable`). TWIN: Android AuthScreens.kt `refuseSignup`.
-                    Button("New to DossierMD? Create account") { vm.refuseSignup() }
+                    // TWIN: Android AuthScreens.kt `openSignup`.
+                    Button("New to DossierMD? Create account") { vm.openSignup() }
                         .font(.footnote)
                         .disabled(vm.loggingIn || resetting)
+                    // Recovery with the phrase alone runs on the web app of the chosen server.
+                    // TWIN: Android AuthScreens.kt `recoveryOpen` / `loginRecoveryUrl`.
+                    Button("Sign in with your recovery phrase") { phraseRecoveryOpen = true }
+                        .font(.footnote)
+                        .disabled(vm.loggingIn)
+                        .accessibilityIdentifier("login.phrase-recovery")
                     // The round is bounded, but only Cancel gives the form back at once on a degraded
                     // network. Twin: Android AuthScreens.kt `cancelSignIn`.
                     if vm.loggingIn {
@@ -628,6 +635,14 @@ struct LoginScreen: View {
         .scrollDismissesKeyboard(.interactively)
         .fullScreenCover(isPresented: $recoveryOpen, onDismiss: { recoveryNoticeId = UUID() }) {
             RecoveryEscrowScreen(repo: vm.repo, onClose: { recoveryOpen = false })
+        }
+        .alert("Use your recovery phrase", isPresented: $phraseRecoveryOpen) {
+            Button("Continue in browser") {
+                if let url = ApiEnvironment.recoveryUrl(baseUrl: ApiEnvironment.baseUrl()) { openURL(url) }
+            }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("Continue in your browser to recover your account and choose a new password. Then return here to sign in. Your selected region is preserved.")
         }
         .onChange(of: email) { _, _ in resetGeneration = UUID(); resetting = false; priorSigninCode = ""; resetSucceeded = false; resetMsg = nil }
         .onDisappear {

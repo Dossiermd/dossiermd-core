@@ -79,7 +79,9 @@ from tests.inbound_mail_helpers import (
     trust,
     turn_on_email_in,
 )
+from tests.lock_bounds import bounded_lock_sessions
 from tests.test_inbound_foundation import consent_body
+from tests.test_inbox_records import _set_flag
 
 
 async def test_pg_always_accept_rejects_oversized_from_before_writes(pg_account, monkeypatch):
@@ -1816,3 +1818,131 @@ async def test_pg_an_insert_referencing_a_target_the_filing_holds_never_waits(
             )
             assert expense is not None
             assert (await session.get(InsuranceClaim, target.id)).status == "paid"
+
+
+@pytest.mark.parametrize("reference", ["policy", "claim"])
+async def test_pg_filing_and_deleting_a_referenced_policy_or_claim_never_deadlock(
+    pg_account, monkeypatch, reference
+):
+    """One filing updates a record that references the policy/claim and adds another naming it.
+    It holds the first record's row, then needs KEY SHARE on the policy/claim. A DELETE holding
+    that row, whose ON DELETE SET NULL waits for the first record, closed the cycle (40P01, a
+    500 for one of them). The DELETE route now waits for the filing before it locks any row."""
+    client, ctx = pg_account
+    await _enable(client, ctx)
+    await trust(ctx.user_id, SENDER)
+    patch_trust(monkeypatch)
+    assert (await deliver(plain_trusted_forward(sender=SENDER), ctx.address)).accepted == 1
+    msg = await only_item(ctx.user_id)
+    claim = await _claim(ctx, msg.id)
+    async with db.SessionLocal() as session:
+        assert await process.process_inbound_message(session, msg.id, claim=claim) == "ready"
+    await _set_flag("insurance", True)
+    base, headers = f"/families/{ctx.unit_id}", auth(ctx.token)
+
+    async def post(path, body):
+        response = await client.post(f"{base}/{path}", headers=headers, json=body)
+        assert response.status_code == 201, response.text
+        return response.json()["id"]
+
+    if reference == "policy":
+        ref = await post("insurance-policies", {"insurer": "Acme"})
+        target = await post("insurance-claims", {"policy_id": ref})
+        entries = {
+            "claims": [
+                {"claim_id": target, "update": {"status": "paid"}},
+                {"create": {"policy_id": ref}},
+            ]
+        }
+        model, path = InsuranceClaim, f"insurance-policies/{ref}"
+    else:
+        ref = await post("insurance-claims", {"provider": "Clinic"})
+        cost = {"expense_date": "2026-10-01", "amount": 1, "claim_id": ref}
+        target = await post("medical-expenses", cost)
+        entries = {
+            "expenses": [
+                {"expense_id": target, "update": {"category": "copay"}},
+                {"create": cost},
+            ]
+        }
+        model, path = MedicalExpense, f"insurance-claims/{ref}"
+
+    locked, release = asyncio.Event(), asyncio.Event()
+    pids = {}
+    lock_rows = filing._lock_rows
+
+    async def gated(session, row_model, *args):
+        rows = await lock_rows(session, row_model, *args)
+        if row_model is model and rows:
+            pids["filing"] = await _pid(session)
+            locked.set()
+            await release.wait()
+        return rows
+
+    async def delete_waits():
+        async with asyncio.timeout(WAIT_S), db.SessionLocal() as observer:
+            while not await observer.scalar(
+                text(
+                    "SELECT count(*) FROM pg_locks "
+                    "WHERE NOT granted AND :holder = ANY(pg_blocking_pids(pid))"
+                ),
+                {"holder": pids["filing"]},
+            ):
+                await asyncio.sleep(0.02)
+
+    monkeypatch.setattr(filing, "_lock_rows", gated)
+    async with _tasks(
+        client.post(
+            f"{base}/inbox/{msg.id}/file",
+            headers=headers,
+            json={"member_id": ctx.self_id, "keep_email": False, **entries},
+        )
+    ) as tasks:
+        try:
+            await asyncio.wait_for(locked.wait(), WAIT_S)
+            tasks.append(asyncio.create_task(client.delete(f"{base}/{path}", headers=headers)))
+            await delete_waits()
+        finally:
+            release.set()
+        filed, deleted = await asyncio.wait_for(asyncio.gather(*tasks), WAIT_S)
+    assert (filed.status_code, deleted.status_code) == (200, 204), (filed.text, deleted.text)
+    async with db.SessionLocal() as session:
+        mine = select(model).where(model.family_id == UUID(ctx.unit_id))
+        rows = (await session.scalars(mine)).all()
+        assert len(rows) == 2  # both records stay, unlinked by ON DELETE SET NULL
+        assert {getattr(row, f"{reference}_id") for row in rows} == {None}
+
+
+@pytest.mark.parametrize("kind", ["insurance-policies", "insurance-claims", "medical-expenses"])
+async def test_pg_insurance_delete_answers_busy_when_a_row_stays_locked(
+    pg_account, monkeypatch, kind
+):
+    client, ctx = pg_account
+    await _set_flag("insurance", True)
+    base, headers = f"/families/{ctx.unit_id}/{kind}", auth(ctx.token)
+    body = {
+        "insurance-policies": {"insurer": "Acme"},
+        "insurance-claims": {},
+        "medical-expenses": {"expense_date": "2026-10-01", "amount": 1},
+    }[kind]
+    created = await client.post(base, headers=headers, json=body)
+    assert created.status_code == 201, created.text
+    row_url = f"{base}/{created.json()['id']}"
+    model = {
+        "insurance-policies": InsurancePolicy,
+        "insurance-claims": InsuranceClaim,
+        "medical-expenses": MedicalExpense,
+    }[kind]
+    async with db.SessionLocal() as holder:
+        await holder.execute(
+            select(model.id).where(model.family_id == UUID(ctx.unit_id)).with_for_update()
+        )
+        async with bounded_lock_sessions(300) as factory:
+            with monkeypatch.context() as patch:
+                patch.setattr(db, "SessionLocal", factory)
+                refused = await asyncio.wait_for(client.delete(row_url, headers=headers), WAIT_S)
+        await holder.rollback()
+    assert refused.status_code == 409, refused.text
+    assert refused.json()["detail"] == "Your family is busy. Please try again."
+    assert refused.headers["retry-after"] == "1"
+    assert (await client.delete(row_url, headers=headers)).status_code == 204
