@@ -1723,22 +1723,26 @@ async def assemble_report(
 
     # Documents: Tier-0 metadata only — no file bytes leave through a report.
     if "documents" in want:
-        collections = {
-            c.id: c
-            for c in (
-                await session.execute(
-                    select(DocumentCollection).where(
-                        DocumentCollection.family_id == family_id,
-                        DocumentCollection.member_id == member_id,
-                        DocumentCollection.id.in_({d.collection_id for d in drows}),
-                        DocumentCollection.document_type == DocumentType.imaging,
-                        # A study holding anything private keeps its name out of the report; its
-                        # other files are then listed one by one.
-                        _original_filter("document_collections"),
+        # A condition-scoped report lists only the files linked to the condition, each by its own
+        # name: one linked file must not bring in the name of the whole study.
+        collections: dict[uuid.UUID, DocumentCollection] = {}
+        if not cond_ids:
+            collections = {
+                c.id: c
+                for c in (
+                    await session.execute(
+                        select(DocumentCollection).where(
+                            DocumentCollection.family_id == family_id,
+                            DocumentCollection.member_id == member_id,
+                            DocumentCollection.id.in_({d.collection_id for d in drows}),
+                            DocumentCollection.document_type == DocumentType.imaging,
+                            # A study holding anything private keeps its name out of the report; its
+                            # other files are then listed one by one.
+                            _original_filter("document_collections"),
+                        )
                     )
-                )
-            ).scalars()
-        }
+                ).scalars()
+            }
         studies: dict[uuid.UUID, ReportDocumentItem] = {}
         for d in drows:
             # One line per scan study, not one per image slice; a letter filed with the

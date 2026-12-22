@@ -185,12 +185,12 @@ async def _folder(client, token, unit_id, self_id, name, document_type):
     return made.json()["documents"]
 
 
-async def _shared_documents(client, token, unit_id, self_id):
+async def _shared_documents(client, token, unit_id, self_id, **scope):
     link = await mint_report_link(
         client,
         unit_id,
         self_id,
-        {"sections": ["documents"], "password_protect": False},
+        {"sections": ["documents"], "password_protect": False, **scope},
         _auth(token),
     )
     content = await report_content(client, _token(link.json()["url"]))
@@ -239,6 +239,25 @@ async def test_report_lists_same_day_documents_in_a_fixed_order(client):
 
     documents = await _shared_documents(client, token, unit_id, self_id)
     assert [d["filename"] for d in documents] == [p["filename"] for p in reversed(pages)]
+
+
+@pytest.mark.asyncio
+async def test_a_condition_report_names_the_linked_slice_not_its_study(client):
+    token, unit_id, self_id = await _ctx(client, "report-condition-study@example.com")
+    knee = await _record(client, token, unit_id, self_id, "Knee pain")
+    slices = await _folder(client, token, unit_id, self_id, "Oncology follow-up", "imaging")
+    async with db.SessionLocal() as session:
+        (await session.get(Document, uuid.UUID(slices[0]["id"]))).filename = "knee.pdf"
+        await session.commit()
+    linked = await client.post(
+        f"/families/{unit_id}/documents/{slices[0]['id']}/links",
+        json={"record_id": knee},
+        headers=_auth(token),
+    )
+    assert linked.status_code in (200, 201), linked.text
+
+    documents = await _shared_documents(client, token, unit_id, self_id, condition_ids=[knee])
+    assert [(d["filename"], d["display_name"]) for d in documents] == [("knee.pdf", None)]
 
 
 @pytest.mark.asyncio
