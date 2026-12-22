@@ -20,6 +20,7 @@ struct TravelScreen: View {
     let repo: DossierMDRepository
     let session: Session
     var preselectMemberId: String? = nil
+    var onOpenRegimen: OpenRegimen = { _, _, _ in }
 
     @ObservedObject private var activePerson = ActivePerson.shared
     @State private var refresh = 0
@@ -143,11 +144,15 @@ struct TravelScreen: View {
                                             }
                                         }
                                     )
+                                    .createDuplicateReview(write, personOf: { id in members.first { $0.id == id }?.display_name },
+                                        onConfirm: { sendMedication($0, fid: fid, memberId: memberId, rowId: rowId, addKey: addKey) },
+                                        onBack: { rowWrites[rowId]?.reopen() }, onView: onOpenRegimen)
                                     if write.error != nil {
                                         FormActionMessage(error: write.error, blockedReason: networkFormBlockReason(offline: OfflineState.shared.offline),
                                             onRetry: write.canRetry ? { if let snapshot = rowWrites[rowId]?.snapshot { dispatchMedication(rowId, addKey, snapshot) } } : nil,
                                             failureRevision: write.failureRevision,
                                             onStartNewAfterReview: write.phase == .PARKED ? { rowWrites[rowId]?.startNewAfterReview() } : nil)
+                                        SavedRegimenLink(submit: write, kind: "medication", onView: onOpenRegimen)
                                     }
                                 }
                                 if editable {
@@ -215,6 +220,9 @@ struct TravelScreen: View {
             frequency: "daily",
             started_on: today()
         )
+        sendMedication(body, fid: fid, memberId: memberId, rowId: rowId, addKey: addKey)
+    }
+    private func sendMedication(_ body: SupplementCreate, fid: String, memberId: String, rowId: String, addKey: String) {
         do { dispatchMedication(rowId, addKey, try formWriteSnapshot(body, owner: formWriteOwner(repo, fid, memberId, "supplements"), submit: rowWrites[rowId] ?? CreateSubmit())) }
         catch { rowWrites[rowId, default: CreateSubmit()].end(formWriteFailureMessage(error, "Couldn't add this medication.")) }
     }
@@ -223,7 +231,9 @@ struct TravelScreen: View {
               let frozen = rowWrites[rowId, default: CreateSubmit()].begin(snapshot: proposal) else { return }
         Task { @MainActor in
             let result = await runFormWrite(snapshot: frozen) { snapshot in
-                _ = try await repo.api.addSupplement(snapshot.owner.familyId, idempotencyKey: snapshot.key, bodyJson: snapshot.bodyJson)
+                _ = try await sendRegimen(snapshot) { body in
+                    try await repo.api.addSupplement(snapshot.owner.familyId, idempotencyKey: snapshot.key, bodyJson: body)
+                }
                 return .SYNCED
             }
             guard rowWrites[rowId]?.snapshot == frozen, formWriteCurrent(frozen, repo: repo) else { return }

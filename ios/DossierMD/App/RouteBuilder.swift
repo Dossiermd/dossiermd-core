@@ -45,8 +45,8 @@ struct RouteView: View {
     }
 
     /// A regimen row of the other kind opens on its own page (TWIN: Android AppRoot `openRegimenItem`).
-    private func openRegimenItem(_ s: SupplementOut) {
-        if let target = regimenSearchRoute(s.kind, s.member_id, s.id) { navigate(target) }
+    private func openRegimenItem(_ kind: String, _ memberId: String, _ itemId: String) {
+        if let target = regimenSearchRoute(kind, memberId, itemId) { navigate(target) }
     }
 
     @ViewBuilder private var routeContent: some View {
@@ -336,7 +336,7 @@ struct RouteView: View {
             JournalScreen(repo: vm.repo, session: session, preselectMemberId: args.first)
         case "travel":
             RequireFlag("travel", session: session, vm: vm, onRedirect: { goTop(Dest.Me.route) }, onManageFeatures: { goTop("settings?panel=features") }) {
-                TravelScreen(repo: vm.repo, session: session, preselectMemberId: args.first)
+                TravelScreen(repo: vm.repo, session: session, preselectMemberId: args.first, onOpenRegimen: openRegimenItem)
             }
         case "growth":
             GrowthScreen(repo: vm.repo, session: session, preselectMemberId: args.first)

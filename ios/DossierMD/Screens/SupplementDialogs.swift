@@ -399,6 +399,10 @@ struct AddSupplementDialog: View {
     var kind: String
     let onDismiss: () -> Void
     let onSaved: () -> Void
+    /// The roster's name for `memberId`, for the review of an entry they already have.
+    let personName: String?
+    /// Leaves for an entry the person already has.
+    let onOpenItem: OpenRegimen?
     // Draft mode (the Inbox's "Add to your records"): with `onDraft` set, Save
     // hands the body to it and writes nothing (no add, and no "Save to my … for next time"
     // catalogue item, whose toggle is hidden), and the host closes the sheet. The body keeps
@@ -479,6 +483,8 @@ struct AddSupplementDialog: View {
         kind: String = "supplement",
         onDismiss: @escaping () -> Void,
         onSaved: @escaping () -> Void,
+        personName: String? = nil,
+        onOpenItem: OpenRegimen? = nil,
         submitState: RegimenSubmitState? = nil,
         draft: SupplementCreate? = nil,
         onDraft: ((SupplementCreate) -> Void)? = nil
@@ -489,6 +495,8 @@ struct AddSupplementDialog: View {
         self.kind = kind
         self.onDismiss = onDismiss
         self.onSaved = onSaved
+        self.personName = personName
+        self.onOpenItem = onOpenItem
         // Tests pass their own state to observe the production refusal capture; the app owns one.
         self._submitState = StateObject(wrappedValue: submitState ?? RegimenSubmitState())
         self.onDraft = onDraft
@@ -550,6 +558,7 @@ struct AddSupplementDialog: View {
                 // Start new keeps the parked parent: the next Save reuses its key only for an
                 // identical body (nextCatalogParentKey).
                 onStartNewAfterReview: submit.phase == .PARKED ? { submit.startNewAfterReview() } : nil)
+            if let onOpenItem { SavedRegimenLink(submit: submit, kind: kind, onView: onOpenItem) }
             Group {
                 if !reopened {
                     ChipRow(
@@ -574,6 +583,8 @@ struct AddSupplementDialog: View {
             Button("Keep editing", role: .cancel) {}
         } message: { Text("Check your saved history before starting a new entry.") }
         .interactiveDismissDisabled(submit.saving || submit.snapshot != nil)
+        .createDuplicateReview(submit, personOf: { [memberId, personName] in $0 == memberId ? personName : nil },
+                               onConfirm: sendFrozen, onBack: { submit.reopen() }, onView: onOpenItem)
         // Seed "Keep private" from the unit's default_private, bounded by the read deadline. Draft
         // mode has none to seed.
         .task(id: familyId) {
@@ -815,6 +826,11 @@ struct AddSupplementDialog: View {
                                            body: body, entryKey: submit.snapshot?.key)
             if let prior, key == prior.key { catalogParent = prior } else { catalogParent = SupplementCatalogParent(key: key, body: body) }
         } else { catalogParent = nil }
+        sendFrozen(request)
+    }
+
+    /// `request` under this form's key: the first Save, a correction or a confirmed duplicate.
+    private func sendFrozen(_ request: SupplementCreate) {
         do { send(try formWriteSnapshot(request, owner: formWriteOwner(repo, familyId, memberId, "supplements"), submit: submit)) }
         catch { submit.end(formWriteFailureMessage(error, "Couldn't add this \(noun). Your details are still here.")) }
     }
@@ -842,7 +858,9 @@ struct AddSupplementDialog: View {
                     }
                 }
                 do {
-                    _ = try await repo.api.addSupplement(snapshot.owner.familyId, idempotencyKey: snapshot.key, bodyJson: snapshot.bodyJson)
+                    _ = try await sendRegimen(snapshot) { body in
+                        try await repo.api.addSupplement(snapshot.owner.familyId, idempotencyKey: snapshot.key, bodyJson: body)
+                    }
                 } catch {
                     // Captured BEFORE the generic failure path, then rethrown so the
                     // success branch never runs; the draft stays as typed.
