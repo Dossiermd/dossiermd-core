@@ -78,6 +78,7 @@ class CreateFormWriteRetryTest {
     }
     @After fun cleanup() {
         WelcomeWizard.forceOpen = false
+        PendingTrackStore.key = { javax.crypto.spec.SecretKeySpec(ByteArray(32) { 7 }, "AES") }
         compose.runSessionIo { WorkoutDraftStore.clear(RuntimeEnvironment.getApplication()); PendingTrackStore.clear(RuntimeEnvironment.getApplication()) }
         com.dossiermd.notify.RouteRecorder.discard()
         com.dossiermd.security.VaultCustody.lockInMemory()
@@ -1645,6 +1646,7 @@ class CreateFormWriteRetryTest {
             .on("$base/workout-plans", "[]").on("$base/workout-goal", gson.toJson(WorkoutGoalOut("mem-1")))
             .on("$base/exercise-catalog", "[]").on("units/$FAMILY_ID/connections", "[]")
         assessmentReads()
+        PendingTrackStore.key = { javax.crypto.spec.SecretKeySpec(ByteArray(32) { 7 }, "AES") }
         compose.runSessionIo { WorkoutDraftStore.clear(RuntimeEnvironment.getApplication()); PendingTrackStore.clear(RuntimeEnvironment.getApplication()); repo.tokens.save(TokenPair("access", "refresh")) }
     }
     private fun expandExercise() { tap("▸  Workouts, goals & details"); compose.settleFakeApi(); tap("▸  Manage routines, plans & goal") }
@@ -1719,12 +1721,11 @@ class CreateFormWriteRetryTest {
         fixture = {
             exerciseReads()
             val points = listOf(RoutePoint(51.0, -0.1, t = 1792152000.0), RoutePoint(51.001, -0.1, t = 1792152060.0))
-            if (finish) { com.dossiermd.notify.RouteRecorder.begin(); com.dossiermd.notify.RouteRecorder.points.addAll(points) }
-            else compose.runSessionIo { PendingTrackStore.save(RuntimeEnvironment.getApplication(), PendingTrackData(points, clock, "2026-10-16T12:01:00Z", "running")) }
+            if (finish) { com.dossiermd.notify.RouteRecorder.begin("mem-1"); com.dossiermd.notify.RouteRecorder.points.addAll(points) }
+            else compose.runSessionIo { PendingTrackStore.save(RuntimeEnvironment.getApplication(), PendingTrackData(points, clock, "2026-10-16T12:01:00Z", "running", "mem-1")) }
         }, host = { ExerciseScreen(repo, session, "mem-1", view = "cardio", todayDate = day) },
-        // A stashed track sits in the "Record a run or ride" disclosure, which opens by itself only
-        // while recording.
-        fill = { if (!finish) tap("▸  Record a run or ride"); compose.awaitText(if (finish) "Pause" else "Discard track") },
+        // A stashed track opens the "Record a run or ride" disclosure by itself, as recording does.
+        fill = { compose.awaitText(if (finish) "Pause" else "Discard track") },
         save = { tap(if (finish) "Finish & save" else "Retry save") },
         locked = { compose.onNodeWithText("Discard track").assertExists(); Assert.assertEquals(2, compose.runSessionIo { PendingTrackStore.load(RuntimeEnvironment.getApplication()) }?.points?.size) })
 
