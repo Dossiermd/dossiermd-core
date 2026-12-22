@@ -345,6 +345,8 @@ async def _measurement_stat(ctx: ResolveContext, ref: Any, stat: str, win: Win) 
     second = ref.field == "value2"
     component = summary.value2 if second else summary
     daily = summary.daily_totals if not second else None
+    if daily and not daily.days_logged:
+        return StatValue()  # only readings another source replaces: no day has a total
     n = daily.days_logged if daily else component.n if component else 0
     latest = summary.latest
     result = StatValue(
@@ -361,6 +363,14 @@ async def _measurement_stat(ctx: ResolveContext, ref: Any, stat: str, win: Win) 
             result.status, result.reason = "unavailable", "missing_pair"
         elif latest:
             result.value = daily.last if daily else latest.value2 if second else latest.value
+            if daily:
+                # The newest reading can be one another source replaces: date the total by a
+                # reading it counts.
+                day = datetime.timedelta(days=1)
+                counted = await counted_by_local_day(
+                    ctx, metric, custom, Win(max(win.start, latest.measured_at - day), win.end)
+                )
+                result.latest_at = counted[-1].at if counted else None
             result.value2 = latest.value2 if not second and not daily else None
     elif stat == "in_range_pct":
         result.unit = "%"
@@ -499,7 +509,9 @@ async def _long_measurement_stat(ctx: ResolveContext, ref: Any, stat: str, win: 
         readings = await read_raw(ctx, metric, custom, win.start, win.end)
         require_single_unit(metric, (r.unit for r in readings))
         unit = modal_unit(r.unit for r in readings)
-        for r in counted_by_local_day(ctx, readings) if cumulative else readings:
+        if cumulative:
+            readings = await counted_by_local_day(ctx, metric, custom, win)
+        for r in readings:
             value = r.value2 if second else r.value
             if value is None:
                 continue

@@ -194,15 +194,23 @@ def _round_half_away(value: float, places: int = 0) -> float:
 
 
 def _by_day_source(
-    items: list[tuple[Measurement | ChunkReading, MeasurementValue]], zone: ZoneInfo
+    items: list[tuple[Measurement | ChunkReading, MeasurementValue]],
+    whole_days: list[tuple[Measurement | ChunkReading, MeasurementValue]],
+    zone: ZoneInfo,
 ) -> tuple[
     list[tuple[Measurement | ChunkReading, MeasurementValue]],
     list[tuple[Measurement | ChunkReading, MeasurementValue]],
 ]:
     """The report's convertible readings: those its charts add up, then the steps, calories
-    and other per-day amounts that another source already supplies for the day."""
+    and other per-day amounts that another source already supplies for the day. The source is
+    chosen from ``whole_days``, like the summaries'."""
     usable = [(m, v) for m, v in items if measurement_computation(m, v) is not None]
-    daily = [m for m, _ in usable if is_cumulative_metric(m.metric_type, m.custom_metric)]
+    daily = [
+        m
+        for m, v in whole_days
+        if is_cumulative_metric(m.metric_type, m.custom_metric)
+        and measurement_computation(m, v) is not None
+    ]
     counted = {
         id(m)
         for m in counted_in_day_total(
@@ -1133,7 +1141,7 @@ async def assemble_report(
                     # marked, so the report's chart leaves them out. Each part is thinned on its
                     # own: one source must not push the other's days off the chart.
                     counted, left_out = _by_day_source(
-                        merged.items, ZoneInfo(measurement_window.tz)
+                        merged.items, batch.whole_days, ZoneInfo(measurement_window.tz)
                     )
                     rows_out = [
                         (m, val, in_total)

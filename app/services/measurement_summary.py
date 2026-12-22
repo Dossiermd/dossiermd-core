@@ -31,7 +31,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.audit.log import record_audit
 from app.config import get_settings
 from app.models.audit import AuditAction
-from app.models.measurement import MetricType
+from app.models.measurement import Measurement, MetricType
 from app.models.metric_range import MetricRange
 from app.models.record import MedicalRecord, RecordType
 from app.schemas.measurement_summary import (
@@ -59,7 +59,9 @@ from app.security.principal import Principal
 from app.security.tno_metadata import hydrate_custom_metric_with_cipher
 from app.services.day_total_sources import counted_in_day_total
 from app.services.measurement import (
+    ChunkReading,
     MeasurementReadTooLarge,
+    MeasurementValue,
     SeriesResult,
     measurement_candidate_count,
     measurement_computation,
@@ -501,8 +503,9 @@ def reduce_measurement_summary(
         }
         dates: dict[datetime.date, float] = {}
         for r in included:
-            day = r.at.astimezone(zone).date()
-            dates[day] = dates.get(day, 0) + (cast(float, r.value) if id(r) in counted else 0)
+            if id(r) in counted:
+                day = r.at.astimezone(zone).date()
+                dates[day] = dates.get(day, 0) + cast(float, r.value)
         daily_values = [dates[day] for day in sorted(dates)]
         daily_weekdays: dict[int, list[float]] = {}
         for day, value in dates.items():
@@ -510,7 +513,8 @@ def reduce_measurement_summary(
         daily = DailyTotalsSummaryOut(
             days_logged=len(dates),
             total=sum(daily_values),
-            **_descriptive(daily_values),
+            # Hours that hold only readings another source replaces add up to nothing.
+            **_descriptive(daily_values or [0.0]),
             histogram=_histogram(daily_values, hist_bins) if len(dates) >= minimum else [],
             by_weekday=[
                 WeekdayStat(weekday=day, n=len(vs), mean=sum(vs) / len(vs))
@@ -846,16 +850,17 @@ def _whole_days(window: MeasurementWindow) -> MeasurementWindow:
     the source that supplies the day may have reported outside that part (ADR-0075)."""
     zone = ZoneInfo(window.tz)
 
-    def midnight(at: datetime.datetime) -> datetime.datetime:
-        day = datetime.datetime.combine(at.astimezone(zone).date(), datetime.time.min, zone)
-        return day.astimezone(datetime.UTC)
+    def midnight(at: datetime.datetime, days: int = 0) -> datetime.datetime:
+        # Days are added to the local date: the day the clocks go back has 25 hours.
+        day = at.astimezone(zone).date() + datetime.timedelta(days=days)
+        return datetime.datetime.combine(day, datetime.time.min, zone).astimezone(datetime.UTC)
 
     start, end = window.start, window.end_exclusive
     try:
         if start is not None:
             start = midnight(start)
         if end is not None and midnight(end) < end:
-            end = midnight(end + datetime.timedelta(days=1))
+            end = midnight(end, 1)
     except OverflowError:  # year 1 or 9999: there is no whole day to grow to
         return window
     return replace(window, start=start, end_exclusive=end)
@@ -865,6 +870,8 @@ def _whole_days(window: MeasurementWindow) -> MeasurementWindow:
 class SummaryBatch:
     readings: SeriesResult
     summaries: list[SeriesSummaryOut]
+    # ``readings`` with the rest of the days the window cuts: what a day's source is chosen from.
+    whole_days: list[tuple[Measurement | ChunkReading, MeasurementValue]]
 
 
 def summary_for_egress(summary: SeriesSummaryOut) -> SeriesSummaryOut:
@@ -993,7 +1000,7 @@ async def summarise_with_cipher(
             raise MeasurementThresholdUnitInvalid()
         _legacy_band_definitions(metric_type, legacy_bands)
     read = window
-    if metric_type is not None and is_cumulative_metric(metric_type, custom_metric):
+    if metric_type is None or is_cumulative_metric(metric_type, custom_metric):
         read = _whole_days(window)
     filters = dict(
         family_id=family_id,
@@ -1035,6 +1042,7 @@ async def summarise_with_cipher(
                 row.source_app,
             )
         )
+    whole_days = result.items
     if read != window:
         # The hours around the window only chose the source.
         result.items = [
@@ -1101,7 +1109,7 @@ async def summarise_with_cipher(
     summaries.sort(
         key=lambda s: (str(s.member_id), str(s.metric_type), s.custom_metric or "", s.unit or "")
     )
-    return SummaryBatch(result, summaries)
+    return SummaryBatch(result, summaries, whole_days)
 
 
 async def summarise_series(

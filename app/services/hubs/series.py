@@ -308,9 +308,25 @@ async def read_raw(
     return sorted(readings, key=lambda r: r.at)
 
 
-def counted_by_local_day(ctx: ResolveContext, readings: list[Reading]) -> list[Reading]:
-    """A cumulative series' readings without those another source replaces that local day."""
-    return counted_in_day_total(readings, lambda r: (ctx.local_date(r.at), r.unit))
+async def counted_by_local_day(
+    ctx: ResolveContext, metric: MetricType, custom: str | None, win: Win
+) -> list[Reading]:
+    """A cumulative series' readings in the window without those another source replaces that
+    local day. A preset starts and ends partway through a day, so it reads the whole of both."""
+    first, last = ctx.local_date(win.start), ctx.local_date(win.end)
+    midnight = datetime.time.min
+    whole = await read_raw(
+        ctx,
+        metric,
+        custom,
+        datetime.datetime.combine(first, midnight, ctx.tz).astimezone(datetime.UTC),
+        datetime.datetime.combine(last + datetime.timedelta(days=1), midnight, ctx.tz).astimezone(
+            datetime.UTC
+        )
+        - datetime.timedelta(microseconds=1),
+    )
+    counted = counted_in_day_total(whole, lambda r: (ctx.local_date(r.at), r.unit))
+    return [r for r in counted if win.start <= r.at <= win.end]
 
 
 async def counted_in_buckets(
@@ -598,7 +614,7 @@ async def load_measurement(ctx: ResolveContext, ref: SeriesRef, win: Win) -> Mea
         require_single_unit(metric, (r.unit for r in ms.readings))
         ms.excluded = raw_excluded(ctx, metric, custom, ms.window.start, ms.window.end)
         if ms.cumulative:
-            ms.readings = counted_by_local_day(ctx, ms.readings)
+            ms.readings = await counted_by_local_day(ctx, metric, custom, ms.window)
     else:
         ms.excluded = ctx.memo.get(("window_excluded", metric, custom, win.start, win.end), 0)
     if ms.total_count == 0 and ms.excluded:

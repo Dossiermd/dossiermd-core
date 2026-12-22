@@ -348,7 +348,7 @@ export function reduceSummaryReadings(readings: readonly SummaryReading[], optio
     const dayOf = (r: SummaryReading) => zonedParts(r.atMs, zone).date;
     // Chosen from every reading given, so a window that cuts a day short still sees its source.
     const counted = new Set(countedInDayTotal(readings.filter((r) => r.value !== null), dayOf));
-    for (const r of included) dates.set(dayOf(r), (dates.get(dayOf(r)) ?? 0) + (counted.has(r) ? r.value! : 0));
+    for (const r of included) if (counted.has(r)) dates.set(dayOf(r), (dates.get(dayOf(r)) ?? 0) + r.value!);
     const days = [...dates.keys()].sort();
     const dailyValues = days.map((d) => dates.get(d)!);
     const weekdays = new Map<number, number[]>();
@@ -357,7 +357,9 @@ export function reduceSummaryReadings(readings: readonly SummaryReading[], optio
       weekdays.set(weekday, [...(weekdays.get(weekday) ?? []), value]);
     }
     daily = {
-      basis: "daily_total", days_logged: dates.size, total: pySum(dailyValues), ...descriptive(dailyValues),
+      basis: "daily_total", days_logged: dates.size, total: pySum(dailyValues),
+      // Hours that hold only readings another source replaces add up to nothing.
+      ...descriptive(dailyValues.length ? dailyValues : [0]),
       histogram: dates.size >= minimum ? histogram(dailyValues, histBins) : [],
       by_weekday: dates.size >= minimum
         ? [...weekdays.keys()].sort((a, b) => a - b).map((w) => ({ weekday: w, n: weekdays.get(w)!.length, mean: pySum(weekdays.get(w)!) / weekdays.get(w)!.length }))

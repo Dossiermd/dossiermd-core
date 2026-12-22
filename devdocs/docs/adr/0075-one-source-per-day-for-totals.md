@@ -59,7 +59,8 @@ Readings a person entered themselves (typed, spoken, a home test or through an a
 always added on top, because they record something the person says the devices missed.
 
 A reading whose unit cannot be converted never wins a day. A window that covers part of a day
-chooses from the whole day. Only day totals leave readings out: lists, exports, counts and the
+chooses from the whole day, so a cut day whose own source reported outside the window has no total
+there. Only day totals leave readings out: lists, exports, counts and the
 latest value still show every reading. The doctor report lists them all too, and marks the ones its
 chart does not add.
 

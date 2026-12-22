@@ -8,11 +8,13 @@ import uuid
 from collections import defaultdict
 from dataclasses import dataclass
 from pathlib import Path
+from zoneinfo import ZoneInfo
 
 import pytest
 
 import app.db as db
 from app.export.viewer import daily_buckets
+from app.schemas.hubs import SeriesRef
 from app.security.boundary import open_family_cipher
 from app.security.principal import Principal
 from app.services import triggers
@@ -22,10 +24,14 @@ from app.services.day_total_sources import (
     TYPED_SOURCES,
     counted_in_day_total,
 )
-from app.services.hubs import glance
-from app.services.hubs.series import counted_in_buckets
+from app.services.hubs import analysis, glance
+from app.services.hubs.context import DecryptBudget, ResolveContext
+from app.services.hubs.series import counted_in_buckets, load_measurement
+from app.services.hubs.windows import Win
+from app.services.measurement_summary import _whole_days, summarise_with_cipher
+from app.services.measurement_window import MeasurementWindow, measurement_report_window
 from app.services.oauth_health import PROVIDER_LABELS
-from app.services.report_share import assemble_report
+from app.services.report_share import _by_day_source, assemble_report
 from tests.hub_helpers import auth, ctx, hub_data
 
 FIXTURE = json.loads((Path(__file__).parent / "fixtures" / "day_total_sources_v1.json").read_text())
@@ -383,3 +389,128 @@ async def test_trigger_analysis_reads_the_day_total(client, monkeypatch):
                 end=noon.date(),
             )
     assert series["steps"] == {before.date(): 9000, noon.date(): 8000}
+
+
+async def _post_steps(client, token, fid, me, rows):
+    for at, value, source, app in rows:
+        item = {
+            "member_id": str(me),
+            "metric_type": "steps",
+            "value": value,
+            "unit": "steps",
+            "measured_at": at.isoformat(),
+            "source_app": app,
+        }
+        r = await client.post(
+            f"/families/{fid}/measurements/batch",
+            json={"measurements": [item], "source": source},
+            headers=auth(token),
+        )
+        assert r.status_code == 201, r.text
+
+
+@pytest.mark.asyncio
+async def test_a_window_that_starts_partway_through_a_day_keeps_its_source(client):
+    """The day's Oura total is before the window and its phone total inside it, so that day
+    has no total here: not the phone's, and not a zero that would lower the average."""
+    token, fid, me = await ctx(client, "cut-day@example.com")
+    first = (NOW - dt.timedelta(days=9)).replace(hour=6, minute=0, second=0, microsecond=0)
+    rows = []
+    for n in range(7):
+        rows.append((first + dt.timedelta(days=n), 8000, "device", "Oura"))
+        rows.append((first + dt.timedelta(days=n, hours=6), 9000, "health_app", None))
+    await _post_steps(client, token, fid, me, rows)
+    window = {
+        "start": (first + dt.timedelta(hours=3)).isoformat(),
+        "end": (first + dt.timedelta(days=6, hours=9)).isoformat(),
+    }
+
+    params = {"member_id": str(me), **window, "tz": "UTC"}
+    for extra in ({"metric_type": "steps"}, {}):  # one metric, or all of them at once
+        r = await client.get(
+            f"/families/{fid}/measurements/summary",
+            params={**params, **extra},
+            headers=auth(token),
+        )
+        [summary] = r.json()
+        daily = summary["daily_totals"]
+        assert summary["n"] == 13
+        assert (daily["days_logged"], daily["total"]) == (6, 48000)
+        assert (daily["min"], daily["mean"], daily["max"]) == (8000, 8000, 8000)
+
+    async with db.SessionLocal() as session:
+        async with open_family_cipher(
+            session, fid, Principal.worker("test"), reason="day totals"
+        ) as cipher:
+            context = ResolveContext(
+                session=session,
+                family_id=fid,
+                member_id=me,
+                cipher=cipher,
+                principal=Principal.worker("test"),
+                tz=ZoneInfo("UTC"),
+                now=NOW,
+                mode="app",
+                journal_readable=True,
+                budget=DecryptBudget(10_000),
+            )
+            win = Win(*(dt.datetime.fromisoformat(v) for v in window.values()))
+            ref = SeriesRef(domain="measurement", key="steps")
+            chart = await load_measurement(context, ref, win)
+            assert [r.value for r in chart.readings] == [8000] * 6
+            days = await analysis.day_values(context, ref, win)
+            assert set(days.values.values()) == {8000} and len(days.values) == 6
+            # The phone's last total is newer, but the figure shown is Oura's.
+            latest = await glance.compute_stat(context, ref, "latest", win)
+            assert (latest.value, latest.latest_at) == (8000, first + dt.timedelta(days=6))
+            for stat, value in (("min", 8000), ("mean", 8000), ("count", 6)):
+                assert (await glance.compute_stat(context, ref, stat, win)).value == value
+
+
+def test_whole_days_reach_past_the_day_the_clocks_go_back():
+    # 1 November 2026 has 25 hours in New York.
+    window = MeasurementWindow(
+        dt.datetime(2026, 11, 1, 4, 10, tzinfo=dt.UTC),
+        dt.datetime(2026, 11, 1, 4, 30, tzinfo=dt.UTC),
+        "America/New_York",
+        False,
+    )
+    whole = _whole_days(window)
+    assert whole.start == dt.datetime(2026, 11, 1, 4, tzinfo=dt.UTC)
+    assert whole.end_exclusive == dt.datetime(2026, 11, 2, 5, tzinfo=dt.UTC)
+    assert _whole_days(whole) == whole  # whole days do not grow
+
+
+@pytest.mark.asyncio
+async def test_the_doctor_report_marks_a_cut_day_like_its_summary(client):
+    """The report ends now; Oura's figure for today is stamped later in the day."""
+    now = (NOW - dt.timedelta(days=3)).replace(hour=9, minute=0, second=0, microsecond=0)
+    token, fid, me = await ctx(client, "report-cut@example.com")
+    await _post_steps(
+        client,
+        token,
+        fid,
+        me,
+        [
+            (now - dt.timedelta(hours=1), 3000, "health_app", None),
+            (now + dt.timedelta(hours=3), 8000, "device", "Oura"),
+        ],
+    )
+    async with db.SessionLocal() as session:
+        async with open_family_cipher(
+            session, fid, Principal.worker("test"), reason="day totals"
+        ) as cipher:
+            batch = await summarise_with_cipher(
+                session,
+                family_id=fid,
+                member_id=me,
+                metric_type=None,
+                custom_metric=None,
+                cipher=cipher,
+                window=measurement_report_window(30, "UTC", now),
+                generated_at=now,
+            )
+    counted, left_out = _by_day_source(batch.readings.items, batch.whole_days, ZoneInfo("UTC"))
+    assert (len(counted), len(left_out)) == (0, 1)
+    daily = batch.summaries[0].daily_totals
+    assert (daily.days_logged, daily.total) == (0, 0)
