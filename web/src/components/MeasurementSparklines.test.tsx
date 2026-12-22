@@ -4,7 +4,7 @@
 // (the reported "insights don't update" bug). blood_glucose default is 3.9–7.8 mmol/L, so a
 // reading of 7.0 is "Normal" by default but "High" under a 4–6.5 override — the chip must say High.
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { render, screen } from "@testing-library/react";
+import { render, screen, waitFor } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { MeasurementSparklines } from "./MeasurementSparklines";
@@ -394,6 +394,17 @@ describe("MeasurementSparklines over rollup buckets", () => {
 
     expect(screen.getByText(/\b80\b/)).toBeTruthy();
     expect(screen.queryByText(/9,?000/)).toBeNull();
+  });
+
+  it("asks for the policy of the shown tiles only", async () => {
+    const summary = vi.spyOn(api, "getMeasurementsSummary").mockResolvedValue([]);
+    const names = Array.from({ length: 7 }, (_, i) => `Series ${i}`);
+    renderBuckets({
+      days: names.map((n) => bucket("other", "score", { custom_metric: n })),
+      latest: names.map((n) => reading("other", "score", 5, { custom_metric: n })),
+    });
+
+    await waitFor(() => expect(summary).toHaveBeenCalledTimes(5));
   });
 
   it("shows no figure until the exact daily total has landed", () => {

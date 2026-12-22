@@ -79,4 +79,19 @@ describe("screening", () => {
     expect(screen.queryByText("Cervical screening (smear test)")).toBeNull();
     expect(screen.queryByText("Bowel cancer screening")).toBeNull();
   });
+
+  it("never credits one person with another's checks", () => {
+    deliverFixtureArchive();
+    ingest(["events", 0, { rows: [
+      { ...FIXTURES.events[0], id: "s1", member_id: THEO, event_type: "screening", title: "Dental check-up",
+        status: "completed", scheduled_for: "2026-02-03", completed_on: "2026-02-03" },
+    ] }]);
+    showMember(MAYA);
+    show();
+    expect(screen.queryByText(/Last done 03\/02\/2026/)).toBeNull();
+    cleanup();
+    showMember(THEO);
+    show();
+    expect(screen.getByText(/Last done 03\/02\/2026/)).toBeTruthy();
+  });
 });

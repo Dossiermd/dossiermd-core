@@ -4,9 +4,9 @@ from dataclasses import replace
 from datetime import timedelta
 
 import pytest
-from sqlalchemy import select
+from sqlalchemy import delete, select
 
-from app.models import BrowserAuthContext, UserDevice
+from app.models import AuthSession, BrowserAuthContext, RefreshCredential, UserDevice
 from app.services import browser_sessions as contexts
 from app.services import sessions as core
 from tests.browser_session_cases import browser_case
@@ -141,8 +141,15 @@ async def test_unknown_and_opposite_realm_context_do_not_disclose_or_delete(pg_r
             },
         )
         assert reply.status_code == 204 and not reply.headers.get_list("set-cookie")
+        # Reading replaces it with a fresh context, never one keyed by the presented value.
         reply = await c.post("/browser-context", {"action": "read"}, epoch=None)
-        assert reply.status_code == 409 and not reply.headers.get_list("set-cookie")
+        assert reply.status_code == 200 and reply.json()["epoch"] == 0
+        assert reply.json()["context_id"] != str(c.context_id)
+        assert len(reply.headers.get_list("set-cookie")) == 1
+        assert c.client.cookies.get(c.context_cookie_name) != foreign
+        # The refresh cookie belongs to the other context, so the new one opens nothing.
+        reply = await c.post("/refresh", {"request_id": c.operation_id(9)}, epoch=0)
+        assert reply.status_code == 401 and not reply.headers.get_list("set-cookie")
         assert (await c.core.read_session()).revoked_at is None
         # The same random value hashed in the other realm cannot resolve this row.
         async with pg_race.observer() as session:
@@ -307,7 +314,7 @@ async def test_context_mutations_serialize_at_context_lock(pg_race, realm, opera
 
 
 @pytest.mark.parametrize("realm", ["user", "admin"])
-async def test_missing_context_creates_once_and_expired_context_is_not_replaced(pg_race, realm):
+async def test_missing_or_expired_context_is_created_once(pg_race, realm):
     from uuid import UUID
 
     async with browser_case(pg_race, realm=realm) as c:
@@ -320,9 +327,33 @@ async def test_missing_context_creates_once_and_expired_context_is_not_replaced(
         assert again.json() == reply.json() and not again.headers.get_list("set-cookie")
         with c.at(c.core.now + timedelta(days=91)):
             expired = await c.post("/browser-context", {"action": "read"}, epoch=None)
-        assert expired.status_code == 409 and not expired.headers.get_list("set-cookie")
+        assert expired.status_code == 200 and expired.json()["epoch"] == 0
+        assert UUID(expired.json()["context_id"]) != new_id
+        assert len(expired.headers.get_list("set-cookie")) == 1
         async with pg_race.observer() as session:
             assert (await session.get(BrowserAuthContext, new_id)).epoch == 0
+
+
+@pytest.mark.parametrize("realm", ["user", "admin"])
+async def test_a_browser_from_before_a_database_reset_can_sign_in_again(pg_race, realm):
+    """Its cookies outlive every row they name. It used to be refused until they were cleared."""
+    async with browser_case(pg_race, realm=realm) as c:
+        async with pg_race.observer() as session:
+            await session.execute(delete(RefreshCredential))
+            await session.execute(delete(AuthSession))
+            await session.execute(delete(BrowserAuthContext))
+            await session.commit()
+        read = await c.post("/browser-context", {"action": "read"}, epoch=None)
+        assert read.status_code == 200 and read.json()["epoch"] == 0
+        refused = await c.post("/refresh", {"request_id": c.operation_id(1)}, epoch=0)
+        assert refused.status_code == 401
+        begun = await c.post(
+            "/browser-context",
+            {"action": "begin_signin", "expected_epoch": 0, "operation_id": c.operation_id(2)},
+            epoch=0,
+        )
+        assert begun.status_code == 200
+        assert begun.json() == {"context_id": read.json()["context_id"], "epoch": 1}
 
 
 @pytest.mark.parametrize("realm", ["user", "admin"])

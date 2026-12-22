@@ -630,7 +630,6 @@ async def test_log_dates_the_dose_by_the_schedules_day(client, monkeypatch):
 
     def clock(now: datetime.datetime) -> None:
         monkeypatch.setattr("app.api.v1.supplements._now", lambda: now)
-        monkeypatch.setattr("app.api.v1.supplements._today", lambda: now.date())
 
     d = datetime.date(2026, 9, 21)
     taken = _la(d, 21, 5)
@@ -649,6 +648,118 @@ async def test_log_dates_the_dose_by_the_schedules_day(client, monkeypatch):
     )
     assert log.status_code == 201, log.text
     assert log.json()["taken_on"] == d.isoformat()
+
+
+@pytest.mark.asyncio
+async def test_log_files_a_dose_under_the_same_day_as_the_app(client, monkeypatch):
+    """Both routes date a dose with one rule: a schedule without a zone follows the dose's own
+    account day, and a client clock that runs fast never files a dose under a coming day."""
+    session_token, unit_id, member_id = await _ctx(client, "v1sameday@example.com")
+    session = _auth(session_token)
+    me = await client.patch("/me", json={"timezone": "America/Los_Angeles"}, headers=session)
+    assert me.status_code == 200, me.text
+    pat = _auth(await _mint(client, session_token, ["supplements:write"]))
+    now = _la(datetime.date(2026, 9, 22), 0, 30)
+    for route in ("app.api.supplement", "app.api.v1.supplements"):
+        monkeypatch.setattr(f"{route}._now", lambda: now)
+
+    for tz in (None, "America/Los_Angeles", "Asia/Tokyo"):
+        created = await client.post(
+            f"/families/{unit_id}/supplements",
+            json={
+                "member_id": member_id,
+                "name": f"Vitamin D {tz}",
+                "schedule": {"pattern": "daily", "slots": [{"time": "21:00"}], "tz": tz},
+            },
+            headers=session,
+        )
+        assert created.status_code == 201, created.text
+        sid = created.json()["id"]
+        today = "2026-09-22"  # 07:30 UTC is 16:30 the same day in Tokyo
+        before = "2026-09-22" if tz == "Asia/Tokyo" else "2026-09-21"
+        for taken_at, day in (
+            (None, today),
+            (now - datetime.timedelta(hours=1), before),
+            (now + datetime.timedelta(days=2), today),
+        ):
+            body = {} if taken_at is None else {"taken_at": taken_at.isoformat()}
+            app_log = await client.post(
+                f"/families/{unit_id}/supplements/{sid}/log", json=body, headers=session
+            )
+            v1_log = await client.post(f"/api/v1/supplements/{sid}/log", json=body, headers=pat)
+            assert (app_log.status_code, v1_log.status_code) == (201, 201), v1_log.text
+            assert app_log.json()["taken_on"] == v1_log.json()["taken_on"] == day, (tz, taken_at)
+        # Year 1 (some clients send it for "unset") and 9999 are refused, not a 500.
+        for taken_at in ("0001-01-01T00:00:00Z", "9999-12-31T23:59:59Z"):
+            v1_log = await client.post(
+                f"/api/v1/supplements/{sid}/log", json={"taken_at": taken_at}, headers=pat
+            )
+            assert v1_log.status_code == 422, v1_log.text
+
+
+@pytest.mark.asyncio
+async def test_log_repeated_with_its_key_logs_one_dose(client, monkeypatch):
+    session_token, unit_id, member_id = await _ctx(client, "v1dosekey@example.com")
+
+    async def add(name: str, **extra) -> str:
+        created = await client.post(
+            f"/families/{unit_id}/supplements",
+            json={"member_id": member_id, "name": name, "frequency": "daily", **extra},
+            headers=_auth(session_token),
+        )
+        assert created.status_code == 201, created.text
+        return created.json()["id"]
+
+    sid, other = await add("Vitamin D"), await add("Iron")
+    private = await add("Private med", exclude_from_processing=True)
+    pat = _auth(await _mint(client, session_token, ["supplements:write"]))
+
+    async def log(key: str, item: str = sid, status: int = 201):
+        resp = await client.post(
+            f"/api/v1/supplements/{item}/log",
+            json={"dose": "2 tablets"},
+            headers={**pat, "Idempotency-Key": key},
+        )
+        assert resp.status_code == status, resp.text
+        return resp.json()
+
+    async def stored() -> set[str]:
+        rows = await client.get(
+            f"/families/{unit_id}/supplement-intakes",
+            headers=_auth(session_token),
+        )
+        return {row["id"] for row in rows.json()}
+
+    first = await log("dose-key-0001")
+    # The replay decrypts nothing, so a write-only token never reads stored text back.
+    with monkeypatch.context() as sealed:
+        sealed.setattr("app.security.boundary.FamilyCipher.decrypt", None)
+        # Nor does it echo the retry's own dose, which may differ from the stored one.
+        assert await log("dose-key-0001") == {**first, "dose": None}
+    assert first["dose"] == "2 tablets"
+    assert await stored() == {first["id"]}
+    second = await log("dose-key-0002")
+    assert await stored() == {first["id"], second["id"]}
+
+    # A key already used for another item is refused, never answered with that item's dose,
+    # even when the app logged it for a private one.
+    await log("dose-key-0001", item=other, status=409)
+    app_log = await client.post(
+        f"/families/{unit_id}/supplements/{private}/log",
+        json={"dose": "secret dose"},
+        headers={**_auth(session_token), "Idempotency-Key": "dose-key-0003"},
+    )
+    assert app_log.status_code == 201, app_log.text
+    refused = await log("dose-key-0003", status=409)
+    assert private not in str(refused) and "secret" not in str(refused)
+
+    # Nor is a removed dose logged again by a late retry.
+    removed = await client.delete(
+        f"/families/{unit_id}/supplement-intakes/{second['id']}", headers=_auth(session_token)
+    )
+    assert removed.status_code == 204, removed.text
+    await log("dose-key-0002", status=409)
+    assert await stored() == {first["id"], app_log.json()["id"]}
 
 
 # --- events ---------------------------------------------------------------

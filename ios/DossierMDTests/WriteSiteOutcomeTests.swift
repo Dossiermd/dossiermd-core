@@ -425,9 +425,15 @@ final class WriteSiteOutcomeTests: XCTestCase {
                 "self.error = changePasswordFailureMessage(error)",
             ],
             "CalendarScreen.swift": [
-                "guard let key = beginResolve(e.id, held: resolveKey, inFlight: resolvingKey) else { return }",
-                "idempotencyKey: key.key",
-                ".interactiveDismissDisabled(resolvingKey != nil)",
+                // Per event, so closing and reopening the sheet can't mint a second key.
+                "var write = actionWrites[target] ?? CreateSubmit()",
+                "write.begin(snapshot: proposal)",
+                "dispatchAction(try formWriteSnapshot(EventResolve(status: status, scheduled_for: e.scheduled_for), owner: owner, submit: write))",
+                "idempotencyKey: snapshot.key",
+                "actionWrites[target]?.end(outcome: result.outcome, error: result.error)",
+            ],
+            "EventDetailDialog.swift": [
+                ".interactiveDismissDisabled(busy || write?.snapshot != nil)",
             ],
             "SecurityScreen.swift": [
                 "self.error = reissueFailureMessage(error)",
@@ -442,8 +448,8 @@ final class WriteSiteOutcomeTests: XCTestCase {
                 "syncBuildFailureMessage(error, \"backup\", canPrepare: editable, passphraseSet: false)",
             ],
             "JournalScreen.swift": [
-                "saving || !journalSaveEnabled(",
-                "try await repo.saveJournalEntry(fid, body)",
+                "journalSubmit.editsLocked || !journalSaveEnabled(",
+                "try snapshot.decoded(JournalEntryUpsert.self), idempotencyKey: snapshot.key",
             ],
         ]
         for (name, needed) in calls {

@@ -148,6 +148,18 @@ jobs:
         if: env.DM_EXTENSION_DIR != ''
         run: pip-audit --desc --strict --disable-pip --require-hashes -r "$DM_EXTENSION_DIR/backend/requirements-extension.txt"
 
+  # Version updates are off for Python (.github/dependabot.yml): the locks move only with a
+  # manual refresh. This job turns red when one is due.
+  python-lock-age:
+    name: Python lock refresh due
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: python3 scripts/lock_python.py --check-age
+
   node-deps:
     name: Node dependency audit (npm audit)
     runs-on: ubuntu-latest

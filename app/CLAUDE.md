@@ -2914,8 +2914,8 @@ to read as one unbroken band from January — which overstates exposure exactly 
 before/after read of a chart depends on it. The new table records each contiguous period and
 is exposed as `SupplementOut.spans` (oldest first, batched via `spans_by_supplement` — never
 per row). It was added **additively**: `started_on`/`ended_on` keep meaning "first start" and
-"end of the current period", so `course_complete`, `days_remaining` and adherence are
-untouched. Maintained from four write paths (create / deactivate / reactivate / date-edit),
+"end of the current period", so `course_complete` and `days_remaining` are
+untouched; adherence scores only days inside a period (`scored_days`). Maintained from four write paths (create / deactivate / reactivate / date-edit),
 rides the portable archive **nested** under its supplement (like `lab_results` under a panel,
 so import re-parents it with no separate data file) and `BACKUP_TABLES`. It backs the
 measurement-chart **regimen overlay** (twin `web/src/lib/regimenOverlay.ts` ↔ Android
@@ -3015,17 +3015,19 @@ parse (a decimal-comma dose "2,5" is parsed, not nulled).
 **One day basis — the schedule's own day.** Every "today" an item is judged or dated on is its
 schedule's day: for a schedule with a `tz` that is `local_today(tz, now)` (`schedule_today`), the
 same date its timed reminders are keyed on; a tz-less (legacy) row is on the CALLER's account day
-(`account_day(User.timezone, now, server date)` — the viewer's day every client counts it on), and keeps
-the server date when the account has no zone (the clients then use the device day, which the server
-cannot know). Server-side jobs with no caller (reminders, the caregiver digest, the adherence-drop cron)
+(`account_day(User.timezone, now)` — the viewer's day every client counts it on), and on the UTC
+date when the account has no zone, as `count_day_zone` reads it (the clients then use the device day,
+which the server cannot know). Server-side jobs with no caller (reminders, the caregiver digest, the adherence-drop cron)
 keep the server date for a tz-less row.
-`list_supplements` computes `doses_today`, `taken_today`, `due_today` and the adherence window per
-row on it, the caregiver overview / digest trigger / adherence-drop cron judge each item's window
+An item added, resumed or stopped with no date of its own is dated on the same day, so its first dose never precedes its period.
+Reminder times sent without a zone, when an item is added or its schedule changes, are stored in the item's own zone, else the account's, so the reminder worker is on that day too.
+`list_supplements` computes `doses_today`, `taken_today`, `due_today`, a course's end and the adherence
+window per row on it, the bell and the refill-alert scan judge a course's end on it too, the caregiver overview / digest trigger / adherence-drop cron judge each item's window
 on it, and every "log now" path — `POST …/supplements/{id}/log`, the public API's
 `POST /api/v1/supplements/{id}/log` and voice apply — stamps it when no `taken_on` is sent (the
-date of `taken_at` in `tz` when one is sent; the app's `POST …/log` also files a zoneless legacy
-schedule's `taken_at` under its account-day date (`account_day`), clamped to today — the offline-replay rule in
-"login security & offline vault") — so a "Taken" tapped at 21:05 in Los Angeles counts
+date of `taken_at` in `tz` when one is sent). Both log routes and the patient MCP share `intake_day`, which
+also files a zoneless legacy schedule's `taken_at` under its account-day date and clamps to today — the
+offline-replay rule in "login security & offline vault" — so a "Taken" tapped at 21:05 in Los Angeles counts
 for the day its 21:00 reminder belongs to, not the server's UTC tomorrow, and the reminder clears. The
 clients never trust the server's `due_today` for this (it stays in the API for other consumers):
 the `isDueToday` twin decides from the schedule on the schedule's local day —
@@ -3037,12 +3039,15 @@ dose DAY = the slot count, so weekly is 1; null only for as-needed) + `taken_tod
 (target_per_day or 1)`) + **schedule-aware** `adherence_30d` (`compute_adherence`: `min(1, doses
 logged / Σ expected_doses(schedule, day))` over the days the item was active in the 30 ending on
 that day — twice-daily needs 2 doses/day, Mon/Wed/Fri expects nothing on the other days, a new item
-isn't penalised for days before it started; null for as-needed, and — the minimum-history floors
+isn't penalised for days before it started, a pause between two `SupplementSpan`s expects nothing,
+days before `schedule_from` — the day after the last edit that changed the doses — are left out
+because an older schedule set them (an edit on the item's first day, or within a day of creating it
+in the app, is a correction and leaves nothing out), and a dose still due today is not missed yet; null for as-needed, and — the minimum-history floors
 `_MIN_ACTIVE_DAYS`/`_MIN_EXPECTED_DOSES` (3 and 3) — for a scheduled item active fewer than 3
 days or with fewer than 3 doses expected, so a medication added today never reads 100% or 0%; ONE
 definition, shared with the adherence-drop cron and the caregiver overview/digest, which score 14
-days and widen to 28 for an item with too few doses in 14 (weekly; today's dose then counts only
-once taken, and `supplement_adherence_window_days` names the window used); their "tracked" count
+days and widen to 28 for an item with too few doses in 14 (weekly;
+`supplement_adherence_window_days` names the window used); their "tracked" count
 uses `has_measurable_schedule` so an unscored monthly item still counts) + `reminder_times` (the distinct clock times
 of its reminder events — except a paused `remind` item, which has none: it reports its schedule's
 timed slot times, the ones reactivation re-arms, so an old client echoing them isn't read as
@@ -3434,8 +3439,9 @@ Two complementary mechanisms, each the right tool for its case:
   add a vaulted dataset, add it to `VaultSync` on BOTH mobile clients. A supplement intake
   sent with only `taken_at` (an offline replay, a widget drain) is filed under that
   instant's day on the schedule's own basis — its `tz`'s date, or the caller's account-day date
-  (`account_day`; server-local without an account zone) for a zoneless legacy schedule (a naive time is UTC; clamped to the schedule's today) — never
-  the replay day (`log_supplement`).
+  (`account_day`; UTC without an account zone) for a zoneless legacy schedule (a naive time is UTC; clamped to the schedule's today) — never
+  the replay day (`intake_day`). The public API's log honours the same `supplement_intake` receipts but
+  answers a replay with the dose itself, and 409 when the key named another item or a removed dose.
 - **Form creates** — the user-facing create forms take an `Idempotency-Key` too:
   `FORM_KINDS` in `app/services/idempotency.py` (a sibling of `QUEUE_KINDS`, discriminator
   `form_endpoint` = `<kind>:<family hex>`, the ordinary 7-day window). They call `reserve`

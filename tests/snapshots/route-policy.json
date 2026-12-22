@@ -30598,7 +30598,6 @@
         "direct_calls": [
           "app.api.v1.supplements._now",
           "app.api.v1.supplements._require_regimen_policy",
-          "app.api.v1.supplements._today",
           "app.deps.refresh_api_caller",
           "app.deps.require_scope",
           "app.security.locks.acquire_family_crypto_lock",
@@ -66068,7 +66067,6 @@
         ],
         "direct_calls": [
           "app.api.supplement._now",
-          "app.api.supplement._today",
           "app.services.members.get_member",
           "app.services.supplement.account_day",
           "app.services.supplement.list_supplements"
@@ -85074,6 +85072,7 @@
           "app.services.idempotency.form_endpoint",
           "app.services.idempotency.reserve",
           "app.services.members.get_member",
+          "app.services.supplement.account_day",
           "app.services.supplement.schedule_rejected",
           "app.services.supplement.update_supplement"
         ],
@@ -96690,17 +96689,17 @@
           "app.api.supplement._get_supplement",
           "app.api.v1.state.get_v1_redis",
           "app.api.v1.supplements._now",
+          "app.api.v1.supplements._replayed_intake",
           "app.api.v1.supplements._require_regimen_policy",
-          "app.api.v1.supplements._today",
           "app.deps.refresh_api_caller",
           "app.deps.require_scope",
           "app.realtime.publish_change",
           "app.security.locks.acquire_family_crypto_lock",
-          "app.services.dose_schedule.effective_schedule",
+          "app.services.idempotency.queue_endpoint",
+          "app.services.idempotency.reserve",
           "app.services.private_egress.source_predicate",
-          "app.services.supplement.account_day",
-          "app.services.supplement.log_intake",
-          "app.services.supplement.schedule_today"
+          "app.services.supplement.intake_day",
+          "app.services.supplement.log_intake"
         ],
         "endpoint": "app.api.v1.supplements.log_supplement_v1",
         "key": {
@@ -153872,6 +153871,7 @@
           "app.services.idempotency.form_endpoint",
           "app.services.idempotency.reserve",
           "app.services.members.get_member",
+          "app.services.supplement.account_day",
           "app.services.supplement.assert_create_replay",
           "app.services.supplement.create_supplement",
           "app.services.supplement.schedule_rejected"
@@ -154140,14 +154140,11 @@
         "direct_calls": [
           "app.api.supplement._get_supplement",
           "app.api.supplement._now",
-          "app.api.supplement._today",
           "app.realtime.publish_change",
-          "app.services.dose_schedule.effective_schedule",
           "app.services.idempotency.queue_endpoint",
           "app.services.idempotency.reserve_idempotent",
-          "app.services.supplement.account_day",
-          "app.services.supplement.log_intake",
-          "app.services.supplement.schedule_today"
+          "app.services.supplement.intake_day",
+          "app.services.supplement.log_intake"
         ],
         "endpoint": "app.api.supplement.log_supplement",
         "key": {

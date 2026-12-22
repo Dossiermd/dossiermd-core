@@ -146,10 +146,11 @@ describe("the regimen's two doors", () => {
     meds();
     // The server's own formula (`compute_adherence`): doses logged / the doses the schedule
     // expected on the days it was active. Metformin ran 2026-07-15 → the 2026-07-21 export,
-    // so 7 dose days × 2 slots = 14 expected, against the single logged intake.
+    // so 6 dose days × 2 slots = 12 expected, against the single logged intake: the doses of
+    // the export day were still due.
     expect(
       screen.getByRole("img", {
-        name: "Metformin: 7% of the doses expected over the 7 days this archive covers were logged",
+        name: "Metformin: 8% of the doses expected over the 7 days this archive covers were logged",
       }),
     ).toBeTruthy();
   });
@@ -196,7 +197,7 @@ describe("the regimen's two doors", () => {
       ?.parentElement;
     // The frozen archive says what it covers (07-20…07-21 export), never a promise.
     expect(card?.textContent).toContain(
-      "Not enough history at export — this archive covers 2 days and 2 expected doses.",
+      "Not enough history at export — this archive covers 2 days and 1 expected doses.",
     );
     expect(card?.textContent).not.toContain("As needed");
     expect(card?.textContent).not.toContain("adherence appears after");
@@ -217,7 +218,7 @@ describe("the regimen's two doors", () => {
       meds();
       const card = document.getElementById(`item-${id}`);
       expect(card?.textContent).toContain(
-        "Not enough history at export — this archive covers 8 days and 2 expected doses.",
+        "Not enough history at export — this archive covers 8 days and 1 expected doses.",
       );
       expect(card?.textContent).not.toContain("adherence appears after");
     } finally {
@@ -314,7 +315,7 @@ describe("the regimen's two doors", () => {
     expect(card?.textContent).toContain("Every day · twice a day");
     expect(
       screen.getByRole("img", {
-        name: "Metformin: 7% of the doses expected over the 7 days this archive covers were logged",
+        name: "Metformin: 8% of the doses expected over the 7 days this archive covers were logged",
       }),
     ).toBeTruthy();
     expect(

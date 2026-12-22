@@ -379,11 +379,19 @@ export function createBrowserSession(config: BrowserSessionConfig): BrowserSessi
     if (signin?.context_id === pending.context_id && (signin.reserved_epoch ?? signin.expected_epoch) <= pending.target_epoch!) remove("signin", signin.operation_id);
     setState("signed_out");
   }
-  async function resumeMigrationLocked(signal: AbortSignal, mine: string | null, localIdentity: number): Promise<void> {
+  const dropSignin = (id: string) => { remove("signin", id); if (reservation?.operation_id === id) reservation = null; };
+  /** `cookieOnly` asks only whether the cookie is signed in: a sign-in left half done is ignored, not removed. */
+  async function resumeMigrationLocked(signal: AbortSignal, mine: string | null, localIdentity: number, cookieOnly = false): Promise<void> {
     await drainLogout(signal); check(mine, localIdentity);
     const ctx = await readContext(signal); check(mine, localIdentity); context = ctx;
     let intent = signinPending();
-    if (intent && (intent.boundary_nonce !== mine || intent.context_id !== ctx.context_id || intent.reason !== "migration" ||
+    // The server replaces a context it no longer knows (a reset or restored database). Work
+    // reserved against the old one can never complete, so it must not hold up this one.
+    if (intent && intent.context_id !== ctx.context_id) { dropSignin(intent.operation_id); intent = null; }
+    if (cookieOnly && intent?.reason === "signin") intent = null;
+    const orphan = refreshPending();
+    if (orphan && orphan.context_id !== ctx.context_id) remove("refresh", orphan.request_id);
+    if (intent && (intent.boundary_nonce !== mine || intent.reason !== "migration" ||
       (intent.reserved_epoch !== null ? intent.reserved_epoch !== ctx.epoch : ctx.epoch !== intent.expected_epoch && ctx.epoch !== intent.expected_epoch + 1))) {
       legacy = null; setState("unverified"); return;
     }
@@ -450,12 +458,18 @@ export function createBrowserSession(config: BrowserSessionConfig): BrowserSessi
       if (onlyWhenSignedOut) {
         if (!syncBoundary()) throw new Error(BROWSER_RECOVERY_COPY.capability_blocked);
         mine = boundary; localIdentity = identity;
-        if (!owner) await resumeMigrationLocked(signal, mine, localIdentity);
-        if (owner || status !== "signed_out") throw new Error("You're signed in to your record. Open the demo in a separate browser profile.");
+        if (!owner) await resumeMigrationLocked(signal, mine, localIdentity, true);
+        if (owner) {
+          // The cookie proved signed in, so a sign-in left half done had landed: nothing is left to finish.
+          const landed = signinPending(); if (landed) dropSignin(landed.operation_id);
+          throw new Error("You're signed in to your record. Open the demo in a separate browser profile.");
+        }
+        if (status !== "signed_out") throw new Error(browserRecoveryMessage(status) ?? "We couldn't check whether you're signed in. Try again.");
         end(signal); mine = boundary; localIdentity = identity;
       }
       await drainLogout(signal); check(mine, localIdentity);
-      const ctx = await readContext(signal); check(mine, localIdentity);
+      // The demo's own check has just read it, under this same lock.
+      const ctx = onlyWhenSignedOut && context ? context : await readContext(signal); check(mine, localIdentity);
       const verified = await readContext(signal); check(mine, localIdentity);
       if (ctx.context_id !== verified.context_id || ctx.epoch !== verified.epoch) { setState("cookies_blocked"); throw new Error(BROWSER_RECOVERY_COPY.cookies_blocked); }
       const previous = refreshPending(); if (previous) remove("refresh", previous.request_id);
