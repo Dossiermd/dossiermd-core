@@ -218,6 +218,7 @@ struct TreatmentScreen: View {
             ListState(
                 state: cycles,
                 empty: "",
+                onRetry: { refresh += 1 },
                 emptyContent: {
                     BlurredPreview(
                         title: "No treatments tracked",

@@ -153,7 +153,7 @@ struct DashboardScreen: View {
             }
 
             SectionCard("Recent activity") {
-                ListState(state: activity, empty: "No recent activity.") { list in
+                ListState(state: activity, empty: "No recent activity.", onRetry: { refresh += 1 }) { list in
                     ForEach(list) { a in
                         RowItem(
                             title: humanizeAction(a.action),
