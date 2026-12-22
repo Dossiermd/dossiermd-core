@@ -172,6 +172,7 @@ struct AssessmentsScreen: View {
     var onOpenMeasurements: (String, String) -> Void = { _, _ in }
 
     @ObservedObject private var activePerson = ActivePerson.shared
+    @StateObject private var actions = ActionWrites()
     @State private var refresh = 0
 
     @State private var membersState = AssessmentMembersState()
@@ -355,6 +356,7 @@ struct AssessmentsScreen: View {
             }
             }
         }
+        .actionWriteErrors(actions)
         .loadTask(id: "\(fid)|\(refresh)",
                   into: Binding(get: { membersState.state }, set: { membersState.accept($0) })) {
             try await repo.api.members(fid)
@@ -501,11 +503,9 @@ struct AssessmentsScreen: View {
             presenting: toDelete
         ) { a in
             Button("Delete", role: .destructive) {
-                toDelete = nil
-                Task {
-                    try? await repo.api.deleteAssessment(fid, a.id)
-                    refresh += 1
-                }
+                actions.run("delete|\(a.id)", "Could not delete assessment. Try again.", deleting: true) {
+                    try await repo.api.deleteAssessment(fid, a.id)
+                } onDone: { refresh += 1 }
             }
             Button("Cancel", role: .cancel) {}
         } message: { _ in

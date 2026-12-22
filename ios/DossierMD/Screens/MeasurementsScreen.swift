@@ -177,6 +177,7 @@ struct MeasurementsScreen: View {
     @State private var analyticsRaw: LoadState<[MeasurementOut]> = .loading
     @State private var workouts: LoadState<[WorkoutSessionOut]> = .loading
 
+    @StateObject private var actions = ActionWrites()
     @State private var refresh = 0
     @State private var editRangeOpen = false
     @State private var addOpen = false
@@ -632,24 +633,14 @@ struct MeasurementsScreen: View {
             } else {
                 if !readings.isEmpty {
                     let onToggleFavorite: ((String, String?, Bool) -> Void)? = !editable ? nil : { mt, cm, fav in
-                        Task {
-                            _ = try? await vm.repo.api.setMetricFavorite(
-                                fid,
-                                MetricRangeFavorite(
-                                    member_id: memberId,
-                                    metric_type: mt,
-                                    custom_metric: cm,
-                                    favorite: fav
-                                )
-                            )
-                            refresh += 1
-                        }
+                    actions.setFavorite(vm.repo, fid, MetricRangeFavorite(member_id: memberId, metric_type: mt, custom_metric: cm, favorite: fav)) { refresh += 1 }
                     }
                     MeasurementSparklines(
                         points: readings,
                         onPick: { selectedMetric = $0 },
                         overrides: overrides,
                         onToggleFavorite: onToggleFavorite,
+                        favoriteBusy: actions.busy(ActionWrites.FAVORITE),
                         me: session.me,
                         repo: vm.repo,
                         familyId: fid
@@ -788,6 +779,7 @@ struct MeasurementsScreen: View {
                 )
             }
         }
+        .actionWriteErrors(actions)
         .consumeQuickAdd("measurement") { openReading(from: nil) }
         )
         let withReads = AnyView(
@@ -1087,11 +1079,9 @@ struct MeasurementsScreen: View {
                 // re-resolve to whichever series is newest once this reading is gone.
                 // Twin: android MeasurementsScreen, web MeasurementsPage `del.onMutate`.
                 selectedMetric = activeKey
-                Task {
-                    try? await vm.repo.api.deleteMeasurement(fid, m.id)
-                    deleteReading = nil
-                    refresh += 1
-                }
+                actions.run("delete|\(m.id)", "Couldn't delete this reading.", deleting: true) {
+                    try await vm.repo.api.deleteMeasurement(fid, m.id)
+                } onDone: { refresh += 1 }
             }
             Button("Cancel", role: .cancel) {}
         } message: { m in
@@ -1398,10 +1388,9 @@ struct MeasurementsScreen: View {
                         title: a.note,
                         subtitle: fmtDate(a.at) + (editable ? " · tap to delete" : ""),
                         onClick: !editable ? nil : {
-                            Task {
-                                try? await vm.repo.api.deleteAnnotation(fid, a.id)
-                                refresh += 1
-                            }
+                            actions.run("note|\(a.id)", "Could not delete chart note. Try again.", deleting: true) {
+                                try await vm.repo.api.deleteAnnotation(fid, a.id)
+                            } onDone: { refresh += 1 }
                         }
                     )
                 }
@@ -1449,6 +1438,8 @@ struct MeasurementSparklines: View {
     let onPick: (String) -> Void
     var overrides: [MetricRangeOut] = []
     var onToggleFavorite: ((_ metricType: String, _ custom: String?, _ favorite: Bool) -> Void)? = nil
+    /// A pin is being sent: the stars wait for its answer.
+    var favoriteBusy = false
     /// The signed-in account: tiles show checked values in its display unit (`measurementForAccount`).
     var me: Me? = nil
     /// Each tile's latest label is judged against the delivered server policy covering it.
@@ -1461,6 +1452,7 @@ struct MeasurementSparklines: View {
         onPick: @escaping (String) -> Void,
         overrides: [MetricRangeOut] = [],
         onToggleFavorite: ((_ metricType: String, _ custom: String?, _ favorite: Bool) -> Void)? = nil,
+        favoriteBusy: Bool = false,
         me: Me? = nil,
         repo: DossierMDRepository? = nil,
         familyId: String? = nil
@@ -1469,6 +1461,7 @@ struct MeasurementSparklines: View {
         self.onPick = onPick
         self.overrides = overrides
         self.onToggleFavorite = onToggleFavorite
+        self.favoriteBusy = favoriteBusy
         self.me = me
         self.repo = repo
         self.familyId = familyId
@@ -1584,6 +1577,7 @@ struct MeasurementSparklines: View {
                             .foregroundStyle(fav ? composeColor(0xFFF59E0B) : Color.brandMutedFg)
                     }
                     .buttonStyle(.plain)
+                    .disabled(favoriteBusy)
                     .accessibilityLabel(
                         fav ? "Unpin \(tile.label) from sparklines"
                             : "Pin \(tile.label) to sparklines"
