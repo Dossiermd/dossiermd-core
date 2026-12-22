@@ -192,6 +192,7 @@ describe("RelativesStep", () => {
     await waitFor(() => expect(setDirty).toHaveBeenLastCalledWith(true));
     fireEvent.click(save());
     await screen.findByRole("button", { name: "Done" });
-    expect(setDirty).toHaveBeenLastCalledWith(false);
+    // The step reports it from an effect, which can run after the button is on screen.
+    await waitFor(() => expect(setDirty).toHaveBeenLastCalledWith(false));
   });
 });
