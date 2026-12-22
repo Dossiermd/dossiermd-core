@@ -376,7 +376,7 @@ export function MeasurementsPage() {
   const recentNewest = recent.find(m => activeMetric !== "other" || chart.selectedUnit === undefined || (m.unit ?? "") === chart.selectedUnit) ?? null;
   const newestOriginal =
     latest && (measurements.newestOnly && recentQuery.data
-      ? recentQuery.dataUpdatedAt < measurements.newestAt
+      ? recentQuery.dataUpdatedAt < measurements.dataUpdatedAt
       : !recentNewest || Date.parse(latest.measured_at) >= Date.parse(recentNewest.measured_at))
       ? latest : recentNewest;
   const newest = newestOriginal ? shown(newestOriginal) : null;
@@ -591,6 +591,7 @@ export function MeasurementsPage() {
         <MeasurementSparklines
           familyId={activeUnit.id}
           memberId={activeMember}
+          index
           onPick={(key, unit)=>{ setMetric(key); setCustomUnit(unit); }}
           className="mb-4"
         />

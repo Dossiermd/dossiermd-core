@@ -28,12 +28,17 @@ export function tileSeriesKey(m: Pick<MeasurementDaily, "metric_type" | "custom_
 }
 
 /** Under `["measurements", familyId]`, so every measurement write refreshes the tiles. */
-export function tileBucketsKey(familyId: string, memberId: string, window: { start: string; end: string }) {
-  return ["measurements", familyId, memberId, "tile-buckets", window.start, window.end] as const;
+export function measurementReadsKey(familyId: string, memberId: string, index: boolean) {
+  return ["measurements", familyId, memberId, index ? "index" : "tiles"] as const;
 }
 
-export function tileLatestKey(familyId: string, memberId: string) {
-  return ["measurements", familyId, memberId, "tile-latest", TILE_WINDOW_DAYS] as const;
+export interface MeasurementReads {
+  /** Day buckets, empty when they cannot carry the tiles. */
+  days: MeasurementDaily[];
+  /** The newest reading of each series, null when it was refused or not needed. */
+  latest: Measurement[] | null;
+  /** The raw 90-day rows, null when the two above answered. */
+  raw: Measurement[] | null;
 }
 
 export function tileFetchWindow(now: Date = new Date()): { start: string; end: string } {

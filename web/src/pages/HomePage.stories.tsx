@@ -9,6 +9,7 @@ import {
   pageParameters,
   withApp,
 } from "../../.storybook/withApp";
+import { measurementReadsKey } from "@/lib/tileSeries";
 import type { CalendarEvent } from "@/lib/types";
 import { signalDailyKey, signalDailyWindow, signalSummaryWindows } from "@/lib/useSignals";
 import { addDaysIso, effectiveTimeZone, today } from "@/lib/utils";
@@ -38,7 +39,7 @@ function seedSweep(
 function seedMine(qc: QueryClient) {
   qc.setQueryData(["records", "fam_demo", "mem_self", "allergy"], []);
   qc.setQueryData(["audit", "fam_demo", 6], []);
-  qc.setQueryData(["measurements", "fam_demo", "mem_self"], []);
+  qc.setQueryData(measurementReadsKey("fam_demo", "mem_self", false), { days: [], latest: null, raw: [] });
   qc.setQueryData(["metric-ranges", "fam_demo", "mem_self"], []);
 }
 

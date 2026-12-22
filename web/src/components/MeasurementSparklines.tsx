@@ -1,6 +1,6 @@
 import { measurementForComputation, measurementForDisplay } from "@/lib/units";
 import { useFormatPreferences } from "@/lib/formatPreferences";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQuery } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { FavoriteMetricButton } from "@/components/FavoriteMetricButton";
@@ -20,7 +20,7 @@ import {
 import { classifyRange, readingStatus } from "@/lib/measurementSummary";
 import { useReadingPolicies } from "@/lib/useMeasurementSummary";
 import { bucketTileLine, lastBucketPerSeries, tileSeriesKey } from "@/lib/tileSeries";
-import { isNewestOnlyFallback, rawIndexQuery, useTileReads } from "@/lib/useMeasurementIndex";
+import { isNewestOnlyFallback, useMeasurementReads } from "@/lib/useMeasurementIndex";
 import type { Measurement } from "@/lib/types";
 import { useAuth } from "@/providers/AuthProvider";
 import { Sparkline } from "@/components/ui/sparkline";
@@ -41,6 +41,7 @@ const tileLabel = (key: string, latest: Measurement) =>
 export function MeasurementSparklines({
   familyId,
   memberId,
+  index = false,
   onPick,
   className,
   cols,
@@ -48,6 +49,8 @@ export function MeasurementSparklines({
 }: {
   familyId: string;
   memberId: string;
+  /** Set on a page that also uses `useMeasurementIndex`, so the two share one read. */
+  index?: boolean;
   onPick?: (seriesKey: string, unit?: string) => void;
   className?: string;
   /** Fixed column count (e.g. 3 for the Me vitals card so tiles are wide enough for the
@@ -60,14 +63,9 @@ export function MeasurementSparklines({
   // The signed-in account's /me: its unit system re-renders the tiles when Settings changes it.
   const { user } = useAuth();
   useFormatPreferences();
-  // Buckets answer first; lib/tileSeries.ts decides whether they can carry these tiles. Until
-  // they land, any raw readings another card already holds show straight away.
-  const { on, source, days: buckets = [], latest: latestReadings, latestRefused } = useTileReads(familyId, memberId);
-  const queryClient = useQueryClient();
-  const measurements = useQuery({
-    ...rawIndexQuery(familyId, memberId),
-    enabled: on && source === "raw",
-  });
+  // lib/tileSeries.ts decides whether the day buckets can carry these tiles.
+  const { data: reads } = useMeasurementReads(familyId, memberId, index);
+  const { days: buckets, latest: newestReadings, raw } = reads ?? { days: [], latest: null, raw: null };
   // Favourited metrics (starred) are pinned into the snapshot regardless of recency.
   const ranges = useQuery({
     queryKey: ["metric-ranges", familyId, memberId],
@@ -89,15 +87,12 @@ export function MeasurementSparklines({
   }, []);
   const cutoff = days > 0 ? Date.now() - days * 86_400_000 : 0;
 
-  // Refused newest readings keep the lines, and each figure says it is unavailable, unless the page
-  // around the tiles is reading the raw rows itself, which also keeps them fresh.
-  const { queryKey } = rawIndexQuery(familyId, memberId);
-  const rawHeld = measurements.dataUpdatedAt > 0 && !!queryClient.getQueryCache().find({ queryKey })?.isActive();
-  const headlineRefused = latestRefused && !rawHeld;
-  const fromBuckets = source === "buckets" && (!!latestReadings.data || headlineRefused);
-  const all = fromBuckets ? [] : measurements.data ?? [];
   // Rows that may be only the newest 50 cannot say a series has a single reading, nor total a day.
-  const wholeWindow = !isNewestOnlyFallback(all);
+  const wholeWindow = !isNewestOnlyFallback(raw ?? undefined);
+  const fromBuckets = buckets.length > 0 && (!!newestReadings || !raw || !wholeWindow);
+  // Refused newest readings keep the lines, and each figure says it is unavailable.
+  const headlineRefused = fromBuckets && !newestReadings;
+  const all = fromBuckets ? [] : raw ?? [];
   const groups = new Map<string, Measurement[]>();
   for (const m of all) {
     const k = tileSeriesKey(m);
@@ -105,7 +100,7 @@ export function MeasurementSparklines({
     if (arr) arr.push(m);
     else groups.set(k, [m]);
   }
-  const newest = new Map((fromBuckets ? latestReadings.data ?? lastBucketPerSeries(buckets) : []).map(m => [tileSeriesKey(m), m]));
+  const newest = new Map((fromBuckets ? newestReadings ?? lastBucketPerSeries(buckets) : []).map(m => [tileSeriesKey(m), m]));
   const bucketSeries = [...newest.entries()].map(([key, row]) => {
     const unit = accountDisplayUnit(row.metric_type, user);
     const checkedLatest = headlineRefused ? null

@@ -16,6 +16,7 @@ import { demoMe, demoMembers, demoUnit } from "../../.storybook/withApp";
 import { AuthContext } from "@/providers/AuthProvider";
 import { UnitContext } from "@/providers/UnitProvider";
 import { handleFamilyEvent, setRealtimeStreamLive } from "@/lib/realtime";
+import { measurementReadsKey } from "@/lib/tileSeries";
 import type { Me, Measurement } from "@/lib/types";
 import { formatDate, formatDateTime, setUserTimeZone } from "@/lib/utils";
 import { MeasurementsCard } from "./MeasurementsCard";
@@ -110,11 +111,11 @@ const selected = (name: string) =>
 
 /** Mounts the card for `user` (the signed-in account); `rerenderAs` swaps the account in place,
  *  as a Settings change to the account's /me does. */
-function renderCard(index: Measurement[], user: Me = demoMe) {
+function renderCard(index: Measurement[] | null, user: Me = demoMe) {
   const qc = new QueryClient({
     defaultOptions: { queries: { retry: false, staleTime: Infinity, gcTime: Infinity } },
   });
-  qc.setQueryData(["measurements", "fam_demo", self.id], index);
+  if (index) qc.setQueryData(measurementReadsKey("fam_demo", self.id, true), { days: [], latest: null, raw: index });
   qc.setQueryData(["metric-ranges", "fam_demo", self.id], []);
   qc.setQueryData(["feature-flags", demoMe.id, sessionEpoch(), demoUnit.id], {});
   const tree = (account: Me) => (
@@ -187,7 +188,7 @@ describe("MeasurementsCard sparse series", () => {
     // Logging today's reading refreshes the index; the fit already happened for this series, so
     // the older reading the window was widened for stays in view.
     act(() => {
-      qc.setQueryData(["measurements", "fam_demo", self.id], [reading(2, 0), reading(1, 32)]);
+      qc.setQueryData(measurementReadsKey("fam_demo", self.id, true), { days: [], latest: null, raw: [reading(2, 0), reading(1, 32)] });
     });
     expect(await screen.findByText("Recent readings (2)")).toBeTruthy();
     expect(rangeTab("90D").getAttribute("aria-selected")).toBe("true");
@@ -351,7 +352,7 @@ it("lists a dense series' own newest readings, without reading 90 days of every 
     fetchUrl(input).pathname.endsWith("/measurements/latest")
       ? ({ ok: true, status: 200, json: async () => [rows[0]] }) as unknown as Response
       : served(input, init));
-  renderCard([]);
+  renderCard(null);
 
   expect(await screen.findByRole("button", { name: "Recent readings (8)" })).toBeTruthy();
   const raw = urls.filter((u) => u.pathname.endsWith("/measurements"));
@@ -370,14 +371,13 @@ it("drops a deleted reading from the list although the refresh of the newest rea
       if (deleted) throw new TypeError("offline");
       return ({ ok: true, status: 200, json: async () => [rows[0]] }) as unknown as Response;
     }
-    if (deleted && url.searchParams.get("limit") === "50")
-      return ({ ok: true, status: 200, json: async () => rows.slice(1) }) as unknown as Response;
     return served(input, init);
   });
-  const { qc } = renderCard([]);
+  const { qc } = renderCard(null);
   expect(await screen.findByRole("button", { name: "Recent readings (4)" })).toBeTruthy();
 
   deleted = true;
+  rows.shift();
   await qc.invalidateQueries({ queryKey: ["measurements", "fam_demo"] });
   expect(await screen.findByRole("button", { name: "Recent readings (3)" })).toBeTruthy();
 });
@@ -390,14 +390,15 @@ it("shows a corrected newest reading although the refresh of the recent list fai
   vi.mocked(globalThis.fetch).mockImplementation(async (input, init) => {
     const url = fetchUrl(input);
     if (url.pathname.endsWith("/measurements/latest"))
-      return ({ ok: true, status: 200, json: async () => [corrected ? { ...rows[0], value: 81 } : rows[0]] }) as unknown as Response;
+      return ({ ok: true, status: 200, json: async () => [rows[0]] }) as unknown as Response;
     if (corrected && url.searchParams.get("limit") === "50") throw new TypeError("offline");
     return served(input, init);
   });
-  const { qc } = renderCard([]);
+  const { qc } = renderCard(null);
   await waitFor(() => expect(document.body.textContent).toContain("810"));
 
   corrected = true;
+  rows[0] = { ...rows[0], value: 81 };
   await qc.invalidateQueries({ queryKey: ["measurements", "fam_demo"] });
   await waitFor(() => expect(document.body.textContent).not.toContain("810"));
   expect(document.body.textContent).toContain("81");

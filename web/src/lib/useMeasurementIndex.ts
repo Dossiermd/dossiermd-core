@@ -1,55 +1,56 @@
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useMemo } from "react";
 import { api } from "@/lib/api";
 import {
   TILE_WINDOW_DAYS,
   indexFromLatest,
-  tileBucketsKey,
+  measurementReadsKey,
   tileFetchWindow,
-  tileLatestKey,
   tileReadSource,
+  type MeasurementReads,
 } from "@/lib/tileSeries";
-import { listMeasurementIndex } from "@/lib/useMeasurementSeries";
 import type { Measurement, MetricType } from "@/lib/types";
+import { listMeasurementIndex } from "@/lib/useMeasurementSeries";
 
 const LATEST_RETRY_MS = 60_000;
 
 /**
- * A person's day buckets and, when those can carry the tiles, the newest reading of each series.
- * The tiles and the pages around them share these reads. `source` is null until the buckets land.
+ * A person's day buckets and the newest reading of each series, or the raw 90-day rows when those
+ * two cannot answer. They are one read, so nothing on screen mixes the answers of two moments.
+ * With `index`, the raw rows also stand in for refused newest readings and for an index the newest
+ * readings cannot name; tiles alone keep their lines instead of paying for that read.
  */
-export function useTileReads(familyId: string | undefined, memberId: string | undefined) {
-  const on = !!familyId && !!memberId;
-  const fetchWindow = tileFetchWindow();
-  const buckets = useQuery({
-    queryKey: tileBucketsKey(familyId ?? "", memberId ?? "", fetchWindow),
-    queryFn: () => api.getMeasurementsDaily(familyId!, { member_id: memberId, grain: "day", ...fetchWindow }),
-    enabled: on,
-  });
-  const source = buckets.isError && !buckets.data ? "raw"
-    : buckets.data ? tileReadSource({ coverage: buckets.data.coverage, days: buckets.data.days ?? [] }) : null;
-  const latest = useQuery({
-    queryKey: tileLatestKey(familyId ?? "", memberId ?? ""),
-    queryFn: () => api.listLatestMeasurements(familyId!, { member_id: memberId!, active_days: TILE_WINDOW_DAYS }),
-    enabled: on && source === "buckets",
-    // A refusal has no raw read behind it, so ask again until the figures land.
-    refetchInterval: (query) => query.state.status === "error" ? LATEST_RETRY_MS : false,
-  });
-  return {
-    on, source, days: buckets.data?.days, latest,
-    settled: !buckets.isFetching && !latest.isFetching,
-    // A refetch clears a failed read's error, so a refusal stands until an answer lands.
-    latestRefused: source === "buckets" && !latest.data && latest.errorUpdateCount > 0,
-  };
+async function readMeasurements(familyId: string, memberId: string, index: boolean, held?: MeasurementReads): Promise<MeasurementReads> {
+  const daily = await api.getMeasurementsDaily(familyId, { member_id: memberId, grain: "day", ...tileFetchWindow() })
+    .catch(() => null);
+  const days = daily?.days ?? [];
+  if (!daily || tileReadSource({ coverage: daily.coverage, days }) === "raw")
+    return { days: [], latest: null, raw: await listMeasurementIndex(familyId, memberId) };
+  const latest = await api.listLatestMeasurements(familyId, { member_id: memberId, active_days: TILE_WINDOW_DAYS })
+    .catch((error: unknown) => {
+      // Figures already on screen outlive a failed refresh.
+      if (!index && held?.latest) throw error;
+      return null;
+    });
+  const answers = !index || (latest !== null && indexFromLatest(days, latest) !== null);
+  return { days, latest, raw: answers ? null : await listMeasurementIndex(familyId, memberId) };
 }
 
-/** Every reading of the last 90 days, thinned to 1,000 points (or the newest 50 when that is too
- *  much to read): what the tiles and pages share when the buckets cannot answer. */
-export function rawIndexQuery(familyId: string | undefined, memberId: string | undefined) {
-  return {
-    queryKey: ["measurements", familyId, memberId],
-    queryFn: () => listMeasurementIndex(familyId!, memberId!),
-  };
+/** The reads behind a person's tiles, shared with the page's index when `index` is set. */
+export function useMeasurementReads(familyId: string | undefined, memberId: string | undefined, index: boolean) {
+  const queryClient = useQueryClient();
+  const queryKey = measurementReadsKey(familyId ?? "", memberId ?? "", index);
+  return useQuery({
+    queryKey,
+    queryFn: () => readMeasurements(familyId!, memberId!, index, queryClient.getQueryData<MeasurementReads>(queryKey)),
+    enabled: !!familyId && !!memberId,
+    // Tiles open on what the person's own page last read, and refresh it.
+    initialData: () => index ? undefined
+      : queryClient.getQueryData<MeasurementReads>(measurementReadsKey(familyId ?? "", memberId ?? "", true)),
+    initialDataUpdatedAt: 0,
+    // Refused newest readings have no raw read behind them, so ask again until the figures land.
+    refetchInterval: ({ state: { data } }) => data && !data.latest && !data.raw ? LATEST_RETRY_MS : false,
+  });
 }
 
 /**
@@ -58,33 +59,15 @@ export function rawIndexQuery(familyId: string | undefined, memberId: string | u
  * 90 days of readings to fill its picker. Everything else keeps the raw 90-day read.
  */
 export function useMeasurementIndex(familyId: string | undefined, memberId: string | undefined) {
-  const { on, source, days, latest, settled, latestRefused } = useTileReads(familyId, memberId);
-  const newest = useMemo(
-    () => source === "buckets" && latest.data ? indexFromLatest(days ?? [], latest.data) : null,
-    [source, days, latest.data],
-  );
-  // A write refetches both reads and either can land first: compare them once both have.
-  const readRaw = source === "raw" || latestRefused || (source === "buckets" && !newest && !!latest.data && settled);
-  const raw = useQuery({ ...rawIndexQuery(familyId, memberId), enabled: on && readRaw });
-  // Raw rows nobody is reading may be old, and the newest 50 may name fewer series than the newest
-  // readings do: either way the newest readings know better.
-  const rawKnows = !latest.data?.length || (readRaw && !isNewestOnlyFallback(raw.data));
-  const answered = newest ?? (rawKnows ? raw.data : undefined);
-  const failed = readRaw && raw.isError;
-  // Until raw rows answer, the newest readings stay on screen, marked as only that. A
-  // failed one is said, never covered by them.
-  const held = !answered && !failed && latest.data?.length ? latest.data : undefined;
-  const data: Measurement[] | undefined = answered ?? held;
-  return {
-    data,
-    newestOnly: !!newest || !!held,
-    isError: !newest && failed,
-    isSuccess: !!newest || (!failed && (answered !== undefined || (readRaw && !!raw.data))),
-    error: !newest && failed ? raw.error : null,
-    refetch: () => raw.refetch(),
-    /** When the newest readings were read: a later read of one series knows better which exist. */
-    newestAt: latest.dataUpdatedAt,
-  };
+  const { data: reads, isError, isSuccess, error, dataUpdatedAt, refetch } = useMeasurementReads(familyId, memberId, true);
+  const data = useMemo(() => {
+    if (!reads) return undefined;
+    // The newest 50 rows may name fewer series than the newest readings do.
+    if (reads.raw && !(reads.latest?.length && isNewestOnlyFallback(reads.raw))) return reads.raw;
+    const latest = reads.latest ?? [];
+    return indexFromLatest(reads.days, latest) ?? latest;
+  }, [reads]);
+  return { data, newestOnly: !!data && data !== reads?.raw, isError, isSuccess, error, dataUpdatedAt, refetch };
 }
 
 /** The recent-readings probe's row limit. A probe that returns fewer holds the series' whole

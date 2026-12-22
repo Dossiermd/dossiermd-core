@@ -4,7 +4,7 @@ import type { ReactNode } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { api } from "@/lib/api";
 import type { Measurement, MeasurementDaily, MeasurementDailyResponse } from "@/lib/types";
-import { useMeasurementIndex } from "@/lib/useMeasurementIndex";
+import { useMeasurementIndex, useMeasurementReads } from "@/lib/useMeasurementIndex";
 
 const FAM = "fam";
 const MEM = "mem";
@@ -89,7 +89,7 @@ describe("useMeasurementIndex", () => {
     expect(result.current.data).toBeUndefined();
   });
 
-  it("waits for both reads after a write removes a series", async () => {
+  it("changes nothing on screen until a write's refresh has every answer", async () => {
     const glucose = reading("g", "blood_glucose");
     const { qc, result, listRaw, listLatest } = mount({
       days: [bucket("blood_glucose"), bucket("weight", { count: 1, n_total: 1 })],
@@ -97,28 +97,30 @@ describe("useMeasurementIndex", () => {
     });
     await waitFor(() => expect(result.current.data).toHaveLength(2));
 
-    let land = (_: MeasurementDailyResponse) => {};
-    vi.mocked(api.getMeasurementsDaily).mockReturnValue(new Promise((resolve) => { land = resolve; }));
-    listLatest.mockResolvedValue([glucose]);
+    let land = (_: Measurement[]) => {};
+    vi.mocked(api.getMeasurementsDaily).mockResolvedValue({ coverage: covered, days: [bucket("blood_glucose")] } as MeasurementDailyResponse);
+    listLatest.mockReturnValue(new Promise((resolve) => { land = resolve; }));
     void qc.invalidateQueries({ queryKey: ["measurements", FAM] });
+    await waitFor(() => expect(listLatest).toHaveBeenCalledTimes(2));
+    expect(result.current.data).toHaveLength(2);
+    expect(result.current.isSuccess).toBe(true);
+    land([glucose]);
     await waitFor(() => expect(result.current.data).toEqual([glucose]));
-    expect(result.current.newestOnly).toBe(true);
-    land({ coverage: covered, days: [bucket("blood_glucose")] } as MeasurementDailyResponse);
-    await waitFor(() => expect(result.current.isSuccess).toBe(true));
     expect(listRaw).not.toHaveBeenCalled();
   });
 
-  it("keeps a held index on screen when a refresh of its reads fails", async () => {
+  it("keeps the held rows when a refresh of its reads fails", async () => {
     const glucose = reading("g", "blood_glucose");
     const { qc, result, listRaw, listLatest } = mount({ days: [bucket("blood_glucose")], latest: [glucose] });
     await waitFor(() => expect(result.current.isSuccess).toBe(true));
 
     vi.mocked(api.getMeasurementsDaily).mockRejectedValue(new Error("offline"));
     listLatest.mockRejectedValue(new Error("offline"));
+    listRaw.mockRejectedValue(new Error("offline"));
     await qc.invalidateQueries({ queryKey: ["measurements", FAM] });
 
-    expect(result.current).toMatchObject({ data: [glucose], isSuccess: true, isError: false });
-    expect(listRaw).not.toHaveBeenCalled();
+    await waitFor(() => expect(result.current.isError).toBe(true));
+    expect(result.current.data).toEqual([glucose]);
   });
 
   it("names the series from the newest readings when the 90-day read is refused as too large", async () => {
@@ -144,17 +146,40 @@ describe("useMeasurementIndex", () => {
     await waitFor(() => expect(listRaw).toHaveBeenCalled());
     await waitFor(() => expect(result.current).toMatchObject({ data: latest, newestOnly: true, isSuccess: true }));
   });
+});
 
-  it("does not bring back old raw rows while a write's two answers land apart", async () => {
-    const { qc, result, listLatest } = mount({ days: [bucket("weight"), bucket("heart_rate")],
-      latest: [reading("w", "weight"), reading("h", "heart_rate")] });
+describe("useMeasurementReads for tiles alone", () => {
+  function mountTiles(latest: Measurement[] | Error, daily: Partial<MeasurementDailyResponse> = {}) {
+    vi.spyOn(api, "getMeasurementsDaily").mockResolvedValue({ coverage: covered, days: [bucket("weight")], ...daily } as MeasurementDailyResponse);
+    const listLatest = vi.spyOn(api, "listLatestMeasurements");
+    if (latest instanceof Error) listLatest.mockRejectedValue(latest);
+    else listLatest.mockResolvedValue(latest);
+    const listRaw = vi.spyOn(api, "listMeasurements").mockResolvedValue([]);
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity } } });
+    const wrapper = ({ children }: { children: ReactNode }) => <QueryClientProvider client={qc}>{children}</QueryClientProvider>;
+    const { result } = renderHook(() => useMeasurementReads(FAM, MEM, false), { wrapper });
+    return { qc, result, listRaw, listLatest };
+  }
+
+  it("never answers refused newest readings with the raw read", async () => {
+    const { result, listRaw } = mountTiles(new Error("refused"));
+    await waitFor(() => expect(result.current.data).toEqual({ days: [bucket("weight")], latest: null, raw: null }));
+    expect(listRaw).not.toHaveBeenCalled();
+  });
+
+  it("keeps the held figures when a refresh of the newest readings is refused", async () => {
+    const { qc, result, listLatest } = mountTiles([reading("w", "weight")]);
     await waitFor(() => expect(result.current.isSuccess).toBe(true));
-    qc.setQueryData(["measurements", FAM, MEM], [reading("w", "weight"), reading("h", "heart_rate")]);
+    listLatest.mockRejectedValue(new Error("refused"));
+    await qc.invalidateQueries({ queryKey: ["measurements", FAM] });
+    await waitFor(() => expect(result.current.isError).toBe(true));
+    expect(result.current.data?.latest).toEqual([reading("w", "weight")]);
+  });
 
-    vi.mocked(api.getMeasurementsDaily).mockReturnValue(new Promise(() => {}));
-    listLatest.mockResolvedValue([reading("w", "weight")]);
-    void qc.invalidateQueries({ queryKey: ["measurements", FAM] });
-    await waitFor(() => expect(result.current.data).toEqual([reading("w", "weight")]));
-    expect(result.current.newestOnly).toBe(true);
+  it("reads raw, and skips the newest readings, while the cache is incomplete", async () => {
+    const { result, listRaw, listLatest } = mountTiles([], { coverage: { ...covered, complete: false } });
+    await waitFor(() => expect(result.current.data).toEqual({ days: [], latest: null, raw: [] }));
+    expect(listRaw).toHaveBeenCalledTimes(1);
+    expect(listLatest).not.toHaveBeenCalled();
   });
 });

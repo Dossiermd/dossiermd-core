@@ -28,6 +28,7 @@ import { ActiveMemberProvider } from "@/providers/ActiveMemberProvider";
 import { AuthContext } from "@/providers/AuthProvider";
 import { UnitContext } from "@/providers/UnitProvider";
 import { handleFamilyEvent, setRealtimeStreamLive } from "@/lib/realtime";
+import { measurementReadsKey } from "@/lib/tileSeries";
 import type { Measurement, MeasurementAnnotation, Member, Unit } from "@/lib/types";
 import { metricDefinition, metricValueOrNull } from "@/lib/units";
 import { formatDate, localDaysAgo, setUserTimeZone } from "@/lib/utils";
@@ -180,8 +181,8 @@ function renderPage(
   // A weight series for whoever is shown, so the page renders its body rather than the
   // first-run "Track your first measurement" setup (which hides the weight-goal branch).
   qc.setQueryData(
-    ["measurements", "fam_demo", memberId],
-    demoMeasurements.map((m) => serverReading({ ...m, member_id: memberId })),
+    measurementReadsKey("fam_demo", memberId, true),
+    { days: [], latest: null, raw: demoMeasurements.map((m) => serverReading({ ...m, member_id: memberId })) },
   );
   qc.setQueryData(["metric-ranges", "fam_demo", memberId], []);
   qc.setQueryData(["measurement-annotations", "fam_demo", memberId], []);
@@ -309,7 +310,7 @@ describe("MeasurementsPage follows a changed ?metric=", () => {
   ];
 
   function seedSelf(qc: QueryClient) {
-    qc.setQueryData(["measurements", "fam_demo", "mem_self"], readingsFor("mem_self"));
+    qc.setQueryData(measurementReadsKey("fam_demo", "mem_self", true), { days: [], latest: null, raw: readingsFor("mem_self") });
     qc.setQueryData(["metric-ranges", "fam_demo", "mem_self"], []);
     qc.setQueryData(["measurement-annotations", "fam_demo", "mem_self"], []);
     qc.setQueryData(["weight-goal", "fam_demo", "mem_self"], null);
@@ -514,7 +515,7 @@ function renderSeries(
     defaultOptions: { queries: { retry: false, staleTime: Infinity, gcTime: Infinity } },
   });
   qc.setQueryData(["members", "fam_demo"], demoMembers);
-  qc.setQueryData(["measurements", "fam_demo", "mem_self"], index);
+  qc.setQueryData(measurementReadsKey("fam_demo", "mem_self", true), { days: [], latest: null, raw: index });
   qc.setQueryData(["metric-ranges", "fam_demo", "mem_self"], []);
   qc.setQueryData(["measurement-annotations", "fam_demo", "mem_self"], annotations);
   qc.setQueryData(["feature-flags", demoMe.id, sessionEpoch(), demoUnit.id], {});
@@ -931,7 +932,7 @@ describe("MeasurementsPage prototype-name custom series", () => {
       defaultOptions: { queries: { retry: false, staleTime: Infinity, gcTime: Infinity } },
     });
     qc.setQueryData(["members", "fam_demo"], demoMembers);
-    qc.setQueryData(["measurements", "fam_demo", "mem_self"], [ctor]);
+    qc.setQueryData(measurementReadsKey("fam_demo", "mem_self", true), { days: [], latest: null, raw: [ctor] });
     qc.setQueryData(["metric-ranges", "fam_demo", "mem_self"], []);
     qc.setQueryData(["measurement-annotations", "fam_demo", "mem_self"], []);
     qc.setQueryData(["feature-flags", demoMe.id, sessionEpoch(), demoUnit.id], {});
@@ -1007,7 +1008,7 @@ describe("MeasurementsPage metric latch on delete", () => {
       defaultOptions: { queries: { retry: false, staleTime: Infinity, gcTime: Infinity } },
     });
     qc.setQueryData(["members", "fam_demo"], demoMembers);
-    qc.setQueryData(["measurements", "fam_demo", "mem_self"], [bpNew, bpOld, weight]);
+    qc.setQueryData(measurementReadsKey("fam_demo", "mem_self", true), { days: [], latest: null, raw: [bpNew, bpOld, weight] });
     qc.setQueryData(["metric-ranges", "fam_demo", "mem_self"], []);
     qc.setQueryData(["measurement-annotations", "fam_demo", "mem_self"], []);
     qc.setQueryData(["feature-flags", demoMe.id, sessionEpoch(), demoUnit.id], {});
@@ -1036,7 +1037,7 @@ describe("MeasurementsPage metric latch on delete", () => {
       defaultOptions: { queries: { retry: false, staleTime: Infinity, gcTime: Infinity } },
     });
     qc.setQueryData(["members", "fam_demo"], demoMembers);
-    qc.setQueryData(["measurements", "fam_demo", "mem_self"], index);
+    qc.setQueryData(measurementReadsKey("fam_demo", "mem_self", true), { days: [], latest: null, raw: index });
     qc.setQueryData(["metric-ranges", "fam_demo", "mem_self"], []);
     qc.setQueryData(["measurement-annotations", "fam_demo", "mem_self"], []);
     qc.setQueryData(["feature-flags", demoMe.id, sessionEpoch(), demoUnit.id], {});
@@ -1064,8 +1065,8 @@ describe("MeasurementsPage metric latch on delete", () => {
     // The edit moved the weight reading behind the blood pressure: BP is now the newest.
     act(() => {
       qc.setQueryData(
-        ["measurements", "fam_demo", "mem_self"],
-        [bpEarlier, { ...weightNew, measured_at: new Date(Date.now() - 10_800_000).toISOString() }],
+        measurementReadsKey("fam_demo", "mem_self", true),
+        { days: [], latest: null, raw: [bpEarlier, { ...weightNew, measured_at: new Date(Date.now() - 10_800_000).toISOString() }] },
       );
     });
     await waitFor(() =>
@@ -1177,7 +1178,7 @@ describe("MeasurementsPage metric latch on delete", () => {
         defaultOptions: { queries: { retry: false, staleTime: Infinity, gcTime: Infinity } },
       });
       qc.setQueryData(["members", "fam_demo"], demoMembers);
-      qc.setQueryData(["measurements", "fam_demo", "mem_self"], [bpNew, bpOld, weight]);
+      qc.setQueryData(measurementReadsKey("fam_demo", "mem_self", true), { days: [], latest: null, raw: [bpNew, bpOld, weight] });
       qc.setQueryData(["metric-ranges", "fam_demo", "mem_self"], []);
       qc.setQueryData(["measurement-annotations", "fam_demo", "mem_self"], []);
       qc.setQueryData(["feature-flags", demoMe.id, sessionEpoch(), demoUnit.id], {});

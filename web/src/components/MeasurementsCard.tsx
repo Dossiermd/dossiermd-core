@@ -133,7 +133,7 @@ export function MeasurementsCard({ familyId, member }: { familyId: string; membe
   const recentSince = Date.parse(tileFetchWindow().start);
   const recentRows = (measurements.newestOnly && recentQuery.data) || [];
   const indexed = all.filter((m) => seriesKey(m) === activeKey);
-  const indexDecides = !recentRows.length || recentQuery.dataUpdatedAt < measurements.newestAt;
+  const indexDecides = !measurements.newestOnly || !recentQuery.data || recentQuery.dataUpdatedAt < measurements.dataUpdatedAt;
   const newestIndexed = Math.max(...indexed.map((m) => Date.parse(m.measured_at)));
   const older = recentRows.filter((m) => seriesKey(m) === activeKey && Date.parse(m.measured_at) >= recentSince
     && !(indexDecides && (Date.parse(m.measured_at) > newestIndexed || indexed.some((i) => i.id === m.id))));
