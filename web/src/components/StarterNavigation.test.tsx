@@ -16,7 +16,8 @@ describe("real shell utility navigation", () => {
   it.each(webLeaves)("everyPrePackageFeatureIsReachable: $id", async row => {
     const h = await renderNavigationFixture({hidden: []}, "family");
     await h.followJourney(row.web_steps!);
-    expect(h.location()).toBe(row.web_destination ?? row.web);
+    // A page's code loads on first visit, and some pages then name the person in the address.
+    await waitFor(() => expect(h.location()).toBe(row.web_destination ?? row.web), { timeout: 5000 });
     expect(h.selectedPerson()).toBe("mem_self");
     expect(h.profilePatch).not.toHaveBeenCalled();
     expect(screen.queryByText("Unexpected Application Error!")).toBeNull();
