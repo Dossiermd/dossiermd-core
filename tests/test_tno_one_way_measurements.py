@@ -375,3 +375,44 @@ async def test_keyless_overwrite_of_a_custom_series_is_refused_not_duplicated(cl
     rows = await _rows(fid)
     assert len(rows) == 1
     assert envelope_version(rows[0].value_ciphertext) == ENVELOPE_V2_1
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("via", ["single", "batch"])
+async def test_an_overwrite_with_a_spelling_variant_replaces_a_sealed_reading(client, via):
+    """The stored names are blind indexes here, so the variant is matched on the decrypted name
+    and the new reading keeps the stored spelling. A device's name is still matched as sent."""
+    uid, fid, mid, tv, dk_std, _dkp, vault_kp, _vpkp = await _seed_tno_family(
+        email=f"sealed-variant-{via}@example.com"
+    )
+    token = create_token(str(uid), "access", token_version=tv)
+    path = f"/families/{fid}/measurements" + ("/batch" if via == "batch" else "")
+
+    async def send(name: str, value: float, source: str) -> dict:
+        body = _reading(
+            mid,
+            "2026-06-01T10:00:00Z",
+            metric_type="other",
+            custom_metric=name,
+            unit="mmol/L",
+            value=value,
+            overwrite=True,
+            source=source,
+        )
+        r = await client.post(
+            path,
+            headers={
+                "Authorization": f"Bearer {token}",
+                "X-Vault-Grant": _grant(fid, dk_std, token, "POST", path, seed=vault_kp.seed),
+            },
+            json={"measurements": [body]} if via == "batch" else body,
+        )
+        assert r.status_code == 201, r.text
+        return r.json()[0] if via == "batch" else r.json()
+
+    await send("Ketones", 0.4, "manual")
+    stored = await send("ketones", 0.9, "manual")
+    assert (stored["custom_metric"], stored["value"]) == ("Ketones", 0.9)
+    assert len(await _rows(fid)) == 1
+    await send("KETONES", 0.7, "device")
+    assert len(await _rows(fid)) == 2

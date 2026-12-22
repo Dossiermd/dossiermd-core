@@ -157,9 +157,13 @@ from app.services.malware import MalwareScanner, get_scanner
 from app.services.measurement import (
     MeasurementDraft,
     MeasurementValue,
+    RollupKey,
+    _custom_key,
+    _folds_custom_name,
     _rollup_payload_usable,
     _utc_us,
     affected_rollup_keys,
+    canonical_custom_metric,
     create_annotation,
     create_dose,
     create_measurement,
@@ -177,14 +181,17 @@ from app.services.measurement import (
     lock_rollup_families,
     measurement_computation,
     measurement_writer_source,
+    mirror_rollup_keys,
     overwrite_chunk_readings,
     recompute_rollups,
+    refresh_mirror_rollups,
     require_keys_to_replace,
     retire_sealed_mirror_series,
     retire_sealed_series,
     rollup_coverage,
     rollup_key,
     rollup_stats,
+    stored_custom_name,
     update_measurement_value,
 )
 from app.services.measurement_export import build_measurements_csv
@@ -423,6 +430,25 @@ async def _held_copies(
     )
 
 
+async def _refresh_replaced_mirrors(
+    session: AsyncSession,
+    old: dict[uuid.UUID, set[RollupKey]],
+    created: list[uuid.UUID],
+    current: CurrentUser,
+) -> None:
+    """An overwrite deleted the ``old`` mirrors and wrote new ones, which refreshed their own
+    buckets. Refresh the rest: a mirror edited since, or left behind by an edit of its original,
+    sat in another day. Its family is locked already, because an overwrite is refused unless the
+    caller may write each mirror (``require_replaceable_mirrors``)."""
+    if old:
+        new = await mirror_rollup_keys(session, created)
+        await refresh_mirror_rollups(
+            session,
+            {fid: keys - new.get(fid, set()) for fid, keys in old.items()},
+            current.principal,
+        )
+
+
 async def _require_profile_write(
     family_id: uuid.UUID,
     current: CurrentUser = Depends(get_current_user),
@@ -518,6 +544,14 @@ async def log_measurement(
 
     measured_at = req.measured_at or datetime.datetime.now(tz=datetime.UTC)
     reading = MeasurementValue(value=req.value, value2=req.value2, notes=req.notes)
+    # A typed series name takes its stored spelling before the overwrite looks for the reading
+    # it replaces, as create_measurement does before storing it.
+    custom_metric = req.custom_metric
+    typed_name = bool(custom_metric) and _folds_custom_name(req.metric_type, req.source, None)
+    if custom_metric and typed_name:
+        custom_metric = await canonical_custom_metric(
+            session, family_id, req.member_id, custom_metric
+        )
     draft = MeasurementDraft(
         member_id=req.member_id,
         metric_type=req.metric_type,
@@ -526,9 +560,10 @@ async def log_measurement(
         reading=reading,
         source=req.source,
         source_app=req.source_app,
-        custom_metric=req.custom_metric,
+        custom_metric=custom_metric,
     )
     held: Measurement | None = None
+    old_mirrors: dict[uuid.UUID, set[RollupKey]] = {}
     if req.overwrite and keyless:
         # A reading already there is acknowledged, not replaced: a changed value waits for a
         # keyed write. Only a reading this same login wrote matches (``written_by_user_id``,
@@ -554,10 +589,13 @@ async def log_measurement(
             family_id=family_id,
             member_id=req.member_id,
             metric_type=req.metric_type,
-            custom_metric=req.custom_metric,
+            custom_metric=custom_metric,
             measured_at=measured_at,
+            typed_name=typed_name,
             principal=current.principal,
         )
+        if typed_name and replacing:
+            draft.custom_metric = stored_custom_name(replacing[0])
         [held] = await _held_copies(session, family_id, [(replacing, draft)], current)
         if held is not None:
             replacing = []
@@ -569,6 +607,7 @@ async def log_measurement(
                 session, family_id, [(r.member_id, r.metric_type, r.measured_at) for r in replacing]
             )
             await retire_sealed_mirror_series(session, [r.id for r in replacing])
+            old_mirrors = await mirror_rollup_keys(session, [r.id for r in replacing])
             await session.execute(
                 delete(Measurement).where(Measurement.id.in_([r.id for r in replacing]))
             )
@@ -586,7 +625,8 @@ async def log_measurement(
             principal=current.principal,
             source=req.source,
             source_app=req.source_app,
-            custom_metric=req.custom_metric,
+            custom_metric=draft.custom_metric,
+            name_resolved=True,
         )
         # Mirror into this person's selves in their other units (only the person's
         # own readings propagate, and only to units they belong to — see profile_sync).
@@ -598,6 +638,7 @@ async def log_measurement(
             reading=reading,
             acting_user_id=current.user_id,
         )
+        await _refresh_replaced_mirrors(session, old_mirrors, [measurement.id], current)
     if reservation is not None:
         reservation.resource_id = measurement.id
     await session.commit()
@@ -693,6 +734,7 @@ async def batch_log_measurements(
     draft_by_key: dict[
         tuple[uuid.UUID, MetricType, str | None, int, ObservationSource, str | None], int
     ] = {}
+    typed_names: dict[tuple[uuid.UUID, str], str] = {}
     skipped = 0
     skipped_cloud = 0
     coverage_by_member: dict[uuid.UUID, dict[str, CloudCoverage]] = {}
@@ -745,6 +787,16 @@ async def batch_log_measurements(
             ):
                 skipped_cloud += 1
                 continue
+        # A typed series name takes its stored spelling (or the first one in this batch) before
+        # it is matched against other readings; a device's name is matched exactly as sent.
+        custom_metric = item.custom_metric
+        if custom_metric and _folds_custom_name(item.metric_type, effective_source, None):
+            name_key = (item.member_id, _custom_key(custom_metric))
+            if name_key not in typed_names:
+                typed_names[name_key] = await canonical_custom_metric(
+                    session, family_id, item.member_id, custom_metric
+                )
+            custom_metric = typed_names[name_key]
         draft = MeasurementDraft(
             member_id=item.member_id,
             metric_type=item.metric_type,
@@ -754,7 +806,7 @@ async def batch_log_measurements(
             source=effective_source,
             source_id=effective_source_id,
             source_app=item.source_app,
-            custom_metric=item.custom_metric,
+            custom_metric=custom_metric,
         )
         if item.overwrite:
             raw_overwrites.append(draft)
@@ -812,6 +864,7 @@ async def batch_log_measurements(
     # mirror must not prevent this write.
     matches: dict[int, list[Measurement]] = {}
     for draft in raw_overwrites:
+        typed_name = _folds_custom_name(draft.metric_type, draft.source, None)
         replacing = await find_overwrite_measurements(
             session,
             family_id=family_id,
@@ -822,8 +875,11 @@ async def batch_log_measurements(
             writer_source=measurement_writer_source(draft.source),
             source_app=draft.source_app,
             filter_source=True,
+            typed_name=typed_name,
             principal=current.principal,
         )
+        if draft.custom_metric and typed_name and replacing:
+            draft.custom_metric = stored_custom_name(replacing[0])
         matches[id(draft)] = replacing
         await require_replaceable_mirrors(
             session, primaries=replacing, acting_user_id=current.user_id
@@ -838,6 +894,8 @@ async def batch_log_measurements(
     ]
     new = [i for i, m in enumerate(held) if m is None]
     held_ids = {m.id for m in held if m is not None}
+    replaced_ids = {m.id for rows in matches.values() for m in rows} - held_ids
+    old_mirrors = await mirror_rollup_keys(session, replaced_ids) if replaced_ids else {}
     async with overwrite_chunk_readings(
         session,
         family_id=family_id,
@@ -856,6 +914,7 @@ async def batch_log_measurements(
             write_mode="ingest",
             principal=current.principal,
             cipher=cipher,
+            names_resolved=True,
         )
     for i, m in zip(new, rows, strict=True):
         answers[i] = _out(m, drafts[i].reading)
@@ -870,6 +929,7 @@ async def batch_log_measurements(
         principal=current.principal,
         acting_user_id=current.user_id,
     )
+    await _refresh_replaced_mirrors(session, old_mirrors, [m.id for m in rows], current)
     if skipped:
         log.warning("batch: imported %d reading(s), skipped %d invalid", len(out), skipped)
     await _bump_source(session, family_id, effective_source_id, len(out))
@@ -1662,7 +1722,8 @@ async def delete_measurement(
         await session.commit()
         await publish_change(redis, family_id, "measurements")
         return
-    await lock_rollup_families(session, [family_id])
+    mirror_keys = await mirror_rollup_keys(session, [measurement.id])
+    await lock_rollup_families(session, {family_id, *mirror_keys})
     await require_replaceable_mirrors(
         session, primaries=[measurement], acting_user_id=current.user_id
     )
@@ -1678,6 +1739,7 @@ async def delete_measurement(
     # Recompute that day's rollup from the remaining rows (deletes it if the day is now
     # empty). Opens one boundary since no cipher is held here.
     await recompute_rollups(session, family_id=family_id, keys={key}, principal=current.principal)
+    await refresh_mirror_rollups(session, mirror_keys, current.principal)
     await record_audit(
         session,
         actor_type=ActorType.user,
@@ -1687,7 +1749,8 @@ async def delete_measurement(
         resource=str(measurement_id),
     )
     await session.commit()
-    await publish_change(redis, family_id, "measurements")
+    for changed in (family_id, *mirror_keys):
+        await publish_change(redis, changed, "measurements")
 
 
 @router.delete("/measurements", status_code=status.HTTP_204_NO_CONTENT)
@@ -1714,7 +1777,6 @@ async def bulk_delete_measurements(
         obs = ObservationSource(source)
     except ValueError as exc:
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "unknown source") from exc
-    await lock_rollup_families(session, [family_id])
     conditions = [
         Measurement.family_id == family_id,
         Measurement.member_id == member_id,
@@ -1722,6 +1784,8 @@ async def bulk_delete_measurements(
     ]
     if source_id is not None:
         conditions.append(Measurement.source_id == source_id)
+    mirror_keys = await mirror_rollup_keys(session, select(Measurement.id).where(*conditions))
+    await lock_rollup_families(session, {family_id, *mirror_keys})
     deleting = list(await session.scalars(select(Measurement).where(*conditions)))
     await require_replaceable_mirrors(session, primaries=deleting, acting_user_id=current.user_id)
     # Capture the affected rollup buckets (rows AND packed chunks) before the delete,
@@ -1746,6 +1810,7 @@ async def bulk_delete_measurements(
         )
     await session.flush()
     await recompute_rollups(session, family_id=family_id, keys=keys, principal=current.principal)
+    await refresh_mirror_rollups(session, mirror_keys, current.principal)
     await record_audit(
         session,
         actor_type=ActorType.user,
@@ -1755,7 +1820,8 @@ async def bulk_delete_measurements(
         reason=f"bulk delete measurements from source {source} for member {member_id}",
     )
     await session.commit()
-    await publish_change(redis, family_id, "measurements")
+    for changed in (family_id, *mirror_keys):
+        await publish_change(redis, changed, "measurements")
 
 
 # --- Connected health sources + file import -------------------------------

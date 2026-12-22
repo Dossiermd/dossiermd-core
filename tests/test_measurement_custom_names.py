@@ -366,3 +366,74 @@ async def test_an_exact_spelling_wins_and_several_legacy_spellings_resolve_deter
     for variant in ("KETONES", " kEtOnEs "):
         reading = await _log_other(client, token, unit_id, self_id, variant)
         assert reading["custom_metric"] == "Ketones"  # min() of the stored spellings
+
+
+async def _overwrite(client, token, unit_id, body: dict, via: str, source: str = "manual"):
+    if via == "batch":
+        payload = {"source": source, "measurements": [body]}
+        path = f"/families/{unit_id}/measurements/batch"
+    else:
+        payload = {**body, "source": source}
+        path = f"/families/{unit_id}/measurements"
+    resp = await client.post(path, json=payload, headers=_auth(token))
+    assert resp.status_code == 201, resp.text
+    return resp.json()[0] if via == "batch" else resp.json()
+
+
+def _ketones(member_id: str, name: str, value: float, at: str) -> dict:
+    return {
+        "member_id": member_id,
+        "metric_type": "other",
+        "custom_metric": name,
+        "unit": "mmol/L",
+        "value": value,
+        "measured_at": at,
+        "overwrite": True,
+    }
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("via", ["batch", "single"])
+async def test_an_overwrite_with_a_spelling_variant_replaces_the_reading(client, via):
+    token, unit_id, self_id = await _ctx(client, f"variant-{via}@example.com")
+    at = "2026-06-01T10:00:00Z"
+    await _log_other(client, token, unit_id, self_id, "Blood Ketones", measured_at=at)
+    stored = await _overwrite(
+        client, token, unit_id, _ketones(self_id, " blood  ketones", 0.9, at), via
+    )
+    assert (stored["custom_metric"], stored["value"]) == ("Blood Ketones", 0.9)
+    assert await _other_rows(self_id) == [("Blood Ketones", None)]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("via", ["batch", "single"])
+async def test_an_overwrite_never_takes_a_reading_from_a_forked_series(client, via):
+    """Two device series that differ only in case, at one instant: the name sent exists, so
+    only its own reading is replaced."""
+    token, unit_id, self_id = await _ctx(client, f"forked-{via}@example.com")
+    at = "2026-06-01T10:00:00Z"
+    for name in ("Ketones", "ketones"):
+        await _overwrite(client, token, unit_id, _ketones(self_id, name, 0.4, at), via, "device")
+    assert len(await _other_rows(self_id)) == 2  # a device's name is never folded
+    await _overwrite(client, token, unit_id, _ketones(self_id, "ketones", 0.9, at), "single")
+    assert sorted(name for name, _ in await _other_rows(self_id)) == ["Ketones", "ketones"]
+
+
+@pytest.mark.asyncio
+async def test_spelling_variants_in_one_overwrite_batch_leave_one_reading(client):
+    token, unit_id, self_id = await _ctx(client, "variant-inbatch@example.com")
+    at = "2026-06-01T10:00:00Z"
+    resp = await client.post(
+        f"/families/{unit_id}/measurements/batch",
+        json={
+            "source": "manual",
+            "measurements": [
+                _ketones(self_id, "ketones", 0.4, at),
+                _ketones(self_id, "KETONES", 0.9, at),
+            ],
+        },
+        headers=_auth(token),
+    )
+    assert resp.status_code == 201, resp.text
+    assert [(m["custom_metric"], m["value"]) for m in resp.json()] == [("ketones", 0.9)]
+    assert await _other_rows(self_id) == [("ketones", None)]

@@ -9967,7 +9967,9 @@
           "app.services.measurement.affected_rollup_keys",
           "app.services.measurement.delete_source_chunks",
           "app.services.measurement.lock_rollup_families",
+          "app.services.measurement.mirror_rollup_keys",
           "app.services.measurement.recompute_rollups",
+          "app.services.measurement.refresh_mirror_rollups",
           "app.services.measurement.require_keys_to_replace",
           "app.services.measurement.retire_sealed_mirror_series",
           "app.services.measurement.retire_sealed_series",
@@ -10238,7 +10240,9 @@
           "app.services.measurement.delete_chunk_reading",
           "app.services.measurement.find_chunk_for_reading",
           "app.services.measurement.lock_rollup_families",
+          "app.services.measurement.mirror_rollup_keys",
           "app.services.measurement.recompute_rollups",
+          "app.services.measurement.refresh_mirror_rollups",
           "app.services.measurement.require_keys_to_replace",
           "app.services.measurement.retire_sealed_mirror_series",
           "app.services.measurement.retire_sealed_series",
@@ -93618,6 +93622,17 @@
             [
               "app.api.v1.measurements.create_measurement",
               "app.api.measurement.log_measurement",
+              "app.api.measurement._refresh_replaced_mirrors",
+              "app.services.measurement.refresh_mirror_rollups",
+              "app.services.measurement.recompute_rollups",
+              "app.security.boundary.open_family_cipher"
+            ]
+          ],
+          [
+            "decrypt",
+            [
+              "app.api.v1.measurements.create_measurement",
+              "app.api.measurement.log_measurement",
               "app.services.measurement.create_measurement",
               "app.security.boundary.family_cipher_scope"
             ]
@@ -93925,6 +93940,17 @@
               "app.api.measurement.batch_log_measurements",
               "app.api.measurement._held_copies",
               "app.services.measurement.find_held_copies",
+              "app.security.boundary.open_family_cipher"
+            ]
+          ],
+          [
+            "decrypt",
+            [
+              "app.api.v1.measurements.batch_create_measurements",
+              "app.api.measurement.batch_log_measurements",
+              "app.api.measurement._refresh_replaced_mirrors",
+              "app.services.measurement.refresh_mirror_rollups",
+              "app.services.measurement.recompute_rollups",
               "app.security.boundary.open_family_cipher"
             ]
           ],
@@ -137221,6 +137247,16 @@
             "decrypt",
             [
               "app.api.measurement.log_measurement",
+              "app.api.measurement._refresh_replaced_mirrors",
+              "app.services.measurement.refresh_mirror_rollups",
+              "app.services.measurement.recompute_rollups",
+              "app.security.boundary.open_family_cipher"
+            ]
+          ],
+          [
+            "decrypt",
+            [
+              "app.api.measurement.log_measurement",
               "app.services.measurement.create_measurement",
               "app.security.boundary.family_cipher_scope"
             ]
@@ -137320,6 +137356,7 @@
           "app.api.measurement._held_copies",
           "app.api.measurement._out",
           "app.api.measurement._publish_member_families",
+          "app.api.measurement._refresh_replaced_mirrors",
           "app.deps.require_family_member",
           "app.deps.require_locked_family_access",
           "app.realtime.publish_change",
@@ -137329,12 +137366,16 @@
           "app.services.idempotency.reserve_idempotent",
           "app.services.measurement.MeasurementDraft",
           "app.services.measurement.MeasurementValue",
+          "app.services.measurement._folds_custom_name",
+          "app.services.measurement.canonical_custom_metric",
           "app.services.measurement.create_measurement",
           "app.services.measurement.find_keyless_duplicate",
           "app.services.measurement.find_overwrite_measurements",
           "app.services.measurement.lacks_keys_to_replace",
+          "app.services.measurement.mirror_rollup_keys",
           "app.services.measurement.retire_sealed_mirror_series",
           "app.services.measurement.retire_sealed_series",
+          "app.services.measurement.stored_custom_name",
           "app.services.members.get_member",
           "app.services.profile_sync.lock_measurement_families",
           "app.services.profile_sync.mirror_measurement",
@@ -137546,6 +137587,16 @@
             "decrypt",
             [
               "app.api.measurement.batch_log_measurements",
+              "app.api.measurement._refresh_replaced_mirrors",
+              "app.services.measurement.refresh_mirror_rollups",
+              "app.services.measurement.recompute_rollups",
+              "app.security.boundary.open_family_cipher"
+            ]
+          ],
+          [
+            "decrypt",
+            [
+              "app.api.measurement.batch_log_measurements",
               "app.services.measurement.create_measurements_bulk",
               "app.security.boundary.family_cipher_scope"
             ]
@@ -137653,6 +137704,7 @@
           "app.api.measurement._held_copies",
           "app.api.measurement._out",
           "app.api.measurement._publish_member_families",
+          "app.api.measurement._refresh_replaced_mirrors",
           "app.deps.require_family_member",
           "app.deps.require_locked_family_access",
           "app.realtime.publish_change",
@@ -137667,13 +137719,18 @@
           "app.services.device_precedence.measurement_kind",
           "app.services.measurement.MeasurementDraft",
           "app.services.measurement.MeasurementValue",
+          "app.services.measurement._custom_key",
+          "app.services.measurement._folds_custom_name",
           "app.services.measurement._utc_us",
+          "app.services.measurement.canonical_custom_metric",
           "app.services.measurement.create_measurements_bulk",
           "app.services.measurement.find_keyless_duplicate",
           "app.services.measurement.find_overwrite_measurements",
           "app.services.measurement.lacks_keys_to_replace",
           "app.services.measurement.measurement_writer_source",
+          "app.services.measurement.mirror_rollup_keys",
           "app.services.measurement.overwrite_chunk_readings",
+          "app.services.measurement.stored_custom_name",
           "app.services.profile_sync.lock_measurement_families",
           "app.services.profile_sync.lock_profile_families",
           "app.services.profile_sync.mirror_measurements_bulk",
