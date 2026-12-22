@@ -9,7 +9,9 @@ from __future__ import annotations
 import uuid
 
 import pytest
+from argon2.low_level import Type, hash_secret_raw
 from cryptography.exceptions import InvalidTag
+from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 
 from app.security import recovery
 from app.security.envelope import generate_dek
@@ -47,6 +49,24 @@ def test_recovery_wrap_bound_to_family():
     salt, wrapped = recovery.wrap_dek(dek, code, uuid.uuid4())
     with pytest.raises(InvalidTag):
         recovery.unwrap_dek(wrapped, code, salt, uuid.uuid4())
+
+
+def test_recovery_key_is_argon2id_at_the_published_parameters():
+    """The published numbers, written out here, open a new wrap without the app's own KDF."""
+    fam, dek, code = uuid.uuid4(), generate_dek(), recovery.generate_recovery_code()
+    salt, wrapped = recovery.wrap_dek(dek, code, fam)
+    key = hash_secret_raw(
+        code.encode(),
+        salt,
+        time_cost=3,
+        memory_cost=64 * 1024,
+        parallelism=4,
+        hash_len=32,
+        type=Type.ID,
+    )
+    assert (
+        AESGCM(key).decrypt(wrapped[1:13], wrapped[13:], f"recovery:family:{fam}".encode()) == dek
+    )
 
 
 def test_recovery_code_is_a_24_word_mnemonic():

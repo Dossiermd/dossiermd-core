@@ -126,6 +126,10 @@ jobs:
         if: steps.scope.outputs.run == 'true'
         working-directory: web
         run: npx vitest run src/browserPolicy.test.ts
+      - name: Size of the first download
+        if: steps.scope.outputs.run == 'true'
+        working-directory: web
+        run: node scripts/check-first-load.mjs
       # Page-story smoke + a11y: every patient PAGE renders in jsdom via composeStories
       # (withApp supplies mock Query/Router/Auth/Unit context + a seeded offline cache).
       # Full-page trees are memory-heavy, so this runs as its own high-memory process,
