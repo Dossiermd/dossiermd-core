@@ -862,6 +862,8 @@ private struct OnboardDocumentForm: View {
     // Save; a lost answer keeps them locked with Retry of the same upload and key.
     // TWIN: web GettingStartedWizard DocumentForm / Android OnboardDocumentForm.
     @State private var submit = CreateSubmit()
+    // The read or send in flight, cancelled when the step goes away (as UploadDocumentDialog).
+    @State private var uploadTask: Task<Void, Never>?
     @State private var reading = false
     @State private var readError: String?
 
@@ -898,7 +900,7 @@ private struct OnboardDocumentForm: View {
         .onChange(of: picked != nil, initial: true) { _, chosen in draft.chosen = chosen }
         // The step leaving the screen hides a send still on the wire: it becomes UNKNOWN and its
         // late answer is ignored (the canonical in-flight rule).
-        .onDisappear { draft.chosen = false; submit.parkForPersonSwitch() }
+        .onDisappear { draft.chosen = false; submit.parkForPersonSwitch(); uploadTask?.cancel() }
         // "Use mobile data?" — confirming uploads unchanged; cancelling closes the prompt and
         // nothing is queued or deferred.
         .confirmDialog(
@@ -932,10 +934,12 @@ private struct OnboardDocumentForm: View {
         readError = nil
         let name = docName.trimmingCharacters(in: .whitespacesAndNewlines)
         let fields = DocumentUploadFields(member_id: memberId, document_type: type, display_name: name.isEmpty ? nil : name)
-        Task { @MainActor in
-            let part = try? await Task.detached(priority: .userInitiated) { try readUploadPart(url, field: "file") }.value
+        let owner = vm.uploadWriteOwner(session, endpoint: "documents")
+        uploadTask = Task { @MainActor in
+            let part = try? await readUploadParts([url], field: "file").first
             reading = false
-            guard let part, let proposal = try? uploadSnapshot(submit, endpoint: "documents", fields: fields, parts: [part]) else {
+            guard !Task.isCancelled else { return }
+            guard let part, let proposal = try? uploadSnapshot(submit, owner: owner, fields: fields, parts: [part]) else {
                 readError = "We couldn't read that file. Choose it again."
                 return
             }
@@ -946,7 +950,7 @@ private struct OnboardDocumentForm: View {
     private func dispatch(_ proposal: WriteSnapshot) {
         guard let frozen = submit.begin(snapshot: proposal) else { return }
         let attempt = submit.attempt
-        Task { @MainActor in
+        uploadTask = Task { @MainActor in
             let result = await runFormWrite(snapshot: frozen) { [vm, session] sending in
                 switch await vm.uploadDocument(session: session, frozen: sending, idempotencyKey: sending.key) {
                 case .Success: return .SYNCED
