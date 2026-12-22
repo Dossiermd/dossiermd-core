@@ -1142,8 +1142,12 @@ row-deleting loop in an endpoint or CLI.
   If the restored snapshot has no eligible successor, replay still detaches the login
   and completes the recorded choice. `ReapplySummary.ownerless_families` lists
   affected live families with no non-pending owner, including on reruns; each gets an
-  ids-only warning. No operator ownership-recovery tool exists: preserve needed data
-  with an operator export/archive, or erase the family. Completed ownerless replay
+  ids-only warning. `app/services/family_owner.py` is the one operator way out: it makes an
+  EXISTING member the owner (console `POST /admin/families/{id}/memberships/{id}/owner`,
+  super_admin + `destructive` step-up on the membership id; CLI `assign-owner`), only while no
+  owner's login is live or merely deactivated, and in a `tno_v3` family only for a member with a
+  usable key wrap. It bumps the member's `token_version`, audits `owner assigned by operator`
+  and mails the family. Completed ownerless replay
   does not block startup.
   An open ordinary request covers its target only when it
   removes at least as much — a stronger recorded `stays` waits for it, then runs. It retries

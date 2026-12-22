@@ -138,7 +138,7 @@ Three controls decide whether excerpts can leave
 
 Only an operator with the `super_admin` role, after a fresh passkey step-up, can change the
 provider in the console, and the console refuses an external URL while external AI is off
-([`put_ai_settings`](gh:app/api/admin.py#L1578)). The provider's API key stays in the
+([`put_ai_settings`](gh:app/api/admin.py#L1694)). The provider's API key stays in the
 sidecar's environment, and the sidecar sends it only to the host named in `DM_AI_CHAT_BASE_URL`
 or listed in `DM_AI_CHAT_ALLOWED_HOSTS`. Anyone able to point the sidecar at their own host gets
 no key from it.

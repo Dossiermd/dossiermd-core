@@ -12,6 +12,7 @@ import { PatientUsersPage } from "./PatientUsersPage";
 vi.mock("@/lib/useLoad", () => ({ useLoad: vi.fn() }));
 vi.mock("@/providers/AuthProvider", () => ({ useRoleAtLeast: vi.fn(() => false) }));
 vi.mock("@/lib/api", () => ({ api: { erasePatient: vi.fn() }, ApiError: class extends Error {} }));
+vi.mock("@/components/OwnerlessFamilies", () => ({ OwnerlessFamilies: () => null }));
 vi.mock("@/components/Toast", () => ({ toast: vi.fn() }));
 const stepUp = vi.hoisted(() =>
   vi.fn((_purpose: string, _target: string, _action: string, mutate: (r: string) => Promise<unknown>) =>
