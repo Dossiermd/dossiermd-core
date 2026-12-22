@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { ApiError, LOCAL_PHI_CLEARED_EVENT, sessionEpoch } from "@/lib/api";
 import { createOutcomeUnknown, dropsCreateKey, useCreateKey } from "@/lib/idempotency";
 import { quotaRefusalOf } from "@/lib/quotaMessages";
+import { isDuplicateRefusal } from "@/lib/regimenCreation";
 
 export type WriteOwner = { epoch: number; userId: string; familyId: string; subjectId: string; endpoint: string };
 export type CapabilityWriteOwner = { realm: "capability"; epoch: number; scopeId: string; endpoint: string };
@@ -23,6 +24,8 @@ export type FormWriteHandle<B, R, O extends WriteScope = WriteOwner> = {
   fieldErrors: unknown | null;
   result: R | null;
   failureRevision: number;
+  /** What the shown attempt failed with, for a form that acts on the refusal itself. */
+  failure: unknown;
   busy: boolean;
   editsLocked: boolean;
   canRetry: boolean;
@@ -318,7 +321,12 @@ export function useFormWrite<B, R, O extends WriteScope = WriteOwner>(options: {
       // the fixed copy (with the server's own wait for the daily person limit). TWIN: Android
       // FormWriteState / iOS CreateSubmit.end.
       const quota = failure instanceof ApiError && failure.isApiResponse && !!quotaRefusalOf(failure);
-      const correctable = status === 422 || proofNeeded || quota || failure instanceof LocalWriteRefusal || !!latest.current.correctable?.(failure);
+      // A possible duplicate medication: the server reads its receipt for this key first, so
+      // reaching the review proves that no attempt under the key stored anything, a lost one
+      // included. TWIN: Android FormWriteState / iOS CreateSubmit.end.
+      const duplicate = isDuplicateRefusal(failure);
+      if (duplicate) s.uncertain = false;
+      const correctable = status === 422 || proofNeeded || quota || duplicate || failure instanceof LocalWriteRefusal || !!latest.current.correctable?.(failure);
       s.correctable = correctable && !s.uncertain;
       const guidance = spent ? latest.current.reviewCopy?.spent ?? SPENT : s.uncertain ? UNKNOWN : status === 422
         ? "Check the highlighted details and try again." : status === 429
@@ -328,7 +336,7 @@ export function useFormWrite<B, R, O extends WriteScope = WriteOwner>(options: {
         : failure instanceof LocalWriteRefusal || failure instanceof PartialWriteRefusal ? failure.message
           : latest.current.failureMessage?.(failure);
       const error = proofNeeded && !s.uncertain ? (failure as Error).message
-        : quota && !s.uncertain ? explanation ?? (failure as Error).message
+        : (quota || duplicate) && !s.uncertain ? explanation ?? (failure as Error).message
           : explanation ? `${explanation} ${guidance}` : guidance;
       publish({ ...data.current, phase: spent || !s.uncertain ? "failed" : "unknown", error,
         fieldErrors: status === 422 ? (failure as { detail?: unknown }).detail ?? null : null,
@@ -354,6 +362,7 @@ export function useFormWrite<B, R, O extends WriteScope = WriteOwner>(options: {
   const handleCurrent = () => scope.current.mounted && scope.current.version === renderVersion && sameOwner(scope.current.owner, renderOwner);
   return {
     ...displayed,
+    failure: displayed.phase === "failed" || displayed.phase === "unknown" ? scope.current.failure : null,
     busy: scope.current.busy,
     editsLocked: scope.current.busy || (displayed.snapshot !== null && !scope.current.correctable),
     canRetry: displayed.snapshot !== null && displayed.phase !== "parked" && displayed.phase !== "editing" && !dropsCreateKey(scope.current.failure),
