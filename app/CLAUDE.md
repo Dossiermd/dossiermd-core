@@ -551,7 +551,10 @@ Two distinct kinds of "together":
     no SMTP host: nothing left the server), `failed` (the send raised); `None` on lists and
     replays, and when the relay has not answered within the wait (the send carries on in
     the background) — so no client claims an email that didn't go. A failed send logs only
-    the exception class, never the address or SMTP text. The `AcceptInvitePage` previews the
+    the exception class, never the address or SMTP text. A resend keeps the replaced link
+    (`invitations.previous_token`, its original expiry) until the relay accepts the new mail,
+    so a failed send never strands the invitee; every use still needs a pending `status`, so a
+    cancel stops both. The `AcceptInvitePage` previews the
     invite via the public
     `GET /invitations/lookup?token=` (whose `family_id` identifies the family for join invites
     only, so web can recover a lost accept response; `keep_connected` flags a graduation invite
@@ -3435,8 +3438,8 @@ Two complementary mechanisms, each the right tool for its case:
 
 ## Architecture: email verification
 
-- **`app/models/email_challenge.py` + `app/services/email_verification.py`**: one unconsumed signup challenge per email, or one change/verify per user; new issuance deletes the previous row, serialized per scope by a Postgres transaction advisory lock.
-- **Secrets/lifetime**: 6-digit codes stored as JWT-secret-derived HMACs, links as SHA-256; 30-minute expiry, 5th wrong code expires (never consumes), resend rotates both within 24 hours; consumption clears the signup payload (password as Argon2 hash only). Daily pruning removes consumed/stale rows. Challenges are excluded from family backups/archives.
+- **`app/models/email_challenge.py` + `app/services/email_verification.py`**: one unconsumed signup challenge per email, or one change/verify per user; new issuance re-arms the live row when purpose, address and login all match, else deletes it, serialized per scope by a Postgres transaction advisory lock.
+- **Secrets/lifetime**: 6-digit codes stored as JWT-secret-derived HMACs, links as SHA-256; 30-minute expiry, 5th wrong code expires (never consumes), resend rotates both within 24 hours; the replaced code and link stay valid as `previous_*` until the relay accepts the new mail (`retiring_previous`), never past their own expiry, with one shared attempt count (always compare through `code_matches` / `link_matches`); consumption clears the signup payload (password as Argon2 hash only). Daily pruning removes consumed/stale rows. Challenges are excluded from family backups/archives.
 - **`app/api/auth_email.py` + `auth.py`**: verify-first signup creates no user/family/session before confirmation; `register` and `change-email` return uniform 202s for free/taken targets. Taken change targets still get a pending challenge, but never its code, including on resend; `/me.pending_email` must not become an oracle.
 - **Confirmation**: code or `/verify-email` confirm click (never page load); signup confirmation by code or link needs the signup password (400 `password_required` / `password_mismatch`; only mismatches count on the code-attempt counter). Signup/address-claim races return 400 `signup_unavailable` / `email_unavailable`, never 500. A confirmed change bumps `token_version`, audits and notifies both addresses; current-address verification does not sign out.
 - **Address binding**: invitation proof binds the invitation's normalized address, current offer and ceremony credentials; unrelated invitation/signup challenges are refused without mutation. New invitation accounts are verified by this proof, and existing accounts require a fresh matching inbox challenge even when verification is switched off. Other verify codes apply only to their issued address; immediate off-switch changes discard pending challenges. Every completed address change clears pending elevations through `clear_pending_elevations`, locking memberships in `(family_id, id)` order, auditing ids and publishing after commit. Reset links carry a mailed-address hash and verify only the current address; in prepare an old-address link still resets the password but verifies nothing. In enforce (`app/services/password_reset.py`) each link has a single-use `password_reset_authorities` row holding only the token's SHA-256 and bindings: an old-address or otherwise changed link answers 400 `reset_invalid` with nothing changed, and a successful reset issues no session and, in one locked transaction, cuts every session/refresh credential, revokes PATs and removes passkeys.

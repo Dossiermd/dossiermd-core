@@ -380,8 +380,13 @@ async def test_resend_supersedes_only_the_same_invitation_across_purposes(db_ses
     _, newest = await _issued(db_session, invitation)
     await db_session.commit()
     await db_session.refresh(first.challenge)
-    assert first.challenge.payload is None and not ev.is_live(first.challenge)
-    assert not _check(first, invitation, code=None, proof_token=first.link_token)
+    if new_kind == "join":
+        # The same offer re-arms its one row; the first proof stands until the new mail is sent.
+        assert newest.challenge.id == first.challenge.id
+        assert _check(first, invitation, code=None, proof_token=first.link_token)
+    else:
+        assert first.challenge.payload is None and not ev.is_live(first.challenge)
+        assert not _check(first, invitation, code=None, proof_token=first.link_token)
     assert _check(newest, invitation)
     assert _check(other, other_invitation)
     assert ev.check_code(signup.challenge, signup.code)
@@ -470,7 +475,8 @@ async def test_mail_builds_fragment_before_spawn_and_passes_only_values(
     captured = []
 
     def capture(coro, *, label):
-        captured.append((label, dict(inspect.getcoroutinelocals(coro))))
+        send = inspect.getcoroutinelocals(coro)["send"]
+        captured.append((label, dict(inspect.getcoroutinelocals(send))))
         return spawn_email(coro, label=label)
 
     monkeypatch.setattr(ip, "spawn_email", capture)
@@ -1140,7 +1146,6 @@ async def test_mail_budget_denied_resend_preserves_delivered_code(client, mail, 
     newest = await client.post(path, json=body, headers=headers)
     assert newest.status_code == 202, newest.text
     await mail.flush()
-    assert newest.json()["challenge_id"] != first.json()["challenge_id"]
     code = mail.last_code(case["email"])
     assert len(mail.to(case["email"])) == 3
     async with db.SessionLocal() as session:
@@ -1173,6 +1178,92 @@ async def test_mail_budget_denied_resend_preserves_delivered_code(client, mail, 
         }
         completed = await _verify(client, case, proof, headers)
         assert completed.status_code == 201, completed.text
+
+
+def _refuse_mail(monkeypatch):
+    """From here on the relay refuses every message."""
+    from app.services.email import EmailSender
+
+    class _Refusing(EmailSender):
+        async def send(self, *, to, subject, text):
+            raise OSError("relay refused")
+
+    monkeypatch.setattr("app.services.email.get_email_sender", _Refusing)
+
+
+@pytest.mark.asyncio
+async def test_code_survives_a_new_code_that_was_not_sent(client, mail, invite_case, monkeypatch):
+    """Asking again never locks the invitee out, even when they choose another password."""
+    proof = await _start(client, mail, invite_case)
+    _refuse_mail(monkeypatch)
+    password = "a different long passphrase"
+    again = await client.post(
+        invite_case["path"],
+        json={**invite_case["body"], "password": password},
+        headers=await _offer(client, invite_case),
+    )
+    assert again.status_code == 202, again.text
+    await mail.flush()
+    retry = {**proof, "challenge_id": again.json()["challenge_id"]}
+    # The code proves the inbox only: the newest start's password still decides.
+    refused = await _verify(client, invite_case, retry)
+    assert refused.status_code == 400
+    assert refused.json()["detail"]["code"] == "password_mismatch"
+    done = await _verify(client, invite_case, {**retry, "password": password})
+    assert done.status_code == 201, done.text
+
+
+@pytest.mark.asyncio
+async def test_code_stops_working_once_the_new_one_is_sent(client, mail, invite_case):
+    first = await _start(client, mail, invite_case)
+    second = await _start(client, mail, invite_case)
+    assert second["challenge_id"] == first["challenge_id"]
+    if first["code"] != second["code"]:
+        refused = await _verify(client, invite_case, first)
+        assert refused.status_code == 400
+        assert refused.json()["detail"]["code"] == "code_invalid"
+    done = await _verify(client, invite_case, second)
+    assert done.status_code == 201, done.text
+
+
+async def _resend_invitation(client, case):
+    return await client.post(
+        f"/units/{case['family_id']}/invitations/{case['invite_id']}/resend",
+        headers=case["headers"],
+    )
+
+
+@pytest.mark.asyncio
+async def test_open_proof_finishes_after_an_invitation_resend_that_was_not_sent(
+    client, mail, invite_case, monkeypatch
+):
+    proof = await _start(client, mail, invite_case)
+    _refuse_mail(monkeypatch)
+    resent = await _resend_invitation(client, invite_case)
+    assert resent.status_code == 200, resent.text
+    assert resent.json()["email_delivery"] == "failed"
+    done = await _verify(client, invite_case, proof)
+    assert done.status_code == 201, done.text
+
+
+@pytest.mark.asyncio
+async def test_cancelling_after_resends_stops_every_link_and_code(
+    client, mail, invite_case, monkeypatch
+):
+    proof = await _start(client, mail, invite_case)
+    _refuse_mail(monkeypatch)
+    tokens = [invite_case["token"]]
+    for _ in range(2):
+        tokens.append((await _resend_invitation(client, invite_case)).json()["token"])
+    cancelled = await client.delete(
+        f"/units/{invite_case['family_id']}/invitations/{invite_case['invite_id']}",
+        headers=invite_case["headers"],
+    )
+    assert cancelled.status_code == 204, cancelled.text
+    for token in tokens:
+        assert (await invite_preview(client, token)).status_code == 404
+    refused = await _verify(client, invite_case, proof)
+    assert refused.status_code == 400, refused.text
 
 
 @pytest.mark.asyncio

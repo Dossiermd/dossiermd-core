@@ -278,3 +278,91 @@ async def test_code_mail_carries_code_and_link(db_session, mail, purpose) -> Non
         assert f"{ev.verify_email_link(issued.link_token)}\n{line}\n" in text
     else:
         assert line not in text
+
+
+def _wrong(*codes: str) -> str:
+    return next(c for c in ("000000", "111111", "222222", "333333") if c not in codes)
+
+
+async def _delivery(result: str) -> str:
+    return result
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("result", ["sent", "failed", "suppressed", "uncertain"])
+async def test_replaced_code_dies_only_when_the_new_one_is_sent(client, result) -> None:
+    from app.db import SessionLocal
+
+    async with SessionLocal() as session:
+        first = await ev.issue_challenge(
+            session, purpose=ev.ChallengePurpose.signup, email="k@example.com"
+        )
+        kept_until = first.challenge.expires_at
+        second = ev.rotate_challenge(first.challenge)
+        while second.code == first.code:
+            second = ev.rotate_challenge(first.challenge)
+        await session.commit()
+        challenge_id = first.challenge.id
+        assert await ev.retiring_previous(second, _delivery(result)) == result
+    async with SessionLocal() as session:
+        ch = await session.get(EmailChallenge, challenge_id)
+        assert ev.link_matches(ch, ev.hash_token(first.link_token)) is (result != "sent")
+        found = await ev.challenge_for_link(session, first.link_token)
+        assert (found is not None) is (result != "sent")
+        assert ev.check_code(ch, second.code) is True
+        assert ev.check_code(ch, first.code) is (result != "sent")
+        if result != "sent":
+            # Never past the old code's own expiry, however long the new one runs.
+            assert ev._utc(ch.previous_expires_at) == kept_until
+            ch.previous_expires_at = ev._now() - dt.timedelta(seconds=1)
+            assert ev.is_live(ch) and ev.check_code(ch, first.code) is False
+
+
+@pytest.mark.asyncio
+async def test_a_resend_never_buys_more_guesses_at_the_kept_code(db_session) -> None:
+    first = await ev.issue_challenge(
+        db_session, purpose=ev.ChallengePurpose.signup, email="g@example.com"
+    )
+    ch = first.challenge
+    for _ in range(ev.MAX_CODE_ATTEMPTS - 1):
+        assert ev.check_code(ch, _wrong(first.code)) is False
+    again = await ev.issue_challenge(
+        db_session, purpose=ev.ChallengePurpose.signup, email="g@example.com"
+    )
+    assert again.challenge.id == ch.id and ch.attempts == ev.MAX_CODE_ATTEMPTS - 1
+    assert ev.check_code(ch, _wrong(first.code, again.code)) is False
+    assert ev.check_code(ch, first.code) is False and ev.check_code(ch, again.code) is False
+
+
+@pytest.mark.asyncio
+async def test_sent_mail_forgives_only_the_misses_before_it(client) -> None:
+    from app.db import SessionLocal
+
+    async with SessionLocal() as session:
+        first = await ev.issue_challenge(
+            session, purpose=ev.ChallengePurpose.signup, email="m@example.com"
+        )
+        ch = first.challenge
+        for _ in range(2):
+            ev.check_code(ch, _wrong(first.code))
+        second = ev.rotate_challenge(ch)
+        send = ev.retiring_previous(second, _delivery("sent"))
+        ev.check_code(ch, _wrong(first.code, second.code))
+        await session.commit()
+        await send
+        await session.refresh(ch)
+        assert ch.attempts == 1
+
+
+@pytest.mark.asyncio
+async def test_a_code_never_carries_over_to_another_address_or_login(db_session) -> None:
+    u, other = await _user(db_session), await _user(db_session, "o@example.com")
+    for email, user in (("b@example.com", u), ("a@example.com", other)):
+        first = await ev.issue_challenge(
+            db_session, purpose=ev.ChallengePurpose.change, email="a@example.com", user_id=u.id
+        )
+        next_ = await ev.issue_challenge(
+            db_session, purpose=ev.ChallengePurpose.change, email=email, user_id=user.id
+        )
+        assert next_.challenge.id != first.challenge.id
+        assert next_.challenge.previous_code_hmac is None

@@ -9431,8 +9431,10 @@ export interface paths {
          * @description Re-send a pending invite (owner/admin), refreshing its expiry window — for an
          *     invitee who never responded or whose link expired. Because only the token's hash is
          *     stored (the raw can't be recovered), resend mints a FRESH token: the new link is emailed
-         *     and returned once, and any previously-held link stops working. Accepted/revoked invites
-         *     can't be resent.
+         *     and returned once. The link it replaces stops working once the new email is accepted for
+         *     delivery. If that email is not sent (``email_delivery`` says so), the earlier link keeps
+         *     working until its own original expiry. At most two links work at once, and cancelling the
+         *     invite stops both. Accepted/revoked invites can't be resent.
          */
         post: operations["resend_invitation_units__family_id__invitations__invitation_id__resend_post"];
         delete?: never;

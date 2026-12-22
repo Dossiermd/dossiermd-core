@@ -54,7 +54,10 @@ An owner or admin invites a new login by email ([`app/services/invitations.py`](
 - The invitation token is random, returned once to the inviter, and stored only as a hash. The
   mailed link carries it in the URL fragment (`/accept-invite#token=…`), so it never appears in a
   server log or a `Referer` header ([`capability_link`](gh:app/services/email.py#L459-L462)).
-- An invitation lasts seven days. Resending issues a new token.
+- An invitation lasts seven days. Resending issues a new token. The old link stops
+  working once the mail server accepts the new email. If that email is not sent, the old link keeps
+  working until its own expiry. At most two links work at once, and cancelling the invitation stops
+  both.
 - An invitation to the `owner` or `admin` role joins as a `viewer`
   ([`apply_acceptance`](gh:app/services/invitations.py#L192-L200)). The higher role waits as a
   pending role (`pending_role`) until an owner confirms it, and an owner can confirm it only once

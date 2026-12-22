@@ -33,11 +33,13 @@ from app.services.cost_admission import STORE_DEADLINE_SECONDS, _busy, _release_
 from app.services.email import (
     MailIntent,
     MailReservation,
+    MailResult,
     capability_link,
     reserve_email,
     send_email,
     spawn_email,
 )
+from app.services.invitations import live_previous_token
 from app.services.ratelimit import auth_store_transaction
 from app.services.share_link import hash_token
 
@@ -96,6 +98,17 @@ def _offer_binding(invitation: Invitation) -> dict[str, Any]:
     }
 
 
+def offer_matches(payload: dict[str, Any], invitation: Invitation) -> bool:
+    """The proof still binds this exact offer. Its link hash may be the one a resend replaced,
+    for as long as that link itself stands."""
+    offer = _offer_binding(invitation)
+    token_hash = offer.pop("token_hash")
+    bound = payload.get("token_hash")
+    return all(payload.get(key) == value for key, value in offer.items()) and (
+        bound == token_hash or (bound is not None and bound == live_previous_token(invitation))
+    )
+
+
 async def issue_invite_challenge(
     session: AsyncSession,
     invitation: Invitation,
@@ -134,7 +147,7 @@ async def issue_invite_challenge(
             "user_id": str(user.id),
             "token_version": user.token_version,
         }
-    # Reserve before issuance expires the working proof. Delivery reuses this one charge.
+    # Reserve before issuance re-arms the working proof. Delivery reuses this one charge.
     async with auth_store_transaction(deadline=admission_deadline):
         reservation = await reserve_email(
             MailIntent(
@@ -189,10 +202,9 @@ async def pending_invite_challenge_id(
     )
     if ch is not None:
         payload = ch.payload or {}
-        offer = _offer_binding(invitation)
         if (
             ch.email == invitation.email
-            and all(payload.get(key) == value for key, value in offer.items())
+            and offer_matches(payload, invitation)
             and payload.get("mode") == ("create" if user is None else "existing")
             and ch.user_id == (user.id if user is not None else None)
         ):
@@ -234,12 +246,17 @@ async def lookup_invite_proof_reference(
     ch = await session.scalar(
         select(EmailChallenge)
         .where(
-            EmailChallenge.link_hash == proof_hash,
+            ev.has_link(proof_hash),
             EmailChallenge.purpose.in_(ev._INVITE_PURPOSES),
         )
         .execution_options(populate_existing=True)
     )
-    if ch is None or not ev.is_live(ch) or ch.attempts >= ev.MAX_CODE_ATTEMPTS:
+    if (
+        ch is None
+        or not ev.is_live(ch)
+        or not ev.link_matches(ch, proof_hash)
+        or ch.attempts >= ev.MAX_CODE_ATTEMPTS
+    ):
         return None
     payload = ch.payload
     if (
@@ -261,10 +278,9 @@ async def lookup_invite_proof_reference(
     )
     if invitation is None:
         return None
-    offer = _offer_binding(invitation)
     if (
-        any(payload.get(key) != value for key, value in offer.items())
-        or ch.email != offer["email"]
+        not offer_matches(payload, invitation)
+        or ch.email != invitation.email
         or invitation.kind not in ("join", "graduation")
         or ch.purpose != ("invite" if invitation.kind == "join" else "invite_graduate")
         or invitation.status != InvitationStatus.pending
@@ -280,7 +296,7 @@ async def lookup_invite_proof_reference(
         family_id=invitation.family_id,
         invitation_token_hash=invitation.token,
         challenge_id=ch.id,
-        proof_hash=ch.link_hash,
+        proof_hash=proof_hash,
         mode=payload["mode"],
         expires_at=min(ev._utc(ch.expires_at), ev._utc(invitation.expires_at)),
     )
@@ -320,7 +336,7 @@ def check_invite_proof_reference(
     Domain authority is revalidated by the completion transaction; this checks the entire
     offered binding and current ceremony credentials again, never a caller's proof boolean.
     ``proof_hash`` comes only from a hashed body proof or an internally resolved proof
-    reference, and is compared with the CURRENT locked ``link_hash``.
+    reference, and is compared with the locked row (``email_verification.link_matches``).
     """
     if ch.purpose not in ev._INVITE_PURPOSES or not ev.is_live(ch):
         return False
@@ -354,7 +370,7 @@ def check_invite_proof_reference(
     if ch.purpose != purpose:
         return False
     if (
-        any(payload[key] != value for key, value in offer.items())
+        not offer_matches(payload, invitation)
         or ch.email != offer["email"]
         or invitation.kind not in ("join", "graduation")
         or invitation.status != InvitationStatus.pending
@@ -368,7 +384,7 @@ def check_invite_proof_reference(
     if code is not None:
         if not ev.check_code(ch, code):
             return False
-    elif proof_hash is not None and not hmac.compare_digest(ch.link_hash, proof_hash):
+    elif proof_hash is not None and not ev.link_matches(ch, proof_hash):
         ev._count_miss(ch)
         return False
     if payload["mode"] == "create":
@@ -437,10 +453,10 @@ async def _deliver_invite_proof_mail(
     family_id: uuid.UUID,
     event_id: str,
     reservation: MailReservation | None = None,
-) -> None:
+) -> MailResult:
     """Budgeted as recipient-requested invitation mail of the inviting family, so other
     accounts' invitations to the same address cannot use it up; one event per issued proof."""
-    await send_email(
+    return await send_email(
         MailIntent(
             "invitation", email, event_id, inviter_user_id, family_id, recipient_requested=True
         ),
@@ -489,14 +505,17 @@ def spawn_invite_proof_mail(
         + " in 30 minutes. If this wasn't you, you can ignore this email."
     )
     spawn_email(
-        _deliver_invite_proof_mail(
-            email=ch.email,
-            subject=subject,
-            text=text,
-            inviter_user_id=inviter_user_id,
-            family_id=family_id,
-            event_id=reservation.intent.dedupe_id,
-            reservation=reservation,
+        ev.retiring_previous(
+            issued,
+            _deliver_invite_proof_mail(
+                email=ch.email,
+                subject=subject,
+                text=text,
+                inviter_user_id=inviter_user_id,
+                family_id=family_id,
+                event_id=reservation.intent.dedupe_id,
+                reservation=reservation,
+            ),
         ),
         label="invitation-proof",
     )
