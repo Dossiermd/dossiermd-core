@@ -164,6 +164,7 @@ File names under `documents/` and `photos/` are the file's UUID with a suffix ch
 | `file_policy_version` | Version of the file-safety policy the files were classified under (`1`) |
 | `viewer` | `version` of the bundled viewer and the `boot_protocol` it speaks |
 | `viewer_context` | The requester's feature switches and preferences at export time, or `null` (show everything) |
+| `display_format` | Only when `viewer_context` is `null` (a command-line or operator archive): the family owner's `country` and `timezone`, so the viewer shows dates the way the account does |
 | `layout` | A short description of each top-level entry |
 | `explanation_notices` | Counts of saved record explanations whose generation could not be verified |
 
