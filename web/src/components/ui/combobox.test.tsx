@@ -126,11 +126,34 @@ describe("Combobox highlight", () => {
     fireEvent.change(input(), { target: { value: "ke" } });
     fireEvent.mouseEnter(screen.getAllByRole("option")[0]);
     expect(highlighted()).toBeNull();
-    fireEvent.keyDown(input(), { key: "Enter" });
+    fireEvent.keyDown(input(), { key: "ArrowDown" });
+    fireEvent.keyDown(input(), { key: "ArrowUp" });
+    expect(highlighted()).toBeNull();
+    // The first Enter only closes the list (a form must not submit yet); the next one is the form's.
+    expect(fireEvent.keyDown(input(), { key: "Enter" })).toBe(false);
     expect(input().value).toBe("ke");
+    expect(screen.queryByRole("listbox")).toBeNull();
+    expect(fireEvent.keyDown(input(), { key: "Enter" })).toBe(true);
+
+    fireEvent.change(input(), { target: { value: "k" } });
+    fireEvent.change(input(), { target: { value: "ke" } });
     fireEvent.keyDown(input(), { key: "ArrowDown" });
     expect(highlighted()).toBe("Ketones");
     fireEvent.keyDown(input(), { key: "Enter" });
     expect(input().value).toBe("Ketones");
+  });
+
+  it("keeps the highlight on the same suggestion when the list changes underneath", () => {
+    const List = ({ items }: { items: { label: string }[] }) => (
+      <Combobox value="ke" onChange={() => {}} items={items} highlightFirst={false} />
+    );
+    const { rerender } = render(<List items={ITEMS} />);
+    fireEvent.focus(input());
+    fireEvent.keyDown(input(), { key: "ArrowDown" });
+    expect(highlighted()).toBe("Ketones");
+    rerender(<List items={[{ label: "Keratin" }, ...ITEMS]} />);
+    expect(highlighted()).toBe("Ketones");
+    rerender(<List items={[{ label: "Keratin" }]} />);
+    expect(highlighted()).toBeNull();
   });
 });

@@ -70,8 +70,9 @@ export const Combobox = forwardRef<HTMLInputElement, ComboboxProps>(function Com
   "aria-describedby": ariaDescribedBy,
 }, ref) {
   const [open, setOpen] = useState(false);
-  const unset = highlightFirst ? 0 : -1;
-  const [active, setActive] = useState(unset);
+  // The suggestion the person moved to, by its label: when the list changes underneath (a slow
+  // read lands), the highlight stays on that suggestion or goes away, never onto another.
+  const [chosen, setChosen] = useState<string | null>(null);
   const listboxId = useId();
   const wrapRef = useRef<HTMLDivElement>(null);
 
@@ -86,6 +87,9 @@ export const Combobox = forwardRef<HTMLInputElement, ComboboxProps>(function Com
   // Once the field exactly equals a single match, there's nothing left to suggest.
   const exact = matches.length === 1 && matches[0].label.toLowerCase() === q;
   const shown = exact && hideExactMatch ? [] : matches.slice(0, maxResults);
+  const unset = highlightFirst ? 0 : -1;
+  const chosenIndex = shown.findIndex((it) => it.label === chosen);
+  const active = chosenIndex === -1 ? unset : chosenIndex;
   // What the user can SEE: `open` alone turns true on focus even with nothing to suggest, and a
   // parent guarding on it swallowed every later Escape.
   const visible = open && shown.length > 0;
@@ -95,8 +99,8 @@ export const Combobox = forwardRef<HTMLInputElement, ComboboxProps>(function Com
   // A field that unmounts while open (the parent switched it away) must not leave the guard on.
   useEffect(() => () => onOpenChange?.(false), [onOpenChange]);
 
-  // A new text or a reopened list starts over: a highlight never outlives what it was chosen from.
-  useEffect(() => setActive(unset), [value, open, unset]);
+  // A new text or a reopened list starts over.
+  useEffect(() => setChosen(null), [value, open]);
 
   useEffect(() => {
     if (!open) return;
@@ -161,14 +165,17 @@ export const Combobox = forwardRef<HTMLInputElement, ComboboxProps>(function Com
           }
           if (e.key === "ArrowDown") {
             e.preventDefault();
-            setActive((a) => Math.min(a + 1, shown.length - 1));
+            setChosen(shown[Math.min(active + 1, shown.length - 1)].label);
           } else if (e.key === "ArrowUp") {
             e.preventDefault();
-            setActive((a) => Math.max(a - 1, unset));
+            setChosen(shown[Math.max(active - 1, unset)]?.label ?? null);
           } else if (e.key === "Enter") {
-            if (open && shown[active]) {
+            if (open) {
+              // With nothing highlighted, Enter only closes the list: a form around the field
+              // must not submit while the person may still be choosing.
               e.preventDefault();
-              pick(shown[active].label);
+              if (shown[active]) pick(shown[active].label);
+              else setOpen(false);
             }
           }
         }}
@@ -193,7 +200,7 @@ export const Combobox = forwardRef<HTMLInputElement, ComboboxProps>(function Com
                 e.preventDefault();
                 pick(it.label);
               }}
-              onMouseEnter={highlightFirst ? () => setActive(i) : undefined}
+              onMouseEnter={highlightFirst ? () => setChosen(it.label) : undefined}
               className={cn(
                 "flex cursor-pointer items-center justify-between gap-3 px-3 py-1.5 text-sm hover:bg-accent hover:text-accent-foreground",
                 i === active && "bg-accent text-accent-foreground",
