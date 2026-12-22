@@ -49,6 +49,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -83,9 +84,10 @@ internal val LocalDocumentPageRenderer = staticCompositionLocalOf<(File, Int, Bo
 internal const val DOCUMENT_PREVIEW_PIXEL_BUDGET = 100_000_000L
 
 /** The most pixels an image is decoded to for the card, and a page or image for a zoomed view.
- *  At four bytes each that is 16 MB and 48 MB; a 12-megapixel photo zooms at its full size. */
+ *  At four bytes each that is 16 MB and 64 MB. An image is only ever halved, so the detail cap is
+ *  four times the card's: any image the card shows reduced gets sharper when zoomed. */
 internal const val PREVIEW_IMAGE_PIXELS = 4_000_000L
-internal const val PREVIEW_DETAIL_PIXELS = 4096L * 3072L
+internal const val PREVIEW_DETAIL_PIXELS = 4 * PREVIEW_IMAGE_PIXELS
 
 /** The file cannot be shown at all, so the preview says so instead of offering a retry. */
 internal class UnsupportedPreviewException : Exception(UNSUPPORTED_PREVIEW_COPY)
@@ -183,7 +185,11 @@ internal fun DocumentPreview(repo: DossierMDRepository, accountId: String, famil
 ) {
     // A new identity must never render a prior file's remembered download/page result.
     key(repo, accountId, familyId, doc.id) {
-        ScopedDocumentPreview(repo, familyId, doc, offlineMinHeight, onOfflineUnavailable, onReadFailure, autoLoad, load, inboundApproved)
+        // Offline, an unread PDF takes the whole document page ([onOfflineUnavailable]). An image keeps
+        // its notice in the card, so the page's own records and details stay readable.
+        val isImage = fileMetadata(doc.filename, doc.content_type).previewKind == "image"
+        ScopedDocumentPreview(repo, familyId, doc, if (isImage) 0.dp else offlineMinHeight,
+            if (isImage) ({ _ -> }) else onOfflineUnavailable, onReadFailure, autoLoad, load, inboundApproved)
     }
 }
 
@@ -209,9 +215,11 @@ private fun ScopedDocumentPreview(repo: DossierMDRepository, familyId: String, d
         return
     }
     val context = LocalContext.current
-    var requested by remember(familyId, doc.id) { mutableStateOf(autoLoad) }
+    // Turning the phone recreates the activity. The private file is dropped and read again, but the
+    // person stays on the same page, full screen if they were.
+    var requested by rememberSaveable(familyId, doc.id) { mutableStateOf(autoLoad) }
     var retry by remember(familyId, doc.id) { mutableStateOf(0) }
-    var page by remember(familyId, doc.id) { mutableStateOf(0) }
+    var page by rememberSaveable(familyId, doc.id) { mutableStateOf(0) }
     var knownPageCount by remember(familyId, doc.id) { mutableStateOf<Int?>(null) }
     // Unique private cache file per preview session; never share a mutable file across families.
     // A REGISTERED directory, not the cache root: `LocalPhi.clearAll` sweeps registered
@@ -230,6 +238,8 @@ private fun ScopedDocumentPreview(repo: DossierMDRepository, familyId: String, d
         // A completed private preview remains usable when connectivity drops. Waiting below
         // is foreground-only: closing/changing this preview cancels it and removes the file.
         if (value?.isSuccess == true && completedRetry == retry) return@produceState
+        // A file that is not the image it claims stays refused; asking again cannot change it.
+        if (value?.exceptionOrNull() is UnsupportedPreviewException) return@produceState
         value = null
         if (requested && (!offline || manualAttempt > handledManualAttempt)) {
             handledManualAttempt = manualAttempt
@@ -281,9 +291,10 @@ private fun ScopedDocumentPreview(repo: DossierMDRepository, familyId: String, d
             }
         }
     }
-    var fullScreen by remember { mutableStateOf(false) }
+    var fullScreen by rememberSaveable(familyId, doc.id) { mutableStateOf(false) }
     val pageName = if (isImage) doc.displayName else "Document page ${page + 1}"
-    val unavailableOffline = offline && !renderedSuccessfully &&
+    val unsupported = (download?.exceptionOrNull() ?: rendered?.exceptionOrNull()) is UnsupportedPreviewException
+    val unavailableOffline = offline && !renderedSuccessfully && !unsupported &&
         (download?.isSuccess != true || (offlineMinHeight > 0.dp && rendered?.isFailure == true))
     SideEffect { onOfflineUnavailable(unavailableOffline) }
     val previewContent: @Composable () -> Unit = {
@@ -312,8 +323,7 @@ private fun ScopedDocumentPreview(repo: DossierMDRepository, familyId: String, d
                 }
             }
             !requested -> Button(onClick = { requested = true }, modifier = Modifier.fillMaxWidth()) { Text(if (isImage) "Load image preview" else "Load PDF preview") }
-            download?.exceptionOrNull() is UnsupportedPreviewException || rendered?.exceptionOrNull() is UnsupportedPreviewException ->
-                MutedText(UNSUPPORTED_PREVIEW_COPY)
+            unsupported -> MutedText(UNSUPPORTED_PREVIEW_COPY)
             download?.isFailure == true || rendered?.isFailure == true -> {
                 MutedText("Preview unavailable. Try again, or try opening the original document below.")
                 if (offline) MutedText("Connect to load the preview again.")
@@ -345,7 +355,8 @@ private fun ScopedDocumentPreview(repo: DossierMDRepository, familyId: String, d
     if (fullScreen) DocumentFullScreen(
         title = doc.displayName,
         pageName = pageName,
-        rendered = rendered,
+        base = rendered?.getOrNull()?.bitmap,
+        failed = unavailableOffline || download?.isFailure == true || rendered?.isFailure == true,
         page = page,
         pageCount = knownPageCount ?: 1,
         onPage = { page = it },
@@ -359,7 +370,8 @@ private fun ScopedDocumentPreview(repo: DossierMDRepository, familyId: String, d
 private fun DocumentFullScreen(
     title: String,
     pageName: String,
-    rendered: Result<RenderedDocumentPage>?,
+    base: Bitmap?,
+    failed: Boolean,
     page: Int,
     pageCount: Int,
     onPage: (Int) -> Unit,
@@ -367,7 +379,6 @@ private fun DocumentFullScreen(
     onDismiss: () -> Unit,
 ) {
     val zoom = remember { ZoomState() }
-    val base = rendered?.getOrNull()?.bitmap
     val zoomed by remember { derivedStateOf { zoom.scale > 1f } }
     // The sharper render of exactly this page, made the first time it is zoomed.
     val detail by produceState<Pair<Bitmap, Bitmap>?>(null, base, zoomed) {
@@ -383,7 +394,7 @@ private fun DocumentFullScreen(
                             remember(base) { base.asImageBitmap() }, pageName, onDismiss, zoom,
                             detail = detail?.takeIf { it.first === base }?.second?.let { remember(it) { it.asImageBitmap() } },
                         )
-                        rendered != null -> Text("Preview unavailable.", color = ComposeColor.White)
+                        failed -> Text("Preview unavailable.", color = ComposeColor.White)
                         else -> CircularProgressIndicator(color = ComposeColor.White)
                     }
                 }

@@ -13,6 +13,7 @@ import androidx.compose.ui.test.doubleClick
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasStateDescription
 import androidx.compose.ui.test.assert
+import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
@@ -24,6 +25,7 @@ import androidx.compose.ui.test.swipeDown
 import androidx.compose.ui.unit.IntSize
 import androidx.exifinterface.media.ExifInterface
 import com.dossiermd.data.DocumentOut
+import com.dossiermd.ui.theme.DossierMDTheme
 import java.io.ByteArrayOutputStream
 import java.io.DataOutputStream
 import java.io.File
@@ -197,6 +199,61 @@ class DocumentImagePreviewTest {
         compose.awaitText(UNSUPPORTED_PREVIEW_COPY)
     }
 
+    @Test fun goingOfflineNeverTurnsARefusedPhotoIntoOneWaitingForAConnection() {
+        api.on(path, "not a png")
+        show()
+        compose.onNodeWithText("Load image preview").performClick()
+        compose.awaitText(UNSUPPORTED_PREVIEW_COPY)
+        compose.runOnIdle { OfflineState.markOffline(null) }
+        compose.waitForIdle()
+        compose.onNodeWithText(UNSUPPORTED_PREVIEW_COPY).assertExists()
+        compose.onNodeWithText("Try now").assertDoesNotExist()
+        compose.runOnIdle { OfflineState.markOnline() }
+        compose.waitForIdle()
+        compose.onNodeWithText(UNSUPPORTED_PREVIEW_COPY).assertExists()
+        assertEquals("the file is not read again", 1, api.requests.count { it == "GET $path" })
+    }
+
+    @Test fun offlineAnUnreadPhotoLeavesTheRestOfTheDocumentPage() {
+        val base = "families/$FAMILY_ID"
+        api.on("$base/documents/doc-1", """{"id":"doc-1","member_id":"mem-1","filename":"Clinic letter.png","content_type":"image/png","document_type":"other","size_bytes":1024,"linked_record_ids":[],"exclude_from_processing":false,"scan_status":"clean"}""")
+            .on("$base/members", """[{"id":"mem-1","display_name":"Robert Ellison"}]""")
+            .on("$base/records", "[]").on("$base/lab-panels", "[]")
+        OfflineState.markOffline(null)
+        val repo = api.repository()
+        compose.renderScreen { DocumentDetailScreen(repo, testSession(), "doc-1", {}) }
+        compose.awaitText("Preview not available offline")
+        compose.awaitText("Linked records")
+        compose.onNodeWithText("Not available on this device").assertDoesNotExist()
+    }
+
+    @Test fun turningThePhoneKeepsThePageAndTheFullScreenView() {
+        api.on(path, "%PDF-1.4 fixture")
+        val pdf = photo.copy(filename = "Letter.pdf", content_type = "application/pdf")
+        val renderer = { _: File, _: Int, _: Boolean ->
+            RenderedDocumentPage(Bitmap.createBitmap(200, 300, Bitmap.Config.ARGB_8888), 3)
+        }
+        val repo = api.repository()
+        val restoration = StateRestorationTester(compose)
+        restoration.setContent {
+            DossierMDTheme {
+                CompositionLocalProvider(LocalDocumentPageRenderer provides renderer) {
+                    ScreenColumn("Letter") { DocumentPreview(repo, "account-1", FAMILY_ID, pdf) }
+                }
+            }
+        }
+        compose.onNodeWithText("Load PDF preview").performClick()
+        compose.awaitText("View full screen")
+        compose.onNodeWithText("Next page").performScrollTo().performClick()
+        compose.awaitText("Page 2 of 3")
+        openFullScreen()
+
+        restoration.emulateSavedInstanceStateRestore()
+        compose.awaitUiWithFrames {
+            compose.onAllNodes(hasContentDescription("Document page 2").and(zoomState)).fetchSemanticsNodes().isNotEmpty()
+        }
+    }
+
     @Test fun aPendingOrBlockedPhotoIsNeverRequested() {
         val repo = api.repository()
         compose.renderScreen {
@@ -223,6 +280,13 @@ class DocumentImagePreviewTest {
         assertEquals(2000 to 1000, card.width to card.height)
         val detail = renderDocumentImage(large, detail = true).bitmap
         assertEquals(4000 to 2000, detail.width to detail.height)
+    }
+
+    @Test fun aThirteenMegapixelPhotoGetsSharperWhenZoomed() {
+        // 13 megapixels: halved for the card, whole when zoomed.
+        val letter = file(encoded(4160, 3120, Bitmap.CompressFormat.JPEG))
+        assertEquals(2080, renderDocumentImage(letter).bitmap.width)
+        assertEquals(4160, renderDocumentImage(letter, detail = true).bitmap.width)
     }
 
     @Test fun aSidewaysPhotoIsTurnedUpright() {

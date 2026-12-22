@@ -1405,7 +1405,7 @@ private fun ScopedDocumentDetailScreen(
     // A missing original stays final: nothing to wait for.
     ScanPolling(d?.scan_status == "pending" && d?.file_available == true) { refresh++ }
     var offlinePreviewUnavailable by remember { mutableStateOf(false) }
-    var previewOpen by remember(repo, fid, documentId) { mutableStateOf(false) }
+    var previewOpen by rememberSaveable(repo, fid, documentId) { mutableStateOf(false) }
     if (previewOpen && d != null) DocumentOpenDialog(repo, fid, d, { previewOpen = false }, onReadFailure = onReadFailure)
     DocumentDetailScaffold(
         title = d?.let { it.display_name ?: documentDisplayTitle(it.filename) } ?: "Document",
@@ -1684,7 +1684,7 @@ fun DocumentRow(
     var dicomOpen by remember { mutableStateOf(false) }
     var cdaOpen by remember { mutableStateOf(false) }
     var emailOpen by remember(repo, familyId, doc.id) { mutableStateOf(false) }
-    var previewOpen by remember(repo, familyId, doc.id) { mutableStateOf(false) }
+    var previewOpen by rememberSaveable(repo, familyId, doc.id) { mutableStateOf(false) }
     if (previewOpen) DocumentOpenDialog(repo, familyId, doc, { previewOpen = false }, onReadFailure = onReadFailure)
     // A transfer, not a write — see `downloadWrite` in the collection screen. A file that needs this
     // fallback is often the big one, and the form deadline made it unopenable on a slow link.
