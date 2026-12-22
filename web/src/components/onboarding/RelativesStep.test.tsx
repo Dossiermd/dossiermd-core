@@ -192,6 +192,6 @@ describe("RelativesStep", () => {
     await waitFor(() => expect(setDirty).toHaveBeenLastCalledWith(true));
     fireEvent.click(save());
     await screen.findByRole("button", { name: "Done" });
-    expect(setDirty).toHaveBeenLastCalledWith(false);
+    await waitFor(() => expect(setDirty).toHaveBeenLastCalledWith(false));
   });
 });

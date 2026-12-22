@@ -472,35 +472,111 @@ export function rowSchedule(
   );
 }
 
-/** Whole days from `start` to `end` inclusive — UTC-noon anchored, so DST can't add or drop one. */
-function daysInclusive(start: string, end: string): number {
-  return Math.round((Date.parse(`${end}T12:00:00Z`) - Date.parse(`${start}T12:00:00Z`)) / 86_400_000) + 1;
+/** The dates of a regimen row that decide which days count toward adherence. */
+type ScoredItem = {
+  started_on: string | null;
+  ended_on?: string | null;
+  spans?: readonly { started_on: string; ended_on?: string | null }[] | null;
+  schedule_from?: string | null;
+};
+
+/** Whether `day` is inside a recorded period (a pause between two periods expects nothing; a row
+ *  without periods has only its dates) and under the current schedule (`schedule_from`). Any other
+ *  day has no dose target. TWIN: `app/services/supplement.py` `_in_force`, Android
+ *  `ui/RegimenPresentation.kt`, iOS `Screens/SupplementDialogs.swift`. */
+export function inForce(item: Pick<ScoredItem, "spans" | "schedule_from">, day: string): boolean {
+  if (underEarlierSchedule(item, day)) return false;
+  return !item.spans?.length || item.spans.some((s) => s.started_on <= day && (!s.ended_on || day <= s.ended_on));
+}
+
+/** The doses `item` has as its target on `day`: null for as-needed, 0 on a day not
+ *  {@link inForce}. TWIN: Android `ui/RegimenPresentation.kt`, iOS
+ *  `Screens/SupplementDialogs.swift` `doseTarget`. */
+export function doseTarget(
+  item: Pick<ScoredItem, "spans" | "schedule_from">, schedule: DoseSchedule, day: string,
+): number | null {
+  const due = expectedDoses(schedule, day);
+  return due && !inForce(item, day) ? 0 : due;
+}
+
+/** Whether an older schedule set `day`'s doses. Its target is not kept, so such a day is neither
+ *  full nor missed. TWIN: Android `ui/RegimenPresentation.kt`, iOS
+ *  `Screens/SupplementDialogs.swift` `underEarlierSchedule`. */
+export function underEarlierSchedule(item: Pick<ScoredItem, "schedule_from">, day: string): boolean {
+  return !!item.schedule_from && day < item.schedule_from;
+}
+
+/** What a day of the intake history expected, in words. TWIN: Android
+ *  `ui/RegimenPresentation.kt`, iOS `Screens/SupplementDialogs.swift` `doseTargetLabel`. */
+export function doseTargetLabel(
+  item: Pick<ScoredItem, "spans" | "schedule_from">, schedule: DoseSchedule, day: string,
+): string {
+  const due = doseTarget(item, schedule, day);
+  if (due == null) return "as needed";
+  if (underEarlierSchedule(item, day)) return "earlier schedule";
+  return due === 0 ? "not scheduled" : `${due} expected`;
+}
+
+/** The days of `[windowStart, windowEnd]` that adherence is measured on: active days
+ *  {@link inForce}. TWIN: `app/services/supplement.py` `scored_days`, Android
+ *  `ui/RegimenPresentation.kt`. */
+export function scoredDays(item: ScoredItem, windowStart: string | null, windowEnd: string): string[] {
+  if (!item.started_on || !windowEnd) return [];
+  const start = windowStart && windowStart > item.started_on ? windowStart : item.started_on;
+  const end = item.ended_on && item.ended_on < windowEnd ? item.ended_on : windowEnd;
+  const days: string[] = [];
+  for (let day = start; day <= end; day = addDaysIso(day, 1)) if (inForce(item, day)) days.push(day);
+  return days;
+}
+
+/** The regimen's own day at `at`: its schedule's zone, else the caller's `zone`. */
+export function regimenDay(schedule: DoseSchedule, zone: string, at: Date): string {
+  return todayIn(schedule.tz || zone, at);
+}
+
+/** The scored days of a window with the doses expected and logged on them. A dose still due
+ *  `today` ({@link regimenDay}) is not missed yet, so today expects no more than was taken, and
+ *  no later day counts. */
+export function scoredDoses(
+  schedule: DoseSchedule,
+  item: ScoredItem,
+  takenOn: readonly string[],
+  windowStart: string | null,
+  windowEnd: string,
+  today: string,
+): { days: number; expected: number; logged: number } {
+  const taken = new Map<string, number>();
+  for (const d of takenOn) taken.set(d, (taken.get(d) ?? 0) + 1);
+  const days = scoredDays(item, windowStart, today < windowEnd ? today : windowEnd);
+  let expected = 0;
+  let logged = 0;
+  for (const day of days) {
+    const count = taken.get(day) ?? 0;
+    const due = expectedDoses(schedule, day) ?? 0;
+    expected += day === today ? Math.min(due, count) : due;
+    logged += count;
+  }
+  return { days: days.length, expected, logged };
 }
 
 /**
  * Share of expected doses logged over a window — the server's `compute_adherence`
- * (`min(1, logged / Σ expectedDoses(day))` over the regimen's active days) with the window in
+ * (`min(1, logged / Σ expectedDoses(day))` over {@link scoredDays}) with the window in
  * place of the live "last 30 days". `windowStart` null = from the regimen's start. Null when
- * the schedule has nothing to measure against (as-needed, no start date, nothing expected, or
+ * the schedule has nothing to measure against (as-needed, no start date, too little history, or
  * the regimen ended before the window). Used by the offline viewer's regimen rows and the hub
  * adherence tile — one definition.
  */
 export function adherenceOver(
   schedule: DoseSchedule,
-  startedOn: string | null,
-  endedOn: string | null,
+  item: ScoredItem,
   takenOn: readonly string[],
   windowStart: string | null,
   windowEnd: string,
+  today: string,
 ): { ratio: number; days: number } | null {
-  if (schedule.pattern === "as_needed" || !startedOn || !windowEnd) return null;
-  const start = windowStart && windowStart > startedOn ? windowStart : startedOn;
-  const end = endedOn && endedOn < windowEnd ? endedOn : windowEnd;
-  if (end < start) return null;
-  const days = daysInclusive(start, end);
-  let expected = 0;
-  for (let i = 0; i < days; i++) expected += expectedDoses(schedule, addDaysIso(start, i)) ?? 0;
+  if (schedule.pattern === "as_needed") return null;
+  const { days, expected, logged } = scoredDoses(schedule, item, takenOn, windowStart, windowEnd, today);
   if (days < ADHERENCE_MIN_ACTIVE_DAYS || expected < ADHERENCE_MIN_EXPECTED_DOSES) return null;
-  const logged = takenOn.filter((d) => d >= start && d <= end).length;
   return { ratio: Math.min(1, logged / expected), days };
 }
