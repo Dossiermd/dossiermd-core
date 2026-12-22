@@ -2957,8 +2957,10 @@ that day — twice-daily needs 2 doses/day, Mon/Wed/Fri expects nothing on the o
 isn't penalised for days before it started; null for as-needed, and — the minimum-history floors
 `_MIN_ACTIVE_DAYS`/`_MIN_EXPECTED_DOSES` (3 and 3) — for a scheduled item active fewer than 3
 days or with fewer than 3 doses expected, so a medication added today never reads 100% or 0%; ONE
-definition, shared with the caregiver adherence cron, whose "tracked" count uses
-`has_measurable_schedule` so an unscored weekly item still counts) + `reminder_times` (the distinct clock times
+definition, shared with the adherence-drop cron and the caregiver overview/digest, which score 14
+days and widen to 28 for an item with too few doses in 14 (weekly; today's dose then counts only
+once taken, and `supplement_adherence_window_days` names the window used); their "tracked" count
+uses `has_measurable_schedule` so an unscored monthly item still counts) + `reminder_times` (the distinct clock times
 of its reminder events — except a paused `remind` item, which has none: it reports its schedule's
 timed slot times, the ones reactivation re-arms, so an old client echoing them isn't read as
 "reminders off") + `reminder_event_id`. A non-dose day reads "Not due today", never a 0/1.
