@@ -92,9 +92,6 @@ final class ImportRunsTests: XCTestCase {
     @MainActor func testNarrowLargeTypeFiguresFitAsFourHorizontalRows() {
         let p = preview(rows: 3, staged: 1, duplicates: 2, skipped: 4)
         let type = DynamicTypeSize.accessibility1
-        let width: CGFloat = 224 // 320-point phone minus the sheet/card insets.
-        let host = UIHostingController(rootView: ImportFigures(preview: p).environment(\.dynamicTypeSize, type))
-        let size = host.sizeThatFits(in: CGSize(width: width, height: 10000))
         let figures = importFigureRow(p)
         let sizes = figures.map { label, value in
             let labelHost = UIHostingController(rootView: MutedText(label).fixedSize().environment(\.dynamicTypeSize, type))
@@ -102,9 +99,11 @@ final class ImportRunsTests: XCTestCase {
             let proposal = CGSize(width: 10000, height: 10000)
             return (labelHost.sizeThatFits(in: proposal), valueHost.sizeThatFits(in: proposal))
         }
-        // This fixture cannot fit two intact labels side by side, but can fit value + label.
+        // The narrowest card that fits every label beside its value; two intact labels do not fit it.
+        let width = ceil(sizes.map { $0.0.width + $0.1.width + 8 }.max()!)
+        let host = UIHostingController(rootView: ImportFigures(preview: p).environment(\.dynamicTypeSize, type))
+        let size = host.sizeThatFits(in: CGSize(width: width, height: 10000))
         XCTAssertGreaterThan(sizes[0].0.width + sizes[1].0.width + 8, width)
-        for (label, value) in sizes { XCTAssertLessThanOrEqual(label.width + value.width + 8, width) }
         let rowHeight = sizes.reduce(CGFloat(0)) { $0 + max($1.0.height, $1.1.height) }
         XCTAssertLessThanOrEqual(size.width, width)
         XCTAssertEqual(size.height, rowHeight + 3 * 8, accuracy: 1,

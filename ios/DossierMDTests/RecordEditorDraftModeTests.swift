@@ -26,9 +26,12 @@ final class RecordEditorDraftModeTests: XCTestCase {
     }
 
     /// Whether the code just before the first `needle` opens `block`, i.e. `needle` sits inside it.
+    /// Comment lines between the two are not code.
     private func opens(_ text: String, _ block: String, before needle: String) throws -> Bool {
         let at = try XCTUnwrap(text.range(of: needle), "missing \(needle)")
-        return text[..<at.lowerBound].trimmingCharacters(in: .whitespacesAndNewlines).hasSuffix(block)
+        var lines = text[..<at.lowerBound].components(separatedBy: "\n").map { $0.trimmingCharacters(in: .whitespaces) }
+        while let last = lines.last, last.isEmpty || last.hasPrefix("//") { lines.removeLast() }
+        return lines.last?.hasSuffix(block) == true
     }
 
     /// A claim or expense filed from an email is for the Inbox's "File to" person, so in draft
