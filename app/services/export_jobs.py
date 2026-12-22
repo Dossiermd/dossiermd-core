@@ -30,7 +30,9 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from sqlalchemy.orm import undefer
 
 from app.backup.archive import create_backup_archive
+from app.config import Settings
 from app.export.portable import (
+    ARCHIVE_TOTAL_CAP_MULTIPLIER,
     apply_portable_import,
     build_portable_archive,
     prepare_portable_import,
@@ -94,6 +96,12 @@ _STALE_AFTER = datetime.timedelta(minutes=15)
 def max_artifact_bytes() -> int:
     """The largest artifact the configured file store can hold."""
     return MAX_DB_ARTIFACT_BYTES if get_blob_store().backend == BACKEND_DB else MAX_ARTIFACT_BYTES
+
+
+def max_import_bytes(settings: Settings) -> int:
+    """The largest archive a background import takes: its source is stored as one artifact."""
+    cap = settings.max_archive_mb * 1024 * 1024 * ARCHIVE_TOTAL_CAP_MULTIPLIER
+    return min(cap, max_artifact_bytes())
 
 
 class ArtifactTooLarge(Exception):
@@ -895,14 +903,24 @@ async def end_stale_exports(
         logger.warning("export job %s (%s) ended: its process stopped", job.id, job.kind)
         job.status = "failed"
         job.error = "export_failed"
-        if not await delete_artifact(job):
-            defer_artifact_cleanup(job)
+        defer_artifact_cleanup(job)
     families = {job.family_id for job in jobs}
+    # The rows are released before the files go, so a slow file store holds up nothing. The
+    # nightly prune retries a file that is still there.
     await session.commit()
+    session.expunge_all()
     if redis is not None:
         for family_id in families:
             with contextlib.suppress(Exception):  # a publish miss never fails the sweep
                 await publish_change(redis, family_id, "exports")
+    for job in jobs:
+        if await delete_artifact(job):
+            await session.execute(
+                update(ExportJob)
+                .where(ExportJob.id == job.id)
+                .values(artifact_ref=None, artifact_bytes=None)
+            )
+            await session.commit()
     return len(jobs)
 
 

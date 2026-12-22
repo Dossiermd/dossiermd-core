@@ -1251,6 +1251,36 @@ async def test_an_ended_import_keeps_its_source_reference_until_cleanup_works(cl
 
 
 @pytest.mark.asyncio
+async def test_stale_jobs_are_ended_before_their_files_are_deleted(client, monkeypatch):
+    """A slow file store must not keep the rows locked, or the clients waiting."""
+    _, family_id, _ = await _ctx(client, "stale-slow-store@example.com")
+    job_ids = [
+        await _job_silent_for(
+            family_id, 16, kind="import", storage_backend="fs", artifact_ref=f"{name}.zip.enc"
+        )
+        for name in ("first", "second")
+    ]
+    seen = []
+
+    class Slow:
+        async def delete(self, _ref):
+            assert not sweep.in_transaction()
+            async with db.SessionLocal() as other:
+                if not seen:
+                    jobs = [await other.get(ExportJob, job_id) for job_id in job_ids]
+                    seen.extend(job.status for job in jobs)
+                    for job in jobs:  # The person clears the list while the files are going.
+                        await other.delete(job)
+                    await other.commit()
+
+    monkeypatch.setattr(export_jobs, "blob_store_for", lambda _backend: Slow())
+    now = datetime.datetime.now(datetime.UTC)
+    async with db.SessionLocal() as sweep:
+        assert await export_jobs.end_stale_exports(sweep, now=now) == 2
+    assert seen == ["failed", "failed"]
+
+
+@pytest.mark.asyncio
 async def test_a_running_job_records_a_sign_of_life(client, monkeypatch):
     import asyncio
 
