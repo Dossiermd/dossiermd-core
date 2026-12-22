@@ -37,7 +37,7 @@ import uuid
 from collections import Counter
 from collections.abc import Coroutine
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, Protocol
 
 from sqlalchemy import event, select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -69,6 +69,24 @@ _RETRY_PAUSES_S = (5.0, 60.0, 300.0)
 _OUTCOME_TIMEOUT_S = 60.0
 
 
+class _Deletes(Protocol):
+    @property
+    def backend(self) -> str: ...
+
+    async def delete(self, ref: str) -> None: ...
+
+
+@dataclass(frozen=True)
+class _Unconfigured:
+    """Stands for a backend a row names but the settings no longer do. It refuses every delete,
+    so its refs are logged like any other failure, and only once the row's deletion commits."""
+
+    backend: str
+
+    async def delete(self, ref: str) -> None:
+        raise RuntimeError("blob backend is not configured")
+
+
 @dataclass(frozen=True)
 class _Staged:
     scopes: tuple[SessionTransaction, ...]
@@ -90,15 +108,15 @@ async def stage_blob(
     The caller holds ``family_id``'s crypto lock and stores ``ref`` in ``column``: after a
     commit whose outcome is unknown, that is where a committed reference is looked for."""
     await store.put(ref, data)
-    staged: dict[tuple[BlobStore, str], _Staged] = session.info.setdefault(_STAGED, {})
+    staged: dict[tuple[_Deletes, str], _Staged] = session.info.setdefault(_STAGED, {})
     staged[(store, ref)] = _Staged(transaction_scopes(session.sync_session), family_id, column)
     return ref
 
 
-def defer_blob_delete(session: AsyncSession, *, store: BlobStore, ref: str) -> None:
+def defer_blob_delete(session: AsyncSession, *, store: _Deletes, ref: str) -> None:
     """Delete a replaced OLD ref only once the root transaction commits; a rollback (of the
     root or of the savepoint that deferred it) keeps the committed old bytes readable."""
-    deferred: dict[tuple[BlobStore, str], tuple[SessionTransaction, ...]] = session.info.setdefault(
+    deferred: dict[tuple[_Deletes, str], tuple[SessionTransaction, ...]] = session.info.setdefault(
         _DEFERRED, {}
     )
     deferred[(store, ref)] = transaction_scopes(session.sync_session)
@@ -111,11 +129,11 @@ def defer_row_blob_delete(session: AsyncSession, *, backend: str, ref: str | Non
     its row still names. A backend that is not configured any more never keeps the row."""
     if backend == BACKEND_DB or not ref:
         return
+    store: _Deletes
     try:
         store = blob_store_for(backend)
     except RuntimeError:
-        _log_kept(backend, ref)
-        return
+        store = _Unconfigured(backend)
     defer_blob_delete(session, store=store, ref=ref)
 
 
@@ -151,14 +169,14 @@ def _abandon_rolled_back(session: Session, transaction: SessionTransaction) -> N
             for key, owners in list(deferred.items()):
                 if transaction in owners:
                     del deferred[key]
-    staged: dict[tuple[BlobStore, str], _Staged] | None = session.info.get(_STAGED)
+    staged: dict[tuple[_Deletes, str], _Staged] | None = session.info.get(_STAGED)
     if not staged:
         return
     if unknown:
         session.info.pop(_STAGED, None)
         _spawn(_delete_unreferenced(list(staged.items())[:_OUTCOME_MAX]))
         return
-    abandoned: list[tuple[BlobStore, str]] = session.info.setdefault(_ABANDONED, [])
+    abandoned: list[tuple[_Deletes, str]] = session.info.setdefault(_ABANDONED, [])
     if transaction.parent is None:
         abandoned.extend(staged)
         session.info.pop(_STAGED, None)
@@ -173,7 +191,7 @@ def _abandon_rolled_back(session: Session, transaction: SessionTransaction) -> N
 async def settle_blob_writes(session: AsyncSession) -> None:
     """After the owning commit/rollback: delete the abandoned new refs and the old refs a
     COMMITTED replacement released. Never an old ref of a rolled-back replacement."""
-    abandoned: list[tuple[BlobStore, str]] = session.info.pop(_ABANDONED, [])
+    abandoned: list[tuple[_Deletes, str]] = session.info.pop(_ABANDONED, [])
     abandoned += session.info.pop(_RELEASED, [])
     tried = asyncio.Event()
     if abandoned and _spawn(_delete_all(abandoned, tried)) is not None:
@@ -195,7 +213,7 @@ def _schedule(session: Session) -> None:
     With no running loop the refs stay (the documented crash-orphan residual)."""
     if session.info.get(_OWNER):
         return
-    pending: list[tuple[BlobStore, str]] = session.info.pop(_ABANDONED, [])
+    pending: list[tuple[_Deletes, str]] = session.info.pop(_ABANDONED, [])
     pending += session.info.pop(_RELEASED, [])
     if pending:
         _spawn(_delete_all(pending))
@@ -215,7 +233,7 @@ def _spawn(settlement: Coroutine[Any, Any, None]) -> asyncio.Task[None] | None:
 
 
 async def _delete_all(
-    pending: list[tuple[BlobStore, str]], tried: asyncio.Event | None = None
+    pending: list[tuple[_Deletes, str]], tried: asyncio.Event | None = None
 ) -> None:
     """Delete each ref, trying again what failed; ``tried`` is set after the first round."""
     left = dict.fromkeys(pending)
@@ -232,7 +250,7 @@ async def _delete_all(
             _log_kept(store.backend, ref)
 
 
-async def _try_deletes(left: dict[tuple[BlobStore, str], None]) -> None:
+async def _try_deletes(left: dict[tuple[_Deletes, str], None]) -> None:
     failed_in_a_row: Counter[str] = Counter()
     for store, ref in list(left):
         if failed_in_a_row[store.backend] >= _STORE_DOWN_AFTER:
@@ -259,7 +277,7 @@ def _log_unknown(backend: str, ref: str) -> None:
     )
 
 
-async def _delete_unreferenced(staged: list[tuple[tuple[BlobStore, str], _Staged]]) -> None:
+async def _delete_unreferenced(staged: list[tuple[tuple[_Deletes, str], _Staged]]) -> None:
     """After a commit that raised: delete each new ref only once its row is known not to
     exist. Any doubt keeps the file, since an orphan is harmless and a lost file is not."""
     import app.db as _db  # late-bind: the test harness rebinds SessionLocal

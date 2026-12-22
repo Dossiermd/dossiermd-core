@@ -346,9 +346,12 @@ async def test_a_stopping_server_names_the_files_it_leaves(client, blob_root, mo
         assert f"fs:{family}/{n}.bin" in caplog.text
 
 
-async def test_a_backend_no_longer_configured_does_not_keep_the_row(client, blob_root, caplog):
+async def test_a_backend_no_longer_configured_does_not_keep_the_row(
+    client, blob_root, monkeypatch, caplog
+):
     from app.services.meal_photo import prune_orphan_meal_photos
 
+    monkeypatch.setattr(blob_mutation, "_RETRY_PAUSES_S", ())
     _, family, member = await _ctx(client, "blob-gone-backend@example.com")
     async with db.SessionLocal() as session:
         session.add_all(
@@ -363,8 +366,14 @@ async def test_a_backend_no_longer_configured_does_not_keep_the_row(client, blob
         )
         await session.commit()
         assert await prune_orphan_meal_photos(session, older_than_hours=-1) == 2
+        await session.rollback()
+        await drain_scheduled_settlements()
+        # The rows still name both files: nothing may call them unreferenced.
+        assert "s3.bin" not in caplog.text
+        assert await prune_orphan_meal_photos(session, older_than_hours=-1) == 2
         await session.commit()
         assert not await session.scalar(select(func.count(MealPhoto.id)))
+    await drain_scheduled_settlements()
     assert f"s3:{family}/s3.bin" in caplog.text
 
 
