@@ -1856,10 +1856,24 @@
   },
   {
     "path": "ios/DossierMD/Data/WidgetRefresh.swift",
-    "symbol": "WidgetRefresh.drainPendingActions.outcome",
+    "symbol": "WidgetRefresh.withHeldTaps",
+    "expression": "Double ( total . loggedMl )",
+    "count": 1,
+    "reason": "E10: Typed numeric arithmetic/cast in WidgetRefresh.withHeldTaps; no editable string input."
+  },
+  {
+    "path": "ios/DossierMD/Data/WidgetRefresh.swift",
+    "symbol": "WidgetRefresh.keepingTapCounts",
+    "expression": "Double ( kept )",
+    "count": 1,
+    "reason": "E10: Typed numeric arithmetic/cast in WidgetRefresh.keepingTapCounts; no editable string input."
+  },
+  {
+    "path": "ios/DossierMD/Data/WidgetRefresh.swift",
+    "symbol": "WidgetRefresh.sendPendingActions.outcome",
     "expression": "Double ( action . amountMl )",
     "count": 1,
-    "reason": "E10: Typed numeric arithmetic/cast in WidgetRefresh.drainPendingActions.outcome; no editable string input."
+    "reason": "E10: Typed numeric arithmetic/cast in WidgetRefresh.sendPendingActions.outcome; no editable string input."
   },
   {
     "path": "ios/DossierMD/Screens/AssessmentsScreen.swift",
