@@ -371,6 +371,9 @@ class ApiService: @unchecked Sendable {
         }
         let reqOriginUrl = request.url ?? baseURL()
         let owner = try (isAuthPath ? nil : requestOwner())
+        // A 401 for a login that has since ended stands. An app lock is not an ending, so its 401
+        // reads as offline. TWIN: Android AuthInterceptor's LoginTag.
+        let login = tokens.loginGeneration()
         var activeBearer: String?
         if let owner, let access = try await requestAccess(owner, refreshAllowed: !isLogout) {
             activeBearer = access
@@ -397,7 +400,7 @@ class ApiService: @unchecked Sendable {
         let recoveryAcknowledgement = request.httpMethod == "POST" && path.hasSuffix("/auth/2fa/recovery/acknowledge")
         let nonReplayable = path.hasSuffix("/auth/step-up") || path.hasSuffix("/auth/step-up/passkey/begin") ||
             capturedPreparation || recoveryAcknowledgement || request.httpBodyStream != nil
-        if response.statusCode == 401, !isLogout, let owner, !nonReplayable, try ownerStillHoldsAccess(owner) {
+        if response.statusCode == 401, !isLogout, let owner, !nonReplayable, tokens.loginGeneration() == login {
             if let refreshed = try await bearerAfterRefresh(owner) {
                 activeBearer = refreshed
                 request.setValue("Bearer \(refreshed)", forHTTPHeaderField: "Authorization")
@@ -619,14 +622,6 @@ class ApiService: @unchecked Sendable {
         }
     }
 
-    /// Whether a 401 may be refreshed: only while `owner`'s session is still the one on this phone.
-    /// Signed out, signed in again or locked since the request went out, the 401 stands and nothing
-    /// is refreshed. TWIN: Android `TokenAuthenticator`'s `accessForOwner(owner) ?: return null`.
-    private func ownerStillHoldsAccess(_ owner: TokenStore.RefreshOwner) throws -> Bool {
-        do { return try tokens.accessForOwnerChecked(owner) != nil }
-        catch { throw URLError(.notConnectedToInternet) }
-    }
-
     /// After a 401 on a request sent as `owner`: the bearer to retry it with once, or nil when that
     /// 401 stands. Throws `URLError(.notConnectedToInternet)` when the refresh could not reach
     /// DossierMD (twin of Android `TokenAuthenticator`'s offline IOException): handing back the
@@ -833,6 +828,7 @@ class ApiService: @unchecked Sendable {
         let rawPath = rawRequestPath(request.url)
         let reqOriginUrl = request.url ?? baseURL()
         let owner = try requestOwner()
+        let login = tokens.loginGeneration()
         var activeBearer: String?
         if let owner, let access = try await requestAccess(owner) {
             activeBearer = access
@@ -853,7 +849,7 @@ class ApiService: @unchecked Sendable {
             dateHeader: response.value(forHTTPHeaderField: "Date"),
             baseURL: reqOriginUrl
         )
-        if response.statusCode == 401, let owner, request.httpBodyStream == nil, try ownerStillHoldsAccess(owner) {
+        if response.statusCode == 401, let owner, request.httpBodyStream == nil, tokens.loginGeneration() == login {
             if let refreshed = try await bearerAfterRefresh(owner) {
                 activeBearer = refreshed
                 request.setValue("Bearer \(refreshed)", forHTTPHeaderField: "Authorization")
@@ -1155,6 +1151,7 @@ class ApiService: @unchecked Sendable {
             ), forHTTPHeaderField: "X-Vault-Grant")
         }
         let owner = try requestOwner()
+        let login = tokens.loginGeneration()
         var activeBearer: String?
         if let owner, let access = try await requestAccess(owner) {
             activeBearer = access
@@ -1167,7 +1164,7 @@ class ApiService: @unchecked Sendable {
             dateHeader: response.value(forHTTPHeaderField: "Date"),
             baseURL: origin
         )
-        if response.statusCode == 401, let owner, try ownerStillHoldsAccess(owner) {
+        if response.statusCode == 401, let owner, tokens.loginGeneration() == login {
             if let refreshed = try await bearerAfterRefresh(owner) {
                 activeBearer = refreshed
                 request.setValue("Bearer \(refreshed)", forHTTPHeaderField: "Authorization")

@@ -772,6 +772,29 @@ class TokenRefreshOwnershipTest {
         assertEquals("old-refresh", tokens.refreshBlocking())
     }
 
+    // TWIN: Swift testAnAppLockBeforeThe401ReadsAsOffline and testASessionReplacedBeforeThe401IsNotRefreshed.
+    @Test fun a401StandsAfterASignOutButReadsAsOfflineAfterAnAppLock() {
+        for (signedOut in listOf(false, true)) {
+            runBlocking { tokens.clear(); tokens.save(TokenPair("old-access", "old-refresh")) }
+            val server = MockWebServer()
+            server.dispatcher = object : Dispatcher() {
+                override fun dispatch(request: RecordedRequest): MockResponse {
+                    if (signedOut) runBlocking { tokens.clear() } else tokens.clearMemory()
+                    return MockResponse().setResponseCode(401).setHeader("Content-Type", "application/json")
+                        .setBody("""{"detail":"token expired"}""")
+                }
+            }
+            try {
+                val outcome = runCatching {
+                    Network.build(tokens).api.newCall(Request.Builder().url(server.url("/me")).build()).execute().use { it.code }
+                }
+                if (signedOut) assertEquals(401, outcome.getOrThrow())
+                else assertTrue("$outcome", OfflinePolicy.isUnreachable(outcome.exceptionOrNull()))
+                assertEquals("nothing is refreshed", 1, server.requestCount)
+            } finally { server.shutdown() }
+        }
+    }
+
     // TWIN: Swift TokenRefreshAcrossClientsTests.testATokenPublishedDuringAFailedRefreshIsUsed.
     @Test fun aTokenPublishedDuringAFailedRefreshIsUsed() {
         runBlocking { tokens.save(TokenPair("old-access", "old-refresh")) }

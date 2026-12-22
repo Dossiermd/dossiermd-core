@@ -723,6 +723,25 @@ final class TokenRefreshAcrossClientsTests: XCTestCase {
         XCTAssertFalse(tokens.isCurrentRejection())
     }
 
+    /// An app lock is not a sign-out: read as DossierMD's own 401, it would delete saved explanations.
+    func testAnAppLockBeforeThe401ReadsAsOffline() async throws {
+        let tokens = self.tokens
+        RefreshStubURLProtocol.respond { _ in
+            tokens.clearMemory()
+            return .init(status: 401, contentType: "application/json", body: #"{"detail":"token expired"}"#)
+        }
+
+        do {
+            _ = try await ApiService(tokens: tokens, session: session).notifications("family-1")
+            XCTFail("expected a transport failure")
+        } catch let error as URLError {
+            XCTAssertEqual(.notConnectedToInternet, error.code)
+        }
+
+        XCTAssertEqual(0, RefreshStubURLProtocol.count(pathSuffix: "/auth/refresh"))
+        XCTAssertFalse(tokens.isCurrentRejection())
+    }
+
     /// Kills the "trust the flight's own answer" mutant: this flight fails, but a token published
     /// for the same session meanwhile is as good as its own.
     func testATokenPublishedDuringAFailedRefreshIsUsed() async throws {
