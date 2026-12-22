@@ -785,7 +785,7 @@ _NOT_PRINTED = frozenset(
 
 def _coerce_optional(data: dict[str, Any], index: SourceContextIndex) -> CandidateResult:
     from app.services import lab_catalog
-    from app.services.parser_limits import finite_number
+    from app.services.parser_limits import NUMERIC_CHARS, finite_number
 
     measurements: list[Candidate] = []
     labs: list[LabCandidate] = []
@@ -804,6 +804,8 @@ def _coerce_optional(data: dict[str, Any], index: SourceContextIndex) -> Candida
         if value is None or isinstance(value, bool):
             return None
         text = str(value).strip().lstrip(comparators)
+        if len(text) > NUMERIC_CHARS:
+            return None
         return finite_number(re.sub(r"(?<=\d)\s*[a-zµμ%][\w./µμ%]*$", "", text, flags=re.I).strip())
 
     def marker(value: object) -> str | None:

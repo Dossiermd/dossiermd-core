@@ -207,6 +207,16 @@ def test_report_flags_and_one_sided_ranges_are_read():
         ("Potassium 5.6 mmol/L 3.5-5.1 N/A", 5.6, 3.5, 5.1, None, False),
         ("Potassium (↑) 5.0 mmol/L", 5.0, None, None, None, True),
         ("Potassium ▲ 5.0 mmol/L 3.5-5.1", 5.0, None, None, None, True),
+        # A cut-off at the wrong end of the usual range.
+        ("Glucose 8.2 mmol/L >7.0", 8.2, None, None, None, True),
+        ("Potassium 5.6 mmol/L >5.1", 5.6, None, None, None, True),
+        ("Sodium 128 mmol/L <135", 128, None, None, None, True),
+        ("Ferritin 12 ug/L <30", 12, None, None, None, True),
+        ("Ferritin 100 ug/L <150", 100, None, 150, None, False),
+        ("Vitamin D 60 nmol/L >50", 60, 50, None, None, False),
+        # Words after a range the value is clearly outside of.
+        ("Potassium 6.9 mmol/L 3.5-5.1 Comment: repeat", 6.9, 3.5, 5.1, None, False),
+        ("HbA1c 5.0 % 5.7-6.4 prediabetes", 5, None, None, None, True),
         # A marker before the value.
         ("Potassium ↑ 5.0 mmol/L", 5.0, None, None, None, True),
         ("Potassium ↓↓ 5.0 mmol/L 3.5-5.1", 5.0, None, None, None, True),

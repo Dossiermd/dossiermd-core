@@ -1093,7 +1093,7 @@ class _LabTail:
     doubt: bool = False  # unread, and the line says something about the value
 
 
-def _read_lab_tail(value: float, tail: str) -> _LabTail:
+def _read_lab_tail(key: str, value: float, tail: str) -> _LabTail:
     """Read the unit, reference range and the report's own marker printed after a value.
 
     A wrong range or marker misleads someone about their health, so the range and the marker
@@ -1159,10 +1159,10 @@ def _read_lab_tail(value: float, tail: str) -> _LabTail:
         if restated:
             # The range has to be in the result's own unit, not in the restated one.
             other = float(restated[1])
-            bound = low if high is None else high
-            if min(value, other, bound or 0) <= 0:
+            limit = (low if high is None else high) or 0
+            if min(value, other, limit) <= 0:
                 return unread
-            if abs(math.log(bound / other)) < abs(math.log(bound / value)):
+            if abs(math.log(limit / other)) < abs(math.log(limit / value)):
                 return unread
     elif "number" in kinds:
         return unread  # another bare number: a range without its dash, or an earlier result
@@ -1170,10 +1170,8 @@ def _read_lab_tail(value: float, tail: str) -> _LabTail:
     # "<25 deficient" and "25-50 insufficient" are cut-offs, not what is usual: words after a
     # range need a marker that confirms it. Two capitals are the code of the lab that ran the
     # test, unless they can be a marker ("CH", "PL", "AB") or diabetes.
-    explained = any(
-        kind == "word" and not re.fullmatch(r"(?!DM)[BD-GI-KM-OQ-Z]{2}", m[0])
-        for kind, m in tokens[ranges[0] if ranges else len(tokens) :]
-    )
+    words = [m[0] for kind, m in tokens[ranges[0] if ranges else len(tokens) :] if kind == "word"]
+    explained = any(not re.fullmatch(r"(?!DM)[BD-GI-KM-OQ-Z]{2}", word) for word in words)
 
     markers = set()
     stray = critical = False
@@ -1207,6 +1205,13 @@ def _read_lab_tail(value: float, tail: str) -> _LabTail:
     if flag is None:
         # A marker we couldn't read never stands beside a range that calls the value normal.
         outside = (low is not None and value < low) or (high is not None and value > high)
+        # Words are no cut-off when the usual range puts the value on the same side: "3.5-5.1
+        # Comment: repeat" beside 6.9. Two capitals can still be a marker that says more.
+        plain = low is not None and high is not None and not (marked or stray)
+        coded = any(re.fullmatch(r"[A-Z]{2}", word) for word in words)
+        if explained and outside and plain and not coded:
+            side = "low" if low is not None and value < low else "high"
+            explained = _lab_usual_side(key, value, unit) != side
         # "41" against "< 41" is outside, but our bounds are inclusive and would call it normal.
         if explained or ((marked or stray) and not outside) or (strict and value in (low, high)):
             return unread
@@ -1225,6 +1230,46 @@ def _lab_flag_agrees(value: float, low: float | None, high: float | None, flag: 
     if flag in ("abnormal", "critical"):
         return (low is not None and value < low) or (high is not None and value > high)
     return True
+
+
+def _lab_in_usual_unit(key: str, value: float, unit: str | None) -> float | None:
+    from app.services import lab_catalog
+    from app.services.lab_units import convert_lab_value
+
+    usual = str(lab_catalog.CATALOG[key].get("unit") or "")
+    return convert_lab_value(key, value, unit or usual, usual)
+
+
+def _lab_usual_side(key: str, value: float, unit: str | None) -> str | None:
+    """The side of the catalogue's range the value is on, None inside it or when unknown."""
+    from app.services import lab_catalog
+
+    low, high = (lab_catalog.CATALOG[key].get(k) for k in ("ref_low", "ref_high"))
+    usual = _lab_in_usual_unit(key, value, unit)
+    if usual is None:
+        return None
+    if low is not None and usual < low:
+        return "low"
+    return "high" if high is not None and usual > high else None
+
+
+def _lab_cut_off(key: str, tail: _LabTail) -> bool:
+    """Whether a one-sided limit is a cut-off for an abnormal result, not the usual range:
+    "HbA1c >6.5", "Glucose >7.0", "Sodium <135". It is one when it sits at the other end of the
+    catalogue's range."""
+    from app.services import lab_catalog
+
+    if (tail.ref_low is None) == (tail.ref_high is None):
+        return False
+    low, high = (lab_catalog.CATALOG[key].get(k) for k in ("ref_low", "ref_high"))
+    if low is None or high is None:
+        return (low is None) != (high is None) and (low is None) == (tail.ref_low is not None)
+    printed = tail.ref_low if tail.ref_high is None else tail.ref_high
+    bound = _lab_in_usual_unit(key, printed or 0, tail.unit)
+    if bound is None:
+        return False
+    middle = math.sqrt(low * high) if low > 0 else high / 2
+    return bound > middle if tail.ref_high is None else bound < middle
 
 
 def _lab_line_date(printed: list[re.Match[str]], day_first: bool) -> str | None:
@@ -1390,17 +1435,13 @@ def _extract_lab_results(
         if not math.isfinite(value):
             continue
         cat = lab_catalog.CATALOG.get(key, {})
-        tail = _read_lab_tail(value, text[mval.end(1) :])
-        # "HbA1c 5.4 % >6.5" is a cut-off for diabetes: only an upper limit is usual there.
-        usual = (cat.get("ref_low") is not None, cat.get("ref_high") is not None)
-        sides = (tail.ref_low is not None, tail.ref_high is not None)
-        cut_off = sides in ((True, False), (False, True)) and usual == sides[::-1]
+        tail = _read_lab_tail(key, value, text[mval.end(1) :])
         # A range printed before the value is a layout we don't read, and so is a marker, unless
         # the range shows on its own that the value is outside it.
         if tail.report_flag is None and _LAB_LEAD_MARKER_RE.search(name):
             if not _lab_flag_agrees(value, tail.ref_low, tail.ref_high, "abnormal"):
                 tail = _LabTail(tail.unit, unread=True, doubt=True)
-        if unsure or cut_off or any(p["low"] for p in before):
+        if unsure or _lab_cut_off(key, tail) or any(p["low"] for p in before):
             doubt = tail.doubt or tail.report_flag is not None
             tail = _LabTail(tail.unit, unread=True, doubt=doubt)
         # A lab panel's collected_on is a DATE — slice off any time so it satisfies the
