@@ -479,11 +479,11 @@ services:
       - api
 
   # Hot reload instead of the built apps (profile "dev"): Vite development servers on the same
-  # two ports. Stop the edge first:
+  # two ports, on the same Node 24 image the edge builds with. Stop the edge first:
   #     docker compose stop edge && docker compose --profile dev up -d web admin
   web:
     profiles: ["dev"]
-    image: node:20-alpine@sha256:fb4cd12c85ee03686f6af5362a0b0d56d50c58a04632e6c0fb8363f609372293
+    image: node:24-alpine@sha256:deb5d6677935319519001805859a80efb24b45a7e9e291f574809f3b938eba6f
     working_dir: /app
     # npm ci installs exactly the lock file, and --ignore-scripts runs no package's install
     # script. The dev server needs no capability, so it gets none.
@@ -516,7 +516,7 @@ services:
   # web SPA — its own auth realm (admin_users) + port. Shares only the API.
   admin:
     profiles: ["dev"]
-    image: node:20-alpine@sha256:fb4cd12c85ee03686f6af5362a0b0d56d50c58a04632e6c0fb8363f609372293
+    image: node:24-alpine@sha256:deb5d6677935319519001805859a80efb24b45a7e9e291f574809f3b938eba6f
     working_dir: /app
     command: sh -c "npm ci --ignore-scripts --no-audit --no-fund && npm run dev -- --host 0.0.0.0 --port 7402"
     cap_drop: [ALL]
