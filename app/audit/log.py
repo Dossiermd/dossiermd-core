@@ -43,6 +43,7 @@ _FIXED_REASON_TEMPLATES: dict[AuditAction, tuple[str, ...]] = {
         "auto-promoted on owner erasure replay",
         "auto-promoted on owner leave",
         "auto-promoted on owner person erasure",
+        "owner assigned by operator",
     ),
     AuditAction.connection_respond: ("accepted", "rejected"),
     # One auto-share setting's old -> new value (app/api/history.py). Bounded:

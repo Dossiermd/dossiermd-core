@@ -66,6 +66,7 @@ from app.services.email_verification import trusted_email
 from app.services.export_jobs import (
     EXPORT_BUILD_TRIES,
     ExportBuildBusy,
+    end_stale_exports,
     mark_export_busy_failed,
     prune_expired_exports,
     run_export_job,
@@ -2018,6 +2019,14 @@ async def prune_export_jobs_job(ctx: dict[str, Any]) -> int:
         return await prune_expired_exports(session, now=datetime.datetime.now(tz=datetime.UTC))
 
 
+async def end_stale_exports_job(ctx: dict[str, Any]) -> int:
+    """Cron (every 5 min): fail export and import jobs whose process stopped before they ended."""
+    async with SessionLocal() as session:
+        return await end_stale_exports(
+            session, now=datetime.datetime.now(tz=datetime.UTC), redis=ctx.get("redis")
+        )
+
+
 async def prune_idempotency_keys_job(ctx: dict[str, Any]) -> int:
     """Cron (daily): drop idempotency receipts past their window — 7 days for ordinary
     ones, `QUEUE_RETENTION_DAYS` (a year) for the offline-queue kinds, whose queue has no
@@ -2554,6 +2563,7 @@ class WorkerSettings:
         # Prune observability snapshots past their retention window, daily.
         cron(instrument(prune_metric_snapshots_job), hour=4, minute=15),
         cron(instrument(prune_export_jobs_job), hour=4, minute=50),
+        cron(instrument(end_stale_exports_job), minute=set(range(3, 60, 5))),
         # Offline-replay idempotency keys expire after 7 days.
         cron(instrument(prune_idempotency_keys_job), hour=4, minute=40),
         # Spent and stale email-verification challenges; 04:25 belongs to Email in's prune.

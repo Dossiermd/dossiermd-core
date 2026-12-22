@@ -435,6 +435,90 @@ def test_viewer_scope_runs_only_for_viewer_inputs_and_fails_open(tmp_path) -> No
         assert output.read_text().splitlines() == [f"run={run}"], (changed, event)
 
 
+def test_ios_scope_runs_only_for_ios_inputs_and_fails_open(tmp_path) -> None:
+    import os
+
+    assert ci_caller("ios.yml")["with"] == {"scope_to_changes": True}
+    assert ci_caller("ios.yml")["if"] == DRAFT_SKIP
+    assert ci_caller("ios-tests.yml")["with"] == {"scope_to_changes": True}
+    assert ci_caller("ios-tests.yml")["if"] == DRAFT_SKIP
+    build = yaml.safe_load((WORKFLOWS / "ios.yml").read_text())["jobs"]
+    tests = yaml.safe_load((WORKFLOWS / "ios-tests.yml").read_text())["jobs"]
+    assert set(build) == {"build"} and set(tests) == {"unit-tests"}
+    scopes = []
+    for job in (build["build"], tests["unit-tests"]):
+        steps = job["steps"]
+        scope = next(step for step in steps if step.get("id") == "scope")
+        # Every step after the scope check is skipped with it; the scope step itself always runs.
+        assert "if" not in scope
+        assert all(
+            "steps.scope.outputs.run == 'true'" in step["if"]
+            for step in steps[steps.index(scope) + 1 :]
+        )
+        scopes.append(scope)
+
+    # Both jobs decide on the same paths, so neither skips a change the other runs for.
+    def paths(scope: dict) -> list[str]:
+        return [
+            line.strip()
+            for line in scope["run"].splitlines()
+            if line.strip().startswith("pattern=")
+        ]
+
+    assert paths(scopes[0]) == paths(scopes[1]) and len(paths(scopes[0])) == 1
+    scope = scopes[0]
+    cases = [
+        ("ios/DossierMD/Screens/GrowthScreen.swift", "pull_request", False, "true"),
+        ("ios/DossierMDTests/TwinLogicTests.swift", "pull_request", False, "true"),
+        ("ios/project.yml", "pull_request", False, "true"),
+        ("tests/fixtures/account_format_v1.json", "pull_request", False, "true"),
+        ("shared/tno-pins.json", "pull_request", False, "true"),
+        ("NOTICE", "pull_request", False, "true"),
+        (".github/workflows/ios.yml", "pull_request", False, "true"),
+        (".github/workflows/ios-tests.yml", "pull_request", False, "true"),
+        ("scripts/ios_test_report.py", "pull_request", False, "true"),
+        ("app/services/integration_registry.py", "pull_request", False, "true"),
+        ("web/src/lib/formWriteSites.json", "pull_request", False, "true"),
+        (
+            "android/app/src/main/java/com/dossiermd/ui/StaysChooser.kt",
+            "pull_request",
+            False,
+            "true",
+        ),
+        (
+            "android/app/src/main/java/com/dossiermd/ui/SleepScreen.kt",
+            "pull_request",
+            False,
+            "false",
+        ),
+        ("tests/test_labs.py", "pull_request", False, "false"),
+        ("web/src/lib/sleep.ts", "pull_request", False, "false"),
+        ("web/src/lib/sleep.ts", "workflow_dispatch", False, "true"),
+        ("", "pull_request", True, "true"),
+    ]
+    for changed, event, diff_fails, run in cases:
+        output = tmp_path / "output"
+        output.write_text("")
+        env = {
+            **os.environ,
+            "SCOPED": "true",
+            "EVENT": event,
+            "BASE": "main",
+            "CHANGED": changed,
+            "GITHUB_OUTPUT": str(output),
+            "GITHUB_STEP_SUMMARY": str(tmp_path / "summary"),
+        }
+        git = "git() { return 1; }\n" if diff_fails else 'git() { printf "%s\\n" "$CHANGED"; }\n'
+        result = subprocess.run(  # noqa: S603 — repository workflow with a local git fixture
+            ["bash", "-c", git + scope["run"]],  # noqa: S607 — bash matches the CI runner
+            env=env,
+            capture_output=True,
+            text=True,
+        )
+        assert result.returncode == 0, result.stderr
+        assert output.read_text().splitlines() == [f"run={run}"], (changed, event)
+
+
 SKIPPED_ANDROID = "CI (Android skipped)"
 # A stand-in `gh` that applies each call's --jq filter to a fixture of CI runs, and logs calls.
 GH_STUB = r"""#!/bin/sh
@@ -494,9 +578,9 @@ def _run_with_runs(tmp_path: Path, script: str, runs: list[dict], **env: str):
     return result, log.read_text()
 
 
-# Draft pull requests run no gate (Actions-minute cost, pre-launch): work in a draft, mark it
-# ready for the final checks. The skip is job-level so a draft push bills nothing; a draft cannot
-# be merged, so the check it leaves missing blocks nothing; `ready_for_review` re-runs the gate.
+# Draft pull requests run no lane (Actions-minute cost, pre-launch): work in a draft, mark it
+# ready for the final checks. The skip is job-level so a draft push bills only `CI passed`, which
+# fails on a draft; `ready_for_review` re-runs the gate.
 #
 # The core's one pull_request gate is ci.yml: every lane is a reusable workflow it calls, and its
 # `CI passed` job is the one required check.
@@ -505,6 +589,8 @@ PR_GATES = ("ci.yml",)
 CI_LANES = {
     "backend": "backend.yml",
     "android": "android.yml",
+    "ios": "ios.yml",
+    "ios-tests": "ios-tests.yml",
     "web": "web.yml",
     "viewer": "viewer-gate.yml",
     "docs": "docs-gate.yml",
@@ -520,6 +606,9 @@ CI_LANES = {
 # The lanes that start the whole app and skip when scripts/ci_changes.py says nothing the app runs
 # changed. Every other lane decides for itself (its scope step) and only skips drafts here.
 APP_LANES = {"web-browser", "browser-session-policy", "selfhost"}
+# Lanes that run on every pull request but that `CI passed` does not need yet, with the file that
+# says when they will. Only the iOS tests, while ios/known-test-failures.txt is not empty.
+ADVISORY_LANES = {"ios-tests": "ios/known-test-failures.txt"}
 # An extension tree's own pull_request gates, listed beside its tests.
 try:
     _EXTENSION_PR_GATES = extension_tests("ci_inputs").PR_GATES
@@ -598,11 +687,26 @@ def test_ci_passed_needs_every_job_and_fails_on_anything_but_success_or_skip() -
     passed = jobs["passed"]
     assert passed["name"] == "CI passed"
     # A lane missing here could fail without failing the required check.
-    assert set(passed["needs"]) == set(jobs) - {"passed"}
-    # Runs after a failed lane (which would otherwise skip it, and a skipped required check
-    # passes); only a draft skips it.
-    assert passed["if"] == "${{ !cancelled() && (" + DRAFT_SKIP + ") }}"
-    (step,) = passed["steps"]
+    assert set(passed["needs"]) == set(jobs) - {"passed"} - set(ADVISORY_LANES)
+    # An advisory lane is advisory only while its reason stands.
+    for lane, reason in ADVISORY_LANES.items():
+        assert lane in jobs and lane not in passed["needs"], lane
+        listed = [
+            line.split("#", 1)[0].strip()
+            for line in (WORKFLOWS.parent.parent / reason).read_text().splitlines()
+        ]
+        assert any(listed), (
+            f"{reason} is empty: add {lane} to CI passed and drop it from ADVISORY_LANES"
+        )
+    # A skipped required check passes, so it never skips: not after a failed lane, not in a
+    # cancelled run and not on a draft. A draft's skipped result stayed the latest `CI passed` on
+    # the head while the ready run's lanes ran, so the pull request was mergeable before any CI.
+    assert passed["if"] == "${{ always() }}"
+    draft, step = passed["steps"]
+    assert draft["if"] == "github.event_name == 'pull_request' && github.event.pull_request.draft"
+    out = subprocess.run(["bash", "-c", draft["run"]], capture_output=True, text=True, check=False)  # noqa: S603, S607
+    assert out.returncode == 1 and "::error::" in out.stdout, out
+    assert "if" not in step
     assert step["env"] == {"RESULTS": "${{ toJSON(needs) }}"}
     for results, code in (
         ({"a": "success", "b": "skipped"}, 0),
@@ -957,3 +1061,26 @@ def test_web_job_enforces_decimal_boundary_before_build():
     assert guard is not None and guard.get("working-directory") == "web"
     assert "if" not in guard and "continue-on-error" not in guard
     assert not any("npm ci" in step.get("run", "") for step in steps[: steps.index(guard)])
+
+
+def test_ios_scope_covers_every_repository_file_the_xctests_read() -> None:
+    """A change to a file an XCTest compares against must run the iOS lanes, or its drift goes unseen."""
+    import re
+
+    root = WORKFLOWS.parent.parent
+    read = set()
+    for source in (root / "ios" / "DossierMDTests").glob("*.swift"):
+        read |= set(
+            re.findall(
+                r'"((?:app|web|android|shared|scripts|tests|viewer)/[A-Za-z0-9_./-]+)"',
+                source.read_text(),
+            )
+        )
+    assert read, "the scan found no repository reads at all"
+    jobs = yaml.safe_load((WORKFLOWS / "ios-tests.yml").read_text())["jobs"]
+    scope = next(step for step in jobs["unit-tests"]["steps"] if step.get("id") == "scope")
+    (line,) = [
+        line.strip() for line in scope["run"].splitlines() if line.strip().startswith("pattern=")
+    ]
+    pattern = line.removeprefix("pattern='").removesuffix("'")
+    assert [path for path in sorted(read) if not re.search(pattern, path)] == []

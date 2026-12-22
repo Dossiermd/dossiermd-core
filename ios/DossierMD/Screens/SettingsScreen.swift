@@ -553,7 +553,7 @@ private struct ReferralCard: View {
 
     @State private var referralRefresh = 0
     @State private var referral: LoadState<ReferralInfoOut> = .loading
-    @State private var minting = false
+    @StateObject private var actions = ActionWrites()
 
     var body: some View {
         Group {
@@ -565,17 +565,15 @@ private struct ReferralCard: View {
                             "when they subscribe."
                         )
                         Button {
-                            minting = true
-                            Task {
-                                _ = try? await repo.api.mintReferralCode(fid)
-                                minting = false
-                                referralRefresh += 1
-                            }
+                            actions.run("mint", "Couldn't get your referral link. Try again.") {
+                                _ = try await repo.api.mintReferralCode(fid)
+                            } onDone: { referralRefresh += 1 }
                         } label: {
                             Text("Get your referral link").frame(maxWidth: .infinity)
                         }
                         .buttonStyle(.borderedProminent)
-                        .disabled(!canEdit(session) || minting)
+                        .disabled(!canEdit(session) || actions.busy("mint"))
+                        ActionWriteErrors(writes: actions)
                     } else {
                         Text(formatReferralCode(r.code ?? ""))
                             .font(.title3)
