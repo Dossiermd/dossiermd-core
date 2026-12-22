@@ -194,14 +194,17 @@ final class QuickDoseRowsTests: XCTestCase {
         XCTAssertEqual(["09:00", "08:00"], opened.slots.map { $0.time })
         XCTAssertTrue(opened.remind)
         XCTAssertNil(scheduleProblem(opened))
-        // The setRemind fill rule, collision included: bedtime's 22:00 is taken, so 23:00.
+        // The setRemind fill rule, collision included: bedtime keeps its own 22:00 beside the dose
+        // already there, and the editor says so. A substitute 23:00 would contradict the label.
         var bedtime = DoseScheduleDto(
             pattern: "daily",
             anchor_date: "2026-09-07",
             slots: [DoseSlotDto(time: "22:00"), DoseSlotDto(label: "bedtime")],
             remind: true
         )
-        XCTAssertEqual(["22:00", "23:00"], editSchedule(item("Metformin", schedule: bedtime), today).slots.map { $0.time })
+        let collided = editSchedule(item("Metformin", schedule: bedtime), today)
+        XCTAssertEqual(["22:00", "22:00"], collided.slots.map { $0.time })
+        XCTAssertEqual("Each time can only be used once.", scheduleProblem(collided))
         // Without reminders an untimed dose is fine ("any time") and stays untimed.
         bedtime.remind = false
         XCTAssertEqual(["22:00", nil], editSchedule(item("Metformin", schedule: bedtime), today).slots.map { $0.time })

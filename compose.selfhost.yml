@@ -5,8 +5,9 @@
 #     docker compose up -d --wait
 #
 # docker-compose.yml is the development file; this one replaces it on a server, it does not sit
-# beside it. Only the edge publishes ports (80 and 443). Every long-running service restarts
-# after a crash or a reboot.
+# beside it. Only the edge publishes ports: 80 and 443 for the web app, and 7402 for the
+# operator console, which only this server can open until DM_ADMIN_BIND says otherwise. Every
+# long-running service restarts after a crash or a reboot.
 #
 # Images. Each service takes its image from a DM_IMAGE_* variable in .env, so the same file
 # runs the published images (e.g. DM_IMAGE_API=ghcr.io/dossiermd/dossiermd-api:0.2.0) or a local build:
@@ -50,13 +51,13 @@ x-app-env: &app-env
   # The tokens' namespace. One installation, so one fixed name.
   DM_AUTH_REGION: home
   DM_AUTH_USER_ISSUER: https://${DM_APP_HOST:?set DM_APP_HOST in .env}
-  DM_AUTH_ADMIN_ISSUER: https://${DM_ADMIN_HOST:?set DM_ADMIN_HOST in .env}
+  DM_AUTH_ADMIN_ISSUER: https://${DM_ADMIN_HOST:?set DM_ADMIN_HOST in .env}:7402
   DM_AUTH_USER_AUDIENCE: dossiermd:home:user
   DM_AUTH_ADMIN_AUDIENCE: dossiermd:home:admin
   DM_BROWSER_USER_ORIGINS: '["https://${DM_APP_HOST}"]'
-  DM_BROWSER_ADMIN_ORIGINS: '["https://${DM_ADMIN_HOST}"]'
-  DM_ADMIN_CONSOLE_ORIGIN: https://${DM_ADMIN_HOST}
-  DM_CORS_ORIGINS: '["https://${DM_APP_HOST}","https://${DM_ADMIN_HOST}"]'
+  DM_BROWSER_ADMIN_ORIGINS: '["https://${DM_ADMIN_HOST}:7402"]'
+  DM_ADMIN_CONSOLE_ORIGIN: https://${DM_ADMIN_HOST}:7402
+  DM_CORS_ORIGINS: '["https://${DM_APP_HOST}","https://${DM_ADMIN_HOST}:7402"]'
   DM_WEB_BASE_URL: https://${DM_APP_HOST}
   DM_WEBAUTHN_RP_ID: ${DM_APP_HOST}
   DM_WEBAUTHN_ORIGINS: https://${DM_APP_HOST}
@@ -271,7 +272,7 @@ services:
       start_period: 10m
 
   # The one published service: HTTPS for the web app on DM_APP_HOST and the operator console
-  # on DM_ADMIN_HOST, with certificates from Let's Encrypt, and /api passed to the API.
+  # on DM_ADMIN_HOST port 7402, with certificates from Let's Encrypt, and /api passed to the API.
   edge:
     image: ${DM_IMAGE_EDGE:-dossiermd/edge:local}
     logging: *logging
@@ -288,13 +289,16 @@ services:
     networks: [default, recovery_cancel_internal]
     environment:
       DM_APP_ADDRESS: ${DM_APP_HOST:?set DM_APP_HOST in .env}
-      DM_ADMIN_ADDRESS: ${DM_ADMIN_HOST:?set DM_ADMIN_HOST in .env}
+      DM_ADMIN_ADDRESS: ${DM_ADMIN_HOST:?set DM_ADMIN_HOST in .env}:7402
       # "local_certs" for a private installation: Caddy signs the certificates itself.
       DM_EDGE_GLOBAL_OPTIONS: ${DM_EDGE_GLOBAL_OPTIONS:-}
     ports:
       # A private installation sets DM_EDGE_BIND to the server's private address.
       - "${DM_EDGE_BIND:-0.0.0.0}:80:80"
       - "${DM_EDGE_BIND:-0.0.0.0}:443:443"
+      # The operator console has its own port, open only on the server itself unless
+      # DM_ADMIN_BIND names another address. Ports 80 and 443 never serve it.
+      - "${DM_ADMIN_BIND:-127.0.0.1}:7402:7402"
     volumes:
       - caddy_data:/data
       - caddy_config:/config

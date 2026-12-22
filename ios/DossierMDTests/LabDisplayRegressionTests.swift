@@ -78,4 +78,29 @@ import UIKit
         XCTAssertTrue(values.contains("6.15"))
         XCTAssertFalse(values.contains("6.2"))
     }
+
+    func testRangeTheParserCouldNotReadIsNeverReplacedByTheCatalogues() async throws {
+        let decoder = JSONDecoder()
+        let catalog = try decoder.decode(LabCatalog.self, from: Data(#"{"analytes":[{"key":"alt","label":"ALT","unit":"U/L","ref_low":7,"ref_high":56}],"panels":[]}"#.utf8))
+        for (extra, shown) in [("", true), (#","report_flag":"high","range_unread":true"#, false)] {
+            let candidate = try decoder.decode(ExtractedLabResult.self, from: Data(#"{"analyte":"alt","analyte_label":"ALT","value":52,"unit":"U/L"\#(extra)}"#.utf8))
+            XCTAssertEqual(candidate.report_flag, shown ? nil : "high")
+            let seed = LabPanelSeed(panelType: "custom", panelName: nil, collectedOn: nil, documentId: "doc", results: [candidate])
+            let host = UIHostingController(rootView: AddLabPanelDialog(memberId: "mem-1", catalog: catalog,
+                onDismiss: {}, onSave: { _, _ in }, seed: seed))
+            let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 390, height: 2000))
+            window.rootViewController = host
+            window.makeKeyAndVisible()
+            defer { window.isHidden = true }
+            try await Task.sleep(nanoseconds: 100_000_000)
+            host.view.layoutIfNeeded()
+            func fields(_ view: UIView) -> [String] {
+                let own = (view as? UITextField).flatMap { $0.text }.map { [$0] } ?? []
+                return own + view.subviews.flatMap(fields)
+            }
+            let values = fields(host.view)
+            XCTAssertTrue(values.contains("52"))
+            XCTAssertEqual(values.contains { $0.hasPrefix("56") }, shown)
+        }
+    }
 }
