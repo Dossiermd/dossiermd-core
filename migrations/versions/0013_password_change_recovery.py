@@ -5,7 +5,7 @@ session the change issued and that session's first refresh credential, sealed un
 The same device can then fetch it once more instead of being signed out.
 
 Revision ID: 0013_password_change_recovery
-Revises: 0010_collection_files_left_out
+Revises: 0011_kept_links_and_codes
 Create Date: 2026-12-22
 """
 
@@ -14,7 +14,7 @@ from __future__ import annotations
 from alembic import op
 
 revision = "0013_password_change_recovery"
-down_revision = "0010_collection_files_left_out"
+down_revision = "0011_kept_links_and_codes"
 branch_labels = None
 depends_on = None
 

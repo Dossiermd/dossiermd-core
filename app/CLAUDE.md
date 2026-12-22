@@ -115,7 +115,7 @@ Everything sensitive flows through a **two-level key hierarchy**:
 KMS master key  --wraps-->  per-family DEK  --encrypts (AES-256-GCM)-->  Tier 1/2 fields
 ```
 
-- **`app/security/kms.py`** — KMS interface + `LocalKMS` / `ServiceKMS` / `VaultKMS`. The root
+- **`app/security/kms.py`** — KMS interface + `LocalKMS` / `ServiceKMS`. The root
   of trust. `LocalKMS` holds the master key in process memory for the process lifetime — in the
   same process that parses uploaded PDFs/images/zips — so **production deployments run
   `DM_KMS_BACKEND=service`**: the `kms/` component holds the key and the app gets only a token
@@ -124,9 +124,7 @@ KMS master key  --wraps-->  per-family DEK  --encrypts (AES-256-GCM)-->  Tier 1/
   needs **no re-wrap**; `validate_for_production` refuses to boot if `DM_MASTER_KEY` is still
   set alongside it. `local` is refused in prod/staging unless `DM_ALLOW_LOCAL_KMS_IN_PROD=true`.
   Remote backends override `wrap_async`/`unwrap_async` so a network round trip never blocks the
-  event loop — **use the async variants at every call site**. `VaultKMS` is implemented and
-  verified against OpenBao but not deployed (unseal lifecycle — tracked as an issue).
-  See **`devdocs/docs/how-to/self-hosting/run-the-kms-sidecar.md`** and ADR-0032. Docker Compose also runs `service` (the key only in the `kms`
+  event loop — **use the async variants at every call site**. See **`devdocs/docs/how-to/self-hosting/run-the-kms-sidecar.md`** and ADR-0032. Docker Compose also runs `service` (the key only in the `kms`
   container). The `kms/` process is where bulk-theft tripwires live, because an api
   compromise can't touch it: separate api/worker tokens (`DM_KMS_WORKER_TOKEN`), a
   distinct-family alert and api-only cap per window, and canary units
@@ -554,7 +552,10 @@ Two distinct kinds of "together":
     no SMTP host: nothing left the server), `failed` (the send raised); `None` on lists and
     replays, and when the relay has not answered within the wait (the send carries on in
     the background) — so no client claims an email that didn't go. A failed send logs only
-    the exception class, never the address or SMTP text. The `AcceptInvitePage` previews the
+    the exception class, never the address or SMTP text. A resend keeps the replaced link
+    (`invitations.previous_token`, its original expiry) until the relay accepts the new mail,
+    so a failed send never strands the invitee; every use still needs a pending `status`, so a
+    cancel stops both. The `AcceptInvitePage` previews the
     invite via the public
     `GET /invitations/lookup?token=` (whose `family_id` identifies the family for join invites
     only, so web can recover a lost accept response; `keep_connected` flags a graduation invite
@@ -3465,8 +3466,8 @@ Two complementary mechanisms, each the right tool for its case:
 
 ## Architecture: email verification
 
-- **`app/models/email_challenge.py` + `app/services/email_verification.py`**: one unconsumed signup challenge per email, or one change/verify per user; new issuance deletes the previous row, serialized per scope by a Postgres transaction advisory lock.
-- **Secrets/lifetime**: 6-digit codes stored as JWT-secret-derived HMACs, links as SHA-256; 30-minute expiry, 5th wrong code expires (never consumes), resend rotates both within 24 hours; consumption clears the signup payload (password as Argon2 hash only). Daily pruning removes consumed/stale rows. Challenges are excluded from family backups/archives.
+- **`app/models/email_challenge.py` + `app/services/email_verification.py`**: one unconsumed signup challenge per email, or one change/verify per user; new issuance re-arms the live row when purpose, address and login all match, else deletes it, serialized per scope by a Postgres transaction advisory lock.
+- **Secrets/lifetime**: 6-digit codes stored as JWT-secret-derived HMACs, links as SHA-256; 30-minute expiry, 5th wrong code expires (never consumes), resend rotates both within 24 hours; the replaced code and link stay valid as `previous_*` until the relay accepts the new mail (`retiring_previous`), never past their own expiry, with one shared attempt count (always compare through `code_matches` / `link_matches`); consumption clears the signup payload (password as Argon2 hash only). Daily pruning removes consumed/stale rows. Challenges are excluded from family backups/archives.
 - **`app/api/auth_email.py` + `auth.py`**: verify-first signup creates no user/family/session before confirmation; `register` and `change-email` return uniform 202s for free/taken targets. Taken change targets still get a pending challenge, but never its code, including on resend; `/me.pending_email` must not become an oracle.
 - **Confirmation**: code or `/verify-email` confirm click (never page load); signup confirmation by code or link needs the signup password (400 `password_required` / `password_mismatch`; only mismatches count on the code-attempt counter). Signup/address-claim races return 400 `signup_unavailable` / `email_unavailable`, never 500. A confirmed change bumps `token_version`, audits and notifies both addresses; current-address verification does not sign out.
 - **Address binding**: invitation proof binds the invitation's normalized address, current offer and ceremony credentials; unrelated invitation/signup challenges are refused without mutation. New invitation accounts are verified by this proof, and existing accounts require a fresh matching inbox challenge even when verification is switched off. Other verify codes apply only to their issued address; immediate off-switch changes discard pending challenges. Every completed address change clears pending elevations through `clear_pending_elevations`, locking memberships in `(family_id, id)` order, auditing ids and publishing after commit. Reset links carry a mailed-address hash and verify only the current address; in prepare an old-address link still resets the password but verifies nothing. In enforce (`app/services/password_reset.py`) each link has a single-use `password_reset_authorities` row holding only the token's SHA-256 and bindings: an old-address or otherwise changed link answers 400 `reset_invalid` with nothing changed, and a successful reset issues no session and, in one locked transaction, cuts every session/refresh credential, revokes PATs and removes passkeys.
@@ -3525,7 +3526,7 @@ detection boxes back into physical LINES, which the analyte↔value matching and
 reviewer's `context` line both depend on) **in a sandboxed child process**
 (`app/services/sandbox.py` → `extract_text_isolated`, the ONE entry point — never call
 `extract_text` directly from app code). Those parsers eat attacker-supplied bytes while the
-API/worker holds the master key, a DB session and Vault credentials, so the child is spawned
+API/worker holds the master key, a DB session and service tokens, so the child is spawned
 (never forked — a fork copies the key), gets a scrubbed env, resource limits and no core
 dumps, and `sandbox_worker` must not import `app.config`/`app.db`/`app.security`/`app.models`
 (there's a static test). It stores the extracted text encrypted

@@ -6,7 +6,6 @@ import asyncio
 import base64
 import binascii
 import contextlib
-import hmac
 import json
 import logging
 import secrets
@@ -667,7 +666,7 @@ async def _enforced_signin(
 async def _enc_totp(secret: str, user_id: uuid.UUID) -> str:
     """KMS-wrap the TOTP secret under the master key (AAD-bound to the user), base64 for storage.
 
-    Async because a REMOTE KMS (Vault) is a network round trip — a sync call here would block
+    Async because a REMOTE KMS is a network round trip — a sync call here would block
     the event loop for every other request on the worker while 2FA is enrolled or verified."""
     wrapped = await get_kms().wrap_async(secret.encode(), aad=f"totp:{user_id}".encode())
     return base64.b64encode(wrapped).decode()
@@ -1851,6 +1850,7 @@ async def _start_invite_registration(
             password=req.password,
             registration=registration,
             admission_deadline=budget.deadline(),
+            offer_hash=offer.token_hash,
         )
     except HTTPException as exc:
         if exc.status_code not in (429, 503):
@@ -2003,9 +2003,7 @@ async def _check_registration_proof(
     if ch is None:
         raise HTTPException(400, ev.CODE_INVALID)
     # A once-bound offer that changed is unavailable, rather than a code hint.
-    if isinstance(ch.payload, dict) and any(
-        ch.payload.get(k) != v for k, v in ip._offer_binding(invitation).items()
-    ):
+    if isinstance(ch.payload, dict) and not ip.offer_matches(ch.payload, invitation):
         ip._expire(ch)
         await session.commit()
         raise HTTPException(400, _INVITE_UNAVAILABLE)
@@ -2016,9 +2014,9 @@ async def _check_registration_proof(
         and ch.attempts < ev.MAX_CODE_ATTEMPTS
         and ch.purpose == ("invite" if invitation.kind == "join" else "invite_graduate")
         and (
-            hmac.compare_digest(ch.code_hmac, ev.code_hmac(ch.id, ev.normalize_code(proof.code)))
+            ev.code_matches(ch, proof.code)
             if proof.code is not None
-            else hmac.compare_digest(ch.link_hash, cast(str, proof.presented_hash()))
+            else ev.link_matches(ch, cast(str, proof.presented_hash()))
         )
     )
     if isinstance(ch.payload, dict) and ("opaque_user_id" in ch.payload) != opaque:

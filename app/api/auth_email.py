@@ -111,8 +111,14 @@ async def _email_taken(
 
 
 async def _consume_after_rollback(
-    session: AsyncSession, challenge_id: uuid.UUID, *, user_id: uuid.UUID | None = None
+    session: AsyncSession,
+    challenge_id: uuid.UUID,
+    code_hmac: str,
+    *,
+    user_id: uuid.UUID | None = None,
 ) -> None:
+    """Burn the challenge this request proved. A start or resend that re-armed the row since
+    keeps its own code: ``code_hmac`` names the one that was proven."""
     await session.rollback()
     if user_id is not None:
         try:
@@ -121,7 +127,11 @@ async def _consume_after_rollback(
             raise HTTPException(status.HTTP_400_BAD_REQUEST, CODE_INVALID) from None
     await session.execute(
         update(EmailChallenge)
-        .where(EmailChallenge.id == challenge_id, EmailChallenge.consumed_at.is_(None))
+        .where(
+            EmailChallenge.id == challenge_id,
+            EmailChallenge.code_hmac == code_hmac,
+            EmailChallenge.consumed_at.is_(None),
+        )
         .values(consumed_at=datetime.now(UTC), payload=None)
         .execution_options(synchronize_session=False)
     )
@@ -190,7 +200,7 @@ async def _complete_signup(
     except HTTPException as exc:
         await session.commit()
         raise HTTPException(status.HTTP_400_BAD_REQUEST, exc.detail) from None
-    challenge_id = ch.id
+    challenge_id, proven_hmac = ch.id, ch.code_hmac
     try:
         return await _create_account(
             session,
@@ -208,7 +218,7 @@ async def _complete_signup(
             response=response,
         )
     except IntegrityError:
-        await _consume_after_rollback(session, challenge_id)
+        await _consume_after_rollback(session, challenge_id, proven_hmac)
         raise HTTPException(status.HTTP_400_BAD_REQUEST, _SIGNUP_UNAVAILABLE) from None
 
 
@@ -341,7 +351,7 @@ async def _apply_user_challenge(
             await session.commit()
             raise HTTPException(status.HTTP_400_BAD_REQUEST, CODE_INVALID)
         old_email = user.email
-        challenge_id = ch.id
+        challenge_id, proven_hmac = ch.id, ch.code_hmac
         user_id = user.id
         try:
             family_ids = await ev.clear_pending_elevations(session, user.id)
@@ -379,7 +389,7 @@ async def _apply_user_challenge(
             )
             await session.commit()
         except IntegrityError:
-            await _consume_after_rollback(session, challenge_id, user_id=user_id)
+            await _consume_after_rollback(session, challenge_id, proven_hmac, user_id=user_id)
             raise HTTPException(status.HTTP_400_BAD_REQUEST, _EMAIL_UNAVAILABLE) from None
         await invalidate_auth_links(redis, email=link_email, credential_epoch=link_epoch)
         _spawn_email_changed_notices(old_email, user.email, user.id, rescue_token)

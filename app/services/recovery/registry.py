@@ -354,7 +354,9 @@ TABLE_POLICIES: dict[str, Policy] = {
     ),
     "email_challenges": _P(
         "invalidate",
-        frozenset({"code_hmac", "link_hash", "attempts"}),
+        frozenset(
+            {"code_hmac", "link_hash", "previous_code_hmac", "previous_link_hash", "attempts"}
+        ),
         "pre-auth email challenges deleted",
         _delete_all("email_challenges"),
     ),
@@ -439,7 +441,7 @@ TABLE_POLICIES: dict[str, Policy] = {
     ),
     "invitations": _P(
         "invalidate",
-        frozenset({"token", "wrapped_graduation_bundle"}),
+        frozenset({"token", "previous_token", "wrapped_graduation_bundle"}),
         "pending invitations revoked",
         _set_values(
             "invitations",
