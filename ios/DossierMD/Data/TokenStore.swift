@@ -496,6 +496,13 @@ final class TokenStore: @unchecked Sendable {
 
     func pendingPasswordChange() -> String? { mutation { (try? currentRecord())?.pending_change_id } }
 
+    /// Put the family keys now in memory behind the app lock too: they are sealed with the login's
+    /// record. False when there is no unlocked login. TWIN: Android `resealVaultCustody`.
+    func resealVaultCustody() async throws -> Bool {
+        guard let owner = refreshOwner() else { return false }
+        return try await editRecord(owner) { _ in }
+    }
+
     /// Rewrite the record of `owner`'s login under its seal. A refresh that rotated it meanwhile
     /// only means "read it again", as in ``publishCredentialPair(before:pair:)``.
     private func editRecord(_ owner: RefreshOwner, _ edit: (inout CredentialRecord) -> Void) async throws -> Bool {

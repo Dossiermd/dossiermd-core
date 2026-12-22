@@ -302,6 +302,9 @@ struct MainShell: View {
                 } else {
                     OfflineBanner(onRetry: vm.retryOffline, writes: queuedWrites(writes))
                 }
+                FamilyKeyBanners(repo: vm.repo, session: session, onSecurity: visibleRoute == Dest.Security.route) {
+                    navigate(Dest.Security.route)
+                }
                 // The queue file is there but cannot be opened: say so, never "nothing waiting".
                 if vm.repo.offlineQueue()?.cannotOpenNow() == true {
                     FormActionMessage(error: QUEUE_CANNOT_OPEN_MESSAGE)

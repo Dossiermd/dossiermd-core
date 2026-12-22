@@ -55,14 +55,16 @@ them. How the app keeps them depends on the app lock
   use them while the phone is locked. Anyone who can run code as the app can use them too.
 - **App lock on.** That device key is deleted, the keys are sealed under the app lock's own key,
   and they are dropped from memory when the app locks. Background work that needs them waits until
-  the app is unlocked.
+  the app is unlocked. One exception: while an owner [changes the family's
+  keys](encryption-model.md#changing-the-keys), the new keys and recovery phrase stay in memory
+  until the owner has saved the phrase, because no other copy of the phrase exists.
 
 The keys are deleted when the session ends. Removing a person from the family stops the server
 answering their requests, but it does not take back keys their phone already held. An owner can
 then [change the family's keys](encryption-model.md#changing-the-keys), so that the old ones do not
 open later data.
 
-After such a change, the Android app asks every other member for their password once, because the
+After such a change, the phone apps ask every other member for their password once, because the
 phone keeps nothing that opens the new copy. The person stays signed in, so entries that are still
 waiting to be sent are not lost.
 

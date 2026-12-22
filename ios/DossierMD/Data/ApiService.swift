@@ -422,7 +422,7 @@ class ApiService: @unchecked Sendable {
             }
         }
         if !isBackgroundWrite, let bearer = activeBearer, !nonReplayable,
-           let resent = try await resendWithVaultKeys(&request, data, response, bearer: bearer,
+           let resent = try await resendWithVaultKeys(&request, data, response, owner: owner, bearer: bearer,
                                                       rawPath: rawPath, origin: reqOriginUrl) {
             (data, response) = resent
         }
@@ -444,7 +444,7 @@ class ApiService: @unchecked Sendable {
     /// the caller then keeps the 428. TWIN: Android Network.kt AuthInterceptor's 428 branch.
     private func resendWithVaultKeys(
         _ request: inout URLRequest, _ data: Data, _ response: HTTPURLResponse,
-        bearer: String, rawPath: String, origin: URL
+        owner: TokenStore.RefreshOwner?, bearer: String, rawPath: String, origin: URL
     ) async throws -> (Data, HTTPURLResponse)? {
         guard response.statusCode == 428,
               let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
@@ -469,7 +469,10 @@ class ApiService: @unchecked Sendable {
             )
         }
         if code == VAULT_KEY_EPOCH_CODE {
-            guard await familyKeysRefreshed(detail, familyId: addressedFamilyId, origin: origin) else { return nil }
+            guard await familyKeysRefreshed(detail, familyId: addressedFamilyId, origin: origin) else {
+                askForPassword(owner, addressedFamilyId, detail["expected_key_epoch"] as? Int)
+                return nil
+            }
         }
         guard let retryGrant = VaultCustody.grantHeaderForRequest(
             rawPath: rawPath,
@@ -513,6 +516,17 @@ class ApiService: @unchecked Sendable {
             appLockEnabled: tokens.biometricEnabled() || tokens.pinLockEnabled(), baseURL: origin
         ) else { return false }
         return farEnough()
+    }
+
+    /// Only the password opens `familyId`'s new keys here (`VaultUnlockPrompt`). Not for a login or
+    /// an unlocked session that ended while the request ran. TWIN: Android data/Network.kt.
+    private func askForPassword(_ owner: TokenStore.RefreshOwner?, _ familyId: String, _ expected: Int?) {
+        guard let owner else { return }
+        let held = VaultCustody.heldKeyEpoch(familyId)
+        if let held, let expected, held >= expected { return }
+        try? tokens.withSessionGeneration(owner.generation) {
+            VaultUnlockPrompt.shared.raise(familyId, neededEpoch: expected ?? (held ?? 0) + 1)
+        }
     }
 
     private func dataResponse(for request: URLRequest) async throws -> (Data, HTTPURLResponse) {
@@ -903,6 +917,7 @@ class ApiService: @unchecked Sendable {
                     var keysReady = true
                     if code == VAULT_KEY_EPOCH_CODE {
                         keysReady = await familyKeysRefreshed(detail, familyId: addressedFamilyId, origin: reqOriginUrl)
+                        if !keysReady { askForPassword(owner, addressedFamilyId, detail["expected_key_epoch"] as? Int) }
                     }
                     if keysReady, let retryGrant = VaultCustody.grantHeaderForRequest(
                         rawPath: rawPath,
@@ -985,6 +1000,20 @@ class ApiService: @unchecked Sendable {
     /// The proof of the current password for one sensitive request (`OpaqueAccount`).
     func opaqueReauthStart(_ body: OpaqueProofStartIn) async throws -> OpaqueProofStartOut {
         try await request("POST", "auth/opaque/reauth/start", body: body)
+    }
+    /// Settles a proof no other request carries (`DossierMDRepository.unlockVaultInPlace`).
+    func opaqueReauthFinish(_ body: OpaqueLoginFinishIn) async throws {
+        try await requestVoid("POST", "auth/opaque/reauth/finish", body: body)
+    }
+    func memberPublicKeys(_ familyId: String) async throws -> [MemberPublicKeyOut] {
+        try await request("GET", "units/\(p(familyId))/member-keys/public")
+    }
+    func familyKeyChange(_ familyId: String) async throws -> FamilyKeyChangeOut {
+        try await request("GET", "families/\(p(familyId))/key-change")
+    }
+    /// `grant` carries ALL the current keys on the first try: a second try finds the proof spent.
+    func requestFamilyKeyChange(_ familyId: String, grant: String, _ body: FamilyKeyChangeIn) async throws -> FamilyKeyChangeOut {
+        try await request("POST", "families/\(p(familyId))/key-change", body: body, headers: ["X-Vault-Grant": grant])
     }
     func opaqueChangePasswordStart(_ body: OpaqueChangePasswordStartIn) async throws -> OpaqueChangePasswordStartOut {
         try await request("POST", "auth/opaque/change-password/start", body: body)
@@ -1180,7 +1209,7 @@ class ApiService: @unchecked Sendable {
             }
         }
         if let bearer = activeBearer,
-           let resent = try await resendWithVaultKeys(&request, data, response, bearer: bearer,
+           let resent = try await resendWithVaultKeys(&request, data, response, owner: owner, bearer: bearer,
                                                       rawPath: rawPath, origin: origin) {
             (data, response) = resent
         }

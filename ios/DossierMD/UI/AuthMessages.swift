@@ -83,6 +83,8 @@ func securityNoticeCopy(_ kind: String) -> (title: String, body: String)? {
     case "twofa_reissue": return (TWOFA_REISSUE_TITLE, TWOFA_RECOVERY_REISSUE)
     case "security_reset_hold": return (RESET_HOLD_TITLE, RESET_HOLD_NOTICE)
     case "security_export": return (EXPORT_ORDERED_TITLE, EXPORT_ORDERED_NOTICE)
+    case "key_change": return (KeyChangeCopy.NOTICE_TITLE, KeyChangeCopy.NOTICE)
+    case "emergency_key_change": return (KeyChangeCopy.EMERGENCY_NOTICE_TITLE, KeyChangeCopy.EMERGENCY_NOTICE)
     default: return nil
     }
 }

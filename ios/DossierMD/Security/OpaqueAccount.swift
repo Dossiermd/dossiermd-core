@@ -57,12 +57,48 @@ enum OpaqueAccount {
         email: String, password: String, secretKey: String?,
         start: (String) async throws -> OpaqueProofStartOut
     ) async throws -> Proof {
-        let state = try TnoCrypto.opaqueClientStartLogin(password: password, userIdentity: identity(email), secretKey: secretKey)
+        try await reauthProofAndKey(email: email, password: password, secretKey: secretKey, start: start).proof
+    }
+
+    /// The client's first message. Tests replay one recorded exchange, so only they fix its randomness.
+    static func startLogin(email: String, password: String, secretKey: String?) throws -> TnoCrypto.OpaqueClientLoginState {
+        #if DEBUG
+        let fixed = DossierMDRepository.opaqueLoginRandomnessForTest
+        #else
+        let fixed: (blind: TnoCrypto.BigUInt, nonce: Data, ephPriv: TnoCrypto.BigUInt)? = nil
+        #endif
+        return try TnoCrypto.opaqueClientStartLogin(
+            password: password,
+            userIdentity: email,
+            secretKey: secretKey,
+            detBlind: fixed?.blind,
+            detNonce: fixed?.nonce,
+            detEphPriv: fixed?.ephPriv
+        )
+    }
+
+    /// `reauthProof` with the unlock key the password also gives, for a change that opens this
+    /// login's own keys on the device. TWIN: Android `reauthProofAndKey`.
+    static func reauthProofAndKey(
+        email: String, password: String, secretKey: String?,
+        start: (String) async throws -> OpaqueProofStartOut
+    ) async throws -> (proof: Proof, muk: Data) {
+        let state = try startLogin(email: identity(email), password: password, secretKey: secretKey)
         let started = try await start(TnoCrypto.b64uEncode(state.ke1))
         guard let finished = try? TnoCrypto.opaqueClientFinishLogin(state, ke2: try TnoCrypto.b64uDecode(started.ke2)) else {
             throw wrongPasswordError
         }
-        return Proof(ceremonyId: started.ceremony_id, ke3: TnoCrypto.b64uEncode(finished.ke3))
+        return (Proof(ceremonyId: started.ceremony_id, ke3: TnoCrypto.b64uEncode(finished.ke3)), finished.muk)
+    }
+
+    /// This login's private keys (the key-opening seed and the signing seed), opened with `muk`.
+    static func openUserKeys(_ vaultKeys: VaultKeysOut, muk: Data) throws -> (xwingSeed: Data, edSeed: Data) {
+        guard let wrapped = vaultKeys.wrapped_user_keys, !wrapped.isEmpty else {
+            throw TnoCryptoError.invalidInput("No user key bundle")
+        }
+        let keys = try TnoCrypto.unwrapUserPrivateBundle(
+            muk: muk, wrapped: try TnoCrypto.b64uDecode(wrapped), userId: vaultKeys.user_id)
+        return (keys.xwingSeed, keys.ed25519Seed)
     }
 
     /// The encoded `body` with its password replaced by `proof`: the field is sent EMPTY (the

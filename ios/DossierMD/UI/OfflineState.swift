@@ -74,6 +74,10 @@ import SwiftUI
     private var lastExitAt: Date?
     private var dwell = OfflineState.minDwell
 
+    /// Read the mounted screens again although the connection never went: what refused them is
+    /// settled (new family keys). TWIN: Android `refreshReads`.
+    func refreshReads() { recoveryVersion += 1 }
+
     /// Entering offline is immediate — one stalled vaulted read or one captured write is enough.
     /// Only LEAVING is damped (``markReachable()``).
     func markOffline(_ syncedAtEpochMs: Int64?) {
