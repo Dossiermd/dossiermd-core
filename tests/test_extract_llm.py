@@ -131,6 +131,10 @@ def test_a_range_only_the_second_reader_saw_survives_a_disagreement_or_an_odd_bo
     assert (row.value, row.ref_high, row.range_unread) == (52, None, True)
     assert row.conflict == "second reader read 62 U/L"
 
+    twice = [_l("alt", 52.0, "U/L", report_flag="high"), _l("alt", 52.0, "U/L")]
+    (row,) = merge_labs([regex], twice)
+    assert (row.range_unread, row.conflict) == (True, "second reader read marker high")
+
     (row,) = merge_labs([regex], _coerce_labs([{"name": "ALT", "value": 52, "ref_high": "< 41"}]))
     assert (row.ref_high, row.range_unread) == (None, True)
 

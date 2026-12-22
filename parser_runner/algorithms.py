@@ -649,8 +649,9 @@ def merge_labs(
     _admit_candidates(regex, llm)
     out: list[LabCandidate] = []
     by_analyte: dict[str, deque[LabCandidate]] = {}
-    llm_by_key = {_lab_key(c): c for c in llm}
+    llm_by_key: dict[tuple[str, float], list[LabCandidate]] = {}
     for c in llm:
+        llm_by_key.setdefault(_lab_key(c), []).append(c)
         by_analyte.setdefault(c.analyte, deque()).append(c)
 
     matched: set[tuple[str, float]] = set()
@@ -658,7 +659,10 @@ def merge_labs(
         key = _lab_key(r)
         if key in llm_by_key:
             matched.add(key)
-            r, note = _compare_lab_details(r, llm_by_key[key])
+            note = None
+            for c in llm_by_key[key]:
+                r, seen = _compare_lab_details(r, c)
+                note = note or seen
             _append_candidate(
                 out, r, source="both", confidence=AGREED_CONFIDENCE, conflict=note, maximum=maximum
             )

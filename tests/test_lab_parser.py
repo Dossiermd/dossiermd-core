@@ -149,6 +149,17 @@ def test_report_flags_and_one_sided_ranges_are_read():
         ("Potassium 5.6 min 3.5 max 5.1", 5.6, None, None, None, True),
         ("Potassium 5.6 prev 4.1 mmol/L", 5.6, None, None, None, True),
         ("Ferritin 12 Decreased 30-300", 12, None, None, None, True),
+        ("CRP 24 H 0-5 12", 24, 0, 5, "high", False),
+        ("CRP 24 H 5", 24, None, None, None, True),
+        ("Sodium 1 142 mmol/L 135-145", 142, None, None, None, True),
+        ("eGFR 2021 85 mL/min/1.73m2 >60", 85, None, None, None, True),
+        ("Vitamin D 3 45 nmol/L 50-125", 45, 50, 125, None, False),
+        # The report's words about the value, with no range to check them against.
+        ("Potassium 5.0 mmol/L Out of range", 5.0, None, None, None, True),
+        ("Potassium 5.0 mmol/L elevated", 5.0, None, None, None, True),
+        ("HbA1c 5.5%H", 5.5, None, None, "high", False),
+        ("Potassium 7.4 mmol/L 3.5-5.1 H CRITICAL", 7.4, 3.5, 5.1, "critical_high", False),
+        ("Potassium 7.4 mmol/L 3.5-5.1 CRITICAL H", 7.4, 3.5, 5.1, "critical_high", False),
         # A dash or a slash between the result and what follows.
         ("TSH 2.1 - 0.4 - 4.0", 2.1, 0.4, 4.0, None, False),
         ("| TSH | 2.1 | - | 0.4 - 4.0 | mIU/L |", 2.1, 0.4, 4.0, None, False),
@@ -215,6 +226,8 @@ def test_a_result_we_cannot_read_is_not_a_number(line):
             False,
         ),
         ("Potassium 6.9 CRITICAL", "Potassium 6.9 3.5-5.1", 3.5, 5.1, "critical_high", False),
+        ("ALT 82 umol/L 60-110", "ALT 82 µmol/L 60-110", 60, 110, None, False),
+        ("WBC 6.1 10^9/L 4-11", "WBC 6.1 x10^9/L 4-11", 4, 11, None, False),
         ("Lymphocytes 2.1 10^9/L 1.0-4.0", "Lymphocytes 2.1 %", None, None, None, True),
     ],
 )
@@ -228,3 +241,7 @@ def test_a_repeated_value_from_another_visit_changes_nothing():
     (c,) = extract_lab_results("ALT 52 U/L 01/06/2025\nALT 52 U/L 10-60 01/02/2024 H")
     assert (c.ref_low, c.ref_high, c.report_flag, c.range_unread) == (None, None, None, False)
     assert (c.collected_on, c.context) == ("2025-06-01", "ALT 52 U/L 01/06/2025")
+
+    # An undated line is from the document's own date.
+    (c,) = extract_lab_results("Collected: 05/06/2025\nALT 52 U/L\nALT 52 U/L < 41 H 01/02/2024")
+    assert (c.collected_on, c.ref_high, c.report_flag) == ("2025-06-05", None, None)
