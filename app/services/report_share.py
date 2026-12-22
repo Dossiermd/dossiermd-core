@@ -1754,7 +1754,6 @@ async def assemble_report(
                             # A study holding anything private, or whose private file an import
                             # left behind, keeps its name out of the report; its other files are
                             # then listed one by one.
-                            DocumentCollection.files_left_out.is_(False),
                             _original_filter("document_collections"),
                         )
                     )

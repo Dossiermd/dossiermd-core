@@ -5084,6 +5084,22 @@ async def apply_portable_import(
                     linked.append(new)
             return linked
 
+        # A row the archive carried WITHOUT its file (pending or removed at export) imports as
+        # metadata only. Same rule as skip_unexported_document_sources: only a pending or blocked
+        # row travels without bytes by design; any other path-less row is damage (skipped).
+        def _metadata_only(d: dict[str, Any]) -> bool:
+            return d.get("file_path") is None and d.get("scan_status") in {"pending", "blocked"}
+
+        def _damaged(d: dict[str, Any]) -> bool:
+            return not _metadata_only(d) and d.get("file_path") not in archive_names
+
+        archive_names = set(z.namelist())
+        lost_private = {
+            d.get("collection_id")
+            for d in documents
+            if d.get("exclude_from_processing") and _damaged(d)
+        }
+
         # Document collections (scan studies / uploaded folders) — recreate first so
         # documents can be re-grouped via the remapped ids.
         collection_links: list[tuple[uuid.UUID, list[uuid.UUID]]] = []
@@ -5099,7 +5115,8 @@ async def apply_portable_import(
                 name=c.get("name", "Collection"),
                 document_type=DocumentType(c.get("document_type", "imaging")),
                 collection_date=datetime.date.fromisoformat(cdate) if cdate else None,
-                files_left_out=c.get("files_left_out") is True,
+                # An archive that doesn't say reads as left out.
+                files_left_out=c.get("files_left_out") is not False or c["id"] in lost_private,
             )
             session.add(coll)
             collection_id_map[c["id"]] = coll.id
@@ -5128,10 +5145,8 @@ async def apply_portable_import(
             if member_id is None:
                 continue
             source_status = d.get("scan_status")
-            # Same rule as skip_unexported_document_sources: only a pending or blocked row
-            # travels without bytes by design; any other path-less row is damage (skipped).
-            metadata_only = path is None and source_status in {"pending", "blocked"}
-            if not metadata_only and (not path or path not in z.namelist()):
+            metadata_only = _metadata_only(d)
+            if _damaged(d):
                 continue
             raw = b"" if metadata_only else prepared.read(path)
             ddate = d.get("document_date")

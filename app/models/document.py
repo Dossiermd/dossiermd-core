@@ -97,8 +97,8 @@ class DocumentCollection(UUIDPrimaryKey, Timestamps, Base):
     )
     # The date the study/collection is about (e.g. the scan date).
     collection_date: Mapped[datetime.date | None] = mapped_column(Date, default=None, index=True)
-    # Imported from an archive that had to leave out a private file of this collection: a doctor
-    # report never prints its name.
+    # Imported without one of its private files, so what is left looks fully open: it is treated as
+    # private, and no public link, sealed copy or doctor report carries its name.
     files_left_out: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
 
 

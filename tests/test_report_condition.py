@@ -341,9 +341,11 @@ async def test_report_never_names_a_study_that_holds_a_private_file(client):
     assert all(d["display_name"] is None for d in documents)
 
 
+@pytest.mark.parametrize("case", ["marked", "unmarked archive", "damaged private file", "whole"])
 @pytest.mark.asyncio
-async def test_an_imported_study_whose_private_file_was_left_behind_keeps_its_name_out(client):
-    """An export without the private key marks the study. The marker survives an import."""
+async def test_an_imported_study_missing_a_private_file_keeps_its_name_out(client, case):
+    """An export without the private key marks the study. The marker survives an import, an archive
+    without one reads as marked, and so does a study whose private file the import has to skip."""
 
     async def export(token, unit_id):
         res = await client.get(
@@ -362,8 +364,16 @@ async def test_an_imported_study_whose_private_file_was_left_behind_keeps_its_na
     ):
         for name in src.namelist():
             body = src.read(name)
-            if name == "data/collections.json":
-                body = json.dumps([{**c, "files_left_out": True} for c in json.loads(body)])
+            rows = json.loads(body) if name.startswith("data/") else []
+            if name == "data/collections.json" and case == "marked":
+                rows[0]["files_left_out"] = True
+                body = json.dumps(rows)
+            elif name == "data/collections.json" and case == "unmarked archive":
+                del rows[0]["files_left_out"]
+                body = json.dumps(rows)
+            elif name == "data/documents.json" and case == "damaged private file":
+                rows[0] |= {"exclude_from_processing": True, "file_path": None}
+                body = json.dumps(rows)
             dst.writestr(name, body)
 
     token, unit_id, _ = await _ctx(client, "report-partial-dst@example.com")
@@ -378,12 +388,22 @@ async def test_an_imported_study_whose_private_file_was_left_behind_keeps_its_na
             select(DocumentCollection).where(DocumentCollection.family_id == uuid.UUID(unit_id))
         )
     documents = await _shared_documents(client, token, unit_id, str(study.member_id))
-    assert len(documents) == 3
-    assert all(d["display_name"] is None for d in documents)
+    share = await client.post(
+        f"/families/{unit_id}/collections/{study.id}/share-links",
+        json={"password_protect": False},
+        headers=_auth(token),
+    )
     with zipfile.ZipFile(io.BytesIO(await export(token, unit_id))) as again:
-        assert [c["files_left_out"] for c in json.loads(again.read("data/collections.json"))] == [
-            True
-        ]
+        (row,) = json.loads(again.read("data/collections.json"))
+    if case == "whole":
+        assert [d["display_name"] for d in documents] == ["Scan (3 files)"]
+        assert share.status_code == 201, share.text
+        assert row["files_left_out"] is False
+    else:
+        assert len(documents) == (2 if case == "damaged private file" else 3)
+        assert all(d["display_name"] is None for d in documents)
+        assert share.status_code in (404, 409), share.text
+        assert row["files_left_out"] is True
 
 
 @pytest.mark.asyncio
