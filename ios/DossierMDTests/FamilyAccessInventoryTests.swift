@@ -206,7 +206,8 @@ final class FamilyAccessInventoryTests: XCTestCase {
 
     func testTheDoctorEntryIsForEditorsOnly() async throws {
         for (role, shown) in [("owner", true), ("member", true), ("viewer", false)] {
-            let host = DecimalFormHost(AnyView(SharingScreen(repo: fixture.repository, session: try session(role: role))))
+            let host = DecimalFormHost(AnyView(SharingScreen(repo: fixture.repository, session: try session(role: role),
+                                                               vm: MainViewModel(repo: fixture.repository, startBackgroundWork: false))))
             try await host.waitFor { self.has(host, "Maya Ellison") }
             XCTAssertEqual(host.accessibleObjects.contains { ($0 as? UIAccessibilityIdentification)?.accessibilityIdentifier == "doctor.entry" }, shown, role)
             host.close()
@@ -226,7 +227,7 @@ private struct InventoryHost: View {
 
     var body: some View {
         if owner.onSharing {
-            SharingScreen(repo: repo, session: owner.session)
+            SharingScreen(repo: repo, session: owner.session, vm: MainViewModel(repo: repo, startBackgroundWork: false))
         } else {
             UsersScreen(repo: repo, session: owner.session, onOpenSecurity: {})
         }

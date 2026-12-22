@@ -187,6 +187,8 @@ targets:
         buildPhase: resources
       - path: ../tests/fixtures/key_commitments_v1.json
         buildPhase: resources
+      - path: ../tests/fixtures/connection_scope_v1.json
+        buildPhase: resources
     # The widget chart maths + snapshot schema (DossierMDWidgetsShared) are pure, so they are
     # testable without a device. The app target compiles them, so the tests reach them through
     # `@testable import DossierMD`; compiling them here as well made every call ambiguous.

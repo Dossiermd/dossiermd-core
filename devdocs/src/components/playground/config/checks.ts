@@ -13,6 +13,7 @@
  *
  * A finding never contains a setting's value.
  */
+import { privateAddressError } from "../../generator/generator";
 import COMPOSE from "./compose.json";
 import DEFAULTS from "./defaults.json";
 import FIELDS from "./fields.json";
@@ -833,6 +834,10 @@ function notesFor(file: Env, api: View, run: Run, template: Env | undefined): No
   }
   if (api.str("DM_DEPLOYMENT_KIND") === "hosted") {
     notes.push({ tone: "warn", setting: "DM_DEPLOYMENT_KIND", text: "is hosted. That turns on checks for the project's hosted service, which this lab does not model. Leave it unset when you run DossierMD yourself." });
+  }
+  const edge = file.DM_EDGE_BIND ?? "";
+  if (/compose\.(selfhost|quickstart)\.yml/.test(file.COMPOSE_FILE ?? "") && edge !== "127.0.0.1" && privateAddressError(edge)) {
+    notes.push({ tone: "warn", setting: "DM_EDGE_BIND", text: "is not a private address, so the web app can be open to the internet. We strongly advise against that. Set it to the server's address on your home network or VPN." });
   }
   if (run !== "direct") {
     const fixed = composeFixed(run);

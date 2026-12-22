@@ -206,6 +206,32 @@ class WidgetActionDeadlineTest {
         )
     }
 
+    /** #657: a sign-out while the tile is being rebuilt leaves the next person's widgets alone. */
+    @Test
+    fun aSignOutDuringTheRebuildLeavesTheNextPersonsWidgetsAlone() {
+        api = FakeApi().onMethod("families/$FAMILY_ID/measurements", "POST", MEASUREMENT_JSON)
+        lateinit var repo: DossierMDRepository
+        val next = WidgetSnapshot(familyId = "fam-next", memberId = "mem-next").toJson()
+        val signsOut = object : ApiService by api.service() {
+            override suspend fun me(): Me {
+                // Its own coroutine, as the sign-out screen's is.
+                runBlocking {
+                    repo.tokens.clear()
+                    repo.tokens.save(TokenPair("next-access", "next-refresh"))
+                    repo.tokens.setWidgetSnapshot(next)
+                }
+                throw java.io.IOException("cut off by the sign-out")
+            }
+        }
+        repo = signedIn(signsOut)
+        val ctx = contextWithApp(repo)
+
+        assertNotNull(tap(10_000) { LogWaterAction().onAction(ctx, glanceId, water()) })
+
+        assertEquals(next, runBlocking { repo.tokens.widgetSnapshot() })
+        assertNull("nothing is said about the last person's glass", ShadowToast.getTextOfLatestToast())
+    }
+
     /**
      * The tap on a bad network: the write is captured into the offline queue, and the rebuild is
      * not even attempted — the write just proved the server unreachable, and the server's snapshot

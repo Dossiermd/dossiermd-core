@@ -128,6 +128,7 @@ struct NewbornScreen: View {
     @StateObject private var captures = PendingCaptures()
     @State private var projection = PendingProjection<NewbornLogOut>()
     @State private var savedCapture: CaptureReceipt?
+    @StateObject private var actions = ActionWrites()
     @State private var refresh = 0
     @State private var bottleOpen = false
     // Each quick-log action is its own retained keyed create: a lost answer locks THAT action and
@@ -202,6 +203,7 @@ struct NewbornScreen: View {
                 }
             }
         }
+        .actionWriteErrors(actions)
         .observeCaptures(repo, captures, "\(session.me.id)|\(fid)")
         .onChange(of: captures.confirmations) { _, _ in
             if captures.writes.contains(where: { $0.familyId == fid && ["newborn_log"].contains($0.kind) && $0.confirmedId != nil }) {
@@ -340,14 +342,11 @@ struct NewbornScreen: View {
                         }
                         .frame(maxWidth: .infinity, alignment: .leading)
                         if newbornServerActionsAllowed(e.id) { Button("Finish") {
-                            Task {
-                                _ = try? await repo.api.updateNewbornLog(
-                                    fid,
-                                    e.id,
-                                    NewbornLogUpdate(ended_at: nowIso())
-                                )
-                                refresh += 1
-                            }
+                            // A retry keeps the finish time of the tap.
+                            let finished = NewbornLogUpdate(ended_at: nowIso())
+                            actions.run("finish|\(e.id)", "Couldn't finish this session. Retry keeps the recorded finish time.") {
+                                _ = try await repo.api.updateNewbornLog(fid, e.id, finished)
+                            } onDone: { refresh += 1 }
                         }
                         .font(.subheadline) } else { MutedText(CAPTURE_RECEIPT) }
                     }
@@ -418,10 +417,9 @@ struct NewbornScreen: View {
                                 .frame(maxWidth: .infinity, alignment: .leading)
                                 if editable && newbornServerActionsAllowed(e.id) {
                                     Button {
-                                        Task {
-                                            try? await repo.api.deleteNewbornLog(fid, e.id)
-                                            refresh += 1
-                                        }
+                                        actions.run("delete|\(e.id)", "Couldn't remove this entry. Try again.", deleting: true) {
+                                            try await repo.api.deleteNewbornLog(fid, e.id)
+                                        } onDone: { refresh += 1 }
                                     } label: {
                                         Image(systemName: "xmark")
                                             .foregroundStyle(Color.brandMutedFg)

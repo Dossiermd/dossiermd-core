@@ -76,12 +76,11 @@ export function ConnectionCard({
   const [confirmingAccept, setConfirmingAccept] = useState(false);
   // Cancel an outgoing request (nothing to preserve on a pending link).
   const cancelRequest = useMutation({
-    mutationFn: () => api.revokeConnection(c.id, "remove", false),
-    onSuccess: () => {
-      qc.invalidateQueries({ queryKey: ["connections", familyId] });
-      toast.success("Request cancelled");
-    },
+    mutationFn: () => api.revokeConnection(c.id, "pending"),
+    onSuccess: () => toast.success("Request cancelled"),
     onError: (err) => toast.error(err instanceof ApiError ? err.message : "Could not cancel."),
+    // Also after a refusal: the other family may have answered first.
+    onSettled: () => qc.invalidateQueries({ queryKey: ["connections", familyId] }),
   });
   const respond = useMutation({
     mutationFn: ({ accept }: { accept: boolean }) =>
@@ -172,12 +171,12 @@ export function ConnectionCard({
           respond.mutate({ accept: true }, { onSettled: () => setConfirmingAccept(false) })
         }
       />
-      {c.status === "accepted" && (
+      {/* Not tied to the live status: if the other family disconnects first, it says so. */}
+      {disconnecting && (
         <DisconnectDialog
           connection={c}
           familyId={familyId}
-          open={disconnecting}
-          onOpenChange={setDisconnecting}
+          onClose={() => setDisconnecting(false)}
         />
       )}
       {c.status === "accepted" && (

@@ -53,6 +53,7 @@ struct MoveOutDialog: View {
     let onMovedOut: () -> Void
     /// The signed-in `/me`, so a passkey-only account knows up front (`passkeyNeededUpFront`).
     var me: Me? = nil
+    var movingSelf = false
 
     @State private var keepConnected = true
     @State private var stays = "full_copy"
@@ -135,6 +136,13 @@ struct MoveOutDialog: View {
                             MutedText(
                                 BRIDGE_REQUEST_HINT
                             )
+                            // Moving yourself out links you to the family you leave; moving someone else, to their new one.
+                            if keepConnected {
+                                ConnectionScopeNotice(
+                                    stage: .LINK,
+                                    otherFamilyName: movingSelf ? me?.units.first { $0.id == familyId }?.name : "their new family"
+                                )
+                            }
                             MutedText(MOVE_OUT_REAUTH_HINT)
                             SecureInput("Your password", text: $password).disabled(busy)
                             if totpEnabled {
