@@ -64,7 +64,9 @@ reads uploaded files, can reach nothing else at all.
 
 You need:
 
-- A Linux server with Docker Engine and Docker Compose 2.24 or later.
+- A Linux server with Docker Engine 28.3.3 or later and Docker Compose 2.24 or later. Earlier
+  versions of Docker Engine let other computers on the server's network reach a port meant for the
+  server only, such as the operator console's.
 - Two DNS names that point at the server, one for the web app and one for the operator console.
   This guide uses `app.example.com` and `admin.example.com`.
 - For an installation on the internet only: ports 80 and 443 open to the internet, so Caddy can

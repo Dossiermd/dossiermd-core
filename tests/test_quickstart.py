@@ -145,9 +145,14 @@ def test_the_api_and_the_worker_cannot_read_each_other() -> None:
 
 
 def test_operator_commands_and_the_files_they_write() -> None:
-    assert supervisor.cli_command(["doctor", "--json"])[-3:] == ["app.cli", "doctor", "--json"]
-    # The files are private to the API's user, so root cannot read them without this.
-    assert supervisor.cli_command(["exec", "cat", "x.zip"]) == ["cat", "x.zip"]
+    argv, env = supervisor.cli_command(["doctor", "--json"], ENV)
+    assert argv[-3:] == ["app.cli", "doctor", "--json"]
+    assert env == supervisor.app_env(ENV, "api")
+    # The files are private to the API's user, so root cannot read them without this. The
+    # program needs no setting, so it gets none: the worker, the same user, could read them.
+    argv, env = supervisor.cli_command(["exec", "cat", "x.zip"], ENV)
+    assert argv == ["cat", "x.zip"]
+    assert not [name for name in env if name.startswith("DM_")]
 
 
 def test_the_parts_listen_on_loopback_only() -> None:

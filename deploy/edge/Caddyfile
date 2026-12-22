@@ -2,8 +2,7 @@
 # quick-start server image (target `server`). DM_APP_ADDRESS and DM_ADMIN_ADDRESS name the two
 # sites: a host name gets a certificate automatically, and a bare port such as ":7401" serves
 # plain HTTP (docker-compose.yml, for development). On a server the console's address carries
-# its own port (admin.example.com:7402), so ports 80 and 443,
-# which the web app publishes, never serve it.
+# its own port (admin.example.com:7402), so ports 80 and 443 never serve it.
 # DM_EDGE_GLOBAL_OPTIONS adds one line of Caddy global options: "local_certs" has Caddy sign
 # the certificates itself, for a server the internet cannot reach (compose.selfhost.yml).
 # The route-policy review (tests/snapshots/route-policy-review.json) reviews the core's ingress

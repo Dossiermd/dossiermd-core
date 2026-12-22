@@ -19,8 +19,8 @@ you can move from this one to the full setup later by changing one line.
 
 ## Before you start
 
-You need the same things as the full install: a Linux server with Docker Engine and Docker
-Compose 2.24 or later, two DNS names for the server (this guide uses `app.example.com` and
+You need the same things as the full install: a Linux server with Docker Engine 28.3.3 or later
+and Docker Compose 2.24 or later, two DNS names for the server (this guide uses `app.example.com` and
 `admin.example.com`), ports 80 and 443 open for an installation on the internet, and an SMTP
 account if you want email. [Install DossierMD on a
 server](install-on-a-server.md#before-you-start) explains each, and [Keep your installation
@@ -124,8 +124,9 @@ containers. On the quick start:
   ([Monitor your installation](monitor-your-install.md#the-worker)), and `(health: starting)` for
   up to 10 minutes after a start. If any part stops, the server stops and restarts. Every
   container's log is rotated, as in the full setup.
-- **Upgrades.** The migrations run every time the server starts. Get the new image
-  (`docker compose pull` or `docker compose build`) and run `docker compose up -d --wait`.
+- **Upgrades.** The migrations run every time the server starts. [Check out the new
+  release](upgrade.md) first, because the image and the Compose file belong together. Then get the
+  new image (`docker compose pull` or `docker compose build`) and run `docker compose up -d --wait`.
 - **Restoring a family from an encrypted backup.** Follow
   [Restore a family from an encrypted backup](back-up-and-restore.md#restore-a-family-from-an-encrypted-backup)
   with two changes. Start the restore runner first with

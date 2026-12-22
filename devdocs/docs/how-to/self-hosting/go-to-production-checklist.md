@@ -140,7 +140,7 @@ else it does.
 - [ ] You can sign in to the operator console with your operator password and passkey.
 - [ ] The console's port, 7402, is open only to the server itself or to a network you trust. In
       `docker compose ps`, its entry starts with `127.0.0.1` or with a private address, never with
-      `0.0.0.0`.
+      `0.0.0.0`, and `docker version` shows Docker Engine 28.3.3 or later.
 
 See [Create an operator account](create-an-operator-account.md).
 

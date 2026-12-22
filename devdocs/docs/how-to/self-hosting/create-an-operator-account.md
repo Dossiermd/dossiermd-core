@@ -33,7 +33,14 @@ write `docker compose exec server dossiermd-server` in place of
 On a server the console's address is `https://admin.example.com:7402`, with your own name from
 `DM_ADMIN_HOST`. The console has a port of its own, and Docker publishes that port on
 `127.0.0.1`, so at first only the server itself can open it. Ports 80 and 443, which serve the web
-app, never serve the console or its API.
+app, never serve the console or its API. This needs Docker Engine 28.3.3 or later: earlier versions
+let other computers on the server's network reach such a port.
+
+:::warning[Release 0.2.0 has no separate port]
+That release serves the console at `https://admin.example.com`, on the web app's ports, to anyone who
+can reach the web app. Its Compose file ignores `DM_ADMIN_BIND`. Use a later release, or keep the
+whole installation off the internet.
+:::
 
 You choose who else can open it. The address stays the same whichever you choose, so passkeys keep
 working if you change your mind.
