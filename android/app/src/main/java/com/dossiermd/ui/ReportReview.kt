@@ -64,11 +64,8 @@ object ReportReviewCopy {
     const val EMPTY_REPORT = "No data in these sections"
     const val REVIEW_REQUIRED = "Review this report before sharing. Update the app if you cannot see a review step."
     const val REPORT_CHANGED = "This report changed. Review it again before sharing."
-    const val WEB_RENDERER_HOLD = "A complete preview is not available here yet. You can still manage existing links."
     const val NATIVE_RENDERER_HOLD =
         "Use the web app to review and share this report. You can still manage existing links here."
-    const val VIEWER_RENDERER_HOLD =
-        "A complete preview is not available here yet. Edit the sections to print a report without documents."
     const val LEGACY_LINK_REVIEW = "Review this link’s sections"
     const val EDIT_SECTIONS = "Edit sections"
     const val CONTINUE = "Continue"

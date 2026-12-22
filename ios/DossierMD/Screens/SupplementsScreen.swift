@@ -360,6 +360,8 @@ private struct RegimenScreenContent: View {
         .observeCaptures(repo, captures, "\(session.me.id)|\(fid)")
         .onAppear { doseLog.configure(session.me.id, fid) }
         .onChange(of: captures.confirmations) { _, _ in refresh += 1 }
+        // A saved change here (a new "Keep private" above all) must reach the waiting dose notices now.
+        .onChange(of: refresh) { _, _ in Reminders.pollNow() }
         .onChange(of: "\(session.me.id)|\(fid)|\(memberId)|\(todayIso)") { _, _ in projection = PendingProjection<SupplementIntakeOut>() }
         .onReceive(captures.$writes) { writes in doseLog.handoff(writes, Set((todayIntakes.value ?? []).map(\.id))) }
         .onChange(of: Set((todayIntakes.value ?? []).map(\.id))) { _, ids in doseLog.handoff(captureRead.writes, ids) }

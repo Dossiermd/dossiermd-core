@@ -22,6 +22,9 @@ class HealthRecentContextTest {
     private lateinit var api: FakeApi
     private val now = Instant.parse("2026-09-09T10:00:00Z")
     private val path = "families/$FAMILY_ID/measurements"
+    private val nightsPath = "families/$FAMILY_ID/sleep-entries"
+    private fun night(id: String, end: String, source: String = "health_app", minutes: Int = 408, app: String = "Fitbit") =
+        """{"id":"$id","member_id":"mem-1","night_of":"${end.take(10)}","source":"$source","source_app":"$app","duration_min":$minutes,"duration_basis":"device","sleep_start":"2026-09-01T22:00:00Z","sleep_end":"$end"}"""
     private val access = HealthConnectAccess(true, false, false, listOf("Blood Pressure", "Weight", "Steps", "Resting Heart Rate", "Sleep Session", "Blood Glucose", "Oxygen Saturation", "Body Temperature").map { it to (it != "Body Temperature") })
     private fun row(id: String, member: String = "mem-1", source: String = "hc", at: String = "2026-09-09T08:00:00Z", value: Int = 58) =
         """{"id":"$id","member_id":"$member","metric_type":"other","custom_metric":"resting_heart_rate","value":$value,"unit":"bpm","measured_at":"$at","source":"health_app","source_id":"$source","source_app":"Fitbit"}"""
@@ -30,7 +33,8 @@ class HealthRecentContextTest {
     @Before fun setup() {
         api = FakeApi()
             .on("families/$FAMILY_ID/health-sources", """[{"id":"hc","member_id":"mem-1","kind":"google_health","label":"Health Connect","reading_count":18772,"last_synced_at":"2026-09-09T09:00:00Z"}]""")
-            .on(path, "[${row("latest")},${metric("bp", "blood_pressure", 118.0, "mmHg", 76.0)},${metric("weight", "weight", 72.4, "kg")},${metric("steps", "steps", 8240.0, "steps")},${metric("sleep", "other", 6.8, "h", custom = "sleep")},${metric("glucose", "blood_glucose", 5.2, "mmol/L")},${row("manual", source = "csv", value = 99)},${row("other-person", member = "mem-2", value = 101)},${row("old", at = "2026-08-01T08:00:00Z", value = 120)}]")
+            .on(path, "[${row("latest")},${metric("bp", "blood_pressure", 118.0, "mmHg", 76.0)},${metric("weight", "weight", 72.4, "kg")},${metric("steps", "steps", 8240.0, "steps")},${metric("glucose", "blood_glucose", 5.2, "mmol/L")},${row("manual", source = "csv", value = 99)},${row("other-person", member = "mem-2", value = 101)},${row("old", at = "2026-08-01T08:00:00Z", value = 120)}]")
+            .on(nightsPath, "[${night("older", "2026-09-08T06:30:00Z", minutes = 300)},${night("latest", "2026-09-09T08:30:00+02:00")},${night("typed", "2026-09-09T09:00:00Z", source = "manual", minutes = 200)},${night("iphone", "2026-09-09T09:30:00Z", app = "Apple Health")}]")
     }
     @After fun close() { api.stop() }
     @Test fun lightUsesSavedSourceValueWithoutInventingNewSyncCount() = render(false)
@@ -46,6 +50,7 @@ class HealthRecentContextTest {
         compose.onNodeWithText("99 bpm", substring = true).assertDoesNotExist()
         compose.onNodeWithText("101 bpm", substring = true).assertDoesNotExist()
         compose.onNodeWithText("120 bpm", substring = true).assertDoesNotExist()
+        compose.awaitText("Fitbit · Recorded asleep 6h 48m")
         compose.onNodeWithText("Not granted").assertExists()
         compose.onNodeWithText("Sync now").assertIsDisplayed().assertIsEnabled()
         compose.onNodeWithText("Permissions").assertIsDisplayed().assertIsEnabled()
@@ -72,6 +77,25 @@ class HealthRecentContextTest {
         compose.onNodeWithText("Recent readings couldn't be loaded.").assertDoesNotExist()
         assertEquals(readsBeforeRetry + 1, api.requests.count { it == "GET $path" })
         assertFalse(api.requests.any { it.startsWith("POST ") })
+    }
+    @Test fun failedNightsReadIsSaidOnTheSleepTileAndRetried() {
+        api.on(nightsPath, "{}", statusCode = 503)
+        val vm = testViewModel(api.repository())
+        compose.renderScreen { VitalsScreen(vm, testSession(), {}, accessReader = { access }, now = now) }
+        compose.awaitText("Recent readings couldn't be loaded.")
+        compose.awaitText("Recent data unavailable")
+        compose.awaitText("Fitbit · 58 bpm")
+        api.on(nightsPath, "[${night("latest", "2026-09-09T06:30:00Z")}]")
+        compose.onNodeWithText("Retry recent readings").performScrollTo().performClick()
+        compose.awaitText("Fitbit · Recorded asleep 6h 48m")
+        compose.onNodeWithText("Recent readings couldn't be loaded.").assertDoesNotExist()
+    }
+    @Test fun sleepSwitchedOffNeverReadsNights() {
+        val vm = testViewModel(api.repository())
+        compose.renderScreen { VitalsScreen(vm, testSession().copy(featureFlags = TEST_FEATURE_FLAGS + ("sleep" to false)), {}, accessReader = { access }, now = now) }
+        compose.awaitText("Fitbit · 58 bpm")
+        compose.awaitText("Access granted")
+        assertFalse(api.requests.any { it == "GET $nightsPath" })
     }
     @Test fun paginationKeepsTheInitialZoneWhenPreferencesChangeBetweenPages() = runBlocking {
         val oldZone = DateFormatPrefs.timeZone
@@ -129,15 +153,24 @@ class HealthRecentContextTest {
         compose.awaitText("Fitbit · 58 bpm")
         // The freshest "hc"-sourced reading for mem-1 in the fixture is 08:00, two hours before
         // `now` (10:00) — never the "csv"/other-person/8-days-old rows the grid also excludes.
-        compose.shows("CONNECTED · last new reading 2 h ago")
+        compose.awaitText("CONNECTED · last new reading 2 h ago")
     }
-    @Test fun connectedHeadlineNamesNothingFiledWhenTheWindowIsEmpty() {
+    @Test fun connectedHeadlineCountsASyncedNight() {
         api.on(path, "[]")
         val connected = access.copy(allPermissions = true)
         val vm = testViewModel(api.repository())
         compose.renderScreen { VitalsScreen(vm, testSession(), {}, accessReader = { connected }, now = now) }
+        compose.awaitText("Fitbit · Recorded asleep 6h 48m")
+        compose.awaitText("CONNECTED · last new reading 3 h ago")
+    }
+    @Test fun connectedHeadlineNamesNothingFiledWhenTheWindowIsEmpty() {
+        api.on(path, "[]")
+        api.on(nightsPath, "[]")
+        val connected = access.copy(allPermissions = true)
+        val vm = testViewModel(api.repository())
+        compose.renderScreen { VitalsScreen(vm, testSession(), {}, accessReader = { connected }, now = now) }
         compose.awaitText("No reading in past 7 days")
-        compose.shows("CONNECTED · nothing filed in 7 days")
+        compose.awaitText("CONNECTED · nothing filed in 7 days")
     }
     @Test fun accountSwitchDropsOldContextAndFailedSourceCannotRevealIt() {
         val session = mutableStateOf(testSession())

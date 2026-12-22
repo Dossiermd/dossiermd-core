@@ -356,8 +356,8 @@ class MarketingScreenshotTest {
               ${hc("hc-3", "weight", "kg", "2026-09-07T06:58:00Z", 64.2, "Smart scale")},
               ${hc("hc-4", "steps", "steps", "2026-09-07T12:30:00Z", 6218)},
               ${hc("hc-5", "oxygen_saturation", "%", "2026-09-07T06:40:00Z", 97)}]""").removeSuffix("]") + """,
-              {"id":"hc-6","member_id":"mem-1","metric_type":"other","custom_metric":"resting_heart_rate","unit":"bpm","measured_at":"2026-09-07T06:40:00Z","value":58,"source":"device","source_id":"src-1","source_app":"Pixel Watch","canonical_status":"custom","canonical_version":1},
-              {"id":"hc-7","member_id":"mem-1","metric_type":"other","custom_metric":"sleep","unit":"h","measured_at":"2026-09-07T07:05:00Z","value":8.1,"source":"device","source_id":"src-1","source_app":"Pixel Watch","canonical_status":"custom","canonical_version":1}]""")
+              {"id":"hc-6","member_id":"mem-1","metric_type":"other","custom_metric":"resting_heart_rate","unit":"bpm","measured_at":"2026-09-07T06:40:00Z","value":58,"source":"device","source_id":"src-1","source_app":"Pixel Watch","canonical_status":"custom","canonical_version":1}]""")
+            .on("$base/sleep-entries", """[{"id":"sl-1","member_id":"mem-1","night_of":"2026-09-07","source":"health_app","source_app":"Pixel Watch","duration_min":486,"duration_basis":"device","sleep_start":"2026-09-06T22:41:00Z","sleep_end":"2026-09-07T07:05:00Z"}]""")
         val vm = testViewModel(api.repository().also { repo = it })
         val access = com.dossiermd.health.HealthConnectAccess(true, false, true, listOf("Steps", "Heart rate", "Resting heart rate",
             "Heart rate variability", "Weight", "Height", "Body fat", "Basal metabolic rate", "Blood pressure", "Oxygen saturation",

@@ -21,11 +21,8 @@ export const REPORT_REVIEW_COPY = {
   EMPTY_REPORT: "No data in these sections",
   REVIEW_REQUIRED: "Review this report before sharing. Update the app if you cannot see a review step.",
   REPORT_CHANGED: "This report changed. Review it again before sharing.",
-  WEB_RENDERER_HOLD: "A complete preview is not available here yet. You can still manage existing links.",
   NATIVE_RENDERER_HOLD:
     "Use the web app to review and share this report. You can still manage existing links here.",
-  VIEWER_RENDERER_HOLD:
-    "A complete preview is not available here yet. Edit the sections to print a report without documents.",
   LEGACY_LINK_REVIEW: "Review this link’s sections",
   EDIT_SECTIONS: "Edit sections",
   CONTINUE: "Continue",
@@ -168,13 +165,12 @@ export function currentReviewToken(state: ReportReviewState): string | null {
   return state.phase !== "selection" ? (state.preview?.review_token ?? null) : null;
 }
 
-/** A final action (link, reviewed template, print) is allowed only from delivery AND only when
- *  this surface actually renders everything the preview returned. */
-export function canFinishReview(state: ReportReviewState, rendererComplete: boolean): boolean {
+/** A final action (link, reviewed template) is allowed only from delivery. The native twins also
+ *  take a `rendererComplete` flag; `ReportView` draws every section, so web has no such hold. */
+export function canFinishReview(state: ReportReviewState): boolean {
   return (
     state.phase === "delivery" &&
     state.preview !== null &&
-    rendererComplete &&
     (!reviewNeedsAcknowledgment(state) || state.acknowledgedHereditary)
   );
 }

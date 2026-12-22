@@ -378,10 +378,10 @@ class MainViewModel(
     internal var lastHealthSync by mutableStateOf<HealthSyncPresentation?>(null)
         private set
 
-    internal fun recordHealthSync(session: Session, count: Int, incremental: Boolean, completedAt: java.time.Instant = java.time.Instant.now()) {
+    internal fun recordHealthSync(session: Session, count: Int, incremental: Boolean, completedAt: java.time.Instant = java.time.Instant.now(), nights: Int = 0) {
         val member = session.selfMemberId ?: return
         val current = (auth as? AuthState.LoggedIn)?.session ?: return
-        val receipt = HealthSyncPresentation(session.me.id, session.activeFamilyId, member, count, incremental, completedAt)
+        val receipt = HealthSyncPresentation(session.me.id, session.activeFamilyId, member, count, incremental, completedAt, nights)
         if (receipt.matches(current)) lastHealthSync = receipt
     }
 
@@ -3470,10 +3470,10 @@ class MainViewModel(
             }
             result
                 .onSuccess { r ->
-                    recordHealthSync(session, r.count, r.incremental)
+                    recordHealthSync(session, r.count, r.incremental, nights = r.sleepImported)
                     syncMessage = when {
                         healthSyncHasFigure(r) -> "Synced ${healthSyncFigure(r)} from Health Connect."
-                        r.incremental ->
+                        r.incremental || r.sleepFound ->
                             "Up to date — no new readings since your last sync."
                         else ->
                             "Health Connect has no data yet — no app has written to it. In your " +
@@ -3505,7 +3505,7 @@ class MainViewModel(
                 return@launch
             }
             result
-                .onSuccess { r -> recordHealthSync(session, r.count, false); syncMessage = "Re-imported ${healthSyncFigure(r)}, de-duplicated." }
+                .onSuccess { r -> recordHealthSync(session, r.count, false, nights = r.sleepImported); syncMessage = "Re-imported ${healthSyncFigure(r)}, de-duplicated." }
                 .onFailure { syncMessage = friendlyWriteError(it, "Re-import failed.") }
             syncing = false
         }
@@ -3531,7 +3531,7 @@ class MainViewModel(
                 syncing = true
                 runCatching { repo.syncHealth(session) }
                     .onSuccess { r ->
-                        recordHealthSync(session, r.count, r.incremental)
+                        recordHealthSync(session, r.count, r.incremental, nights = r.sleepImported)
                         if (healthSyncHasFigure(r)) syncMessage = "Synced ${healthSyncFigure(r)}."
                     }
                 syncing = false
