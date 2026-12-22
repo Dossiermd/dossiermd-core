@@ -938,6 +938,38 @@ class RecordExplanationReadStateTest {
         compose.onNodeWithText(unreachable).assertDoesNotExist()
     }
 
+    /** A discovery that starts while a saved comparison is opening does not throw its answer away. */
+    @Test fun aDiscoveryMeanwhileDoesNotDropAComparisonThatOpened() {
+        val (vault, _, comparison) = savedWithComparison()
+        val asked = CompletableDeferred<Unit>()
+        val release = CompletableDeferred<Unit>()
+        val discoveries = java.util.concurrent.atomic.AtomicInteger()
+        val live = api.service()
+        val offlineApi = object : ApiService by live {
+            override suspend fun explanationSource(familyId: String, kind: String, id: String): SourcePreviewOut {
+                discoveries.incrementAndGet(); throw java.net.ConnectException("offline")
+            }
+            override suspend fun explanation(familyId: String, id: String): ExplanationOut {
+                if (id == comparison.id) { asked.complete(Unit); release.await() }
+                throw java.net.ConnectException("offline")
+            }
+        }
+        OfflineState.markOffline(null)
+        val ctx = RuntimeEnvironment.getApplication()
+        open(DossierMDRepository(offlineApi, TokenStore(ctx), HealthConnectManager(ctx), vault = vault))
+        compose.awaitText("The record describes condition X")
+        compose.awaitText("View saved comparison")
+        compose.onNodeWithText("View saved comparison").performScrollTo().performClick()
+        compose.waitUntilShowing(10_000) { asked.isCompleted }
+        val before = discoveries.get()
+        compose.runOnIdle { RecordExplanationsRefresh.bump() }
+        compose.waitUntilShowing(10_000) { discoveries.get() > before && compose.countOf("Checking access") == 0 }
+        compose.awaitText("The record describes condition X")
+        release.complete(Unit)
+
+        compose.waitUntilShowing(10_000) { compose.countOf("The record describes condition X") == 0 }
+    }
+
     @Test fun retainedOriginalRetryCannotRestartReadsAfterExplanationOffAndReenable() {
         readerSession.value = session
         openRelatedOriginal()

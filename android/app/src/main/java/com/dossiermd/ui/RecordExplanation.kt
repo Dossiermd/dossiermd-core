@@ -239,7 +239,7 @@ fun RecordExplanation(repo: DossierMDRepository, session: Session, source: Sourc
     var candidatesFailedMore by remember { mutableStateOf(false) }
     var relatedUnchecked by remember { mutableStateOf(false) }
     var comparisonFailed by remember { mutableStateOf<String?>(null) }
-    // Only the newest open says how it ended: a second tap or a discovery supersedes one in flight.
+    // A failed open reports only while nothing newer happened: another tap, a comparison that opened, a discovery.
     var comparisonAttempt by remember { mutableStateOf(0) }
     var savedComparison by remember { mutableStateOf<ExplanationRead?>(null) }
     var savedFromCache by remember { mutableStateOf(false) }
@@ -532,7 +532,7 @@ fun RecordExplanation(repo: DossierMDRepository, session: Session, source: Sourc
         else if (offline) {
             val epoch = authorizationEpoch
             scope.launch {
-                try { askAgainPastFence { repo.readRecordExplanation(family, id) }.let { if (epoch == authorizationEpoch && attempt == comparisonAttempt) accept(it) } }
+                try { askAgainPastFence { repo.readRecordExplanation(family, id) }.let { if (epoch == authorizationEpoch) { accept(it); comparisonFailed = null; comparisonAttempt++ } } }
                 catch (e: CancellationException) { throw e }
                 catch (e: Exception) {
                     if (epoch != authorizationEpoch || attempt != comparisonAttempt) return@launch
