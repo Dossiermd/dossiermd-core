@@ -1,13 +1,6 @@
 package com.dossiermd.ui
 
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
-import androidx.compose.foundation.gestures.awaitEachGesture
-import androidx.compose.foundation.gestures.awaitFirstDown
-import androidx.compose.foundation.gestures.calculateCentroidSize
-import androidx.compose.foundation.gestures.calculatePan
-import androidx.compose.foundation.gestures.calculateZoom
-import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -37,21 +30,10 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
-import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.input.pointer.PointerInputScope
-import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.input.pointer.positionChanged
-import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.semantics.onClick
-import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.semantics.stateDescription
-import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
@@ -60,8 +42,6 @@ import com.dossiermd.data.DossierMDRepository
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import kotlin.math.abs
-import kotlin.math.roundToInt
 
 /** Whether a document is a DICOM image we should open with the in-app viewer
  *  (rather than the system download/intent). Mirrors the web's content-type check. */
@@ -219,7 +199,7 @@ fun DicomSeriesViewer(
                         maxLines = Int.MAX_VALUE,
                     )
                 }
-                Text("Pinch to zoom · drag to pan · double-tap to fit width · at 1×, swipe down to close" + if (slices.size > docs.size) " · ${slices.size - docs.size} ${if (slices.size - docs.size == 1) "file" else "files"} omitted" else "",
+                Text(ZOOM_GESTURE_HINT + if (slices.size > docs.size) " · ${slices.size - docs.size} ${if (slices.size - docs.size == 1) "file" else "files"} omitted" else "",
                     color = Color.White.copy(alpha = 0.7f), style = MaterialTheme.typography.bodySmall,
                     modifier = Modifier.padding(horizontal = 16.dp))
                 Row(
@@ -267,11 +247,12 @@ fun DicomSeriesViewer(
 
 private enum class SliceState { Loading, Ready, Unsupported, Failed }
 
-private fun fullScreenDialog() = DialogProperties(usePlatformDefaultWidth = false)
+internal fun fullScreenDialog() = DialogProperties(usePlatformDefaultWidth = false)
 
-/** Black full-bleed canvas with a top bar (title + close), shared by both viewers. */
+/** Black full-bleed canvas with a top bar (title + close), shared by the scan viewers and
+ *  the full-screen document preview. */
 @Composable
-private fun ViewerScaffold(
+internal fun ViewerScaffold(
     title: String,
     subtitle: String? = null,
     onDismiss: () -> Unit,
@@ -346,182 +327,5 @@ private fun Unsupported(onDownload: (() -> Unit)? = null) {
                 Text("  Download slice", color = Color.White)
             }
         }
-    }
-}
-
-private const val DICOM_MAX_SCALE = 6f
-private const val DICOM_BASE_SCALE_EPSILON = 0.001f
-private const val DICOM_DISMISS_DISTANCE_DP = 96f
-private const val DICOM_VERTICAL_DOMINANCE = 1.25f
-
-private fun dicomFitWidthScale(viewport: IntSize, bitmap: ImageBitmap): Float {
-    if (
-        viewport.width <= 0 ||
-        viewport.height <= 0 ||
-        bitmap.width <= 0 ||
-        bitmap.height <= 0
-    ) {
-        return 1f
-    }
-    val widthScale = viewport.width.toFloat() * bitmap.height /
-        (viewport.height.toFloat() * bitmap.width)
-    return widthScale.coerceIn(1f, DICOM_MAX_SCALE)
-}
-
-internal fun shouldDismissDicomSwipe(
-    startScale: Float,
-    pan: Offset,
-    thresholdPx: Float,
-    pointerCount: Int,
-): Boolean =
-    pointerCount == 1 &&
-        abs(startScale - 1f) <= DICOM_BASE_SCALE_EPSILON &&
-        pan.y >= thresholdPx &&
-        pan.y > abs(pan.x) * DICOM_VERTICAL_DOMINANCE
-
-/**
- * The existing transform detector with one extra piece of lifecycle: the complete one-finger
- * displacement is available after pointer-up, so a base-scale downward swipe can dismiss once.
- */
-private suspend fun PointerInputScope.detectDicomTransformGestures(
-    scaleAtStart: () -> Float,
-    onTransform: (pan: Offset, zoom: Float) -> Unit,
-    onDismiss: () -> Unit,
-) {
-    awaitEachGesture {
-        var cumulativeZoom = 1f
-        var cumulativePan = Offset.Zero
-        var pastTouchSlop = false
-        var pointerCount = 1
-        var canceled = false
-        val touchSlop = viewConfiguration.touchSlop
-
-        awaitFirstDown(requireUnconsumed = false)
-        val startScale = scaleAtStart()
-        do {
-            val event = awaitPointerEvent()
-            // detectTapGestures consumes tap-up, but never a pressed drag event. Ignore that
-            // release-only consumption so the double-tap detector can share this canvas.
-            canceled = event.changes.any { it.isConsumed && it.pressed }
-            if (!canceled) {
-                pointerCount = maxOf(
-                    pointerCount,
-                    event.changes.count { it.pressed || it.previousPressed },
-                )
-                val zoomChange = event.calculateZoom()
-                val panChange = event.calculatePan()
-                cumulativeZoom *= zoomChange
-                cumulativePan += panChange
-
-                if (!pastTouchSlop) {
-                    val centroidSize = event.calculateCentroidSize(useCurrent = false)
-                    val zoomMotion = abs(1f - cumulativeZoom) * centroidSize
-                    if (zoomMotion > touchSlop || cumulativePan.getDistance() > touchSlop) {
-                        pastTouchSlop = true
-                    }
-                }
-
-                if (pastTouchSlop) {
-                    if (zoomChange != 1f || panChange != Offset.Zero) {
-                        onTransform(panChange, zoomChange)
-                    }
-                    event.changes.forEach { change ->
-                        if (change.positionChanged()) change.consume()
-                    }
-                }
-            }
-        } while (!canceled && event.changes.any { it.pressed })
-
-        if (
-            !canceled &&
-            pastTouchSlop &&
-            shouldDismissDicomSwipe(
-                startScale,
-                cumulativePan,
-                DICOM_DISMISS_DISTANCE_DP.dp.toPx(),
-                pointerCount,
-            )
-        ) {
-            onDismiss()
-        }
-    }
-}
-
-/** Pinch-to-zoom, drag-to-pan, double-tap fit and base-scale swipe dismissal. */
-@Composable
-private fun ZoomableImage(
-    bitmap: ImageBitmap,
-    description: String,
-    onDismiss: () -> Unit,
-) {
-    var scale by remember { mutableStateOf(1f) }
-    var offsetX by remember { mutableStateOf(0f) }
-    var offsetY by remember { mutableStateOf(0f) }
-    var viewport by remember { mutableStateOf(IntSize.Zero) }
-    // Reset transform when the displayed bitmap changes (scrolling the series).
-    LaunchedEffect(bitmap) { scale = 1f; offsetX = 0f; offsetY = 0f }
-    val fitWidthScale = dicomFitWidthScale(viewport, bitmap)
-    val zoomPercent = (scale * 100f).roundToInt()
-    val zoomState = if (
-        fitWidthScale > 1f + DICOM_BASE_SCALE_EPSILON &&
-        abs(scale - fitWidthScale) <= DICOM_BASE_SCALE_EPSILON
-    ) {
-        "Fit to width, $zoomPercent%"
-    } else {
-        "Zoom $zoomPercent%"
-    }
-    val fitToWidth = {
-        scale = fitWidthScale
-        offsetX = 0f
-        offsetY = 0f
-    }
-
-    Box(
-        Modifier
-            .fillMaxSize()
-            .onSizeChanged { viewport = it }
-            .pointerInput(bitmap, fitWidthScale) {
-                detectTapGestures(
-                    onDoubleTap = { fitToWidth() },
-                )
-            }
-            .pointerInput(bitmap, onDismiss) {
-                detectDicomTransformGestures(
-                    scaleAtStart = { scale },
-                    onTransform = { pan, zoom ->
-                        scale = (scale * zoom).coerceIn(1f, DICOM_MAX_SCALE)
-                        if (scale > 1f) {
-                            offsetX += pan.x
-                            offsetY += pan.y
-                        } else {
-                            offsetX = 0f
-                            offsetY = 0f
-                        }
-                    },
-                    onDismiss = onDismiss,
-                )
-            },
-        contentAlignment = Alignment.Center,
-    ) {
-        Image(
-            bitmap = bitmap,
-            contentDescription = description,
-            contentScale = ContentScale.Fit,
-            modifier = Modifier
-                .fillMaxSize()
-                .semantics {
-                    stateDescription = zoomState
-                    onClick(label = "Fit to width") {
-                        fitToWidth()
-                        true
-                    }
-                }
-                .graphicsLayer(
-                    scaleX = scale,
-                    scaleY = scale,
-                    translationX = offsetX,
-                    translationY = offsetY,
-                ),
-        )
     }
 }
