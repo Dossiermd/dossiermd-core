@@ -98,18 +98,15 @@ async def _replayed_intake(
     family_id: uuid.UUID,
     supplement_id: uuid.UUID,
     intake_id: uuid.UUID,
-    dose: str | None,
 ) -> SupplementIntakeOut:
     """The dose a repeated ``Idempotency-Key`` already logged, with no decryption: a write-only
-    token never reads stored text back, so ``dose`` echoes this request, as the first answer did.
+    token never reads stored text back, so ``dose`` is null whatever the first request said.
     The app's log shares the receipts, so the key may name a dose of another item, even a "Keep
     private" one: that is refused without saying which."""
     intake = await session.get(SupplementIntake, intake_id, populate_existing=True)
     if intake is None or intake.family_id != family_id or intake.supplement_id != supplement_id:
         raise HTTPException(409, "Idempotency-Key already used for another or a removed dose")
-    out = SupplementIntakeOut.model_validate(intake)
-    out.dose = (dose or "").strip() or None if intake.dose_ciphertext else None
-    return out
+    return SupplementIntakeOut.model_validate(intake)
 
 
 @router.post(
@@ -126,7 +123,7 @@ async def log_supplement_v1(
         alias="Idempotency-Key",
         description=(
             "Optional key (a UUID) naming this dose; sending the same key again logs nothing "
-            "more and answers with the first dose."
+            "more and answers with the first dose, with `dose` null."
         ),
     ),
     caller: ApiCaller = Depends(require_scope("supplements:write")),
@@ -153,7 +150,7 @@ async def log_supplement_v1(
     )
     if isinstance(reservation, Replayed):
         return await _replayed_intake(
-            session, caller.family_id, supplement_id, reservation.resource_id, req.dose
+            session, caller.family_id, supplement_id, reservation.resource_id
         )
     supp = await _get_supplement(session, caller.family_id, supplement_id)
     # No `taken_on`: dated like the app's log.

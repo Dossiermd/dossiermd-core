@@ -22,7 +22,7 @@ recognises a retry.
 | `POST /measurements/batch` | Yes | `201` and `{"ids": [...], "idempotent_replay": true}` |
 | `POST /events` | Yes | The event the first request created |
 | `POST /documents` | Yes | The documents the first request stored |
-| `POST /supplements/{supplement_id}/log` | Yes | The dose the first request logged |
+| `POST /supplements/{supplement_id}/log` | Yes | The dose the first request logged, with `dose` as `null` |
 
 The reference declares the header for the measurement and dose writes. The event and document creates
 run the same code as the apps, which reads the header too.
@@ -52,7 +52,8 @@ UUID qualifies. Other keys are ignored there, so use a UUID.
 4. If the answer is `429`, nothing was saved. Wait, then send it again with the same key.
 5. If the answer is `409` with `conflict`, the first attempt is still running. Wait a second,
    then send it again with the same key. If the `409` still comes back after 30 seconds, the
-   key was already used for a different write, and nothing was saved: make a new key.
+   key was already used for a different write, and nothing was saved: make a new key. For a dose,
+   it can also mean that someone removed the dose this key logged: check before you log it again.
 6. When you get a `2xx`, the write is saved exactly once. Forget the key.
 
 <Tabs groupId="language">

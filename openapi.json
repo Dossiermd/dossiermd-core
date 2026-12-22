@@ -104297,7 +104297,7 @@
                 }
               },
               {
-                "description": "Optional key (a UUID) naming this dose; sending the same key again logs nothing more and answers with the first dose.",
+                "description": "Optional key (a UUID) naming this dose; sending the same key again logs nothing more and answers with the first dose, with `dose` null.",
                 "in": "header",
                 "name": "Idempotency-Key",
                 "required": false,
@@ -104310,7 +104310,7 @@
                       "type": "null"
                     }
                   ],
-                  "description": "Optional key (a UUID) naming this dose; sending the same key again logs nothing more and answers with the first dose.",
+                  "description": "Optional key (a UUID) naming this dose; sending the same key again logs nothing more and answers with the first dose, with `dose` null.",
                   "title": "Idempotency-Key"
                 }
               },

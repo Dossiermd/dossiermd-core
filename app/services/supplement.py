@@ -962,11 +962,7 @@ def intake_day(
     now_day = schedule_today(schedule, now, today)
     if taken_at is None:
         return now_day
-    try:
-        day = schedule_today(schedule, taken_at, account_day(account_tz, taken_at))
-    except OverflowError:  # year 1 or 9999, with no such date in the zone
-        day = taken_at.date()
-    return min(day, now_day)
+    return min(schedule_today(schedule, taken_at, account_day(account_tz, taken_at)), now_day)
 
 
 def _reminder_start(

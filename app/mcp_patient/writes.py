@@ -48,7 +48,7 @@ from app.models.measurement import Measurement, ObservationSource
 from app.models.schedule import CalendarEvent, EventType
 from app.models.supplement import Supplement, SupplementIntake
 from app.realtime import publish_change
-from app.schemas import ASSISTANT_SOURCE_CONTEXT, EventCreate, MeasurementCreate
+from app.schemas import ASSISTANT_SOURCE_CONTEXT, DoseTime, EventCreate, MeasurementCreate
 from app.schemas.measurement_reference import measurement_refusal_from_errors
 from app.security.kms import KMSBusy
 from app.security.locks import acquire_family_crypto_lock
@@ -479,7 +479,7 @@ async def _prepare_measurement(ctx: ToolContext, args: MeasurementArgs) -> Answe
 
 class DoseArgs(WriteArgs):
     medication_id: uuid.UUID = Field(description="A medication or supplement id.")
-    taken_at: datetime.datetime | None = Field(
+    taken_at: DoseTime | None = Field(
         default=None, description="When it was taken (ISO 8601); omit for now."
     )
     dose: str | None = Field(
