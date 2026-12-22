@@ -65,8 +65,12 @@ async def change_keys(reg: dict, args: dict) -> int:
     """Run the key change as the server would, under the owner's current keys."""
     async with db.SessionLocal() as session:
         with with_vault_bundle(bundle_of(reg, 1)):
-            epoch = await rotate_tno_family_keys(session, reg["family_id"], **args)
-            await session.commit()
+            try:
+                epoch = await rotate_tno_family_keys(session, reg["family_id"], **args)
+                await session.commit()
+            except BaseException:
+                await session.rollback()  # also what deletes the files it had written
+                raise
         await purge_rotation_blobs(session)
     return epoch
 

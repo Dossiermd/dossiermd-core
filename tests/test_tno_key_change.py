@@ -10,6 +10,7 @@ import re
 import secrets
 import uuid
 from pathlib import Path
+from unittest.mock import AsyncMock
 
 import pytest
 from cryptography.exceptions import InvalidTag
@@ -36,12 +37,13 @@ from app.models.report import ReportSchedule
 from app.models.schedule import CalendarEvent
 from app.models.user import User
 from app.security import outward_seal as seal
+from app.security import rotation
 from app.security.boundary import open_public_family_cipher
 from app.security.envelope import FamilyCipher, decrypt_with_file_dek
 from app.security.grant_context import BACKGROUND_WRITE_HEADER, with_vault_bundle
 from app.security.principal import Principal
 from app.security.rotation import BLIND_COLUMNS, ENCRYPTED_MODELS, rotate_tno_family_keys
-from app.security.tno_metadata import blind_if_strict
+from app.security.tno_metadata import blind_if_strict, is_blinded
 from app.services import oauth_health
 from app.services.blob_codec import compress_blob, decompress_blob
 from app.services.blob_mutation import drain_scheduled_settlements
@@ -480,6 +482,11 @@ async def test_emergency_access_this_family_gave_asks_its_creator_for_new_keys(c
     )
     assert renewed.status_code == 200, renewed.text
     assert renewed.json()["rekey_required"] is False
+    # The timer of the cancelled request does not stand in the way of a new one.
+    again = await contact.post(
+        f"/connections/{owner.conn_id}/break-glass", {"member_id": owner.mid}
+    )
+    assert again.status_code == 201, again.text
 
 
 async def test_emergency_access_this_family_receives_waits_for_the_giving_family(client, hsm):  # noqa: F811
@@ -683,8 +690,11 @@ async def test_a_nameless_reminder_does_not_stop_the_change(client):
         )
         await session.commit()
     _, args = new_keys(dev.reg)
+    before = (await _event_row(event_id)).custom_metric
     await change_keys(dev.reg, args)
-    assert (await _event_row(event_id)).custom_metric is None
+    # Still a named series, so another custom reading never marks it done.
+    after = (await _event_row(event_id)).custom_metric
+    assert is_blinded(after) and after != before
 
 
 async def test_search_works_right_after_the_change(client):
@@ -751,10 +761,15 @@ async def test_a_change_that_rolls_back_leaves_emergency_access_working(client, 
 async def test_a_file_sealed_to_the_old_vault_key_does_not_stay_behind(
     client, monkeypatch, tmp_path
 ):
-    """A forwarded email waiting in the file store is moved, and its first copy deleted."""
+    """A forwarded email waiting in the file store is moved, and its first copy deleted; a change
+    that fails keeps only that first copy."""
     dev, _mid = await device_member(client, "key-mail")
     monkeypatch.setattr(get_settings(), "blob_backend", "fs")
     monkeypatch.setattr(get_settings(), "blob_fs_root", str(tmp_path))
+
+    def stored() -> list[str]:
+        return [str(p.relative_to(tmp_path)) for p in tmp_path.rglob("*.bin")]
+
     now = datetime.datetime.now(datetime.UTC)
     async with db.SessionLocal() as session:
         address = InboundAddress(
@@ -785,6 +800,12 @@ async def test_a_file_sealed_to_the_old_vault_key_does_not_stay_behind(
         await session.commit()
         message_id, first = message.id, message.raw_storage_ref
     fresh, args = new_keys(dev.reg)
+    with monkeypatch.context() as broken:
+        broken.setattr(rotation, "_end_old_key_copies", AsyncMock(side_effect=OSError))
+        with pytest.raises(OSError):
+            await change_keys(dev.reg, args)
+    await drain_scheduled_settlements()
+    assert stored() == [first]
     await change_keys(dev.reg, args)
     await drain_scheduled_settlements()
     async with db.SessionLocal() as session:
@@ -792,6 +813,4 @@ async def test_a_file_sealed_to_the_old_vault_key_does_not_stay_behind(
         assert row is not None and row.raw_storage_ref != first
         with with_vault_bundle(bundle_of(fresh, 2)):
             assert await decrypt_raw(session, row, reason="read") == b"hello"
-        assert [str(p.relative_to(tmp_path)) for p in tmp_path.rglob("*.bin")] == [
-            row.raw_storage_ref
-        ]
+        assert stored() == [row.raw_storage_ref]

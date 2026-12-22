@@ -185,7 +185,15 @@ async def create_request(
             )
         if owner_user is None:
             raise emergency_unavailable()
-        await get_recovery_hsm_client().start_breakglass_hold(
+        hsm = get_recovery_hsm_client()
+        if await session.scalar(
+            select(BreakGlassRequest.id)
+            .where(BreakGlassRequest.grant_id == grant.id, BreakGlassRequest.status == "cancelled")
+            .limit(1)
+        ):
+            # A timer that outlived its cancelled request (a key change) would block this one.
+            await hsm.veto_breakglass_grant(grant_id=grant.id)
+        await hsm.start_breakglass_hold(
             request_id=req.id,
             grant_id=grant.id,
             wrapped_share_b=grant.wrapped_share_b,
@@ -686,8 +694,8 @@ async def retire_grant_requests(
     disconnect do: pending ones are cancelled and their break-glass bells go. Whatever
     ended access, the grantee then sees one ``cancelled`` state. Metadata only.
 
-    ``veto=False`` leaves the recovery service to the caller: its veto is final, so a long
-    transaction sends it only once it has committed."""
+    ``veto=False`` tells the recovery service nothing yet: its veto is final, so a transaction
+    that may still roll back leaves it to the grant's next request."""
     from app.services.recovery_hsm_client import get_recovery_hsm_client
 
     del reason
