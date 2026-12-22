@@ -5162,6 +5162,8 @@ class SleepNightConflictResponse(BaseModel):
 class SleepEntryCreate(BaseModel):
     member_id: uuid.UUID
     night_of: datetime.date  # the date you woke up
+    # Undo of a synced night that was moved: its ``SleepEntryOut.synced_night_of``.
+    synced_night_of: datetime.date | None = None
     sleep_start: datetime.datetime | None = None
     sleep_end: datetime.datetime | None = None
     duration_min: float | None = Field(default=None, gt=0, le=1440, allow_inf_nan=False)
@@ -5209,6 +5211,8 @@ class SleepEntryOut(BaseModel):
     id: uuid.UUID
     member_id: uuid.UUID
     night_of: datetime.date
+    # The vendor's own date of a synced night the person moved to another one, else null.
+    synced_night_of: datetime.date | None = None
     source: ObservationSource
     source_app: str | None = Field(default=None, max_length=120)
     sleep_start: datetime.datetime | None

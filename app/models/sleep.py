@@ -45,7 +45,8 @@ class SleepEntry(UUIDPrimaryKey, Timestamps, Base):
     )
     source_app: Mapped[str | None] = mapped_column(String(120), default=None)
     # The vendor's own date of a cloud-synced night the person moved to another one. None for
-    # every other night. A sync then leaves the row alone. Server-only.
+    # every other night. A sync then leaves the row alone. Undo and
+    # the portable archive carry it.
     synced_night_of: Mapped[datetime.date | None] = mapped_column(Date, default=None)
 
     # --- Tier 1: encrypted details ------------------------------------------
