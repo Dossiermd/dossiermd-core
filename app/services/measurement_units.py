@@ -7,7 +7,7 @@ from __future__ import annotations
 
 import math
 import re
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from dataclasses import asdict, dataclass
 from functools import lru_cache, wraps
 from typing import Any, Literal
@@ -206,9 +206,11 @@ def _unit_cache[**P, R](fn: Callable[P, R]) -> Callable[P, R]:
 
     @wraps(fn)
     def call(*args: P.args, **kwargs: P.kwargs) -> R:
-        values = (*args, *kwargs.values())
-        if any(isinstance(a, str) and len(a) > _MAX_CACHED_UNIT for a in values):
-            return fn(*args, **kwargs)
+        # A plain loop: this runs several times per reading, where a generator costs more than
+        # the cached lookup it guards.
+        for a in (*args, *kwargs.values()) if kwargs else args:
+            if isinstance(a, str) and len(a) > _MAX_CACHED_UNIT:
+                return fn(*args, **kwargs)
         return cached(*args, **kwargs)  # type: ignore[arg-type]
 
     return call
@@ -435,6 +437,41 @@ class ConversionResult:
     reason: Literal["unit", "non_finite", "count"] | None = None
 
 
+@_unit_cache
+def _affine(
+    metric: MetricType, from_unit: str | None, to_unit: str | None
+) -> tuple[float, float] | None:
+    """``(scale, offset)`` between two units of a metric, None when it can't be converted."""
+    d = MEASUREMENT_REGISTRY.get(metric)
+    if d is None:
+        if metric != MetricType.other or (from_unit or "").strip() != (to_unit or "").strip():
+            return None
+        a = c = _ID
+    else:
+        source = normalise_unit(metric, from_unit)
+        destination = normalise_unit(metric, to_unit)
+        if source not in d.scale_offset or destination not in d.scale_offset:
+            return None
+        a, c = d.scale_offset[source], d.scale_offset[destination]
+    return a.scale / c.scale, (a.offset - c.offset) / c.scale
+
+
+def _apply(affine: tuple[float, float] | None, value: float) -> float | None:
+    """One value through ``_affine``; None when unsupported or not finite either side."""
+    if affine is None or not math.isfinite(value):
+        return None
+    converted = affine[0] * value + affine[1]
+    return converted if math.isfinite(converted) else None
+
+
+def convert_metric_values(
+    metric: MetricType, values: Iterable[float], from_unit: str | None, to_unit: str | None
+) -> list[float | None]:
+    """``convert_metric_value(...).value`` for a whole series, resolving the units once."""
+    affine = _affine(metric, from_unit, to_unit)
+    return [_apply(affine, v) for v in values]
+
+
 def convert_metric_value(
     metric: MetricType,
     value: float,
@@ -444,24 +481,16 @@ def convert_metric_value(
     kind: str = "value",
     count: float | None = None,
 ) -> ConversionResult:
-    d = MEASUREMENT_REGISTRY.get(metric)
-    if d is None:
-        if metric != MetricType.other or (from_unit or "").strip() != (to_unit or "").strip():
-            return ConversionResult("unsupported", reason="unit")
-        a = c = _ID
-    else:
-        source = normalise_unit(metric, from_unit)
-        destination = normalise_unit(metric, to_unit)
-        if source not in d.scale_offset or destination not in d.scale_offset:
-            return ConversionResult("unsupported", reason="unit")
-        a, c = d.scale_offset[source], d.scale_offset[destination]
+    affine = _affine(metric, from_unit, to_unit)
+    if affine is None:
+        return ConversionResult("unsupported", reason="unit")
     if not math.isfinite(value):
         return ConversionResult("unsupported", reason="non_finite")
     if kind == "total" and (
         count is None or not math.isfinite(count) or count < 0 or count != int(count)
     ):
         return ConversionResult("unsupported", reason="count")
-    scale, offset = a.scale / c.scale, (a.offset - c.offset) / c.scale
+    scale, offset = affine
     converted = (
         abs(scale) * value
         if kind == "spread"
@@ -551,33 +580,39 @@ def prepare_measurement_value(
     metric: MetricType, value: float, value2: float | None, unit: str | None
 ) -> PreparedMeasurementValue:
     d = MEASUREMENT_REGISTRY.get(metric)
-    detail = {
-        "metric_type": metric.value,
-        "entered_unit": unit,
-        "allowed_units": d.allowed_units if d else [],
-    }
-    if d is not None and normalise_unit(metric, unit) not in d.scale_offset:
-        raise MeasurementRefusal(
-            {**detail, "code": "measurement_unit_unsupported", "field": "unit"}
+
+    def refusal(**fields: Any) -> MeasurementRefusal:
+        return MeasurementRefusal(
+            {
+                "metric_type": metric.value,
+                "entered_unit": unit,
+                "allowed_units": d.allowed_units if d else [],
+                **fields,
+            }
         )
-    for field, v in (("value", value), ("value2", value2)):
-        if v is not None and not _within(metric, v, unit, field):
-            low, high = _limits(metric, unit, field)
-            raise MeasurementRefusal(
-                {
-                    **detail,
-                    "code": "measurement_value_out_of_bounds",
-                    "field": field,
-                    "min": low,
-                    "max": high,
-                }
-            )
+
+    affine = _affine(metric, unit, d.canonical_unit if d else unit)
+    if d is not None and affine is None:
+        raise refusal(code="measurement_unit_unsupported", field="unit")
+
+    def checked(field: str, v: float) -> float:
+        converted = _apply(affine, v)
+        low, high = _limits(metric, unit, field)
+        if converted is None or (low is not None and v < low) or (high is not None and v > high):
+            raise refusal(code="measurement_value_out_of_bounds", field=field, min=low, max=high)
+        return converted
+
+    # An old custom reading may hold no value at all; a known metric always needs one.
+    canonical = checked("value", value) if value is not None else None
+    canonical2 = checked("value2", value2) if value2 is not None else None
+    if d is not None and canonical is None:
+        raise TypeError("a reading of a known metric needs a value")
     return PreparedMeasurementValue(
         value,
         value2,
         unit,
-        to_canonical(metric, value, unit)[0] if d else None,
-        to_canonical(metric, value2, unit)[0] if d and value2 is not None else None,
+        canonical if d else None,
+        canonical2 if d else None,
         d.canonical_unit if d else None,
         MEASUREMENT_REGISTRY_VERSION,
         "ready" if d else "custom",

@@ -63,7 +63,9 @@ async def _assert_copy(client, monkeypatch, path, *, malformed=False, mail):
         ("2026-10-20", False),
     ):
         _clock(monkeypatch, day)
-        response = await client.patch(url, headers=_auth(token), json={"active": active})
+        # An explicit null keeps the item's own end date unset; a plain stop is dated.
+        body = {"active": True} if active else {"active": False, "ended_on": None}
+        response = await client.patch(url, headers=_auth(token), json=body)
         assert response.status_code == 200, response.text
     expected = response.json()
     assert expected["ended_on"] is None
@@ -185,7 +187,7 @@ async def _assert_copy(client, monkeypatch, path, *, malformed=False, mail):
         ).all()
         assert len(spans) == 3
         assert len({sp.created_at for sp in spans}) == 1
-    for patch in ({"ended_on": None}, {"started_on": None}, {"started_on": "2026-10-15"}):
+    for patch in ({"ended_on": "2026-10-19"}, {"started_on": None}, {"started_on": "2026-10-15"}):
         response = await client.patch(
             f"/families/{destination}/supplements/{copied_id}",
             headers=_auth(subject_token),
@@ -240,7 +242,9 @@ async def test_import_does_not_select_older_matching_end_from_uncertain_newest_p
         client, monkeypatch, f"mixed-ties-{uuid.uuid4()}@example.com"
     )
     _clock(monkeypatch, "2026-10-20")
-    response = await client.patch(url, headers=_auth(token), json={"active": False})
+    response = await client.patch(
+        url, headers=_auth(token), json={"active": False, "ended_on": None}
+    )
     assert response.status_code == 200, response.text
     expected = response.json()["spans"]
     async with db.SessionLocal() as session:
@@ -291,7 +295,7 @@ async def test_import_does_not_select_older_matching_end_from_uncertain_newest_p
     response = await client.patch(
         f"/families/{destination}/supplements/{copied['id']}",
         headers=_auth(dest_token),
-        json={"ended_on": None, "notes": "Must not be saved"},
+        json={"ended_on": "2026-10-19", "notes": "Must not be saved"},
     )
     assert response.status_code == 409, response.text
     assert await _stored_spans(copied["id"]) == before

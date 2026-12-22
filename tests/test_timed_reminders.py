@@ -496,7 +496,8 @@ async def test_one_tap_dose_in_la_is_dated_by_the_schedules_day(
     assert [(r["due_on"], r["scheduled_time"]) for r in rows] == [((d + DAY).isoformat(), "21:00")]
     row = await _listed(client, h, unit, sid, monkeypatch, next_evening)
     assert (row["doses_today"], row["taken_today"]) == (0, False)
-    assert row["adherence_30d"] == pytest.approx(1 / ((d + DAY - started).days + 1))
+    # Still due that evening, so not missed yet: the figure is unchanged.
+    assert row["adherence_30d"] == pytest.approx(1 / ((d - started).days + 1))
 
 
 @pytest.mark.asyncio
