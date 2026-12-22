@@ -34,7 +34,7 @@ class HealthRecentContextTest {
         api = FakeApi()
             .on("families/$FAMILY_ID/health-sources", """[{"id":"hc","member_id":"mem-1","kind":"google_health","label":"Health Connect","reading_count":18772,"last_synced_at":"2026-09-09T09:00:00Z"}]""")
             .on(path, "[${row("latest")},${metric("bp", "blood_pressure", 118.0, "mmHg", 76.0)},${metric("weight", "weight", 72.4, "kg")},${metric("steps", "steps", 8240.0, "steps")},${metric("glucose", "blood_glucose", 5.2, "mmol/L")},${row("manual", source = "csv", value = 99)},${row("other-person", member = "mem-2", value = 101)},${row("old", at = "2026-08-01T08:00:00Z", value = 120)}]")
-            .on(nightsPath, "[${night("older", "2026-09-08T06:30:00Z", minutes = 300)},${night("latest", "2026-09-09T06:30:00Z")},${night("typed", "2026-09-09T09:00:00Z", source = "manual", minutes = 200)},${night("iphone", "2026-09-09T09:30:00Z", app = "Apple Health")}]")
+            .on(nightsPath, "[${night("older", "2026-09-08T06:30:00Z", minutes = 300)},${night("latest", "2026-09-09T08:30:00+02:00")},${night("typed", "2026-09-09T09:00:00Z", source = "manual", minutes = 200)},${night("iphone", "2026-09-09T09:30:00Z", app = "Apple Health")}]")
     }
     @After fun close() { api.stop() }
     @Test fun lightUsesSavedSourceValueWithoutInventingNewSyncCount() = render(false)

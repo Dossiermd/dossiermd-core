@@ -2572,10 +2572,22 @@ class DossierMDRepository(
         // Import sleep sessions with their stage segments (powers the hypnogram). Dedup by
         // night_of so re-syncs don't create duplicate health_app entries.
         val zone = java.time.ZoneId.systemDefault()
-        // The server keeps one entry per night, so of several sessions ending on one day the longest
-        // is offered first: a broken night's short first part must not take its place.
+        fun asleepMinutes(s: com.dossiermd.health.HcSleepSession): Double? = com.dossiermd.ui.deviceStageMinutes(SleepEntryOut(
+            id = "", member_id = memberId, night_of = "",
+            sleep_start = DateTimeFormatter.ISO_INSTANT.format(s.start),
+            sleep_end = DateTimeFormatter.ISO_INSTANT.format(s.end),
+            stages = s.stages.map {
+                SleepStage(it.stage, DateTimeFormatter.ISO_INSTANT.format(it.start), DateTimeFormatter.ISO_INSTANT.format(it.end))
+            },
+        ))
+        // The server keeps one entry per night, so of several sessions ending on one day the most
+        // recorded sleep is offered first (then the longest): neither a broken night's short first
+        // part nor another app's record without stages may take its place.
         val sessions = health.readSleepSessions(since, until, grantedPermissions)
-            .sortedByDescending { java.time.Duration.between(it.start, it.end) }
+            .sortedWith(
+                compareByDescending<com.dossiermd.health.HcSleepSession> { asleepMinutes(it) ?: 0.0 }
+                    .thenByDescending { java.time.Duration.between(it.start, it.end) },
+            )
         if (sessions.isNotEmpty()) {
             // A failed duplicate check sends no night: read as "none on the server yet" it
             // re-POSTed every night in the window (a whole year on a first sync) as a burst of
@@ -2604,11 +2616,7 @@ class DossierMDRepository(
                 val stages = s.stages.map {
                     SleepStage(it.stage, DateTimeFormatter.ISO_INSTANT.format(it.start), DateTimeFormatter.ISO_INSTANT.format(it.end))
                 }.ifEmpty { null }
-                val asleep = com.dossiermd.ui.deviceStageMinutes(SleepEntryOut(
-                    id = "", member_id = memberId, night_of = night,
-                    sleep_start = DateTimeFormatter.ISO_INSTANT.format(s.start),
-                    sleep_end = DateTimeFormatter.ISO_INSTANT.format(s.end), stages = stages,
-                ))
+                val asleep = asleepMinutes(s)
                 val upload = uploadHealthItem {
                     api.createSleep(
                         familyId,
@@ -2717,8 +2725,16 @@ class DossierMDRepository(
         // readings held for the family's keys keep the window open, so the cursor never moves
         // past data still eligible for retry.
         if ((measurements.isNotEmpty() || sessions.isNotEmpty()) && read.complete && unsent == 0 && heldForKeys == 0) {
-            // Nights alone post no readings, and only the batch records the sync on the source.
-            if (measurements.isEmpty()) upload(emptyList(), Network.BACKGROUND_WRITE_VALUE)
+            // Nights alone post no readings, and only the batch records the sync on the source. The
+            // nights are stored already, so a failure here only leaves "last synced" behind.
+            if (measurements.isEmpty()) {
+                try {
+                    upload(emptyList(), Network.BACKGROUND_WRITE_VALUE)
+                } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                    throw cancelled
+                } catch (_: Exception) {
+                }
+            }
             tokens.setLastSync(DateTimeFormatter.ISO_INSTANT.format(until))
             // The cursor now covers this window, so a later run is incremental by definition and
             // the resume flag has done its job.

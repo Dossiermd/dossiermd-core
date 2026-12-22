@@ -1003,6 +1003,24 @@ class HealthSyncCursorTest {
         assertEquals(nightEnd, Instant.parse(sleepBodies.first().sleep_end))
     }
 
+    @Test fun aNightWithStagesWinsOverALongerOneWithout() = runBlocking {
+        sleepRecords = listOf(
+            SleepSessionRecord(nightStart.minus(Duration.ofHours(1)), null, nightEnd, null, originMetadata("fi.polar.polarflow")),
+            SleepSessionRecord(nightStart, null, nightEnd, null, originMetadata("com.sec.android.app.shealth"),
+                stages = listOf(SleepSessionRecord.Stage(nightStart, nightEnd, SleepSessionRecord.STAGE_TYPE_LIGHT))),
+        )
+        repo.syncHealth(session)
+        assertEquals(480.0, sleepBodies.single().duration_min)
+    }
+
+    @Test fun aFailedSourceBumpDoesNotFailASleepOnlySync() = runBlocking {
+        grantedPermissions = setOf(HealthPermission.getReadPermission(SleepSessionRecord::class))
+        batchFailure = httpError(503)
+        val result = repo.syncHealth(session)
+        assertEquals(1, result.sleepImported)
+        assertNotNull(repo.tokens.lastSync())
+    }
+
     @Test fun anItemDossierMDRefusesIsReportedButDoesNotHoldTheWindowOpen() = runBlocking {
         // A 422 is DossierMD's verdict on that item's content (a night over 24 h, a GPS fix with an
         // impossible elevation): the same body gets the same answer on every retry. It is reported,

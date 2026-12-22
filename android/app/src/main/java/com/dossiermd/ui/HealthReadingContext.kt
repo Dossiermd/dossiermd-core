@@ -38,7 +38,7 @@ internal suspend fun readLatestHealthNight(api: ApiService, family: String, memb
         .maxByOrNull { it.second }?.first
 }
 
-internal fun nightEnd(night: SleepEntryOut): Instant? = runCatching { Instant.parse(night.sleep_end) }.getOrNull()
+internal fun nightEnd(night: SleepEntryOut): Instant? = night.sleep_end?.let(::sleepInstant)?.let(Instant::ofEpochMilli)
 
 internal fun isSleepLabel(label: String): Boolean = label.lowercase(java.util.Locale.ROOT) in setOf("sleep", "sleep session")
 

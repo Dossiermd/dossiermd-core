@@ -163,6 +163,24 @@ final class HealthSyncCursorTests: XCTestCase {
         XCTAssertNotNil(tokens.lastSync())
     }
 
+    /// One entry per night: the session with recorded sleep wins over a longer one without stages.
+    /// The "last synced" bump failing does not fail a sync whose nights are stored.
+    func testTheNightWithStagesIsSentFirstAndAFailedBumpDoesNotFailTheSync() async throws {
+        let end = Self.night.end, start = Self.night.start
+        health.samples = []
+        health.sleep = [
+            HcSleepSession(start: start.addingTimeInterval(-3_600), end: end, stages: []),
+            HcSleepSession(start: start, end: end, stages: [HcSleepStage(stage: "light", start: start, end: end)]),
+        ]
+        RepoStubURLProtocol.respond(Self.server(batch: 503))
+
+        let result = try await repo.syncHealth(session())
+
+        XCTAssertEqual(result.sleepImported, 1)
+        XCTAssertEqual(sleepPosts(), 1)
+        XCTAssertNotNil(tokens.lastSync())
+    }
+
     /// A background sync without the family's keys is answered 428: the next unlocked sync can send it.
     func testANightRefusedForWantOfKeysHoldsTheCursor() async throws {
         health.samples = []

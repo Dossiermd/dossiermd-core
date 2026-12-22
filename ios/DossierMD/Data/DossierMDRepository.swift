@@ -2393,10 +2393,22 @@ final class DossierMDRepository: @unchecked Sendable {
         var unsent = 0
         // Import sleep sessions with their stage segments (powers the hypnogram). Dedup by
         // night_of so re-syncs don't create duplicate health_app entries.
-        // The server keeps one entry per night, so of several sessions ending on one day the longest
-        // is offered first: a broken night's short first part must not take its place.
+        func asleepMinutes(_ s: HcSleepSession) -> Double? {
+            deviceStageMinutes(SleepEntryOut(
+                id: "", member_id: memberId, night_of: "",
+                sleep_start: Self.isoInstant.string(from: s.start), sleep_end: Self.isoInstant.string(from: s.end),
+                stages: s.stages.map {
+                    SleepStage(stage: $0.stage, start: Self.isoInstant.string(from: $0.start), end: Self.isoInstant.string(from: $0.end))
+                }
+            ))
+        }
+        // The server keeps one entry per night, so of several sessions ending on one day the most
+        // recorded sleep is offered first (then the longest): neither a broken night's short first
+        // part nor another app's record without stages may take its place.
         let sessions = try await health.readSleepSessions(since: since, until: until)
-            .sorted { $0.end.timeIntervalSince($0.start) > $1.end.timeIntervalSince($1.start) }
+            .map { (session: $0, asleep: asleepMinutes($0) ?? 0, span: $0.end.timeIntervalSince($0.start)) }
+            .sorted { ($0.asleep, $0.span) > ($1.asleep, $1.span) }
+            .map(\.session)
         if !sessions.isEmpty {
             // The only duplicate check a night has on this side, so a lookup that failed is not "none
             // on the server yet": send none this time and keep the window open for the next sync.
@@ -2419,8 +2431,7 @@ final class DossierMDRepository: @unchecked Sendable {
                     let stages = s.stages.isEmpty ? nil : s.stages.map {
                         SleepStage(stage:$0.stage,start:Self.isoInstant.string(from:$0.start),end:Self.isoInstant.string(from:$0.end))
                     }
-                    let asleep = deviceStageMinutes(SleepEntryOut(id:"",member_id:memberId,night_of:night,
-                        sleep_start:Self.isoInstant.string(from:s.start),sleep_end:Self.isoInstant.string(from:s.end),stages:stages))
+                    let asleep = asleepMinutes(s)
                     let upload = try await uploadHealthItem {
                         _ = try await api.createSleep(
                             familyId,
@@ -2459,9 +2470,14 @@ final class DossierMDRepository: @unchecked Sendable {
         // never seen on later syncs. Nor past a night that never reached DossierMD: the cursor
         // would put it out of reach for good. Nights count: a phone that shares only sleep has no readings.
         if (!measurements.isEmpty || !sessions.isEmpty) && unsent == 0 {
-            // Nights alone post no readings, and only the batch records the sync on the source.
+            // Nights alone post no readings, and only the batch records the sync on the source. The
+            // nights are stored already, so a failure here only leaves "last synced" behind.
             if measurements.isEmpty {
-                _ = try await api.batchDevice(familyId, MeasurementBatch(source_id: sourceId, measurements: []))
+                do {
+                    _ = try await api.batchDevice(familyId, MeasurementBatch(source_id: sourceId, measurements: []))
+                } catch {
+                    if Self.isCancellation(error) { throw error }
+                }
             }
             tokens.setLastSync(Self.isoInstant.string(from: until))
             // The cursor now covers this window, so a later run is incremental by definition and the
