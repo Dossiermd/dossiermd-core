@@ -2346,7 +2346,7 @@ final class DossierMDRepository: @unchecked Sendable {
         // time — a pure time-cursor at `since` never sees those back-dated inserts, so
         // they're lost forever ("no new readings" while data keeps arriving). Re-reading a short
         // window each sync — with `overwrite` so re-reads replace rather than duplicate — catches
-        // them. The full first pull inserts directly, except CGM may already exist from another path.
+        // them. The full first pull inserts directly, except glucose, which another path may already have sent.
         let since: Date
         if let cursor {
             since = min(cursor, until.addingTimeInterval(-Self.BACKFILL_LOOKBACK_DAYS * 86_400))
@@ -2359,7 +2359,7 @@ final class DossierMDRepository: @unchecked Sendable {
         // advance happens after the whole loop, so a failure at chunk 12 left no cursor and the retry
         // re-POSTed chunks 1-11 with overwrite=false — and the server dedups only `overwrite` rows
         // (app/api/measurement.py batch), so cumulative metrics then read double. A clean first run
-        // still inserts unique non-CGM rows directly; resumed pulls, CGM and conflicting keys
+        // still inserts unique non-glucose rows directly; resumed pulls, glucose and conflicting keys
         // use per-row dedup. Twin: Android `healthFirstSyncStarted`.
         let measurements = Self.buildHealthDrafts(
             samples: samples, memberId: memberId, overwrite: incremental || firstSyncResumed
@@ -2519,8 +2519,9 @@ final class DossierMDRepository: @unchecked Sendable {
     /// That is also why this is one function — two copies of the mapping is
     /// two chances for the two paths to disagree about a timestamp they must agree on.
     ///
-    /// CGM glucose overwrites its minute, including a first pull: another CGM path may already
-    /// hold it. Other readings follow [overwrite] (incremental / resumed pulls). Exact same-writer
+    /// Glucose always overwrites, including on a first pull: the background observer or another CGM
+    /// path may already have sent it. (Android overwrites only CGM glucose there: it has no Health
+    /// Connect observer.) Other readings follow [overwrite] (incremental / resumed pulls). Exact same-writer
     /// duplicates collapse; same-writer corrections reach server validation before merging.
     /// The server treats device + health_app as one phone writer family keyed by source_app,
     /// preserving other writers and manual readings at the same timestamp. Twin: Android syncHealth.
@@ -2549,7 +2550,7 @@ final class DossierMDRepository: @unchecked Sendable {
                 // provenance. Nil for aggregated daily totals (no single origin).
                 source_app: sample.originApp.map { String($0.prefix(SOURCE_APP_MAX)) },
                 custom_metric: sample.customMetric,
-                overwrite: overwrite || cgm
+                overwrite: overwrite || sample.metricType == "blood_glucose"
             )
         }
         var seen: Set<MeasurementCreate> = []

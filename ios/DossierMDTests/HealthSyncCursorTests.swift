@@ -348,6 +348,27 @@ final class HealthSyncCursorTests: XCTestCase {
         XCTAssertEqual(overwriteFlags(), [false], "the resume flag outlived the sync it was for")
     }
 
+    /// The background observer sent a finger-stick reading before any windowed sync ran. The first
+    /// sync reads it again, and only an `overwrite` row at the same time and writer replaces it.
+    func testAFirstSyncReplacesTheGlucoseTheObserverAlreadySent() async throws {
+        let fingerstick = HcSample(metricType: "blood_glucose", value: 5.6, unit: "mmol/L",
+                                   measuredAt: Date().addingTimeInterval(-86_400), originApp: "Apple Health")
+        let observed = DossierMDRepository.buildHealthDrafts(samples: [fingerstick], memberId: "member-1", overwrite: true)
+        RepoStubURLProtocol.respond(Self.server())
+        _ = try await repo.ingestHealthKitReadings("family-1", "member-1", observed)
+        XCTAssertNil(tokens.lastSync())
+
+        RepoStubURLProtocol.reset()
+        RepoStubURLProtocol.respond(Self.server())
+        health.samples = [fingerstick, Self.reading]
+        _ = try await repo.syncHealth(session())
+
+        XCTAssertEqual(overwriteFlags(), [true, false], "glucose is replaced; other metrics still insert")
+        let body = try XCTUnwrap(RepoStubURLProtocol.requests(pathSuffix: "/measurements/batch").first?.body)
+        let sent = try JSONDecoder().decode(MeasurementBatch.self, from: body)
+        XCTAssertEqual(sent.measurements.first, observed.first)
+    }
+
     func testIncrementalAndResumedSyncsKeepEachWriterAndRequestOverwrite() async throws {
         var a = Self.reading
         a.originApp = "vendor.a"

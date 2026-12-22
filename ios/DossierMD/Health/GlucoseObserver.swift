@@ -205,36 +205,15 @@ enum GlucoseObserver {
         //    makes a debounced path still feel live.
         WidgetRefresh.applyGlucoseReadings(drafts, context: resolveFormatContext(accountFormatPreferences(session.me), deviceDisplayRuntime()))
 
-        // 2. Buffer BEFORE advancing the anchor: from here on the buffer is the durable store, and
-        //    a crash between the two must not lose readings. (Once buffered, re-reading them from
-        //    HealthKit would double-count rather than protect.)
+        // 2. + 3. Buffer them, and POST once the batch is due.
         let now = nowMillis()
-        let since = bufferSince() ?? now
-        let buffered = loadBuffer() + drafts
-        saveBuffer(buffered, since: since)
-        if let newAnchor { saveAnchor(newAnchor) }
-
-        // 3. POST only when the batch is due. Deliberately exempt from the Data & background
-        //    settings: gating a glucose flush on Wi-Fi would silently lose medical data (see the
-        //    Kotlin twin's comment on `scheduleCgmSync`); the payloads are a few KB.
-        guard shouldFlushGlucose(
-            pendingCount: buffered.count, bufferedSinceMillis: since, nowMillis: now
-        ) else { return }
-        do {
+        guard await bufferAndFlush(drafts, anchor: newAnchor, now: now, post: { batch in
             // HealthKit background delivery: the upload (and a first-run source registration)
             // goes out with no vault keys. TWIN: Reminders.handleSync ↔ Android Network.kt.
             _ = try await ApiService.$backgroundWrite.withValue(true) {
-                try await repo.ingestHealthKitReadings(target.familyId, target.memberId, buffered)
+                try await repo.ingestHealthKitReadings(target.familyId, target.memberId, batch)
             }
-        } catch {
-            // Keep the buffer but RESTART its marker at the failure: the old marker would make every
-            // later delivery instantly due, so an outage became one POST attempt per delivery.
-            // Only the marker — never write `buffered` back: it is this delivery's snapshot, and a
-            // concurrent delivery may have appended readings (anchor already advanced) meanwhile.
-            restartBufferMarker(glucoseMarkerAfterFailedFlush(nowMillis: now))
-            return
-        }
-        clearBuffer()
+        }) else { return }
 
         // 4. Reconcile against the server, rate-limited. Only after a successful flush: before one
         //    the server has nothing new, so refreshing would overwrite the local patch in (1) with
@@ -243,6 +222,39 @@ enum GlucoseObserver {
             setLastReconcileMs(now)
             await WidgetRefresh.refreshMeasurements(repo: repo, session: session)
         }
+    }
+
+    /// Buffer one delivery's readings, then POST the whole buffer if it is due. True when a POST
+    /// succeeded. [post] is a parameter so the overlap of two deliveries is unit-testable.
+    static func bufferAndFlush(
+        _ drafts: [MeasurementCreate], anchor: HKQueryAnchor?, now: Int64,
+        post: ([MeasurementCreate]) async throws -> Void
+    ) async -> Bool {
+        // Buffer BEFORE advancing the anchor: from here on the buffer is the durable store, and
+        // a crash between the two must not lose readings. (Once buffered, re-reading them from
+        // HealthKit would double-count rather than protect.)
+        let batch: [MeasurementCreate]? = bufferLock.withLock {
+            let since = bufferSince() ?? now
+            let buffered = loadBuffer() + drafts
+            saveBuffer(buffered, since: since)
+            if let anchor { saveAnchor(anchor) }
+            // Deliberately exempt from the Data & background settings: gating a glucose flush on
+            // Wi-Fi would silently lose medical data (see the Kotlin twin's comment on
+            // `scheduleCgmSync`); the payloads are a few KB.
+            guard shouldFlushGlucose(
+                pendingCount: buffered.count, bufferedSinceMillis: since, nowMillis: now
+            ) else { return nil }
+            // Restart the marker as the POST starts, not when it fails: a batch may wait minutes
+            // for its answer (longRequestDeadline), and until then the old marker would make every
+            // delivery due and send the same buffer again. A failed POST keeps the buffer and
+            // retries one debounce after this.
+            restartBufferMarker(glucoseMarkerAfterFailedFlush(nowMillis: now))
+            return buffered
+        }
+        guard let sent = batch else { return false }
+        do { try await post(sent) } catch { return false }
+        clearBuffer(sent: sent, now: nowMillis())
+        return true
     }
 
     private static func resolveSession(_ repo: DossierMDRepository) async -> Session? {
@@ -320,6 +332,9 @@ enum GlucoseObserver {
             .appendingPathComponent("glucose-pending.json")
     }
 
+    /// Two deliveries can overlap, so every read-change-write of the buffer holds this.
+    private static let bufferLock = NSLock()
+
     private static func loadBuffer() -> [MeasurementCreate] {
         defaults.removeObject(forKey: legacyBufferKey)
         let json = (try? Data(contentsOf: bufferFile)).map { String(decoding: $0, as: UTF8.self) }
@@ -354,7 +369,21 @@ enum GlucoseObserver {
         defaults.set(String(since), forKey: bufferSinceKey)
     }
 
-    static func clearBuffer() {
+    /// A flush succeeded: drop the readings it [sent], and only those. A delivery during the POST
+    /// appended its own and moved the anchor past them, so HealthKit never delivers them again.
+    /// What remains arrived during the flush, so its debounce restarts at [now].
+    /// Twin: Kotlin `TokenStore.clearCgmBroadcastReadings`.
+    private static func clearBuffer(sent: [MeasurementCreate], now: Int64) {
+        bufferLock.withLock {
+            let remaining = glucoseRemainingAfterFlush(loadBuffer(), sent: sent)
+            if remaining.isEmpty { removeBuffer() } else { saveBuffer(remaining, since: now) }
+        }
+    }
+
+    /// Drop everything pending (the session-boundary PHI clear).
+    static func clearBuffer() { bufferLock.withLock { removeBuffer() } }
+
+    private static func removeBuffer() {
         defaults.removeObject(forKey: legacyBufferKey)
         try? FileManager.default.removeItem(at: bufferFile)
         defaults.removeObject(forKey: bufferSinceKey)
@@ -468,11 +497,20 @@ func shouldFlushGlucose(pendingCount: Int, bufferedSinceMillis: Int64?, nowMilli
     return nowMillis - since >= GLUCOSE_FLUSH_DEBOUNCE_MS
 }
 
-/// The buffer's marker after a failed flush: restarted at the failure, so the retry waits one
-/// debounce instead of firing on the next delivery.
+/// The buffer's marker once a flush starts, kept if it fails: the retry waits one debounce
+/// instead of firing on the next delivery.
 ///
 /// Twin: Kotlin `TokenStore.restartCgmBroadcastDebounce`.
 func glucoseMarkerAfterFailedFlush(nowMillis: Int64) -> Int64 { nowMillis }
+
+/// The buffer a successful flush leaves behind: everything in it that the flush did NOT send.
+/// A corrected value at the same time is a different draft, so it stays.
+///
+/// Twin: Kotlin `remainingAfterFlush` (data/GlucoseBroadcast.kt).
+func glucoseRemainingAfterFlush(_ existing: [MeasurementCreate], sent: [MeasurementCreate]) -> [MeasurementCreate] {
+    let sent = Set(sent)
+    return existing.filter { !sent.contains($0) }
+}
 
 /// Serialise the pending flush buffer. Keeping only the newest [GLUCOSE_BUFFER_MAX] bounds the
 /// stored value if flushes keep failing.
