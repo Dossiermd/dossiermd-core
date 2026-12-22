@@ -247,6 +247,27 @@ async def test_the_phone_does_not_bring_a_deleted_night_back(client, monkeypatch
     assert (await upload("Garmin", stored.night_of)).status_code == 201
 
 
+async def test_a_record_does_not_stop_corrections_to_a_live_night(client, monkeypatch):
+    """An imported moved night records the vendor's date, where a sync may already have written
+    the vendor's own row."""
+    token, unit, member = await _ctx(client, "deleted-live@example.com")
+    row_id = await connection(unit, member, "oura")
+    await sync(monkeypatch, row_id, nights=[recent_night()])
+    async with db.SessionLocal() as session:
+        session.add(
+            ConnectorDeletion(
+                family_id=uuid.UUID(unit),
+                member_id=uuid.UUID(member),
+                provider="oura",
+                item_key=f"night:{night_of(recent_night()).isoformat()}",
+            )
+        )
+        await session.commit()
+    await sync(monkeypatch, row_id, nights=[replace(recent_night(), duration_min=450)])
+    listed = await client.get(f"/families/{unit}/sleep-entries", headers=_auth(token))
+    assert [n["duration_min"] for n in listed.json()] == [450]
+
+
 async def test_two_connections_keep_both_withheld_periods(client):
     from app.services.device_precedence import cloud_covered
     from tests.test_device_precedence import coverage_for
@@ -362,21 +383,28 @@ async def test_undoing_a_moved_night_keeps_it_from_the_vendors_night_of_that_dat
 
 
 @pytest.mark.parametrize(
-    "end,offset,moved",
+    "start,end,offset,moved",
     [
         # Bed in New York, awake in London: the wake clock's date, not the bedtime offset's.
-        ("2026-10-10T04:00:00+01:00", -240, False),
-        ("2026-10-09T21:00:00+00:00", 600, False),  # 07:00 on the 10th in Sydney
-        ("2026-10-09T07:00:00+00:00", 0, True),
-        (None, None, False),
+        ("2026-10-09T18:00:00-04:00", "2026-10-10T04:00:00+01:00", -240, False),
+        ("2026-10-09T20:00:00-05:00", "2026-10-10T04:30:00+00:00", -300, False),
+        (
+            "2026-10-09T13:00:00+00:00",
+            "2026-10-09T21:00:00+00:00",
+            600,
+            False,
+        ),  # 07:00 on the 10th in Sydney
+        ("2026-10-08T23:00:00+00:00", "2026-10-09T07:00:00+00:00", 0, True),
+        (None, None, None, False),
     ],
 )
 async def test_a_recreated_night_is_moved_only_when_its_wake_date_says_so(
-    client, end, offset, moved
+    client, start, end, offset, moved
 ):
     token, unit, member = await _ctx(client, "recreated@example.com")
-    body = {"member_id": member, "night_of": "2026-10-10", "duration_min": 420}
-    body |= {"source": "device", "source_app": "Polar", "sleep_end": end, "tz_offset_min": offset}
+    body = {"member_id": member, "night_of": "2026-10-10", "duration_min": 200}
+    body |= {"source": "device", "source_app": "Polar", "tz_offset_min": offset}
+    body |= {"sleep_start": start, "sleep_end": end}
     created = await client.post(f"/families/{unit}/sleep-entries", headers=_auth(token), json=body)
     assert created.status_code == 201, created.text
     (entry,) = await rows(SleepEntry)

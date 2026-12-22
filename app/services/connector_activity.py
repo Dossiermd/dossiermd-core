@@ -374,7 +374,7 @@ async def drop_deleted(
     nights: list[PulledNight],
     workouts: list[PulledWorkout],
 ) -> tuple[list[PulledNight], list[PulledWorkout]]:
-    """Drop pulled items the person deleted (``remember_deleted``). One Tier-0 query."""
+    """Drop pulled items the person deleted (``remember_deleted``). Tier-0 queries only."""
     if not nights and not workouts:
         return nights, workouts
     deleted = set(
@@ -388,6 +388,20 @@ async def drop_deleted(
             )
         ).all()
     )
+    days = [night_of(n) for n in nights if _night_key(night_of(n)) in deleted]
+    if days:
+        # An imported moved night can record a date on which the vendor's own row is live.
+        live = await session.scalars(
+            select(SleepEntry.night_of).where(
+                SleepEntry.family_id == family_id,
+                SleepEntry.member_id == member_id,
+                SleepEntry.night_of.in_(days),
+                SleepEntry.source == ObservationSource.device,
+                SleepEntry.source_app == _provider_label(provider),
+                SleepEntry.synced_night_of.is_(None),
+            )
+        )
+        deleted -= {_night_key(day) for day in live}
     return (
         [n for n in nights if _night_key(night_of(n)) not in deleted],
         [w for w in workouts if w.external_id not in deleted],
