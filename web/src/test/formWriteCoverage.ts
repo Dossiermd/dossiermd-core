@@ -445,11 +445,15 @@ export function auditCreateSites(sources: SourceFiles, manifest: unknown): strin
     if (site.presentation && !presentationLinked) errors.push(`presenter edge missing: ${site.id}`);
     const presenterCode = presentationLinked ? presentation!.declaration.code : code;
     const presenterTokens = tokens(presenterCode).filter(t => !t.quoted).map(t => t.value).join(" ");
-    // DialogSheet is the existing native chrome. Resolve its actual local definition too:
-    // deleting FormActionMessage there must fail every editor which delegates to it.
+    // DialogSheet is the native form chrome: a file's own definition, else the shared iOS one, which
+    // shows a failure only when the editor hands it one (`error:` or `edit:`). Resolve the real
+    // definition: deleting FormActionMessage there must fail every editor which delegates to it.
     const presenterFile = presentationLinked ? presentation!.file : editor?.file ?? site.file;
-    const chrome = found.declarations.get(`decl:${site.platform}:${presenterFile}:DialogSheet`);
-    const delegatedChrome = /\bDialogSheet\s*\(/.test(presenterTokens) && chrome?.calls.some(c => c.name === site.presenter);
+    const localChrome = found.declarations.get(`decl:${site.platform}:${presenterFile}:DialogSheet`);
+    const chrome = localChrome ?? found.declarations.get("decl:ios:ios/DossierMD/UI/DialogSheet.swift:DialogSheet");
+    const reportsFailure = localChrome ? /\bDialogSheet\s*\(/.test(presenterTokens) : site.platform === "ios" && nativeRead(presenterCode).calls.some(c =>
+      c.name === "DialogSheet" && argumentsOf(tokens(c.code)).some(arg => ["error", "edit"].includes(arg[0]?.value) && arg[1]?.value === ":" && arg[2]?.value !== "nil"));
+    const delegatedChrome = reportsFailure && chrome?.calls.some(c => c.name === site.presenter);
     const presenterFound = site.platform === "web"
       ? (presentationLinked ? presentation!.calls : editor?.calls)?.some(c => c.name === site.presenter) ?? found.scopeCalls.get(site.editor ?? site.id)?.includes(site.presenter ?? "")
       : new RegExp(`\\b${site.presenter}\\s*[(]`).test(presenterTokens) || delegatedChrome;
