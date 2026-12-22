@@ -95,6 +95,23 @@ class SecretClipboardCallsitesTest {
         assertClip("https://example.test/shared-report", sensitive = true)
     }
 
+    @Config(qualifiers = "w360dp-h800dp")
+    @Test fun createdReportLinkIsShownInFullAtPhoneWidth() {
+        val url = "https://app.example.test/share#token=" + "a1B2c3D4".repeat(12)
+        val link = com.google.gson.Gson().fromJson(
+            """{"id":"link","url":"$url","password_protected":false,"expires_at":"2026-12-01","created_at":"2026-10-11"}""",
+            com.dossiermd.data.ReportLinkOut::class.java,
+        )
+        compose.renderScreen { androidx.compose.foundation.layout.Column { CreatedReportLink(link, chooserTitle = "Share report link") } }
+        val layouts = mutableListOf<androidx.compose.ui.text.TextLayoutResult>()
+        compose.onNodeWithText(url, useUnmergedTree = true)
+            .performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.GetTextLayoutResult) { it(layouts) }
+        val layout = layouts.single()
+        assertTrue("wraps", layout.lineCount > 1)
+        assertFalse("no ellipsis", layout.isLineEllipsized(layout.lineCount - 1))
+        assertEquals(url.length, layout.getLineEnd(layout.lineCount - 1))
+    }
+
     // The person, document and hub shares are ONE DoctorSharingFlow; its show-once result
     // is the shared CreatedReportLink (pinned above), and neither former owner keeps a copy.
     @Test fun doctorSharingFlowUsesTheSharedReportLinkClipboardPolicy() {

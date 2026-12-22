@@ -1,4 +1,5 @@
 import { FormWriteError } from "@/components/FormWriteError";
+import { useRegimenRestart } from "@/components/RegimenDuplicateReview";
 import { useFormWrite } from "@/lib/useFormWrite";
 import { useDateGrid } from "@/components/DateGrid";
 import { useFormatPreferences } from "@/lib/formatPreferences";
@@ -424,9 +425,8 @@ function InactiveList({
   useFormatPreferences();
   const qc = useQueryClient();
   const [open, setOpen] = useState(items.some(s => s.id === linkedId));
-  const reactivate = useMutation({
-    mutationFn: (id: string) => api.updateSupplement(familyId, id, { active: true }),
-    onSuccess: () => {
+  const restart = useRegimenRestart(familyId, {
+    onStarted: () => {
       qc.invalidateQueries({ queryKey: ["supplements", familyId] });
       toast.success(regimenVocabulary(noun).start);
     },
@@ -468,8 +468,8 @@ function InactiveList({
                       <Button
                         variant="outline"
                         size="sm"
-                        disabled={reactivate.isPending}
-                        onClick={() => reactivate.mutate(s.id)}
+                        disabled={restart.isPending}
+                        onClick={() => restart.start(s)}
                       >
                         {regimenVocabulary(noun).start}
                       </Button>
@@ -482,6 +482,7 @@ function InactiveList({
           </DividedList>
         </div>
       )}
+      {restart.dialog}
     </Card>
   );
 }
@@ -637,14 +638,21 @@ function SupplementRow({
 
   const busy = logDose.editsLocked || removeIntake.isPending || logEarlierDose.editsLocked;
 
-  const setActive = useMutation({
-    mutationFn: (active: boolean) =>
+  const stop = useMutation({
+    mutationFn: () =>
       // No `ended_on`: the server ends the period on the schedule's own day.
-      api.updateSupplement(familyId, supplement.id, { active }),
+      api.updateSupplement(familyId, supplement.id, { active: false }),
     onSuccess: () => {
       invalidate();
-      toast.success(supplement.active ? vocabulary.stopped : vocabulary.start);
+      toast.success(vocabulary.stopped);
       setConfirmStop(false);
+    },
+    onError: (err) => toast.error(err instanceof ApiError ? err.message : "Could not update."),
+  });
+  const restart = useRegimenRestart(familyId, {
+    onStarted: () => {
+      invalidate();
+      toast.success(vocabulary.start);
     },
     onError: (err) => toast.error(err instanceof ApiError ? err.message : "Could not update."),
   });
@@ -800,7 +808,7 @@ function SupplementRow({
                   </DropdownMenuItem>
                 }
               />
-              <DropdownMenuItem onSelect={() => supplement.active ? setConfirmStop(true) : setActive.mutate(true)}>
+              <DropdownMenuItem onSelect={() => supplement.active ? setConfirmStop(true) : restart.start(supplement)}>
                 <Power /> {supplement.active ? vocabulary.stop : vocabulary.start}
               </DropdownMenuItem>
               <DropdownMenuSeparator />
@@ -937,8 +945,8 @@ function SupplementRow({
         description={vocabulary.stopConfirmation(supplement.name)}
         confirmLabel={vocabulary.stop}
         cancelLabel={vocabulary.keepTaking}
-        loading={setActive.isPending}
-        onConfirm={() => setActive.mutate(false)}
+        loading={stop.isPending}
+        onConfirm={() => stop.mutate()}
       />
       <ConfirmDialog
         open={confirmDelete}
@@ -950,6 +958,7 @@ function SupplementRow({
         loading={del.isPending}
         onConfirm={() => del.mutate()}
       />
+      {restart.dialog}
     </SectionCard>
   );
 }

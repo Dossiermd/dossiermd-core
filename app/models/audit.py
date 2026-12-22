@@ -59,6 +59,8 @@ class AuditAction(str, enum.Enum):
     logout = "logout"  # explicit sign-out of the calling device (POST /auth/logout)
     device_revoke = "device_revoke"  # a signed-in device revoked from Settings → Security
     session_reuse = "session_reuse"
+    # The device that changed the password fetched the session its lost answer held.
+    session_change_recovered = "session_change_recovered"
     password_change = "password_change"  # noqa: S105 - audit action label, not a secret
     strict_mode_change = "strict_mode_change"
     email_change = "email_change"  # patient changed their account email address
@@ -407,6 +409,7 @@ _SECURITY_ACTIONS: frozenset[AuditAction] = frozenset(
         AuditAction.logout,
         AuditAction.device_revoke,
         AuditAction.session_reuse,
+        AuditAction.session_change_recovered,
         AuditAction.password_change,
         AuditAction.strict_mode_change,
         AuditAction.email_change,

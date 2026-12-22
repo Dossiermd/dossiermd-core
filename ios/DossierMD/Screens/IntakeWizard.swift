@@ -854,7 +854,7 @@ struct SendIntakeLinkDialog: View {
                             "lost, revoke it and create a new one." +
                             (link.emailed ? " A copy was emailed to the recipient." : "")
                         )
-                        RowItem(title: url, subtitle: "Tap to copy link", onClick: { copy(url, "Link copied") })
+                        RowItem(title: url, subtitle: "Tap to copy link", onClick: { copyShareLink(url); toast = "Link copied" })
                         ShareLink(item: url) { Text("Share") }
                     }
                     if link.emailed && link.password_protected { MutedText(SHARE_PASSWORD_EMAIL_NOTE) }
