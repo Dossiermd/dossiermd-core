@@ -203,17 +203,18 @@ async def require_profile_source_write(
         raise HTTPException(404, "family not found")
 
 
-async def require_replaceable_mirrors(
+async def unreplaceable_primaries(
     session: AsyncSession,
     *,
     primaries: list[Measurement],
     acting_user_id: uuid.UUID | None,
     feature: str = "measurements",
-) -> None:
-    """A primary deletion cascades: authorize every existing destination first."""
+) -> set[uuid.UUID]:
+    """The primaries with a mirror in a destination this person may not write to."""
     primary_by_id = {row.id: row for row in primaries}
+    refused: set[uuid.UUID] = set()
     if not primary_by_id:
-        return
+        return refused
     mirrors = (
         await session.execute(
             select(Measurement.family_id, Measurement.member_id, Measurement.origin_id).where(
@@ -232,7 +233,22 @@ async def require_replaceable_mirrors(
             acting_user_id=acting_user_id,
             feature=feature,
         ):
-            raise HTTPException(409, "measurement correction unavailable")
+            refused.add(source.id)
+    return refused
+
+
+async def require_replaceable_mirrors(
+    session: AsyncSession,
+    *,
+    primaries: list[Measurement],
+    acting_user_id: uuid.UUID | None,
+    feature: str = "measurements",
+) -> None:
+    """A primary deletion cascades: authorize every existing destination first."""
+    if await unreplaceable_primaries(
+        session, primaries=primaries, acting_user_id=acting_user_id, feature=feature
+    ):
+        raise HTTPException(409, "measurement correction unavailable")
 
 
 async def sibling_self_members(session: AsyncSession, member: FamilyMember) -> list[FamilyMember]:

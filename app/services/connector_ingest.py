@@ -6,7 +6,7 @@ import datetime
 import logging
 import uuid
 from dataclasses import dataclass, replace
-from typing import Any
+from typing import Any, cast
 
 from sqlalchemy import and_, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -47,7 +47,7 @@ from app.services.oauth_health import PROVIDER_LABELS
 from app.services.profile_sync import (
     lock_measurement_families,
     mirror_measurements_bulk,
-    require_replaceable_mirrors,
+    unreplaceable_primaries,
 )
 
 logger = logging.getLogger("dossiermd.connector_ingest")
@@ -77,10 +77,10 @@ class IncompleteDedupRead(RuntimeError):
         super().__init__(self.code)
 
 
-class PullCorrectionConflict(RuntimeError):
-    """Stored data makes automatic provider correction unsafe."""
+class MirrorCheckUnavailable(RuntimeError):
+    """A corrected reading's copy in another family could not be checked right now."""
 
-    code = "internal_error"
+    code = "mirror_check_unavailable"
 
     def __init__(self) -> None:
         super().__init__(self.code)
@@ -136,10 +136,13 @@ async def _strict_existing(
 ) -> tuple[
     dict[PulledSampleKey, _StoredPulledSample],
     dict[PulledSampleKey, Measurement],
+    set[PulledSampleKey],
 ]:
+    """What is stored at the samples' keys: values, raw rows, and the keys whose stored reading
+    a pull can neither match nor safely correct (another unit, or two readings)."""
     validate_family_cipher(session, family_id, cipher)
     if not samples:
-        return {}, {}
+        return {}, {}, set()
     timestamps = {_utc(sample.measured_at) for sample in samples}
     predicate = _series_predicate(Measurement, samples, cipher)
     raw = list(
@@ -199,6 +202,7 @@ async def _strict_existing(
         for sample in samples
     }
     values: dict[PulledSampleKey, _StoredPulledSample] = {}
+    conflicts: set[PulledSampleKey] = set()
     for chunk in chunks:
         for reading, value in explode_chunk(cipher, chunk):
             key = (
@@ -210,10 +214,8 @@ async def _strict_existing(
             if key not in requested_units:
                 continue
             stored = _StoredPulledSample(value, reading.unit)
-            if reading.unit != requested_units[key]:
-                raise PullCorrectionConflict
-            if key in values and values[key] != stored:
-                raise IncompleteDedupRead
+            if reading.unit != requested_units[key] or values.get(key, stored) != stored:
+                conflicts.add(key)
             values[key] = stored
 
     raw_by_key: dict[PulledSampleKey, Measurement] = {}
@@ -223,15 +225,13 @@ async def _strict_existing(
         key = (source_id, row.metric_type, effective_cm, _utc(row.measured_at))
         if key not in requested_units:
             continue
-        if row.unit != requested_units[key]:
-            raise PullCorrectionConflict
-        if key in raw_by_key:
-            raise IncompleteDedupRead
+        if row.unit != requested_units[key] or key in raw_by_key:
+            conflicts.add(key)
         raw_by_key[key] = row
         # A raw row wins over an exact chunk atom only when the chunk has the same unit;
-        # incompatible packed units are refused above because unit is part of read identity.
+        # incompatible packed units are conflicts above because unit is part of read identity.
         values[key] = _StoredPulledSample(decrypted, row.unit)
-    return values, raw_by_key
+    return values, raw_by_key, conflicts
 
 
 async def _replaceable_mirror_keys(
@@ -243,36 +243,29 @@ async def _replaceable_mirror_keys(
     principal: Principal,
     acting_user_id: uuid.UUID | None,
     feature: str,
-) -> dict[uuid.UUID, set[RollupKey]]:
-    """Lock mirrors and reject any destination-local edit before primary deletion."""
+) -> tuple[dict[uuid.UUID, set[RollupKey]], set[uuid.UUID]]:
+    """Lock mirrors and find any destination-local edit before primary deletion. Returns the
+    destination rollups a correction touches and the primaries that must stay as they are."""
     if not primaries:
-        return {}
-    from fastapi import HTTPException
-
-    try:
-        await require_replaceable_mirrors(
-            session, primaries=primaries, acting_user_id=acting_user_id, feature=feature
-        )
-    except HTTPException:
-        raise PullCorrectionConflict from None
+        return {}, set()
+    conflicts = await unreplaceable_primaries(
+        session, primaries=primaries, acting_user_id=acting_user_id, feature=feature
+    )
     primary_by_id = {row.id: row for row in primaries}
     mirrors = list(
         (
             await session.execute(
                 select(Measurement)
-                .where(Measurement.origin_id.in_(sorted(primary_by_id)))
+                .where(Measurement.origin_id.in_(sorted(primary_by_id.keys() - conflicts)))
                 .order_by(Measurement.id)
                 .with_for_update()
                 .execution_options(populate_existing=True)
             )
         ).scalars()
     )
-    by_family: dict[uuid.UUID, list[tuple[Measurement, MeasurementValue]]] = {}
-    affected: dict[uuid.UUID, set[RollupKey]] = {}
+    by_family: dict[uuid.UUID, list[tuple[Measurement, Measurement, MeasurementValue]]] = {}
     for mirror in mirrors:
-        primary = primary_by_id.get(mirror.origin_id) if mirror.origin_id is not None else None
-        if primary is None:
-            raise PullCorrectionConflict
+        primary = primary_by_id[cast(uuid.UUID, mirror.origin_id)]
         old = old_values[
             (
                 source_id,
@@ -294,9 +287,9 @@ async def _replaceable_mirror_keys(
             or _utc(mirror.measured_at) != _utc(primary.measured_at)
             or mirror.notes_ciphertext is not None
         ):
-            raise PullCorrectionConflict
-        by_family.setdefault(mirror.family_id, []).append((mirror, old))
-        affected.setdefault(mirror.family_id, set()).add(rollup_key(mirror))
+            conflicts.add(primary.id)
+            continue
+        by_family.setdefault(mirror.family_id, []).append((mirror, primary, old))
 
     for family_id in sorted(by_family):
         try:
@@ -306,15 +299,21 @@ async def _replaceable_mirror_keys(
                 principal,
                 reason="verify connector correction mirrors",
             ) as cipher:
-                for mirror, old in by_family[family_id]:
+                for mirror, primary, old in by_family[family_id]:
                     mirrored = decrypt_measurement(cipher, mirror)
                     if mirrored.value != old.value or mirrored.value2 != old.value2:
-                        raise PullCorrectionConflict
-        except PullCorrectionConflict:
-            raise
+                        conflicts.add(primary.id)
         except Exception:
-            raise PullCorrectionConflict from None
-    return affected
+            # The copies could not be read (a busy key service, say): not a verdict on any one
+            # reading, so the batch is held and tried again.
+            raise MirrorCheckUnavailable from None
+    affected = {
+        family_id: {
+            rollup_key(mirror) for mirror, primary, _ in rows if primary.id not in conflicts
+        }
+        for family_id, rows in by_family.items()
+    }
+    return {family_id: keys for family_id, keys in affected.items() if keys}, conflicts
 
 
 @dataclass
@@ -323,6 +322,10 @@ class PulledCounts:
     updated: int = 0
     unchanged: int = 0
     skipped: int = 0
+    # Samples left out one by one because the reading stored at their key can't be corrected
+    # safely. The stored reading stays and the cursor moves on: holding it would re-read 90
+    # days on every run for as long as the reading, or the access to its copy, stays that way.
+    conflicts: int = 0
     # Samples in batches a dedup/correction guard refused. The caller reports a non-zero
     # value as a cursor-holding failure (declared additive contract deviation).
     refused: int = 0
@@ -523,15 +526,16 @@ async def _persist_batch(
     cipher: FamilyCipher,
     batch: list[ImportedSample],
     ledger_key: bytes | None = None,
-) -> tuple[int, int, int]:
-    """Write one bounded batch; the caller owns its savepoint. Returns created/updated/unchanged.
+) -> tuple[int, int, int, int]:
+    """Write one bounded batch; the caller owns its savepoint. Returns
+    created/updated/unchanged/conflicts.
 
     ``ledger_key`` (a ``tno_v3`` family) keeps the dedup ledger in step: every sample identity
-    of the batch is recorded (never its value) when the batch returns, created, corrected or
-    unchanged.
+    of the batch is recorded (never its value) when the batch returns, created, corrected,
+    unchanged or in conflict (a reading is stored at that identity too).
     """
     label = PROVIDER_LABELS[provider]
-    existing, raw_by_key = await _strict_existing(
+    existing, raw_by_key, conflicts = await _strict_existing(
         session,
         family_id=integration.family_id,
         member_id=integration.member_id,
@@ -544,6 +548,8 @@ async def _persist_batch(
     desired: dict[PulledSampleKey, ImportedSample] = {}
     for sample in batch:
         key = _key(source.id, sample)
+        if key in conflicts:
+            continue
         old = existing.get(key)
         if old is None:
             created += 1
@@ -553,6 +559,21 @@ async def _persist_batch(
         else:
             updated += 1
         desired[key] = sample
+    # Before any row id is chosen: a reading that has to stay keeps its id.
+    destination_keys, kept = await _replaceable_mirror_keys(
+        session,
+        source_id=source.id,
+        primaries=[raw_by_key[key] for key in desired if key in raw_by_key],
+        old_values=existing,
+        principal=principal,
+        acting_user_id=integration.connected_by_user_id,
+        feature=f"integration_{provider}",
+    )
+    for key in list(desired):
+        if key in raw_by_key and raw_by_key[key].id in kept:
+            del desired[key]
+            conflicts.add(key)
+            updated -= 1
     row_ids: dict[PulledSampleKey, uuid.UUID | None] = {}
     if ledger_key is not None:
         sample_keys = {
@@ -596,15 +617,6 @@ async def _persist_batch(
                 created -= 1
                 unchanged += 1
     replacing = [raw_by_key[key] for key in desired if key in raw_by_key]
-    destination_keys = await _replaceable_mirror_keys(
-        session,
-        source_id=source.id,
-        primaries=replacing,
-        old_values=existing,
-        principal=principal,
-        acting_user_id=integration.connected_by_user_id,
-        feature=f"integration_{provider}",
-    )
     for row in replacing:
         await session.delete(row)
     await session.flush()
@@ -653,7 +665,7 @@ async def _persist_batch(
         await recompute_rollups(session, family_id=family_id, keys=keys, principal=principal)
     if ledger_key is not None:
         await _record_ledger(session, integration, ledger_key, source.id, batch)
-    return created, updated, unchanged
+    return created, updated, unchanged, len(conflicts)
 
 
 async def _persist_blind_tno_samples(
@@ -671,8 +683,6 @@ async def _persist_blind_tno_samples(
     A sample whose identity the ledger already holds is "unchanged": without keys a vendor
     correction cannot be told from a re-pull (no value is recorded), so it waits for a keyed
     pull, which compares the decrypted stored value. Nothing stored is ever replaced here."""
-    from typing import cast
-
     from app.audit.log import AuditDetails, record_audit
     from app.models.audit import AuditAction
     from app.models.integration import IntegrationDedupLedger
@@ -843,7 +853,7 @@ async def persist_pulled_samples(
             batch = ordered[offset : offset + PERSIST_BATCH]
             try:
                 async with session.begin_nested():
-                    created, updated, unchanged = await _persist_batch(
+                    created, updated, unchanged, conflicts = await _persist_batch(
                         session,
                         integration=integration,
                         principal=principal,
@@ -854,7 +864,7 @@ async def persist_pulled_samples(
                         batch=batch,
                         ledger_key=ledger_key,
                     )
-            except (IncompleteDedupRead, PullCorrectionConflict) as exc:
+            except (IncompleteDedupRead, MirrorCheckUnavailable) as exc:
                 counts.refused += len(batch)
                 logger.warning(
                     "connector batch refused (%s, %s): %s", provider, integration.id, exc.code
@@ -863,6 +873,14 @@ async def persist_pulled_samples(
             counts.created += created
             counts.updated += updated
             counts.unchanged += unchanged
+            counts.conflicts += conflicts
+    if counts.conflicts:
+        logger.warning(
+            "connector readings left as stored (%s, %s): %d",
+            provider,
+            integration.id,
+            counts.conflicts,
+        )
     integration.reading_count += counts.created
     source.reading_count += counts.created
     await session.flush()
