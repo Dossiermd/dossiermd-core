@@ -303,7 +303,10 @@ Three distinct guarantees — keep them distinct (`devdocs/docs/how-to/self-host
   from an earlier release. `rotate_family_dek` retires them rather than re-encrypting
   (`_retire_export_artifacts`: db bytes cleared, file refs left to the pruner, a running import
   left to its worker). A failed import deletes its source; an unopenable source fails with
-  `SOURCE_GONE_ERROR`; one artifact is at most `MAX_ARTIFACT_BYTES` (2 GiB). Cleanup retains refs on storage failure, returns 503
+  `SOURCE_GONE_ERROR`; one artifact is at most `max_artifact_bytes()` (2 GiB, or just under
+  1 GiB on the `db` file store). A running job touches its row every minute (`_sign_of_life`);
+  the `end_stale_exports_job` cron fails one that has been silent for 15 minutes and deletes an
+  import's source. Cleanup retains refs on storage failure, returns 503
   `artifact_cleanup_deferred` on explicit DELETE and lets cron retry. Completed imports
   keep their results while source cleanup retries; import sources are not downloadable.
   Backup/import jobs keep family-wide visibility; encrypted backups remain complete.

@@ -21522,7 +21522,7 @@
             "regression_node": ""
           }
         ],
-        "reason": "list_export_jobs selects at most 50 family jobs; endpoint hides another user's archive and hides backups from non-admins. No artifact loading or rebuild; bounded metadata still has no closed admission. The foreground-admission work owns the missing shared foreground non-auth admission on this path; no additional missing KDF/ZIP/parser class is implied.",
+        "reason": "list_export_jobs selects at most 50 family jobs; its query hides another user's archive and hides backups from non-admins. No artifact loading or rebuild; bounded metadata still has no closed admission. The foreground-admission work owns the missing shared foreground non-auth admission on this path; no additional missing KDF/ZIP/parser class is implied.",
         "role": "viewer|member|admin|owner",
         "scope": null,
         "subject_rule": "Current active session user has Membership for the explicit path family. Read membership; another requester's archive is hidden, backups require inline user_is_admin."

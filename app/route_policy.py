@@ -16957,13 +16957,13 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
                     ),
                 ),
                 reason=(
-                    "list_export_jobs selects at most 50 family jobs; endpo"
-                    "int hides another user's archive and hides backups fro"
-                    "m non-admins. No artifact loading or rebuild; bounded "
-                    "metadata still has no closed admission. The foreground"
-                    "-admission work owns the missing shared foreground non"
-                    "-auth admission on this path; no additional missing KD"
-                    "F/ZIP/parser class is implied."
+                    "list_export_jobs selects at most 50 family jobs; its q"
+                    "uery hides another user's archive and hides backups fr"
+                    "om non-admins. No artifact loading or rebuild; bounded"
+                    " metadata still has no closed admission. The foregroun"
+                    "d-admission work owns the missing shared foreground no"
+                    "n-auth admission on this path; no additional missing K"
+                    "DF/ZIP/parser class is implied."
                 ),
             ),
             family_source="path",
