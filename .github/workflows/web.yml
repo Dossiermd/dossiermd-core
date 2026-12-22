@@ -178,7 +178,7 @@ jobs:
           # held once over the merged report (vitest.config.ts).
           DM_VITEST_SHARD: "1"
           SHARD: ${{ matrix.shard }}/${{ strategy.job-total }}
-        run: npx vitest run --coverage --exclude src/stories.pages.test.tsx --exclude src/browserPolicy.test.ts --shard="$SHARD" --reporter=blob
+        run: npx vitest run --coverage --exclude src/stories.pages.test.tsx --exclude src/browserPolicy.test.ts --shard="$SHARD" --reporter=default --reporter=blob
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: ${{ !cancelled() }}
         with:

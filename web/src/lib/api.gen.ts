@@ -7558,8 +7558,10 @@ export interface paths {
          * Shares Overview
          * @description Every active OUTBOUND grant of access this unit has made, in one place — public
          *     document/collection links, physician report links and schedules, connected units, and shared
-         *     records — so the user can review and revoke from a single screen. Tier-0 metadata
-         *     only (no decryption); revoke via the per-kind endpoints (see ShareOverviewItem).
+         *     records — so the user can review and revoke from a single screen. Tier-0 metadata, plus
+         *     the file and person names a device-held family keeps sealed (opened with the request's
+         *     vault grant, when it carries one); revoke via the per-kind endpoints (see
+         *     ShareOverviewItem).
          */
         get: operations["shares_overview_families__family_id__shares_overview_get"];
         put?: never;
@@ -8275,6 +8277,9 @@ export interface paths {
          *
          *     A KMS outage answers 503 here but leaves ``/healthz`` green: the platform should stop
          *     routing to an instance that cannot open the crypto boundary, never restart it.
+         *
+         *     A Redis outage stays 200 with ``"redis": "degraded"``: the app is built to run through one
+         *     (no live updates, background work inline, most rate limits open), so it only shows here.
          */
         get: operations["readyz_health_ready_get"];
         put?: never;
@@ -8894,6 +8899,9 @@ export interface paths {
          *
          *     A KMS outage answers 503 here but leaves ``/healthz`` green: the platform should stop
          *     routing to an instance that cannot open the crypto boundary, never restart it.
+         *
+         *     A Redis outage stays 200 with ``"redis": "degraded"``: the app is built to run through one
+         *     (no live updates, background work inline, most rate limits open), so it only shows here.
          */
         get: operations["readyz_readyz_get"];
         put?: never;

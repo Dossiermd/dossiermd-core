@@ -39,7 +39,6 @@ from app.config import Settings, get_settings
 from app.db import SessionLocal, engine
 from app.export.portable import ARCHIVE_TOTAL_CAP_MULTIPLIER
 from app.extensions import log_loaded_extensions, run_queue_ready
-from app.job_serialization import deserialize_job, serialize_job
 from app.observability.middleware import AccessLogMiddleware, MetricsMiddleware
 from app.route_freeze import freeze_routes
 from app.schemas.sessions import register_session_schemas
@@ -50,6 +49,7 @@ from app.services.meal_photo import MAX_MEAL_PHOTO_BYTES
 from app.services.observability import capture_snapshot
 from app.services.photo import MAX_PHOTO_BYTES
 from app.services.proxy_peers import ProxyPeerSet
+from app.services.redis_pool import open_redis
 from app.services.retry_errors import RateLimitResponses, rate_limit_response
 from app.services.secops import blocks, deadman, feeds, flusher
 from app.tasks import ArqDispatcher, InlineDispatcher
@@ -140,25 +140,6 @@ _REDIS_REARM_FIRST_DELAY_S = 5.0
 _REDIS_REARM_MAX_DELAY_S = 60.0
 
 
-async def _open_redis(settings: Settings, *, conn_retries: int | None = None) -> Any:
-    """An ARQ pool (arq.ArqRedis) for ``settings.redis_url``; raises when Redis is unreachable."""
-    from arq import create_pool
-    from arq.connections import RedisSettings
-
-    redis_settings = RedisSettings.from_dsn(settings.redis_url)
-    # Cap the shared connection pool so runaway growth surfaces as a clear error
-    # here instead of silently eating Redis `maxclients`. Generous: SSE fan-out
-    # shares ONE pub/sub connection per process (app/realtime.py), so steady-state
-    # usage is a handful of connections. (`redis_max_connections` is read via
-    # getattr until app/config.Settings grows the field.)
-    redis_settings.max_connections = getattr(settings, "redis_max_connections", 50)
-    if conn_retries is not None:
-        redis_settings.conn_retries = conn_retries
-    return await create_pool(
-        redis_settings, job_serializer=serialize_job, job_deserializer=deserialize_job
-    )
-
-
 def _redis_label(url: str) -> str:
     """``host:port/db`` for logs. A production DSN carries the password in its userinfo,
     and secrets never reach the log (security invariant 7)."""
@@ -178,7 +159,7 @@ def _arm_redis(app: FastAPI, pool: Any) -> None:
 async def _rearm_redis(app: FastAPI, settings: Settings) -> None:
     """Keep dialling Redis after a boot-time outage, and swap it in once it answers.
 
-    Without this, Redis being down for the ~5 s of ``create_pool`` retries at boot (Redis
+    Without this, Redis being down for the ~5 s of connection retries at boot (Redis
     starting after the API, a compose restart) pinned the process to the inline dispatcher
     with ``redis = None`` until the next deploy: no rate limits, no SSE, every document
     parsed inline inside its upload request. Every reader (``deps.get_redis`` /
@@ -188,8 +169,8 @@ async def _rearm_redis(app: FastAPI, settings: Settings) -> None:
     while True:
         await asyncio.sleep(delay)
         try:
-            # One quick dial per round: the backoff here replaces arq's own retry loop.
-            pool = await _open_redis(settings, conn_retries=0)
+            # One quick dial per round: the backoff here replaces the client's own retries.
+            pool = await open_redis(settings, conn_retries=0)
         except Exception as exc:  # noqa: BLE001 - keep retrying until shutdown
             delay = min(delay * 2, _REDIS_REARM_MAX_DELAY_S)
             logger.debug("Redis still unavailable (%s); retrying in %.0fs", exc, delay)
@@ -270,7 +251,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         # the app still works for local dev / tests without a worker — while a background
         # task keeps dialling Redis and switches to ARQ once it answers (_rearm_redis).
         try:
-            _arm_redis(app, await _open_redis(settings))
+            _arm_redis(app, await open_redis(settings))
             logger.info("Background tasks: ARQ (redis=%s)", _redis_label(settings.redis_url))
         except Exception as exc:  # noqa: BLE001 - degrade gracefully
             if settings.environment.lower() in ("staging", "production"):
@@ -319,8 +300,8 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         await engine.dispose()
 
 
-# Neither step may stall the other. The pool sets no socket timeout, so a silent Redis hangs the
-# snapshot's gauges, and that same outage stops the tick the dead-man is there to report.
+# Neither step may stall the other: an outage that slows the snapshot can be the same one that
+# stops the tick the dead-man is there to report.
 _SNAPSHOT_DEADLINE_S = 30.0
 _DEADMAN_DEADLINE_S = 60.0
 

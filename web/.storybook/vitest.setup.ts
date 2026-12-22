@@ -1,6 +1,10 @@
 import { setProjectAnnotations } from "@storybook/react";
-import { vi } from "vitest";
+import { afterAll, vi } from "vitest";
+import { settleToasts } from "../src/test/settleToasts";
 import preview from "./preview";
+
+// Registered first, so it runs last: after a file's own teardown, before jsdom goes.
+afterAll(settleToasts);
 
 // Real cookie coordinator with test-only browser primitives for jsdom API/provider suites.
 // Realm/cross-tab suites explicitly unmock the wrapper and supply their own browser harness.

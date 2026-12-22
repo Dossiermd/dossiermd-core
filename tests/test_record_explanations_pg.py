@@ -647,3 +647,43 @@ async def test_pg_saved_question_update_waits_for_invalidation_and_cannot_resurr
                 await asyncio.gather(task, return_exceptions=True)
     async with db.SessionLocal() as session:
         assert await session.get(RecordExplanation, id) is None
+
+
+async def test_pg_create_gives_up_on_a_busy_family_inside_the_phones_deadline(
+    pg_case, model_transport, monkeypatch
+):
+    from app.security.locks import acquire_family_crypto_lock
+    from app.services.record_explanations import lifecycle
+
+    # The 12 s capability probe comes first; phones stop waiting for a form at 20 s.
+    assert 12 + lifecycle.CREATE_LOCK_WAIT_S < 20
+    monkeypatch.setattr(lifecycle, "CREATE_LOCK_WAIT_S", 1)
+    client, ctx, uid, ref = pg_case
+    payload = {"source": ref.model_dump(mode="json")}
+    async with db.SessionLocal() as holder:
+        await acquire_family_crypto_lock(holder, UUID(ctx[1]), blocking=True)
+        response = await asyncio.wait_for(
+            client.post(endpoint(ctx), headers=_auth(ctx[0]), json=payload), 5
+        )
+        assert response.status_code == 409, response.text
+        assert response.headers["retry-after"] == "1"
+        await holder.rollback()
+    assert (await create_auto(client, ctx, ref))["state"] == "queued"
+
+
+async def test_pg_create_still_waits_out_a_row_lock_longer_than_its_family_wait(
+    pg_case, model_transport, monkeypatch
+):
+    from app.services.record_explanations import lifecycle
+
+    monkeypatch.setattr(lifecycle, "CREATE_LOCK_WAIT_S", 1)
+    client, ctx, uid, ref = pg_case
+    async with db.SessionLocal() as holder:
+        await holder.execute(
+            select(MedicalRecord.id).where(MedicalRecord.id == ref.id).with_for_update()
+        )
+        task = asyncio.create_task(create_auto(client, ctx, ref))
+        await asyncio.sleep(2.5)
+        assert not task.done()
+        await holder.rollback()
+    assert (await asyncio.wait_for(task, 5))["state"] == "queued"

@@ -10,7 +10,6 @@ import { useFormatPreferences } from "@/lib/formatPreferences";
  * archive, which is their own copy. A variant marked "keep private" is shown here (it is
  * their record) and labelled, exactly as the regimen page labels a private medication.
  */
-import { EmptyState } from "@/components/ui/feedback";
 import { classificationTone } from "@/lib/genetics";
 import { formatDate } from "@/lib/utils";
 import { Badge } from "@dossiermd/shared/ui/badge";
@@ -18,6 +17,7 @@ import { Card } from "@dossiermd/shared/ui/card";
 import { StatusPill } from "@dossiermd/shared/ui/section";
 import { Dna } from "lucide-react";
 import { PageHeader } from "~/components/PageHeader";
+import { SectionEmpty } from "~/components/SectionEmpty";
 import { useMemberRows } from "~/data/hooks";
 import { useMemberScope } from "~/data/scope";
 
@@ -35,9 +35,11 @@ export function Genetics() {
         subtitle="Variants recorded in this archive, with the classification the report gave them."
       />
       {rows.length === 0 ? (
-        <EmptyState
+        <SectionEmpty
+          status={status}
           icon={<Dna />}
-          title={status === "loading" ? "Loading variants…" : "No genetic variants in this archive"}
+          loading="Loading variants…"
+          title="No genetic variants in this archive"
           description="Variants recorded in the app appear here with their gene, zygosity and classification."
         />
       ) : (

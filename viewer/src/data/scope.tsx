@@ -15,6 +15,7 @@ import { createContext, useContext, useEffect, useMemo, useState, type ReactNode
 import { safeStorage } from "~/compat/safeStorage";
 import type { MemberRow } from "./datasets";
 import { useDataset } from "./hooks";
+import type { DatasetStatus } from "./store";
 
 const STORAGE_KEY = "dmd.viewer.member";
 /** Stored marker for the explicit "everyone" choice (vs. no choice made yet). */
@@ -28,8 +29,8 @@ export interface MemberScope {
   /** The selected person's row, when one is selected. */
   member: MemberRow | null;
   setMemberId: (id: string | null) => void;
-  /** True until the members dataset has arrived. */
-  loading: boolean;
+  /** The members dataset's own status: no people means "none" only once it has been read. */
+  status: DatasetStatus;
   /** How many times someone CHOSE a person (`setMemberId`) — the default applied at start is
    *  not a choice. A page that addressed one person can tell a later pick from its own load. */
   choices: number;
@@ -63,7 +64,7 @@ export function MemberScopeProvider({ children }: { children: ReactNode }) {
       members,
       memberId,
       member: members.find((m) => m.id === memberId) ?? null,
-      loading: status === "idle" || status === "loading",
+      status,
       choices,
       setMemberId: (id) => {
         setChoice(id);

@@ -345,7 +345,7 @@ async def test_an_import_already_running_when_the_key_rotates_fails_with_fixed_c
         with pytest.raises(BlobNotFound):
             await store.get(before.artifact_ref)
     async with db.SessionLocal() as session:
-        await export_jobs.run_export_job(session, job_id)
+        await export_jobs.run_export_job(session, job_id, resume=True)
 
     job, stored = await _stored(job_id)
     assert (job.status, job.error) == ("failed", export_jobs.SOURCE_GONE_ERROR)
