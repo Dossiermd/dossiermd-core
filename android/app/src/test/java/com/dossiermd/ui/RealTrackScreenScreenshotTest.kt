@@ -329,8 +329,8 @@ class RealTrackScreenScreenshotTest {
         compose.capture("screen-screening")
 
         compose.shows("Screening")
-        // SectionLabel uppercases a card title.
-        compose.shows("DUE")
+        // The section label: drawn in capitals, announced as written.
+        compose.shows("Due")
         compose.shows("Bowel cancer screening")
         // The recorded takes drive the state, and the interval drives the next date.
         compose.shows("Last")
@@ -358,7 +358,7 @@ class RealTrackScreenScreenshotTest {
             ScreeningScreen(api.repository(), testSession(), preselectMemberId = "mem-1")
         }
         compose.awaitText("Bowel cancer screening")
-        compose.onNodeWithText("DUE", substring = false).performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("Due", substring = false).performScrollTo().assertIsDisplayed()
         compose.onNodeWithText("Bowel cancer screening", substring = false).performScrollTo().assertIsDisplayed()
         compose.onNodeWithText("Last", substring = true).performScrollTo().assertIsDisplayed()
         compose.onNodeWithText("Details & scheduling", substring = false).performScrollTo().assertIsDisplayed().assertIsEnabled()
