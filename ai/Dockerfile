@@ -6,9 +6,12 @@
 # Pinned by digest (supply-chain). Re-resolve: docker buildx imagetools inspect python:3.14-slim
 FROM python:3.14-slim@sha256:9aaa474097d094040649f2162a627c0049b408f52138d980916788d80f04802f
 
+# USE_HUB_KERNELS=0: transformers otherwise looks for compute kernels (compiled code) to fetch
+# from the Hugging Face hub whenever it loads a model.
 ENV PYTHONUNBUFFERED=1 \
     HF_HOME=/models \
     SENTENCE_TRANSFORMERS_HOME=/models \
+    USE_HUB_KERNELS=0 \
     PATH="/opt/venv/bin:$PATH"
 
 WORKDIR /app

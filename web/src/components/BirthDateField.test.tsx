@@ -105,5 +105,62 @@ describe("BirthDateField", () => {
     // This year is fine.
     fireEvent.change(input, { target: { value: today().slice(0, 4) } });
     expect(screen.queryByRole("alert")).toBeNull();
+    expect(input.getAttribute("aria-describedby")).toBeNull();
+    expect(input.getAttribute("aria-invalid")).toBeNull();
+  });
+
+  it("ties the future-year alert to the box it is about", () => {
+    const nextYear = String(Number(today().slice(0, 4)) + 1);
+    render(<Host initial={{ birthDate: "", birthYear: nextYear }} onChange={vi.fn()} />);
+    for (const precision of ["Year only", "Exact date"]) {
+      fireEvent.click(screen.getByRole("tab", { name: precision }));
+      const alert = screen.getByRole("alert");
+      expect(alert.id).toBeTruthy();
+      expect(document.getElementById("bdf-input")!.getAttribute("aria-describedby")).toBe(alert.id);
+    }
+    fireEvent.click(screen.getByRole("tab", { name: "Year only" }));
+    expect(document.getElementById("bdf-input")!.getAttribute("aria-invalid")).toBe("true");
+  });
+
+  it("names the precision tabs", () => {
+    render(<Host initial={{ birthDate: "", birthYear: "" }} onChange={vi.fn()} />);
+    expect(screen.getByRole("tablist", { name: /date of birth/i })).toBeTruthy();
+  });
+
+  const KNOWN = { birthDate: "1950-05-01", birthYear: "1950" };
+  const tab = (name: string) => screen.getByRole("tab", { name });
+
+  it("brings the exact date back after a detour through Year only", () => {
+    const onChange = vi.fn();
+    render(<Host initial={KNOWN} onChange={onChange} />);
+    fireEvent.click(tab("Year only"));
+    expect(onChange).toHaveBeenLastCalledWith({ birthDate: "", birthYear: "1950", unknown: false });
+    fireEvent.click(tab("Exact date"));
+    expect(onChange).toHaveBeenLastCalledWith({ ...KNOWN, unknown: false });
+  });
+
+  it("arrowing through Unknown and Year only back to Exact date keeps the date", () => {
+    const onChange = vi.fn();
+    render(<Host initial={KNOWN} onChange={onChange} allowUnknown />);
+    for (const from of ["Exact date", "Unknown", "Year only"]) fireEvent.keyDown(tab(from), { key: "ArrowLeft" });
+    expect(tab("Exact date").getAttribute("aria-selected")).toBe("true");
+    expect(onChange).toHaveBeenLastCalledWith({ ...KNOWN, unknown: false });
+  });
+
+  it("never brings back a date from a different year, or one the person cleared", () => {
+    const onChange = vi.fn();
+    render(<Host initial={KNOWN} onChange={onChange} />);
+    const input = () => document.getElementById("bdf-input") as HTMLInputElement;
+    fireEvent.click(tab("Year only"));
+    fireEvent.change(input(), { target: { value: "1951" } });
+    fireEvent.click(tab("Exact date"));
+    expect(onChange).toHaveBeenLastCalledWith({ birthDate: "", birthYear: "1951", unknown: false });
+
+    fireEvent.change(input(), { target: { value: "1950-05-01" } });
+    fireEvent.change(input(), { target: { value: "" } });
+    fireEvent.click(tab("Year only"));
+    fireEvent.change(input(), { target: { value: "1950" } });
+    fireEvent.click(tab("Exact date"));
+    expect(onChange).toHaveBeenLastCalledWith({ birthDate: "", birthYear: "1950", unknown: false });
   });
 });

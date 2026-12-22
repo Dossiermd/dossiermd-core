@@ -436,7 +436,9 @@ internal fun recurrenceSummary(e: EventOut): String? {
 }
 
 /** Presentation state lives with the calendar launcher, including while its sheet is hidden. */
-internal class EventDetailDraft(val event: EventOut) {
+internal class EventDetailDraft(event: EventOut) {
+    /** The event as the person saw it when they last answered; an unfinished attempt shows this one. */
+    var event by mutableStateOf(event)
     var armed by mutableStateOf(false)
     var rescheduling by mutableStateOf(false)
     var newDate by mutableStateOf("")
@@ -460,6 +462,7 @@ internal fun EventDetailDialog(
     onEdit: () -> Unit,
     onDelete: () -> Unit,
     onReschedule: (String) -> Unit,
+    onReviewed: () -> Unit = {},
     onDismiss: () -> Unit,
 ) {
     var leaving by remember { mutableStateOf(false) }
@@ -489,6 +492,7 @@ internal fun EventDetailDialog(
                     onEdit = onEdit,
                     onDelete = onDelete,
                     onReschedule = onReschedule,
+                    onReviewed = onReviewed,
                     modifier = Modifier.verticalScroll(rememberScrollState()),
                 )
             }
@@ -511,6 +515,8 @@ internal fun EventDetailBody(
     onEdit: () -> Unit,
     onDelete: () -> Unit,
     onReschedule: (String) -> Unit,
+    /** A refused attempt was put aside: the event may have moved, so the caller reads it again. */
+    onReviewed: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val locked = busy || write?.editsLocked == true
@@ -520,7 +526,7 @@ internal fun EventDetailBody(
     val state = draft ?: remember(e.id) { EventDetailDraft(e) }
     Column(modifier, verticalArrangement = Arrangement.spacedBy(4.dp)) {
         RegimenDisplayFeedback(e.supplement_id != null)
-        FormActionMessage(write?.error ?: error, onRetry = onRetry?.takeIf { write?.canRetry == true }, failureRevision = write?.failureRevision ?: 0, onStartNewAfterReview = if (write?.phase == WritePhase.PARKED) ({ write.startNewAfterReview() }) else null)
+        FormActionMessage(write?.error ?: error, onRetry = onRetry?.takeIf { write?.canRetry == true }, failureRevision = write?.failureRevision ?: 0, onStartNewAfterReview = if (write?.phase == WritePhase.PARKED) ({ write.startNewAfterReview(); onReviewed() }) else null)
         if (LocalRegimenEventDisplay.current(e).keptPrivate) MutedText("Kept private")
         MutedText(
             listOf(eventStatusLabel(e.status), e.event_type.replaceFirstChar { it.uppercase() })

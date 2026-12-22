@@ -162,7 +162,7 @@ _POLICY_FIELDS = {
     ),
     "supplement_intakes": (
         "family_id=families.id supplement_id=supplements.id member_id=family_members.id taken_on "
-        "taken_at? source dose_ciphertext? id created_at updated_at"
+        "taken_at? source dose_ciphertext? reminder_event_id? reminder_on? id created_at updated_at"
     ),
     "supplement_spans": (
         "family_id=families.id supplement_id=supplements.id member_id=family_members.id started_on "
@@ -774,6 +774,16 @@ def _normalize(manifest: dict[str, Any], member_names: frozenset[str]) -> Valida
                     row = normalise_restored_record_dates(row)
                 except HTTPException:
                     raise BackupValidationError() from None
+            if name == "documents":
+                # A stamp with no method predates the method column: never read it as an
+                # explicit review. A method with no stamp marks nothing.
+                method = row.get("extraction_review_method")
+                if method not in (None, "explicit", "legacy_unknown"):
+                    raise BackupValidationError()
+                if row.get("extraction_reviewed_at") is None:
+                    row["extraction_review_method"] = None
+                elif method is None:
+                    row["extraction_review_method"] = "legacy_unknown"
             if "family_id" in columns and row.get("family_id") != family_id:
                 raise BackupValidationError()
             row_id = row["id"]

@@ -65,7 +65,7 @@ final class OutwardSharesTests: XCTestCase {
     }
 
     func testAMatchingCollectionInAnotherOrderPasses() throws {
-        XCTAssertNoThrow(try OutwardSeal.checkPreparedTargets(prepared(blobs: [b1, b2], documents: [d2, d1]), .collection(documentIds: [d1, d2]))))
+        XCTAssertNoThrow(try OutwardSeal.checkPreparedTargets(prepared(blobs: [b1, b2], documents: [d2, d1]), .collection(documentIds: [d1, d2])))
     }
 
     func testAPrepareForAnotherPersonOrPurposeIsRefused() {

@@ -2489,7 +2489,10 @@ data class EventCreate(
     val record_id: String? = null, // event_type=="checkin": linked condition (for the deep-link)
 )
 
-data class EventResolve(val status: String) // completed | cancelled | missed
+data class EventResolve(
+    val status: String, // completed | cancelled | missed
+    val scheduled_for: String, // the occurrence the person answered for; the row may have moved on
+)
 
 data class RecordCreate(
     val member_id: String,

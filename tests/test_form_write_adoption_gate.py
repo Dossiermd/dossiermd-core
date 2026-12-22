@@ -61,8 +61,9 @@ raise SystemExit(pytest.main([
     }
     # 54 since the capability intake submit (/capabilities/intake/submit) was added;
     # 53 since its token-URL twin POST /shared/intake/{token} was retired (a fixed 410);
-    # 54 since medication supply added the stock write (POST …/supplements/{id}/stock).
-    assert len(contracts) == 54
+    # 54 since medication supply added the stock write (POST …/supplements/{id}/stock);
+    # 53 since POST …/events/{id}/complete was removed (…/resolve names its day).
+    assert len(contracts) == 53
     # The last three deferred uploads landed: every contract runs by default.
     uploads = ("/collections-", "/meal-photos-", "/workout-sessions/import-")
     assert sum(any(path in node for path in uploads) for node in contracts) == 3

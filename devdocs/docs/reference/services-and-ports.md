@@ -36,7 +36,7 @@ No other service publishes a port. The database, Redis, the key service, the rec
 
 | Service | Image or build | Purpose | Published port | Networks | Optional |
 | --- | --- | --- | --- | --- | --- |
-| `db` | `pgvector/pgvector:pg16` | PostgreSQL 16 (the pgvector extension is installed but unused) | none | `data_internal` | no |
+| `db` | `pgvector/pgvector:pg16-bookworm` | PostgreSQL 16 (the pgvector extension is installed but unused) | none | `data_internal` | no |
 | `redis` | `redis:7-alpine` | Job queue, real-time events and rate limits | none | `data_internal` | no |
 | `kms` | built from [`kms/`](gh:kms/) | Key service: holds the master key. It wraps legacy families' keys and the server's own secrets, and issues the short-lived keys that zero-standing-key families' grants and job tickets are sealed to | none | `kms_internal` | yes (see below) |
 | `recovery-hsm` | built from [`recovery_hsm/Dockerfile`](gh:recovery_hsm/Dockerfile) | Recovery service for the 72-hour recovery escrow and emergency release, on port 8003 | none | `recovery_hsm_internal`, `recovery_cancel_internal`, `recovery_hsm_egress` | no |
@@ -44,7 +44,7 @@ No other service publishes a port. The database, Redis, the key service, the rec
 | `ai` | built from [`ai/Dockerfile`](gh:ai/Dockerfile) | Embeddings, grounded chat, speech-to-text and the OCR router, on port 8001 | none | `ai_internal` | yes |
 | `api` | built from the root [`Dockerfile`](gh:Dockerfile) | The FastAPI backend (`uvicorn app.main:app`) | 127.0.0.1:7400 → 8000 | `default`, `ai_internal`, `data_internal`, `kms_internal`, `recovery_hsm_internal`, `scan_internal` | no |
 | `worker` | the same image as `api` | The arq background worker (`arq app.worker.main.WorkerSettings`) | none | `default`, `ai_internal`, `data_internal`, `kms_internal`, `recovery_hsm_internal`, `scan_internal` | no |
-| `edge` | built from [`deploy/edge/Dockerfile`](gh:deploy/edge/Dockerfile) | Caddy serving the built web app and operator console with their browser security headers, and passing `/api` to the API | 127.0.0.1:7401, 127.0.0.1:7402 | `default`, `recovery_cancel_internal` | no |
+| `edge` | built from the root [`Dockerfile`](gh:Dockerfile), target `edge` | Caddy serving the built web app and operator console with their browser security headers, and passing `/api` to the API | 127.0.0.1:7401, 127.0.0.1:7402 | `default`, `recovery_cancel_internal` | no |
 | `web` | `node:24-alpine` | Patient web app, run as a Vite dev server from `./web` | 127.0.0.1:7401 | `default`, `recovery_cancel_internal` | yes, profile `dev` |
 | `admin` | `node:24-alpine` | Operator console, run as a Vite dev server from `./admin` | 127.0.0.1:7402 | `default` | yes, profile `dev` |
 | `clamav` | `clamav/clamav:1.4` | Local ClamAV daemon for upload scanning | none | `scan_internal` | yes, profile `scan` |

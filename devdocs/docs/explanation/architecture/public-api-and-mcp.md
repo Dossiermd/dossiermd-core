@@ -144,6 +144,11 @@ An assistant connects in one of two ways:
   `/.well-known/`. The person approves the connection on a consent page in the web app, which
   names the assistant and the host the data will go to.
 
+One login, one family and one OAuth client make one connection. If two accounts of the same
+assistant sign in for the same family, they share it: each account refreshes its own tokens
+without ending the other's. Both have the access that was approved last, and removing the
+connection, disconnecting in either account or using a refresh token twice ends both.
+
 Minting and approving both ask the person to confirm their identity again. Tokens are stored as
 digests, and revoking access ends the grant. For a zero-standing-key family the connection
 carries its own wrapped copy of the standard key, as a personal access token does, and never the

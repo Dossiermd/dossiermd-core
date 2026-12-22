@@ -15,8 +15,8 @@ import { getShareRecipients } from "@/lib/shareRecipients";
  *
  * An optional inline `error` (rendered under the field, which is marked invalid and
  * described by it) and `inputRef` so a form can focus the field after its submit preflight
- * (lib/reportRecipients.ts) or a server recipient 422. Enter still picks a highlighted suggestion
- * without submitting; Escape still closes the suggestions before the dialog.
+ * (lib/reportRecipients.ts) or a server recipient 422. Enter picks only a suggestion the
+ * person arrowed to, so it never swaps the typed address for a similar one; Escape still closes the suggestions before the dialog.
  */
 export function RecipientEmailField({
   familyId,
@@ -78,6 +78,7 @@ export function RecipientEmailField({
         onChange={onChange}
         items={items}
         filter={false}
+        highlightFirst={false}
         onOpenChange={onSuggestionsOpenChange}
         placeholder="doctor@clinic.example"
         className="pl-8"

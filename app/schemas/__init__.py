@@ -3866,6 +3866,8 @@ class EventResolve(BaseModel):
     """Resolve a scheduled event to a final outcome (attended/cancelled/missed)."""
 
     status: EventStatus
+    # The date of the occurrence the person saw: a repeating reminder's row moves on.
+    scheduled_for: datetime.date
 
 
 class EventOut(BaseModel):

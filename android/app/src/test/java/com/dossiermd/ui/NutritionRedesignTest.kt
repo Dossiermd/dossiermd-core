@@ -74,9 +74,8 @@ class NutritionRedesignTest {
             hasText("Nutrition", substring = false) and
                 SemanticsMatcher("is heading") { it.config.contains(SemanticsProperties.Heading) },
         ).assertExists()
-        // `ScreenHeader`'s own eyebrow renders `.uppercase()` on the string itself (unlike the
-        // old `NutritionDayLayout`'s `SectionLabel`, which kept natural-case semantics text).
-        compose.onNodeWithText("TRACK · NUTRITION", substring = false).assertIsDisplayed()
+        // The eyebrow is drawn in capitals but announced as written.
+        compose.onNodeWithText("Track · Nutrition", substring = false).assertIsDisplayed()
         // Both moved into the body, Targets at the FOOT after `NutrientsCard`
         // — off the first screenful now, so scroll first. The row is read-honest: a successful
         // goal read states the real figures, not a placeholder.

@@ -8,9 +8,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.semantics.clearAndSetSemantics
-import androidx.compose.ui.semantics.text
-import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import com.dossiermd.ui.theme.PillShape
@@ -62,14 +59,13 @@ fun StatusTag(
     modifier: Modifier = Modifier,
     maxLines: Int = 1,
 ) {
-    val announced = AnnotatedString(text)
     Box(
         modifier
             // Shape the fill, not the glyphs: a wrapped label can reach the capsule's corners.
             // Twins: web Badge and iOS Pill also round the background without masking text.
             .background(toneTint(tone), PillShape)
             .padding(PaddingValues(horizontal = Space.pillPaddingH, vertical = Space.pillPaddingV))
-            .clearAndSetSemantics { this.text = announced },
+            .announcedAs(text),
     ) {
         Text(
             text.uppercase(),

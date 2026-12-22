@@ -6,7 +6,7 @@ import * as pendingUploads from "@/lib/pendingUploads";
 
 vi.mock("@/lib/api", () => ({ LOCAL_PHI_CLEARED_EVENT: "dm-local-phi-cleared", api: { getMemberPhoto: vi.fn(() => new Promise(() => {})) } }));
 
-const renderAvatar = (photoScanStatus: string | null) =>
+const renderAvatar = (photoScanStatus: string | null, decorative = false) =>
   render(
     <QueryClientProvider client={new QueryClient()}>
       <MemberAvatar
@@ -15,6 +15,7 @@ const renderAvatar = (photoScanStatus: string | null) =>
         name="Jane Doe"
         hasPhoto
         photoScanStatus={photoScanStatus as never}
+        decorative={decorative}
       />
     </QueryClientProvider>,
   );
@@ -35,6 +36,19 @@ describe("MemberAvatar pending photo", () => {
     pendingUploads.put("mem-1", new Blob([new Uint8Array([255,216,255])], { type: "image/jpeg" }));
     renderAvatar("pending");
     await waitFor(() => expect((screen.getByRole("img", { name: "Jane Doe" }) as HTMLImageElement).src).toBe("blob:local-photo"));
+  });
+
+  it("has no accessible name beside a visible one, with or without a photo", async () => {
+    URL.createObjectURL = vi.fn(() => "blob:local-photo");
+    URL.revokeObjectURL = vi.fn();
+    const generated = renderAvatar(null, true);
+    expect(generated.container.querySelector("svg")!.getAttribute("aria-hidden")).toBe("true");
+    expect(screen.queryByRole("img")).toBeNull();
+    generated.unmount();
+
+    pendingUploads.put("mem-1", new Blob([new Uint8Array([255,216,255])], { type: "image/jpeg" }));
+    const photo = renderAvatar("pending", true);
+    await waitFor(() => expect(photo.container.querySelector("img")!.getAttribute("alt")).toBe(""));
   });
 
   it("drops the local copy once the server reports a non-pending status", () => {

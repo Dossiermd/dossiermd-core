@@ -5,6 +5,15 @@
     "reason": "JSON/status metadata only; no file response. Exact resolved edges are sealed for this operation.",
     "regression": "tests/test_file_egress_inventory.py::test_non_file_exclusions_reject_new_byte_sinks"
   },
+  "DELETE /admin/auth/passkeys/{passkey_id}": {
+    "edges": [
+      "app.api.admin_auth.admin_passkey_remove -> Response",
+      "app.api.admin_auth.admin_passkey_remove -> response-shape:Response:a95eb27b6829faca"
+    ],
+    "endpoint": "app.api.admin_auth.admin_passkey_remove",
+    "reason": "JSON/status metadata only; no file response. Exact resolved edges are sealed for this operation.",
+    "regression": "tests/test_file_egress_inventory.py::test_non_file_exclusions_reject_new_byte_sinks"
+  },
   "DELETE /admin/feature-flags/{flag_id}": {
     "edges": [],
     "endpoint": "app.api.admin.delete_feature_flag",
@@ -519,6 +528,12 @@
   "GET /admin/auth/me": {
     "edges": [],
     "endpoint": "app.api.admin_auth.admin_me",
+    "reason": "JSON/status metadata only; no file response. Exact resolved edges are sealed for this operation.",
+    "regression": "tests/test_file_egress_inventory.py::test_non_file_exclusions_reject_new_byte_sinks"
+  },
+  "GET /admin/auth/passkeys": {
+    "edges": [],
+    "endpoint": "app.api.admin_auth.admin_passkeys",
     "reason": "JSON/status metadata only; no file response. Exact resolved edges are sealed for this operation.",
     "regression": "tests/test_file_egress_inventory.py::test_non_file_exclusions_reject_new_byte_sinks"
   },
@@ -2261,6 +2276,27 @@
     "reason": "JSON/status metadata only; no file response. Exact resolved edges are sealed for this operation.",
     "regression": "tests/test_file_egress_inventory.py::test_non_file_exclusions_reject_new_byte_sinks"
   },
+  "POST /admin/auth/passkeys/complete": {
+    "edges": [],
+    "endpoint": "app.api.admin_auth.admin_passkey_complete",
+    "reason": "JSON/status metadata only; no file response. Exact resolved edges are sealed for this operation.",
+    "regression": "tests/test_file_egress_inventory.py::test_non_file_exclusions_reject_new_byte_sinks"
+  },
+  "POST /admin/auth/passkeys/options": {
+    "edges": [],
+    "endpoint": "app.api.admin_auth.admin_passkey_options",
+    "reason": "JSON/status metadata only; no file response. Exact resolved edges are sealed for this operation.",
+    "regression": "tests/test_file_egress_inventory.py::test_non_file_exclusions_reject_new_byte_sinks"
+  },
+  "POST /admin/auth/password": {
+    "edges": [
+      "app.api.admin_auth.admin_change_password -> Response",
+      "app.api.admin_auth.admin_change_password -> response-shape:Response:a95eb27b6829faca"
+    ],
+    "endpoint": "app.api.admin_auth.admin_change_password",
+    "reason": "JSON/status metadata only; no file response. Exact resolved edges are sealed for this operation.",
+    "regression": "tests/test_file_egress_inventory.py::test_non_file_exclusions_reject_new_byte_sinks"
+  },
   "POST /admin/auth/refresh": {
     "edges": [],
     "endpoint": "app.api.admin_auth.admin_refresh",
@@ -3230,12 +3266,6 @@
     "reason": "JSON/status metadata only; no file response. Exact resolved edges are sealed for this operation.",
     "regression": "tests/test_file_egress_inventory.py::test_non_file_exclusions_reject_new_byte_sinks"
   },
-  "POST /families/{family_id}/events/{event_id}/complete": {
-    "edges": [],
-    "endpoint": "app.api.schedule.complete_calendar_event",
-    "reason": "JSON/status metadata only; no file response. Exact resolved edges are sealed for this operation.",
-    "regression": "tests/test_file_egress_inventory.py::test_non_file_exclusions_reject_new_byte_sinks"
-  },
   "POST /families/{family_id}/events/{event_id}/resolve": {
     "edges": [],
     "endpoint": "app.api.schedule.resolve_calendar_event",
@@ -4161,6 +4191,18 @@
   "PUT /families/{family_id}/workout-sessions/{session_id}": {
     "edges": [],
     "endpoint": "app.api.exercise.update_workout",
+    "reason": "JSON/status metadata only; no file response. Exact resolved edges are sealed for this operation.",
+    "regression": "tests/test_file_egress_inventory.py::test_non_file_exclusions_reject_new_byte_sinks"
+  },
+  "POST /family-claims/start": {
+    "edges": [],
+    "endpoint": "app.api.units.start_family_claim",
+    "reason": "JSON/status metadata only; no file response. Exact resolved edges are sealed for this operation.",
+    "regression": "tests/test_file_egress_inventory.py::test_non_file_exclusions_reject_new_byte_sinks"
+  },
+  "POST /family-claims/finish": {
+    "edges": [],
+    "endpoint": "app.api.units.finish_family_claim",
     "reason": "JSON/status metadata only; no file response. Exact resolved edges are sealed for this operation.",
     "regression": "tests/test_file_egress_inventory.py::test_non_file_exclusions_reject_new_byte_sinks"
   }

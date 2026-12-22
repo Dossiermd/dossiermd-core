@@ -55,7 +55,7 @@ import UIKit
             let sheet = RegimenDaySheet(date: "2026-09-06", personName: "Sam Rivera", supplement: row, history: .loaded(records), editable: editable,
                 busy: false, error: nil, onDismiss: {}, onRemove: { _ in writes += 1 })
                 .environment(\.dynamicTypeSize, .accessibility5)
-                .environment(\.accessibilityContrast, .increased).environment(\.accessibilityReduceMotion, true)
+                
                 .preferredColorScheme(.dark).dossierMDTheme(highContrast: true)
             let host = UIHostingController(rootView: sheet)
             let window = UIWindow(frame: CGRect(x: 0, y: 0, width: width, height: 1600))

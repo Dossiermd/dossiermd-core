@@ -163,6 +163,14 @@ eliminating standing per-family decryption keys from both PostgreSQL and the KMS
   **The gap that remains:** a database writer can replace the commitments together
   with the wraps. Rollback protection is the clients' job (they keep the highest epoch seen);
   client checking of the commitments is tracked as an issue.
+- **Claiming a restored family.** A family restored from an encrypted backup has no logins. The
+  operator's `claim-link` issues a one-time, 24-hour link (only its digest is stored); a signed-in
+  person who also knows the family's recovery phrase can use it to become owner. The browser opens
+  the family's keys with the phrase and writes the claimant's own wrap; the server checks a
+  possession proof bound to its own challenge and the claimant's keys, and the wrap's signature.
+  Neither the phrase nor the password reaches the server. The claim needs the same
+  re-authentication as erasing a family, because it erases the claimant's current family in the
+  same transaction, and it is refused for a family anyone has a login on.
 - **Stale-epoch fence:** a write lease on a `tno_v3` family records the epoch it opened at in
   `session.info`. A `before_commit` hook on every `Session` (`app/security/boundary.py`, skipped
   inside a savepoint) re-reads `family_keys.key_epoch` (`FOR SHARE` on PostgreSQL, so a rotation's
@@ -705,6 +713,9 @@ console access. Operators sign in with a password plus a user-verified passkey; 
 issuer is the passkey step. Provisioning and recovery are the audited CLI commands
 `create-admin` (one-shot first operator), `issue-admin-enrollment` and `reset-admin-factor`,
 which write a one-use enrollment code to a private file; there is no env bootstrap.
+A signed-in operator changes their own password and adds or removes passkeys in the console,
+each behind a fresh step-up; a password change or a removal ends all of their sessions, and
+the last passkey can't be removed.
 The console is a smaller surface but a
 real one — it can read instance-wide metadata (counts, the global audit log) and
 toggle features; it does **not** get family DEKs, so it still cannot read Tier-1/2
@@ -1726,8 +1737,10 @@ GitHub issues, which are the source of truth.
   name. Pending requests (600 s) and codes (60 s, single use, stored by digest) live in Redis;
   without it these answer 503 `security_store_unavailable`. A refresh token presented after it
   was rotated revokes the whole grant (`mcp_refresh_reuse`), and every rotation ends the
-  grant's earlier access tokens, so a grant holds one live access token at a time (a stolen
-  access token still works until the next refresh or its hour runs out). `authorize` never
+  earlier access tokens of its own refresh chain, so a chain holds one live access token at a
+  time (a stolen access token still works until that chain's next refresh or its hour runs out).
+  A grant holds one chain per completed sign-in, and each needs its own consent under the
+  `sharing` proof. `authorize` never
   redirects an error to the client: anyone can register a redirect URI, so every refusal is
   DossierMD's own 400 page and only the consent page's explicit Allow or deny returns to the
   client. The anonymous routes take closed per-network budgets before any lookup, separate for

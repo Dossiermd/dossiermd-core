@@ -24,7 +24,7 @@ jobs:
         shard: [1, 2, 3, 4, 5, 6, 7, 8]
     services:
       db:
-        image: pgvector/pgvector:pg16@sha256:484e838076e04939d27d3e176e91c86eea96236126023be8d3059761122e579f
+        image: pgvector/pgvector:pg16-bookworm@sha256:484e838076e04939d27d3e176e91c86eea96236126023be8d3059761122e579f
         env:
           POSTGRES_USER: dossiermd
           POSTGRES_PASSWORD: dossiermd
@@ -34,7 +34,7 @@ jobs:
           --health-cmd "pg_isready -U dossiermd"
           --health-interval 10s --health-timeout 5s --health-retries 10
       redis:
-        image: redis:7-alpine@sha256:6ab0b6e7381779332f97b8ca76193e45b0756f38d4c0dcda72dbb3c32061ab99
+        image: redis:7-alpine@sha256:7f7d30b7fdd09467bac58198a1f166dd69789d348d4fe859cccb20e0cf287fbe
         ports: ["6379:6379"]
         options: >-
           --health-cmd "redis-cli ping"
@@ -224,7 +224,7 @@ jobs:
     timeout-minutes: 30
     services:
       db:
-        image: pgvector/pgvector:pg16@sha256:484e838076e04939d27d3e176e91c86eea96236126023be8d3059761122e579f
+        image: pgvector/pgvector:pg16-bookworm@sha256:484e838076e04939d27d3e176e91c86eea96236126023be8d3059761122e579f
         env:
           POSTGRES_USER: dossiermd
           POSTGRES_PASSWORD: dossiermd
@@ -234,7 +234,7 @@ jobs:
           --health-cmd "pg_isready -U dossiermd"
           --health-interval 10s --health-timeout 5s --health-retries 10
       redis:
-        image: redis:7-alpine@sha256:6ab0b6e7381779332f97b8ca76193e45b0756f38d4c0dcda72dbb3c32061ab99
+        image: redis:7-alpine@sha256:7f7d30b7fdd09467bac58198a1f166dd69789d348d4fe859cccb20e0cf287fbe
         ports: ["6379:6379"]
         options: >-
           --health-cmd "redis-cli ping"

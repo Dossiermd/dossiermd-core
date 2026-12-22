@@ -196,8 +196,9 @@ updates:
       - "/kms"
       - "/recovery_hsm"
       - "/restore_runner"
-      - "/deploy/edge"
       - "/deploy/parser-runner"
+      # Holds the Trivy version the security scans run.
+      - "/scripts/trivy"
     schedule:
       interval: cron
       cronjob: "0 6 1,15 * *"

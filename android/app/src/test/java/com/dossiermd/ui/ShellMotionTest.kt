@@ -171,9 +171,9 @@ class ShellMotionTest {
         compose.mainClock.autoAdvance = false
         tab("Track").performClick()
         compose.waitForIdle()
-        // The restored screen's own header — Sleep's eyebrow, "… · SLEEP", drawn before any read.
+        // The restored screen's own header — Sleep's eyebrow, "… · Sleep", drawn before any read.
         advanceThroughTabCut {
-            compose.onAllNodesWithText("· SLEEP", substring = true)
+            compose.onAllNodesWithText("· Sleep", substring = true)
                 .fetchSemanticsNodes().isNotEmpty()
         }
         compose.onNodeWithText(moreReadyText).assertDoesNotExist()
