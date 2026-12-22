@@ -423,6 +423,21 @@ describe("MeasurementSparklines over rollup buckets", () => {
     }
   });
 
+  it("starts no minute retries while raw rows are held", async () => {
+    vi.useFakeTimers();
+    try {
+      const { listLatest } = renderBuckets({
+        days: [bucket("weight", "kg")], latest: null, latestRefused: true, raw: [reading("weight", "kg", 71.5)],
+      });
+      await act(async () => { await vi.advanceTimersByTimeAsync(0); });
+      await act(async () => { await vi.advanceTimersByTimeAsync(180_000); });
+      expect(listLatest).toHaveBeenCalledTimes(1);
+      expect(screen.getByText("71.5")).toBeTruthy();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("keeps held raw rows heading the tiles, and up to date, when the newest readings are refused", async () => {
     const { qc, listRaw } = renderBuckets({
       days: [bucket("weight", "kg")], latest: null, latestRefused: true, raw: [reading("weight", "kg", 71.5)],

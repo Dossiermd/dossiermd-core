@@ -85,17 +85,19 @@ export function MeasurementSparklines({
   });
   const source = buckets.isError ? "raw"
     : buckets.data ? tileReadSource({ coverage: buckets.data.coverage, days: buckets.data.days ?? [] }) : null;
+  const rawKey = ["measurements", familyId, memberId];
+  const rawRowsHeld = () => !!queryClient.getQueryData<Measurement[]>(rawKey)?.length;
   const latestReadings = useQuery({
     queryKey: tileLatestKey(familyId, memberId),
     queryFn: () => api.listLatestMeasurements(familyId, { member_id: memberId, active_days: TILE_WINDOW_DAYS }),
     enabled: on && source === "buckets",
-    refetchInterval: ({ state }) => !state.data && isBusy(state.error) ? LATEST_RETRY_MS : false,
+    // Not while raw rows are held: each try would turn their read off and on, and so repeat it.
+    refetchInterval: ({ state }) => !state.data && isBusy(state.error) && !rawRowsHeld() ? LATEST_RETRY_MS : false,
   });
   // A busy server gets no raw read behind its refusal, unless raw rows are held already: those
   // head the tiles, so they are kept up to date.
-  const rawKey = ["measurements", familyId, memberId];
   const rawFallback = latestReadings.isError && !latestReadings.data
-    && (!isBusy(latestReadings.error) || !!queryClient.getQueryData<Measurement[]>(rawKey)?.length);
+    && (!isBusy(latestReadings.error) || rawRowsHeld());
   const measurements = useQuery({
     queryKey: rawKey,
     queryFn: () => api.listMeasurements(familyId, { member_id: memberId, max_points: 1000 }),
