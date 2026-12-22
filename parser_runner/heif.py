@@ -49,6 +49,12 @@ _PROPERTY_SIZES = {
     b"mdcv": 24,
 }
 _CODED = (b"hvc1", b"hev1")
+#: The auxiliary types that mean transparency (ISO/IEC 23008-12 and 23091-2).
+_ALPHA = (
+    b"urn:mpeg:hevc:2015:auxid:1",
+    b"urn:mpeg:avc:2015:auxid:1",
+    b"urn:mpeg:mpegB:cicp:systems:auxiliary:alpha",
+)
 
 
 @dataclass
@@ -436,12 +442,13 @@ def strip_heif(data: bytes) -> tuple[bytes, int, int]:
         if kind == b"auxl" and not set(targets).isdisjoint(kept)
     }
     for item_id in auxiliary:
-        # Dropping transparency would show pixels the photo hides.
-        for _, kind, body in associations.get(item_id, []):
-            if kind == b"auxC" and (
-                len(body) > _MAX_AUX_BYTES or b"alpha" in body or b"hevc:2015:auxid:1\x00" in body
-            ):
-                raise ValueError("heif transparency")
+        # Dropping transparency would show pixels the photo hides. Other kinds (depth, gain maps)
+        # are only dropped; one that does not say what it is may be transparency.
+        names = [body for _, kind, body in associations.get(item_id, []) if kind == b"auxC"]
+        if len(names) != 1 or len(names[0]) > _MAX_AUX_BYTES:
+            raise ValueError("heif auxiliary picture")
+        if names[0][4:].split(b"\0")[0] in _ALPHA:
+            raise ValueError("heif transparency")
 
     payloads = _item_data(data, iloc, meta.get(b"idat", b""), set(kept))
     items, units = [], 0
@@ -469,14 +476,14 @@ def strip_heif(data: bytes) -> tuple[bytes, int, int]:
 
 def _grid(body: bytes, count: int, size: tuple[int, int], tiles: list[tuple[int, int]]) -> bytes:
     """The grid description, checked: it may hide only the padding of its last row and column,
-    which is less than one tile."""
+    which is less than one tile and less than is shown."""
     wide = 4 if _uint(body, 1, 1) & 1 else 2
     rows, columns = _uint(body, 2, 1) + 1, _uint(body, 3, 1) + 1
     shown = _uint(body, 4, wide), _uint(body, 4 + wide, wide)
     if _uint(body, 0, 1) or rows * columns != count or shown != size or len(set(tiles)) != 1:
         raise ValueError("heif grid")
     for total, tile, number in zip(size, tiles[0], (columns, rows), strict=True):
-        if not 0 <= tile * number - total < min(tile, _MAX_HIDDEN):
+        if not 0 <= tile * number - total < min(tile, _MAX_HIDDEN, total):
             raise ValueError("heif grid")
     return b"\x00" + bytes([wide == 4]) + body[2 : 4 + 2 * wide]
 

@@ -169,17 +169,33 @@ def test_a_small_encoder_crop_is_kept():
     assert clap in output
 
 
-ALPHA = box(b"auxC", bytes(4), b"urn:mpeg:hevc:2015:auxid:1\0")
 WIDE = [HVCC, ispe(640, 320)]
 CROP = box(b"clap", *map(u32, (100, 1, 320, 1, 0, 2, 0, 2)))
 PAIR = {1: (b"hvc1", SLICE, BASE), 2: (b"hvc1", SLICE, BASE)}
+
+
+def aux(kind: bytes) -> bytes:
+    second = (b"hvc1", SLICE, [*BASE, box(b"auxC", bytes(4), kind)])
+    return build({1: PAIR[1], 2: second}, refs=[(b"auxl", 2, [1])])
+
+
 REFUSED = {
     "avif": build({1: (b"av01", b"data", [box(b"av1C", b"cfg!"), ispe(64, 32)])}, brand=b"avif"),
     "sequence": build({1: (b"hvc1", SLICE, BASE)}, extra=[box(b"moov", b"")]),
     "two metas": build({1: (b"hvc1", SLICE, BASE)}, extra=[box(b"meta", bytes(4))]),
     "real crop": build({1: (b"hvc1", SLICE, [*WIDE, CROP])}, essential=(b"clap",)),
-    "alpha": build(
-        {1: (b"hvc1", SLICE, BASE), 2: (b"hvc1", SLICE, [*BASE, ALPHA])}, refs=[(b"auxl", 2, [1])]
+    "alpha": aux(b"urn:mpeg:hevc:2015:auxid:1\0"),
+    "alpha without a terminator": aux(b"urn:mpeg:hevc:2015:auxid:1"),
+    "alpha by its other name": aux(b"urn:mpeg:mpegB:cicp:systems:auxiliary:alpha\0data"),
+    "oversized auxiliary type": aux(bytes(300)),
+    "auxiliary picture of no stated type": build(PAIR, refs=[(b"auxl", 2, [1])]),
+    "crop by grid size": build(
+        {
+            1: (b"hvc1", SLICE, [HVCC, ispe(512, 512)]),
+            3: (b"grid", grid(1, 1, 200, 100), [ispe(200, 100)]),
+        },
+        primary=3,
+        refs=[(b"dimg", 3, [1])],
     ),
     "unknown essential property": build(
         {1: (b"hvc1", SLICE, [*BASE, box(b"lsel", b"\0\0")])}, essential=(b"lsel",)
@@ -203,10 +219,6 @@ REFUSED = {
         },
         primary=3,
         refs=[(b"dimg", 3, [1])],
-    ),
-    "oversized auxiliary type": build(
-        {1: PAIR[1], 2: (b"hvc1", SLICE, [*BASE, box(b"auxC", bytes(300))])},
-        refs=[(b"auxl", 2, [1])],
     ),
     "crop of a tiny picture": build(
         {1: (b"hvc1", SLICE, [*BASE, box(b"clap", *map(u32, (1, 1, 1, 1, 0, 2, 0, 2)))])}
@@ -235,6 +247,11 @@ REASONS = {
     "two metas": "sequence",
     "real crop": "crop",
     "alpha": "transparency",
+    "alpha without a terminator": "transparency",
+    "alpha by its other name": "transparency",
+    "oversized auxiliary type": "auxiliary",
+    "auxiliary picture of no stated type": "auxiliary",
+    "crop by grid size": "heif grid",
     "unknown essential property": "property",
     "too many pixels": "picture size",
     "no slices": "coded data",
@@ -245,7 +262,6 @@ REASONS = {
     "oversized decoder configuration": "decoder configuration",
     "grid of itself": "codec",
     "grid hiding most of one large tile": "heif grid",
-    "oversized auxiliary type": "transparency",
     "missing primary": "codec",
     "overlay": "codec",
     "grid hiding whole tiles": "heif grid",
