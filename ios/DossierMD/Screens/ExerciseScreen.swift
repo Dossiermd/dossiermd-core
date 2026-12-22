@@ -99,6 +99,7 @@ struct ExerciseScreen: View {
     @StateObject private var planSheet = FocusPresentation()
 
     @State private var members: LoadState<[MemberDto]> = .loading
+    @State private var membersRetry = 0
     @State private var sessions: LoadState<[WorkoutSessionOut]> = .loading
     @State private var prSessions: LoadState<[WorkoutSessionOut]> = .loading
     /// Where the paged all-time history stopped: records and statistics wait for the end.
@@ -131,13 +132,13 @@ struct ExerciseScreen: View {
                 content(fid: fid, memberId: memberId, memberList: memberList)
             } else {
                 ScreenColumn("Exercise") {
-                    ListState(state: members, empty: "Add a person first.") { (_: [MemberDto]) in
+                    ListState(state: members, empty: "Add a person first.", onRetry: { membersRetry += 1 }) { (_: [MemberDto]) in
                         CenteredLoader()
                     }
                 }
             }
         }
-        .loadTask(id: fid, into: $members) { [repo] in try await repo.api.members(fid) }
+        .loadTask(id: "\(fid)|\(membersRetry)", into: $members) { [repo] in try await repo.api.members(fid) }
         .onChange(of: fid) { _, _ in clearClassAttempts() }
         .onReceive(NotificationCenter.default.publisher(for: TokenStore.sessionBoundaryChanged, object: repo.tokens).receive(on: DispatchQueue.main)) { _ in clearClassAttempts() }
     }

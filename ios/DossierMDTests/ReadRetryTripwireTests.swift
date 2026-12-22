@@ -22,10 +22,27 @@ final class ReadRetryTripwireTests: XCTestCase {
         ]
         for name in files {
             let text = try source(name)
-            XCTAssertTrue(text.contains("retryRead {"), "\(name) has a retry that does not arm OfflineState.retry()")
+            // The shared failed-read view arms the token itself.
+            XCTAssertTrue(text.contains("retryRead {") || text.contains("PollReadError("),
+                          "\(name) has a retry that does not arm OfflineState.retry()")
         }
-        XCTAssertFalse(try source("DicomViewer.swift").contains("Button(\"Retry\", action: onRetry)"),
-                       "FetchFailed's Retry must go through retryRead")
+        XCTAssertTrue(try source("../UI/ListReadStates.swift").contains("retryRead {"))
+        XCTAssertFalse(try source("DicomViewer.swift").contains("Button(\"Retry\""),
+                       "FetchFailed must use the shared failed-read view")
+    }
+
+    /// The app has no pull-to-refresh, so no failure may tell anyone to pull.
+    func testNoCopyAsksForAPullToRefresh() throws {
+        let app = URL(fileURLWithPath: #filePath)
+            .deletingLastPathComponent().deletingLastPathComponent().appendingPathComponent("DossierMD")
+        let files = try XCTUnwrap(FileManager.default.enumerator(at: app, includingPropertiesForKeys: nil))
+        var read = 0
+        for case let file as URL in files where file.pathExtension == "swift" {
+            read += 1
+            let text = try String(contentsOf: file, encoding: .utf8)
+            XCTAssertFalse(text.contains("pull again later"), file.lastPathComponent)
+        }
+        XCTAssertGreaterThan(read, 100)
     }
 
     func testMeasurementReadFailuresCannotRenderTheEmptyChartOrStatistics() throws {

@@ -196,9 +196,11 @@ final class PollDecisionTests: XCTestCase {
         // (so it reads as offline) but swift-corelibs-foundation does not, and the Linux harness and
         // the Mac would disagree.
         XCTAssertEqual(
-            "Couldn't start the backup: " + OFFLINE_WRITE_MESSAGE,
+            "Couldn't start the backup. " + OFFLINE_EXPORT_MESSAGE,
             prepareExportFailure("backup", URLError(.notConnectedToInternet))
         )
+        XCTAssertEqual("Could not download. " + OFFLINE_EXPORT_MESSAGE, exportDownloadFailure(URLError(.notConnectedToInternet)))
+        XCTAssertFalse(OFFLINE_EXPORT_MESSAGE.contains("Your details are still here"), "an export has no draft")
     }
 
     // MARK: - Owner grants

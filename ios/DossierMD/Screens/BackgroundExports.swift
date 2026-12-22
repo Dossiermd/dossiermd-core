@@ -50,6 +50,9 @@ func exportJobExpired(_ job: ExportJobOut, nowMs: Int64 = Int64(Date().timeInter
         job.expires_at.flatMap(isoMillis).map { $0 <= nowMs } == true)
 }
 
+/// An export has no draft to keep, so it doesn't end on `OFFLINE_WRITE_MESSAGE`'s "Your details are still here."
+let OFFLINE_EXPORT_MESSAGE = "You're offline and this needs a connection. Try again when you're back online."
+
 // Twins: web BackgroundExports.tsx download error ↔ Android ui/BackgroundExports.kt.
 func exportDownloadFailure(_ error: Error) -> String {
     if let api = error as? ApiError {
@@ -59,6 +62,7 @@ func exportDownloadFailure(_ error: Error) -> String {
         if api.status == 409 && code == "export_authority_changed" { return "Prepare a new archive." }
         if api.status == 409 { return "This export has expired — prepare a new one." }
     }
+    if OfflinePolicy.isTransportFailure(error) { return "Could not download. " + OFFLINE_EXPORT_MESSAGE }
     return friendlyWriteError(error, "Could not download.")
 }
 
@@ -71,6 +75,7 @@ func prepareExportFailure(_ kind: String, _ error: Error) -> String {
         return "DossierMD didn't answer in time, so we can't tell whether the \(kind) started. " +
             "Check the list below before preparing another."
     }
+    if OfflinePolicy.isTransportFailure(error) { return "Couldn't start the \(kind). " + OFFLINE_EXPORT_MESSAGE }
     return "Couldn't start the \(kind): " + friendlyWriteError(error, "try again.")
 }
 

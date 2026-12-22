@@ -48,6 +48,7 @@ struct DataQualityScreen: View {
 
     @State private var members: LoadState<[MemberDto]> = .loading
     @State private var quality: LoadState<DataQualityOut> = .loading
+    @State private var retry = 0
 
     var body: some View {
         let fid = session.activeFamilyId
@@ -58,7 +59,7 @@ struct DataQualityScreen: View {
                 "Where the holes are — per person and per domain. Built entirely from " +
                     "unencrypted metadata: this page never touches your family key."
             )
-            ListState(state: quality, empty: "No data yet.") { data in
+            ListState(state: quality, empty: "No data yet.", onRetry: { retry += 1 }) { data in
                 let issues = buildIssues(data, memberById: memberById)
 
                 SectionCard("Needs attention") {
@@ -122,7 +123,7 @@ struct DataQualityScreen: View {
             }
         }
         .loadTask(id: fid, into: $members) { try await repo.api.members(fid) }
-        .loadTask(id: fid, into: $quality) { try await repo.api.dataQuality(fid) }
+        .loadTask(id: "\(fid)|\(retry)", into: $quality) { try await repo.api.dataQuality(fid) }
     }
 
     private func buildIssues(
