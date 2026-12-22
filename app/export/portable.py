@@ -2516,6 +2516,12 @@ async def build_portable_archive(
     )
     now = now or datetime.datetime.now(tz=datetime.UTC)
     created_at = now.isoformat()
+    # Only a CLI/operator archive borrows the owner's format; a move-out transport carries none.
+    display_format = (
+        await _owner_display_format(session, family_id)
+        if viewer_context is None and export_actor.export_mode == "operator"
+        else None
+    )
     # Before anything is decrypted: a missing viewer bundle is a build mistake, and finding
     # it out after opening the crypto boundary would waste a full decrypt pass.
     assets = load_viewer_assets()
@@ -2606,6 +2612,8 @@ async def build_portable_archive(
                 else None
             )
             manifest["viewer_context"] = viewer_context
+            if display_format is not None:
+                manifest["display_format"] = display_format
             await z.write_path("manifest.json", json.dumps(manifest, indent=2))
             await z.write_path("README.md", _render_readme(manifest))
             await z.write_path("index.html", render_index_html(assets, data["family"]["name"]))
@@ -2902,6 +2910,29 @@ ARCHIVE_EXCLUDED_TABLES: dict[str, str] = {
 }
 # Tables of the extensions named in DM_EXTENSIONS (app/extensions.py).
 ARCHIVE_EXCLUDED_TABLES.update(extension_archive_excluded(ARCHIVE_EXCLUDED_TABLES))
+
+
+async def _owner_display_format(
+    session: AsyncSession, family_id: uuid.UUID
+) -> dict[str, str | None] | None:
+    """The family owner's country and zone, for an archive with no exporting user.
+
+    A CLI or operator archive carries no ``viewer_context``, so its viewer would otherwise
+    format dates in the reader's browser locale (US dates for a UK account). Tier-0 account
+    settings only; ``None`` when the family has no owner login."""
+    from app.models.family import Membership, Role
+    from app.models.user import User
+
+    row = (
+        await session.execute(
+            select(User.country, User.timezone)
+            .join(Membership, Membership.user_id == User.id)
+            .where(Membership.family_id == family_id, Membership.role == Role.owner)
+            .order_by(User.id)
+            .limit(1)
+        )
+    ).first()
+    return None if row is None else {"country": row.country, "timezone": row.timezone}
 
 
 def _build_manifest(
@@ -5560,7 +5591,7 @@ def _render_readme(manifest: dict[str, Any]) -> str:
         f"## Contents\n\n"
         f"- {c['members']} people, {c['relationships']} relationships\n"
         f"- {c['records']} medical records\n"
-        f"- {c['measurements']} measurements\n"
+        f"- {c['measurements']} measurements, {c.get('lab_panels', 0)} lab panels\n"
         f"- {c.get('workouts', 0)} workouts\n"
         f"- {c.get('sleep_entries', 0)} sleep nights, {c.get('food_entries', 0)} food-diary "
         f"entries, {c.get('journal_entries', 0)} journal entries\n"
