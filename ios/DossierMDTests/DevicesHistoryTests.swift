@@ -72,8 +72,8 @@ final class DevicesHistoryTests: XCTestCase {
     }
 
     func testDeviceListRetryArmsTheKnownOfflineRead() throws {
-        XCTAssertTrue(try deviceCardSource().contains(#"Button("Try again") { retryRead { state.refresh += 1 } }"#),
-                      "The device retry must arm the API's known-offline bypass before re-reading")
+        XCTAssertTrue(try deviceCardSource().contains("onRetry: { state.refresh += 1 }"),
+                      "The device retry goes through ListState, whose PollReadError arms the known-offline bypass")
     }
 
     func testOfflineDeviceListCanRefetchAfterConnectivityRecovery() async throws {

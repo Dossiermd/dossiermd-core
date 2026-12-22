@@ -4044,6 +4044,10 @@ data class ExtractedLabResult(
     val source: String = "regex",
     val confidence: Double = 1.0,
     val conflict: String? = null,
+    // The report's own marker (null when none could be read).
+    val report_flag: String? = null,
+    // The report prints a range or marker the parser couldn't read: suggest no range.
+    val range_unread: Boolean = false,
 )
 
 data class DocumentLabExtract(
@@ -6434,6 +6438,7 @@ data class FamilyMemberKeyOut(
     val key_epoch: Int,
     val strict_tno: Boolean,
     val recovery_escrow_active: Boolean,
+    val recovery_escrow_stale: Boolean = false,
     val pub_vault: String? = null,
     val pub_vault_owner_sig: String? = null,
     val pub_vault_private: String? = null,
@@ -6491,6 +6496,7 @@ data class StrictTnoOut(
     val strict_tno: Boolean,
     val recovery_escrow_active: Boolean,
     val has_secret_key: Boolean,
+    val recovery_escrow_stale: Boolean = false,
     val rebind_cred_version: Int? = null,
     val rebind_evaluated_element: String? = null,
     val rebind_server_public_key: String? = null,

@@ -68,10 +68,19 @@ Degraded-network rules (twin: Android `widget/WidgetRefresh.kt`, same rules):
   `OfflinePolicy.readDeadline`. A failed day read (events or medications) publishes nothing: the
   last good snapshot, stamps and all, stands. A failed readings read keeps this person's cached
   readings, their stamps and today's readiness.
-- **Tap settle.** A tap leaves the App Group (`WidgetActionQueue.remove`) only on `.SYNCED` /
-  `.SAVED_OFFLINE`, on DossierMD's own JSON 4xx (`isRefused`: not 401/408/429, not an appliance's
-  non-JSON page), or on an undecodable 2xx; the last two toast (`WATER_NOT_LOGGED` /
-  `DOSE_NOT_LOGGED`). Anything else stays queued for the next run. A captured tap keeps its
+- **Tap settle.** A tap carries one `idempotencyKey` from the moment it is made, through every send
+  and the offline queue. It leaves the App Group (`WidgetActionQueue.remove`) only on `.SYNCED` /
+  `.CAPTURED` / `.SAVED_OFFLINE`, on DossierMD's own JSON 4xx (`isRefused`: not 401/408/429, not an
+  appliance's non-JSON page; toasts `WATER_NOT_LOGGED` / `DOSE_NOT_LOGGED`), or when the user discards
+  it. Anything else, an undecodable 2xx included, stays queued for the next run. A tap whose send
+  was answered without a verdict (a sign-in page, a proxy's page, a 5xx), or that could not be saved on
+  the device, `STUCK_AFTER` (3) times is shown in the shell (`StuckWidgetTapsNotice`).
+- **Drain and rebuild.** Overlapping refreshes share one drain. Only a tap just handed to the offline
+  queue, a lock or a session change skips the rebuild; a tap still held is counted into the rebuilt
+  figures (`withHeldTaps`), in the same transaction as the write. A refresh never publishes over a
+  later one's figures (`isNewer`), and a tap saved during its reads keeps the larger of the two counts
+  (`keepingTapCounts`). Discarding a stuck dose withholds the day's figures, and a glass the water
+  total, until their next read. A captured tap keeps its
   tap-time `measured_at`/`taken_at`. Widget writes are headless (`headless: true`, no known-offline
   latch). A dose tap is guarded against repeats (`WidgetActionQueue.enqueueDoseIfNotRepeat`,
   10 s) and bumps the tile only by `withDoseLogged` (`dosesToday`/`perDay`, counted as the rebuild

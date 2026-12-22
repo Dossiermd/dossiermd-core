@@ -14,6 +14,24 @@ enum LoadState<T> {
     var isLoading: Bool { if case .loading = self { return true }; return false }
 }
 
+// TWIN: Android ui/design/ReadFact.kt `map` / `zipKnown`: derive only from a read that landed.
+extension LoadState {
+    func map<U>(_ transform: (T) -> U) -> LoadState<U> {
+        switch self {
+        case .loading: return .loading
+        case .failed(let message): return .failed(message)
+        case .loaded(let value): return .loaded(transform(value))
+        }
+    }
+}
+
+/// Both reads, or no answer. A failure outranks a pending read: the pair can no longer be known.
+func zipKnown<A, B>(_ a: LoadState<A>, _ b: LoadState<B>) -> LoadState<(A, B)> {
+    if let error = a.error ?? b.error { return .failed(error) }
+    guard let first = a.value, let second = b.value else { return .loading }
+    return .loaded((first, second))
+}
+
 // TWIN: Android key(familyId, memberId) { load(...) }. A changed owner is unknown until
 // that owner's read starts; never seed a capture projection from the previous owner's value.
 func scopedRead<T>(_ state: LoadState<T>, readScope: String?, owner: String) -> LoadState<T> {
@@ -22,7 +40,7 @@ func scopedRead<T>(_ state: LoadState<T>, readScope: String?, owner: String) -> 
 
 extension LoadState {
     /// What a screen read that never answered settles as.
-    static var timedOutMessage: String { "Couldn't reach DossierMD. Check your connection and try again." }
+    static var timedOutMessage: String { readFailureMessage(ReadFailure(kind: .connection)) }
 
     /// ONE screen read, bounded by `deadline` and settled into a state — the twin of Android
     /// `boundedRead` (ui/Screens.kt). nil when the operation or caller was cancelled: an unreadable gate or leaving the screen is not
@@ -112,6 +130,8 @@ func friendlyError(_ error: Error) -> String {
     // A read-budget 422 reads in its exact copy wherever it lands (UI/ReadBudgetMessages.swift).
     if let budget = readBudgetMessage(error) { return budget }
     if let api = error as? ApiError, let detail = api.detail { return detail }
+    // No answer at all reads as Android's connection line, never URLSession's own sentence.
+    if OfflinePolicy.isTransportFailure(error) { return readFailureMessage(ReadFailure(kind: .connection)) }
     return (error as NSError).localizedDescription
 }
 

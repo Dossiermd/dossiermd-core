@@ -18,6 +18,7 @@ struct NutritionScreen: View {
 
     @ObservedObject private var activePerson = ActivePerson.shared
     @State private var members: LoadState<[MemberDto]> = .loading
+    @State private var membersRetry = 0
 
     init(vm: MainViewModel, session: Session, preselectMemberId: String? = nil) {
         self.vm = vm
@@ -37,13 +38,13 @@ struct NutritionScreen: View {
                 NutritionBody(vm: vm, session: session, fid: fid, memberId: memberId)
             } else {
                 ScreenColumn("Nutrition") {
-                    ListState(state: members, empty: "Add a person first.") { (_: [MemberDto]) in
+                    ListState(state: members, empty: "Add a person first.", onRetry: { membersRetry += 1 }) { (_: [MemberDto]) in
                         CenteredLoader()
                     }
                 }
             }
         }
-        .loadTask(id: fid, into: $members) { [api = vm.repo.api] in
+        .loadTask(id: "\(fid)|\(membersRetry)", into: $members) { [api = vm.repo.api] in
             try await api.members(fid)
         }
     }
@@ -444,7 +445,8 @@ private struct NutritionBody: View {
                     day: day,
                     zone: displayZone().identifier,
                     imperial: usage.value?.nutrition_units == "imperial",
-                    parentRefresh: refresh
+                    parentRefresh: refresh,
+                    editable: editable
                 )
             }
         }
@@ -1549,12 +1551,12 @@ func formatMass(_ grams: Double, _ imperial: Bool) -> String {
 
 /// measured_at (ISO-8601 UTC) for a manual hydration log on [day] (YYYY-MM-DD): midday UTC,
 /// clamped to now so a morning log is never "in the future" (the server rejects future
-/// readings — the "water could not be logged" bug). TWIN: web hydrationMeasuredAt.
-func hydrationMeasuredAt(_ day: String) -> String {
+/// readings — the "water could not be logged" bug). TWIN: web hydrationMeasuredAt. A widget tap
+/// passes its own time as [now]: every send of one tap must carry the same body under its key.
+func hydrationMeasuredAt(_ day: String, now: Date = Date()) -> String {
     let fmt = ISO8601DateFormatter()
     fmt.formatOptions = [.withInternetDateTime]
-    let noonUtc = fmt.date(from: "\(day)T12:00:00Z") ?? Date()
-    let now = Date()
+    let noonUtc = fmt.date(from: "\(day)T12:00:00Z") ?? now
     return fmt.string(from: noonUtc > now ? now : noonUtc)
 }
 

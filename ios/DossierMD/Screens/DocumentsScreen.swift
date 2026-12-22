@@ -114,6 +114,7 @@ struct DocumentsScreen: View {
 
     var body: some View {
         let fid = session.activeFamilyId
+        let upload = vm.uploadUiState(session)
         let inboxKey = "\(session.me.id)|\(fid)|\(session.role)|\(session.flag("email_in"))|\(inboxRefresh.version)"
         let documentsKey = "\(session.me.id)|\(fid)|\(session.role)|\(documentsRefresh.version)"
         let editable = canEdit(session) // read-only viewers get no write affordances
@@ -139,8 +140,7 @@ struct DocumentsScreen: View {
                 switch inboxCounts {
                 case .loading: ProgressView().controlSize(.small)
                 case .failed:
-                    MutedText("Couldn't load — pull again later.")
-                    Button("Retry") { retryRead { InboxRefresh.shared.bump() } }
+                    SectionReadError("your Inbox") { InboxRefresh.shared.bump() }
                 case .loaded(let counts):
                     let waiting = inboxAttentionCount(counts)
                     if let line = homeInboxLine(waiting) {
@@ -159,7 +159,7 @@ struct DocumentsScreen: View {
                     focusHost?.open(uploadSheet, from: uploadAnchor.target, route: focusRoute)
                     uploadOpen = true
                 } label: {
-                    Text(vm.uploading ? "Uploading…" : "Upload document")
+                    Text(upload.uploading ? "Uploading…" : "Upload document")
                         .frame(maxWidth: .infinity)
                 }
                 .buttonStyle(.borderedProminent)
@@ -185,7 +185,7 @@ struct DocumentsScreen: View {
                 }
                 .buttonStyle(.bordered)
             }
-            if let msg = vm.uploadMessage {
+            if let msg = upload.message {
                 MutedText(msg)
             }
 
@@ -252,7 +252,7 @@ struct DocumentsScreen: View {
             case .loading:
                 ProgressView().controlSize(.small)
             case .failed:
-                MutedText("Couldn't load — pull again later.")
+                SectionReadError("your documents") { documentsRefresh.bump() }
             case .loaded(let list):
                 if list.isEmpty {
                     BlurredPreview(
@@ -333,11 +333,11 @@ struct DocumentsScreen: View {
             return InboxCountsOut()
         }
         // Scoped to the addressed person, so chips never offer another person's conditions.
-        .loadTask(id: "\(fid)|\(memberId)|\(vm.uploadMessage ?? "")|\(recordsRetry)", session: session, flags: [], into: $records) {
+        .loadTask(id: "\(fid)|\(memberId)|\(upload.message ?? "")|\(recordsRetry)", session: session, flags: [], into: $records) {
             try await vm.repo.api.records(fid, memberId: memberId.isEmpty ? nil : memberId)
         }
-        // Re-load after an upload finishes (uploadMessage changes) or a filter changes.
-        .loadTask(id: "\(documentsKey)|\(vm.uploadMessage ?? "")|\(memberId)", session: session, flags: ["documents"], into: $collections) {
+        // Re-load after an upload finishes (its message changes) or a filter changes.
+        .loadTask(id: "\(documentsKey)|\(upload.message ?? "")|\(memberId)", session: session, flags: ["documents"], into: $collections) {
             try await vm.repo.api.collections(fid, memberId: memberId.isEmpty ? nil : memberId)
         }
         .loadTask(id: docsLoadKey, session: session, flags: ["documents"], into: $docs) { try await fetchDocs() }
@@ -351,6 +351,7 @@ struct DocumentsScreen: View {
             UploadDocumentDialog(
                 members: members.value ?? [],
                 defaultMemberId: session.selfMemberId,
+                owner: vm.uploadWriteOwner(session, endpoint: "documents"),
                 onDismiss: { uploadOpen = false },
                 // One frozen attempt: the sheet's snapshot carries the bytes, fields and key.
                 onUpload: { sending in
@@ -363,6 +364,7 @@ struct DocumentsScreen: View {
             UploadCollectionDialog(
                 members: members.value ?? [],
                 defaultMemberId: session.selfMemberId,
+                owner: vm.uploadWriteOwner(session, endpoint: "collections"),
                 onDismiss: { collectionUploadOpen = false },
                 onUpload: { sending in
                     await vm.uploadCollection(session: session, frozen: sending, idempotencyKey: sending.key)
@@ -382,12 +384,12 @@ struct DocumentsScreen: View {
         return effective.isEmpty || linked.contains { effective.contains($0) }
     }
 
-    /// The documents read's key: re-load after an upload finishes (uploadMessage changes) or a
+    /// The documents read's key: re-load after an upload finishes (its message changes) or a
     /// filter changes. Also the scan poll's scope, so a filter change restarts the poll on the new
     /// read instead of writing the old filters' answer.
     @MainActor private var docsLoadKey: String {
         "\(session.featureReadKey)|\(documentsRefresh.version)"
-            + "|\(vm.uploadMessage ?? "")|\(memberId)|\(type)|\(year)|\(sortKey)"
+            + "|\(vm.uploadUiState(session).message ?? "")|\(memberId)|\(type)|\(year)|\(sortKey)"
     }
 
     @MainActor private func fetchDocs() async throws -> [DocumentOut] {
@@ -419,6 +421,7 @@ struct CollectionDetailScreen: View {
     var onOpenLinkedRecord: ((RecordOut) -> Void)? = nil
 
     @State private var detail: LoadState<CollectionDetailOut> = .loading
+    @State private var detailRetry = 0
     @State private var ownerRecords: LoadState<[RecordOut]> = .loading
     @State private var linkOpen = false
     @State private var ownerRetry = 0
@@ -477,7 +480,7 @@ struct CollectionDetailScreen: View {
                 }
             }
             SectionCard {
-                ListState(state: detail, empty: "Couldn't load.") { detailC in
+                ListState(state: detail, empty: "Couldn't load.", onRetry: { detailRetry += 1 }) { detailC in
                     if detailC.documents.isEmpty {
                         MutedText("No files in this collection.")
                     } else {
@@ -496,7 +499,7 @@ struct CollectionDetailScreen: View {
                 }
             }
         }
-        .loadTask(id: collectionId, session: session, flags: ["documents"], into: $detail) { try await repo.api.collection(fid, collectionId) }
+        .loadTask(id: "\(collectionId)|\(detailRetry)", session: session, flags: ["documents"], into: $detail) { try await repo.api.collection(fid, collectionId) }
         // The owner's records: read once per person (and on Try again) — a link change only
         // re-reads the collection, in place, so the rows and an open dialog keep their list.
         .loadTask(id: "\(fid)|\(c?.member_id ?? "")|\(ownerRetry)", session: session, flags: [], into: $ownerRecords) {

@@ -869,7 +869,7 @@ struct SendIntakeLinkDialog: View {
                 if let createError { WriteErrorText(message: createError) }
                 Divider().overlay(Color.brandBorder)
                 MutedText("Active links — tap to revoke. Links are shown in full only when created.")
-                ListState(state: links, empty: "No active links.") { list in
+                ListState(state: links, empty: "No active links.", onRetry: { refresh += 1 }) { list in
                     ForEach(list.filter { $0.revoked_at == nil }) { link in
                         RowItem(
                             title: "Created \(fmtDate(link.created_at))",
