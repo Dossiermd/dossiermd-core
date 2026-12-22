@@ -879,10 +879,7 @@ private fun MeasurementsContent(
                     // 1000)" state one number. Null off a raw chart.
                     readingCount = readingCount,
                     onOpenGrowth = growthOpener,
-                    minor = isKnownMinor(
-                        activeMemberDto?.birth_date, activeMemberDto?.birth_year,
-                        activeMemberDto?.is_deceased == true, activeMemberDto?.deceased_on,
-                    ),
+                    minor = mayBeMinor(activeMemberDto),
                 )
                 MedicalDisclaimer(
                     "Categories and reference ranges (e.g. blood-pressure or BMI classifications) " +

@@ -45,6 +45,7 @@ function open(m: Member) {
     </QueryClientProvider>,
   );
   fireEvent.click(screen.getByRole("button", { name: "Edit details" }));
+  return qc;
 }
 
 const unknownTab = () => screen.queryByRole("tab", { name: "Unknown" });
@@ -71,7 +72,9 @@ describe("EditDetailsDialog", () => {
     state.updateMember.mockImplementation(async (_f: string, _id: string, body: Partial<Member>) =>
       member(body),
     );
-    open(member({ birth_year: 1950 }));
+    const qc = open(member({ birth_year: 1950 }));
+    const summary = ["measurements", "f1", "m1", "summary"];
+    qc.setQueryData(summary, []);
     expect(unknownTab()?.getAttribute("aria-selected")).toBe("false");
 
     fireEvent.click(unknownTab() as HTMLElement);
@@ -83,6 +86,8 @@ describe("EditDetailsDialog", () => {
       "m1",
       expect.objectContaining({ birth_date: null, birth_year: null }),
     );
+    // The blood pressure category depends on age, so the summary is read again.
+    await waitFor(() => expect(qc.getQueryState(summary)?.isInvalidated).toBe(true));
   });
 
   it("explains and blocks a date of passing before the date of birth", () => {
