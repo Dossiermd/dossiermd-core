@@ -2242,6 +2242,14 @@ validated server-side against the member's OWN records on write (put_entry) and 
 to names client-side. `text` is now optional so a **mood-only / tags-only / condition-only**
 quick entry is valid (Daylio-style); a wholly-empty entry is 422'd.
 
+**A save names the version it replaces.** `JournalEntryOut.updated_at` is the entry's revision (opaque
+to clients); `JournalEntryUpsert.expected_updated_at` must match it, and null means "none was saved",
+so a missing base never replaces an entry. A mismatch, or losing the race to create the day, is 409
+`journal_entry_conflict` with nothing stored and no idempotency receipt spent (an earlier receipt still
+answers first). A sealed voice note names it too (`journal_expected_updated_at`). Clients keep the typed
+words, show the saved entry and offer "Keep mine" / "Use the saved one"; phones hold a refused capture
+and never resend it as it stands.
+
 **A journal is PRIVATE TO ITS AUTHOR by default**. `FamilyMember.journal_visibility` (Tier-0, `private`|`family`, `native_enum=False`)
 gates reads: only the login linked to that person may read it — **not the unit owner, not an
 admin** — until the author opts in to `family`, which grants **READ only** (nobody writes in
