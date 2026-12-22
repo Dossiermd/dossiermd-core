@@ -296,9 +296,11 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
 
         # Let mail spawned by the last requests (invitations, share links) reach the relay
         # before the loop goes away; bounded, so a dead relay cannot hold the deploy.
-        await drain_spawned_emails(timeout=_SHUTDOWN_EMAIL_DRAIN_S)
-        # Files the last deletes released; bounded for the same reason.
-        await drain_scheduled_settlements(timeout=_SHUTDOWN_BLOB_DRAIN_S)
+        # The files the last deletes released go in the same wait.
+        await asyncio.gather(
+            drain_spawned_emails(timeout=_SHUTDOWN_EMAIL_DRAIN_S),
+            drain_scheduled_settlements(timeout=_SHUTDOWN_BLOB_DRAIN_S),
+        )
         await flusher.final_flush()
         await realtime.close_subscriber()  # stop the shared SSE pub/sub pump
         if app.state.redis is not None:

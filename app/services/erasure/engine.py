@@ -27,6 +27,8 @@ logger = logging.getLogger("dossiermd.erasure.engine")
 HEARTBEAT_STALE = datetime.timedelta(minutes=10)
 # Well inside HEARTBEAT_STALE, for a single table that takes longer than that to delete.
 HEARTBEAT_EVERY = datetime.timedelta(minutes=1)
+# Beats without a checkpoint before the sweep counts as hung and is left to another worker.
+_MAX_IDLE_BEATS = 60
 _CLAIM = "erasure_claim"
 
 
@@ -41,6 +43,7 @@ class _Claim:
 
     request_id: uuid.UUID
     beats: set[datetime.datetime]
+    idle_beats: int = 0
     # A checkpoint and the background heartbeat must not each miss the other's beat.
     lock: asyncio.Lock = field(default_factory=asyncio.Lock)
 
@@ -69,6 +72,9 @@ async def _keep_beating(claim: _Claim) -> None:
     while True:
         await asyncio.sleep(HEARTBEAT_EVERY.total_seconds())
         async with claim.lock:
+            if claim.idle_beats >= _MAX_IDLE_BEATS:
+                continue
+            claim.idle_beats += 1
             try:
                 async with _db.SessionLocal() as session:
                     # FOR NO KEY UPDATE passes the sweep's own foreign-key locks on the request;
@@ -159,6 +165,7 @@ async def execute_request(session: AsyncSession, req: ErasureRequest) -> bool:
         claim: _Claim = session.info[_CLAIM]
         async with claim.lock:
             await _hold_claim(session)
+            claim.idle_beats = 0
             req.counts = dict(counts)
             claim.beat(req)
             await session.commit()

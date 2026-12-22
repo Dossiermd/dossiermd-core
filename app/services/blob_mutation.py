@@ -33,6 +33,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import uuid
+from collections import Counter
 from collections.abc import Coroutine
 from dataclasses import dataclass
 from typing import Any
@@ -206,19 +207,19 @@ def _spawn(settlement: Coroutine[Any, Any, None]) -> asyncio.Task[None] | None:
 
 
 async def _delete_all(pending: list[tuple[BlobStore, str]]) -> None:
-    failed_in_a_row = 0
+    failed_in_a_row: Counter[str] = Counter()
     for index, (store, ref) in enumerate(pending):
-        if failed_in_a_row < _STORE_DOWN_AFTER:
+        if failed_in_a_row[store.backend] < _STORE_DOWN_AFTER:
             try:
                 await store.delete(ref)
-                failed_in_a_row = 0
+                failed_in_a_row[store.backend] = 0
                 continue
             except asyncio.CancelledError:  # the process is stopping
                 for left_store, left_ref in pending[index:]:
                     _log_kept(left_store.backend, left_ref)
                 raise
             except Exception:  # noqa: BLE001 - best effort; the crash-orphan residual covers it
-                failed_in_a_row += 1
+                failed_in_a_row[store.backend] += 1
         _log_kept(store.backend, ref)
 
 

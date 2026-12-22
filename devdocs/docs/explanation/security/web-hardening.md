@@ -15,7 +15,7 @@ installation gets, from what has to be added in front of the web app.
 ## Headers on every API response
 
 `SecurityHeadersMiddleware` in [`app/main.py`](gh:app/main.py) stamps a baseline on every response,
-including error responses ([`_stamp_security_headers`](gh:app/main.py#L397-L416)):
+including error responses ([`_stamp_security_headers`](gh:app/main.py#L399-L418)):
 
 | Header | Value |
 | --- | --- |

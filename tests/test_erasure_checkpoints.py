@@ -331,7 +331,8 @@ async def test_one_slow_table_keeps_the_claim(pg_client, monkeypatch):
         headers=_auth(token),
     )
     request_id = uuid.UUID(erased.json()["request_id"])
-    execute, beats = engine.execute_request, []
+    execute, beats, idle_beats = engine.execute_request, [], 4
+    monkeypatch.setattr(engine, "_MAX_IDLE_BEATS", idle_beats)
 
     async def slow(session, req):
         if req.id != request_id:
@@ -339,7 +340,7 @@ async def test_one_slow_table_keeps_the_claim(pg_client, monkeypatch):
         await enqueue_side_effect(session, req.id, "blob_delete", {"backend": "db", "ref": "x"})
         await session.flush()
         async with asyncio.timeout(20):
-            while len(set(beats)) < 4:
+            while len(beats) < 30:
                 await asyncio.sleep(0.05)
                 async with db.SessionLocal() as observer:
                     beats.append((await observer.get(ErasureRequest, request_id)).heartbeat_at)
@@ -350,6 +351,8 @@ async def test_one_slow_table_keeps_the_claim(pg_client, monkeypatch):
     monkeypatch.setattr(engine, "execute_request", slow)
     await engine.run_due_erasures()
     assert beats == sorted(beats)
+    # The claim itself, then a bounded number: a hung sweep is left to another worker.
+    assert 3 <= len(set(beats)) <= idle_beats + 1
     async with db.SessionLocal() as session:
         request = await session.get(ErasureRequest, request_id)
         assert (request.status, request.attempts) == ("completed", 0)

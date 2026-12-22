@@ -179,6 +179,23 @@ async def test_a_store_that_is_down_never_keeps_the_rows(client, blob_root, monk
         assert f"fs:{family}/{n}.bin" in caplog.text
 
 
+async def test_a_store_that_is_down_does_not_stop_another_stores_deletes():
+    deleted = []
+
+    class Store:
+        def __init__(self, backend):
+            self.backend = backend
+
+        async def delete(self, ref):
+            if self.backend == "s3":
+                raise OSError("store is down")
+            deleted.append(ref)
+
+    s3, fs = Store("s3"), Store("fs")
+    await blob_mutation._delete_all([*((s3, f"old{n}") for n in range(4)), (fs, "a"), (fs, "b")])
+    assert deleted == ["a", "b"]
+
+
 @pytest.mark.parametrize("kind", ["document", "route", "meal_photo"])
 @pytest.mark.parametrize("commits", [True, False])
 async def test_the_file_follows_the_transaction_that_deletes_its_row(

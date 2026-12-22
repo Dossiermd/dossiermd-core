@@ -106,7 +106,7 @@ Side effects that leave the database (deleting stored files, cancelling a subscr
 
 ### The worker sweep
 
-A worker job runs every minute, claims due requests and deletes the remaining rows and files table by table, committing its progress after each one. A request whose worker shows no progress for ten minutes is given to another worker, and the first one can then no longer write to it. The life cycle of a request is shown below ([`run_due_erasures`](gh:app/services/erasure/engine.py#L188)).
+A worker job runs every minute, claims due requests and deletes the remaining rows and files table by table, committing its progress after each one. A request whose worker has stopped for ten minutes is given to another worker (a worker that still runs but finishes no table gets an hour more), and the first one can then no longer write to it. The life cycle of a request is shown below ([`run_due_erasures`](gh:app/services/erasure/engine.py#L195)).
 
 ```mermaid
 stateDiagram-v2
