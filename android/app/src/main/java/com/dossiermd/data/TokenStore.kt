@@ -495,7 +495,7 @@ class TokenStore(
                 } else if (com.dossiermd.data.offline.OfflinePolicy.isApiRejection(e)) {
                     val refusal = RefreshRefusal.of(e)
                     if (rejectRefresh(owner, refusal)) RefreshResult.Refused(refusal) else RefreshResult.Unreachable
-                } else RefreshResult.Unreachable
+                } else newerDurableAccess(owner) ?: RefreshResult.Unreachable
             }
         }
     }

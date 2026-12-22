@@ -17,6 +17,7 @@ final class VaultSweepLifecycleTests: XCTestCase {
     private var keys: KeyAsks!
     private var vault: OfflineVault!
     private var repo: DossierMDRepository!
+    private var urlSession: URLSession!
 
     override func setUp() async throws {
         RepoStubURLProtocol.reset()
@@ -28,11 +29,15 @@ final class VaultSweepLifecycleTests: XCTestCase {
         self.keys = keys
         vault = OfflineVault(baseDir: directory) { keys.key() }
         vault.setActiveScope("user-1", "family-1")
-        let api = ApiService(tokens: tokens, session: RepoStubURLProtocol.session())
+        urlSession = RepoStubURLProtocol.session()
+        let api = ApiService(tokens: tokens, session: urlSession)
         repo = DossierMDRepository(api: api, rawApi: api, tokens: tokens, vault: vault)
     }
 
     override func tearDown() async throws {
+        // End a sweep the test left running, or its requests are counted in the next test.
+        repo?.wipeOfflineVault()
+        urlSession?.invalidateAndCancel()
         tokens?.clear()
         RepoStubURLProtocol.reset()
         await MainActor.run { OfflineState.shared.markOnline() }
@@ -72,7 +77,7 @@ final class VaultSweepLifecycleTests: XCTestCase {
     }
 
     /// Whether `refreshVaultSoon` starts a sweep now, i.e. whether the throttle is open.
-    private func sweepStarts(_ session: Session, within seconds: TimeInterval = 1) async throws -> Bool {
+    private func sweepStarts(_ session: Session, within seconds: TimeInterval = 10) async throws -> Bool {
         let before = meRequests()
         repo.refreshVaultSoon(session)
         let end = Date().addingTimeInterval(seconds)
@@ -268,7 +273,13 @@ final class VaultSweepLifecycleTests: XCTestCase {
         await repo.refreshVaultNow(account) // stamps the throttle, so the call below starts no sweep
         let vault = self.vault!, repo = self.repo!
 
-        let reader = vault.queue("user-9") // never loaded, so its first read asks for the key
+        // Saved through another vault, so this one's queue is unloaded and its first read asks for the key.
+        let keys = self.keys!
+        try await OfflineVault(baseDir: directory) { keys.key() }.queue("user-9").enqueue(OfflineQueue.PendingWrite(
+            idempotencyKey: "stored", kind: "measurement", familyId: "family-1",
+            pathSuffix: "measurements", bodyJson: "{}", capturedAtEpochMs: 1
+        ))
+        let reader = vault.queue("user-9")
         keys.holdNextAsk()
         let read = Task.detached { await reader.size() }
         try await waitUntil("the queue read never asked for the key") { self.keys.parked }

@@ -77,6 +77,8 @@ final class ApiServiceAuthTests: XCTestCase {
             XCTAssertFalse(tokens.isCurrentRejection())
             XCTAssertTrue(KeychainStore.readCredential(account: "native_credentials_v1") == before)
             tokens.beforeCredentialRead = {}
+            // A failed read holds the owner back until the stored record is checked again.
+            guard case .present = tokens.credentialState() else { return XCTFail("the readable session did not come back") }
             XCTAssertEqual(tokens.refreshToken(), "old-refresh")
         }
     }

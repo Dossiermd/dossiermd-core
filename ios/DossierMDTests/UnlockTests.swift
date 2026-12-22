@@ -74,7 +74,8 @@ final class UnlockTests: XCTestCase {
         vault.setActiveScope("user-1", "family-1")
         vm.retryRestore()
         try await waitUntil { if case .LoggedIn = self.vm.auth { return true }; return false }
-        let count = await queue.size()
+        // A changed scope retires the queue object held above; the saved entries belong to the vault.
+        let count = await vault.queue("user-1").size()
         XCTAssertEqual(count, 1)
         XCTAssertNotNil(vault.read("user-1", "family-1", VaultDatasets.ME))
     }
@@ -237,7 +238,7 @@ final class UnlockTests: XCTestCase {
         try await queue.enqueue(OfflineQueue.PendingWrite(
             idempotencyKey: UUID().uuidString, kind: "measurement", familyId: "family-1",
             pathSuffix: "measurements", bodyJson: #"{"metric_type":"weight","value":70}"#,
-            capturedAtEpochMs: 1_700_000_000_000
+            capturedAtEpochMs: Int64(Date().timeIntervalSince1970 * 1000)
         ))
         vm = MainViewModel(repo: fixture.repository, startBackgroundWork: false)
         try await waitUntil { self.vm.locked }
@@ -259,7 +260,7 @@ final class UnlockTests: XCTestCase {
         vm.onAppForegrounded()
         let queue = fixture.vault.queue("user-1")
         try await queue.enqueue(OfflineQueue.PendingWrite(idempotencyKey: "warm-retry-key", kind: "measurement", familyId: "family-1",
-            pathSuffix: "measurements", bodyJson: #"{"value":70}"#, capturedAtEpochMs: 1_700_000_000_000))
+            pathSuffix: "measurements", bodyJson: #"{"value":70}"#, capturedAtEpochMs: Int64(Date().timeIntervalSince1970 * 1000)))
         let owner = try XCTUnwrap(fixture.tokens.refreshOwner())
         fixture.tokens.beforeCredentialRead = { throw CredentialStorageError() }
         do { _ = try await fixture.repository.rawApi.me(); XCTFail("unreadable request sent") }
@@ -319,7 +320,7 @@ final class UnlockTests: XCTestCase {
         let before = KeychainStore.readCredential(account: "native_credentials_v1")
         let queue = fixture.vault.queue("user-1")
         try await queue.enqueue(OfflineQueue.PendingWrite(idempotencyKey: "startup-key", kind: "measurement", familyId: "family-1",
-            pathSuffix: "measurements", bodyJson: #"{"value":70}"#, capturedAtEpochMs: 1_700_000_000_000))
+            pathSuffix: "measurements", bodyJson: #"{"value":70}"#, capturedAtEpochMs: Int64(Date().timeIntervalSince1970 * 1000)))
         let tokens = fixture.tokens
         AuthStubURLProtocol.respond { _ in
             tokens.beforeCredentialRead = { throw CredentialStorageError() }
@@ -356,7 +357,7 @@ final class UnlockTests: XCTestCase {
         fixture.seedVault()
         let queue = fixture.vault.queue("user-1")
         try await queue.enqueue(OfflineQueue.PendingWrite(idempotencyKey: "adoption-key", kind: "measurement", familyId: "family-1",
-            pathSuffix: "measurements", bodyJson: #"{"value":70}"#, capturedAtEpochMs: 1_700_000_000_000))
+            pathSuffix: "measurements", bodyJson: #"{"value":70}"#, capturedAtEpochMs: Int64(Date().timeIntervalSince1970 * 1000)))
         let owner = try XCTUnwrap(tokens.refreshOwner())
         let credentials = KeychainStore.readCredential(account: "native_credentials_v1")
         let queueFile = fixture.directory.appendingPathComponent("user-1/queue.bin")
@@ -499,7 +500,7 @@ final class UnlockTests: XCTestCase {
         let queue = fixture.vault.queue("user-1")
         try await queue.enqueue(OfflineQueue.PendingWrite(idempotencyKey: UUID().uuidString, kind: "measurement",
             familyId: "family-1", pathSuffix: "measurements", bodyJson: #"{"metric_type":"weight","value":70}"#,
-            capturedAtEpochMs: 1_700_000_000_000))
+            capturedAtEpochMs: Int64(Date().timeIntervalSince1970 * 1000)))
         fixture.tokens.beforeCredentialRead = { throw CredentialStorageError() }
         vm = MainViewModel(repo: fixture.repository, startBackgroundWork: false)
         try await waitUntil { self.vm.restoreError != nil }
@@ -1065,7 +1066,7 @@ final class UnlockTests: XCTestCase {
         try await queue.enqueue(OfflineQueue.PendingWrite(
             idempotencyKey: UUID().uuidString, kind: "measurement", familyId: "family-1",
             pathSuffix: "measurements", bodyJson: #"{"metric_type":"weight","value":70}"#,
-            capturedAtEpochMs: 1_700_000_000_000
+            capturedAtEpochMs: Int64(Date().timeIntervalSince1970 * 1000)
         ))
         let key = SymmetricKey(size: .bits256)
         let enabled = try AppLock.reseal(key, Data(VMFixture.sealedRefresh.utf8))

@@ -772,6 +772,17 @@ class TokenRefreshOwnershipTest {
         assertEquals("old-refresh", tokens.refreshBlocking())
     }
 
+    // TWIN: Swift TokenRefreshAcrossClientsTests.testATokenPublishedDuringAFailedRefreshIsUsed.
+    @Test fun aTokenPublishedDuringAFailedRefreshIsUsed() {
+        runBlocking { tokens.save(TokenPair("old-access", "old-refresh")) }
+        val retry = authenticator(refreshService {
+            runBlocking { assertTrue(tokens.saveRefreshed(requireNotNull(tokens.refreshOwner()), TokenPair("side-access", "side-refresh"))) }
+            throw httpError(503, "text/html", "<html>Service unavailable</html>")
+        }).authenticate(null, unauthorized())
+        assertEquals("Bearer side-access", retry?.header("Authorization"))
+        assertEquals("side-refresh", tokens.refreshBlocking())
+    }
+
     @Test fun twentyUnauthorizedReadsShareAdmissionWaitAndSubsequentReadsSendNoRefresh() {
         for ((status, body) in listOf(429 to "{}", 503 to """{"detail":{"code":"security_store_unavailable"}}""")) {
             val burst = burstOf401s(callers = 20) { throw httpError(status, "application/json", body) }

@@ -169,7 +169,9 @@ final class QuickLogCaptureTests: XCTestCase {
         let queue = try XCTUnwrap(repo.offlineQueue())
         for (index, response) in [(500, "application/json"), (503, "application/json"),
             (429, "application/json"), (422, "application/json"), (403, "application/json"),
-            (401, "text/html"), (403, "text/html")].enumerated() {
+            // The 401 is last: its refresh meets the same portal and stays pending, and a pending
+            // refresh is settled before any later request is sent.
+            (403, "text/html"), (401, "text/html")].enumerated() {
             let (status, contentType) = response
             await MainActor.run { OfflineState.shared.markOnline() }
             RepoStubURLProtocol.respond { _ in .init(status: status,

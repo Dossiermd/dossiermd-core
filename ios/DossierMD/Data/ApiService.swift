@@ -397,7 +397,7 @@ class ApiService: @unchecked Sendable {
         let recoveryAcknowledgement = request.httpMethod == "POST" && path.hasSuffix("/auth/2fa/recovery/acknowledge")
         let nonReplayable = path.hasSuffix("/auth/step-up") || path.hasSuffix("/auth/step-up/passkey/begin") ||
             capturedPreparation || recoveryAcknowledgement || request.httpBodyStream != nil
-        if response.statusCode == 401, !isLogout, let owner, !nonReplayable {
+        if response.statusCode == 401, !isLogout, let owner, !nonReplayable, try ownerStillHoldsAccess(owner) {
             if let refreshed = try await bearerAfterRefresh(owner) {
                 activeBearer = refreshed
                 request.setValue("Bearer \(refreshed)", forHTTPHeaderField: "Authorization")
@@ -613,9 +613,18 @@ class ApiService: @unchecked Sendable {
                     let refusal = RefreshRefusal.of(error)
                     return tokens.rejectRefresh(owner, refusal) ? .refused(refusal) : .unreachable
                 }
-                return .unreachable
+                // A token published for the same session meanwhile is as good as this flight's own.
+                return tokens.newerDurableAccess(owner) ?? .unreachable
             }
         }
+    }
+
+    /// Whether a 401 may be refreshed: only while `owner`'s session is still the one on this phone.
+    /// Signed out, signed in again or locked since the request went out, the 401 stands and nothing
+    /// is refreshed. TWIN: Android `TokenAuthenticator`'s `accessForOwner(owner) ?: return null`.
+    private func ownerStillHoldsAccess(_ owner: TokenStore.RefreshOwner) throws -> Bool {
+        do { return try tokens.accessForOwnerChecked(owner) != nil }
+        catch { throw URLError(.notConnectedToInternet) }
     }
 
     /// After a 401 on a request sent as `owner`: the bearer to retry it with once, or nil when that
@@ -844,7 +853,7 @@ class ApiService: @unchecked Sendable {
             dateHeader: response.value(forHTTPHeaderField: "Date"),
             baseURL: reqOriginUrl
         )
-        if response.statusCode == 401, let owner, request.httpBodyStream == nil {
+        if response.statusCode == 401, let owner, request.httpBodyStream == nil, try ownerStillHoldsAccess(owner) {
             if let refreshed = try await bearerAfterRefresh(owner) {
                 activeBearer = refreshed
                 request.setValue("Bearer \(refreshed)", forHTTPHeaderField: "Authorization")
@@ -1158,7 +1167,7 @@ class ApiService: @unchecked Sendable {
             dateHeader: response.value(forHTTPHeaderField: "Date"),
             baseURL: origin
         )
-        if response.statusCode == 401, let owner {
+        if response.statusCode == 401, let owner, try ownerStillHoldsAccess(owner) {
             if let refreshed = try await bearerAfterRefresh(owner) {
                 activeBearer = refreshed
                 request.setValue("Bearer \(refreshed)", forHTTPHeaderField: "Authorization")

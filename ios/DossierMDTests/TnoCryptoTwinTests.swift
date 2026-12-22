@@ -714,15 +714,15 @@ final class TnoCryptoTwinTests: XCTestCase {
         let epPk = try TnoCrypto.xwingKeygenDerand(Data((0..<32).map { UInt8($0 + 23) })).publicKey
         let ep = try makeSignedEpoch(seed: issuerSeed, pub: issuerPub, epPk: epPk, kid: "ep428001", issued: nowSec - 60, expires: nowSec + 3540)
         try VaultCustody.confirmServerKeyPin(origin: VaultCustody.canonicalOrigin(baseUrl), issuerPublicKey: issuerPub, pubRecovery: nil)
-        try VaultCustody.storeBundles([
-            TnoCrypto.VaultKeyBundle(familyId: famA, keyEpoch: 1, dkStandard: Data(repeating: 0x11, count: 32), dkPrivate: nil, privVaultSeed: Data(repeating: 0x12, count: 32), privVaultPrivateSeed: nil),
-            TnoCrypto.VaultKeyBundle(familyId: famB, keyEpoch: 1, dkStandard: Data(repeating: 0x22, count: 32), dkPrivate: nil, privVaultSeed: Data(repeating: 0x23, count: 32), privVaultPrivateSeed: nil),
-        ], epoch: ep, appLockEnabled: true, baseURL: baseUrl)
-
+        // Before the keys: signing out wipes them.
         let tokens = TokenStore(apiBase: { baseUrl.absoluteString })
         tokens.clear()
         try tokens.save(TokenPair(access_token: "test-access-428", refresh_token: "test-refresh-428", token_type: "bearer"))
         defer { tokens.clear() }
+        try VaultCustody.storeBundles([
+            TnoCrypto.VaultKeyBundle(familyId: famA, keyEpoch: 1, dkStandard: Data(repeating: 0x11, count: 32), dkPrivate: nil, privVaultSeed: Data(repeating: 0x12, count: 32), privVaultPrivateSeed: nil),
+            TnoCrypto.VaultKeyBundle(familyId: famB, keyEpoch: 1, dkStandard: Data(repeating: 0x22, count: 32), dkPrivate: nil, privVaultSeed: Data(repeating: 0x23, count: 32), privVaultPrivateSeed: nil),
+        ], epoch: ep, appLockEnabled: true, baseURL: baseUrl)
 
         let config = URLSessionConfiguration.ephemeral
         config.protocolClasses = [TnoStubURLProtocol.self]
@@ -1006,6 +1006,11 @@ final class TnoCryptoTwinTests: XCTestCase {
         let pvpSeed = Data(repeating: 0x44, count: 32)
 
         try VaultCustody.confirmServerKeyPin(origin: VaultCustody.canonicalOrigin(baseUrl), issuerPublicKey: issuerPub, pubRecovery: nil)
+        // Before the keys: signing out wipes them.
+        let tokens = TokenStore(apiBase: { baseUrl.absoluteString })
+        tokens.clear()
+        try tokens.save(TokenPair(access_token: bearer, refresh_token: "test-refresh-a", token_type: "bearer"))
+        defer { tokens.clear() }
         try VaultCustody.storeBundles([
             TnoCrypto.VaultKeyBundle(familyId: famA, keyEpoch: 1, dkStandard: dkStd, dkPrivate: dkPriv, privVaultSeed: pvSeed, privVaultPrivateSeed: pvpSeed),
         ], epoch: ep, appLockEnabled: true, baseURL: baseUrl)
@@ -1022,10 +1027,6 @@ final class TnoCryptoTwinTests: XCTestCase {
         XCTAssertNil(openedDefault.privVaultPrivateSeed)
 
         // 2. 428 vault_private_key_required triggers a single retry with flags == 0x01 and succeeds
-        let tokens = TokenStore(apiBase: { baseUrl.absoluteString })
-        tokens.clear()
-        try tokens.save(TokenPair(access_token: bearer, refresh_token: "test-refresh-a", token_type: "bearer"))
-        defer { tokens.clear() }
         let config = URLSessionConfiguration.ephemeral
         config.protocolClasses = [TnoStubURLProtocol.self]
         let api = ApiService(tokens: tokens, session: URLSession(configuration: config), baseURL: { baseUrl })
@@ -1088,14 +1089,15 @@ final class TnoCryptoTwinTests: XCTestCase {
         let epPk = try TnoCrypto.xwingKeygenDerand(Data((0..<32).map { UInt8($0 + 37) })).publicKey
         let ep = try makeSignedEpoch(seed: issuerSeed, pub: issuerPub, epPk: epPk, kid: "eprk000000000001", issued: nowSec - 60, expires: nowSec + 3540)
         try VaultCustody.confirmServerKeyPin(origin: VaultCustody.canonicalOrigin(baseUrl), issuerPublicKey: issuerPub, pubRecovery: nil)
-        try VaultCustody.storeBundles([
-            TnoCrypto.VaultKeyBundle(familyId: fid, keyEpoch: 1, dkStandard: Data(repeating: 0x11, count: 32), dkPrivate: Data(repeating: 0x22, count: 32), privVaultSeed: Data(repeating: 0x33, count: 32), privVaultPrivateSeed: nil),
-        ], epoch: ep, appLockEnabled: true, baseURL: baseUrl)
-
+        // Before the keys: signing out wipes them.
         let tokens = TokenStore(apiBase: { baseUrl.absoluteString })
         tokens.clear()
         try tokens.save(TokenPair(access_token: bearer, refresh_token: "test-refresh-b", token_type: "bearer"))
         defer { tokens.clear() }
+        try VaultCustody.storeBundles([
+            TnoCrypto.VaultKeyBundle(familyId: fid, keyEpoch: 1, dkStandard: Data(repeating: 0x11, count: 32), dkPrivate: Data(repeating: 0x22, count: 32), privVaultSeed: Data(repeating: 0x33, count: 32), privVaultPrivateSeed: nil),
+        ], epoch: ep, appLockEnabled: true, baseURL: baseUrl)
+
         let config = URLSessionConfiguration.ephemeral
         config.protocolClasses = [TnoStubURLProtocol.self]
         let api = ApiService(tokens: tokens, session: URLSession(configuration: config), baseURL: { baseUrl })
@@ -1480,14 +1482,15 @@ final class TnoCryptoTwinTests: XCTestCase {
         let epPk = try TnoCrypto.xwingKeygenDerand(Data((0..<32).map { UInt8($0 + 37) })).publicKey
         let ep = try makeSignedEpoch(seed: issuerSeed, pub: issuerPub, epPk: epPk, kid: "epbg000000000001", issued: nowSec - 60, expires: nowSec + 3540)
         try VaultCustody.confirmServerKeyPin(origin: VaultCustody.canonicalOrigin(baseUrl), issuerPublicKey: issuerPub, pubRecovery: nil)
-        try VaultCustody.storeBundles([
-            TnoCrypto.VaultKeyBundle(familyId: fid, keyEpoch: 1, dkStandard: Data(repeating: 0x11, count: 32), dkPrivate: nil, privVaultSeed: Data(repeating: 0x33, count: 32), privVaultPrivateSeed: nil),
-        ], epoch: ep, appLockEnabled: true, baseURL: baseUrl)
-
+        // Before the keys: signing out wipes them.
         let tokens = TokenStore(apiBase: { baseUrl.absoluteString })
         tokens.clear()
         try tokens.save(TokenPair(access_token: "test-access-bg", refresh_token: "test-refresh-bg", token_type: "bearer"))
         defer { tokens.clear() }
+        try VaultCustody.storeBundles([
+            TnoCrypto.VaultKeyBundle(familyId: fid, keyEpoch: 1, dkStandard: Data(repeating: 0x11, count: 32), dkPrivate: nil, privVaultSeed: Data(repeating: 0x33, count: 32), privVaultPrivateSeed: nil),
+        ], epoch: ep, appLockEnabled: true, baseURL: baseUrl)
+
         let config = URLSessionConfiguration.ephemeral
         config.protocolClasses = [TnoStubURLProtocol.self]
         let api = ApiService(tokens: tokens, session: URLSession(configuration: config), baseURL: { baseUrl })
@@ -1950,14 +1953,15 @@ final class TnoCryptoTwinTests: XCTestCase {
         let dkStd = Data(repeating: 0x51, count: 32)
         let dkPriv = Data(repeating: 0x52, count: 32)
         try VaultCustody.confirmServerKeyPin(origin: VaultCustody.canonicalOrigin(baseUrl), issuerPublicKey: issuerPub, pubRecovery: nil)
-        try VaultCustody.storeBundles([
-            TnoCrypto.VaultKeyBundle(familyId: fid, keyEpoch: 1, dkStandard: dkStd, dkPrivate: dkPriv, privVaultSeed: Data(repeating: 0x53, count: 32), privVaultPrivateSeed: Data(repeating: 0x54, count: 32)),
-        ], epoch: ep, appLockEnabled: true, baseURL: baseUrl)
-
+        // Before the keys: signing out wipes them.
         let tokens = TokenStore(apiBase: { baseUrl.absoluteString })
         tokens.clear()
         try tokens.save(TokenPair(access_token: bearer, refresh_token: "test-refresh-escalate", token_type: "bearer"))
         defer { tokens.clear() }
+        try VaultCustody.storeBundles([
+            TnoCrypto.VaultKeyBundle(familyId: fid, keyEpoch: 1, dkStandard: dkStd, dkPrivate: dkPriv, privVaultSeed: Data(repeating: 0x53, count: 32), privVaultPrivateSeed: Data(repeating: 0x54, count: 32)),
+        ], epoch: ep, appLockEnabled: true, baseURL: baseUrl)
+
         let config = URLSessionConfiguration.ephemeral
         config.protocolClasses = [TnoStubURLProtocol.self]
         let api = ApiService(tokens: tokens, session: URLSession(configuration: config), baseURL: { baseUrl })
