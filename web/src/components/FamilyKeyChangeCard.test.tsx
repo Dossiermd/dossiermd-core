@@ -112,3 +112,10 @@ it("points back to the new phrase from every other page", () => {
   mount(<FamilyKeyChangeBanner />);
   expect(screen.getByRole("link").getAttribute("href")).toBe("/security");
 });
+
+it("points a family you do not own back to the one whose phrase is waiting", () => {
+  vi.mocked(pendingKeyChange).mockReturnValue({ familyId: "fam-b", attemptId: "a", recoveryPhrase: "alpha beta gamma", done: true });
+  mount(<FamilyKeyChangeCard />, "admin");
+  expect(screen.getByRole("status").textContent).toContain("Switch back to it for its new recovery phrase.");
+  expect(screen.queryByText(/alpha/)).toBeNull();
+});
