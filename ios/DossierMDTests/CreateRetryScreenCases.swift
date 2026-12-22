@@ -272,7 +272,9 @@ import SwiftUI
         Spec(ids: ["ios:ios/DossierMD/Screens/PersonScreen.swift:create:inviteMember:1"],
             group: "people", endpoint: "/units/family-1/invitations", response: invitation,
             reads: ["/families/family-1/members/m": #"{"id":"m","display_name":"Fixture Person","journal_visibility":"private"}"#],
-            prepare: [.tap("More"), .tap("Give login access")], fill: [.text("Their email", "relative@example.test")], submit: "Create invite", view: { person($0) }),
+            prepare: [.tap("More"), .tap("Give login access")], fill: [.text("Their email", "relative@example.test")], submit: "Create invite",
+            // The editor finishes by showing the invite it made.
+            successLabel: "Done", view: { person($0) }),
         Spec(ids: ["ios:ios/DossierMD/Screens/PersonSections.swift:PersonHealthSections:createRecord:1"],
             group: "people", endpoint: "/records", response: record,
             prepare: [.tap("Add allergy / intolerance")], fill: [.text("Title", "Fixture allergy")], submit: "Save", view: { personSections($0) }),

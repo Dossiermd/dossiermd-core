@@ -125,6 +125,8 @@ enum CreateRetryFixtures {
         var pickedFiles: [URL] = []
         /// A menu row whose menu stayed up after it was chosen (see `tap`).
         var menuNote = ""
+        /// The control tapped last: the opener of a menu on screen.
+        var lastTapped: String?
         init(_ window: UIWindow, _ id: String) { self.window = window; self.id = id }
         deinit { for url in pickedFiles { try? FileManager.default.removeItem(at: url.deletingLastPathComponent()) } }
         enum Failure: Error { case missingControl(String), activation(String) }
@@ -199,7 +201,19 @@ enum CreateRetryFixtures {
             // A row of a SwiftUI Menu runs from the menu on screen: its rows do not run when
             // activated in place, and a button's own menu can still hold the rows of a first render.
             func menuAction() -> UIAction? { index == 0 ? buttonMenuAction(label, in: window) : nil }
-            try await wait("enabled button \(label) [\(index)]") { controls().count > index || menuAction() != nil }
+            func found() -> Bool { controls().count > index || menuAction() != nil }
+            // A menu opened before the screen's reads landed lists the rows of that moment ("Give
+            // login access" needs the person read): close it and open it again, as a person would.
+            if !found(), presentedContextMenu() != nil, let opener = lastTapped {
+                for _ in 0..<50 where !found() { try await Task.sleep(nanoseconds: 20_000_000) }
+                if !found(), let menu = presentedContextMenu() {
+                    await withCheckedContinuation { done in menu.presentingViewController?.dismiss(animated: false) { done.resume() } ?? done.resume() }
+                    try await Task.sleep(nanoseconds: 300_000_000)
+                    try await tap(opener)
+                }
+            }
+            try await wait("enabled button \(label) [\(index)]") { found() }
+            lastTapped = label
             // A plain control on the page wins over a menu row of the same name.
             let plain = controls().count > index && !inContextMenu(controls()[index])
             if !plain, let action = menuAction() {

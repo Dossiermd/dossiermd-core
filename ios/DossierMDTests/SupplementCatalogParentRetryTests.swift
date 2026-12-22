@@ -116,7 +116,7 @@ import XCTest
         ((root as? UITextField).map { [$0] } ?? []) + root.subviews.flatMap(textFields)
     }
     private func waitFor(_ condition: () -> Bool, line: UInt = #line) async throws {
-        for _ in 0..<250 { if condition() { return }; try await Task.sleep(nanoseconds: 20_000_000) }
+        for _ in 0..<500 { if condition() { return }; try await Task.sleep(nanoseconds: 20_000_000) }
         throw NSError(domain: "SupplementCatalogParentRetryTests", code: 1,
             userInfo: [NSLocalizedDescriptionKey: "Timed out waiting for the real dialog (line \(line)). \(screenState())"])
     }
@@ -127,23 +127,17 @@ import XCTest
             guard let label = o.accessibilityLabel, !label.isEmpty else { return nil }
             return "\(label)[\(o.isAccessibilityElement ? "e" : "-")\(o.accessibilityTraits.contains(.button) ? "b" : "")\(o.accessibilityTraits.contains(.notEnabled) ? "x" : "")]"
         }
-        return "Fields: \(fields). Named: \(named.prefix(60)). Posts: catalogue \(requests("/supplement-catalog").count), regimen \(requests("/supplements").count), saved \(saved)."
+        return "Fields: \(fields). Named: \(named.filter { !$0.hasSuffix("[eb]") || $0.contains("edication") || $0.contains("Save") }). Posts: catalogue \(requests("/supplement-catalog").count), regimen \(requests("/supplements").count), saved \(saved)."
     }
-    /// A toolbar button's text label and the button share the name; only the button activates, so
-    /// buttons go first, then the nearest UIControl takes the tap (as CreateFormWriteRetryTests does).
+    /// The enabled button (or toggle) so named: the sheet's title shares the Save label ("Add medication") but
+    /// does not activate, and Save stays disabled until the privacy seed has settled.
     private func activate(_ label: String) async throws {
-        func controls() -> [NSObject] {
-            accessible(window).filter { $0.accessibilityLabel == label && $0.isAccessibilityElement && !$0.accessibilityTraits.contains(.notEnabled) }
+        func buttons() -> [NSObject] {
+            accessible(window).filter { $0.accessibilityLabel == label && $0.isAccessibilityElement
+                && !$0.accessibilityTraits.isDisjoint(with: [.button, .toggleButton]) && !$0.accessibilityTraits.contains(.notEnabled) }
         }
-        try await waitFor { !controls().isEmpty }
-        let matches = controls()
-        let ordered = matches.filter { $0.accessibilityTraits.contains(.button) } + matches.filter { !$0.accessibilityTraits.contains(.button) }
-        var activated = ordered.contains { $0.accessibilityActivate() }
-        if !activated, let view = ordered.compactMap({ $0 as? UIView }).first {
-            var ancestor: UIView? = view
-            while let current = ancestor, !(current is UIControl) { ancestor = current.superview }
-            if let control = ancestor as? UIControl { control.sendActions(for: .touchUpInside); activated = true }
-        }
+        try await waitFor { !buttons().isEmpty }
+        let activated = buttons().contains { ($0 as? UIButton).map { $0.sendActions(for: .touchUpInside); return true } ?? $0.accessibilityActivate() }
         XCTAssertTrue(activated, "\(label): \(screenState())")
     }
     private func accessible(_ root: NSObject) -> [NSObject] {

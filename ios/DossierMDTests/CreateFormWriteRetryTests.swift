@@ -676,8 +676,7 @@ final class CreateFormWriteRetryTests: XCTestCase {
             try await self.waitFor { !self.accessible(window).contains { $0.accessibilityLabel == "Retry" } }
             try await self.activate("Open navigation destination", in: window)
             try await self.activate("Return to form launcher", in: window)
-            if let beforeReopen { try await self.activate(beforeReopen, in: window) }
-            try await self.activate(launcher, in: window)
+            try await self.reopen(launcher, from: beforeReopen, in: window)
             try await self.waitFor { self.accessible(window).contains { $0.accessibilityLabel == "Retry" } }
             site.assertFieldsLocked(); site.assertRecoveryVisible()
             XCTAssertEqual(site.wire(), first, "Navigation must not send or retire the attempt")
@@ -1028,8 +1027,7 @@ final class CreateFormWriteRetryTests: XCTestCase {
             try await stage("close") { try await activate(close, in: window) }
             try await stage("leave") { try await activate("Leave form", in: window) }
             try await stage("hidden") { try await waitFor { !self.accessible(window).contains { $0.accessibilityLabel == "Retry" } } }
-            if let beforeReopen { try await stage("before reopen") { try await activate(beforeReopen, in: window) } }
-            try await stage("reopen") { try await activate(reopen, in: window) }
+            try await stage("reopen") { try await self.reopen(reopen, from: beforeReopen, in: window) }
             try await stage("reopened") {
                 do { try await waitFor { self.accessible(window).contains { $0.accessibilityLabel == "Retry" } } }
                 catch {
@@ -1046,11 +1044,11 @@ final class CreateFormWriteRetryTests: XCTestCase {
         XCTAssertEqual(sent.count, 2, site.id)
         XCTAssertFalse(try XCTUnwrap(sent.first).key.isEmpty, site.id)
         XCTAssertEqual(sent.first, sent.last, site.id); XCTAssertEqual(site.savedCount(), 1, site.id)
-        guard !closingDeletes.isEmpty else { return }
-        // A clean-up the editor sends at a session boundary (a discarded upload) is answered by
-        // this case's fixture, before the stub is reset, rather than reaching the next case
+        // What the screens send at a session boundary (a discarded upload, a reload) is answered
+        // by this case's fixture, before the stub is reset, rather than reaching the next case
         // unanswered. Clearing the tokens here is what this case's teardown does anyway.
         tokens.clear()
+        try await Task.sleep(nanoseconds: 300_000_000)
         for path in closingDeletes {
             try await stage("clean-up \(path)") { try await waitFor { !RepoStubURLProtocol.requests(pathSuffix: path, method: "DELETE").isEmpty } }
         }
@@ -1071,6 +1069,21 @@ final class CreateFormWriteRetryTests: XCTestCase {
         for _ in 0..<250 { if condition() { return }; try await Task.sleep(nanoseconds: 20_000_000) }
         throw NSError(domain: "CreateFormWriteRetryTests", code: 1,
             userInfo: [NSLocalizedDescriptionKey: "Timed out waiting for the real editor"])
+    }
+    /// Opens [launcher], first from the [menu] it lives in when there is one. A menu opened
+    /// before the screen's reads landed lists the rows of that moment ("Give login access" needs
+    /// the person read): it is closed and opened again, as a person would.
+    @MainActor private func reopen(_ launcher: String, from menu: String?, in root: UIView) async throws {
+        guard let menu else { return try await activate(launcher, in: root) }
+        try await activate(menu, in: root)
+        func shown() -> Bool { buttonMenuAction(launcher, in: root) != nil }
+        for _ in 0..<50 where !shown() { try await Task.sleep(nanoseconds: 20_000_000) }
+        if !shown(), let presented = presentedContextMenu() {
+            await withCheckedContinuation { done in presented.presentingViewController?.dismiss(animated: false) { done.resume() } ?? done.resume() }
+            try await Task.sleep(nanoseconds: 300_000_000)
+            try await activate(menu, in: root)
+        }
+        try await activate(launcher, in: root)
     }
     @MainActor private func activate(_ label: String, in root: UIView) async throws {
         // An enabled control, not just a container that shares its name (a toolbar item's host).
