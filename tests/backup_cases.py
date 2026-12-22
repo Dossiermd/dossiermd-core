@@ -2,6 +2,7 @@
 
 import base64
 import copy
+import datetime
 import io
 import json
 import uuid
@@ -244,6 +245,9 @@ class BackupCase:
         return True
 
 
+REVIEWED_AT = datetime.datetime(2026, 10, 16, 10, tzinfo=datetime.UTC)
+
+
 @pytest_asyncio.fixture(params=["v1", "v2"])
 async def backup_case(request, client, db_session, monkeypatch, tmp_path):
     from app.security import boundary
@@ -262,6 +266,10 @@ async def backup_case(request, client, db_session, monkeypatch, tmp_path):
             size_bytes=18,
             document_type=DocumentType.other,
             content_ciphertext=b"",
+            # Reviewed, so both formats must carry the review state through a restore.
+            extracted_count=2,
+            extraction_reviewed_at=REVIEWED_AT,
+            extraction_review_method="explicit",
         )
         integration = Integration(
             id=uuid.uuid4(),

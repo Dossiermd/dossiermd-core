@@ -37,6 +37,13 @@ func goalsChanged(_ stored: Any?, _ selected: [String]) -> Bool {
 /// prompt ("This save hasn't been confirmed"), so the discard prompt never shows beside it.
 func needsDiscardConfirm(dirty: Bool, unresolved: Bool) -> Bool { dirty && !unresolved }
 
+/// Where Replay setup starts: on the screen holding an unresolved attempt (`heldKey`, its locked
+/// form and Retry), else the first screen. A key that is not on the list falls back to the first.
+/// TWIN: Android `replayStartStep` (ui/OnboardingShell.kt).
+func replayStartStep(_ keys: [String], _ heldKey: String?) -> Int {
+    heldKey.flatMap { keys.firstIndex(of: $0) } ?? 0
+}
+
 let DISCARD_TITLE = "Discard what you've typed?"
 let DISCARD_CONFIRM = "Discard"
 let DISCARD_KEEP = "Keep editing"

@@ -209,7 +209,11 @@ func formWriteOwner(_ repo: DossierMDRepository, _ familyId: String, _ subjectId
 }
 
 func formWriteSnapshot<B: Encodable>(_ body: B, owner: WriteOwner, submit: CreateSubmit) throws -> WriteSnapshot {
-    WriteSnapshot(owner: owner, bodyJson: String(decoding: try JSONEncoder().encode(body), as: UTF8.self),
+    // Sorted keys: Foundation's key order is not stable between encodings, and a retry compares
+    // its body with the frozen one byte for byte.
+    let encoder = JSONEncoder()
+    encoder.outputFormatting = .sortedKeys
+    return WriteSnapshot(owner: owner, bodyJson: String(decoding: try encoder.encode(body), as: UTF8.self),
         key: submit.snapshot?.key ?? submit.key,
         capturedAtEpochMs: submit.snapshot?.capturedAtEpochMs ?? RetryClock.system.wallMs())
 }
