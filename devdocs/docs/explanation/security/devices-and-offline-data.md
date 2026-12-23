@@ -82,7 +82,8 @@ encrypted with its own Android Keystore key
 Documents, photos and exports the person opens or saves are written decrypted to the app's cache
 so another app can show them. All of these are cleared when the session ends and by the duress
 PIN ([`LocalPhi`](gh:android/app/src/main/java/com/dossiermd/ui/WorkoutDraft.kt#L65),
-[`LocalPHI.swift`](gh:ios/DossierMD/Data/LocalPHI.swift)).
+[`LocalPHI.swift`](gh:ios/DossierMD/Data/LocalPHI.swift)). On iOS a document opened from the app
+is also deleted when its preview closes and when the app locks.
 
 ### The snapshot
 

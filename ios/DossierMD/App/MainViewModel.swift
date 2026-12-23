@@ -225,7 +225,10 @@ final class MainViewModel: ObservableObject {
     /// True while the app is locked behind the biometric gate (cold start with the lock
     /// armed, or after the idle timeout). When true, AppRoot shows the lock screen.
     @Published private(set) var locked = false {
-        didSet { reconcileRecovery() }
+        didSet {
+            if locked { LocalPHI.clearDocuments() }
+            reconcileRecovery()
+        }
     }
     @Published private(set) var biometricEnabled = false
     var appLockEnabled: Bool { repo.tokens.biometricEnabled() || repo.tokens.pinLockEnabled() }
@@ -521,6 +524,8 @@ final class MainViewModel: ObservableObject {
         highContrast = repo.tokens.highContrast()
         bgWifiOnly = repo.tokens.bgWifiOnly()
         bgJobHealth = repo.tokens.bgJobHealthEnabled()
+        // An app that iOS stopped with an original open left its file behind.
+        LocalPHI.clearDocuments()
         restoreTask = Task { await restore() }
     }
 
