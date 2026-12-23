@@ -75,6 +75,14 @@ class TodayScreenTest {
       {"id":"st-1","member_id":"mem-1","metric_type":"steps","unit":"steps","measured_at":"2026-09-05T18:00:00Z","value":6200,"canonical_value":6200,"canonical_unit":"steps","canonical_status":"ready","canonical_version":1},
       {"id":"st-2","member_id":"mem-1","metric_type":"steps","unit":"steps","measured_at":"2026-09-06T18:00:00Z","value":6100,"canonical_value":6100,"canonical_unit":"steps","canonical_status":"ready","canonical_version":1},
       {"id":"st-3","member_id":"mem-1","metric_type":"steps","unit":"steps","measured_at":"2026-09-07T09:00:00Z","value":3904,"canonical_value":3904,"canonical_unit":"steps","canonical_status":"ready","canonical_version":1}]"""
+    private fun stepTotals(metric: String, spanHours: Long): com.dossiermd.data.DailyTotalsSummaryOut? =
+        when {
+            metric != "steps" -> null
+            spanHours <= 25 -> com.dossiermd.data.DailyTotalsSummaryOut(days_logged = 1, total = 3904.0, mean = 3904.0,
+                min = 3904.0, max = 3904.0, first = 3904.0, last = 3904.0)
+            else -> com.dossiermd.data.DailyTotalsSummaryOut(days_logged = 3, total = 16204.0, mean = 16204.0 / 3,
+                min = 3904.0, max = 6200.0, first = 6200.0, last = 3904.0)
+        }
     // Pinned verbatim: Home's wording for a saved copy that has not opened yet.
     private val stillOpening = "Your saved readings are still opening. Try again in a moment."
     private val opened = java.util.concurrent.CopyOnWriteArrayList<String>()
@@ -127,15 +135,7 @@ class TodayScreenTest {
             // scope carries the general reference the server would deliver (the BP card's "target 90–120").
             .onSummaryPolicies(
                 FAMILY_ID,
-                totals = { metric, spanHours ->
-                    when {
-                        metric != "steps" -> null
-                        spanHours <= 25 -> com.dossiermd.data.DailyTotalsSummaryOut(days_logged = 1, total = 3904.0, mean = 3904.0,
-                            min = 3904.0, max = 3904.0, first = 3904.0, last = 3904.0)
-                        else -> com.dossiermd.data.DailyTotalsSummaryOut(days_logged = 3, total = 16204.0, mean = 16204.0 / 3,
-                            min = 3904.0, max = 6200.0, first = 6200.0, last = 3904.0)
-                    }
-                },
+                totals = ::stepTotals,
             ) { _, metric -> testGeneralRange(metric) }
             .on(
                 "$base/events",
@@ -213,6 +213,59 @@ class TodayScreenTest {
         assertEquals(0, compose.countOf("Maya's dentist"))
         // Needs the regimens AND the intakes read; the cards above can land first.
         compose.awaitText("1 of 3 taken")
+    }
+
+    /** The family-wide summary read answers with [urgent] (member to trigger); every other scope as before. */
+    private fun answerUrgent(vararg urgent: Pair<String, com.dossiermd.data.MeasurementUrgencyOut>) =
+        api.onMethodResponse("$base/measurements/summary", "GET") { request ->
+            if (request.requestUrl!!.queryParameter("member_id") != null) summaryPolicyResponse(request, totals = ::stepTotals) { _, metric -> testGeneralRange(metric) }
+            else okhttp3.mockwebserver.MockResponse().setHeader("Content-Type", "application/json").setBody(
+                com.google.gson.Gson().toJson(urgent.map { (member, u) ->
+                    com.dossiermd.data.SeriesSummaryOut(member_id = member, complete = true, urgency = u)
+                }),
+            )
+        }
+    private val veryHigh = com.dossiermd.data.MeasurementUrgencyOut(
+        trigger = "bp_very_high", observed_at = "2026-08-29T08:00:00Z", value = 185.0, value2 = 115.0)
+    private val veryLow = com.dossiermd.data.MeasurementUrgencyOut(
+        trigger = "glucose_very_low", observed_at = "2026-08-29T09:00:00Z", value = 2.6)
+
+    @Test fun anUrgentReadingOfAnyoneHereIsTheFirstThingOnTodayAndOpensTheirChart() {
+        answerUrgent("mem-1" to veryHigh, "mem-2" to veryLow)
+        render(theme = ThemeMode.LIGHT)
+        val low = "Very low reading (below 3.0 mmol/L). If you feel unwell, get medical help."
+        val high = "Very high reading (180/120 or above). If you feel unwell, get medical help."
+        listOf(low, high, "latest 185/115 mmHg", "latest 2.6 mmol/L").forEach(compose::awaitText)
+        awaitTheDay()
+        assertTrue(top(low) < top(high))
+        assertTrue(top(high) < top("Due now"))
+        compose.capture("screen-today-urgent-readings")
+        compose.onNodeWithContentDescription("See the chart for Maya Ellison").performClick()
+        compose.onNodeWithContentDescription("See the chart for Robert Ellison").performClick()
+        assertEquals(listOf("measurements/mem-2?metric=blood_glucose", "measurements/mem-1?metric=blood_pressure"), opened.toList())
+    }
+
+    @Test fun aReadingSavedWhileTodayIsOpenPromptsAtOnceAndANormalOneClearsIt() {
+        answerUrgent()
+        render()
+        awaitTheDay()
+        assertEquals(0, compose.countOf("Very high reading"))
+        answerUrgent("mem-1" to veryHigh)
+        compose.runOnIdle { MeasurementsRefresh.bump() }
+        compose.awaitText("Very high reading")
+        answerUrgent()
+        compose.runOnIdle { MeasurementsRefresh.bump() }
+        compose.waitUntil(10_000) { compose.countOf("Very high reading") == 0 }
+    }
+
+    @Test fun aFailedUrgentCheckSaysSoAndTriesAgain() {
+        api.onSummaryUnavailable(FAMILY_ID)
+        render()
+        compose.awaitText(URGENT_CHECK_FAILED)
+        answerUrgent("mem-1" to veryHigh)
+        compose.onNodeWithContentDescription("Retry. $URGENT_CHECK_FAILED").performClick()
+        compose.awaitText("Very high reading")
+        assertEquals(0, compose.countOf(URGENT_CHECK_FAILED))
     }
 
     @Test fun tickingADoseWritesOnceAfterTheUndoWindow() {
@@ -844,7 +897,7 @@ class TodayScreenTest {
      *  line saying the check is incomplete — never the all-clear note or the selected person's card. */
     @Test fun worthALookNeverStatesAnAllClear() {
         val calm = HomeHouseholdSignals(
-            listOf(HomePersonSignal("mem-1", "Robert Ellison", HomeBloodPressureSignal("Steady", "", "118/76", listOf(118.0, 117.0, 118.0), false), 1L, 0, null, 0)),
+            listOf(HomePersonSignal("mem-1", "Robert Ellison", HomeBloodPressureSignal("Steady", "", "118/76", listOf(118.0, 117.0, 118.0), false), 1L, null, 0)),
             emptySet(),
         )
         compose.renderScreen {

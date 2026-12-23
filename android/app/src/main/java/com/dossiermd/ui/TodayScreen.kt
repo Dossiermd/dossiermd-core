@@ -180,6 +180,18 @@ private fun TodayScreenContent(
         featureLoad(session, emptyList(), Unit) { roster?.let { loadHomeHouseholdSignals(repo, fid, it, today) }
             ?: throw java.io.IOException("Household profiles unavailable") }
     }.value
+    // Very high blood pressure and very low glucose, for everyone here: the first thing on Today.
+    var urgentRetry by remember { mutableStateOf(0) }
+    val urgentSummaries by load(listOf(fid, today, urgentRetry, MeasurementsRefresh.version, zone.id, offline)) {
+        repo.familyMeasurementSummaries(fid, measurementFetchBounds(TimeRangeSel("custom", today.minusDays(13).toString(), today.toString()), zone))
+    }
+    val urgent = urgentPrompts(
+        // Read-safe: a failed read of either is said by UrgentReadings below.
+        urgentSummaries?.getOrNull().orEmpty(),
+        roster.orEmpty().filterNot { it.is_deceased }.map { it.id }.toSet(),
+        nowMillis(),
+    )
+    val glucoseUnit = glucoseDefaultUnit(session.me.country)
     var eventsRetry by remember { mutableStateOf(0) }
     val events by load(fid to eventsRetry) { repo.api.events(fid) }
     // Above the person key below, and ONE per account and family — the same one Regimen uses
@@ -298,7 +310,7 @@ private fun TodayScreenContent(
                 // A roster that failed draws no rail; Worth a look says so and offers the retry.
                 loaded.getOrNull()?.let { loadedRoster ->
                     HouseholdRail(
-                        people = railPeople(loadedRoster, today, scheduled, household?.getOrNull()),
+                        people = railPeople(loadedRoster, today, scheduled, household?.getOrNull(), urgent, glucoseUnit),
                         selectedId = selectedId,
                         onSelect = { ActivePerson.memberId = it.id },
                         avatar = { person ->
@@ -314,6 +326,15 @@ private fun TodayScreenContent(
             }
         }),
     ) {
+        UrgentReadings(
+            urgent, roster.orEmpty(), glucoseUnit,
+            failed = members?.isFailure == true || urgentSummaries?.isFailure == true,
+            onOpen = { onOpen("measurements/${android.net.Uri.encode(it.memberId)}?metric=${urgentReadingMetric(it.urgency.trigger)}") },
+            onRetry = {
+                urgentRetry++
+                if (members?.isFailure == true) rosterRetry++
+            },
+        )
         if (!offline) MfaPromptCard(session.me, onSetUp = { onOpen("security") },
             onNotNow = { vm.markOnboarding(MFA_PROMPT_ONBOARDING_KEY, "skipped") })
         if (offline) {

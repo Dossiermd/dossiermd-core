@@ -260,8 +260,11 @@ private struct MeScreenContent: View {
         ScrollView {
             ContentColumn {
                 VStack(alignment: .leading, spacing: 12) {
-                    MfaPromptCard(me: session.me, onSetUp: onOpenSecurity,
-                        onNotNow: { vm.markOnboarding(MFA_PROMPT_ONBOARDING_KEY, "skipped") })
+                    Group {
+                        UrgentReadings(repo: repo, familyId: fid, country: session.me.country).id(fid)
+                        MfaPromptCard(me: session.me, onSetUp: onOpenSecurity,
+                            onNotNow: { vm.markOnboarding(MFA_PROMPT_ONBOARDING_KEY, "skipped") })
+                    }
                     let shortcuts = pinnedHubs(hubFavorites.favorites(session), hubRecords.value ?? [], aliases: hubFavorites.aliases(session))
                     if session.flag("condition_hubs"), !shortcuts.isEmpty {
                         SectionCard("Shortcuts") {

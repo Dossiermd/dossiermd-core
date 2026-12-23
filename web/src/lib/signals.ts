@@ -6,6 +6,7 @@ import {
   bpBandStatus,
   drawableBand,
   type GoodDirection,
+  glucoseDefaultUnit,
   isCumulativeMetric,
   measurementSeriesKey,
   metricGoodDirection,
@@ -27,7 +28,8 @@ import type {
   SeriesSummary,
   Supplement,
 } from "@/lib/types";
-import { addDaysIso, effectiveTimeZone, formatDate, formatDateTime, today, zonedIso } from "@/lib/utils";
+import { urgentEvidence, urgentPrompts, urgentReadingCopy, urgentReadingMetric } from "@/lib/urgentReading";
+import { addDaysIso, effectiveTimeZone, formatDate, formatDateTime, today, userMeasurementPrefs, zonedIso } from "@/lib/utils";
 
 /**
  * THE signal layer — "what actually matters right now", across every domain and person.
@@ -56,28 +58,6 @@ import { addDaysIso, effectiveTimeZone, formatDate, formatDateTime, today, zoned
  * TWIN: this is destined to be mirrored in Android `ui/Signals.kt` + iOS `Signals.swift` once
  * the shape settles on web (same rule as the other web↔Android↔iOS logic twins in CLAUDE.md).
  */
-
-/** Fixed wording for the coded urgent-reading trigger (never a diagnosis). The strings are mirrored in
- *  Android `HomeDashboard.kt` (blood pressure only; glucose and iOS Home have no such signal) — there
- *  is no `URGENT_READING_COPY` symbol on the other clients. */
-export const URGENT_READING_COPY = {
-  bp_very_high: "Very high reading (180/120 or above). If you feel unwell, get medical help.",
-  glucose_very_low: "Very low reading (below 3.0 mmol/L). If you feel unwell, get medical help.",
-} as const;
-
-/** An urgent reading older than this is history, not a prompt (Android mirrors the 48 h rule). */
-export const URGENT_MAX_AGE_HOURS = 48;
-
-/** Is the urgent reading recent enough to prompt? Age runs to `Date.now()`, or — when the caller
- *  pins `now` (an ISO day) — to the end of that day in the account zone. */
-function urgentReadingIsFresh(observedAt: string, pinnedNow?: string): boolean {
-  const observed = new Date(observedAt).getTime();
-  if (Number.isNaN(observed)) return false;
-  const ref = pinnedNow
-    ? new Date(zonedIso(addDaysIso(pinnedNow, 1), "00:00", effectiveTimeZone())).getTime()
-    : Date.now();
-  return ref - observed <= URGENT_MAX_AGE_HOURS * 3_600_000;
-}
 
 export type SignalSeverity = "urgent" | "attention" | "watch" | "good" | "info";
 
@@ -310,17 +290,6 @@ export function measurementSignals(input: SignalInput, name: (id: string) => str
         headline: s.latest_observation_excluded ? `${label} latest unavailable` : `${excluded} readings excluded from calculations`,
         evidence: `${excluded} excluded · Unit needs review — excluded from calculations`, at });
     }
-    // A coded urgent LATEST reading (fixed safety limits, kept regardless of any range): fixed,
-    // non-diagnostic wording. The server computes `urgency` over the 14-day window's latest reading,
-    // so it can be up to 13 days old: the prompt is shown only while that reading is at most
-    // URGENT_MAX_AGE_HOURS old, and its date-time (account zone/format) is always in the evidence.
-    if (s.urgency && urgentReadingIsFresh(s.urgency.observed_at, input.now)) {
-      out.push({ id: `urgent:${memberId}:${s.urgency.trigger}`, severity: "urgent", domain: "measurements", memberId,
-        memberName: name(memberId), headline: URGENT_READING_COPY[s.urgency.trigger],
-        evidence: `latest ${tidy(s.urgency.value ?? 0)}${s.urgency.value2 != null ? `/${tidy(s.urgency.value2)}` : ""}${unit} · ${formatDateTime(s.urgency.observed_at)}`,
-        action: { label: "See the chart", to: `/measurements?member=${memberId}&metric=${encodeURIComponent(seriesKey)}` },
-        at: s.urgency.observed_at.slice(0, 10) });
-    }
     if (s.n < MIN_SERIES_READINGS || s.analytics_tier !== "full") continue; // too thin to say anything
     const band = drawableBand(s.resolved_range);
     const bandProp = band.low != null || band.high != null ? { low: band.low, high: band.high } : undefined;
@@ -330,7 +299,7 @@ export function measurementSignals(input: SignalInput, name: (id: string) => str
     // Blood pressure: a verdict ONLY against the person's own, COMPLETE paired range (systolic and
     // diastolic edges, `resolved_range` is personal-only), judged on the server's window means and
     // worded in range terms — never "normal" and never a hypertension stage. No range of their own
-    // → no signal here (the very-high urgency above still applies).
+    // → no signal here (`urgentReadings` still prompts for a very high one).
     if (metric === "blood_pressure") {
       const meanVerdict = (s.verdicts ?? []).some((v) => v.basis === "window_mean");
       const paired = band.low != null && band.high != null && band.value2Low != null && band.value2High != null;
@@ -537,6 +506,30 @@ export function documentSignals(input: SignalInput, name: (id: string) => string
     }) satisfies Signal);
 }
 
+/** Very high blood pressure and very low glucose, by the shared rule in lib/urgentReading.ts. */
+export function urgentReadings(input: SignalInput, name: (id: string) => string): Signal[] {
+  // A pinned day (the digest) counts the reading's age to the end of that day.
+  const nowMs = input.now
+    ? Date.parse(zonedIso(addDaysIso(input.now, 1), "00:00", effectiveTimeZone()))
+    : Date.now();
+  const living = new Set(input.members.filter((m) => !m.is_deceased).map((m) => m.id));
+  const glucoseUnit = glucoseDefaultUnit(userMeasurementPrefs().country);
+  return urgentPrompts(input.measurementSummaries ?? [], living, nowMs).map(({ id, memberId, urgency }) => ({
+    id,
+    severity: "urgent",
+    domain: "measurements",
+    memberId,
+    memberName: name(memberId),
+    headline: urgentReadingCopy(urgency.trigger, glucoseUnit) ?? "",
+    evidence: urgentEvidence(urgency, glucoseUnit, formatDateTime(urgency.observed_at)),
+    action: {
+      label: "See the chart",
+      to: `/measurements?member=${memberId}&metric=${urgentReadingMetric(urgency.trigger)}`,
+    },
+    at: urgency.observed_at.slice(0, 10),
+  }));
+}
+
 // ── the sweep ────────────────────────────────────────────────────────────────────────────────
 
 /** Run every detector and rank the result. This is the one entry point callers use. */
@@ -547,6 +540,7 @@ export function sweepSignals(input: SignalInput): Signal[] {
   const all = [
     ...overdueEvents(input, name),
     ...labSignals(input, name),
+    ...urgentReadings(input, name),
     ...measurementSignals(input, name),
     ...regimenSignals(input, name),
     ...upcomingEvents(input, name),

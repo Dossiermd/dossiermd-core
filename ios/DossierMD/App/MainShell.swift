@@ -17,7 +17,7 @@ func applyMainShellRealtimeResource(_ resource: String, notifications: () -> Voi
             inbox: { InboxRefresh.shared.bump() },
             exports: { ExportsRefresh.shared.bump() },
             imports: { ImportsRefresh.shared.bump() },
-            measurements: measurements,
+            measurements: { MeasurementsRefresh.shared.bump(); measurements() },
             recordExplanations: { RecordExplanationsRefresh.shared.bump() },
             sharing: { SharingRefresh.shared.bump() },
             hubs: { HubsRefresh.shared.request($0) })

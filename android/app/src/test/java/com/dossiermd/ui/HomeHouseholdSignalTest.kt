@@ -21,8 +21,6 @@ class HomeHouseholdSignalTest {
     private val base = "families/$FAMILY_ID"
     private val members = """[{"id":"mem-1","display_name":"Maya Ellison","is_self":true},{"id":"mem-2","display_name":"Robert Ellison"}]"""
     private val fixedToday = LocalDate.of(2026, 9, 9)
-    // Just after the fixture's newest reading (2026-09-03), so an urgent reading is still fresh.
-    private val nowMs = { java.time.Instant.parse("2026-09-04T00:00:00Z").toEpochMilli() }
     private fun readings(member: String, sys: Int, dia: Int = if (sys >= 140) 90 else 75) = (1..3).joinToString(",", "[", "]") {
         """{"id":"$member-$it","member_id":"$member","metric_type":"blood_pressure","unit":"mmHg","measured_at":"2026-09-0${it}T08:00:00Z","value":$sys,"value2":$dia,"canonical_value":$sys,"canonical_value2":$dia,"canonical_unit":"mmHg","canonical_status":"ready","canonical_version":1}"""
     }
@@ -115,7 +113,7 @@ class HomeHouseholdSignalTest {
     // The card's closing sentence, pinned directly: a negative claim about the household may
     // only be rendered when every person's read actually resolved.
     private fun person(signal: HomeBloodPressureSignal?, elevatedCount: Int, id: String = "mem-1") =
-        HomePersonSignal(id, "Maya Ellison", signal, 0L, 0, null, elevatedCount)
+        HomePersonSignal(id, "Maya Ellison", signal, 0L, null, elevatedCount)
     private fun normalSignal() = HomeBloodPressureSignal(
         "Latest blood pressure reading is within your range", "3 readings · latest 115/75", "115/75",
         listOf(115.0, 118.0, 115.0), false,
@@ -192,7 +190,7 @@ class HomeHouseholdSignalTest {
         val repo = api.repository()
         val roster = listOf(MemberDto(id="mem-1", display_name="Maya"), MemberDto(id="mem-2", display_name="Robert"),
             MemberDto(id="linked", display_name="Linked", linked_unit_name="Other"), MemberDto(id="deceased", display_name="Deceased", is_deceased=true))
-        val result = loadHomeHouseholdSignals(repo, FAMILY_ID, roster, LocalDate.of(2026,9,9), nowMs)
+        val result = loadHomeHouseholdSignals(repo, FAMILY_ID, roster, LocalDate.of(2026,9,9))
         Assert.assertEquals("mem-2", result.featured?.memberId)
         Assert.assertEquals(110.0 to 135.0, result.featured?.band)
         Assert.assertEquals(3, result.featured?.elevatedCount)
@@ -203,7 +201,7 @@ class HomeHouseholdSignalTest {
     }
     @Test fun theCountUsesTheInclusiveEdgesOfThePersonalRangeAndOnlyThat() = runBlocking {
         val roster = listOf(MemberDto(id="mem-1", display_name="Maya"), MemberDto(id="mem-2", display_name="Robert"))
-        suspend fun load() = loadHomeHouseholdSignals(api.repository(), FAMILY_ID, roster, LocalDate.of(2026,9,9), nowMs)
+        suspend fun load() = loadHomeHouseholdSignals(api.repository(), FAMILY_ID, roster, LocalDate.of(2026,9,9))
         // Inside the saved range (120/75, and exactly on its edges 135/85): within, nobody is flagged -
         // the old fixed 120/80 cutoff no longer flags anything.
         for ((sys, dia) in listOf(120 to 75, 135 to 85, 110 to 60)) {
@@ -229,20 +227,12 @@ class HomeHouseholdSignalTest {
         api.onMethodResponse("$base/measurements/summary", "GET") {
             okhttp3.mockwebserver.MockResponse().setResponseCode(503).setBody("{}")
         }
-        var result = loadHomeHouseholdSignals(api.repository(), FAMILY_ID, roster, LocalDate.of(2026,9,9), nowMs)
+        val result = loadHomeHouseholdSignals(api.repository(), FAMILY_ID, roster, LocalDate.of(2026,9,9))
         Assert.assertNull(result.featured)
         Assert.assertNull(result.people.single { it.memberId == "mem-2" }.signal)
         // The failed range read is an unresolved person (both have three readings), not a silent "no range".
         Assert.assertEquals(setOf("mem-1", "mem-2"), result.unavailable)
         Assert.assertNull(householdSignalNote(result))
-        // The urgency prompt needs no range: 190/125 still says to get help, and claims no band.
-        api.onQuery("$base/measurements", mapOf("member_id" to "mem-2", "metric_type" to "blood_pressure"), readings("mem-2", 190, 125))
-        result = loadHomeHouseholdSignals(api.repository(), FAMILY_ID, roster, LocalDate.of(2026,9,9), nowMs)
-        Assert.assertEquals("mem-2", result.featured?.memberId)
-        Assert.assertEquals(HOME_BP_URGENT_HEADLINE, result.featured?.signal?.headline)
-        Assert.assertEquals("Very high reading (180/120 or above). If you feel unwell, get medical help.", HOME_BP_URGENT_HEADLINE)
-        Assert.assertNull(result.featured?.band)
-        Assert.assertEquals(0, result.featured?.elevatedCount)
     }
     @Test fun targetOnlyOverrideDoesNotRenderAnEmptyBandOrJudgeAnything() = runBlocking {
         api.onSummaryPolicies(FAMILY_ID) { m, metric ->
@@ -250,23 +240,18 @@ class HomeHouseholdSignalTest {
         }
         val roster = listOf(MemberDto(id="mem-1", display_name="Maya"), MemberDto(id="mem-2", display_name="Robert"))
         // 145/90 against a target alone is no verdict (no band to be outside of).
-        var result = loadHomeHouseholdSignals(api.repository(), FAMILY_ID, roster, LocalDate.of(2026,9,9), nowMs)
+        val result = loadHomeHouseholdSignals(api.repository(), FAMILY_ID, roster, LocalDate.of(2026,9,9))
         Assert.assertNull(result.featured)
-        // An urgent reading is still flagged, with no band drawn.
-        api.onQuery("$base/measurements", mapOf("member_id" to "mem-2", "metric_type" to "blood_pressure"), readings("mem-2", 185, 100))
-        result = loadHomeHouseholdSignals(api.repository(), FAMILY_ID, roster, LocalDate.of(2026,9,9), nowMs)
-        Assert.assertEquals("mem-2", result.featured?.memberId)
-        Assert.assertNull(result.featured?.band)
     }
-    @Test fun aFailedSummaryReadCountsThePersonAsUnavailableButKeepsTheirUrgentPrompt() = runBlocking {
+    @Test fun aFailedSummaryReadCountsThePersonAsUnavailable() = runBlocking {
         val roster = listOf(MemberDto(id="mem-1", display_name="Maya"), MemberDto(id="mem-2", display_name="Robert"))
         api.onQuery("$base/measurements", mapOf("member_id" to "mem-2", "metric_type" to "blood_pressure"), readings("mem-2", 190, 125))
         api.onMethodResponse("$base/measurements/summary", "GET") {
             okhttp3.mockwebserver.MockResponse().setResponseCode(503).setBody("{}")
         }
-        val result = loadHomeHouseholdSignals(api.repository(), FAMILY_ID, roster, LocalDate.of(2026,9,9), nowMs)
+        val result = loadHomeHouseholdSignals(api.repository(), FAMILY_ID, roster, LocalDate.of(2026,9,9))
         Assert.assertEquals(setOf("mem-1", "mem-2"), result.unavailable)
-        Assert.assertEquals(HOME_BP_URGENT_HEADLINE, result.featured?.signal?.headline)
+        Assert.assertNull(result.featured)
         Assert.assertEquals(
             "Blood pressure checks unavailable for 2 household members. Available readings are shown.",
             householdStatusLine(Result.success(result), rosterFailed = false, offline = false, flaggedOnly = false)?.copy,
