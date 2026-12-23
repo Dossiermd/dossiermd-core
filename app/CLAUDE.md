@@ -1697,8 +1697,8 @@ sum only when no summary answers. A window holding at most
 `RAW_PROMOTE_MAX_READINGS`, a custom series on two scales (which `/measurements/daily` splits into ordinary
 rows) and a failed read take the shared index, which holds a sparse window whole. Only a dense window whose
 buckets cannot draw (an unbuilt, rebuilding or truncated cache, or mixed units) keeps the raw 90-day read. A dense tile's line is therefore
-one daily mean per day. On both phones the person page, and iOS's Measurements screen and Android's Me page, draw the same
-way from `personReadings`; iOS's Me page still reads raw, because its readiness card needs every reading (tracked
+one daily mean per day. On both phones the person page, and Android's Me page, draw the same way from `personReadings`;
+iOS's Measurements screen reads its tiles' lines apart from the chart, by the same rule. iOS's Me page still reads raw, because its readiness card needs every reading (tracked
 as an issue).
 
 **Per-metric analytics panel (built).** Below the chart on the Measurements page each metric shows an
