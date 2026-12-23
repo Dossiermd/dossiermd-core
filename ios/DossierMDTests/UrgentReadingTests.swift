@@ -92,9 +92,8 @@ import XCTest
         OfflineState.shared.markOnline()
     }
 
-    private func summary(_ member: String, urgent: Bool = true) -> String {
-        let urgency = urgent
-            ? #"{"observation_id":"m","observed_at":"2026-12-20T07:00:00Z","trigger":"glucose_very_low","value":2.5}"# : "null"
+    private func summary(_ member: String) -> String {
+        let urgency = #"{"observation_id":"m","observed_at":"2026-12-20T07:00:00Z","trigger":"glucose_very_low","value":2.5}"#
         return #"{"metric_type":"blood_glucose","member_id":"\#(member)","complete":true,"urgency":\#(urgency)}"#
     }
 
@@ -112,8 +111,20 @@ import XCTest
         host.accessibleObjects.contains { ($0.accessibilityLabel ?? "").contains(text) }
     }
 
+    /// One answer per check: a check asks for blood pressure and for glucose, in either order.
+    private func answer(_ checks: String?...) {
+        func reply(_ body: String?) -> RecoveryURLProtocol.Reply {
+            body.map { .init(body: "[\($0)]") } ?? .init(status: 500, body: #"{"detail":"x"}"#)
+        }
+        let r = checks.flatMap { [reply($0), reply($0 == nil ? nil : "")] }
+        switch r.count {
+        case 2: RecoveryURLProtocol.route("/measurements/summary", r[0], r[1])
+        default: RecoveryURLProtocol.route("/measurements/summary", r[0], r[1], r[2], r[3])
+        }
+    }
+
     func testAnUrgentReadingNamesThePersonAndOpensTheirChart() async throws {
-        RecoveryURLProtocol.route("/measurements/summary", .init(body: "[\(summary("ana")),\(summary("ben"))]"))
+        answer("\(summary("ana")),\(summary("ben"))")
         let host = host()
         defer { host.close() }
         try await host.waitFor {
@@ -126,8 +137,7 @@ import XCTest
     }
 
     func testASavedReadingIsCheckedAtOnceAndANormalOneClearsThePrompt() async throws {
-        RecoveryURLProtocol.route("/measurements/summary",
-            .init(body: "[\(summary("ana"))]"), .init(body: "[\(summary("ana", urgent: false))]"))
+        answer(summary("ana"), "")
         let host = host()
         defer { host.close() }
         try await host.waitFor { self.has(host, "Very low reading") }
@@ -136,9 +146,18 @@ import XCTest
         XCTAssertFalse(has(host, URGENT_CHECK_FAILED))
     }
 
+    func testAFailedRecheckKeepsThePromptItCouldNotReplace() async throws {
+        answer(summary("ana"), nil)
+        let host = host()
+        defer { host.close() }
+        try await host.waitFor { self.has(host, "Very low reading") }
+        MeasurementsRefresh.shared.bump()
+        try await host.waitFor { self.has(host, URGENT_CHECK_FAILED) }
+        XCTAssertTrue(has(host, "Very low reading"))
+    }
+
     func testAFailedCheckSaysSoAndTriesAgain() async throws {
-        RecoveryURLProtocol.route("/measurements/summary",
-            .init(status: 500, body: #"{"detail":"x"}"#), .init(body: "[\(summary("ana"))]"))
+        answer(nil, summary("ana"))
         let host = host()
         defer { host.close() }
         try await host.waitFor { self.has(host, URGENT_CHECK_FAILED) }

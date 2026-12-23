@@ -2531,9 +2531,9 @@ final class DossierMDRepository: @unchecked Sendable {
             tz: window.tz, histBins: 12, agpSlots: 0)
     }
 
-    /// Every series of everyone in the family over `window`. No saved copy: it fails offline.
-    func familyMeasurementSummaries(_ familyId: String, _ window: MeasurementWindow) async throws -> [SeriesSummaryOut] {
-        try await api.measurementsSummary(familyId, start: window.start, end: window.end,
+    /// One metric's summary for everyone in the family over `window`. No saved copy: it fails offline.
+    func familyMeasurementSummaries(_ familyId: String, _ metric: String, _ window: MeasurementWindow) async throws -> [SeriesSummaryOut] {
+        try await api.measurementsSummary(familyId, metricType: metric, start: window.start, end: window.end,
             tz: window.tz, histBins: 12, agpSlots: 0)
     }
 

@@ -91,30 +91,66 @@ struct UrgentReadings: View {
     @ObservedObject private var offline = OfflineState.shared
     @State private var retry = 0
     @State private var members: [MemberDto] = []
-    @State private var summaries: [SeriesSummaryOut] = []
+    @State private var answers: [String: [SeriesSummaryOut]] = [:]
     @State private var failed = false
+    @State private var checking = false
+    @State private var checkAgain = false
 
     var body: some View {
         let unit = glucoseDefaultUnit(country)
-        let prompts = urgentPrompts(summaries, eligible: Set(members.filter { !$0.is_deceased }.map(\.id)),
+        let prompts = urgentPrompts(answers.values.flatMap { $0 }, eligible: Set(members.filter { !$0.is_deceased }.map(\.id)),
                                     nowMs: Int64(now().timeIntervalSince1970 * 1000))
         VStack(alignment: .leading, spacing: 12) {
             ForEach(prompts) { prompt in card(prompt, unit) }
             if failed { SectionReadError(message: URGENT_CHECK_FAILED, onRetry: { retry += 1 }) }
         }
-        // An answer kept while the next read runs, so a prompt never blinks away.
-        .task(id: "\(familyId)|\(retry)|\(readings.version)|\(offline.recoveryVersion)|\(today())") {
-            let window = measurementFetchBounds(TimeRangeSel(preset: "14d"))
-            let read = await boundedRead(OfflinePolicy.readDeadline, { [repo, familyId] () async throws -> ([MemberDto], [SeriesSummaryOut]) in
-                let members = try await repo.api.members(familyId)
-                return (members, try await repo.familyMeasurementSummaries(familyId, window))
-            })
-            switch read {
-            case .loaded(let answer): (members, summaries) = answer; failed = false
-            case .failed: summaries = []; failed = true
-            case .cancelled: break
+        // Nothing to say still needs a view to run the check; it takes back the 12 pt gap that view adds.
+        .padding(.bottom, prompts.isEmpty && !failed ? -12 : 0)
+        .task(id: "\(retry)|\(readings.version)|\(offline.recoveryVersion)|\(today())") { check() }
+    }
+
+    /// One check at a time, and one more after it: a sync that keeps saving readings can't stop a
+    /// check from finishing.
+    @MainActor private func check() {
+        guard !checking else { checkAgain = true; return }
+        checking = true
+        Task { @MainActor in
+            repeat {
+                checkAgain = false
+                await read()
+            } while checkAgain
+            checking = false
+        }
+    }
+
+    /// One read per metric, so a heavy series can't fail the other's check. A failed read keeps what
+    /// the last good one said.
+    @MainActor private func read() async {
+        // Three days hold every reading of the last 48 hours.
+        let window = measurementFetchBounds(TimeRangeSel(preset: "custom", start: minusDays(today(), 2), end: today()))
+        async let people = boundedRead(OfflinePolicy.readDeadline, { [repo, familyId] () async throws -> [MemberDto] in
+            try await repo.api.members(familyId)
+        })
+        async let pressure = summaries("blood_pressure", window)
+        async let glucose = summaries("blood_glucose", window)
+        var missed = false
+        switch await people {
+        case .loaded(let value): members = value
+        case .failed, .cancelled: missed = true
+        }
+        for (metric, result) in [("blood_pressure", await pressure), ("blood_glucose", await glucose)] {
+            switch result {
+            case .loaded(let value): answers[metric] = value
+            case .failed, .cancelled: missed = true
             }
         }
+        failed = missed
+    }
+
+    private func summaries(_ metric: String, _ window: MeasurementWindow) async -> ReadOutcome<[SeriesSummaryOut]> {
+        await boundedRead(OfflinePolicy.readDeadline, { [repo, familyId] () async throws -> [SeriesSummaryOut] in
+            try await repo.familyMeasurementSummaries(familyId, metric, window)
+        })
     }
 
     private func card(_ prompt: UrgentPrompt, _ unit: String) -> some View {

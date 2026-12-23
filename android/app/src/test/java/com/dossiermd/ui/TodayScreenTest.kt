@@ -220,7 +220,7 @@ class TodayScreenTest {
         api.onMethodResponse("$base/measurements/summary", "GET") { request ->
             if (request.requestUrl!!.queryParameter("member_id") != null) summaryPolicyResponse(request, totals = ::stepTotals) { _, metric -> testGeneralRange(metric) }
             else okhttp3.mockwebserver.MockResponse().setHeader("Content-Type", "application/json").setBody(
-                com.google.gson.Gson().toJson(urgent.map { (member, u) ->
+                com.google.gson.Gson().toJson(urgent.filter { (_, u) -> urgentReadingMetric(u.trigger) == request.requestUrl!!.queryParameter("metric_type") }.map { (member, u) ->
                     com.dossiermd.data.SeriesSummaryOut(member_id = member, complete = true, urgency = u)
                 }),
             )
@@ -256,6 +256,16 @@ class TodayScreenTest {
         answerUrgent()
         compose.runOnIdle { MeasurementsRefresh.bump() }
         compose.waitUntil(10_000) { compose.countOf("Very high reading") == 0 }
+    }
+
+    @Test fun aFailedRecheckKeepsThePromptItCouldNotReplace() {
+        answerUrgent("mem-1" to veryHigh)
+        render()
+        compose.awaitText("Very high reading")
+        api.onSummaryUnavailable(FAMILY_ID)
+        compose.runOnIdle { MeasurementsRefresh.bump() }
+        compose.awaitText(URGENT_CHECK_FAILED)
+        assertEquals(1, compose.countOf("Very high reading"))
     }
 
     @Test fun aFailedUrgentCheckSaysSoAndTriesAgain() {

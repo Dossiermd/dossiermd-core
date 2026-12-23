@@ -9,6 +9,7 @@ import com.google.gson.JsonObject
 import com.google.gson.JsonParser
 import java.time.Instant
 import java.time.LocalDate
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
@@ -58,6 +59,16 @@ class UrgentReadingTest {
             prompts["expected"].asJsonArray.map { it.asString },
             urgentPrompts(summaries, prompts["eligible"].asJsonArray.map { it.asString }.toSet(), ms(prompts["now"].asString)).map { it.id },
         )
+    }
+
+    @Test fun oneFailedMetricKeepsItsLastAnswerAndLetsTheOtherLand() = runBlocking {
+        fun answer(id: String) = listOf(SeriesSummaryOut(member_id = id))
+        val check = UrgentCheck()
+        check.run { answer("$it 1") }
+        assertEquals(false, check.failed)
+        check.run { if (it == "blood_pressure") throw java.io.IOException("too large") else answer("$it 2") }
+        assertEquals(true, check.failed)
+        assertEquals(setOf("blood_pressure 1", "blood_glucose 2"), check.summaries.map { it.member_id }.toSet())
     }
 
     @Test fun theRailMarksAnUrgentReadingBeforeAnythingElse() {

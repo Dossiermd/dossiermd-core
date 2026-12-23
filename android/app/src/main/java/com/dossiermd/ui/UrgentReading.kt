@@ -7,6 +7,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -20,6 +21,9 @@ import com.dossiermd.ui.design.SectionReadError
 import com.dossiermd.ui.theme.Tone
 import kotlin.math.floor
 import kotlin.math.roundToLong
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 
 /*
  * The prompt for a very high blood pressure or very low glucose reading. The server decides that a
@@ -77,6 +81,24 @@ internal fun urgentPrompts(summaries: List<SeriesSummaryOut>, eligible: Set<Stri
         s.urgency?.takeIf { urgentReadingCopy(it.trigger, "mmol/L") != null && urgentReadingIsFresh(it.observed_at, nowMs) }
             ?.let { UrgentPrompt("urgent:$member:${it.trigger}", member, it) }
     }.sortedWith(compareByDescending<UrgentPrompt> { measuredMillis(it.urgency.observed_at) }.thenBy { it.id })
+
+/**
+ * One family's last good answers, one read per metric, so a heavy series can't fail the other's
+ * check. A failed read keeps what the last good one said and sets [failed].
+ */
+internal class UrgentCheck {
+    private var answers by mutableStateOf<Map<String, List<SeriesSummaryOut>>>(emptyMap())
+    val summaries: List<SeriesSummaryOut> get() = answers.values.flatten()
+    var failed by mutableStateOf(false)
+        private set
+
+    suspend fun run(read: suspend (metric: String) -> List<SeriesSummaryOut>) = coroutineScope {
+        val results = listOf("blood_pressure", "blood_glucose")
+            .map { metric -> async { metric to boundedRead { read(metric) } } }.awaitAll()
+        results.forEach { (metric, result) -> result.onSuccess { answers = answers + (metric to it) } }
+        failed = results.any { it.second.isFailure }
+    }
+}
 
 /** Bumped by the `measurements` realtime event, so a reading just saved is checked at once. */
 object MeasurementsRefresh {
