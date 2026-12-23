@@ -80,7 +80,7 @@ internal fun resetOtherServer(region: String, signedIn: Boolean): String =
 internal fun resetUseRegion(region: String): String = "Continue in $region"
 
 internal fun resetWrongServer(host: String): String =
-    "This reset link is for $host. Choose that server below, then use the link again."
+    "This reset link is for $host. Go back to sign in, choose that server, then paste the link again."
 
 /** An opened reset link and the reset it started. [env] is the official server the link names; null for a pasted link,
  *  which goes to the server chosen on the sign-in screen. In memory only, and held outside the

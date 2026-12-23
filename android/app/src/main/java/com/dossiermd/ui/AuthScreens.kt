@@ -517,6 +517,13 @@ private fun SignInForm(
                 imeAction = ImeAction.Next,
                 keyboardActions = KeyboardActions(onNext = { focusManager.moveFocus(FocusDirection.Down) }),
             )
+            // Large text has no room for both on the label's line: the link goes under the field.
+            val largeText = LocalDensity.current.fontScale >= 1.5f
+            val forgot: @Composable (Modifier) -> Unit = { modifier ->
+                TextButton(enabled = !vm.loggingIn, onClick = { onOpen(SignInStep.FORGOT) }, contentPadding = PaddingValues(0.dp), modifier = modifier) {
+                    Text(if (vm.loginError?.let(::authErrorMessage) == INVALID_SIGNIN || waiting) "Reset password" else "Forgot password?")
+                }
+            }
             Box {
                 LoginField(
                     "Password", password, { missing = false; onPassword(it) }, KeyboardType.Password, password = !showPassword,
@@ -534,12 +541,10 @@ private fun SignInForm(
                         }
                     },
                 )
-                TextButton(enabled = !vm.loggingIn, onClick = { onOpen(SignInStep.FORGOT) }, contentPadding = PaddingValues(0.dp),
-                    // Centred on the label's line, its touch area reaching into the gap above.
-                    modifier = Modifier.align(Alignment.TopEnd).offset { IntOffset(0, (9.sp.toPx() - 24.dp.toPx()).toInt()) }) {
-                    Text(if (vm.loginError?.let(::authErrorMessage) == INVALID_SIGNIN || waiting) "Reset password" else "Forgot password?")
-                }
+                // Centred on the label's line, its touch area reaching into the gap above.
+                if (!largeText) forgot(Modifier.align(Alignment.TopEnd).offset { IntOffset(0, (9.sp.toPx() - 24.dp.toPx()).toInt()) })
             }
+            if (largeText) forgot(Modifier)
             if (secretKey != null) {
                 LoginField(
                     SECRET_KEY_FIELD_LABEL, secretKey, onSecretKey, KeyboardType.Password, password = true,

@@ -98,6 +98,50 @@ class AuthRedesignTest {
         assertNull(vm.signupPending)
     }
 
+    @Test fun thePhonesBackKeepsTheSignInCodeStepThatWaitsForItsCode() {
+        val vm = testViewModel(api.repository())
+        lateinit var back: androidx.activity.OnBackPressedDispatcher
+        compose.renderScreen {
+            back = androidx.activity.compose.LocalOnBackPressedDispatcherOwner.current!!.onBackPressedDispatcher
+            LoginScreen(vm)
+        }
+        compose.awaitText(OTHER_WAYS_TO_SIGN_IN)
+        compose.onNodeWithText(OTHER_WAYS_TO_SIGN_IN).performScrollTo().performClick()
+        compose.onNodeWithText(GET_SIGNIN_CODE).performClick()
+        compose.awaitText("I already have a code")
+        compose.onNodeWithText("I already have a code").performClick()
+        compose.awaitText("Sign-in code")
+        compose.runOnIdle { back.onBackPressed() }
+        compose.waitForIdle()
+        compose.onNodeWithText("Sign-in code").assertExists()
+        compose.onNodeWithContentDescription("Back").performClick()
+        compose.awaitText(OTHER_WAYS_TO_SIGN_IN)
+    }
+
+    @Test fun aRefusedPasswordAtTheCodeStepSaysWhyOnTheFirstPage() {
+        api.on("auth/account-policy", policy)
+        val vm = testViewModel(api.repository())
+        vm.openSignup()
+        val step = pendingSignup()
+        vm.signupPending = step
+        val refused = refusal(422, """{"detail":{"code":"password_too_common","message":"x"}}""")
+        val reason = signUpFailure(refused, atCodeStep = true).passwordIssue!!
+        vm.signupFinishFailure = SignupFinishFailure(step, refused)
+        compose.renderScreen { LoginScreen(vm) }
+        compose.awaitText("Create your space")
+        compose.awaitText(reason)
+    }
+
+    /** The link never lies over the Password label on a narrow phone with the largest text. */
+    @Test fun forgotPasswordClearsTheLabelAtTheLargestText() {
+        val vm = testViewModel(api.repository())
+        compose.renderScreen(widthDp = 360, fontScale = 2f) { LoginScreen(vm) }
+        compose.awaitText("Forgot password?")
+        val link = compose.onNodeWithText("Forgot password?").fetchSemanticsNode().boundsInRoot
+        val field = compose.onNodeWithText("Password", useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
+        assertFalse(link.overlaps(field))
+    }
+
     /** After a rotation the form is blank again, so its first page is what the refusal comes back to. */
     @Test fun aRefusedSignUpSaysWhyOnTheFirstPage() {
         api.on("auth/account-policy", policy)

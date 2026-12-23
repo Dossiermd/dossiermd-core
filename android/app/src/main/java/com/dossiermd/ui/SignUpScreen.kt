@@ -249,7 +249,7 @@ internal fun SignUpScreen(vm: MainViewModel, onClose: () -> Unit) {
                     onPick = { country = it }, placeholder = "Search countries…", enabled = !busy,
                     supportingText = "Where you live. Affects regional defaults and which features are available.")
                 // A refused sign-up after a rotation comes back to this page, with its reason.
-                error?.let { ErrorLine(it) }
+                (error ?: passwordIssue)?.let { ErrorLine(it) }
                 AuthButton("Continue", enabled = name.isNotBlank() && space.isNotBlank() && country.isNotBlank(), modifier = Modifier.testTag("signup.next")) { error = null; signInPage = true }
                 TextButton(onClick = onClose, modifier = Modifier.fillMaxWidth()) { Text("Already have an account? Sign in") }
             }

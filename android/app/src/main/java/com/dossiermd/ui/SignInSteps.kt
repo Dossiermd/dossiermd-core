@@ -170,7 +170,13 @@ internal fun EmailCodeStep(vm: MainViewModel, state: SigninCodeState, email: Str
         onEmail(next)
     }
     val submit = rememberSigninCodeSubmit(vm.repo, state, email, stage = "primary", enabled = !vm.loggingIn)
-    AuthStep(GET_SIGNIN_CODE, onBack, "A code lets you sign in without waiting after too many tries. You still need your password.") {
+    val leaveApp = leaveApp()
+    AuthStep(
+        GET_SIGNIN_CODE,
+        onBack,
+        "A code lets you sign in without waiting after too many tries. You still need your password.",
+        systemBack = if (state.entryOpen) leaveApp else onBack,
+    ) {
         // Read where it is drawn: a clock read outside this block can lag a new wait by a tick.
         val now = authRetryNow()
         AuthField("Email", email, changeEmail, KeyboardType.Email, contentType = ContentType.Username, enabled = !state.busy)
