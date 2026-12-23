@@ -630,6 +630,13 @@ final class RecoveryURLProtocol: URLProtocol {
         patched[suffix] = reply
     }
 
+    static func prepend(_ suffix: String, delay: TimeInterval) {
+        lock.lock(); defer { lock.unlock() }
+        var slow = scripts[suffix]?.first ?? Reply()
+        slow.delay = delay
+        scripts[suffix] = [slow] + (scripts[suffix] ?? [Reply()])
+    }
+
     /// Script `/me` alone (the other session reads answer 200 at once).
     static func configure(status: Int, delay: TimeInterval = 0) {
         route("/me", Reply(status: status, delay: delay))
