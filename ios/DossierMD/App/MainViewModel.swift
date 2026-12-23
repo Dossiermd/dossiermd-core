@@ -241,6 +241,7 @@ final class MainViewModel: ObservableObject {
     /// open instead. Nothing has been signed out — the app shows this with a Retry.
     @Published private(set) var refreshSignInRequired = false
     private var reauthenticating = false
+    private var warnedOfUnkeptWork = false
 
     private func showRefreshSignIn() {
         // TWIN: Android showRefreshSignIn. Retire every earlier restore/unlock before recovery.
@@ -249,6 +250,7 @@ final class MainViewModel: ObservableObject {
         beginReminderTeardown()
         stopRecovery()
         refreshSignInRequired = true
+        warnedOfUnkeptWork = false
         restoreError = REFRESH_SUPERSEDED // twin: Android showRefreshSignIn; shared copy fixture
         auth = .Loading
         locked = false
@@ -262,11 +264,13 @@ final class MainViewModel: ObservableObject {
         Task {
             defer { reauthenticating = false }
             do {
-                if try await repo.beginReauthentication() {
+                if try await repo.beginReauthentication(leaveUnkept: warnedOfUnkeptWork) {
                     if await finishLoggedOutState(expectedEndedGeneration: generation + 1) { loginError = "Sign in again to continue." }
                 } else if repo.tokens.displayGeneration() == generation {
                     restoreError = "Couldn't keep your saved entries. Try again."
                 }
+            } catch is UnsentWorkNotKeptError {
+                if repo.tokens.displayGeneration() == generation { restoreError = UNSENT_WORK_NOT_KEPT; warnedOfUnkeptWork = true }
             } catch {
                 if repo.tokens.displayGeneration() == generation { restoreError = "Couldn't keep your saved entries. Try again." }
             }
@@ -2119,12 +2123,10 @@ final class MainViewModel: ObservableObject {
     static let vaultUnlockFailedCopy = "Couldn't unlock your encryption keys on this device. Sign in again."
 
     /// The sign-in answered but the vault stayed locked (`DossierMDRepository.VaultUnlockError`).
-    /// The session it saved could open nothing, so it is given up exactly as a cancelled round's is
-    /// (``DossierMDRepository/abandonSignIn()``) and the form says why. Never silent, and nothing
-    /// about the keys is logged or shown.
+    /// The session it saved is given up already (`DossierMDRepository.unlockVault`), and the form says
+    /// why. Never silent, and nothing about the keys is logged or shown.
     private func vaultUnlockFailed(_ failure: DossierMDRepository.VaultUnlockError) {
         guard !Task.isCancelled else { return }
-        if let login = failure.login { repo.abandonSignIn(login) }
         VaultCustody.clearPendingTwofaMuk()
         twofaChallenge = nil
         passkeyChallenge = nil
@@ -2329,6 +2331,12 @@ final class MainViewModel: ObservableObject {
         return access != heldBefore
     }
 
+    /// The second step was answered and its session given up: its code and key are gone, so the round
+    /// starts again from the password. TWIN: Android secondStepSpent.
+    private var secondStepSpent: Bool {
+        (twofaChallenge ?? passkeyChallenge).map { !VaultCustody.hasPendingTwofaMuk(challenge: $0) } ?? false
+    }
+
     /// A sign-in round failed. Before its POST answered, the sign-in failed: say why on the form —
     /// and say "can't reach" rather than the raw status when DossierMD never answered, so a captive
     /// portal's HTML 401 no longer reads as a wrong password and a dropped 2FA code is not called
@@ -2345,7 +2353,7 @@ final class MainViewModel: ObservableObject {
             passkeyChallenge = nil
             await openWithoutLiveSession(error)
         } else {
-            if restartTwofa { twofaChallenge = nil; passkeyChallenge = nil }
+            if restartTwofa || secondStepSpent { twofaChallenge = nil; passkeyChallenge = nil }
             loginError = authErrorMessage(error) ?? (OfflinePolicy.isUnreachable(error) ? Self.cannotReach : refused)
         }
     }
@@ -2359,6 +2367,7 @@ final class MainViewModel: ObservableObject {
     private func signInTimedOut(_ heldBefore: String?) async {
         guard !Task.isCancelled else { return }
         guard signInSaved(heldBefore) else {
+            if secondStepSpent { twofaChallenge = nil; passkeyChallenge = nil }
             loginError = Self.cannotReach
             return
         }

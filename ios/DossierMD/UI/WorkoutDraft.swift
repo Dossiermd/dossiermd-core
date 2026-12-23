@@ -82,6 +82,8 @@ enum WorkoutDraftStore {
         }
     }
 
+    static var isStored: Bool { FileManager.default.fileExists(atPath: file.path) }
+
     static func load() -> WorkoutDraftData? {
         lock.lock(); defer { lock.unlock() }
         let data = (try? Data(contentsOf: file)) ?? UserDefaults.standard.string(forKey: key)?.data(using: .utf8)
@@ -92,6 +94,41 @@ enum WorkoutDraftStore {
         lock.lock(); defer { lock.unlock() }
         try? FileManager.default.removeItem(at: file)
         UserDefaults.standard.removeObject(forKey: key)
+    }
+
+    /// A session expired: move the draft into the vault with the unsent queue. With no draft now, a copy
+    /// already there stays: it may be this one, moved by a hold that was cut short. Another workout kept
+    /// there is never replaced. A move keeps the file's protection and, unlike a read, works while the
+    /// device is locked; that is why it is not sealed with the vault key.
+    /// TWIN: Android keeps it as a vault dataset (`VaultDatasets.WORKOUT_DRAFT`).
+    /// False when there is a draft and it could not be moved.
+    @discardableResult static func keep(at kept: URL) -> Bool {
+        lock.lock(); defer { lock.unlock() }
+        guard FileManager.default.fileExists(atPath: file.path) else { return true }
+        if FileManager.default.fileExists(atPath: kept.path) {
+            guard let old = submissionKey(at: kept), old == submissionKey(at: file) else { return false }
+            return (try? FileManager.default.replaceItemAt(kept, withItemAt: file)) != nil
+        }
+        try? FileManager.default.createDirectory(at: kept.deletingLastPathComponent(), withIntermediateDirectories: true)
+        return (try? FileManager.default.moveItem(at: file, to: kept)) != nil
+    }
+
+    private static func submissionKey(at url: URL) -> String? {
+        (try? Data(contentsOf: url)).flatMap { try? JSONDecoder().decode(WorkoutDraftData.self, from: $0) }?.submissionKey
+    }
+
+    /// The same user signed back in: put the kept draft back, never over a newer one. A move that
+    /// fails leaves it where it is, for the next start of the app. A later version of the same workout
+    /// means it was back already.
+    static func restore(from kept: URL) {
+        lock.lock(); defer { lock.unlock() }
+        guard FileManager.default.fileExists(atPath: kept.path) else { return }
+        if FileManager.default.fileExists(atPath: file.path) {
+            if let old = submissionKey(at: kept), old == submissionKey(at: file) { try? FileManager.default.removeItem(at: kept) }
+            return
+        }
+        try? FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try? FileManager.default.moveItem(at: kept, to: file)
     }
 
     static func clearCapture(_ submissionKey: String) {
