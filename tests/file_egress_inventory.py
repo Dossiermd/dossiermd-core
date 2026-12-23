@@ -1,6 +1,7 @@
-"""Exact effective operations and their resolved byte/response edges, reviewed as data.
+"""Every operation that reaches file bytes or builds its own response, reviewed as data.
 
-This supplements executable denial tests. It proves inventory completeness, not authorization.
+An operation that is not listed may reach neither. This supplements executable denial tests: it
+proves inventory completeness, not authorization.
 The walker owns mounts/router normalization; no module-wide response exemptions exist.
 """
 
@@ -24,11 +25,24 @@ from tests.edition import HOSTED_SNAPSHOTS
 
 ROOT = Path(__file__).resolve().parents[1]
 REVIEW_PATH = ROOT / "tests/snapshots/file-egress-review.json"
-REVIEWED = json.loads(REVIEW_PATH.read_text()) if REVIEW_PATH.exists() else {}
+
+
+def load_review(path):
+    """``{route: edges}`` from groups of routes that reach the same edges for the same reason."""
+    rows = {}
+    for group in json.loads(path.read_text()):
+        assert group["reason"] and group["edges"], group["routes"]
+        for route in group["routes"]:
+            assert route not in rows, f"{route} is listed twice"
+            rows[route] = group["edges"]
+    return rows
+
+
+REVIEWED = load_review(REVIEW_PATH)
 # The extension's operations are reviewed beside its own tests, present only in the full tree.
 if HOSTED_SNAPSHOTS and (HOSTED_SNAPSHOTS / "file-egress-review.json").exists():
     HOSTED_REVIEW_PATH = HOSTED_SNAPSHOTS / "file-egress-review.json"
-    REVIEWED |= json.loads(HOSTED_REVIEW_PATH.read_text())
+    REVIEWED |= load_review(HOSTED_REVIEW_PATH)
 READERS = {
     "capture_servable_file",
     "capture_moveout_file",
@@ -97,7 +111,7 @@ def resolved_edges(root, cache):
                     direct.add(f"{identity(fn)} -> raw:{node.attr}")
                 if isinstance(node, ast.Call):
                     name = getattr(node.func, "attr", None) or getattr(node.func, "id", None)
-                    if name in READERS or name in RESPONSES:
+                    if name in READERS:
                         direct.add(f"{identity(fn)} -> {name}")
                     if name in RESPONSES:
                         direct.add(response_shape(fn, name, node))
@@ -135,7 +149,7 @@ def resolved_edges(root, cache):
             for node, target in targets:
                 name = getattr(target, "__name__", "")
                 module = getattr(target, "__module__", "") or ""
-                if name in READERS or name in RESPONSES:
+                if name in READERS:
                     direct.add(f"{identity(fn)} -> {name}")
                 if name in RESPONSES:
                     direct.add(response_shape(fn, name, node))
@@ -156,6 +170,7 @@ def resolved_edges(root, cache):
 
 
 def describe_app(app):
+    """``{route: edges}`` for the operations that have any."""
     functions = {}
 
     def collect(application):
@@ -173,10 +188,8 @@ def describe_app(app):
         fn = functions.get(operation.endpoint)
         if fn is None:
             raise AssertionError(f"unregistered_file_egress: unresolved mount {operation.key}")
-        rows[f"{operation.key.method} {operation.key.path}"] = {
-            "endpoint": operation.endpoint,
-            "edges": resolved_edges(fn, cache),
-        }
+        if edges := resolved_edges(fn, cache):
+            rows[f"{operation.key.method} {operation.key.path}"] = edges
     return rows
 
 
@@ -211,12 +224,9 @@ def assert_file_egress_inventory(app, *, reviewed=None):
 
 
 def _assert_rows(found, reviewed):
-    for key, row in found.items():
+    for key, edges in found.items():
         assert key in reviewed, f"unregistered_file_egress: {key}"
-        expected = reviewed[key]
-        assert row == {k: expected[k] for k in ("endpoint", "edges")}, (
-            f"unregistered_file_egress: changed {key}"
-        )
+        assert edges == reviewed[key], f"unregistered_file_egress: changed {key}"
     assert not reviewed.keys() - found.keys(), (
         f"stale_file_egress: {sorted(reviewed.keys() - found.keys())}"
     )

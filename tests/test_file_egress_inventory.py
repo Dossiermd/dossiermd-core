@@ -70,7 +70,7 @@ def test_framework_documentation_html_has_explicit_response_sinks(monkeypatch):
     for prefix in ("", "/api/v1"):
         for suffix in ("/docs", "/docs/oauth2-redirect", "/redoc"):
             key = f"GET {prefix}{suffix}"
-            assert any(" -> HTMLResponse" in edge for edge in rows[key]["edges"]), key
+            assert any(" -> response-shape:HTMLResponse:" in edge for edge in rows[key]), key
 
 
 @pytest.mark.parametrize(
@@ -140,10 +140,10 @@ def test_conditional_image_helper_inventory_and_headers(route):
     from tests.file_safety_helpers import CORPUS, FILE_ID, FIXTURE_NOW
 
     reviewed = deepcopy(REVIEWED)
-    edges = reviewed[route]["edges"]
+    edges = reviewed[route]
     helper = [edge for edge in edges if "conditional_image_response" in edge]
     assert helper, route
-    reviewed[route]["edges"] = [edge for edge in edges if edge not in helper]
+    reviewed[route] = [edge for edge in edges if edge not in helper]
     with pytest.raises(AssertionError, match="unregistered_file_egress"):
         assert_main_app_inventory(reviewed=reviewed)
 
@@ -171,7 +171,7 @@ def test_stale_entry_is_rejected():
 
     app = FastAPI(openapi_url=None, docs_url=None, redoc_url=None)
     with pytest.raises(AssertionError, match="stale_file_egress"):
-        assert_file_egress_inventory(app, reviewed={"GET /removed": {}})
+        assert_file_egress_inventory(app, reviewed={"GET /removed": ["reader"]})
 
 
 def test_outbound_email_is_a_closed_text_only_exception(monkeypatch):
