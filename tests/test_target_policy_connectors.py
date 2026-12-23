@@ -11,6 +11,7 @@ from app.models.feature_flag import FeatureFlag
 from app.models.integration import Integration
 from app.security.principal import Principal
 from app.services import oauth_health
+from tests.archive_helpers import archive_manifest
 from tests.policy_assertions import no_policy_effects
 from tests.target_policy_helpers import PLAN_OFF, make_policy_case, restore_billing  # noqa: F401
 from tests.test_measurements import _auth
@@ -762,9 +763,7 @@ async def test_archive_import_rechecks_role_after_prepare_without_ending_session
     with zipfile.ZipFile(source, "w") as archive:
         archive.writestr(
             "manifest.json",
-            json.dumps(
-                {"format": "dossiermd.archive.v1", "family": {"id": str(case.denied_family_id)}}
-            ),
+            json.dumps(archive_manifest(case.denied_family_id)),
         )
     with no_policy_effects(monkeypatch) as effects:
         response = await client.post(

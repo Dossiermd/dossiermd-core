@@ -8,7 +8,6 @@ MAX_MEMBER_BYTES = 256 * 1024 * 1024
 MAX_DECODED_BYTES = 10 * 1024 * 1024 * 1024
 MAX_JSON_DEPTH = 64
 MAX_FRAME_BYTES = 1024 * 1024
-MAX_LEGACY_BYTES = MAX_MANIFEST_BYTES
 
 
 class BackupValidationError(ValueError):
@@ -35,7 +34,6 @@ class BackupLimits:
     max_member_bytes: int = MAX_MEMBER_BYTES
     max_decoded_bytes: int = MAX_DECODED_BYTES
     max_json_depth: int = MAX_JSON_DEPTH
-    max_legacy_bytes: int = MAX_LEGACY_BYTES
     max_frame_bytes: int = MAX_FRAME_BYTES
 
 

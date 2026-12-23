@@ -2,13 +2,11 @@ from __future__ import annotations
 
 import asyncio
 import datetime
-import io
 import json
 import os
 import stat
 import threading
 import uuid
-import zipfile
 
 import pytest
 
@@ -493,7 +491,7 @@ async def test_reapply_reerases_a_restored_family_and_is_idempotent(
     from sqlalchemy import delete, func, select
 
     from app import db
-    from app.backup.archive import restore_backup_zip
+    from app.backup.archive import restore_backup_archive
     from app.models.audit import AuditAction, AuditLog
     from app.models.erasure import ErasureRequest, ErasureSideEffect
     from app.models.family import Family, FamilyMember
@@ -523,13 +521,12 @@ async def test_reapply_reerases_a_restored_family_and_is_idempotent(
     with monkeypatch.context() as patch:
         patch.setattr(guard, "find_family_erasure", no_family_erasure)
         async with db.SessionLocal() as session:
-            with zipfile.ZipFile(io.BytesIO(zip_bytes)) as archive:
-                assert (
-                    await restore_in_scope(
-                        restore_backup_zip, session, archive, code, Principal.worker("restore")
-                    )
-                    == family_id
+            assert (
+                await restore_in_scope(
+                    restore_backup_archive, session, zip_bytes, code, Principal.worker("restore")
                 )
+                == family_id
+            )
             await session.commit()
     # Ordinary sessions refuse while the restored generation is pending; the
     # restored rows are observed through a plain session, and replay runs as recovery.

@@ -207,6 +207,16 @@ async def test_export_notices_cannot_spend_the_security_reserve(monkeypatch):
         clock[0] += 360
 
 
+async def test_takeover_alerts_cannot_spend_the_digests_allowance(monkeypatch):
+    monkeypatch.setattr(budgets.time, "time", lambda: 86400 * 20000 + 1)
+    for _ in range(30):
+        await mail.reserve_email(intent("takeover_alert"))
+    with pytest.raises(HTTPException) as exc:
+        await mail.reserve_email(intent("takeover_alert"))
+    assert exc.value.status_code == 429
+    await mail.reserve_email(intent("secops"))
+
+
 async def test_secops_allows_60_an_hour_per_recipient(monkeypatch):
     monkeypatch.setattr(budgets.time, "time", lambda: 86400 * 20000 + 1)
     for _ in range(60):
@@ -320,6 +330,7 @@ def test_all_purpose_limits_and_partitions():
         "sharing": (10, 30, 20, 50, 200),
         "security": (10, 30, 10, None, None),
         "export_notice": (5, 10, None, None, None),
+        "takeover_alert": (30, 240, None, None, None),
         "secops": (60, 1440, None, None, None),
         "ordinary": (10, 30, 20, 50, 200),
     }
@@ -330,6 +341,7 @@ def test_all_purpose_limits_and_partitions():
         "inbox_reset": 10,
         "security": 30,
         "export_notice": 10,
+        "takeover_alert": 240,
         "secops": 1440,
         "invite_proof": 20,
     }

@@ -17,6 +17,7 @@ from app.models.intake import IntakeSubmission
 from app.models.record import MedicalRecord, RecordType
 from app.security.principal import Principal
 from app.services.records import normalise_record_code_system
+from tests.archive_helpers import archive_manifest
 from tests.capability_client import intake_submit
 from tests.intake_admission_cases import auth, pending_count, seed_submissions
 from tests.quota_cases import family_owner
@@ -249,17 +250,10 @@ async def test_v2_backup_normalises_record_taxonomy_preserving_ciphertexts(clien
         assert rows[rid]["concept_ciphertext"] == stored[rid].concept_ciphertext
 
 
-def _portable_entries(schema_version: int, records: list[dict]) -> bytes:
+def _portable_entries(records: list[dict]) -> bytes:
     person = "11111111-2222-4333-8444-555555555555"
     entries = {
-        "manifest.json": {
-            "format": "dossiermd.archive.v2",
-            "schema_version": schema_version,
-            "application": "dossiermd",
-            "created_at": "2026-10-16T12:00:00+00:00",
-            "family": {"id": "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee", "name": "Fictional unit"},
-            "counts": {"members": 1, "records": len(records)},
-        },
+        "manifest.json": archive_manifest(),
         "data/members.json": [
             {"id": person, "display_name": "Fictional archive person", "is_self": False}
         ],
@@ -303,16 +297,12 @@ async def test_uncoded_display_record_renames_without_a_coding_choice(client):
     assert renamed.json()["title"] == "Renamed synthetic title"
 
 
-@pytest.mark.parametrize("schema_version", [3, 4, 6])
-async def test_portable_import_normalises_record_taxonomy_preserving_display(
-    client, schema_version
-):
+async def test_portable_import_normalises_record_taxonomy_preserving_display(client):
     from app.export.portable import import_portable_archive
     from app.tasks import InlineDispatcher
 
-    token, family, _ = await _ctx(client, f"d3-portable-{schema_version}@example.com")
+    token, family, _ = await _ctx(client, "d3-portable@example.com")
     blob = _portable_entries(
-        schema_version,
         [
             {"code_system": "old-system", "code": "X1", "display": "Synthetic display"},
             {"code_system": "icd10", "code": "I10", "display": "Coded display"},

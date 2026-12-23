@@ -18,18 +18,15 @@ Key properties:
   ``record:<id>`` via GCM AAD, so the original id must survive the round trip or
   decryption would fail.
 
-Two container formats:
-
-* **v1 (legacy)** — one JSON document with every field (including document blobs)
-  base64-inlined. Kept readable for restore only.
-* **v2 (current)** — a ZIP: ``manifest.json`` carries every table's rows (small
-  ciphertext fields as base64), and each document's raw ciphertext is its own zip
-  member (``documents/<id>.bin``) streamed one row at a time — so building or
-  restoring a backup never holds the document corpus in RAM. v2 also extends
-  coverage to (nearly) every family-scoped health domain via a generic column
-  dump; :data:`BACKUP_EXCLUDED_TABLES` names the deliberate exceptions, and the
-  coverage test in ``tests/test_scaling_backup.py`` fails when a new family-scoped
-  model is neither covered nor excluded.
+The container is a ZIP: ``manifest.json`` carries every table's rows (small
+ciphertext fields as base64), and each document's raw ciphertext is its own zip
+member (``documents/<id>.bin``) streamed one row at a time — so building or
+restoring a backup never holds the document corpus in RAM. A generic column dump
+covers (nearly) every family-scoped health domain;
+:data:`BACKUP_EXCLUDED_TABLES` names the deliberate exceptions, and the coverage
+test in ``tests/test_scaling_backup.py`` fails when a new family-scoped model is
+neither covered nor excluded. A zero-standing-key family writes format v3, whose
+key block differs; every other family writes v2.
 
 Without the recovery code, the archive is inert — it is encrypted at rest by
 construction.
@@ -44,7 +41,6 @@ import io
 import json
 import tempfile
 import uuid
-import zipfile
 from collections.abc import AsyncIterator, Mapping
 from dataclasses import dataclass
 from typing import IO, Any, BinaryIO, cast
@@ -138,7 +134,6 @@ from app.services.erasure.guard import assert_not_erased
 from app.services.measurement import mark_rollups_stale
 from app.services.zip_build import AsyncZipWriter, ZipBuildSlot, build_entrance
 
-ARCHIVE_FORMAT = "dossiermd.backup.v1"
 ARCHIVE_FORMAT_V2 = "dossiermd.backup.v2"
 ARCHIVE_FORMAT_V3 = "dossiermd.backup.v3"
 
@@ -1203,25 +1198,13 @@ async def _restore_validated(
         return await apply_validated_backup(session, backup, blobs, prepared, principal)
 
 
-async def restore_backup_zip(
-    session: AsyncSession,
-    zf: zipfile.ZipFile,
-    recovery_code: str,
-    principal: Principal,
-) -> uuid.UUID:
-    """Compatibility wrapper: inventory the original handle, never ZipFile.read."""
-    if zf.fp is None:
-        raise BackupValidationError()
-    return await restore_backup_archive(session, zf.fp, recovery_code, principal)
-
-
 async def restore_backup_archive(
     session: AsyncSession,
     src: bytes | IO[bytes],
     recovery_code: str,
     principal: Principal,
 ) -> uuid.UUID:
-    """Isolated bounded admission of either legacy JSON or ZIP, then atomic apply."""
+    """Isolated bounded admission of the ZIP, then atomic apply."""
     from app.backup.runner import prepare_backup_restore
 
     if isinstance(src, (bytes, bytearray)):
@@ -1230,148 +1213,3 @@ async def restore_backup_archive(
         return await _restore_validated(
             session, prepared.backup, prepared.blobs, recovery_code, principal
         )
-
-
-# ---------------------------------------------------------------------------
-# v1 (legacy): single-JSON container. Kept for restoring old backups (and as the
-# in-memory dict API some tests exercise); new backups are v2 zips.
-# ---------------------------------------------------------------------------
-
-
-async def create_backup(
-    session: AsyncSession, family_id: uuid.UUID, principal: Principal
-) -> dict[str, Any]:
-    """Bounded v1 compatibility helper over the same coherent emission snapshot."""
-    limits = BackupLimits()
-    with await preflight_backup(session, family_id, limits=limits) as plan:
-        value = read_bounded_json(
-            iter(lambda: plan.manifest.read(65536), b""),
-            max_bytes=limits.max_manifest_bytes,
-            max_depth=64,
-        )
-        tables = value.pop("tables")
-        value.pop("counts")
-        is_v3 = value.get("format") == ARCHIVE_FORMAT_V3
-        if not is_v3:
-            value["format"] = ARCHIVE_FORMAT
-        value.update(
-            members=tables["family_members"],
-            records=tables["medical_records"],
-            documents=tables["documents"],
-            record_document_links=[
-                row for row in tables["record_document_links"] if row.get("document_id") is not None
-            ],
-        )
-        for row in value["documents"]:
-            for field in (
-                "text_ciphertext",
-                "llm_candidates_ciphertext",
-                "extraction_metadata_ciphertext",
-            ):
-                row.pop(field, None)
-            row["collection_id"] = None
-            path = row.pop("content_path", None)
-            if path:
-                offset, size = plan.extents[path]
-                if size > limits.max_legacy_bytes * 3 // 4:
-                    raise BackupValidationError("input_limit_exceeded")
-                plan.documents.seek(offset)
-                row["content_ciphertext"] = _b64(plan.documents.read(size))
-            else:
-                row["content_ciphertext"] = ""
-        # Preserve the historical helper's v1 projection, including link IDs
-        # generated on import (only v2 emitted the link's primary key).
-        member_fields = {"id", "display_name", "relationship_label"}
-        doc_fields = {
-            "id",
-            "member_id",
-            "filename",
-            "display_name",
-            "content_type",
-            "size_bytes",
-            "document_type",
-            "document_date",
-            "content_ciphertext",
-            "exclude_from_processing",
-            "parse_status",
-            "content_version",
-            # Without these a metadata-only row restored as a readable-looking
-            # not_scanned file. Older v1 payloads lack them (true / not_scanned on restore).
-            "file_available",
-            "scan_status",
-            # Review state; older v1 payloads lack it (open review, no extraction count).
-            "extracted_count",
-            "extraction_reviewed_at",
-            "extraction_review_method",
-        }
-        if is_v3:
-            member_fields = member_fields | {"display_name_ciphertext"}
-            doc_fields = doc_fields | {"filename_ciphertext", "wrapped_file_dek"}
-        projections = {
-            "members": member_fields,
-            "records": {
-                "id",
-                "member_id",
-                "record_type",
-                "occurred_on",
-                # Older v1 files lack these; restore follows the actual day.
-                "date_precision",
-                "occurred_year",
-                "occurred_on_approximate",
-                "ended_on",
-                "details_ciphertext",
-                "title_ciphertext",
-                "body_ciphertext",
-                "code_system",
-                "concept_ciphertext",
-                "exclude_from_processing",
-                "content_version",
-            },
-            "documents": doc_fields,
-            "record_document_links": {"record_id", "document_id"},
-        }
-        for name, fields in projections.items():
-            value[name] = [
-                {field: item for field, item in row.items() if field in fields}
-                for row in value[name]
-            ]
-        with tempfile.TemporaryFile() as encoded:
-            _encode_bounded(value, encoded, DecodeBudget(limits.max_legacy_bytes))
-        normalize_backup(value, member_names=frozenset())
-    await record_audit(
-        session,
-        actor_type=principal.actor_type,
-        actor_id=principal.actor_id,
-        action=AuditAction.backup_create,
-        family_id=family_id,
-        reason="legacy backup",
-    )
-    return value
-
-
-async def restore_backup(
-    session: AsyncSession,
-    archive: dict[str, Any],
-    recovery_code: str,
-    principal: Principal,
-) -> uuid.UUID:
-    """Restore legacy JSON through the same validation and mutation core as v2."""
-    from app.backup.inventory import check_json_shape
-
-    limits = BackupLimits()
-    check_json_shape(archive, limits)
-    budget = DecodeBudget(limits.max_legacy_bytes)
-    with tempfile.TemporaryFile() as source:
-        try:
-            for fragment in json.JSONEncoder(allow_nan=False).iterencode(archive):
-                if len(fragment) > limits.max_legacy_bytes:
-                    raise BackupValidationError("input_limit_exceeded")
-                raw = fragment.encode("utf-8")
-                budget.consume(len(raw))
-                source.write(raw)
-        except BackupValidationError:
-            raise
-        except (ValueError, TypeError, UnicodeError, RecursionError):
-            raise BackupValidationError() from None
-        source.seek(0)
-        return await restore_backup_archive(session, source, recovery_code, principal)

@@ -1,9 +1,9 @@
-# 45 PG / runtime / corpus nodes. Collection is not execution.
-# All 45 match -m 'pg_race or foundation_redis or security_foundation'.
-# Provision frozen/largest inputs with scripts/generate_backup_corpus.py using the
+# 39 PG / runtime / corpus nodes. Collection is not execution.
+# All 39 match -m 'pg_race or foundation_redis or security_foundation'.
+# Provision the largest input with scripts/generate_backup_corpus.py using the
 # README.md (this folder). The generator's
-# host controls are not historical or full-size acceptance evidence.
-# Required gate inputs: DM_TEST_FROZEN_BACKUP_CORPUS, DM_TEST_LARGEST_BACKUP_CORPUS,
+# host controls are not full-size acceptance evidence.
+# Required gate inputs: DM_TEST_LARGEST_BACKUP_CORPUS,
 # DM_TEST_REQUIRE_BACKUP_CORPUS=1, staged immutable DM_TEST_RESTORE_RUNNER_IMAGE,
 # explicit migrated disposable DM_TEST_DATABASE_URL/DM_TEST_REDIS_URL, retained
 # DM_TEST_RESTORE_EVIDENCE_DIR and the restore-runner runtime/observer facilities.
@@ -31,10 +31,8 @@ tests/test_restore_runner_runtime.py::test_hostile_restore_has_measured_resource
 tests/test_restore_runner_runtime.py::test_hostile_restore_has_measured_resource_bounds_and_zero_effects[json-depth-65-cli]
 tests/test_restore_runner_runtime.py::test_hostile_restore_has_measured_resource_bounds_and_zero_effects[flat-json-over-64MiB-runner]
 tests/test_restore_runner_runtime.py::test_hostile_restore_has_measured_resource_bounds_and_zero_effects[flat-json-over-64MiB-cli]
-tests/test_restore_runner_runtime.py::test_hostile_restore_has_measured_resource_bounds_and_zero_effects[v1-over-64MiB-runner]
-tests/test_restore_runner_runtime.py::test_hostile_restore_has_measured_resource_bounds_and_zero_effects[v1-over-64MiB-cli]
-tests/test_restore_runner_runtime.py::test_hostile_restore_has_measured_resource_bounds_and_zero_effects[v1-depth-65-runner]
-tests/test_restore_runner_runtime.py::test_hostile_restore_has_measured_resource_bounds_and_zero_effects[v1-depth-65-cli]
+tests/test_restore_runner_runtime.py::test_hostile_restore_has_measured_resource_bounds_and_zero_effects[json-not-zip-runner]
+tests/test_restore_runner_runtime.py::test_hostile_restore_has_measured_resource_bounds_and_zero_effects[json-not-zip-cli]
 tests/test_restore_runner_runtime.py::test_hostile_restore_has_measured_resource_bounds_and_zero_effects[late-forged-blob-runner]
 tests/test_restore_runner_runtime.py::test_hostile_restore_has_measured_resource_bounds_and_zero_effects[late-forged-blob-cli]
 tests/test_restore_runner_runtime.py::test_hostile_restore_has_measured_resource_bounds_and_zero_effects[aggregate-streamed-over-10GiB-runner]
@@ -50,9 +48,5 @@ tests/test_restore_runner_runtime.py::test_actual_runtime_overuse_and_timeout_ki
 tests/test_restore_runner_runtime.py::test_actual_runtime_overuse_and_timeout_kill_complete_job[threads]
 tests/test_restore_runner_runtime.py::test_actual_runtime_overuse_and_timeout_kill_complete_job[wall]
 tests/test_restore_runner_runtime.py::test_actual_runtime_overuse_and_timeout_kill_complete_job[cpu]
-tests/test_backup_corpus_runtime.py::test_frozen_backup_restores_under_new_key_then_exports[False-v1]
-tests/test_backup_corpus_runtime.py::test_frozen_backup_restores_under_new_key_then_exports[False-v2]
-tests/test_backup_corpus_runtime.py::test_frozen_backup_restores_under_new_key_then_exports[False-largest]
-tests/test_backup_corpus_runtime.py::test_frozen_backup_restores_under_new_key_then_exports[True-v1]
-tests/test_backup_corpus_runtime.py::test_frozen_backup_restores_under_new_key_then_exports[True-v2]
-tests/test_backup_corpus_runtime.py::test_frozen_backup_restores_under_new_key_then_exports[True-largest]
+tests/test_backup_corpus_runtime.py::test_largest_backup_restores_under_new_key_then_exports[False]
+tests/test_backup_corpus_runtime.py::test_largest_backup_restores_under_new_key_then_exports[True]
