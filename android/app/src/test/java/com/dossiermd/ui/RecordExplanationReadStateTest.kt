@@ -290,6 +290,7 @@ class RecordExplanationReadStateTest {
         val ctx = RuntimeEnvironment.getApplication()
         open(DossierMDRepository(held, TokenStore(ctx), HealthConnectManager(ctx), vault = vault))
         compose.awaitText("Ask about condition X?")
+        compose.settleFakeApi()
         compose.onNodeWithText("Save question").performScrollTo().performClick()
         compose.waitUntilShowing(10_000) { putting.isCompleted }
 

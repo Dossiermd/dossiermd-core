@@ -467,12 +467,13 @@ class OnboardingWizardShellTest {
 
     @Test fun changingTheTypeEndsARefusedMedicationAttempt() {
         api.on("$base/supplement-catalog", "[]")
-            .onMethod("$base/supplements", "POST", """{"detail":"Check the name."}""", statusCode = 422)
+            .onMethod("$base/supplements", "POST", """{"detail":"Check the name."}""", statusCode = 422, bodyDelayMs = 500)
             .onMethod("$base/records", "POST", """{"id":"r1","member_id":"mem-1","record_type":"note","title":"Tonic"}""", statusCode = 201)
         openMedicationForm()
         typeMedication("Tonic")
         compose.onNodeWithText("Add medication").performScrollTo().performClick()
-        compose.waitUntilShowing(10_000) { compose.onAllNodesWithText("Cancel").fetchSemanticsNodes().isNotEmpty() }
+        // Cancel is there from the tap on, and the types stay locked until the refusal lands.
+        compose.awaitText("Check the name.")
         compose.onNodeWithText("Note").performScrollTo().performClick()
         compose.awaitText("What is it? (e.g. Asthma)")
         compose.onNodeWithText("Save").performScrollTo().performClick()
