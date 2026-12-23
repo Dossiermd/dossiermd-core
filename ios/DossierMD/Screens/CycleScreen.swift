@@ -554,6 +554,8 @@ struct CycleScreen: View {
     @State private var logsMemberId: String?
     // The shown day read by itself, when it is from before the list (nil: no such read is needed).
     @State private var olderDayState: LoadState<OlderCycleDay?> = .loading
+    // Bumped by "Load this day again": the list is not read again, so the day stays held.
+    @State private var olderDayRetry = 0
     @State private var eventsState: LoadState<[EventOut]> = .loading
     @State private var pregnanciesState: LoadState<[PregnancyOut]> = .loading
     @State private var prefState: LoadState<CyclePreferenceOut?> = .loading
@@ -737,7 +739,7 @@ struct CycleScreen: View {
                         onRetryPrivacy: { usageRetry += 1 },
                         dayUnread: olderDayNeeded && olderDay == nil,
                         dayFailed: (logsRead == nil && logsState.error != nil) || (olderDayNeeded && olderDayState.error != nil),
-                        onRetryDay: { refresh += 1 },
+                        onRetryDay: { if olderDayNeeded { olderDayRetry += 1 } else { refresh += 1 } },
                         saving: daySaving,
                         error: dayError,
                         submit: daySubmit,
@@ -889,7 +891,7 @@ struct CycleScreen: View {
             logsMemberId = memberId
             return rows
         }
-        .loadTask(id: "day|\(fid)|\(memberId ?? "")|\(date)|\(refresh)|\(olderDayNeeded)", into: $olderDayState) {
+        .loadTask(id: "day|\(fid)|\(memberId ?? "")|\(date)|\(refresh)|\(olderDayRetry)|\(olderDayNeeded)", into: $olderDayState) {
             guard let memberId, olderDayNeeded else { return nil }
             return OlderCycleDay(memberId: memberId, date: date, refresh: refresh, log: try await repo.cycleDay(fid, memberId, date))
         }
@@ -1265,6 +1267,15 @@ func cycleDayNeedsRead(_ day: String, _ listed: [CycleLogOut], _ today: String) 
     day < today && listed.allSatisfy { day < $0.logged_on }
 }
 
+/// "Keep private" for the day on screen: the person's choice here, else private when the day is saved
+/// private. A reviewed capture never undoes that: it may have been made offline, where the saved day
+/// could not be seen. Then the capture's own, the saved day's, the family default, and private while
+/// unknown. TWIN: Android `ui/CycleScreen.kt` `cycleDayPrivacy`.
+func cycleDayPrivacy(chosen: Bool?, reviewed: Bool?, stored: Bool?, familyDefault: Bool?) -> Bool {
+    if let chosen { return chosen }
+    return stored == true ? true : reviewed ?? stored ?? familyDefault ?? true
+}
+
 /// One day read by itself, tagged with what it was read for. `log` is nil when none is saved.
 private struct OlderCycleDay {
     let memberId: String
@@ -1315,11 +1326,11 @@ private struct DayEditorCard: View {
     // Tier-2 opt-out for this day (the same "Keep private" medications and records have).
     // The person's own choice; nil until they set it. "Keep private" is derived live from it,
     // the day as stored or reviewed, then the family default (private while unknown), so no
-    // late answer ever overwrites a choice. TWIN: Android `chosenPrivacy ?: seed ?: defaultPrivate ?: true`.
+    // late answer ever overwrites a choice.
     @State private var chosenPrivacy: Bool?
     private var keepPrivate: Bool {
-        chosenPrivacy ?? draft?.exclude_from_processing ?? dayShown?.exclude_from_processing
-            ?? defaultPrivate ?? true
+        cycleDayPrivacy(chosen: chosenPrivacy, reviewed: draft?.exclude_from_processing,
+                        stored: dayShown?.exclude_from_processing, familyDefault: defaultPrivate)
     }
     // The day as the last landed read showed it. While the day reloads `current` is nil, so a
     // saved private day keeps showing (and saving) private instead of falling to the default.

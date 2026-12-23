@@ -108,6 +108,18 @@ class CycleOlderDayTest {
             unsentCycleDays(pending, listed, "f1", "mem-1", "2026-08-30").map { it.idempotencyKey })
     }
 
+    /** A capture reviewed over a day saved private stays private unless the person chooses otherwise.
+     *  Same vectors: iOS CycleDayEditorSeedTests. */
+    @Test fun a_reviewed_capture_never_undoes_a_saved_days_privacy() {
+        Assert.assertEquals(true, cycleDayPrivacy(null, false, true, false))
+        Assert.assertEquals(false, cycleDayPrivacy(false, false, true, false))
+        Assert.assertEquals(true, cycleDayPrivacy(null, true, false, false))
+        Assert.assertEquals(false, cycleDayPrivacy(null, false, null, true))
+        Assert.assertEquals(false, cycleDayPrivacy(null, null, false, true))
+        Assert.assertEquals(false, cycleDayPrivacy(null, null, null, false))
+        Assert.assertEquals(true, cycleDayPrivacy(null, null, null, null))
+    }
+
     /** Same vectors: web cycle.test.ts, iOS CycleDayEditorSeedTests. */
     @Test fun only_a_day_the_list_cannot_speak_for_is_read_by_itself() {
         val listed = listOf(old.copy(logged_on = "2026-08-30"), old.copy(logged_on = "2026-08-10"))

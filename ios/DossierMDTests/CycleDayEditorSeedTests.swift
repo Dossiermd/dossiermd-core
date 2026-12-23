@@ -237,6 +237,18 @@ import UIKit
         try await updateAndCheckOldDay(in: host)
     }
 
+    /// A capture reviewed over a day saved private stays private unless the person chooses
+    /// otherwise. Same vectors: Android CycleOlderDayTest.
+    func testAReviewedCaptureNeverUndoesASavedDaysPrivacy() {
+        XCTAssertEqual(cycleDayPrivacy(chosen: nil, reviewed: false, stored: true, familyDefault: false), true)
+        XCTAssertEqual(cycleDayPrivacy(chosen: false, reviewed: false, stored: true, familyDefault: false), false)
+        XCTAssertEqual(cycleDayPrivacy(chosen: nil, reviewed: true, stored: false, familyDefault: false), true)
+        XCTAssertEqual(cycleDayPrivacy(chosen: nil, reviewed: false, stored: nil, familyDefault: true), false)
+        XCTAssertEqual(cycleDayPrivacy(chosen: nil, reviewed: nil, stored: false, familyDefault: true), false)
+        XCTAssertEqual(cycleDayPrivacy(chosen: nil, reviewed: nil, stored: nil, familyDefault: false), false)
+        XCTAssertEqual(cycleDayPrivacy(chosen: nil, reviewed: nil, stored: nil, familyDefault: nil), true)
+    }
+
     /// Same vectors: web cycle.test.ts, Android CycleOlderDayTest.
     func testOnlyADayTheListCannotSpeakForIsReadByItself() throws {
         let listed = try JSONDecoder().decode([CycleLogOut].self, from: Data("""

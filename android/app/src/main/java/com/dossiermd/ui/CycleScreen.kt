@@ -1282,6 +1282,13 @@ internal fun unsentCycleDays(
     }
 }
 
+/** "Keep private" for the day on screen: the person's choice here, else private when the day is saved
+ *  private. A reviewed capture never undoes that: it may have been made offline, where the saved day
+ *  could not be seen. Then the capture's own, the saved day's, the family default, and private while
+ *  unknown. TWIN: iOS `Screens/CycleScreen.swift` `cycleDayPrivacy`. */
+internal fun cycleDayPrivacy(chosen: Boolean?, reviewed: Boolean?, stored: Boolean?, familyDefault: Boolean?): Boolean =
+    chosen ?: if (stored == true) true else reviewed ?: stored ?: familyDefault ?: true
+
 /** One day read by itself, tagged with what it was read for; [log] is null when none is saved. */
 private data class OlderCycleDay(val memberId: String, val date: String, val log: CycleLogOut?)
 
@@ -1354,7 +1361,7 @@ private fun DayEditorCard(
             // saved day: its own save, sent from the offline queue, has landed. Anything else
             // keeps the old revision, so a save is refused for review, never replacing a day
             // changed elsewhere. TWIN: iOS DayEditorCard `followLandedRead`.
-            val keepPrivate = chosenPrivacy ?: seed?.exclude_from_processing ?: base?.exclude_from_processing ?: defaultPrivate ?: true
+            val keepPrivate = cycleDayPrivacy(chosenPrivacy, draft?.exclude_from_processing, (current ?: base)?.exclude_from_processing, defaultPrivate)
             if (draft == null && current != null && current.updated_at != base?.updated_at &&
                 showsSameCycleDay(current, flow, symptoms, mood, notes, bbt, lhTest, mucus, activity, keepPrivate)
             ) base = current
@@ -1363,7 +1370,7 @@ private fun DayEditorCard(
         memory.resetFields()
         seeded = CycleDaySeed(source, fieldsNow())
     }
-    val keepPrivate = chosenPrivacy ?: seed?.exclude_from_processing ?: base?.exclude_from_processing ?: defaultPrivate ?: true
+    val keepPrivate = cycleDayPrivacy(chosenPrivacy, draft?.exclude_from_processing, (current ?: base)?.exclude_from_processing, defaultPrivate)
     val dayExists = current != null || base != null
     val privacyReady = chosenPrivacy != null || seed != null || base != null || defaultPrivate != null
     var confirmClear by remember(date) { mutableStateOf(false) }
