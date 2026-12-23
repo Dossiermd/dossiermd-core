@@ -211,7 +211,7 @@
       "POST /capabilities/document/sealed"
     ],
     "edges": [
-      "app.api.capabilities.document_sealed -> response-shape:Response:377da2a6c9b614f8"
+      "app.api.capabilities.document_sealed -> response-shape:Response:a415f7e1e597d9f3"
     ]
   },
   {
@@ -266,7 +266,7 @@
       "POST /capabilities/report/sealed"
     ],
     "edges": [
-      "app.api.capabilities.report_sealed -> response-shape:Response:377da2a6c9b614f8"
+      "app.api.capabilities.report_sealed -> response-shape:Response:a415f7e1e597d9f3"
     ]
   },
   {
