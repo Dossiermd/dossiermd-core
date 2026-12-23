@@ -13942,8 +13942,7 @@
           "app.security.locks.acquire_family_crypto_lock",
           "app.security.locks.lock_clash_as",
           "app.services.measurement.require_keys_to_replace",
-          "app.services.record_explanations.lifecycle.authorize_operation",
-          "app.services.record_explanations.sources.ExplanationUnavailable"
+          "app.services.record_explanations.lifecycle.authorize_operation"
         ],
         "endpoint": "app.api.record_explanations.remove",
         "key": {
