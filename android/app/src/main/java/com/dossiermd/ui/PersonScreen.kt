@@ -2134,11 +2134,10 @@ internal fun MeasurementsBody(
     val (readingPoints, unit) = personCardSeries(originals, activeMetric, isOther, me)
     val cumulative = isCumulativeMetric(activeMetric, activeCustom)
     val lineDays = remember(originals, days) { lineDays(originals, days) }
-    // The chart's window is held here only for a bucketed line: a short one is drawn by the hour.
+    // The chart's window is held here only for a bucketed line: it may be drawn by the hour.
     var range by remember { mutableStateOf(TimeRangeSel(preset = "14d")) }
-    val shortWindow = editableMeasurementWindow(range)
-        ?.takeIf { !lineDays.isNullOrEmpty() && !cumulative && (it.calendarDays ?: Int.MAX_VALUE) <= RAW_MAX_DAYS }
-    val hours = shortWindow?.let { window ->
+    val hourWindow = if (lineDays.isNullOrEmpty()) null else cardHourWindow(editableMeasurementWindow(range), cumulative)
+    val hours = hourWindow?.let { window ->
         key(selected, window.start, window.end) {
             // Read-safe: without the hours, the day buckets already read are drawn and named as days.
             load(days) { repo.hourBuckets(familyId, originals.last(), window) }.value?.getOrNull()
@@ -2148,8 +2147,7 @@ internal fun MeasurementsBody(
     val buckets = remember(lineBuckets, unit) {
         lineBuckets?.sortedWith(compareBy({ it.day }, { it.hour }))?.mapNotNull { d -> if (isOther || unit == null) d else measurementDailyForDisplay(d, unit) }
     }
-    val stampWindow = cardBucketWindow()
-    val points = buckets?.mapNotNull { bucketToPoint(it, cumulative, stampWindow) } ?: readingPoints
+    val points = buckets?.mapNotNull { cardBucketPoint(it, cumulative) } ?: readingPoints
     val override = findRangeOverride(overrides, activeMetric, activeCustom)
     // The chart band is the SERVER-RESOLVED policy of the visible span (label-only),
     // projected into the shown unit — never a local override/default resolution.
@@ -2192,7 +2190,7 @@ internal fun MeasurementsBody(
         cumulative = cumulative,
         grain = if (buckets == null) Grain.RAW else if (hours != null) Grain.HOUR else Grain.DAY,
         range = range.takeIf { !lineDays.isNullOrEmpty() },
-        bands = buckets?.mapNotNull { bucketToBand(it, cumulative, stampWindow) }.orEmpty(),
+        bands = buckets?.mapNotNull { bucketToBand(it, cumulative, cardBucketWindow()) }.orEmpty(),
         // A unitless custom metric had no Y-axis title at all (binding convention).
         // Twin: iOS PersonSections' chart, web MeasurementsCard.
         yLabel = selected?.let { seriesAxisTitle(it.substringBefore("\u001f"), unit) },

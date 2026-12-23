@@ -76,8 +76,7 @@ internal fun lineDays(rows: List<MeasurementOut>, days: List<MeasurementDailyOut
 internal fun cardBucketWindow(zone: java.time.ZoneId = displayZone(), now: Instant = Instant.now()): MeasurementWindow =
     measurementFetchBounds(TimeRangeSel(preset = "1y"), zone, now)
 
-/** One dense series' hour buckets over a short [window], where day buckets are too few points to show
- *  a trend; null when they cannot draw it. TWIN: iOS UI/TileSeries.swift. */
+/** One dense series' hour buckets over [window] ([cardHourWindow]); null when they cannot draw it. TWIN: iOS UI/TileSeries.swift. */
 internal suspend fun DossierMDRepository.hourBuckets(familyId: String, latest: MeasurementOut, window: MeasurementWindow): List<MeasurementDailyOut>? {
     val daily = measurementsDaily(
         familyId, latest.member_id, latest.metric_type, latest.custom_metric, grain = "hour",
@@ -87,6 +86,21 @@ internal suspend fun DossierMDRepository.hourBuckets(familyId: String, latest: M
     val key = measurementComputationKey(latest)
     return daily.days.filter { tileSeriesKey(it) == key }.takeIf { it.isNotEmpty() && tileBucketsDraw(daily.coverage, it) }
 }
+
+/** A card's chart point for a bucket. A day's total stands on its own date, or two UTC days would be
+ *  added into one local day. TWIN: iOS UI/TileSeries.swift. */
+internal fun cardBucketPoint(d: MeasurementDailyOut, cumulative: Boolean, zone: java.time.ZoneId = displayZone(), now: Instant = Instant.now()): MeasurementOut? {
+    val point = bucketToPoint(d, cumulative, cardBucketWindow(zone, now))
+    if (!cumulative || d.grain == "hour") return point
+    return point?.copy(measured_at = java.time.LocalDate.parse(d.day).atTime(12, 0).atZone(zone).toInstant().toString())
+}
+
+/** The window a bucketed card draws by the hour, or null for days: a short one, whose days are too few
+ *  points for a trend, and any window of day totals, which only hours can cut at the account's midnight.
+ *  TWIN: iOS UI/TileSeries.swift. */
+internal fun cardHourWindow(shown: MeasurementWindow?, cumulative: Boolean): MeasurementWindow? =
+    if (cumulative) shown?.let { clampMeasurementWindow(it, HOUR_MAX_DAYS.toInt()) }
+    else shown?.takeIf { (it.calendarDays ?: Int.MAX_VALUE) <= RAW_MAX_DAYS }
 
 /** What a card says where a series' line could not be read. TWIN: iOS UI/TileSeries.swift. */
 internal const val LINE_UNAVAILABLE = "The trend isn't available right now. Open Measurements to see it."

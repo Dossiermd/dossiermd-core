@@ -178,6 +178,21 @@ final class TileSeriesTests: XCTestCase {
         } catch { XCTAssertEqual(403, (error as? ApiError)?.status) }
     }
 
+    func testDayTotalsAreDrawnByTheHourAndNeverAddedTogether() throws {
+        let zone = try XCTUnwrap(TimeZone(identifier: "Pacific/Auckland"))
+        let now = try XCTUnwrap(ISO8601DateFormatter().date(from: "2026-11-06T02:00:00Z")) // 15:00 on 6 Nov
+        let dates = try ["2026-11-05", "2026-11-06"].map { day in
+            let point = try XCTUnwrap(cardBucketPoint(try bucket(day, "steps", unit: "steps"), cumulative: true, zone: zone, now: now))
+            return isoDate(try XCTUnwrap(ISO8601DateFormatter().date(from: point.measured_at)), in: zone)
+        }
+        XCTAssertEqual(["2026-11-05", "2026-11-06"], dates)
+        let year = measurementFetchBounds(TimeRangeSel(preset: "1y"), zone: zone, now: now)
+        XCTAssertEqual(90, cardHourWindow(year, cumulative: true)?.calendarDays)
+        XCTAssertNil(cardHourWindow(year, cumulative: false))
+        let fortnight = measurementFetchBounds(TimeRangeSel(preset: "14d"), zone: zone, now: now)
+        XCTAssertEqual(14, cardHourWindow(fortnight, cumulative: false)?.calendarDays)
+    }
+
     func testAShortWindowOfADenseSeriesIsReadByTheHour() async throws {
         let window = measurementFetchBounds(TimeRangeSel(preset: "14d"), zone: TimeZone(identifier: "UTC")!,
                                             now: try XCTUnwrap(ISO8601DateFormatter().date(from: "2026-11-05T09:00:00Z")))

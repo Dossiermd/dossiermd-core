@@ -139,6 +139,19 @@ class TileSeriesTest {
         }
     }
 
+    @Test fun dayTotalsAreDrawnByTheHourAndNeverAddedTogether() {
+        val zone = java.time.ZoneId.of("Pacific/Auckland")
+        val now = Instant.parse("2026-11-06T02:00:00Z") // 15:00 on 6 Nov
+        val dates = listOf("2026-11-05", "2026-11-06").map { day ->
+            Instant.parse(cardBucketPoint(bucket(day, "steps", unit = "steps"), true, zone, now)!!.measured_at).atZone(zone).toLocalDate().toString()
+        }
+        assertEquals(listOf("2026-11-05", "2026-11-06"), dates)
+        val year = measurementFetchBounds(TimeRangeSel(preset = "1y"), zone, now)
+        assertEquals(90, cardHourWindow(year, cumulative = true)?.calendarDays)
+        assertNull(cardHourWindow(year, cumulative = false))
+        assertEquals(14, cardHourWindow(measurementFetchBounds(TimeRangeSel(preset = "14d"), zone, now), cumulative = false)?.calendarDays)
+    }
+
     @Test fun theIndexFallsBackWhereTheServerCannotGiveIt() = runBlocking {
         val service = api.service()
         api.on("$base/measurements/index", """{"detail":{"code":"security_store_unavailable"}}""", 503)

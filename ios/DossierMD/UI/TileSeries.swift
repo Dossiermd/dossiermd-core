@@ -71,8 +71,27 @@ func cardBucketWindow(zone: TimeZone = displayZone(), now: Date = Date()) -> Mea
     measurementFetchBounds(TimeRangeSel(preset: "1y"), zone: zone, now: now)
 }
 
-/// One dense series' hour buckets over a short `window`, where day buckets are too few points to show
-/// a trend; nil when they cannot draw it. TWIN: Android ui/TileSeries.kt.
+/// A card's chart point for a bucket. A day's total stands on its own date, or two UTC days would be
+/// added into one local day. TWIN: Android ui/TileSeries.kt.
+func cardBucketPoint(_ d: MeasurementDailyOut, cumulative: Bool, zone: TimeZone = displayZone(), now: Date = Date()) -> MeasurementOut? {
+    guard var point = bucketToPoint(d, cumulative: cumulative, within: cardBucketWindow(zone: zone, now: now)) else { return nil }
+    if cumulative, d.grain != "hour" {
+        let own = measurementFetchBounds(TimeRangeSel(preset: "custom", start: d.day, end: d.day), zone: zone, now: now)
+        point.measured_at = ISO8601DateFormatter().string(from: own.startInstant.addingTimeInterval(12 * 3600))
+    }
+    return point
+}
+
+/// The window a bucketed card draws by the hour, or nil for days: a short one, whose days are too few
+/// points for a trend, and any window of day totals, which only hours can cut at the account's midnight.
+/// TWIN: Android ui/TileSeries.kt.
+func cardHourWindow(_ shown: MeasurementWindow?, cumulative: Bool) -> MeasurementWindow? {
+    guard let shown else { return nil }
+    if cumulative { return clampMeasurementWindow(shown, maxDays: hourMaxDays) }
+    return (shown.calendarDays ?? Int.max) <= rawMaxDays ? shown : nil
+}
+
+/// One dense series' hour buckets over `window` (`cardHourWindow`); nil when they cannot draw it. TWIN: Android ui/TileSeries.kt.
 func hourBuckets(_ api: ApiService, _ familyId: String, _ latest: MeasurementOut, _ window: MeasurementWindow) async throws -> [MeasurementDailyOut]? {
     let utc = TimeZone(identifier: "UTC")!
     let daily = try await api.measurementsDaily(
