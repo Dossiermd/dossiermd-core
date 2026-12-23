@@ -153,7 +153,7 @@ final class OfflineQueue {
     }
 
     /// Read before anything else of the file: a newer build may have changed the rest of it.
-    private struct FileVersion: Decodable { let schema_version: Double }
+    private struct FileVersion: Decodable { let schema_version: Decimal }
 
     private struct QueueFile: Codable {
         var schema_version: Int
@@ -221,7 +221,7 @@ final class OfflineQueue {
         }
         // A version this build does not know (a newer build wrote it) is not ours to rewrite.
         if let version = try? decoder.decode(FileVersion.self, from: plain).schema_version,
-           version > Double(QUEUE_SCHEMA_VERSION) { return .cannotOpen() }
+           version > Decimal(QUEUE_SCHEMA_VERSION) { return .cannotOpen() }
         let slots: [Slot]
         if let current = try? decoder.decode(QueueFile.self, from: plain) {
             guard current.schema_version >= 1 else { return .cannotOpen(damage: .file) }
