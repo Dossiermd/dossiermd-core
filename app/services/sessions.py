@@ -81,7 +81,7 @@ def session_policy(settings: Settings, realm: TokenRealm) -> SessionPolicy:
 
 async def validate_session_startup(session: AsyncSession, settings: Settings) -> None:
     """Enforce is a rollback floor. Prepare cannot serve a deployment that
-    has holds any opaque session, revoked or not.
+    holds any opaque session, revoked or not.
     Read-only: it repairs nothing and runs before readiness."""
     if settings.session_mode != "prepare":
         return
