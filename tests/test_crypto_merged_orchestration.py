@@ -20,41 +20,13 @@ from app.models.breakglass import BreakGlassGrant, BreakGlassRequest
 from app.models.connection import UnitConnection
 from app.models.family import Membership, Role
 from app.models.member_link import MemberLink
-from app.models.record import MedicalRecord
 from app.models.report import ProfileShareLink
 from app.models.user import User
 from app.security.locks import acquire_family_crypto_locks
 from app.security.principal import Principal
 from tests.connector_policy_support import configured_connectors  # noqa: F401
-from tests.crypto_write_cases import WRITE_CASES, assert_cells_current, seed_crypto_family
 
 pytestmark = pytest.mark.security_foundation
-
-
-async def test_catalog_writer_case_executes_repair(db_session, monkeypatch):
-    from app.services import condition_catalog_repair as repair
-
-    case = next((case for case in WRITE_CASES if case.name == "catalog-repair"), None)
-    assert case is not None, "catalog repair needs its own executed writer case"
-    seed = await seed_crypto_family(db_session)
-    await case.prepare(db_session, seed)
-    await db_session.commit()
-    applied = []
-    original = repair.apply_catalog_record_repair
-
-    async def observe(session, record, cipher, principal):
-        changed = await original(session, record, cipher, principal)
-        applied.append((record.id, changed))
-        return changed
-
-    monkeypatch.setattr(repair, "apply_catalog_record_repair", observe)
-    cells = await case.run(db_session, seed)
-    assert applied == [(seed.rows["catalog-record"], True)]
-    assert cells[0].expected_plaintext == (
-        b'{"code": "Z91.018", "display": "Tree nut allergy", "extra": "preserved"}'
-    )
-    await db_session.commit()
-    await assert_cells_current(db_session, seed.family_id, cells)
 
 
 @pytest.mark.usefixtures("configured_connectors")
@@ -122,19 +94,12 @@ def family_before_rows(session, families):
 
 
 async def owner_case(client, operation):
-    from app.api import links, records
+    from app.api import links
     from app.services import breakglass
     from tests.test_breakglass import _auth, _grant_for_request, _setup
-    from tests.test_condition_catalog_repair import seed_legacy_records
-    from tests.test_records_tree import _ctx
 
     tag = uuid.uuid4().hex
-    if operation == "catalog-action":
-        token, fid, mid = await _ctx(client, f"catalog-{tag}@example.com")
-        fid = uuid.UUID(fid)
-        [target_id] = await seed_legacy_records(fid, uuid.UUID(mid), private=True)
-        families = {fid}
-    elif operation == "link-remove":
+    if operation == "link-remove":
         token, fid, mid, _, other, cid = await _setup(client, tag)
         fid = uuid.UUID(fid)
         families = {fid, uuid.UUID(other)}
@@ -166,14 +131,6 @@ async def owner_case(client, operation):
     async def invoke(session):
         current = deps.CurrentUser(await session.get(User, uid), Principal.user(str(uid)))
         try:
-            if operation == "catalog-action":
-                # Retain the pre-wait instance, and execute the route's real dependency chain.
-                cached = await session.get(MedicalRecord, target_id)
-                await deps.require_locked_family_access(fid, current, session)
-                await deps.require_locked_family_member(fid, current, session)
-                result = await records.repair_catalog_record(fid, target_id, current, session, None)
-                assert cached.id == result.id
-                return result.code
             if operation == "link-remove":
                 result = await links.remove_link(target_id, current, session, None)
                 return result.status
@@ -209,10 +166,7 @@ async def owner_case(client, operation):
         await session.flush()
 
     async def check(session, *, refused):
-        if operation == "catalog-action":
-            row = await session.get(MedicalRecord, target_id)
-            assert row.content_version == (7 if refused else 8)
-        elif operation == "link-remove":
+        if operation == "link-remove":
             row = await session.get(MemberLink, target_id)
             assert row.status == ("pending" if refused else "removed")
         else:
@@ -230,7 +184,6 @@ async def owner_case(client, operation):
             assert releases == int(operation == "breakglass-resolve" and not refused)
 
     expected, refused = {
-        "catalog-action": ("Z91.018", 403),
         "link-remove": ("removed", 404),
         "breakglass-request": ("pending", 404),
         "breakglass-resolve": ("released", "cancelled"),
@@ -245,7 +198,7 @@ async def owner_case(client, operation):
     )
 
 
-OPERATIONS = ("link-remove", "breakglass-request", "breakglass-resolve", "catalog-action")
+OPERATIONS = ("link-remove", "breakglass-request", "breakglass-resolve")
 
 
 @pytest.mark.parametrize("operation", OPERATIONS)

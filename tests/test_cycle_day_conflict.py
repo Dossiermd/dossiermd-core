@@ -202,6 +202,4 @@ def test_the_conflict_copy_is_the_same_on_every_client():
     ):
         source = (root / twin).read_text()
         assert f'CYCLE_DAY_CONFLICT = "{message}"' in source, twin
-        # The web shows the server's own sentence.
-        if not twin.startswith("web/"):
-            assert f'CYCLE_DAY_DELETE_CONFLICT = "{deleting}"' in source, twin
+        assert f'CYCLE_DAY_DELETE_CONFLICT = "{deleting}"' in source, twin

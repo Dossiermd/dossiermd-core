@@ -58,7 +58,6 @@ class OutwardBlob(Base):
     storage_ref: Mapped[str | None] = mapped_column(String(200), default=None)
     ciphertext: Mapped[bytes | None] = deferred(mapped_column(LargeBinary, default=None))
     size_bytes: Mapped[int | None] = mapped_column(BigInteger, default=None)
-    ciphertext_sha256: Mapped[bytes | None] = mapped_column(LargeBinary, default=None)
     # The envelope flags the reservation expects (bit 0 link key, bit 1 password).
     flags: Mapped[int] = mapped_column(SmallInteger)
     # A private emergency snapshot: its manifest is checked under COPY_OF_RECORD.

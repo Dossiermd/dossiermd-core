@@ -67,6 +67,7 @@ import {
   symptomPhasePatterns,
   todayIso,
   CYCLE_DAY_CONFLICT,
+  CYCLE_DAY_DELETE_CONFLICT,
   isCycleDayConflict,
 } from "@/lib/cycle";
 import type { CycleLog, Measurement } from "@/lib/types";
@@ -418,7 +419,11 @@ export function CyclePage({ intimacy = false }: { intimacy?: boolean }) {
   // Recent-entries row, so it asks first — `pendingDelete` holds the day awaiting confirmation.
   const [pendingDelete, setPendingDelete] = useState<CycleLog | null>(null);
   const del = useMutation({
-    mutationFn: (day: Pick<CycleLog, "id" | "updated_at">) => api.deleteCycle(familyId!, day),
+    mutationFn: async (day: { id: string; updated_at: string | null }) => {
+      // The form was filled before any day was saved: the person has not seen this one.
+      if (!day.updated_at) throw new ApiError(409, CYCLE_DAY_DELETE_CONFLICT, { code: "cycle_day_conflict" }, true);
+      return api.deleteCycle(familyId!, { id: day.id, updated_at: day.updated_at });
+    },
     onSuccess: () => {
       setPendingDelete(null);
       toast.success("Entry removed");
@@ -885,8 +890,7 @@ export function CyclePage({ intimacy = false }: { intimacy?: boolean }) {
                       size="sm"
                       className="w-full"
                       disabled={del.isPending}
-                      // A form filled before any day was saved shows this one first.
-                      onClick={() => (form.revision ? del.mutate({ id: current.id, updated_at: form.revision }) : setDraft(null))}
+                      onClick={() => del.mutate({ id: current.id, updated_at: form.revision })}
                     >
                       {del.isPending ? <Spinner className="size-4" /> : <Trash2 className="size-4" />} Clear this day
                     </Button>

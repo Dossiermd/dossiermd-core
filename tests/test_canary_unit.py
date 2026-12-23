@@ -15,16 +15,10 @@ from app.models.family import Family, FamilyMember, Membership
 from app.models.family_key import FamilyKey
 from app.rag.indexer import families_with_index_work
 from app.security.kms import get_kms
-from app.security.principal import Principal
 from app.services.canary import create_canary_unit
-from app.services.condition_catalog_repair import (
-    catalog_repair_candidates,
-    repair_condition_catalog_batch,
-)
 from app.services.measurement import families_needing_rollups
 from app.services.measurement_compaction import families_with_compaction_work
 from app.services.schedule import families_with_reminder_work
-from app.services.sleep_semantics_repair import sleep_repair_families
 
 
 async def test_a_canary_holds_a_real_key_and_nothing_else(db_session):
@@ -54,31 +48,6 @@ async def test_no_worker_sweep_selects_a_canary(db_session):
     assert family.id not in await families_with_compaction_work(db_session, now)
     assert family.id not in await families_needing_rollups(db_session)
     assert family.id not in await families_with_reminder_work(db_session, now.date(), now)
-    assert family.id not in await sleep_repair_families(db_session)
-
-
-async def test_the_catalog_repair_lists_a_canary_and_never_unwraps_it(db_session, monkeypatch):
-    """The one sweep that does not pre-filter: a unit with no records ends it with no key."""
-    family = await create_canary_unit(db_session, name="Mercer family")
-    await db_session.commit()
-    assert family.id in await catalog_repair_candidates(db_session)
-    await db_session.commit()
-
-    kms = get_kms()
-    unwraps = []
-    real = kms.unwrap_async
-
-    async def spy(wrapped, *, aad):
-        unwraps.append(aad)
-        return await real(wrapped, aad=aad)
-
-    monkeypatch.setattr(kms, "unwrap_async", spy)
-    batch = await repair_condition_catalog_batch(
-        db_session, family.id, Principal.worker("catalog-repair")
-    )
-    await db_session.commit()
-    assert batch.phase == "complete"
-    assert unwraps == []
 
 
 async def test_a_canary_has_the_seats_and_quota_of_a_new_unit(db_session, monkeypatch):

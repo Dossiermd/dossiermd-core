@@ -278,6 +278,19 @@ describe("delete confirmations", () => {
     expect(del.mock.calls[2]![1].updated_at).toBe("r2");
   });
 
+  it("a newer journal entry sealed elsewhere is named before it can be deleted", async () => {
+    const row = (over: object) =>
+      ({ id: "j1", member_id: "m", entry_date: "2026-10-18", text: "", mood: 3, tags: [], record_ids: [], ...over });
+    const list = vi.spyOn(api, "listJournalEntries").mockResolvedValue([row({ text: "What I saw", updated_at: "r1" })] as never);
+    vi.spyOn(api, "deleteJournalEntry").mockRejectedValue(new ApiError(409, "x", { code: "journal_entry_conflict" }, true));
+    mount(<ResolvedFlagFixture familyId="f" userId="u"><JournalPage /></ResolvedFlagFixture>);
+    fireEvent.click(await screen.findByRole("button", { name: /^Delete entry for/ }));
+    const dialog = await screen.findByRole("dialog");
+    list.mockResolvedValue([row({ encrypted_text: "sealed", updated_at: "r2" })] as never);
+    fireEvent.click(within(dialog).getByRole("button", { name: "Delete" }));
+    expect(await within(dialog).findByText(/sealed with the author's journal key/)).toBeTruthy();
+  });
+
   it("a journal entry that is already gone says so", async () => {
     const list = vi.spyOn(api, "listJournalEntries").mockResolvedValue([
       { id: "j1", member_id: "m", entry_date: "2026-10-18", text: "Old", mood: 3, tags: [], record_ids: [], updated_at: "r1" },
@@ -421,6 +434,21 @@ it("clearing a cycle day that changed deletes nothing until the newer day was sh
   fireEvent.click(await screen.findByRole("button", { name: /Clear this day/ }));
   await waitFor(() => expect(del).toHaveBeenCalledTimes(2));
   expect(del.mock.calls.map((c) => c[1].updated_at)).toEqual(["r1", "r2"]);
+});
+
+it("clearing a day that was saved elsewhere after the form was started says to review it", async () => {
+  const del = vi.spyOn(api, "deleteCycle").mockResolvedValue(undefined as never);
+  const qc = mountCycle();
+  fireEvent.click(screen.getByRole("button", { name: /Light/ }));
+  act(() => { qc.setQueryData(["cycle", "f", "m"], []); });
+  fireEvent.click(await screen.findByRole("button", { name: /^cramps$/i }));
+  const saved = { id: "c2", member_id: "m", logged_on: "2026-10-18", flow: "heavy", symptoms: [], updated_at: "r2" };
+  act(() => { qc.setQueryData(["cycle", "f", "m"], [saved]); });
+  fireEvent.click(await screen.findByRole("button", { name: /Clear this day/ }));
+  await screen.findByText(/Review it before deleting/);
+  expect(del).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole("button", { name: /Clear this day/ }));
+  await waitFor(() => expect(del.mock.calls.map((c) => c[1].updated_at)).toEqual(["r2"]));
 });
 
 function mountCycle(events: unknown[] = []) {

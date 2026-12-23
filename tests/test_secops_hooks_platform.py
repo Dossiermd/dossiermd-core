@@ -211,8 +211,6 @@ async def test_capability_404_counts(client, secops_on):
 
 async def test_no_stored_row_contains_a_path_or_token(client, secops_on):
     needle = "secret-token-value"
-    # The retired token URL is a fixed 410; link probes are capability opens.
-    assert (await client.get(f"/shared/{needle}")).status_code == 410
     for path in (f"/shared/{needle}/.env", f"/{needle}.php"):
         assert (await client.get(path)).status_code == 404
     probe = await client.post("/capabilities/open", json={"purpose": "report", "token": needle})

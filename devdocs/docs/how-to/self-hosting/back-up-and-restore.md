@@ -174,6 +174,9 @@ ledger.
    docker compose exec -T db pg_restore -U dossiermd -d dossiermd --no-owner < dossiermd-2026-11-18.dump
    ```
 
+   A dump from v0.2.0 or older reports two errors about the `vector` extension. You can ignore
+   those: nothing uses it, and the rest of the dump loads.
+
 5. If the dump comes from an older release, apply the newer migrations:
 
    ```bash

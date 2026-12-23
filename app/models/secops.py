@@ -67,7 +67,6 @@ NOTIFY_STATES = ("none", "pending", "sent", "uncertain", "undelivered")
 MUTE_REASONS = ("known_test", "noisy_rule", "planned_maintenance", "false_positive_pattern")
 MUTE_END_REASONS = ("lifted", "expired", "creator_removed")
 BLOCK_LEVELS = ("network", "coarse")
-BLOCK_VIA = ("console", "cli")
 ACTOR_TYPES = ("user", "admin", "worker", "system")
 
 
@@ -184,7 +183,6 @@ class SecopsAlert(UUIDPrimaryKey, Timestamps, Base):
     notified_at: Mapped[datetime.datetime | None] = mapped_column(
         DateTime(timezone=True), default=None
     )
-    notified_severity: Mapped[str | None] = mapped_column(String(8), default=None)
     resolved_at: Mapped[datetime.datetime | None] = mapped_column(
         DateTime(timezone=True), default=None
     )
@@ -208,10 +206,6 @@ class SecopsAlert(UUIDPrimaryKey, Timestamps, Base):
         CheckConstraint(
             "breach_assessment IS NULL OR " + _in("breach_assessment", BREACH_ASSESSMENTS),
             name="ck_secops_alerts_breach",
-        ),
-        CheckConstraint(
-            "notified_severity IS NULL OR " + _in("notified_severity", SEVERITIES),
-            name="ck_secops_alerts_notified_severity",
         ),
         Index(
             "uq_secops_alerts_active",
@@ -270,20 +264,17 @@ class SecopsBlock(UUIDPrimaryKey, Base):
     level: Mapped[str] = mapped_column(String(8))
     network_hash: Mapped[bytes] = mapped_column(LargeBinary(32))
     alert_id: Mapped[uuid.UUID | None] = mapped_column(default=None)
-    created_via: Mapped[str] = mapped_column(String(8))
     created_by_admin_id: Mapped[uuid.UUID | None] = mapped_column(default=None)
     created_at: Mapped[datetime.datetime] = mapped_column(DateTime(timezone=True))
     expires_at: Mapped[datetime.datetime] = mapped_column(DateTime(timezone=True))
     lifted_at: Mapped[datetime.datetime | None] = mapped_column(
         DateTime(timezone=True), default=None
     )
-    lifted_by_admin_id: Mapped[uuid.UUID | None] = mapped_column(default=None)
     mac: Mapped[bytes] = mapped_column(LargeBinary(32))
     key_id: Mapped[str] = mapped_column(String(16))
 
     __table_args__ = (
         CheckConstraint(_in("level", BLOCK_LEVELS), name="ck_secops_blocks_level"),
-        CheckConstraint(_in("created_via", BLOCK_VIA), name="ck_secops_blocks_via"),
         Index("ix_secops_blocks_active", "expires_at", **_partial("lifted_at IS NULL")),
     )
 

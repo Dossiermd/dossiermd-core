@@ -53,6 +53,46 @@
       "added": "2026-12-22"
     },
     {
+      "change": "operation-removed DELETE /families/{family_id}/daily-checkins/{checkin_id}",
+      "reason": "No released app deletes a check-in, and the web, Android and iOS clients never called this route.",
+      "added": "2026-12-22"
+    },
+    {
+      "change": "operation-removed GET /families/{family_id}/records/{record_id}/documents",
+      "reason": "Every client reads GET /families/{family_id}/records/{record_id}/document-links, which also lists linked collections.",
+      "added": "2026-12-22"
+    },
+    {
+      "change": "operation-removed GET /families/{family_id}/shares/incoming",
+      "reason": "No client called it. Shared conditions are read through GET /families/{family_id}/family-history.",
+      "added": "2026-12-22"
+    },
+    {
+      "change": "operation-removed GET /families/{family_id}/shares/incoming/{shared_id}",
+      "reason": "No client called it. Shared conditions are read through GET /families/{family_id}/family-history.",
+      "added": "2026-12-22"
+    },
+    {
+      "change": "operation-removed GET /families/{family_id}/shares/outgoing",
+      "reason": "No client called it. The Sharing page reads GET /families/{family_id}/shares/overview.",
+      "added": "2026-12-22"
+    },
+    {
+      "change": "operation-removed POST /admin/measurement-compaction/run",
+      "reason": "The operator console never called it. Compaction runs on its schedule and from the compact command.",
+      "added": "2026-12-22"
+    },
+    {
+      "change": "operation-removed POST /admin/reindex",
+      "reason": "The operator console never called it. The reindex command rebuilds a family's search index.",
+      "added": "2026-12-22"
+    },
+    {
+      "change": "operation-removed POST /families/{family_id}/records/{record_id}/shares",
+      "reason": "No client called it. Hereditary conditions are shared automatically with connected relatives.",
+      "added": "2026-12-22"
+    },
+    {
       "change": "request-constraint-tightened POST /families/{family_id}/doses body.amount exclusiveMinimum none->0.0",
       "reason": "A one-off dose is above zero, or has no amount, which means the usual dose. Released phone apps already refuse zero and below in this form, so only a mistaken entry is refused.",
       "added": "2026-12-22"
@@ -75,6 +115,151 @@
     {
       "change": "request-parameter-required DELETE /families/{family_id}/journal-entries/{entry_id} query:expected_updated_at",
       "reason": "Accepted break: a delete must name the version of the journal day the person saw, or it could remove newer words unseen. An app from before this change gets a 422 and deletes nothing.",
+      "added": "2026-12-23"
+    },
+    {
+      "change": "operation-removed POST /auth/email/verify-link",
+      "reason": "It only answered a fixed 410. Released clients open links through POST /capabilities/open.",
+      "added": "2026-12-22"
+    },
+    {
+      "change": "operation-removed POST /auth/email/verify-link/",
+      "reason": "It only answered a fixed 410. Released clients open links through POST /capabilities/open.",
+      "added": "2026-12-22"
+    },
+    {
+      "change": "operation-removed POST /inbound/confirm-sender",
+      "reason": "It only answered a fixed 410. Released clients open links through POST /capabilities/open.",
+      "added": "2026-12-22"
+    },
+    {
+      "change": "operation-removed POST /inbound/confirm-sender/",
+      "reason": "It only answered a fixed 410. Released clients open links through POST /capabilities/open.",
+      "added": "2026-12-22"
+    },
+    {
+      "change": "operation-removed POST /invitations/accept",
+      "reason": "It only answered a fixed 410. Released clients open links through POST /capabilities/open.",
+      "added": "2026-12-22"
+    },
+    {
+      "change": "operation-removed POST /invitations/accept/",
+      "reason": "It only answered a fixed 410. Released clients open links through POST /capabilities/open.",
+      "added": "2026-12-22"
+    },
+    {
+      "change": "operation-removed GET /invitations/lookup",
+      "reason": "It only answered a fixed 410. Released clients open links through POST /capabilities/open.",
+      "added": "2026-12-22"
+    },
+    {
+      "change": "operation-removed GET /invitations/lookup/",
+      "reason": "It only answered a fixed 410. Released clients open links through POST /capabilities/open.",
+      "added": "2026-12-22"
+    },
+    {
+      "change": "operation-removed GET /shared/intake/{token}",
+      "reason": "It only answered a fixed 410. Released clients open links through POST /capabilities/open.",
+      "added": "2026-12-22"
+    },
+    {
+      "change": "operation-removed POST /shared/intake/{token}",
+      "reason": "It only answered a fixed 410. Released clients open links through POST /capabilities/open.",
+      "added": "2026-12-22"
+    },
+    {
+      "change": "operation-removed GET /shared/intake/{token}/",
+      "reason": "It only answered a fixed 410. Released clients open links through POST /capabilities/open.",
+      "added": "2026-12-22"
+    },
+    {
+      "change": "operation-removed POST /shared/intake/{token}/",
+      "reason": "It only answered a fixed 410. Released clients open links through POST /capabilities/open.",
+      "added": "2026-12-22"
+    },
+    {
+      "change": "operation-removed GET /shared/intake/{token}/meta",
+      "reason": "It only answered a fixed 410. Released clients open links through POST /capabilities/open.",
+      "added": "2026-12-22"
+    },
+    {
+      "change": "operation-removed GET /shared/intake/{token}/meta/",
+      "reason": "It only answered a fixed 410. Released clients open links through POST /capabilities/open.",
+      "added": "2026-12-22"
+    },
+    {
+      "change": "operation-removed GET /shared/report/{token}",
+      "reason": "It only answered a fixed 410. Released clients open links through POST /capabilities/open.",
+      "added": "2026-12-22"
+    },
+    {
+      "change": "operation-removed GET /shared/report/{token}/",
+      "reason": "It only answered a fixed 410. Released clients open links through POST /capabilities/open.",
+      "added": "2026-12-22"
+    },
+    {
+      "change": "operation-removed GET /shared/report/{token}/meta",
+      "reason": "It only answered a fixed 410. Released clients open links through POST /capabilities/open.",
+      "added": "2026-12-22"
+    },
+    {
+      "change": "operation-removed GET /shared/report/{token}/meta/",
+      "reason": "It only answered a fixed 410. Released clients open links through POST /capabilities/open.",
+      "added": "2026-12-22"
+    },
+    {
+      "change": "operation-removed GET /shared/{token}",
+      "reason": "It only answered a fixed 410. Released clients open links through POST /capabilities/open.",
+      "added": "2026-12-22"
+    },
+    {
+      "change": "operation-removed GET /shared/{token}/",
+      "reason": "It only answered a fixed 410. Released clients open links through POST /capabilities/open.",
+      "added": "2026-12-22"
+    },
+    {
+      "change": "operation-removed GET /shared/{token}/meta",
+      "reason": "It only answered a fixed 410. Released clients open links through POST /capabilities/open.",
+      "added": "2026-12-22"
+    },
+    {
+      "change": "operation-removed GET /shared/{token}/meta/",
+      "reason": "It only answered a fixed 410. Released clients open links through POST /capabilities/open.",
+      "added": "2026-12-22"
+    },
+    {
+      "change": "operation-removed GET /families/{family_id}/catalog-repair",
+      "reason": "Status of a finished one-time correction. No released client calls it.",
+      "added": "2026-12-23"
+    },
+    {
+      "change": "operation-removed POST /families/{family_id}/records/{record_id}/repair-catalog",
+      "reason": "The one-time correction of one old allergy code is finished. Clients only called this for a record that carried catalog_repair_status, which no server sends any more.",
+      "added": "2026-12-23"
+    },
+    {
+      "change": "response-field-removed GET /families/{family_id}/records 200 [].catalog_repair_status",
+      "reason": "A released client reads this optional field as absent, which means nothing to correct.",
+      "added": "2026-12-23"
+    },
+    {
+      "change": "response-field-removed GET /families/{family_id}/records/{record_id} 200 catalog_repair_status",
+      "reason": "A released client reads this optional field as absent, which means nothing to correct.",
+      "added": "2026-12-23"
+    },
+    {
+      "change": "response-field-removed PATCH /families/{family_id}/records/{record_id} 200 catalog_repair_status",
+      "reason": "A released client reads this optional field as absent, which means nothing to correct.",
+      "added": "2026-12-23"
+    },
+    {
+      "change": "response-field-removed POST /families/{family_id}/records 201 catalog_repair_status",
+      "reason": "A released client reads this optional field as absent, which means nothing to correct.",
+      "added": "2026-12-23"
+    },
+    {
+      "change": "v1:response-field-removed GET /records 200 [].catalog_repair_status",
+      "reason": "A released client reads this optional field as absent, which means nothing to correct.",
       "added": "2026-12-23"
     }
   ]

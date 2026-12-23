@@ -1274,26 +1274,3 @@ async def claim_mutation_limit(redis: Any, user_id: UUID) -> None:
             },
             headers={"Retry-After": "60"},
         )
-
-
-async def catalog_repair_limit(redis: Any, user_id: UUID) -> None:
-    """One finite user budget for the repair action and operational status reads."""
-    try:
-        async with auth_store_transaction():
-            result = await _auth_eval(
-                redis, _AUTH_NETWORK, [f"rl:catalog.repair:{user_id}"], [60, 60000]
-            )
-        if (
-            not isinstance(result, (list, tuple))
-            or len(result) != 2
-            or any(type(value) is not int for value in result)
-            or result[0] not in (0, 1)
-        ):
-            raise ValueError("invalid admission reply")
-    except Exception:
-        raise security_store_unavailable() from None
-    finally:
-        record("catalog.repair")
-    if not result[0]:
-        wait = max(1, (result[1] + 999) // 1000)
-        raise HTTPException(429, {"code": "rate_limited"}, headers={"Retry-After": str(wait)})
