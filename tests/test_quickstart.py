@@ -1,6 +1,7 @@
 """The quick start (ADR-0071): compose.quickstart.yml and the supervisor of its one app container.
 
-Three containers: the server, Postgres and Redis. Only the server publishes ports; it may only
+Four containers: the server, Postgres, Redis and the parser runner, without which every upload is
+refused (ADR-0085). Only the server publishes ports; it may only
 switch users; the key service alone gets the master key; each other part gets what the full
 setup's container for it gets; the written .env passes the production checks; and the server
 image runs what the full setup's edge and kms images run.
@@ -43,10 +44,9 @@ ENV = {
 }
 
 
-def test_three_containers_by_default() -> None:
+def test_four_containers_by_default() -> None:
     default = {name for name, s in SERVICES.items() if not s.get("profiles")}
-    assert default == {"server", "db", "redis"}
-    assert SERVICES["parser-runner"]["profiles"] == ["documents"]
+    assert default == {"server", "db", "redis", "parser-runner"}
     assert SERVICES["restore-runner"]["profiles"] == ["restore"]
 
 
@@ -77,7 +77,6 @@ def test_the_production_values_match_the_full_setup() -> None:
             name
             in {
                 "DM_TRUSTED_PROXY_PEERS",  # Caddy is in the same container
-                "DM_PARSER_SANDBOX",  # documents are an opt-in profile
                 "DM_RECOVERY_HSM_URL",  # recovery and AI need the full setup
                 "DM_RECOVERY_HSM_TOKEN",
                 "DM_AI_SERVICE_URL",
@@ -186,8 +185,6 @@ def test_the_written_env_passes_the_production_checks(tmp_path, monkeypatch) -> 
     container = dotenv | {
         k: interpolate(str(v)) for k, v in SERVICES["server"]["environment"].items()
     }
-    # No parser runs without the `documents` profile, so parsing starts switched off.
-    assert container["DM_PARSER_SANDBOX"] == "false"
     api = supervisor.app_env(container, "api")
     for name in [k for k in __import__("os").environ if k.startswith("DM_")]:
         monkeypatch.delenv(name)

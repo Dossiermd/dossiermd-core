@@ -2,15 +2,16 @@
 title: "Quick start on a server"
 sidebar_label: "Quick start on a server"
 sidebar_position: 0.9
-description: "Run DossierMD on one Linux server in three containers: the app, Postgres and Redis."
+description: "Run DossierMD on one Linux server in four containers: the app, its document reader, Postgres and Redis."
 ---
 
 # Quick start on a server
 
-This guide runs DossierMD on one Linux server in three containers: `server` (the web app, the
-operator console, the API, the background worker and the key service), `db` (Postgres) and
-`redis`. It uses [`compose.quickstart.yml`](gh:compose.quickstart.yml). With no documents, AI or
-malware scanning, the three use about 1.2 GB of memory.
+This guide runs DossierMD on one Linux server in four containers: `server` (the web app, the
+operator console, the API, the background worker and the key service), `parser-runner` (checks and reads uploaded
+files), `db` (Postgres) and `redis`. It uses
+[`compose.quickstart.yml`](gh:compose.quickstart.yml). The four use about 1.3 GB of memory, and
+more while a file is being read.
 
 [Install DossierMD on a server](install-on-a-server.md) is the full setup, one container per
 part. Use it instead if you want AI features, malware scanning or the 72-hour recovery service,
@@ -57,16 +58,18 @@ password manager or on paper, not only on the server.
 
 ## 2. Start DossierMD
 
-To use the release's published image, set it in `.env`, for example
-`DM_IMAGE_SERVER=ghcr.io/dossiermd/dossiermd-server:0.2.0`, and run `docker compose pull`. To
-build it from the checkout instead, run `docker compose build`.
+To use the release's published images, set both in `.env`, for example
+`DM_IMAGE_SERVER=ghcr.io/dossiermd/dossiermd-server:0.2.0` and
+`DM_IMAGE_PARSER_SIDECAR=ghcr.io/dossiermd/dossiermd-parser-sidecar:0.2.0`, and run
+`docker compose pull`. To
+build them from the checkout instead, run `docker compose build`.
 
 ```bash
 docker compose up -d --wait
 docker compose exec server dossiermd-server bootstrap-owner
 ```
 
-The first command starts the three containers and waits until the server answers; the database
+The first command starts the four containers and waits until the server answers; the database
 migrations run inside it before the API starts. The second makes you the owner of the
 installation, as [step 5 of the full
 install](install-on-a-server.md#5-create-the-first-accounts) describes.
@@ -83,18 +86,11 @@ Open `https://app.example.com` and sign up.
 The operator console, where you run the installation, is at `https://admin.example.com:7402`. [Create an operator account](create-an-operator-account.md)
 shows how to reach it and how to add the first operator.
 
-## Read uploaded documents
+## Uploaded files
 
-Reading the text of uploaded files (lab reports, letters, health-data exports) runs in the
-parser container of [ADR-0068](/adr/0068-single-machine-parser-sidecar), which has no network at
-all. To turn it on, add these lines to `.env` and run `docker compose up -d --wait` again:
-
-```ini
-COMPOSE_PROFILES=documents
-DM_PARSER_SANDBOX=true
-```
-
-It adds a fourth container and needs memory for two documents at a time.
+Every uploaded file (a lab report, a letter, a health-data export) is checked and read in the
+`parser-runner` container of [ADR-0068](/adr/0068-single-machine-parser-sidecar), which has no
+network at all. It reads up to two files at a time and may use up to 5 GB of memory while it does.
 
 ## What runs inside `server`
 
@@ -144,7 +140,7 @@ containers. On the quick start:
   container's log is rotated, as in the full setup.
 - **Upgrades.** The migrations run every time the server starts. [Check out the new
   release](upgrade.md) first, because the image and the Compose file belong together. Then get the
-  new image (`docker compose pull` or `docker compose build`) and run `docker compose up -d --wait`.
+  new images (`docker compose pull` or `docker compose build`) and run `docker compose up -d --wait`.
 - **Restoring a family from an encrypted backup.** Follow
   [Restore a family from an encrypted backup](back-up-and-restore.md#restore-a-family-from-an-encrypted-backup)
   with two changes. Start the restore runner first with
