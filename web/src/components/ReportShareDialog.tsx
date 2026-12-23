@@ -662,7 +662,7 @@ export function ReportShareDialog({
         </dl>
       </section>
       {mintUnconfirmed && delivery !== "print" && (
-        <div role="alert" className="space-y-2 rounded-md border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900 dark:border-amber-900/50 dark:bg-amber-950/40 dark:text-amber-200">
+        <div role="alert" className="space-y-2 rounded-md border border-ochre/40 bg-ochre-tint p-3 text-sm text-foreground">
           <p>{DOCTOR_SHARING_COPY.MINT_UNCONFIRMED}</p>
           <Button variant="outline" size="sm" onClick={() => void refreshLinksAfterUnconfirmed()} disabled={refreshingLinks}>
             {refreshingLinks && <Spinner className="size-4" />}
@@ -833,7 +833,7 @@ export function ReportShareDialog({
               </div>
 
               {cycleIncluded && (
-                <div className="rounded-md border border-amber-300 bg-amber-50 p-3 text-xs text-amber-900 dark:border-amber-900/50 dark:bg-amber-950/40 dark:text-amber-200">
+                <div className="rounded-md border border-ochre/40 bg-ochre-tint p-3 text-xs text-foreground">
                   <p className="font-medium">This report includes menstrual-cycle data</p>
                   <p className="mt-1">
                     Period dates, cycle averages and symptom frequencies. Anyone with the link
@@ -919,7 +919,7 @@ export function ReportShareDialog({
                 </Button>
               </div>
               {!hub && noneSendable && (
-                <p className="-mt-2 text-xs text-amber-600 dark:text-amber-400">
+                <p className="-mt-2 text-xs text-ochre">
                   Pick at least one section to include.
                 </p>
               )}
@@ -969,7 +969,7 @@ export function ReportShareDialog({
                         </p>
                         {l.label && <p className="break-words text-sm font-medium">{l.label}</p>}
                         {l.review_required && (
-                          <p className="text-xs font-medium text-amber-700 dark:text-amber-300">{REPORT_REVIEW_COPY.LEGACY_LINK_REVIEW}</p>
+                          <p className="text-xs font-medium text-ochre">{REPORT_REVIEW_COPY.LEGACY_LINK_REVIEW}</p>
                         )}
                         <p className="text-xs text-muted-foreground">
                           Expires {fmt(l.expires_at)} · viewed {l.access_count}×
@@ -1137,7 +1137,7 @@ function HubShareScope({
       ) : preview.isError ? (
         <LoadError variant="inline" title="Couldn't check what this link would show" onRetry={() => void preview.refetch()} />
       ) : preview.data?.blocked ? (
-        <p role="alert" className="rounded-md border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900 dark:border-amber-900/50 dark:bg-amber-950/40 dark:text-amber-200">
+        <p role="alert" className="rounded-md border border-ochre/40 bg-ochre-tint p-3 text-sm text-foreground">
           {HubCopy.blockedShare}
         </p>
       ) : (

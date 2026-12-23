@@ -354,6 +354,8 @@ class RegimenSaveFlowTest {
         render()
         openEdit()
         saveEdit(1)
+        // The fields stay locked until the lost answer lands.
+        compose.waitUntil(10_000) { compose.onAllNodes(editSave).fetchSemanticsNodes().isNotEmpty() }
         click("More details (optional)")
         compose.onNode(field("Notes")).performTextInput(" again")
         saveEdit(2)

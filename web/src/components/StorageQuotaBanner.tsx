@@ -31,14 +31,14 @@ export function StorageQuotaBanner({ className, showUpgrade = true }: { classNam
       role="status"
       className={cn(
         "flex items-start gap-3 rounded-xl border p-3 text-sm",
-        full ? "border-destructive/40 bg-destructive/5" : "border-amber-500/40 bg-amber-500/10",
+        full ? "border-destructive/40 bg-destructive/5" : "border-ochre/40 bg-ochre-tint",
         className,
       )}
     >
       <AlertTriangle
         className={cn(
           "mt-0.5 size-5 shrink-0",
-          full ? "text-destructive" : "text-amber-600 dark:text-amber-400",
+          full ? "text-destructive" : "text-ochre",
         )}
         aria-hidden
       />

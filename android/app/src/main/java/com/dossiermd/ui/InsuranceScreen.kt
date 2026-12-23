@@ -310,6 +310,8 @@ fun InsuranceScreen(
     session: Session,
     /** Opens a document by id — the "Attached file" on a claim or expense row. */
     onOpenDocument: (String) -> Unit = {},
+    /** Read at each use, so a screen left open past midnight moves on. */
+    today: () -> java.time.LocalDate = ::todayDate,
 ) {
     val fid = session.activeFamilyId
     val editable = canEdit(session)
@@ -368,7 +370,7 @@ fun InsuranceScreen(
                     sample = SampleKind.LIST)
             else -> {
                 if (!totalsComplete) MutedText(HISTORY_TOTALS_INCOMPLETE)
-                RecordListBody(insuranceRecordSections(policyList, claimList, expenseList,
+                RecordListBody(insuranceRecordSections(policyList, claimList, expenseList, today().year,
                     totalsComplete = totalsComplete, onOpenDocument = onOpenDocument))
                 HistoryContinuation(policyHistory)
                 HistoryContinuation(claimHistory)
@@ -382,8 +384,8 @@ fun InsuranceScreen(
             ClaimsTab(repo, fid, editable, claimList, policyList, memberList, claims == null, ::memberName, onChanged, claimMemory, onOpenDocument)
         }
         ExpandSection("Expenses & spending") {
-            OverviewTab(policyList, claimList, expenseList, policies == null || claims == null || expenses == null, totalsComplete)
-            ExpensesTab(repo, fid, editable, expenseList, policyList, claimList, memberList, expenses == null, ::memberName, onChanged, expenseMemory, onOpenDocument)
+            OverviewTab(policyList, claimList, expenseList, policies == null || claims == null || expenses == null, today().year, totalsComplete)
+            ExpensesTab(repo, fid, editable, expenseList, policyList, claimList, memberList, expenses == null, ::memberName, onChanged, expenseMemory, onOpenDocument, today)
         }
     }
 
@@ -482,6 +484,7 @@ private fun OverviewTab(
     claims: List<InsuranceClaimOut>,
     expenses: List<MedicalExpenseOut>,
     loading: Boolean,
+    year: Int,
     totalsComplete: Boolean = true,
 ) {
     if (loading) {
@@ -503,7 +506,6 @@ private fun OverviewTab(
         )
         return
     }
-    val year = todayDate().year
     val cur = primaryCurrency(expenses.map { it.currency } + claims.map { it.currency } + policies.map { it.currency })
     val ytd = ytdOutOfPocket(expenses, year)
     val owed = reimbursableOwed(expenses)
@@ -909,6 +911,7 @@ private fun ExpensesTab(
     onChanged: () -> Unit,
     createMemory: CreateFormMemory,
     onOpenDocument: (String) -> Unit,
+    today: () -> java.time.LocalDate,
 ) {
     val scope = rememberCoroutineScope()
     // Held with the attempt: see ClaimsTab.
@@ -992,6 +995,7 @@ private fun ExpensesTab(
         members = members,
         busy = formWrite.busy, error = formWrite.error,
         createWrite = formWrite, visible = addOpen, memory = createMemory,
+        defaultDate = today().toString(),
         onDismiss = { if (!formWrite.busy) addOpen = false },
         onSave = { body ->
             formWrite.runKeyed(repo, fid, "", "medical-expenses", body,
@@ -1065,18 +1069,18 @@ private fun PolicyDialog(
     visible: Boolean = true,
     memory: CreateFormMemory? = null,
 ) {
-    var insurer by remember(memory) { memory?.state("insurer") { existing?.insurer ?: "" } ?: mutableStateOf(existing?.insurer ?: "") }
-    var planName by remember(memory) { memory?.state("planName") { existing?.plan_name ?: "" } ?: mutableStateOf(existing?.plan_name ?: "") }
-    var coverageType by remember(memory) { memory?.state("coverageType") { existing?.coverage_type ?: "" } ?: mutableStateOf(existing?.coverage_type ?: "") }
-    var policyNumber by remember(memory) { memory?.state("policyNumber") { existing?.policy_number ?: "" } ?: mutableStateOf(existing?.policy_number ?: "") }
-    var memberNumber by remember(memory) { memory?.state("memberNumber") { existing?.member_number ?: "" } ?: mutableStateOf(existing?.member_number ?: "") }
-    var deductible by remember(memory) { memory?.state("deductible") { existing?.deductible?.let { formatDecimalInput(it) } ?: "" } ?: mutableStateOf(existing?.deductible?.let { formatDecimalInput(it) } ?: "") }
-    var oopMax by remember(memory) { memory?.state("oopMax") { existing?.out_of_pocket_max?.let { formatDecimalInput(it) } ?: "" } ?: mutableStateOf(existing?.out_of_pocket_max?.let { formatDecimalInput(it) } ?: "") }
-    var premium by remember(memory) { memory?.state("premium") { existing?.premium?.let { formatDecimalInput(it) } ?: "" } ?: mutableStateOf(existing?.premium?.let { formatDecimalInput(it) } ?: "") }
-    var currency by remember(memory) { memory?.state("currency") { existing?.currency ?: "" } ?: mutableStateOf(existing?.currency ?: "") }
-    var renewalDate by remember(memory) { memory?.state("renewalDate") { existing?.renewal_date ?: "" } ?: mutableStateOf(existing?.renewal_date ?: "") }
-    var memberId by remember(memory) { memory?.state("memberId") { existing?.member_id ?: "" } ?: mutableStateOf(existing?.member_id ?: "") }
-    var notes by remember(memory) { memory?.state("notes") { existing?.coverage_notes ?: "" } ?: mutableStateOf(existing?.coverage_notes ?: "") }
+    var insurer by rememberField(memory, "insurer") { existing?.insurer ?: "" }
+    var planName by rememberField(memory, "planName") { existing?.plan_name ?: "" }
+    var coverageType by rememberField(memory, "coverageType") { existing?.coverage_type ?: "" }
+    var policyNumber by rememberField(memory, "policyNumber") { existing?.policy_number ?: "" }
+    var memberNumber by rememberField(memory, "memberNumber") { existing?.member_number ?: "" }
+    var deductible by rememberField(memory, "deductible") { existing?.deductible?.let { formatDecimalInput(it) } ?: "" }
+    var oopMax by rememberField(memory, "oopMax") { existing?.out_of_pocket_max?.let { formatDecimalInput(it) } ?: "" }
+    var premium by rememberField(memory, "premium") { existing?.premium?.let { formatDecimalInput(it) } ?: "" }
+    var currency by rememberField(memory, "currency") { existing?.currency ?: "" }
+    var renewalDate by rememberField(memory, "renewalDate") { existing?.renewal_date ?: "" }
+    var memberId by rememberField(memory, "memberId") { existing?.member_id ?: "" }
+    var notes by rememberField(memory, "notes") { existing?.coverage_notes ?: "" }
     val valid = insurer.trim().isNotBlank() && listOf(deductible, oopMax, premium).all { it.isBlank() || num(it) != null }
 
     // opt() (not ifBlank{null}) so an EDIT that clears a text field sends "" — Gson drops
@@ -1084,18 +1088,7 @@ private fun PolicyDialog(
     fun opt(v: String): String? = v.trim().ifBlank { if (existing != null) "" else null }
 
     val locked = createWrite?.editsLocked ?: busy
-    var confirmLeave by remember { mutableStateOf(false) }
-    val close = {
-        if (!busy) {
-            if (createWrite?.snapshot != null) confirmLeave = true else onDismiss()
-        }
-    }
-    if (confirmLeave) com.dossiermd.ui.design.ConfirmDialog(
-        title = "This save hasn't been confirmed. Leave this form?",
-        body = "Your details stay here while this page is open. Check your saved history before starting a new entry.",
-        confirmLabel = "Leave form", dismissLabel = "Keep editing",
-        onConfirm = { confirmLeave = false; onDismiss() }, onDismiss = { confirmLeave = false },
-    )
+    val close = leaveGuard(createWrite, busy = busy, onDismiss = onDismiss)
     if (visible) FormDialog(
         onDismissRequest = close,
         confirmButton = {
@@ -1197,36 +1190,25 @@ internal fun ClaimDialog(
     onDraft: ((InsuranceClaimCreate) -> Unit)? = null,
 ) {
     val draftMode = onDraft != null
-    var provider by remember(memory) { memory?.state("provider") { draft?.provider ?: existing?.provider ?: "" } ?: mutableStateOf(draft?.provider ?: existing?.provider ?: "") }
-    var statusV by remember(memory) { memory?.state("statusV") { draft?.status ?: existing?.status ?: "submitted" } ?: mutableStateOf(draft?.status ?: existing?.status ?: "submitted") }
+    var provider by rememberField(memory, "provider") { draft?.provider ?: existing?.provider ?: "" }
+    var statusV by rememberField(memory, "statusV") { draft?.status ?: existing?.status ?: "submitted" }
     // A policy the list doesn't offer (deleted since the claim was read) opens as none: what the
     // chips show is what Save sends.
-    var policyId by remember(memory) { memory?.state("policyId") { offered(draft?.policy_id ?: existing?.policy_id, policies.map { it.id }) } ?: mutableStateOf(offered(draft?.policy_id ?: existing?.policy_id, policies.map { it.id })) }
-    var serviceDate by remember(memory) { memory?.state("serviceDate") { draft?.service_date ?: existing?.service_date ?: "" } ?: mutableStateOf(draft?.service_date ?: existing?.service_date ?: "") }
-    var billed by remember(memory) { memory?.state("billed") { (draft?.billed_amount ?: existing?.billed_amount)?.let { formatDecimalInput(it) } ?: "" } ?: mutableStateOf((draft?.billed_amount ?: existing?.billed_amount)?.let { formatDecimalInput(it) } ?: "") }
-    var allowed by remember(memory) { memory?.state("allowed") { (draft?.allowed_amount ?: existing?.allowed_amount)?.let { formatDecimalInput(it) } ?: "" } ?: mutableStateOf((draft?.allowed_amount ?: existing?.allowed_amount)?.let { formatDecimalInput(it) } ?: "") }
-    var insurerPaid by remember(memory) { memory?.state("insurerPaid") { (draft?.insurer_paid ?: existing?.insurer_paid)?.let { formatDecimalInput(it) } ?: "" } ?: mutableStateOf((draft?.insurer_paid ?: existing?.insurer_paid)?.let { formatDecimalInput(it) } ?: "") }
-    var owes by remember(memory) { memory?.state("owes") { (draft?.patient_owes ?: existing?.patient_owes)?.let { formatDecimalInput(it) } ?: "" } ?: mutableStateOf((draft?.patient_owes ?: existing?.patient_owes)?.let { formatDecimalInput(it) } ?: "") }
-    var claimNumber by remember(memory) { memory?.state("claimNumber") { draft?.claim_number ?: existing?.claim_number ?: "" } ?: mutableStateOf(draft?.claim_number ?: existing?.claim_number ?: "") }
-    var currency by remember(memory) { memory?.state("currency") { draft?.currency ?: existing?.currency ?: "" } ?: mutableStateOf(draft?.currency ?: existing?.currency ?: "") }
-    var memberId by remember(memory) { memory?.state("memberId") { draft?.member_id ?: existing?.member_id ?: "" } ?: mutableStateOf(draft?.member_id ?: existing?.member_id ?: "") }
-    var notes by remember(memory) { memory?.state("notes") { draft?.notes ?: existing?.notes ?: "" } ?: mutableStateOf(draft?.notes ?: existing?.notes ?: "") }
+    var policyId by rememberField(memory, "policyId") { offered(draft?.policy_id ?: existing?.policy_id, policies.map { it.id }) }
+    var serviceDate by rememberField(memory, "serviceDate") { draft?.service_date ?: existing?.service_date ?: "" }
+    var billed by rememberField(memory, "billed") { (draft?.billed_amount ?: existing?.billed_amount)?.let { formatDecimalInput(it) } ?: "" }
+    var allowed by rememberField(memory, "allowed") { (draft?.allowed_amount ?: existing?.allowed_amount)?.let { formatDecimalInput(it) } ?: "" }
+    var insurerPaid by rememberField(memory, "insurerPaid") { (draft?.insurer_paid ?: existing?.insurer_paid)?.let { formatDecimalInput(it) } ?: "" }
+    var owes by rememberField(memory, "owes") { (draft?.patient_owes ?: existing?.patient_owes)?.let { formatDecimalInput(it) } ?: "" }
+    var claimNumber by rememberField(memory, "claimNumber") { draft?.claim_number ?: existing?.claim_number ?: "" }
+    var currency by rememberField(memory, "currency") { draft?.currency ?: existing?.currency ?: "" }
+    var memberId by rememberField(memory, "memberId") { draft?.member_id ?: existing?.member_id ?: "" }
+    var notes by rememberField(memory, "notes") { draft?.notes ?: existing?.notes ?: "" }
 
     fun opt(v: String): String? = v.trim().ifBlank { if (existing != null) "" else null }
 
     val locked = createWrite?.editsLocked ?: busy
-    var confirmLeave by remember { mutableStateOf(false) }
-    val close = {
-        if (!busy) {
-            if (createWrite?.snapshot != null) confirmLeave = true else onDismiss()
-        }
-    }
-    if (confirmLeave) com.dossiermd.ui.design.ConfirmDialog(
-        title = "This save hasn't been confirmed. Leave this form?",
-        body = "Your details stay here while this page is open. Check your saved history before starting a new entry.",
-        confirmLabel = "Leave form", dismissLabel = "Keep editing",
-        onConfirm = { confirmLeave = false; onDismiss() }, onDismiss = { confirmLeave = false },
-    )
+    val close = leaveGuard(createWrite, busy = busy, onDismiss = onDismiss)
     if (visible) FormDialog(
         onDismissRequest = close,
         confirmButton = {
@@ -1311,18 +1293,18 @@ internal fun ExpenseDialog(
     onDraft: ((MedicalExpenseCreate) -> Unit)? = null,
 ) {
     val draftMode = onDraft != null
-    var amount by remember(memory) { memory?.state("amount") { (draft?.amount ?: existing?.amount)?.let { formatDecimalInput(it) } ?: "" } ?: mutableStateOf((draft?.amount ?: existing?.amount)?.let { formatDecimalInput(it) } ?: "") }
-    var category by remember(memory) { memory?.state("category") { draft?.category ?: existing?.category ?: "copay" } ?: mutableStateOf(draft?.category ?: existing?.category ?: "copay") }
-    var expenseDate by remember(memory) { memory?.state("expenseDate") { draft?.expense_date ?: existing?.expense_date ?: defaultDate } ?: mutableStateOf(draft?.expense_date ?: existing?.expense_date ?: defaultDate) }
-    var paidTo by remember(memory) { memory?.state("paidTo") { draft?.paid_to ?: existing?.paid_to ?: "" } ?: mutableStateOf(draft?.paid_to ?: existing?.paid_to ?: "") }
-    var currency by remember(memory) { memory?.state("currency") { draft?.currency ?: existing?.currency ?: "" } ?: mutableStateOf(draft?.currency ?: existing?.currency ?: "") }
-    var reimbursable by remember(memory) { memory?.state("reimbursable") { draft?.reimbursable ?: existing?.reimbursable ?: false } ?: mutableStateOf(draft?.reimbursable ?: existing?.reimbursable ?: false) }
-    var reimbursed by remember(memory) { memory?.state("reimbursed") { (draft?.reimbursed_amount ?: existing?.reimbursed_amount)?.let { formatDecimalInput(it) } ?: "" } ?: mutableStateOf((draft?.reimbursed_amount ?: existing?.reimbursed_amount)?.let { formatDecimalInput(it) } ?: "") }
+    var amount by rememberField(memory, "amount") { (draft?.amount ?: existing?.amount)?.let { formatDecimalInput(it) } ?: "" }
+    var category by rememberField(memory, "category") { draft?.category ?: existing?.category ?: "copay" }
+    var expenseDate by rememberField(memory, "expenseDate") { draft?.expense_date ?: existing?.expense_date ?: defaultDate }
+    var paidTo by rememberField(memory, "paidTo") { draft?.paid_to ?: existing?.paid_to ?: "" }
+    var currency by rememberField(memory, "currency") { draft?.currency ?: existing?.currency ?: "" }
+    var reimbursable by rememberField(memory, "reimbursable") { draft?.reimbursable ?: existing?.reimbursable ?: false }
+    var reimbursed by rememberField(memory, "reimbursed") { (draft?.reimbursed_amount ?: existing?.reimbursed_amount)?.let { formatDecimalInput(it) } ?: "" }
     // A policy or claim the lists don't offer opens as none, as in the claim editor.
-    var policyId by remember(memory) { memory?.state("policyId") { offered(draft?.policy_id ?: existing?.policy_id, policies.map { it.id }) } ?: mutableStateOf(offered(draft?.policy_id ?: existing?.policy_id, policies.map { it.id })) }
-    var claimId by remember(memory) { memory?.state("claimId") { offered(draft?.claim_id ?: existing?.claim_id, claims.map { it.id }) } ?: mutableStateOf(offered(draft?.claim_id ?: existing?.claim_id, claims.map { it.id })) }
-    var memberId by remember(memory) { memory?.state("memberId") { draft?.member_id ?: existing?.member_id ?: "" } ?: mutableStateOf(draft?.member_id ?: existing?.member_id ?: "") }
-    var notes by remember(memory) { memory?.state("notes") { draft?.notes ?: existing?.notes ?: "" } ?: mutableStateOf(draft?.notes ?: existing?.notes ?: "") }
+    var policyId by rememberField(memory, "policyId") { offered(draft?.policy_id ?: existing?.policy_id, policies.map { it.id }) }
+    var claimId by rememberField(memory, "claimId") { offered(draft?.claim_id ?: existing?.claim_id, claims.map { it.id }) }
+    var memberId by rememberField(memory, "memberId") { draft?.member_id ?: existing?.member_id ?: "" }
+    var notes by rememberField(memory, "notes") { draft?.notes ?: existing?.notes ?: "" }
     val parsedAmount = parseNumber(amount)
     // An expense is dated: without one the server refuses it, and a draft the whole filing.
     val valid = parsedAmount != null && parsedAmount >= 0.0 && expenseDate.isNotBlank() &&
@@ -1331,18 +1313,7 @@ internal fun ExpenseDialog(
     fun opt(v: String): String? = v.trim().ifBlank { if (existing != null) "" else null }
 
     val locked = createWrite?.editsLocked ?: busy
-    var confirmLeave by remember { mutableStateOf(false) }
-    val close = {
-        if (!busy) {
-            if (createWrite?.snapshot != null) confirmLeave = true else onDismiss()
-        }
-    }
-    if (confirmLeave) com.dossiermd.ui.design.ConfirmDialog(
-        title = "This save hasn't been confirmed. Leave this form?",
-        body = "Your details stay here while this page is open. Check your saved history before starting a new entry.",
-        confirmLabel = "Leave form", dismissLabel = "Keep editing",
-        onConfirm = { confirmLeave = false; onDismiss() }, onDismiss = { confirmLeave = false },
-    )
+    val close = leaveGuard(createWrite, busy = busy, onDismiss = onDismiss)
     if (visible) FormDialog(
         onDismissRequest = close,
         confirmButton = {

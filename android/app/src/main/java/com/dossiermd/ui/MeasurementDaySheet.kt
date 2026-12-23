@@ -198,13 +198,9 @@ internal fun MeasurementDaySheet(
     val queued = rows.count(::isQueued)
     val review = rows.count(::needsReview)
     val allHandedOff = rows.all(::handedOff)
-    if (leaving != null) com.dossiermd.ui.design.FormDialog(
-        onDismissRequest = { leaving = null },
-        title = { Text("This save hasn't been confirmed. Leave this form?") },
-        text = { Text("Check your saved history before starting a new entry.") },
-        confirmButton = { TextButton(onClick = { val to = leaving; leaving = null; if (to == "") onDismiss() else to?.let(onImport) }) { Text("Leave form") } },
-        dismissButton = { TextButton(onClick = { leaving = null }) { Text("Keep editing") } },
-    )
+    FormLeaveConfirmation(leaving != null, onKeep = { leaving = null }, onLeave = {
+        val to = leaving; leaving = null; if (to == "") onDismiss() else to?.let(onImport)
+    })
     EntryPage(
         title = { Text("Enter several readings") },
         onDismiss = { if (unresolved) leaving = "" else onDismiss() },

@@ -389,7 +389,7 @@ describe("TakeAssessmentDialog catalogue reads", () => {
     await waitFor(() => expect(within(dialog).getByRole("button", { name: "Close" })).toBeTruthy());
     fireEvent.keyDown(dialog, { key: "Escape" });
     expect(await screen.findByRole("dialog", { name: "This save hasn't been confirmed. Leave this form?" })).toBeTruthy();
-    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    fireEvent.click(screen.getByRole("button", { name: "Keep editing" }));
     await waitFor(() => expect(screen.queryByRole("dialog", { name: "This save hasn't been confirmed. Leave this form?" })).toBeNull());
     fireEvent.click(within(dialog).getByRole("button", { name: "Close" }));
     fireEvent.click(await screen.findByRole("button", { name: "Leave form" }));

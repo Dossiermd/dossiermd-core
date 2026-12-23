@@ -27,6 +27,12 @@ vi.mock("@/providers/AuthProvider", async (original) => ({
   useAuth: () => ({ user: { id: "u1", unit_system: authState.unit_system } }),
 }));
 
+const flags = vi.hoisted(() => ({ off: [] as string[] }));
+vi.mock("@/lib/featureFlags", async (original) => ({
+  ...(await original<typeof import("@/lib/featureFlags")>()),
+  useFeatureFlags: () => (key: string) => !flags.off.includes(key),
+}));
+
 const self = { id: "self-1", display_name: "Jamie", is_self: true } as Member;
 const GOAL = {
   member_id: "self-1", calorie_target: 2000, protein_g: 100, carbs_g: 250, fat_g: 67,
@@ -51,6 +57,7 @@ const saveBtn = () => screen.getByRole("button", { name: /^save/i });
 
 beforeEach(() => {
   authState.unit_system = "metric";
+  flags.off = [];
   for (const fn of Object.values(api)) fn.mockReset();
   api.getNutritionGoal.mockResolvedValue(GOAL);
   api.setNutritionGoal.mockResolvedValue(GOAL);
@@ -71,6 +78,25 @@ describe("TargetsStep", () => {
     expect((saveBtn() as HTMLButtonElement).disabled).toBe(true);
     fireEvent.click(saveBtn());
     for (const fn of Object.values(api)) expect(fn).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["nutrition", /daily calories/i],
+    ["exercise", /workouts per week/i],
+    ["sleep", /sleep target/i],
+  ])("leaves out a target whose page is switched off: %s", (key, label) => {
+    flags.off = [key];
+    setup();
+    expect(screen.queryByLabelText(label)).toBeNull();
+    expect(document.querySelectorAll("input")).toHaveLength(4);
+  });
+
+  it("keeps a target that was typed before its page was switched off", () => {
+    setup();
+    type(/daily calories/i, "1900");
+    flags.off = ["nutrition"];
+    type(/steps/i, "8000");
+    expect((screen.getByLabelText(/daily calories/i) as HTMLInputElement).value).toBe("1900");
   });
 
   it("calories: reads the goal and puts it back with only the calories changed", async () => {

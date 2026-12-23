@@ -102,6 +102,10 @@ const PAIRS = [
     [`${ink} on chip`, ink, "muted", 4.5],
     [`${ink} on its tint`, ink, `${ink}-tint`, 4.5],
   ]),
+  // Warning notes write ordinary text and links on the ochre tint.
+  ["text on ochre tint", "foreground", "ochre-tint", 4.5],
+  ["muted on ochre tint", "muted-foreground", "ochre-tint", 4.5],
+  ["link on ochre tint", "primary", "ochre-tint", 4.5],
   ["success", "success", "background", 4.5],
   ["success on card", "success", "card", 4.5],
   ["success on chip", "success", "muted", 4.5],

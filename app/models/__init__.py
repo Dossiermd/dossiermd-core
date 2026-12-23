@@ -80,6 +80,7 @@ from app.models.family import (
     Role,
 )
 from app.models.family_key import FamilyKey, FamilyMemberKey, VaultBatch
+from app.models.family_key_change import FamilyKeyChange
 from app.models.feature_flag import FeatureFlag
 from app.models.genetics import GeneticVariant
 from app.models.hub import Hub
@@ -206,6 +207,7 @@ __all__ = [
     "InvitationStatus",
     "Role",
     "FamilyKey",
+    "FamilyKeyChange",
     "FamilyMemberKey",
     "VaultBatch",
     "MedicalRecord",

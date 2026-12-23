@@ -81,6 +81,7 @@ aboutLibraries {
 apply(from = rootProject.file("licences/verify.gradle"))
 
 android {
+    sourceSets.getByName("test").kotlin.directories.add("../testShared/java")
     // Own namespace so the generated R/BuildConfig don't collide with :app…
     namespace = "com.dossiermd.wear"
     compileSdk {

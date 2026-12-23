@@ -15,6 +15,7 @@ import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
 import okhttp3.mockwebserver.RecordedRequest
 import org.junit.After
+import org.junit.Before
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
@@ -47,6 +48,9 @@ import org.robolectric.annotation.Config
 class LongDownloadReadTimeoutTest {
     private val server = MockWebServer()
     private val tokens = TokenStore(RuntimeEnvironment.getApplication())
+
+    // An earlier test in the same process may have left the app known-offline, which refuses every call.
+    @Before fun setup() = com.dossiermd.ui.OfflineState.markOnline()
 
     @After fun teardown() {
         runBlocking { tokens.clear() }

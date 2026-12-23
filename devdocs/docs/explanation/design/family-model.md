@@ -38,7 +38,7 @@ an owner membership, a person record for the new user, the family's keys and a o
 A person tracking only themselves and a six-person household run the same code; the solo case is
 `n = 1`.
 
-[`create_unit`](gh:app/services/units.py#L323) in `app/services/units.py` is the only path that
+[`create_unit`](gh:app/services/units.py#L330) in `app/services/units.py` is the only path that
 creates a family. Registration and `POST /units` both go through it. Keeping one path means
 every family gets the same guarantees: a key, a recovery phrase, an owner and a default sharing
 policy.
