@@ -677,7 +677,9 @@ item says what does not work or is simplified and, where there is one, the worka
   times, because it can't tell whether that is already stored. It does not ask for it again.
 - A stored reading that can't be decrypted does not block other readings on its day, but it keeps
   the family's prepared chart totals switched off. After you delete it, an operator has to run
-  `python -m app.cli backfill-rollups --family <id>` to switch them on again.
+  `python -m app.cli backfill-rollups --family <id>` to switch them on again. For a
+  zero-standing-key family the server can't do that: its long charts keep showing single readings
+  over a shorter period.
 - Switching an integration off in the operator console hides it and stops new connections. It
   does not stop existing ones, and phone sync and file import stay open.
 - Integration targeting by family or country uses the signed-in person's family and their
