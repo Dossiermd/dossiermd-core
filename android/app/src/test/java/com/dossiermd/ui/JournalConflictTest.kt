@@ -373,6 +373,19 @@ class JournalConflictTest {
         assertEquals("an older readable draft still comes back", "Older", found.newest?.words?.text)
     }
 
+    @Test fun aDiscardThatFailsSaysSo() {
+        val asked = java.util.concurrent.atomic.AtomicInteger()
+        compose.renderScreen {
+            UnreadableJournalDraftNotice(UnreadableJournalDraft("2026-09-05", damaged = true), editing = false) { asked.incrementAndGet() > 1 }
+        }
+        repeat(2) { round ->
+            compose.onNodeWithText(UnreadableDraftCopy.DISCARD).performClick()
+            compose.onNodeWithText("Discard").performClick()
+            until { asked.get() == round + 1 }
+            until { compose.onAllNodes(hasText(UnreadableDraftCopy.DISCARD_FAILED)).fetchSemanticsNodes().size == 1 - round }
+        }
+    }
+
     /** Byte-identical with iOS JournalConflictTests. */
     @Test fun theUnreadableDraftCopy() {
         assertEquals("Unsaved words for 5 Sep 2026 can't be opened on this device right now. They are kept.", UnreadableDraftCopy.line("5 Sep 2026", false))

@@ -572,11 +572,15 @@ fun JournalScreen(
             unreadable.forEach { draft ->
                 androidx.compose.runtime.key(draft.day) {
                     UnreadableJournalDraftNotice(draft, editing = draft.day == day) {
-                        val gone = memberId != null && repo.discardJournalDraft(session.me.id, fid, memberId, draft.day)
+                        val gone = repo.discardJournalDraft(session.me.id, fid, memberId, draft.day)
+                        val still = !gone && draft in repo.journalDrafts(session.me.id, fid, memberId).unreadable
                         if (gone) unreadable = unreadable - draft
-                        // They may open again: read them, unless that would replace words on screen.
-                        else if (!editor.dirty && !locked) { draftReady = false; draftRound++ }
-                        gone || !editor.dirty
+                        else if (!still) {
+                            // They may open again: read them, unless that would replace words on screen.
+                            unreadable = unreadable.map { if (it == draft) it.copy(damaged = false) else it }
+                            if (!editor.dirty && !locked) { draftReady = false; draftRound++ }
+                        }
+                        !still
                     }
                     Spacer(Modifier.height(12.dp))
                 }
