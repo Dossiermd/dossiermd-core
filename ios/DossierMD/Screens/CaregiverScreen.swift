@@ -106,17 +106,17 @@ struct CaregiverOverviewBody: View {
 private struct CaregiverPersonHeading: View {
     let m: CaregiverMemberRow
 
+    private var lastRecorded: String? {
+        caregiverLastRecorded(m.last_lab_on.map { fmtDate($0) }, m.last_appointment_on.map { fmtDate($0) })
+    }
+
     var body: some View {
         HStack {
             VStack(alignment: .leading, spacing: 2) {
                 Text(m.member_name + (m.is_self ? " (you)" : ""))
                     .font(.headline)
                     .fontWeight(.semibold)
-                if let last = caregiverLastRecorded(
-                    m.last_lab_on.map { fmtDate($0) }, m.last_appointment_on.map { fmtDate($0) }
-                ) {
-                    MutedText(last)
-                }
+                if let recorded = lastRecorded { MutedText(recorded) }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             Image(systemName: "chevron.right")
