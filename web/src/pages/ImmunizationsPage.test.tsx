@@ -6,6 +6,7 @@ import { MemoryRouter } from "react-router-dom";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { ImmunizationsPage } from "./ImmunizationsPage";
 import { api, NetworkError } from "@/lib/api";
+import { formatDate } from "@/lib/utils";
 
 vi.mock("@/providers/AuthProvider", () => ({ useAuth: () => ({ user: { id: "u1", onboarding: gate.onboarding }, refreshUser: async () => {} }) }));
 vi.mock("@/providers/UnitProvider", () => ({ useUnit: () => ({ activeUnit: { id: "f1", role: gate.role } }) }));
@@ -42,6 +43,32 @@ describe("unknown immunisation records", () => {
     expect(screen.queryByText("Overdue")).toBeNull();
     await userEvent.click(screen.getByRole("button", { name: "Try again" }));
     expect(await screen.findByText("Full schedule")).not.toBeNull();
+  });
+});
+
+describe("what is due, and when", () => {
+  async function open(member: object, records: unknown[] = []) {
+    vi.mocked(api.listMembers).mockResolvedValue([member] as Awaited<ReturnType<typeof api.listMembers>>);
+    vi.mocked(api.listImmunizations).mockResolvedValue(records as Awaited<ReturnType<typeof api.listImmunizations>>);
+    page();
+    await screen.findByText("Full schedule");
+  }
+  const hepb = { id: "a", member_id: "m1", vaccine_code: "hepb", dose_number: 1, given_on: "2019-01-02" };
+
+  it("names the next dose and dates every dose still to have", async () => {
+    await open(person, [hepb]);
+    expect(screen.getByText(`Next: Hepatitis B dose 2, due ${formatDate("2019-02-01")}`)).toBeTruthy();
+    expect(screen.getAllByText(new RegExp(`^1–2 months · due ${formatDate("2019-02-01")}`)).length).toBeGreaterThan(0);
+    expect(screen.getAllByText(new RegExp(`^16 years · due ${formatDate("2035-01-01")}`))).toHaveLength(1);
+  });
+
+  it.each([
+    ["without a date of birth", { ...person, birth_date: null }],
+    ["for an adult with no record", { ...person, birth_date: "1980-01-01" }],
+  ])("guesses no date %s", async (_, member) => {
+    await open(member);
+    expect(screen.queryByText(/^Next:/)).toBeNull();
+    expect(screen.queryByText(/· due /)).toBeNull();
   });
 });
 

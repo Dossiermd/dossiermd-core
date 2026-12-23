@@ -179,6 +179,19 @@ describe("archive search", () => {
     await closeFocusSettled();
     expect(document.activeElement).toBe(screen.getByRole("heading", { level: 1, name: "Journal" }));
   });
+  it("focuses the heading again when a result opens the route already shown", async () => {
+    deliverFixtureArchive();
+    render(<Harness />);
+    for (const visit of [1, 2]) {
+      const launcher = openFromLauncher();
+      fireEvent.change(screen.getByRole("combobox", { name: "Search this archive" }), { target: { value: "lakeside loop" } });
+      fireEvent.click(within(screen.getByRole("group", { name: "Journal" })).getAllByRole("option")[0]);
+      expect(screen.getByTestId("route").textContent).toBe("/journal?date=2026-07-20");
+      await closeFocusSettled();
+      expect(document.activeElement, `visit ${visit}`).toBe(screen.getByRole("heading", { level: 1, name: "Journal" }));
+      expect(document.activeElement).not.toBe(launcher);
+    }
+  });
   it("returns a dismissed search to its launcher", async () => {
     deliverFixtureArchive();
     render(<Harness />);

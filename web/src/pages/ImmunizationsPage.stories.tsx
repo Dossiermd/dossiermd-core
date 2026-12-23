@@ -51,7 +51,7 @@ export const Default: Story = {
 };
 
 // This page has NO dialog trigger, tab, view toggle, or disclosure — every action button writes
-// (Mark given today / Delete dose / Record dose), all of which are forbidden here. The one safe,
+// (Record as given / Delete dose / Record dose), all of which are forbidden here. The one safe,
 // non-writing interactive control is the "Record a dose" form's Vaccine <select> (a
 // segmented-style catalog picker). We drive it through several values and assert the selection
 // updates in place, without ever submitting the form. The role is "owner", so WriteGate renders

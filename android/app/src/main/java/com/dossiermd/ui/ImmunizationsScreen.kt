@@ -86,6 +86,8 @@ data class Vaccine(
      *  (tracked as an issue). The tests assert behaviour, never these numbers, so any one of them
      *  can be corrected without breaking the suite. Keep them identical across the web/iOS twins. */
     val maxMonths: Int? = null,
+    /** Never started late: once dose 1 is overdue, `nextDose` names none of the series. */
+    val noLateStart: Boolean = false,
     val doses: List<VaccineDose>,
 )
 
@@ -102,6 +104,7 @@ val VACCINES: List<Vaccine> = listOf(
     Vaccine(
         "rv", "Rotavirus", "childhood",
         maxMonths = 8, // never started after 15 weeks; the series is never given past 8 months
+        noLateStart = true,
         doses = listOf(
             VaccineDose(1, 2, "2 months"),
             VaccineDose(2, 4, "4 months"),
@@ -248,6 +251,8 @@ data class ScheduleDose(
     val dose: VaccineDose,
     val status: DoseStatus,
     val givenOn: String?,
+    /** The day the latest earlier dose of the same vaccine was given, when on record. */
+    val previousOn: String?,
 )
 
 private const val OVERDUE_GRACE_MONTHS = 1
@@ -280,6 +285,7 @@ fun scheduleStatus(records: List<ImmunizationOut>, ageMonths: Int?): List<Schedu
         }
         var nextUnnumbered = 0
         val agedOut = ageMonths != null && vaccine.maxMonths != null && ageMonths > vaccine.maxMonths
+        var previousOn: String? = null
         for (dose in vaccine.doses) {
             // A repeating vaccine is as current as its latest dose, whatever number that carries.
             val rec = (if (vaccine.recurring) given.lastOrNull() else byNumber[dose.dose])
@@ -295,7 +301,8 @@ fun scheduleStatus(records: List<ImmunizationOut>, ageMonths: Int?): List<Schedu
                 ageMonths >= dose.months + OVERDUE_GRACE_MONTHS -> DoseStatus.OVERDUE
                 else -> DoseStatus.DUE
             }
-            out.add(ScheduleDose(vaccine, dose, status, rec?.given_on))
+            out.add(ScheduleDose(vaccine, dose, status, rec?.given_on, previousOn))
+            previousOn = rec?.given_on ?: previousOn
         }
     }
     return out
@@ -338,6 +345,52 @@ fun doseStatusLabel(s: ScheduleDose): String {
     val undated = s.status == DoseStatus.GIVEN && s.givenOn.isNullOrEmpty()
     return STATUS_LABEL.getValue(if (undated) DoseStatus.DATE_UNKNOWN else s.status)
 }
+
+/** False when age alone can't date a dose: a repeating vaccine, or one counted from the dose before
+ *  ("+6 months later"). TWIN: web/iOS. */
+private fun datedByAge(s: ScheduleDose) = !s.vaccine.recurring && !s.dose.label.startsWith("+")
+
+/** The day a dose falls due: the birth date plus its age in calendar months, held to the end of a
+ *  shorter month. Null unless the dose is upcoming, due or overdue: an adult's "No record" is not
+ *  a missed dose, so it never gets a date. Null too when age alone can't date it
+ *  (`datedByAge`), or when the dose before was only given on or after that day. TWIN: web/iOS `doseDueOn`. */
+fun doseDueOn(s: ScheduleDose, birthDate: String?): String? {
+    if (s.status !in setOf(DoseStatus.UPCOMING, DoseStatus.DUE, DoseStatus.OVERDUE)) return null
+    if (!datedByAge(s)) return null
+    val born = birthDate?.let { runCatching { java.time.LocalDate.parse(it) }.getOrNull() } ?: return null
+    val day = born.plusMonths(s.dose.months.toLong()).toString()
+    return day.takeUnless { s.previousOn != null && s.previousOn >= it }
+}
+
+/** The one dose to have next: the earliest one overdue or due, else the earliest upcoming one
+ *  (catalog order on a tie). A dose that age can date comes before one it can't, whose place in
+ *  the order is only a guess. TWIN: web/iOS `nextDose`. */
+fun nextDose(schedule: List<ScheduleDose>): ScheduleDose? {
+    val tooLate = schedule
+        .filter { it.vaccine.noLateStart && it.dose.dose == 1 && it.status == DoseStatus.OVERDUE }
+        .map { it.vaccine.code }
+    val left = schedule.filter { it.vaccine.code !in tooLate }
+    val open = left.filter { it.status == DoseStatus.OVERDUE || it.status == DoseStatus.DUE }
+        .ifEmpty { left.filter { it.status == DoseStatus.UPCOMING } }
+    return open.filter(::datedByAge).ifEmpty { open }.minByOrNull { it.dose.months }
+}
+
+/** A row's age band, with its due date when it has one: "4–6 years · due 14/03/2027". TWIN: web/iOS. */
+fun doseTiming(s: ScheduleDose, birthDate: String?): String =
+    s.dose.label + (doseDueOn(s, birthDate)?.let { " · due ${fmtDate(it)}" } ?: "")
+
+/** "Next: <vaccine> dose 2, due 14/03/2027"; a one-dose vaccine has no number, and a dose that age
+ *  can't date has no date. Null when nothing is to come. TWIN: web/iOS. */
+fun nextDoseLine(schedule: List<ScheduleDose>, birthDate: String?): String? {
+    val s = nextDose(schedule) ?: return null
+    val due = doseDueOn(s, birthDate)?.let { ", due ${fmtDate(it)}" } ?: ""
+    return "Next: ${s.vaccine.name}${if (s.vaccine.doses.size > 1) " dose ${s.dose.dose}" else ""}$due"
+}
+
+/** Who gave a recorded dose, its lot and its site, when known. TWIN: web/iOS `doseDetails`. */
+fun doseDetails(im: ImmunizationOut): String =
+    listOf(im.provider, im.lot?.takeIf { it.isNotEmpty() }?.let { "lot $it" }, im.site)
+        .filterNot { it.isNullOrEmpty() }.joinToString(" · ")
 
 /** The action on a "No record" row: saves the dose with no date. TWIN: web/iOS. */
 const val HAD_IT_DATE_UNKNOWN = "I've had this, date unknown"
@@ -412,6 +465,8 @@ fun ImmunizationsScreen(
     // user has unsaved context. Back now closes the editor and leaves the summary standing.
     androidx.activity.compose.BackHandler(enabled = showDetails) { showDetails = false }
     var confirmRemove by remember(accountScope, memberId) { mutableStateOf<ImmunizationOut?>(null) }
+    // The scheduled dose being marked as given, and the day chosen for it.
+    var marking by remember(accountScope, memberId) { mutableStateOf<Pair<ScheduleDose, String>?>(null) }
     val doseWrite = rememberFormWrite(listOf(accountScope, memberId))
     // Either answer opens the page at once, also when it can't be saved (offline): the schedule must
     // never stay behind the card.
@@ -426,8 +481,8 @@ fun ImmunizationsScreen(
         else -> "summary"
     }
     ImmunizationsBranchTrace(branch)
-    // "Mark given" is a one-tap create keyed on its tap target — this vaccine's dose — and takes a
-    // fresh key once it lands: a tap retried after a lost answer replays the dose instead of
+    // "Mark given" is a create keyed on its tap target — this vaccine's dose — and takes a
+    // fresh key once it lands: a dose retried after a lost answer replays the dose instead of
     // filing two. Held here, not in the row: a lazy row scrolled away forgets its state.
     val createMemory = rememberCreateFormMemory(repo, fid, listOf(accountScope, memberId))
     val recordWrite = rememberCreateFormWrite(repo, fid, listOf(memberId, "record-dose"), memory = createMemory)
@@ -513,11 +568,17 @@ fun ImmunizationsScreen(
                 }
             }
         }
+        nextDoseLine(schedule, member.birth_date)?.let { next ->
+            item("next-dose") {
+                Text(next, style = MaterialTheme.typography.titleSmall,
+                    modifier = Modifier.padding(bottom = com.dossiermd.ui.theme.Space.cardGap))
+            }
+        }
         if (!showDetails) {
             // The tag word and its tone come from the two shared maps, not a second copy of the
             // mapping: `NOT_APPLICABLE.name` would read "Not_applicable" on this row alone.
             fun scheduleRow(s: ScheduleDose) = RecordRow(s.vaccine.name,
-                "Dose ${s.dose.dose}" + (s.givenOn?.let { " · ${fmtDate(it)}" } ?: ""),
+                "Dose ${s.dose.dose} · " + (s.givenOn?.let { fmtDate(it) } ?: doseTiming(s, member.birth_date)),
                 RowTrail.Tag(doseStatusLabel(s), doseTone(s.status)),
                 onClick = { showDetails = true })
             val attention = schedule.filter { it.status == DoseStatus.OVERDUE || it.status == DoseStatus.DUE }
@@ -531,7 +592,8 @@ fun ImmunizationsScreen(
             if (deceased && records.isEmpty()) item("no-records") { MutedText("No doses recorded yet.") }
             if (records.isNotEmpty()) recordSectionItems("recorded", "Recorded doses", records.size) { index ->
                 val im = records[index]
-                RecordRow(vaccineName(im.vaccine_code), im.dose_number?.let { "Dose $it" },
+                RecordRow(vaccineName(im.vaccine_code),
+                    listOfNotNull(im.dose_number?.let { "Dose $it" }, doseDetails(im).ifEmpty { null }).joinToString(" · ").ifEmpty { null },
                     RowTrail.Plain(im.given_on?.let { fmtDate(it) } ?: "Date unknown"), onClick = { showDetails = true })
             }
         } else {
@@ -561,6 +623,7 @@ fun ImmunizationsScreen(
                     Column(Modifier.weight(1f)) {
                         Text(vaccineName(im.vaccine_code) + (im.dose_number?.let { " · dose $it" } ?: ""), style = MaterialTheme.typography.bodyMedium)
                         MutedText(im.given_on?.let { fmtDate(it) } ?: "Date unknown")
+                        doseDetails(im).takeIf { it.isNotEmpty() }?.let { MutedText(it) }
                     }
                     // A recorded dose is a medical fact; deleting one asks first (android/CLAUDE.md (UI conventions)
                     // "Delete asks with ConfirmDialog"). This was an immediate, unconfirmed write.
@@ -583,7 +646,12 @@ fun ImmunizationsScreen(
                 items(categoryDoses.size, key = { "schedule-detail/$category/$it" }) { index ->
                     val dose = categoryDoses[index]
                     val open = editable && !createMemory.write("mark/${dose.vaccine.code}/${dose.dose.dose}").editsLocked
-                    ScheduleRow(dose, onMark = if (open) ({ undated -> markGiven(dose, if (undated) null else currentDay.toString()) }) else null)
+                    ScheduleRow(dose, member.birth_date, onMark = if (open) ({ undated ->
+                        if (undated) markGiven(dose, null)
+                        // A refused dose opens again on the date that was sent.
+                        else marking = dose to (createMemory.write("mark/${dose.vaccine.code}/${dose.dose.dose}").snapshot
+                            ?.decoded<ImmunizationCreate>()?.given_on ?: currentDay.toString())
+                    }) else null)
                 }
             }
             }
@@ -593,6 +661,26 @@ fun ImmunizationsScreen(
         }
         }
     }
+    }
+    marking?.let { (dose, givenOn) ->
+        com.dossiermd.ui.design.FormDialog(
+            onDismissRequest = { marking = null },
+            title = { Text("Record ${dose.vaccine.name} — ${dose.dose.label}") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    MutedText("When was this dose given?")
+                    DateField("Date given", givenOn, maxDate = currentDay.toString()) { marking = dose to it }
+                    FormActionMessage(error = null, blockedReason = networkFormBlockReason(OfflineState.offline))
+                }
+            },
+            confirmButton = {
+                TextButton(enabled = givenOn.isNotBlank() && !OfflineState.offline, onClick = {
+                    marking = null
+                    markGiven(dose, givenOn)
+                }) { Text("Record dose") }
+            },
+            dismissButton = { TextButton(onClick = { marking = null }) { Text("Cancel") } },
+        )
     }
     confirmRemove?.let { dose ->
         com.dossiermd.ui.design.ConfirmDialog(
@@ -670,7 +758,7 @@ private fun SummaryTile(label: String, value: String, tone: Tone?, modifier: Mod
 @Composable
 // Null onMark = read-only (viewer): the row renders without the mark-given actions. onMark takes
 // whether the dose is saved without a date.
-private fun ScheduleRow(s: ScheduleDose, onMark: ((undated: Boolean) -> Unit)?) {
+private fun ScheduleRow(s: ScheduleDose, birthDate: String?, onMark: ((undated: Boolean) -> Unit)?) {
     Row(
         Modifier.fillMaxWidth().padding(vertical = 3.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -678,7 +766,7 @@ private fun ScheduleRow(s: ScheduleDose, onMark: ((undated: Boolean) -> Unit)?) 
     ) {
         Column(Modifier.weight(1f)) {
             Text(s.vaccine.name, style = MaterialTheme.typography.bodyMedium)
-            MutedText(s.dose.label)
+            MutedText(doseTiming(s, birthDate))
             if (s.status == DoseStatus.NO_RECORD && onMark != null) {
                 TextButton(
                     onClick = { onMark(true) },
@@ -699,7 +787,7 @@ private fun ScheduleRow(s: ScheduleDose, onMark: ((undated: Boolean) -> Unit)?) 
         StatusTag(badge, doseTone(s.status))
         if (s.status != DoseStatus.GIVEN && onMark != null) {
             IconButton(onClick = { onMark(false) }) {
-                Icon(Icons.Outlined.Check, contentDescription = "Mark given today")
+                Icon(Icons.Outlined.Check, contentDescription = "Record ${s.vaccine.name} dose ${s.dose.dose} as given")
             }
         }
     }

@@ -1,5 +1,6 @@
 import { useAuth } from "@/providers/AuthProvider";
 import { FormWriteError } from "@/components/FormWriteError";
+import { LeaveFormDialog } from "@/components/LeaveFormDialog";
 import { useFormWrite } from "@/lib/useFormWrite";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Check, Pill } from "lucide-react";
@@ -86,8 +87,7 @@ export function QuickDoseDialog({
   const [time, setTime] = useState(nowHhmm);
   // Untouched, "when" means the moment Log dose is pressed — not the moment the dialog opened.
   const [whenEdited, setWhenEdited] = useState(false);
-
-
+  const [confirmLeave, setConfirmLeave] = useState(false);
 
   const list = useQuery({
     queryKey: ["supplements", familyId, memberId, "quick-dose"],
@@ -118,16 +118,18 @@ export function QuickDoseDialog({
     setPickedId(null);
     setDose("");
   };
-  const requestClose = (onAccepted?: () => void) => {
-    onAccepted?.();
-    onOpenChange(false);
+  const requestClose = () => {
+    if (log.snapshot) setConfirmLeave(true);
+    else onOpenChange(false);
   };
-  const addNew = (page: "medications" | "supplements") => requestClose(() => {
+  // Held with the rest of the form while a dose is unconfirmed, so it never skips that question.
+  const addNew = (page: "medications" | "supplements") => {
     const pathname = `/${page}/${memberId}`;
     handingOff.current = true;
     onHandoff?.(pathname);
     navigate(`${pathname}?do=add-supplement`);
-  });
+    onOpenChange(false);
+  };
   // A page that is off for this user (operator flag, or hidden in Settings) would only bounce
   // its link home or to a "feature off" panel — so that link isn't offered.
   const flag = useFeatureFlags();
@@ -151,6 +153,9 @@ export function QuickDoseDialog({
       onOpenChange(false);
      },
   });
+
+  // Nothing left to ask about: the answer arrived, or the session ended.
+  useEffect(() => { if (!log.snapshot) setConfirmLeave(false); }, [log.snapshot]);
 
   // Each opening starts fresh, on the header's active person, at "now".
   useEffect(() => {
@@ -279,6 +284,7 @@ export function QuickDoseDialog({
   const heading = "px-1 pt-1 text-xs font-semibold uppercase tracking-wide text-muted-foreground";
 
   return (
+    <>
     <Dialog open={open} onOpenChange={value => { if (value) onOpenChange(true); else requestClose(); }}>
       <DialogContent onCloseAutoFocus={event => { if (handingOff.current) event.preventDefault(); }}>
         <form
@@ -388,5 +394,7 @@ export function QuickDoseDialog({
         </form>
       </DialogContent>
     </Dialog>
+    <LeaveFormDialog open={confirmLeave} onOpenChange={setConfirmLeave} onLeave={() => onOpenChange(false)} />
+    </>
   );
 }
