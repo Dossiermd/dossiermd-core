@@ -13,17 +13,19 @@ func workoutSaveRequirement(activity: String, durationSeconds: Int?, setCounts: 
 /// A live clock that has run longer than this may have been forgotten, so Finish asks for the real
 /// length instead of saving the clock. Twin: Android ui/WorkoutSaveRequirement.kt ↔ web lib/workouts.ts.
 let liveClockCheckSeconds: Int64 = 3 * 3600
-let realLengthError = "Enter a time no longer than the clock ran, such as 45 or 45:30."
+let realLengthError = "Enter a time no longer than the clock ran, such as 45 or 1:15."
 
 func realLengthPrompt(_ elapsedSeconds: Int64) -> String {
     "The clock ran for \(formatDurationW(Double(elapsedSeconds))). How long was the workout?"
 }
 
 /// A live workout's length: its clock, or past the check the typed length (above zero, at most the
-/// clock); nil while that is still to be entered.
+/// clock); nil while that is still to be entered. Two parts read as h:mm: after a clock of over
+/// three hours "3:30" means hours, and a mm:ss reading would save minutes.
 func liveWorkoutSeconds(_ elapsedSeconds: Int64, _ typed: String) -> Int64? {
     if elapsedSeconds <= liveClockCheckSeconds { return elapsedSeconds }
-    guard let seconds = parseDurationToSecondsW(typed), seconds > 0, Int64(seconds) <= elapsedSeconds else { return nil }
+    let text = typed.filter { $0 == ":" }.count == 1 ? typed + ":00" : typed
+    guard let seconds = parseDurationToSecondsW(text), seconds > 0, Int64(seconds) <= elapsedSeconds else { return nil }
     return Int64(seconds)
 }
 

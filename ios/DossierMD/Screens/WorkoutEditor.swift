@@ -719,8 +719,8 @@ struct AddWorkoutDialog: View {
                 weekMinutesTarget: weekMinutesTarget,
                 // The weekly before→after line only applies when this session lands in the
                 // CURRENT ISO week — a backdated log doesn't move this week's ring.
-                // An edited workout is already in the week's total.
-                weekCounts: existing == nil && summaryOn >= summaryWeek && summaryOn <= addDaysW(summaryWeek, 6),
+                // An edited workout is already in the week's total, and without history that total is unknown.
+                weekCounts: existing == nil && historyAvailable && summaryOn >= summaryWeek && summaryOn <= addDaysW(summaryWeek, 6),
                 busy: busy || sessionSubmit.saving,
                 error: saveError ?? sessionSubmit.error,
                 onDone: { saveSession() },
@@ -1699,7 +1699,7 @@ private struct WorkoutFinishSummary: View {
                         }
                         if let realLength, let elapsedSec {
                             Text(realLengthPrompt(elapsedSec))
-                            Field("Workout length (mm:ss or minutes)", text: realLength, keyboard: .numbersAndPunctuation)
+                            Field("Workout length (h:mm or minutes)", text: realLength, keyboard: .numbersAndPunctuation)
                                 .accessibilityHint(lengthMissing && !durationInput.isBlank ? realLengthError : "")
                                 .disabled(busy || captured)
                             if lengthMissing && !durationInput.isBlank { Text(realLengthError).foregroundStyle(Color.brandDestructive) }

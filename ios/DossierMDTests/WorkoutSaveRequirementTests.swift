@@ -31,6 +31,8 @@ final class WorkoutSaveRequirementTests: XCTestCase {
         XCTAssertEqual(liveWorkoutSeconds(10800, ""), 10800)
         XCTAssertEqual(liveWorkoutSeconds(10801, ""), nil)
         XCTAssertEqual(liveWorkoutSeconds(82800, "40"), 2400)
+        XCTAssertEqual(liveWorkoutSeconds(12630, "3:30"), 12600)
+        XCTAssertEqual(liveWorkoutSeconds(82800, "45:30"), nil)
         XCTAssertEqual(liveWorkoutSeconds(82800, "1:02:10"), 3730)
         XCTAssertEqual(liveWorkoutSeconds(82800, "23:00:00"), 82800)
         XCTAssertEqual(liveWorkoutSeconds(82800, "23:00:01"), nil)

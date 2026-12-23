@@ -16,16 +16,17 @@ internal fun workoutSaveRequirement(
 /** A live clock that has run longer than this may have been forgotten, so Finish asks for the real
  *  length instead of saving the clock. Twin: iOS UI/WorkoutSaveRequirement.swift ↔ web lib/workouts.ts. */
 internal const val LIVE_CLOCK_CHECK_SECONDS = 3 * 3600L
-internal const val REAL_LENGTH_ERROR = "Enter a time no longer than the clock ran, such as 45 or 45:30."
+internal const val REAL_LENGTH_ERROR = "Enter a time no longer than the clock ran, such as 45 or 1:15."
 
 internal fun realLengthPrompt(elapsedSeconds: Long): String =
     "The clock ran for ${formatDurationW(elapsedSeconds.toDouble())}. How long was the workout?"
 
 /** A live workout's length: its clock, or past the check the typed length (above zero, at most the
- *  clock); null while that is still to be entered. */
+ *  clock); null while that is still to be entered. Two parts read as h:mm: after a clock of over
+ *  three hours "3:30" means hours, and a mm:ss reading would save minutes. */
 internal fun liveWorkoutSeconds(elapsedSeconds: Long, typed: String): Long? {
     if (elapsedSeconds <= LIVE_CLOCK_CHECK_SECONDS) return elapsedSeconds
-    return parseDurationToSecondsW(typed)?.toLong()?.takeIf { it in 1..elapsedSeconds }
+    return parseDurationToSecondsW(if (typed.count { it == ':' } == 1) "$typed:00" else typed)?.toLong()?.takeIf { it in 1..elapsedSeconds }
 }
 
 /** The recorded start-to-end length in seconds, or 0 when there is none. */

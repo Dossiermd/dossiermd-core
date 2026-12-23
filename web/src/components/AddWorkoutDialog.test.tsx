@@ -360,10 +360,10 @@ it("asks for the real length when a live clock ran on overnight", async () => {
   fireEvent.click(button("Finish workout"));
   expect(screen.getByText("The clock ran for 23h 0m. How long was the workout?")).toBeTruthy();
   expect(button("Done").disabled).toBe(true);
-  replace("Workout length (mm:ss or minutes)", "24:00:00");
-  expect(screen.getByRole("alert").textContent).toBe("Enter a time no longer than the clock ran, such as 45 or 45:30.");
+  replace("Workout length (h:mm or minutes)", "24:00:00");
+  expect(screen.getByRole("alert").textContent).toBe("Enter a time no longer than the clock ran, such as 45 or 1:15.");
   expect(button("Done").disabled).toBe(true);
-  replace("Workout length (mm:ss or minutes)", "40");
+  replace("Workout length (h:mm or minutes)", "40");
   fireEvent.click(button("Done"));
   await waitFor(() => expect(save).toHaveBeenCalledOnce());
   expect(save.mock.calls[0][1]).toMatchObject({ started_at: "2026-10-19T08:05:00.000Z", ended_at: "2026-10-19T08:45:00.000Z" });

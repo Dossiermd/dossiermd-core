@@ -3306,8 +3306,8 @@ internal fun WorkoutEditorDialog(
             priorPRsFor = ::priorPRsFor,
             weekMinutesBefore = weekMinutesBefore,
             weekMinutesTarget = weekMinutesTarget,
-            // An edited workout is already in the week's total.
-            weekCounts = existing == null && summaryOn >= summaryWeek && summaryOn <= addDaysW(summaryWeek, 6),
+            // An edited workout is already in the week's total, and without history that total is unknown.
+            weekCounts = existing == null && historyAvailable && summaryOn >= summaryWeek && summaryOn <= addDaysW(summaryWeek, 6),
             busy = busy,
             error = saveError,
             write = sessionWrite,
@@ -3878,7 +3878,7 @@ private fun WorkoutFinishSummary(
                         value = durationInput,
                         onValueChange = onRealLengthChange,
                         enabled = !busy && !write.editsLocked && !captured,
-                        label = { Text("Workout length (mm:ss or minutes)") },
+                        label = { Text("Workout length (h:mm or minutes)") },
                         isError = invalid,
                         supportingText = { if (invalid) Text(REAL_LENGTH_ERROR) },
                         singleLine = true,

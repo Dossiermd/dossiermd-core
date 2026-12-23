@@ -1033,15 +1033,16 @@ export function parseMinSec(text: string): number | null {
 /** A live clock that has run longer than this may have been forgotten, so Finish asks for the real
  *  length instead of saving the clock. TWIN: Android / iOS WorkoutSaveRequirement. */
 export const LIVE_CLOCK_CHECK_SECONDS = 3 * 3600;
-export const REAL_LENGTH_ERROR = "Enter a time no longer than the clock ran, such as 45 or 45:30.";
+export const REAL_LENGTH_ERROR = "Enter a time no longer than the clock ran, such as 45 or 1:15.";
 export const realLengthPrompt = (elapsedSeconds: number): string =>
   `The clock ran for ${formatDuration(elapsedSeconds)}. How long was the workout?`;
 
 /** A live workout's length: its clock, or past the check the typed length (above zero, at most the
- *  clock); null while that is still to be entered. */
+ *  clock); null while that is still to be entered. Two parts read as h:mm: after a clock of over
+ *  three hours "3:30" means hours, and a mm:ss reading would save minutes. */
 export function liveWorkoutSeconds(elapsedSeconds: number, typed: string): number | null {
   if (elapsedSeconds <= LIVE_CLOCK_CHECK_SECONDS) return elapsedSeconds;
-  const seconds = parseMinSec(typed);
+  const seconds = parseMinSec(typed.split(":").length === 2 ? `${typed}:00` : typed);
   return seconds != null && seconds > 0 && seconds <= elapsedSeconds ? seconds : null;
 }
 

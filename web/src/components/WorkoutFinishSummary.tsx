@@ -115,7 +115,7 @@ export function WorkoutFinishSummary({
       {realLength && (
         <div className="space-y-3">
           <p id={`${lengthId}-prompt`} className="text-sm">{realLengthPrompt(realLength.clockSeconds)}</p>
-          <Field label="Workout length (mm:ss or minutes)" htmlFor={lengthId}>
+          <Field label="Workout length (h:mm or minutes)" htmlFor={lengthId}>
             <Input
               id={lengthId}
               type="text"
@@ -124,7 +124,7 @@ export function WorkoutFinishSummary({
               aria-invalid={lengthInvalid || undefined}
               aria-describedby={`${lengthId}-prompt${lengthInvalid ? ` ${lengthId}-error` : ""}`}
               onChange={(e) => realLength.onChange(e.target.value)}
-              placeholder="e.g. 45 or 45:30"
+              placeholder="e.g. 45 or 1:15"
               className="sm:max-w-[12rem]"
             />
           </Field>
