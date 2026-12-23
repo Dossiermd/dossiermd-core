@@ -797,7 +797,7 @@ final class RecordExplanationTests: XCTestCase {
         let tokens = TokenStore()
         let repo = DossierMDRepository(api: ApiService(tokens: tokens, session: urlSession, baseURL: { URL(string: "https://fixture.invalid/")! }), tokens: tokens, vault: vault)
         let me = try JSONDecoder().decode(Me.self, from: Data(#"{"id":"user-1","email":"test@example.com","display_name":"Person"}"#.utf8))
-        let session = Session(me: me, activeFamilyId: server.source.family_id, selfMemberId: nil, featureFlags: ["record_explanations": true], role: "owner", flagResolution: .resolved)
+        let session = Session(me: me, activeFamilyId: server.source.family_id, selfMemberId: nil, featureFlags: ["record_explanations": true, "documents": true, "labs": true], role: "owner", flagResolution: .resolved)
         let host = UIHostingController(rootView: AnyView(RecordExplanation(repo: repo, session: session, source: server.source.source)
             .environment(\.currentFeatureSession, { session }).environment(\.scenePhase, .active)))
         // Tall, so nothing the tests press is scrolled away.
