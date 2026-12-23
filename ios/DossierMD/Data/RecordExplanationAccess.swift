@@ -48,26 +48,27 @@ struct RecordExplanationReading {
 ///   the reader too, but may be another record's, so the write still says its outcome.
 /// - A discovery clears the line when it starts (`discoveryStarted`). When it lands it retires only
 ///   a read failure said before it started, never a line said while it ran (`discoveryLanded`).
-/// - A poll tick that lands retires only a failed read's line (`pollLanded`). A write's outcome or a
-///   notice stays, or a tick every 2 s while an explanation generates would wipe it unread.
+/// - A poll tick that lands retires only a failed poll read's line (`pollLanded`), never a failed
+///   discovery's: both run on every refresh, and the record itself is still unchecked. A write's
+///   outcome or a notice stays, or a tick every 2 s while an explanation generates would wipe it unread.
 struct RecordExplanationStatus {
     private(set) var line: String?
     private(set) var readFailed = false
-    private var lineIsRead = false
+    private var lineIsPoll = false
     /// How many lines have been said; `failedAt` is the count when `readFailed` was last set.
     private var said = 0
     private var failedAt = 0
     private var withdrawals = 0
     /// A write's outcome or a notice about what changed.
-    mutating func say(_ line: String?) { self.line = line; lineIsRead = false; said += 1 }
-    /// A discovery or poll read failed; `denied` when DossierMD itself refused it.
-    mutating func failedRead(_ line: String, denied: Bool) { self.line = line; lineIsRead = true; readFailed = !denied; said += 1; failedAt = said }
+    mutating func say(_ line: String?) { self.line = line; lineIsPoll = false; said += 1 }
+    /// A discovery, or a `poll` read, failed; `denied` when DossierMD itself refused it.
+    mutating func failedRead(_ line: String, denied: Bool, poll: Bool = false) { self.line = line; lineIsPoll = poll; readFailed = !denied; said += 1; failedAt = said }
     /// Returns the mark its `discoveryLanded(since:)` takes.
-    mutating func discoveryStarted() -> Int { line = nil; lineIsRead = false; return said }
+    mutating func discoveryStarted() -> Int { line = nil; lineIsPoll = false; return said }
     mutating func discoveryLanded(since mark: Int) { if failedAt <= mark { readFailed = false } }
     mutating func pollLanded() {
         readFailed = false
-        if lineIsRead { line = nil; lineIsRead = false }
+        if lineIsPoll { line = nil; lineIsPoll = false }
     }
     /// DossierMD answered that the record can no longer be shown.
     mutating func withdrawn() { withdrawals += 1 }
@@ -227,9 +228,7 @@ final class RecordExplanationAccess {
     }
     func delete(_ family: String, _ id: String) async throws {
         let stamp = try stamp(family)
-        do { try await api.deleteExplanation(family, id) }
-        // Already gone, as after a first delete whose answer was lost: that is what was asked for.
-        catch let error as ApiError where error.status == 404 && explanationAnswered(error) {}
+        try await api.deleteExplanation(family, id)
         try check(stamp)
         if let stamp { try cache?.removeIds(stamp, [id]) }
     }

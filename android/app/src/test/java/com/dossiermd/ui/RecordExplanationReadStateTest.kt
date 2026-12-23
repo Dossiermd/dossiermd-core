@@ -25,6 +25,7 @@ import com.dossiermd.data.DossierMDRepository
 import com.dossiermd.data.ExplanationCreate
 import com.dossiermd.data.ExplanationOut
 import com.dossiermd.data.ExplanationOutState
+import com.dossiermd.data.ExplanationReason
 import com.dossiermd.data.ExplanationStatement
 import com.dossiermd.data.ExplanationStatementSection
 import com.dossiermd.data.SAVED_EXPLANATION_BANNER
@@ -337,6 +338,10 @@ class RecordExplanationReadStateTest {
         compose.waitUntilShowing(20_000) { reads() >= before + 2 }
 
         assertTrue("a poll tick closed the Original", originalOpen())
+
+        // Its record changed, or may no longer be read: that does close it.
+        api.on("$base/$explanationId", Gson().toJson(ExplanationOut(id = explanationId, state = ExplanationOutState.stale, reason = ExplanationReason.source_changed)))
+        compose.waitUntilShowing(20_000) { !originalOpen() }
     }
 
     /** Dropping a related record while an explanation is being written does not stop the poll: it sat on

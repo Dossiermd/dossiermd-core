@@ -434,15 +434,18 @@ class RecordExplanationTest {
     @Test fun `the reader status line has one lifetime`() {
         val unreachable = EXPLANATION_UNREACHABLE
         val status = RecordExplanationStatus()
-        // A landed poll tick retires a failed read's line, never a write's outcome or a notice.
-        status.failedRead(unreachable, denied = false)
+        // A landed poll tick retires a failed poll read's line, never a write's outcome or a notice.
+        status.failedRead(unreachable, denied = false, poll = true)
         assertEquals(unreachable, status.line); assertTrue(status.readFailed)
         status.pollLanded()
         assertNull(status.line); assertFalse(status.readFailed)
-        status.failedRead("This explanation is unavailable. Try again.", denied = true)
+        status.failedRead("This explanation is unavailable. Try again.", denied = true, poll = true)
         assertFalse(status.readFailed)
         status.pollLanded()
         assertNull(status.line)
+        // Nor a failed discovery's: the record itself is still unchecked.
+        status.failedRead(unreachable, denied = false); status.pollLanded()
+        assertEquals(unreachable, status.line)
         status.say(UNCONFIRMED_WRITE_MESSAGE); status.pollLanded()
         assertEquals(UNCONFIRMED_WRITE_MESSAGE, status.line)
         status.say("A related record is no longer available."); status.pollLanded()
@@ -495,7 +498,7 @@ class RecordExplanationTest {
         }
         val denied = MockWebServer(); denied.start()
         val deniedAccess = RecordExplanationAccess(api(denied), v)
-        denied.enqueue(MockResponse().setResponseCode(422).setBody("{\"detail\":\"excluded_from_processing\"}"))
+        denied.enqueue(denial(422))
         try { deniedAccess.open(family, primary); fail("privacy denial must surface") } catch (_: retrofit2.HttpException) { }
         denied.shutdown()
         try { deniedAccess.open(family, primary); fail("must not resurrect") } catch (_: java.io.IOException) { }
@@ -690,19 +693,19 @@ class RecordExplanationTest {
             }
         } finally { server.shutdown() }
     }
-    /** A second delete after a lost answer finds nothing: that is what was asked for, so the saved copy
-     *  goes and nothing fails. Any other 404 did not ask. Twin: iOS testDeletingAnExplanationAlreadyGoneSucceeds. */
-    @Test fun `deleting an explanation already gone succeeds and any other not found does not`() = runBlocking {
+    /** DossierMD answers a repeated delete as done, so a 404 is a refusal: it surfaces and the saved copy
+     *  stays, never "deleted". Twin: iOS testARefusedDeleteKeepsTheSavedCopy. */
+    @Test fun `a refused delete keeps the saved copy`() = runBlocking {
         val v = vault(); val value = out(); val family = value.result!!.sources.first().family_id
         val cache = RecordExplanationCache(v); cache.put(v.scopeStamp(), value)
         val server = MockWebServer(); server.start(); val access = RecordExplanationAccess(api(server), v)
         try {
-            for (refused in listOf(denial(404, "Not Found"), appliance(404), denial(403))) {
+            for (refused in listOf(denial(404), denial(404, "Not Found"), appliance(404), denial(403))) {
                 server.enqueue(refused)
                 assertTrue(runCatching { access.delete(family, value.id) }.exceptionOrNull() is HttpException)
                 assertEquals(listOf(value.id), cache.allIds(v.scopeStamp()))
             }
-            server.enqueue(denial(404))
+            server.enqueue(MockResponse().setResponseCode(204))
             access.delete(family, value.id)
             assertTrue(cache.allIds(v.scopeStamp()).isEmpty())
         } finally { server.shutdown() }

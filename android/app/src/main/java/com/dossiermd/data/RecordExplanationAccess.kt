@@ -171,9 +171,7 @@ class RecordExplanationAccess(private val api: ApiService, private val vault: Of
     }
     suspend fun delete(family: String, id: String) {
         val stamp = stamp(family)
-        try { bounded(OfflinePolicy.FORM_WRITE_DEADLINE_MS) { api.deleteExplanation(family, id) } }
-        // Already gone, as after a first delete whose answer was lost: that is what was asked for.
-        catch (e: HttpException) { if (e.code() != 404 || !explanationAnswered(e)) throw e }
+        bounded(OfflinePolicy.FORM_WRITE_DEADLINE_MS) { api.deleteExplanation(family, id) }
         authorized(stamp, null) { if (stamp != null) cache!!.removeIds(stamp, listOf(id)) }
     }
     suspend fun revalidate() {

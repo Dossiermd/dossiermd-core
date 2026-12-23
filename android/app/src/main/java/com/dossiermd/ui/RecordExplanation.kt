@@ -118,25 +118,26 @@ internal suspend fun <T> askAgainPastFence(ask: suspend () -> T): T {
  *    reader too, but may be another record's, so the write still says its outcome.
  *  - A discovery clears the line when it starts ([discoveryStarted]). When it lands it retires only a
  *    read failure said before it started, never a line said while it ran ([discoveryLanded]).
- *  - A poll tick that lands retires only a failed read's line ([pollLanded]). A write's outcome or a
+ *  - A poll tick that lands retires only a failed poll read's line ([pollLanded]), never a failed
+ *    discovery's: both run on every refresh, and the record itself is still unchecked. A write's outcome or a
  *    notice stays, or a tick every 2 s while an explanation generates would wipe it unread.
  *  Read and written as `var error by status`, as iOS reads and writes its `error` property. */
 internal class RecordExplanationStatus {
     var line by mutableStateOf<String?>(null); private set
     var readFailed by mutableStateOf(false); private set
-    private var lineIsRead = false
+    private var lineIsPoll = false
     /** How many lines have been said; [failedAt] is the count when [readFailed] was last set. */
     private var said = 0
     private var failedAt = 0
     private var withdrawals = 0
     /** A write's outcome or a notice about what changed. */
-    fun say(line: String?) { this.line = line; lineIsRead = false; said++ }
-    /** A discovery or poll read failed; [denied] when DossierMD itself refused it. */
-    fun failedRead(line: String, denied: Boolean) { this.line = line; lineIsRead = true; readFailed = !denied; said++; failedAt = said }
+    fun say(line: String?) { this.line = line; lineIsPoll = false; said++ }
+    /** A discovery, or a [poll] read, failed; [denied] when DossierMD itself refused it. */
+    fun failedRead(line: String, denied: Boolean, poll: Boolean = false) { this.line = line; lineIsPoll = poll; readFailed = !denied; said++; failedAt = said }
     /** Returns the mark its [discoveryLanded] takes. */
-    fun discoveryStarted(): Int { line = null; lineIsRead = false; return said }
+    fun discoveryStarted(): Int { line = null; lineIsPoll = false; return said }
     fun discoveryLanded(since: Int) { if (failedAt <= since) readFailed = false }
-    fun pollLanded() { readFailed = false; if (lineIsRead) { line = null; lineIsRead = false } }
+    fun pollLanded() { readFailed = false; if (lineIsPoll) { line = null; lineIsPoll = false } }
     /** DossierMD answered that the record can no longer be shown. */
     fun withdrawn() { withdrawals++ }
     /** Returns the mark its [withdrawnSince] takes. */
@@ -297,8 +298,9 @@ fun RecordExplanation(repo: DossierMDRepository, session: Session, source: Sourc
         if (original?.ownerId == id) original = null
     }
     fun accept(next: ExplanationRead) {
-        // One still being written withdraws nothing: an Original opened beside it stays open.
-        val writing = read?.out?.let { it.id == next.out.id && it.result == null } == true
+        // One still being written withdraws nothing: an Original opened beside it stays open. A stale
+        // one does: its record changed, or may no longer be read.
+        val writing = next.out.state != ExplanationOutState.stale && read?.out?.let { it.id == next.out.id && it.result == null } == true
         read = next
         next.out.result?.sources?.firstOrNull()?.member_id?.let { authorizedMember = it }
         if (next.out.result == null) { if (!writing) clearOwned(next.out.id) }
@@ -427,7 +429,7 @@ fun RecordExplanation(repo: DossierMDRepository, session: Session, source: Sourc
                     else owner.read { askAgain(epoch) { repo.readRecordExplanation(family, id) } }
                 if (!historical) owner.assertCurrent()
                 if (stamp != repo.explanationScopeStamp() || epoch != authorizationEpoch || explanationId != id) return@LaunchedEffect
-                // A landed tick retires only a failed read's line, never a write's outcome.
+                // A landed tick retires only a failed poll read's line, never a write's outcome.
                 accept(next); status.pollLanded()
                 val pause = explanationPollInterval(next.out.state, System.currentTimeMillis() - start, visible, !next.isSaved && !OfflineState.offline) ?: break
                 delay(pause)
@@ -436,7 +438,7 @@ fun RecordExplanation(repo: DossierMDRepository, session: Session, source: Sourc
                 if (!historical && !owner.allowed) return@LaunchedEffect
                 val denied = explanationDenied(e)
                 if (denied) { read = null; clearOwned(id) } else if (epoch != authorizationEpoch) return@LaunchedEffect
-                status.failedRead(explanationReadFailure(e, "This explanation is unavailable. Try again."), denied); break
+                status.failedRead(explanationReadFailure(e, "This explanation is unavailable. Try again."), denied, poll = true); break
             }
         }
     }

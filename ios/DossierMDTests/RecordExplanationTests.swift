@@ -535,15 +535,18 @@ final class RecordExplanationTests: XCTestCase {
         let unreachable = LoadState<Void>.timedOutMessage
         XCTAssertEqual(unreachable, "Couldn't reach DossierMD. Check your connection and try again.")
         var status = RecordExplanationStatus()
-        // A landed poll tick retires a failed read's line, never a write's outcome or a notice.
-        status.failedRead(unreachable, denied: false)
+        // A landed poll tick retires a failed poll read's line, never a write's outcome or a notice.
+        status.failedRead(unreachable, denied: false, poll: true)
         XCTAssertEqual(status.line, unreachable); XCTAssertTrue(status.readFailed)
         status.pollLanded()
         XCTAssertNil(status.line); XCTAssertFalse(status.readFailed)
-        status.failedRead("This explanation is unavailable. Try again.", denied: true)
+        status.failedRead("This explanation is unavailable. Try again.", denied: true, poll: true)
         XCTAssertFalse(status.readFailed)
         status.pollLanded()
         XCTAssertNil(status.line)
+        // Nor a failed discovery's: the record itself is still unchecked.
+        status.failedRead(unreachable, denied: false); status.pollLanded()
+        XCTAssertEqual(status.line, unreachable)
         status.say(UNCONFIRMED_WRITE_MESSAGE); status.pollLanded()
         XCTAssertEqual(status.line, UNCONFIRMED_WRITE_MESSAGE)
         status.say("A related record is no longer available."); status.pollLanded()
@@ -611,10 +614,9 @@ final class RecordExplanationTests: XCTestCase {
         catch { XCTAssertEqual((error as? ApiError)?.status, 404) }
         XCTAssertTrue(try cache.allIds(vault.scopeStamp()).isEmpty, "DossierMD's own not-found still revokes")
     }
-    /// A second delete after a lost answer finds nothing: that is what was asked for, so the saved copy
-    /// goes and nothing fails. Any other 404 did not ask. Twin: Android `deleting an explanation already
-    /// gone succeeds and any other not found does not`.
-    func testDeletingAnExplanationAlreadyGoneSucceeds() async throws {
+    /// DossierMD answers a repeated delete as done, so a 404 is a refusal: it surfaces and the saved copy
+    /// stays, never "deleted". Twin: Android `a refused delete keeps the saved copy`.
+    func testARefusedDeleteKeepsTheSavedCopy() async throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: root) }
         let vault = OfflineVault(baseDir: root, key: { SymmetricKey(data: Data(repeating: 7, count: 32)) })
@@ -624,12 +626,12 @@ final class RecordExplanationTests: XCTestCase {
         let configuration = URLSessionConfiguration.ephemeral; configuration.protocolClasses = [ExplanationURLProtocol.self]
         let session = URLSession(configuration: configuration); defer { session.invalidateAndCancel() }
         let access = RecordExplanationAccess(ApiService(tokens: TokenStore(), session: session, baseURL: { URL(string: "https://fixture.invalid/")! }), vault)
-        for (status, body) in [(404, #"{"detail":"Not Found"}"#), (403, #"{"detail":"Forbidden"}"#)] {
+        for (status, body) in [(404, #"{"detail":"source_not_found"}"#), (404, #"{"detail":"Not Found"}"#), (403, #"{"detail":"Forbidden"}"#)] {
             ExplanationURLProtocol.respond = { _ in (status, Data(body.utf8)) }
             do { try await access.delete(family, out.id); XCTFail("\(body) must surface") } catch { XCTAssertEqual((error as? ApiError)?.status, status) }
             XCTAssertEqual(try cache.allIds(vault.scopeStamp()), [out.id])
         }
-        ExplanationURLProtocol.respond = { _ in (404, Data(#"{"detail":"source_not_found"}"#.utf8)) }
+        ExplanationURLProtocol.respond = { _ in (204, Data()) }
         try await access.delete(family, out.id)
         XCTAssertTrue(try cache.allIds(vault.scopeStamp()).isEmpty)
     }
@@ -660,9 +662,9 @@ final class RecordExplanationTests: XCTestCase {
         let configuration = URLSessionConfiguration.ephemeral; configuration.protocolClasses = [ExplanationURLProtocol.self]
         configuration.timeoutIntervalForRequest = 10
         let session = URLSession(configuration: configuration); defer { session.invalidateAndCancel() }
-        let access = RecordExplanationAccess(ApiService(tokens: TokenStore(), session: session, baseURL: { URL(string: "https://fixture.invalid/")! }), nil)
+        let api = ApiService(tokens: TokenStore(), session: session, baseURL: { URL(string: "https://fixture.invalid/")! })
         ExplanationURLProtocol.respond = { _ in Thread.sleep(forTimeInterval: 15); return (201, try ExplanationJSONCodec.encode(out)) }
-        let created = try await access.create(source.family_id, ExplanationCreate(block_ids: [], mode: .auto, refresh: false, related_sources: [], source: source.source))
+        let created = try await api.createExplanation(source.family_id, ExplanationCreate(block_ids: [], mode: .auto, refresh: false, related_sources: [], source: source.source))
         XCTAssertEqual(created.id, out.id)
     }
 
@@ -704,6 +706,9 @@ final class RecordExplanationTests: XCTestCase {
             let before = server.count("read")
             try await reader.settle("two poll ticks", timeout: 20) { server.count("read") >= before + 2 }
             XCTAssertNotNil(reader.host.presentedViewController, "a poll tick closed the Original")
+            // Its record changed, or may no longer be read: that does close it.
+            server.set(ExplanationOut(id: server.ready.id, reason: .source_changed, result: nil, state: .stale))
+            try await reader.settle("the Original to close", timeout: 20) { reader.host.presentedViewController == nil }
         }
     }
     /// Explain after a failed explanation asks for a new one: without `refresh` the server answers with

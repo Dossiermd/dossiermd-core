@@ -321,8 +321,9 @@ struct RecordExplanation: View {
     private func closeEvidence() { if let evidence { pendingReturnCitation = evidence.key }; original = nil; evidence = nil }
     private func withdraw(_ id: String) { if evidence?.out.id == id { evidence = nil }; if original?.ownerId == id { original = nil }; savedItems.removeAll { $0.id == id } }
     private func accept(_ next: ExplanationRead) {
-        // One still being written withdraws nothing: an Original opened beside it stays open.
-        let writing = reading.read.map { $0.out.id == next.out.id && $0.out.result == nil } ?? false
+        // One still being written withdraws nothing: an Original opened beside it stays open. A stale
+        // one does: its record changed, or may no longer be read.
+        let writing = next.out.state != .stale && reading.read.map { $0.out.id == next.out.id && $0.out.result == nil } ?? false
         reading.read = next
         if let person = next.out.result?.sources.first?.member_id { authorizedMember = person }
         if next.out.result == nil { if !writing { withdraw(next.out.id) } }
@@ -348,6 +349,7 @@ struct RecordExplanation: View {
     private func openArtifact(_ id: String) { reading.read = nil; evidence = nil; original = nil; reading.id = id; readVersion += 1 }
     @MainActor private func selectCached(_ cached: ExplanationRead) async {
         guard mounted, offline || (cached.out.result?.sources.allSatisfy { admits($0.source) } ?? admits(activeSource)) else { return }
+        cachedFailed = nil
         if !session.featureFlagsLive || !session.permitsRead(explanationReadFlags(activeSource)) {
             guard currentSession()?.featureReadKey == session.featureReadKey else { return }
             reading.id = cached.out.id; accept(cached)
@@ -355,7 +357,6 @@ struct RecordExplanation: View {
         }
         let expected = epoch, ref = activeSource, stamp = repo.explanationScopeStamp()
         checks += 1; defer { checks -= 1 }
-        cachedFailed = nil
         do {
             let next = try await askAgain(expected) { [repo, family, member] in try await selectCachedExplanation(family,cached,ref,member,read:{ family, id in
                 try await MainActor.run { try session.assertCurrentRead(explanationReadFlags(ref), currentSession: currentSession) }
@@ -385,6 +386,7 @@ struct RecordExplanation: View {
     }
     @MainActor private func discover() async {
         guard mounted, !Task.isCancelled, currentSession()?.featureReadKey == session.featureReadKey, phase == .active else { return }
+        cachedFailed = nil
         if !session.featureFlagsLive || !session.permitsRead(explanationReadFlags(activeSource)) {
             // An unavailable live domain cannot take away an already authorized local copy.
             // This branch never calls live discovery and never catches a live 401/403.
@@ -408,7 +410,6 @@ struct RecordExplanation: View {
         var expected = epoch; let ref = activeSource, stamp = repo.explanationScopeStamp()
         let previous = preview?.source
         let said = status.discoveryStarted()
-        cachedFailed = nil
         checks += 1; defer { checks -= 1 }
         do {
             let opening = try await askAgain(expected) { [repo, family] in
@@ -470,9 +471,12 @@ struct RecordExplanation: View {
         } catch {
             // A cancellation is not DossierMD's answer, and a revocation announces itself. Nothing is
             // withdrawn and nothing reads as unavailable.
-            guard !Task.isCancelled, !explanationCancelled(error), expected == epoch, stamp == repo.explanationScopeStamp() else { return }
-            // Only DossierMD's own denial withdraws what is on screen. Any other failure keeps it.
+            guard !Task.isCancelled, !explanationCancelled(error), stamp == repo.explanationScopeStamp(), ref == activeSource else { return }
+            // Only DossierMD's own denial withdraws what is on screen, and it does so even when the
+            // notice of its evicted saved copy got here first. Any other failure keeps it, and says
+            // nothing over a reader that moved on meanwhile. Twin: Android discover.
             let denied = explanationDenied(error)
+            guard denied || expected == epoch else { return }
             if denied { status.withdrawn(); invalidate() }
             status.failedRead(explanationReadFailure(error,"This record is unavailable. Try again."), denied: denied)
         }
@@ -514,7 +518,7 @@ struct RecordExplanation: View {
             // Only DossierMD's own denial withdraws the explanation on screen.
             let denied = explanationDenied(error)
             if denied { withdraw(id); reading.read = nil }
-            status.failedRead(explanationReadFailure(error,"This explanation is unavailable. Try again."), denied: denied)
+            status.failedRead(explanationReadFailure(error,"This explanation is unavailable. Try again."), denied: denied, poll: true)
         } }
     }
     @MainActor private func generate(compare: Bool, mode: ExplanationCreateMode) async {
