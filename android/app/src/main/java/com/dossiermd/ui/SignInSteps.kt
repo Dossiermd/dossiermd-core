@@ -48,6 +48,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.dossiermd.data.offline.OfflinePolicy
+import com.dossiermd.ui.design.LocalOnCover
 import com.dossiermd.ui.design.DossierTextField
 import com.dossiermd.ui.design.WriteError
 import com.dossiermd.ui.theme.CardShape

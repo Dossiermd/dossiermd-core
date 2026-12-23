@@ -8,7 +8,6 @@ import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
@@ -18,6 +17,7 @@ import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
+import com.dossiermd.ui.design.LocalOnCover
 import com.dossiermd.ui.theme.LocalHighContrast
 import com.dossiermd.ui.theme.SystemBarAppearance
 
@@ -37,9 +37,6 @@ internal object Cover {
     val ink = Color(0xFF221F1A)
     val error = Color(0xFFF6B3A1)
 }
-
-/** True inside [SignInCover], where fields and buttons are larger and the main button is cream. */
-internal val LocalOnCover = staticCompositionLocalOf { false }
 
 /**
  * The look of every signed-out screen: the deep green, paper lettering and cream button the homepage

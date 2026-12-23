@@ -17,6 +17,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
@@ -31,10 +32,13 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
-import com.dossiermd.ui.LocalOnCover
 import com.dossiermd.ui.theme.ControlShape
 import com.dossiermd.ui.theme.LocalHighContrast
 import com.dossiermd.ui.theme.Space
+
+/** True on the sign-in cover (`ui/SignInCover.kt`), where fields and buttons are larger and the main
+ *  button is cream. It stands here because the operator app compiles this file without the cover. */
+internal val LocalOnCover = staticCompositionLocalOf { false }
 
 /**
  * The one text-input field style across the app: a label above a bordered, rounded
