@@ -138,7 +138,7 @@ When the worker starts on a server that has never imported ICD-10-CM, it queues 
 - **Sends:** an HTTPS request for the file. Nothing from your installation.
 - **Default:** on.
 - **Off switch:** set `DM_ICD10_CODES_URL` to empty before the worker first starts.
-- **Code:** [`enqueue_icd10_first_import`](gh:app/worker/main.py#L1276-L1290), [`app/services/code_import.py`](gh:app/services/code_import.py)
+- **Code:** [`enqueue_icd10_first_import`](gh:app/worker/main.py#L1217-L1231), [`app/services/code_import.py`](gh:app/services/code_import.py)
 
 </Facts>
 
@@ -152,7 +152,7 @@ Once a day the worker checks whether a newer release exists of each catalogue th
 - **Sends:** requests for public listing pages. Nothing from your installation.
 - **Default:** on, for every imported catalogue.
 - **Off switch:** set `DM_CATALOG_RELEASE_CHECK_ENABLED=false`. The worker then makes no release request and sends no release email. A server that never imports a catalogue has nothing to check either.
-- **Code:** [`check_catalog_releases`](gh:app/services/catalog_releases.py#L259-L306), [`catalog_release_check`](gh:app/worker/main.py#L1427-L1434)
+- **Code:** [`check_catalog_releases`](gh:app/services/catalog_releases.py#L259-L306), [`catalog_release_check`](gh:app/worker/main.py#L1368-L1375)
 
 </Facts>
 
@@ -179,7 +179,7 @@ With `DM_OFF_SYNC_ENABLED` on, the worker reads the Open Food Facts change index
 - **Sends:** requests for public files. Nothing from your installation.
 - **Default:** off.
 - **Off switch:** `DM_OFF_SYNC_ENABLED=false`.
-- **Code:** [`off_delta_sync`](gh:app/worker/main.py#L1355-L1419)
+- **Code:** [`off_delta_sync`](gh:app/worker/main.py#L1296-L1360)
 
 </Facts>
 
@@ -193,7 +193,7 @@ With `DM_WEATHER_SYNC_ENABLED` on, the worker fetches a week of hourly pressure,
 - **Sends:** the rounded latitude and longitude of each cell.
 - **Default:** off.
 - **Off switch:** `DM_WEATHER_SYNC_ENABLED=false`.
-- **Code:** [`weather_sync`](gh:app/worker/main.py#L1437-L1480)
+- **Code:** [`weather_sync`](gh:app/worker/main.py#L1378-L1421)
 
 </Facts>
 
@@ -235,7 +235,7 @@ With Email in configured and `DM_INBOUND_IMAP_HOST`, its user and its password a
 - **Sends:** the mailbox user name and password.
 - **Default:** off.
 - **Off switch:** leave `DM_INBOUND_IMAP_HOST` empty.
-- **Code:** [`app/services/inbound_mail/adapters/imap.py`](gh:app/services/inbound_mail/adapters/imap.py), [`inbound_imap_poll`](gh:app/worker/main.py#L2163-L2171)
+- **Code:** [`app/services/inbound_mail/adapters/imap.py`](gh:app/services/inbound_mail/adapters/imap.py), [`inbound_imap_poll`](gh:app/worker/main.py#L1872-L1880)
 
 </Facts>
 
@@ -249,7 +249,7 @@ Once an operator sets a provider's OAuth client ID and secret, people can connec
 - **Sends:** the client credentials, the person's tokens and data requests, and for Polar the person's internal identifier. No health data goes out.
 - **Default:** off.
 - **Off switch:** leave the provider's `DM_<PROVIDER>_CLIENT_ID` and `DM_<PROVIDER>_CLIENT_SECRET` unset. Unsetting them also stops existing connections from syncing.
-- **Code:** [`exchange_code`](gh:app/services/oauth_health.py#L373), [`register_polar_user`](gh:app/services/oauth_health.py#L542-L576), [`integrations_sync`](gh:app/worker/main.py#L1030-L1060)
+- **Code:** [`exchange_code`](gh:app/services/oauth_health.py#L374), [`register_polar_user`](gh:app/services/oauth_health.py#L543-L577), [`integrations_sync`](gh:app/worker/main.py#L1004-L1034)
 
 </Facts>
 
@@ -333,7 +333,7 @@ Each night the worker dumps the whole database and copies every stored file into
 - **Sends:** encrypted backup sets, and a heartbeat request.
 - **Default:** off.
 - **Off switch:** leave `DM_REGIONAL_BACKUP_BUCKET` empty.
-- **Code:** [`regional_backup`](gh:app/worker/main.py#L1906-L1906), [`app/backup/regional.py`](gh:app/backup/regional.py)
+- **Code:** [`regional_backup`](gh:app/worker/main.py#L1812-L1812), [`app/backup/regional.py`](gh:app/backup/regional.py)
 
 </Facts>
 
