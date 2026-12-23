@@ -716,7 +716,11 @@ export function AddLabPanelDialog({
         </form>
       </DialogContent>
     </Dialog>
-    <LeaveFormDialog open={confirmLeave} onOpenChange={setConfirmLeave} onLeave={() => setOpen(false)} />
+    <LeaveFormDialog open={confirmLeave} onOpenChange={setConfirmLeave} onLeave={() => {
+      // A refused panel stored nothing, so there is nothing left to confirm.
+      if (!write.editsLocked) write.clear();
+      setOpen(false);
+    }} />
     </>
   );
 }

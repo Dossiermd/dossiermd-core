@@ -625,3 +625,18 @@ it("changing whether readings replace sends none of the stored ones again", asyn
   await waitFor(() => expect(api.createMeasurement).toHaveBeenCalledTimes(3));
   expect(vi.mocked(api.createMeasurement).mock.calls[2][1]).toMatchObject({value: 72, overwrite: false});
 });
+
+it("leaving a refused panel forgets it, so the report's own results are offered again", async () => {
+  vi.mocked(api.labExtractDocument).mockResolvedValue({...labs, candidates: [{analyte: "synthetic", analyte_label: "Synthetic", value: 6.2, label: "", confidence: 1, context: "", range_unread: false, source: "regex"}]} as typeof labs);
+  vi.mocked(api.createLabPanel).mockRejectedValue(new ApiError(422, "Each analyte may appear only once", undefined, true));
+  mount();
+  fireEvent.click(await screen.findByRole("button", {name: "Review 1 lab result"}));
+  fireEvent.change(await screen.findByLabelText("Synthetic value"), {target: {value: "9"}});
+  fireEvent.click(screen.getByRole("button", {name: "Save results"}));
+  await screen.findByText(/Each analyte may appear only once/);
+  fireEvent.keyDown(screen.getByRole("dialog"), {key: "Escape"});
+  fireEvent.click(await screen.findByRole("button", {name: "Leave form"}));
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  fireEvent.click(screen.getByRole("button", {name: "Review 1 lab result"}));
+  expect(await screen.findByLabelText("Synthetic value")).toHaveProperty("value", "6.2");
+});

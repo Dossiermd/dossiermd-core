@@ -492,20 +492,23 @@ describe("ParseDocumentPage import keys", () => {
         </MemoryRouter></ResolvedFlagFixture>
       </QueryClientProvider>,
     );
-    fireEvent.click(await screen.findByRole("button", { name: "Import 3 reading(s)" }));
+    await screen.findByRole("button", { name: "Import 3 reading(s)" });
+    fireEvent.change(screen.getAllByDisplayValue("70")[1], { target: { value: "71" } });
+    fireEvent.click(screen.getByRole("button", { name: "Import 3 reading(s)" }));
     fireEvent.click(await screen.findByRole("button", { name: "Start a new entry" }));
     fireEvent.click(screen.getByRole("button", { name: "Start new entry" }));
     fireEvent.click(screen.getAllByRole("button", { name: "Refresh suggestions" })[0]);
     await waitFor(() => expect(state.extractDocument).toHaveBeenCalledTimes(2));
     await waitFor(() => expect(screen.getByRole("button", { name: "Import 1 reading(s)" })).toHaveProperty("disabled", false));
-    // Both 70s are stored: they say so, and can't be edited into another reading.
+    // Both are stored: they say so, show what was stored, and can't be edited into another reading.
     expect(screen.getAllByText("Saved")).toHaveLength(2);
-    expect(screen.getAllByDisplayValue("70").map((input) => input.matches(":disabled"))).toEqual([true, true]);
+    expect(screen.getAllByDisplayValue(/^7[01]$/).map((input) => [(input as HTMLInputElement).value, input.matches(":disabled")]))
+      .toEqual([["70", true], ["71", true]]);
     fireEvent.click(screen.getByRole("button", { name: "Import 1 reading(s)" }));
     await waitFor(() => expect(state.createMeasurement).toHaveBeenCalledTimes(4));
 
     const sent = state.createMeasurement.mock.calls.map((c) => ({ value: c[1].value, key: c[2].idempotencyKey }));
-    expect(sent.map((s) => s.value)).toEqual([70, 70, 72, 72]);
+    expect(sent.map((s) => s.value)).toEqual([70, 71, 72, 72]);
     expect(new Set(sent.slice(0, 3).map((s) => s.key)).size).toBe(3);
     expect(sent[3].key).not.toBe(sent[2].key); // refused: its key is spent
   });

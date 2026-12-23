@@ -368,6 +368,8 @@ export function AddMeasurementDialog({
   };
   // A reading's time put right after the server refused it as future. Every Retry sends it again.
   const corrected = useRef<{ key: string; from: string; to: string } | null>(null);
+  // How far ahead this device's clock runs, once the server has put a time right.
+  const aheadMs = useRef(0);
   const write = useFormWrite<Body, Created>({
     owner,
     send: async (snapshot) => ({ outcome: "confirmed", result: await ownWrite(
@@ -383,6 +385,7 @@ export function AddMeasurementDialog({
           if (!refusedAsFuture(failure) || !takenNow || !failure.serverTimeMs || fixed()) throw failure;
           const since = Math.max(performance.now() - capturedMonoMs, Date.now() - capturedAtMs);
           corrected.current = { key, from, to: new Date(failure.serverTimeMs - since).toISOString() };
+          aheadMs.current = Date.parse(from) - Date.parse(corrected.current.to);
           return send();
         });
         // Fence the local refresh as well as the hook's success callback.
@@ -399,10 +402,8 @@ export function AddMeasurementDialog({
         // Keep person, series and unit; clear the reading; advance its instant one minute (never
         // past now) and say so. The host is only notified — it never closes or navigates.
         disposition.current = "close";
-        const taken = Date.parse(body.measured_at!), fix = corrected.current;
-        // How far ahead this device's clock runs, once the server has put a time right.
-        const ahead = fix?.key === snapshot.key ? taken - Date.parse(fix.to) : 0;
-        const next = nextMeasurementTime(taken - ahead, Date.now() - ahead, zone);
+        const fix = corrected.current, taken = fix?.key === snapshot.key && fix.from === body.measured_at ? fix.to : body.measured_at!;
+        const next = nextMeasurementTime(Date.parse(taken), Date.now() - aheadMs.current, zone);
         setValue("");
         setValue2("");
         setNotes("");

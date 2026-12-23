@@ -382,9 +382,8 @@ export function ParseDocumentPage() {
     return byNeedsAttention(res.candidates.map((c) => {
       const reading = JSON.stringify(c), n = seen.get(reading) ?? 0;
       seen.set(reading, n + 1);
-      const origin = `${originPrefix(familyId!, docId)}${res.member_id}|${n}|${reading}`, saved = savedRows.current.has(origin);
-      const row = toRow(c);
-      return { ...row, origin, saved, include: row.include && !saved };
+      const origin = `${originPrefix(familyId!, docId)}${res.member_id}|${n}|${reading}`;
+      return savedRows.current.get(origin) ?? { ...toRow(c), origin, saved: false };
     }));
   };
   // Seed the editable review rows whenever a fresh extraction lands.
@@ -412,7 +411,7 @@ export function ParseDocumentPage() {
   // page is open: importing again after a part-way failure, "Refresh suggestions" included, never
   // stores a reading twice.
   const rowKeys = useRef(new Map<string, string>());
-  const savedRows = useRef(new Set<string>());
+  const savedRows = useRef(new Map<string, ReviewRow>());
   const userId = useAuth().user?.id ?? "";
     const writeOwner = { epoch: sessionEpoch(), userId, familyId: familyId ?? "", subjectId: memberId, endpoint: "measurements" };
   const currentWriteOwner = useRef(writeOwner); currentWriteOwner.current = writeOwner;
@@ -507,17 +506,18 @@ export function ParseDocumentPage() {
     return writeMounted.current && submitted.epoch === sessionEpoch() && submitted.epoch === current.epoch
       && submitted.userId === current.userId && submitted.familyId === current.familyId && submitted.subjectId === current.subjectId;
   };
-const importing = useFormWrite<{ documentId: string; entries: { origin: string; key: string; payload: Parameters<typeof api.createMeasurement>[1] }[] }, number>({
+const importing = useFormWrite<{ documentId: string; entries: { row: ReviewRow; key: string; payload: Parameters<typeof api.createMeasurement>[1] }[] }, number>({
     owner: writeOwner,
     send: async ({ owner, body }) => {
       for (const entry of body.entries) {
-        if (savedRows.current.has(entry.origin)) continue;
+        if (savedRows.current.has(entry.row.origin)) continue;
         // Each row re-checks this preview's admission (document, flags, write role) before it is sent.
         assertPreview();
         if (!canEdit) throw new DOMException("Write unavailable", "AbortError");
         await ownWrite(qc, owner.familyId, "measurements", () => api.createMeasurement(owner.familyId, entry.payload, { idempotencyKey: entry.key }), (created) => !("idempotent_replay" in created && created.idempotent_replay === true), () => isCurrent(owner));
-        savedRows.current.add(entry.origin);
-        setRows((prev) => prev && prev.map((r) => (r.origin === entry.origin ? { ...r, saved: true, include: false } : r)));
+        const saved = { ...entry.row, saved: true, include: false }; // as it was stored, corrections included
+        savedRows.current.set(saved.origin, saved);
+        setRows((prev) => prev && prev.map((r) => (r.origin === saved.origin ? saved : r)));
       }
       return { outcome: "confirmed", result: body.entries.length };
     },
@@ -525,7 +525,7 @@ const importing = useFormWrite<{ documentId: string; entries: { origin: string; 
       if (ack.outcome !== "confirmed") return;
       const done = originPrefix(snapshot.owner.familyId, snapshot.body.documentId);
       for (const origin of rowKeys.current.keys()) if (origin.startsWith(done)) rowKeys.current.delete(origin);
-      for (const origin of savedRows.current) if (origin.startsWith(done)) savedRows.current.delete(origin);
+      for (const origin of savedRows.current.keys()) if (origin.startsWith(done)) savedRows.current.delete(origin);
       if (!currentPreview() || snapshot.body.documentId !== docId) return;
       // A save reports its own result only: review is never marked automatically.
       toast.success("Imported " + ack.result + " reading(s)"); setRows(null);
@@ -545,7 +545,7 @@ const importing = useFormWrite<{ documentId: string; entries: { origin: string; 
       rowKeys.current.set(origin, key);
       return key;
     };
-    const body = { documentId: docId, entries: chosen.map(({ r, value, value2 }) => ({ origin: r.origin, key: keyFor(r.origin), payload: {
+    const body = { documentId: docId, entries: chosen.map(({ r, value, value2 }) => ({ row: r, key: keyFor(r.origin), payload: {
       member_id: memberId, metric_type: r.metric_type, value: value!,
       value2: metricIsPaired(r.metric_type) ? value2 ?? undefined : undefined,
       unit: r.unit.trim() || undefined,
@@ -931,7 +931,7 @@ const importing = useFormWrite<{ documentId: string; entries: { origin: string; 
               ) : null
             }
           >
-            {includedCount > 0 ? (
+            {includedCount > 0 || importing.snapshot ? (
               <div className="space-y-3">
                 <fieldset disabled={importing.editsLocked} aria-describedby={importingErrorId} className="min-w-0 space-y-3">
                 <p className="text-xs text-muted-foreground">
@@ -951,7 +951,7 @@ const importing = useFormWrite<{ documentId: string; entries: { origin: string; 
                 <Button
                   className="w-full"
                   onClick={() => submitImport()}
-                  disabled={importing.editsLocked || rows.some((r) => r.include && (invalid(r) || incompleteDateTime(r)))}
+                  disabled={importing.editsLocked || includedCount === 0 || rows.some((r) => r.include && (invalid(r) || incompleteDateTime(r)))}
                 >
                   {importing.busy && <Spinner className="size-4 text-primary-foreground" />}
                   Import {includedCount} reading(s)
