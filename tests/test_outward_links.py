@@ -17,6 +17,7 @@ from sqlalchemy import select
 from app import db
 from app.models.outward import BLOB_DELETED, OutwardBlob, OutwardSource
 from app.models.report import ProfileShareLink
+from app.models.schedule import Notification
 from app.security import outward_seal as seal
 from tests.outward_helpers import Device, device_member, open_handle, sealed_report
 from tests.report_review_cases import enforced_mode  # noqa: F401
@@ -65,6 +66,18 @@ def _auth(keys: seal.PasswordKeys) -> dict[str, str]:
     return {"X-Share-Auth": seal.b64u(keys.auth)}
 
 
+async def _opened_notices(prepared: dict) -> int:
+    """How many "your link was opened" bells the link's creator has."""
+    async with db.SessionLocal() as session:
+        rows = await session.scalars(
+            select(Notification).where(
+                Notification.kind == "share_used",
+                Notification.source_record_id == uuid.UUID(prepared["link_id"]),
+            )
+        )
+        return len(rows.all())
+
+
 async def test_doctor_link_round_trip_through_the_sealed_route(client):
     dev, mid = await device_member(client, "seal-doc")
     created, k_link, keys, prepared = await _share(dev, mid)
@@ -76,10 +89,14 @@ async def test_doctor_link_round_trip_through_the_sealed_route(client):
     m = meta.json()
     assert m["sealed"] is True and m["requires_password"] is True and m["needs_link_key"] is True
     assert m["kdf"]["params"] == seal.KDF_PARAMS and m["as_of"]
+    unproven = await client.post("/capabilities/report/sealed", json={}, headers=handle)
+    assert unproven.status_code == 401
+    assert await _opened_notices(prepared) == 0
     got = await client.post(
         "/capabilities/report/sealed", json={}, headers={**handle, **_auth(keys)}
     )
     assert got.status_code == 200, got.text
+    assert await _opened_notices(prepared) == 1
     assert got.headers["content-type"] == "application/octet-stream"
     assert "no-store" in got.headers["cache-control"]
     assert got.headers["content-disposition"].startswith("attachment")
@@ -407,8 +424,10 @@ async def test_document_link_round_trip_and_scan_block_at_view(client):
     meta = await client.post("/capabilities/document/meta", json={}, headers=handle)
     assert meta.status_code == 200, meta.text
     assert meta.json()["sealed"] is True and meta.json()["filename"] is None
+    assert await _opened_notices(p) == 0
     got = await client.post("/capabilities/document/sealed", json={"index": 0}, headers=handle)
     assert got.status_code == 200, got.text
+    assert await _opened_notices(p) == 1
     _m, body = seal.unframe(seal.open_envelope(got.content, k_link=k_link))
     assert body == DOC
     out_of_range = await client.post(
