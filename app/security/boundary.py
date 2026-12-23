@@ -1702,11 +1702,21 @@ async def _fold_vault_batches_with_cipher(
         ).scalars()
     )
     for msg in offloaded_msgs:
-        raw_blob = await load_raw_ciphertext(session, msg)
+        try:
+            raw_blob = await load_raw_ciphertext(session, msg)
+            if raw_blob is None:
+                raise LookupError("the stored email is missing")
+        except Exception as exc:  # noqa: BLE001 — an unreadable file must not lose its batch
+            # Only the file names its batch, so keep every batch forwarded mail could have used.
+            outsider_ids = tuple(b.id for b in batches if b.outsider)
+            still_referenced_batch_ids.update(outsider_ids)
+            _note_fold_failure(
+                "InboundMessage.raw_storage_ref", msg.id, family_id, outsider_ids, exc
+            )
+            continue
         bid = _v3_batch_uuid(raw_blob)
         if bid is None:
             continue
-        assert raw_blob is not None  # noqa: S101
         priv = len(raw_blob) >= 2 and raw_blob[1] == SLOT_PRIVATE
         try:
             ctx = msg.aad_context("raw_ciphertext")

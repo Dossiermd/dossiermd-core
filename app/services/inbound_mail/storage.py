@@ -20,7 +20,7 @@ from app.security.boundary import open_family_cipher
 from app.security.principal import Principal
 from app.services.blob_codec import decompress_blob
 from app.services.blob_mutation import defer_blob_delete, stage_blob
-from app.services.blobstore import BACKEND_DB, BlobNotFound, get_blob_store, new_ref
+from app.services.blobstore import BACKEND_DB, BlobNotFound, blob_store_for, get_blob_store, new_ref
 from app.services.inbound_mail.constants import INBOUND_PRINCIPAL
 
 logger = logging.getLogger("mm.inbound_mail")
@@ -49,7 +49,7 @@ async def load_raw_ciphertext(session: AsyncSession, msg: InboundMessage) -> byt
         if not msg.raw_storage_ref:
             return None
         try:
-            return await get_blob_store().get(msg.raw_storage_ref)
+            return await blob_store_for(msg.raw_storage_backend).get(msg.raw_storage_ref)
         except BlobNotFound:
             return None
     return (

@@ -15,6 +15,7 @@ from sqlalchemy import func, select, update
 
 import app.db as _db
 import app.security.boundary as _boundary
+from app.config import get_settings
 from app.models.family_key import VaultBatch
 from app.models.inbound_mail import InboundAddress, InboundMessage, InboundVia
 from app.models.measurement import Measurement, MetricType
@@ -24,7 +25,7 @@ from app.security.principal import Principal
 from app.security.vault_grant import VaultKeyBundle
 from app.services import blob_mutation
 from app.services.blob_codec import compress_blob
-from app.services.blobstore import FsBlobStore
+from app.services.blobstore import BlobNotFound, FsBlobStore
 from app.services.inbound_mail import storage
 from app.services.measurement import MeasurementValue, write_measurement_value
 from tests.test_tno_grants_and_lazy_batches import _seed_tno_family
@@ -116,20 +117,8 @@ async def test_an_unfoldable_batch_stops_triggering_the_inline_fold(client, monk
     assert await _batch_count(fid) == 1
 
 
-@pytest.mark.parametrize("outcome", ["commit", "store down", "rollback"])
-async def test_folding_a_forwarded_email_keeps_exactly_one_file(
-    client, monkeypatch, tmp_path, outcome
-):
-    """A fold re-encrypts the offloaded original into a new file. Before the fix the old file
-    stayed for good, and a refused write left the row naming a file that never existed."""
-    uid, fid, _mid, _tv, dk_std, _dk_priv, vault_kp, _ = await _seed_tno_family(
-        email="tno-mail@example.com"
-    )
-    store = FsBlobStore(str(tmp_path))
-    monkeypatch.setattr(storage, "get_blob_store", lambda: store)
-    monkeypatch.setattr(blob_mutation, "blob_store_for", lambda backend: store)
-    monkeypatch.setattr(_boundary, "is_grant_header_request", lambda: True)
-    _boundary._FOLD_FAILURES.clear()
+async def _forwarded_email(uid, fid):
+    """One forwarded email sealed one-way, in the active store: (message id, file ref)."""
     async with _db.SessionLocal() as s:
         address = InboundAddress(
             user_id=uid, family_id=fid, token_hash="t" * 64, token_wrapped="w", slug="inbox"
@@ -148,11 +137,29 @@ async def test_folding_a_forwarded_email_keeps_exactly_one_file(
         )
         s.add(msg)
         await s.flush()
-        async with open_public_family_cipher(s, fid) as pub:
+        async with open_public_family_cipher(s, fid, outsider=True) as pub:
             sealed = pub.encrypt(compress_blob(b"mail"), context=msg.aad_context("raw_ciphertext"))
         await storage.put_raw(s, msg, sealed)
         await s.commit()
-        msg_id, old_ref = msg.id, msg.raw_storage_ref
+        return msg.id, msg.raw_storage_ref
+
+
+@pytest.mark.parametrize("outcome", ["commit", "store down", "rollback"])
+async def test_folding_a_forwarded_email_keeps_exactly_one_file(
+    client, monkeypatch, tmp_path, outcome
+):
+    """A fold re-encrypts the offloaded original into a new file. Before the fix the old file
+    stayed for good, and a refused write left the row naming a file that never existed."""
+    uid, fid, _mid, _tv, dk_std, _dk_priv, vault_kp, _ = await _seed_tno_family(
+        email="tno-mail@example.com"
+    )
+    store = FsBlobStore(str(tmp_path))
+    monkeypatch.setattr(storage, "get_blob_store", lambda: store)
+    monkeypatch.setattr(storage, "blob_store_for", lambda backend: store)
+    monkeypatch.setattr(blob_mutation, "blob_store_for", lambda backend: store)
+    monkeypatch.setattr(_boundary, "is_grant_header_request", lambda: True)
+    _boundary._FOLD_FAILURES.clear()
+    msg_id, old_ref = await _forwarded_email(uid, fid)
 
     async def refuse(ref, data):
         raise OSError("disk full")
@@ -188,3 +195,81 @@ async def test_folding_a_forwarded_email_keeps_exactly_one_file(
     # After a rollback the new file is the worker's to delete (test_blob_commit_outcome.py).
     assert len(files) == (2 if outcome == "rollback" else 1)
     assert await read_raw() == b"mail"
+
+
+async def _open_and_read(uid, fid, dk_std, vault_kp, msg_id) -> bytes:
+    """A keyed write (which folds), then the original in a later request."""
+
+    def bundle():
+        return VaultKeyBundle(
+            family_id=fid,
+            key_epoch=1,
+            dk_standard=bytearray(dk_std),
+            priv_vault_seed=bytearray(vault_kp.seed),
+        )
+
+    async with _db.SessionLocal() as s:
+        with with_vault_bundle(bundle()):
+            async with open_family_cipher(s, fid, Principal.user(str(uid)), reason="write"):
+                pass
+        await s.commit()
+    async with _db.SessionLocal() as s:
+        with with_vault_bundle(bundle()):
+            row = await s.get(InboundMessage, msg_id)
+            return await storage.decrypt_raw(s, row, reason="read")
+
+
+async def test_a_forwarded_email_opens_and_folds_after_the_storage_backend_changes(
+    client, monkeypatch, tmp_path
+):
+    """Before the fix the fold looked in the new store, found nothing and deleted the batch."""
+    uid, fid, _mid, _tv, dk_std, _dk_priv, vault_kp, _ = await _seed_tno_family(
+        email="tno-switch@example.com"
+    )
+    monkeypatch.setattr(_boundary, "is_grant_header_request", lambda: True)
+    _boundary._FOLD_FAILURES.clear()
+    monkeypatch.setattr(get_settings(), "blob_fs_root", str(tmp_path))
+    monkeypatch.setattr(get_settings(), "blob_backend", "fs")
+    msg_id, _ref = await _forwarded_email(uid, fid)
+
+    monkeypatch.setattr(get_settings(), "blob_backend", "db")
+    assert await _open_and_read(uid, fid, dk_std, vault_kp, msg_id) == b"mail"
+    assert await _batch_count(fid) == 0
+    async with _db.SessionLocal() as s:
+        assert (await s.get(InboundMessage, msg_id)).raw_storage_backend == "db"
+
+
+@pytest.mark.parametrize("failure", ["missing", "store down"])
+async def test_a_forwarded_email_that_cannot_be_read_keeps_its_batch(
+    client, monkeypatch, tmp_path, failure
+):
+    """Before the fix a missing file lost its batch, so the email stayed sealed even once the
+    file was back; a store that was down failed the whole request."""
+    uid, fid, mid, _tv, dk_std, _dk_priv, vault_kp, _ = await _seed_tno_family(
+        email="tno-unread@example.com"
+    )
+    store = FsBlobStore(str(tmp_path))
+    monkeypatch.setattr(storage, "get_blob_store", lambda: store)
+    monkeypatch.setattr(storage, "blob_store_for", lambda backend: store)
+    monkeypatch.setattr(_boundary, "is_grant_header_request", lambda: True)
+    _boundary._FOLD_FAILURES.clear()
+    msg_id, _ref = await _forwarded_email(uid, fid)
+    async with _db.SessionLocal() as s:
+        async with open_public_family_cipher(s, fid, member_id=mid):
+            pass
+        await s.commit()
+
+    async def unreadable(ref):
+        raise BlobNotFound(ref) if failure == "missing" else OSError("store down")
+
+    with monkeypatch.context() as during:
+        during.setattr(store, "get", unreadable)
+        with pytest.raises((LookupError, OSError)):
+            await _open_and_read(uid, fid, dk_std, vault_kp, msg_id)
+    async with _db.SessionLocal() as s:
+        kept = list(await s.scalars(select(VaultBatch).where(VaultBatch.family_id == fid)))
+    # The family's own batch is folded; only the one the email may need stays.
+    assert [batch.outsider for batch in kept] == [True]
+
+    assert await _open_and_read(uid, fid, dk_std, vault_kp, msg_id) == b"mail"
+    assert await _batch_count(fid) == 0
