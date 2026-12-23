@@ -17,7 +17,7 @@ import re
 
 import pytest
 
-from app.config import Settings, get_settings
+from app.config import get_settings
 from app.services.account_acceptance import current_account_policy
 
 _ROOT = pathlib.Path(__file__).resolve().parents[1]
@@ -38,11 +38,10 @@ def _text(path: str) -> str:
 
 @pytest.mark.parametrize("platform", sorted(_SOURCES))
 def test_help_quotes_every_signup_confirmation(platform: str, monkeypatch) -> None:
-    # The hosted defaults, whatever a local .env sets (a self-hoster's controller name would
-    # otherwise fail this). Android's TwinLogicTest pins cross-platform parity; this pins the
-    # help to the backend's wording.
-    default = Settings.model_fields["account_policy_controller"].default
-    monkeypatch.setattr(get_settings(), "account_policy_controller", default)
+    # Each service names its own controller on the form, so the help leaves the name out ("…").
+    # Android's TwinLogicTest pins cross-platform parity; this pins the help to the backend's
+    # wording.
+    monkeypatch.setattr(get_settings(), "account_policy_controller", "…")
     policy = current_account_policy()
     text = _text(_SOURCES[platform])
     for statement in (

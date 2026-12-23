@@ -1,6 +1,7 @@
 package com.dossiermd.operator
 
 import android.content.Context
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onLast
@@ -22,6 +23,8 @@ abstract class ConsolePageHarness {
     protected val console = FakeConsole()
     private val keys = FakeKeys()
     private val store = PairedConsoleStore(context.getSharedPreferences("paired_console", Context.MODE_PRIVATE))
+    /** The tests of the public pages run without one, whatever this build has. */
+    protected open val extension = OperatorExtension()
     protected var finger = FingerprintPrompt { signature, _, _ -> signature }
 
     @After fun close() {
@@ -36,7 +39,11 @@ abstract class ConsolePageHarness {
         store.write(paired)
         keys.create(paired.keyAlias)
         val model = OperatorModel(store, keys)
-        compose.setContent { DossierMDTheme { OperatorApp(model) { signature, title, subtitle -> finger.release(signature, title, subtitle) } } }
+        compose.setContent {
+            CompositionLocalProvider(LocalExtension provides extension) {
+                DossierMDTheme { OperatorApp(model) { signature, title, subtitle -> finger.release(signature, title, subtitle) } }
+            }
+        }
         compose.onNodeWithText("Unlock with fingerprint").performClick()
         awaitText("7 / 9")
     }

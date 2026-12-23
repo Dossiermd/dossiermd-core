@@ -12,9 +12,9 @@ import java.util.Locale
 /**
  * Password reset for a login whose password is never sent (`/auth/opaque/reset/start|finish`).
  * TWIN: web `lib/opaqueAccount.ts` `startOpaqueReset` + `bundleMatchesVault` (and
- * `vaultCustody.ts` `buildOpaqueCredential` / `sealFamilyKeyToMember`). On Android it is used
- * only to finish a released 72-hour recovery, with its `recovery_grant` as the authority (the
- * mailed-link reset with a recovery phrase opens on the web). The new password is blinded here
+ * `vaultCustody.ts` `buildOpaqueCredential` / `sealFamilyKeyToMember`). Its authority is
+ * the mailed link's `reset_token` (`ui/ResetPasswordScreen.kt`) or a released 72-hour recovery's
+ * `recovery_grant`. The new password is blinded here
  * and is an input to the exchange only: no request carries it.
  */
 class OpaqueResetCeremony internal constructor(
@@ -40,12 +40,30 @@ class OpaqueResetCeremony internal constructor(
     }
 }
 
-/** A released bundle that does not open this family's published vault key. */
+/** TWIN: web `RECOVERY_PHRASE_MISMATCH`. */
+const val RECOVERY_PHRASE_MISMATCH = "That recovery phrase doesn't match this family."
+
+/** A recovered bundle that does not open this family's published vault key. */
 class ResetBundleMismatchException(message: String) : SecurityException(message)
 
 /** Whether a recovered bundle's vault seed is the one behind the family's published vault key. */
 fun bundleMatchesVault(bundle: ByteArray, family: ResetFamilyOut): Boolean =
     vaultSeedMatches(bundle, family.pub_vault)
+
+/** This family's key bundle, opened on the device with its recovery phrase (Argon2id: call it off
+ *  the main thread). TWIN: web `recoverFamilyBundleFromPhrase`. */
+fun recoverFamilyBundleFromPhrase(family: ResetFamilyOut, phrase: String): ByteArray {
+    val bundle = try {
+        TnoCrypto.unwrapRecoveryV4(phrase, family.family_id, TnoCrypto.b64uDecode(family.recovery_wrapped.orEmpty()))
+    } catch (_: Exception) {
+        throw ResetBundleMismatchException(RECOVERY_PHRASE_MISMATCH)
+    }
+    if (!bundleMatchesVault(bundle, family)) {
+        bundle.fill(0)
+        throw ResetBundleMismatchException(RECOVERY_PHRASE_MISMATCH)
+    }
+    return bundle
+}
 
 /** Whether a bundle's vault seed derives [pubVault] (base64url); false when there is none. */
 fun vaultSeedMatches(bundle: ByteArray, pubVault: String?): Boolean {
@@ -121,7 +139,7 @@ suspend fun startOpaqueReset(
                 val bundle = bundles[family.family_id] ?: return@mapNotNull null
                 val challenge = family.possession_challenge
                 if (challenge == null || !bundleMatchesVault(bundle, family)) {
-                    throw ResetBundleMismatchException("That recovery phrase doesn't match this family.")
+                    throw ResetBundleMismatchException(RECOVERY_PHRASE_MISMATCH)
                 }
                 val aad = "fmk:v3:${family.family_id}:$userId:${family.key_epoch}".toByteArray(Charsets.UTF_8)
                 val wrappedVk = TnoCrypto.wrapKeyToXwing(pubUserKem, bundle, aad)

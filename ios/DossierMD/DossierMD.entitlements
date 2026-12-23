@@ -8,6 +8,8 @@
 		<string>webcredentials:us.dossiermd.com</string>
 		<string>webcredentials:app.eu.dossiermd.com</string>
 		<string>webcredentials:app.us.dossiermd.com</string>
+		<string>applinks:app.eu.dossiermd.com</string>
+		<string>applinks:app.us.dossiermd.com</string>
 	</array>
 	<key>com.apple.developer.healthkit</key>
 	<true/>

@@ -26,13 +26,44 @@ private sealed interface Answer {
     data class Block(val level: String, val networkKey: String) : Answer
 }
 
+/** The form a suggestion means, on what is shown here. Null when [entity] isn't its target. */
+private fun answerTo(suggested: SuggestedAction, entity: SecopsEntityOut): Answer? = when (suggested.kind) {
+    "secure" -> entity.account?.let { Answer.Secure(it.user_id) }
+    "revoke" -> entity.token_id?.let { Answer.Revoke(it) }
+    "block" -> entity.network?.let { Answer.Block(it.level, it.network_key) }
+    else -> null
+}
+
 /** An account or a network, with what an operator can do about it. [alertId] is the alert that names
  *  it, or null after a lookup. TWIN: admin/src/pages/security/EntityPanel.tsx. */
 @Composable
-internal fun EntityPanel(page: PageScope, entity: SecopsEntityOut, alertId: String?, onChanged: () -> Unit) {
-    var answer by remember { mutableStateOf<Answer?>(null) }
-    entity.account?.let { Account(page, entity, it, alertId) { chosen -> answer = chosen } }
-    entity.network?.let { Network(page, it) { chosen -> answer = chosen } }
+internal fun EntityPanel(
+    page: PageScope,
+    entity: SecopsEntityOut,
+    alertId: String?,
+    suggested: Suggestion? = null,
+    onChanged: () -> Unit,
+) {
+    val meant = suggested?.takeIf { it.outcome == null }?.let { answerTo(it.action, entity) }
+    // The suggestion's own form opens at once. The buttons below open the same forms on their own.
+    var answer by remember { mutableStateOf(meant) }
+    var viaSuggestion by remember { mutableStateOf(meant != null) }
+    if (suggested != null) {
+        SectionCard(suggested.action.label) {
+            suggested.action.notice()
+            val outcome = suggested.outcome
+            when {
+                outcome != null -> Text(outcome)
+                meant == null -> Text(suggested.action.mismatch)
+                else -> OutlinedButton(onClick = { answer = meant; viaSuggestion = true }, enabled = !page.busy) {
+                    Text("Review suggested action")
+                }
+            }
+        }
+    }
+    val respond = { chosen: Answer -> answer = chosen; viaSuggestion = false }
+    entity.account?.let { Account(page, entity, it, alertId, respond) }
+    entity.network?.let { Network(page, it, respond) }
     if (entity.account == null && entity.network == null) {
         MutedText(
             if (entity.entity_type == "subject") "No account matches that address." else "Nothing more is known about this entity.",
@@ -43,15 +74,20 @@ internal fun EntityPanel(page: PageScope, entity: SecopsEntityOut, alertId: Stri
     }
 
     val close = { answer = null }
+    val proposal = suggested?.takeIf { viaSuggestion }
+    val onActed: suspend () -> Unit = { proposal?.approve() }
+    val onDone: () -> Unit = { onChanged(); proposal?.action?.onDecided?.invoke() }
     // An alert is evidence only for what it names: the console refuses it on anything else.
     when (val chosen = answer) {
         is Answer.Secure ->
-            SecureAccountDialog(page, chosen.userId, alertId.takeIf { entity.entity_type == "account" }, close, onChanged)
+            SecureAccountDialog(page, chosen.userId, alertId.takeIf { entity.entity_type == "account" }, close, onActed, onDone)
         is Answer.Revoke -> {
             val named = entity.entity_type == "account" || chosen.tokenId == entity.token_id
-            RevokeTokenDialog(page, chosen.tokenId, alertId.takeIf { named }, close, onChanged)
+            RevokeTokenDialog(page, chosen.tokenId, alertId.takeIf { named }, close, onActed, onDone)
         }
-        is Answer.Block -> BlockDialog(page, chosen.level, chosen.networkKey, alertId, close, onChanged)
+        is Answer.Block -> BlockDialog(
+            page, chosen.level, chosen.networkKey, alertId, proposal?.action?.duration ?: "1h", close, onActed, onDone,
+        )
         null -> Unit
     }
 }
@@ -62,7 +98,7 @@ internal fun FoundEntity(page: PageScope, entity: SecopsEntityOut) {
     var outOfDate by remember { mutableStateOf(false) }
     Text(entity.label)
     if (outOfDate) Text("This view is from before your last action. Look it up again to see the current state.")
-    EntityPanel(page, entity, null) { outOfDate = true }
+    EntityPanel(page, entity, alertId = null) { outOfDate = true }
 }
 
 @Composable
@@ -217,11 +253,20 @@ private fun coverageWarning(preview: SecopsBlockPreviewOut) = when {
 
 /** TWIN: admin/src/pages/security/BlockDialog.tsx. */
 @Composable
-private fun BlockDialog(page: PageScope, level: String, networkKey: String, alertId: String?, onDismiss: () -> Unit, onDone: () -> Unit) {
+private fun BlockDialog(
+    page: PageScope,
+    level: String,
+    networkKey: String,
+    alertId: String?,
+    firstDuration: String,
+    onDismiss: () -> Unit,
+    onActed: suspend () -> Unit,
+    onDone: () -> Unit,
+) {
     val preview = rememberLoad { page.api.blockPreview(level, networkKey) }
     // One target for this form: a second try after a lost answer is the same block.
     val target = remember { alertId ?: UUID.randomUUID().toString() }
-    var duration by remember { mutableStateOf("1h") }
+    var duration by remember { mutableStateOf(firstDuration) }
     var typed by remember { mutableStateOf("") }
     var error by remember { mutableStateOf<String?>(null) }
     val phrase = preview.data?.confirmation_phrase
@@ -238,6 +283,7 @@ private fun BlockDialog(page: PageScope, level: String, networkKey: String, aler
                 val done = page.stepUp.confirm("security_response", target, "block this network") { page.api.createBlock(body, it) }
                     ?: return@act
                 page.say("Blocked until ${stamp(done.expires_at)}.")
+                onActed()
                 onDone()
                 onDismiss()
             }
@@ -260,7 +306,14 @@ private fun BlockDialog(page: PageScope, level: String, networkKey: String, aler
 
 /** TWIN: admin/src/pages/security/RevokeTokenDialog.tsx. */
 @Composable
-private fun RevokeTokenDialog(page: PageScope, tokenId: String, alertId: String?, onDismiss: () -> Unit, onDone: () -> Unit) {
+private fun RevokeTokenDialog(
+    page: PageScope,
+    tokenId: String,
+    alertId: String?,
+    onDismiss: () -> Unit,
+    onActed: suspend () -> Unit,
+    onDone: () -> Unit,
+) {
     var error by remember { mutableStateOf<String?>(null) }
     var result by remember { mutableStateOf<SecopsRevokeTokenOut?>(null) }
     result?.let {
@@ -275,9 +328,11 @@ private fun RevokeTokenDialog(page: PageScope, tokenId: String, alertId: String?
         onConfirm = {
             error = null
             page.act("Couldn't revoke the token.", { error = it }) {
-                result = page.stepUp.confirm("security_response", tokenId, "revoke this token") {
+                val done = page.stepUp.confirm("security_response", tokenId, "revoke this token") {
                     page.api.revokeToken(SecopsRevokeTokenRequest(tokenId, alertId, tokenId), it)
-                }
+                } ?: return@act
+                onActed()
+                result = done
             }
         },
     ) { Text("Apps using this token stop working. The person's other tokens and their sign-in stay as they are.") }
@@ -312,7 +367,14 @@ internal fun securedLines(done: SecopsSecureAccountOut): List<String> {
 }
 
 @Composable
-private fun SecureAccountDialog(page: PageScope, userId: String, alertId: String?, onDismiss: () -> Unit, onDone: () -> Unit) {
+private fun SecureAccountDialog(
+    page: PageScope,
+    userId: String,
+    alertId: String?,
+    onDismiss: () -> Unit,
+    onActed: suspend () -> Unit,
+    onDone: () -> Unit,
+) {
     var error by remember { mutableStateOf<String?>(null) }
     var result by remember { mutableStateOf<SecopsSecureAccountOut?>(null) }
     result?.let { done ->
@@ -328,9 +390,11 @@ private fun SecureAccountDialog(page: PageScope, userId: String, alertId: String
         onConfirm = {
             error = null
             page.act("Couldn't secure the account.", { error = it }) {
-                result = page.stepUp.confirm("security_response", userId, "secure this account") {
+                val done = page.stepUp.confirm("security_response", userId, "secure this account") {
                     page.api.secureAccount(SecopsSecureAccountRequest(userId, alertId, userId), it)
-                }
+                } ?: return@act
+                onActed()
+                result = done
             }
         },
     ) {

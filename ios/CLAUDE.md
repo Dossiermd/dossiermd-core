@@ -19,7 +19,9 @@ block a merge yet, while the failures listed in `ios/known-test-failures.txt` ar
 names any failure that is not on that list, so check it for your change. When you fix a listed test,
 delete its line in the same change: a listed test that passes fails the lane. So does a test that
 never ran: Xcode can drop queued classes after a crash or a timeout, so the lane runs those once more
-and names any that still have no result. The UI tests are compiled, not run.
+and names any that still have no result. One or two tests stopped only by the time limit also get a
+second run, because the simulator can stall; the summary names one that then passes, and a test named
+there twice is treated as a possible app hang. The UI tests are compiled, not run.
 
 **Screens for optional server services.** The store app serves every server, so this code also
 holds plan status, referral, promotion, support and feedback screens. Each stays behind its gate:
@@ -136,7 +138,11 @@ neutral copy neutral. A dose still waiting for its time keeps its sound and bann
   On the next sign-in `reconcileHeldVault` releases it (`release`) for the SAME user and schedules
   the replay, or silently wipes it for a different user. Every other refusal wipes, as do logout,
   duress, account close and an environment switch (`wipeOfflineVault` → `wipeAll`);
-  `discardSessionData` wipes only when nothing is held.
+  `discardSessionData` wipes only when nothing is held. Cancel on the sign-in form and Sign out on
+  the unreachable screen (`signOutUnreachable`) hold claimed data again through `abandonSignIn`, until the app opens (`endClaim`).
+  A claim is refused once its login is ending, and `endExpiredSession` lets nothing write to the
+  vault until the tokens are gone. A sign-in cancels and waits for an unlock still reading its
+  session (`unlockTask`). Lock order: `TokenStore`, then the publication guard, then the vault.
   The workout draft is held with it (`keepUnsentWork`, Android `unsentWork`, which also keeps the
   recorded route) and given back by `reconcileHeldVault`; a new per-login store holding what the
   person typed goes there too.
@@ -233,8 +239,11 @@ Twin: Android `data/DossierMDRepository.kt` / `security/VaultCustody.kt`, web `l
   add, never delete first), `Data/OpaqueReset.swift` (the OPAQUE reset
   the finish runs with `recovery_grant`), `Screens/RecoveryEscrowScreen.swift` (opened from the
   sign-in screen's `RecoveryWaitingNotice`). The release is asked for only by Finish or Check again.
-  The start (`RecoveryEscrowStartSection`, under the sign-in screen's "I don't have my recovery
-  phrase") needs the pasted reset link (`resetTokenFromLink`): iOS has no native reset-link screen.
+  The start (`RecoveryEscrowStartSection`) is part of the reset screen below.
+- **Reset links** (twin Android, by name). `Screens/ResetPasswordScreen.swift` opens from
+  `PendingReset`: a universal link (`applinks:` in `project.yml`, checked again by
+  `resetLinkFromUrl`), or a link pasted on the sign-in screen (`resetTokenFromLink`), which is the
+  only way in on a self-hosted server. It covers the app lock and touches no session.
 - **Emergency keys only against approved settings** (twin web/Android by name).
   `OutwardSeal.checkEmergencyApproval` runs before any emergency key is made: a human save passes
   `submitted` to `OutwardShares.rekeyEmergencyGrant` (or edits through `editEmergencyGrant`, settings

@@ -113,6 +113,12 @@ ALLOWED: dict[tuple[str, str], str] = {
         "app.us.dossiermd.com",
     ): "Hosted region list (see the EU entry).",
     (
+        "android/app/src/main/AndroidManifest.xml",
+        "app.eu.dossiermd.com",
+    ): "App Links for password reset links of the hosted service: Android, not the app, reads "
+    "them, and the app calls nothing because of them.",
+    ("android/app/src/main/AndroidManifest.xml", "app.us.dossiermd.com"): "App Links (see eu).",
+    (
         "ios/DossierMD/DossierMD.entitlements",
         "eu.dossiermd.com",
     ): "Associated Domains for passkeys on the hosted service: Apple's CDN, not the app, reads "

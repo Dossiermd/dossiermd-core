@@ -252,6 +252,10 @@ class TokenStore(
         block()
     }
 
+    /** A sign-out has begun on this login: what it holds back or deletes must not change any more.
+     *  TWIN: iOS TokenStore.isEnding. */
+    internal val isEnding: Boolean get() = synchronized(sessionMutationLock) { endingReservation != null }
+
     /** THE place a generation change drops held secrets: a PIN or a biometric data key held for a
      *  re-seal belongs to the generation that handed it over. Callers hold [sessionMutationLock]. */
     // TWIN: iOS TokenStore.sessionBoundaryChanged; web LOCAL_PHI_CLEARED_EVENT.

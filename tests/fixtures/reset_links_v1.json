@@ -1,0 +1,121 @@
+{
+  "version": 1,
+  "about": "Which opened addresses are a password-reset link. Read by Android ResetPasswordScreenTest.kt and iOS ResetPasswordTests.swift. region is the server the link names; null means the address is not taken.",
+  "links": [
+    {
+      "url": "https://app.eu.dossiermd.com/reset#token=abc.DEF-1_2~",
+      "region": "prod_eu",
+      "token": "abc.DEF-1_2~"
+    },
+    {
+      "url": "https://app.us.dossiermd.com/reset#token=abc",
+      "region": "prod_us",
+      "token": "abc"
+    },
+    {
+      "url": "http://app.eu.dossiermd.com/reset#token=abc",
+      "region": null,
+      "token": null
+    },
+    {
+      "url": "dossiermd://reset#token=abc",
+      "region": null,
+      "token": null
+    },
+    {
+      "url": "https://eu.dossiermd.com/reset#token=abc",
+      "region": null,
+      "token": null
+    },
+    {
+      "url": "https://app.eu.dossiermd.com.evil.test/reset#token=abc",
+      "region": null,
+      "token": null
+    },
+    {
+      "url": "https://evil.test/reset#token=abc",
+      "region": null,
+      "token": null
+    },
+    {
+      "url": "https://app.eu.dossiermd.com@evil.test/reset#token=abc",
+      "region": null,
+      "token": null
+    },
+    {
+      "url": "https://user@app.eu.dossiermd.com/reset#token=abc",
+      "region": null,
+      "token": null
+    },
+    {
+      "url": "https://app.eu.dossiermd.com:8443/reset#token=abc",
+      "region": null,
+      "token": null
+    },
+    {
+      "url": "https://app.eu.dossiermd.com/reset/#token=abc",
+      "region": null,
+      "token": null
+    },
+    {
+      "url": "https://app.eu.dossiermd.com/reset/x#token=abc",
+      "region": null,
+      "token": null
+    },
+    {
+      "url": "https://app.eu.dossiermd.com/%72eset#token=abc",
+      "region": null,
+      "token": null
+    },
+    {
+      "url": "https://app.eu.dossiermd.com/recover#token=abc",
+      "region": null,
+      "token": null
+    },
+    {
+      "url": "https://app.eu.dossiermd.com/reset?token=abc",
+      "region": null,
+      "token": null
+    },
+    {
+      "url": "https://app.eu.dossiermd.com/reset?next=x#token=abc",
+      "region": null,
+      "token": null
+    },
+    {
+      "url": "https://app.eu.dossiermd.com/reset",
+      "region": null,
+      "token": null
+    },
+    {
+      "url": "https://app.eu.dossiermd.com/reset#token=",
+      "region": null,
+      "token": null
+    },
+    {
+      "url": "https://app.eu.dossiermd.com/reset#token=a%20b",
+      "region": null,
+      "token": null
+    },
+    {
+      "url": "https://app.eu.dossiermd.com/reset#token=abc&x=1",
+      "region": null,
+      "token": null
+    },
+    {
+      "url": "https://app.eu.dossiermd.com/reset#x=1&token=abc",
+      "region": null,
+      "token": null
+    },
+    {
+      "url": "https://app.eu.dossiermd.com/reset#abc",
+      "region": null,
+      "token": null
+    },
+    {
+      "url": "",
+      "region": null,
+      "token": null
+    }
+  ]
+}

@@ -655,16 +655,21 @@ async def test_credential_creation_rechecks_revoked_session_before_write(
             ),
         )
 
+    revoked = []
+
     async def revoked_current(
         request: Request,
         authorization: str = Header(default=""),
         session: AsyncSession = Depends(db.get_session),
     ):
         current = await get_current_user(request, authorization, session)
+        if request.url.path != path:
+            return current  # the password proof comes before the request under test
         async with db.SessionLocal() as other:
             user = await other.get(User, current.user.id)
             user.token_version += 1  # another request signed out / reset / changed email
             await other.commit()
+        revoked.append(path)
         return current
 
     app.dependency_overrides[get_current_user] = revoked_current
@@ -674,6 +679,7 @@ async def test_credential_creation_rechecks_revoked_session_before_write(
         path, body = "/auth/passkeys/register/complete", {"credential": {}, "name": "Test key"}
     response = await client.post(path, headers=headers, json=body)
     assert response.status_code == 401, response.text
+    assert revoked == [path]
 
 
 async def test_pat_revoke_all_is_user_scoped_and_audits_empty_request(client):

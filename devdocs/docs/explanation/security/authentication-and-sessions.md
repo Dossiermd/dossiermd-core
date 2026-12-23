@@ -398,14 +398,18 @@ from another of the person's signed-in devices, from the family's recovery phras
   (`409 recovery_key_required`), so an inbox alone never replaces the only copy of a family's key.
   A reset without that proof, by someone who shares the family, leaves them waiting until an owner
   or admin shares the key with them again. The person sharing sees the day of the reset, and is
-  asked to check with them first.
+  asked to check with them first. The phone apps have the same reset screen as the web. They take a
+  link by themselves only over a verified `https` address of DossierMD's own servers, never a custom
+  scheme that another app could claim; a link from a self-hosted server is pasted on the sign-in
+  screen. The token stays in memory, and goes to the server only after its keys have been checked
+  ([`resetLinkFromUrl`](gh:android/app/src/main/java/com/dossiermd/ui/ResetPasswordScreen.kt#resetLinkFromUrl)).
 - **The recovery phrase** opens the family's standard and private keys, so a person holding it
   can supply them to a reset for that family. An owner who has lost both the password and the
   inbox can also reset with only the phrase (`recovery_phrase` in place of the link, web `/recover`).
   The server checks it once, by opening a recovery wrap of a family this login still owns and is
   the named phrase holder of, and does not keep it; the phrase does reach the server for that
   check. That reset is not held: it applies at once, ends every session and emails the owner.
-  Android opens this page in the browser; iOS has no entry for it yet.
+  The phone apps open this page in the browser.
 - **The 72-hour recovery escrow** is a separate service (`recovery-hsm`) that holds a copy of each
   family's standard keys, sealed so only it can open them, never `DK_Private`. A release starts a
   72-hour hold, inside the service, with a notice to the owner, and then re-seals the standard

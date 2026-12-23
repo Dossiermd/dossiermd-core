@@ -883,6 +883,42 @@ class MainViewModelOfflineUnlockTest {
         assertRefreshTokenKept()
     }
 
+    /** The sign-in form can be up while an unlock is still reading its session. A sign-in started
+     *  there ends the unlock first: both used to decide what the phone holds at the same time.
+     *  TWIN: iOS UnlockTests.testASignInEndsAnUnlockStillReadingItsSession. */
+    @Test fun aSignInEndsAnUnlockStillReadingItsSession() {
+        api.on("auth/refresh", Gson().toJson(TokenPair("fixture-access", "fixture-refresh")))
+        val unlockRead = ControlledResponse()
+        api.onMethodResponse("me", "GET") { unlockRead.respond(Gson().toJson(session.me)) }
+        seedVault()
+        armPinLock()
+        val model = lockedViewModel()
+        try {
+            compose.runOnIdle { model.unlockWithPin(pin) }
+            compose.waitUntil(20_000) { ShadowLooper.idleMainLooper(); unlockRead.isPending }
+            val unlock = ReflectionHelpers.getField<kotlinx.coroutines.Job>(model, "unlockJob")
+            assertFalse("precondition: the unlock must still be reading", unlock.isCompleted)
+            compose.runOnIdle { model.signInWithPassword() }
+            compose.waitUntil(10_000) { ShadowLooper.idleMainLooper(); model.auth == AuthState.LoggedOut }
+
+            val asked = java.util.concurrent.CountDownLatch(1)
+            val overlapped = java.util.concurrent.atomic.AtomicBoolean()
+            api.onOpaqueSignIn("fixture-password") {
+                overlapped.set(!unlock.isCompleted)
+                asked.countDown()
+                okhttp3.mockwebserver.MockResponse().setResponseCode(503)
+            }
+            compose.runOnIdle { model.login("robert@example.com", "fixture-password") }
+            compose.waitUntil(10_000) { ShadowLooper.idleMainLooper(); asked.count == 0L }
+
+            assertFalse("the sign-in ran beside the unlock", overlapped.get())
+            assertTrue("the unlock ended by itself, so this proves nothing", unlock.isCancelled)
+        } finally {
+            unlockRead.release()
+            resetOpaqueSignIn()
+        }
+    }
+
     @Test fun instantLocksOnBackgroundWithoutAForegroundEvent() {
         seedVault()
         armPinLock()

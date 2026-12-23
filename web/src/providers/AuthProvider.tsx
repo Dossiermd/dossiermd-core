@@ -91,7 +91,7 @@ export const AuthContext = createContext<AuthContextValue | null>(null);
 
 /** What the person checks the shown fingerprint against before trusting a server's keys. */
 export const SERVER_KEY_COMPARE_COPY =
-  "Ask the person who runs this server for its security key fingerprint and check that it matches the one below exactly. If it doesn't match, or you can't check it, choose Cancel.";
+  "Ask the person who runs the server for its security key fingerprint. If you run it yourself, its server-fingerprint command prints it. It must match the one below exactly. If it doesn't, or you can't check it, choose Cancel.";
 
 /** Said when the open dialog moves on to another queued request. */
 export const SERVER_KEY_NEXT_COPY =

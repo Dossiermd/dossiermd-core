@@ -63,6 +63,10 @@ export interface SignupPlanSlot {
 }
 
 export interface EeWeb {
+  /** The service runs its own servers and backups for the people who use it, so the app leaves out
+   *  advice only someone who runs a server can act on. False without an extension. The phones ask
+   *  their chosen server instead (Android `ApiEnv.isManagedService`). */
+  managedService: boolean;
   /** Routes outside the signed-in shell (absolute paths). */
   publicRoutes: EeRoute[];
   /** Routes inside the signed-in app shell (relative paths). */

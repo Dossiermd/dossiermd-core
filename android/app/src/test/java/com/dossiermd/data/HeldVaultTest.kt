@@ -453,6 +453,102 @@ class HeldVaultTest {
         assertEquals("user-1", vault.heldUser())
     }
 
+    /** A /me answer lands inside the sign-out, after the vault was held and before the tokens go: it
+     *  used to claim the hold, and the entries were then active on a signed-out phone.
+     *  TWIN: iOS testAClaimDuringAnExpiredSignOutLeavesTheHoldAlone. */
+    @Test fun aClaimDuringAnExpiredSignOutLeavesTheHoldAlone() {
+        val login = repo.tokens.loginGeneration()
+        var claim: Result<DossierMDRepository.HeldVault>? = null
+        repo.tokens.onSessionEnding = {
+            if (vault.heldUser() != null) claim = runCatching { runBlocking { repo.reconcileHeldVault("user-1", login) } }
+        }
+
+        runSessionIo { repo.endExpiredSession() }
+
+        assertTrue("the answer never met the hold: $claim", claim?.exceptionOrNull() is LoginEndedException)
+        assertStillHeld()
+    }
+
+    /** The same answer inside an abandoned sign-in, between its check and its clear: the entries it
+     *  took back are held again, never deleted. TWIN: iOS testAClaimDuringAnAbandonedSignInIsHeldAgain. */
+    @Test fun aClaimDuringAnAbandonedSignInIsHeldAgain() {
+        refreshRefusedAs("refresh_expired")
+        val login = runBlocking { repo.tokens.save(TokenPair("access-2", "refresh-2")) }
+        var claimed = false
+        repo.tokens.onSessionEnding = {
+            if (!claimed) claimed = runBlocking { repo.reconcileHeldVault("user-1", login) } == DossierMDRepository.HeldVault.RESUMED
+        }
+
+        runSessionIo { repo.abandonSignIn(login) }
+
+        assertTrue("the claim never landed inside the sign-out", claimed)
+        assertNull(runBlocking { repo.tokens.refreshToken() })
+        assertStillHeld()
+    }
+
+    /** A late /me of an ended login for another account says nothing about what is held now.
+     *  TWIN: iOS testAnEndedLoginOfAnotherUserDoesNotWipeTheHold. */
+    @Test fun anEndedLoginOfAnotherUserDoesNotWipeTheHold() {
+        val login = repo.tokens.loginGeneration()
+        runBlocking { repo.endExpiredSession() }
+
+        assertTrue(runBlocking { runCatching { repo.reconcileHeldVault("user-2", login) } }.exceptionOrNull() is LoginEndedException)
+
+        assertStillHeld()
+    }
+
+    /** "Sign out" on the screen for a server that can't be reached, after a sign-in took the held
+     *  entries back but could not open: nobody saw them, so they wait for the next sign-in.
+     *  TWIN: iOS testSigningOutOfAnUnreachableServerHoldsClaimedEntries. */
+    @Test fun signingOutOfAnUnreachableServerHoldsClaimedEntries() {
+        // The cold start is over before the refusal: a real sign-in waits for it, the save below does not.
+        val model = signedOutModelHoldingASession()
+        refreshRefusedAs("refresh_expired")
+        waitFor(10_000) { model.loginError != null }
+        runBlocking { repo.tokens.save(TokenPair("access-2", "refresh-2")) }
+        assertEquals(DossierMDRepository.HeldVault.RESUMED, runBlocking { repo.reconcileHeldVault("user-1") })
+        assertTrue(repo.keepsEntriesWhenAbandoned())
+
+        model.signOutUnreachable()
+        waitFor(10_000) { !runBlocking { repo.hasSession() } && vault.heldUser() != null }
+
+        assertStillHeld()
+    }
+
+    /** With nothing taken back, that button deletes the offline copy like every sign-out. */
+    @Test fun signingOutOfAnUnreachableServerDeletesTheRest() {
+        val model = signedOutModelHoldingASession()
+        assertFalse(repo.keepsEntriesWhenAbandoned())
+
+        model.signOutUnreachable()
+        waitFor(10_000) { !runBlocking { repo.hasSession() } && !queueFile("user-1").exists() }
+
+        assertNull(vault.heldUser())
+    }
+
+    /** Once the app opened with the entries, a later sign-out from that screen deletes like any other:
+     *  the person was using this account. TWIN: iOS testAnOpenedAccountIsDeletedByALaterSignOut. */
+    @Test fun anOpenedAccountIsDeletedByALaterSignOut() {
+        refreshRefusedAs("refresh_expired")
+        val model = testViewModel(repo)
+        waitFor(10_000) { model.auth == AuthState.LoggedOut }
+        api.on("me", Gson().toJson(me))
+        model.login("robert@example.com", "fixture-password")
+        waitFor(10_000) { model.auth is AuthState.LoggedIn }
+        assertFalse(repo.keepsEntriesWhenAbandoned())
+
+        model.signOutUnreachable()
+        waitFor(10_000) { model.auth == AuthState.LoggedOut && !queueFile("user-1").exists() }
+
+        assertNull(vault.heldUser())
+    }
+
+    private fun assertStillHeld() {
+        assertEquals("user-1", vault.heldUser())
+        assertNull("held data must not be the active scope", vault.activeScope())
+        assertEquals(listOf(entry), runBlocking { OfflineQueue(tmp.root, { key }, "user-1").snapshot() })
+    }
+
     // --- every other refusal still wipes ------------------------------------------------------
 
     @Test fun aRevokedRefreshStillWipes() = assertRefusalWipes("revoked")
