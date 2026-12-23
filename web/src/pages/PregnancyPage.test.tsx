@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { cleanup, render, waitFor, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, waitFor, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -35,6 +35,9 @@ vi.mock("@/lib/api", async (original) => {
       listMeasurements: vi.fn(),
       listEvents: vi.fn(),
       listCycle: vi.fn(),
+      unitUsage: vi.fn(),
+      createPregnancy: vi.fn(),
+      updatePregnancy: vi.fn(),
     },
   };
 });
@@ -187,4 +190,66 @@ it("keys pregnancy calendar reads by the captured zone and includes its first lo
     await waitFor(() => expect(api.listMeasurements).toHaveBeenCalledWith("f1", expect.objectContaining({start: "2026-10-15T18:15:00.000Z", tz: "Asia/Kathmandu"})));
     expect(await screen.findByText("+5.0 kg")).toBeTruthy();
   } finally {setUserTimeZone(undefined);}
+});
+
+// A new pregnancy follows the family's "Private by default", read afresh when the form shows.
+// TWIN: Android PregnancyActionRetryTest, iOS CreateFormWriteRetryTests.
+describe("Keep private on a pregnancy", () => {
+  const toggle = () => screen.getByRole("switch", { name: "Keep private" }) as HTMLButtonElement;
+  const start = () => screen.getByRole("button", { name: "Start tracking" }) as HTMLButtonElement;
+  async function form() {
+    vi.mocked(api.createPregnancy).mockReset().mockRejectedValue(new NetworkError());
+    vi.mocked(api.listPregnancies).mockResolvedValue(historyPageOf([] as never));
+    page();
+    fireEvent.change(await screen.findByLabelText("Estimated due date"), { target: { value: addDaysIso(today(), 100) } });
+  }
+  async function sent() {
+    await waitFor(() => expect(start().disabled).toBe(false));
+    fireEvent.click(start());
+    await waitFor(() => expect(api.createPregnancy).toHaveBeenCalledOnce());
+    return JSON.parse(JSON.stringify(vi.mocked(api.createPregnancy).mock.calls[0][1]));
+  }
+
+  it("holds, private, until the setting answers", async () => {
+    let answer!: (usage: { default_private: boolean }) => void;
+    vi.mocked(api.unitUsage).mockReturnValue(new Promise((ok) => { answer = ok; }) as never);
+    await form();
+    expect([toggle().getAttribute("aria-checked"), toggle().disabled, start().disabled]).toEqual(["true", true, true]);
+    answer({ default_private: true });
+    expect(await sent()).toMatchObject({ exclude_from_processing: true });
+  });
+
+  it("leaves an \"off\" nobody chose to the server, and keeps showing it after a lost save", async () => {
+    vi.mocked(api.unitUsage).mockResolvedValue({ default_private: false } as never);
+    await form();
+    await waitFor(() => expect(toggle().getAttribute("aria-checked")).toBe("false"));
+    expect(await sent()).not.toHaveProperty("exclude_from_processing");
+    await screen.findByRole("button", { name: "Retry" });
+    expect(toggle().getAttribute("aria-checked")).toBe("false");
+  });
+
+  it("sends an \"off\" the person chose", async () => {
+    vi.mocked(api.unitUsage).mockResolvedValue({ default_private: true } as never);
+    await form();
+    await waitFor(() => expect(toggle().disabled).toBe(false));
+    fireEvent.click(toggle());
+    expect(await sent()).toMatchObject({ exclude_from_processing: false });
+  });
+
+  it("changes a tracked pregnancy, and shows the stored choice after a refusal", async () => {
+    vi.mocked(api.listPregnancies).mockResolvedValue(historyPageOf([{ ...pregnancy, exclude_from_processing: true }] as never));
+    vi.mocked(api.updatePregnancy).mockReset().mockRejectedValueOnce(new ApiError(503, "Try later")).mockResolvedValue({} as never);
+    page();
+    await waitFor(() => expect(toggle().getAttribute("aria-checked")).toBe("true"));
+    fireEvent.click(toggle());
+    expect(await screen.findByText("Try later")).toBeTruthy();
+    expect(toggle().getAttribute("aria-checked")).toBe("true");
+
+    vi.mocked(api.listPregnancies).mockResolvedValue(historyPageOf([{ ...pregnancy, exclude_from_processing: false }] as never));
+    fireEvent.click(toggle());
+    await waitFor(() => expect([toggle().getAttribute("aria-checked"), toggle().disabled]).toEqual(["false", false]));
+    expect(vi.mocked(api.updatePregnancy).mock.calls.map((call) => call[2])).toEqual([
+      { exclude_from_processing: false }, { exclude_from_processing: false },
+    ]);
+  });
 });

@@ -934,11 +934,15 @@ struct ToggleRow: View {
     let label: String
     let checked: Bool
     var enabled: Bool = true
+    var subtitle: String? = nil
     let onChange: (Bool) -> Void
 
     var body: some View {
         Toggle(isOn: Binding(get: { checked }, set: onChange)) {
-            Text(label).font(.subheadline)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(label).font(.subheadline)
+                if let subtitle { MutedText(subtitle) }
+            }
         }
         .disabled(!enabled)
     }

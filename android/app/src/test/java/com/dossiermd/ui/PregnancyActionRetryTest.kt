@@ -3,6 +3,7 @@ package com.dossiermd.ui
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createComposeRule
+import com.dossiermd.data.UsageOut
 import com.dossiermd.ui.theme.ThemeMode
 import com.google.gson.JsonParser
 import org.junit.*
@@ -73,6 +74,52 @@ class PregnancyActionRetryTest {
         Assert.assertEquals("2026-12-17", body["due_date"].asString)
         Assert.assertEquals("Keep this note", body["notes"].asString)
         Assert.assertEquals("mem-1", body["member_id"].asString)
+    }
+
+    // A new pregnancy follows the family's "Private by default".
+    // TWIN: web PregnancyPage.test.tsx, iOS CreateFormWriteRetryTests.
+    private fun startedPrivacy(defaultPrivate: Boolean?, shown: Boolean, choose: Boolean? = null): com.google.gson.JsonElement? {
+        api.on("$base/pregnancies", "[]")
+        api.onMethod("$base/pregnancies", "POST", "{}", 503)
+        val session = mutableStateOf(testSession().copy(usage = defaultPrivate?.let { UsageOut(default_private = it) }))
+        val repo = api.repository()
+        compose.renderScreen { PregnancyScreen(repo, session.value, currentDay = day.value) }
+        compose.awaitText("Start tracking")
+        pickDate("Estimated due date", "12172026")
+        val toggle = compose.onNodeWithContentDescription("Keep private").performScrollTo()
+        if (shown) toggle.assertIsOn() else toggle.assertIsOff()
+        choose?.let { toggle.performClick() }
+        compose.onNodeWithText("Start tracking", substring = false).performScrollTo().performClick()
+        compose.awaitText(KEYED_WRITE_UNKNOWN)
+        // The unconfirmed save shows what it sent, whatever the setting becomes.
+        compose.runOnIdle { session.value = session.value.copy(usage = UsageOut(default_private = !(choose ?: shown))) }
+        toggle.performScrollTo().assertIsNotEnabled()
+        if (choose ?: shown) toggle.assertIsOn() else toggle.assertIsOff()
+        return JsonParser.parseString(writes("POST", "pregnancies").single().third).asJsonObject["exclude_from_processing"]
+    }
+    @Test fun aNewPregnancyIsPrivateWhenTheFamilyDefaultIs() = Assert.assertTrue(startedPrivacy(true, shown = true)!!.asBoolean)
+    @Test fun aNewPregnancyIsPrivateWhileTheFamilyDefaultIsUnknown() = Assert.assertTrue(startedPrivacy(null, shown = true)!!.asBoolean)
+    @Test fun anOffNobodyChoseIsLeftToTheServer() = Assert.assertNull(startedPrivacy(false, shown = false))
+    @Test fun anOffThePersonChoseIsSent() = Assert.assertFalse(startedPrivacy(true, shown = true, choose = false)!!.asBoolean)
+
+    @Test fun keepPrivateCanBeChangedOnATrackedPregnancy() {
+        api.on("$base/pregnancies", "[${pregnancy.replace("\"active\"", "\"exclude_from_processing\":true,\"active\"")}]")
+        api.onMethod("$base/pregnancies/p1", "PATCH", "{}", 503)
+        open(); settings()
+        val toggle = compose.onNodeWithContentDescription("Keep private")
+        toggle.performScrollTo().assertIsOn().performClick()
+        compose.awaitText("Couldn't change Keep private.")
+        toggle.performScrollTo().assertIsOn()
+        compose.capture("pregnancy-keep-private")
+        api.onMethod("$base/pregnancies/p1", "PATCH", pregnancy, 200)
+        api.on("$base/pregnancies", "[$pregnancy]")
+        toggle.performClick()
+        compose.waitUntil(10_000) { writes("PATCH", "pregnancies/p1").size == 2 }
+        Assert.assertEquals(listOf("""{"exclude_from_processing":false}"""), writes("PATCH", "pregnancies/p1").map { it.third }.distinct())
+        compose.settleFakeApi()
+        // Reading the pregnancy again may close its settings.
+        if (compose.onAllNodesWithText("Pregnancy settings").fetchSemanticsNodes().isNotEmpty()) settings()
+        toggle.performScrollTo().assertIsOff()
     }
 
     @Test fun failedDueDateEditRetainsSelectedDate() {

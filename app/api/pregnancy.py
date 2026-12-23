@@ -36,6 +36,7 @@ from app.schemas import (
     PregnancyUpdate,
 )
 from app.schemas.read_budgets import HISTORY_RESPONSES
+from app.security.locks import acquire_family_crypto_lock
 from app.services.feature_flags import PolicyAction
 from app.services.history_pages import (
     CURSOR_MAX_CHARS,
@@ -73,6 +74,7 @@ def _preg_out(preg: Pregnancy, notes: str | None) -> PregnancyOut:
         active=preg.active,
         ended_on=preg.ended_on,
         notes=notes,
+        exclude_from_processing=preg.exclude_from_processing,
     )
 
 
@@ -155,6 +157,7 @@ async def create_preg(
         last_period_date=req.last_period_date,
         started_on=req.started_on,
         notes=req.notes,
+        exclude_from_processing=req.exclude_from_processing,
         principal=current.principal,
     )
     if reservation is not None:
@@ -194,6 +197,8 @@ async def patch_preg(
     session: AsyncSession = Depends(get_session),
     redis=Depends(get_redis),
 ) -> PregnancyOut:
+    # Changing "Keep private" re-encrypts the logs too: none may be added meanwhile.
+    await acquire_family_crypto_lock(session, family_id, blocking=True)
     preg = await session.get(Pregnancy, pregnancy_id)
     if preg is None or preg.family_id != family_id:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "pregnancy not found")

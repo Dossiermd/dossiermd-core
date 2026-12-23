@@ -627,14 +627,9 @@ private struct CycleDialog: View {
                             selected: status
                         ) { status = $0 }
                         Field("Notes (optional)", text: $notes)
-                        Toggle(isOn: Binding(get: { keepPrivate }, set: { chosenPrivacy = $0 })) {
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text("Keep private").font(.subheadline)
-                                MutedText(
-                                    "Leave this regimen out of shared reports and summaries. " +
-                                    "It stays visible to you here."
-                                )
-                            }
+                        ToggleRow(label: "Keep private", checked: keepPrivate,
+                                  subtitle: "Leave this regimen out of shared reports and summaries. It stays visible to you here.") {
+                            chosenPrivacy = $0
                         }
                         .accessibilityLabel("Keep private")
                     }

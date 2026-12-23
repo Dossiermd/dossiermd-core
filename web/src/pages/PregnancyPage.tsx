@@ -11,6 +11,7 @@ import { Link } from "react-router-dom";
 import { toast } from "sonner";
 import { PollReadError } from "@/components/PollReadError";
 import { PageHeader } from "@/components/PageHeader";
+import { KeepPrivateSwitch } from "@/components/KeepPrivateSwitch";
 import { WriteGate } from "@/components/WriteGate";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import {
@@ -41,6 +42,8 @@ import {
   weekInfo,
 } from "@/lib/pregnancy";
 import { addDaysIso, analyzeCycles } from "@/lib/cycle";
+import type { Schemas } from "@/lib/schema";
+import { useKeepPrivateDefault } from "@/lib/useKeepPrivateDefault";
 import { readState, sectionReadError, type ReadState } from "@/lib/readState";
 import { eventTypeLabel, isReminderEvent } from "@/lib/schedule";
 import type { MetricType, Pregnancy, PregnancyLog } from "@/lib/types";
@@ -78,10 +81,11 @@ export function PregnancyPage() {
     select: (history) => history.items,
   });
 
-  const invalidate = () => {
-    qc.invalidateQueries({ queryKey: ["pregnancies", familyId] });
-    qc.invalidateQueries({ queryKey: ["pregnancy-logs", familyId] });
-  };
+  const invalidate = () =>
+    Promise.all([
+      qc.invalidateQueries({ queryKey: ["pregnancies", familyId] }),
+      qc.invalidateQueries({ queryKey: ["pregnancy-logs", familyId] }),
+    ]);
 
   if (!activeUnit) return <LoadingScreen />;
   const ga = active ? gestationalAge(active, today()) : null;
@@ -164,6 +168,9 @@ null
   );
 }
 
+const KEEP_PRIVATE_HINT =
+  "Leave this pregnancy out of shared reports and summaries. It stays visible to you here.";
+
 // --- a ticking "now" for the live timers -------------------------------------
 function useNow(active: boolean): number {
   const [now, setNow] = useState(() => Date.now());
@@ -210,6 +217,8 @@ function StartPregnancy({
   const [due, setDue] = useState("");
   const [lmp, setLmp] = useState("");
   const [notes, setNotes] = useState("");
+  // Null until the person chooses: a new pregnancy then follows the family's "Private by default".
+  const [keepPrivate, setKeepPrivate] = useState<boolean | null>(null);
 
   // The app already knows when the last period started — asking the user to look it up again
   // invites a typo and a wrong gestational age for the next nine months. Offer the logged
@@ -235,14 +244,22 @@ function StartPregnancy({
   const create = useFormWrite<Parameters<typeof api.createPregnancy>[1], Awaited<ReturnType<typeof api.createPregnancy>>>({
     owner: { epoch: sessionEpoch(), userId: user?.id ?? "", familyId, subjectId: memberId, endpoint: "pregnancies" },
     send: async (snapshot) => ({ outcome: "confirmed", result: await api.createPregnancy(snapshot.owner.familyId, snapshot.body, { idempotencyKey: snapshot.key }) }),
-    onAcknowledged: () => { onDone(); toast.success("Pregnancy tracking started"); },
+    onAcknowledged: () => { setKeepPrivate(null); onDone(); toast.success("Pregnancy tracking started"); },
   });
+  const familyDefault = useKeepPrivateDefault(familyId, !!memberId && (available || !!create.snapshot));
+  const privacyReady = keepPrivate !== null || familyDefault.privacyReady;
+  // While a save has no confirmed answer the form shows what that save sent.
+  const shownPrivate = create.editsLocked && create.snapshot
+    ? !!create.snapshot.body.exclude_from_processing
+    : keepPrivate ?? familyDefault.defaultPrivate;
   const submit = () => {
     const body = { member_id: memberId, due_date: mode === "due" ? due || null : null,
-      last_period_date: mode === "lmp" ? lmp || null : null, notes: notes.trim() || null };
+      last_period_date: mode === "lmp" ? lmp || null : null, notes: notes.trim() || null,
+      // An "off" nobody chose is left out: the server applies the setting as it is at save time.
+      exclude_from_processing: keepPrivate ?? (familyDefault.defaultPrivate || undefined) };
     create.correct(body); void create.submit(body);
   };
-  const ready = mode === "due" ? !!due : !!lmp;
+  const ready = privacyReady && (mode === "due" ? !!due : !!lmp);
   if (!available && !create.snapshot) return null;
 
   return (
@@ -325,6 +342,12 @@ function StartPregnancy({
         <Field label="Notes (optional)" htmlFor="preg-notes">
           <Textarea id="preg-notes" rows={2} value={notes} onChange={(e) => setNotes(e.target.value)} />
         </Field>
+        <KeepPrivateSwitch
+          hint={KEEP_PRIVATE_HINT}
+          checked={shownPrivate}
+          onCheckedChange={setKeepPrivate}
+          disabled={!privacyReady}
+        />
         <Button onClick={() => submit()} disabled={!ready || create.busy}>
           {create.busy && <Spinner className="size-4 text-primary-foreground" />}
           Start tracking
@@ -902,7 +925,7 @@ function ManageCard({
 }: {
   p: Pregnancy;
   familyId: string;
-  onChanged: () => void;
+  onChanged: () => Promise<unknown>;
 }) {
   const [due, setDue] = useState(p.due_date ?? "");
   // An LMP typo used to be uncorrectable — the field is accepted by the API but had no UI, so
@@ -914,11 +937,12 @@ function ManageCard({
   const [endedOn, setEndedOn] = useState(today());
   const [confirmDelete, setConfirmDelete] = useState(false);
   const update = useMutation({
-    mutationFn: (body: Record<string, unknown>) => api.updatePregnancy(familyId, p.id, body),
+    mutationFn: (body: Schemas["PregnancyUpdate"]) => api.updatePregnancy(familyId, p.id, body),
     onSuccess: () => {
-      onChanged();
       setEndOpen(false);
       toast.success("Updated");
+      // Pending until the pregnancy is read again, so "Keep private" never flips back in between.
+      return onChanged();
     },
   });
   const updateError = update.error &&
@@ -993,6 +1017,12 @@ function ManageCard({
           Save
         </Button>
       </div>
+      <KeepPrivateSwitch
+        hint={KEEP_PRIVATE_HINT}
+        checked={(update.isPending ? update.variables.exclude_from_processing : undefined) ?? p.exclude_from_processing}
+        onCheckedChange={(keepPrivate) => update.mutate({ exclude_from_processing: keepPrivate })}
+        disabled={update.isPending}
+      />
       {!endOpen && <FormError message={updateError} />}
       <div className="flex flex-wrap gap-2">
         <Button size="sm" variant="outline" disabled={update.isPending} onClick={() => { update.reset(); setEndOpen(true); }}>

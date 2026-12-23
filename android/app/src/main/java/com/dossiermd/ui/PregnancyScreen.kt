@@ -350,6 +350,7 @@ private fun PregnancyContent(
                 editable = editable,
                 currentDay = currentDay,
                 repo = repo, fid = fid, memberId = memberId.orEmpty(), onSaved = { refresh++ }, memory = startMemory,
+                defaultPrivate = session.usage?.default_private,
                 available = memberId != null && pregState?.isSuccess == true && active == null,
             )
         val pregFailure = pregState?.exceptionOrNull()
@@ -485,14 +486,23 @@ private fun clock(seconds: Long): String {
 
 private fun isoOf(millis: Long): String = java.time.Instant.ofEpochMilli(millis).toString()
 
+private const val KEEP_PRIVATE_HINT =
+    "Leave this pregnancy out of shared reports and summaries. It stays visible to you here."
+
 @Composable
 private fun StartPregnancyCard(past: List<PregnancyOut>, editable: Boolean, currentDay: String,
-    repo: DossierMDRepository, fid: String, memberId: String, onSaved: () -> Unit, memory: CreateFormMemory, available: Boolean) {
+    repo: DossierMDRepository, fid: String, memberId: String, onSaved: () -> Unit, memory: CreateFormMemory, defaultPrivate: Boolean?, available: Boolean) {
     val write = rememberCreateFormWrite(repo, fid, listOf(memberId, "pregnancy-start"), memory = memory)
     var mode by memory.state("mode") { "due" } // "due" | "lmp"
     var due by memory.state("due") { "" }
     var lmp by memory.state("lmp") { "" }
     var notes by memory.state("notes") { "" }
+    // Null until the person chooses: a new pregnancy then follows the family's "Private by default",
+    // shown on while that is not known. An "off" nobody chose is left out of the save, so an
+    // out-of-date answer can't make it shared. TWIN: web / iOS StartPregnancy.
+    var chosenPrivacy by memory.state<Boolean?>("keepPrivate") { null }
+    // While a save has no confirmed answer the form shows what that save sent.
+    val keepPrivate = write.sentPrivacy ?: chosenPrivacy ?: defaultPrivate ?: true
 
     if (!available && write.snapshot == null) return
     if (editable) {
@@ -518,6 +528,7 @@ private fun StartPregnancyCard(past: List<PregnancyOut>, editable: Boolean, curr
                 label = { Text("Notes (optional)") },
                 modifier = Modifier.fillMaxWidth(),
             )
+            ToggleRow("Keep private", keepPrivate, enabled = !write.editsLocked, subtitle = KEEP_PRIVATE_HINT) { chosenPrivacy = it }
             val ready = if (mode == "due") due.isNotBlank() else lmp.isNotBlank()
             Button(
                 onClick = {
@@ -526,10 +537,11 @@ private fun StartPregnancyCard(past: List<PregnancyOut>, editable: Boolean, curr
                             due_date = if (mode == "due") due.ifBlank { null } else null,
                             last_period_date = if (mode == "lmp") lmp.ifBlank { null } else null,
                             notes = notes.trim().ifBlank { null },
+                            exclude_from_processing = chosenPrivacy ?: true.takeIf { keepPrivate },
                         )
                     write.runKeyed(repo, fid, memberId, "pregnancies", captured,
                         write = { frozen -> repo.api.createPregnancy(frozen.owner.familyId, frozen.requestBody(), frozen.key) },
-                        onSuccess = { onSaved() })
+                        onSuccess = { chosenPrivacy = null; onSaved() })
                 },
                 enabled = ready && !write.editsLocked,
                 modifier = Modifier.fillMaxWidth(),
@@ -856,6 +868,8 @@ private fun ManageCard(
     var due by remember(p.id) { mutableStateOf(p.due_date ?: "") }
     var confirmDelete by remember(p.id) { mutableStateOf(false) }
     var pendingEnd by remember(p.id) { mutableStateOf<PregnancyUpdate?>(null) }
+    // The tapped choice, shown until the pregnancy is read again or the save fails.
+    var pendingPrivacy by remember(p) { mutableStateOf<Boolean?>(null) }
 
     SectionCard(title = "Manage") {
         if (!confirmDelete) write.error?.let { WriteError(it) }
@@ -870,6 +884,16 @@ private fun ManageCard(
             enabled = !write.busy && due != (p.due_date ?: ""),
             modifier = Modifier.fillMaxWidth(),
         ) { Text(if (write.busy) "Saving…" else "Save due date") }
+        ToggleRow("Keep private", pendingPrivacy ?: p.exclude_from_processing, enabled = !write.busy, subtitle = KEEP_PRIVATE_HINT) { on ->
+            pendingEnd = null
+            pendingPrivacy = on
+            write.run("Couldn't change Keep private.",
+                write = {
+                    try { onUpdate(PregnancyUpdate(exclude_from_processing = on)) }
+                    catch (e: Exception) { pendingPrivacy = null; throw e }
+                },
+                onSuccess = {})
+        }
         OutlinedButton(
             enabled = !write.busy,
             onClick = {
