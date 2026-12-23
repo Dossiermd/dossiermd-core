@@ -366,6 +366,32 @@ class AppLockKeepsPlaceTest {
         assertFalse(api.requests.any { it == "GET $base/archive" })
     }
 
+    @Test fun recordFormFieldsAreThereAfterTheUnlockAndGoWithTheLogin() {
+        val vm = compose.loggedInTestViewModel(repository())
+        vm.enablePinLock(PIN, DURESS)
+        compose.waitForSessionCondition(30_000) { vm.pinLockEnabled }
+        lateinit var kept: androidx.compose.runtime.MutableState<String>
+        lateinit var own: androidx.compose.runtime.MutableState<String>
+        compose.setContent {
+            if (vm.locked) Text("DossierMD is locked")
+            LockableShell(vm.locked) {
+                kept = rememberField(rememberCreateFormMemory(vm.repo, FAMILY_ID, "mem-1"), "name") { "" }
+                own = rememberField(null, "name") { "" }
+            }
+        }
+        compose.runOnIdle { kept.value = typed; own.value = typed }
+        lock(vm)
+        compose.runOnIdle { vm.unlockWithPin(PIN) }
+        compose.waitForSessionCondition(30_000) { !vm.locked && !vm.unlocking }
+        compose.waitForIdle()
+        assertEquals(listOf(typed, typed), listOf(kept.value, own.value))
+
+        val old = kept
+        compose.runSessionIo { vm.repo.tokens.clear() }
+        compose.waitUntil(10_000) { compose.waitForIdle(); old.value.isEmpty() }
+        assertEquals("the next login starts empty", "", kept.value)
+    }
+
     @Test fun aTypedVoiceEntryIsThereAfterTheUnlock() {
         val vm = compose.loggedInTestViewModel(repository())
         vm.enablePinLock(PIN, DURESS)
