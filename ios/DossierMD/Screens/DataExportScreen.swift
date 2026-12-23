@@ -174,7 +174,9 @@ private struct DataPortabilityCard: View {
                     "leaving the app's encryption — and I'll store it securely.",
                 checked: exportAck
             ) { exportAck = $0 }
-            Field("Protect with a passphrase (optional)", text: $exportPassphrase)
+            // The passphrase must stay exactly as typed: the ASCII keyboard also has no smart quotes or dashes.
+            Field("Protect with a passphrase (optional)", text: $exportPassphrase, keyboard: .asciiCapable)
+                .textInputAutocapitalization(.never).autocorrectionDisabled()
             Text(
                 passTooShort
                     ? "At least 8 characters."
@@ -194,7 +196,8 @@ private struct DataPortabilityCard: View {
             // Import writes into the unit — download stays available to viewers. Off by default
             // at launch (DM_ARCHIVE_IMPORT_ENABLED); shown only when the instance enables it.
             if editable && archiveImportEnabled {
-                Field("Archive passphrase (only if protected)", text: $importPassphrase)
+                Field("Archive passphrase (only if protected)", text: $importPassphrase, keyboard: .asciiCapable)
+                    .textInputAutocapitalization(.never).autocorrectionDisabled()
                 Button {
                     importPickerOpen = true
                 } label: {
@@ -283,6 +286,13 @@ private struct DataPortabilityCard: View {
         }
 
         MutedText(DataPortabilityCopy.offline)
+        // Built from viewer/unlock/; it holds no personal data.
+        if let page = Bundle.main.url(forResource: "dossiermd-unlock", withExtension: "html") {
+            ShareLink(item: page) {
+                Text(DataPortabilityCopy.unlockAction).frame(maxWidth: .infinity)
+            }
+            .buttonStyle(.bordered)
+        }
         SectionCard("Encrypted backup") {
             MutedText(
                 DataPortabilityCopy.recovery
@@ -339,7 +349,7 @@ private struct DataPortabilityCard: View {
                         try await repo.api.downloadArchive(family,passphrase:passphrase,stepUpToken:token,memberIds:members)
                     }
                 }
-                message = "Archive ready — choose where to save or share it."
+                message = DataPortabilityCopy.archiveReady(isProtected: passphrase != nil)
             } catch {
                 message = syncBuildFailureMessage(error, "archive", canPrepare: editable, passphraseSet: passphrase != nil)
             }

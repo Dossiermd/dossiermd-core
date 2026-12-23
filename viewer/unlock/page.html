@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="%CSP%">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Unlock a DossierMD archive</title>
+<style>%STYLE%</style>
+</head>
+<body>
+<main>
+<h1>Unlock a DossierMD archive</h1>
+<p>Use this page to open an archive that you protected with a passphrase. It works without the internet: your file and your passphrase stay on this computer.</p>
+<form id="form">
+<fieldset id="fields" disabled>
+<label for="file">Protected archive (ends in .enc)</label>
+<input id="file" type="file" required>
+<label for="passphrase">Archive passphrase</label>
+<input id="passphrase" type="password" autocomplete="off" required>
+<button type="submit">Unlock</button>
+</fieldset>
+</form>
+<p id="status" role="status"></p>
+<p id="failure" role="alert"></p>
+<section id="result" aria-labelledby="unlocked" hidden>
+<h2 id="unlocked">Unlocked</h2>
+<p>Save the ZIP, unzip it, then open <strong>index.html</strong> in the unzipped folder to browse the record.</p>
+<a id="save">Save the ZIP</a>
+<p class="note">The ZIP is not protected. Anyone who has it can read the health records in it.</p>
+</section>
+<p class="note">The passphrase is the one you typed when you downloaded the archive, not your recovery phrase. Nobody can recover it for you.</p>
+<noscript><p>This page needs JavaScript. Turn it on in your browser, then open the page again.</p></noscript>
+</main>
+<script>%SCRIPT%</script>
+</body>
+</html>
+<!--
+%LICENCES%
+-->
