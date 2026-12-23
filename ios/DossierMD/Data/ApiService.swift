@@ -373,6 +373,9 @@ class ApiService: @unchecked Sendable {
         }
         let reqOriginUrl = request.url ?? baseURL()
         let owner = try (isAuthPath ? nil : requestOwner())
+        // A 401 for a login that has since ended stands. An app lock is not an ending, so its 401
+        // reads as offline. TWIN: Android AuthInterceptor's LoginTag.
+        let login = tokens.loginGeneration()
         var activeBearer: String?
         if let owner, let access = try await requestAccess(owner, refreshAllowed: !isLogout) {
             activeBearer = access
@@ -399,7 +402,7 @@ class ApiService: @unchecked Sendable {
         let recoveryAcknowledgement = request.httpMethod == "POST" && path.hasSuffix("/auth/2fa/recovery/acknowledge")
         let nonReplayable = path.hasSuffix("/auth/step-up") || path.hasSuffix("/auth/step-up/passkey/begin") ||
             capturedPreparation || recoveryAcknowledgement || request.httpBodyStream != nil
-        if response.statusCode == 401, !isLogout, let owner, !nonReplayable {
+        if response.statusCode == 401, !isLogout, let owner, !nonReplayable, tokens.loginGeneration() == login {
             if let refreshed = try await bearerAfterRefresh(owner) {
                 activeBearer = refreshed
                 request.setValue("Bearer \(refreshed)", forHTTPHeaderField: "Authorization")
@@ -623,7 +626,11 @@ class ApiService: @unchecked Sendable {
                     }
                     return tokens.rejectRefresh(owner, refusal) ? .refused(refusal) : .unreachable
                 }
-                return .unreachable
+                // A token published for the same session meanwhile is as good as this flight's own.
+                // Read it with the checked read: `newerDurableAccess` holds the owner back when the
+                // store cannot be read, and a failed refresh must leave the session as it was.
+                guard let live = try? tokens.accessForOwnerChecked(owner), live != owner.access else { return .unreachable }
+                return tokens.newerDurableAccess(owner) ?? .unreachable
             }
         }
     }
@@ -636,6 +643,9 @@ class ApiService: @unchecked Sendable {
     /// quick-log was refused instead of queued, on every access-token expiry over a flaky link.
     /// The original request was dispatched: this must never become a pre-dispatch KnownOfflineError.
     private func bearerAfterRefresh(_ owner: TokenStore.RefreshOwner) async throws -> String? {
+        // TWIN: Android TokenAuthenticator.accessForOwner. An unreadable store fails this one request as
+        // offline; going on to the refresh would hold the session back until the next check.
+        _ = try checkedRefreshOwner()
         switch try await refreshSession(owner) {
         case .refreshed:
             guard let access = try tokens.accessForOwnerChecked(owner) else { throw URLError(.notConnectedToInternet) }
@@ -837,6 +847,7 @@ class ApiService: @unchecked Sendable {
         let rawPath = rawRequestPath(request.url)
         let reqOriginUrl = request.url ?? baseURL()
         let owner = try requestOwner()
+        let login = tokens.loginGeneration()
         var activeBearer: String?
         if let owner, let access = try await requestAccess(owner) {
             activeBearer = access
@@ -857,7 +868,7 @@ class ApiService: @unchecked Sendable {
             dateHeader: response.value(forHTTPHeaderField: "Date"),
             baseURL: reqOriginUrl
         )
-        if response.statusCode == 401, let owner, request.httpBodyStream == nil {
+        if response.statusCode == 401, let owner, request.httpBodyStream == nil, tokens.loginGeneration() == login {
             if let refreshed = try await bearerAfterRefresh(owner) {
                 activeBearer = refreshed
                 request.setValue("Bearer \(refreshed)", forHTTPHeaderField: "Authorization")
@@ -1159,6 +1170,7 @@ class ApiService: @unchecked Sendable {
             ), forHTTPHeaderField: "X-Vault-Grant")
         }
         let owner = try requestOwner()
+        let login = tokens.loginGeneration()
         var activeBearer: String?
         if let owner, let access = try await requestAccess(owner) {
             activeBearer = access
@@ -1171,7 +1183,7 @@ class ApiService: @unchecked Sendable {
             dateHeader: response.value(forHTTPHeaderField: "Date"),
             baseURL: origin
         )
-        if response.statusCode == 401, let owner {
+        if response.statusCode == 401, let owner, tokens.loginGeneration() == login {
             if let refreshed = try await bearerAfterRefresh(owner) {
                 activeBearer = refreshed
                 request.setValue("Bearer \(refreshed)", forHTTPHeaderField: "Authorization")

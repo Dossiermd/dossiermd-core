@@ -342,6 +342,10 @@ private fun isBackgroundWrite(request: Request): Boolean =
  *  Carried as a tag on that retry alone, never stored: the next request seals the standard key. */
 private class VaultGrantScope(val includePrivate: Boolean, val includeBlindSeeds: Boolean)
 
+/** The login a request was sent under ([TokenStore.loginGeneration]). A 401 stands only once that login
+ *  has ended; an app lock is not an ending. TWIN: iOS ApiService.execute. */
+private class LoginTag(val login: Int)
+
 /** The OPAQUE ceremonies a signed-in login runs: they need its bearer, unlike sign-in and sign-up. */
 private val OPAQUE_SIGNED_IN_PATHS = listOf("/auth/opaque/reauth/", "/auth/opaque/change-password/")
 
@@ -371,6 +375,7 @@ private class AuthInterceptor(private val tokens: TokenStore) : Interceptor {
             is CredentialLoadState.Unavailable -> throw IOException("DossierMD is offline")
             else -> null
         }
+        val login = LoginTag(tokens.loginGeneration())
         // TWIN: ApiService.execute. Logout must revoke with usable access even if refresh is blocked.
         if (!path.endsWith("/auth/logout") && owner != null &&
             (owner.access == null || tokens.hasPendingRefresh() || tokens.requiresRefreshSignIn())) {
@@ -384,6 +389,7 @@ private class AuthInterceptor(private val tokens: TokenStore) : Interceptor {
             val builder = request.newBuilder()
                 .header("Authorization", "Bearer $access")
                 .tag(TokenStore.RefreshOwner::class.java, owner)
+                .tag(LoginTag::class.java, login)
             if (isBackgroundWrite) {
                 // Background uploads are write-only and NEVER attach X-Vault-Grant. The
                 // marker itself rides on, so the server takes the write keyless.
@@ -650,7 +656,7 @@ private class TokenAuthenticator(
                 }
                 return null
             }
-        val current = accessForOwner(owner) ?: return null
+        val current = accessForOwner(owner, response) ?: return null
         if (current != owner.access) return rebuildWithFreshBearer(response.request, current)
         try {
             when (tokens.refreshSession(owner)) {
@@ -680,7 +686,7 @@ private class TokenAuthenticator(
             response.close()
             throw IOException("DossierMD is offline")
         }
-        val access = accessForOwner(owner) ?: return null
+        val access = accessForOwner(owner, response) ?: return null
         if (access == owner.access) {
             // Unchanged: the refresh failed without DossierMD ending the session. Causes: no
             // network, a 5xx, an appliance's HTML 401/403, or an answer with no tokens in it.
@@ -723,11 +729,17 @@ private class TokenAuthenticator(
         return builder.build()
     }
 
-    // TWIN: ApiService.checkedAccessForOwner. A store read failure must not return the 401.
-    private fun accessForOwner(owner: TokenStore.RefreshOwner): String? = try {
-        tokens.accessForOwnerChecked(owner)
-    } catch (_: Exception) {
-        throw IOException("DossierMD is offline")
+    // Null only when the owner's login is over. A failed read, an app lock or an ending that may
+    // still be undone must not return the 401: callers delete saved copies on DossierMD's own 401.
+    private fun accessForOwner(owner: TokenStore.RefreshOwner, response: Response): String? {
+        val access = try { tokens.accessForOwnerChecked(owner) } catch (_: Exception) {
+            throw IOException("DossierMD is offline")
+        }
+        if (access == null && response.request.tag(LoginTag::class.java)?.login == tokens.loginGeneration()) {
+            response.close()
+            throw IOException("DossierMD is offline")
+        }
+        return access
     }
 
     private fun responseCount(response: Response): Int {
