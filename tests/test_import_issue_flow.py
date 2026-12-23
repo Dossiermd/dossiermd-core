@@ -274,8 +274,8 @@ async def test_parser_refusal_does_not_stage_or_fallback(
 async def test_seven_formats_preview_commit_reimport_keeps_semantics(client, monkeypatch, fmt):
     import app.db as db
     from app.models.import_run import ImportRun
+    from app.security.boundary import open_family_cipher
     from app.security.principal import Principal
-    from tests.device_transport import open_family_cipher
 
     token, unit, member = await _ctx(client, f"s08-{fmt.replace('_', '-')}@example.com")
     _scripted(monkeypatch, unit, FORMAT_FIXTURES[fmt], fmt)
@@ -640,8 +640,8 @@ async def test_issue_payload_cannot_retarget_commit(client, monkeypatch):
 async def test_old_staged_sample_array_commits_without_issue_version(client, monkeypatch):
     import app.db as db
     from app.models.import_run import ImportRun
+    from app.security.boundary import open_family_cipher
     from app.security.principal import Principal
-    from tests.device_transport import open_family_cipher
 
     token, unit, member = await _ctx(client, "s08-old-stage@example.com")
     _scripted(monkeypatch, unit, FORMAT_FIXTURES["csv"])

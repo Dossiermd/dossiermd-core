@@ -13,13 +13,13 @@ invitation. Only the test's request is translated: the server sees the ceremony 
 
 from __future__ import annotations
 
+import functools
 import hashlib
+import inspect
 import json
 import re
 import time
 import uuid
-from collections.abc import AsyncIterator, Iterator
-from contextlib import asynccontextmanager, contextmanager
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -28,6 +28,7 @@ import httpx
 from app.security.envelope import unwrap_key_from_xwing
 from app.security.opaque import b64u_encode, wrap_recovery_v4
 from app.security.recovery import generate_recovery_code
+from app.security.vault_grant import VaultKeyBundle
 from app.security.xwing import xwing_keygen_derand
 
 # The keys each family's devices hold in this test, for code that opens a family directly.
@@ -64,11 +65,9 @@ class Device:
     ed_seed: bytes
     families: dict[uuid.UUID, tuple[int, bytes]] = field(default_factory=dict)
 
-    def bundle(self, family_id: uuid.UUID) -> Any:
-        from app.security.vault_grant import VaultKeyBundle
-
+    def bundle(self, family_id: uuid.UUID) -> VaultKeyBundle:
         epoch, vk = self.families[family_id]
-        return VaultKeyBundle(
+        return _HeldBundle(
             family_id=family_id,
             key_epoch=epoch,
             dk_standard=bytearray(vk[:32]),
@@ -82,31 +81,75 @@ class Device:
         _family_devices.setdefault(family_id, self)
 
 
-@contextmanager
-def family_keys(family_id: uuid.UUID | str) -> Iterator[None]:
-    """Hold a family's keys as its signed-in device does, for a service called directly.
-    A family no device of this test holds changes nothing."""
-    from app.security.grant_context import peek_vault_bundle_for_family, with_vault_bundle
-
-    family_id = uuid.UUID(str(family_id))
-    device = _family_devices.get(family_id)
-    if device is None or peek_vault_bundle_for_family(family_id) is not None:
-        yield
-        return
-    with with_vault_bundle(device.bundle(family_id)):
-        yield
+class _HeldBundle(VaultKeyBundle):
+    """A bundle made for one lookup by ``_Keyring``, never kept."""
 
 
-@asynccontextmanager
-async def open_family_cipher(
-    session: Any, family_id: uuid.UUID, principal: Any, **kwargs: Any
-) -> AsyncIterator[Any]:
-    """``app.security.boundary.open_family_cipher`` with the family's keys at hand."""
-    from app.security import boundary
+class _HeldKeys(dict[uuid.UUID, VaultKeyBundle]):
+    """Bundles a test was given, then those its devices hold."""
 
-    with family_keys(family_id):
-        async with boundary.open_family_cipher(session, family_id, principal, **kwargs) as cipher:
-            yield cipher
+    def get(self, family_id: uuid.UUID, default: Any = None) -> Any:
+        if family_id in self.keys():
+            return self[family_id]
+        device = _family_devices.get(family_id)
+        return default if device is None else device.bundle(family_id)
+
+    def __contains__(self, family_id: object) -> bool:
+        return super().__contains__(family_id) or family_id in _family_devices
+
+    def __setitem__(self, family_id: uuid.UUID, bundle: VaultKeyBundle) -> None:
+        if isinstance(bundle, _HeldBundle):  # a lookup being put back: look it up again instead
+            self.pop(family_id, None)
+        else:
+            super().__setitem__(family_id, bundle)
+
+
+class _HeldFamilies(set[uuid.UUID]):
+    def __contains__(self, family_id: object) -> bool:
+        return super().__contains__(family_id) or family_id in _family_devices
+
+
+class _Forgetful(set[uuid.UUID]):
+    """Keys are checked at every use, because a test may change them in between."""
+
+    def add(self, family_id: uuid.UUID) -> None:
+        pass
+
+
+def hold_keys_in_tests() -> None:
+    """Let a test that calls a service directly use the keys its devices hold, as the request
+    of a signed-in device would. Requests, background jobs and operator commands start without
+    them, as they do in production."""
+    from app import cli
+    from app.security.grant_context import GrantRequestContext, _grant_ctx
+    from app.worker import main as worker
+
+    _grant_ctx.set(
+        GrantRequestContext(bundles=_HeldKeys(), installed=_HeldFamilies(), checked=_Forgetful())
+    )
+
+    def without_keys(run: Any) -> Any:
+        @functools.wraps(run)
+        async def start(*args: Any, **kwargs: Any) -> Any:
+            token = _grant_ctx.set(None)
+            try:
+                return await run(*args, **kwargs)
+            finally:
+                _grant_ctx.reset(token)
+
+        return start
+
+    settings = worker.WorkerSettings
+    jobs = {getattr(job, "coroutine", job).__name__ for job in settings.functions}
+    jobs |= {job.coroutine.__name__ for job in settings.cron_jobs}
+    commands = {
+        name
+        for name, run in vars(cli).items()
+        if inspect.iscoroutinefunction(run) and "args" in inspect.signature(run).parameters
+    }
+    for module, names in ((worker, jobs), (cli, commands)):
+        for name in names & vars(module).keys():
+            setattr(module, name, without_keys(getattr(module, name)))
 
 
 def _kept(answer: httpx.Response) -> dict[str, str]:

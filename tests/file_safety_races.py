@@ -96,9 +96,9 @@ def assert_coherent_result(result):
 
 @pytest_asyncio.fixture
 async def file_race(pg_race, monkeypatch, tmp_path):
+    from app.security.boundary import open_family_cipher
     from app.services.blob_codec import decompress_blob
     from app.services.inbound_mail import storage
-    from tests.device_transport import open_family_cipher
 
     class Runner:
         async def run(

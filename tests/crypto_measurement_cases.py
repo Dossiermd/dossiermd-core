@@ -21,11 +21,11 @@ from app.models.record import MedicalRecord
 from app.models.share import SharedRecord
 from app.models.user import User
 from app.schemas import ImportLimits
+from app.security.boundary import open_family_cipher
 from app.security.locks import acquire_family_crypto_locks
 from app.security.principal import Principal
 from app.services.health_import import ImportedSample
 from app.services.measurement_codec import ChunkSample, pack_samples
-from tests.device_transport import open_family_cipher
 
 
 def _writers():

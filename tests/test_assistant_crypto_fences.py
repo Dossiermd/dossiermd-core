@@ -9,9 +9,9 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app import db
 from app.api import assistant
 from app.models.assistant import AssistantMessage, AssistantThread
+from app.security.boundary import open_family_cipher
 from app.security.rotation import rotate_family_dek
 from tests.crypto_write_cases import PRINCIPAL, seed_crypto_family
-from tests.device_transport import open_family_cipher
 from tests.test_assistant import _auth, _ctx
 
 pytestmark = pytest.mark.security_foundation

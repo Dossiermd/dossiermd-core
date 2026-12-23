@@ -545,7 +545,7 @@ async def test_flags_recomputed_for_rows_written_before_this_shipped(client):
     from sqlalchemy import select
 
     from app.models.assessment import Assessment
-    from tests.device_transport import open_family_cipher
+    from app.security.boundary import open_family_cipher
 
     token, unit, me = await _ctx(client, "assess-legacy@example.com")
     phq9 = qcatalog.get("phq9")

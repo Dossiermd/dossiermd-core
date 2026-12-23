@@ -24,11 +24,11 @@ from app.models.measurement import (
     ObservationSource,
     promoted_metric_for,
 )
+from app.security.boundary import open_family_cipher
 from app.services import measurement as svc
 from app.services import measurement_index as index_service
 from app.services.measurement import MeasurementValue, _utc_us, measurement_computation, read_series
 from app.services.measurement_codec import ChunkSample
-from tests.device_transport import open_family_cipher
 from tests.measurement_helpers import ROLLUP_PRINCIPAL
 from tests.test_measurements_latest_family_route import _auth, _log, _reading, _signup
 

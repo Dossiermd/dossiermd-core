@@ -543,8 +543,8 @@ class ManualExtractCase:
 
 async def prepare_manual_extract_case(client, *, parent_link, stored_text, private=True):
     from app.models.document import Document
+    from app.security.boundary import open_family_cipher
     from app.security.principal import Principal
-    from tests.device_transport import open_family_cipher
     from tests.test_documents import _auth, _ctx, _upload_bytes
 
     token, fid, mid = await _ctx(client, f"processing-{uuid.uuid4().hex}@example.com")

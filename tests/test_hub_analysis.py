@@ -12,9 +12,9 @@ import app.db as db
 from app.models.family import Role
 from app.models.lab import LabPanel, LabResult
 from app.models.supplement import SupplementSpan
+from app.security.boundary import open_family_cipher
 from app.security.principal import Principal
 from app.services.hubs.analysis import align_days, correlation_stats, strength_of
-from tests.device_transport import open_family_cipher
 from tests.hub_helpers import (
     accept_range,
     add_login,

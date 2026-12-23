@@ -18,10 +18,10 @@ from app.models.family import Family
 from app.models.family_key import FamilyKey
 from app.models.integration import Integration
 from app.models.record import MedicalRecord
+from app.security.boundary import open_family_cipher
 from app.security.kms import LocalKMS
 from app.security.principal import Principal
 from tests.crypto_write_cases import seed_crypto_family, write_record
-from tests.device_transport import open_family_cipher
 from tests.restore_helpers import backup_bytes, pack_backup, unpack_backup
 
 PRINCIPAL = Principal.worker("backup-validation-test")

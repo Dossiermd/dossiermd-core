@@ -13,8 +13,8 @@ import app.db as db
 from app.audit.log import AUDIT_FIXED_REASON
 from app.models.audit import AuditLog
 from app.models.supplement import Supplement
+from app.security.boundary import open_family_cipher
 from app.security.principal import Principal
-from tests.device_transport import open_family_cipher
 from tests.quota_cases import legacy_create_unit
 from tests.regimen_creation_cases import creation_case  # noqa: F401 -- pytest fixture
 

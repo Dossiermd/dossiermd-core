@@ -9,10 +9,10 @@ from app import db
 from app.models.document import Document, DocumentType, ParseStatus, ScanStatus
 from app.models.inbound_mail import InboundAddress, InboundMessage, InboundStatus, InboundVia
 from app.models.user import User
+from app.security.boundary import open_family_cipher
 from app.security.field_aad import field_aad
 from app.security.principal import Principal
 from app.services.inbound_mail.addresses import format_address, hash_token
-from tests.device_transport import open_family_cipher
 
 VERSION = "fictional-receipt-v1"
 DIGEST = "e" * 64

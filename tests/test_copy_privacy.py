@@ -17,10 +17,10 @@ from app.models.schedule import CalendarEvent
 from app.models.supplement import Supplement
 from app.models.treatment import TreatmentCycle
 from app.schemas.hubs import HubWindow, Tile
+from app.security.boundary import open_family_cipher
 from app.security.principal import Principal
 from app.services.hubs.resolve import resolve_tiles
 from tests.account_acceptance import valid_acceptance
-from tests.device_transport import open_family_cipher
 from tests.hub_helpers import resolve_ctx
 from tests.invitation_helpers import complete_invite_signup
 from tests.recent_auth_cases import proof_headers

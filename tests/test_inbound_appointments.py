@@ -19,6 +19,7 @@ from types import SimpleNamespace
 import pytest
 
 from app.config import get_settings
+from app.security.boundary import open_family_cipher
 from app.security.principal import Principal
 from app.services.inbound_mail import appointments
 from app.services.inbound_mail.appointments import (
@@ -29,7 +30,6 @@ from app.services.inbound_mail.appointments import (
 )
 from app.services.inbound_mail.constants import MATCH_WINDOW_DAYS, MAX_PROPOSALS
 from app.services.inbound_mail.types import Proposal
-from tests.device_transport import open_family_cipher
 from tests.test_inbound_foundation import auth_header as _auth
 from tests.test_inbound_foundation import register
 

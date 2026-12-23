@@ -461,11 +461,11 @@ async def _lab_snapshot(unit_id: str, panel_id: str, rewrite=None):
     result payload with ``rewrite(payload) -> payload`` (to build a legacy row)."""
     from app.models.lab import LabPanel, LabResult
     from app.schemas import LabPanelOut
+    from app.security.boundary import open_family_cipher
     from app.security.principal import Principal
     from app.services.lab import decrypt_panel, decrypt_result, result_out
     from app.services.record_explanations.lab_source import lab_snapshot
     from app.services.record_explanations.sources import structured_snapshot
-    from tests.device_transport import open_family_cipher
 
     async with db.SessionLocal() as session:
         panel = await session.get(LabPanel, uuid.UUID(panel_id))

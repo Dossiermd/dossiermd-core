@@ -196,7 +196,7 @@ async def test_med_change_interrupted_time_series(client):
     import json
 
     from app.models.measurement import Measurement, MetricType
-    from tests.device_transport import open_family_cipher
+    from app.security.boundary import open_family_cipher
 
     token, fid, member_id = await _ctx(client, "medchange@example.com")
     today = datetime.datetime.now(tz=datetime.UTC).date()
@@ -325,9 +325,9 @@ async def test_checkin_reminder_surfaces_then_suppressed(client, tick_reminders)
 
 @pytest.mark.asyncio
 async def test_measurement_features_include_final_microsecond_only(client, monkeypatch):
+    from app.security.boundary import open_family_cipher
     from app.services import triggers
     from app.services.condition_pack_catalog import SRC_MEASUREMENT, ConditionPack, Feature
-    from tests.device_transport import open_family_cipher
     from tests.measurement_window_cases import seed_window_case
 
     vector = dict(
@@ -371,9 +371,9 @@ async def test_sleep_trigger_reads_legacy_payload_conservatively(client, monkeyp
 
     from app.models.measurement import ObservationSource
     from app.models.sleep import SleepEntry
+    from app.security.boundary import open_family_cipher
     from app.services import triggers
     from app.services.condition_pack_catalog import get_pack
-    from tests.device_transport import open_family_cipher
 
     _, fid, mid = await _ctx(client, "sleep-trigger-legacy@example.com")
     today = datetime.datetime.now(tz=datetime.UTC).date()
@@ -425,9 +425,9 @@ async def test_checkin_scale_is_never_filtered_by_sleep_provenance(client, monke
     from dataclasses import replace
 
     from app.models.checkin import DailyCheckin
+    from app.security.boundary import open_family_cipher
     from app.services import triggers
     from app.services.condition_pack_catalog import SRC_CHECKIN_SCALE, Feature, get_pack
-    from tests.device_transport import open_family_cipher
 
     _, fid, mid = await _ctx(client, "checkin-scale-provenance@example.com")
     today = datetime.datetime.now(tz=datetime.UTC).date()

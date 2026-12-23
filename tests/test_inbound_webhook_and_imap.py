@@ -23,6 +23,7 @@ from app.models.inbound_mail import (
     TrustedSender,
 )
 from app.models.schedule import CalendarEvent
+from app.security.boundary import open_family_cipher
 from app.services.extract import extract_text
 from app.services.inbound_mail import appointments, process, split_sandbox
 from app.services.inbound_mail.adapters import imap
@@ -30,7 +31,6 @@ from app.services.inbound_mail.constants import INBOUND_PRINCIPAL
 from app.services.inbound_mail.ics import parse_ics
 from app.services.inbound_mail.mime_split import result_to_json, split_message
 from app.services.inbound_mail.trust import classify, from_address
-from tests.device_transport import open_family_cipher
 from tests.inbound_mail_fixtures import forward_with_text_attachment, plain_trusted_forward
 from tests.inbound_mail_helpers import (
     auth,

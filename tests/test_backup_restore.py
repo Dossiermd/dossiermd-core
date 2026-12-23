@@ -23,10 +23,10 @@ from app.models.audit import AuditAction, AuditLog
 from app.models.family import Family
 from app.models.family_key import FamilyKey
 from app.models.record import MedicalRecord
+from app.security.boundary import open_family_cipher
 from app.security.principal import Principal
 from app.services.feature_flags import PolicyActor
 from tests.account_acceptance import valid_acceptance
-from tests.device_transport import open_family_cipher
 from tests.restore_helpers import (
     backup_bytes,
     pack_backup,

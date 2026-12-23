@@ -142,9 +142,9 @@ async def _recipient_payload(session, share):
     """Test oracle: decrypt a share's payload with the RECIPIENT family's key only."""
     import json
 
+    from app.security.boundary import open_family_cipher
     from app.security.envelope import FamilyCipher
     from app.services.sharing import _PAYLOAD_CONTEXT
-    from tests.device_transport import open_family_cipher
 
     async with open_family_cipher(
         session,

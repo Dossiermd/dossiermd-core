@@ -18,9 +18,9 @@ from app.models.record import MedicalRecord
 from app.models.relationship import MemberRelationship
 from app.models.schedule import CalendarEvent, EventType
 from app.models.sleep import SleepEntry
+from app.security.boundary import open_family_cipher
 from app.services.measurement_codec import ChunkSample, pack_samples
 from tests.crypto_write_cases import PRINCIPAL, seed_crypto_family
-from tests.device_transport import open_family_cipher
 
 
 async def seed_all_backup_enums(session):

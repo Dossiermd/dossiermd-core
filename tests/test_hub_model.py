@@ -12,10 +12,10 @@ from app.backup.archive import BACKUP_TABLES
 from app.export.portable import ARCHIVE_EXCLUDED_TABLES, ARCHIVE_TABLES
 from app.models.hub import Hub
 from app.models.report import ProfileShareLink
+from app.security.boundary import open_family_cipher
 from app.security.principal import Principal
 from app.security.rotation import ENCRYPTED_MODELS
 from app.services.erasure.sweep import purge_tables
-from tests.device_transport import open_family_cipher
 from tests.hub_helpers import ctx
 
 _P = Principal.worker("test")

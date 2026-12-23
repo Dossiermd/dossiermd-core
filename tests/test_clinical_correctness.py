@@ -126,10 +126,10 @@ async def pack_clinical_rows(family, member, ids, *, mixed=False):
 
     from app import db
     from app.models.measurement import Measurement, MeasurementChunk
+    from app.security.boundary import open_family_cipher
     from app.security.principal import Principal
     from app.services.measurement import decrypt_measurement, write_measurement_value
     from app.services.measurement_codec import ChunkSample
-    from tests.device_transport import open_family_cipher
 
     async with db.SessionLocal() as session:
         rows = list(

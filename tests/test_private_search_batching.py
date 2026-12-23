@@ -11,10 +11,10 @@ from sqlalchemy.orm import Session
 
 from app import db
 from app.models.record import MedicalRecord, RecordType
+from app.security.boundary import open_family_cipher
 from app.security.field_aad import field_aad
 from app.security.principal import Principal
 from app.services import search_index
-from tests.device_transport import open_family_cipher
 from tests.hub_helpers import ctx
 
 pytestmark = [pytest.mark.asyncio, pytest.mark.security_foundation]

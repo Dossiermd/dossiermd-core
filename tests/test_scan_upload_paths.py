@@ -342,10 +342,10 @@ async def test_a_photo_replaced_mid_scan_stays_pending_and_is_scanned(
         assert row.photo_size_bytes == len(photo_b)
         from fastapi import HTTPException
 
+        from app.security.boundary import open_family_cipher
         from app.services.blob_codec import decompress_blob
         from app.services.file_snapshot import capture_servable_file
         from app.services.photo import load_photo_ciphertext
-        from tests.device_transport import open_family_cipher
 
         with pytest.raises(HTTPException) as refused:
             await capture_servable_file(

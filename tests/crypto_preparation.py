@@ -23,6 +23,7 @@ from app.rag import indexer
 from app.rag.embeddings import StubEmbedder
 from app.rag.vecmath import unpack_vector
 from app.security import recovery
+from app.security.boundary import open_family_cipher
 from app.security.field_aad import field_aad
 from app.security.locks import acquire_family_crypto_lock
 from app.security.principal import Principal
@@ -30,7 +31,6 @@ from app.security.rotation import rotate_family_dek
 from app.services import libreview, oauth_health
 from app.services.health_import import ImportedSample
 from tests.crypto_write_cases import PRINCIPAL, seed_crypto_family, write_record
-from tests.device_transport import open_family_cipher
 from tests.test_connector_crypto_phases import AT, seed_integration
 
 PREPARATION_CASES = (

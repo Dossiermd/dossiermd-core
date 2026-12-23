@@ -97,8 +97,8 @@ async def test_stale_catalogue_create_returns_and_stores_corrected_code(client, 
     from app.models.audit import AuditAction, AuditLog
     from app.models.family import FamilyMember
     from app.models.record import MedicalRecord
+    from app.security.boundary import open_family_cipher
     from app.security.principal import Principal
-    from tests.device_transport import open_family_cipher
 
     token, family, member = await _ctx(client, "catalogue-create@example.com")
     headers = {**_auth(token), "Idempotency-Key": "catalogue-create"}
@@ -147,8 +147,8 @@ async def test_legacy_catalogue_row_reads_and_unrelated_patch_preserve_coding(cl
     from app.models.audit import AuditAction, AuditLog
     from app.models.family import FamilyMember
     from app.models.record import MedicalRecord
+    from app.security.boundary import open_family_cipher
     from app.security.principal import Principal
-    from tests.device_transport import open_family_cipher
 
     token, family, member = await _ctx(client, "catalogue-legacy@example.com")
     created = await client.post(
@@ -215,9 +215,9 @@ async def test_shared_record_creator_guards_coding_without_http_model(client):
     from app import db
     from app.models.family import FamilyMember
     from app.models.record import RecordType
+    from app.security.boundary import open_family_cipher
     from app.security.principal import Principal
     from app.services.records import create_record, decrypt_concept
-    from tests.device_transport import open_family_cipher
 
     _, family, member = await _ctx(client, "catalogue-service@example.com")
     async with db.SessionLocal() as session:
@@ -599,8 +599,8 @@ async def test_record_onset_is_stored_encrypted_not_as_a_column(client):
 
     from app import db
     from app.models.record import MedicalRecord
+    from app.security.boundary import open_family_cipher
     from app.security.principal import Principal
-    from tests.device_transport import open_family_cipher
 
     assert not {"onset_age_years", "onset_age_precision"} & set(
         MedicalRecord.__table__.columns.keys()

@@ -181,7 +181,7 @@ async def test_unappliable_legacy_payload_refuses_and_stays_pending(client, answ
 
 
 async def _legacy_record(family: str, member: str, system: str | None, *, display: str | None):
-    from tests.device_transport import open_family_cipher
+    from app.security.boundary import open_family_cipher
 
     async with db.SessionLocal() as session:
         record = MedicalRecord(

@@ -18,6 +18,7 @@ from app.models.audit import ActorType, AuditAction
 from app.models.instance_setting import InstanceSetting
 from app.models.secops import SecopsAlert, SecopsBlock, SecopsMute
 from app.models.user import User
+from app.security.boundary import open_family_cipher
 from app.security.principal import Principal
 from app.services import audit_retention
 from app.services.secops import detectors, engine, pseudonym, rediscovery, state
@@ -27,7 +28,6 @@ from app.services.secops.blocks import create_block
 from app.services.secops.db_sensors import DbDeltas
 from app.services.secops.mutes import create_mute
 from tests.crypto_write_cases import seed_crypto_family
-from tests.device_transport import open_family_cipher
 from tests.secops_helpers import alerts, tick_now
 from tests.test_admin_issuer import _create_args, _private_dir, _seed
 from tests.test_auth_session_end import _register

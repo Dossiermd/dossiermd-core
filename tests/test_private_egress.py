@@ -226,9 +226,9 @@ async def test_panel_unlink_retains_private_document_ancestry(client):
 
     from app.models.lab import LabPanel
     from app.models.measurement import ObservationSource
+    from app.security.boundary import open_family_cipher
     from app.security.principal import Principal
     from app.services.lab import PanelContent, create_panel, decrypt_panel, update_panel
-    from tests.device_transport import open_family_cipher
 
     case = await make_private_case(client, kind="documents", state="private")
     async with case.session() as session:

@@ -182,9 +182,9 @@ async def seed_chunk(
 
     import app.db as db
     from app.models.measurement import MeasurementChunk, MetricType, ObservationSource
+    from app.security.boundary import open_family_cipher
     from app.security.principal import Principal
     from app.services.measurement_codec import ChunkSample, pack_samples
-    from tests.device_transport import open_family_cipher
 
     end = start + datetime.timedelta(seconds=max(n - 1, 0))
     chunk = MeasurementChunk(
@@ -231,8 +231,8 @@ async def seed_newborn_logs(
 
     import app.db as db
     from app.models.newborn import NewbornLog
+    from app.security.boundary import open_family_cipher
     from app.security.principal import Principal
-    from tests.device_transport import open_family_cipher
 
     base = at or (D2_NOW - datetime.timedelta(days=10))
     ids: list[uuid.UUID] = []

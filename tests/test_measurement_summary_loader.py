@@ -127,10 +127,10 @@ async def test_condition_changes_are_not_cached_between_requests(rclient):
 async def test_open_cipher_loader_charges_before_decrypt_and_never_reopens(rclient, monkeypatch):
     from app import db
     from app.models.measurement import MetricType
+    from app.security.boundary import open_family_cipher
     from app.security.principal import Principal
     from app.services import measurement_summary as service
     from app.services.measurement_window import parse_measurement_window
-    from tests.device_transport import open_family_cipher
 
     token, fid, member = await _ctx(rclient, "summary-cipher@example.com")
     await seed_clinical_readings(rclient, token, fid, member)
@@ -173,9 +173,9 @@ async def test_open_cipher_loader_charges_before_decrypt_and_never_reopens(rclie
 @pytest.mark.asyncio
 async def test_reader_guard_independently_bounds_candidates(rclient, monkeypatch):
     from app import db
+    from app.security.boundary import open_family_cipher
     from app.security.principal import Principal
     from app.services import measurement
-    from tests.device_transport import open_family_cipher
 
     token, fid, member = await _ctx(rclient, "reader-guard@example.com")
     await seed_clinical_readings(rclient, token, fid, member)
@@ -239,10 +239,10 @@ async def test_private_and_foreign_conditions_are_filtered_before_decrypt(rclien
 async def test_overlapping_chunk_budget_and_foreign_scope(rclient, monkeypatch):
     from app import db
     from app.models.measurement import MeasurementChunk, MetricType, ObservationSource
+    from app.security.boundary import open_family_cipher
     from app.security.principal import Principal
     from app.services.measurement import write_measurement_value
     from app.services.measurement_codec import ChunkSample
-    from tests.device_transport import open_family_cipher
 
     token, fid, member = await _ctx(rclient, "boundary-cap@example.com")
     _, foreign, person = await _ctx(rclient, "boundary-cap-foreign@example.com")
@@ -297,11 +297,11 @@ async def test_storage_layouts_preserve_summary_and_original_provenance(rclient)
 
     from app import db
     from app.models.measurement import MeasurementChunk, MetricType
+    from app.security.boundary import open_family_cipher
     from app.security.principal import Principal
     from app.services.measurement import chunk_reading_id
     from app.services.measurement_summary import summarise_with_cipher
     from app.services.measurement_window import parse_measurement_window
-    from tests.device_transport import open_family_cipher
 
     token, fid, member = await _ctx(rclient, "layout-provenance@example.com")
     ids = await seed_clinical_readings(rclient, token, fid, member, source="device")
@@ -365,9 +365,9 @@ async def test_storage_layouts_preserve_summary_and_original_provenance(rclient)
 async def test_custom_units_and_exclusion_only_groups_stay_distinct(rclient):
     from app import db
     from app.models.measurement import Measurement, MetricType, ObservationSource
+    from app.security.boundary import open_family_cipher
     from app.security.principal import Principal
     from app.services.measurement import MeasurementValue, write_measurement_value
-    from tests.device_transport import open_family_cipher
 
     token, fid, member = await _ctx(rclient, "units-summary@example.com")
     async with db.SessionLocal() as session:
@@ -460,9 +460,9 @@ async def test_mixed_collision_preserves_row_identity_and_charges_both_candidate
 ):
     from app import db
     from app.models.measurement import Measurement, MetricType, ObservationSource
+    from app.security.boundary import open_family_cipher
     from app.security.principal import Principal
     from app.services.measurement import MeasurementValue, write_measurement_value
-    from tests.device_transport import open_family_cipher
 
     token, fid, member = await _ctx(rclient, "row-wins-summary@example.com")
     created = await rclient.post(

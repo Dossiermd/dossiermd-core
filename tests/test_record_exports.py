@@ -17,11 +17,11 @@ from sqlalchemy import select
 from app.backup.archive import restore_backup_archive
 from app.export.fhir import APPROXIMATE_EXTENSION, LOCAL_CODE_SYSTEM, _resource
 from app.models.record import MedicalRecord
+from app.security.boundary import open_family_cipher
 from app.security.kms import LocalKMS
 from app.security.principal import Principal
 from app.services.records import decrypt_concept, decrypt_details, record_date_state
 from tests.account_acceptance import valid_acceptance
-from tests.device_transport import open_family_cipher
 from tests.recent_auth_cases import clock, egress_actor, proof_headers, receipt_store  # noqa: F401
 from tests.restore_helpers import backup_bytes, restore_in_scope, unpack_backup
 

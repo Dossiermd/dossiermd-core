@@ -18,6 +18,7 @@ from tests.account_acceptance import valid_acceptance
 @pytest.mark.parametrize("writer", ["update", "intake"])
 async def test_supplement_followup_preserves_unflushed_created_payload(db_session, writer):
     from app.schemas import SupplementCreate
+    from app.security.boundary import open_family_cipher
     from app.services.supplement import (
         create_supplement,
         decrypt_payload,
@@ -30,7 +31,6 @@ async def test_supplement_followup_preserves_unflushed_created_payload(db_sessio
         seed_crypto_family,
         writer_ordering_observer,
     )
-    from tests.device_transport import open_family_cipher
 
     seed = await seed_crypto_family(db_session)
     await db_session.commit()
@@ -75,9 +75,9 @@ async def test_supplement_followup_preserves_unflushed_created_payload(db_sessio
 @pytest.mark.asyncio
 async def test_supplement_list_reuses_read_only_cipher(db_session):
     from app.schemas import SupplementCreate
+    from app.security.boundary import open_family_cipher
     from app.services.supplement import create_supplement, list_supplements
     from tests.crypto_write_cases import DAY, PRINCIPAL, seed_crypto_family
-    from tests.device_transport import open_family_cipher
 
     seed = await seed_crypto_family(db_session)
     await create_supplement(
@@ -499,9 +499,9 @@ async def test_clearing_intake_timing_drops_a_legacy_with_food_flag(client):
 
     import app.db as db
     from app.models.supplement import Supplement
+    from app.security.boundary import open_family_cipher
     from app.security.principal import Principal
     from app.services.supplement import decrypt_payload
-    from tests.device_transport import open_family_cipher
 
     token, unit_id, me = await _context(client, "withfood@example.com")
     created = await client.post(
@@ -613,9 +613,9 @@ async def _stored_class(sid: uuid.UUID) -> str | None:
     """The class as stored: it rides the encrypted payload, never a plaintext column."""
     from app.audit.log import AUDIT_FIXED_REASON
     from app.models.supplement import Supplement
+    from app.security.boundary import open_family_cipher
     from app.security.principal import Principal
     from app.services.supplement import decrypt_payload
-    from tests.device_transport import open_family_cipher
 
     async with _appdb.SessionLocal() as session:
         row = await session.get(Supplement, sid)
@@ -630,9 +630,9 @@ async def _set_stored_class(sid: uuid.UUID, value: str | None) -> None:
 
     from app.audit.log import AUDIT_FIXED_REASON
     from app.models.supplement import Supplement
+    from app.security.boundary import open_family_cipher
     from app.security.principal import Principal
     from app.services.supplement import decrypt_payload
-    from tests.device_transport import open_family_cipher
 
     async with _appdb.SessionLocal() as session:
         row = await session.get(Supplement, sid)

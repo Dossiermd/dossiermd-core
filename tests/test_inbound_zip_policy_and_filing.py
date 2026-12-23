@@ -289,8 +289,8 @@ async def test_filing_revalidates_after_unlocked_preparation(client, monkeypatch
             assert response.status_code == 204
         else:
             from app.schemas.inbound_mail import InboundSummary
+            from app.security.boundary import open_family_cipher
             from app.services.inbound_mail.process import encrypt_summary
-            from tests.device_transport import open_family_cipher
 
             async with _db.SessionLocal() as session:
                 row = await session.get(InboundMessage, msg.id)

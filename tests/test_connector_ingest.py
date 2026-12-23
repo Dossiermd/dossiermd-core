@@ -205,7 +205,7 @@ async def test_provider_unit_spellings_keep_provenance_and_canonical_values(clie
         ("resting_heart_rate", 58, "count/min"),
     }
 
-    from tests.device_transport import open_family_cipher
+    from app.security.boundary import open_family_cipher
 
     async with db.SessionLocal() as session:
         async with open_family_cipher(

@@ -13,6 +13,7 @@ from app.models.assessment import Assessment
 from app.models.exercise import WorkoutSession
 from app.models.family import Role
 from app.schemas.hubs import HubWindow, SeriesRef
+from app.security.boundary import open_family_cipher
 from app.security.principal import Principal
 from app.services.hubs.context import TileError
 from app.services.hubs.series import (
@@ -23,7 +24,6 @@ from app.services.hubs.series import (
     timed_efficiency,
 )
 from app.services.hubs.windows import resolve_window
-from tests.device_transport import open_family_cipher
 from tests.hub_helpers import add_login, add_reading, add_supplement, auth, ctx, resolve_ctx
 
 TODAY = datetime.datetime.now(tz=datetime.UTC).date()

@@ -469,9 +469,9 @@ async def test_pg_atomic_moveout_preserves_unverified_copy_and_never_indexes_it(
     from app.models.user import User
     from app.rag import indexer
     from app.rag.structured import gather_structured_context
+    from app.security.boundary import open_family_cipher
     from app.services import moveout
     from app.services.record_explanations import generation
-    from tests.device_transport import open_family_cipher
 
     ctx = await _ctx(pg_client, f"portable-pg-{uuid4()}@example.com")
     uid = UUID((await pg_client.get("/me", headers=_auth(ctx[0]))).json()["id"])
@@ -1000,7 +1000,7 @@ def test_shared_non_bmp_portable_character_boundaries(case):
 
 @pytest.mark.parametrize("boundary", ["live", "historical", "export"])
 async def test_invalid_saved_connection_fails_closed_without_breaking_originals(client, boundary):
-    from tests.device_transport import open_family_cipher
+    from app.security.boundary import open_family_cipher
 
     ctx, uid, ref = await _setup(client)
     principal = Principal.worker("invalid-saved-fixture")

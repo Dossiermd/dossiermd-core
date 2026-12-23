@@ -15,8 +15,8 @@ from app.models.family_key import FamilyKey
 from app.models.import_run import ImportRun
 from app.models.record import MedicalRecord, RecordType
 from app.security import rotation
+from app.security.boundary import open_family_cipher
 from tests.crypto_write_cases import DAY, PRINCIPAL, seed_crypto_family
-from tests.device_transport import open_family_cipher
 
 pytestmark = [pytest.mark.pg, pytest.mark.pg_race]
 

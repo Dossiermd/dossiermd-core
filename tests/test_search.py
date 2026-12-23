@@ -527,9 +527,9 @@ async def test_private_search_bounds_scanned_rows_and_merged_hits(
     import app.api.search as search_api
     import app.db as db
     from app.models.supplement import Supplement
+    from app.security.boundary import open_family_cipher
     from app.security.principal import Principal
     from app.services.supplement import decrypt_payload
-    from tests.device_transport import open_family_cipher
     from tests.regimen_search_cases import make_private_search_case
 
     case = await make_private_search_case(client)
@@ -727,7 +727,7 @@ async def test_search_sentinels_absent_from_audit_and_logs(client, monkeypatch, 
     import app.db as db
     from app.audit.log import AUDIT_FIXED_REASON
     from app.models.audit import AuditAction, AuditLog
-    from tests.device_transport import open_family_cipher
+    from app.security.boundary import open_family_cipher
     from tests.regimen_search_cases import make_private_search_case
 
     case = await make_private_search_case(client)

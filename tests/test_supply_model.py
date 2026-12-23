@@ -16,9 +16,9 @@ from sqlalchemy.exc import IntegrityError
 
 import app.db as db
 from app.models.supplement import Supplement, SupplementStockEvent
+from app.security.boundary import open_family_cipher
 from app.security.principal import Principal
 from tests.account_acceptance import valid_acceptance
-from tests.device_transport import open_family_cipher
 
 RECORDED = datetime.datetime(2026, 11, 13, 8, 30, tzinfo=datetime.UTC)
 PRINCIPAL = Principal.worker("test")

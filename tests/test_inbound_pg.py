@@ -46,6 +46,7 @@ from app.models.supplement import Supplement, SupplementIntake
 from app.models.user import User
 from app.schemas import SupplementCreate
 from app.security import rotation
+from app.security.boundary import open_family_cipher
 from app.security.principal import Principal
 from app.services import blob_mutation, extract_llm
 from app.services import documents as document_service
@@ -65,7 +66,6 @@ from app.services.inbound_mail import (
 from app.services.insurance import create_claim, create_expense
 from app.services.supplement import create_supplement, log_intake
 from app.services.supplement import decrypt_payload as supplement_payload
-from tests.device_transport import open_family_cipher
 from tests.inbound_mail_fixtures import plain_trusted_forward
 from tests.inbound_mail_helpers import (
     Ctx,

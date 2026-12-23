@@ -55,6 +55,7 @@ from tests import parser_runtime_support
 from tests.auth_settings import token_settings  # noqa: F401 -- shared token-policy fixture
 from tests.capability_helpers import HandleStore
 from tests.connection_code_support import code_pair, codes, real_codes  # noqa: F401
+from tests.device_transport import DeviceTransport, forget_devices, hold_keys_in_tests
 from tests.parser_runner_helpers import configured_parser_client as configured_parser_client
 from tests.parser_runner_helpers import parser_runtime as parser_runtime
 from tests.parser_runner_helpers import refusing_parser_client as refusing_parser_client
@@ -82,6 +83,8 @@ from tests.pg_races import (
 from tests.pg_races import (
     pytest_sessionfinish as foundation_pytest_sessionfinish,
 )
+
+hold_keys_in_tests()
 
 
 def pytest_addoption(parser):
@@ -547,7 +550,6 @@ def _functional_invitation_store(request: Request):
 
 def _client_transport(**kwargs) -> ASGITransport:
     from app.config import get_settings
-    from tests.device_transport import DeviceTransport, forget_devices
 
     forget_devices()
     enforced = get_settings().tno_mode == "enforce"

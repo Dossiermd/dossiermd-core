@@ -11,12 +11,12 @@ from sqlalchemy.ext.asyncio import async_sessionmaker
 from app.models.integration import Integration
 from app.models.measurement import Measurement, MetricType
 from app.security import recovery
+from app.security.boundary import open_family_cipher
 from app.security.locks import acquire_family_crypto_lock
 from app.security.rotation import rotate_family_dek
 from app.services import libreview, oauth_health
 from app.services.health_import import ImportedSample
 from tests.connector_policy_support import configured_connectors  # noqa: F401
-from tests.device_transport import open_family_cipher
 from tests.test_connector_crypto_phases import AT, PRINCIPAL, seed_integration
 
 pytestmark = [pytest.mark.pg, pytest.mark.pg_race]

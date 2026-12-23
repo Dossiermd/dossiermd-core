@@ -276,9 +276,9 @@ async def test_overlapping_parsers_revalidate_after_family_lock(
     pg_client, pg_race, monkeypatch, complete_between
 ):
     from app.models.audit import AuditAction
+    from app.security.boundary import open_family_cipher
     from app.security.principal import Principal
     from app.services import documents
-    from tests.device_transport import open_family_cipher
 
     token, family, document_id, panel = await saved_review_document(pg_client)
     url = f"/families/{family}/documents/{document_id}"

@@ -2158,8 +2158,8 @@ async def test_historical_import_recomputes_supplied_canonical_and_preserves_ori
     from app.audit.log import AUDIT_FIXED_REASON
     from app.models.audit import AuditAction, AuditLog
     from app.models.measurement import Measurement
+    from app.security.boundary import open_family_cipher
     from app.security.principal import Principal
-    from tests.device_transport import open_family_cipher
 
     token, family, member = await _ctx(client, "canonical-archive-src@example.com")
     created = await client.post(
@@ -2254,10 +2254,10 @@ async def test_historical_import_recomputes_supplied_canonical_and_preserves_ori
 async def test_row_and_chunk_unit_provenance_survives_archive_import_and_reexport(client):
     from app import db
     from app.models.measurement import Measurement, MeasurementChunk, MetricType, ObservationSource
+    from app.security.boundary import open_family_cipher
     from app.security.principal import Principal
     from app.services.measurement import write_measurement_value
     from app.services.measurement_codec import ChunkSample
-    from tests.device_transport import open_family_cipher
 
     token, family, member = await _ctx(client, "archive-unit-provenance@example.com")
     response = await client.post(
@@ -2329,9 +2329,9 @@ async def test_row_and_chunk_unit_provenance_survives_archive_import_and_reexpor
 async def _assert_archive_provenance_is_only_a_unit(client):
     from app import db
     from app.models.measurement import Measurement
+    from app.security.boundary import open_family_cipher
     from app.security.principal import Principal
     from app.services.measurement import decrypt_measurement
-    from tests.device_transport import open_family_cipher
 
     suffix = uuid.uuid4().hex
     token, family, member = await _ctx(client, f"archive-provenance-{suffix}@example.com")
@@ -2662,8 +2662,8 @@ async def _seed_catalogue_coding(client):
     from app import db
     from app.models.family import FamilyMember
     from app.models.record import MedicalRecord
+    from app.security.boundary import open_family_cipher
     from app.security.principal import Principal
-    from tests.device_transport import open_family_cipher
 
     token, family, member = await _ctx(client, "catalogue-compat@example.com")
     ids = []

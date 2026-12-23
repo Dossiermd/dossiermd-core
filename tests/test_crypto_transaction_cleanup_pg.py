@@ -11,6 +11,7 @@ from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 
 from app.models.record import MedicalRecord
+from app.security.boundary import open_family_cipher
 from app.security.rotation import rotate_family_dek
 from tests.crypto_write_cases import (
     PRINCIPAL,
@@ -18,7 +19,6 @@ from tests.crypto_write_cases import (
     seed_crypto_family,
     write_record,
 )
-from tests.device_transport import open_family_cipher
 
 pytestmark = [pytest.mark.pg, pytest.mark.pg_race]
 ROOT = Path(__file__).resolve().parents[1]
@@ -107,7 +107,7 @@ import asyncio, os, sys, uuid
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import create_async_engine, async_sessionmaker
 from app.models.record import RecordType
-from tests.device_transport import open_family_cipher
+from app.security.boundary import open_family_cipher
 from app.security.principal import Principal
 from app.services.records import create_record
 

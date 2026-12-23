@@ -192,9 +192,9 @@ async def test_snapshot_foreign_family_and_unflushed_state_refuse(file_world):
 async def test_unknown_photo_size_keeps_ciphertext_and_plaintext_bounds(
     file_world, monkeypatch, backend, compressed, extra
 ):
+    from app.security.boundary import open_family_cipher
     from app.services import file_snapshot
     from app.services.blob_codec import compress_blob
-    from tests.device_transport import open_family_cipher
 
     store = FsBlobStore(str(file_world.tmp_path / "bounded-photos"))
     if backend == "fs":

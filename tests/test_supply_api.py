@@ -16,8 +16,8 @@ from sqlalchemy import event, select
 import app.db as _appdb
 from app.models.schedule import Notification
 from app.models.supplement import Supplement, SupplementIntake, SupplementStockEvent
+from app.security.boundary import open_family_cipher
 from app.security.principal import Principal
-from tests.device_transport import open_family_cipher
 from tests.test_supplements import _auth, _context
 
 TABLETS = {"unit": "tablet", "per_dose": 1, "on_hand": 30}

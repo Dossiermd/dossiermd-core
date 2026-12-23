@@ -122,8 +122,8 @@ async def seed_archival(
 
     from app import db
     from app.models.measurement import Measurement, ObservationSource
+    from app.security.boundary import open_family_cipher
     from app.security.principal import Principal
-    from tests.device_transport import open_family_cipher
 
     async with db.SessionLocal() as session:
         m = Measurement(
@@ -644,10 +644,10 @@ async def test_trigger_daily_means_use_canonical_inputs_and_count_exclusions(cli
     import uuid
 
     from app import db
+    from app.security.boundary import open_family_cipher
     from app.security.principal import Principal
     from app.services import triggers
     from app.services.condition_pack_catalog import SRC_MEASUREMENT, ConditionPack, Feature
-    from tests.device_transport import open_family_cipher
     from tests.test_measurement_summary import _ctx
 
     token, fid, member = await _ctx(client, "canonical-trigger@example.com")

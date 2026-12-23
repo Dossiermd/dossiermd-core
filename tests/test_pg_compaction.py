@@ -452,8 +452,8 @@ async def _assert_canonical_storage(fid):
 
     from sqlalchemy.orm import undefer
 
+    from app.security.boundary import open_family_cipher
     from app.services.measurement import explode_chunk
-    from tests.device_transport import open_family_cipher
 
     async with db.SessionLocal() as session:
         async with open_family_cipher(
@@ -506,8 +506,8 @@ async def test_canonical_patch_merges_after_waiting_for_row_lock(
 ):
     import json
 
+    from app.security.boundary import open_family_cipher
     from app.services import measurement as service
-    from tests.device_transport import open_family_cipher
 
     token, family, member = await _ctx(pg_client, _unique_email("patch-lock"))
     fid = uuid.UUID(family)

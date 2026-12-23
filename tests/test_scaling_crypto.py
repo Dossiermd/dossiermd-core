@@ -33,10 +33,10 @@ from app.models.record import MedicalRecord, RecordType
 from app.models.share import SharedRecord
 from app.models.user import User
 from app.security import recovery as recovery_mod
+from app.security.boundary import open_family_cipher
 from app.security.envelope import ENVELOPE_VERSION, FamilyCipher, generate_dek
 from app.security.principal import Principal
 from tests.account_acceptance import valid_acceptance
-from tests.device_transport import open_family_cipher
 from tests.measurement_helpers import derived_pair
 
 PW = "correct horse battery staple"

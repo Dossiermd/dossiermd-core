@@ -15,6 +15,7 @@ from app import db
 from app.export import portable
 from app.models.integration import Integration
 from app.models.sleep import SleepEntry
+from app.security.boundary import open_family_cipher
 from app.security.locks import acquire_family_crypto_lock
 from app.security.principal import Principal
 from app.security.rotation import rotate_family_dek
@@ -22,7 +23,6 @@ from app.services import oauth_health as oh
 from app.services.sleep import decrypt_sleep
 from app.tasks import InlineDispatcher
 from tests.archive_helpers import archive_manifest
-from tests.device_transport import open_family_cipher
 from tests.lock_bounds import bounded_lock_sessions
 from tests.quota_cases import family_owner
 from tests.test_connector_activity import night

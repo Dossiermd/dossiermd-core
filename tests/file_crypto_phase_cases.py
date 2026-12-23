@@ -19,6 +19,7 @@ from app.models.family_key import FamilyKey
 from app.models.integration import Integration
 from app.models.schedule import Notification
 from app.security import recovery
+from app.security.boundary import open_family_cipher
 from app.security.locks import acquire_family_crypto_lock
 from app.security.rotation import rotate_family_dek
 from app.services import documents, file_scan
@@ -29,7 +30,6 @@ from app.services.malware import MalwareFound, ScanInterrupted, ScannerUnavailab
 from app.services.sandbox import ExtractionCoverage, ParsedDocument
 from app.tasks import InlineDispatcher
 from tests.crypto_write_cases import CREATED_AT, DAY, PRINCIPAL, TAKEN_AT, seed_crypto_family
-from tests.device_transport import open_family_cipher
 from tests.edition import MODULE_PREFIXES
 
 DOCUMENT_BYTES = b"Weight: 70 kg\n"

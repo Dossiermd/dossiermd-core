@@ -289,8 +289,8 @@ async def test_chunk_only_series_get_policies_and_custom_units_are_trimmed(clien
     # A dense import stores only MeasurementChunk rows: those series still get a policy, and a
     # custom unit is keyed as the viewer reads it (trimmed).
     from app.models.measurement import MeasurementChunk, MetricType, ObservationSource
+    from app.security.boundary import open_family_cipher
     from app.services.measurement_codec import ChunkSample, pack_samples
-    from tests.device_transport import open_family_cipher
 
     token, fid, me = await ctx(client, "policy-chunks@example.com")
     user_id = (await client.get("/me", headers=auth(token))).json()["id"]

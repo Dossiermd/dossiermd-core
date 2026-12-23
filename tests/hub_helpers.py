@@ -13,9 +13,9 @@ from sqlalchemy import select
 import app.db as db
 from app.models.family import FamilyMember, Membership, Role
 from app.models.feature_flag import FeatureFlag
+from app.security.boundary import open_family_cipher
 from app.security.principal import Principal
 from tests.account_acceptance import valid_acceptance
-from tests.device_transport import open_family_cipher
 
 PW = "correct horse battery staple"
 

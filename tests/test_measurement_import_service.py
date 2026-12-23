@@ -14,6 +14,7 @@ import pytest
 
 from app.models.measurement import MetricType, SourceKind
 from app.schemas import ImportLimits
+from app.security.boundary import open_family_cipher
 from app.security.principal import Principal
 from app.services.health_import import ImportedSample
 from app.services.measurement_import import (
@@ -28,7 +29,6 @@ from app.services.measurement_import import (
     stage_import,
 )
 from tests.account_acceptance import valid_acceptance
-from tests.device_transport import open_family_cipher
 from tests.measurement_helpers import derived_pair
 
 

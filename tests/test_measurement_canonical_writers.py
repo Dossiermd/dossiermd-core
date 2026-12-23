@@ -10,10 +10,10 @@ from sqlalchemy import select
 
 from app import db
 from app.models.measurement import Measurement, MetricType
+from app.security.boundary import open_family_cipher
 from app.security.principal import Principal
 from app.services.measurement import MeasurementValue, create_measurement, decrypt_measurement
 from app.services.measurement_units import MeasurementRefusal
-from tests.device_transport import open_family_cipher
 from tests.measurement_helpers import derived_pair
 from tests.quota_cases import legacy_create_unit
 from tests.test_measurement_validation import _auth, _ctx

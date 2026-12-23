@@ -21,9 +21,9 @@ from sqlalchemy import select
 from app import db
 from app.models.audit import AuditAction, AuditLog
 from app.models.care_provider import CareProvider
+from app.security.boundary import open_family_cipher
 from app.security.principal import Principal
 from tests.account_acceptance import valid_acceptance
-from tests.device_transport import open_family_cipher
 from tests.recent_auth_cases import proof_headers
 
 INVALID_CONTACT = {

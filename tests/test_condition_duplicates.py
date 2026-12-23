@@ -252,8 +252,8 @@ async def test_the_copy_that_matches_a_template_carries_the_hub(client):
 
 @pytest.mark.asyncio
 async def test_the_viewer_archive_follows_the_same_hub_list(client):
+    from app.security.boundary import open_family_cipher
     from app.services.hubs.archive import build_hub_data
-    from tests.device_transport import open_family_cipher
     from tests.hub_helpers import enable_flag
 
     token, fid, me = await ctx(client, "dup-archive@example.com")

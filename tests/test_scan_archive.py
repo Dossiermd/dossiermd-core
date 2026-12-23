@@ -129,7 +129,7 @@ async def _synthetic_document(family: str, member: str, name: str) -> uuid.UUID:
     """A parsed text document stored straight through the boundary (the lifecycle fixture's
     shape), so a saved explanation can be built over it."""
     from app.models.document import DocumentType, ParseStatus
-    from tests.device_transport import open_family_cipher
+    from app.security.boundary import open_family_cipher
 
     async with _appdb.SessionLocal() as session:
         doc = Document(
@@ -581,9 +581,9 @@ async def test_import_clinical_originals_are_preserved_and_source_verdict_ignore
             actor_user_id=await family_owner(UUID(target)),
         )
         await session.commit()
+    from app.security.boundary import open_family_cipher
     from app.services.blob_codec import decompress_blob
     from app.services.documents import load_document_blob
-    from tests.device_transport import open_family_cipher
 
     async with _appdb.SessionLocal() as session:
         doc = (

@@ -12,11 +12,11 @@ from app.models.family import Membership, Role
 from app.models.integration import Integration
 from app.models.measurement import Measurement
 from app.models.user import User
+from app.security.boundary import open_family_cipher
 from app.security.principal import Principal
 from app.services import libreview, oauth_health
 from tests.connector_policy_support import configured_connectors  # noqa: F401
 from tests.crypto_write_cases import seed_crypto_family
-from tests.device_transport import open_family_cipher
 
 pytestmark = pytest.mark.security_foundation
 

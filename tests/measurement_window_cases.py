@@ -18,10 +18,10 @@ from app.models.measurement import (
     MetricType,
     ObservationSource,
 )
+from app.security.boundary import open_family_cipher
 from app.security.principal import Principal
 from app.services.measurement import MeasurementValue, create_measurement, explode_chunk
 from app.services.measurement_compaction import compact_family
-from tests.device_transport import open_family_cipher
 
 VECTORS = json.loads((Path(__file__).parent / "fixtures/measurement_windows_v1.json").read_text())
 CASES = list(itertools.product(VECTORS, ("rows", "chunks")))

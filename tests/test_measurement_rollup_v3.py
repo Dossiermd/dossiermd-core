@@ -17,6 +17,7 @@ from app.models.measurement import (
     MetricType,
     ObservationSource,
 )
+from app.security.boundary import open_family_cipher
 from app.services import measurement as svc
 from app.services.measurement import (
     MeasurementValue,
@@ -26,7 +27,6 @@ from app.services.measurement import (
     rollup_stats,
 )
 from app.services.measurement_codec import ChunkSample
-from tests.device_transport import open_family_cipher
 from tests.measurement_helpers import ROLLUP_PRINCIPAL
 from tests.test_rollup_coverage import _auth, _ctx
 from tests.test_rollup_coverage import rclient as rclient

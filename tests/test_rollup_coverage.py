@@ -355,7 +355,7 @@ async def test_failed_window_keeps_only_committed_prefix_and_access_audit(rclien
         import json
 
         from app.models.measurement import MeasurementDailyRollup
-        from tests.device_transport import open_family_cipher
+        from app.security.boundary import open_family_cipher
 
         async with open_family_cipher(s, fid, ROLLUP_PRINCIPAL, reason="old cache fixture") as c:
             for row in await s.scalars(

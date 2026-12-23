@@ -171,7 +171,7 @@ async def test_stale_explanation_provenance_denied_before_request_decrypt(
 async def readable_case(client, *, collection=False):
     from app.models.lab import LabPanel
     from app.models.record import MedicalRecord
-    from tests.device_transport import open_family_cipher
+    from app.security.boundary import open_family_cipher
 
     case = await processing_case(client, private=False, collection=collection)
     async with db.SessionLocal() as session:
