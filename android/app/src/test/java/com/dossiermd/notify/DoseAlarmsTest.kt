@@ -8,6 +8,7 @@ import android.content.Intent
 import androidx.core.app.NotificationCompat
 import com.dossiermd.data.DoseScheduleDto
 import com.dossiermd.data.DoseSlotDto
+import com.dossiermd.data.SupplementIntakeOut
 import com.dossiermd.data.SupplementOut
 import com.dossiermd.data.TokenPair
 import com.dossiermd.data.offline.OfflineQueue
@@ -387,16 +388,22 @@ class DoseAlarmsTest {
         }
     }
 
-    @Test fun yesterdaysLateDoseIsHeldBackOnlyByADoseWaitingForThatDay() = runTest {
+    @Test fun yesterdaysLateDoseIsHeldBackOnlyOnceTheQueueCoversThatDay() = runTest {
         val due = Instant.parse("2026-10-19T23:59:00Z")
-        for ((loggedAt, shown) in listOf(-60L to emptySet(), 120L to setOf("n-$FAMILY_ID".hashCode())))
+        val shown = setOf("n-$FAMILY_ID".hashCode())
+        suspend fun poll(why: String, loggedAt: Long, sent: Int, expected: Set<Int>, vararg times: String) =
             ReminderPollFixture().use { f ->
                 f.clock = Clock.fixed(due.plusSeconds(360), ZoneOffset.UTC)
-                f.regimen = listOf(dose("23:59")); f.dueOn = "2026-10-19"
+                f.regimen = listOf(dose(*times)); f.dueOn = "2026-10-19"
+                f.intakes = List(sent) { SupplementIntakeOut("i$it", "sup-1", "mem-1", "2026-10-19") }
                 f.repo.offlineQueue()!!.enqueue(queuedDose("sup-1", due.toEpochMilli() + loggedAt * 1_000))
                 f.runLive()
-                assertEquals("logged $loggedAt s from it", shown, f.shadeIds())
+                assertEquals(why, expected, f.shadeIds())
             }
+        poll("logged before midnight", -60, 0, emptySet(), "23:59")
+        poll("logged for the new day", 120, 0, shown, "23:59")
+        poll("only the morning dose is waiting", -57_000, 0, shown, "08:00", "23:59")
+        poll("the morning dose was sent, the late one is waiting", -60, 1, emptySet(), "08:00", "23:59")
     }
 
     @Test fun backOnlineADoseStillInTheQueueIsNotRemindedAgain() = runTest {

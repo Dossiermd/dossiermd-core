@@ -21,6 +21,7 @@ import com.dossiermd.data.Me
 import com.dossiermd.data.MemberDto
 import com.dossiermd.data.NextDueOut
 import com.dossiermd.data.NotificationOut
+import com.dossiermd.data.SupplementIntakeOut
 import com.dossiermd.data.SupplementOut
 import com.dossiermd.data.TokenPair
 import com.dossiermd.data.TokenStore
@@ -481,6 +482,8 @@ internal class ReminderPollFixture(adopted: Boolean = true, appContext: Context?
     @Volatile var removedFromFamily = false
     @Volatile var doseTime: String? = null
     @Volatile var dueOn: String? = null
+    /** The doses the server holds for the day asked about. */
+    @Volatile var intakes: List<SupplementIntakeOut> = emptyList()
     @Volatile var stalled = false
     @Volatile var regimenStalled = false
     @Volatile var feedEmpty = false
@@ -515,6 +518,8 @@ internal class ReminderPollFixture(adopted: Boolean = true, appContext: Context?
             // Refresh stops here; it is not the notification publication being tested.
             throw java.io.IOException("fixture widget snapshot unavailable")
         }
+        override suspend fun supplementIntakes(familyId: String, supplementId: String?, memberId: String?, start: String?,
+            end: String?, limit: Int?, dayTimezone: String?) = intakes.filter { it.taken_on == start && start == end }
         override suspend fun nextDue(familyId: String): retrofit2.Response<NextDueOut> {
             nextDue += familyId; gate(ParkPoint.NEXT_DUE)
             return retrofit2.Response.success(NextDueOut("2026-10-19T12:00:00Z"),

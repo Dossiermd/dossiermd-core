@@ -186,7 +186,6 @@ final class DoseNoticesTests: XCTestCase {
     }
     private let first = "dose:s:2026-12-22:08:00"
 
-    @MainActor
     func testTheReminderDialogFilesALateDoseOnItsOwnDay() {
         let dose = item(times: ["23:59"])
         let late = Self.at("2026-12-22T23:05:00Z") // 00:05 on the 23rd in Zurich
@@ -211,6 +210,7 @@ final class DoseNoticesTests: XCTestCase {
         XCTAssertEqual(takenAt(clock(60), lateDay: nil, now: now), isoAtLocal(today, clock(60)))
     }
 
+    @MainActor
     func testScheduledNoticeReadsAndActsLikeTheFeeds() async throws {
         let f = fixture([item()])
         await f.start().value
