@@ -1016,25 +1016,25 @@ struct WaterCard: View {
                     }
                 }
                 Spacer().frame(height: 6)
-                HStack(spacing: 8) {
-                    DecimalField(waterUnit(imperial), text: $custom,
-                        error: nutritionNumberError(custom) ?? (!custom.isEmpty && (parseNumber(custom) ?? 0) <= 0 ? "Enter a positive amount." : nil)) { _, _ in }
-                    Button("Add") {
-                        if let v = parseNumber(custom), v > 0 {
-                            onLog(waterFromDisplay(v, imperial))
-                        }
-                    }
-                    .buttonStyle(.bordered)
-                    .disabled((parseNumber(custom) ?? 0) <= 0)
-                    if !todayReadings.isEmpty && !todayReadings.contains(where: { $0.id.hasPrefix("pending:") }) {
-                        Button("Undo") {
-                            if let latest = todayReadings.max(by: { $0.measured_at < $1.measured_at }) {
-                                onDelete(latest.id)
+                DecimalField(waterUnit(imperial), text: $custom,
+                    error: nutritionNumberError(custom) ?? (!custom.isEmpty && (parseNumber(custom) ?? 0) <= 0 ? "Enter a positive amount." : nil),
+                    action: AnyView(HStack(spacing: 8) {
+                        Button("Add") {
+                            if let v = parseNumber(custom), v > 0 {
+                                onLog(waterFromDisplay(v, imperial))
                             }
                         }
-                        .buttonStyle(.borderless)
-                    }
-                }
+                        .buttonStyle(.bordered)
+                        .disabled((parseNumber(custom) ?? 0) <= 0)
+                        if !todayReadings.isEmpty && !todayReadings.contains(where: { $0.id.hasPrefix("pending:") }) {
+                            Button("Undo") {
+                                if let latest = todayReadings.max(by: { $0.measured_at < $1.measured_at }) {
+                                    onDelete(latest.id)
+                                }
+                            }
+                            .buttonStyle(.borderless)
+                        }
+                    }.frame(minHeight: 44))) { _, _ in }
             }
             if dailyMl.contains(where: { $0.1 != nil }) {
                 Spacer().frame(height: 12)

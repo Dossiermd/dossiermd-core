@@ -851,7 +851,7 @@ const importing = useFormWrite<{ documentId: string; entries: { row: ReviewRow; 
                         </div>
                       </WriteGate>}
                     </div>
-                    <fieldset disabled={r.saved} className="mt-2.5 flex min-w-0 flex-wrap items-end gap-2 sm:pl-[50px]">
+                    <fieldset disabled={r.saved} className="mt-2.5 flex min-w-0 flex-wrap items-start gap-2 sm:pl-[50px]">
                       <Field label="Measurement" htmlFor={`m-${i}`}>
                         <Select
                           id={`m-${i}`}

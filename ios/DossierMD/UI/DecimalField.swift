@@ -1,6 +1,7 @@
 import SwiftUI
 
 /// Twin: web DecimalInput.tsx ↔ Android ui/DecimalField.kt. Domain validators own bounds.
+/// The format hint is always spoken, and drawn only under an entry that can't be read as a number.
 struct DecimalField: View {
     let label: String
     @Binding var text: String
@@ -9,10 +10,12 @@ struct DecimalField: View {
     var error: String? = nil
     var showHint: Bool = true // Visual only; grouped fields retain their accessible hint.
     var compact: Bool = false
+    /// Buttons on the field's own line, so a message below never moves them.
+    var action: AnyView? = nil
     let onChange: (String, Double?) -> Void
 
     init(_ label: String, text: Binding<String>, placeholder: String = "", enabled: Bool = true,
-         error: String? = nil, showHint: Bool = true, compact: Bool = false,
+         error: String? = nil, showHint: Bool = true, compact: Bool = false, action: AnyView? = nil,
          onChange: @escaping (String, Double?) -> Void) {
         self.label = label
         self._text = text
@@ -21,12 +24,18 @@ struct DecimalField: View {
         self.error = error
         self.showHint = showHint
         self.compact = compact
+        self.action = action
         self.onChange = onChange
     }
 
     private var fieldHint: String {
         if let error, error != DECIMAL_HINT { return "\(error) \(DECIMAL_HINT)" }
         return DECIMAL_HINT
+    }
+
+    private var drawsHint: Bool {
+        showHint && error != DECIMAL_HINT && parseNumber(text) == nil
+            && !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     }
 
     var body: some View {
@@ -44,16 +53,25 @@ struct DecimalField: View {
                 .accessibilityLabel(label)
                 .accessibilityHint(fieldHint)
             } else {
-                Field(label, text: Binding(get: { text }, set: { raw in
-                    text = raw; onChange(raw, parseNumber(raw))
-                }), placeholder: placeholder, keyboard: .decimalPad)
-                    .accessibilityLabel(label)
-                    .accessibilityHint(fieldHint)
+                HStack(alignment: .bottom, spacing: 8) {
+                    Field(label, text: Binding(get: { text }, set: { raw in
+                        text = raw; onChange(raw, parseNumber(raw))
+                    }), placeholder: placeholder, keyboard: .decimalPad)
+                        .accessibilityLabel(label)
+                        .accessibilityHint(fieldHint)
+                    if let action { action }
+                }
             }
-            if let message = error ?? (showHint ? DECIMAL_HINT : nil) {
-                Text(message)
+            if let error {
+                Text(error)
                     .font(.caption)
-                    .foregroundStyle(error == nil ? Color.brandMutedFg : Color.brandDestructive)
+                    .foregroundStyle(Color.brandDestructive)
+                    .accessibilityHidden(true)
+            }
+            if drawsHint {
+                Text(DECIMAL_HINT)
+                    .font(.caption)
+                    .foregroundStyle(Color.brandMutedFg)
                     .accessibilityHidden(true)
             }
         }
