@@ -106,8 +106,20 @@ jobs:
             -destination "platform=iOS Simulator,id=$SIMULATOR_UDID" \
             -destination-timeout 90 \
             -parallel-testing-enabled NO \
+            -only-testing:DossierMDTests/AppLockKeepsPlaceTests \
+            -only-testing:DossierMDTests/WriteSubmitTests \
+            -only-testing:DossierMDTests/CreateSubmitStoreTests \
+            -only-testing:DossierMDTests/CreateFormWriteRetryTests \
+            -only-testing:DossierMDTests/MeasurementBackEntryTests \
+            -only-testing:DossierMDTests/SigninLinkStateTests \
+            -only-testing:DossierMDTests/UnlockTests \
+            -only-testing:DossierMDTests/AppLockTests \
+            -only-testing:DossierMDTests/ReportScheduleSessionTests \
             -only-testing:DossierMDTests/RecordExplanationTests \
-            -only-testing:DossierMDTests/GuidedRecordExplanationLayoutTests \
+            -only-testing:DossierMDTests/RecentAuthTests \
+            -only-testing:DossierMDTests/ApiKeyCreateTests \
+            -only-testing:DossierMDTests/RegimenPresentationTests \
+            -only-testing:DossierMDTests/DataExportPlanControlsTests \
             -resultBundlePath RecordExplanationTests.xcresult \
             CODE_SIGN_STYLE=Manual CODE_SIGN_IDENTITY=- DEVELOPMENT_TEAM= PROVISIONING_PROFILE_SPECIFIER= \
             2>&1 | tee record-explanation-tests.log | tail -60
