@@ -45,7 +45,7 @@ class LabDisplayRegressionTest {
         api = fake
         val repo = fake.repository()
         compose.renderScreen { PersonVitalStories(Result.success(listOf(reading)), Result.success(listOf(panel)),
-            Result.success(listOf(range)), {}, {}, repo = repo, familyId = FAMILY_ID) }
+            Result.success(listOf(range)), {}, {}, {}, repo = repo, familyId = FAMILY_ID) }
         // A measurement band prints like its reading (fmtReadingValue); the delivered values are untouched.
         compose.awaitText("range ${fmtReadingValue(60.05)}–${fmtReadingValue(80.15)}")
         compose.onNodeWithText("range 4.1–6.2").assertExists()

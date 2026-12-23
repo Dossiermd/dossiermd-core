@@ -30,6 +30,7 @@ export function PageSetup({
   sample = "list",
   empty,
   action,
+  onSkip,
 }: {
   pageKey: string;
   icon: ReactNode;
@@ -42,6 +43,8 @@ export function PageSetup({
    *  `markDone` to wire into the dialog's own success callback, for flows where creating the
    *  first item doesn't flip `empty` (e.g. saving a nutrition goal). */
   action: ReactNode | ((markDone: () => void) => ReactNode);
+  /** Called on "Skip for now", for a page that must open even when the skip can't be saved. */
+  onSkip?: () => void;
 }) {
   const { canEdit } = useUnitRole();
   const status = useOnboardingStatus(pageKey);
@@ -81,7 +84,7 @@ export function PageSetup({
       action={
         <div className="flex flex-col items-center gap-2">
           {primary}
-          <Button variant="ghost" size="sm" onClick={() => void mark(pageKey, "skipped")}>
+          <Button variant="ghost" size="sm" onClick={() => { void mark(pageKey, "skipped"); onSkip?.(); }}>
             Skip for now
           </Button>
         </div>

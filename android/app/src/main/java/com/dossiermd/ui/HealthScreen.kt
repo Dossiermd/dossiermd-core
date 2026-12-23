@@ -85,10 +85,12 @@ internal fun healthCoverageDisplayOrder(types: List<Pair<String, Boolean>>): Lis
 @Composable
 fun VitalsScreen(
     vm: MainViewModel, session: Session, onOpenReminders: () -> Unit,
-    accessReader: suspend () -> com.dossiermd.health.HealthConnectAccess = { vm.repo.health.presentationAccess() },
+    accessReader: (suspend () -> com.dossiermd.health.HealthConnectAccess)? = null,
     now: java.time.Instant? = null,
     onBack: (() -> Unit)? = null,
-) = HealthConnectPanel(vm, session, true, onOpenReminders, accessReader, now, onBack = onBack)
+) = HealthConnectPanel(
+    vm, session, true, onOpenReminders, accessReader ?: { vm.repo.health.presentationAccess() }, now, onBack = onBack,
+)
 
 /** Canonical sync surface, reused by the full Health screen and the Integrations disclosure. */
 @Composable

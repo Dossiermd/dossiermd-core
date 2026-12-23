@@ -18,7 +18,7 @@ import pytest
 import yaml
 from packaging.version import Version
 
-from scripts import lock_python
+from scripts import ci_changes, lock_python
 
 ROOT = Path(__file__).resolve().parents[1]
 # Every file the two uv projects (the workspace and the SAST scanner) read.
@@ -672,14 +672,10 @@ def test_lock_integration_skips_another_uv(monkeypatch, uv, skips):
 
 
 def test_backend_gate_cannot_skip_a_lock_only_change():
-    workflow = yaml.safe_load((ROOT / ".github/workflows/backend.yml").read_text())
-    script = next(
-        step["run"] for step in workflow["jobs"]["scope"]["steps"] if step.get("id") == "scope"
-    )
-    run, locks = re.findall(r"grep -qE '([^']+)'", script)[:2]
     for path in _INPUTS:
-        assert re.search(run, path), f"backend gate skips {path}"
-        assert re.search(locks, path), f"lock check skips {path}"
+        answers = ci_changes.decide([path], {})
+        assert answers["backend"] == "true", f"backend gate skips {path}"
+        assert answers["backend_locks"] == "true", f"lock check skips {path}"
 
 
 def test_backend_installs_the_locked_environment_before_checking_the_locks():
