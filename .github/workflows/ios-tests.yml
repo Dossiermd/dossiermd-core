@@ -111,6 +111,7 @@ jobs:
             -destination-timeout 120 \
             -derivedDataPath DerivedData \
             -only-testing:DossierMDTests/CycleDayConflictTests \
+            -only-testing:DossierMDTests/JournalConflictTests \
             -only-testing:DossierMDTests/CycleDayEditorSeedTests \
             -parallel-testing-enabled YES \
             -parallel-testing-worker-count 2 \
