@@ -63,15 +63,15 @@ jobs:
       # committed dist fails here rather than shipping a viewer that doesn't match the app.
       - name: Committed viewer dist is fresh (rebuild-and-diff)
         run: |
-          # If this fails: run `npm run build:viewer` and commit app/export/viewer_assets/
-          # in the same PR as the change that moved it. (--stat, not a patch: app.js is
-          # ~750 KB of minified bundle over ~53 lines (the longest ~339 KB) and its diff
-          # would bury the log.)
-          if ! git --no-pager diff --exit-code --stat -- app/export/viewer_assets/; then
-            echo "::error::app/export/viewer_assets/ is stale — run 'npm run build:viewer' and commit the dist."
+          # If this fails: run `npm run build:viewer` and commit app/export/viewer_assets/ and
+          # shared/dossiermd-unlock.html (the page that opens a protected archive) in the same PR
+          # as the change that moved it. (--stat, not a patch: app.js is ~750 KB of minified
+          # bundle over ~53 lines (the longest ~339 KB) and its diff would bury the log.)
+          if ! git --no-pager diff --exit-code --stat -- app/export/viewer_assets/ shared/dossiermd-unlock.html; then
+            echo "::error::app/export/viewer_assets/ or shared/dossiermd-unlock.html is stale — run 'npm run build:viewer' and commit both."
             exit 1
           fi
-          if [ -n "$(git status --porcelain -- app/export/viewer_assets/)" ]; then
+          if [ -n "$(git status --porcelain -- app/export/viewer_assets/ shared/dossiermd-unlock.html)" ]; then
             echo "::error::the rebuild produced untracked file(s) under app/export/viewer_assets/ — commit them."
             git status --porcelain -- app/export/viewer_assets/
             exit 1

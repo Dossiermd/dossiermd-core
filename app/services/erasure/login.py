@@ -103,7 +103,9 @@ async def erase_login(
         return parent, families, persons
 
 
-async def execute_login(session: AsyncSession, req: ErasureRequest) -> bool:
+async def execute_login(
+    session: AsyncSession, req: ErasureRequest, *, checkpoint: sweep.Checkpoint | None = None
+) -> bool:
     open_children = (
         await session.execute(
             select(func.count())
@@ -116,23 +118,46 @@ async def execute_login(session: AsyncSession, req: ErasureRequest) -> bool:
     assert req.target_user_id is not None  # noqa: S101 — login request invariant
     from app.services.erasure.outbox import enqueue_side_effect
 
-    await enqueue_side_effect(session, req.id, "hsm_purge", {"user_id": str(req.target_user_id)})
-    user = await session.get(User, req.target_user_id)
-    await scrub_login(session, user_id=req.target_user_id, email=user.email if user else None)
-    if user is None:
-        return True  # already deleted — idempotent
     counts = dict(req.counts or {})
-    # Login-owned rows of extensions that a SET NULL would otherwise keep.
-    for participant in erasure_participants():
-        if participant.on_login_sweep is not None:
-            await participant.on_login_sweep(session, user.id, counts)
+    users = cast(Table, User.__table__)
+    user = await session.get(User, req.target_user_id)
+    if user is not None and checkpoint is not None:
+        # One table per transaction first, so a long sweep keeps its heartbeat. The pass below
+        # repeats it all in the transaction that completes the request, for rows that arrived
+        # meanwhile. The login's own row goes only there, because a retry reads it, and so do its
+        # API tokens (they have children): an extension's ``on_login_scrub`` reads them.
+        await _sweep_login_rows(session, user.id, user.email, counts)
+        await checkpoint(counts)
+        await sweep.delete_children(
+            session,
+            users,
+            users.c.id == user.id,
+            counts,
+            request_id=req.id,
+            checkpoint=checkpoint,
+        )
+    await enqueue_side_effect(session, req.id, "hsm_purge", {"user_id": str(req.target_user_id)})
+    if user is None:
+        await scrub_login(session, user_id=req.target_user_id, email=None)
+        return True  # already deleted — idempotent
+    await _sweep_login_rows(session, user.id, user.email, counts)
     # All users FKs CASCADE or SET NULL; the shared sweep deletes login-owned children,
     # recording the files of any that carry blobs (the login's retained Inbox mail).
-    users = cast(Table, User.__table__)
     await sweep.delete_where(session, users, users.c.id == user.id, counts, request_id=req.id)
     req.counts = counts
     await session.flush()
     return True
+
+
+async def _sweep_login_rows(
+    session: AsyncSession, user_id: uuid.UUID, email: str, counts: dict[str, int]
+) -> None:
+    # Reads the login's tokens, so it runs before they are deleted.
+    await scrub_login(session, user_id=user_id, email=email)
+    # Login-owned rows of extensions that a SET NULL would otherwise keep.
+    for participant in erasure_participants():
+        if participant.on_login_sweep is not None:
+            await participant.on_login_sweep(session, user_id, counts)
 
 
 async def send_completion_notice(email: str, request_id: uuid.UUID) -> None:

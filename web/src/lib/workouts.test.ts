@@ -61,6 +61,9 @@ import {
   rpeToRir,
   sessionDistanceM,
   sessionDurationMinutes,
+  liveWorkoutSeconds,
+  realLengthPrompt,
+  sessionDurationInput,
   sessionDurationSeconds,
   sessionElapsedSeconds,
   sessionLoad,
@@ -81,6 +84,7 @@ import {
   workoutStreak,
   zoneDistribution,
   zoneForBpm,
+  workoutSaveRequirement,
 } from "./workouts";
 import type {
   ExerciseCatalogItem,
@@ -1248,7 +1252,7 @@ describe("sessionSpanForSave", () => {
   it("live mode stamps the run from startedAtMs to now", () => {
     const t0 = Date.UTC(2026, 6, 20, 10, 0, 0);
     const t1 = Date.UTC(2026, 6, 20, 10, 45, 0);
-    expect(sessionSpanForSave(true, t0, undefined, t1)).toEqual({
+    expect(sessionSpanForSave(true, t0, undefined, null, t1)).toEqual({
       started_at: "2026-07-20T10:00:00.000Z",
       ended_at: "2026-07-20T10:45:00.000Z",
     });
@@ -1273,6 +1277,36 @@ describe("sessionSpanForSave", () => {
   it("a fresh retrospective log sends neither key", () => {
     expect(sessionSpanForSave(false, null, undefined)).toEqual({});
     expect(sessionSpanForSave(true, null, undefined)).toEqual({}); // live but never started
+  });
+});
+
+// TWIN vectors: Android WorkoutSaveRequirementTest.kt / iOS WorkoutSaveRequirementTests.swift.
+describe("workout length corrections", () => {
+  it("trusts a live clock up to three hours, then needs a typed length within it", () => {
+    for (const [elapsed, typed, seconds] of [
+      [2400, "", 2400], [10800, "", 10800], [10801, "", null], [82800, "40", 2400], [82800, "1:02:10", 3730],
+      [12630, "3:30", 12600], [82800, "1:15 ", 4500], [82800, "45:30", null],
+      [82800, "23:00:00", 82800], [82800, "23:00:01", null], [82800, "0", null], [82800, "abc", null],
+    ] as const) expect(liveWorkoutSeconds(elapsed, typed), `${elapsed} ${typed}`).toBe(seconds);
+    expect(realLengthPrompt(83100)).toBe("The clock ran for 23h 5m. How long was the workout?");
+  });
+
+  it("opens an edit on the length the card shows", () => {
+    const span = { started_at: "2026-07-19T18:00:00", ended_at: "2026-07-19T18:50:00Z" };
+    expect(sessionDurationInput(makeSession({ ...span, duration_min: 45 }))).toBe("50:00");
+    expect(sessionDurationInput(makeSession({ ...span, duration_min: 45, source: "strava" }))).toBe("45:00");
+    expect(sessionDurationInput(makeSession({ duration_min: 45 }))).toBe("45:00");
+    expect(sessionDurationInput(makeSession({ duration_min: 0 }))).toBe("0:00");
+    expect(sessionDurationInput(makeSession())).toBe("");
+  });
+
+  it("a typed length moves the recorded end, never Strava's", () => {
+    const span = { started_at: "2026-07-19T18:00:00", ended_at: "2026-07-20T17:00:00Z" };
+    expect(sessionSpanForSave(false, null, makeSession(span), 2700))
+      .toEqual({ started_at: span.started_at, ended_at: "2026-07-19T18:45:00.000Z" });
+    expect(sessionSpanForSave(false, null, makeSession({ ...span, source: "strava" }), 2700)).toEqual(span);
+    expect(sessionSpanForSave(false, null, makeSession({ ...span, ended_at: null }), 2700))
+      .toEqual({ ...span, ended_at: null });
   });
 });
 
@@ -1535,4 +1569,26 @@ describe("elapsed span is UTC, never device-local (review r2)", () => {
 describe("decimal duration entry", () => {
   it.each([["6,2",372],["6.2",372],["2:29",149],["1:02:10",3730],["35791394:07",2147483647],["596523:14:07",2147483647]] as const)("keeps seconds for %s", (raw,n) => expect(parseMinSec(raw)).toBe(n));
   it.each(["1e3","1,234,5","1 234","Infinity", ...["35791394.2", "35791394,2", "2147483647:00", "596523:14:08", "9223372036854775807:00", "0:9223372036854775807", "9".repeat(308) + ".5", "9".repeat(308) + ",5", "9".repeat(308) + ":00"]])("refuses overflow or malformed %s without throwing", raw => { expect(() => parseMinSec(raw)).not.toThrow(); expect(parseMinSec(raw)).toBeNull(); });
+});
+
+// TWIN: Android WorkoutSaveRequirementTest.kt ↔ iOS WorkoutSaveRequirementTests.swift, same cases.
+describe("workoutSaveRequirement", () => {
+  it("lets a duration stand alone outside the strength view", () => {
+    for (const a of ["walking", "running", "cycling", "swimming", "rowing", "hiit", "yoga", "pilates", "sport", "other"]) {
+      expect(workoutSaveRequirement(a, 60, [])).toBeNull();
+    }
+  });
+  it("still needs sets for strength workouts, routines and any exercise added", () => {
+    expect(workoutSaveRequirement("strength_training", 60, [])).toBe("Add an exercise with at least one set.");
+    expect(workoutSaveRequirement("walking", 60, [], true)).toBe("Add an exercise with at least one set.");
+    expect(workoutSaveRequirement("walking", 60, [0])).toBe("Add at least one set to each exercise.");
+    expect(workoutSaveRequirement("walking", 60, [1, 0])).toBe("Add at least one set to each exercise.");
+    expect(workoutSaveRequirement("strength_training", null, [1])).toBeNull();
+  });
+  it("asks for a duration when there is nothing else", () => {
+    for (const seconds of [null, 0, -1]) {
+      expect(workoutSaveRequirement("walking", seconds, []))
+        .toBe("Enter a duration greater than zero or add an exercise with a set.");
+    }
+  });
 });

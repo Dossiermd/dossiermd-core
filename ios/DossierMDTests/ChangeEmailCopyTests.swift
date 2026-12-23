@@ -45,11 +45,11 @@ final class ChangeEmailCopyTests: XCTestCase {
         let calls: [String: [String]] = [
             "AccountDialogs.swift": [
                 "self.error = changeEmailFailureMessage(error)",
-                "signOutConfirmCopy(count: queuedCount)",
+                "ErrorText(unsentWarning)",
             ],
             "SecurityScreen.swift": [
-                "queuedEntryCount()",
-                "queuedCount: queued",
+                "unsentWarning = await vm.signOutQueueLine()",
+                "unsentWarning: unsentWarning",
                 ".interactiveDismissDisabled(busy)",
                 "Button(\"Cancel\") { ownerCode.clear(); onDismiss() }\n                            .disabled(busy)",
             ],

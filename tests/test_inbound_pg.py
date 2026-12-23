@@ -48,8 +48,8 @@ from app.schemas import SupplementCreate
 from app.security import rotation
 from app.security.boundary import open_family_cipher
 from app.security.principal import Principal
+from app.services import blob_mutation, extract_llm
 from app.services import documents as document_service
-from app.services import extract_llm
 from app.services.ai_queue import AiJobClaim
 from app.services.blobstore import BlobNotFound, FsBlobStore
 from app.services.email import drain_spawned_emails
@@ -703,8 +703,8 @@ async def test_pg_rotation_waits_until_receipt_commits_then_reencrypts(
     encrypted, release = asyncio.Event(), asyncio.Event()
     original = receive.put_raw
 
-    async def pause_after_encrypt(msg, ciphertext):
-        await original(msg, ciphertext)
+    async def pause_after_encrypt(session, msg, ciphertext):
+        await original(session, msg, ciphertext)
         encrypted.set()
         await release.wait()
 
@@ -967,7 +967,6 @@ async def test_pg_discard_during_processing_fences_summary_and_bell(pg_account, 
                 principal=Principal.user(str(ctx.user_id)),
             )
             await session.commit()
-            await actions.purge_inbound_blobs(session)
             # Hold only the item row in a new transaction. The worker can take its
             # family/job locks, then must wait at the actual FOR UPDATE fence.
             await session.scalar(
@@ -1025,6 +1024,8 @@ async def test_pg_concurrent_filing_creates_one_collection_and_purges_raw_once(
     await _enable(client, ctx)
     store = FsBlobStore(str(tmp_path))
     monkeypatch.setattr(storage, "get_blob_store", lambda: store)
+    monkeypatch.setattr(storage, "blob_store_for", lambda backend: store)
+    monkeypatch.setattr(blob_mutation, "blob_store_for", lambda backend: store)
     await trust(ctx.user_id, SENDER)
     patch_trust(monkeypatch)
     assert (await deliver(plain_trusted_forward(sender=SENDER), ctx.address)).accepted == 1
@@ -1106,7 +1107,9 @@ async def test_pg_concurrent_filing_creates_one_collection_and_purges_raw_once(
             responses = await asyncio.wait_for(asyncio.gather(*tasks), WAIT_S)
     assert sorted(r.status_code for r in responses) == [200, 409]
     result = next(r.json() for r in responses if r.status_code == 200)
-    assert deletions == [raw_ref]
+    assert deletions == []  # the worker's job, once the purge has committed
+    await blob_mutation.run_due_blob_deletes()
+    assert deletions.count(raw_ref) == 1
     with pytest.raises(BlobNotFound):
         await store.get(raw_ref)
     async with db.SessionLocal() as session:

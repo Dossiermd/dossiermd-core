@@ -47,7 +47,7 @@ from app.rag.indexer import families_with_index_work, reindex_family
 from app.realtime import publish_change
 from app.security import exec_guard
 from app.security.kms import KMSBusy
-from app.security.locks import acquire_family_crypto_lock
+from app.security.locks import FamilyKeyChangeRunning, acquire_family_crypto_lock
 from app.security.principal import Principal
 from app.services import oauth_health
 from app.services.api_key import rollup_usage_for_day
@@ -83,6 +83,8 @@ from app.services.integrations import (
     provider_enabled,
     sync_integration,
 )
+from app.services.key_change import TRIES as KEY_CHANGE_TRIES
+from app.services.key_change import KeyChangeBusy, run_key_change_job, sweep_key_changes
 from app.services.measurement import backfill_rollups, families_needing_rollups
 from app.services.measurement_compaction import compact_family, families_with_compaction_work
 from app.services.oauth_health import STATUS_DISCONTINUED, fitbit_connect_retired, sync_resources
@@ -610,11 +612,13 @@ async def tick_reminders(ctx: dict[str, Any]) -> int:
             for fid in pending:
                 try:
                     outcome = await _reminder_family_tick(ctx, fid, today, now, fid in deferred)
-                except KMSBusy:
+                except (KMSBusy, FamilyKeyChangeRunning) as exc:
                     # This family's phase rolled back (its session closed); the next
                     # tick retries it from its committed cursor. Keep serving the others.
                     logging.getLogger("mm.worker").warning(
-                        "Reminder tick deferred family=%s: kms_busy", fid
+                        "Reminder tick deferred family=%s: %s",
+                        fid,
+                        "kms_busy" if isinstance(exc, KMSBusy) else "key_change",
                     )
                     continue
                 if outcome is None:
@@ -1238,9 +1242,12 @@ async def retire_switched_off_integrations(ctx: dict[str, Any]) -> int:
     retired = 0
     for iid, family_id in ids:
         async with SessionLocal() as session:
-            if await _retire_switched_off_integration(session, iid, family_id, providers):
-                await session.commit()
-                retired += 1
+            try:
+                if await _retire_switched_off_integration(session, iid, family_id, providers):
+                    await session.commit()
+                    retired += 1
+            except FamilyKeyChangeRunning:
+                continue  # the next run retires it
     return retired
 
 
@@ -1757,6 +1764,25 @@ async def build_export_job(ctx: dict[str, Any], job_id: str) -> int:
     return 1
 
 
+async def change_family_keys(ctx: dict[str, Any], family_id: str, attempt_id: str) -> int:
+    """Carry out an owner's key change (app/services/key_change.py)."""
+    last_try = ctx.get("job_try", 1) >= KEY_CHANGE_TRIES
+    try:
+        await run_key_change_job(
+            uuid.UUID(family_id), uuid.UUID(attempt_id), redis=ctx.get("redis"), last_try=last_try
+        )
+    except KeyChangeBusy:
+        raise Retry(defer=60) from None
+    # Stored exports of the family expired with its old keys: delete them now, not tonight.
+    await prune_export_jobs_job(ctx)
+    return 1
+
+
+async def sweep_key_changes_job(ctx: dict[str, Any]) -> int:
+    """End key changes whose worker stopped, so no family stays locked out of its data."""
+    return await sweep_key_changes()
+
+
 async def prune_export_jobs_job(ctx: dict[str, Any]) -> int:
     """Cron (daily): delete the transient at-rest copies of finished exports past their TTL and
     mark those jobs expired (see app/models/export_job.py for the storage/privacy tradeoff)."""
@@ -1889,13 +1915,11 @@ async def prune_import_runs_job(ctx: dict[str, Any]) -> int:
 async def prune_inbound_messages_job(ctx: dict[str, Any]) -> int:
     """Daily 04:25: expire unfiled mail and prune old dedup tombstones."""
     from app.db import SessionLocal  # late-bind: the test harness rebinds this
-    from app.services.inbound_mail.actions import purge_inbound_blobs
     from app.services.inbound_mail.retention import prune_inbound_messages
 
     async with SessionLocal() as session:
         n = await prune_inbound_messages(session, now=datetime.datetime.now(tz=datetime.UTC))
         await session.commit()
-        await purge_inbound_blobs(session)
         return n
 
 
@@ -2043,15 +2067,6 @@ async def on_shutdown(ctx: dict[str, Any]) -> None:
     await kms_alarm.stop(ctx.get("kms_alarm"))
     await flusher.stop_loop(ctx.get("secops_loop"))
     await flusher.final_flush()
-    try:
-        from app.services.blob_mutation import drain_scheduled_settlements
-
-        # Background deletes of replaced/abandoned blob refs scheduled after commits.
-        await drain_scheduled_settlements()
-    except Exception as exc:  # noqa: BLE001 - class-only log; shutdown carries on
-        logging.getLogger("mm.worker").warning(
-            "blob settlement drain failed (%s)", type(exc).__name__
-        )
     if heartbeat:
         try:
             await ctx["redis"].delete(_heartbeat_key())
@@ -2147,6 +2162,13 @@ async def erasure_effects_sweep(ctx: dict[str, Any]) -> int:
     return await run_due_side_effects()
 
 
+async def blob_delete_sweep(ctx: dict[str, Any]) -> int:
+    """Every minute: delete the stored files whose rows are gone."""
+    from app.services.blob_mutation import run_due_blob_deletes
+
+    return await run_due_blob_deletes()
+
+
 async def inbound_imap_poll(ctx: dict[str, Any]) -> int:
     """Every minute: pull self-host Email in when the IMAP entry point is configured."""
     from app.db import SessionLocal  # late-bind: the test harness rebinds this
@@ -2205,6 +2227,7 @@ class WorkerSettings:
         arq_func(instrument(rollup_backfill), keep_result=0),
         # Async archive/backup/import — one job per request, no coalescing (each is distinct).
         arq_func(instrument(build_export_job), keep_result=0, max_tries=EXPORT_BUILD_TRIES),
+        arq_func(instrument(change_family_keys), keep_result=0, max_tries=KEY_CHANGE_TRIES),
         # Jobs of the extensions named in DM_EXTENSIONS (app/extensions.py).
         *_EXTENSION_JOBS.functions,
     ]
@@ -2215,6 +2238,7 @@ class WorkerSettings:
         # instrument's generic Awaitable signature loses ARQ's WorkerCoroutine protocol.
         cron(instrument(erasure_sweep), minute=set(range(60))),  # type: ignore[arg-type]
         cron(instrument(erasure_effects_sweep), minute=set(range(60))),  # type: ignore[arg-type]
+        cron(instrument(blob_delete_sweep), minute=set(range(60))),  # type: ignore[arg-type]
         cron(instrument(ledger_fence_resume), minute=set(range(60))),  # type: ignore[arg-type]
         cron(
             instrument(deliver_security_notices_job),  # type: ignore[arg-type]
@@ -2304,6 +2328,7 @@ class WorkerSettings:
         cron(instrument(api_usage_rollup_job), hour=4, minute=55),
         # Persist worker metrics for the observability console, every minute.
         cron(capture_worker_metrics, minute=set(range(0, 60, 1))),
+        cron(instrument(sweep_key_changes_job), minute=set(range(60)), max_tries=1),
         # Security operations (no-ops unless DM_SECOPS_ENABLED).
         cron(instrument(secops_tick), minute=set(range(60)), timeout=55, max_tries=1),
         cron(instrument(secops_notify), minute=set(range(60)), timeout=55, max_tries=1),

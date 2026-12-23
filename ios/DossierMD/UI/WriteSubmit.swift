@@ -137,7 +137,7 @@ let UNCONFIRMED_WRITE_MESSAGE = "DossierMD didn't answer in time, so we can't te
 // ↔ web/src/lib/writeOutcome.ts outcomeUnknown.
 func formWriteOutcomeUnknown(_ error: Error) -> Bool {
     if authRetry(error) != nil { return false }
-    if error is KnownOfflineError || error is LocalWriteRefusal { return false }
+    if error is KnownOfflineError || error is LocalWriteRefusal || error is ChangeNotSaved { return false }
     if let api = error as? ApiError { return api.status >= 500 }
     return true
 }

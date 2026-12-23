@@ -19,6 +19,7 @@ from app.security.tokens import create_token
 from app.services import passkeys
 from app.services import ratelimit as limits
 from app.services.ratelimit import _admit_global as real_admit_global
+from scripts.limiter_policy import limiter_registry
 from tests.test_auth_admission_policy import OWNED_OPERATIONS
 from tests.test_devices import DEV_A, PASSWORD, _register
 
@@ -405,7 +406,7 @@ async def _exercise_route_enforcement(client, monkeypatch, redis=None):
 
 
 async def test_route_enforcement(client, monkeypatch, request):
-    from app.route_policy import OperationKey
+    from scripts.route_policy import OperationKey
     from tests.route_policy_evidence import AdmissionEvidence, regression_node
 
     evidence = AdmissionEvidence()
@@ -492,8 +493,8 @@ async def test_passkey_login_body_limit(client, monkeypatch):
 async def test_passkey_login_body_limit_records_operation(client, monkeypatch):
     from pathlib import Path
 
-    from app.route_policy import OperationKey
     from scripts.generate_route_policy import load_review
+    from scripts.route_policy import OperationKey
 
     OPERATION_POLICIES, _ = load_review(
         Path(__file__).parent / "snapshots/route-policy-review.json"
@@ -1187,8 +1188,8 @@ async def test_signup_resend_review_has_only_executed_admission(
 
     from app.deps import get_redis
     from app.main import app, create_app
-    from app.route_policy import OperationKey, validate_policies
     from scripts.generate_route_policy import inventory_app, load_baseline, load_debt, load_review
+    from scripts.route_policy import OperationKey, validate_policies
     from tests.route_policy_evidence import AdmissionEvidence, regression_node
 
     evidence = AdmissionEvidence()
@@ -1217,7 +1218,7 @@ async def test_signup_resend_review_has_only_executed_admission(
     violations = validate_policies(
         inventory_app(create_app()),
         policies,
-        budgets=limits.limiter_registry(auth.get_settings()),
+        budgets=limiter_registry(auth.get_settings()),
         baseline=load_baseline(directory / "route-policy-baseline.json"),
         debt=load_debt(directory / "route-policy-legacy-debt.json"),
         admission_evidence={
@@ -1542,7 +1543,7 @@ def passkey_payload_evidence(monkeypatch):
 async def test_passkey_wire_member_limit_denies_before_verifier(
     client, passkey_completion, duplicates, passkey_payload_evidence, request
 ):
-    from app.route_policy import OperationKey
+    from scripts.route_policy import OperationKey
 
     evidence = passkey_payload_evidence
     path, headers, body, verifier = passkey_completion
@@ -1586,7 +1587,7 @@ async def test_passkey_wire_member_limit_denies_before_verifier(
 async def test_passkey_wire_fields_deny_before_verifier(
     client, passkey_completion, duplicate, value, status, passkey_payload_evidence, request
 ):
-    from app.route_policy import OperationKey
+    from scripts.route_policy import OperationKey
 
     evidence = passkey_payload_evidence
     path, headers, body, verifier = passkey_completion
@@ -1665,7 +1666,7 @@ def test_passkey_field_at_limit_is_accepted():
 
 @pytest.mark.security_foundation
 async def test_all_auth_received_body_caps(client):
-    from app.route_policy import OperationKey
+    from scripts.route_policy import OperationKey
     from tests.test_auth_admission_policy import OWNED_OPERATIONS
 
     for key in sorted(
@@ -1826,7 +1827,7 @@ async def test_demo_session_network_budget_refuses_the_31st_request(client, memo
     lookup, so the 31st request is refused even where no demo is available."""
     from app.config import get_settings
 
-    policy = limits.limiter_registry(get_settings())["auth.demo.network"]
+    policy = limiter_registry(get_settings())["auth.demo.network"]
     assert (policy.ceiling, policy.window_seconds) == (30, 300)
     opaque = limits.network_bucket(limits.ClientIdentity("127.0.0.1", "direct", True))
     bucket = f"auth:v1:network:demo:{opaque}"

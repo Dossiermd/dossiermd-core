@@ -7,8 +7,8 @@ from contextvars import ContextVar
 from fastapi import FastAPI
 from fastapi.routing import _get_scope_effective_route_context
 
-from app.route_policy import OperationKey
 from app.services import admission_observer
+from scripts.route_policy import OperationKey
 
 request_scope = ContextVar("admission_request_scope", default=None)
 service_scope = ContextVar("admission_service", default="api")

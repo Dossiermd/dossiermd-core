@@ -25,7 +25,8 @@ import { SectionCard, SectionLabel } from "@/components/ui/section";
 import { api, ApiError } from "@/lib/api";
 import { useFeatureFlags } from "@/lib/featureFlags";
 import { isFileServable, scanRefetchInterval } from "@/lib/fileScan";
-import { isViewableImageSlice, renderDicomToPng } from "@/lib/dicom";
+import { isViewableImageSlice } from "@/lib/dicom";
+import { renderDicom } from "@/lib/dicomRender";
 import { documentName, documentTypeLabel, formatBytes, isScanCollection } from "@/lib/documents";
 import type { MedicalRecord } from "@/lib/types";
 import { downloadGeneratedFile, formatDate } from "@/lib/utils";
@@ -109,13 +110,11 @@ export function CollectionPage() {
           const blob = await api.downloadDocument(familyId, d.id);
           const safety = await classifyBlob(d.filename, d.content_type, blob);
           if (cancelled) return;
-          let url = safety.previewKind === "dicom" ? await renderDicomToPng(await blob.arrayBuffer()) : null;
-          if (!url && safety.previewKind === "image") url = URL.createObjectURL(blob.slice(0, blob.size, safety.contentType));
-          if (cancelled) {
-            if (url?.startsWith("blob:")) URL.revokeObjectURL(url);
-            break;
-          }
-          if (url?.startsWith("blob:")) objectUrls.push(url);
+          const image = safety.previewKind === "dicom" ? await renderDicom(blob).catch(() => null) // stuck, not a failed download
+            : safety.previewKind === "image" ? blob.slice(0, blob.size, safety.contentType) : null;
+          if (cancelled) break;
+          const url = image && URL.createObjectURL(image);
+          if (url) objectUrls.push(url);
           setThumbs((t) => ({ ...t, [d.id]: url ?? "" }));
         } catch {
           if (!cancelled) {

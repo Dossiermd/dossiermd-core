@@ -574,6 +574,19 @@ TABLE_POLICIES: dict[str, Policy] = {
         "pending jobs cancelled, every artifact expired for the prune cron to delete",
         _cancel_exports,
     ),
+    "family_key_changes": _P(
+        "invalidate",
+        frozenset({"requested_token_version"}),
+        "an unfinished key change fails: its keys were never in the backup, and the restored "
+        "family still uses the old ones",
+        _set_values(
+            "family_key_changes",
+            lambda t: t.c.status.in_(("pending", "running")),
+            status="failed",
+            error="failed",
+            payload=None,
+        ),
+    ),
     "ai_jobs": _P(
         "preserve",
         frozenset({"attempts"}),
@@ -597,6 +610,11 @@ TABLE_POLICIES: dict[str, Policy] = {
         frozenset({"attempts"}),
         "restored notice mail cancelled; erasure obligations kept for replay",
         _cancel_side_effect_notices,
+    ),
+    "blob_deletes": _P(
+        "preserve",
+        frozenset({"attempts"}),
+        "no restored row names a queued file, so its deletion still holds; no grant",
     ),
     # --- written non-authority exclusions ------------------------------------------------
     "family_keys": _P(

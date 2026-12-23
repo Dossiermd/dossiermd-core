@@ -2376,12 +2376,12 @@ async def test_restore_keeps_entered_readings_and_derives_the_rest(
     await backfill_rollups(db_session, restored_id, Principal.worker("test"))
     db_session.expire_all()
     cov = await rollup_coverage(db_session, restored_id)
-    assert cov["version"] == 3 and cov["complete"] and not cov["rebuilding"]
+    assert cov["version"] == 4 and cov["complete"] and not cov["rebuilding"]
     for grain in ("hour", "day"):
         buckets = await list_daily_rollups(
             db_session, restored_id, None, None, Principal.worker("test"), grain=grain
         )
-        assert buckets and all(payload["v"] == 3 for _, payload in buckets)
+        assert buckets and all(payload["v"] == 4 for _, payload in buckets)
     await db_session.commit()
     await rotate_family_dek(db_session, restored_id, Principal.worker("test"))
     await db_session.commit()

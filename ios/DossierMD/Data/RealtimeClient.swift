@@ -58,7 +58,7 @@ final class RealtimeClient: @unchecked Sendable {
         return step / 2 + random() * step / 2
     }
 
-    /// Long-lived but never silent: the server writes ": ping" every 20 s. The day-long timeout
+    /// Long-lived but never silent: the server sends a `ping` event every 20 s. The day-long timeout
     /// this used to have disabled the only detector of a dead half-open connection.
     static func streamSession() -> URLSession {
         let config = URLSessionConfiguration.ephemeral // no on-disk cache or cookie jar

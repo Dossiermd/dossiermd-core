@@ -17,6 +17,7 @@ from starlette.responses import Response
 
 from app.config import Settings
 from app.services import ratelimit as rl
+from scripts.limiter_policy import limiter_registry
 from tests.edition import hosted_cases
 
 _hosted = hosted_cases("client_ip_cases")
@@ -575,7 +576,7 @@ async def test_every_network_consumer_invokes_the_policy_adapter(
         await target(**kwargs)
     assert stopped.value.status_code == (400 if function == "reset_password" else 418)
     if registry_admission:
-        policy = rl.limiter_registry(settings)[f"auth.{purpose}.network"]
+        policy = limiter_registry(settings)[f"auth.{purpose}.network"]
         assert (policy.ceiling, policy.window_seconds) == (limit, window)
         adapter.assert_awaited_once_with(kwargs["redis"])
         kwargs["session"].execute.assert_not_awaited()

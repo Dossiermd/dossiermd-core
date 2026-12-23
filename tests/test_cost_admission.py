@@ -17,7 +17,7 @@ from sqlalchemy.ext.asyncio import create_async_engine
 
 from app.config import Settings
 from app.services import cost_admission as admission
-from app.services.ratelimit import limiter_registry
+from scripts.limiter_policy import limiter_registry
 
 pytestmark = pytest.mark.asyncio
 

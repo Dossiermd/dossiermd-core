@@ -1226,6 +1226,7 @@ async def test_family_erasure_deletes_offloaded_inbound_raw_after_commit(
     blob_root = tmp_path / "blobs"
     store = FsBlobStore(str(blob_root))
     monkeypatch.setattr("app.services.inbound_mail.storage.get_blob_store", lambda: store)
+    monkeypatch.setattr("app.services.inbound_mail.storage.blob_store_for", lambda backend: store)
     monkeypatch.setattr("app.services.erasure.outbox.blob_store_for", lambda backend: store)
     monkeypatch.setattr("app.tasks.InlineDispatcher.wake_erasure", AsyncMock())
     ctx = await setup_account(client, monkeypatch, "erase-inbound@example.com")
@@ -1303,6 +1304,7 @@ async def test_family_erasure_rollback_keeps_offloaded_inbound_readable(
 
     store = FsBlobStore(str(tmp_path))
     monkeypatch.setattr("app.services.inbound_mail.storage.get_blob_store", lambda: store)
+    monkeypatch.setattr("app.services.inbound_mail.storage.blob_store_for", lambda backend: store)
     monkeypatch.setattr("app.services.erasure.outbox.blob_store_for", lambda backend: store)
     ctx = await setup_account(client, monkeypatch, "erase-inbound-rollback@example.com")
     await deliver(plain_trusted_forward(sender="fake@mail.example"), ctx.address)

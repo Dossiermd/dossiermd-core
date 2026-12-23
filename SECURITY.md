@@ -473,8 +473,10 @@ are collected at **sweep time**, in the transaction deleting their rows, so
 uploads that finish after acceptance are included. Blob deletion uses the stored
 `backend` and `ref`; unavailable backends retry rather than silently succeeding.
 Cancelling an external subscription treats only a missing or already-cancelled one as success.
-Backoff starts at 1 minute, doubles to a 60-minute cap and stops after 12 failures;
-stale running heartbeats are reclaimed after 10 minutes. Stuck requests and side
+Backoff starts at 1 minute, doubles to a 60-minute cap and stops after 12 failures
+(for a request, 12 in a row that deleted nothing);
+stale running heartbeats are reclaimed after 10 minutes. A running sweep refreshes its
+heartbeat, and a worker whose request was reclaimed can no longer write to it. Stuck requests and side
 effects are visible to admins for retry. Operator account erasure requires
 `super_admin`, a reason and confirmation; operators receive no family key.
 
@@ -1346,9 +1348,11 @@ Automatic processing requires the confirmed-sender/DKIM policy below; filing req
 - **Transactions/retention:** family crypto lock first, then user rows when needed, then
   inbound/item rows (processing: family → job claim → item). Receive holds the lock through
   the pending-cap check and commit; finalisation fences item/job changes, and document parsers
-  refresh keys under the same lock. An uncertain receive commit deletes a new blob only after
-  an independent read proves it unreferenced. Filing/discard/30-day expiry clears raw/summary
-  pointers transactionally; external encrypted blobs are deleted best-effort **after commit**.
+  refresh keys under the same lock. A new file is queued for deletion before it is written, and only the
+  commit of its row takes it off the queue. Filing/discard/30-day expiry clears raw/summary
+  pointers and queues the external encrypted file (`blob_deletes`) in one transaction; the
+  worker deletes it after the commit and retries until it is gone. This holds for every file whose
+  row is deleted or replaced.
   Dedup tombstones remain 30 more days. Account close disables the address and purges open
   shared-family mail to tombstones; sole-login families are erased after password/TOTP
   re-authentication as applicable. `POST /families/{id}/erase` collects inbound refs before

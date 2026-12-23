@@ -159,7 +159,7 @@ class ZeroKnowledgeClientTest {
 
         // A day that already holds sealed prose: the request carries all of it, bound to the entry.
         val morning = requireNotNull(VaultCustody.encryptJournalText(userId, day, "morning entry", familyId = familyId, entryId = entryId))
-        val existing = JournalEntryOut(id = entryId, member_id = "mem-self", entry_date = day, text = "", encrypted_text = morning, author_user_id = userId)
+        val existing = JournalEntryOut(id = entryId, member_id = "mem-self", entry_date = day, text = "", encrypted_text = morning, author_user_id = userId, updated_at = "r1")
         val sealed = sealDictatedNotes(
             listOf(water, note, note.copy(journal_text = "third")), listOf(null, userId, userId), listOf(day, day, day), familyId, at,
         ) { member, asked -> reads++; existing.takeIf { member == "mem-self" && asked == day } }
@@ -176,6 +176,8 @@ class ZeroKnowledgeClientTest {
             VaultCustody.decryptJournalText(userId, day, requireNotNull(sealed[2].encrypted_text), familyId = familyId, entryId = entryId),
         )
         assertEquals(1, reads)
+        // Both name the version that was read; the server applies them as one batch.
+        assertEquals(listOf(null, "r1", "r1"), sealed.map { it.journal_expected_updated_at })
         assertEquals(3, sealed[1].mood)
         assertEquals(at, sealed[1].occurred_at)
 

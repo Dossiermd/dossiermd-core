@@ -55,7 +55,7 @@ import { useBoot, useDataset, useMeasurementBuckets, useMemberRows, useViewerCon
 import { archiveMeasurement, archiveMeasurementPolicy } from "~/data/measurement";
 import { ensureDataset, rangeDelivered } from "~/data/loader";
 import {
-  archivePolicies, archiveSummaryState, policyFor, reduceMeasurementSummary, type SummarySeriesKey,
+  archivePolicies, archiveSummaryState, isKnownMinor, policyFor, reduceMeasurementSummary, type SummarySeriesKey,
 } from "~/data/measurementSummary";
 import { useMemberScope } from "~/data/scope";
 import {
@@ -63,6 +63,7 @@ import {
   bucketsInWindow,
   buildSeries,
   displayUnit,
+  EDGE_DAY_MS,
   edgeBuckets,
   seriesDomain,
   seriesExtent,
@@ -410,8 +411,11 @@ function EdgeBody(props: BodyProps & { edges: BucketEdge[] }) {
   const boot = useBoot();
   const first = props.edges[0];
   const last = props.edges[props.edges.length - 1];
-  const head = { start: new Date(first.startMs).toISOString(), end: new Date(first.endMs).toISOString() };
-  const tail = { start: new Date(last.startMs).toISOString(), end: new Date(last.endMs).toISOString() };
+  // A day's total needs the edge's whole local day, to know which source supplies it.
+  const pad = isCumulativeMetric(props.id.metric, props.id.customMetric) ? EDGE_DAY_MS : 0;
+  const around = (edge: BucketEdge) => ({ start: new Date(edge.startMs - pad).toISOString(), end: new Date(edge.endMs + pad).toISOString() });
+  const head = around(first);
+  const tail = around(last);
   const { rows, status } = useDataset("measurements", head);
   useDataset("measurements", tail);
   const complete = rangeDelivered("measurements", head) && rangeDelivered("measurements", tail);
@@ -621,6 +625,8 @@ function ArchiveSummary({ id, win, measurementWindow, memberId, unit, cumulative
   // reads the same member scope) when this build has one the exporter could see — as web
   // gates on the `growth` flag; plain text otherwise.
   const ageYears = member ? (ageInYears(member, boot?.manifest.created_at ?? today())?.years ?? null) : null;
+  const writtenAt = boot?.manifest.created_at;
+  const minor = !!member && isKnownMinor(member, (writtenAt && isoDateInZone(writtenAt, measurementWindow.tz)) || today());
   const growthHref = sectionForRoute("/growth") && composeFlags(ctx, reveal, []).flag("growth") ? "/growth" : null;
   const key = useMemo(() => summaryKey(memberId, id, unit), [memberId, id, unit]);
   const policy = key ? archivePolicyFor(boot, key) : null;
@@ -638,9 +644,9 @@ function ArchiveSummary({ id, win, measurementWindow, memberId, unit, cumulative
       scope: { key, window: { startMs: win.startMs, endExclusiveMs: win.endMs, tz: measurementWindow.tz },
         agpSlots: glucose ? GLUCOSE_AGP_SLOTS : undefined },
       policy, generatedAt: boot?.manifest.created_at ?? new Date(win.endMs).toISOString(), complete: true,
-      archive: archiveMeasurementPolicy(boot),
+      archive: archiveMeasurementPolicy(boot), minor,
     }));
-  }, [complete, rows, key, policy, win.startMs, win.endMs, measurementWindow.tz, boot, glucose]);
+  }, [complete, rows, key, policy, win.startMs, win.endMs, measurementWindow.tz, boot, glucose, minor]);
   const note = (text: string) => <Card className="p-4"><p role="status" className="text-sm text-muted-foreground">{text}</p></Card>;
   if (unsupported) return note("Unsupported measurement registry — calculations unavailable.");
   if (!policy) return note("Summary unavailable — offline measurement policy is not available for this window.");

@@ -9,14 +9,42 @@ import SwiftUI
 
 // --- Calendar (read-only) -------------------------------------------------
 
+/// "Tokyo time" when the event's clock time is in a zone other than the account's; the time itself
+/// is never converted. TWIN: web/src/lib/eventActions.ts ↔ Android ui/CalendarScreen.kt.
+func eventZoneNote(_ event: EventOut, context: FormatContext = DateFormatPrefs.context) -> String? {
+    guard let time = event.scheduled_time, !time.isEmpty else { return nil }
+    return proposalZoneNote(event.timezone, context.timezone)
+}
+
+/// An event's clock time with its zone note, nil when it has none.
+/// TWIN: web/src/lib/eventActions.ts ↔ Android ui/CalendarScreen.kt.
+func eventTimeLabel(_ event: EventOut, context: FormatContext = DateFormatPrefs.context) -> String? {
+    guard let time = event.scheduled_time, !time.isEmpty else { return nil }
+    return [fmtTime(time, context: context), eventZoneNote(event, context: context)]
+        .compactMap { $0 }.joined(separator: " · ")
+}
+
+/// The zone to send with an event: the one it has, else the account's for a time just entered. A
+/// stored time without a zone stays without one, unless the person adopts the account's: the
+/// editor's own zone would be a guess.
+/// TWIN: web/src/lib/eventActions.ts ↔ Android ui/CalendarScreen.kt.
+func eventTimezone(_ time: String?, existing: EventOut? = nil, adopt: Bool = false) -> String? {
+    if let stored = existing?.timezone { return stored }
+    guard let time = time?.trimmingCharacters(in: .whitespacesAndNewlines), !time.isEmpty,
+          adopt || time != existing?.scheduled_time else { return nil }
+    return displayZone().identifier
+}
+
 // TWIN: web/src/lib/eventActions.ts ↔ Android ui/CalendarScreen.kt.
 func rescheduledEventCreate(_ event: EventOut, _ date: String) -> EventCreate {
     // Leave recurrence on the original: copying it would start a second series.
     return EventCreate(
         member_id: event.member_id,
         event_type: event.event_type,
+        is_reminder: event.is_reminder ? true : nil,
         scheduled_for: date,
         scheduled_time: event.scheduled_time,
+        timezone: event.timezone,
         title: event.title,
         notes: event.notes,
         location: event.location,
@@ -179,7 +207,7 @@ struct CalendarScreen: View {
                         MutedText("Nothing scheduled today.")
                     } else {
                         ForEach(todays, id: \.id) { e in
-                            let sub = [e.scheduled_time.flatMap { $0.isEmpty ? nil : fmtTime($0) }, nameById[e.member_id]]
+                            let sub = [eventTimeLabel(e), nameById[e.member_id]]
                                 .compactMap { $0 }
                                 .joined(separator: " · ")
                             RegimenEventRow(
@@ -277,6 +305,14 @@ struct EventAgenda<HeaderAction: View, TopContent: View>: View {
     @State private var editEvent: EventOut?
     @State private var addOpen = false
     @State private var addOpenRevision = 0
+    // Reminders: Add first asks what the reminder is for; its answer opens the event form once
+    // the chooser's sheet has gone.
+    @State private var chooserOpen = false
+    @State private var quickAdd: (memberId: String, kind: ReminderKind)?
+    @State private var chosen = false
+    private var addOwner: WriteOwner {
+        formWriteOwner(repo, session.activeFamilyId, addDefaultMemberId ?? "new-event", "events", userId: session.me.id)
+    }
     @State private var events: LoadState<[EventOut]> = .loading
     @State private var monthEvents = RetainedRead<MonthEvents?>()
     @State private var monthRetry = 0
@@ -284,6 +320,8 @@ struct EventAgenda<HeaderAction: View, TopContent: View>: View {
     @State private var usage: LoadState<UsageOut> = .loading
     private let today: String // ISO; sorts as string
     private let unlocked: Bool
+    // Due now / Upcoming by the reminder's own instant rather than its day.
+    private let dueBuckets: Bool
 
     init(
         repo: DossierMDRepository,
@@ -323,6 +361,7 @@ struct EventAgenda<HeaderAction: View, TopContent: View>: View {
         self.onChanged = onChanged
         self.today = todayDate
         self.unlocked = unlocked
+        self.dueBuckets = false
     }
 
     // Reload this screen's events AND notify the caller (bell).
@@ -393,6 +432,26 @@ struct EventAgenda<HeaderAction: View, TopContent: View>: View {
     var body: some View {
         RegimenDisplayOwner(repo: repo, session: session, unlocked: unlocked) { _ in agenda }
     }
+    @ViewBuilder private func groups(_ list: [EventOut], hidePast: Bool, now: Date) -> some View {
+        let scheduled = list.filter { $0.status == "scheduled" }
+            .sorted(by: dueBuckets ? reminderDueOrder : eventChronologicalOrder)
+        // On Reminders the server's due instant decides: a 20:00 reminder is upcoming at 09:00.
+        let isDue: (EventOut) -> Bool = { dueBuckets ? isReminderDue($0, now) : $0.scheduled_for < today }
+        // Hide past reminder occurrences (measurement/supplement/sleep) when the
+        // unit's setting is on — mirrors the web CalendarWidget filter.
+        let overdue = scheduled.filter(isDue)
+            .filter { !(hidePast && $0.scheduled_for < today && reminderLapses($0)) }
+        let upcoming = scheduled.filter { !isDue($0) }
+        let past = list
+            .filter { $0.status != "scheduled" }
+            .sorted { eventChronologicalOrder($1, $0) }
+        VStack(alignment: .leading, spacing: 12) {
+            RegimenDisplayFeedback(hasLinkedRegimen: (overdue + upcoming + past).contains { $0.supplement_id != nil })
+            EventGroup(title: overdueLabel, events: overdue) { openDetail($0) }
+            EventGroup(title: "Upcoming", events: upcoming) { openDetail($0) }
+            EventGroup(title: "Past", events: past) { openDetail($0) }
+        }
+    }
     @ViewBuilder private var agenda: some View {
         let fid = session.activeFamilyId
         let monthIdentity = "\(session.me.id)|\(fid)"
@@ -405,7 +464,12 @@ struct EventAgenda<HeaderAction: View, TopContent: View>: View {
             if let intro { MutedText(intro) }
             if editable {
                 Button {
-                    addOpen = true
+                    // An unresolved save reopens as it was left; it can't change its kind.
+                    if dueBuckets && CreateSubmitStore.shared.peek(addOwner)?.snapshot == nil {
+                        chooserOpen = true
+                    } else {
+                        addOpen = true
+                    }
                 } label: {
                     Text(addLabel).frame(maxWidth: .infinity)
                 }
@@ -422,22 +486,10 @@ struct EventAgenda<HeaderAction: View, TopContent: View>: View {
                 if list.isEmpty {
                     MutedText(emptyText)
                 } else {
-                    let overdue = list
-                        .filter { $0.status == "scheduled" && $0.scheduled_for < today }
-                        // Hide past reminder occurrences (measurement/supplement/sleep) when the
-                        // unit's setting is on — mirrors the web CalendarWidget filter.
-                        .filter { !(hidePast && REMINDER_EVENT_TYPES.contains($0.event_type)) }
-                        .sorted(by: eventChronologicalOrder)
-                    let upcoming = list
-                        .filter { $0.status == "scheduled" && $0.scheduled_for >= today }
-                        .sorted(by: eventChronologicalOrder)
-                    let past = list
-                        .filter { $0.status != "scheduled" }
-                        .sorted { eventChronologicalOrder($1, $0) }
-                    RegimenDisplayFeedback(hasLinkedRegimen: (overdue + upcoming + past).contains { $0.supplement_id != nil })
-                    EventGroup(title: overdueLabel, events: overdue) { openDetail($0) }
-                    EventGroup(title: "Upcoming", events: upcoming) { openDetail($0) }
-                    EventGroup(title: "Past", events: past) { openDetail($0) }
+                    // Event times are whole minutes, so a reminder moves to Due now on its own.
+                    TimelineView(.everyMinute) { timeline in
+                        groups(list, hidePast: hidePast, now: timeline.date)
+                    }
                 }
             }
         }
@@ -539,7 +591,7 @@ struct EventAgenda<HeaderAction: View, TopContent: View>: View {
         .background {
             AddEventDialog(
                 members: members.value ?? [],
-                defaultMemberId: addDefaultMemberId,
+                defaultMemberId: quickAdd?.memberId ?? addDefaultMemberId,
                 onDismiss: { addOpen = false },
                 // Keyed: the sheet stays open as typed on a failure, and the retry replays its key.
                 onSave: { create, createKey in
@@ -548,11 +600,37 @@ struct EventAgenda<HeaderAction: View, TopContent: View>: View {
                     addOpen = false
                     bump()
                 },
-                defaultType: addDefaultType,
-                writeOwner: formWriteOwner(repo, fid, addDefaultMemberId ?? "new-event", "events", userId: session.me.id),
+                defaultType: quickAdd?.kind.eventType ?? addDefaultType,
+                customReminder: quickAdd?.kind == .custom,
+                writeOwner: addOwner,
                 isPresented: $addOpen,
                 onAcknowledged: { addOpenRevision += 1 }, tokens: repo.tokens)
             .id("\(session.me.id)|\(fid)|addOpen|\(addOpenRevision)")
+        }
+        .sheet(isPresented: $chooserOpen, onDismiss: {
+            guard chosen else { return }
+            chosen = false
+            addOpen = true
+        }) {
+            let people = (members.value ?? []).filter { $0.linked_unit_name == nil }
+            AddReminderDialog(
+                repo: repo,
+                session: session,
+                members: people,
+                defaultMemberId: ActivePerson.shared.memberId ?? addDefaultMemberId,
+                onEvent: { person, kind in
+                    quickAdd = (person, kind)
+                    addOpenRevision += 1 // a fresh form for this choice
+                    chosen = true
+                    chooserOpen = false
+                },
+                onMedicationSaved: {
+                    chooserOpen = false
+                    SupplementsRefresh.shared.bump()
+                    bump()
+                },
+                onDismiss: { chooserOpen = false }
+            )
         }
         .sheet(item: $editEvent) { e in
             AddEventDialog(
@@ -561,7 +639,7 @@ struct EventAgenda<HeaderAction: View, TopContent: View>: View {
                 onDismiss: { editEvent = nil },
                 // A PATCH: no create key. A failure keeps the sheet open with the reason.
                 onSave: { upd, _ in
-                    _ = try await repo.api.updateEvent(fid, e.id, upd)
+                    _ = try await repo.api.updateEvent(fid, e.id, upd, clear: EventUpdateBody.formClears)
                     editEvent = nil
                     bump()
                 },
@@ -604,6 +682,7 @@ extension EventAgenda where HeaderAction == EmptyView, TopContent == EmptyView {
         self.onChanged = onChanged
         self.today = todayDate
         self.unlocked = unlocked
+        self.dueBuckets = true
     }
 }
 
@@ -622,8 +701,9 @@ private struct EventGroup: View {
                         subtitle: [
                             remindersBlocked && e.status == "scheduled" ? REMINDER_BLOCKED : eventStatusLabel(e.status),
                             e.event_type.replaceFirstCharUppercase(),
-                            fmtDate(e.scheduled_for) + (e.scheduled_time.flatMap { $0.isEmpty ? nil : " \(fmtTime($0))" } ?? ""),
-                        ].joined(separator: " · "),
+                            fmtDate(e.scheduled_for) + (eventTimeLabel(e).map { " \($0)" } ?? ""),
+                            reminderTimeNote(e, isoDate(in: displayZone())),
+                        ].compactMap { $0 }.joined(separator: " · "),
                         onClick: { onOpen(e) }
                     )
                 }

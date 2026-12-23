@@ -344,6 +344,7 @@ class IntimacyQuickLogTest {
         // for it to settle on self, then select the child, as a user does by opening that
         // profile and coming back to Home.
         compose.waitUntilShowing(20_000) { ActivePerson.memberId == "mem-1" }
+        compose.settleFakeApi()
         compose.runOnIdle { ActivePerson.memberId = "mem-2" }
         compose.waitForIdle()
 

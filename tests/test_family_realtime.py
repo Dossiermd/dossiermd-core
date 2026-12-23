@@ -267,7 +267,7 @@ async def test_day_log_writes_publish_reminder_satisfaction(
     for repeated_headers in (headers, _auth(token)):
         bus.events.clear()
         repeated_body = body
-        if write == "cycle" and "Idempotency-Key" not in repeated_headers:
+        if write in {"journal", "cycle"} and "Idempotency-Key" not in repeated_headers:
             # A whole-day save replaces only the version it read.
             repeated_body = {**body, "expected_updated_at": response.json()["updated_at"]}
         repeated = await client.request(

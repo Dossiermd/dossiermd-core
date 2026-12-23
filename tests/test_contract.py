@@ -1,14 +1,11 @@
 """Cross-platform API contract guard — what keeps web + mobile integrations from breaking.
 
 ``openapi.json`` is the versioned source of truth both clients derive their DTOs from
-(web ``api.gen.ts``, Android ``ApiModels.generated.kt``). If a request/response model or
+(web ``api.gen.ts``, Android ``ApiModels.kt``). If a request/response model or
 endpoint changes and the committed spec isn't regenerated, the generated client types go
 stale and integrations break at runtime. These tests fail loudly when that happens, and
 assert the integration surface (device sync, file import, connected sources, CGM pull,
 barcode) stays present and correctly shaped in the contract.
-
-(The CI ``contract`` job additionally regenerates the Android/web/admin client artifacts
-from this spec and diffs them, covering the generated-client side.)
 """
 
 from __future__ import annotations
@@ -25,11 +22,7 @@ from app.api.sleep import router as sleep_router
 from app.main import app
 from app.schemas import ValidationErrorResponse
 from scripts.export_openapi import build_contract, core_contract
-from tests.form_write_adoption import (
-    DEFERRED_FORM_WRITE_OPERATIONS,
-    form_write_manifest,
-    full_form_write_adoption,
-)
+from tests.form_write_manifest import KEYED_MODES, server_operations
 from tests.test_sleep import _auth, _ctx, _night
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
@@ -1518,15 +1511,7 @@ def without_title(schema):
     return schema
 
 
-@pytest.mark.parametrize(
-    ("method", "path", "code", "model", "mode"),
-    [
-        pytest.param(*case, marks=full_form_write_adoption)
-        if (case[0].upper(), case[1]) in DEFERRED_FORM_WRITE_OPERATIONS
-        else case
-        for case in CONTRACT_CASES
-    ],
-)
+@pytest.mark.parametrize(("method", "path", "code", "model", "mode"), CONTRACT_CASES)
 def test_every_adopted_operation_declares_key_and_real_responses(method, path, code, model, mode):
     for spec in (_live_schema(), _committed_schema()):
         operation = spec["paths"][path][method]
@@ -1607,9 +1592,6 @@ def test_queue_marker_validates_declared_success(method, path, code, model, mode
 
 
 def test_contract_fixture_matches_adopted_manifest():
-    manifest = form_write_manifest()
     assert {(method.upper(), path) for method, path, *_ in CONTRACT_CASES} == {
-        (op["method"], op["path"])
-        for op in manifest["operations"]
-        if op["platform"] == "backend" and op["mode"] in ("form", "queue", "batch")
+        route for route, (mode, _) in server_operations().items() if mode in KEYED_MODES
     }

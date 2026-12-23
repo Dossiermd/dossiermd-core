@@ -1295,79 +1295,17 @@ private fun RegimenContent(
     }
 
     editTarget?.let { s ->
-        val editWrite = rememberFormWrite(listOf(repo, session.me.id, fid, selectedScope, "edit", s.id))
-        // The typed timing refusal belongs to THIS write's scope: a new item, person or session
-        // starts without it.
-        var editRefusal by key(repo, session.me.id, fid, selectedScope, s.id) {
-            remember { mutableStateOf<ScheduleTimingRefusal?>(null) }
-        }
-        // The Save whose answer was lost, held with [editWrite] (it goes when the dialog does).
-        // An edit can carry a supply count; resent under a fresh key after a dose was logged, it
-        // would record the count again and cancel that dose. [editAttemptKey] reuses the key only
-        // for the identical body. TWIN: iOS RegimenSubmitState.submitEdit / web edit dialog.
-        var editAttempt by key(repo, session.me.id, fid, selectedScope, "edit", s.id) {
-            remember { mutableStateOf<EditAttempt?>(null) }
-        }
-        // More days on a finished course start it again, beside an active entry of the same name.
-        var editReview by key(repo, session.me.id, fid, selectedScope, "edit-review", s.id) {
-            remember { mutableStateOf<Pair<String, com.dossiermd.data.RegimenDuplicateReviewDetail>?>(null) }
-        }
-        // The review [editAttempt] confirmed. The attempt is named by the form's own body, so an
-        // unchanged Save after a lost confirmation sends the confirmation again under its key.
-        var confirmedReview by key(repo, session.me.id, fid, selectedScope, "edit-confirmed", s.id) {
-            remember { mutableStateOf<com.dossiermd.data.RegimenDuplicateReviewDetail?>(null) }
-        }
-        fun saveEdit(bodyJson: String, review: com.dossiermd.data.RegimenDuplicateReviewDetail? = null) {
-            editRefusal = null // a new attempt answers for itself
-            editReview = null
-            editWrite.run("Couldn't save ${s.name}. Your changes have not been saved.",
-                write = {
-                    // The form's exact bytes name the attempt; they go on the wire, with the
-                    // confirmation when there is one.
-                    val attempt = editAttemptKey(editAttempt, bodyJson)
-                    val confirmed = review ?: confirmedReview.takeIf { attempt.key == editAttempt?.key }
-                    editAttempt = attempt
-                    confirmedReview = confirmed
-                    val sent = if (confirmed == null) bodyJson else confirmingDuplicate(bodyJson, confirmed)
-                    try {
-                        regimenOwnedRequest(onAuthorizationError) {
-                            sendRegimen(sent) { repo.api.updateSupplement(fid, s.id, it.toRequestBody(JSON_BODY), attempt.key) }
-                        }
-                    } catch (failure: Exception) {
-                        // Captured before the generic failure message; rethrown so the
-                        // success branch (dismiss + refresh) never runs.
-                        scheduleTimingRefusal(failure)?.let { editRefusal = it }
-                        duplicateReview(failure, s.member_id, s.kind)?.let { editReview = bodyJson to it }
-                        // DossierMD's own refusal stored nothing: the next Save is a new
-                        // attempt. A lost answer (deadline, transport, 5xx) keeps this one.
-                        if (!outcomeUnknown(failure)) editAttempt = null
-                        throw failure
-                    }
-                    editAttempt = null
-                },
-                onSuccess = {
-                    editTarget = null
-                    refresh++
-                })
-        }
-        EditSupplementDialog(
+        RegimenEditor(
+            repo = repo,
+            session = session,
+            scope = selectedScope,
             supplement = s,
-            owner = memberList.find { it.id == s.member_id }?.display_name,
-            busy = editWrite.busy,
-            error = editWrite.error,
-            onDismiss = { if (!editWrite.busy) editTarget = null },
-            timingRefusal = editRefusal,
-            onTimingRefusalResolved = { editRefusal = null },
-            onSave = { body -> saveEdit(okio.Buffer().also(body::writeTo).readUtf8()) },
+            personOf = { id -> memberList.find { it.id == id }?.display_name },
+            onAuthorizationError = onAuthorizationError,
+            onDismiss = { editTarget = null },
+            onSaved = { editTarget = null; refresh++ },
+            onOpenItem = { k, person, id -> editTarget = null; onOpenItem(k, person, id) },
         )
-        editReview?.let { (body, review) ->
-            RegimenDuplicateReview(
-                review = review, person = memberList.find { it.id == review.member_id }?.display_name, restart = true,
-                onConfirm = { saveEdit(body, review) },
-                onBack = { editReview = null; editWrite.clear() },
-                onView = { k, person, id -> editTarget = null; onOpenItem(k, person, id) },
-            )
-        }
     }
 
     restartReview?.let { (regimen, review) ->
@@ -3326,6 +3264,94 @@ internal data class SupplementCatalogParent(
 )
 
 // --- edit dialog ----------------------------------------------------------
+
+/** The edit dialog with its write: the one editor behind the regimen screens and "Add reminder".
+ *  [scope] is what the caller shows; another scope, person or session starts afresh. */
+@Composable
+internal fun RegimenEditor(
+    repo: DossierMDRepository,
+    session: Session,
+    scope: Any?,
+    supplement: SupplementOut,
+    personOf: (String) -> String?,
+    onAuthorizationError: (Throwable) -> Boolean,
+    onDismiss: () -> Unit,
+    onSaved: () -> Unit,
+    /** Leaves for an entry the person already has. */
+    onOpenItem: OpenRegimen? = null,
+) {
+    val fid = session.activeFamilyId
+    val editWrite = rememberFormWrite(listOf(repo, session.me.id, fid, scope, "edit", supplement.id))
+    // The typed timing refusal belongs to THIS write's scope: a new item, person or session
+    // starts without it.
+    var editRefusal by key(repo, session.me.id, fid, scope, supplement.id) {
+        remember { mutableStateOf<ScheduleTimingRefusal?>(null) }
+    }
+    // The Save whose answer was lost, held with [editWrite] (it goes when the dialog does).
+    // An edit can carry a supply count; resent under a fresh key after a dose was logged, it
+    // would record the count again and cancel that dose. [editAttemptKey] reuses the key only
+    // for the identical body. TWIN: iOS RegimenSubmitState.submitEdit / web edit dialog.
+    var editAttempt by key(repo, session.me.id, fid, scope, "edit", supplement.id) {
+        remember { mutableStateOf<EditAttempt?>(null) }
+    }
+    // More days on a finished course start it again, beside an active entry of the same name.
+    var editReview by key(repo, session.me.id, fid, scope, "edit-review", supplement.id) {
+        remember { mutableStateOf<Pair<String, com.dossiermd.data.RegimenDuplicateReviewDetail>?>(null) }
+    }
+    // The review [editAttempt] confirmed. The attempt is named by the form's own body, so an
+    // unchanged Save after a lost confirmation sends the confirmation again under its key.
+    var confirmedReview by key(repo, session.me.id, fid, scope, "edit-confirmed", supplement.id) {
+        remember { mutableStateOf<com.dossiermd.data.RegimenDuplicateReviewDetail?>(null) }
+    }
+    fun saveEdit(bodyJson: String, review: com.dossiermd.data.RegimenDuplicateReviewDetail? = null) {
+        editRefusal = null // a new attempt answers for itself
+        editReview = null
+        editWrite.run("Couldn't save ${supplement.name}. Your changes have not been saved.",
+            write = {
+                // The form's exact bytes name the attempt; they go on the wire, with the
+                // confirmation when there is one.
+                val attempt = editAttemptKey(editAttempt, bodyJson)
+                val confirmed = review ?: confirmedReview.takeIf { attempt.key == editAttempt?.key }
+                editAttempt = attempt
+                confirmedReview = confirmed
+                val sent = if (confirmed == null) bodyJson else confirmingDuplicate(bodyJson, confirmed)
+                try {
+                    regimenOwnedRequest(onAuthorizationError) {
+                        sendRegimen(sent) { repo.api.updateSupplement(fid, supplement.id, it.toRequestBody(JSON_BODY), attempt.key) }
+                    }
+                } catch (failure: Exception) {
+                    // Captured before the generic failure message; rethrown so the
+                    // success branch (dismiss + refresh) never runs.
+                    scheduleTimingRefusal(failure)?.let { editRefusal = it }
+                    duplicateReview(failure, supplement.member_id, supplement.kind)?.let { editReview = bodyJson to it }
+                    // DossierMD's own refusal stored nothing: the next Save is a new
+                    // attempt. A lost answer (deadline, transport, 5xx) keeps this one.
+                    if (!outcomeUnknown(failure)) editAttempt = null
+                    throw failure
+                }
+                editAttempt = null
+            },
+            onSuccess = onSaved)
+    }
+    EditSupplementDialog(
+        supplement = supplement,
+        owner = personOf(supplement.member_id),
+        busy = editWrite.busy,
+        error = editWrite.error,
+        onDismiss = { if (!editWrite.busy) onDismiss() },
+        timingRefusal = editRefusal,
+        onTimingRefusalResolved = { editRefusal = null },
+        onSave = { body -> saveEdit(okio.Buffer().also(body::writeTo).readUtf8()) },
+    )
+    editReview?.let { (body, review) ->
+        RegimenDuplicateReview(
+            review = review, person = personOf(review.member_id), restart = true,
+            onConfirm = { saveEdit(body, review) },
+            onBack = { editReview = null; editWrite.clear() },
+            onView = onOpenItem,
+        )
+    }
+}
 
 /**
  * The edit form, on the same full page as Add. [busy] comes from the caller's write state: the

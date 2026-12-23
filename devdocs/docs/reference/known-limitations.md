@@ -722,7 +722,10 @@ item says what does not work or is simplified and, where there is one, the worka
 - When a cloud connection covers a kind of reading, matching phone readings after the coverage
   start are skipped. Connecting never deletes earlier rows, and old readings from different
   sources are not de-duplicated. The connection card lists every kind it might cover. Daily totals
-  that mix sources, LibreLinkUp pulls on the phone and glucose broadcasts are never skipped. A
+  that mix sources, LibreLinkUp pulls on the phone and glucose broadcasts are never skipped. When the
+  phone and a cloud connection both report a day's steps or calories, the day's total counts the
+  cloud connection only ([ADR-0076](/adr/0076-one-source-per-day-for-totals)). A total you type in
+  yourself is still added on top. A
   connection revoked after a successful pull can keep phone readings of its kinds skipped for up to
   the 90-day window. When a pull skips a malformed row, phone copies of that kind are accepted until
   a pull that reads every row. Later pulls read only recent days, so phone copies from the rest of
@@ -892,8 +895,8 @@ item says what does not work or is simplified and, where there is one, the worka
   mail.
 - The portable archive is decrypted by design. Its outer passphrase is optional, so an archive
   downloaded without one is readable by anyone who has the file. A forgotten passphrase cannot be
-  recovered. A passphrase-protected `.enc` archive cannot be opened in the viewer directly; keep a
-  plain ZIP somewhere safe for offline viewing.
+  recovered. A passphrase-protected `.enc` archive must be turned back into its ZIP on a computer
+  first, with the [unlock page](../how-to/self-hosting/open-a-protected-archive.md).
 - An archive holds one family's own data. Connections to other families, shared records, sharing
   policies and login details (devices, sessions) are left out. Import adds to a family, and never
   restores the "this is me" marker.

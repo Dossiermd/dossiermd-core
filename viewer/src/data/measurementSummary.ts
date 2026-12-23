@@ -18,6 +18,9 @@ import {
   SUMMARY_POLICY_VERSION, SUMMARY_SPARSE, SUMMARY_UNAVAILABLE, SUMMARY_UNSUPPORTED,
   type ResolvedRange, type SummaryState,
 } from "@/lib/measurementSummary";
+import { ageInYears } from "@/lib/age";
+import { ADULT_BMI_MIN_AGE } from "@/lib/analytics";
+import { countedInDayTotal } from "@/lib/dayTotals";
 import { convertMetricValueChecked, metricDefinition, MEASUREMENT_REGISTRY_VERSION } from "@/lib/units";
 import type { Measurement, MetricType, SeriesSummary } from "@/lib/types";
 import type { ArchivePolicyBand, ArchiveResolvedPolicy, ResolvedMeasurementPolicySnapshot } from "./contract";
@@ -34,7 +37,7 @@ export class UnsupportedMeasurementPolicy extends Error {
 export const TIR_MAX_GAP_SECONDS = 1800;
 
 /** One complete reader item projected through measurement_computation; a null value retains an excluded original. */
-export interface SummaryReading { id: string; atMs: number; value: number | null; value2: number | null }
+export interface SummaryReading { id: string; atMs: number; value: number | null; value2: number | null; source?: string | null; source_app?: string | null }
 export interface SummarySeriesKey { memberId: string; metric: MetricType; customMetric: string | null; unit: string | null }
 /** A half-open window; a null edge is open (a whole-archive report). */
 export interface SummaryWindow { startMs: number | null; endExclusiveMs: number | null; tz: string; assumedUtc?: boolean }
@@ -277,16 +280,34 @@ function pointsInUnit(points: readonly [number, number][], metric: string, unit:
   });
 }
 
-/** `measurement_range_code`: reading/mean assertions; BP stages have fixed canonical edges. */
-export function measurementRangeCode(metric: string, value: number, value2: number | null, range: ResolvedRange): string | null {
-  if (metric === "blood_pressure") {
+/** Whether the stored birth date or year makes this person under 18 on `day`, or at their death.
+ *  Either one is enough, because an edit can leave the other stale. TWIN: `is_known_minor` in
+ *  `app/services/measurement_summary.py`. */
+export function isKnownMinor(
+  m: { birth_date?: string | null; birth_year?: number | null; is_deceased?: boolean; deceased_on?: string | null },
+  day: string,
+): boolean {
+  const on = (m.is_deceased && m.deceased_on) || day;
+  return [{ birth_date: m.birth_date }, { birth_year: m.birth_year }].some((born) => {
+    const age = ageInYears({ birth_date: null, birth_year: null, ...born }, on);
+    return age != null && age.years < ADULT_BMI_MIN_AGE;
+  });
+}
+
+/** `measurement_range_code`: reading/mean assertions; BP stages have fixed canonical edges, and are
+ *  adults' cut-points: a minor's blood pressure is judged only against their own range. */
+export function measurementRangeCode(
+  metric: string, value: number, value2: number | null, range: ResolvedRange, minor = false,
+): string | null {
+  const bp = metric === "blood_pressure";
+  if (bp && !minor) {
     if (value >= 140 || (value2 !== null && value2 >= 90)) return "stage_2_range";
     if (value >= 130 || (value2 !== null && value2 >= 80)) return "stage_1_range";
     if (value2 === null) return null;
     if (value >= 120 && value2 < 80) return "elevated_range";
     return "normal_range";
   }
-  const result = classifyRange(value, value2, range);
+  const result = classifyRange(value, value2, range, bp || undefined);
   return result !== null ? `${result}_range` : null;
 }
 
@@ -311,6 +332,8 @@ export interface ReduceOptions {
   complete: boolean;
   histBins?: number;
   agpSlots?: number;
+  /** Withholds the adult blood-pressure stages and the below-130/80 share. */
+  minor?: boolean;
 }
 
 /** `reduce_measurement_summary`, field for field. Throws on partial input or an unknown policy. */
@@ -344,10 +367,10 @@ export function reduceSummaryReadings(readings: readonly SummaryReading[], optio
   let analyticsValues = values;
   if (policy.cumulative && values.length) {
     const dates = new Map<string, number>();
-    for (const [at, value] of points) {
-      const day = zonedParts(at, zone).date;
-      dates.set(day, (dates.get(day) ?? 0) + value);
-    }
+    const dayOf = (r: SummaryReading) => zonedParts(r.atMs, zone).date;
+    // Chosen from every reading given, so a window that cuts a day short still sees its source.
+    const counted = new Set(countedInDayTotal(readings.filter((r) => r.value !== null), dayOf));
+    for (const r of included) if (counted.has(r)) dates.set(dayOf(r), (dates.get(dayOf(r)) ?? 0) + r.value!);
     const days = [...dates.keys()].sort();
     const dailyValues = days.map((d) => dates.get(d)!);
     const weekdays = new Map<number, number[]>();
@@ -356,7 +379,9 @@ export function reduceSummaryReadings(readings: readonly SummaryReading[], optio
       weekdays.set(weekday, [...(weekdays.get(weekday) ?? []), value]);
     }
     daily = {
-      basis: "daily_total", days_logged: dates.size, total: pySum(dailyValues), ...descriptive(dailyValues),
+      basis: "daily_total", days_logged: dates.size, total: pySum(dailyValues),
+      // Hours that hold only readings another source replaces add up to nothing.
+      ...descriptive(dailyValues.length ? dailyValues : [0]),
       histogram: dates.size >= minimum ? histogram(dailyValues, histBins) : [],
       by_weekday: dates.size >= minimum
         ? [...weekdays.keys()].sort((a, b) => a - b).map((w) => ({ weekday: w, n: weekdays.get(w)!.length, mean: pySum(weekdays.get(w)!) / weekdays.get(w)!.length }))
@@ -429,8 +454,10 @@ export function reduceSummaryReadings(readings: readonly SummaryReading[], optio
       ? rangeCounts(pairs.map((r) => classifyRange(r.value as number, r.value2, range, true)), "paired_reading") : null;
     percentages = rangePercentages(counts, minimum);
     method = counts ? "per_reading" : "unavailable";
-    const numerator = pairs.filter((r) => (r.value as number) < 130 && (r.value2 as number) < 80).length;
-    bpBelow = { numerator, denominator: pairs.length, percentage: pairs.length >= minimum ? 100 * numerator / pairs.length : null };
+    if (!options.minor) {
+      const numerator = pairs.filter((r) => (r.value as number) < 130 && (r.value2 as number) < 80).length;
+      bpBelow = { numerator, denominator: pairs.length, percentage: pairs.length >= minimum ? 100 * numerator / pairs.length : null };
+    }
   }
   const consensus: Record<string, Json> = {};
   if (glucose && values.length >= minimum) {
@@ -478,14 +505,14 @@ export function reduceSummaryReadings(readings: readonly SummaryReading[], optio
   };
   // Cumulative targets describe a logged day's total, never the newest increment.
   if (latest && !policy.cumulative) {
-    const code = measurementRangeCode(key.metric, latest.value, latest.value2, range);
+    const code = measurementRangeCode(key.metric, latest.value, latest.value2, range, options.minor);
     if (code) verdict(code, "latest_reading", latest.value, latest.value2, latest);
   }
   if (analyticsCount >= minimum) {
     const mean = pySum(analyticsValues) / analyticsCount;
     const value2Mean = paired ? (paired.mean as number) : null;
     const code = key.metric !== "blood_pressure" || (paired && (paired.n as number) >= minimum)
-      ? measurementRangeCode(key.metric, mean, value2Mean, range) : null;
+      ? measurementRangeCode(key.metric, mean, value2Mean, range, options.minor) : null;
     if (code) verdict(code, "window_mean", mean, value2Mean, null, policy.cumulative ? "per_account_day" : "per_reading");
     if (percentages) verdict("range_share", "window_range_share", null, null, null, method);
     if (trend && code)
@@ -538,17 +565,18 @@ export function inSeries(m: Pick<Measurement, "member_id" | "metric_type" | "cus
  */
 export function reduceMeasurementSummary(
   rows: readonly Measurement[],
-  options: { scope: ArchiveSummaryScope; policy: ArchiveResolvedPolicy; generatedAt: string; complete: boolean; archive: ArchiveMeasurementPolicy },
+  options: { scope: ArchiveSummaryScope; policy: ArchiveResolvedPolicy; generatedAt: string; complete: boolean; archive: ArchiveMeasurementPolicy;
+    /** `isKnownMinor` of the series' person. */ minor: boolean },
 ): SeriesSummary {
   if (!options.complete) throw new MeasurementSummaryIncomplete();
   if (options.archive.status === "unsupported") throw new UnsupportedMeasurementPolicy();
   const readings = rows.filter((m) => inSeries(m, options.scope.key)).map((m) => {
     const checked = archiveMeasurement(m, options.archive);
-    return { id: m.id, atMs: Date.parse(m.measured_at), value: checked ? checked.value : null, value2: checked ? checked.value2 ?? null : null };
+    return { id: m.id, atMs: Date.parse(m.measured_at), value: checked ? checked.value : null, value2: checked ? checked.value2 ?? null : null, source: m.source, source_app: m.source_app };
   });
   return reduceSummaryReadings(readings, {
     key: options.scope.key, policy: options.policy, window: options.scope.window, generatedAt: options.generatedAt,
-    complete: true, histBins: options.scope.histBins, agpSlots: options.scope.agpSlots,
+    complete: true, histBins: options.scope.histBins, agpSlots: options.scope.agpSlots, minor: options.minor,
   });
 }
 

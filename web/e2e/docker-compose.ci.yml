@@ -3,6 +3,7 @@
 # changes a production default: the built web (7401) and admin (7402) previews are separate
 # loopback origins calling the API on 7400 with browser cookies, exactly like
 # sharing-portability-browser-gate.yml. No AI sidecar, model host or external provider runs.
+# The parser sidecar does run: a collection upload is refused without it.
 x-ci-env: &ci-env
   DM_ENVIRONMENT: development
   DM_BROWSER_COOKIE_MODE: loopback
@@ -12,12 +13,43 @@ x-ci-env: &ci-env
   DM_EMBEDDING_BACKEND: local-stub
   DM_AI_SERVICE_URL: ""
   DM_AI_EXTERNAL_ENABLED: "false"
+  DM_PARSER_RUNNER_URL: http://parser-runner:8004
+  DM_PARSER_RUNNER_TOKEN: ${DM_PARSER_RUNNER_TOKEN:?set DM_PARSER_RUNNER_TOKEN in .env}
 
 services:
+  parser-runner:
+    # As in compose.selfhost.yml, whose other required settings rule out `extends`.
+    build:
+      context: .
+      dockerfile: deploy/parser-runner/Dockerfile
+      target: sidecar
+    networks: [parser_internal]
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    init: true
+    tmpfs:
+      - /tmp:size=640m,noexec,nosuid,nodev
+    environment:
+      DM_PARSER_RUNNER_TOKEN: ${DM_PARSER_RUNNER_TOKEN:?set DM_PARSER_RUNNER_TOKEN in .env}
+    healthcheck:
+      test: ["CMD", "python", "-c", "import socket; socket.create_connection(('localhost', 8004), 3).close()"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
   api:
+    networks: [parser_internal]
+    depends_on:
+      parser-runner:
+        condition: service_healthy
     environment:
       <<: *ci-env
       DM_CORS_ORIGINS: '["http://localhost:7401","http://localhost:7402"]'
   worker:
+    networks: [parser_internal]
     environment:
       <<: *ci-env
+
+networks:
+  parser_internal:
+    internal: true
