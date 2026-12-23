@@ -273,8 +273,17 @@ async def test_an_unreadable_packed_day_keeps_its_times_and_blocks_nothing_else(
             select(MeasurementChunk.id, MeasurementChunk.payload_ciphertext)
         )
         assert kept.all() == [(chunk_id, damaged)]
-    # The new reading makes the damaged day a candidate again: the other days are still packed.
-    await put(integration_id, [sample(when + datetime.timedelta(days=1), 60) for when in at])
+    # The new reading makes the damaged day a candidate again. That day and one with a cut-off row
+    # stay as they are, and the day after them is still packed.
+    for days in (1, 2):
+        day = datetime.timedelta(days=days)
+        await put(integration_id, [sample(when + day, 60) for when in at])
+    async with db.SessionLocal() as session:
+        row = await session.scalar(
+            select(Measurement).where(Measurement.measured_at == at[0] + datetime.timedelta(days=1))
+        )
+        row.value_ciphertext = row.value_ciphertext[:4]
+        await session.commit()
     assert (await _compact(unit)).rows_packed == 24
     async with db.SessionLocal() as session:
         payload = select(MeasurementChunk.payload_ciphertext).where(MeasurementChunk.id == chunk_id)
@@ -323,3 +332,19 @@ async def test_a_readable_series_beside_an_unnamed_damaged_one_is_not_held_back(
     corrected = [_named("recovery", 81.0, T1), _named("strain", 41.0, T1)]
     counts = await _pull(integration_id, corrected, _bundle(reg))
     assert (counts.created, counts.updated, counts.conflicts) == (0, 1, 1)
+
+
+async def test_compaction_still_stops_when_the_family_key_does_not_open(rclient, monkeypatch):  # noqa: F811
+    from cryptography.exceptions import InvalidTag
+
+    from app.services import measurement_compaction
+
+    _, unit, _, integration_id = await _connected(rclient, "wrong-master-key@example.com")
+    await put(integration_id, [sample(OLD + datetime.timedelta(minutes=i), 60) for i in range(24)])
+
+    def refuse(*args, **kwargs):
+        raise InvalidTag
+
+    monkeypatch.setattr(measurement_compaction, "open_family_cipher", refuse)
+    with pytest.raises(InvalidTag):
+        await _compact(unit)

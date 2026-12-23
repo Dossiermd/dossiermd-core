@@ -320,7 +320,11 @@ async def _compact_group(
                 merged: list[ChunkSample] = []
                 row_us: set[int] = set()
                 for m in rows:
-                    sample = _measurement_chunk_sample(cipher, m)
+                    try:
+                        sample = _measurement_chunk_sample(cipher, m)
+                    except (InvalidTag, ValueError, KeyError, TypeError):
+                        log.error("measurement_data_unreadable row=%s", m.id)
+                        raise MeasurementDataUnreadable() from None
                     row_us.add(_utc_us(sample.measured_at))
                     merged.append(sample)
                 taken_chunk_us: set[int] = set()
@@ -436,7 +440,7 @@ async def compact_family(
                     settle=settle,
                     stats=stats,
                 )
-            except (InvalidTag, MeasurementDataUnreadable):
+            except MeasurementDataUnreadable:
                 # Damaged data stays as stored and costs only its own day.
                 log.error("compaction: unreadable data in family %s, one day left as is", family_id)
                 built = False
