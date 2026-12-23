@@ -13,7 +13,6 @@ from app.deps import CurrentUser, get_dispatcher, get_redis, require_family_memb
 from app.realtime import publish_change
 from app.schemas import ParserErrorOut
 from app.schemas.inbound_mail import InboxFileRequest, InboxFileResult
-from app.services.inbound_mail.actions import purge_inbound_blobs
 from app.services.inbound_mail.filing import file_item
 from app.tasks import TaskDispatcher, commit_and_run_followups
 
@@ -54,7 +53,6 @@ async def file_inbox_item(
         session, dispatcher, family_id=family_id, current=current, item_id=item_id, req=req
     )
     await commit_and_run_followups(session)
-    await purge_inbound_blobs(session)
     resources = ["documents", "events", "inbox", "notifications"]
     if result.claim_ids:
         resources.append("insurance-claims")

@@ -16,11 +16,16 @@ from sqlalchemy import func, select, update
 import app.db as _db
 import app.security.boundary as _boundary
 from app.models.family_key import VaultBatch
+from app.models.inbound_mail import InboundAddress, InboundMessage, InboundVia
 from app.models.measurement import Measurement, MetricType
 from app.security.boundary import open_family_cipher, open_public_family_cipher
 from app.security.grant_context import with_vault_bundle
 from app.security.principal import Principal
 from app.security.vault_grant import VaultKeyBundle
+from app.services import blob_mutation
+from app.services.blob_codec import compress_blob
+from app.services.blobstore import FsBlobStore
+from app.services.inbound_mail import storage
 from app.services.measurement import MeasurementValue, write_measurement_value
 from tests.test_tno_grants_and_lazy_batches import _seed_tno_family
 
@@ -109,3 +114,77 @@ async def test_an_unfoldable_batch_stops_triggering_the_inline_fold(client, monk
     # Before the fix: one full-table fold per write (6). Now it stops after the bound.
     assert folds == _boundary.FOLD_MAX_FAILURES
     assert await _batch_count(fid) == 1
+
+
+@pytest.mark.parametrize("outcome", ["commit", "store down", "rollback"])
+async def test_folding_a_forwarded_email_keeps_exactly_one_file(
+    client, monkeypatch, tmp_path, outcome
+):
+    """A fold re-encrypts the offloaded original into a new file. Before the fix the old file
+    stayed for good, and a refused write left the row naming a file that never existed."""
+    uid, fid, _mid, _tv, dk_std, _dk_priv, vault_kp, _ = await _seed_tno_family(
+        email="tno-mail@example.com"
+    )
+    store = FsBlobStore(str(tmp_path))
+    monkeypatch.setattr(storage, "get_blob_store", lambda: store)
+    monkeypatch.setattr(blob_mutation, "blob_store_for", lambda backend: store)
+    monkeypatch.setattr(_boundary, "is_grant_header_request", lambda: True)
+    _boundary._FOLD_FAILURES.clear()
+    async with _db.SessionLocal() as s:
+        address = InboundAddress(
+            user_id=uid, family_id=fid, token_hash="t" * 64, token_wrapped="w", slug="inbox"
+        )
+        s.add(address)
+        await s.flush()
+        now = datetime.datetime.now(datetime.UTC)
+        msg = InboundMessage(
+            family_id=fid,
+            owner_user_id=uid,
+            address_id=address.id,
+            received_at=now,
+            expires_at=now + datetime.timedelta(days=30),
+            via=InboundVia.cli,
+            dedup_hash="a" * 64,
+        )
+        s.add(msg)
+        await s.flush()
+        async with open_public_family_cipher(s, fid) as pub:
+            sealed = pub.encrypt(compress_blob(b"mail"), context=msg.aad_context("raw_ciphertext"))
+        await storage.put_raw(s, msg, sealed)
+        await s.commit()
+        msg_id, old_ref = msg.id, msg.raw_storage_ref
+
+    async def refuse(ref, data):
+        raise OSError("disk full")
+
+    async def read_raw(end="commit"):
+        bundle = VaultKeyBundle(
+            family_id=fid,
+            key_epoch=1,
+            dk_standard=bytearray(dk_std),
+            priv_vault_seed=bytearray(vault_kp.seed),
+        )
+        async with _db.SessionLocal() as s:
+            with with_vault_bundle(bundle):
+                async with open_family_cipher(s, fid, Principal.user(str(uid)), reason="write"):
+                    pass
+                row = await s.get(InboundMessage, msg_id)
+                raw = await storage.decrypt_raw(s, row, reason="read")
+            await getattr(s, end)()
+        await blob_mutation.run_due_blob_deletes()
+        return raw
+
+    with monkeypatch.context() as during:
+        if outcome == "store down":
+            during.setattr(store, "put", refuse)
+        assert await read_raw("rollback" if outcome == "rollback" else "commit") == b"mail"
+    async with _db.SessionLocal() as s:
+        ref = (await s.get(InboundMessage, msg_id)).raw_storage_ref
+    folded = outcome == "commit"
+    assert (ref != old_ref) is folded
+    assert await _batch_count(fid) == (0 if folded else 1)
+    files = [p.stem for p in tmp_path.rglob("*.bin")]
+    assert ref.rsplit("/", 1)[-1].split(".")[0] in files
+    # After a rollback the new file is the worker's to delete (test_blob_commit_outcome.py).
+    assert len(files) == (2 if outcome == "rollback" else 1)
+    assert await read_raw() == b"mail"

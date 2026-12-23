@@ -444,44 +444,6 @@ async def test_the_physician_report_omits_removed_documents(scan_on, recorder):
     assert [d["filename"] for d in r.json()["documents"]] == ["checking.pdf"]
 
 
-# --- the inline path's blob purge ------------------------------------------------------
-
-
-async def test_a_failed_commit_drops_queued_blob_refs(db_session, monkeypatch):
-    """An inline tombstone queues its external blob for deletion; if the upload's own commit
-    then fails, the tombstone never landed, the row (rolled back) still points at those bytes,
-    and the ref must never be purged later."""
-    deleted: list[tuple[str, str]] = []
-
-    async def delete_stale_blob(backend, ref):
-        deleted.append((backend, ref))
-
-    async def failing_commit():
-        raise RuntimeError("synthetic commit failure")
-
-    monkeypatch.setattr(file_scan, "delete_stale_blob", delete_stale_blob)
-    db_session.info[file_scan._STALE_REFS] = {("fs", "fam/blob-1")}
-    monkeypatch.setattr(db_session, "commit", failing_commit)
-    with pytest.raises(RuntimeError):
-        await file_scan.commit_and_purge(db_session)
-    assert file_scan._STALE_REFS not in db_session.info
-    await file_scan.purge_blocked_blobs(db_session)  # a later purge finds nothing
-    assert deleted == []
-
-
-async def test_a_committed_tombstone_purges_its_blob(db_session, monkeypatch):
-    deleted: list[tuple[str, str]] = []
-
-    async def delete_stale_blob(backend, ref):
-        deleted.append((backend, ref))
-
-    monkeypatch.setattr(file_scan, "delete_stale_blob", delete_stale_blob)
-    db_session.info[file_scan._STALE_REFS] = {("s3", "fam/blob-2")}
-    await file_scan.commit_and_purge(db_session)
-    assert deleted == [("s3", "fam/blob-2")]  # the store the row recorded
-    assert file_scan._STALE_REFS not in db_session.info
-
-
 # --- parse-immediately imports: warm-only scan -------------------------------
 
 

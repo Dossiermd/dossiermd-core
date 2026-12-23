@@ -109,6 +109,11 @@ it("the routable event header keeps its full width without a dialog Close", () =
   expect(header.className).not.toContain("pr-[max(3rem,48px)]");
 });
 
+it("names the zone of a time that is not in the account's zone", () => {
+  const { container } = renderBody(event({ scheduled_time: "09:00", timezone: "Asia/Tokyo" }));
+  expect(container.textContent).toContain("Tokyo time");
+});
+
 describe("EventDetailBody resolve keys", () => {
   it("aResolveRetryReusesTheKey", async () => {
     state.resolveEvent.mockRejectedValueOnce(new Error("offline")).mockResolvedValue({ id: "event-1" });

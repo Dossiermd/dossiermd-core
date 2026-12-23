@@ -23,7 +23,7 @@ on the wire. It fails on the reintroduction itself.
 The TRANSPORT layer is deliberately still allowed to declare the endpoint on the phone clients
 (``ApiService.kt`` / ``ApiService.swift`` and their ``LibreViewConnect`` DTO): the endpoint is
 live and supported for API/CLI consumers, and the Android DTO is pinned against
-``android/generated/ApiModels.generated.kt`` by the drift guard in ``tests/test_contract.py``.
+``openapi.json`` by ``scripts/check_android_dtos.py``.
 What must not exist is a SCREEN that asks a human for the password.
 
 Siblings: ``tests/test_font_self_hosting.py`` (no third-party font fetches),
@@ -57,7 +57,6 @@ _PHONE_SCREENS = (
 _TRANSPORT_ALLOWED = {
     "android/app/src/main/java/com/dossiermd/data/ApiService.kt",
     "android/app/src/main/java/com/dossiermd/data/ApiModels.kt",
-    "android/generated/ApiModels.generated.kt",
     "ios/DossierMD/Data/ApiService.swift",
     "ios/DossierMD/Data/ApiModelsMeasurements.swift",
 }

@@ -1915,8 +1915,16 @@ data class EventOut(
     val document_id: String? = null,
     val external_uid_hash: String? = null,
     val event_type: String,
+    // A custom reminder (event_type "other"), as opposed to a custom appointment.
+    val is_reminder: Boolean = false,
     val scheduled_for: String, // YYYY-MM-DD
     val scheduled_time: String? = null,
+    // IANA zone scheduled_time is a wall time in; null on a row that never named one.
+    val timezone: String? = null,
+    // When its reminder is due, resolved by the server: a UTC instant and its civil day; null once
+    // the event is resolved.
+    val reminder_due_at: String? = null,
+    val reminder_due_on: String? = null,
     val status: String,
     val completed_on: String? = null,
     val recurrence_interval: Int? = null,
@@ -2471,8 +2479,10 @@ data class DataQualityOut(
 data class EventCreate(
     val member_id: String,
     val event_type: String = "appointment",
+    val is_reminder: Boolean? = null,
     val scheduled_for: String, // YYYY-MM-DD
     val scheduled_time: String? = null, // HH:MM
+    val timezone: String? = null, // IANA zone of scheduled_time
     val title: String,
     val notes: String? = null,
     val location: String? = null,
@@ -5020,6 +5030,8 @@ data class ReportMeasurementItem(
     val measured_at: String,
     val value: Double? = null,
     val value2: Double? = null,
+    // False: another source supplies that day's total (ADR-0076). Null on an older server.
+    val counted_in_day_total: Boolean? = null,
 )
 
 data class ReportLabResultItem(

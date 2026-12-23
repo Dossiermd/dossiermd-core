@@ -14,6 +14,8 @@ export const BINARY_SAFETY: FileSafety = { contentType: "application/octet-strea
 const types: Record<string, readonly [string, string, FilePreviewKind]> = {
   png: ["image/png", "png", "image"], jpg: ["image/jpeg", "jpg", "image"], jpeg: ["image/jpeg", "jpg", "image"],
   webp: ["image/webp", "webp", "image"], gif: ["image/gif", "gif", "image"], bmp: ["image/bmp", "bmp", "image"],
+  // Named, but never inline: only Safari can draw it.
+  heic: ["image/heic", "heic", "unsupported"], heif: ["image/heic", "heic", "unsupported"],
   pdf: ["application/pdf", "pdf", "pdf"], txt: ["text/plain", "txt", "text"], csv: ["text/csv", "txt", "text"],
   md: ["text/markdown", "txt", "text"], log: ["text/plain", "txt", "text"], json: ["application/json", "txt", "text"], ket: ["text/plain", "txt", "text"],
   docx: ["application/vnd.openxmlformats-officedocument.wordprocessingml.document", "docx", "docx"],
@@ -32,6 +34,7 @@ export function fileMetadata(filename: string, declaredType: string | null): Fil
   const mime = (declaredType ?? "").split(";", 1)[0].replace(/^[ \t]+|[ \t]+$/g, "").toLowerCase();
   const compatible = ["", "application/octet-stream", type];
   if (previewKind === "text") compatible.push("text/plain");
+  if (suffix === "heic") compatible.push("image/heif");
   if (previewKind === "rtf") compatible.push("text/rtf");
   if (previewKind === "cda") compatible.push("application/hl7-v3+xml");
   if (!compatible.includes(mime)) return BINARY_SAFETY;
@@ -57,6 +60,16 @@ function dicom(head: Uint8Array): boolean {
         if (b.length >= 12 && b[6] === 0 && b[7] === 0 && view.getUint32(8, little) <= b.length - 12) return true;
       } else if (view.getUint16(6, little) <= b.length - 8) return true;
     } else if (group === 8 && [5, 22, 24].includes(element) && view.getUint32(4, little) <= b.length - 8) return true;
+  }
+  return false;
+}
+/** An ISO file whose `ftyp` box names an HEVC still-image brand (AVIF names none). */
+function heic(b: Uint8Array): boolean {
+  if (!starts(b, "ftyp", 4)) return false;
+  const end = Math.min(b.length, new DataView(b.buffer, b.byteOffset, b.byteLength).getUint32(0));
+  // The major brand, then (past the 4-byte minor version) the compatible brands.
+  for (let i = 8; i + 4 <= end; i += 4) {
+    if (i !== 12 && ["heic", "heix", "heim", "heis"].some((brand) => starts(b, brand, i))) return true;
   }
   return false;
 }
@@ -87,6 +100,7 @@ function signature(s: FileSafety, b: Uint8Array): boolean {
     }
     return /^<(?:[A-Za-z_][A-Za-z0-9_.-]*:)?ClinicalDocument(?=[ \t\r\n/>])/.test(text);
   }
+  if (s.suffix === "heic") return heic(b);
   if (s.suffix === "webp") return starts(b, "RIFF") && starts(b, "WEBP", 8);
   if (s.suffix === "gif") return starts(b, "GIF87a") || starts(b, "GIF89a");
   const magic: Record<string, string> = { png: "\x89PNG\r\n\x1a\n", jpg: "\xff\xd8\xff", bmp: "BM", pdf: "%PDF-", docx: "PK\x03\x04", rtf: "{\\rtf" };
@@ -95,7 +109,7 @@ function signature(s: FileSafety, b: Uint8Array): boolean {
 export function classifyFile(filename: string, declaredType: string | null, head: Uint8Array): FileSafety {
   if (head.length > SIGNATURE_BYTES) throw new Error("file_signature_limit");
   const s = fileMetadata(filename, declaredType);
-  return s.previewKind !== "unsupported" && signature(s, head) ? s : BINARY_SAFETY;
+  return signature(s, head) ? s : BINARY_SAFETY;
 }
 /** A fresh opaque file id (UUID v4) for a payload with none of its own (a public link, a generated
  *  export). Built from `getRandomValues`, NOT `crypto.randomUUID`, which exists only in a secure

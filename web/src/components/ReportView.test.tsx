@@ -226,6 +226,17 @@ describe("ReportView measurements", () => {
     expect(screen.queryByText("Above your range")).toBeNull();
     expect(screen.queryByText(/In range/)).toBeNull();
   });
+  it("lists a reading another source replaces, but leaves it out of the chart", () => {
+    const steps = (value: number, counted_in_day_total: boolean) => ({metric_type: "steps" as const, custom_metric: null,
+      unit: "steps", measured_at: "2026-10-16T12:00:00Z", value, value2: null, canonical_value: value,
+      canonical_value2: null, canonical_unit: "steps", canonical_status: "ready" as const, canonical_version: 1, counted_in_day_total});
+    render(<ReportView showPrint={false} metaLine="" report={report({sections: ["measurements"], measurements: [steps(9000, false), steps(8000, true)]})} />);
+    expect(screen.getAllByText("9000 steps").length).toBeGreaterThan(0);
+    expect(screen.getAllByText("Not added: another source gives this day's total")).toHaveLength(1);
+    const chart = screen.getAllByRole("img").map((el) => el.getAttribute("aria-label") ?? "").join(" ");
+    expect(chart).toContain("0 steps to 8800 steps"); // the axis leaves a tenth above 8000
+    expect(screen.queryByText(/excluded from calculations/)).toBeNull();
+  });
   it("prints no exclusion line when the report excluded nothing", () => {
     render(<ReportView showPrint={false} metaLine="" report={report({
       sections: ["measurements"], window_days: 7,

@@ -45,10 +45,6 @@ enum WidgetRefresh {
     private static let vitalSeries = 4
     private static let sparkPointsMax = 24
 
-    // Self-log reminder types feed the Reminders slice; everything else (appointments, tests,
-    // vaccinations, visits…) feeds the Calendar slice. The day plan interleaves both.
-    private static let reminderTypes: Set<String> = ["measurement", "supplement", "sleep", "cycle"]
-
     /// Category colour for an event, matching the app's own event-type tones.
     private static func eventTone(_ type: String) -> String {
         switch type {
@@ -140,7 +136,7 @@ enum WidgetRefresh {
 
         func toItems(_ list: [EventOut]) -> [WidgetItem] {
             list.prefix(rows).map { e in
-                let sub = [fmtDate(e.scheduled_for, context: formatContext), e.scheduled_time.flatMap { $0.isEmpty ? nil : fmtTime($0, context: formatContext) }, e.event_type.replacingOccurrences(of: "_", with: " ")]
+                let sub = [fmtDate(e.scheduled_for, context: formatContext), eventTimeLabel(e, context: formatContext), e.event_type.replacingOccurrences(of: "_", with: " ")]
                     .compactMap { $0 }
                     .joined(separator: " · ")
                 return WidgetItem(
@@ -152,8 +148,10 @@ enum WidgetRefresh {
             }
         }
 
-        let reminderEvents = upcoming.filter { reminderTypes.contains($0.event_type) }
-        let calendarEvents = upcoming.filter { !reminderTypes.contains($0.event_type) }
+        // Reminders feed the Reminders slice; appointments, tests and visits feed the Calendar
+        // slice. The day plan interleaves both.
+        let reminderEvents = upcoming.filter(isReminderEvent)
+        let calendarEvents = upcoming.filter { !isReminderEvent($0) }
         snap.events = toItems(calendarEvents)
         snap.reminders = toItems(reminderEvents)
         snap.eventsTotal = calendarEvents.count
@@ -174,7 +172,8 @@ enum WidgetRefresh {
         snap.agenda = upcoming.filter { $0.scheduled_for == today }.prefix(rows).map { e in
             WidgetItem(
                 title: widgetEventTitle(e),
-                sub: e.event_type.replacingOccurrences(of: "_", with: " "),
+                sub: [e.event_type.replacingOccurrences(of: "_", with: " "), eventZoneNote(e, context: formatContext)]
+                    .compactMap { $0 }.joined(separator: " · "),
                 time: e.scheduled_time.map { fmtTime($0, context: formatContext) } ?? "",
                 tone: eventTone(e.event_type)
             )
@@ -443,13 +442,12 @@ enum WidgetRefresh {
     /// Today's hydration total against [targetMl], in the family's own units. Shared by the full and
     /// fast paths so the two can't disagree about it.
     static func waterSnap(_ readings: [MeasurementOut], window: MeasurementWindow, targetMl: Int, imperial: Bool) -> WaterSnap {
-        let loggedMl = readings
+        let loggedMl = hydrationDailyMl(readings
             .filter {
                 $0.metric_type == "other"
                     && ($0.custom_metric ?? "").trimmingCharacters(in: .whitespaces).lowercased() == "hydration"
                     && measurementContains($0.measured_at, window)
-            }
-            .compactMap { hydrationMl($0) }.reduce(0.0,+)
+            }) ?? 0
         let originals=readings.filter { isHydration($0) && measurementContains($0.measured_at, window) }
         let unavailable = !originals.isEmpty && originals.allSatisfy { hydrationMl($0) == nil }
         let quick = waterQuickAdds(imperial).first ?? ("+200 ml", 200)

@@ -4,7 +4,7 @@
  * cases of the shared golden corpus, read from the fixture itself, so a changed case changes the
  * page. fileSafety.test.ts runs each one through the real classifier.
  */
-import { SIGNATURE_BYTES } from "@/lib/fileSafety";
+import { BINARY_SAFETY, SIGNATURE_BYTES, type FileSafety } from "@/lib/fileSafety";
 import goldens from "../../../../../tests/fixtures/file_safety/goldens.json";
 
 export type Golden = (typeof goldens)[number];
@@ -52,6 +52,9 @@ export function hexDump(bytes: Uint8Array, limit: number, perRow = 8): string {
   }
   return rows.join("\n");
 }
+
+/** Whether a type was identified. Not the preview kind: a HEIC photo is identified but never drawn. */
+export const known = (s: FileSafety): boolean => s.suffix !== BINARY_SAFETY.suffix;
 
 /** The declared MIME type as the classifier takes it: a blank field is no declared type. */
 export const declaredType = (text: string): string | null => (text === "" ? null : text);

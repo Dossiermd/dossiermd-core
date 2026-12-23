@@ -86,6 +86,57 @@ class SettingsSystemRowsTest {
         compose.openSettingsSection("security")
     }
 
+    private fun policy(terms: String?, privacy: String?) = com.google.gson.Gson().toJson(com.dossiermd.data.AccountPolicyOut(
+        minimum_age = 18, terms_version = "1", privacy_version = "1", health_consent_version = "1",
+        age_statement = "Age", terms_statement = "Terms statement", health_consent_statement = "Health",
+        terms_url = terms, privacy_url = privacy))
+
+    private fun renderIndex(opened: MutableList<String> = mutableListOf()) {
+        val vm = compose.loggedInTestViewModel(api.repository(), testSession())
+        val handler = object : androidx.compose.ui.platform.UriHandler { override fun openUri(uri: String) { opened += uri } }
+        compose.renderScreen {
+            androidx.compose.runtime.CompositionLocalProvider(androidx.compose.ui.platform.LocalUriHandler provides handler) {
+                SettingsScreen(vm, (vm.auth as AuthState.LoggedIn).session)
+            }
+        }
+    }
+
+    // Twins: web SettingsPage.test.tsx ↔ iOS SettingsSectionsTests.
+    @Test fun legalRowsOpenThisServersPrivacyPolicyAndTerms() {
+        api.on("auth/account-policy", policy("https://health.example/terms", "https://health.example/privacy"))
+        val opened = mutableListOf<String>()
+        renderIndex(opened)
+        compose.awaitText("Privacy policy")
+        compose.onNodeWithText("Privacy policy").performScrollTo().performClick()
+        compose.onNodeWithText("Terms").performScrollTo().performClick()
+        assertEquals(listOf("https://health.example/privacy", "https://health.example/terms"), opened)
+    }
+
+    @Test fun aBlankLegalAddressHasNoRow() {
+        api.on("auth/account-policy", policy("", "https://health.example/privacy"))
+        renderIndex()
+        compose.awaitText("Privacy policy")
+        compose.onNodeWithText("Terms").assertDoesNotExist()
+    }
+
+    @Test fun aServerThatNamesNoDocumentHasNoLegalGroup() {
+        api.on("auth/account-policy", policy(null, null))
+        assertNoLegalGroup()
+    }
+
+    @Test fun aFailedPolicyReadShowsNoLegalGroup() {
+        api.on("auth/account-policy", policy("https://health.example/terms", "https://health.example/privacy"), 503)
+        assertNoLegalGroup()
+    }
+
+    private fun assertNoLegalGroup() {
+        renderIndex()
+        compose.waitUntil(10_000) { "GET auth/account-policy" in api.requests }
+        compose.waitForIdle()
+        compose.onNodeWithText("LEGAL").assertDoesNotExist()
+        compose.onNodeWithText("Privacy policy").assertDoesNotExist()
+    }
+
     @Test fun accountCarriesManageUsersAndSettingsCarriesHelpAndSupport() {
         var users = 0; var help = 0
         val vm = compose.loggedInTestViewModel(api.repository(), testSession())

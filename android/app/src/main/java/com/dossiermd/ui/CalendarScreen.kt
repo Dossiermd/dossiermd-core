@@ -7,7 +7,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
-import androidx.compose.material.icons.automirrored.outlined.ArrowForward
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
 import androidx.compose.material3.Button
@@ -41,11 +40,52 @@ import com.dossiermd.data.MemberDto
 import com.dossiermd.data.offline.OfflinePolicy
 import com.dossiermd.ui.design.*
 import com.dossiermd.ui.theme.Tone
+import com.google.gson.Gson
+import com.google.gson.GsonBuilder
+import com.google.gson.JsonNull
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.RequestBody
+import okhttp3.RequestBody.Companion.toRequestBody
+
+/** "Tokyo time" when the event's clock time is in a zone other than the account's; the time itself
+ *  is never converted. TWIN: web/src/lib/eventActions.ts ↔ iOS Screens/CalendarScreen.swift. */
+internal fun eventZoneNote(event: EventOut, context: FormatContext = DateFormatPrefs.context): String? =
+    if (event.scheduled_time.isNullOrEmpty()) null else proposalZoneNote(event.timezone, context.timezone)
+
+/** An event's clock time with its zone note, null when it has none.
+ *  TWIN: web/src/lib/eventActions.ts ↔ iOS Screens/CalendarScreen.swift. */
+internal fun eventTimeLabel(event: EventOut, context: FormatContext = DateFormatPrefs.context): String? {
+    val time = event.scheduled_time?.takeIf { it.isNotEmpty() } ?: return null
+    return listOfNotNull(fmtTime(time, context), eventZoneNote(event, context)).joinToString(" · ")
+}
+
+/** The zone to send with an event: the one it has, else the account's for a time just entered. A
+ *  stored time without a zone stays without one, unless the person adopts the account's: the
+ *  editor's own zone would be a guess.
+ *  TWIN: web/src/lib/eventActions.ts ↔ iOS Screens/CalendarScreen.swift. */
+internal fun eventTimezone(time: String?, existing: EventOut? = null, adopt: Boolean = false): String? =
+    existing?.timezone
+        ?: if (time.isNullOrBlank() || (!adopt && time == existing?.scheduled_time)) null else displayZone().id
+
+/** The fields the event form owns, so leaving one empty in an edit clears it. */
+internal val EVENT_FORM_CLEARS = setOf(
+    "scheduled_time", "notes", "location", "metric_type", "custom_metric", "recurrence_interval",
+    "recurrence_unit", "recurrence_weekdays", "recurrence_until", "recurrence_count",
+)
+
+/** An edit's PATCH body: a field in [clear] left empty is sent as null, or the server would keep
+ *  the old value (Gson drops nulls). TWIN: iOS Data/ApiModelsCare.swift `EventUpdateBody`. */
+internal fun EventCreate.toUpdateBody(clear: Set<String> = emptySet()): RequestBody {
+    val body = Gson().toJsonTree(this).asJsonObject
+    for (key in clear) if (!body.has(key)) body.add(key, JsonNull.INSTANCE)
+    return GsonBuilder().serializeNulls().create().toJson(body)
+        .toRequestBody("application/json; charset=utf-8".toMediaType())
+}
 
 // TWIN: web/src/lib/eventActions.ts ↔ iOS Screens/CalendarScreen.swift.
 internal fun rescheduledEventCreate(event: EventOut, date: String): EventCreate {
@@ -53,11 +93,13 @@ internal fun rescheduledEventCreate(event: EventOut, date: String): EventCreate 
     return EventCreate(
         member_id = event.member_id,
         event_type = event.event_type,
+        is_reminder = event.is_reminder.takeIf { it },
         title = event.title,
         notes = event.notes,
         location = event.location,
         scheduled_for = date,
         scheduled_time = event.scheduled_time,
+        timezone = event.timezone,
         reminder_days_before = event.reminder_days_before,
         record_id = event.record_id,
         metric_type = event.metric_type,
@@ -222,7 +264,7 @@ fun CalendarScreen(
                             todays.forEach { e ->
                                 RowItem(
                                     title = LocalRegimenEventDisplay.current(e).title,
-                                    subtitle = listOfNotNull(if (LocalRegimenEventDisplay.current(e).keptPrivate) "Kept private" else null, e.scheduled_time?.takeIf { it.isNotEmpty() }?.let { fmtTime(it) }, nameById[e.member_id])
+                                    subtitle = listOfNotNull(if (LocalRegimenEventDisplay.current(e).keptPrivate) "Kept private" else null, eventTimeLabel(e), nameById[e.member_id])
                                         .joinToString(" · ").ifBlank { "All day" },
                                     onClick = { selection.onOpen(e) },
                                     selected = selection.enabled.takeIf { it }?.let {
@@ -274,9 +316,8 @@ fun CalendarScreen(
 val REMINDER_EVENT_TYPES =
     setOf("measurement", "supplement", "sleep", "cycle", "assessment", "checkin", "journal")
 
-/** The dedicated Reminders page — the same agenda filtered to recurring "log
- *  something" reminders (measurements, supplements, sleep), with the add button
- *  pre-set to a measurement reminder. Mirrors the web Reminders page. */
+/** The dedicated Reminders page — the same agenda filtered to reminders and the
+ *  appointments still to come; Add asks what the reminder is for. Mirrors the web Reminders page. */
 @Composable
 fun RemindersScreen(repo: DossierMDRepository, session: Session, onChanged: () -> Unit = {},
     onOpenRegimen: ((String) -> Unit)? = null, onOpenTreatments: (String) -> Unit = {},
@@ -284,32 +325,23 @@ fun RemindersScreen(repo: DossierMDRepository, session: Session, onChanged: () -
     // A supplement dose row opens the Supplements screen; defaults to the medication route so
     // existing callers keep one destination until they wire both.
     onOpenSupplements: ((String) -> Unit)? = onOpenRegimen,
-    onOpenCalendar: ((String) -> Unit)? = null, unlocked: Boolean = true) {
+    unlocked: Boolean = true,
+    clock: () -> Long = System::currentTimeMillis) {
     EventAgenda(
         repo = repo,
         session = session,
         onChanged = onChanged,
         unlocked = unlocked,
-        title = "Reminders", reminderLayout = true, todayDate = todayDate,
+        title = "Reminders", reminderLayout = true, todayDate = todayDate, clock = clock,
         intro = "Doses, readings and planned care",
         topContent = { events, members, _, selection, authorizationGeneration, onAuthorizationError, _ ->
             NotificationsOffBanner()
-            val person = quickAddPerson(members, ActivePerson.memberId, session.selfMemberId)
-            if (canEdit(session) && person != null) {
-                onOpenCalendar?.let { open -> TextButton(onClick = { open(person.id) }) {
-                    Text("Go to calendar to add an event")
-                    Icon(Icons.AutoMirrored.Outlined.ArrowForward, contentDescription = null)
-                } }
-                if (session.flag("medications") && onOpenRegimen != null) TextButton(onClick = { onOpenRegimen(person.id) }) {
-                    Text("Go to medications to add an item")
-                    Icon(Icons.AutoMirrored.Outlined.ArrowForward, contentDescription = null)
-                }
-            }
             ReminderSchedules(
                 repo,
                 session,
                 events,
                 members,
+                todayDate.toString(),
                 selection.onOpen,
                 { onOpenRegimen?.invoke(it) },
                 onOpenTreatments,
@@ -327,7 +359,7 @@ fun RemindersScreen(repo: DossierMDRepository, session: Session, onChanged: () -
         emptyText = "No reminders yet. Supplement reminders are set up on the Supplements page; " +
             "sleep reminders on the Sleep page.",
         overdueLabel = "Due now",
-        filter = { it.event_type in REMINDER_EVENT_TYPES },
+        filter = { showsInReminders(it, todayDate.toString()) },
     )
 }
 
@@ -357,6 +389,7 @@ private fun EventAgenda(
     gridWindow: CalendarGridWindow? = null,
     onToggleMonth: (() -> Unit)? = null,
     todayDate: java.time.LocalDate = java.time.LocalDate.now(displayZone()),
+    clock: () -> Long = System::currentTimeMillis,
     selectionContext: Any? = Unit,
     // Optional content above the agenda, given the loaded events/members/hide-past flag
     // and the agenda's stable-ID selection — so month/reminder rows reuse its mutation wiring.
@@ -410,6 +443,7 @@ private fun EventAgenda(
                 gridWindow = gridWindow,
                 onToggleMonth = onToggleMonth,
                 todayDate = todayDate,
+                clock = clock,
                 selectionContext = selectionContext,
                 topContent = topContent,
                 onChanged = onChanged,
@@ -489,6 +523,7 @@ private fun EventAgendaContent(
     gridWindow: CalendarGridWindow?,
     onToggleMonth: (() -> Unit)?,
     todayDate: java.time.LocalDate,
+    clock: () -> Long,
     selectionContext: Any?,
     topContent: (@Composable (
         List<EventOut>,
@@ -510,6 +545,9 @@ private fun EventAgendaContent(
     var editEvent by remember { mutableStateOf<EventOut?>(null) }
     var addOpen by createMemory.state("open") { false }
     var quickAddMemberId by createMemory.state<String?>("quick-member") { null }
+    // Reminders: Add first asks what the reminder is for; its answer is the event form's type.
+    var quickAddReminder by createMemory.state<ReminderKind?>("quick-reminder") { null }
+    var chooserOpen by remember { mutableStateOf(false) }
     var showAgenda by remember { mutableStateOf(false) }
     var mutationError by remember { mutableStateOf<String?>(null) }
     var mutating by remember { mutableStateOf(false) }
@@ -572,6 +610,7 @@ private fun EventAgendaContent(
     }
 
     val today = todayDate.toString() // ISO; sorts as string
+    val now = if (reminderLayout) rememberMinuteClock(clock) else 0L
     val eventsState = scopedRead(
         identity = listOf(owner, authorizationGeneration, "calendar-events"),
         refresh = refresh,
@@ -669,8 +708,9 @@ private fun EventAgendaContent(
     }
 
     val visibleEvents = eventsState.data.orEmpty().filter(filter)
-        .filterNot { hidePast && it.status == "scheduled" && it.scheduled_for < today && it.event_type in REMINDER_EVENT_TYPES }
+        .filterNot { hidePast && it.status == "scheduled" && it.scheduled_for < today && reminderLapses(it) }
     val overdueCount = visibleEvents.count { it.status == "scheduled" && it.scheduled_for < today }
+    val eventWrite = rememberCreateFormWrite(repo, fid, "calendar-event", memory = createMemory)
     val list: @Composable () -> Unit = {
         ScreenColumn(
             title,
@@ -684,7 +724,8 @@ private fun EventAgendaContent(
                     Text(if (monthView) "Agenda view" else "Month view")
                 }
             }) else if (reminderLayout && editable) ({
-                TextButton(onClick = { quickAddMemberId = null; addOpen = true }) { Text("Add") }
+                // An unresolved save reopens as it was left; it can't change its kind.
+                TextButton(onClick = { if (eventWrite.snapshot != null) addOpen = true else chooserOpen = true }) { Text("Add") }
             }) else null,
             footer = if (calendarLayout && editable) ({
                 Button(
@@ -721,7 +762,7 @@ private fun EventAgendaContent(
                     if (
                         showAgenda &&
                         selectedEvent != null &&
-                        !isReminderScheduleSourceEvent(selectedEvent)
+                        !isReminderScheduleSourceEvent(selectedEvent, today)
                     ) {
                         selectedEventId = null
                     }
@@ -771,13 +812,15 @@ private fun EventAgendaContent(
                         return@ListState
                     }
                     val overdue = shown
-                        .filter { it.status == "scheduled" && it.scheduled_for < today }
+                        // On Reminders the server's due instant decides: a 20:00 reminder is
+                        // upcoming at 09:00.
+                        .filter { if (reminderLayout) isReminderDue(it, now) else it.status == "scheduled" && it.scheduled_for < today }
                         // Hide past reminder occurrences when the unit's setting is on.
-                        .filterNot { hidePast && it.event_type in REMINDER_EVENT_TYPES }
-                        .sortedWith(eventChronologicalOrder)
+                        .filterNot { hidePast && it.scheduled_for < today && reminderLapses(it) }
+                        .sortedWith(if (reminderLayout) reminderDueOrder else eventChronologicalOrder)
                     val upcoming = shown
-                        .filter { it.status == "scheduled" && it.scheduled_for >= today }
-                        .sortedWith(eventChronologicalOrder)
+                        .filter { it.status == "scheduled" && if (reminderLayout) !isReminderDue(it, now) else it.scheduled_for >= today }
+                        .sortedWith(if (reminderLayout) reminderDueOrder else eventChronologicalOrder)
                     val past = shown.filter { it.status != "scheduled" }
                         .sortedWith(eventChronologicalOrder.reversed())
                     if (overdue.isEmpty() && upcoming.isEmpty() && past.isEmpty()) {
@@ -818,7 +861,6 @@ private fun EventAgendaContent(
         }
     }
 
-    val eventWrite = rememberCreateFormWrite(repo, fid, "calendar-event", memory = createMemory)
     val renderEventDetail: @Composable (EventOut, Boolean) -> Unit = { event, dialog ->
         key(event.id) {
             val detailWrite = detailWrites[event.id] ?: rememberCreateFormWrite(repo, fid, "calendar-detail/${event.id}")
@@ -908,7 +950,8 @@ private fun EventAgendaContent(
             open = addOpen,
             members = membersState.data.orEmpty(),
             defaultMemberId = quickAddMemberId ?: addDefaultMemberId,
-            defaultType = addDefaultType,
+            defaultType = quickAddReminder?.eventType ?: addDefaultType,
+            customReminder = quickAddReminder == ReminderKind.CUSTOM,
             defaultDate = todayDate.toString(),
             busy = eventWrite.busy,
             error = eventWrite.error,
@@ -921,6 +964,23 @@ private fun EventAgendaContent(
             },
         ) }
     }
+    // Read-safe: without the people, the dialog offers nothing to choose until they load.
+    val people = membersState.data.orEmpty().filter { it.linked_unit_name == null }
+    if (chooserOpen) key(people.isEmpty()) { AddReminderDialog(
+        repo = repo,
+        session = session,
+        members = people,
+        defaultMemberId = quickAddPerson(people, ActivePerson.memberId, addDefaultMemberId)?.id,
+        onAuthorizationError = onAuthorizationError,
+        onEvent = { person, kind ->
+            chooserOpen = false
+            quickAddMemberId = person
+            quickAddReminder = kind
+            addOpen = true
+        },
+        onMedicationSaved = { chooserOpen = false; SupplementsRefresh.bump(); bump() },
+        onDismiss = { chooserOpen = false },
+    ) }
     editEvent?.let { e ->
         AddEventDialog(
             members = membersState.data.orEmpty(),
@@ -930,7 +990,7 @@ private fun EventAgendaContent(
             error = mutationError,
             onDismiss = { if (!mutating) editEvent = null },
             onSave = { upd ->
-                mutate({ editEvent = null }) { repo.api.updateEvent(fid, e.id, upd) }
+                mutate({ editEvent = null }) { repo.api.updateEvent(fid, e.id, upd.toUpdateBody(EVENT_FORM_CLEARS)) }
             },
         )
     }
@@ -955,7 +1015,7 @@ private fun EventGroup(
                 val off = if (e.event_type == "supplement") blocked.doses else blocked.others
                 RowItem(
                     title = LocalRegimenEventDisplay.current(e).title,
-                    subtitle = listOfNotNull(if (LocalRegimenEventDisplay.current(e).keptPrivate) "Kept private" else null, if (off && e.status == "scheduled") REMINDER_BLOCKED else eventStatusLabel(e.status), e.event_type.replaceFirstChar { it.uppercase() }, fmtDate(e.scheduled_for), e.scheduled_time?.let { raw -> fmtTime(raw) })
+                    subtitle = listOfNotNull(if (LocalRegimenEventDisplay.current(e).keptPrivate) "Kept private" else null, if (off && e.status == "scheduled") REMINDER_BLOCKED else eventStatusLabel(e.status), e.event_type.replaceFirstChar { it.uppercase() }, fmtDate(e.scheduled_for), eventTimeLabel(e), reminderTimeNote(e, today()))
                         .joinToString(" · "),
                     onClick = { onOpen(e) },
                     selected = if (selectionEnabled) e.id == selectedEventId else null,
@@ -988,7 +1048,8 @@ private fun EventGroup(
                     if (LocalRegimenEventDisplay.current(event).keptPrivate) MutedText("Kept private")
                     MutedText(listOfNotNull(
                         memberNames[event.member_id], event.location?.takeIf { it.isNotBlank() },
-                        event.scheduled_time?.let { raw -> fmtTime(raw) },
+                        eventTimeLabel(event),
+                        reminderTimeNote(event, today()),
                     ).joinToString(" · ").ifBlank { fmtDate(event.scheduled_for) })
                     // Tags move under the text when enlarged, so the event title retains usable width.
                     if (fontScale > 1.3f && (overdue || event.status != "scheduled")) {
