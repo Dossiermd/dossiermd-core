@@ -12,7 +12,13 @@ repository wrappers so they queue offline, and a new vaulted dataset is added to
 `VaultSync` on BOTH mobile clients (full detail in `app/CLAUDE.md` → "Architecture:
 login security (devices) & offline vault").
 
-**Tests.** CI builds the iOS app but does not run its unit tests (XCTest) yet.
+**Tests.** Two pre-merge iOS lanes run on macOS when a pull request touches iOS. `ios`
+(`.github/workflows/ios.yml`) builds the app and the test bundles and blocks a merge through `CI
+passed`. `ios-tests` (`ios-tests.yml`) runs every `DossierMDTests` XCTest with coverage. It does not
+block a merge yet, while the failures listed in `ios/known-test-failures.txt` are fixed. Its summary
+names any failure that is not on that list, so check it for your change. When you fix a listed test,
+delete its line in the same change: a listed test that passes fails the lane. The UI tests are
+compiled, not run.
 
 **Screens for optional server services.** The store app serves every server, so this code also
 holds plan status, referral, promotion, support and feedback screens. Each stays behind its gate:
@@ -62,10 +68,19 @@ Degraded-network rules (twin: Android `widget/WidgetRefresh.kt`, same rules):
   `OfflinePolicy.readDeadline`. A failed day read (events or medications) publishes nothing: the
   last good snapshot, stamps and all, stands. A failed readings read keeps this person's cached
   readings, their stamps and today's readiness.
-- **Tap settle.** A tap leaves the App Group (`WidgetActionQueue.remove`) only on `.SYNCED` /
-  `.SAVED_OFFLINE`, on DossierMD's own JSON 4xx (`isRefused`: not 401/408/429, not an appliance's
-  non-JSON page), or on an undecodable 2xx; the last two toast (`WATER_NOT_LOGGED` /
-  `DOSE_NOT_LOGGED`). Anything else stays queued for the next run. A captured tap keeps its
+- **Tap settle.** A tap carries one `idempotencyKey` from the moment it is made, through every send
+  and the offline queue. It leaves the App Group (`WidgetActionQueue.remove`) only on `.SYNCED` /
+  `.CAPTURED` / `.SAVED_OFFLINE`, on DossierMD's own JSON 4xx (`isRefused`: not 401/408/429, not an
+  appliance's non-JSON page; toasts `WATER_NOT_LOGGED` / `DOSE_NOT_LOGGED`), or when the user discards
+  it. Anything else, an undecodable 2xx included, stays queued for the next run. A tap whose send
+  was answered without a verdict (a sign-in page, a proxy's page, a 5xx), or that could not be saved on
+  the device, `STUCK_AFTER` (3) times is shown in the shell (`StuckWidgetTapsNotice`).
+- **Drain and rebuild.** Overlapping refreshes share one drain. Only a tap just handed to the offline
+  queue, a lock or a session change skips the rebuild; a tap still held is counted into the rebuilt
+  figures (`withHeldTaps`), in the same transaction as the write. A refresh never publishes over a
+  later one's figures (`isNewer`), and a tap saved during its reads keeps the larger of the two counts
+  (`keepingTapCounts`). Discarding a stuck dose withholds the day's figures, and a glass the water
+  total, until their next read. A captured tap keeps its
   tap-time `measured_at`/`taken_at`. Widget writes are headless (`headless: true`, no known-offline
   latch). A dose tap is guarded against repeats (`WidgetActionQueue.enqueueDoseIfNotRepeat`,
   10 s) and bumps the tile only by `withDoseLogged` (`dosesToday`/`perDay`, counted as the rebuild
@@ -94,7 +109,21 @@ changed delivered and pending server notices passively, with no sound/banner. It
 use neutral copy; fixed notices retain their titles, and support/security/API-token/file-blocked
 bodies stay fixed. Family-history/adherence/inbox member-name bodies become "Open DossierMD to see it."
 Requests already matching armed copy and local notifications are untouched. Disarming leaves
-neutral copy neutral.
+neutral copy neutral. A dose still waiting for its time keeps its sound and banner, with neutral copy.
+
+- **Doses scheduled ahead.** `Notify/DoseNotices.swift` (pure, `DoseNoticesTests`): after each feed
+  read, `Reminders.poll` reads the regimen and `reconcileDoses` schedules the next 7 days of timed doses
+  (at most 48, soonest first) and removes the ones no longer due. The id is item + day + time, so
+  scheduling again replaces. The text is fixed when scheduled, so only doses in the next 24 hours name
+  the item (`DOSE_NAMED_AHEAD`); later ones read as a "Keep private" item's. `TokenStore.scheduledDoses`
+  records what was handed over: when the feed later lists a dose that was already shown, it is not shown
+  twice. The feed stays the authority on what is on screen. The days come from the item's calendar
+  reminders, so one cancelled or moved there follows. A dose logged on this phone and not sent yet takes
+  its notice down through the offline queue (`doseCovered`, `takenDown`), and a log that is undone or
+  refused brings it back; every send of a dose ends in a poll. A failed regimen read leaves what is
+  waiting. Sign-out, a family switch and a session end remove everything; an app lock keeps the waiting
+  doses only when all of them carry the neutral copy, and those have no "✓ Taken". Every add goes
+  through `ReminderPublication`.
 
 - **Refusal codes.** `Data/SessionEnd.swift` `RefreshRefusal` ↔ Android `data/SessionEnd.kt`: the
   `detail.code` of `/auth/refresh`'s JSON 401/403 (`refresh_expired`, `revoked`,
@@ -131,7 +160,10 @@ neutral copy neutral.
 - **Credential-change fence.** `DossierMDRepository.changePassword` opens
   `TokenStore.beginCredentialChange` before the call: a `revoked` refusal from a request still in
   flight under the old token is held (the request fails as unreachable) until the new pair is
-  published. `endCredentialChange` applies it only if nothing was published.
+  published. `endCredentialChange` applies it only if nothing was published and no
+  change is unsettled. `sendPasswordChange` seals a change ID first (`beginPasswordChange`); after a
+  lost answer the next refresh carries it, also after a restart, and brings the session the change
+  issued or rules the change out (`PasswordNotChanged`). Twin: Android, `PasswordChangeLostAnswerTests`.
 - **Copy.** `MainViewModel.sessionExpiredKeepsEntries` ↔ Android `SESSION_EXPIRED_KEEPS_ENTRIES` and
   `MainViewModel.sessionExpired` ↔ Android `SESSION_EXPIRED` (`ui/MainViewModel.kt`), chosen by
   `expiredSessionCopy()` over `holdsOfflineDataForSignIn()` on both. Keep the strings identical.
@@ -155,16 +187,23 @@ Twin: Android `data/DossierMDRepository.kt` / `security/VaultCustody.kt`, web `l
   key) is handled by `MainViewModel.vaultUnlockFailed`: the saved session is abandoned and the form
   says why. Never `try?` around an unlock.
 - **Accounts opened by OPAQUE never send the account password.** A session opened by OPAQUE sets
-  `VaultCustody.markZeroKnowledgeSession()` (cleared by `clearAll`). `ApiService.encodeBody` refuses
-  any `AccountPasswordBody` carrying a password from such a session, `ReauthPasskeyState.send`
-  refuses the eight password-confirmed forms up front, and the remaining password forms check
-  `zeroKnowledgePasswordRefusal()`; all show `ZERO_KNOWLEDGE_UNAVAILABLE`. A new password-bearing
-  DTO must conform to `AccountPasswordBody`.
-- **No in-app sign-up yet.** The server's sign-up finishes with an emailed code the app cannot
-  enter, so "Create account" refuses on the first tap with `MainViewModel.signUpUnavailable`
-  (`refuseSignup`, twin of Android `SIGNUP_UNAVAILABLE`): no form, no `GET /auth/account-policy`,
-  nothing sent. `repo.opaqueRegister` and `accountAcceptance` (`UI/AccountAcceptance.swift`: the
-  live policy's versions, never constants) stay for when the code step is built.
+  `VaultCustody.markZeroKnowledgeSession()` (cleared by `clearAll`). `ApiService.encodeBody` turns
+  any `AccountPasswordBody` carrying a password into the web's proof
+  (`Security/OpaqueAccount.swift`, `POST /auth/opaque/reauth/start` run on the device;
+  `opaque_ceremony_id` + `opaque_ke3`, the password emptied, or dropped where
+  `omitsPasswordBesideProof`). A wrong password is caught on the device and reads as the server's
+  400. Change password (`repo.changeOpaquePassword`) and change email (`repo.opaqueEmailChange`)
+  have their own flows; an account with a Secret Key is refused (`OpaqueAccount.Refusal`). A new
+  password-bearing DTO must conform to `AccountPasswordBody`. Twin: Android
+  `OpaquePasswordProofInterceptor`.
+- **Sign-up** is `Screens/SignUpScreen.swift` (twin: Android `ui/SignUpScreen.kt`, web
+  `pages/RegisterPage.tsx`), shown by `AppRoot` while `MainViewModel.signupOpen`: the live
+  `GET /auth/account-policy` (`accountAcceptance` sends its versions, never constants; a closed
+  server shows `signup_closed_message`), the server-key check (`signUpKeysVerified`),
+  `repo.startSignup`, the emailed code when the start says `verification_required`
+  (`finishSignup` with `email_code`; `signUpFailure` reads refusals by `detail.code`), then the
+  recovery phrase shown once before `signedUp`. "Sign in with your recovery phrase" opens `/recover`
+  on the chosen server (`ApiEnvironment.recoveryUrl`, twin of Android `loginRecoveryUrl`).
 - **Background writes carry no keys.** Inside `ApiService.$backgroundWrite.withValue(true)` (the
   BGTask syncs in `Notify/Reminders.swift`, HealthKit delivery in `Health/GlucoseObserver.swift`)
   every non-GET request goes out with no `X-Vault-Grant` and no keyed 428 re-send.

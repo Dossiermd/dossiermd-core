@@ -80,6 +80,9 @@ import com.dossiermd.data.offline.OfflinePolicy
 import com.dossiermd.ui.design.FullPageForm
 import com.dossiermd.ui.design.StatusTag
 import com.dossiermd.ui.design.SectionReadError
+import com.dossiermd.ui.design.ReadFact
+import com.dossiermd.ui.design.ReadFactSection
+import com.dossiermd.ui.design.readFact
 import com.dossiermd.ui.design.WriteError
 import com.dossiermd.ui.theme.Tone
 import com.dossiermd.ui.theme.toneTint
@@ -131,6 +134,7 @@ private fun NutritionContent(vm: MainViewModel, session: com.dossiermd.data.Sess
     }
 
     val members by load(fid) { repo.api.members(fid) }
+    // Read-safe: people's names and the picker; a failed roster only drops names.
     val memberList = members?.getOrNull().orEmpty()
 
     // The active person comes from the top-bar switcher (ActivePerson); a deep-link arg wins.
@@ -158,8 +162,9 @@ private fun NutritionContent(vm: MainViewModel, session: com.dossiermd.data.Sess
     val presetDeleteWrite = rememberFormWrite("preset-delete/$memberId")
     val inlineBusy = waterWrite.pending || presetWrite.pending || waterCreate.editsLocked
     var refresh by remember { mutableStateOf(0) }
-    var goalsOpen by remember { mutableStateOf(false) }
-    var mealsOpen by remember { mutableStateOf(false) }
+    // The goal each editor was opened on. TWIN: web NutritionGoalDialog/MealsDialog.
+    var editTargets by remember(fid, memberId) { mutableStateOf<NutritionGoalOut?>(null) }
+    var editMeals by remember(fid, memberId) { mutableStateOf<NutritionGoalOut?>(null) }
     var addMeal by remember { mutableStateOf<String?>(null) }
     // Where the last food went and what became of it — the in-place receipt for a meal captured
     // offline, said in the meal card it landed in rather than only as a system toast.
@@ -199,6 +204,7 @@ private fun NutritionContent(vm: MainViewModel, session: com.dossiermd.data.Sess
     val goalRead = loadRetained<NutritionGoalOut>(listOf(fid, session.me.id, memberId), refresh) { repo.api.nutritionGoal(fid, memberId) }
     val goal = goalRead.result
     val presets by load(presetRefresh) { repo.api.mealPresets(fid) }
+    // Read-safe: only asks whether a save is in progress.
     val inlinePending = inlineBusy || presets?.getOrNull().orEmpty().any { presetLogFor(it.id).editsLocked }
     // Energy expended (calorie-balance card) — synced calories_burned readings.
     val energyWindow = measurementFetchBounds(TimeRangeSel("custom", day, day))
@@ -229,11 +235,15 @@ private fun NutritionContent(vm: MainViewModel, session: com.dossiermd.data.Sess
     val queuedRows = queuedFood.map { it to queuedFoodEntry(it) }
     val dayRows = list + queuedRows.map { it.second }
     val g = goal?.getOrNull()
+    // Saving replaces the whole record, so an editor opens only on the latest successful read: a
+    // retained goal could write old values over newer ones. TWIN: web `editableGoal`.
+    val editableGoal = goalRead.current?.getOrNull()
     // The person's configured slots (custom or default) plus any meal that already has entries
     // (so removing a slot never hides logged food) — hoisted above the day layout so the
     // quick-add food dialog (opened outside it, from the bottom-bar "+") can offer the same
     // slots as the meal-picker chip row.
     val dayMeals = (mealsFor(g) + dayRows.map { it.meal }).distinct()
+    // Read-safe: the balance card hides itself without readings.
     val expendedOriginals = measurements?.getOrNull().orEmpty().filter {
         (it.metric_type == "calories_burned" || (it.metric_type == "other" && it.custom_metric == "calories_burned")) && measurementContains(it.measured_at, energyWindow)
     }
@@ -252,6 +262,7 @@ private fun NutritionContent(vm: MainViewModel, session: com.dossiermd.data.Sess
         // view is hidden during first-run). Also the fix for "goals unreachable until one exists":
         // the CTA opens the goal editor. Marks done on goal save OR first food logged.
         if (setupActive) {
+            TargetsReadError(goalRead, defaultsShown = false) { refresh++ }
             PageSetup(
                 session = session,
                 pageKey = "nutrition",
@@ -259,7 +270,8 @@ private fun NutritionContent(vm: MainViewModel, session: com.dossiermd.data.Sess
                 title = "Set your daily goals",
                 description = "Set your calorie and macro targets, then log meals against them — your day fills in with rings and trends like the preview behind this.",
                 primaryLabel = "Set your daily goals",
-                onPrimary = { goalsOpen = true },
+                onPrimary = { editTargets = editableGoal },
+                primaryEnabled = editableGoal != null,
                 onSkip = { vm.markOnboarding("nutrition", "skipped") },
                 sample = SampleKind.RINGS,
             )
@@ -321,7 +333,7 @@ private fun NutritionContent(vm: MainViewModel, session: com.dossiermd.data.Sess
         // routes come out of `offlineRouteAvailable`. Neither is free — water and queued food
         // rows do work offline today.
         if (foodRead.refreshError != null) MutedText("Showing food saved for ${fmtDate(lookbackStart)}–${fmtDate(day)}. Refresh unavailable; pending food is included.")
-        if (goalRead.refreshError != null) MutedText("Using your last saved targets.")
+        TargetsReadError(goalRead) { refresh++ }
         CaptureRefusalNotice(pendingWrites, fid, setOf("food_entry", "meal_preset_log", "measurement"))
         val foodReadFailed = foodBaseline == null
         if (foodReadFailed) {
@@ -460,8 +472,8 @@ private fun NutritionContent(vm: MainViewModel, session: com.dossiermd.data.Sess
 
         // Saved meals — reusable presets re-logged to the diary in one tap.
         if (editable) SavedMealsCard(
-            presets = presets?.getOrNull().orEmpty(),
-            loading = presets == null,
+            presets = presets.readFact(),
+            onRetry = { presetRefresh++ },
             onCreate = { createPresetOpen = true },
             write = presetWrite,
             logWriteFor = ::presetLogFor,
@@ -482,7 +494,7 @@ private fun NutritionContent(vm: MainViewModel, session: com.dossiermd.data.Sess
                     })
             },
             onDelete = { presetDeleteWrite.clear(); deletePreset = it },
-            onMeals = { mealsOpen = true },
+            onMeals = editableGoal?.let { { editMeals = it } },
         )
 
         // Secondary macros + micronutrients (vitamins & minerals) vs reference intake for the
@@ -500,47 +512,47 @@ private fun NutritionContent(vm: MainViewModel, session: com.dossiermd.data.Sess
                     "water ${formatWaterSummary((g?.water_target_ml ?: 2000).toDouble(), imperial)}"
             }
             SectionCard {
-                RowItem("Targets", targetsLabel, onClick = { goalsOpen = true }, showDivider = false)
+                RowItem("Targets", targetsLabel, onClick = editableGoal?.let { { editTargets = it } }, showDivider = false)
             }
         }
     }
 
-    if (goalsOpen) {
+    editTargets?.let { saved ->
         NutritionTargetsDialog(
-            goal = g,
+            goal = saved,
             country = session.me.country,
             defaultTab = "macros",
             imperial = imperial,
-            onDismiss = { goalsOpen = false },
+            onDismiss = { editTargets = null },
             onSave = { update ->
                 repo.api.setNutritionGoal(fid, memberId, update)
-                goalsOpen = false
+                editTargets = null
                 refresh++
                 completeNutritionSetup()
             },
         )
     }
 
-    if (mealsOpen) {
+    editMeals?.let { saved ->
         MealsEditorDialog(
-            goal = g,
-            onDismiss = { mealsOpen = false },
+            goal = saved,
+            onDismiss = { editMeals = null },
             onSave = { slots ->
                 repo.api.setNutritionGoal(
                             fid,
                             memberId,
                             NutritionGoalUpdate(
-                                calorie_target = g?.calorie_target ?: 2000,
-                                protein_g = g?.protein_g ?: 100,
-                                carbs_g = g?.carbs_g ?: 250,
-                                fat_g = g?.fat_g ?: 67,
-                                water_target_ml = g?.water_target_ml ?: 2000,
-                                dri_preset = g?.dri_preset ?: "",
-                                nutrient_targets = g?.nutrient_targets ?: emptyMap(),
+                                calorie_target = saved.calorie_target,
+                                protein_g = saved.protein_g,
+                                carbs_g = saved.carbs_g,
+                                fat_g = saved.fat_g,
+                                water_target_ml = saved.water_target_ml,
+                                dri_preset = saved.dri_preset,
+                                nutrient_targets = saved.nutrient_targets.orEmpty(),
                                 meals = slots,
                             ),
                         )
-                mealsOpen = false
+                editMeals = null
                 refresh++
             },
         )
@@ -655,29 +667,27 @@ private fun SavedMealsCard(
     write: NutritionInlineWriteState,
     /** Each saved meal's own retained keyed re-log attempt. */
     logWriteFor: (presetId: String) -> FormWriteState,
-    presets: List<MealPresetOut>,
-    loading: Boolean,
+    presets: ReadFact<List<MealPresetOut>>,
+    onRetry: () -> Unit,
     onCreate: () -> Unit,
     onLog: (MealPresetOut) -> Unit,
     onDelete: (MealPresetOut) -> Unit,
-    onMeals: () -> Unit,
+    /** Null while the saved goal, which holds the slots, can't be edited. */
+    onMeals: (() -> Unit)?,
 ) {
     // The meal-slot editor rides this card's header action — it moved out of the day header,
     // which now carries only the Today/Trends hub pills. Labelled "Meal
     // slots", not "Meals": this card is about saved PRESETS, and a bare "Meals" action beside it
     // read as if it opened them, when it actually opens the (unrelated) meal-SLOT customiser —
     // whose own dialog is titled "Meals".
-    SectionCard("Saved meals", action = { TextButton(onClick = onMeals) { Text("Meal slots") } }) {
+    SectionCard("Saved meals", action = { TextButton(onClick = { onMeals?.invoke() }, enabled = onMeals != null) { Text("Meal slots") } }) {
         NutritionInlineWriteStatus(write)
-        val logWrites = presets.associate { it.id to logWriteFor(it.id) }
+        val logWrites = (presets as? ReadFact.Known)?.value.orEmpty().associate { it.id to logWriteFor(it.id) }
         val locked = write.pending || logWrites.values.any { it.busy }
         MutedText("Quick-log a meal you eat often.")
-        if (loading) {
-            MutedText("Loading…")
-        } else if (presets.isEmpty()) {
-            MutedText("No saved meals yet.")
-        } else {
-            presets.forEach { p ->
+        ReadFactSection(presets, "your saved meals", onRetry) { saved ->
+            if (saved.isEmpty()) MutedText("No saved meals yet.")
+            saved.forEach { p ->
                 // This meal's own attempt: its copy and Retry sit with it; an unresolved one locks
                 // only this meal, never another meal's one-tap re-log.
                 val logWrite = logWrites.getValue(p.id)
@@ -1178,7 +1188,8 @@ fun PersonNutritionCard(
                 style = MaterialTheme.typography.titleMedium,
                 fontWeight = FontWeight.SemiBold,
             )
-            if (goal == null) MutedText("No goal set — using defaults.")
+            // Every person has a goal row on the server, so no goal here means it was not read.
+            if (goal == null) MutedText("Your targets have not loaded, so these are the defaults.")
             MacroLine("Protein", protein, (goal?.protein_g ?: 100).toDouble(), imperial)
             MacroLine("Carbs", carbs, (goal?.carbs_g ?: 250).toDouble(), imperial)
             MacroLine("Fat", fat, (goal?.fat_g ?: 67).toDouble(), imperial)
@@ -1293,7 +1304,7 @@ private val SECONDARY_MACROS = MACRO_KEYS.filter {
  */
 @Composable
 fun NutritionTargetsDialog(
-    goal: NutritionGoalOut?,
+    goal: NutritionGoalOut,
     country: String?,
     defaultTab: String = "macros",
     imperial: Boolean = false,
@@ -1302,19 +1313,19 @@ fun NutritionTargetsDialog(
 ) {
     val write = rememberFormWrite("NutritionTargetsDialog")
     var tab by remember { mutableStateOf(if (defaultTab == "micros") 1 else 0) }
-    var cal by remember { mutableStateOf((goal?.calorie_target ?: 2000).toString()) }
-    var protein by remember { mutableStateOf((goal?.protein_g ?: 100).toString()) }
-    var carbs by remember { mutableStateOf((goal?.carbs_g ?: 250).toString()) }
-    var fat by remember { mutableStateOf((goal?.fat_g ?: 67).toString()) }
+    var cal by remember { mutableStateOf(goal.calorie_target.toString()) }
+    var protein by remember { mutableStateOf(goal.protein_g.toString()) }
+    var carbs by remember { mutableStateOf(goal.carbs_g.toString()) }
+    var fat by remember { mutableStateOf(goal.fat_g.toString()) }
     var water by remember {
-        mutableStateOf(formatDecimalInput(waterToDisplay((goal?.water_target_ml ?: 2000).toDouble(), imperial).toDouble()))
+        mutableStateOf(formatDecimalInput(waterToDisplay(goal.water_target_ml.toDouble(), imperial).toDouble()))
     }
     var preset by remember { mutableStateOf(resolvePreset(goal, country)) }
     val largeText = LocalDensity.current.fontScale > 1.6f
     // Per-nutrient overrides being edited (string inputs); blank = fall back to the preset.
     val edits = remember {
         mutableStateMapOf<String, String>().apply {
-            goal?.nutrient_targets?.forEach { (k, v) -> put(k, formatDecimalInput(v)) }
+            goal.nutrient_targets.orEmpty().forEach { (k, v) -> put(k, formatDecimalInput(v)) }
         }
     }
 
@@ -1332,12 +1343,12 @@ fun NutritionTargetsDialog(
                     if (s != null && s.isNotBlank()) parseNumber(s)?.let { targets[k] = it }
                 }
                 val captured = NutritionGoalUpdate(
-                        calorie_target = cal.toIntOrNull() ?: (goal?.calorie_target ?: 2000),
-                        protein_g = protein.toIntOrNull() ?: (goal?.protein_g ?: 100),
-                        carbs_g = carbs.toIntOrNull() ?: (goal?.carbs_g ?: 250),
-                        fat_g = fat.toIntOrNull() ?: (goal?.fat_g ?: 67),
+                        calorie_target = cal.toIntOrNull() ?: goal.calorie_target,
+                        protein_g = protein.toIntOrNull() ?: goal.protein_g,
+                        carbs_g = carbs.toIntOrNull() ?: goal.carbs_g,
+                        fat_g = fat.toIntOrNull() ?: goal.fat_g,
                         water_target_ml = parseNumber(water)?.let { waterFromDisplay(it, imperial).roundToInt() }
-                            ?: (goal?.water_target_ml ?: 2000),
+                            ?: goal.water_target_ml,
                         dri_preset = preset,
                         nutrient_targets = targets,
                     )
@@ -1405,7 +1416,7 @@ fun NutritionTargetsDialog(
  *  Twin of the web NutritionPage MealsDialog. */
 @Composable
 private fun MealsEditorDialog(
-    goal: NutritionGoalOut?,
+    goal: NutritionGoalOut,
     onDismiss: () -> Unit,
     onSave: suspend (List<String>) -> Unit,
 ) {
@@ -1586,6 +1597,7 @@ internal fun AddFoodDialog(
                 out
             }
     }
+    // Read-safe: an optional shortcut that hides itself.
     val recents = recentsResult?.getOrNull().orEmpty()
 
     // A failed or still-running search is said as such, never as "No matches." ([CatalogueSearch]).

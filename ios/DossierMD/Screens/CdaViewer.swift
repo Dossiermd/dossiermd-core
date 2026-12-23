@@ -205,11 +205,7 @@ struct CdaViewer: View {
                     CenteredLoader()
                 case .Failed:
                     // Twin: Android CdaViewer's `CdaState.Failed`.
-                    VStack(spacing: 12) {
-                        Text("Couldn't load this document.")
-                            .font(.subheadline)
-                        Button("Retry") { retryRead { retry += 1 } }
-                    }
+                    PollReadError(message: "Couldn't load this document.", checking: false, onRetry: { retry += 1 })
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                 case .Unsupported:
                     VStack { Text(UNSUPPORTED_PREVIEW_COPY)
@@ -242,7 +238,7 @@ struct CdaViewer: View {
             // by the long-request deadline (a whole document); nil when the sheet left.
             guard let step = await loadDocumentPreview(
                 read: { [repo, familyId, doc] in try await documentBytes(repo: repo, familyId: familyId, doc: doc) },
-                decode: { bytes in
+                decode: { (bytes: Data) -> String? in
                     guard classifyStoredFile(filename: doc.filename, declaredType: doc.content_type, head: Data(bytes.prefix(FILE_SIGNATURE_BYTES))).previewKind == "cda" else { return nil }
                     return cdaToText(bytes)
                 }

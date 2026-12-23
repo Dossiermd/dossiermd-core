@@ -408,8 +408,9 @@ async def admit_operator_notice_read(redis: RedisScriptClient | None, admin_id: 
 
 
 async def admit_operator_step_up(redis: RedisScriptClient | None, admin_id: UUID) -> None:
-    """Closed per-operator budget (30/minute) for step-up options and completion; runs
-    after authentication and before any context, challenge or verifier work."""
+    """Closed per-operator budget (30/minute) for step-up options and completion and for
+    the operator's own passkeys; runs after authentication and before any context, challenge
+    or verifier work."""
     await _admit_closed(
         redis,
         key=f"rl:admin-step-up:admin:{admin_id}",
@@ -419,15 +420,35 @@ async def admit_operator_step_up(redis: RedisScriptClient | None, admin_id: UUID
     )
 
 
+# Each attempt at the operator's own current password, per 300 s: used by the limiter registry too.
+OPERATOR_PASSWORD_CHANGE_LIMIT = 5
+OPERATOR_PASSWORD_CHANGE_WINDOW_SECONDS = 300
+
+
+async def admit_operator_password_change(redis: RedisScriptClient | None, admin_id: UUID) -> None:
+    """Closed per-operator budget for changing the own password; runs after authentication and
+    before the policy check, the receipt and any KDF work."""
+    await _admit_closed(
+        redis,
+        key=f"rl:admin-password:admin:{admin_id}",
+        limiter_id="admin.password.user",
+        limit=OPERATOR_PASSWORD_CHANGE_LIMIT,
+        window_seconds=OPERATOR_PASSWORD_CHANGE_WINDOW_SECONDS,
+        unavailable="Password changes are temporarily unavailable. Try again.",
+    )
+
+
 async def admit_operator_privileged(redis: RedisScriptClient | None, admin_id: UUID) -> None:
-    """Closed per-operator budget (30/minute) for an operator-on-operator privileged action
-    (the online factor reset); runs after authentication, before any lock or effect."""
+    """Closed per-operator budget (30/minute) for a super_admin's privileged actions (the
+    online factor reset, and finding and rescuing families without an owner) and for any
+    operator's read of Email-in health, which may probe the malware scanner; runs after
+    authentication, before any lock or effect."""
     await _admit_closed(
         redis,
         key=f"rl:admin-privileged:admin:{admin_id}",
         limiter_id="admin.privileged.user",
         limit=30,
-        unavailable="Operator changes are temporarily unavailable. Try again.",
+        unavailable="This is temporarily unavailable. Try again.",
     )
 
 

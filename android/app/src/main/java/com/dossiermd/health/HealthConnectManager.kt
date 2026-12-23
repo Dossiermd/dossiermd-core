@@ -394,10 +394,7 @@ class HealthConnectManager(private val context: Context) {
         read(Vo2MaxRecord::class) {
             out += custom("vo2max", it.vo2MillilitersPerMinuteKilogram, "mL/kg/min", it.time)
         }
-        read(SleepSessionRecord::class) {
-            val hours = Duration.between(it.startTime, it.endTime).toMinutes() / 60.0
-            out += custom("sleep", hours, "h", it.endTime)
-        }
+        // Sleep is not a reading: a night goes up once, as a sleep entry ([readSleepSessions]).
         read(ExerciseSessionRecord::class) {
             val minutes = Duration.between(it.startTime, it.endTime).toMinutes().toDouble()
             out += custom("exercise", minutes, "min", it.endTime)
@@ -521,6 +518,7 @@ class HealthConnectManager(private val context: Context) {
         val range = TimeRangeFilter.between(since, until)
         return try {
             readAllRecords(SleepSessionRecord::class, range).map { rec ->
+                lastSources += rec.metadata.dataOrigin.packageName
                 HcSleepSession(
                     start = rec.startTime,
                     end = rec.endTime,

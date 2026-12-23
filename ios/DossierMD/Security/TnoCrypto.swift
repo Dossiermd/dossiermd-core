@@ -655,16 +655,67 @@ enum TnoCrypto {
             return BigUInt(out)
         }
 
+        /// Shifts left by fewer than 32 bits into exactly `count` limbs.
+        private func shiftedLeft(_ shift: UInt64, count: Int) -> [UInt32] {
+            var out = [UInt32](repeating: 0, count: count)
+            var carry: UInt64 = 0
+            for i in 0..<count {
+                let v = (i < limbs.count ? UInt64(limbs[i]) << shift : 0) | carry
+                out[i] = UInt32(truncatingIfNeeded: v)
+                carry = v >> 32
+            }
+            return out
+        }
+
+        /// Limb-wise long division (Knuth, TAOCP vol. 2, 4.3.1, Algorithm D), keeping the remainder.
+        /// A sign-in reduces about 15,000 products: one bit at a time took over a second of a release
+        /// build and longer than the whole sign-in deadline in a debug one.
         func mod(_ m: BigUInt) -> BigUInt {
             if self < m { return self }
-            let totalBits = limbs.count * 32
-            var rem = BigUInt.zero
-            for bit in stride(from: totalBits - 1, through: 0, by: -1) {
-                rem = rem.add(rem)
-                if testBit(bit) { rem = rem.add(.one) }
-                if !(rem < m) { rem = rem.sub(m) }
+            let n = m.limbs.count
+            // Normalise so the divisor's top bit is set, which keeps each quotient guess within 2.
+            let shift = UInt64(m.limbs[n - 1].leadingZeroBitCount)
+            let v = m.shiftedLeft(shift, count: n)
+            var u = shiftedLeft(shift, count: limbs.count + 1)
+            let top = UInt64(v[n - 1]), next = n > 1 ? UInt64(v[n - 2]) : 0
+            let base: UInt64 = 1 << 32
+            for j in stride(from: limbs.count - n, through: 0, by: -1) {
+                let head = (UInt64(u[j + n]) << 32) | UInt64(u[j + n - 1])
+                var q = head / top, r = head % top
+                let below = n > 1 ? UInt64(u[j + n - 2]) : 0
+                while q >= base || q * next > (r << 32) | below {
+                    q -= 1
+                    r += top
+                    if r >= base { break }
+                }
+                // u[j...j + n] -= q * v
+                var carry: UInt64 = 0, borrow: Int64 = 0
+                for i in 0..<n {
+                    let p = q * UInt64(v[i]) + carry
+                    carry = p >> 32
+                    let d = Int64(u[i + j]) - borrow - Int64(p & 0xffffffff)
+                    u[i + j] = UInt32(truncatingIfNeeded: d)
+                    borrow = d < 0 ? 1 : 0
+                }
+                let d = Int64(u[j + n]) - borrow - Int64(carry)
+                u[j + n] = UInt32(truncatingIfNeeded: d)
+                if d < 0 { // the guess was one too large: add the divisor back
+                    carry = 0
+                    for i in 0..<n {
+                        let sum = UInt64(u[i + j]) + UInt64(v[i]) + carry
+                        u[i + j] = UInt32(truncatingIfNeeded: sum)
+                        carry = sum >> 32
+                    }
+                    u[j + n] = UInt32(truncatingIfNeeded: UInt64(u[j + n]) + carry)
+                }
             }
-            return rem
+            // Undo the normalising shift.
+            var rem = [UInt32](repeating: 0, count: n)
+            for i in 0..<n {
+                let high = i + 1 < n ? UInt64(u[i + 1]) << 32 : 0
+                rem[i] = UInt32(truncatingIfNeeded: (high | UInt64(u[i])) >> shift)
+            }
+            return BigUInt(rem)
         }
 
         func modPow(_ exp: BigUInt, _ m: BigUInt) -> BigUInt {
@@ -1095,13 +1146,33 @@ enum TnoCrypto {
 
     // MARK: - Recovery Key Wrap (`0x04` Argon2id, 173 B)
 
+    // One rule for a typed or pasted recovery phrase on every platform: server
+    // `app/security/opaque.py` `normalize_recovery_key` ↔ web `tnoCrypto.ts` `normalizeRecoveryKey`
+    // ↔ Android `TnoCrypto.normalizeRecoveryKey`, pinned by `recovery_phrase_normalization` in
+    // tests/fixtures/tno_crypto_vectors_v1.json. NFKC, then split on this explicit separator set
+    // (Unicode White_Space plus U+200B and the byte-order mark U+FEFF; never `isWhitespace`,
+    // whose set differs per language) and drop empty words, then lowercase ASCII A-Z only.
+    // It works on Unicode scalars: a Character can join a separator to a following combining mark.
+    private static let recoveryPhraseSeparators: Set<UInt32> =
+        Set<UInt32>([0x09, 0x0A, 0x0B, 0x0C, 0x0D, 0x20, 0x85, 0xA0, 0x1680, 0x2028, 0x2029, 0x202F, 0x205F, 0x3000, 0xFEFF])
+            .union(0x2000...0x200B)
+
     static func normalizeRecoveryKey(_ key: String) -> String {
-        key
-            .trimmingCharacters(in: .whitespacesAndNewlines)
-            .lowercased()
-            .split(whereSeparator: { $0.isWhitespace })
-            .joined(separator: " ")
-            .precomposedStringWithCompatibilityMapping
+        var out = String.UnicodeScalarView()
+        var gap = false
+        for scalar in key.precomposedStringWithCompatibilityMapping.unicodeScalars {
+            if recoveryPhraseSeparators.contains(scalar.value) {
+                gap = !out.isEmpty
+                continue
+            }
+            if gap {
+                out.append(" ")
+                gap = false
+            }
+            let isAsciiUpper = (0x41...0x5A).contains(scalar.value)
+            out.append(isAsciiUpper ? Unicode.Scalar(UInt8(scalar.value + 0x20)) : scalar)
+        }
+        return String(out)
     }
 
     static func wrapRecoveryKeyV4(

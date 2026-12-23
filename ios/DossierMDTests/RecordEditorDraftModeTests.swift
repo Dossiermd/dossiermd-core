@@ -26,9 +26,12 @@ final class RecordEditorDraftModeTests: XCTestCase {
     }
 
     /// Whether the code just before the first `needle` opens `block`, i.e. `needle` sits inside it.
+    /// Comment lines between the two are not code.
     private func opens(_ text: String, _ block: String, before needle: String) throws -> Bool {
         let at = try XCTUnwrap(text.range(of: needle), "missing \(needle)")
-        return text[..<at.lowerBound].trimmingCharacters(in: .whitespacesAndNewlines).hasSuffix(block)
+        var lines = text[..<at.lowerBound].components(separatedBy: "\n").map { $0.trimmingCharacters(in: .whitespaces) }
+        while let last = lines.last, last.isEmpty || last.hasPrefix("//") { lines.removeLast() }
+        return lines.last?.hasSuffix(block) == true
     }
 
     /// A claim or expense filed from an email is for the Inbox's "File to" person, so in draft
@@ -60,7 +63,7 @@ final class RecordEditorDraftModeTests: XCTestCase {
                 "\(name) must build its body in one place, its fields' builder"
             )
             XCTAssertTrue(
-                editor.contains("if let onDraft { onDraft(\(value)) } else { onSave(\(value)) }"),
+                editor.contains("if let onDraft { onDraft(\(value)) } else { prepare(\(value)) }"),
                 "\(name) must hand a draft to onDraft, never to the page's write"
             )
             XCTAssertTrue(editor.contains("@State private var fields: \(kind)Fields"), "\(name) holds its fields as one value")
@@ -84,10 +87,10 @@ final class RecordEditorDraftModeTests: XCTestCase {
         XCTAssertTrue(expense.contains("draft: MedicalExpenseCreate? = nil,"))
         XCTAssertTrue(expense.contains("expenseDate = draft?.expense_date ?? existing?.expense_date ?? defaultDate"))
         XCTAssertTrue(
-            expense.contains("amount = numStr(draft?.amount ?? existing?.amount)"),
+            expense.contains("amount = (draft?.amount ?? existing?.amount).map { formatDecimalInput($0) } ?? \"\""),
             "a new expense must open with its amount blank"
         )
-        XCTAssertTrue(expense.contains("return !t.isEmpty && (Double(t) ?? -1.0) >= 0.0"), "a blank amount must block Save")
+        XCTAssertTrue(expense.contains("return !t.isEmpty && (num(t).map { $0 >= 0 } ?? false)"), "a blank amount must block Save")
         XCTAssertTrue(expense.contains("valid: fields.valid,"))
     }
 
@@ -109,20 +112,20 @@ final class RecordEditorDraftModeTests: XCTestCase {
         XCTAssertTrue(handOver.contains("return"), "a draft falls through to the writes")
         XCTAssertTrue(beforeWrites.contains("member_id: memberId,"), "the draft lost its person")
         // The one write, keyed and frozen, is only reached past the draft branch above.
-        XCTAssertTrue(add.contains("_ = try await repo.api.addSupplement(snapshot.owner.familyId, idempotencyKey: snapshot.key, bodyJson: snapshot.bodyJson)"))
+        XCTAssertTrue(add.contains("try await repo.api.addSupplement(snapshot.owner.familyId, idempotencyKey: snapshot.key, bodyJson: body)"))
         let catalogue = try slice(add, from: "if mode == \"custom\" && !draftMode {", to: "private func save() {")
         XCTAssertTrue(catalogue.contains("Save to my \\(noun)s for next time"), "the catalogue toggle shows in draft mode")
         XCTAssertEqual(add.components(separatedBy: "Save to my \\(noun)s for next time").count, 2)
 
         XCTAssertTrue(edit.contains("private var draftMode: Bool { onDraft != nil }"), "the edit dialog has no draft mode")
-        XCTAssertTrue(edit.contains("let update = fields.update(supplement, today(), baseline: draftMode ? nil : baseline,"),
+        XCTAssertTrue(edit.contains("fields.update(supplement, today(), baseline: draftMode ? nil : baseline,"),
                       "the edit dialog must build its PATCH in one place, its fields' builder")
         // That one PATCH never carries supply in draft mode.
         XCTAssertTrue(edit.contains("supply: draftMode ? .Omit : supplyBody(supply, form: supplyForm, asNeeded: asNeeded))"),
                       "a draft's PATCH must never carry supply")
         XCTAssertTrue(edit.contains("if let onDraft { onDraft(update) } else {"),
                       "the edit dialog must hand a draft to onDraft, never to the page's write")
-        XCTAssertTrue(edit.contains("write: { key in try await onSave(update, key) }"), "outside draft mode the PATCH goes to the page's write")
+        XCTAssertTrue(edit.contains("write: onSave, onSaved: onSaved"), "outside draft mode the PATCH goes to the page's write")
         XCTAssertTrue(
             try opens(edit, "if !draftMode {", before: "Divider().overlay(Color.brandBorder)"),
             "Deactivate and Delete show in draft mode"

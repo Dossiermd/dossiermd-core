@@ -53,7 +53,7 @@ the application cannot undo; the settings below are application controls on top 
 The sidecar, not the API, sends every request to a chat, vision or OCR provider
 ([`ai/main.py`](gh:ai/main.py)). So under the shipped Compose file no setting alone lets the sidecar
 reach an outside provider: the operator must also attach the `ai` service to a network with a route
-out, for example in `docker-compose.override.yml`. Where a request may go is decided in three ways:
+out, for example in a `compose.override.yml`. Where a request may go is decided in three ways:
 
 - A provider address saved in the console is used by assistant chat and meal photos. The API
   checks it before each call and sends nothing to an address outside the deployment unless
@@ -138,7 +138,7 @@ Three controls decide whether excerpts can leave
 
 Only an operator with the `super_admin` role, after a fresh passkey step-up, can change the
 provider in the console, and the console refuses an external URL while external AI is off
-([`put_ai_settings`](gh:app/api/admin.py#L1523)). The provider's API key stays in the
+([`put_ai_settings`](gh:app/api/admin.py#L1694)). The provider's API key stays in the
 sidecar's environment, and the sidecar sends it only to the host named in `DM_AI_CHAT_BASE_URL`
 or listed in `DM_AI_CHAT_ALLOWED_HOSTS`. Anyone able to point the sidecar at their own host gets
 no key from it.

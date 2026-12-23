@@ -213,6 +213,7 @@ struct PregnancyScreen: View {
     var onOpenMeasurements: (String) -> Void = { _ in }
 
     @ObservedObject private var activePerson = ActivePerson.shared
+    @StateObject private var actions = ActionWrites()
     @State private var refresh = 0
     @StateObject private var captures = PendingCaptures()
     @State private var projection = PendingProjection<PregnancyLogOut>()
@@ -235,6 +236,7 @@ struct PregnancyScreen: View {
     }
 
     @State private var membersState: LoadState<[MemberDto]> = .loading
+    @State private var membersRetry = 0
     @State private var pregState: LoadState<[PregnancyOut]> = .loading
     @State private var pregnancyReadScope: String?
     @State private var logsState: LoadState<[PregnancyLogOut]> = .loading
@@ -347,14 +349,15 @@ struct PregnancyScreen: View {
                         available: memberId != nil && !pregnancyRead.isLoading && pregnancyRead.error == nil && active == nil
                     )
             if memberId == nil {
-                MutedText("Add a person to start tracking.")
+                ListState(state: membersState, empty: "Add a person to start tracking.",
+                          onRetry: { membersRetry += 1 }) { _ in CenteredLoader() }
             } else if pregnancyRead.isLoading {
                 CenteredLoader()
-            } else if let error = pregnancyRead.error {
-                MutedText("Could not load pregnancy tracking")
-                WriteErrorText(message: error)
-                MutedText("This person's record could not be read. Try again before starting or changing tracking.")
-                Button("Try again") { refresh += 1 }
+            } else if pregnancyRead.error != nil {
+                SectionCard("Could not load pregnancy tracking") {
+                    SectionReadError(message: "This person's pregnancy record could not be read, so nothing here is up to date. "
+                        + "Try again before starting or changing anything.") { refresh += 1 }
+                }
             } else {
                 if let active {
                     let ga = gestationalAge(active, pregTodayIso())
@@ -391,29 +394,30 @@ struct PregnancyScreen: View {
 
                     RecentLogsCard(
                         logs: logs,
+                        readFailed: logRead.error != nil,
+                        onRetry: { refresh += 1 },
                         // Deleting a log is a write — viewers get the read-only list.
                         onDelete: !editable ? nil : { id in
-                            Task {
-                                try? await repo.deletePregnancyLog(fid, id)
-                                refresh += 1
-                            }
+                            actions.run("log|\(id)", "Couldn't delete this log.", deleting: true) {
+                                try await repo.deletePregnancyLog(fid, id)
+                            } onDone: { refresh += 1 }
                         }
                     )
 
                     if editable {
                         ManageCard(
                             p: active,
+                            busy: actions.busy("update|\(active.id)") || actions.busy("delete|\(active.id)"),
                             onUpdate: { update in
-                                Task {
-                                    _ = try? await repo.updatePregnancy(fid, active.id, update)
-                                    refresh += 1
-                                }
+                                actions.run("update|\(active.id)", update.active == false
+                                    ? "Couldn't mark this pregnancy ended." : "Couldn't save the due date.") {
+                                    _ = try await repo.updatePregnancy(fid, active.id, update)
+                                } onDone: { refresh += 1 }
                             },
                             onDelete: {
-                                Task {
-                                    try? await repo.deletePregnancy(fid, active.id)
-                                    refresh += 1
-                                }
+                                actions.run("delete|\(active.id)", "Couldn't delete this pregnancy.", deleting: true) {
+                                    try await repo.deletePregnancy(fid, active.id)
+                                } onDone: { refresh += 1 }
                             }
                         )
                     }
@@ -426,6 +430,7 @@ struct PregnancyScreen: View {
                     "your midwife or doctor."
             )
         }
+        .actionWriteErrors(actions)
         .observeCaptures(repo, captures, "\(session.me.id)|\(fid)")
         .onChange(of: captures.confirmations) { _, _ in refresh += 1 }
         // Another person or pregnancy never sees a card's retained attempt (each is keyed by its own
@@ -439,7 +444,7 @@ struct PregnancyScreen: View {
                 })
             }
         }
-        .loadTask(id: fid, into: $membersState) { try await repo.api.members(fid) }
+        .loadTask(id: "\(fid)|\(membersRetry)", into: $membersState) { try await repo.api.members(fid) }
         .loadTask(id: "preg|\(readPersonScope)|\(refresh)", into: $pregState) {
             await MainActor.run { if !Task.isCancelled { pregnancyReadScope = readPersonScope } }
             guard let memberId = readMemberId else { return [] }
@@ -888,6 +893,8 @@ private struct WeightCard: View {
 // Null onDelete = read-only (viewer): the list renders without delete actions.
 private struct RecentLogsCard: View {
     let logs: [PregnancyLogOut]
+    let readFailed: Bool
+    let onRetry: () -> Void
     let onDelete: ((String) -> Void)?
 
     // Deleting a log is irreversible and the trash icon is the only affordance on each row, so
@@ -907,8 +914,14 @@ private struct RecentLogsCard: View {
                 )
             }
             if logs.isEmpty {
-                MutedText("No logs yet.")
+                // A read that failed is not a pregnancy with nothing logged.
+                if readFailed { SectionReadError(message: "Recent logs could not be loaded.", onRetry: onRetry) }
+                else { MutedText("No logs yet.") }
             } else {
+                // Sessions captured on this device still render; the line says the rest is missing.
+                if readFailed {
+                    SectionReadError(message: "Couldn't load earlier sessions — showing what is saved on this device.", onRetry: onRetry)
+                }
                 ForEach(logs.prefix(12)) { l in
                     logRow(l)
                 }
@@ -942,7 +955,7 @@ private struct RecentLogsCard: View {
             if !trailing.isEmpty {
                 MutedText(trailing)
             }
-            if onDelete != nil {
+            if onDelete != nil && !l.id.hasPrefix("pending:") {
                 Button {
                     pendingDelete = l
                     confirmDelete = true
@@ -959,14 +972,16 @@ private struct RecentLogsCard: View {
 
 private struct ManageCard: View {
     let p: PregnancyOut
+    let busy: Bool
     let onUpdate: (PregnancyUpdate) -> Void
     let onDelete: () -> Void
 
     @State private var due: String
     @State private var confirmDelete = false
 
-    init(p: PregnancyOut, onUpdate: @escaping (PregnancyUpdate) -> Void, onDelete: @escaping () -> Void) {
+    init(p: PregnancyOut, busy: Bool, onUpdate: @escaping (PregnancyUpdate) -> Void, onDelete: @escaping () -> Void) {
         self.p = p
+        self.busy = busy
         self.onUpdate = onUpdate
         self.onDelete = onDelete
         self._due = State(initialValue: p.due_date ?? "")
@@ -982,7 +997,7 @@ private struct ManageCard: View {
                     .frame(maxWidth: .infinity)
             }
             .buttonStyle(.borderedProminent)
-            .disabled(due == (p.due_date ?? ""))
+            .disabled(busy || due == (p.due_date ?? ""))
             Button {
                 onUpdate(PregnancyUpdate(active: false, ended_on: pregTodayIso()))
             } label: {
@@ -990,6 +1005,7 @@ private struct ManageCard: View {
                     .frame(maxWidth: .infinity)
             }
             .buttonStyle(.bordered)
+            .disabled(busy)
             Button {
                 confirmDelete = true
             } label: {
@@ -998,6 +1014,7 @@ private struct ManageCard: View {
                     .frame(maxWidth: .infinity)
             }
             .buttonStyle(.plain)
+            .disabled(busy)
             MutedText("Ending keeps the record in your history; deleting removes it and its logs.")
         }
         .confirmDialog(

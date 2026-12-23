@@ -1,10 +1,11 @@
 import { useFormatPreferences } from "@/lib/formatPreferences";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { KeyRound, Link2, Lock, Mail, Send, Trash2 } from "lucide-react";
-import { type ReactNode, useState } from "react";
+import { type ReactNode, useCallback, useRef, useState } from "react";
 import { toast } from "sonner";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { Combobox } from "@/components/ui/combobox";
 import { CopyRow, copyQuiet } from "@/components/ui/copy-row";
 import {
   Dialog,
@@ -75,6 +76,10 @@ export function IntakeLinkDialog({
   useFormatPreferences();
   const qc = useQueryClient();
   const [open, setOpen] = useState(false);
+  // Radix hears Escape on the document before the field does, so while the suggestions show,
+  // Escape must close them and not the dialog.
+  const suggestionsOpen = useRef(false);
+  const trackSuggestions = useCallback((o: boolean) => { suggestionsOpen.current = o; }, []);
   const [days, setDays] = useState(14);
   const [email, setEmail] = useState("");
   const [recipients, setRecipients] = useState<string[]>(getShareRecipients);
@@ -153,7 +158,10 @@ export function IntakeLinkDialog({
           </Button>
         )}
       </DialogTrigger>
-      <DialogContent className="max-w-lg">
+      <DialogContent
+        className="max-w-lg"
+        onEscapeKeyDown={(event) => { if (suggestionsOpen.current) event.preventDefault(); }}
+      >
         <DialogHeader>
           <DialogTitle>Send {member.display_name}'s intake questionnaire</DialogTitle>
           <DialogDescription>
@@ -169,7 +177,7 @@ export function IntakeLinkDialog({
               <p className="text-sm font-medium">
                 {created.emailed ? "Link created and emailed." : "Link created."}
               </p>
-              {created.url && <CopyRow label="Link" value={created.url} />}
+              {created.url && <CopyRow label="Link" value={created.url} wrap />}
               {created.password && <CopyRow label="Password" value={created.password} mono />}
               <p className="text-xs text-muted-foreground">
                 {created.password
@@ -200,22 +208,22 @@ export function IntakeLinkDialog({
                 hint="We'll email them the link"
               >
                 <div className="relative">
-                  <Mail className="pointer-events-none absolute left-2.5 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
-                  <Input
+                  <Mail className="pointer-events-none absolute left-2.5 top-1/2 z-10 size-4 -translate-y-1/2 text-muted-foreground" />
+                  <Combobox
                     id="il-email"
-                    type="email"
                     inputMode="email"
-                    list="mm-share-recipients"
                     placeholder="relative@example.com"
                     value={email}
-                    onChange={(e) => setEmail(e.target.value)}
+                    onChange={setEmail}
+                    // Filtered here, so the recent addresses also show before anything is typed.
+                    items={recipients
+                      .filter((r) => r.toLowerCase().includes(email.trim().toLowerCase()))
+                      .map((label) => ({ label }))}
+                    filter={false}
+                    highlightFirst={false}
+                    onOpenChange={trackSuggestions}
                     className="pl-8"
                   />
-                  <datalist id="mm-share-recipients">
-                    {recipients.map((r) => (
-                      <option key={r} value={r} />
-                    ))}
-                  </datalist>
                 </div>
               </Field>
 

@@ -1,4 +1,3 @@
-import { PlanLimitsPage } from "@/pages/PlanLimitsPage";
 import { SigninLinkPage } from "@/pages/SigninLinkPage";
 import { SettingsDraftGuard } from "@/components/settings/SettingsDraftGuard";
 import { QueryClientProvider } from "@tanstack/react-query";
@@ -7,88 +6,33 @@ import { Navigate, createBrowserRouter, createRoutesFromElements, Outlet, Router
 import { Toaster } from "sonner";
 import { SecretKeyPromptHost } from "@/components/SecretKeyPrompt";
 import { AppShell } from "@/components/AppShell";
+import { lazyPage } from "@/components/ErrorBoundary";
 import { ProtectedRoute } from "@/components/ProtectedRoute";
 import { RealtimeBridge } from "@/components/RealtimeBridge";
 import { LoadingScreen } from "@/components/ui/feedback";
 import { FeatureFlagProvider, RequireFlag } from "@/lib/featureFlags";
 import { clearQueriesOnSessionBoundary, createQueryClient } from "@/lib/queryClient";
 import { AcceptInvitePage } from "@/pages/AcceptInvitePage";
-import { ConnectionReviewPage } from "@/pages/ConnectionReviewPage";
-import { ConnectionsPage } from "@/pages/ConnectionsPage";
 import { HomePage } from "@/pages/HomePage";
-import { NotificationsPage } from "@/pages/NotificationsPage";
 import { HelpCenter } from "@/pages/HelpCenter";
-import { CollectionPage } from "@/pages/CollectionPage";
-import { DocumentPage } from "@/pages/DocumentPage";
-import { AllergiesPage } from "@/pages/AllergiesPage";
-import { DocumentsPage } from "@/pages/DocumentsPage";
-import { InboxPage } from "@/pages/InboxPage";
-import { EventPage } from "@/pages/EventPage";
-import { FamilyHistoryPage } from "@/pages/FamilyHistoryPage";
 import { ForgotPasswordPage } from "@/pages/ForgotPasswordPage";
 import { RecoverAccountPage } from "@/pages/RecoverAccountPage";
 import { RecoveryCancelPage } from "@/pages/RecoveryCancelPage";
 import { RecoveryEscrowPage } from "@/pages/RecoveryEscrowPage";
-import { IntegrationsPage } from "@/pages/IntegrationsPage";
-import { IntegrationsCallbackPage } from "@/pages/IntegrationsCallbackPage";
-import { ImportDataPage } from "@/pages/ImportDataPage";
-import { DataExportPage } from "@/pages/DataExportPage";
-import { LogMeasurementPage } from "@/pages/LogMeasurementPage";
-import { AssistantPage } from "@/pages/AssistantPage";
-import { MeasurementsPage } from "@/pages/MeasurementsPage";
-import { LabsPage } from "@/pages/LabsPage";
-import { CareTeamPage } from "@/pages/CareTeamPage";
-import { CaregiverPage } from "@/pages/CaregiverPage";
-import { DataQualityPage } from "@/pages/DataQualityPage";
-import { EpisodesPage } from "@/pages/EpisodesPage";
-import { InsurancePage } from "@/pages/InsurancePage";
-import { NewbornPage } from "@/pages/NewbornPage";
-import { YearReviewPage } from "@/pages/YearReviewPage";
-import { ScreeningPage } from "@/pages/ScreeningPage";
 import { HubPrintPage } from "@/pages/HubPrintPage";
-import { ConditionHubRedirect, HubPage } from "@/pages/HubPage";
-import { HubsPage } from "@/pages/HubsPage";
-import { AssessmentsPage } from "@/pages/AssessmentsPage";
-import { MeasurementsTablePage } from "@/pages/MeasurementsTablePage";
-import { ParseDocumentPage } from "@/pages/ParseDocumentPage";
 import { LoginPage } from "@/pages/LoginPage";
-import { NutritionPage } from "@/pages/NutritionPage";
-import { NutritionTrendsPage } from "@/pages/NutritionTrendsPage";
-import { ExercisePage } from "@/pages/ExercisePage";
-import { PedigreePage } from "@/pages/PedigreePage";
-import { PeoplePage } from "@/pages/PeoplePage";
-import { PersonPage } from "@/pages/PersonPage";
 import { RegisterPage } from "@/pages/RegisterPage";
 import { ReportPage } from "@/pages/ReportPage";
 import { ReportPrintPage } from "@/pages/ReportPrintPage";
 import { EmergencyCardPage } from "@/pages/EmergencyCardPage";
-import { JournalPage } from "@/pages/JournalPage";
-import { ReportsPage } from "@/pages/ReportsPage";
 import { IntakeFillPage } from "@/pages/IntakeFillPage";
 import { SharedDocumentPage } from "@/pages/SharedDocumentPage";
 import { ResetPasswordPage } from "@/pages/ResetPasswordPage";
+import { ClaimFamilyPage } from "@/pages/ClaimFamilyPage";
 import { VerifyEmailPage } from "@/pages/VerifyEmailPage";
 import { ConfirmSenderPage } from "@/pages/ConfirmSenderPage";
 import { SecureAccountPage } from "@/pages/SecureAccountPage";
-import { SchedulePage } from "@/pages/SchedulePage";
-import { AuditPage } from "@/pages/AuditPage";
-import { DeveloperPage } from "@/pages/DeveloperPage";
-import { AiAssistantsPage } from "@/pages/AiAssistantsPage";
 import { ConnectAuthorizePage } from "@/pages/ConnectAuthorizePage";
-import { SecurityPage } from "@/pages/SecurityPage";
-import { SettingsPage } from "@/pages/SettingsPage";
-import { SharingPage } from "@/pages/SharingPage";
-import { SleepPage } from "@/pages/SleepPage";
-import { CyclePageRoute, IntimacyPage } from "@/pages/CyclePage";
-import { PregnancyPage } from "@/pages/PregnancyPage";
-import { GeneticsPage } from "@/pages/GeneticsPage";
-import { TreatmentsPage } from "@/pages/TreatmentsPage";
-import { GrowthPage } from "@/pages/GrowthPage";
-import { ImmunizationsPage } from "@/pages/ImmunizationsPage";
-import { TravelPage } from "@/pages/TravelPage";
-import { MedicalHistoryPage } from "@/pages/MedicalHistoryPage";
-import { SupplementsPage } from "@/pages/SupplementsPage";
-import { UsersPage } from "@/pages/UsersPage";
 import { ActiveMemberProvider } from "@/providers/ActiveMemberProvider";
 import { AuthProvider, useAuth } from "@/providers/AuthProvider";
 import { ThemeProvider, useTheme } from "@/providers/ThemeProvider";
@@ -98,6 +42,69 @@ import { SharingAuthHost } from "@/lib/useRecentAuth";
 import { useUpgradeRequired } from "@/lib/useUpgradeRequired";
 import { UpdateRequiredScreen } from "@/components/UpdateRequiredScreen";
 import { eeWeb } from "#extension/web";
+
+// The pages behind the app shell load on first visit, so signing in never waits for them. Home and
+// the public pages stay in the main bundle.
+const PlanLimitsPage = lazyPage(() => import("@/pages/PlanLimitsPage").then((m) => m.PlanLimitsPage));
+const ConnectionReviewPage = lazyPage(() => import("@/pages/ConnectionReviewPage").then((m) => m.ConnectionReviewPage));
+const ConnectionsPage = lazyPage(() => import("@/pages/ConnectionsPage").then((m) => m.ConnectionsPage));
+const NotificationsPage = lazyPage(() => import("@/pages/NotificationsPage").then((m) => m.NotificationsPage));
+const CollectionPage = lazyPage(() => import("@/pages/CollectionPage").then((m) => m.CollectionPage));
+const DocumentPage = lazyPage(() => import("@/pages/DocumentPage").then((m) => m.DocumentPage));
+const AllergiesPage = lazyPage(() => import("@/pages/AllergiesPage").then((m) => m.AllergiesPage));
+const DocumentsPage = lazyPage(() => import("@/pages/DocumentsPage").then((m) => m.DocumentsPage));
+const InboxPage = lazyPage(() => import("@/pages/InboxPage").then((m) => m.InboxPage));
+const EventPage = lazyPage(() => import("@/pages/EventPage").then((m) => m.EventPage));
+const FamilyHistoryPage = lazyPage(() => import("@/pages/FamilyHistoryPage").then((m) => m.FamilyHistoryPage));
+const IntegrationsPage = lazyPage(() => import("@/pages/IntegrationsPage").then((m) => m.IntegrationsPage));
+const IntegrationsCallbackPage = lazyPage(() => import("@/pages/IntegrationsCallbackPage").then((m) => m.IntegrationsCallbackPage));
+const ImportDataPage = lazyPage(() => import("@/pages/ImportDataPage").then((m) => m.ImportDataPage));
+const DataExportPage = lazyPage(() => import("@/pages/DataExportPage").then((m) => m.DataExportPage));
+const LogMeasurementPage = lazyPage(() => import("@/pages/LogMeasurementPage").then((m) => m.LogMeasurementPage));
+const AssistantPage = lazyPage(() => import("@/pages/AssistantPage").then((m) => m.AssistantPage));
+const MeasurementsPage = lazyPage(() => import("@/pages/MeasurementsPage").then((m) => m.MeasurementsPage));
+const LabsPage = lazyPage(() => import("@/pages/LabsPage").then((m) => m.LabsPage));
+const CareTeamPage = lazyPage(() => import("@/pages/CareTeamPage").then((m) => m.CareTeamPage));
+const CaregiverPage = lazyPage(() => import("@/pages/CaregiverPage").then((m) => m.CaregiverPage));
+const DataQualityPage = lazyPage(() => import("@/pages/DataQualityPage").then((m) => m.DataQualityPage));
+const EpisodesPage = lazyPage(() => import("@/pages/EpisodesPage").then((m) => m.EpisodesPage));
+const InsurancePage = lazyPage(() => import("@/pages/InsurancePage").then((m) => m.InsurancePage));
+const NewbornPage = lazyPage(() => import("@/pages/NewbornPage").then((m) => m.NewbornPage));
+const YearReviewPage = lazyPage(() => import("@/pages/YearReviewPage").then((m) => m.YearReviewPage));
+const ScreeningPage = lazyPage(() => import("@/pages/ScreeningPage").then((m) => m.ScreeningPage));
+const ConditionHubRedirect = lazyPage(() => import("@/pages/HubPage").then((m) => m.ConditionHubRedirect));
+const HubPage = lazyPage(() => import("@/pages/HubPage").then((m) => m.HubPage));
+const HubsPage = lazyPage(() => import("@/pages/HubsPage").then((m) => m.HubsPage));
+const AssessmentsPage = lazyPage(() => import("@/pages/AssessmentsPage").then((m) => m.AssessmentsPage));
+const MeasurementsTablePage = lazyPage(() => import("@/pages/MeasurementsTablePage").then((m) => m.MeasurementsTablePage));
+const ParseDocumentPage = lazyPage(() => import("@/pages/ParseDocumentPage").then((m) => m.ParseDocumentPage));
+const NutritionPage = lazyPage(() => import("@/pages/NutritionPage").then((m) => m.NutritionPage));
+const NutritionTrendsPage = lazyPage(() => import("@/pages/NutritionTrendsPage").then((m) => m.NutritionTrendsPage));
+const ExercisePage = lazyPage(() => import("@/pages/ExercisePage").then((m) => m.ExercisePage));
+const PedigreePage = lazyPage(() => import("@/pages/PedigreePage").then((m) => m.PedigreePage));
+const PeoplePage = lazyPage(() => import("@/pages/PeoplePage").then((m) => m.PeoplePage));
+const PersonPage = lazyPage(() => import("@/pages/PersonPage").then((m) => m.PersonPage));
+const JournalPage = lazyPage(() => import("@/pages/JournalPage").then((m) => m.JournalPage));
+const ReportsPage = lazyPage(() => import("@/pages/ReportsPage").then((m) => m.ReportsPage));
+const SchedulePage = lazyPage(() => import("@/pages/SchedulePage").then((m) => m.SchedulePage));
+const AuditPage = lazyPage(() => import("@/pages/AuditPage").then((m) => m.AuditPage));
+const DeveloperPage = lazyPage(() => import("@/pages/DeveloperPage").then((m) => m.DeveloperPage));
+const AiAssistantsPage = lazyPage(() => import("@/pages/AiAssistantsPage").then((m) => m.AiAssistantsPage));
+const SecurityPage = lazyPage(() => import("@/pages/SecurityPage").then((m) => m.SecurityPage));
+const SettingsPage = lazyPage(() => import("@/pages/SettingsPage").then((m) => m.SettingsPage));
+const SharingPage = lazyPage(() => import("@/pages/SharingPage").then((m) => m.SharingPage));
+const SleepPage = lazyPage(() => import("@/pages/SleepPage").then((m) => m.SleepPage));
+const CyclePageRoute = lazyPage(() => import("@/pages/CyclePage").then((m) => m.CyclePageRoute));
+const IntimacyPage = lazyPage(() => import("@/pages/CyclePage").then((m) => m.IntimacyPage));
+const PregnancyPage = lazyPage(() => import("@/pages/PregnancyPage").then((m) => m.PregnancyPage));
+const GeneticsPage = lazyPage(() => import("@/pages/GeneticsPage").then((m) => m.GeneticsPage));
+const TreatmentsPage = lazyPage(() => import("@/pages/TreatmentsPage").then((m) => m.TreatmentsPage));
+const GrowthPage = lazyPage(() => import("@/pages/GrowthPage").then((m) => m.GrowthPage));
+const ImmunizationsPage = lazyPage(() => import("@/pages/ImmunizationsPage").then((m) => m.ImmunizationsPage));
+const TravelPage = lazyPage(() => import("@/pages/TravelPage").then((m) => m.TravelPage));
+const MedicalHistoryPage = lazyPage(() => import("@/pages/MedicalHistoryPage").then((m) => m.MedicalHistoryPage));
+const SupplementsPage = lazyPage(() => import("@/pages/SupplementsPage").then((m) => m.SupplementsPage));
+const UsersPage = lazyPage(() => import("@/pages/UsersPage").then((m) => m.UsersPage));
 
 const queryClient = createQueryClient();
 // For the page's lifetime, like the client: nothing cached under one session survives into the next.
@@ -207,6 +214,15 @@ export const APP_ROUTES: RouteObject[] = createRoutesFromElements(
                 <Route path="/recovery/cancel" element={<RecoveryCancelPage />} />
                 <Route path="/recovery" element={<RecoveryEscrowPage />} />
                 <Route path="/reset" element={<ResetPasswordPage />} />
+                {/* A family restored from a backup, opened with the operator's one-time link. */}
+                <Route
+                  path="/claim-family"
+                  element={
+                    <ProtectedRoute>
+                      <ClaimFamilyPage />
+                    </ProtectedRoute>
+                  }
+                />
                 <Route path="/verify-email" element={<VerifyEmailPage />} />
                 <Route path="/confirm-sender" element={<ConfirmSenderPage />} />
                 {/* Not PublicOnly: the session it may be ending can be the one in this browser. */}

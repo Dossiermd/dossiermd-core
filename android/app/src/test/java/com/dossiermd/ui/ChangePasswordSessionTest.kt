@@ -171,6 +171,28 @@ class ChangePasswordSessionTest {
         assertEquals("new-refresh", repo.tokens.refreshBlocking())
     }
 
+    /** A 204 changed the password but sent no tokens: the only way on is signing in again, and a
+     *  declined sign-out warning leaves the dialog there, never a form to send again. */
+    @Test fun aChangeWithoutTokensOffersOnlySigningInAgain() {
+        val fake = FakeApi().onMethod("auth/change-password", "POST", "", statusCode = 204).also { api = it }
+        val repo = fake.repository()
+        runBlocking { repo.tokens.save(TokenPair("old-access", "old-refresh")) }
+        var asked = 0
+        var dismissed = 0
+        compose.renderScreen { ChangePasswordDialog(repo, onSignInAgain = { asked++ }) { dismissed++ } }
+
+        compose.onNodeWithText("Current password").performTextInput("the-current-one")
+        compose.onNodeWithText("New password").performTextInput("a-new-password-123")
+        compose.onNodeWithText("Save").performClick()
+        compose.waitUntil(10_000) { asked == 1 }
+
+        compose.awaitText(PASSWORD_CHANGED_SIGN_IN_AGAIN)
+        compose.onNodeWithText("Save").assertDoesNotExist()
+        compose.onNodeWithText("Cancel").assertDoesNotExist()
+        compose.onNodeWithText("Sign in again").performClick()
+        compose.runOnIdle { assertEquals(2, asked); assertEquals(0, dismissed) }
+    }
+
     /** A change that could not reach DossierMD must not blame the user's current password. */
     @Test fun anUnreachableServerIsNotBlamedOnTheCurrentPassword() {
         val fake = FakeApi().onMethod("auth/change-password", "POST", """{"detail":"Service unavailable"}""", statusCode = 503)
@@ -268,7 +290,8 @@ class ChangePasswordSessionTest {
         assertEquals("user-1" to FAMILY_ID, vault.activeScope())
         assertEquals("[]", vault.read("user-1", FAMILY_ID, VaultDatasets.MEMBERS)?.first)
         assertEquals(1, runBlocking { repo.offlineQueue()!!.snapshot().size })
-        assertEquals(listOf("/auth/change-password"), synchronized(requests) { requests.toList() })
+        // The form reads the 2FA status once to know whether a passkey step is needed.
+        assertEquals(listOf("/auth/change-password"), synchronized(requests) { requests.filter { it != "/auth/2fa/status" } })
     }
 
     /** A server from before the pair was added answers 204: the password DID change, and this

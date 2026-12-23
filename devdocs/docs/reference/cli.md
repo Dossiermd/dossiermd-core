@@ -7,7 +7,7 @@ description: "Every command of the operator CLI (python -m app.cli), with its fl
 
 # Operator command line
 
-The operator CLI is the self-hoster's tool for work the apps do not do: generating keys, backups and restores, rotating keys, creating operator accounts, erasing data, importing catalogues and running maintenance. It calls the same code the API uses. This page lists every command and flag, as defined in [`build_parser`](gh:app/cli.py#L1884), [`app/operator_cli.py`](gh:app/operator_cli.py), [`app/secops_cli.py`](gh:app/secops_cli.py) and [`app/selfhost_cli.py`](gh:app/selfhost_cli.py). For step-by-step procedures, follow the [self-hosting how-to guides](../how-to/self-hosting/configure.md).
+The operator CLI is the self-hoster's tool for work the apps do not do: generating keys, backups and restores, rotating keys, creating operator accounts, erasing data, importing catalogues and running maintenance. It calls the same code the API uses. This page lists every command and flag, as defined in [`build_parser`](gh:app/cli.py#L1954), [`app/operator_cli.py`](gh:app/operator_cli.py), [`app/secops_cli.py`](gh:app/secops_cli.py) and [`app/selfhost_cli.py`](gh:app/selfhost_cli.py). For step-by-step procedures, follow the [self-hosting how-to guides](../how-to/self-hosting/configure.md).
 
 ## Running the CLI
 
@@ -39,7 +39,7 @@ The `api` and `worker` containers have a read-only root filesystem. Write output
 
 | Group | Commands |
 | --- | --- |
-| [Setting up a server](#setting-up-a-server) | `doctor`, `bootstrap-owner`, `server-fingerprint` |
+| [Setting up a server](#setting-up-a-server) | `doctor`, `bootstrap-owner`, `claim-link`, `assign-owner`, `server-fingerprint` |
 | [Keys](#keys) | `gen-key`, `rewrap-master`, `rotate-dek`, `revoke-active-tno-window`, `create-canary` |
 | [Backup and restore](#backup-and-restore) | `backup`, `restore`, `restore-status`, `reapply-erasures`, `erasure-ledger-index`, `regional-restore` |
 | [Export and archive](#export-and-archive) | `export`, `archive`, `import-archive` |
@@ -47,7 +47,7 @@ The `api` and `worker` containers have a read-only root filesystem. Write output
 | [Operator accounts](#operator-accounts) | `create-admin`, `issue-admin-enrollment`, `reset-admin-factor`, `invalidate-operator-auth`, `grant-admin` |
 | [Security operations](#security-operations) | `secops status`, `secops test-alert`, `secops block`, `secops unblock`, `secops secure-account`, `secops revoke-token`, `secops subject-report`, `secops after-restore` |
 | [Catalogues](#catalogues) | `import-off`, `import-usda`, `import-icd10`, `import-snomed`, `import-loinc`, `import-dsld` |
-| [Data maintenance](#data-maintenance) | `migrate`, `reindex`, `compact`, `backfill-rollups`, `backfill-measurement-canonical`, `backfill-sleep-semantics`, `backfill-condition-catalog`, `backfill-shared-parents`, `rescan`, `repair-audit-log` |
+| [Data maintenance](#data-maintenance) | `migrate`, `reindex`, `compact`, `backfill-rollups`, `backfill-sleep-semantics`, `backfill-condition-catalog`, `backfill-shared-parents`, `rescan`, `repair-audit-log` |
 | [Email in](#email-in) | `ingest-mail` |
 | [Upgrade maintenance](#upgrade-maintenance) | `expire-invite-proofs`, `repair-authority` |
 
@@ -73,6 +73,31 @@ python -m app.cli bootstrap-owner
 ```
 
 Prints a link, built from `DM_WEB_BASE_URL`, that opens the sign-up page for the installation's first owner, even while `DM_SIGNUP_MODE=invite` closes sign-up. The link works once and expires after an hour; a new link replaces the previous one. Refuses, and the link stops working, once any account owns a family: that owner invites everyone else. Issuing and using a link are both recorded in the audit log. The token is in the link's fragment, so it never reaches a server or proxy log, and only its digest is stored.
+
+### `claim-link`
+
+```bash
+python -m app.cli claim-link --family <id>
+```
+
+| Flag | Required | Meaning |
+| --- | --- | --- |
+| `--family` | yes | The id of a family restored from an encrypted backup |
+
+Prints a link, built from `DM_WEB_BASE_URL`, that lets one person take over a family restored with `restore`. A restored family has no logins, so this is how anyone gets back in. The person signs in to their own account on this installation, opens the link and types the family's recovery phrase. Their browser checks the phrase, opens the family's keys and writes its own copy, and they become the family's owner. The restored family replaces the family their account holds now, which is deleted in the same step; that is refused when anyone else has a login on the family being replaced. The page asks for the password, second factor and a typed `DELETE`, as deleting a family does. The link works once and expires after 24 hours; a new link replaces the previous one. Refuses a restored family that someone already has a login on. Issuing and using a link are both recorded in the audit log. The token is in the link's fragment, and only its digest is stored. The phrase and password never leave the browser.
+
+### `assign-owner`
+
+```bash
+python -m app.cli assign-owner --family <id> [--user <id>]
+```
+
+| Flag | Required | Meaning |
+| --- | --- | --- |
+| `--family` | yes | The id of a family that has members but no owner |
+| `--user` | no | The login id of the member to make the owner. Leave it out to list the members and change nothing |
+
+Makes an existing member the owner of a family that has no owner. Without `--user` it prints one line per member, separated by tabs: login id, email, role and, if they can't be the owner, why. Refuses a family that has an owner, even one whose login is deactivated: reactivate that login instead. Refuses a login that is not a member, is deactivated or being erased, or has not verified its email address, and, in a zero-standing-key family, a member who holds no working copy of the family's keys. If no member qualifies, [`archive`](#archive) with the recovery phrase still saves the family's records. The new owner has to sign in again, and a phone that is signed out this way deletes entries it has not sent yet, so ask them to open the app while it is online first. The change is recorded in the audit log as made by the command line, and every active login of the family is told by email when email is set up. For a restored family that nobody has a login on, use [`claim-link`](#claim-link).
 
 ### `server-fingerprint`
 
@@ -105,8 +130,9 @@ python -m app.cli rewrap-master --new-key <key | @file>
 | Flag | Required | Meaning |
 | --- | --- | --- |
 | `--new-key` | yes | The new 32-byte master key, base64 or hex. `@path` reads it from a file, which keeps it out of shell history |
+| `--accept-skipped` | no | Finish although some credentials open under neither key. They are left as they are |
 
-Rotates the master key. The OPAQUE sign-in keys and the server's signing key are derived from `DM_KHS_SEED`, which is the master key when blank, and are not re-wrapped. So when the database holds any zero-standing-key family or any OPAQUE sign-in, the command refuses (exit `1`, nothing changed) unless `DM_KHS_SEED` is set where the master key lives (asked of the key service under Compose). See [Rotate the master key](../how-to/self-hosting/rotate-the-master-key.md). Every legacy family's wrapped data key, every stored authenticator-app secret, every stored Email in address token and the key of every zero-standing-key connector sign-in is unwrapped with the current key and wrapped again under the new one. No medical data is encrypted again, because the family data keys do not change. Families commit one at a time, and the authenticator-app secrets and address tokens commit together at the end. A rerun with the same old and new keys verifies and skips families already done. Prints the counts as JSON, then `Done. Now set DM_MASTER_KEY to the new key and restart the app/worker.` on standard error.
+Rotates the master key. The OPAQUE sign-in keys and the server's signing key are derived from `DM_KHS_SEED`, which is the master key when blank, and are not re-wrapped. So when the database holds any zero-standing-key family or any OPAQUE sign-in, the command refuses (exit `1`, nothing changed) unless `DM_KHS_SEED` is set where the master key lives (asked of the key service under Compose). See [Rotate the master key](../how-to/self-hosting/rotate-the-master-key.md). Every legacy family's wrapped data key, every stored authenticator-app secret, every stored Email in address token and the key of every zero-standing-key connector sign-in is unwrapped with the current key and wrapped again under the new one. No medical data is encrypted again, because the family data keys do not change. Families commit one at a time, and the authenticator-app secrets and address tokens commit together at the end. A rerun with the same old and new keys verifies and skips families already done, and leaves credentials that have already moved. If a credential opens under neither key, the command changes nothing and exits `1`, unless you pass `--accept-skipped`. Prints the counts as JSON, then `Done. Now set DM_MASTER_KEY to the new key and restart the app/worker.` on standard error.
 
 Under Compose, the master key lives only in the `kms` container, and the `api` container reaches it through the key service. After the command succeeds, put the new key in `.env` as `DM_MASTER_KEY` and recreate the `kms` container as well as `api` and `worker`.
 
@@ -196,7 +222,7 @@ Output on success: `restored family <id>` and a recovery-phrase notice on standa
 
 | Exit | Meaning |
 | --- | --- |
-| `2` | The phrase fails its BIP39 checksum (a mistyped, missing or misordered word) |
+| `2` | A legacy family's phrase fails its BIP39 checksum (a mistyped, missing or misordered word). Checked after the restore runner admits the file. A zero-standing-key family's phrase has no checksum: a wrong one exits `1` |
 | `1` | `error: backup restore failed.` for any admission, validation, wrong-phrase or resource failure; `error: <message>` if the family was erased on this installation; `error: restore replay is incomplete; run reapply-erasures before serving`; or `error: restore gate is busy; stop traffic and retry` |
 
 Restore admits the file in a separate, bounded restore-runner container before it touches the database, and it has no in-process fallback. It starts that container through a dedicated container engine socket, so run it on an operator host with the app installed, not inside the `api` or `worker` container. Set `DM_RESTORE_RUNNER_IMAGE` and `DM_RESTORE_SPOOL_DIR` first; see [Configuration settings](./configuration.md#backup-and-restore). On SQLite, restore refuses.
@@ -524,20 +550,12 @@ python -m app.cli backfill-rollups [--family <family id>] [--since YYYY-MM-DD] [
 
 | Flag | Meaning |
 | --- | --- |
-| `--family` | One family. Default: families whose rollup cache is missing or out of date |
+| `--family` | One family, retried even if an earlier rebuild stopped on data it could not read. Default: families whose rollup cache is missing or out of date |
 | `--since` | Resume from this date |
 | `--pace-ms` | Pause between windows. Default: `DM_ROLLUP_BACKFILL_PACE_MS` |
 | `--max-families` | Cap on families per run. Default: `DM_ROLLUP_BACKFILL_MAX_FAMILIES` |
 
-Rebuilds the hourly and daily measurement rollups that wide charts read. Needed after a backup restore, an archive import or a bulk seed; until it runs, charts fall back to raw readings. Resumable and safe to rerun. Prints the number of days rebuilt per family.
-
-### `backfill-measurement-canonical`
-
-```bash
-python -m app.cli backfill-measurement-canonical [--family <family id>] [--batch-size <1-500>]
-```
-
-Repairs the canonical values stored beside each original measurement and rebuilds the rollups. `--family` retries one family, including a paused repair. `--batch-size` defaults to 500. Prints per-family results and exits `1` unless every family is complete with nothing pending.
+Rebuilds the hourly and daily measurement rollups that wide charts read. Needed after a backup restore, an archive import or a bulk seed; until it runs, charts fall back to raw readings. Resumable and safe to rerun. Prints the number of days rebuilt per family and whether its rollups are now `complete`. Exits `1` when any family's are not, because a reading could not be read, the family was busy or `--since` skipped older days.
 
 ### `backfill-sleep-semantics`
 

@@ -31,6 +31,8 @@ import { WriteGate } from "@/components/WriteGate";
 import { LogIntimacyDialog } from "@/components/LogIntimacyDialog";
 import { DividedList, SectionCard } from "@/components/ui/section";
 import { TimeRangeChips } from "@/components/TimeRangeChips";
+import { FormError } from "@/components/ui/form-error";
+import { deleteFailure, deleteLanded } from "@/lib/deleteFailure";
 import { api, ApiError, sessionEpoch } from "@/lib/api";
 import { historyWindow } from "@/lib/historyPage";
 import { RequireFlag } from "@/lib/featureFlags";
@@ -62,6 +64,8 @@ import {
   PHASE_LABEL,
   symptomPhasePatterns,
   todayIso,
+  CYCLE_DAY_CONFLICT,
+  isCycleDayConflict,
 } from "@/lib/cycle";
 import type { CycleLog, Measurement } from "@/lib/types";
 import { metricValueOrNull, tidyNumber } from "@/lib/units";
@@ -306,6 +310,9 @@ export function CyclePage({ intimacy = false }: { intimacy?: boolean }) {
     cervical_mucus: CervicalMucus | null;
     sexual_activity: SexualActivity | null;
     exclude_from_processing: boolean;
+    /** The saved day's revision this form was filled from (null: none was saved). It rides the
+     * draft, so a background refetch of a newer day never lends its revision to older edits. */
+    revision: string | null;
   } | null>(null);
   const form = draft ?? {
     flow: (current?.flow as Flow | null) ?? null,
@@ -321,6 +328,7 @@ export function CyclePage({ intimacy = false }: { intimacy?: boolean }) {
     cervical_mucus: (current?.cervical_mucus as CervicalMucus | null) ?? null,
     sexual_activity: (current?.sexual_activity as SexualActivity | null) ?? null,
     exclude_from_processing: current?.exclude_from_processing ?? defaultPrivate,
+    revision: current?.updated_at ?? null,
   };
   function setForm(patch: Partial<typeof form>) {
     if (!save.editsLocked) setDraft({ ...form, ...patch });
@@ -345,8 +353,34 @@ export function CyclePage({ intimacy = false }: { intimacy?: boolean }) {
   const saveErrorId = useId();
   const save = useFormWrite<Parameters<typeof api.logCycle>[1], Awaited<ReturnType<typeof api.logCycle>>>({
     owner: { epoch: sessionEpoch(), userId: useAuth().user?.id ?? "", familyId: familyId ?? "", subjectId: activeMember, endpoint: "cycle-logs" },
-    send: async ({ owner, body, key }) => ({ outcome: "confirmed", result: await api.logCycle(owner.familyId, body, { idempotencyKey: key }) }),
-    onAcknowledged: () => {
+    send: async ({ owner, body, key }) => {
+      try {
+        return { outcome: "confirmed", result: await api.logCycle(owner.familyId, body, { idempotencyKey: key }) };
+      } catch (err) {
+        // Another device saved this day after it was read: show the saved day again, so the
+        // person reviews it before saving rather than replacing it unseen.
+        if (isCycleDayConflict(err)) {
+          setDraft(null);
+          void qc.invalidateQueries({ queryKey: ["cycle", familyId] });
+        }
+        throw err;
+      }
+    },
+    failureMessage: (err) => (isCycleDayConflict(err) ? CYCLE_DAY_CONFLICT : null),
+    correctable: isCycleDayConflict,
+    onAcknowledged: (ack) => {
+      // Show the saved day (and its new revision) at once, so an edit made before the refetch
+      // lands is checked against this save, not the day as it was before it.
+      // A replayed key answers only {id, idempotent_replay}: that waits for the refetch.
+      if (ack.outcome === "confirmed" && "logged_on" in ack.result) {
+        qc.setQueryData<CycleLog[]>(["cycle", familyId, activeMember], (rows) =>
+          rows
+            ? [ack.result, ...rows.filter((r) => r.logged_on !== ack.result.logged_on)].sort((x, y) =>
+                y.logged_on.localeCompare(x.logged_on),
+              )
+            : rows,
+        );
+      }
       qc.invalidateQueries({ queryKey: ["cycle", familyId] });
       setDraft(null);
       setLogOpen(false);
@@ -374,6 +408,7 @@ export function CyclePage({ intimacy = false }: { intimacy?: boolean }) {
         cervical_mucus: form.cervical_mucus,
         sexual_activity: form.sexual_activity,
         exclude_from_processing: form.exclude_from_processing,
+        expected_updated_at: form.revision,
       };
     })();
     save.correct(capturedBody);
@@ -385,12 +420,12 @@ export function CyclePage({ intimacy = false }: { intimacy?: boolean }) {
   const del = useMutation({
     mutationFn: (id: string) => api.deleteCycle(familyId!, id),
     onSuccess: () => {
-      qc.invalidateQueries({ queryKey: ["cycle", familyId] });
       setPendingDelete(null);
       toast.success("Entry removed");
     },
-    onError: () => toast.error("Could not delete."),
+    onSettled: (_done, error) => { if (deleteLanded(error)) void qc.invalidateQueries({ queryKey: ["cycle", familyId] }); },
   });
+  const deleteError = deleteFailure(del.error, "Could not delete this day. Try again.");
 
   const [customSymptom, setCustomSymptom] = useState("");
   function addCustomSymptom() {
@@ -469,7 +504,8 @@ export function CyclePage({ intimacy = false }: { intimacy?: boolean }) {
                   variant="ghost"
                   size="icon"
                   aria-label="Delete entry"
-                  onClick={() => setPendingDelete(l)}
+                  disabled={del.isPending}
+                  onClick={() => { del.reset(); setPendingDelete(l); }}
                 >
                   <Trash2 />
                 </Button>
@@ -842,11 +878,13 @@ export function CyclePage({ intimacy = false }: { intimacy?: boolean }) {
                       variant="ghost"
                       size="sm"
                       className="w-full"
+                      disabled={del.isPending}
                       onClick={() => del.mutate(current.id)}
                     >
-                      <Trash2 className="size-4" /> Clear this day
+                      {del.isPending ? <Spinner className="size-4" /> : <Trash2 className="size-4" />} Clear this day
                     </Button>
                   )}
+                  {!pendingDelete && del.variables === current?.id && <FormError message={deleteError} />}
                 </WriteGate>
               </div>
               )}
@@ -892,7 +930,8 @@ export function CyclePage({ intimacy = false }: { intimacy?: boolean }) {
 
       <ConfirmDialog
         open={pendingDelete !== null}
-        onOpenChange={(o) => !o && setPendingDelete(null)}
+        onOpenChange={(o) => { if (!o) { setPendingDelete(null); del.reset(); } }}
+        error={deleteError}
         title="Delete this day?"
         description={
           pendingDelete
@@ -1024,9 +1063,9 @@ function CycleReminderCard({ familyId, memberId }: { familyId: string; memberId:
   const remove = useMutation({
     mutationFn: (id: string) => api.deleteEvent(familyId, id),
     onSuccess: () => {
-      invalidate();
       toast.success("Reminder cleared");
     },
+    onSettled: (_done, error) => { if (deleteLanded(error)) invalidate(); },
   });
 
   return (
@@ -1048,11 +1087,16 @@ function CycleReminderCard({ familyId, memberId }: { familyId: string; memberId:
               <span className="text-sm">
                 Daily{r.scheduled_time ? ` at ${formatClock(r.scheduled_time, formatContext)}` : ""} — “Log your cycle”
               </span>
-              <Button variant="ghost" size="sm" onClick={() => remove.mutate(r.id)}>
+              <Button variant="ghost" size="sm" disabled={remove.isPending} onClick={() => remove.mutate(r.id)}>
+                {remove.isPending && remove.variables === r.id && <Spinner className="size-4" />}
                 Clear
               </Button>
             </div>
           ))}
+          {/* Only while the reminder it is about is still listed. */}
+          {reminders.some((r) => r.id === remove.variables) && (
+            <FormError message={deleteFailure(remove.error, "Could not clear the reminder. Try again.")} />
+          )}
         </div>
       ) : (
         <fieldset disabled={create.editsLocked} aria-describedby={create.error ? errorId : undefined} className="flex flex-wrap items-end gap-2">

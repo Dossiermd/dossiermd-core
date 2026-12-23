@@ -74,7 +74,7 @@ export function DosesCard({ familyId, member }: { familyId: string; member: Memb
 
   return (
     <Card>
-      <CardHeader className="flex-row items-center justify-between gap-2 space-y-0">
+      <CardHeader className="flex-row flex-wrap items-center justify-between gap-2 space-y-0">
         <CardTitle className="flex items-center gap-2">
           <Syringe className="size-4 text-muted-foreground" /> Doses
         </CardTitle>
@@ -201,7 +201,13 @@ function LogDoseDialog({ familyId, member }: { familyId: string; member: Member 
   };
 
   const parsedAmount = parseNumber(amount);
-  const amountError = amount.trim() && parsedAmount === null ? "Enter a number using a dot or comma." : undefined;
+  const amountError = !amount.trim()
+    ? undefined
+    : parsedAmount === null
+      ? "Enter a number using a dot or comma."
+      : parsedAmount <= 0
+        ? "Enter a positive amount."
+        : undefined;
 
   const saveErrorId = useId();
   const save = useFormWrite<Parameters<typeof api.createDose>[1], Awaited<ReturnType<typeof api.createDose>>>({
@@ -290,7 +296,7 @@ function LogDoseDialog({ familyId, member }: { familyId: string; member: Member 
             </Field>
             <div className="grid grid-cols-2 gap-3">
               <DecimalInput id="dose-amount" label="Amount" value={amount} onChange={setAmount}
-                error={amountError} placeholder={kind === "insulin" ? "8" : "400"} />
+                error={amountError} placeholder={kind === "insulin" ? "8" : "400"} aria-describedby="dose-amount-blank" />
               <Field label="Unit" htmlFor="dose-unit">
                 <Input
                   id="dose-unit"
@@ -300,6 +306,10 @@ function LogDoseDialog({ familyId, member }: { familyId: string; member: Member 
                 />
               </Field>
             </div>
+            <p id="dose-amount-blank" className="text-xs text-muted-foreground">
+              Leave the amount blank for the usual dose.
+              {kind === "insulin" && " Insulin with no amount is left out of charts and totals."}
+            </p>
             <div className="grid grid-cols-2 gap-3">
               <Field label="Date" htmlFor="dose-when-date">
                 <Input

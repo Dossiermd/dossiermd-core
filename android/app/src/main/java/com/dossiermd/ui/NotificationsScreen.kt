@@ -52,6 +52,8 @@ import com.dossiermd.data.NotificationOut
 import com.dossiermd.data.QuickLogOutcome
 import com.dossiermd.data.Session
 import com.dossiermd.ui.design.FormDialog
+import com.dossiermd.ui.design.ReadFactSection
+import com.dossiermd.ui.design.readFact
 import com.dossiermd.data.SupplementIntakeCreate
 import com.dossiermd.data.SupplementOut
 import kotlinx.coroutines.CoroutineScope
@@ -151,6 +153,7 @@ fun NotificationsScreen(
             }
     }
 
+    // Read-safe: the list shows its own read state.
     val unread = notes?.getOrNull().orEmpty().filterNot { it.read }
     fun open(n: NotificationOut) {
         if (isSupplementReminder(n) && canEdit(session)) { if (currentReady) supplementTake = n }
@@ -207,6 +210,7 @@ fun NotificationsScreen(
             }
         },
     ) {
+        NotificationsOffBanner()
         (actionWrite.error ?: actionError)?.let { Text(it, color = MaterialTheme.colorScheme.error) }
         takeReceipt?.text(captures)?.let { MutedText(it) }
         if (actionError?.startsWith("Dose saved.") == true) TextButton(onClick = { refresh++ }) { Text("Retry marking read") }
@@ -421,7 +425,9 @@ private fun SupplementTakeDialog(
     onLogged: (CaptureReceipt) -> Unit,
 ) {
     // Fetch the supplement via the existing list API and find it by id (no per-id GET).
-    val supplements by load(listOf(familyId, supplementId, memberId)) { repo.api.supplements(familyId, memberId = memberId, includeInactive = true) }
+    var regimenRetry by remember { mutableStateOf(0) }
+    val supplements by load(listOf(familyId, supplementId, memberId, regimenRetry)) { repo.api.supplements(familyId, memberId = memberId, includeInactive = true) }
+    // Read-safe: a failed read shows an error where the item would be.
     val supplement = (supplements?.getOrNull()).orEmpty().firstOrNull { it.id == supplementId && it.member_id == memberId }
 
     // One retained keyed attempt per reminder: busy, frozen input, error and Retry in place; the
@@ -493,7 +499,9 @@ private fun SupplementTakeDialog(
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 if (supplement == null) {
-                    MutedText("Loading regimen…")
+                    ReadFactSection(supplements.readFact(), "this regimen", onRetry = { regimenRetry++ }) {
+                        MutedText("This regimen is no longer available.")
+                    }
                     return@Column
                 }
                 Text(supplement.name, style = MaterialTheme.typography.titleMedium)

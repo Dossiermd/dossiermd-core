@@ -183,6 +183,7 @@ private fun VoiceAssistantContent(
     val membersState by load(fid to membersRetry) { repo.api.members(fid) }
     val rosterFailed = membersState?.isFailure == true
     val rosterLoaded = membersState != null && !rosterFailed
+    // Read-safe: people's names and the picker; a failed roster only drops names.
     val members = membersState?.getOrNull().orEmpty().filter { it.linked_unit_name == null }
     var captureMember by remember(fid) { mutableStateOf(initialMemberId ?: ActivePerson.memberId ?: session.selfMemberId) }
     val defaultMember = if (rosterLoaded) {
@@ -758,7 +759,7 @@ private fun VoiceRowEditor(
             "dose" -> {
                 VField("Name", row.doseName, enabled = enabled) { onChange(row.copy(doseName = it)) }
                 ReviewFields(LocalDensity.current.fontScale >= 1.6f) { fieldModifier ->
-                    VField("Amount", row.doseAmount, keyboard = KeyboardType.Decimal, modifier = fieldModifier, enabled = enabled) { onChange(row.copy(doseAmount = it)) }
+                    DecimalField(row.doseAmount, "Amount", { raw, _ -> onChange(row.copy(doseAmount = raw)) }, modifier = fieldModifier, enabled = enabled, error = row.doseAmountProblem())
                     VField("Unit", row.doseUnit, keyboard = KeyboardType.Text, modifier = fieldModifier, enabled = enabled) { onChange(row.copy(doseUnit = it)) }
                 }
             }

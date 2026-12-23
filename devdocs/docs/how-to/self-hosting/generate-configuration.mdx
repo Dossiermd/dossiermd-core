@@ -1,88 +1,93 @@
 ---
-title: "Generate your configuration files"
-sidebar_label: "Generate configuration"
-sidebar_position: 1.1
-description: "Answer a few questions to get the .env, the Compose override and the Caddyfile for a server installation, built in your browser."
+title: "Quick-start builder"
+sidebar_label: "Quick-start builder"
+sidebar_position: 0.45
+description: "Choose how to run DossierMD on a server and get the .env, any Compose addition and the commands to run, built in your browser."
 hide_table_of_contents: true
 ---
 
 import ConfigGenerator from "@site/src/components/generator/ConfigGenerator";
 
-# Generate your configuration files
+# Quick-start builder
 
-[Install DossierMD on a server](install-on-a-server.md) has you write three files by hand: `.env`,
-`docker-compose.override.yml` and the `Caddyfile`. Answer the questions below to get all three for
-your own names and choices. The files change as you answer. With the default answers, they are the
-install guide's own files.
+[Install DossierMD on a server](install-on-a-server.md) runs `compose.selfhost.yml`, which reads
+your choices and secrets from one file, `.env`. Choose below how you want to run DossierMD: from
+the published images or from images you build, on a private network or on the internet, with AI on
+this server, on your own model server or at a cloud provider, and with or without malware
+scanning. The builder writes:
+
+- `.env`, for your names and choices
+- `compose.override.yml`, only when a choice needs a change to the Compose file: a model server
+  outside this one, or Ollama on an NVIDIA graphics card
+- `commands.sh`, the commands to run, in order
+
+The files change as you answer. With the default answers, `.env` sets what the install guide
+sets.
 
 The page runs entirely in your browser. It sends nothing to any server and stores nothing, and it
 does not make your secrets: it shows the commands that do.
 
+:::danger[Never put DossierMD on the public internet]
+We strongly advise you to keep it on your home network, and to use a VPN such as Tailscale or
+WireGuard when you are away. It holds your family's health records, and on the internet anyone can
+try its sign-in page and use any fault found in it. The builder's default
+answers keep the server private. [Keep your installation private](keep-your-installation-private.md)
+explains how, and what works differently.
+:::
+
 <ConfigGenerator />
 
-## What the generator leaves out
+## What each AI choice does
+
+- **On this server with Ollama.** The `ai` and `ollama` containers start on a network with no
+  route out, and a one-off helper downloads the model. With an NVIDIA graphics card,
+  `compose.override.yml` gives Ollama the card. The server then needs the NVIDIA driver and the
+  [NVIDIA Container Toolkit](https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/latest/install-guide.html).
+- **On your own model server.** `compose.override.yml` points the `ai` container at your server,
+  connects it to a network with a route out, and stops Ollama from starting. The server must
+  have a private address: while `DM_AI_EXTERNAL_ENABLED` is off, the `ai` container refuses to
+  connect to a public one.
+- **At a cloud provider.** As above, and `.env` also holds the provider's API key and turns on
+  `DM_AI_EXTERNAL_ENABLED`. Each question then sends the matching passages of a person's records
+  to the provider. Read [AI features and where data goes](../../explanation/security/ai-and-data-egress.md)
+  before you choose it.
+
+[Turn on the AI features](enable-ai-features.md) explains each setting. Records marked private
+are never sent to any model.
+
+## What the builder leaves out
 
 It offers only the choices that the self-hosting guides describe and that need no further setup.
 For anything else, start from its files and follow the guide for that setting:
 
-- A proxy outside Compose, on the server itself or on another machine.
-  `DM_TRUSTED_PROXY_PEERS` then names its exact address. [Serve DossierMD over
-  HTTPS](serve-over-https.md#forwarded-client-addresses) explains the rules.
+- A proxy in front of the edge, such as a CDN. See [Serve DossierMD over
+  HTTPS](serve-over-https.md#a-proxy-in-front-of-the-edge).
+- A certificate from a public authority on a private network. See [Keep your installation
+  private](keep-your-installation-private.md#3-get-a-certificate-without-opening-a-port).
 - Files on the server's disk (`DM_BLOB_BACKEND=fs`). The directory must be a volume mounted
   into both `api` and `worker` and writable by the container user. See [Configure your
   installation](configure.md#where-file-contents-are-stored).
-- The master key in Vault, a vision model for meal photos, Email in and health-device
-  connections. See [Keep the master key in the KMS sidecar](run-the-kms-sidecar.md), [Turn on the
-  AI features](enable-ai-features.md), [Accept forwarded email](enable-email-in.md) and
-  [Configure your installation](configure.md#optional-features).
+- A vision model for meal photos, the recovery service, Email in and health-device connections.
+  See [Turn on the AI features](enable-ai-features.md#turn-on-meal-estimates-from-photos), [Accept
+  forwarded email](enable-email-in.md) and [Configure your
+  installation](configure.md#optional-features).
 
-:::note[Document uploads need a parser runner that Compose does not start]
-No answer here changes this. Without the parser runner, uploading documents, importing
-health-data files, filing emailed attachments and voice logging answer "Document processing is
-unavailable. Please try again."
-:::
-
-:::warning[The generated files are for a server on the internet]
-The `docker-compose.override.yml` from this page publishes the proxy's ports 80 and 443 on every
-network interface, and its Caddyfile gets certificates in a way that needs those ports open to
-the internet. For a private installation, change both before you start anything, as sections 2
-and 3 of [Keep your installation
-private](keep-your-installation-private.md#2-publish-the-proxy-on-the-private-address-only)
-describe.
+:::warning[Published images exist only for released versions]
+**Download the published images** works for a version that has a release on GitHub. To check the
+images' signatures before you start them, follow [Verify a release](../security/verify-a-release.md).
 :::
 
 ## What to do next
 
-1. Follow steps 1 and 3 of [Install DossierMD on a server](install-on-a-server.md): get the code
-   and build the web app and the console.
-
-2. Save the files in `/srv/dossiermd`, under the names on their tabs.
+1. Run the commands in `commands.sh` in order. Save the other files in `/srv/dossiermd` at
+   step 2.
 
    A browser can save `.env` without its leading dot, as `env`. If yours did, rename it to
-   `.env`. The files take the place of steps 2, 4 and 5 of the install guide.
+   `.env`. The file takes the place of step 2 of the install guide.
 
-3. If you chose your own proxy, add it to `docker-compose.override.yml` as the service you named,
-   and configure it with the rules in `proxy-rules.txt`.
+2. Replace each value in angle brackets, as the list under the files describes.
 
-4. Make `.env` readable only by you:
+3. Follow steps 5 and 6 of [Install DossierMD on a server](install-on-a-server.md#5-create-the-first-accounts):
+   create the first accounts and set up backups.
 
-   ```bash
-   chmod 600 .env
-   ```
-
-5. Replace each value in angle brackets, as the list under the files describes.
-
-6. Check the combined configuration:
-
-   ```bash
-   docker compose config --quiet
-   ```
-
-   The command prints nothing when the files are valid.
-
-7. Continue with steps 6 to 9 of the install guide: create the database, start DossierMD, create
-   the first accounts and set up backups.
-
-8. If you kept the AI features, [download a chat model](enable-ai-features.md#download-the-chat-model).
-
-9. Work through [Check your installation before real data goes in](go-to-production-checklist.md).
+4. Work through [Check your installation before real data goes in](go-to-production-checklist.md).

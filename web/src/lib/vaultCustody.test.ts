@@ -44,6 +44,7 @@ import {
   prepareVaultRequestHeaders,
   readStoredServerPin,
   requireClientJournalCiphertext,
+  resealStaleRecoveryCopies,
   restoreVaultCustodyFromReloadShare,
   serverKeyPromptCopy,
   serverPinStorageKey,
@@ -279,6 +280,7 @@ describe("vaultCustody", () => {
             key_epoch: 1,
             strict_tno: true,
             recovery_escrow_active: false,
+            recovery_escrow_stale: false,
             wrapped_vk: b64uEncode(wrappedVk),
             signature: fmkSig,
           },
@@ -519,6 +521,7 @@ describe("vaultCustody", () => {
               key_epoch: 1,
               strict_tno: false,
               recovery_escrow_active: false,
+              recovery_escrow_stale: false,
               wrapped_vk: b64uEncode(wrappedVk64),
               signature: "",
             },
@@ -545,6 +548,7 @@ describe("vaultCustody", () => {
               key_epoch: 1,
               strict_tno: false,
               recovery_escrow_active: false,
+              recovery_escrow_stale: false,
               wrapped_vk: b64uEncode(wrappedVk64),
               signature: b64uEncode(new Uint8Array(64)),
             },
@@ -1197,6 +1201,92 @@ describe("vaultCustody", () => {
     window.dispatchEvent(new CustomEvent("dm-browser-boundary", { detail: true }));
     expect(isOpaqueSession(userId)).toBe(false);
     expect(await mustSealOwnJournal(userId)).toBe(false);
+  });
+});
+
+describe("resealStaleRecoveryCopies", () => {
+  const userId = "99999999-8888-7777-6666-555555555555";
+  const unlocked = "11111111-2222-3333-4444-555555555555";
+  const locked = "22222222-3333-4444-5555-666666666666";
+  const fresh = "33333333-4444-5555-6666-777777777777";
+  const pubRecovery = xwingKeygenDerand(new Uint8Array(32).fill(0x21)).publicKey;
+  const vaultKeys = {
+    user_id: userId,
+    has_secret_key: false,
+    vault_epoch: {},
+    family_keys: [
+      { family_id: unlocked, recovery_escrow_stale: true },
+      { family_id: locked, recovery_escrow_stale: true },
+      { family_id: fresh, recovery_escrow_stale: false },
+    ],
+  } as never;
+
+  beforeEach(async () => {
+    setServerKeyConfirmHandler(() => true);
+    const epoch = await makeSignedEpoch(0x41);
+    await ensureServerKeysPinned({ epoch, pubRecovery, requireConfirmation: true });
+    for (const familyId of [unlocked, fresh]) {
+      await storeVaultBundles(
+        [
+          {
+            familyId,
+            keyEpoch: 1,
+            dkStandard: new Uint8Array(32).fill(0x11),
+            dkPrivate: null,
+            privVaultSeed: new Uint8Array(32).fill(0x33),
+            privVaultPrivateSeed: null,
+          },
+        ],
+        epoch,
+      );
+    }
+  });
+
+  afterEach(async () => {
+    setServerKeyConfirmHandler(null);
+    await clearVaultCustody();
+    localStorage.clear();
+  });
+
+  it("seals each out-of-date copy this browser holds under the current address, and only those", async () => {
+    const send = vi.fn().mockResolvedValue({});
+    const resealed = await resealStaleRecoveryCopies({
+      vaultKeys,
+      email: async () => "after@example.com",
+      pubRecovery: async () => b64uEncode(pubRecovery),
+      send,
+    });
+    expect(resealed).toBe(1);
+    expect(send).toHaveBeenCalledTimes(1);
+    const body = send.mock.calls[0][0];
+    expect(body.family_id).toBe(unlocked);
+    // A whole X-Wing v4 escrow copy, which the server checks with the recovery service.
+    expect(b64uDecode(body.recovery_hsm_wrapped)).toHaveLength(1286);
+  });
+
+  it("sends nothing for a recovery key that is not the pinned one", async () => {
+    const send = vi.fn();
+    const other = xwingKeygenDerand(new Uint8Array(32).fill(0x22)).publicKey;
+    const resealed = await resealStaleRecoveryCopies({
+      vaultKeys,
+      email: async () => "after@example.com",
+      pubRecovery: async () => b64uEncode(other),
+      send,
+    });
+    expect(resealed).toBe(0);
+    expect(send).not.toHaveBeenCalled();
+  });
+
+  it("asks for nothing when no copy is out of date", async () => {
+    const pub = vi.fn();
+    const resealed = await resealStaleRecoveryCopies({
+      vaultKeys: { user_id: userId, family_keys: [{ family_id: fresh }] } as never,
+      email: async () => "after@example.com",
+      pubRecovery: pub,
+      send: vi.fn(),
+    });
+    expect(resealed).toBe(0);
+    expect(pub).not.toHaveBeenCalled();
   });
 });
 

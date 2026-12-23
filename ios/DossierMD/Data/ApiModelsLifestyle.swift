@@ -34,6 +34,7 @@ struct SleepEntryOut: Codable, Hashable, Identifiable {
     var tz_offset_min: Int?
     var stages: [SleepStage]?
     var source_app: String? = nil
+    var synced_night_of: String? = nil // the vendor's date of a synced night that was moved
 }
 
 struct SleepEntryCreate: Codable, Hashable {
@@ -52,6 +53,7 @@ struct SleepEntryCreate: Codable, Hashable {
     @DefaultEmptyString var source: String = "manual"
     var source_app: String? = nil
     var duration_basis: String? = nil
+    var synced_night_of: String? = nil
 }
 
 /// Partial edit of a logged night (PATCH). A nil field is OMITTED from the body, so the
@@ -126,6 +128,9 @@ struct CycleLogOut: Codable, Hashable, Identifiable {
     // Tier-2 opt-out ("Keep private"): filtered from the physician report, the caregiver
     // digest and the assistant — still in the owner's own archive.
     @DefaultFalse var exclude_from_processing: Bool = false
+    // The day's revision: sent back as CycleLogCreate.expected_updated_at to replace this day.
+    // Nil only in an offline copy saved before the server sent one.
+    var updated_at: String? = nil
 }
 
 struct CyclePreferenceOut: Codable, Hashable {
@@ -162,6 +167,9 @@ struct CycleLogCreate: Codable, Hashable {
     var cervical_mucus: String?
     var sexual_activity: String?
     var exclude_from_processing: Bool?
+    // The revision of the saved day this whole-day write replaces (nil: none was saved). A
+    // stale one is refused with 409 `cycle_day_conflict`, so a late capture can't erase a newer day.
+    var expected_updated_at: String? = nil
 }
 
 /// Partial update of one logged day (PATCH) — only the fields sent are written, so a quick
@@ -179,6 +187,8 @@ struct CycleLogPatch: Codable, Hashable {
     var cervical_mucus: String?
     var sexual_activity: String?
     var exclude_from_processing: Bool?
+    // When set, checked like CycleLogCreate's; left out (nil), the merge is unchecked.
+    var expected_updated_at: String? = nil
 }
 
 /// Standalone intimacy log — sexual activity only, no period/fertility fields.

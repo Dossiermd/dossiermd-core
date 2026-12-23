@@ -143,15 +143,16 @@ assistant reads goes to that assistant's provider, by the patient's choice.
 </Detail>
 <Detail part="edge" title="Reverse proxy">
 
-In the install guide, a Caddy container named `edge` is the only service with a public port. It
-ends TLS, serves the built web app and console with their browser security headers, and passes
-`/api` to the API. The project does not ship this service: the guide adds it in a
-`docker-compose.override.yml`, which also removes the API's published port.
+A Caddy container named `edge` ([`deploy/edge/`](gh:deploy/edge/)) serves the built web app and
+console with their browser security headers, and passes `/api` to the API. In
+`compose.selfhost.yml` it is the only service with published ports, and it ends TLS with
+automatic certificates. The development file runs the same image on `127.0.0.1:7401` and `:7402`
+over plain HTTP.
 
 <Facts>
 
 - **Holds:** each request in plaintext between ending TLS and passing it on, and the TLS certificates. No DossierMD key.
-- **Ports:** 80 and 443, published on the host.
+- **Ports:** 80 and 443, published on the host, and 7402 for the operator console, published on the host's `127.0.0.1` unless `DM_ADMIN_BIND` says otherwise.
 - **Talks to:** the API at `api:8000`, over HTTP on the default network. The API trusts its `X-Forwarded-For` header only from this service (`DM_TRUSTED_PROXY_PEERS=service:edge`).
 - **Read more:** [Install DossierMD on a server](../../how-to/self-hosting/install-on-a-server.md), [Serve DossierMD over HTTPS](../../how-to/self-hosting/serve-over-https.md)
 
@@ -160,10 +161,11 @@ ends TLS, serves the built web app and console with their browser security heade
 </Detail>
 <Detail part="dev" title="Development servers">
 
-With a plain `docker compose up`, two Vite development servers take the proxy's place: `web`
-on port 7401 and `admin` on 7402. Both pass `/api` to `api:8000`. They send none of the security headers that a public
-installation needs, and the install guide's override moves them to a `dev` profile so that a
-server never starts them.
+A plain `docker compose up` runs `edge` on ports 7401 and 7402, serving the built apps with the
+same security headers as a server install. For live reload, the `dev` profile starts two Vite
+development servers in its place: `web` on 7401 and `admin` on 7402. Both pass `/api` to
+`api:8000`. They send none of the security headers that a public installation needs, so only
+use them on your own computer.
 
 <Facts>
 
@@ -284,8 +286,8 @@ function behind OPAQUE sign-in, issues the hourly keys that members' apps seal t
 to, gives the worker the keys that open its job tickets, and wraps the secrets that are not
 family keys: authenticator-app secrets, Email in address tokens and connector credentials. Under
 `compat` it also wraps and unwraps legacy families' keys. It has no database, no outbound network
-and no published port. An installation can instead keep the key in the API process (`local`) or
-in HashiCorp Vault (`vault`), and then runs without this container.
+and no published port. An installation can instead keep the key in the API process (`local`),
+and then runs without this container.
 
 <Facts>
 
@@ -309,7 +311,7 @@ outgoing email.
 
 - **Holds:** the escrow's private key, derived from `DM_RECOVERY_HSM_SEED`, and its own SQLite file of holds and timers. The API and the worker hold a token for it, not the seed.
 - **Port:** 8003, not published on the host.
-- **Networks:** `recovery_hsm_internal`, where only the API and the worker call it; `recovery_cancel_internal`, where the `web` dev server passes it only `/recovery-hsm/public/`, the cancel links from its emails; and `recovery_hsm_egress`, its one route out, used for SMTP. On a server, your reverse proxy must pass that prefix in the dev server's place.
+- **Networks:** `recovery_hsm_internal`, where only the API and the worker call it; `recovery_cancel_internal`, where `edge` (or the `web` dev server) passes it only `/recovery-hsm/public/`, the cancel links from its emails; and `recovery_hsm_egress`, its one route out, used for SMTP. On a server, your reverse proxy must pass that prefix in the dev server's place.
 - **Read more:** [Sidecars and isolated runners](sidecars.md#recovery-hsm-the-recovery-service), [Recovery service settings](../../reference/configuration.md#72-hour-recovery-service)
 
 </Facts>
@@ -349,9 +351,10 @@ OpenAI-compatible API. It downloads nothing itself: its models come from the mod
 </Detail>
 <Detail part="parser" title="Parser runner">
 
-The parser runner reads uploaded documents in throwaway, restricted containers on a separate
-Linux host. No Compose file starts one. The API and the worker call it at `DM_PARSER_RUNNER_URL`,
-which must resolve to a private address. Without it, document uploads, health-data file imports
+The parser runner reads uploaded documents in throwaway, restricted jobs: containers on a
+separate Linux host, or child processes in a locked-down sidecar, which `compose.selfhost.yml`
+starts. The API and the worker call it at `DM_PARSER_RUNNER_URL`, which must resolve to a private
+address. Without it, document uploads, health-data file imports
 and voice logging answer that document processing is unavailable.
 
 <Facts>
@@ -410,7 +413,7 @@ server](outbound-connections.mdx).
 
 | Layout | Published ports |
 | --- | --- |
-| Server install, with the guide's override | 80 and 443 (`edge`) only |
+| Server install | 80 and 443 (`edge`) for the web app, and 7402 (`edge`) for the operator console, on `127.0.0.1` by default |
 | Plain `docker compose up`, for development | 7400 (`api`), 7401 (`web`), 7402 (`admin`) |
 
 Every other port on the map is reachable only from containers on the same Docker network. The
@@ -517,8 +520,8 @@ flowchart TB
 ```
 
 - **`web`** serves the patient single-page app, and **`admin`** serves the operator console.
-  Both are static React builds in production. In the compose file they run as Vite development
-  servers that pass `/api` through to the API. Both sign in through the browser session
+  Both are static React builds, served by `edge` in the compose file too. With the `dev` profile
+  they run as Vite development servers instead, which pass `/api` through to the API. Both sign in through the browser session
   transport, which the API accepts only with `DM_SESSION_MODE=enforce`. The compose file and
   `.env.example` default to `prepare`, where the API refuses browser sign-in with a 503
   `session_not_enabled`; the phone apps are not affected.
@@ -562,12 +565,13 @@ flowchart LR
 - **`kms`** holds the master key. In the compose layout the API and worker never do: they ask
   it for the few operations that need it, which under `DM_TNO_MODE=enforce` no longer include
   unwrapping a family's key. A deployment can instead keep the key in the API process
-  (the `local` backend) or in HashiCorp Vault.
+  (the `local` backend).
 - **`ai`** hosts the embedding, speech-to-text and chat models, and **`ollama`** serves the local
   language model. Both sit on a Docker network with no route to the internet.
 - **`clamav`** scans uploaded files. It is behind the `scan` profile and is off by default.
-- **The parser runner** parses untrusted documents in throwaway, restricted containers on a
-  dedicated Linux host. It is not in the compose file.
+- **The parser runner** parses untrusted documents in throwaway, restricted jobs.
+  `compose.selfhost.yml` runs it as a locked-down sidecar; a larger install can run it on a
+  dedicated Linux host instead. The development file does not start it.
 - **The restore runner** is a container the operator CLI starts to check a backup file before
   any of it is written to the database.
 

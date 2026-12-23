@@ -63,6 +63,7 @@ fun ClaimGrantDialog(repo: DossierMDRepository, session: Session, familyId: Stri
         val roster by load(listOf(familyId, refresh), inFlight = rosterInFlight) { repo.api.memberships(familyId) }
         val factor by load(refresh, inFlight = factorInFlight) { repo.api.twofaStatus() }
         val reauth = rememberReauthPasskey(repo.api, me = session.me, twoFactorEnabled = factor?.getOrNull()?.enabled)
+        // Read-safe: the dialog shows its own error when logins fail to load.
         val candidates = roster?.getOrNull().orEmpty().filter { claimGrantEligible(it, session.me.id, memberId) }
         var login by remember { mutableStateOf("") }
         var password by remember { mutableStateOf("") }
@@ -93,10 +94,10 @@ fun ClaimGrantDialog(repo: DossierMDRepository, session: Session, familyId: Stri
                     if (grant != null) {
                         Text("Share this code only with $recipient. It expires in 24 hours and works once. This permission does not verify anyone's medical identity.")
                         Text("Claim code")
-                        androidx.compose.foundation.text.selection.SelectionContainer { Text(grant.token) }
+                        Text(grant.token)
                         TextButton(onClick = {
                             message = runCatching { copyShareText(context, "Claim code", grant.token, sensitive = true); "Claim code copied." }
-                                .getOrElse { "Could not copy the code. Select and copy it." }
+                                .getOrElse { "Could not copy the code. Try again." }
                         }) { Text("Copy claim code") }
                         MutedText("This code is shown only once. If you lose it, cancel unused permissions and create a new code.")
                     } else {

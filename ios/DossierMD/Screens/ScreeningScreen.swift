@@ -18,6 +18,7 @@ struct ScreeningScreen: View {
     @State private var draftRevisions: [String: Int] = [:]
     @State private var scheduling: ScreeningDef? = nil
     @State private var membersState: LoadState<[MemberDto]> = .loading
+    @State private var membersRetry = 0
     @State private var events: LoadState<[EventOut]> = .loading
     @State private var hereditary: LoadState<[HereditaryRiskOut]> = .loading
 
@@ -32,13 +33,13 @@ struct ScreeningScreen: View {
                 content(fid: fid, memberId: memberId, memberList: memberList)
             } else {
                 ScreenColumn("Screening") {
-                    ListState(state: membersState, empty: "Add a person first.") { _ in
+                    ListState(state: membersState, empty: "Add a person first.", onRetry: { membersRetry += 1 }) { _ in
                         CenteredLoader()
                     }
                 }
             }
         }
-        .loadTask(id: "members|\(fid)", session: session, flags: ["screening"], into: $membersState) { try await repo.api.members(fid) }
+        .loadTask(id: "members|\(fid)|\(membersRetry)", session: session, flags: ["screening"], into: $membersState) { try await repo.api.members(fid) }
     }
 
     @ViewBuilder private func content(fid: String, memberId: String, memberList: [MemberDto]) -> some View {
@@ -47,70 +48,21 @@ struct ScreeningScreen: View {
 
         ScreenColumn("Screening") {
             if let member {
-                ListState(state: events, empty: "") { list in
-                    let todayIso = today()
-                    let plan = hereditary.value.map { screeningPlan(
-                        member, list, $0, todayIso, GENERAL_SCREENINGS
-                    ) } ?? []
-                    let applicable = plan.filter { $0.state != .NOT_APPLICABLE }
-                    let rest = plan.filter { $0.state == .NOT_APPLICABLE }
-
-                    if !session.flag("family_history") || hereditary.value == nil {
-                        SectionCard("Screening advice") {
-                            MutedText("Family history is unavailable. Screening advice is incomplete.")
-                            if hereditary.error != nil { Button("Try again") { refresh += 1 } }
-                        }
-                    }
-                    if session.flag("family_history"), hereditary.value != nil {
-                        SectionCard("Suggested for \(member.display_name)") {
-                            if applicable.isEmpty {
-                                MutedText(
-                                    "No routine screenings suggested at this age — add a date of birth " +
-                                    "and sex so the planner knows what applies."
-                                )
-                            }
-                            ForEach(applicable, id: \.def.key) { p in
-                                ScreeningRowItem(p: p, editable: editable) { scheduling = p.def }
-                            }
-                            MedicalDisclaimer(
-                                "Typical programme ages and intervals — your local programme (and your own " +
-                                "history) may differ. Timing decisions belong with you and your clinician."
-                            )
-                        }
-
-                        if !rest.isEmpty {
-                            SectionCard("Not currently suggested") {
-                                ForEach(rest, id: \.def.key) { p in
-                                    VStack(alignment: .leading, spacing: 2) {
-                                        Text(p.def.label).font(.subheadline)
-                                        MutedText(
-                                            [
-                                                {
-                                                    switch p.def.sex {
-                                                    case "female": return "Women"
-                                                    case "male": return "Men"
-                                                    default: return "Everyone"
-                                                    }
-                                                }(),
-                                                p.def.maxAge.map { "ages \(p.def.minAge)–\($0)" }
-                                                    ?? "ages \(p.def.minAge)+",
-                                            ].joined(separator: " · ")
-                                        )
-                                    }
-                                    .padding(.vertical, 4)
-                                    .frame(maxWidth: .infinity, alignment: .leading)
-                                    Divider().overlay(Color.brandBorder)
-                                }
-                            }
-                        }
-                    }
+                // An empty appointment list is valid input: preventive recommendations still apply.
+                switch events {
+                case .loading: CenteredLoader()
+                case .failed: PollReadError(message: member.is_deceased
+                    ? "Couldn't load this person's appointments, so past screenings can't be shown."
+                    : "Couldn't load this person's appointments, so what is due can't be worked out.", checking: false) { refresh += 1 }
+                case .loaded(let list) where member.is_deceased: past(member: member, list: list)
+                case .loaded(let list): plan(member: member, list: list, editable: editable)
                 }
             } else {
                 CenteredLoader()
             }
         }
         .loadTask(id: "events|\(memberId)|\(refresh)", session: session, flags: ["screening"], into: $events) {
-            try await repo.api.events(fid, memberId: memberId)
+            try await repo.api.events(fid, memberId: memberId, start: SCREENING_EVENTS_START)
         }
         .loadTask(id: "hereditary|\(memberId)|\(refresh)", session: session, flags: ["screening", "family_history"], into: $hereditary) {
             try await repo.api.hereditaryRisk(fid, memberId)
@@ -129,6 +81,76 @@ struct ScreeningScreen: View {
             }
         }
     }
+    /// Family history only tightens a plan, and someone who has died has none.
+    /// Past checks come from the whole catalogue, the ones tied to a condition included.
+    @ViewBuilder private func past(member: MemberDto, list: [EventOut]) -> some View {
+        let past = screeningPlan(member, list, [], today(), SCREENINGS).filter { $0.state == .PAST }
+        MutedText(hasDiedLine(member.display_name))
+        SectionCard("Past screenings") {
+            if past.isEmpty { MutedText(NO_PAST_SCREENINGS) }
+            ForEach(past, id: \.def.key) { p in
+                ScreeningRowItem(p: p, editable: false) {}
+            }
+        }
+    }
+    @ViewBuilder private func plan(member: MemberDto, list: [EventOut], editable: Bool) -> some View {
+        let todayIso = today()
+        let plan = hereditary.value.map { screeningPlan(
+            member, list, $0, todayIso, GENERAL_SCREENINGS
+        ) } ?? []
+        let applicable = plan.filter { $0.state != .NOT_APPLICABLE }
+        let rest = plan.filter { $0.state == .NOT_APPLICABLE }
+
+        if !session.flag("family_history") || hereditary.value == nil {
+            SectionCard("Screening advice") {
+                MutedText("Family history is unavailable. Screening advice is incomplete.")
+                if hereditary.error != nil { Button("Try again") { refresh += 1 } }
+            }
+        }
+        if session.flag("family_history"), hereditary.value != nil {
+            SectionCard("Suggested for \(member.display_name)") {
+                if applicable.isEmpty {
+                    MutedText(
+                        "No routine screenings suggested at this age — add a date of birth " +
+                        "and sex so the planner knows what applies."
+                    )
+                }
+                ForEach(applicable, id: \.def.key) { p in
+                    ScreeningRowItem(p: p, editable: editable) { scheduling = p.def }
+                }
+                MedicalDisclaimer(
+                    "Typical programme ages and intervals — your local programme (and your own " +
+                    "history) may differ. Timing decisions belong with you and your clinician."
+                )
+            }
+
+            if !rest.isEmpty {
+                SectionCard("Not currently suggested") {
+                    ForEach(rest, id: \.def.key) { p in
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(p.def.label).font(.subheadline)
+                            MutedText(
+                                [
+                                    {
+                                        switch p.def.sex {
+                                        case "female": return "Women"
+                                        case "male": return "Men"
+                                        default: return "Everyone"
+                                        }
+                                    }(),
+                                    p.def.maxAge.map { "ages \(p.def.minAge)–\($0)" }
+                                        ?? "ages \(p.def.minAge)+",
+                                ].joined(separator: " · ")
+                            )
+                        }
+                        .padding(.vertical, 4)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        Divider().overlay(Color.brandBorder)
+                    }
+                }
+            }
+        }
+    }
 }
 
 private func screeningStateLabel(_ state: ScreeningState) -> String {
@@ -137,6 +159,7 @@ private func screeningStateLabel(_ state: ScreeningState) -> String {
     case .DUE: return "Due"
     case .SCHEDULED: return "Scheduled"
     case .DONE: return "Up to date"
+    case .PAST: return "Done"
     case .NO_RECORD: return "Nothing recorded"
     case .NOT_APPLICABLE: return ""
     }

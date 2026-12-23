@@ -9,7 +9,7 @@ open policy is retained for archival originals, not new strict ingestion.
 import pytest
 
 from app.models.measurement import MetricType
-from app.services.measurement import MeasurementValue, write_measurement_value
+from app.services.measurement import MeasurementValue, decrypt_measurement, write_measurement_value
 from tests.test_measurement_canonical_storage import cipher, row
 
 PRE_P03_UNITS = {
@@ -228,16 +228,20 @@ def _value(metric, stored):
 )
 def test_frozen_legacy_declared_units_remain_accepted(metric, raw, stored):
     m = row(MetricType(metric), raw)
+    c = cipher(m)
     write_measurement_value(
-        cipher(m), m, reading=MeasurementValue(_value(metric, stored), None, None), mode="ingest"
+        c, m, reading=MeasurementValue(_value(metric, stored), None, None), mode="ingest"
     )
     assert m.unit == stored
-    assert m.canonical_status == "ready"
+    assert decrypt_measurement(c, m).canonical_status == "ready"
 
 
 @pytest.mark.parametrize("metric", list(PRE_P03_UNITS) + ["other"])
 def test_legacy_open_unit_policy_is_preserved_for_archive(metric):
     m = row(MetricType(metric), "unrecognised unit")
-    write_measurement_value(cipher(m), m, reading=MeasurementValue(12, None, None), mode="archive")
+    c = cipher(m)
+    write_measurement_value(c, m, reading=MeasurementValue(12, None, None), mode="archive")
     assert m.unit == "unrecognised unit"
-    assert m.canonical_status == ("custom" if metric == "other" else "unconvertible")
+    assert decrypt_measurement(c, m).canonical_status == (
+        "custom" if metric == "other" else "unconvertible"
+    )

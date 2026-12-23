@@ -1,5 +1,7 @@
 package com.dossiermd.ui
 
+import com.dossiermd.data.EventOut
+import com.dossiermd.data.HereditaryRiskOut
 import com.dossiermd.data.MemberDto
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -51,5 +53,41 @@ class ScreeningStateTest {
     @Test fun `a screening that does not apply is still not applicable`() {
         // The sex/age gate is correct and is the precedent NO_RECORD copies. Do not regress it.
         assertEquals(ScreeningState.NOT_APPLICABLE, state("psa_discussion"))
+    }
+
+    @Test fun `someone who has died keeps past screenings and gets no plan`() {
+        fun event(title: String, on: String, status: String) = EventOut(
+            id = title + on, member_id = "m1", event_type = "screening", title = title,
+            scheduled_for = on, status = status, completed_on = on.takeIf { status == "completed" },
+        )
+        val events = listOf(
+            event("Dental check-up", "2019-05-01", "completed"),
+            event("Dental check-up", "2027-01-01", "scheduled"),
+            event("Eye test (sight check)", "2027-02-01", "scheduled"),
+        )
+        val risk = HereditaryRiskOut(title = "Breast cancer", degree = 1)
+        val died = adult().copy(is_deceased = true, deceased_on = "2025-01-01")
+        val plan = screeningPlan(died, events, listOf(risk), today)
+        assertEquals(
+            ScreeningStatus(SCREENINGS.first { it.key == "dental_check" }, ScreeningState.PAST, "2019-05-01", null, null, null),
+            plan.first { it.def.key == "dental_check" },
+        )
+        for (p in plan.filter { it.def.key != "dental_check" }) {
+            assertEquals(p.def.key, ScreeningStatus(p.def, ScreeningState.NOT_APPLICABLE, null, null, null, null), p)
+        }
+    }
+
+    @Test fun `the IBD reviews are condition-only and match the web catalog`() {
+        val ibd = SCREENINGS.filter { it.key in setOf("ibd_surveillance_colonoscopy", "bone_density_scan") }
+        assertEquals(
+            listOf(
+                listOf("ibd_surveillance_colonoscopy", "IBD surveillance colonoscopy", 3,
+                    listOf("colonoscopy", "chromoendoscopy", "ibd surveillance")),
+                listOf("bone_density_scan", "Bone density scan (DEXA)", 0, listOf("dexa", "dxa", "bone density")),
+            ),
+            ibd.map { listOf(it.key, it.label, it.intervalYears, it.aliases) },
+        )
+        assertTrue(ibd.all { it.conditionOnly })
+        assertTrue(GENERAL_SCREENINGS.none { it.key == "bone_density_scan" })
     }
 }

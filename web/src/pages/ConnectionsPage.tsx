@@ -7,6 +7,7 @@ import { toast } from "sonner";
 import { ConnectedFamilyCard } from "@/components/ConnectedFamilyCard";
 import { BreakGlassPanel } from "@/components/BreakGlassPanel";
 import { ConnectionCard } from "@/components/ConnectionCard";
+import { PeopleLoadError } from "@/components/PeopleLoadError";
 import { ConnectionScopeNotice } from "@/components/ConnectionScopeNotice";
 import { PageHeader } from "@/components/PageHeader";
 import { ScanQrDialog } from "@/components/ScanQrDialog";
@@ -278,6 +279,8 @@ function ConnectionsContent() {
 
       {error && !confirm && <p role="alert" className="mt-3 text-sm text-destructive">{error}</p>}
 
+      {(requests.length > 0 || others.length > 0) && <PeopleLoadError members={members} className="mt-6" />}
+
       {requests.length > 0 && (
         <section className="mt-6">
           <SectionLabel className="mb-3">Requests to you</SectionLabel>
@@ -288,7 +291,7 @@ function ConnectionsContent() {
                 key={c.id}
                 connection={c}
                 familyId={familyId!}
-                members={members.data ?? []}
+                members={members.data}
               />
             ))}
           </div>
@@ -329,13 +332,13 @@ function ConnectionsContent() {
                 <ConnectionCard
                   connection={c}
                   familyId={familyId!}
-                  members={members.data ?? []}
+                  members={members.data}
                 />
                 {flag("break_glass") && (
                   <BreakGlassPanel
                     connection={c}
                     familyId={familyId!}
-                    members={members.data ?? []}
+                    members={members.data}
                   />
                 )}
               </div>

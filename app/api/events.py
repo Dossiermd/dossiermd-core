@@ -20,7 +20,11 @@ admitted families with the CURRENT memberships; a removed family's channel is de
 its queued hints are dropped. That one session also carries the restore/replay fence (its
 transaction's ``after_begin`` gate), so a check costs one session, not two; a fence refusal
 ends the stream with one ``event: recovery`` frame. A new family closes the stream after a
-``profile`` hint, so the client reloads ``/me`` and reconnects with a fresh scope. No SQL
+``profile`` hint, so the client reloads ``/me`` and reconnects with a fresh scope. A stream
+that was open while this process lost Redis ends once Redis is back, so its client
+reconnects and refetches what it missed. Each heartbeat is a real ``ping`` event, not an
+SSE comment: a browser never shows the page a comment, so the page could not tell a quiet
+stream from a dead one. No SQL
 connection is held while a byte is sent or while the stream waits.
 """
 
@@ -64,6 +68,7 @@ _UNAVAILABLE = {
 _STORE_ERRORS = (DBAPIError, PoolTimeoutError, OSError, TimeoutError)
 # A published hint is ``{"resource": <key>}`` or ``{"resource": <key>, "family_id": <uuid>}``.
 _RESOURCE = re.compile(r"[a-z][a-z0-9-]{0,63}")
+_PING_FRAME = "event: ping\ndata: {}\n\n"
 _PROFILE_HINT = json.dumps({"resource": "profile"})
 
 _TICKET_RESPONSES: dict[int | str, dict[str, Any]] = {
@@ -286,6 +291,7 @@ async def events(
     # ONE Redis pub/sub connection per process, shared by every stream (the manager
     # demultiplexes mm:events:* to a per-stream queue) — not one connection per client.
     subscriber = get_subscriber(redis)
+    await subscriber.ready()  # no SQL connection is held here
 
     async def stream() -> AsyncIterator[str]:
         active = set(grant.family_ids)
@@ -294,6 +300,7 @@ async def events(
         queue = subscriber.register(registered)
         try:
             yield ": connected\n\n"
+            yield _PING_FRAME  # at once: proof to the page that this connection delivers
             heartbeat_at = _clock() + _HEARTBEAT_SECONDS
             while True:
                 if await request.is_disconnected():
@@ -304,6 +311,8 @@ async def events(
                     data = await asyncio.wait_for(
                         queue.get(), timeout=max(0, heartbeat_at - _clock())
                     )
+                    if data is None:
+                        break  # hints were lost while Redis was away: reconnect and refetch
                 except TimeoutError:
                     data = None
                 beat = data is None or _clock() >= heartbeat_at
@@ -330,7 +339,7 @@ async def events(
                 if beat:
                     heartbeat_at = _clock() + _HEARTBEAT_SECONDS
                 if hint is None:
-                    yield ": ping\n\n"  # keep the connection alive through proxies
+                    yield _PING_FRAME  # keep the connection alive through proxies
                     continue
                 resource, family_id = hint
                 if family_id is None and resource == "memberships":

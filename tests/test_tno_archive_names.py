@@ -16,7 +16,7 @@ import pytest
 
 import app.db as _db
 from app.export.portable import build_portable_archive
-from app.models.document import Document, DocumentType
+from app.models.document import Document, DocumentCollection, DocumentType
 from app.security.boundary import open_family_cipher
 from app.security.grant_context import (
     EPOCH_STORE,
@@ -96,3 +96,56 @@ async def test_a_tno_v3_archive_keeps_member_and_document_names(client):
     assert [(d["filename"], d["display_name"]) for d in documents] == [
         ("bloods.txt", "Spring bloods")
     ]
+
+
+@pytest.mark.asyncio
+async def test_a_study_says_when_an_export_without_the_private_key_left_a_file_out(client):
+    uid, fid, mid, tv, dk_std, dk_priv, vault_kp, vault_priv_kp = await _seed_tno_family(
+        email="archive-partial@example.com", mask_member_name=True
+    )
+
+    def bundle(*, private: bool) -> VaultKeyBundle:
+        return VaultKeyBundle(
+            family_id=fid,
+            key_epoch=1,
+            dk_standard=bytearray(dk_std),
+            dk_private=bytearray(dk_priv) if private else None,
+            priv_vault_seed=bytearray(vault_kp.seed),
+            priv_vault_private_seed=bytearray(vault_priv_kp.seed) if private else None,
+        )
+
+    async with _db.SessionLocal() as s:
+        with with_vault_bundle(bundle(private=True)):
+            async with open_family_cipher(s, fid, Principal.user(str(uid)), reason="seed") as c:
+                for name, private in (("Mixed", True), ("Open", False)):
+                    study = DocumentCollection(family_id=fid, member_id=mid, name=name)
+                    s.add(study)
+                    await s.flush()
+                    doc = Document(
+                        family_id=fid,
+                        member_id=mid,
+                        collection_id=study.id,
+                        filename="",
+                        content_type="text/plain",
+                        size_bytes=0,
+                        document_type=DocumentType.imaging,
+                        content_ciphertext=b"",
+                        exclude_from_processing=private,
+                    )
+                    s.add(doc)
+                    await persist_and_mask_document_names(
+                        s, c, doc, filename=f"{name}.txt", display_name=None
+                    )
+        await s.commit()
+
+    for private, left_out in (
+        (False, {"Mixed": True, "Open": False}),
+        (True, {"Mixed": False, "Open": False}),
+    ):
+        # The way the export worker opens the family: with the keys its ticket holds.
+        with with_vault_bundle(bundle(private=private)):
+            async with _db.SessionLocal() as s:
+                spool, _name = await build_portable_archive(s, fid, Principal.user(str(uid)))
+        with spool, zipfile.ZipFile(spool) as z:
+            collections = json.loads(z.read("data/collections.json"))
+        assert {c["name"]: c["files_left_out"] for c in collections} == left_out

@@ -63,7 +63,9 @@ struct SettingsScreen: View {
         }
         .background(SettingsDraftPrompt(guardState: vm.settingsDraftGuard))
         .toast(message: $toastMessage)
-        .task(id: initialPanel) { panel = settingsSectionForArg(initialPanel)?.id }
+        // Only a deep link opens a section: the task runs after the first frame, so resetting
+        // to nil here would undo a section the person already tapped.
+        .task(id: initialPanel) { if let id = settingsSectionForArg(initialPanel)?.id { panel = id } }
         .task(id: "\(owner)|\(usageRefresh)|\(offline.recoveryVersion)") { await planRead.refresh(repo, session) }
         .onDisappear { vm.settingsDraftGuard.clear() }
         .sheet(isPresented: $closeAccountOpen) {
@@ -551,7 +553,7 @@ private struct ReferralCard: View {
 
     @State private var referralRefresh = 0
     @State private var referral: LoadState<ReferralInfoOut> = .loading
-    @State private var minting = false
+    @StateObject private var actions = ActionWrites()
 
     var body: some View {
         Group {
@@ -563,17 +565,15 @@ private struct ReferralCard: View {
                             "when they subscribe."
                         )
                         Button {
-                            minting = true
-                            Task {
-                                _ = try? await repo.api.mintReferralCode(fid)
-                                minting = false
-                                referralRefresh += 1
-                            }
+                            actions.run("mint", "Couldn't get your referral link. Try again.") {
+                                _ = try await repo.api.mintReferralCode(fid)
+                            } onDone: { referralRefresh += 1 }
                         } label: {
                             Text("Get your referral link").frame(maxWidth: .infinity)
                         }
                         .buttonStyle(.borderedProminent)
-                        .disabled(!canEdit(session) || minting)
+                        .disabled(!canEdit(session) || actions.busy("mint"))
+                        ActionWriteErrors(writes: actions)
                     } else {
                         Text(formatReferralCode(r.code ?? ""))
                             .font(.title3)

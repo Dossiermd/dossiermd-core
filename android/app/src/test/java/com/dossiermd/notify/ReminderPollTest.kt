@@ -66,6 +66,8 @@ import kotlinx.coroutines.test.runTest
 import org.junit.Assert.*
 import org.junit.Test
 import org.junit.runner.RunWith
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.ResponseBody.Companion.toResponseBody
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.Implementation
@@ -135,6 +137,19 @@ class ReminderPollTest {
             assertEquals(setOf("n-$FAMILY_ID"), f.tokens.shownNotificationIds())
             assertEquals(setOf("n-$FAMILY_ID".hashCode()), f.shadeIds())
             assertEquals(listOf(3_630_000L), f.armedWakeDelays())
+        }
+    }
+
+    /** The phone runs ten minutes fast, so by its clock the next reminder is already past. */
+    @Test fun aPhoneClockThatRunsAheadStillWakesAtTheServersTime() = runTest {
+        ReminderPollFixture().use { f ->
+            f.clock = Clock.fixed(Instant.parse("2026-10-19T12:08:00Z"), ZoneOffset.UTC)
+            f.serverDate = "Mon, 19 Oct 2026 11:58:00 GMT"
+            val work = f.start(ParkPoint.NEXT_DUE, ignoreCancellation = false)
+            f.awaitEntered(work)
+            f.release.complete(Unit)
+            work.awaitWithTimeout()
+            assertEquals(listOf(150_000L), f.armedWakeDelays())
         }
     }
 
@@ -331,6 +346,65 @@ class ReminderPollTest {
         }
     }
 
+    @Test fun aDoseTheFeedNoLongerListsLeavesTheShade() = runTest {
+        ReminderPollFixture().use { f ->
+            f.runLive()
+            f.notify("appointment") // CHANNEL_REMINDERS: not this rule's
+            f.runLive()
+            assertEquals("still listed", setOf("n-$FAMILY_ID".hashCode(), "appointment".hashCode()), f.shadeIds())
+            f.offline = true
+            f.runLive()
+            assertEquals("an unread feed proves nothing", 2, f.shadeIds().size)
+            f.offline = false; f.feedEmpty = true
+            f.runLive()
+            assertEquals(setOf("appointment".hashCode()), f.shadeIds())
+            f.feedEmpty = false
+            f.runLive()
+            assertEquals("a snoozed dose comes back", 2, f.shadeIds().size)
+        }
+    }
+
+    /** A sign-in cut off before the last session's notices were cleared: the next start clears them, and
+     *  a "✓ Taken" on one of them is refused. */
+    @Test fun aSignInCutOffBeforeTheCleanupFinishesItOnTheNextStart() = runTest {
+        ReminderPollFixture().use { f ->
+            f.runLive()
+            val oldStamp = f.lease().requestOwnerStamp
+            // The clean-up is parked where the process would have died, just before the shade is cleared.
+            val release = CountDownLatch(1)
+            f.publication.delivery.beforeClear = { release.await(10, TimeUnit.SECONDS) }
+            try {
+                withContext(Dispatchers.IO) { f.tokens.save(TokenPair("access-2", "header.payload.signature-2")) }
+                assertEquals(setOf("n-$FAMILY_ID".hashCode()), f.shadeIds())
+                val next = TokenStore(f.context, apiBase = { f.api.baseUrl })
+                assertTrue(f.shadeIds().isEmpty())
+                assertTrue(next.shownNotificationIds().isEmpty())
+                assertNotNull(next.reminderIdentity())
+                assertEquals(ReminderActionOwner.Rejected, next.reminderPublication.captureActionOwner(FAMILY_ID, oldStamp))
+                assertTrue(next.reminderPublication.bind(ReminderScope("user-1", FAMILY_ID), requireNotNull(next.reminderAdoptionIdentity())))
+                assertEquals(ReminderActionOwner.Rejected, next.reminderPublication.captureActionOwner(FAMILY_ID, oldStamp))
+            } finally { release.countDown() }
+            f.finishTeardown()
+        }
+    }
+
+    /** The usual sign-in, after a sign-out: nothing is left to clear, so the next start keeps its notices. */
+    @Test fun aFinishedSignInLeavesNothingToClear() = runTest {
+        ReminderPollFixture().use { f ->
+            f.runLive()
+            TokenStore(f.context, apiBase = { f.api.baseUrl }).also {
+                assertEquals(setOf("n-$FAMILY_ID".hashCode()), f.shadeIds())
+                assertTrue(it.reminderPublication.captureActionOwner(FAMILY_ID, "earlier") is ReminderActionOwner.Unbound)
+            }
+            // Straight over a live session: its own clean-up removes the mark.
+            withContext(Dispatchers.IO) { f.tokens.save(TokenPair("access-2", "header.payload.signature-2")) }
+            f.finishTeardown()
+            f.notify("new")
+            TokenStore(f.context, apiBase = { f.api.baseUrl })
+            assertEquals(setOf("new".hashCode()), f.shadeIds())
+        }
+    }
+
     @Test fun unadoptedReplayRetainsTheRowWithoutAnOsNotice() = runTest {
         ReminderPollFixture(adopted = false).use { f ->
             f.refusedReplay()
@@ -383,7 +457,7 @@ internal enum class ParkPoint { SESSION, FEED, WIDGETS, NEXT_DUE }
 
 /** Real repository/default family selection, real Worker, real NotificationManager and WM database.
  *  API suspension is the only fake; a NonCancellable answer proves cancellation alone is insufficient. */
-internal class ReminderPollFixture(adopted: Boolean = true) : Closeable {
+internal class ReminderPollFixture(adopted: Boolean = true, appContext: Context? = null) : Closeable {
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     val context: Context = ApplicationProvider.getApplicationContext<Application>()
     val api = FakeApi().strict()
@@ -401,6 +475,16 @@ internal class ReminderPollFixture(adopted: Boolean = true) : Closeable {
     val members = java.util.concurrent.CopyOnWriteArrayList<String>()
     val feeds = java.util.concurrent.CopyOnWriteArrayList<String>()
     val nextDue = java.util.concurrent.CopyOnWriteArrayList<String>()
+    /** What the regimen read answers; null fails it. */
+    @Volatile var regimen: List<SupplementOut>? = null
+    @Volatile var offline = false
+    @Volatile var removedFromFamily = false
+    @Volatile var doseTime: String? = null
+    @Volatile var stalled = false
+    @Volatile var regimenStalled = false
+    @Volatile var feedEmpty = false
+    /** The next-due answer's `Date` header; null leaves it out. */
+    @Volatile var serverDate: String? = null
     var availableFamilies = testSession().me.units + UnitDto("family-2", "Other fictional family")
     private val dir = Files.createTempDirectory("reminder-poll-").toFile()
     val vault = OfflineVault(dir) { SecretKeySpec(ByteArray(32) { 7 }, "AES") }
@@ -408,29 +492,38 @@ internal class ReminderPollFixture(adopted: Boolean = true) : Closeable {
         override suspend fun me(): Me { gate(ParkPoint.SESSION); return testSession().me.copy(id = currentUserId, units = availableFamilies) }
         override suspend fun members(familyId: String): List<MemberDto> {
             members += familyId
-            return listOf(MemberDto("mem-1", "Fictional patient", is_self = true))
+            return listOf(MemberDto("mem-1", "Fictional patient", is_self = true),
+                MemberDto("mem-2", "Fictional relative", is_deceased = true))
         }
         override suspend fun featureFlags(familyId: String?) = emptyMap<String, Boolean>()
         override suspend fun usage(familyId: String) = UsageOut()
         override suspend fun notifications(familyId: String): List<NotificationOut> {
             feeds += familyId; gate(ParkPoint.FEED)
+            if (stalled) kotlinx.coroutines.awaitCancellation()
+            if (offline) throw java.io.IOException("fixture is offline")
+            if (removedFromFamily) throw retrofit2.HttpException(retrofit2.Response.error<Any>(403,
+                """{"detail":"not a member of this family"}""".toResponseBody("application/json".toMediaType())))
+            if (feedEmpty) return emptyList()
             return listOf(NotificationOut(id = "n-$familyId", kind = "reminder", read = false,
-                event_type = "supplement", supplement_id = "sup-1"))
+                event_type = "supplement", supplement_id = "sup-1", due_on = clock.instant().toString().take(10), scheduled_time = doseTime))
         }
         override suspend fun supplements(familyId: String, memberId: String?, includeInactive: Boolean, kind: String?): List<SupplementOut> {
             gate(ParkPoint.WIDGETS)
+            if (regimenStalled) kotlinx.coroutines.awaitCancellation()
+            regimen?.let { return it }
             // Refresh stops here; it is not the notification publication being tested.
             throw java.io.IOException("fixture widget snapshot unavailable")
         }
-        override suspend fun nextDue(familyId: String): NextDueOut {
+        override suspend fun nextDue(familyId: String): retrofit2.Response<NextDueOut> {
             nextDue += familyId; gate(ParkPoint.NEXT_DUE)
-            return NextDueOut("2026-10-19T12:00:00Z")
+            return retrofit2.Response.success(NextDueOut("2026-10-19T12:00:00Z"),
+                serverDate?.let { okhttp3.Headers.headersOf("Date", it) } ?: okhttp3.Headers.headersOf())
         }
     }
-    val repo = DossierMDRepository(service, tokens, HealthConnectManager(context), vault = vault,
+    val repo = DossierMDRepository(service, tokens, HealthConnectManager(context), vault = vault, appContext = appContext,
         refreshClients = api.refreshClients(tokens))
     val app = realApp(repo)
-    private val clock = Clock.fixed(Instant.parse("2026-10-19T11:00:00Z"), ZoneOffset.UTC)
+    var clock: Clock = Clock.fixed(Instant.parse("2026-10-19T11:00:00Z"), ZoneOffset.UTC)
     private val wm: WorkManager
     init {
         // The default repository session read remains real. Disable only its independent snapshot
@@ -492,6 +585,13 @@ internal class ReminderPollFixture(adopted: Boolean = true) : Closeable {
         parked = point; this.ignoreCancellation = ignoreCancellation
     }
     suspend fun runLive() { ReminderWorker(app, reminderWorkerParameters(), clock).doWork() }
+    /** The receiver's work, on IO like the real one so its Main hops can be drained. */
+    suspend fun runAlarm(budgetMs: Long) {
+        val run = scope.async { runDoseAlarm(app, repo, clock, budgetMs) }
+        awaitMainCondition("Dose alarm did not finish") { run.isCompleted }
+        run.awaitWithTimeout()
+    }
+    fun awaitParked() = awaitMainCondition("Nothing reached the gate") { entered.isCompleted }
     fun lease() = requireNotNull(publication.capture())
     suspend fun seedShown(id: String) { tokens.addShownNotificationIds(listOf(id)) }
     fun notify(id: String) {

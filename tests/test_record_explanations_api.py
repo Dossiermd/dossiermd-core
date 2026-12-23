@@ -66,6 +66,7 @@ def model_transport(monkeypatch):
         "calls": [],
         "hook": None,
         "error": None,
+        "probe_hook": None,
         "capability_hook": None,
     }
 
@@ -73,6 +74,10 @@ def model_transport(monkeypatch):
         return Destination("http://ai:8001", "http://ai:8001", "ai", 8001, ("10.0.0.3",))
 
     async def post(target, path, payload, headers, **kwargs):
+        if path.endswith(("/identity", "/capability")) and state["probe_hook"]:
+            await state["probe_hook"]()
+        if path.endswith("/identity"):
+            return {"configuration_id": state["identity"]}
         if path.endswith("/capability"):
             if state.get("capability_hook"):
                 await state["capability_hook"]()

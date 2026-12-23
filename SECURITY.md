@@ -10,7 +10,7 @@ not in a public issue. What to include and what happens next:
 ## Key hierarchy (envelope encryption)
 
 ```
-KMS master key                 (never in DB; local backend = DM_MASTER_KEY, prod = HSM/Vault/KMS)
+KMS master key                 (never in DB; local backend = DM_MASTER_KEY, prod = the key service)
     │  wraps                                    Recovery code (shown once, user-held)
     ▼                                               │  derives (Argon2id) + wraps
 per-family Data-Encryption Key (DEK) <──────────────┘
@@ -163,6 +163,20 @@ eliminating standing per-family decryption keys from both PostgreSQL and the KMS
   **The gap that remains:** a database writer can replace the commitments together
   with the wraps. Rollback protection is the clients' job (they keep the highest epoch seen);
   client checking of the commitments is tracked as an issue.
+- **Claiming a restored family.** A family restored from an encrypted backup has no logins. The
+  operator's `claim-link` issues a one-time, 24-hour link (only its digest is stored); a signed-in
+  person who also knows the family's recovery phrase can use it to become owner. The browser opens
+  the family's keys with the phrase and writes the claimant's own wrap; the server checks a
+  possession proof bound to its own challenge and the claimant's keys, and the wrap's signature.
+  Neither the phrase nor the password reaches the server. The claim needs the same
+  re-authentication as erasing a family, because it erases the claimant's current family in the
+  same transaction, and it is refused for a family anyone has a login on.
+- **Giving a family without an owner an owner.** A `super_admin` with a fresh passkey step-up, or
+  the operator CLI `assign-owner`, can make an existing member the owner
+  (`app/services/family_owner.py`). It is refused while the family has any owner, a deactivated one
+  included, and, in a `tno_v3` family, for a member without a usable key wrap, so ownership never
+  opens records the member could not open before. The operator gains no membership or key. It is
+  audited, ends the member's sessions and is mailed to the family's logins.
 - **Stale-epoch fence:** a write lease on a `tno_v3` family records the epoch it opened at in
   `session.info`. A `before_commit` hook on every `Session` (`app/security/boundary.py`, skipped
   inside a savepoint) re-reads `family_keys.key_epoch` (`FOR SHARE` on PostgreSQL, so a rotation's
@@ -705,6 +719,9 @@ console access. Operators sign in with a password plus a user-verified passkey; 
 issuer is the passkey step. Provisioning and recovery are the audited CLI commands
 `create-admin` (one-shot first operator), `issue-admin-enrollment` and `reset-admin-factor`,
 which write a one-use enrollment code to a private file; there is no env bootstrap.
+A signed-in operator changes their own password and adds or removes passkeys in the console,
+each behind a fresh step-up; a password change or a removal ends all of their sessions, and
+the last passkey can't be removed.
 The console is a smaller surface but a
 real one — it can read instance-wide metadata (counts, the global audit log) and
 toggle features; it does **not** get family DEKs, so it still cannot read Tier-1/2
@@ -1078,9 +1095,13 @@ personal API keys) pass the decrypted bytes through `app/services/image_sanitize
 `clean_image_for_egress`: the family-bound parser runner applies the EXIF orientation, then
 re-encodes the image in the same format at the same pixel size with no EXIF/GPS, XMP, IPTC,
 maker notes or comments (JPEG, PNG, WebP, GIF, BMP, TIFF), and the API re-walks the output's
-structure (`parser_runner/file_previews.py` `metadata_free`) before serving it. It runs after the
-reading transaction commits, never under a crypto or egress lock. **It fails closed:** an image it
-cannot clean (HEIC/HEIF/AVIF, animated, over 20 MiB or 50 MP, undecodable, a timed-out or
+structure (`parser_runner/file_previews.py` `metadata_free`) before serving it. A HEIC photo is
+not decoded: `parser_runner/heif.py` copies the primary picture's coded data, unchanged, into a
+new file with an allowlist of display properties, so EXIF, XMP, thumbnails, depth and gain maps,
+other pictures and a motion photo's video stay behind, and the API accepts only a file that
+rewrites to the same bytes. It runs after the reading transaction commits, never under a crypto
+or egress lock. **It fails closed:** an image it cannot clean (AVIF, a HEIC with transparency or a
+crop that keeps the hidden pixels, animated, over 20 MiB or 52 MP, undecodable, a timed-out or
 misbehaving runner) is never served; a share link answers its uniform 404 (or the work lease's
 503 when the runner is busy), a collection ZIP is refused whole, and the public API answers 409
 `image_metadata_unremovable` (or the parser's 503 when the runner is busy or unavailable).
@@ -1462,6 +1483,19 @@ Known residual: during a hold an attacker-added passkey still works for an owner
 their own. `/auth/recover-account` deletes a hold and stays immediate, with no cooling-off,
 because the recovery phrase is not an inbox proof.
 
+An OPAQUE account (the password is never sent) recovers with only its phrase through
+`/auth/opaque/reset/start|finish` with `recovery_phrase` as the one authority. The same holder rule
+applies: the phrase must open a family wrap the login is still the undisclosed
+`recovery_holder_user_id` of, checked by unwrapping it on the server at start and rechecked (owner,
+holder, undisclosed, same wrap) under the locks at finish. The phrase is never stored, but it does
+reach the server, once (the finish never carries it), and for that moment the server can open
+that family's key bundle. Every check runs at least three unwraps, so an unknown address and an
+owner of up to three families take the same time. The reset applies at
+once, cancels a pending hold, ends every session and mails the owner. An OPAQUE email change
+sends a new OPAQUE record built for the new address with the re-authentication proof
+(`opaque_rebind`); the record and the rewrapped user keys apply only when the email does, and a
+credential change before the code is confirmed voids it.
+
 **Audit evidence.** `AuditLog` carries `ip`, `client`, `subject_key` and `sink_pending`. The pure
 ASGI `AuditContextMiddleware` (`app/audit/context.py`) observes each request once and
 `record_audit` reads the result, so every row written during a request gets both. `ip` is set only
@@ -1570,8 +1604,10 @@ GitHub issues, which are the source of truth.
   bug silently skipped them under `DM_BLOB_BACKEND=fs`), and reissues the recovery copy.
   Field encryption is now **envelope v2**: each write derives an HKDF per-record subkey from
   the DEK (cryptographic domain separation + a per-subkey nonce budget); v1/legacy blobs still
-  read via the dual-read seam. The 256-bit recovery phrase has an in-app **redemption path**
-  (`POST …/recovery-phrase/verify`) and the encrypted backup is downloadable from both clients.
+  read via the dual-read seam. The recovery phrase has an in-app **redemption path**: a
+  zero-standing-key family's phrase is checked on the device against the family's recovery wrap
+  (`GET …/recovery-phrase/wrap`) and is never sent; a legacy family's goes to
+  `POST …/recovery-phrase/verify`. The encrypted backup is downloadable from both clients.
   **Self-service account-recovery is wired end-to-end**: `POST /auth/recover-account` (web
   `/recover`) resets the password for a user locked out of BOTH password and email — the phrase
   only *authenticates* the request: it must unwrap a family DEK, name this login as
@@ -1706,9 +1742,12 @@ GitHub issues, which are the source of truth.
   equal the input). The consent page shows the redirect host beside the client's self-declared
   name. Pending requests (600 s) and codes (60 s, single use, stored by digest) live in Redis;
   without it these answer 503 `security_store_unavailable`. A refresh token presented after it
-  was rotated revokes the whole grant (`mcp_refresh_reuse`), and every rotation ends the
-  grant's earlier access tokens, so a grant holds one live access token at a time (a stolen
-  access token still works until the next refresh or its hour runs out). `authorize` never
+  was rotated revokes its grant (`mcp_refresh_reuse`), and every rotation ends the grant's
+  earlier access token, so a grant holds one live access token at a time (a stolen access token
+  still works until the next refresh or its hour runs out). Each approval, under its own
+  `sharing` proof, makes a grant of its own, never a shared one: the access approved for one
+  sign-in, its reuse detection and its sign-out never touch another sign-in of the same
+  assistant. `authorize` never
   redirects an error to the client: anyone can register a redirect URI, so every refusal is
   DossierMD's own 400 page and only the consent page's explicit Allow or deny returns to the
   client. The anonymous routes take closed per-network budgets before any lookup, separate for
@@ -1722,15 +1761,16 @@ GitHub issues, which are the source of truth.
   `DELETE /me/api-tokens`, secops secure account) ends every grant and token of the login too,
   audited as one `mcp_grant_revoke` count row; sign out everywhere keeps them. Audit rows name
   ids and fixed kinds only, never a client name or URI. The daily retention sweep deletes a
-  token 30 days after it was revoked, rotated or expired, and a revoked grant (with its tokens)
-  30 days after revocation; a refresh token replayed after its row is gone is just an unknown
+  token 30 days after it was revoked, rotated or expired, a revoked grant (with its tokens)
+  30 days after revocation, and a grant left with no token once it is 30 days old; a refresh token replayed after its row is gone is just an unknown
   token, so reuse detection lasts 30 days after rotation.
 - **Email verification** — **done** (`DM_EMAIL_VERIFICATION`, default on): signup and
   email change are verify-first. `register` and `change-email` answer an identical `202`
   whether or not the address is taken; an account is created, or its new sign-in address
   applied, only after a 6-digit code or emailed link proves the inbox
   (`app/services/email_verification.py`; codes stored as an HMAC keyed off the JWT secret,
-  links as SHA-256). Taken change targets still get a pending challenge, whose code is
+  links as SHA-256). A resend keeps the replaced code and link until the mail server accepts
+  the new ones, never past their own 30 minutes and on one shared attempt count. Taken change targets still get a pending challenge, whose code is
   never sent, so `/me.pending_email` cannot reveal account existence. Completed address
   changes freeze the complete sorted family set before challenge/user/membership writes,
   revoke PATs, invalidate sessions and clear/audit pending elevations in every family;

@@ -23,7 +23,7 @@ import uuid
 import pytest
 from cryptography.exceptions import InvalidTag
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
-from sqlalchemy import select
+from sqlalchemy import event, select
 
 import app.models  # noqa: F401 - ensure Base.metadata is fully populated for the drift guard
 from app.models.family import FamilyMember
@@ -37,6 +37,7 @@ from app.security.boundary import open_family_cipher
 from app.security.envelope import ENVELOPE_VERSION, FamilyCipher, generate_dek
 from app.security.principal import Principal
 from tests.account_acceptance import valid_acceptance
+from tests.measurement_helpers import derived_pair
 
 PW = "correct horse battery staple"
 
@@ -116,11 +117,6 @@ async def _make_measurement(fid: uuid.UUID, value: float) -> uuid.UUID:
                 json.dumps({"value": value, "value2": None}),
                 context=m.aad_context("value_ciphertext"),
             )
-            m.canonical_value_ciphertext = c.encrypt_str(
-                json.dumps({"value": value, "value2": None}),
-                context=m.canonical_aad_context("canonical_value_ciphertext"),
-            )
-            m.canonical_status, m.canonical_unit, m.canonical_version = "ready", "kg", 1
         await s.commit()
         return m.id
 
@@ -450,22 +446,11 @@ async def test_rotate_family_dek_reencrypts_all_fields(client):
             old_cipher.decrypt(rec.title_ciphertext, context=rec.aad_context("title_ciphertext"))
         m = await s.get(Measurement, meas_id)
         new_cipher = FamilyCipher(family_id=str(fid), _dek=new_dek)
-        assert json.loads(
-            new_cipher.decrypt_str(
-                m.canonical_value_ciphertext,
-                context=m.canonical_aad_context("canonical_value_ciphertext"),
-            )
-        ) == {"value": 72.5, "value2": None}
-        assert (m.canonical_status, m.canonical_unit, m.canonical_version) == ("ready", "kg", 1)
+        assert derived_pair(new_cipher, m) == {"value": 72.5, "value2": None}
         with pytest.raises(InvalidTag):
-            old_cipher.decrypt(
-                m.canonical_value_ciphertext,
-                context=m.canonical_aad_context("canonical_value_ciphertext"),
-            )
+            old_cipher.decrypt(m.value_ciphertext, context=m.aad_context("value_ciphertext"))
         with pytest.raises(InvalidTag):
-            new_cipher.decrypt(
-                m.canonical_value_ciphertext, context=m.aad_context("canonical_value_ciphertext")
-            )
+            new_cipher.decrypt(m.value_ciphertext, context=m.aad_context("notes_ciphertext"))
 
     # The NEW recovery phrase reconstructs the NEW DEK (recovery wrap is consistent).
     recovered = await recovery_mod.unwrap_dek_async(
@@ -552,6 +537,137 @@ async def test_rotate_family_dek_reencrypts_fs_offloaded_blob(client, tmp_path, 
 
 
 @pytest.mark.asyncio
+async def test_rewrap_master_refuses_credentials_neither_key_opens(monkeypatch, client, capsys):
+    """Finishing would send the operator on to replace the only key that opens them, for
+    example after a second run with a different new key. What it moved is not saved either:
+    otherwise no single key would open everything."""
+    import app.db as _db
+    import app.security.kms as kms_mod
+    from app import cli
+    from app.config import get_settings
+    from app.security.kms import LocalKMS
+
+    await _register(client, "skipped@example.com")
+    uid = (await _user_by_email("skipped@example.com")).id
+    old_kms, other = kms_mod.get_kms(), LocalKMS(os.urandom(32))
+    aad = f"totp:{uid}".encode()
+    before = base64.b64encode(old_kms.wrap(b"T" * 20, aad=aad)).decode()
+    lost = base64.b64encode(other.wrap(b"P" * 20, aad=aad)).decode()
+    async with _db.SessionLocal() as s:
+        user = await s.get(User, uid)
+        user.totp_secret, user.totp_pending_secret = before, lost
+        await s.commit()
+
+    async def stored():
+        async with _db.SessionLocal() as s:
+            user = await s.get(User, uid)
+            return user.totp_secret, user.totp_pending_secret
+
+    async def family_wraps():
+        async with _db.SessionLocal() as s:
+            return list(await s.scalars(select(FamilyKey.wrapped_dek)))
+
+    families = await family_wraps()
+
+    monkeypatch.setattr(cli, "SessionLocal", _db.SessionLocal)
+    new_key = os.urandom(32)
+    command = ["rewrap-master", "--new-key", base64.b64encode(new_key).decode()]
+    with pytest.raises(SystemExit) as stopped:
+        await cli._rewrap_master(cli.build_parser().parse_args(command))
+    assert stopped.value.code == 1
+    assert '{"totp_skipped": 1}' in (err := capsys.readouterr().err) and "Done" not in err
+    assert await stored() == (before, lost)
+    assert families and await family_wraps() == families
+
+    # The current key as the "new" one would rotate nothing and look like success.
+    same = base64.b64encode(get_settings().master_key_bytes()).decode()
+    with pytest.raises(SystemExit):
+        await cli._rewrap_master(
+            cli.build_parser().parse_args(["rewrap-master", "--new-key", same, "--accept-skipped"])
+        )
+    assert "the new key is the current key" in capsys.readouterr().err
+    assert await stored() == (before, lost)
+
+    await cli._rewrap_master(cli.build_parser().parse_args([*command, "--accept-skipped"]))
+    assert "Done" in capsys.readouterr().err
+    moved, left = await stored()
+    assert LocalKMS(new_key).unwrap(base64.b64decode(moved), aad=aad) == b"T" * 20
+    assert left == lost
+
+
+@pytest.mark.asyncio
+async def test_rotate_family_dek_reads_large_columns_one_row_at_a_time(client, monkeypatch):
+    """A family bigger than one batch is re-encrypted whole, and a column that can hold a file
+    is never part of the batched read (that would hold a batch of files in memory)."""
+    import app.db as _db
+    from app.models.document import Document, DocumentType, ParseStatus
+    from app.security import rotation
+
+    monkeypatch.setattr(rotation, "_REENCRYPT_BATCH", 2)
+    body = await _register(client, "batches@example.com")
+    fid = await _unit_id(client, body["access_token"])
+    readings = [await _make_measurement(fid, 60.0 + n) for n in range(5)]
+    files: dict[uuid.UUID, bytes] = {}
+    async with _db.SessionLocal() as s:
+        member_id = await _member_id(s, fid)
+        async with open_family_cipher(s, fid, Principal.worker("test"), reason="test") as c:
+            for n in range(5):
+                doc = Document(
+                    id=uuid.uuid4(),
+                    family_id=fid,
+                    member_id=member_id,
+                    filename="scan.pdf",
+                    content_type="application/pdf",
+                    size_bytes=6,
+                    document_type=DocumentType.imaging,
+                    parse_status=ParseStatus.pending,
+                )
+                files[doc.id] = f"file {n}".encode()
+                doc.content_ciphertext = c.encrypt(
+                    files[doc.id], context=doc.aad_context("content_ciphertext")
+                )
+                s.add(doc)
+        await s.commit()
+
+    reasons: list[str] = []
+    audit = rotation.record_audit
+
+    async def seen(session, **entry):
+        reasons.append(entry["reason"])
+        await audit(session, **entry)
+
+    monkeypatch.setattr(rotation, "record_audit", seen)
+    reads: list[str] = []
+
+    def record(_conn, _cursor, statement, *_):
+        if statement.startswith("SELECT") and "documents.content_ciphertext" in statement:
+            reads.append(statement)
+
+    async with _db.SessionLocal() as s:
+        engine = s.get_bind()
+        event.listen(engine, "before_cursor_execute", record)
+        try:
+            await rotation.rotate_family_dek(s, fid, Principal.worker("test"))
+        finally:
+            event.remove(engine, "before_cursor_execute", record)
+        await s.commit()
+    assert len(reads) == 5 and all("WHERE documents.id = ?" in sql for sql in reads)
+    # Five readings and five documents hold one encrypted field each.
+    assert reasons[-1].startswith("family DEK rotated: 10 fields re-encrypted")
+
+    for n, reading in enumerate(readings):
+        assert await _read_measurement_value(fid, reading) == 60.0 + n
+    async with _db.SessionLocal() as s:
+        async with open_family_cipher(s, fid, Principal.worker("test"), reason="test read") as c:
+            for doc_id, content in files.items():
+                stored = await s.scalar(
+                    select(Document.content_ciphertext).where(Document.id == doc_id)
+                )
+                aad = Document(id=doc_id).aad_context("content_ciphertext")
+                assert c.decrypt(stored, context=aad) == content
+
+
+@pytest.mark.asyncio
 async def test_rotate_family_dek_missing_family_raises(client):
     import app.db as _db
     from app.security.rotation import rotate_family_dek
@@ -560,6 +676,18 @@ async def test_rotate_family_dek_missing_family_raises(client):
     async with _db.SessionLocal() as s:
         with pytest.raises(LookupError):
             await rotate_family_dek(s, uuid.uuid4(), Principal.worker("test"))
+
+
+@pytest.mark.asyncio
+async def test_rotate_family_dek_refuses_a_zero_standing_key_family(client):
+    import app.db as _db
+    from app.security.rotation import rotate_family_dek
+    from tests.test_tno_opaque_auth import _opaque_register_helper
+
+    reg = await _opaque_register_helper(client, email="rotate-v3@example.com", password=PW)
+    async with _db.SessionLocal() as s:
+        with pytest.raises(RuntimeError, match="not supported for Zero-Standing-Key"):
+            await rotate_family_dek(s, reg["family_id"], Principal.worker("test"))
 
 
 @pytest.mark.asyncio
@@ -788,7 +916,9 @@ async def test_rewrap_master_runs_once_the_khs_seed_is_pinned_and_moves_connecto
     monkeypatch.setattr(
         get_settings(), "khs_seed", SecretStr(base64.b64encode(os.urandom(32)).decode())
     )
-    await cli._rewrap_master(argparse.Namespace(new_key=base64.b64encode(new_key).decode()))
+    await cli._rewrap_master(
+        argparse.Namespace(new_key=base64.b64encode(new_key).decode(), accept_skipped=False)
+    )
 
     async with _db.SessionLocal() as s:
         blob = (await s.get(Integration, integ_id)).credentials_ciphertext

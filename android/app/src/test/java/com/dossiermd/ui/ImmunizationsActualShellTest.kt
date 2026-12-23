@@ -24,9 +24,10 @@ class ImmunizationsActualShellTest {
             .on("$base/immunizations","[]")
     }
     @After fun teardown(){api.stop();ActivePerson.memberId=null;PendingAdd.target=null;PendingNav.route=null}
-    private fun render(route:String, theme:ThemeMode=ThemeMode.LIGHT, scale:Float=1f){
+    private fun render(route:String, theme:ThemeMode=ThemeMode.LIGHT, scale:Float=1f,
+        onboarding:Map<String,String> =mapOf("welcome" to "done","immunizations" to "done")){
         val vm=testViewModel(api.repository())
-        compose.renderScreen(theme=theme,fontScale=scale) { MainShell(vm,AuthState.LoggedIn(testSession()),foregroundServices=false,initialDestination=route) }
+        compose.renderScreen(theme=theme,fontScale=scale) { MainShell(vm,AuthState.LoggedIn(testSession(onboarding=onboarding)),foregroundServices=false,initialDestination=route) }
     }
     // Immunisations is a Records leaf now: the Records group left More for its own tab.
     private fun assertHeaderAndTab(){
@@ -39,6 +40,11 @@ class ImmunizationsActualShellTest {
         assertHeaderAndTab()
         compose.onNodeWithText("Add this person's date of birth",substring=true).assertExists()
         compose.capture("actual-shell-immunizations-no-birthday")
+    }
+    @Test fun aFirstVisitOffersTheSetupCard(){
+        render("immunizations/mem-1",onboarding=mapOf("welcome" to "done"))
+        compose.awaitText("Skip for now")
+        assertHeaderAndTab()
     }
     @Test fun selectedPersonRouteWithoutBirthdayStillRenders(){
         render("immunizations/mem-1")
@@ -56,7 +62,7 @@ class ImmunizationsActualShellTest {
         compose.awaitText("Schedule details & record a dose")
         assertHeaderAndTab()
         compose.onNode(hasScrollToIndexAction()).performScrollToKey("recorded/row/0")
-        compose.onNodeWithText("RECORDED DOSES", substring=false).assertIsDisplayed()
+        compose.onNodeWithText("Recorded doses", substring=false).assertIsDisplayed()
         compose.onNodeWithText("COVID-19", substring=true).assertExists()
         compose.capture("actual-shell-immunizations-enabled-dark-large")
     }

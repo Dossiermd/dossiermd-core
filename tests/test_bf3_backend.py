@@ -10,6 +10,7 @@ from app import db
 from app.models.schedule import CalendarEvent
 from app.models.sleep import SleepEntry
 from app.models.supplement import Supplement, SupplementSpan
+from tests.event_helpers import resolve_body
 from tests.recent_auth_cases import proof_headers
 from tests.test_api_v1 import _auth, _ctx
 from tests.test_bulk_delete_privacy import _assert_visibility, _linked_source
@@ -107,7 +108,8 @@ async def _assert_reactivation(client, monkeypatch, fields):
         client, monkeypatch, f"tied-resume-{uuid.uuid4()}@example.com"
     )
     _clock(monkeypatch, "2026-10-20")
-    paused = await client.patch(url, headers=_auth(token), json={"active": False})
+    # An explicit null leaves the end unset, so the tied periods stay unclear.
+    paused = await client.patch(url, headers=_auth(token), json={"active": False, "ended_on": None})
     assert paused.status_code == 200, paused.text
     async with db.SessionLocal() as session:
         await session.execute(
@@ -278,7 +280,7 @@ async def _assert_delayed_infusions(client, monkeypatch, tick_reminders, days, f
         resolved = await client.post(
             f"/families/{family}/events/{live['id']}/resolve",
             headers=_auth(token),
-            json={"status": "completed"},
+            json=await resolve_body(live["id"]),
         )
         assert resolved.status_code == 200, resolved.text
     events = await _events(client, token, family)
@@ -437,7 +439,7 @@ async def _assert_treatment_recurrence_is_server_owned(client, monkeypatch, outc
             resolved = await client.post(
                 f"/families/{family}/events/{live['id']}/resolve",
                 headers=_auth(token),
-                json={"status": outcome if index == 2 else "completed"},
+                json=await resolve_body(live["id"], outcome if index == 2 else "completed"),
             )
             assert resolved.status_code == 200, resolved.text
             live = resolved.json()
@@ -486,7 +488,9 @@ async def _assert_treatment_recurrence_is_server_owned(client, monkeypatch, outc
     )
     assert reopened.status_code == 200, reopened.text
     assert {field: reopened.json()[field] for field in fields} == stored
-    final = await client.post(f"{url}/complete", headers=_auth(token))
+    final = await client.post(
+        f"{url}/resolve", json=await resolve_body(url.rsplit("/", 1)[1]), headers=_auth(token)
+    )
     assert final.status_code == 200, final.text
     if outcome == "scheduled":
         assert final.json()["scheduled_for"] == _day(delay + 7)

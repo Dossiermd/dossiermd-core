@@ -162,6 +162,7 @@ _TABLES = [
     "metric_ranges",
     "health_data_sources",
     "integrations",
+    "connector_deletions",
     "food_catalog_items",
     "medical_codes",
     "cycle_logs",
@@ -372,6 +373,19 @@ def _enforce_sqlite_fks(engine) -> None:
         cursor.close()
 
 
+def _add_sqlite_translate(engine) -> None:  # noqa: ANN001
+    """PostgreSQL's ``translate``, which SQLite lacks: map characters one to one and delete
+    those with no counterpart. The exercise search folds names with it."""
+
+    def translate(value: str | None, chars: str, replacements: str) -> str | None:
+        n = len(replacements)
+        return value and value.translate(str.maketrans(chars[:n], replacements, chars[n:]))
+
+    @event.listens_for(engine.sync_engine, "connect")
+    def _translate(dbapi_conn, _record):  # pragma: no cover - trivial
+        dbapi_conn.create_function("translate", 3, translate, deterministic=True)
+
+
 _INVITATION_PATHS = frozenset(
     {
         "/invitations/lookup",
@@ -443,6 +457,7 @@ async def _sqlite_engine(db_file=None):
         poolclass=StaticPool,
     )
     _enforce_sqlite_fks(engine)
+    _add_sqlite_translate(engine)
     if db_file is not None:
         # create_all runs each CREATE as its own autocommit, so a file database fsyncs ~530
         # times per test (1.4 s idle, 4 s on a busy disk; 0.2 s in memory). These files are
@@ -525,6 +540,8 @@ def _functional_invitation_store(request: Request):
             request.url.path.startswith("/admin/admins/")
             and request.url.path.endswith("/factor-reset")
         )
+        or request.url.path in ("/admin/ownerless-families", "/admin/observability/email-in")
+        or request.url.path.startswith("/admin/families/")
     ):
         return _functional_stores["invitation"]
     return get_redis(request)
@@ -1161,7 +1178,7 @@ def memory_auth_policy(monkeypatch, request):
 @pytest_asyncio.fixture
 async def foreground_redis():
     """A REAL ARQ pool on the explicit disposable ``DM_TEST_REDIS_URL`` with the
-    app's own JSON-only job codec (app/main.py ``_open_redis``). Only the ARQ queue keys this
+    app's own JSON-only job codec (app/services/redis_pool.py ``open_redis``). Only the ARQ queue keys this
     test enqueues are touched; they are deleted on teardown. Skips without the URL."""
     from arq import create_pool
     from arq.connections import RedisSettings

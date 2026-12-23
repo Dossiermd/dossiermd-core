@@ -41,6 +41,7 @@ fun TravelScreen(
     repo: DossierMDRepository,
     session: Session,
     preselectMemberId: String? = null,
+    onOpenRegimen: OpenRegimen = { _, _, _ -> },
 ) {
     val fid = session.activeFamilyId
     val editable = canEdit(session) // read-only viewers get no write affordances
@@ -49,6 +50,7 @@ fun TravelScreen(
     var vaccineTargets by vaccineMemory.state("targets") { emptySet<String>() }
 
     val membersState by load(fid) { repo.api.members(fid) }
+    // Read-safe: who is on screen; the screen shows its own error when people fail to load.
     val members = membersState?.getOrNull().orEmpty()
     val memberId = preselectMemberId ?: ActivePerson.memberId ?: session.selfMemberId ?: members.firstOrNull()?.id
 
@@ -72,6 +74,7 @@ fun TravelScreen(
             if (memberId == null) emptyList() else repo.immunizations(fid, memberId)
         }
     }
+    // Read-safe: Record is offered only once the read landed.
     val recordedCodes = immsState?.getOrNull().orEmpty().map { it.vaccine_code }.toSet()
 
     var destKey by remember { mutableStateOf<String?>(null) }
@@ -84,6 +87,7 @@ fun TravelScreen(
                 // TWIN: iOS TravelScreen / web TravelPage label the frozen target, not the selected person.
                 val pending = com.google.gson.Gson().fromJson(frozen.bodyJson, ImmunizationCreate::class.java)
                 val person = members.firstOrNull { it.id == pending.member_id }?.display_name ?: "Person unavailable"
+                // Read-safe: a name for a pending save; its code is the fallback.
                 val vaccine = catalogState?.getOrNull()?.destinations.orEmpty().flatMap { it.vaccines }
                     .firstOrNull { it.code == pending.vaccine_code }?.name ?: pending.vaccine_code
                 Text("$person · $vaccine")
@@ -198,7 +202,7 @@ fun TravelScreen(
                                                     started_on = today(),
                                                     notes = "Travel prophylaxis — ${dest.name}",
                                                 ),
-                                                write = { frozen -> repo.api.addSupplement(frozen.owner.familyId, frozen.requestBody(), frozen.key) },
+                                                write = { frozen -> sendRegimen(frozen.bodyJson) { repo.api.addSupplement(frozen.owner.familyId, frozen.copy(bodyJson = it).requestBody(), frozen.key) } },
                                                 onSuccess = { addedProphylaxis = addedProphylaxis + addKey })
                                         }) { Text(if (addWrite.busy) "Adding…" else "Add") }
                                     })
@@ -206,6 +210,7 @@ fun TravelScreen(
                             )
                             FormActionMessage(addWrite.error, onRetry = addWrite.retryAction,
                                 failureRevision = addWrite.failureRevision, onStartNewAfterReview = addWrite.startNewAction)
+                            CreateDuplicateReview(addWrite, { id -> members.find { it.id == id }?.display_name }, onView = onOpenRegimen)
                         }
                         if (editable) {
                             MutedText("Adds an ongoing medication you can edit on the Medications page — your travel clinic decides the right one and timing.")

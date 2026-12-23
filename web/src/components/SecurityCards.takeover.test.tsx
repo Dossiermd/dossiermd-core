@@ -1,7 +1,7 @@
 import { vi } from "vitest";
 vi.unmock("@/lib/api");
 vi.mock("sonner", () => ({ toast: Object.assign(vi.fn(), { error: vi.fn(), success: vi.fn() }) }));
-vi.mock("@/lib/featureFlags", () => ({ useFeatureFlags: () => () => false }));
+vi.mock("@/lib/featureFlags", () => ({ useFeatureFlags: () => () => false, useOperatorFlag: () => () => false }));
 vi.mock("@simplewebauthn/browser", () => ({ startAuthentication: vi.fn(), startRegistration: vi.fn() }));
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";

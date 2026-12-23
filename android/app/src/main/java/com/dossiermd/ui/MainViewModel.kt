@@ -26,6 +26,7 @@ import com.dossiermd.data.PinLock
 import com.dossiermd.data.DossierMDRepository
 import com.dossiermd.data.DossierMDRepository.RefreshOutcome
 import com.dossiermd.data.ImportPreviewOut
+import com.dossiermd.data.LoginEndedException
 import com.dossiermd.data.Session
 import com.dossiermd.data.SupplementIntakeCreate
 import com.dossiermd.data.allowBackgroundRun
@@ -63,6 +64,9 @@ import okhttp3.RequestBody.Companion.toRequestBody
 
 // TWIN: web/src/components/TwoFactorCodeStep.tsx ↔ iOS App/MainViewModel.swift TwofaSignInFailure / twofaSignInFailure.
 internal data class TwofaSignInFailure(val message: String, val restart: Boolean = false)
+
+/** A sign-up finish the server or this device refused, and the sign-up it was for. */
+class SignupFinishFailure(val step: com.dossiermd.data.PendingSignup, val error: Exception)
 
 /**
  * A second step that could not end in an unlocked vault: the server's keys were refused, or this
@@ -120,7 +124,7 @@ private const val CANNOT_CHECK_AVAILABILITY = "Couldn't check which pages are av
 
 /** Shown when DossierMD can't be reached and there's no offline snapshot to open instead.
  *  Deliberately a retry, not a sign-out: offline, a signed-out user can't sign back in. */
-private const val CANNOT_REACH =
+internal const val CANNOT_REACH =
     "Can't reach DossierMD. You may be offline — check your connection and try again."
 
 /** The plain "sign in again" message: a refused session with nothing kept for the next sign-in.
@@ -237,8 +241,9 @@ private data class UploadPresentation(
  */
 class MainViewModel(
     app: Application,
-    private val networkValidated: () -> Boolean = { hasValidatedNetwork(app) },
+    networkValidated: (() -> Boolean)? = null,
 ) : AndroidViewModel(app) {
+    private val networkValidated: () -> Boolean = networkValidated ?: { hasValidatedNetwork(app) }
     val repo: DossierMDRepository = DossierMDApp.repository(app)
 
     private val reportScheduleStates = mutableMapOf<Pair<String, String>, ReportScheduleWrites>()
@@ -378,10 +383,10 @@ class MainViewModel(
     internal var lastHealthSync by mutableStateOf<HealthSyncPresentation?>(null)
         private set
 
-    internal fun recordHealthSync(session: Session, count: Int, incremental: Boolean, completedAt: java.time.Instant = java.time.Instant.now()) {
+    internal fun recordHealthSync(session: Session, count: Int, incremental: Boolean, completedAt: java.time.Instant = java.time.Instant.now(), nights: Int = 0) {
         val member = session.selfMemberId ?: return
         val current = (auth as? AuthState.LoggedIn)?.session ?: return
-        val receipt = HealthSyncPresentation(session.me.id, session.activeFamilyId, member, count, incremental, completedAt)
+        val receipt = HealthSyncPresentation(session.me.id, session.activeFamilyId, member, count, incremental, completedAt, nights)
         if (receipt.matches(current)) lastHealthSync = receipt
     }
 
@@ -466,6 +471,23 @@ class MainViewModel(
         clearIntegrationsPresentation()
         onAuthorizationError(error)
         return true
+    }
+
+    /** The outcome of a sync or of the permission check before it. Ends the calling launch instead
+     *  when the login it began under is over: neither the rest of the sync nor its message is for
+     *  the next person. TWIN: iOS, the sync tasks `onSessionEnding` cancels. */
+    private suspend fun <T> loginResult(block: suspend () -> T): Result<T> {
+        val login = repo.tokens.loginGeneration()
+        return runCatching { block() }.also {
+            if (repo.tokens.loginGeneration() != login) throw LoginEndedException()
+        }
+    }
+
+    /** A signed-out app shows no sync, its message or its spinner. */
+    private fun clearSyncState() {
+        clearIntegrationsPresentation()
+        cycleImporting = false
+        cycleImportMessage = null
     }
 
     // --- Biometric app-lock (see data/AppLock.kt) ---
@@ -753,11 +775,9 @@ class MainViewModel(
             auth = AuthState.Loading
             return
         }
-        biometricEnabled = repo.tokens.biometricMode
-        pinLockEnabled = repo.tokens.pinMode
+        showSavedLock()
         if (biometricEnabled || pinLockEnabled) runCatching { Reminders.clearShadeForAppLock(getApplication()) }
         biometricCapability = AppLock.capability(getApplication())
-        lockTimeoutMinutes = runCatching { repo.tokens.lockTimeoutMinutes() }.getOrDefault(lockTimeoutMinutes)
         // Lock armed + no live session → show the lock screen; we restore the session only after an
         // unlock decrypts the sealed refresh token (biometric [unlock] or [unlockWithPin]).
         if (credentials is com.dossiermd.data.CredentialLoadState.Locked) {
@@ -768,7 +788,10 @@ class MainViewModel(
             // view model; on a true cold start there is nothing to forget. [finishUnlock] unseals.
             repo.sealOfflineVaultPlaintext()
             viewModelScope.launch(start = CoroutineStart.UNDISPATCHED) {
-                withContext(NonCancellable + Dispatchers.IO) { repo.forgetOfflineVaultPlaintext() }
+                withContext(NonCancellable + Dispatchers.IO) {
+                    repo.forgetOfflineVaultPlaintext()
+                    runCatching { repo.tokens.clearDoseSlots() } // the lock that should have cleared them never ran
+                }
             }
             val epoch = reminderLifecycleEpoch
             awaitReminderTeardown()
@@ -842,6 +865,7 @@ class MainViewModel(
      * the second must land exactly where a cold start with those tokens would.
      */
     private suspend fun openWithoutLiveSession(error: Throwable? = null) {
+        showSavedLock()
         // Sign out ONLY when the token store no longer holds a session — i.e. the OkHttp
         // authenticator asked to refresh and the SERVER rejected the refresh token. A refresh
         // that fails with the session intact never surfaces as a 401: the authenticator throws
@@ -1449,9 +1473,13 @@ class MainViewModel(
         // is looking at anyway.
         glanceRefresh?.cancel()
         glanceRefresh = viewModelScope.launch {
-            if (debounceMs > 0) kotlinx.coroutines.delay(debounceMs)
+            // A sign-out ends it, wait included: a late publish would put these readings back on
+            // the widgets and the watch.
             runCatching {
-                com.dossiermd.widget.refreshMeasurements(getApplication(), repo, session)
+                repo.tokens.duringLogin {
+                    if (debounceMs > 0) kotlinx.coroutines.delay(debounceMs)
+                    com.dossiermd.widget.refreshMeasurements(getApplication(), repo, session)
+                }
             }
         }
     }
@@ -2023,6 +2051,7 @@ class MainViewModel(
                     unlocking = false
                     invalidateUploadPresentation()
                     forgetDoseLog()
+                    clearSyncState()
                     clearAccountFormatState()
                     auth = AuthState.LoggedOut
                 }
@@ -2243,6 +2272,7 @@ class MainViewModel(
         unlocking = false
         invalidateUploadPresentation()
         forgetDoseLog()
+        clearSyncState()
         // The sign-in form starts online: its POST goes through `KnownOfflineApi`, and nothing on
         // a signed-out screen would clear an offline flag the connectivity monitor set before the
         // session ended (a vault end already clears it, a held or absent one did not).
@@ -2371,7 +2401,16 @@ class MainViewModel(
         pendingServerPinCheck = check
     }
 
+    /** The lock switches and the auto-lock time show what the store holds: a fresh sign-in saves its
+     *  tokens with no app lock, and a sign-out clears the time. TWIN: iOS `showSavedLock`. */
+    private suspend fun showSavedLock() {
+        biometricEnabled = repo.tokens.biometricMode
+        pinLockEnabled = repo.tokens.pinMode
+        lockTimeoutMinutes = runCatching { repo.tokens.lockTimeoutMinutes() }.getOrDefault(lockTimeoutMinutes)
+    }
+
     private suspend fun onLoggedIn(session: Session) {
+        showSavedLock()
         signinCode.clear(); ownerFactor = false
         authRetries.clear()
         clearLeaveRecovery()
@@ -2471,11 +2510,65 @@ class MainViewModel(
         }
     }
 
-    /** "Create account": the app cannot finish the server's emailed-code sign-up yet, so it
-     *  refuses here, before anything is sent ([SIGNUP_UNAVAILABLE]). */
-    fun refuseSignup() {
+    /** Whether the sign-in screen shows the sign-up form ([SignUpScreen]). */
+    var signupOpen by mutableStateOf(false)
+
+    /** A sign-up waiting for its emailed code, and a finished one whose recovery phrase is on
+     *  screen. Kept here, not in the screen, so a rotation never loses the one-time phrase. */
+    var signupPending by mutableStateOf<com.dossiermd.data.PendingSignup?>(null)
+    var signupDone by mutableStateOf<com.dossiermd.data.RegisterOutcome?>(null)
+
+    fun openSignup() {
         if (loggingIn) return
-        loginError = SIGNUP_UNAVAILABLE
+        loginError = null
+        signupOpen = true
+    }
+
+    /** Leave the sign-up form; a sign-up waiting for its code is dropped and its keys wiped. */
+    fun closeSignup() {
+        signupPending?.wipe()
+        signupPending = null
+        signupOpen = false
+    }
+
+    /** The recovery phrase was acknowledged: sign in as on the sign-in form. When the session
+     *  could not be read just after the sign-up, it is read again the way a cold start does. */
+    fun signedUp(outcome: com.dossiermd.data.RegisterOutcome) {
+        signupDone = null
+        signupOpen = false
+        val session = outcome.session
+        if (outcome.signInRequired) loginError = outcome.keyProblem ?: SIGNUP_SIGN_IN_AFTER
+        else if (session != null) viewModelScope.launch { onLoggedIn(session) }
+        else restoreJob = viewModelScope.launch { restore(consultPlatform = false) }
+    }
+
+    /** Whether a sign-up's finish is in flight; the form waits while it is. */
+    var signupFinishing by mutableStateOf(false)
+        private set
+
+    /** A refused finish, for the sign-up screen to show and clear; kept here so it survives a
+     *  rotation too. */
+    var signupFinishFailure by mutableStateOf<SignupFinishFailure?>(null)
+
+    /** Send a sign-up's finish here, not in the screen's scope, so a rotation while it is in
+     *  flight cannot drop the answer that carries the one-time recovery phrase. A refusal lands in
+     *  [signupFinishFailure]; [step] stays usable for another try unless it says to restart. */
+    fun finishSignup(step: com.dossiermd.data.PendingSignup, emailCode: String?) {
+        if (signupFinishing) return
+        signupFinishing = true
+        viewModelScope.launch {
+            try {
+                val outcome = repo.finishSignup(step, emailCode)
+                if (signupPending === step) signupPending = null
+                signupDone = outcome
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                signupFinishFailure = SignupFinishFailure(step, e)
+            } finally {
+                signupFinishing = false
+            }
+        }
     }
 
     /** Complete the 2FA login step with a TOTP or recovery code. */
@@ -2786,11 +2879,13 @@ class MainViewModel(
                     // A wrong ZIP password is a 400, a wrong file password a 422: both re-prompt.
                     "password_incorrect", "zip_password_invalid" -> UploadOutcome.PasswordIncorrect
                     else -> {
+                        val definite = isDefiniteUploadRefusal(err)
                         val friendly = friendlyWriteError(err, "Upload failed.")
                         message = friendly
                         // DossierMD refused the file before storing anything (unreadable, too
-                        // large, wrong type): correctable under the same key, never a locked form.
-                        UploadOutcome.Failed(friendly, if (isDefiniteRefusal(err)) LocalWriteRefusal(friendly) else err)
+                        // large, wrong type, document processing unavailable): correctable under
+                        // the same key, never a locked form.
+                        UploadOutcome.Failed(friendly, if (definite) LocalWriteRefusal(friendly) else err)
                     }
                 }
             },
@@ -2836,9 +2931,10 @@ class MainViewModel(
                 }
             },
             onFailure = { err ->
+                val definite = isDefiniteUploadRefusal(err)
                 val friendly = friendlyWriteError(err, "Upload failed.")
                 message = friendly
-                UploadOutcome.Failed(friendly, if (isDefiniteRefusal(err)) LocalWriteRefusal(friendly) else err)
+                UploadOutcome.Failed(friendly, if (definite) LocalWriteRefusal(friendly) else err)
             },
         )
         finishUpload(claim, message)
@@ -3163,7 +3259,7 @@ class MainViewModel(
         cgmSyncing = true
         cgmMessage = null
         viewModelScope.launch {
-            val r = runCatching {
+            val r = loginResult {
                 repo.connectCgm(session, memberId, email.trim(), password, region.trim().ifBlank { null })
             }.getOrElse {
                 com.dossiermd.data.CgmSyncResult(0, friendlyWriteError(it, "Could not connect."), it)
@@ -3193,7 +3289,7 @@ class MainViewModel(
         cgmSyncing = true
         cgmMessage = null
         viewModelScope.launch {
-            val r = runCatching { repo.syncCgm(session) }
+            val r = loginResult { repo.syncCgm(session) }
                 .getOrElse {
                     com.dossiermd.data.CgmSyncResult(0, friendlyWriteError(it, "Sync failed."), it)
                 }
@@ -3243,7 +3339,7 @@ class MainViewModel(
         screenTimeSyncing = true
         screenTimeMessage = null
         viewModelScope.launch {
-            val r = runCatching { repo.enableScreenTime(session, memberId) }
+            val r = loginResult { repo.enableScreenTime(session, memberId) }
                 .getOrElse {
                     com.dossiermd.data.ScreenTimeSyncResult(0, friendlyWriteError(it, "Couldn't turn on."), it)
                 }
@@ -3272,7 +3368,7 @@ class MainViewModel(
         screenTimeSyncing = true
         screenTimeMessage = null
         viewModelScope.launch {
-            val r = runCatching { repo.syncScreenTime(session) }
+            val r = loginResult { repo.syncScreenTime(session) }
                 .getOrElse {
                     com.dossiermd.data.ScreenTimeSyncResult(0, friendlyWriteError(it, "Sync failed."), it)
                 }
@@ -3410,7 +3506,7 @@ class MainViewModel(
         val claim = claimIntegrationsAction(integrationsOwner) ?: return
         if (syncing) return
         viewModelScope.launch {
-            val permissions = runCatching { repo.health.hasAllPermissions() }
+            val permissions = loginResult { repo.health.hasAllPermissions() }
             if (!isCurrent(claim)) return@launch
             if (rejectIntegrationsAction(claim, permissions.exceptionOrNull(), onAuthorizationError)) {
                 return@launch
@@ -3433,17 +3529,17 @@ class MainViewModel(
         syncing = true
         syncMessage = null
         viewModelScope.launch {
-            val result = runCatching { repo.syncHealth(session) }
+            val result = loginResult { repo.syncHealth(session) }
             if (!isCurrent(claim)) return@launch
             if (rejectIntegrationsAction(claim, result.exceptionOrNull(), onAuthorizationError)) {
                 return@launch
             }
             result
                 .onSuccess { r ->
-                    recordHealthSync(session, r.count, r.incremental)
+                    recordHealthSync(session, r.count, r.incremental, nights = r.sleepImported)
                     syncMessage = when {
                         healthSyncHasFigure(r) -> "Synced ${healthSyncFigure(r)} from Health Connect."
-                        r.incremental ->
+                        r.incremental || r.sleepFound ->
                             "Up to date — no new readings since your last sync."
                         else ->
                             "Health Connect has no data yet — no app has written to it. In your " +
@@ -3469,13 +3565,13 @@ class MainViewModel(
         syncing = true
         syncMessage = null
         viewModelScope.launch {
-            val result = runCatching { repo.resyncHealthFromScratch(session) }
+            val result = loginResult { repo.resyncHealthFromScratch(session) }
             if (!isCurrent(claim)) return@launch
             if (rejectIntegrationsAction(claim, result.exceptionOrNull(), onAuthorizationError)) {
                 return@launch
             }
             result
-                .onSuccess { r -> recordHealthSync(session, r.count, false); syncMessage = "Re-imported ${healthSyncFigure(r)}, de-duplicated." }
+                .onSuccess { r -> recordHealthSync(session, r.count, false, nights = r.sleepImported); syncMessage = "Re-imported ${healthSyncFigure(r)}, de-duplicated." }
                 .onFailure { syncMessage = friendlyWriteError(it, "Re-import failed.") }
             syncing = false
         }
@@ -3487,6 +3583,7 @@ class MainViewModel(
         // A read-only viewer can't post readings (the batch endpoint 403s) — skip.
         if (syncing || session.selfMemberId == null || !canEdit(session)) return
         viewModelScope.launch {
+            val login = repo.tokens.loginGeneration()
             // Automatic syncing is exactly what the Data & background settings govern: the health
             // job's own switch, and "Sync only on Wi-Fi" when we're on a metered network. The
             // manual paths (startSync/syncHealth/resyncHealth) stay ungated — an explicit tap is
@@ -3494,14 +3591,15 @@ class MainViewModel(
             val wifiOnly = runCatching { repo.tokens.bgWifiOnly() }.getOrDefault(false)
             val jobHealth = runCatching { repo.tokens.bgJobHealthEnabled() }.getOrDefault(true)
             if (!jobHealth || !allowBackgroundRun(wifiOnly, isMetered(getApplication()))) return@launch
-            if (runCatching { repo.health.hasReadablePermissions() }.getOrDefault(false)) {
+            if (loginResult { repo.health.hasReadablePermissions() }.getOrDefault(false)) {
                 // Arm the loss-detection flag while access is confirmed, so the background
                 // worker can notify if it's later revoked (see HealthSyncWorker).
                 runCatching { repo.tokens.setHealthGranted(true) }
+                if (repo.tokens.loginGeneration() != login) return@launch
                 syncing = true
-                runCatching { repo.syncHealth(session) }
+                loginResult { repo.syncHealth(session) }
                     .onSuccess { r ->
-                        recordHealthSync(session, r.count, r.incremental)
+                        recordHealthSync(session, r.count, r.incremental, nights = r.sleepImported)
                         if (healthSyncHasFigure(r)) syncMessage = "Synced ${healthSyncFigure(r)}."
                     }
                 syncing = false
@@ -3515,7 +3613,7 @@ class MainViewModel(
     fun startCycleImport(session: Session, memberId: String, requestPermissions: () -> Unit) {
         if (cycleImporting) return
         viewModelScope.launch {
-            if (runCatching { repo.health.hasCyclePermissions() }.getOrDefault(false)) {
+            if (loginResult { repo.health.hasCyclePermissions() }.getOrDefault(false)) {
                 importCycle(session, memberId)
             } else {
                 requestPermissions()
@@ -3531,7 +3629,7 @@ class MainViewModel(
         viewModelScope.launch {
             val until = java.time.Instant.now()
             val since = until.minus(java.time.Duration.ofDays(days))
-            runCatching { repo.importCycleFromHealthConnect(session.activeFamilyId, memberId, since, until) }
+            loginResult { repo.importCycleFromHealthConnect(session.activeFamilyId, memberId, since, until) }
                 .onSuccess { cycleImportMessage = cycleImportSummary(it, days) }
                 .onFailure { cycleImportMessage = friendlyWriteError(it, "Import failed.") }
             cycleImporting = false

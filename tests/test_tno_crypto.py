@@ -16,6 +16,7 @@ from cryptography.hazmat.primitives.asymmetric.mlkem import MLKEM768PrivateKey, 
 from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
 
 from app.security import opaque as opaque_mod
+from app.security import recovery as recovery_mod
 from app.security.envelope import (
     SLOT_STANDARD,
     FamilyCipher,
@@ -234,6 +235,24 @@ def test_opaque_rfc9807_full_handshake_nfkc_and_anti_enumeration():
         opaque_server_finish_login(dummy_srv_state, dummy_srv_state.expected_client_mac)
 
 
+@pytest.mark.parametrize(
+    "case",
+    json.loads(FIXTURE_PATH.read_text())["recovery_phrase_normalization"]["cases"],
+    ids=lambda case: case["name"],
+)
+def test_recovery_phrase_normalization_matches_the_shared_vectors(case: dict[str, str]) -> None:
+    # One rule on every platform (issue: a BOM-pasted phrase unlocked on web but not here).
+    assert opaque_mod.normalize_recovery_key(case["input"]) == case["normalized"]
+    assert recovery_mod.normalize_recovery_code(case["input"]) == case["normalized"]
+
+
+def test_a_pasted_phrase_with_a_bom_unwraps_the_recovery_wrap() -> None:
+    rw = json.loads(FIXTURE_PATH.read_text())["recovery_wrap_v4"]
+    wrapped = bytes.fromhex(rw["wrapped_hex"])
+    pasted = "\ufeff" + rw["recovery_key"].upper().replace(" ", "\u00a0") + "\r\n"
+    assert unwrap_recovery_v4(rw["family_id"], pasted, wrapped).hex() == rw["raw_128"]
+
+
 def test_recovery_wrap_v4_argon2id_roundtrip_and_aad():
     fid = uuid.uuid4()
     other_fid = uuid.uuid4()
@@ -405,6 +424,30 @@ def test_envelope_slots_v3_batches_and_file_dek_rewrap():
     )
     full_cipher.register_batch_dek(pub_batch.batch_id, bdek)
     assert full_cipher.decrypt_str(row_ct, context=b"measurement:bp1") == "120/80"
+
+
+@pytest.mark.parametrize("private", [False, True])
+def test_v2_1_blob_cannot_be_relabelled_to_another_slot_or_epoch(private):
+    """One key fills both slots and both epochs, so only the authenticated header can refuse."""
+    fid, key = str(uuid.uuid4()), generate_dek()
+
+    def cipher(epoch: int) -> FamilyCipher:
+        return FamilyCipher(
+            family_id=fid,
+            _dek=bytearray(key),
+            _dk_private=bytearray(key),
+            key_epoch=epoch,
+            strict_versioned=True,
+        )
+
+    slot, other = (2, 1) if private else (1, 2)
+    blob = cipher(2).encrypt(b"note", context=b"record:1", private=private)
+    assert blob[:4] == bytes([0x21, slot, 0, 2])
+    assert cipher(2).decrypt(blob, context=b"record:1") == b"note"
+    with pytest.raises(InvalidTag):
+        cipher(2).decrypt(bytes([0x21, other, 0, 2]) + blob[4:], context=b"record:1")
+    with pytest.raises(InvalidTag):
+        cipher(1).decrypt(bytes([0x21, slot, 0, 1]) + blob[4:], context=b"record:1")
 
 
 def test_mlkem768_seed_expansion_matches_project_fixture_and_oprf_blinding_is_consistent():

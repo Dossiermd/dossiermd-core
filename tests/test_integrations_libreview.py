@@ -20,6 +20,7 @@ import app.api.integrations as integrations_api
 import app.services.libreview as libreview
 from app.services.libreview import GlucoseReading, LibreViewError, _host_for_region
 from tests.account_acceptance import valid_acceptance
+from tests.measurement_helpers import derived_pair
 from tests.test_oauth_sync import _creator_user_id
 
 
@@ -131,8 +132,6 @@ async def test_connect_stores_readings_and_never_returns_credentials(client, mon
     assert sorted(r["value"] for r in rows) == [90.091, 180.182]
     assert all(r["unit"] == "mg/dL" for r in rows)
 
-    import json
-
     from sqlalchemy import select
 
     from app import db
@@ -149,18 +148,7 @@ async def test_connect_stores_readings_and_never_returns_credentials(client, mon
                     select(Measurement).where(Measurement.family_id == uuid.UUID(unit))
                 )
             )
-            assert all(
-                row.canonical_status == "ready" and row.canonical_version == 1 for row in stored
-            )
-            assert sorted(
-                json.loads(
-                    cipher.decrypt_str(
-                        row.canonical_value_ciphertext,
-                        context=row.canonical_aad_context("canonical_value_ciphertext"),
-                    )
-                )["value"]
-                for row in stored
-            ) == [5, 10]
+            assert sorted(derived_pair(cipher, row)["value"] for row in stored) == [5, 10]
 
 
 @pytest.mark.asyncio
@@ -467,7 +455,6 @@ async def test_sync_dedups_packed_glucose_without_extra_unwrap(client, monkeypat
 @pytest.mark.asyncio
 async def test_phone_mgdl_replay_replaces_packed_mmol_minute_without_duplicates(client):
     """Older phones still send mmol/L; new Android/iOS send original 90.091 mg/dL."""
-    import json
 
     from sqlalchemy import select
 
@@ -523,20 +510,10 @@ async def test_phone_mgdl_replay_replaces_packed_mmol_minute_without_duplicates(
             row = await session.scalar(
                 select(Measurement).where(Measurement.id == uuid.UUID(minute[0]["id"]))
             )
-            assert (row.canonical_unit, row.canonical_status, row.canonical_version) == (
-                "mmol/L",
-                "ready",
-                1,
-            )
             async with open_family_cipher(
                 session, uuid.UUID(family), Principal.worker("test"), reason="phone replay test"
             ) as cipher:
-                canonical = json.loads(
-                    cipher.decrypt_str(
-                        row.canonical_value_ciphertext,
-                        context=row.canonical_aad_context("canonical_value_ciphertext"),
-                    )
-                )
+                canonical = derived_pair(cipher, row)
                 assert canonical["value"] == 5
 
 
@@ -686,3 +663,68 @@ async def test_fetch_glucose_escapes_the_patient_id_and_drops_non_finite_values(
     readings, _, _ = await libreview.fetch_glucose("a@example.com", "pw")
     assert graphs == ["/llu/connections/..%2F..%2Fx/graph"]
     assert [r.value_mgdl for r in readings] == [101.0]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("odd", [True, False])
+async def test_sync_skips_and_counts_odd_points_and_stores_the_rest(
+    client, monkeypatch, caplog, odd
+):
+    """Points LibreView sends with no number, an impossible value or a future time are left
+    out and counted by reason; the others are stored and the connection stays healthy."""
+    import httpx
+
+    now = datetime.datetime.now(datetime.UTC).replace(microsecond=0)
+
+    def point(minutes, value):
+        stamp = (now + datetime.timedelta(minutes=minutes)).strftime("%m/%d/%Y %I:%M:%S %p")
+        return {"FactoryTimestamp": stamp, "ValueInMgPerDl": value}
+
+    points = [point(-30, 100), point(-20, 101), point(-10, 102)]
+    if odd:
+        points[1:1] = [
+            point(-25, "high"),
+            {"FactoryTimestamp": 5, "ValueInMgPerDl": 99},
+            point(-20, 99999),  # the same minute as a good point, and never in its place
+            point(600, 103),
+            point(660, 104),
+        ]
+    graph = httpx.Response(200, json={"data": {"graphData": points, "connection": {}}})
+    handler, _ = _libre_transport(graph)
+    fetch = libreview.fetch_glucose
+    real_client = httpx.AsyncClient
+
+    async def mocked_fetch(*args, **kwargs):
+        with monkeypatch.context() as patch:
+            patch.setattr(
+                httpx,
+                "AsyncClient",
+                lambda **kw: real_client(transport=httpx.MockTransport(handler), **kw),
+            )
+            return await fetch(*args, **kwargs)
+
+    monkeypatch.setattr(libreview, "fetch_glucose", mocked_fetch)
+    token, unit, self_id = await _ctx(client, f"llu-odd-{odd}@example.com".lower())
+    created = await client.post(
+        f"/families/{unit}/integrations/libreview",
+        headers=_auth(token),
+        json={"member_id": self_id, "email": "cgm@example.com", "password": "s3cret"},
+    )
+    assert created.status_code == 201, created.text
+    assert (created.json()["status"], created.json()["last_error"]) == ("active", None)
+    stored = await client.get(
+        f"/families/{unit}/measurements",
+        headers=_auth(token),
+        params={"metric_type": "blood_glucose", "start": "1900-01-01T00:00:00Z"},
+    )
+    assert sorted(r["value"] for r in stored.json()) == [100.0, 101.0, 102.0]
+    skips = [m for r in caplog.records if "skipped" in (m := r.getMessage())]
+    assert skips == (
+        [
+            "libreview: skipped 2 malformed reading(s)",
+            "libreview: skipped 2 future-dated reading(s)",
+            "libreview: skipped 1 out-of-range reading(s)",
+        ]
+        if odd
+        else []
+    )

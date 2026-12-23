@@ -134,6 +134,10 @@ You now have these services running on your computer:
 | `http://localhost:7402` | The operator console, a separate app with its own login |
 | `http://localhost:7400` | The API that both apps call |
 
+The `edge` service builds both apps and serves them, the same way a server install does. To
+work on the web app or the console with live reload, start the Vite dev servers instead:
+stop the edge with `docker compose stop edge`, then run `docker compose --profile dev up web admin`.
+
 The database, Redis, the key service and the AI service have no published port. Only the API and
 the worker can reach them. [Services, ports and networks](../reference/services-and-ports.md)
 lists every service.
@@ -159,14 +163,6 @@ lists every service.
        { x: 17.6, y: 85.8, box: [21.2, 83.8, 57.6, 4.2], text: <><strong>Create account</strong>, which you select after them.</> },
      ]}
    />
-
-   :::warning[The page may say "Could not create your account."]
-   On the current code, the page can show this message after the next step although the server
-   accepted the sign-up. If it does, run `docker compose logs api | grep "verify-email"` in the
-   second terminal and open the newest link it prints. Select **Confirm**, type your password
-   when the page asks, and select **Confirm** again. You then see **One last thing**: continue
-   at [Save the recovery phrase](#save-the-recovery-phrase).
-   :::
 
 3. Tick the three confirmations under the form, then select **Create account**.
 
@@ -301,6 +297,8 @@ uses it.
 - To stop the stack and keep your data, press **Ctrl+C** in the first terminal, or run
   `docker compose down`.
 - To start it again, run `docker compose up`. You do not need `--build` unless the code changed.
+- Every new browser tab asks you to **Unlock your encrypted vault** with your password. Your
+  family's keys are opened in that tab only, and the password never leaves the browser.
 
 :::warning
 `docker compose down -v` also deletes the Docker volumes, which hold the database. Use it only
@@ -311,7 +309,8 @@ when you want to start from nothing.
 
 :::note[Document uploads need a parser runner that Compose does not start]
 DossierMD reads uploaded files in a separate, isolated parser runner, never inside the API
-process. The Compose file does not start one. Until you have one, uploading a document, importing
+process. The development Compose file does not start one; the production file,
+`compose.selfhost.yml`, does. Until you have one, uploading a document, importing
 a health-data file or a GPS route, and voice logging fail with "Document processing is
 unavailable. Please try again." Meal photos are refused as unreadable. The rest of the app works. [Uploaded files, parsing and malware
 scanning](../explanation/security/files-and-scanning.md) explains why parsing is isolated.

@@ -188,7 +188,8 @@ async def test_supplement_date_null_preserves_schedule_and_updates_adherence(cli
     if field == "started_on":
         assert out["adherence_30d"] is None
     else:
-        assert out["adherence_30d"] == pytest.approx(1 / 10)
+        # Eight days until the end date; the new period starts today, and today is not over.
+        assert out["adherence_30d"] == pytest.approx(1 / 8)
     events = await _events(sid)
     if field == "ended_on":
         # An expired legacy course has no surviving times to derive reminders from.

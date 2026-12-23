@@ -75,6 +75,23 @@ func beginResolve(_ eventId: String, held: ResolveKey?, inFlight: String?) -> Re
     return resolveKeyFor(eventId, held: held)
 }
 
+/// The read of a month older than the default event read: the last window that loaded stays while
+/// the next one loads. Twin: Android CalendarScreen's `MonthRead`.
+struct MonthEvents: Sendable {
+    let window: CalendarGridWindow
+    let events: [EventOut]
+}
+
+private let monthLoadingText = "Loading this month…"
+private let monthFailedText = "Couldn't load this month. Try again."
+
+struct MonthRead {
+    let events: [EventOut]?
+    let loading: Bool
+    let failed: Bool
+    let onRetry: () -> Void
+}
+
 struct CalendarScreen: View {
     let repo: DossierMDRepository
     let session: Session
@@ -87,7 +104,8 @@ struct CalendarScreen: View {
 
     // "" = everyone; otherwise show only one person's events (agenda + Today + month grid).
     @State private var memberFilter: String
-    private let gridToday = LocalDate.now()
+    private let gridToday: LocalDate
+    @State private var gridMonth: YearMonth
 
     init(
         repo: DossierMDRepository,
@@ -97,9 +115,12 @@ struct CalendarScreen: View {
         onInitialEventResolved: @escaping (EventOut) -> Void = { _ in },
         onOpenReminders: @escaping () -> Void,
         onChanged: @escaping () -> Void = {},
-        unlocked: Bool = true
+        unlocked: Bool = true,
+        today: LocalDate = LocalDate.now()
     ) {
         self.unlocked = unlocked
+        gridToday = today
+        _gridMonth = State(initialValue: YearMonth.from(today))
         self.repo = repo
         self.session = session
         self.preselectMemberId = preselectMemberId
@@ -123,6 +144,7 @@ struct CalendarScreen: View {
             ),
             initialEventId: initialEventId,
             onInitialEventResolved: onInitialEventResolved,
+            gridWindow: calendarGridWindow(gridMonth, gridToday),
             filter: { memberFilter.isEmpty || $0.member_id == memberFilter },
             headerAction: {
                 Button(action: onOpenReminders) {
@@ -132,7 +154,7 @@ struct CalendarScreen: View {
             },
             // Today's agenda first, then the month grid — both over the same loaded events and
             // sharing the agenda's event detail dialog (tap an event → openDetail).
-            topContent: { allEvents, members, hidePast, openDetail in
+            topContent: { allEvents, members, hidePast, openDetail, monthRead in
                 let nameById = Dictionary(
                     members.map { ($0.id, $0.display_name) },
                     uniquingKeysWith: { _, b in b }
@@ -147,10 +169,9 @@ struct CalendarScreen: View {
                         )
                     }
                 }
-                let events = memberFilter.isEmpty
-                    ? allEvents
-                    : allEvents.filter { $0.member_id == memberFilter }
-                let todays = events
+                let shows: (EventOut) -> Bool = { memberFilter.isEmpty || $0.member_id == memberFilter }
+                let todays = allEvents
+                    .filter(shows)
                     .filter { !occurrencesInRange($0, gridToday, gridToday).isEmpty }
                     .sorted(by: eventTimeOrder)
                 SectionCard("Today") {
@@ -170,11 +191,20 @@ struct CalendarScreen: View {
                     }
                 }
                 SectionCard {
+                    if let monthRead, monthRead.loading {
+                        MutedText(monthLoadingText)
+                    } else if let monthRead, monthRead.failed {
+                        Text(monthFailedText).foregroundStyle(Color.brandDestructive)
+                        Button("Retry month", action: monthRead.onRetry)
+                    }
                     MonthGrid(
-                        events: events,
+                        events: (monthRead?.events ?? allEvents).filter(shows),
                         members: members,
                         hidePast: hidePast,
                         today: gridToday,
+                        month: $gridMonth,
+                        readMessage: monthRead?.loading == true ? monthLoadingText
+                            : monthRead?.failed == true ? monthFailedText : nil,
                         onEventClick: openDetail
                     )
                 }
@@ -201,6 +231,8 @@ struct EventAgenda<HeaderAction: View, TopContent: View>: View {
     let addDefaultMemberId: String?
     let initialEventId: String?
     let onInitialEventResolved: (EventOut) -> Void
+    // Set while the month grid shows a month the default event read does not reach.
+    let gridWindow: CalendarGridWindow?
     let filter: (EventOut) -> Bool
     let intro: String?
     let emptyText: String
@@ -209,7 +241,7 @@ struct EventAgenda<HeaderAction: View, TopContent: View>: View {
     // Optional content above the agenda, given the loaded events/members/hide-past flag
     // and a callback to open the shared detail dialog — so the month grid reuses the
     // agenda's own event-mutation wiring rather than duplicating it.
-    let topContent: (([EventOut], [MemberDto], Bool, @escaping (EventOut) -> Void) -> TopContent)?
+    let topContent: (([EventOut], [MemberDto], Bool, @escaping (EventOut) -> Void, MonthRead?) -> TopContent)?
     // Called after any event mutation so the caller can refresh app-global views — the
     // notifications bell (event changes add / cascade-delete / advance reminders) doesn't
     // live on this screen, so a local refresh alone leaves it stale until foreground/SSE.
@@ -246,6 +278,8 @@ struct EventAgenda<HeaderAction: View, TopContent: View>: View {
     @State private var addOpen = false
     @State private var addOpenRevision = 0
     @State private var events: LoadState<[EventOut]> = .loading
+    @State private var monthEvents = RetainedRead<MonthEvents?>()
+    @State private var monthRetry = 0
     @State private var members: LoadState<[MemberDto]> = .loading
     @State private var usage: LoadState<UsageOut> = .loading
     private let today: String // ISO; sorts as string
@@ -260,12 +294,13 @@ struct EventAgenda<HeaderAction: View, TopContent: View>: View {
         addDefaultMemberId: String?,
         initialEventId: String? = nil,
         onInitialEventResolved: @escaping (EventOut) -> Void = { _ in },
+        gridWindow: CalendarGridWindow? = nil,
         filter: @escaping (EventOut) -> Bool,
         intro: String? = nil,
         emptyText: String = "Nothing scheduled.",
         overdueLabel: String = "Overdue",
         @ViewBuilder headerAction: @escaping () -> HeaderAction,
-        @ViewBuilder topContent: @escaping ([EventOut], [MemberDto], Bool, @escaping (EventOut) -> Void) -> TopContent,
+        @ViewBuilder topContent: @escaping ([EventOut], [MemberDto], Bool, @escaping (EventOut) -> Void, MonthRead?) -> TopContent,
         onChanged: @escaping () -> Void = {},
         unlocked: Bool = true, todayDate: String = isoDate()
     ) {
@@ -278,6 +313,7 @@ struct EventAgenda<HeaderAction: View, TopContent: View>: View {
         self.initialEventId = initialEventId
         self.onInitialEventResolved = onInitialEventResolved
         _pendingInitialEventId = State(initialValue: initialEventId)
+        self.gridWindow = gridWindow
         self.filter = filter
         self.intro = intro
         self.emptyText = emptyText
@@ -293,6 +329,16 @@ struct EventAgenda<HeaderAction: View, TopContent: View>: View {
     private func bump() {
         refresh += 1
         onChanged()
+    }
+
+    private func monthRead(_ identity: String) -> MonthRead? {
+        guard let gridWindow else { return nil }
+        let read = monthEvents.visible(for: identity)
+        let loaded = read.result.value.flatMap { $0 }
+        // A month not read yet must not look empty; a reload of the one on screen says nothing.
+        let pending = loaded?.window != gridWindow
+        let failed = pending && !read.loading && read.failure != nil
+        return MonthRead(events: loaded?.events, loading: pending && !failed, failed: failed) { monthRetry += 1 }
     }
 
     private func openDetail(_ event: EventOut) {
@@ -349,6 +395,7 @@ struct EventAgenda<HeaderAction: View, TopContent: View>: View {
     }
     @ViewBuilder private var agenda: some View {
         let fid = session.activeFamilyId
+        let monthIdentity = "\(session.me.id)|\(fid)"
         let editable = canEdit(session) // read-only viewers get no write affordances
         // Default on (matches the server default) — keeps the agenda forward-looking by
         // dropping past occurrences of recurring "do this" reminders.
@@ -368,9 +415,9 @@ struct EventAgenda<HeaderAction: View, TopContent: View>: View {
             // Month grid (when supplied) sits above the agenda, sharing the same loaded
             // events/members and the agenda's detail dialog (tap an event → `detail`).
             if let topContent, let ev = events.value, let mem = members.value {
-                topContent(ev, mem, hidePast, { openDetail($0) })
+                topContent(ev, mem, hidePast, { openDetail($0) }, monthRead(monthIdentity))
             }
-            ListState(state: events, empty: emptyText) { all in
+            ListState(state: events, empty: emptyText, onRetry: { refresh += 1 }) { all in
                 let list = all.filter(filter)
                 if list.isEmpty {
                     MutedText(emptyText)
@@ -395,6 +442,16 @@ struct EventAgenda<HeaderAction: View, TopContent: View>: View {
             }
         }
         .loadTask(id: "\(fid)|\(refresh)", into: $events) { try await repo.api.events(fid) }
+        .retainedLoadTask(
+            identity: monthIdentity,
+            id: "\(gridWindow?.start.description ?? "")|\(refresh)|\(monthRetry)", into: $monthEvents
+        ) { [repo, gridWindow] in
+            guard let gridWindow else { return nil }
+            // Never from the saved copy, which holds only the default read: it would show an old
+            // month as empty.
+            return MonthEvents(window: gridWindow, events: try await repo.rawApi.events(
+                fid, start: gridWindow.start.description, end: gridWindow.end.description))
+        }
         .loadTask(id: fid, into: $members) { try await repo.api.members(fid) }
         .loadTask(id: fid, into: $usage) { try await repo.api.usage(fid) }
         .onChange(of: events.value?.map(\.id) ?? [], initial: true) { _, _ in openInitialEvent() }
@@ -416,13 +473,19 @@ struct EventAgenda<HeaderAction: View, TopContent: View>: View {
                 error: resolveLine?.text,
                 busy: resolvingKey != nil,
                 onRetry: { if let snapshot = actionWrites[e.id]?.snapshot { dispatchAction(snapshot) } },
-                onStartNewAfterReview: { actionWrites[e.id]?.startNewAfterReview() },
+                onStartNewAfterReview: {
+                    // The sheet holds the event as it was opened; close it and read the list again.
+                    actionWrites[e.id]?.startNewAfterReview()
+                    capturedEvents[e.id] = nil
+                    detail = nil
+                    refresh += 1
+                },
                 onResolve: { status in
                     guard !offlineState.offline else { return }
                     do {
                         let write = actionWrites[e.id] ?? CreateSubmit()
                         let owner = formWriteOwner(repo, fid, e.id, "events/\(e.id)/resolve", userId: session.me.id)
-                        dispatchAction(try formWriteSnapshot(EventResolve(status: status), owner: owner, submit: write))
+                        dispatchAction(try formWriteSnapshot(EventResolve(status: status, scheduled_for: e.scheduled_for), owner: owner, submit: write))
                     } catch { resolveError = formWriteFailureMessage(error, "Could not prepare this update.") }
                 },
                 onEdit: {
@@ -531,6 +594,7 @@ extension EventAgenda where HeaderAction == EmptyView, TopContent == EmptyView {
         self.initialEventId = nil
         self.onInitialEventResolved = { _ in }
         self._pendingInitialEventId = State(initialValue: nil)
+        self.gridWindow = nil
         self.filter = filter
         self.intro = intro
         self.emptyText = emptyText
@@ -547,6 +611,7 @@ private struct EventGroup: View {
     let title: String
     let events: [EventOut]
     let onOpen: (EventOut) -> Void
+    @Environment(\.remindersBlocked) private var remindersBlocked
 
     var body: some View {
         if !events.isEmpty {
@@ -555,7 +620,7 @@ private struct EventGroup: View {
                     RegimenEventRow(
                         event: e,
                         subtitle: [
-                            eventStatusLabel(e.status),
+                            remindersBlocked && e.status == "scheduled" ? REMINDER_BLOCKED : eventStatusLabel(e.status),
                             e.event_type.replaceFirstCharUppercase(),
                             fmtDate(e.scheduled_for) + (e.scheduled_time.flatMap { $0.isEmpty ? nil : " \(fmtTime($0))" } ?? ""),
                         ].joined(separator: " · "),

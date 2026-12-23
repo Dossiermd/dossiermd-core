@@ -33,6 +33,7 @@ from collections import defaultdict, deque
 from collections.abc import Iterable
 from dataclasses import dataclass
 from itertools import combinations
+from typing import Any, cast
 
 from app.models.relationship import MemberRelationship, RelationType
 
@@ -127,6 +128,53 @@ def _adjacency(
     return genetic, display
 
 
+MAX_BLOOD_PARENTS = 2
+
+
+def full_siblings_clash(relationships: Iterable[Any], member: uuid.UUID) -> bool:
+    """Whether what is recorded rules out that everyone linked to ``member`` as a full
+    sibling, directly or through another, really is one: two of them are recorded as
+    half-siblings, one's blood parent is another's step- or adoptive parent, or together they
+    have more than two blood parents. One person's own extra parent is not a disagreement, so
+    whoever has every recorded parent is left out of that count."""
+    parents: dict[uuid.UUID, set[uuid.UUID]] = defaultdict(set)
+    step_parents: dict[uuid.UUID, set[uuid.UUID]] = defaultdict(set)
+    full: dict[uuid.UUID, set[uuid.UUID]] = defaultdict(set)
+    half: list[set[uuid.UUID]] = []
+    for r in relationships:
+        if r.relation_type == RelationType.parent:
+            (parents if _bio(r) else step_parents)[r.to_member_id].add(r.from_member_id)
+        elif r.relation_type == RelationType.sibling and _bio(r):
+            if r.half:
+                half.append({r.from_member_id, r.to_member_id})
+            else:
+                full[r.from_member_id].add(r.to_member_id)
+                full[r.to_member_id].add(r.from_member_id)
+    group = _reachable(member, full) | {member}
+    if any(pair <= group for pair in half):
+        return True
+    blood = [parents.get(m, set()) for m in group]
+    everyone = set().union(*blood)
+    if any(step_parents.get(m, set()) & everyone - parents.get(m, set()) for m in group):
+        return True
+    return len(set().union(*(p for p in blood if p != everyone))) > MAX_BLOOD_PARENTS
+
+
+def splits_full_siblings(existing: Iterable[Any], new: Any) -> bool:
+    """Whether the ``new`` edge is what makes full siblings clash, whichever edge came last.
+    An old clash is not reported, so it never blocks an unrelated edit, but nobody new can
+    be linked into it as a full sibling."""
+    if new.relation_type == RelationType.partner:
+        return False
+    before = list(existing)
+    ends = [new.to_member_id]
+    if new.relation_type == RelationType.sibling and _bio(new) and not new.half:
+        ends.append(new.from_member_id)
+    return full_siblings_clash([*before, new], new.to_member_id) and not all(
+        full_siblings_clash(before, end) for end in ends
+    )
+
+
 def shared_parent_edges(
     relationships: Iterable[MemberRelationship],
     *,
@@ -146,6 +194,14 @@ def shared_parent_edges(
     * a new **parent** edge ``(p, c)`` (``new_from`` is the parent ``p``) makes
       ``p`` a parent of every **full** sibling of ``c`` — explicit (non-half), or
       implicit via a shared parent — so a parent added later reaches them too.
+      An implicit sibling is a guess (they may share only that one parent), which is
+      why the person adding the parent can turn it off (``link_shared_parents``).
+
+    What the family has recorded beats the guess: nobody is given a third blood
+    parent, or one their recorded full siblings rule out (``full_siblings_clash``). A
+    person recorded as a half-sibling of the child or of the child's full siblings (or
+    that person's own full siblings) is never treated as full because they also share a
+    parent.
 
     Half-/step-siblings are excluded both ways: a half ``new`` edge
     (``new_is_half``) produces nothing, and a stored ``MemberRelationship.half``
@@ -166,85 +222,225 @@ def shared_parent_edges(
     if new_is_half or not new_is_biological:
         return []
 
+    relationships = list(relationships)
     # Full-sibling-only adjacency (half + non-biological sibling edges excluded, and
     # non-biological parent edges excluded), computed locally so relatedness in
     # compute_tree is unaffected.
     parents_of: dict[uuid.UUID, set[uuid.UUID]] = defaultdict(set)
     children_of: dict[uuid.UUID, set[uuid.UUID]] = defaultdict(set)
     full_siblings: dict[uuid.UUID, set[uuid.UUID]] = defaultdict(set)
+    implicit_siblings: dict[uuid.UUID, set[uuid.UUID]] = defaultdict(set)
+    recorded_half: dict[uuid.UUID, set[uuid.UUID]] = defaultdict(set)
+    linked: set[tuple[uuid.UUID, uuid.UUID]] = set()  # every parent edge, blood or not
     for r in relationships:
+        if r.relation_type == RelationType.parent:
+            linked.add((r.from_member_id, r.to_member_id))
         if not _bio(r):
             continue
         if r.relation_type == RelationType.parent:
             children_of[r.from_member_id].add(r.to_member_id)
             parents_of[r.to_member_id].add(r.from_member_id)
-        elif r.relation_type == RelationType.sibling and not r.half:
-            full_siblings[r.from_member_id].add(r.to_member_id)
-            full_siblings[r.to_member_id].add(r.from_member_id)
+        elif r.relation_type == RelationType.sibling:
+            sideways = recorded_half if r.half else full_siblings
+            sideways[r.from_member_id].add(r.to_member_id)
+            sideways[r.to_member_id].add(r.from_member_id)
     for kids in children_of.values():  # implicit full siblings: shared parent
         for a, b in combinations(kids, 2):
-            full_siblings[a].add(b)
-            full_siblings[b].add(a)
+            implicit_siblings[a].add(b)
+            implicit_siblings[b].add(a)
 
     out: list[tuple[uuid.UUID, uuid.UUID]] = []
-    seen: set[tuple[uuid.UUID, uuid.UUID]] = set()
 
-    def emit(parent: uuid.UUID, child: uuid.UUID) -> None:
-        if parent == child or child in children_of.get(parent, set()):
-            return  # self-edge or the parent edge already exists
-        if (parent, child) in seen:
-            return
-        seen.add((parent, child))
-        out.append((parent, child))
+    def share(parents: set[uuid.UUID], child: uuid.UUID) -> None:
+        known = parents_of.get(child, set())
+        if child in parents or len(known | parents) > MAX_BLOOD_PARENTS:
+            return  # a self-edge, or the two aren't full siblings after all
+        out.extend((p, child) for p in parents if (p, child) not in linked)
 
     if relation_type == RelationType.sibling:
-        for p in parents_of.get(new_from, set()):
-            emit(p, new_to)
-        for p in parents_of.get(new_to, set()):
-            emit(p, new_from)
-    elif relation_type == RelationType.parent:
-        for sib in full_siblings.get(new_to, set()):
-            emit(new_from, sib)
-    return out
+        share(parents_of.get(new_from, set()), new_to)
+        share(parents_of.get(new_to, set()), new_from)
+    elif relation_type == RelationType.parent and len(parents_of[new_to] - {new_from}) < (
+        MAX_BLOOD_PARENTS  # a third parent is this child's own, not a shared one
+    ):
+
+        def other_side(m: uuid.UUID) -> set[uuid.UUID]:
+            """The recorded half-siblings of ``m`` and of their full siblings, each with
+            their own full siblings."""
+            group = _reachable(m, full_siblings) | {m}
+            halves: set[uuid.UUID] = set().union(*(recorded_half.get(g, set()) for g in group))
+            return halves.union(*(_reachable(h, full_siblings) for h in halves))
+
+        recorded = full_siblings.get(new_to, set()) - recorded_half.get(new_to, set())
+        guessed = implicit_siblings.get(new_to, set()) - other_side(new_to)
+        # Guesses on two sides of a half link can't both be full siblings.
+        guessed = {s for s in guessed if not other_side(s) & guessed}
+        for sib in recorded | guessed:
+            share({new_from}, sib)
+    known: list[Any] = [*relationships, ParentEdge(new_from, new_to, relation_type)]
+    fits: list[tuple[uuid.UUID, uuid.UUID]] = []
+    for child in dict.fromkeys(c for _, c in out):  # all of a child's new parents, or none
+        pairs = [(p, c) for p, c in out if c == child]
+        after = [*known, *(ParentEdge(p, c) for p, c in pairs)]
+        if not full_siblings_clash(after, child):
+            known = after
+            fits.extend(pairs)
+    return fits
 
 
-def creates_ancestry_cycle(
-    relationships: Iterable[MemberRelationship],
-    new_parent_edges: Iterable[tuple[uuid.UUID, uuid.UUID]],
-) -> bool:
-    """True when adding these ``(parent_id, child_id)`` edges would make someone their own
-    ancestor.
+FULL_SIBLINGS_CLASH = (
+    "Full siblings share both parents, but the parents or half-sibling links recorded for these "
+    "people or their full siblings don't agree. Correct the wrong link on the person's page "
+    "first. There you can also add a half-sibling (turn off sharing parents) or an adopted or "
+    "step-sibling (turn off Biological relative)."
+)
+ANCESTRY_LOOP = (
+    "That would make someone their own ancestor — check which person is the parent "
+    "and which is the child."
+)
+SIBLING_IS_ANCESTOR = (
+    "One of these people is already recorded as the other's ancestor, so they can't also be "
+    "siblings. Remove the wrong relationship first."
+)
+PARENT_IS_SIBLING = (
+    "That would make two people who are recorded as siblings ancestor and descendant. "
+    "Remove the wrong relationship first."
+)
 
-    Counts EVERY parent edge, biological or not: generations (``_generation_adjacency``)
-    span adoptive/step edges too, so a cycle through one is as impossible as a blood one.
-    Only cycles running THROUGH a new edge are reported, so a unit already carrying a
-    legacy cycle can still be edited. Pedigree collapse (two paths to one ancestor) is a
-    DAG, not a cycle. Pure; the caller passes the unit's edges before the new ones."""
-    new_edges = list(new_parent_edges)
-    children_of: dict[uuid.UUID, set[uuid.UUID]] = defaultdict(set)
-    for r in relationships:
+
+def _reachable(start: uuid.UUID, step: dict[uuid.UUID, set[uuid.UUID]]) -> set[uuid.UUID]:
+    """Everyone reached from ``start`` by one or more steps (``start`` only on a loop)."""
+    seen: set[uuid.UUID] = set()
+    stack = [start]
+    while stack:
+        for nxt in step.get(stack.pop(), ()):
+            if nxt not in seen:
+                seen.add(nxt)
+                stack.append(nxt)
+    return seen
+
+
+class EdgeGuard:
+    """One family's relationships, refusing additions that contradict them. Every path that
+    writes edges asks it: the API, the importers, shared parentage and disconnect-keep.
+
+    Refused:
+
+    * a parent edge that makes someone their own ancestor. EVERY parent edge counts,
+      biological or not: generations span adoptive/step edges too, so a cycle through one is
+      as impossible as a blood one. Pedigree collapse (two paths to one ancestor) is fine;
+    * blood siblings who are also blood ancestor and descendant, whichever edge comes
+      second. Adoption makes both true at once (a grandparent adopts, a sister adopts), so a
+      non-biological edge on either side is allowed.
+
+    Only a contradiction running THROUGH a new edge is reported, so a family already carrying
+    a legacy one can still be edited. Per family only: checking across connected families
+    would reveal another family's edges. Pure."""
+
+    def __init__(self, relationships: Iterable[Any] = ()) -> None:
+        self._parents: dict[uuid.UUID, set[uuid.UUID]] = defaultdict(set)
+        self._blood_parents: dict[uuid.UUID, set[uuid.UUID]] = defaultdict(set)
+        self._blood_children: dict[uuid.UUID, set[uuid.UUID]] = defaultdict(set)
+        self._blood_siblings: dict[uuid.UUID, set[uuid.UUID]] = defaultdict(set)
+        for r in relationships:
+            for step, node, other in self._steps(r):
+                step[node].add(other)
+
+    def _steps(self, r: Any) -> list[tuple[dict[uuid.UUID, set[uuid.UUID]], uuid.UUID, uuid.UUID]]:
+        a, b = r.from_member_id, r.to_member_id
         if r.relation_type == RelationType.parent:
-            children_of[r.from_member_id].add(r.to_member_id)
-    for parent_id, child_id in new_edges:
-        children_of[parent_id].add(child_id)
+            blood = [(self._blood_parents, b, a), (self._blood_children, a, b)]
+            return [(self._parents, b, a), *(blood if _bio(r) else [])]
+        if r.relation_type == RelationType.sibling and _bio(r):
+            return [(self._blood_siblings, a, b), (self._blood_siblings, b, a)]
+        return []
 
-    for parent_id, child_id in new_edges:
-        # Is the parent a descendant of the child? Then the new edge closes a loop.
-        stack, seen = [child_id], {child_id}
-        while stack:
-            node = stack.pop()
-            if node == parent_id:
-                return True
-            for nxt in children_of.get(node, ()):
-                if nxt not in seen:
-                    seen.add(nxt)
-                    stack.append(nxt)
-    return False
+    def add(self, *edges: Any) -> str | None:
+        """Add relationship-shaped ``edges`` together. None when they fit; otherwise nothing
+        is added and the user-facing reason is returned."""
+        added = [
+            (step, node, other)
+            for r in edges
+            for step, node, other in self._steps(r)
+            if other not in step.get(node, ())
+        ]
+        for step, node, other in added:
+            step[node].add(other)
+        refusal = next((why for r in edges if (why := self._contradiction(r))), None)
+        if refusal is not None:
+            for step, node, other in added:
+                step[node].discard(other)
+        return refusal
+
+    def _contradiction(self, r: Any) -> str | None:
+        a, b = r.from_member_id, r.to_member_id
+        if r.relation_type == RelationType.parent:
+            if a == b or b in _reachable(a, self._parents):
+                return ANCESTRY_LOOP
+            if _bio(r):
+                below = _reachable(b, self._blood_children) | {b}
+                above = _reachable(a, self._blood_parents) | {a}
+                if any(below & self._blood_siblings.get(x, set()) for x in above):
+                    return PARENT_IS_SIBLING
+        elif (
+            r.relation_type == RelationType.sibling
+            and _bio(r)
+            and (a in _reachable(b, self._blood_parents) or b in _reachable(a, self._blood_parents))
+        ):
+            return SIBLING_IS_ANCESTOR
+        return None
+
+    def people_in_loops(self) -> set[uuid.UUID]:
+        """Everyone stored as their own ancestor."""
+        return {p for p in list(self._parents) if p in _reachable(p, self._parents)}
+
+
+def edge_key(r: Any) -> tuple[RelationType, Any]:
+    """Two edges with one key say the same thing: A-B and B-A for sibling/partner."""
+    ends = (r.from_member_id, r.to_member_id)
+    return r.relation_type, frozenset(ends) if r.relation_type.is_symmetric else ends
+
+
+def edge_strength(r: Any) -> tuple[bool, bool]:
+    """Which of two edges with one ``edge_key`` relatedness goes by: blood over adoptive, then
+    full over half. Compare whole edges: mixing the flags of two would invent a third."""
+    return _bio(r), not r.half
+
+
+def edges_that_fit[E](
+    relationships: Iterable[E], guard: EdgeGuard | None = None
+) -> tuple[list[E], int]:
+    """The edges from elsewhere (an import, another household) that make sense together and
+    with the ``guard``'s family, and how many contradicted the rest.
+
+    Parent edges are judged first, so a sibling edge that disagrees with them is the one left
+    out; then the strongest, then the given order. Repeats of an edge count as one: the
+    strongest version that fits. An exact repeat is dropped before the ancestry walk, so a
+    file can't buy one walk per repeat."""
+    guard = guard or EdgeGuard()
+    tried: set[Any] = set()
+    kept: dict[Any, E] = {}
+    refused: set[Any] = set()
+
+    def rank(r: Any) -> tuple[bool, bool, bool]:
+        blood, full = edge_strength(r)
+        return r.relation_type != RelationType.parent, not blood, not full
+
+    for r in sorted(relationships, key=rank):
+        key = edge_key(r)
+        if key in kept or (key, rank(r)) in tried:
+            continue
+        tried.add((key, rank(r)))
+        if cast(Any, r).from_member_id == cast(Any, r).to_member_id or guard.add(r):
+            refused.add(key)
+        else:
+            kept[key] = r
+    return list(kept.values()), len(refused - kept.keys())
 
 
 @dataclass
-class _ParentEdge:
-    """Minimal relationship-shaped record for fixed-point computation."""
+class ParentEdge:
+    """Minimal relationship-shaped record for an edge that isn't a row (yet)."""
 
     from_member_id: uuid.UUID
     to_member_id: uuid.UUID
@@ -256,39 +452,47 @@ class _ParentEdge:
 def closure_parent_edges(
     relationships: Iterable[MemberRelationship],
 ) -> list[tuple[uuid.UUID, uuid.UUID]]:
-    """All shared-parent edges *missing* from a unit's relationships — the fixed point
-    of :func:`shared_parent_edges` applied to every existing sibling/parent edge.
+    """The parent edges *missing* between people RECORDED as full siblings, for data that
+    bypassed :func:`shared_parent_edges` (direct seeds, imports).
 
-    Used to repair data that bypassed :func:`shared_parent_edges` (direct seeds,
-    imports) and to keep imports consistent, so full siblings always sit under the
-    same parents in the tree (matching what live edits already produce). Pure: returns
-    ``(parent_id, child_id)`` pairs not already present; the caller persists them.
+    Nobody is there to ask, so unlike a live edit this never guesses: children who only
+    share a parent may be half-siblings, and stay as they are. Siblings of siblings count.
+    A group with more than two recorded parents, one with a parent among its own members, or
+    one that ``full_siblings_clash`` rules out is left alone. Pure: returns ``(parent_id,
+    child_id)`` pairs not already present; the caller persists them.
     """
-    rels: list = list(relationships)
-    existing = {
-        (r.from_member_id, r.to_member_id) for r in rels if r.relation_type == RelationType.parent
-    }
+    relationships = list(relationships)
+    parents_of: dict[uuid.UUID, set[uuid.UUID]] = defaultdict(set)
+    full_siblings: dict[uuid.UUID, set[uuid.UUID]] = defaultdict(set)
+    existing: set[tuple[uuid.UUID, uuid.UUID]] = set()
+    for r in relationships:
+        if r.relation_type == RelationType.parent:
+            existing.add((r.from_member_id, r.to_member_id))
+            if _bio(r):
+                parents_of[r.to_member_id].add(r.from_member_id)
+        elif r.relation_type == RelationType.sibling and _bio(r) and not r.half:
+            full_siblings[r.from_member_id].add(r.to_member_id)
+            full_siblings[r.to_member_id].add(r.from_member_id)
+
     added: list[tuple[uuid.UUID, uuid.UUID]] = []
-    changed = True
-    while changed:
-        changed = False
-        for r in [
-            x for x in rels if x.relation_type in (RelationType.sibling, RelationType.parent)
-        ]:
-            others = [x for x in rels if x is not r]
-            for parent_id, child_id in shared_parent_edges(
-                others,
-                new_from=r.from_member_id,
-                new_to=r.to_member_id,
-                relation_type=r.relation_type,
-                new_is_half=bool(getattr(r, "half", False)),
-                new_is_biological=_bio(r),
-            ):
-                if (parent_id, child_id) not in existing:
-                    existing.add((parent_id, child_id))
-                    added.append((parent_id, child_id))
-                    rels.append(_ParentEdge(parent_id, child_id))
-                    changed = True
+    done: set[uuid.UUID] = set()
+    for start in list(full_siblings):
+        if start in done:
+            continue
+        group = _reachable(start, full_siblings)
+        done |= group
+        parents = {p for child in group for p in parents_of.get(child, ())}
+        if (
+            len(parents) <= MAX_BLOOD_PARENTS
+            and not parents & group
+            and not full_siblings_clash(relationships, start)
+        ):
+            added += [
+                (p, child)
+                for child in group
+                for p in parents
+                if p != child and (p, child) not in existing
+            ]
     return added
 
 

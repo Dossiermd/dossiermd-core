@@ -40,6 +40,7 @@ from app.models.intake import (
 )
 from app.models.record import InheritancePattern, RecordType
 from app.models.supplement import FREQUENCIES
+from app.models.user import User
 from app.schemas import SupplementCreate
 from app.schemas.intake_admission import (
     INTAKE_ANSWERS_UNPROCESSABLE_MESSAGE,
@@ -53,6 +54,7 @@ from app.security.principal import Principal
 from app.services.assessment import create_assessment
 from app.services.feature_flags import PolicyAction, PolicyActor, require_target_policy
 from app.services.integration_authority import subject_live
+from app.services.life_dates import life_date_errors
 from app.services.records import (
     active_duplicate_condition_id,
     create_record,
@@ -64,7 +66,12 @@ from app.services.share_link import (
     link_unavailable,
     prepared_hash,
 )
-from app.services.supplement import RegimenDoseInvalid, create_supplement, validate_regimen_dose
+from app.services.supplement import (
+    RegimenDoseInvalid,
+    account_day,
+    create_supplement,
+    validate_regimen_dose,
+)
 
 # The unauthenticated public write path attributes its crypto-boundary access to THIS
 # worker principal — never a user (the submitter has no account).
@@ -621,12 +628,27 @@ async def apply_intake(
         member.sex = BiologicalSex(sex)
         changed = True
     bdate = _parse_date(demo.get("birth_date"))
+    byear = demo.get("birth_year")
+    new_year: int | None = None
     if bdate is not None:
-        member.birth_date = bdate
-        member.birth_year = bdate.year
-        changed = True
-    elif isinstance(demo.get("birth_year"), int) and 1850 <= demo["birth_year"] <= 2200:
-        member.birth_year = demo["birth_year"]
+        new_year = bdate.year
+    elif isinstance(byear, int) and byear >= 1850:
+        new_year = byear
+    # An impossible birth is left out like any other malformed answer. Only the answer itself
+    # is judged: a bad date already on the person is not its fault.
+    if new_year is not None and not any(
+        error["loc"][1] != "deceased_on"
+        for error in life_date_errors(
+            birth_year=new_year,
+            birth_date=bdate,
+            is_deceased=member.is_deceased,
+            deceased_on=member.deceased_on,
+            deceased_on_approximate=member.deceased_on_approximate,
+            changed={"birth_date", "birth_year"},
+        )
+    ):
+        member.birth_date = bdate or member.birth_date
+        member.birth_year = new_year
         changed = True
     blood = demo.get("blood_type")
     if isinstance(blood, str) and blood.strip():
@@ -779,6 +801,12 @@ async def apply_intake(
         created["family_history"] += 1
 
     # --- medications → Supplement(kind="medication") ---
+    applier = (
+        await session.get(User, uuid.UUID(principal.actor_id))
+        if principal.actor_type == ActorType.user
+        else None
+    )
+    today = account_day(applier.timezone if applier else None, now)
     for med in answers.get("medications") or []:
         if not isinstance(med, dict):
             continue
@@ -807,7 +835,7 @@ async def apply_intake(
             family_id=family_id,
             req=req,
             principal=principal,
-            today=now.astimezone().date(),
+            today=today,
             now=now,
             disclosure="automated",
         )

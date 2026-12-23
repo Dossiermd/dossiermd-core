@@ -96,7 +96,7 @@ from app.models.immunization import Immunization
 from app.models.import_run import ImportRun
 from app.models.insurance import InsuranceClaim, InsurancePolicy, MedicalExpense
 from app.models.intake import IntakeSubmission
-from app.models.integration import Integration
+from app.models.integration import ConnectorDeletion, Integration
 from app.models.journal import JournalEntry
 from app.models.lab import LabPanel, LabResult
 from app.models.lifestyle import SocialHistory, WeightGoal
@@ -271,6 +271,8 @@ BACKUP_TABLES: list[tuple[type[Any], frozenset[str], tuple[str, ...]]] = [
     # family backup carries — excluded exactly like ImportRun.requested_by.
     (Hub, frozenset({"created_by_user_id"}), ()),
     (Integration, frozenset({"credentials_ciphertext", "connected_by_user_id"}), ()),
+    # So a reconnect after a restore does not backfill what the person had deleted.
+    (ConnectorDeletion, frozenset(), ()),
 ]
 
 
@@ -1313,6 +1315,10 @@ async def create_backup(
             # not_scanned file. Older v1 payloads lack them (true / not_scanned on restore).
             "file_available",
             "scan_status",
+            # Review state; older v1 payloads lack it (open review, no extraction count).
+            "extracted_count",
+            "extraction_reviewed_at",
+            "extraction_review_method",
         }
         if is_v3:
             member_fields = member_fields | {"display_name_ciphertext"}

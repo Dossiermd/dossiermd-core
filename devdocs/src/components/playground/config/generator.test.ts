@@ -8,6 +8,7 @@ import { DEFAULT_ANSWERS, generateEnv, makeSecrets, normaliseAddress, tokenUrlsa
 const TEMPLATE = readFileSync(fileURLToPath(new URL("../../../../../.env.example", import.meta.url)), "utf-8");
 const SMTP: Answers = {
   ...DEFAULT_ANSWERS,
+  privateAddress: "192.168.1.20",
   smtpHost: "smtp.example.com",
   emailFrom: "dossiermd@example.com",
   smtpUser: "user",
@@ -19,7 +20,7 @@ describe("secrets", () => {
     const s = makeSecrets();
     expect(atob(s.masterKey)).toHaveLength(32);
     expect(decodedKeyLength(s.masterKey)).toBe(32);
-    for (const t of [s.jwtSecret, s.kmsServiceToken, s.kmsWorkerToken, s.kmsProbeToken, s.aiServiceToken, s.postgresPassword]) {
+    for (const t of [s.jwtSecret, s.kmsServiceToken, s.kmsWorkerToken, s.kmsProbeToken, s.aiServiceToken, s.parserRunnerToken, s.postgresPassword]) {
       expect(t).toMatch(/^[A-Za-z0-9_-]{64}$/);
     }
     expect(new Set([s.kmsServiceToken, s.kmsWorkerToken, s.kmsProbeToken]).size).toBe(3);
@@ -108,7 +109,20 @@ describe("answers", () => {
 
   it("names the question that needs an answer", () => {
     const out = generateEnv(TEMPLATE, { ...DEFAULT_ANSWERS, consoleAddress: "app.example.com", installName: "Home" }, makeSecrets());
-    expect(Object.keys(out.errors).sort()).toEqual(["consoleAddress", "emailFrom", "installName", "smtpHost"]);
+    expect(Object.keys(out.errors).sort()).toEqual(["consoleAddress", "emailFrom", "installName", "privateAddress", "smtpHost"]);
+  });
+
+  it("keeps the server private unless the reader chooses the internet", () => {
+    const values = (a: Partial<Answers>) => parseEnv(generateEnv(TEMPLATE, { ...SMTP, ...a }, makeSecrets()).text).values;
+    expect(DEFAULT_ANSWERS.access).toBe("private");
+    expect(values({})).toMatchObject({ DM_EDGE_BIND: "192.168.1.20", DM_EDGE_GLOBAL_OPTIONS: "local_certs" });
+    for (const bad of ["", "203.0.113.5", "0.0.0.0", "app.example.com"]) {
+      const out = generateEnv(TEMPLATE, { ...SMTP, privateAddress: bad }, makeSecrets());
+      expect(out.errors.privateAddress, bad).toBeTruthy();
+      expect(parseEnv(out.text).values.DM_EDGE_BIND, bad).toBe("<private address>");
+    }
+    expect(values({ access: "internet" })).not.toHaveProperty("DM_EDGE_BIND");
+    expect(values({ access: "internet" })).not.toHaveProperty("DM_EDGE_GLOBAL_OPTIONS");
   });
 
   it("refuses a value it cannot quote safely", () => {

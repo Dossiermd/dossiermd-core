@@ -222,6 +222,15 @@ export function zonedIso(dateIso: string, hhmm: string, tz?: string): string {
   return new Date(guess).toISOString();
 }
 
+/**
+ * Noon on a civil day in the zone dates are DISPLAYED in: the instant for a chart point that
+ * stands for a whole day, so `formatDate` always names that day. A timestamp without an offset
+ * is refused by `formatDate` ("Date unavailable"), and noon UTC is the next day from UTC+12 on.
+ */
+export function civilNoonIso(day: string): string {
+  return zonedIso(day, "12:00", context.timezone);
+}
+
 /** Minutes the account zone is ahead of UTC at that wall time (stored with a night so its
  *  clock times can be re-rendered as they were entered). Null when no account zone is set. */
 export function zonedOffsetMinutes(dateIso: string, hhmm: string): number | null {

@@ -104,6 +104,17 @@ function TrendPill({
 
 const pct = (v: number | null | undefined) => (v == null ? null : Math.round(v));
 
+/** The summary's coded urgent latest reading, or nothing. `s` is already in the shown unit. */
+export function UrgentReading({ s, unit }: { s: SeriesSummary; unit: string }) {
+  if (!s.urgency) return null;
+  return (
+    <p className="text-sm font-medium text-ochre">
+      {latestReadingLabel(formatDateTime(s.urgency.observed_at))}:{" "}
+      {num(s.urgency.value)}{s.urgency.value2 != null ? `/${num(s.urgency.value2)}` : ""}{unit ? ` ${unit}` : ""}
+    </p>
+  );
+}
+
 /**
  * Below-the-chart analytics for a metric — rendered ONLY from the complete server
  * summary for the exact window on screen. Every figure, share, distribution, pattern and
@@ -123,6 +134,7 @@ export function MetricAnalyticsPanel({
   windowLabel,
   sex,
   ageYears,
+  adultBmiBands = true,
   growthHref = null,
   forPrint = false,
   sparseHint = true,
@@ -140,6 +152,9 @@ export function MetricAnalyticsPanel({
   // known age + sex.
   sex?: PctSex | null;
   ageYears?: number | null;
+  // False when a report says the person is under 18. Its profile may be off, or hold only the birth
+  // year, from which a 17-year-old can read as 18.
+  adultBmiBands?: boolean;
   // The person's Growth page, when reachable: a known child's BMI links there instead of
   // showing an adult category. (The adult-band gate itself needs only `ageYears`.)
   growthHref?: string | null;
@@ -165,12 +180,7 @@ export function MetricAnalyticsPanel({
     ) : null;
   }
   // A coded urgent latest fact is shown whatever the tier.
-  const urgent = s.urgency ? (
-    <p className="text-sm font-medium text-ochre">
-      {latestReadingLabel(formatDateTime(s.urgency.observed_at))}:{" "}
-      {num(s.urgency.value)}{s.urgency.value2 != null ? `/${num(s.urgency.value2)}` : ""}{u}
-    </p>
-  ) : null;
+  const urgent = <UrgentReading s={s} unit={unit} />;
   if (s.analytics_tier === "hidden") return urgent;
   const sparse = s.analytics_tier === "sparse";
   const band = drawableBand(s.resolved_range);
@@ -231,7 +241,7 @@ export function MetricAnalyticsPanel({
         {excluded > 0 && <p>{excluded} excluded from calculations — Unit needs review.</p>}
 
         <Insights metric={metric} s={s} unit={unit} low={low} high={high} sparse={sparse}
-          ageYears={ageYears} growthHref={growthHref} />
+          ageYears={ageYears} adultBmiBands={adultBmiBands} growthHref={growthHref} />
 
         {bp ? (
           <>
@@ -340,7 +350,8 @@ export function MetricAnalyticsPanel({
             {bp && v2 && (
               <PatternBars title="Diastolic by weekday" buckets={weekdayFromSummary(v2.by_weekday ?? [])} unit={unit} />
             )}
-            {!cumulative && <PercentileInsight metric={metric} s={s} sex={sex} ageYears={ageYears} />}
+            {/* The reference tables are adults' (18 and over). */}
+            {!cumulative && adultBmiBands && <PercentileInsight metric={metric} s={s} sex={sex} ageYears={ageYears} />}
           </Disclosure>
         )}
       </CardContent>
@@ -573,6 +584,7 @@ function Insights({
   high,
   sparse,
   ageYears,
+  adultBmiBands,
   growthHref,
 }: {
   metric: MetricType;
@@ -582,6 +594,7 @@ function Insights({
   high: number | null;
   sparse: boolean;
   ageYears?: number | null;
+  adultBmiBands: boolean;
   growthHref?: string | null;
 }) {
   const u = unit ? ` ${unit}` : "";
@@ -645,7 +658,7 @@ function Insights({
 
   if (metric === "bmi" && latest != null) {
     // Adult cut-points only: a known child gets the Growth note in place of a category.
-    const cat = bmiCategory(latest, ageYears);
+    const cat = adultBmiBands ? bmiCategory(latest, ageYears) : null;
     return (
       <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
         <Stat label="Latest BMI" value={num(latest)} tone={cat?.tone} />

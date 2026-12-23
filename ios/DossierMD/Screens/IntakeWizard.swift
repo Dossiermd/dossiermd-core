@@ -854,7 +854,7 @@ struct SendIntakeLinkDialog: View {
                             "lost, revoke it and create a new one." +
                             (link.emailed ? " A copy was emailed to the recipient." : "")
                         )
-                        RowItem(title: url, subtitle: "Tap to copy link", onClick: { copy(url, "Link copied") })
+                        RowItem(title: url, subtitle: "Tap to copy link", onClick: { copyShareLink(url); toast = "Link copied" })
                         ShareLink(item: url) { Text("Share") }
                     }
                     if link.emailed && link.password_protected { MutedText(SHARE_PASSWORD_EMAIL_NOTE) }
@@ -869,7 +869,7 @@ struct SendIntakeLinkDialog: View {
                 if let createError { WriteErrorText(message: createError) }
                 Divider().overlay(Color.brandBorder)
                 MutedText("Active links — tap to revoke. Links are shown in full only when created.")
-                ListState(state: links, empty: "No active links.") { list in
+                ListState(state: links, empty: "No active links.", onRetry: { refresh += 1 }) { list in
                     ForEach(list.filter { $0.revoked_at == nil }) { link in
                         RowItem(
                             title: "Created \(fmtDate(link.created_at))",

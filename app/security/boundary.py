@@ -385,6 +385,9 @@ async def provision_tno_family_key(
         pub_vault_private=pub_vault_private,
         pub_vault_private_sig=pvp_sig,
         recovery_hsm_wrapped=None if strict_tno else recovery_hsm_wrapped,
+        recovery_escrow_owner_id=(
+            owner_user_id if recovery_hsm_wrapped is not None and not strict_tno else None
+        ),
         strict_tno=strict_tno,
         recovery_salt=recovery_salt,
         recovery_wrapped_dek=recovery_wrapped_dek,
@@ -1175,7 +1178,7 @@ async def _acquire_family_cipher(
                 await require_recovery_lease(session)
             except Exception as exc:
                 raise RuntimeError("legacy KMS unwrap refused while DM_TNO_MODE=enforce") from exc
-        # Async so a REMOTE KMS (Vault) doesn't stall the event loop on every boundary open;
+        # Async so a REMOTE KMS doesn't stall the event loop on every boundary open;
         # LocalKMS's default implementation just calls the sync path, so it costs nothing.
         dek = await _unwrap_dek(row, family_id)
         await grant_session_rls_family(session, family_id)
@@ -1500,6 +1503,8 @@ async def _fold_vault_batches_with_cipher(
     from app.models.record import MedicalRecord
     from app.models.share import SharedRecord
     from app.security.tno_metadata import blind_if_strict, is_blinded
+    from app.services.blob_mutation import defer_blob_delete, stage_blob
+    from app.services.blobstore import BACKEND_DB, blob_store_for, get_blob_store, new_ref
     from app.services.inbound_mail.storage import load_raw_ciphertext, put_raw
     from app.services.measurement import (
         decrypt_measurement,
@@ -1708,7 +1713,24 @@ async def _fold_vault_batches_with_cipher(
         try:
             ctx = msg.aad_context("raw_ciphertext")
             plain = cipher.decrypt(raw_blob, context=ctx)
-            await put_raw(msg, cipher.encrypt(plain, context=ctx, private=priv))
+            old_backend, old_ref = msg.raw_storage_backend, msg.raw_storage_ref
+            sealed = cipher.encrypt(plain, context=ctx, private=priv)
+            store = get_blob_store()
+            if store.backend != BACKEND_DB:
+                msg.raw_storage_ref = await stage_blob(
+                    session,
+                    store=store,
+                    ref=new_ref(family_id),
+                    data=sealed,
+                    family_id=family_id,
+                    column=InboundMessage.raw_storage_ref,
+                )
+                msg.raw_storage_backend = store.backend
+            else:
+                await put_raw(msg, sealed)
+            # The replaced file opens with the vault key, so it must not outlive the row.
+            if old_ref:
+                defer_blob_delete(session, store=blob_store_for(old_backend), ref=old_ref)
             folded += 1
         except Exception as exc:  # noqa: BLE001 — preserve batch if offloaded blob cannot fold
             still_referenced_batch_ids.add(bid)

@@ -42,6 +42,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.dossiermd.data.DossierMDRepository
+import com.dossiermd.data.NutritionGoalOut
+import com.dossiermd.ui.design.SectionReadError
 
 private const val PREFS_NAME = "dossiermd_ui"
 private const val VIEW_PREF_KEY = "nutrient_view"
@@ -77,7 +79,8 @@ fun NutrientsCard(
 ) {
     val context = LocalContext.current
     var refresh by remember { mutableStateOf(0) }
-    var refOpen by remember(repo, familyId, memberId) { mutableStateOf(false) }
+    // The goal the editor was opened on.
+    var editTargets by remember(repo, familyId, memberId) { mutableStateOf<NutritionGoalOut?>(null) }
     // Show food only, supplement intake only, or both (default combined).
     var source by remember { mutableStateOf("combined") }
     var storedView by remember {
@@ -99,7 +102,7 @@ fun NutrientsCard(
         repo.supplementIntakesCovered(familyId, memberId = memberId, start = day, end = day, dayTimezone = zone)
     }
     val person by load(listOf(repo, familyId, memberId)) { repo.api.member(familyId, memberId) }
-    val goalRes by load(listOf(repo, familyId, memberId, refresh, parentRefresh)) {
+    val goalRead = loadRetained<NutritionGoalOut>(listOf(repo, familyId, memberId), refresh to parentRefresh) {
         repo.api.nutritionGoal(familyId, memberId)
     }
 
@@ -107,7 +110,9 @@ fun NutrientsCard(
     // while the day's reads are still in flight.
     if (foods == null || supplements == null || intakes == null) return
 
-    val goal = goalRes?.getOrNull()
+    val goal = goalRead.result?.getOrNull()
+    // Saving replaces the whole record, so the editor opens only on the latest successful read.
+    val editableGoal = goalRead.current?.getOrNull()
     val member = person?.getOrNull()
     val read = intakes?.getOrNull()
     // Complete only when every read succeeded AND the intake answer itself certifies this
@@ -124,6 +129,7 @@ fun NutrientsCard(
     // row for an item the regimen read does not know (a stale list, a new private item) makes the
     // day incomplete instead of counting as "could not be quantified". Twin: web NutrientsCard.
     val evidence = remember(foods, supplements, intakes, member, day, zone) {
+        // Read-safe: a failed read marks the card incomplete.
         val all = supplements?.getOrNull().orEmpty()
         val visible = all.filter { member?.is_self == true || !it.exclude_from_processing }
         val visibleIds = visible.map { it.id }.toSet()
@@ -139,6 +145,7 @@ fun NutrientsCard(
         }
         nutrientIntake(
             day, zone,
+            // Read-safe: a failed read marks the card incomplete.
             foods?.getOrNull().orEmpty().map { FoodEvidence(it.member_id, it.logged_on, it.nutrients.byKey()) },
             visible,
             rows.map { IntakeEvidenceRow(it.id, it.supplement_id, it.member_id, it.taken_on, it.taken_at, it.dose) },
@@ -173,7 +180,7 @@ fun NutrientsCard(
     SectionCard(
         "Nutrients",
         action = if (editable) {
-            { TextButton(onClick = { refOpen = true }) { Text("Targets") } }
+            { TextButton(onClick = { editTargets = editableGoal }, enabled = editableGoal != null) { Text("Targets") } }
         } else {
             null
         },
@@ -196,6 +203,7 @@ fun NutrientsCard(
         )
         // Food / Supplements / Combined — combined by default.
         ChipRow(NUTRITION_SOURCES, source) { source = it }
+        TargetsReadError(goalRead) { refresh++ }
         if (readFailed) MutedText(NUTRIENT_COPY.incompleteRead)
 
         if (isEmpty) {
@@ -255,21 +263,33 @@ fun NutrientsCard(
         )
     }
 
-    if (refOpen) {
+    editTargets?.let { saved ->
         // One shared editor — opens on the micronutrients tab. Reused from the Nutrition screen.
         NutritionTargetsDialog(
-            goal = goal,
+            goal = saved,
             country = country,
             defaultTab = "micros",
             imperial = units == "imperial",
-            onDismiss = { refOpen = false },
+            onDismiss = { editTargets = null },
             onSave = { update ->
                 repo.api.setNutritionGoal(familyId, memberId, update)
-                refOpen = false
+                editTargets = null
                 refresh++
             },
         )
     }
+}
+
+/** Says why the target and meal editors are shut after a failed goal read, with a retry.
+ *  TWIN: web `TargetsReadError` (components/NutritionGoalDialog.tsx). */
+@Composable
+internal fun TargetsReadError(read: RetainedRead<NutritionGoalOut>, defaultsShown: Boolean = true, onRetry: () -> Unit) {
+    val message = when {
+        read.refreshError != null -> "Using your last saved targets."
+        read.result?.isFailure == true -> "Couldn't load your targets." + if (defaultsShown) " The defaults are shown." else ""
+        else -> return
+    }
+    SectionReadError(message, onRetry = onRetry, checking = read.loading)
 }
 
 /**
@@ -482,6 +502,7 @@ private fun LowNutrientChips(
 @Composable
 private fun FoodSources(repo: DossierMDRepository, familyId: String, nutrient: String) {
     val rows by load(nutrient) { repo.api.nutrientSources(familyId, nutrient) }
+    // Read-safe: an optional list that hides itself.
     val list = rows?.getOrNull().orEmpty()
     if (list.isEmpty()) return
     Column(Modifier.fillMaxWidth().padding(top = 8.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {

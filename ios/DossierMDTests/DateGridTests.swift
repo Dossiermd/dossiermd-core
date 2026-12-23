@@ -33,8 +33,6 @@ final class DateGridTests: XCTestCase {
         defer { DateFormatPrefs.dateStyle = previous }
         let host = UIHostingController(rootView: MonthGrid(events: [], members: [], hidePast: false,
             today: try XCTUnwrap(LocalDate.parse("2026-09-09")), onEventClick: { _ in XCTFail("Inspection cannot act on an event") })
-            .environment(\.accessibilityContrast, .increased)
-            .environment(\.accessibilityReduceMotion, true)
             .environment(\.dynamicTypeSize, .accessibility5))
         // The grid receives the narrow pane width, not the whole two-pane screen.
         let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 320, height: 1366))
@@ -109,10 +107,20 @@ final class DateGridTests: XCTestCase {
             let fixture = ["id": "event", "member_id": "person", "event_type": "appointment",
                 "scheduled_for": "2026-09-09", "status": "scheduled", "title": title]
             let event = try JSONDecoder().decode(EventOut.self, from: JSONSerialization.data(withJSONObject: fixture))
-            let renderer = ImageRenderer(content: MonthGrid(events: [event], members: [], hidePast: false,
+            let host = UIHostingController(rootView: MonthGrid(events: [event], members: [], hidePast: false,
                 today: try XCTUnwrap(LocalDate.parse("2026-09-09")), onEventClick: { _ in })
-                .frame(width: 320).environment(\.dynamicTypeSize, .large).environment(\.colorScheme, .light))
-            return try XCTUnwrap(renderer.uiImage?.pngData())
+                .environment(\.dynamicTypeSize, .large).environment(\.colorScheme, .light))
+            let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 320, height: 700))
+            defer { window.isHidden = true }
+            window.rootViewController = host; window.makeKeyAndVisible(); host.view.layoutIfNeeded()
+            RunLoop.main.run(until: Date().addingTimeInterval(0.3))
+            let image = UIGraphicsImageRenderer(bounds: window.bounds).image { _ in
+                XCTAssertTrue(window.drawHierarchy(in: window.bounds, afterScreenUpdates: true))
+            }
+            let shown = XCTAttachment(image: image)
+            shown.name = title; shown.lifetime = .deleteOnSuccess
+            add(shown)
+            return try XCTUnwrap(image.pngData())
         }
         // Accessibility labels contain titles even when their visible text disappears.
         // These images differ only if a normal-size cell still draws the (ellipsized) title.
@@ -145,17 +153,37 @@ final class DateGridTests: XCTestCase {
         let host = UIHostingController(rootView: IntakeHeatmap(supplement: row, intakes: entries,
             windowStart: "2026-09-01", today: "2026-09-07", onDayTap: { selected = $0 }, personName: "Pat")
             .environment(\.dynamicTypeSize, .accessibility5)
-            .environment(\.accessibilityContrast, .increased).environment(\.accessibilityReduceMotion, true))
+            )
         let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 840, height: 1100))
         window.rootViewController = host; window.makeKeyAndVisible(); host.view.layoutIfNeeded()
         RunLoop.main.run(until: Date().addingTimeInterval(0.1))
-        let dates = Self.accessibleElements(window).filter { ($0.accessibilityLabel ?? "").contains(" · Pat · Example medicine") }
+        var dates: [NSObject] = []
+        AccessibilityTree.settle {
+            dates = Self.accessibleElements(window).filter { ($0.accessibilityLabel ?? "").contains(" · Pat · Example medicine") }
+            return dates.count == 7
+        }
         XCTAssertEqual(dates.count, 7)
         let day = try XCTUnwrap(dates.first { ($0.accessibilityLabel ?? "").hasPrefix(fmtDate("2026-09-06")) })
         XCTAssertTrue((day.accessibilityLabel ?? "").contains("1 taken · 1 expected"))
         XCTAssertTrue((day.accessibilityLabel ?? "").contains("time not recorded"))
         XCTAssertTrue(day.accessibilityActivate()); XCTAssertEqual(selected, "2026-09-06")
         window.isHidden = true
+    }
+
+    // TWIN: Android RegimenPresentationTest, web supplements.test.ts `inForce`.
+    func testAPauseOrAnOlderScheduleIsNotAMissedDay() {
+        var row = SupplementOut(id: "r", member_id: "m", name: "N")
+        row.frequency = "twice_daily"; row.started_on = "2026-09-01"; row.schedule_from = "2026-09-04"
+        row.spans = [SupplementSpanOut(started_on: "2026-09-01", ended_on: "2026-09-05"),
+                     SupplementSpanOut(started_on: "2026-09-10", ended_on: nil)]
+        let once = SupplementIntakeOut(id: "i", supplement_id: "r", member_id: "m", taken_on: "2026-09-03", taken_at: nil, dose: nil)
+        let level = intakeLevelOf(row, [once], "2026-09-20")
+        // Under the older schedule (neither full nor missed), scored, paused, scored again.
+        XCTAssertEqual(["2026-09-02", "2026-09-03", "2026-09-04", "2026-09-07", "2026-09-10"].map(level), [0, 0, 1, 0, 1])
+        // The day sheet and the spoken label name the same target: none in a pause.
+        let target = { (day: String) in doseTargetLabel(row, scheduleOf(row, day), day) }
+        XCTAssertEqual(["2026-09-03", "2026-09-04", "2026-09-07", "2026-09-10"].map(target),
+                       ["earlier schedule", "2 expected", "not scheduled", "2 expected"])
     }
 
     // TWIN: web SupplementsPage.test.tsx / Android RegimenInspectionTest — today is still in progress.
@@ -168,30 +196,23 @@ final class DateGridTests: XCTestCase {
         let host = UIHostingController(rootView: IntakeHeatmap(supplement: row, intakes: entries,
             windowStart: "2026-09-01", today: "2026-09-07", onDayTap: { _ in }, personName: "Pat")
             .environment(\.dynamicTypeSize, .accessibility5)
-            .environment(\.accessibilityContrast, .increased).environment(\.accessibilityReduceMotion, true))
+            )
         let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 840, height: 1100))
         defer { window.isHidden = true }
         window.rootViewController = host; window.makeKeyAndVisible(); host.view.layoutIfNeeded()
         RunLoop.main.run(until: Date().addingTimeInterval(0.1))
-        let elements = Self.accessibleElements(window)
+        var elements: [NSObject] = []
+        AccessibilityTree.settle {
+            elements = Self.accessibleElements(window)
+            return elements.contains { ($0.accessibilityLabel ?? "").contains("Example medicine") }
+        }
         XCTAssertTrue(elements.contains { ($0.accessibilityLabel ?? "").contains("1 taken · 2 expected · Pat · Example medicine") })
         XCTAssertTrue(elements.contains {
-            $0.accessibilityLabel == "Full · Incomplete · Not yet complete today / not scheduled / outside active period · Unknown"
+            $0.accessibilityLabel == "Full · Incomplete · Not yet complete today / not scheduled / earlier schedule / outside active period · Unknown"
         })
     }
 
     @MainActor static func accessibleElements(_ root: NSObject) -> [NSObject] {
-        var visited = Set<ObjectIdentifier>()
-        func walk(_ node: NSObject) -> [NSObject] {
-            guard visited.insert(ObjectIdentifier(node)).inserted else { return [] }
-            var result = node.isAccessibilityElement ? [node] : []
-            if let view = node as? UIView { for child in view.subviews { result += walk(child) } }
-            let count = node.accessibilityElementCount()
-            if count > 0 && count != NSNotFound {
-                for index in 0..<count { if let child = node.accessibilityElement(at: index) as? NSObject { result += walk(child) } }
-            }
-            return result
-        }
-        return walk(root)
+        AccessibilityTree.nodes(root).filter(\.isAccessibilityElement)
     }
 }

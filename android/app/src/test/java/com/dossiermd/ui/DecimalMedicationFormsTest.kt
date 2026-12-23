@@ -253,7 +253,7 @@ class DecimalMedicationFormsTest {
                 field(label).performScrollTo().assertTextContains(formatDecimalInput(value))
             compose.onNodeWithText("Save changes").performClick()
             compose.runOnIdle {
-                assertEquals(value, saved!!["dose"].asDouble, 0.0)
+                assertFalse("an untouched dose is not sent", saved!!.has("dose") || saved!!.has("dose_unit"))
                 for (k in nutrients) assertEquals(value, saved!!["nutrients"].asJsonObject[k].asDouble, 0.0)
             }
         }
@@ -263,11 +263,12 @@ class DecimalMedicationFormsTest {
         compose.renderScreen { EditSupplementDialog(supplement(), "Robin", false, {}, {
             val buffer = Buffer(); it.writeTo(buffer); saved = JsonParser.parseString(buffer.readUtf8()).asJsonObject
         }) }
-        replace("Dose", "")
+        compose.toggleDoseNotKnown()
         for (k in nutrients) replace("${NUTRIENT_LABELS[k]} per dose", "")
         compose.onNodeWithText("Save changes").performClick()
         compose.runOnIdle {
             assertTrue(saved!!["dose"].isJsonNull)
+            assertTrue(saved!!["dose_unit"].isJsonNull)
             assertEquals(0, saved!!["nutrients"].asJsonObject.size())
             assertFalse(saved!!.has("unii_code"))
         }
@@ -469,6 +470,10 @@ class DecimalMedicationFormsTest {
         var saved: DoseLogCreate? = null
         compose.renderScreen { LogDoseDialog("Robin", false, null, {}, { saved = it }) }
         replace("Name (e.g. Insulin rapid)", "Synthetic insulin")
+        compose.onNodeWithText("Medication").performClick()
+        compose.onNodeWithText("Leave the amount blank for the usual dose.").assertExists()
+        compose.onNodeWithText("Insulin").performClick()
+        compose.onNodeWithText("Leave the amount blank for the usual dose. Insulin with no amount is left out of charts and totals.").assertExists()
         compose.onNodeWithText("Save dose").performClick()
         compose.runOnIdle { assertNotNull(saved); assertNull(saved!!.amount) }
     }

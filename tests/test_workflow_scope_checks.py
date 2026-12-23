@@ -1,11 +1,8 @@
-"""The pull_request gates' "did this PR touch my paths?" checks must not race.
+"""The CI workflow graph: which lanes run, what they wait for, and what the one required check needs.
 
-GitHub runs step scripts under ``bash -eo pipefail`` (and the gates add ``set -euo pipefail``).
-``printf '%s\\n' "$changed" | grep -q PATTERN`` is then racy: ``grep -q`` exits on its first
-match, the builtin ``printf`` still writing the rest of a long file list gets SIGPIPE, and
-pipefail turns the pipeline's status into a failure — read as "no relevant files", so a REQUIRED
-gate skipped its whole run. Measured on a ~600-file PR: 80 of 300 runs reported no match. A
-here-string (``grep -q PATTERN <<< "$changed"``) has no pipe to break.
+Which lane a pull request needs is decided in scripts/ci_changes.py (tests/test_ci_changes.py). These
+tests hold the workflows to that answer: a lane skips only when it says so, a lane that is called on
+its own runs in full, and nothing drops out of ``CI passed`` unseen.
 """
 
 from __future__ import annotations
@@ -20,221 +17,47 @@ from pathlib import Path
 import pytest
 import yaml
 
-from scripts import load_extension_env
+from scripts import ci_changes, load_extension_env
 from tests.edition import extension_tests
 
 WORKFLOWS = Path(__file__).resolve().parent.parent / ".github" / "workflows"
-PIPED_GREP_Q = re.compile(r"""printf\s+['"]%s\\n['"]\s+"\$changed"\s*\|\s*grep\s+-q""")
 
-# Paths of the hosted deployment that the extension tree adds to the backend scope.
-try:
-    _HOSTED_SCOPE_SAMPLES = extension_tests("ci_inputs").SCOPE_SAMPLES
-except ImportError:
-    _HOSTED_SCOPE_SAMPLES = ()
+# A newline-joined LIST piped into a quiet grep. `grep -q` exits on its first match, `printf` still
+# writing a long list then fails, and `pipefail` turns that into "no match": a lane once skipped a
+# pull request of 1,571 files that way. A here-string has no pipe to break. (`printf '%s'` of one
+# short token fits the pipe buffer whole, so it is safe.)
+UNSAFE = re.compile(r"""printf\s+['"]%s\\n['"][^|]*\|\s*grep\s+-[A-Za-z]*q""")
 
 
-def test_no_gate_pipes_the_changed_file_list_into_grep_q() -> None:
+def test_no_workflow_pipes_a_list_into_a_quiet_grep() -> None:
+    files = sorted(WORKFLOWS.glob("*.yml")) + sorted(WORKFLOWS.glob("*.yaml"))
+    assert files
     offenders = [
-        f"{path.name}:{lineno}"
-        for path in sorted(WORKFLOWS.glob("*.yml"))
-        for lineno, line in enumerate(path.read_text().splitlines(), start=1)
-        if PIPED_GREP_Q.search(line)
+        f"{path.name}:{number}"
+        for path in files
+        for number, line in enumerate(path.read_text().splitlines(), start=1)
+        if not line.lstrip().startswith("#") and UNSAFE.search(line)
     ]
-    assert offenders == [], f"racy piped grep -q under pipefail: {offenders}"
+    assert offenders == [], f"use a here-string instead: {offenders}"
 
 
 @pytest.mark.parametrize(
-    ("filename", "job", "interpreter"),
-    [
-        ("backend.yml", "scope", "python3"),
-        ("android.yml", "android", "python3"),
-        ("viewer-gate.yml", "viewer", "python3"),
-    ],
+    "command",
+    ["python3 scripts/check_decimal_inputs.py", "python3 scripts/check_patient_formatting.py"],
 )
-def test_patient_formatting_guard_runs_before_scope_and_expensive_setup(filename, job, interpreter):
-    workflow = yaml.safe_load((WORKFLOWS / filename).read_text())
-    steps = workflow["jobs"][job]["steps"]
-    guard = next(
-        (
-            step
-            for step in steps
-            if step.get("run") == f"{interpreter} scripts/check_patient_formatting.py"
-        ),
-        None,
-    )
-    assert guard is not None, f"{filename} must enforce all shipped patient formatter boundaries"
+def test_the_lint_lane_always_checks_the_client_input_boundaries(command: str) -> None:
+    (job,) = yaml.safe_load((WORKFLOWS / "lint.yml").read_text())["jobs"].values()
+    assert "if" not in job and "continue-on-error" not in job
+    runs = [step.get("run") for step in job["steps"]]
+    guard = job["steps"][runs.index(command)]
     assert "if" not in guard and "continue-on-error" not in guard
-    scope = next(step for step in steps if step.get("id") == "scope")
-    assert steps.index(guard) < steps.index(scope)
-    assert not any(
-        any(tool in step.get("run", "") for tool in ("pip install", "uv sync", "npm ci"))
-        for step in steps[: steps.index(guard)]
-    )
-
-
-def test_web_job_enforces_patient_formatting_before_dependency_install():
-    root = WORKFLOWS.parents[1]
-    scripts = json.loads((root / "web/package.json").read_text())["scripts"]
-    assert scripts.get("check:formatting") == "python3 ../scripts/check_patient_formatting.py"
-    steps = yaml.safe_load((WORKFLOWS / "web.yml").read_text())["jobs"]["web"]["steps"]
-    guard = next((step for step in steps if step.get("run") == "npm run check:formatting"), None)
-    assert guard is not None and guard.get("working-directory") == "web"
-    assert "if" not in guard and "continue-on-error" not in guard
-    assert not any("npm ci" in step.get("run", "") for step in steps[: steps.index(guard)])
-
-
-def test_the_here_string_form_matches_a_long_list_every_time() -> None:
-    # The shape the gates now use, on a list long enough that the piped form raced.
-    script = r"""
-set -euo pipefail
-changed="$(printf 'app/api/x%s.py\n' $(seq 1 4000))"
-misses=0
-for _ in $(seq 1 50); do
-  if grep -qE '^(app/|tests/)' <<< "$changed"; then :; else misses=$((misses+1)); fi
-done
-echo "$misses"
-"""
-    out = subprocess.run(  # noqa: S603 — fixed interpreter and a trusted, in-file script
-        ["bash", "-c", script],  # noqa: S607 — bash from PATH, as the CI runner resolves it
-        capture_output=True,
-        text=True,
-        check=True,
-    )
-    assert out.stdout.strip() == "0"
-
-
-def test_backend_scope_separates_dependency_changes_and_fails_open(tmp_path) -> None:
-    import os
-
-    import yaml
-
-    workflow = yaml.safe_load((WORKFLOWS / "backend.yml").read_text())
-    script = next(step for step in workflow["jobs"]["scope"]["steps"] if step.get("id") == "scope")[
-        "run"
-    ]
-    cases = [
-        ("app/main.py", "true", "pull_request", False, "true", "false"),
-        ("parser_runner/algorithms.py", "true", "pull_request", False, "true", "false"),
-        (".env.example", "true", "pull_request", False, "true", "false"),
-        ("Makefile", "true", "pull_request", False, "true", "false"),
-        # tests/test_openapi_compat.py reads the contract and its allowlist.
-        ("openapi.json", "true", "pull_request", False, "true", "false"),
-        ("openapi-compat-allowlist.json", "true", "pull_request", False, "true", "false"),
-        ("unrelated/file.txt", "true", "pull_request", False, "false", "false"),
-        ("app/main.py", "false", "pull_request", False, "true", "true"),
-        ("unrelated/file.txt", "true", "push", False, "true", "true"),
-        ("", "true", "pull_request", True, "true", "true"),
-        # The workflow that runs every lane runs the whole suite; other CI files run a subset
-        # (test_backend_scope_runs_only_client_readers_for_a_client_only_change).
-        (".github/workflows/ci.yml", "true", "pull_request", False, "true", "false"),
-        ("lefthook.yml", "true", "pull_request", False, "true", "false"),
-        ("sha-local-artifact", "true", "pull_request", False, "true", "false"),
-        ("unrelated/sha-local-artifact", "true", "pull_request", False, "false", "false"),
-    ]
-    dependencies = [
-        "uv.lock",
-        "pyproject.toml",
-        "ai/pyproject.toml",
-        "kms/pyproject.toml",
-        "scripts/sast/pyproject.toml",
-        "scripts/sast/uv.lock",
-        "scripts/lock_python.py",
-        "Dockerfile",
-        "ai/Dockerfile",
-        "kms/Dockerfile",
-        "Dockerfile.dev",
-        "new-folder/Dockerfile",
-        "tests/test_python_locks.py",
-        ".github/workflows/backend.yml",
-    ]
-    cases.extend(
-        (path, "true", "pull_request", False, "false", "false")
-        for path in (
-            "notes/unrelated.md",
-            "integrations/unrelated.py",
-        )
-    )
-    # The extension tree, when this checkout has one, adds its own paths.
-    extension = load_extension_env.load()
-    if extension["DM_EXTENSION_DIR"]:
-        cases.extend(
-            (path, "true", "pull_request", False, "true", "false") for path in _HOSTED_SCOPE_SAMPLES
-        )
-        dependencies += [
-            f"{extension['DM_EXTENSION_DIR']}/backend/requirements-extension.in",
-            f"{extension['DM_EXTENSION_DIR']}/backend/requirements-extension.txt",
-        ]
-    cases.extend((path, "true", "pull_request", False, "true", "true") for path in dependencies)
-    for changed, scoped, event, diff_fails, run, locks in cases:
-        output = tmp_path / "output"
-        output.write_text("")
-        env = {
-            **os.environ,
-            **extension,
-            "SCOPED": scoped,
-            "EVENT": event,
-            "BASE": "master",
-            "CHANGED": changed,
-            "GITHUB_OUTPUT": str(output),
-            "GITHUB_STEP_SUMMARY": str(tmp_path / "summary"),
-        }
-        git = "git() { return 1; }\n" if diff_fails else 'git() { printf "%s\\n" "$CHANGED"; }\n'
-        result = subprocess.run(  # noqa: S603 — repository workflow with a local git fixture
-            ["bash", "-c", git + script],  # noqa: S607 — bash matches the CI runner
-            env=env,
-            capture_output=True,
-            text=True,
-        )
-        assert result.returncode == 0, result.stderr
-        assert dict(line.split("=", 1) for line in output.read_text().splitlines()) == {
-            "run": run,
-            "locks": locks,
-            "tests": "",
-        }, (changed, scoped, event)
-
-
-@pytest.mark.parametrize(
-    ("changed", "run"),
-    [
-        ("web/src/lib/sleep.ts", "true"),
-        (
-            "android/app/src/main/java/com/dossiermd/ui/SleepScreen.kt\nguides/ISSUE_GUIDE.md",
-            "true",
-        ),
-        # A CI-only change runs the tests that read CI files.
-        (".github/workflows/security.yml\n.github/scripts/cla.cjs", "true"),
-    ],
-)
-def test_backend_scope_runs_only_client_readers_for_a_client_only_change(tmp_path, changed, run):
-    # A client-only pull request runs the client-reading subset.
-    workflow = yaml.safe_load((WORKFLOWS / "backend.yml").read_text())
-    script = next(step for step in workflow["jobs"]["scope"]["steps"] if step.get("id") == "scope")[
-        "run"
-    ]
-    output = tmp_path / "output"
-    output.write_text("")
-    env = {
-        **os.environ,
-        "SCOPED": "true",
-        "EVENT": "pull_request",
-        "BASE": "master",
-        "CHANGED": changed,
-        "GITHUB_OUTPUT": str(output),
-        "GITHUB_STEP_SUMMARY": str(tmp_path / "summary"),
-    }
-    result = subprocess.run(  # noqa: S603 — repository workflow with a local git fixture
-        ["bash", "-c", 'git() { printf "%s\\n" "$CHANGED"; }\n' + script],  # noqa: S607
-        env=env,
-        capture_output=True,
-        text=True,
-        cwd=WORKFLOWS.parent.parent,
-    )
-    assert result.returncode == 0, result.stderr
-    values = dict(line.split("=", 1) for line in output.read_text().splitlines())
-    assert values["run"] == run and values["locks"] == "false"
-    tests = values["tests"].split(" ")
-    assert "tests/test_select_backend_tests.py" in tests
-    assert all(re.fullmatch(r"tests/[A-Za-z0-9_/]+\.py", test) for test in tests)
+    # An extension tree's client files are checked too.
+    assert runs.index("python3 scripts/load_extension_env.py") < runs.index(command)
+    # Once is enough: no other lane repeats it.
+    script = command.split()[1]
+    assert [
+        p.name for p in sorted(WORKFLOWS.glob("*.yml")) if f"run: {command}" in p.read_text()
+    ] == ["lint.yml"], script
 
 
 def _backend_jobs() -> dict:
@@ -250,7 +73,7 @@ def test_backend_test_steps_take_the_subset_from_the_environment() -> None:
     for job, name in (("shard", "Tests + coverage"), ("checks", "Timing-sensitive tests")):
         step = _step(jobs[job], name)
         # Pull-request file names reach the shell only through the environment.
-        assert step["env"]["TESTS"] == "${{ needs.scope.outputs.tests }}"
+        assert step["env"]["TESTS"] == "${{ inputs.tests }}"
         assert "outputs.tests" not in step["run"]
         assert "python scripts/ci_pytest_retry.py --allow-no-tests --" in step["run"]
 
@@ -271,7 +94,7 @@ def test_timing_tests_leave_the_shards_for_the_checks_job() -> None:
 def test_backend_suite_runs_in_hash_shards() -> None:
     jobs = _backend_jobs()
     shard = jobs["shard"]
-    assert shard["needs"] == "scope" and shard["if"] == "needs.scope.outputs.run == 'true'"
+    assert "needs" not in shard and "if" not in shard
     assert shard["strategy"]["fail-fast"] is False
     assert shard["strategy"]["matrix"]["shard"] == list(range(1, 13))
     main = _step(shard, "Tests + coverage")
@@ -294,7 +117,7 @@ def test_network_lock_gate_runs_after_tests_even_after_failure() -> None:
     lock = _step(checks, "Check Python hash locks")
     timing = _step(checks, "Timing-sensitive tests")
     assert checks["steps"].index(lock) > checks["steps"].index(timing)
-    assert lock["if"] == "${{ !cancelled() && needs.scope.outputs.locks == 'true' }}"
+    assert lock["if"] == "${{ !cancelled() && inputs.locks }}"
     assert "continue-on-error" not in lock
     assert "python scripts/lock_python.py --check" in lock["run"]
     assert "pytest -q -m network tests/test_python_locks.py" in lock["run"]
@@ -304,36 +127,32 @@ def test_network_lock_gate_runs_after_tests_even_after_failure() -> None:
 def test_tests_and_patch_coverage_run_after_lint_failures() -> None:
     jobs = _backend_jobs()
     # The shards never wait on lint; inside `checks`, every step after lint still runs.
-    assert jobs["shard"]["needs"] == "scope"
+    assert "needs" not in jobs["shard"]
     lint = _step(jobs["checks"], "Lint (ruff)")
     for step in jobs["checks"]["steps"][jobs["checks"]["steps"].index(lint) + 1 :]:
         assert "!cancelled()" in step["if"], step
     patch = _step(jobs["backend"], "Patch coverage")
-    assert (
-        patch["if"]
-        == "${{ needs.scope.outputs.run == 'true' && github.event_name == 'pull_request' }}"
-    )
+    assert patch["if"] == "github.event_name == 'pull_request'"
     assert "continue-on-error" not in _step(jobs["shard"], "Tests + coverage")
 
 
 @pytest.mark.parametrize(
-    ("scope", "run", "checks", "shards", "ok"),
+    ("checks", "shards", "ok"),
     [
-        ("success", "true", "success", "success", True),
-        ("success", "false", "skipped", "skipped", True),
-        ("failure", "", "skipped", "skipped", False),  # e.g. the decimal-input guard failed
-        ("success", "true", "success", "failure", False),
-        ("success", "true", "failure", "success", False),
-        ("success", "true", "success", "skipped", False),
-        ("success", "true", "cancelled", "success", False),
+        ("success", "success", True),
+        ("success", "failure", False),
+        ("failure", "success", False),
+        ("success", "skipped", False),
+        ("skipped", "success", False),
+        ("cancelled", "success", False),
     ],
 )
 def test_the_reported_backend_check_refuses_unless_every_job_succeeded(
-    tmp_path, scope, run, checks, shards, ok
+    tmp_path, checks, shards, ok
 ) -> None:
     backend = _backend_jobs()["backend"]
     assert backend["name"] == "Backend (lint + types + tests + coverage)"
-    assert backend["needs"] == ["scope", "checks", "shard"]
+    assert backend["needs"] == ["checks", "shard"]
     assert backend["if"] == "${{ !cancelled() }}"
     refuse = backend["steps"][0]
     assert "if" not in refuse and refuse["env"]["SHARDS"] == "${{ needs.shard.result }}"
@@ -341,8 +160,6 @@ def test_the_reported_backend_check_refuses_unless_every_job_succeeded(
         ["bash", "-c", refuse["run"]],  # noqa: S607
         env={
             **os.environ,
-            "SCOPE": scope,
-            "RUN": run,
             "CHECKS": checks,
             "SHARDS": shards,
             "GITHUB_STEP_SUMMARY": str(tmp_path / "summary"),
@@ -383,56 +200,6 @@ def test_workflow_and_job_token_scopes(filename, permissions):
     assert workflow["permissions"] == permissions
     for job in workflow["jobs"].values():
         assert "permissions" not in job
-
-
-def test_viewer_scope_runs_only_for_viewer_inputs_and_fails_open(tmp_path) -> None:
-    import os
-
-    workflow = yaml.safe_load((WORKFLOWS / "viewer-gate.yml").read_text())
-    steps = workflow["jobs"]["viewer"]["steps"]
-    scope = next(step for step in steps if step.get("id") == "scope")
-    # The job always runs on a ready PR; only the work is skipped. Its caller in ci.yml holds the
-    # draft skip, which blocks nothing (see below).
-    assert "if" not in workflow["jobs"]["viewer"]
-    assert ci_caller("viewer-gate.yml")["if"] == DRAFT_SKIP
-    after = steps[steps.index(scope) + 1 :]
-    assert all(
-        step.get("if") in ("steps.scope.outputs.run == 'true'", "failure()") for step in after
-    )
-    cases = [
-        ("viewer/src/App.tsx", "pull_request", False, "true"),
-        ("web/src/lib/sleep.ts", "pull_request", False, "true"),
-        ("web/package-lock.json", "pull_request", False, "true"),
-        ("shared/src/index.ts", "pull_request", False, "true"),
-        ("app/export/viewer_assets/app.js", "pull_request", False, "true"),
-        ("package-lock.json", "pull_request", False, "true"),
-        (".github/workflows/viewer-gate.yml", "pull_request", False, "true"),
-        ("examples/unrelated.tf", "pull_request", False, "false"),
-        ("app/config.py", "pull_request", False, "false"),
-        ("android/app/src/test/NotAViewerInput.kt", "pull_request", False, "false"),
-        ("examples/x.tf", "push", False, "true"),
-        ("", "pull_request", True, "true"),
-    ]
-    for changed, event, diff_fails, run in cases:
-        output = tmp_path / "output"
-        output.write_text("")
-        env = {
-            **os.environ,
-            "EVENT": event,
-            "BASE": "master",
-            "CHANGED": changed,
-            "GITHUB_OUTPUT": str(output),
-            "GITHUB_STEP_SUMMARY": str(tmp_path / "summary"),
-        }
-        git = "git() { return 1; }\n" if diff_fails else 'git() { printf "%s\\n" "$CHANGED"; }\n'
-        result = subprocess.run(  # noqa: S603 — repository workflow with a local git fixture
-            ["bash", "-c", git + scope["run"]],  # noqa: S607 — bash matches the CI runner
-            env=env,
-            capture_output=True,
-            text=True,
-        )
-        assert result.returncode == 0, result.stderr
-        assert output.read_text().splitlines() == [f"run={run}"], (changed, event)
 
 
 SKIPPED_ANDROID = "CI (Android skipped)"
@@ -494,9 +261,9 @@ def _run_with_runs(tmp_path: Path, script: str, runs: list[dict], **env: str):
     return result, log.read_text()
 
 
-# Draft pull requests run no gate (Actions-minute cost, pre-launch): work in a draft, mark it
-# ready for the final checks. The skip is job-level so a draft push bills nothing; a draft cannot
-# be merged, so the check it leaves missing blocks nothing; `ready_for_review` re-runs the gate.
+# Draft pull requests run no lane (Actions-minute cost, pre-launch): work in a draft, mark it
+# ready for the final checks. The skip is job-level so a draft push bills only `CI passed`, which
+# fails on a draft; `ready_for_review` re-runs the gate.
 #
 # The core's one pull_request gate is ci.yml: every lane is a reusable workflow it calls, and its
 # `CI passed` job is the one required check.
@@ -505,6 +272,8 @@ PR_GATES = ("ci.yml",)
 CI_LANES = {
     "backend": "backend.yml",
     "android": "android.yml",
+    "ios": "ios.yml",
+    "ios-tests": "ios-tests.yml",
     "web": "web.yml",
     "viewer": "viewer-gate.yml",
     "docs": "docs-gate.yml",
@@ -514,11 +283,27 @@ CI_LANES = {
     "lint": "lint.yml",
     "web-browser": "web-browser.yml",
     "browser-session-policy": "browser-session-policy.yml",
+    "selfhost": "selfhost.yml",
     "clinical": "clinical-correctness-gate.yml",
 }
-# The lanes that start the whole app and skip when scripts/ci_changes.py says nothing the app runs
-# changed. Every other lane decides for itself (its scope step) and only skips drafts here.
-APP_LANES = {"web-browser", "browser-session-policy"}
+# The lanes that can skip, and the answer of scripts/ci_changes.py that skips each. The others run on
+# every ready pull request.
+SCOPED_LANES = {
+    "backend": "backend",
+    "android": "android",
+    "ios": "ios",
+    "ios-tests": "ios",
+    "web": "web",
+    "viewer": "viewer",
+    "docs": "docs",
+    "sharing-portability": "sharing",
+    "web-browser": "app",
+    "browser-session-policy": "app",
+    "selfhost": "app",
+}
+# Lanes that run on every pull request but that `CI passed` does not need yet, with the file that
+# says when they will. Only the iOS tests, while ios/known-test-failures.txt is not empty.
+ADVISORY_LANES = {"ios-tests": "ios/known-test-failures.txt"}
 # An extension tree's own pull_request gates, listed beside its tests.
 try:
     _EXTENSION_PR_GATES = extension_tests("ci_inputs").PR_GATES
@@ -583,12 +368,73 @@ def test_ci_runs_every_lane_on_ready_pull_requests_and_skips_drafts() -> None:
     for name in CI_LANES:
         job = jobs[name]
         assert "continue-on-error" not in job and "secrets" not in job, name
-        if name in APP_LANES:
-            # The draft skip reaches them through `changes`, which a draft skips.
+        if answer := SCOPED_LANES.get(name):
+            # The draft skip reaches it through `changes`, which a draft skips. Only the exact
+            # answer 'false' skips it, so an answer that is missing runs it.
             assert job["needs"] == "changes", name
-            assert job["if"] == "needs.changes.outputs.app == 'true'", name
+            assert job["if"] == f"needs.changes.outputs.{answer} != 'false'", name
         else:
             assert job["if"] == DRAFT_SKIP and "needs" not in job, name
+        if name != "backend":
+            assert "with" not in job, name
+
+
+def test_a_job_whose_check_reads_the_extension_tree_loads_it_first() -> None:
+    """Without the step these scripts pass over an extension's files and still succeed."""
+    checks = ("check_android_dtos.py", "check_decimal_inputs.py", "check_patient_formatting.py")
+    found = set()
+    for path in sorted(WORKFLOWS.glob("*.yml")):
+        for name, job in yaml.safe_load(path.read_text())["jobs"].items():
+            runs = [step.get("run") or "" for step in job.get("steps", [])]
+            for index, run in enumerate(runs):
+                if used := {check for check in checks if check in run}:
+                    found |= used
+                    loaded = "python3 scripts/load_extension_env.py" in runs[:index]
+                    assert loaded, f"{path.name} {name}: {used}"
+    assert found == set(checks)
+
+
+def test_the_changes_job_passes_on_every_answer_of_the_script() -> None:
+    jobs = yaml.safe_load((WORKFLOWS / "ci.yml").read_text())["jobs"]
+    changes = jobs["changes"]
+    checkout, load, decide = changes["steps"]
+    assert checkout["with"] == {"persist-credentials": False, "fetch-depth": 0}
+    assert load["run"] == "python3 scripts/load_extension_env.py"
+    assert decide["id"] == "lanes" and "continue-on-error" not in decide
+    assert "if" not in decide and "if" not in load
+    assert decide["env"] == {
+        "EVENT": "${{ github.event_name }}",
+        "BASE": "${{ github.base_ref }}",
+    }
+    # `pipefail`, so a script that fails fails the job, and with it `CI passed`.
+    assert decide["run"].splitlines() == [
+        "set -euo pipefail",
+        'python3 -m scripts.ci_changes | tee -a "$GITHUB_OUTPUT"',
+    ]
+    answers = ci_changes.decide(None, {})
+    assert changes["outputs"] == {
+        name: f"${{{{ steps.lanes.outputs.{name} }}}}" for name in answers
+    }
+    assert set(SCOPED_LANES.values()) | {"backend_locks", "backend_tests"} == set(answers)
+    assert jobs["backend"]["with"] == {
+        "tests": "${{ needs.changes.outputs.backend_tests }}",
+        "locks": "${{ needs.changes.outputs.backend_locks != 'false' }}",
+    }
+
+
+def test_a_lane_called_on_its_own_runs_in_full() -> None:
+    for lane in SCOPED_LANES:
+        workflow = yaml.safe_load((WORKFLOWS / CI_LANES[lane]).read_text())
+        inputs = (workflow[True]["workflow_call"] or {}).get("inputs", {})
+        if lane == "backend":
+            assert {name: spec["default"] for name, spec in inputs.items()} == {
+                "tests": "",
+                "locks": True,
+            }
+        else:
+            assert inputs == {}, lane
+        text = (WORKFLOWS / CI_LANES[lane]).read_text()
+        assert "git diff --name-only" not in text and "outputs.run" not in text, lane
 
 
 def test_ci_passed_needs_every_job_and_fails_on_anything_but_success_or_skip() -> None:
@@ -597,11 +443,26 @@ def test_ci_passed_needs_every_job_and_fails_on_anything_but_success_or_skip() -
     passed = jobs["passed"]
     assert passed["name"] == "CI passed"
     # A lane missing here could fail without failing the required check.
-    assert set(passed["needs"]) == set(jobs) - {"passed"}
-    # Runs after a failed lane (which would otherwise skip it, and a skipped required check
-    # passes); only a draft skips it.
-    assert passed["if"] == "${{ !cancelled() && (" + DRAFT_SKIP + ") }}"
-    (step,) = passed["steps"]
+    assert set(passed["needs"]) == set(jobs) - {"passed"} - set(ADVISORY_LANES)
+    # An advisory lane is advisory only while its reason stands.
+    for lane, reason in ADVISORY_LANES.items():
+        assert lane in jobs and lane not in passed["needs"], lane
+        listed = [
+            line.split("#", 1)[0].strip()
+            for line in (WORKFLOWS.parent.parent / reason).read_text().splitlines()
+        ]
+        assert any(listed), (
+            f"{reason} is empty: add {lane} to CI passed and drop it from ADVISORY_LANES"
+        )
+    # A skipped required check passes, so it never skips: not after a failed lane, not in a
+    # cancelled run and not on a draft. A draft's skipped result stayed the latest `CI passed` on
+    # the head while the ready run's lanes ran, so the pull request was mergeable before any CI.
+    assert passed["if"] == "${{ always() }}"
+    draft, step = passed["steps"]
+    assert draft["if"] == "github.event_name == 'pull_request' && github.event.pull_request.draft"
+    out = subprocess.run(["bash", "-c", draft["run"]], capture_output=True, text=True, check=False)  # noqa: S603, S607
+    assert out.returncode == 1 and "::error::" in out.stdout, out
+    assert "if" not in step
     assert step["env"] == {"RESULTS": "${{ toJSON(needs) }}"}
     for results, code in (
         ({"a": "success", "b": "skipped"}, 0),
@@ -639,8 +500,7 @@ def test_every_pull_request_workflow_is_a_draft_aware_gate() -> None:
 def test_api_compat_gate_always_reports_and_compares_with_the_merge_base(tmp_path) -> None:
     workflow = yaml.safe_load((WORKFLOWS / "api-compat-gate.yml").read_text())
     assert workflow["permissions"] == {"contents": "read"}
-    # No path filter and no scope step: the job is seconds long, and a required check must
-    # always produce a check run on a ready pull request.
+    # No path filter: the job is seconds long.
     assert "pull_request" not in workflow[True]
     assert ci_caller("api-compat-gate.yml")["if"] == DRAFT_SKIP
     assert workflow[True]["workflow_dispatch"]["inputs"]["base"]["default"] == ""
@@ -767,7 +627,7 @@ def test_sharing_browser_gate_installs_its_locked_chromium_before_tests():
         ]
         assert len(matches) == 1, command
         step = steps[matches[0]]
-        assert step["if"] == "steps.scope.outputs.run == 'true'"
+        assert "if" not in step
         positions.append(matches[0])
     assert positions == sorted(positions)
     # The CI-only admission reset targets this job's own Redis service and nothing else.
@@ -791,7 +651,7 @@ def test_sharing_browser_gate_enables_hub_builder_between_migration_and_startup(
         < names.index("Start disposable stack")
     )
     step = steps[enable]
-    assert step["if"] == "steps.scope.outputs.run == 'true'"
+    assert "if" not in step
     assert "-h 127.0.0.1" in step["run"] and "key = 'hub_builder'" in step["run"]
 
 
@@ -827,29 +687,19 @@ def test_sharing_browser_gate_env_passes_startup_validation(monkeypatch):
     settings.validate_for_production()
 
 
-def test_sharing_browser_scope_and_safe_runtime(tmp_path):
+def test_sharing_browser_safe_runtime():
     workflow = yaml.safe_load((WORKFLOWS / "sharing-portability-browser-gate.yml").read_text())
     job = workflow["jobs"]["browser"]
     assert "if" not in job
-    assert ci_caller("sharing-portability-browser-gate.yml")["if"] == DRAFT_SKIP
     assert workflow["permissions"] == {"contents": "read"}
     assert all("@sha256:" in service["image"] for service in job["services"].values())
     steps = job["steps"]
-    scope = next(step for step in steps if step.get("id") == "scope")
     for step in steps:
         if "uses" in step:
             assert re.search(r"@[a-f0-9]{40}$", step["uses"]), step["uses"]
-    after = steps[steps.index(scope) + 1 :]
-    assert all(
-        step.get("if")
-        in (
-            "steps.scope.outputs.run == 'true'",
-            "always() && steps.scope.outputs.run == 'true'",
-        )
-        for step in after
-    )
+    assert {step.get("if") for step in steps} == {None, "always()"}
     cleanup = next(step for step in steps if step.get("name") == "Stop disposable stack")
-    assert cleanup["if"] == "always() && steps.scope.outputs.run == 'true'"
+    assert cleanup["if"] == "always()"
     scripts = "\n".join(step.get("run", "") for step in steps)
     assert "/health/ready" in scripts and "--no-access-log --no-proxy-headers" in scripts
     assert "uv sync --locked" in scripts
@@ -868,68 +718,6 @@ def test_sharing_browser_scope_and_safe_runtime(tmp_path):
     # Only a failed test's trace (retain-on-failure), kept briefly; nothing else in test-results.
     assert traces["with"]["path"] == "web/e2e/test-results/**/trace.zip"
     assert traces["with"]["retention-days"] == 3
-    paths = [
-        "app/api/units.py",
-        "app/api/data.py",
-        "app/export/portable.py",
-        "shared/src/help/content/backup-export.tsx",
-        "web/src/pages/DataExportPage.tsx",
-        "web/e2e/package-lock.json",
-        "web/package-lock.json",
-        "shared/package-lock.json",
-        "uv.lock",
-        "pyproject.toml",
-        "package-lock.json",
-        ".github/workflows/sharing-portability-browser-gate.yml",
-    ]
-    # The extension tree, when this checkout has one, is in scope too.
-    extension = load_extension_env.load()
-    if extension["DM_EXTENSION_DIR"]:
-        paths.append(f"{extension['DM_EXTENSION_DIR']}/backend/service.py")
-    cases = [(path, "pull_request", False, "true") for path in paths] + [
-        ("android/README.md", "pull_request", False, "false"),
-        ("notes/unrelated.md", "pull_request", False, "false"),
-        ("", "pull_request", True, "true"),
-        ("notes/unrelated.md", "workflow_dispatch", False, "true"),
-    ]
-    for changed, event, diff_fails, expected in cases:
-        output = tmp_path / "output"
-        output.write_text("")
-        git = "git() { return 1; }\n" if diff_fails else 'git() { printf "%s\\n" "$CHANGED"; }\n'
-        result = subprocess.run(  # noqa: S603 — trusted workflow, inert git stand-in
-            ["bash", "-c", git + scope["run"]],  # noqa: S607
-            env={
-                **os.environ,
-                "CHANGED": changed,
-                "EVENT": event,
-                "BASE": "master",
-                "GITHUB_OUTPUT": str(output),
-                "GITHUB_STEP_SUMMARY": str(tmp_path / "summary"),
-            },
-            capture_output=True,
-            text=True,
-        )
-        assert result.returncode == 0, result.stderr
-        assert output.read_text().splitlines() == [f"run={expected}"], changed
-
-
-@pytest.mark.parametrize(
-    ("filename", "job"),
-    [("backend.yml", "scope"), ("android.yml", "android"), ("viewer-gate.yml", "viewer")],
-)
-def test_decimal_guard_runs_before_scope_and_setup(filename, job):
-    steps = yaml.safe_load((WORKFLOWS / filename).read_text())["jobs"][job]["steps"]
-    guard = next(
-        (step for step in steps if step.get("run") == "python3 scripts/check_decimal_inputs.py"),
-        None,
-    )
-    assert guard is not None
-    assert "if" not in guard and "continue-on-error" not in guard
-    assert steps.index(guard) < next(i for i, step in enumerate(steps) if step.get("id") == "scope")
-    assert not any(
-        any(tool in step.get("run", "") for tool in ("pip install", "uv sync", "npm ci"))
-        for step in steps[: steps.index(guard)]
-    )
 
 
 def test_web_job_runs_npm_steps_only_after_setup_node():
@@ -943,16 +731,3 @@ def test_web_job_runs_npm_steps_only_after_setup_node():
     )
     early = [step for step in steps[:node] if "npm" in step.get("run", "")]
     assert early == []
-
-
-def test_web_job_enforces_decimal_boundary_before_build():
-    root = WORKFLOWS.parents[1]
-    assert (
-        json.loads((root / "web/package.json").read_text())["scripts"].get("lint:decimal")
-        == "python3 ../scripts/check_decimal_inputs.py"
-    )
-    steps = yaml.safe_load((WORKFLOWS / "web.yml").read_text())["jobs"]["web"]["steps"]
-    guard = next((step for step in steps if step.get("run") == "npm run lint:decimal"), None)
-    assert guard is not None and guard.get("working-directory") == "web"
-    assert "if" not in guard and "continue-on-error" not in guard
-    assert not any("npm ci" in step.get("run", "") for step in steps[: steps.index(guard)])

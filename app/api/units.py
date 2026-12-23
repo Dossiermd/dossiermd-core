@@ -12,7 +12,7 @@ import secrets
 import uuid
 from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime, timedelta
-from typing import Any, cast
+from typing import Any, Literal, cast
 
 from cryptography.exceptions import InvalidSignature
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
@@ -39,7 +39,6 @@ from app.api.legacy_capabilities import (
     reject_legacy_body_authority,
 )
 from app.audit.log import AuditDetails, record_audit
-from app.backup.archive import _unwrap_v3_recovery_sync
 from app.config import get_settings
 from app.db import get_session
 from app.deps import (
@@ -90,10 +89,12 @@ from app.schemas import (
     MoveOutRequest,
     MoveOutResult,
     NutritionUnits,
+    PasskeyReauthRequest,
     RecoveryReissueOut,
     RecoveryReissueRequest,
     RecoveryVerifyRequest,
     RecoveryVerifyResponse,
+    RecoveryWrapOut,
     TaxonomySystem,
     UnitCreate,
     UnitCreated,
@@ -124,7 +125,7 @@ from app.security.tno_metadata import (
     open_tno_grant_cipher,
     persist_and_mask_member_name,
 )
-from app.services import auth_links, claim_grants
+from app.services import auth_links, claim_grants, family_claim
 from app.services import email_verification as ev
 from app.services import invitation_proof as ip
 from app.services.account_acceptance import UNDERAGE_INVITE_MESSAGE, require_adult_account
@@ -141,7 +142,8 @@ from app.services.email import (
     spawn_email,
 )
 from app.services.email_verification import email_status, trusted_email
-from app.services.erasure.cut import cut_person
+from app.services.erasure.cut import MembershipChangedError, cut_family, cut_person
+from app.services.erasure.preparation import prepare_erasure
 from app.services.idempotency import Replayed, form_endpoint, reserve
 from app.services.inbound_mail.retention import lock_user_inbound_families
 from app.services.integration_authority import family_actor_allowed
@@ -149,6 +151,8 @@ from app.services.invitations import (
     apply_acceptance,
     can_manage_invitation,
     get_valid_invitation_by_hash,
+    live_previous_token,
+    retire_previous_link,
 )
 from app.services.journal import PERSON_RESERVED, journal_claim_blocked
 from app.services.members import get_member, require_person_departure_authority
@@ -222,6 +226,7 @@ async def _send_invite_email(
     user_id: object | None = None,
     family_id: object | None = None,
     fragment_suffix: str = "",
+    resent_invitation_id: uuid.UUID | None = None,
 ) -> EmailDelivery | None:
     """Best-effort: email the invitee their link — call it only AFTER the commit. A delivery
     failure never fails the request; the token/link is also returned in the response. Shared
@@ -232,7 +237,8 @@ async def _send_invite_email(
     The send is spawned and waited on for at most ``EMAIL_WAIT_S``: smtplib's 15 s
     timeout is per socket operation, so an awaited send against a slow relay held the response
     past the client's deadline, and the retry minted a duplicate invitation (a named one also a
-    second person and seat); on graduation and resend the new link voids the old one. Returns
+    second person and seat); on graduation the new link voids the old one, and on resend
+    (``resent_invitation_id``) it does so only once the relay has accepted this mail. Returns
     what happened, so the response never claims an email that didn't leave this server:
     ``sent`` (a relay accepted it), ``not_configured`` (console backend — nothing left the
     server), ``failed`` (the send raised), or None when the relay has not answered within the
@@ -268,6 +274,8 @@ async def _send_invite_email(
             if result == "sent"
             else "failed"
         )
+        if resent_invitation_id is not None and result == "sent":
+            await retire_previous_link(resent_invitation_id, hash_token(token))
 
     task = spawn_email(deliver(), label="invite email")
     # asyncio.wait never cancels the task, on timeout or when this handler is cancelled.
@@ -480,6 +488,44 @@ async def reissue_unit_recovery_phrase(
     return RecoveryReissueOut(recovery_phrase=phrase)
 
 
+@router.get("/units/{family_id}/recovery-phrase/wrap", response_model=RecoveryWrapOut)
+async def get_unit_recovery_wrap(
+    family_id: uuid.UUID,
+    request: Request,
+    current: CurrentUser = Depends(require_family_member),
+    session: AsyncSession = Depends(get_session),
+    redis: Any = Depends(get_redis),
+) -> RecoveryWrapOut:
+    """The recovery-phrase wrap of a zero-standing-key family, so "Check your recovery phrase"
+    runs on the device and the phrase never reaches the server. The wrap is an Argon2id-sealed
+    copy of the family keys: without the phrase it opens nothing. The family's published vault
+    key comes with it, so a phrase that opens a stale wrap is not reported as correct. A legacy
+    family answers null: its phrase is a BIP39 mnemonic the server checks
+    (``POST …/recovery-phrase/verify``), because the server already holds that family's key."""
+    reservation = await admit_authenticated(redis, current, request, "security_read")
+    try:
+        row = await session.scalar(select(FamilyKey).where(FamilyKey.family_id == family_id))
+        if row is None or row.recovery_wrapped_dek is None:
+            raise HTTPException(
+                status.HTTP_404_NOT_FOUND, "no recovery key provisioned for this unit"
+            )
+        if not _checked_on_device(row):
+            return RecoveryWrapOut(recovery_wrapped=None)
+        return RecoveryWrapOut(
+            recovery_wrapped=b64u_encode(row.recovery_wrapped_dek),
+            pub_vault=b64u_encode(row.pub_vault) if row.pub_vault else None,
+        )
+    finally:
+        await auth_finish(redis, reservation, outcome="passed")
+
+
+def _checked_on_device(row: FamilyKey) -> bool:
+    wrapped = row.recovery_wrapped_dek
+    return row.custody_mode == CUSTODY_TNO_V3 or (
+        wrapped is not None and wrapped.startswith(b"\x04")
+    )
+
+
 @router.post("/units/{family_id}/recovery-phrase/verify", response_model=RecoveryVerifyResponse)
 async def verify_unit_recovery_phrase(
     family_id: uuid.UUID,
@@ -488,10 +534,10 @@ async def verify_unit_recovery_phrase(
     session: AsyncSession = Depends(get_session),
     redis=Depends(get_redis),
 ) -> RecoveryVerifyResponse:
-    """Check that a saved recovery phrase actually unwraps this unit's key — read-only, it
-    changes nothing. This is the phrase's redemption path in-app: it lets a user confirm the
-    words they wrote down are correct (and current) instead of discovering a typo only during
-    a real disaster restore. Rate-limited so it can't be used to grind guesses (moot at 144 or
+    """Check that a saved recovery phrase actually unwraps a LEGACY unit's key — read-only, it
+    changes nothing. A zero-standing-key family's phrase is checked on the device against
+    ``GET …/recovery-phrase/wrap`` instead, so this refuses one (409 ``check_on_device``)
+    without touching the phrase. Rate-limited so it can't be used to grind guesses (moot at
     256 bits of entropy, but defence in depth)."""
     await rate_limit(redis, f"recovery-verify:user:{current.user.id}", limit=10, window_seconds=300)
     row = (
@@ -499,28 +545,15 @@ async def verify_unit_recovery_phrase(
     ).scalar_one_or_none()
     if row is None or row.recovery_wrapped_dek is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "no recovery key provisioned for this unit")
-    if row.custody_mode == CUSTODY_TNO_V3 or row.recovery_wrapped_dek.startswith(b"\x04"):
-        try:
-            bundle = await asyncio.to_thread(
-                _unwrap_v3_recovery_sync,
-                family_id,
-                req.phrase,
-                row.recovery_salt or b"",
-                row.recovery_wrapped_dek,
-                {
-                    "key_epoch": row.key_epoch,
-                    "pub_vault": row.pub_vault,
-                    "pub_vault_private": row.pub_vault_private,
-                },
-            )
-        except HTTPException:
-            raise
-        except Exception:  # noqa: BLE001 - a wrong phrase raises InvalidTag; report it as invalid
-            return RecoveryVerifyResponse(valid=False, well_formed=True)
-        bundle.zeroize()
-        return RecoveryVerifyResponse(valid=True, well_formed=True)
-    # Only a legacy phrase is a BIP39 mnemonic with a checksum to check. A tno_v3 phrase
-    # comes from the apps' own word list (above): its unwrap alone decides.
+    if _checked_on_device(row):
+        raise HTTPException(
+            status.HTTP_409_CONFLICT,
+            {
+                "code": "check_on_device",
+                "message": "This family's recovery phrase is checked on your device.",
+            },
+        )
+    # A legacy phrase is a BIP39 mnemonic with a checksum to check.
     if not recovery.is_valid_recovery_code(req.phrase):
         return RecoveryVerifyResponse(valid=False, well_formed=False)
     if row.recovery_salt is None:
@@ -1022,11 +1055,16 @@ async def resend_invitation(
     """Re-send a pending invite (owner/admin), refreshing its expiry window — for an
     invitee who never responded or whose link expired. Because only the token's hash is
     stored (the raw can't be recovered), resend mints a FRESH token: the new link is emailed
-    and returned once, and any previously-held link stops working. Accepted/revoked invites
-    can't be resent."""
+    and returned once. The link it replaces stops working once the new email is accepted for
+    delivery. If that email fails, the earlier link keeps working until its own original
+    expiry. At most two links work at once: when resends keep failing, the newest link and the
+    one from before the first failure. A server that sends no email replaces the link at once.
+    Cancelling the invite stops every link. Accepted/revoked invites can't be resent."""
 
-    async def authorize() -> Invitation:
-        inv = await session.get(Invitation, invitation_id, populate_existing=True)
+    async def authorize(*, lock: bool = False) -> Invitation:
+        inv = await session.get(
+            Invitation, invitation_id, populate_existing=True, with_for_update=lock
+        )
         if inv is None or inv.family_id != family_id:
             raise HTTPException(status.HTTP_404_NOT_FOUND, "invitation not found")
         await _require_invitation_manager(session, family_id, current.user.id, inv.role)
@@ -1034,7 +1072,7 @@ async def resend_invitation(
 
     await authorize()
     await _prove_sharing_then_lock(request, family_id, current, session, redis)
-    inv = await authorize()
+    inv = await authorize(lock=True)  # an earlier resend's mail may be landing right now
     if inv.status != InvitationStatus.pending:
         raise HTTPException(status.HTTP_409_CONFLICT, "only pending invitations can be resent")
     # A fresh link is a fresh offer: held to the same age rule as minting one (the birth date
@@ -1044,6 +1082,10 @@ async def resend_invitation(
         if member is not None:
             require_adult_account(member, tz=current.user.timezone, message=UNDERAGE_INVITE_MESSAGE)
     raw_token = secrets.token_urlsafe(32)
+    # Keep the link already in the invitee's inbox until the new one is on its way. When one is
+    # already kept, its replacement was never confirmed sent, so the kept one still wins.
+    if live_previous_token(inv) is None:
+        inv.previous_token, inv.previous_expires_at = inv.token, inv.expires_at
     inv.token = hash_token(raw_token)
     inv.expires_at = datetime.now(tz=UTC) + _INVITE_TTL
     await record_audit(
@@ -1064,6 +1106,7 @@ async def resend_invitation(
         user_id=current.user_id,
         family_id=family_id,
         kind=inv.kind,
+        resent_invitation_id=inv.id,
     )
     return _invitation_out(inv, raw_token=raw_token, email_delivery=delivery)
 
@@ -1761,6 +1804,7 @@ async def start_accept_invitation(
             registration=None,
             user=current.user,
             admission_deadline=budget.deadline(),
+            offer_hash=offer.token_hash,
         )
     except HTTPException as exc:
         if exc.status_code not in (429, 503):
@@ -1949,9 +1993,10 @@ async def list_member_public_keys(
             await session.execute(
                 select(User)
                 .join(Membership, Membership.user_id == User.id)
-                .where(Membership.family_id == family_id)
+                .where(Membership.family_id == family_id, User.is_active.is_(True))
             )
         ).scalars()
+        # A deactivated login is left out: a key change gives it no copy either.
         # A wrap kept through a credential reset is sealed to the replaced public key: that
         # member does not hold the family key until someone shares it again.
         return [
@@ -1994,6 +2039,142 @@ async def wrap_family_key_for_member(
         return await _wrap_family_key_for_member_body(family_id, req, current, session)
     finally:
         await auth_finish(redis, reservation, outcome="passed")
+
+
+class FamilyClaimStartIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    family_id: uuid.UUID
+    token: str = Field(min_length=20, max_length=128)
+
+
+class FamilyClaimStartOut(BaseModel):
+    family_id: uuid.UUID
+    key_epoch: int
+    pub_vault: str
+    recovery_wrapped: str
+    possession_challenge: str
+
+
+class FamilyClaimFinishIn(PasskeyReauthRequest):
+    """The claim, plus the erase of the family this login holds now: one account owns one
+    family, so the restored family replaces it. Re-authenticated like a family erase (the
+    password or an OPAQUE KE3, the enrolled second factor) with a typed ``confirm="DELETE"``."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    family_id: uuid.UUID
+    token: str = Field(min_length=20, max_length=128)
+    key_epoch: int = Field(ge=1)
+    wrapped_vk: str = Field(min_length=1, max_length=4096)
+    signature: str = Field(min_length=1, max_length=256)
+    possession_proof: str = Field(min_length=43, max_length=44)
+    replace_family_id: uuid.UUID
+    password: str = Field(default="", max_length=1024, repr=False)
+    totp_code: str | None = Field(default=None, max_length=32)
+    confirm: str
+
+
+class FamilyClaimFinishOut(BaseModel):
+    family_id: uuid.UUID
+
+
+@router.post("/family-claims/start", response_model=FamilyClaimStartOut)
+async def start_family_claim(
+    req: FamilyClaimStartIn,
+    request: Request,
+    current: CurrentUser = Depends(get_current_user),
+    session: AsyncSession = Depends(get_session),
+    redis: Any = Depends(get_redis),
+) -> FamilyClaimStartOut:
+    """Open a family restored from a backup with the operator's one-time link: check the link
+    (not spent here) and return the family's phrase-wrapped keys plus a possession challenge
+    for this login. The recovery phrase is used on the device only."""
+    reservation = await admit_authenticated(redis, current, request, "credential_change")
+    outcome: Literal["passed", "failed"] = "failed"
+    try:
+        out = await family_claim.start(session, current.user, req.family_id, req.token)
+        await session.commit()
+        outcome = "passed"
+        return FamilyClaimStartOut(**out)
+    finally:
+        await auth_finish(redis, reservation, outcome=outcome)
+
+
+@router.post(
+    "/family-claims/finish",
+    response_model=FamilyClaimFinishOut,
+    status_code=status.HTTP_201_CREATED,
+)
+async def finish_family_claim(
+    req: FamilyClaimFinishIn,
+    request: Request,
+    current: CurrentUser = Depends(get_current_user),
+    session: AsyncSession = Depends(get_session),
+    redis: Any = Depends(get_redis),
+    redis_degraded: bool = Depends(get_redis_degraded),
+    dispatcher: TaskDispatcher = Depends(get_dispatcher),
+) -> FamilyClaimFinishOut:
+    """Spend the link: check the possession proof and the signed key copy, make this login the
+    restored family's owner, and erase the family it held until now in the same transaction.
+    Refused unless that family is this login's only one and it is its only login."""
+    if req.confirm != "DELETE":
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "type DELETE to confirm")
+    if req.replace_family_id == req.family_id:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, family_claim.CLAIM_INVALID)
+    # A made-up link is refused before the re-auth and before any lock or erasure preparation
+    # touches the family it names.
+    await family_claim.require_live_link(session, req.family_id, req.token)
+    proof = await prepare_reauth(
+        redis,
+        current,
+        request,
+        session,
+        "family_erase",
+        req.password,
+        req.totp_code,
+        family_id=req.replace_family_id,
+        degraded=redis_degraded,
+        owner_proof=req,
+        passkey=reauth_passkey(req),
+        passkey_factor=True,
+    )
+    try:
+        # The restored family has no logins, so the preparation adds nobody for it; naming it
+        # takes both crypto locks in one sorted step.
+        async with prepare_erasure(session, family_ids=[req.replace_family_id, req.family_id]):
+            current.user = await lock_credential_user(
+                session, current.user_id, token_version=current.token_version
+            )
+            await recheck_owner_session(session, current, proof)
+            link_epoch = auth_links.auth_credential_epoch(current.user)
+            await recheck_reauth(session, current.user, proof)
+            await family_claim.require_sole_family(session, current.user.id, req.replace_family_id)
+            await family_claim.finish(
+                session,
+                current.user,
+                req.family_id,
+                req.token,
+                key_epoch=req.key_epoch,
+                wrapped_vk=req.wrapped_vk,
+                signature=req.signature,
+                possession_proof=req.possession_proof,
+            )
+            await cut_family(
+                session,
+                req.replace_family_id,
+                requested_by=current.user.id,
+                via="self",
+                actor_id=str(current.user.id),
+            )
+    except MembershipChangedError:
+        raise HTTPException(409, "Your family access changed. Please try again.") from None
+    await session.commit()
+    await auth_links.invalidate_changed_auth_links(redis, current.user, link_epoch)
+    await wake_erasure_safely(dispatcher)
+    await publish_change(redis, req.family_id, "memberships")
+    await publish_user_change(redis, current.user.id, "profile")
+    return FamilyClaimFinishOut(family_id=req.family_id)
 
 
 async def _wrap_family_key_for_member_body(

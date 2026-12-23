@@ -76,6 +76,13 @@ class Supplement(UUIDPrimaryKey, Timestamps, Base):
     is_course: Mapped[bool] = mapped_column(default=False, server_default="false")
     started_on: Mapped[datetime.date | None] = mapped_column(Date, default=None)
     ended_on: Mapped[datetime.date | None] = mapped_column(Date, default=None)
+    # The first day the current `schedule` set the doses: the day after its last change (the day
+    # of the change is part old, part new). Null = since `started_on`. Adherence never scores an
+    # earlier day, whose doses an older schedule set. Tier-0.
+    schedule_from: Mapped[datetime.date | None] = mapped_column(Date, default=None)
+    # {"schedule", "schedule_from"} as they stood before that change, read only while it is still
+    # the same day, so undoing a mistaken edit gives the scored days back. Tier-0.
+    previous_schedule: Mapped[dict[str, Any] | None] = mapped_column(JSON, default=None)
     # Coded-substance system: 'unii' when a UNII is set, else null. Tier-0 like
     # MedicalRecord.code_system (reveals nothing alone); the code+display are as revealing as
     # the name, so they ride in the encrypted payload (unii_code/unii_display), not here.
@@ -104,6 +111,15 @@ class SupplementIntake(UUIDPrimaryKey, Timestamps, Base):
     """One logged dose. Tier-0 only — the revealing name/dose are on the supplement."""
 
     __tablename__ = "supplement_intakes"
+    __table_args__ = (
+        Index(
+            "uq_supplement_intakes_reminder_occurrence",
+            "family_id",
+            "reminder_event_id",
+            "reminder_on",
+            unique=True,
+        ),
+    )
 
     family_id: Mapped[uuid.UUID] = mapped_column(
         ForeignKey("families.id", ondelete="CASCADE"), index=True
@@ -123,6 +139,10 @@ class SupplementIntake(UUIDPrimaryKey, Timestamps, Base):
     # instead of the usual 1000). Encrypted like the supplement's dose; null = as
     # prescribed. AAD-bound to this intake.
     dose_ciphertext: Mapped[bytes | None] = mapped_column(LargeBinary, default=None)
+    # The reminder occurrence this dose resolved, so repeating that resolve logs nothing more.
+    # Not a foreign key: a schedule edit replaces its reminder rows, and the dose must stay.
+    reminder_event_id: Mapped[uuid.UUID | None] = mapped_column(default=None)
+    reminder_on: Mapped[datetime.date | None] = mapped_column(Date, default=None)
 
     def aad_context(self, column: str) -> bytes:
         return field_aad("supplement_intake", self.id, column)

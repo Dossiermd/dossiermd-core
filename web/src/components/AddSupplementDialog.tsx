@@ -1,6 +1,7 @@
 import { REGIMEN_PRIVACY_COPY } from "@/lib/regimenDisplay";
 import { useAuth } from "@/providers/AuthProvider";
 import { FormWriteError } from "@/components/FormWriteError";
+import { createDuplicateReview, RegimenDuplicateReview, regimenConflictMessage, SavedRegimenLink, useAskedReview } from "@/components/RegimenDuplicateReview";
 import { useFormWrite } from "@/lib/useFormWrite";
 import { outcomeUnknown } from "@/lib/writeOutcome";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -8,6 +9,7 @@ import { Pencil, Pill, Plus, Search, Sparkles } from "lucide-react";
 import { type ReactNode, useEffect, useMemo, useRef, useState, useId } from "react";
 import { toast } from "sonner";
 import { DecimalInput } from "@/components/DecimalInput";
+import { doseDraft, type DoseDraft, doseOf, RegimenDoseFields } from "@/components/RegimenDoseFields";
 import { DoseScheduleEditor } from "@/components/DoseScheduleEditor";
 import { supplyBlocksSave, supplyBody, supplyDraft, SupplyFields, type SupplyDraft } from "@/components/SupplyFields";
 import { Button } from "@/components/ui/button";
@@ -43,11 +45,11 @@ import {
 import { editAttemptKey, type EditAttempt, newIdempotencyKey } from "@/lib/idempotency";
 import { nextCatalogParentKey } from "@/lib/catalogParent";
 import { MICRONUTRIENT_KEYS, NUTRIENT_LABELS, NUTRIENT_UNITS } from "@/lib/nutrition";
+import { confirmingDuplicate, COURSE_DAYS_REQUIRED, courseStart, type DuplicateReview, duplicateReview, parseCourseDays, REGIMEN_DOSE_PROMPT, sendRegimen } from "@/lib/regimenCreation";
 import type { Schemas } from "@/lib/schema";
 import {
   classifySupplement,
   derivedSupplementNutrient,
-  DOSE_UNITS,
   INTAKE_TIMINGS,
   MEDICATION_CLASS_LABELS,
   regimenClassLabel,
@@ -93,70 +95,7 @@ const fromNutrients = (n: Record<string, number> | undefined): Record<string, st
 
 const decimalError = (raw: string, value = parseNumber(raw)): string | undefined =>
   raw.trim() && value === null ? "Enter a number using a dot or comma." : undefined;
-const doseError = (raw: string, value = parseNumber(raw)): string | undefined =>
-  decimalError(raw, value) || (value !== null && value < 0 ? "Enter zero or a positive dose." : undefined);
 const invalidNutrients = (values: Record<string, string>) => Object.values(values).some((raw) => decimalError(raw));
-
-/** Dose-unit picker — a dropdown of common units (mg/mcg/IU/mL/…) instead of a free-text field,
- *  with an "Other…" escape that reveals a small input for a rare unlisted unit. */
-function DoseUnitField({
-  value,
-  onChange,
-  id,
-}: {
-  value: string;
-  onChange: (v: string) => void;
-  id?: string;
-}) {
-  const [custom, setCustom] = useState(!!value && !DOSE_UNITS.includes(value));
-  if (custom) {
-    return (
-      <div className="flex gap-1.5">
-        <Input
-          id={id}
-          value={value}
-          onChange={(e) => onChange(e.target.value)}
-          placeholder="custom unit"
-          // eslint-disable-next-line jsx-a11y/no-autofocus
-          autoFocus
-        />
-        <Button
-          type="button"
-          variant="ghost"
-          size="sm"
-          onClick={() => {
-            setCustom(false);
-            onChange("");
-          }}
-        >
-          List
-        </Button>
-      </div>
-    );
-  }
-  return (
-    <Select
-      id={id}
-      value={value}
-      onChange={(e) => {
-        if (e.target.value === "__custom") {
-          setCustom(true);
-          onChange("");
-        } else {
-          onChange(e.target.value);
-        }
-      }}
-    >
-      <option value="">Unit…</option>
-      {DOSE_UNITS.map((u) => (
-        <option key={u} value={u}>
-          {u}
-        </option>
-      ))}
-      <option value="__custom">Other…</option>
-    </Select>
-  );
-}
 
 /** "What this provides per dose" editor — the whole point of tracking a supplement, so it's
  *  shown prominently (not tucked away). Folds in the auto-recognition hint for a single-nutrient
@@ -166,13 +105,11 @@ function NutrientContribFields({
   onChange,
   name,
   dose,
-  unit,
 }: {
   value: Record<string, string>;
   onChange: (v: Record<string, string>) => void;
   name: string;
-  dose: number | string | null;
-  unit: string | null;
+  dose: DoseDraft;
 }) {
   return (
     <div className="space-y-2 rounded-lg border border-primary/25 bg-primary/[0.04] p-3">
@@ -182,7 +119,7 @@ function NutrientContribFields({
         totals. A single-nutrient supplement (e.g. Vitamin C) is recognised automatically from the
         name + dose above; fill these in for a multivitamin or to override.
       </p>
-      <DerivedNutrientHint name={name} dose={dose} unit={unit} explicit={value} />
+      <DerivedNutrientHint name={name} dose={dose} explicit={value} />
       <div className="space-y-2">
         {SUPP_NUTRIENT_KEYS.map((k) => (
           <div key={k} className="flex items-start gap-3">
@@ -205,15 +142,14 @@ function NutrientContribFields({
 function DerivedNutrientHint({
   name,
   dose,
-  unit,
   explicit,
 }: {
   name: string;
-  dose: number | string | null;
-  unit: string | null;
+  dose: DoseDraft;
   explicit?: Record<string, string>;
 }) {
-  const d = derivedSupplementNutrient(name, dose, unit);
+  const pair = doseOf(dose);
+  const d = derivedSupplementNutrient(name, pair?.dose, pair?.dose_unit);
   if (!d) return null;
   // If the user already typed an amount for this nutrient, their value wins — no auto hint.
   if (explicit && (explicit[d.key] ?? "").trim() !== "") return null;
@@ -243,7 +179,9 @@ interface RegimenState {
   isCourse: boolean;
   courseDays: string; // course length in days (when isCourse)
   storage: string; // optional storage instructions ("Keep refrigerated", "Store below 25°C")
-  keepPrivate: boolean; // exclude_from_processing — keep out of reports/caregiver digest/assistant
+  // exclude_from_processing — keep out of reports/caregiver digest/assistant. Null on a new item
+  // until the person chooses: it follows the family's default.
+  keepPrivate: boolean | null;
   // A pre-schedule item's time of day ("bedtime"). Sent back untouched only while no slot
   // carries a time or label — once one does, the slots say when and this is cleared. Null
   // when it was moved onto slot 0 (defaultRegimen): the slot's label then owns it.
@@ -259,9 +197,7 @@ function courseLength(started: string | null, ended: string | null): string {
   return days > 0 ? String(days) : "";
 }
 
-// `defaultPrivate` seeds "Keep private" for a NEW item (from the unit's default_private setting);
-// when editing an existing supplement its own stored flag wins.
-const defaultRegimen = (s?: Supplement, defaultPrivate = false): RegimenState => {
+const defaultRegimen = (s?: Supplement): RegimenState => {
   let schedule = s ? scheduleOf(s, todayIso()) : defaultSchedule(resolvedTimeZone());
   let legacyTiming = s?.timing || null;
   // A legacy time of day that a slot label can say ("bedtime" → "At bedtime") moves onto the
@@ -281,9 +217,9 @@ const defaultRegimen = (s?: Supplement, defaultPrivate = false): RegimenState =>
     schedule,
     intakeTiming: s?.intake_timing && s.intake_timing !== "no_preference" ? s.intake_timing : "",
     isCourse: s?.is_course ?? false,
-    courseDays: s?.is_course ? courseLength(s.started_on, s.ended_on) : "",
+    courseDays: s?.is_course ? courseLength(courseStart(s.started_on, s.spans), s.ended_on) : "",
     storage: s?.storage ?? "",
-    keepPrivate: s ? !!s.exclude_from_processing : defaultPrivate,
+    keepPrivate: s ? !!s.exclude_from_processing : null,
     legacyTiming,
     supply: supplyDraft(s?.supply),
   };
@@ -304,8 +240,8 @@ const editorSchedule = (s: Schemas["DoseSchedule"]): DoseSchedule => ({
 });
 
 /** A new item's regimen: the defaults, overlaid with whatever a draft host's body carries. */
-const draftRegimen = (draft: SupplementDraft | undefined, defaultPrivate: boolean): RegimenState => {
-  const base = defaultRegimen(undefined, defaultPrivate);
+const draftRegimen = (draft: SupplementDraft | undefined): RegimenState => {
+  const base = defaultRegimen();
   if (!draft) return base;
   return {
     ...base,
@@ -314,7 +250,7 @@ const draftRegimen = (draft: SupplementDraft | undefined, defaultPrivate: boolea
     isCourse: draft.is_course ?? false,
     courseDays: draft.is_course ? courseLength(draft.started_on ?? null, draft.ended_on ?? null) : "",
     storage: draft.storage ?? "",
-    keepPrivate: draft.exclude_from_processing ?? defaultPrivate,
+    keepPrivate: draft.exclude_from_processing ?? null,
   };
 };
 
@@ -377,7 +313,13 @@ export function AddSupplementDialog(props: AddSupplementDialogProps) {
     queryFn: () => api.unitUsage(familyId),
     enabled: !!familyId && !collecting,
   });
-  const defaultPrivate = !collecting && (usage.data?.default_private ?? false);
+  const familyDefault = !collecting && (usage.data?.default_private ?? true);
+  // Fail closed: until that default is known the item shows private, with the toggle and Save held,
+  // and a failed read leaves it private. Once this open has settled on private, a later answer never
+  // turns it off under the person. TWIN: Android / iOS AddSupplementDialog `privacyReady`.
+  const [settledPrivate, setSettledPrivate] = useState(false);
+  const privacyReady = collecting || settledPrivate || !usage.isPending;
+  const defaultPrivate = settledPrivate || familyDefault;
   const [internalOpen, setInternalOpen] = useState(false);
   const open = controlledOpen ?? internalOpen;
   const setOpen = onOpenChange ?? setInternalOpen;
@@ -402,7 +344,10 @@ export function AddSupplementDialog(props: AddSupplementDialogProps) {
       setTab("search");
       setPrefillName("");
       setSeedVersion((v) => v + 1);
+      setSettledPrivate(false);
     }
+  } else if (open && privacyReady && defaultPrivate && !settledPrivate) {
+    setSettledPrivate(true);
   }
 
   const invalidate = () =>
@@ -447,6 +392,7 @@ export function AddSupplementDialog(props: AddSupplementDialogProps) {
               memberId={memberId}
               kind={kind}
               defaultPrivate={defaultPrivate}
+              privacyReady={privacyReady}
               draft={draft}
               seedVersion={seedVersion}
               // Empty search + Enter → jump to Custom with the typed name prefilled.
@@ -458,6 +404,7 @@ export function AddSupplementDialog(props: AddSupplementDialogProps) {
                 invalidate();
                 close();
               }}
+              onLeave={close}
               onSubmitDraft={collect}
             renderContent={(searchTabContent) => <CustomTab
               familyId={familyId}
@@ -465,12 +412,14 @@ export function AddSupplementDialog(props: AddSupplementDialogProps) {
               kind={kind}
               initialName={prefillName}
               defaultPrivate={defaultPrivate}
+              privacyReady={privacyReady}
               draft={draft}
               seedVersion={seedVersion}
               onAdded={() => {
                 invalidate();
                 close();
               }}
+              onLeave={close}
               onSubmitDraft={collect}
             renderContent={(customTabContent) => (
     <Dialog
@@ -534,6 +483,8 @@ function RegimenFields({
   originalSchedule = null,
   refusal = null,
   onRefusalResolved,
+  defaultPrivate = false,
+  privacyReady = true,
   hideKeepPrivate = false,
   hideSupply = false,
   form,
@@ -545,6 +496,9 @@ function RegimenFields({
   originalSchedule?: DoseSchedule | null;
   refusal?: ScheduleTimingRefusal | null;
   onRefusalResolved?: () => void;
+  /** What "Keep private" shows until the person chooses, and whether that default is known yet. */
+  defaultPrivate?: boolean;
+  privacyReady?: boolean;
   /** A draft host (the Inbox) decides privacy for the whole filing, so the item can't. */
   hideKeepPrivate?: boolean;
   /** A draft host never files supply, so its editors have no Track supply section. */
@@ -582,11 +536,11 @@ function RegimenFields({
           label="Course length (days)"
           htmlFor={`${idPrefix}-coursedays`}
           hint="Reminders stop at the end of the course."
+          error={courseBlocked(state) ? COURSE_DAYS_REQUIRED : undefined}
         >
           <Input
             id={`${idPrefix}-coursedays`}
-            type="number"
-            min="1"
+            aria-invalid={courseBlocked(state) || undefined}
             inputMode="numeric"
             placeholder="e.g. 7"
             value={state.courseDays}
@@ -642,7 +596,8 @@ function RegimenFields({
             </p>
           </div>
           <Switch
-            checked={state.keepPrivate}
+            checked={state.keepPrivate ?? defaultPrivate}
+            disabled={!privacyReady}
             onCheckedChange={(v) => onChange({ ...state, keepPrivate: v })}
             aria-label="Keep private"
           />
@@ -689,9 +644,9 @@ function regimenBody(
   // Once a slot has a time or label it says when; the legacy time of day would contradict it.
   const slotsSayWhen = schedule.slots.some((x) => x.time || x.label);
   // A course's end = start + (length − 1) inclusive; ongoing meds have no end.
-  const days = Number.parseInt(regimen.courseDays, 10);
+  const days = parseCourseDays(regimen.courseDays);
   let endedOn: string | null = null;
-  if (regimen.isCourse && Number.isFinite(days) && days > 0) {
+  if (regimen.isCourse && days !== null) {
     // Course end = start + (length − 1) inclusive. addDaysIso is timezone-safe (the old inline
     // local-parse + toISOString mix ended a UTC+ user's course a day early — see utils.addDaysIso).
     endedOn = addDaysIso(startISO, days - 1);
@@ -704,21 +659,25 @@ function regimenBody(
     is_course: regimen.isCourse,
     ended_on: endedOn,
     storage: regimen.storage.trim() || null,
-    exclude_from_processing: regimen.keepPrivate,
+    exclude_from_processing: regimen.keepPrivate ?? true,
     ...(supply === undefined ? {} : { supply }),
   };
 }
+
+/** A course needs a length: without one it has no end, and its reminders never stop. */
+const courseBlocked = (regimen: RegimenState) => regimen.isCourse && parseCourseDays(regimen.courseDays) === null;
 
 /** Whether the Track supply section blocks Save. A hidden section (a draft host's editor)
  *  sends no supply, so it never blocks. */
 const supplyBlocked = (regimen: RegimenState, form: string | null, hidden: boolean) =>
   !hidden && supplyBlocksSave(regimen.supply, form, regimen.schedule.pattern === "as_needed");
 
-/** A typed timing refusal's own sentence ("Check timing: ‘At night’ is saved with 08:00.")
+/** A dose refusal's sentence, or a typed timing refusal's own ("Check timing: ‘At night’ is saved with 08:00.")
  *  ahead of the form write's 422 guidance; anything else keeps the generic copy. */
-function timingFailureMessage(failure: unknown): string | null {
+function refusalMessage(failure: unknown): string | null {
   const detail = failure instanceof ApiError && failure.status === 422 ? failure.detail : null;
-  return scheduleTimingRefusal(detail)?.message ?? null;
+  if ((detail as { code?: unknown } | null)?.code === "regimen_dose_invalid") return REGIMEN_DOSE_PROMPT;
+  return scheduleTimingRefusal(detail)?.message ?? regimenConflictMessage(failure);
 }
 
 /** Field-by-field schedule equality (both sides come from the same editor shapes). */
@@ -804,9 +763,11 @@ function SearchTab({
   memberId,
   kind,
   defaultPrivate,
+  privacyReady,
   draft,
   seedVersion = 0,
   onAdded,
+  onLeave,
   onNoResults,
   renderContent,
   onSubmitDraft,
@@ -815,10 +776,14 @@ function SearchTab({
   memberId: string;
   kind: "supplement" | "medication";
   defaultPrivate: boolean;
+  /** The family default has settled (known, or failed): the toggle and Save wait for it. */
+  privacyReady: boolean;
   draft?: SupplementDraft;
   /** Moves on each open of the dialog: the tab reseeds from the draft then (unless a save is unresolved). */
   seedVersion?: number;
   onAdded: () => void;
+  /** Closes the dialog on the way to an existing entry; what was typed is still here on return. */
+  onLeave: () => void;
   onNoResults: (typed: string) => void;
   renderContent: (content: ReactNode) => ReactNode;
   /** Collect mode: hand the body over instead of adding it. */
@@ -826,7 +791,11 @@ function SearchTab({
 }) {
   const [q, setQ] = useState("");
   const [selected, setSelected] = useState<SupplementCatalogItem | null>(null);
-  const [regimen, setRegimen] = useState<RegimenState>(() => draftRegimen(draft, defaultPrivate));
+  const [regimen, setRegimen] = useState<RegimenState>(() => draftRegimen(draft));
+  const keepPrivate = regimen.keepPrivate ?? defaultPrivate;
+  // Seeded from the catalogue's suggestion on each pick; the person can change it.
+  const [dose, setDose] = useState(doseDraft());
+  const parsedDose = doseOf(dose);
 
   const results = useCatalogueSearch({
     queryKey: ["supplement-catalog", familyId, kind],
@@ -846,8 +815,7 @@ function SearchTab({
       {
         name: selected!.name,
         brand: null,
-        dose: selected!.default_dose,
-        dose_unit: selected!.default_unit,
+        ...parsedDose!,
         form: selected!.form,
         source_url: null,
         // Carry the catalog row's structured identity onto the regimen (fixes the old
@@ -856,38 +824,37 @@ function SearchTab({
         unii_code: selected!.unii,
         unii_display: selected!.unii ? selected!.name : null,
       },
-      regimen,
+      { ...regimen, keepPrivate },
       draft?.started_on ?? todayIso(),
     );
   const add = useFormWrite<{ payload: Parameters<typeof api.addSupplement>[1] }, Awaited<ReturnType<typeof api.addSupplement>>>({
  owner: { epoch: sessionEpoch(), userId: useAuth().user?.id ?? "", familyId, subjectId: memberId, endpoint: "addSupplement" },
- send: async ({owner, body, key}) => ({outcome:"confirmed",result:await api.addSupplement(owner.familyId, body.payload, {idempotencyKey:key})}),
- failureMessage: timingFailureMessage,
+ send: async ({owner, body, key}) => ({outcome:"confirmed",result:await sendRegimen(body.payload, (payload) => api.addSupplement(owner.familyId, payload, {idempotencyKey:key}))}),
+ failureMessage: refusalMessage,
  onAcknowledged: () => {
       toast.success(regimenVocabulary(kind).added);
       onAdded();
     },
 });
   const timing = useTimingRefusal(add, regimen.schedule);
-  const prevDefaultSearch = useRef(defaultPrivate);
-  useEffect(() => {
-    const prev = prevDefaultSearch.current;
-    prevDefaultSearch.current = defaultPrivate;
-    if (prev !== defaultPrivate && !add.snapshot) {
-      setRegimen((r) => (r.keepPrivate === prev ? { ...r, keepPrivate: defaultPrivate } : r));
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [defaultPrivate]);
-  const latestSearch = useRef({ draft, defaultPrivate });
-  latestSearch.current = { draft, defaultPrivate };
+  const addButton = useRef<HTMLButtonElement>(null);
+  const duplicate = createDuplicateReview(add, (b) => b.payload, (b, payload) => ({ ...b, payload }));
+  const viewingExisting = useRef(false);
+  const latestSearch = useRef({ draft });
+  latestSearch.current = { draft };
   const seededSearch = useRef(seedVersion);
   useEffect(() => {
     if (seededSearch.current === seedVersion) return;
     seededSearch.current = seedVersion;
-    if (add.snapshot) return; // an unresolved create keeps its fields and its frozen attempt
+    // An unresolved create keeps its fields and its frozen attempt, and so does a visit to an
+    // existing entry. One taken back from the duplicate review stored nothing: it ends with the dialog.
+    const viewing = viewingExisting.current;
+    viewingExisting.current = false;
+    if (add.snapshot && (viewing || add.phase !== "editing")) return;
+    add.clear();
     setQ("");
     setSelected(null);
-    setRegimen(draftRegimen(latestSearch.current.draft, latestSearch.current.defaultPrivate));
+    setRegimen(draftRegimen(latestSearch.current.draft));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [seedVersion]);
 
@@ -898,6 +865,8 @@ function SearchTab({
       return;
     }
     const captured: { payload: Parameters<typeof api.addSupplement>[1] } = { payload: body() };
+    // The toggle keeps showing what this attempt sends, whatever the default does meanwhile.
+    setRegimen((r) => ({ ...r, keepPrivate }));
     add.correct(captured); void add.submit(captured);
   }
 
@@ -916,14 +885,11 @@ function SearchTab({
           <p className="text-sm font-medium">{selected.name}</p>
           <p className="text-xs text-muted-foreground">
             {[
-              selected.default_dose != null
-                ? `${selected.default_dose} ${selected.default_unit ?? ""}`.trim()
-                : null,
               selected.form,
               regimenClassLabel(kind, selected.category) || null,
             ]
               .filter(Boolean)
-              .join(" · ") || "No defaults"}
+              .join(" · ")}
           </p>
           {selected.unii && (
             <p className="mt-1 text-xs font-medium text-emerald-600 dark:text-emerald-400">
@@ -931,24 +897,25 @@ function SearchTab({
             </p>
           )}
         </div>
-        <DerivedNutrientHint
-          name={selected.name}
-          dose={selected.default_dose}
-          unit={selected.default_unit}
-        />
-        <RegimenFields state={regimen} onChange={setRegimen} idPrefix="as-search" kind={kind} hideKeepPrivate={!!onSubmitDraft}
+        <RegimenDoseFields value={dose} onChange={setDose} idPrefix="as-search" />
+        <DerivedNutrientHint name={selected.name} dose={dose} />
+        <RegimenFields state={regimen} onChange={setRegimen} idPrefix="as-search" kind={kind} defaultPrivate={defaultPrivate} privacyReady={privacyReady} hideKeepPrivate={!!onSubmitDraft}
           hideSupply={!!onSubmitDraft} form={selected.form} refusal={timing.refusal} onRefusalResolved={timing.resolve} />
         <Button
+          ref={addButton}
           className="w-full"
-          disabled={add.editsLocked || !!timing.refusal || !!scheduleProblem(regimen.schedule) || supplyBlocked(regimen, selected.form, !!onSubmitDraft)}
+          disabled={add.editsLocked || !privacyReady || !parsedDose || courseBlocked(regimen) || !!timing.refusal || !!scheduleProblem(regimen.schedule) || supplyBlocked(regimen, selected.form, !!onSubmitDraft)}
           onClick={() => submitAdd()}
         >
           {add.busy && <Spinner className="size-4 text-primary-foreground" />}
           {regimenVocabulary(kind).add}
         </Button>
       </fieldset>
-      <FormWriteError id={addErrorId} write={{ ...add, canRetry: add.canRetry && !timing.refused }} onRetry={add.retry}
-        onStartNewAfterReview={timing.refused ? undefined : add.startNewAfterReview} />
+      {!duplicate.review && <FormWriteError id={addErrorId} write={{ ...add, canRetry: add.canRetry && !timing.refused }} onRetry={add.retry}
+        onStartNewAfterReview={timing.refused ? undefined : add.startNewAfterReview} />}
+      <SavedRegimenLink failure={add.failure} kind={kind} onLeave={onLeave} />
+      <RegimenDuplicateReview familyId={familyId} review={duplicate.review} returnFocus={addButton}
+        onConfirm={duplicate.confirm} onBack={duplicate.back} onLeave={() => { viewingExisting.current = true; duplicate.back(); onLeave(); }} />
       </>
     ));
   }
@@ -990,7 +957,8 @@ function SearchTab({
               type="button"
               onClick={() => {
                 setSelected(item);
-                setRegimen(draftRegimen(draft, defaultPrivate));
+                setDose(doseDraft(item.default_dose, item.default_unit));
+                setRegimen(draftRegimen(draft));
               }}
               className="flex w-full items-center justify-between gap-2 rounded-md border bg-card px-3 py-2 text-left transition-colors hover:bg-muted"
             >
@@ -1027,9 +995,11 @@ function CustomTab({
   memberId,
   kind,
   defaultPrivate,
+  privacyReady,
   draft,
   seedVersion = 0,
   onAdded,
+  onLeave,
   onSubmitDraft,
   initialName = "",
   renderContent,
@@ -1038,11 +1008,15 @@ function CustomTab({
   memberId: string;
   kind: "supplement" | "medication";
   defaultPrivate: boolean;
+  /** The family default has settled (known, or failed): the toggle and Save wait for it. */
+  privacyReady: boolean;
   /** A draft host's item: the fields start from it (this tab mounts afresh each time it opens). */
   draft?: SupplementDraft;
   /** Moves on each open of the dialog: the tab reseeds from the draft then (unless a save is unresolved). */
   seedVersion?: number;
   onAdded: () => void;
+  /** Closes the dialog on the way to an existing entry; what was typed is still here on return. */
+  onLeave: () => void;
   /** Collect mode: hand the body over instead of adding it. */
   onSubmitDraft?: (body: SupplementCreateBody) => void;
   initialName?: string;
@@ -1051,8 +1025,8 @@ function CustomTab({
   const qc = useQueryClient();
   const [name, setName] = useState(initialName || (draft?.name ?? ""));
   const [brand, setBrand] = useState(draft?.brand ?? "");
-  const [dose, setDose] = useState(draft?.dose != null ? formatDecimalInput(draft.dose) : "");
-  const [unit, setUnit] = useState(draft?.dose_unit ?? "");
+  // A named draft was saved from these fields, so one without a dose was saved as not known.
+  const [dose, setDose] = useState(() => doseDraft(draft?.dose, draft?.dose_unit, !!draft?.name?.trim()));
   const [form, setForm] = useState(draft?.form ?? "");
   const [sourceUrl, setSourceUrl] = useState(draft?.source_url ?? "");
   const [route, setRoute] = useState(draft?.route ?? "");
@@ -1060,7 +1034,8 @@ function CustomTab({
   const [nutrients, setNutrients] = useState<Record<string, string>>(() =>
     fromNutrients(draft?.nutrients),
   );
-  const [regimen, setRegimen] = useState<RegimenState>(() => draftRegimen(draft, defaultPrivate));
+  const [regimen, setRegimen] = useState<RegimenState>(() => draftRegimen(draft));
+  const keepPrivate = regimen.keepPrivate ?? defaultPrivate;
   const [saveToCatalog, setSaveToCatalog] = useState(false);
   // An explicit class wins; supplements otherwise follow the name, medications default to Other.
   // A draft's class that its own name gives anyway was never chosen, so it follows a rename (as on
@@ -1079,9 +1054,8 @@ function CustomTab({
   const catalogParent = useRef<{ key: string; body: Parameters<typeof api.createCustomSupplement>[1]; scope: string;
     refused?: boolean; confirmedId?: string | null; entryKey?: string | null } | null>(null);
 
-  const parsedDose = parseNumber(dose);
-  const doseProblem = doseError(dose, parsedDose);
-  const numbersInvalid = !!doseProblem || invalidNutrients(nutrients);
+  const parsedDose = doseOf(dose);
+  const invalid = !parsedDose || courseBlocked(regimen) || invalidNutrients(nutrients);
 
   const addErrorId = useId();
   // "Save to my supplements": the catalogue parent is its own create with its own frozen key.
@@ -1106,9 +1080,9 @@ function CustomTab({
           throw err;
         }
       }
-      return { outcome: "confirmed", result: await api.addSupplement(owner.familyId, body.payload, { idempotencyKey: key }) };
+      return { outcome: "confirmed", result: await sendRegimen(body.payload, (payload) => api.addSupplement(owner.familyId, payload, { idempotencyKey: key })) };
     },
-    failureMessage: timingFailureMessage,
+    failureMessage: refusalMessage,
     onAcknowledged: (_ack, snapshot) => {
       catalogParent.current = null;
       void qc.invalidateQueries({ queryKey: ["supplement-catalog", snapshot.owner.familyId] });
@@ -1116,34 +1090,32 @@ function CustomTab({
     },
   });
   const timing = useTimingRefusal(add, regimen.schedule);
+  const addButton = useRef<HTMLButtonElement>(null);
+  const duplicate = createDuplicateReview(add, (b) => b.payload, (b, payload) => ({ ...b, payload }));
+  const viewingExisting = useRef(false);
 
-  const prevDefaultCustom = useRef(defaultPrivate);
-  useEffect(() => {
-    const prev = prevDefaultCustom.current;
-    prevDefaultCustom.current = defaultPrivate;
-    if (prev !== defaultPrivate && !add.snapshot) {
-      setRegimen((r) => (r.keepPrivate === prev ? { ...r, keepPrivate: defaultPrivate } : r));
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [defaultPrivate]);
-  const latestCustom = useRef({ draft, initialName, defaultPrivate });
-  latestCustom.current = { draft, initialName, defaultPrivate };
+  const latestCustom = useRef({ draft, initialName });
+  latestCustom.current = { draft, initialName };
   const seededCustom = useRef(seedVersion);
   useEffect(() => {
     if (seededCustom.current === seedVersion) return;
     seededCustom.current = seedVersion;
-    if (add.snapshot) return; // an unresolved create keeps its fields and its frozen attempt
-    const { draft: d, initialName: n, defaultPrivate: p } = latestCustom.current;
+    // An unresolved create keeps its fields and its frozen attempt, and so does a visit to an
+    // existing entry. One taken back from the duplicate review stored nothing: it ends with the dialog.
+    const viewing = viewingExisting.current;
+    viewingExisting.current = false;
+    if (add.snapshot && (viewing || add.phase !== "editing")) return;
+    add.clear();
+    const { draft: d, initialName: n } = latestCustom.current;
     setName(n || (d?.name ?? ""));
     setBrand(d?.brand ?? "");
-    setDose(d?.dose != null ? formatDecimalInput(d.dose) : "");
-    setUnit(d?.dose_unit ?? "");
+    setDose(doseDraft(d?.dose, d?.dose_unit, !!d?.name?.trim()));
     setForm(d?.form ?? "");
     setSourceUrl(d?.source_url ?? "");
     setRoute(d?.route ?? "");
     setPrescriber(d?.prescriber ?? "");
     setNutrients(fromNutrients(d?.nutrients));
-    setRegimen(draftRegimen(d, p));
+    setRegimen(draftRegimen(d));
     setSaveToCatalog(false);
     setClassOverride(d?.supplement_class && d.supplement_class !== classOf(d.name ?? "") ? d.supplement_class : "");
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -1152,7 +1124,7 @@ function CustomTab({
   useEffect(() => { if (initialName && !add.snapshot) setName(initialName); }, [initialName, add.snapshot]);
   const saving = add.editsLocked;
   const submit = async () => {
-    if (saving || !name.trim() || numbersInvalid || supplyBlocked(regimen, form.trim() || null, !!onSubmitDraft)) return;
+    if (saving || !privacyReady || !name.trim() || invalid || supplyBlocked(regimen, form.trim() || null, !!onSubmitDraft)) return;
     // Keep both writes on the same validated draft across the catalog await.
     // Twins: Android SupplementsScreen.kt / iOS SupplementDialogs.swift AddSupplementDialog.
     const body = buildCreateBody(
@@ -1161,8 +1133,7 @@ function CustomTab({
       {
         name: name.trim(),
         brand: brand.trim() || null,
-        dose: parsedDose,
-        dose_unit: unit.trim() || null,
+        ...parsedDose,
         form: form.trim() || null,
         source_url: sourceUrl.trim() || null,
         route: route.trim() || null,
@@ -1172,7 +1143,7 @@ function CustomTab({
         unii_code: uniiCode,
         unii_display: uniiCode ? (draft?.unii_display ?? null) : null,
       },
-      regimen,
+      { ...regimen, keepPrivate },
       draft?.started_on ?? todayIso(),
     );
     // Collect mode hands the body to the host; nothing is written, not the catalogue copy either.
@@ -1181,7 +1152,7 @@ function CustomTab({
       return;
     }
     const catalogBody = saveToCatalog ? {
-      kind, name: name.trim(), default_dose: parsedDose, default_unit: unit.trim() || null,
+      kind, name: name.trim(), default_dose: parsedDose.dose, default_unit: parsedDose.dose_unit,
       form: form.trim() || null, category: effectiveClass,
     } : undefined;
     // Another session epoch, family or person never inherits a parent (nextCatalogParentKey decides
@@ -1191,6 +1162,8 @@ function CustomTab({
     // A kept key keeps its parent (and its confirmed/refused state); a new key is a new parent.
     catalogParent.current = parent ? (prior && prior.key === parent.key ? prior : { ...parent, scope: parentScope }) : prior;
     const captured = { payload: body, catalog: parent };
+    // The toggle keeps showing what this attempt sends, whatever the default does meanwhile.
+    setRegimen((r) => ({ ...r, keepPrivate }));
     add.correct(captured); void add.submit(captured);
   };
 
@@ -1205,13 +1178,7 @@ function CustomTab({
           placeholder={isMed ? "e.g. Metformin" : "e.g. Vitamin C"}
         />
       </Field>
-      <div className="grid grid-cols-2 gap-3">
-        <DecimalInput id="cs-dose" label="Dose" value={dose} onChange={setDose}
-          error={doseProblem} placeholder="e.g. 500" />
-        <Field label="Dose unit" htmlFor="cs-unit">
-          <DoseUnitField id="cs-unit" value={unit} onChange={setUnit} />
-        </Field>
-      </div>
+      <RegimenDoseFields value={dose} onChange={setDose} idPrefix="cs" />
       {/* What a dose adds to the day's nutrient totals — a supplement's question, not a
           medication's. */}
       {!isMed && (
@@ -1220,10 +1187,9 @@ function CustomTab({
           onChange={setNutrients}
           name={name}
           dose={dose}
-          unit={unit}
         />
       )}
-      <RegimenFields state={regimen} onChange={setRegimen} idPrefix="as-custom" kind={kind} hideKeepPrivate={!!onSubmitDraft}
+      <RegimenFields state={regimen} onChange={setRegimen} idPrefix="as-custom" kind={kind} defaultPrivate={defaultPrivate} privacyReady={privacyReady} hideKeepPrivate={!!onSubmitDraft}
         hideSupply={!!onSubmitDraft} form={form.trim() || null} refusal={timing.refusal} onRefusalResolved={timing.resolve} />
       <Disclosure label="More details (optional)">
         <div className="space-y-3">
@@ -1292,8 +1258,9 @@ function CustomTab({
         </label>
       )}
       <Button
+        ref={addButton}
         className="w-full"
-        disabled={saving || numbersInvalid || !name.trim() || !!timing.refusal || !!scheduleProblem(regimen.schedule)
+        disabled={saving || !privacyReady || invalid || !name.trim() || !!timing.refusal || !!scheduleProblem(regimen.schedule)
           || supplyBlocked(regimen, form.trim() || null, !!onSubmitDraft)}
         onClick={submit}
       >
@@ -1301,8 +1268,11 @@ function CustomTab({
         {regimenVocabulary(kind).add}
       </Button>
     </fieldset>
-    <FormWriteError id={addErrorId} write={{ ...add, canRetry: add.canRetry && !timing.refused }} onRetry={add.retry}
-        onStartNewAfterReview={timing.refused ? undefined : add.startNewAfterReview} />
+    {!duplicate.review && <FormWriteError id={addErrorId} write={{ ...add, canRetry: add.canRetry && !timing.refused }} onRetry={add.retry}
+        onStartNewAfterReview={timing.refused ? undefined : add.startNewAfterReview} />}
+    <SavedRegimenLink failure={add.failure} kind={kind} onLeave={onLeave} />
+    <RegimenDuplicateReview familyId={familyId} review={duplicate.review} returnFocus={addButton}
+      onConfirm={duplicate.confirm} onBack={duplicate.back} onLeave={() => { viewingExisting.current = true; duplicate.back(); onLeave(); }} />
     </>
   ));
 }
@@ -1311,8 +1281,7 @@ function CustomTab({
 interface EditFields {
   name: string;
   brand: string;
-  dose: string;
-  unit: string;
+  dose: DoseDraft;
   form: string;
   sourceUrl: string;
   route: string;
@@ -1328,8 +1297,7 @@ interface EditFields {
 const editFields = (s: Supplement): EditFields => ({
   name: s.name,
   brand: s.brand ?? "",
-  dose: s.dose != null ? formatDecimalInput(s.dose) : "",
-  unit: s.dose_unit ?? "",
+  dose: doseDraft(s.dose, s.dose_unit, true),
   form: s.form ?? "",
   sourceUrl: s.source_url ?? "",
   route: s.route ?? "",
@@ -1340,18 +1308,24 @@ const editFields = (s: Supplement): EditFields => ({
   classOverride: s.supplement_class ?? "",
 });
 
+const sameDose = (a: DoseDraft, b: DoseDraft) => a.amount === b.amount && a.unit === b.unit && a.unknown === b.unknown;
+
 /** The PATCH body the edit form makes — and, in collect mode, exactly what the host gets. A course
- *  is dated from `startISO`: the item's own start, else today. `baseline` is the schedule the form
- *  opened with (left untouched, it is not sent); `classChanged` false leaves the class out. */
+ *  is dated from `startISO`: its latest period's start (`courseStart`), else today. `baseline` is the schedule the form
+ *  opened with (left untouched, it is not sent); `classChanged` false leaves the class out. The dose
+ *  pair is left out while it still equals `openedDose`, so an old half-filled one stays as stored;
+ *  without `openedDose` it is always there, as the form holds it. Clearing a dose sends two nulls. */
 const editBody = (
   f: EditFields,
   startISO: string,
-  { isMed, baseline = null, classChanged = true }: { isMed: boolean; baseline?: DoseSchedule | null; classChanged?: boolean },
+  { isMed, openedDose = null, baseline = null, classChanged = true }: {
+    isMed: boolean; openedDose?: DoseDraft | null; baseline?: DoseSchedule | null; classChanged?: boolean;
+  },
 ) => ({
   name: f.name.trim(),
   brand: f.brand.trim() || null,
-  dose: parseNumber(f.dose),
-  dose_unit: f.unit.trim() || null,
+  ...(openedDose && sameDose(f.dose, openedDose) ? {}
+    : doseOf(f.dose) ?? { dose: parseNumber(f.dose.amount), dose_unit: f.dose.unit.trim() || null }),
   form: f.form.trim() || null,
   route: f.route.trim() || null,
   prescriber: f.prescriber.trim() || null,
@@ -1363,11 +1337,12 @@ const editBody = (
 });
 
 /** What the edit dialog's body reads from the item itself rather than the form, taken when the
- *  dialog opens: the start date a legacy row without one saves (`editBody`'s `startISO`), and the
- *  class the "changed" test compares with. */
+ *  dialog opens: the day a course's length counts from (`editBody`'s `startISO`), and the
+ *  class and dose the "changed" tests compare with. */
 const openedItem = (s: Supplement) => ({
-  startedOn: s.started_on ?? todayIso(),
+  startedOn: courseStart(s.started_on, s.spans) ?? todayIso(),
   supplementClass: s.supplement_class ?? "",
+  dose: editFields(s).dose,
 });
 
 /** A supplement as the edit dialog below saves it untouched: every field its body sends, as an
@@ -1385,7 +1360,7 @@ const openedItem = (s: Supplement) => ({
 export function supplementAsEdited(s: Supplement): Supplement {
   // An untouched Track supply section sends no supply, and a draft host's editor has none:
   // the record as edited keeps its own.
-  const { supply: _untouched, ...body } = editBody(editFields(s), s.started_on ?? todayIso(), { isMed: s.kind === "medication" });
+  const { supply: _untouched, ...body } = editBody(editFields(s), courseStart(s.started_on, s.spans) ?? todayIso(), { isMed: s.kind === "medication" });
   return { ...s, ...body };
 }
 
@@ -1413,7 +1388,7 @@ function EditSupplementDialog({
   onSubmitDraft?: (body: SupplementUpdateBody) => void;
 }) {
   const [fields, setFields] = useState<EditFields>(() => editFields(supplement));
-  const { name, brand, dose, unit, form, sourceUrl, route, prescriber, regimen, notes, nutrients, classOverride } =
+  const { name, brand, dose, form, sourceUrl, route, prescriber, regimen, notes, nutrients, classOverride } =
     fields;
   const set =
     <K extends keyof EditFields>(key: K) =>
@@ -1439,6 +1414,11 @@ function EditSupplementDialog({
   // carry a supply count, which a blind re-send would record twice, so an unchanged Save after a
   // lost answer replays under the same key (`editAttemptKey`); any other body is a new attempt.
   const pending = useRef<EditAttempt | null>(null);
+  // The duplicate review that attempt confirmed. The attempt is named by the form's own body, so
+  // an unchanged Save after a lost confirmation sends the confirmation again under its key.
+  const pendingReview = useRef<DuplicateReview | null>(null);
+  const [asked, setAsked] = useAskedReview<DuplicateReview>();
+  const saveButton = useRef<HTMLButtonElement>(null);
   useEffect(() => {
     if (open && !wasOpen.current) {
       const openedFields = editFields(supplement);
@@ -1446,31 +1426,34 @@ function EditSupplementDialog({
       setBaseline(openedFields.regimen.schedule);
       setOpened(openedItem(supplement));
       setRefusal(null);
+      setAsked(null);
       pending.current = null;
     }
     wasOpen.current = open;
-  }, [open, supplement]);
+  }, [open, supplement, setAsked]);
 
-  const parsedDose = parseNumber(dose);
-  const doseProblem = doseError(dose, parsedDose);
-  const numbersInvalid = !!doseProblem || invalidNutrients(nutrients);
+  const invalid = (!sameDose(dose, opened.dose) && !doseOf(dose)) || courseBlocked(regimen) || invalidNutrients(nutrients);
 
   // The PATCH body. The class is sent only when the person changed it; an untouched schedule is
   // omitted (see `regimenBody`).
   const body = (): SupplementWriteBody & SupplementUpdateBody =>
     editBody(fields, opened.startedOn, {
       isMed: supplement.kind === "medication",
-      // A draft host compares the whole body with the as-edited record, so it always gets the schedule.
+      // A draft host compares the whole body with the as-edited record, so it always gets the dose
+      // and the schedule.
+      openedDose: onSubmitDraft ? null : opened.dose,
       baseline: onSubmitDraft ? null : baseline,
       classChanged: !!onSubmitDraft || classOverride !== opened.supplementClass,
     });
 
   const save = useMutation({
-    mutationFn: () => {
-      const sent = body();
-      const attempt = editAttemptKey(pending.current, JSON.stringify(sent));
+    mutationFn: (review: DuplicateReview | null) => {
+      const plain = body();
+      const attempt = editAttemptKey(pending.current, JSON.stringify(plain));
+      const confirmed = review ?? (attempt.key === pending.current?.key ? pendingReview.current : null);
       pending.current = attempt;
-      return api.updateSupplement(familyId, supplement.id, sent, { idempotencyKey: attempt.key });
+      pendingReview.current = confirmed;
+      return sendRegimen(confirmingDuplicate(plain, confirmed), (b) => api.updateSupplement(familyId, supplement.id, b, { idempotencyKey: attempt.key }));
     },
     onSuccess: () => {
       pending.current = null;
@@ -1485,7 +1468,10 @@ function EditSupplementDialog({
       // A typed timing refusal keeps the form as typed and asks about the refused slot;
       // nothing is re-sent until the person chooses and saves again.
       const timing = err instanceof ApiError && err.status === 422 ? scheduleTimingRefusal(err.detail) : null;
+      // Giving a finished course more days starts it again.
+      const review = duplicateReview(err, supplement);
       if (timing) setRefusal(timing);
+      else if (review) setAsked(review);
       else toast.error(err instanceof ApiError ? err.message : "Could not save.");
     },
   });
@@ -1512,13 +1498,13 @@ function EditSupplementDialog({
         <form
           onSubmit={(e) => {
             e.preventDefault();
-            if (numbersInvalid || activeRefusal || scheduleBlock || supplyBlocked(regimen, form.trim() || null, !!onSubmitDraft)) return;
+            if (invalid || activeRefusal || scheduleBlock || supplyBlocked(regimen, form.trim() || null, !!onSubmitDraft)) return;
             if (onSubmitDraft) {
               onSubmitDraft(body());
               setOpen(false);
               return;
             }
-            save.mutate();
+            save.mutate(null);
           }}
         >
           <DialogHeader>
@@ -1529,12 +1515,7 @@ function EditSupplementDialog({
             <Field label="Name" htmlFor="es-name">
               <Input id="es-name" value={name} onChange={(e) => set("name")(e.target.value)} />
             </Field>
-            <div className="grid grid-cols-2 gap-3">
-              <DecimalInput id="es-dose" label="Dose" value={dose} onChange={set("dose")} error={doseProblem} />
-              <Field label="Dose unit" htmlFor="es-unit">
-                <DoseUnitField id="es-unit" value={unit} onChange={set("unit")} />
-              </Field>
-            </div>
+            <RegimenDoseFields value={dose} onChange={set("dose")} idPrefix="es" />
             {/* A supplement's question, not a medication's — as on the add form. Hidden, not
                 cleared: the stored values still ride the save. */}
             {!isMed && (
@@ -1543,7 +1524,6 @@ function EditSupplementDialog({
                 onChange={set("nutrients")}
                 name={name}
                 dose={dose}
-                unit={unit}
               />
             )}
             <RegimenFields state={regimen} onChange={set("regimen")} idPrefix="es" kind={kind} hideKeepPrivate={!!onSubmitDraft}
@@ -1624,9 +1604,10 @@ function EditSupplementDialog({
               </div>
             </Disclosure>
             <Button
+              ref={saveButton}
               type="submit"
               className="w-full"
-              disabled={save.isPending || numbersInvalid || !name.trim() || !!activeRefusal || !!scheduleBlock
+              disabled={save.isPending || invalid || !name.trim() || !!activeRefusal || !!scheduleBlock
                 || supplyBlocked(regimen, form.trim() || null, !!onSubmitDraft)}
             >
               {save.isPending && <Spinner className="size-4 text-primary-foreground" />}
@@ -1634,6 +1615,10 @@ function EditSupplementDialog({
             </Button>
           </div>
         </form>
+        <RegimenDuplicateReview familyId={familyId} review={asked} restart returnFocus={saveButton}
+          onConfirm={(review) => { setAsked(null); save.mutate(review); }}
+          onBack={() => setAsked(null)}
+          onLeave={() => { setAsked(null); setOpen(false); }} />
       </DialogContent>
     </Dialog>
   );

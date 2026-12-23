@@ -73,6 +73,7 @@ from app.services.members import get_member
 from app.services.processing_names import processing_name
 from app.services.quota import ensure_storage, get_family
 from app.services.schedule import (  # _encrypt_into: the one event-encryption helper, reused
+    SELF_LOG_REMINDER_TYPES,
     EventContent,
     _encrypt_into,
     canonical_event_content,
@@ -87,6 +88,7 @@ from app.services.supplement import (
     RegimenDoseInvalid,
     RegimenDuplicateReviewRequired,
     ScheduleLabelTimeConflict,
+    account_day,
     create_supplement,
     schedule_rejected,
     update_supplement,
@@ -105,6 +107,10 @@ USE_FILE = "Link the file with file, not document_id."
 ONLY_MEDICATIONS = "Only medications can be added here."
 PRIVATE_MEDICATION = "A private medication can't be added or changed from the Inbox."
 PRIVATE_APPOINTMENT = "A private appointment can't be changed from the Inbox."
+TREATMENT_APPOINTMENT = "Change this treatment day in Treatment cycles, not from the Inbox."
+REMINDER_APPOINTMENT = (
+    "This is a repeating reminder. Change it in the calendar, not from the Inbox."
+)
 NOTHING_TO_CHANGE = "Nothing to change"
 LISTED_TWICE = "That record is listed twice."
 NOT_FILED = "That file isn't being filed."
@@ -542,6 +548,16 @@ async def file_item(
             )
             if public_ids != set(targets):
                 raise HTTPException(422, PRIVATE_APPOINTMENT)
+        # A treatment day moves with its course and a self-logging reminder is one row for its
+        # whole series: neither can be moved or cancelled as if it were a single appointment.
+        for event in targets.values():
+            if event.treatment_cycle_id is not None:
+                raise HTTPException(status.HTTP_409_CONFLICT, TREATMENT_APPOINTMENT)
+            if event.supplement_id is not None or (
+                event.event_type in SELF_LOG_REMINDER_TYPES
+                and event.recurrence_interval is not None
+            ):
+                raise HTTPException(status.HTTP_409_CONFLICT, REMINDER_APPOINTMENT)
     # Record targets: one table at a time — claims, expenses, medications — each the
     # filing person's (or, for a claim/expense, family-wide) in the path family.
     claim_targets = await _lock_rows(
@@ -571,6 +587,9 @@ async def file_item(
     )
     if any(supp.exclude_from_processing for supp in medication_targets.values()):
         raise HTTPException(422, PRIVATE_MEDICATION)  # one Keep private per filing
+    # Which 409 wins: targets are checked first, so when a target and a reference are both gone
+    # the answer names the target. The policy and claim DELETE routes take the family crypto
+    # lock this phase holds, so the order of the row locks cannot deadlock with them.
     # References are held FOR KEY SHARE until the commit, so a concurrent DELETE cannot turn
     # the claim/expense INSERT/UPDATE below into an FK violation after blobs are written.
     # An update re-sending its target's current reference takes no lock: PostgreSQL skips the
@@ -608,7 +627,8 @@ async def file_item(
         # Medications first: their services can still refuse (schedule ValidationError,
         # CurrentPeriodConflict) and nothing external has been written yet.
         supplement_ids: list[uuid.UUID] = []
-        today = datetime.date.today()
+        med_now = datetime.datetime.now(datetime.UTC)
+        today = account_day(current.user.timezone, med_now)
         for med in req.medications:
             try:
                 if med.create is not None:
@@ -618,6 +638,8 @@ async def file_item(
                         req=med.create,
                         principal=principal,
                         today=today,
+                        now=med_now,
+                        account_tz=current.user.timezone,
                         cipher=cipher,
                     )
                 else:
@@ -628,6 +650,8 @@ async def file_item(
                         fields=cast(SupplementUpdate, med.update).model_dump(exclude_unset=True),
                         principal=principal,
                         today=today,
+                        now=med_now,
+                        account_tz=current.user.timezone,
                         cipher=cipher,
                     )
             except RegimenDuplicateReviewRequired as exc:

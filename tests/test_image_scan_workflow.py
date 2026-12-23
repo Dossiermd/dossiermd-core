@@ -93,6 +93,21 @@ def test_the_compose_job_scans_every_image_the_compose_file_runs() -> None:
             assert service["image"] in refs
 
 
+def test_the_self_host_setups_pin_only_images_the_weekly_scan_reads() -> None:
+    # The scan reads docker-compose.yml alone, so a pin that differs here would go unscanned.
+    refs = [ref for _, ref in scan_images.compose_refs((REPO / "docker-compose.yml").read_text())]
+    for name in ("compose.selfhost.yml", "compose.quickstart.yml"):
+        services = yaml.safe_load((REPO / name).read_text())["services"].values()
+        pinned = [s["image"] for s in services if "@sha256:" in s.get("image", "")]
+        assert set(pinned) <= set(refs), name
+        # The rest are the project's own images; the quick start takes its pins by `extends`.
+        assert all(
+            s["image"].startswith("${DM_IMAGE_")
+            for s in services
+            if "image" in s and s["image"] not in pinned
+        )
+
+
 @pytest.mark.parametrize(
     "ref",
     [
@@ -175,7 +190,13 @@ sys.exit(0)
 """
 
 
-def _run(tmp_path: Path, components: dict[str, str], plan: dict[str, str], compose: str = ""):
+def _run(
+    tmp_path: Path,
+    components: dict[str, str],
+    plan: dict[str, str],
+    compose: str = "",
+    extra: tuple[str, ...] = (),
+):
     bin_dir = tmp_path / "bin"
     bin_dir.mkdir()
     docker = bin_dir / "docker"
@@ -205,6 +226,7 @@ def _run(tmp_path: Path, components: dict[str, str], plan: dict[str, str], compo
             *source,
             "--cache",
             str(tmp_path / "cache"),
+            *extra,
         ],
         env=env,
         capture_output=True,
@@ -235,11 +257,30 @@ def test_clean_images_pass_and_each_is_reported_then_gated(tmp_path) -> None:
     assert gate[gate.index("--severity") + 1] == "CRITICAL"
     # 3, not 1: Trivy itself exits 1 when a scan fails, and the two must stay apart.
     assert gate[gate.index("--exit-code") + 1] == "3"
+    # Reviewed exceptions apply to the gate only: the report still prints the finding.
+    assert gate[gate.index("--ignorefile") + 1] == "/exceptions.yaml"
+    assert f"{scan_images.EXCEPTIONS}:/exceptions.yaml:ro" in gate
+    assert "--ignorefile" not in report
     for call in calls:
         # Trivy's own limit is 5 minutes; the multi-gigabyte images need longer.
         assert call[call.index("--timeout") + 1] == "25m"
         assert call[call.index("-v") + 1] == f"{tmp_path / 'cache'}:/root/.cache/trivy"
     assert "Images scanned: 2" in summary
+
+
+def test_a_platform_is_asked_of_every_registry_scan(tmp_path) -> None:
+    # Trivy reads a registry index as linux/amd64 by default, so an image pushed for arm64
+    # alone could not be scanned (the v0.2.0 release run): each leg names its architecture.
+    result, calls, _ = _run(
+        tmp_path, {"api": API, "clamav": CLAMAV}, {}, extra=("--platform", "linux/arm64")
+    )
+    assert result.returncode == 0, result.stdout
+    assert len(calls) == 4
+    for call in calls:
+        assert call[call.index("--platform") + 1] == "linux/arm64"
+    (tmp_path / "plain").mkdir()
+    _, plain, _ = _run(tmp_path / "plain", {"api": API}, {})
+    assert all("--platform" not in call for call in plain)
 
 
 def test_the_registry_credential_is_mounted_only_for_our_own_images(tmp_path) -> None:

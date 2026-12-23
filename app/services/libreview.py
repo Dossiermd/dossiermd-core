@@ -29,9 +29,11 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.models.family import FamilyMember
 from app.models.integration import Integration
 from app.models.measurement import Measurement, MetricType, ObservationSource
+from app.schemas import ImportRejection
 from app.security.boundary import open_family_cipher
 from app.security.principal import Principal
 from app.services.bounded_http import BoundedBodyError, decode_strict_json, read_bounded_body
+from app.services.health_import import ImportedSample
 from app.services.integration_authority import lock_integration_actor
 from app.services.measurement import (
     MeasurementDraft,
@@ -39,6 +41,7 @@ from app.services.measurement import (
     create_measurements_bulk,
     open_chunk_reading_keys,
 )
+from app.services.measurement_import import normalise_and_validate_sample
 from app.services.profile_sync import lock_measurement_families, mirror_measurements_bulk
 
 logger = logging.getLogger("dossiermd.libreview")
@@ -95,6 +98,12 @@ def _mg_dl(value: object) -> float | None:
     except ValueError:
         return None
     return number if math.isfinite(number) else None
+
+
+def _note_skipped(count: int, what: str) -> None:
+    """Points left out of a sync are counted in the log by reason, never with their values."""
+    if count:
+        logger.warning("libreview: skipped %d %s reading(s)", count, what)
 
 
 class LibreViewError(Exception):
@@ -181,11 +190,26 @@ class GlucoseReading:
     value_mgdl: float
 
 
-def _parse_ts(s: str | None) -> datetime.datetime | None:
+def _plausible(reading: GlucoseReading) -> bool:
+    checked = normalise_and_validate_sample(
+        ImportedSample(
+            MetricType.blood_glucose,
+            reading.value_mgdl,
+            None,
+            "mg/dL",
+            reading.measured_at,
+            None,
+            None,
+        )
+    )
+    return not isinstance(checked, ImportRejection)
+
+
+def _parse_ts(s: object) -> datetime.datetime | None:
     """Parse a LibreView timestamp as UTC. Use this only for ``FactoryTimestamp`` (which is
     UTC); LibreView's plain ``Timestamp`` is *device-local* and must NOT be stamped UTC (that
     shifts readings by the user's offset — e.g. an hour into the future in BST)."""
-    if not s:
+    if not isinstance(s, str):
         return None
     for fmt in ("%m/%d/%Y %I:%M:%S %p", "%m/%d/%Y %I:%M %p"):
         try:
@@ -329,13 +353,19 @@ async def fetch_glucose(
         points = gdata.get("graphData")
         connection = gdata.get("connection")
         current = connection.get("glucoseMeasurement") if isinstance(connection, dict) else None
-        for p in [*(points if isinstance(points, list) else []), current]:
-            if not isinstance(p, dict):
-                continue
-            ts = _reading_ts(p)
-            v = _mg_dl(p.get("ValueInMgPerDl"))
+        malformed = 0
+        # No current measurement (the sensor is off, say) is no data, not a bad point.
+        for p in [
+            *(points if isinstance(points, list) else []),
+            *([] if current is None else [current]),
+        ]:
+            ts = _reading_ts(p) if isinstance(p, dict) else None
+            v = _mg_dl(p.get("ValueInMgPerDl")) if isinstance(p, dict) else None
             if ts is not None and v is not None:
                 readings.append(GlucoseReading(ts, v))
+            else:
+                malformed += 1
+        _note_skipped(malformed, "malformed")
         return readings, region, patient_id
 
 
@@ -437,7 +467,11 @@ async def sync_integration(
     now = datetime.datetime.now(tz=datetime.UTC)
     # A reading stamped ahead of real time (the device-local ``Timestamp`` fallback east
     # of UTC) is dropped, as every API write path refuses it, so it can never pose as latest.
-    readings = [r for r in readings if r.measured_at <= now + _FUTURE_GRACE]
+    past = [r for r in readings if r.measured_at <= now + _FUTURE_GRACE]
+    _note_skipped(len(readings) - len(past), "future-dated")
+    # The bulk write refuses an implausible value whole, so it is left out here.
+    readings = [r for r in past if _plausible(r)]
+    _note_skipped(len(past) - len(readings), "out-of-range")
     window_start = now - datetime.timedelta(days=_MAX_LOOKBACK_DAYS)
     if readings:
         oldest = min(r.measured_at for r in readings)

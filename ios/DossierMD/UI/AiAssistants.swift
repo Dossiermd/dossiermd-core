@@ -8,6 +8,9 @@ import Foundation
 // Foundation-only on purpose, so the vectors can run outside Xcode.
 
 let AI_ASSISTANTS_TITLE = "AI assistants"
+// "Sign out everywhere" ends sessions only; assistant connections survive it.
+let SIGN_OUT_EVERYWHERE_ASSISTANTS_NOTE =
+    "AI assistants stay connected. Disconnect them on the AI assistants page."
 let AI_ASSISTANTS_INTRO =
     "Let an AI assistant such as Claude or ChatGPT read your family's health records. If you allow it, it can also add readings, doses and calendar entries. It shows you each entry first and adds nothing until you confirm."
 let AI_ASSISTANTS_LIMITS =
@@ -38,7 +41,8 @@ func lastUsedLabel(_ formatted: String?) -> String {
 }
 func expiresLabel(_ formatted: String) -> String { "Expires \(formatted)" }
 let TOKEN_KIND_LABEL = "Token"
-let SIGNED_IN_KIND_LABEL = "Signed in"
+/// A hosted connection is one sign-in; its time tells several of one assistant apart.
+func signedInLabel(_ formatted: String) -> String { "Signed in \(formatted)" }
 
 let CREATE_TOKEN = "Create a token"
 let CREATE_TOKEN_DESCRIPTION =
@@ -73,7 +77,15 @@ let DISCONNECT_DESCRIPTION = "It stops working at once. To use it again, connect
 let DISCONNECTED = "Disconnected"
 let DISCONNECT_FAILED = "Couldn't disconnect. Try again."
 /// The accessible name of a row's Disconnect button, so several rows can be told apart.
-func disconnectLabel(_ name: String) -> String { "\(DISCONNECT) \(name)" }
+/// `signedIn` is a hosted connection's formatted sign-in time, nil for a token.
+func disconnectLabel(_ name: String, _ signedIn: String?) -> String {
+    guard let signedIn else { return "\(DISCONNECT) \(name)" }
+    return "\(DISCONNECT) \(name), signed in \(signedIn)"
+}
+func disconnectDescription(_ signedIn: String?) -> String {
+    guard let signedIn else { return DISCONNECT_DESCRIPTION }
+    return "\(signedInLabel(signedIn)). \(DISCONNECT_DESCRIPTION)"
+}
 func disconnectTitle(_ name: String) -> String { "Disconnect “\(name)”?" }
 
 func scopeLabel(_ scope: String) -> String { scope == "write" ? "Read and add entries" : "Read only" }

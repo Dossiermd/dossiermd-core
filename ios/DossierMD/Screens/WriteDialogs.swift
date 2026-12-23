@@ -16,7 +16,6 @@ private func label(_ value: String) -> String {
 }
 
 fileprivate extension String {
-    var trimmed: String { trimmingCharacters(in: .whitespacesAndNewlines) }
     /// Kotlin `.trim().ifBlank { null }`.
     var blankToNil: String? {
         let t = trimmed
@@ -51,6 +50,9 @@ struct CreateSubmit {
     /// send's late answer can never settle a restored attempt or its Retry ([settle]).
     /// TWIN: Android FormWriteState `version` / web useFormWrite scope `version`.
     private(set) var attempt = 0
+    /// A key-only send (`sendEdit`) may be stored, in whole or part: no answer came, or only
+    /// part was refused. Its fields stay as sent and leaving the sheet reads again.
+    private(set) var maybeStored = false
     private var uncertain = false
     private var correctable = false
     private var lastWall: Int64?
@@ -87,11 +89,12 @@ struct CreateSubmit {
     @discardableResult
     mutating func settle(frozen: WriteSnapshot, attempt sent: Int, result: FormWriteResult) -> Bool {
         guard saving, snapshot == frozen, attempt == sent else { return false }
-        end(outcome: result.outcome, error: result.error, fallback: result.fallback)
+        end(outcome: result.outcome, error: result.error, fallback: result.fallback, failureMessage: result.failureMessage)
         return true
     }
 
-    mutating func end(outcome: QuickLogOutcome?, error failure: Error?, fallback: String? = nil) {
+    mutating func end(outcome: QuickLogOutcome?, error failure: Error?, fallback: String? = nil,
+        failureMessage: ((Error, String) -> String)? = nil) {
         guard saving, snapshot != nil else { return }
         saving = false
         lastFailure = failure
@@ -114,20 +117,26 @@ struct CreateSubmit {
         // back): never spent, the values stay editable under the same key.
         // TWIN: web useFormWrite ↔ Android FormWriteState.
         let quota = quotaRefusalOf(failure) != nil
-        let spent = !quota && OfflinePolicy.isApiRejection(failure, statusCodes: [404, 409])
-        let gatewayAnswer = api.map { [404, 409].contains($0.status) } == true && !spent && !quota
+        // A possible duplicate medication: the server reads its receipt for this key first, so
+        // reaching the review proves that no attempt under the key stored anything, a lost one
+        // included. TWIN: web useFormWrite ↔ Android FormWriteState.
+        let duplicate = isDuplicateRefusal(failure)
+        if duplicate { uncertain = false }
+        let spent = !quota && !duplicate && OfflinePolicy.isApiRejection(failure, statusCodes: [404, 409])
+        let gatewayAnswer = api.map { [404, 409].contains($0.status) } == true && !spent && !quota && !duplicate
         let unknown = !local && !knownOffline && refused == nil && partial == nil
             && (api == nil || gatewayAnswer || OfflinePolicy.isUnreachable(failure))
         uncertain = uncertain || unknown
-        correctable = !uncertain && (local || knownOffline || refused != nil || quota || api?.status == 422)
+        correctable = !uncertain && (local || knownOffline || refused != nil || quota || duplicate || api?.status == 422)
         if spent {
-            phase = .PARKED; error = KEYED_WRITE_SPENT
+            phase = .PARKED; error = savedRegimenEntry(failure) == nil ? KEYED_WRITE_SPENT : REGIMEN_INTENT_CHANGED
         } else if uncertain {
             phase = .UNKNOWN; error = KEYED_WRITE_UNKNOWN
         } else {
             phase = .FAILED
             error = local ? "Could not save on this device. Your details are still here."
-                : refused?.message ?? partial?.message ?? friendlyWriteError(failure, fallback ?? "Couldn't save the reading.")
+                : refused?.message ?? partial?.message
+                ?? (failureMessage ?? friendlyWriteError)(failure, fallback ?? "Couldn't save the reading.")
         }
         failureRevision += 1
     }
@@ -136,6 +145,12 @@ struct CreateSubmit {
     mutating func startNewAfterReview() {
         guard !saving, phase == .PARKED else { return }
         clear()
+    }
+
+    /// Back to editing after a correctable refusal: the key is kept, the refusal is answered.
+    mutating func reopen() {
+        guard !saving, snapshot != nil, correctable else { return }
+        phase = .EDITING; error = nil; lastFailure = nil
     }
 
     mutating func clear() {
@@ -164,9 +179,11 @@ struct CreateSubmit {
     /// and returns whether it did. A host runs its after-answer side effects only on true; a send
     /// hidden by a person switch (its entry dropped or superseded) is ignored — the canonical rule.
     @discardableResult
-    mutating func settle(attempt sent: Int, error failure: String?) -> Bool {
+    mutating func settle(attempt sent: Int, error failure: String?, maybeStored stored: Bool = false) -> Bool {
         guard saving, snapshot == nil, attempt == sent else { return false }
         end(failure)
+        // A later definite refusal says nothing about an earlier send that had no answer.
+        maybeStored = failure != nil && (maybeStored || stored)
         return true
     }
 
@@ -933,16 +950,18 @@ struct AddRecordDialog: View {
     private var repairDirty: Bool {
         guard let existing else { return false }
         let d = existing.details ?? [:]
-        return selection.concept != nil ||
-            dates != recordFormState(existing) || onset != onsetFormState(existing) ||
-            [type, title, bodyText, endedOn, inheritance, dose, frequency, route, intakeTiming,
-             reaction, severity, pattern, surgeon, facility, bodySite, outcome, followUp, injury] !=
-            [existing.record_type, existing.title, existing.body ?? "", existing.ended_on ?? "",
-             existing.inheritance_pattern ?? "unknown", d["dose"] ?? "", d["frequency"] ?? "", d["route"] ?? "",
-             d["intake_timing"] ?? "", d["reaction"] ?? "", d["severity"] ?? "", d["pattern"] ?? "",
-             d["surgeon"] ?? "", d["facility"] ?? "", d["body_site"] ?? "", d["outcome"] ?? "", d["follow_up"] ?? "", d["injury"] ?? ""] ||
-            [ongoing, hereditary, keepPrivate == true, erVisit] !=
-            [existing.ended_on == nil, existing.is_hereditary, existing.exclude_from_processing, d["er_visit"] == "true"]
+        // Typed locals: as one expression this did not type-check in reasonable time.
+        let fields: [String] = [type, title, bodyText, endedOn, inheritance, dose, frequency, route, intakeTiming,
+                                reaction, severity, pattern, surgeon, facility, bodySite, outcome, followUp, injury]
+        let saved: [String] = [existing.record_type, existing.title, existing.body ?? "", existing.ended_on ?? "",
+                               existing.inheritance_pattern ?? "unknown", d["dose"] ?? "", d["frequency"] ?? "", d["route"] ?? "",
+                               d["intake_timing"] ?? "", d["reaction"] ?? "", d["severity"] ?? "", d["pattern"] ?? "",
+                               d["surgeon"] ?? "", d["facility"] ?? "", d["body_site"] ?? "", d["outcome"] ?? "", d["follow_up"] ?? "", d["injury"] ?? ""]
+        let flags: [Bool?] = [ongoing, hereditary, keepPrivate == true, erVisit]
+        let savedFlags: [Bool?] = [existing.ended_on == nil, existing.is_hereditary, existing.exclude_from_processing, d["er_visit"] == "true"]
+        if selection.concept != nil { return true }
+        if dates != recordFormState(existing) || onset != onsetFormState(existing) { return true }
+        return fields != saved || flags != savedFlags
     }
 
     private func repair() {

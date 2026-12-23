@@ -7,6 +7,9 @@ type Grant = Schemas["McpGrantOut"];
 export type McpScope = Grant["scope"];
 
 export const AI_ASSISTANTS_TITLE = "AI assistants";
+// "Sign out everywhere" ends sessions only; assistant connections survive it.
+export const SIGN_OUT_EVERYWHERE_ASSISTANTS_NOTE =
+  "AI assistants stay connected. Disconnect them on the AI assistants page.";
 export const AI_ASSISTANTS_INTRO =
   "Let an AI assistant such as Claude or ChatGPT read your family's health records. If you allow it, it can also add readings, doses and calendar entries. It shows you each entry first and adds nothing until you confirm.";
 export const AI_ASSISTANTS_LIMITS =
@@ -38,7 +41,10 @@ export function expiresLabel(formatted: string): string {
   return `Expires ${formatted}`;
 }
 export const TOKEN_KIND_LABEL = "Token";
-export const SIGNED_IN_KIND_LABEL = "Signed in";
+/** A hosted connection is one sign-in; its time tells several of one assistant apart. */
+export function signedInLabel(formatted: string): string {
+  return `Signed in ${formatted}`;
+}
 
 export const CREATE_TOKEN = "Create a token";
 export const CREATE_TOKEN_DESCRIPTION =
@@ -72,9 +78,13 @@ export const DISCONNECT_DESCRIPTION =
   "It stops working at once. To use it again, connect it again.";
 export const DISCONNECTED = "Disconnected";
 export const DISCONNECT_FAILED = "Couldn't disconnect. Try again.";
-/** The accessible name of a row's Disconnect button, so several rows can be told apart. */
-export function disconnectLabel(name: string): string {
-  return `${DISCONNECT} ${name}`;
+/** The accessible name of a row's Disconnect button, so several rows can be told apart.
+ *  `signedIn` is a hosted connection's formatted sign-in time, null for a token. */
+export function disconnectLabel(name: string, signedIn: string | null): string {
+  return signedIn ? `${DISCONNECT} ${name}, signed in ${signedIn}` : `${DISCONNECT} ${name}`;
+}
+export function disconnectDescription(signedIn: string | null): string {
+  return signedIn ? `${signedInLabel(signedIn)}. ${DISCONNECT_DESCRIPTION}` : DISCONNECT_DESCRIPTION;
 }
 export function disconnectTitle(name: string): string {
   return `Disconnect “${name}”?`;
@@ -106,6 +116,10 @@ export function isAllowedRedirect(raw: string): boolean {
   }
   if (url.protocol === "https:") return true;
   return url.protocol === "http:" && ["127.0.0.1", "[::1]", "localhost"].includes(url.hostname);
+}
+/** Shown when this login already has connections whose data goes to the same host. */
+export function consentExistingLine(host: string, family: string, count: number): string {
+  return `You already have ${count} ${count === 1 ? "connection" : "connections"} to ${host} for ${family}. Allowing this adds another, with its own access. You can disconnect an earlier one on the AI assistants page.`;
 }
 export function consentTitle(client: string): string {
   return `Connect ${client}?`;

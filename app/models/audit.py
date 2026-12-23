@@ -59,6 +59,8 @@ class AuditAction(str, enum.Enum):
     logout = "logout"  # explicit sign-out of the calling device (POST /auth/logout)
     device_revoke = "device_revoke"  # a signed-in device revoked from Settings → Security
     session_reuse = "session_reuse"
+    # The device that changed the password fetched the session its lost answer held.
+    session_change_recovered = "session_change_recovered"
     password_change = "password_change"  # noqa: S105 - audit action label, not a secret
     strict_mode_change = "strict_mode_change"
     email_change = "email_change"  # patient changed their account email address
@@ -110,6 +112,7 @@ class AuditAction(str, enum.Enum):
     # Nightly chunk compaction: one row per family per run with Tier-0 counts
     # (rows packed, chunks written, bytes).
     measurement_compact = "measurement_compact"
+    # A chart-rollup rebuild that failed or paused.
     measurement_canonical_repair = "measurement_canonical_repair"
     # File import, two phases. `create` is the dry run (a pending ImportRun is persisted but
     # NO measurement is written); `commit` is the write. Kept distinct so "someone previewed
@@ -302,6 +305,8 @@ class AuditAction(str, enum.Enum):
     # The first-owner setup link (`python -m app.cli bootstrap-owner`): issued, then used.
     owner_setup_issue = "owner_setup_issue"
     owner_setup_use = "owner_setup_use"
+    family_claim_issue = "family_claim_issue"
+    family_claim_use = "family_claim_use"
     # A super_admin changed the audit retention policy (fresh step-up).
     audit_retention_change = "audit_retention_change"
     feature_flag_create = "feature_flag_create"
@@ -405,6 +410,7 @@ _SECURITY_ACTIONS: frozenset[AuditAction] = frozenset(
         AuditAction.logout,
         AuditAction.device_revoke,
         AuditAction.session_reuse,
+        AuditAction.session_change_recovered,
         AuditAction.password_change,
         AuditAction.strict_mode_change,
         AuditAction.email_change,
@@ -480,6 +486,8 @@ _SECURITY_ACTIONS: frozenset[AuditAction] = frozenset(
         AuditAction.admin_factor_enroll,
         AuditAction.owner_setup_issue,
         AuditAction.owner_setup_use,
+        AuditAction.family_claim_issue,
+        AuditAction.family_claim_use,
         AuditAction.admin_food_sync,
         AuditAction.admin_food_import,
         AuditAction.admin_code_import,

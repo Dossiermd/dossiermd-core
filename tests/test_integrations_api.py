@@ -2038,12 +2038,15 @@ async def test_reconnecting_a_provider_replaces_the_bundle_on_the_same_row(clien
     grants = iter([{"access_token": "old-grant"}, {"access_token": "new-grant"}])
     monkeypatch.setattr(oh, "exchange_code", AsyncMock(side_effect=lambda *a, **k: next(grants)))
     seen_cursors = []
+    seen_withheld = []
 
     async def sync(session, integration, principal, *, reauthorize=None):
         seen_cursors.append(integration.last_synced_at)
         bundle = await oh._load_bundle(session, integration, principal)
         # The old consent lacked `workout`; the new one has it.
         integration.unavailable = "workout" if bundle["access_token"] == "old-grant" else None
+        seen_withheld.append(integration.coverage_withheld)
+        integration.coverage_withheld = "sleep"
         integration.last_synced_at = oh._now()
         return 0
 
@@ -2069,7 +2072,7 @@ async def test_reconnecting_a_provider_replaces_the_bundle_on_the_same_row(clien
     assert second["id"] == first["id"]
     assert second["unavailable"] == [] and second["status"] == "active"
     # The reconnect re-reads the whole backfill window for the newly granted collections.
-    assert seen_cursors[1] is None
+    assert seen_cursors[1] is None and seen_withheld == [None, None]
     listed = (await client.get(f"/families/{family}/integrations", headers=_auth(token))).json()
     assert [row["id"] for row in listed if row["provider"] == "oura"] == [first["id"]]
     async with db.SessionLocal() as session:
@@ -2609,3 +2612,26 @@ async def test_health_algorithm_new_unlocked_destination_refuses_atomically(
             )
             == 0
         )
+
+
+@pytest.mark.parametrize("query", ["", "?report_skipped_cloud=true"])
+async def test_an_empty_batch_records_the_sync_on_its_source(client, query):
+    """A phone that shares only sleep has no readings: its sync still shows on the source."""
+    token, unit, member = await _ctx(client, f"empty{len(query)}@example.com")
+    src = (
+        await client.post(
+            f"/families/{unit}/health-sources",
+            headers=_auth(token),
+            json={"member_id": member, "kind": "google_health", "label": "Phone"},
+        )
+    ).json()
+    assert src["last_synced_at"] is None
+    r = await client.post(
+        f"/families/{unit}/measurements/batch{query}",
+        headers=_auth(token),
+        json={"source_id": src["id"], "measurements": []},
+    )
+    assert r.status_code in (200, 201), r.text
+    (row,) = (await client.get(f"/families/{unit}/health-sources", headers=_auth(token))).json()
+    assert row["last_synced_at"] is not None
+    assert row["reading_count"] == 0

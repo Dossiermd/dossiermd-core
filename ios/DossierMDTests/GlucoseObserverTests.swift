@@ -256,18 +256,18 @@ final class GlucoseObserverTests: XCTestCase {
         XCTAssertTrue(out[0].overwrite)
     }
 
-    func testNonCgmGlucoseKeepsSecondsAndFirstSyncInsert() {
+    func testNonCgmGlucoseKeepsSecondsAndOverwritesOnAFirstSync() {
         let out = drafts([sample("2024-03-01T09:00:37Z", 5.6, origin: "Apple Health")], overwrite: false)
         XCTAssertEqual("2024-03-01T09:00:37Z", out[0].measured_at)
-        XCTAssertFalse(out[0].overwrite)
-        XCTAssertTrue(drafts([sample("2024-03-01T09:00:37Z", 5.6)], overwrite: true)[0].overwrite)
+        // The background observer may have sent it already, before any windowed sync ran.
+        XCTAssertTrue(out[0].overwrite)
     }
 
     func testNonCgmGlucoseKeepsFractionalSeconds() {
         let out = drafts([HcSample(metricType: "blood_glucose", value: 5.6, unit: "mmol/L",
                                   measuredAt: isoDate("2024-03-01T09:00:37Z").addingTimeInterval(0.123))], overwrite: false)
         XCTAssertEqual("2024-03-01T09:00:37.123Z", out[0].measured_at)
-        XCTAssertFalse(out[0].overwrite)
+        XCTAssertTrue(out[0].overwrite)
     }
 
     func testCgmAndFingerstickInTheSameMinuteStaySeparate() {
@@ -276,7 +276,7 @@ final class GlucoseObserverTests: XCTestCase {
             sample("2024-03-01T09:00:45Z", 5.6, origin: "Apple Health"),
         ], overwrite: false)
         XCTAssertEqual(["2024-03-01T09:00:00Z", "2024-03-01T09:00:45Z"], out.map(\.measured_at))
-        XCTAssertEqual([true, false], out.map(\.overwrite))
+        XCTAssertEqual([true, true], out.map(\.overwrite))
     }
 
     func testCgmBundleSetMatchesAndroid() {
@@ -292,13 +292,13 @@ final class GlucoseObserverTests: XCTestCase {
 
     func testHealthKitGlucoseMappingKeepsNonCgmPrecisionWithoutMealMetadata() {
         let at = isoDate("2024-03-01T09:00:37Z").addingTimeInterval(0.123)
-        let quantity = HKQuantity(unit: HKUnit(from: "mmol/L"), doubleValue: 5.6)
+        let unit = HKUnit.moleUnit(with: .milli, molarMass: HKUnitMolarMassBloodGlucose).unitDivided(by: .liter())
+        let quantity = HKQuantity(unit: unit, doubleValue: 5.6)
         let raw = HKQuantitySample(type: HealthKitManager.bloodGlucoseType()!, quantity: quantity,
                                    start: at, end: at)
         let mapped = HealthKitManager.glucoseSample(raw)!
         XCTAssertEqual(at, mapped.measuredAt)
         XCTAssertFalse(mapped.isCgm)
-        XCTAssertFalse(drafts([mapped], overwrite: false)[0].overwrite)
     }
 
     func testHeartRateKeepsItsTimestampAndFirstSyncInsert() {
@@ -366,6 +366,103 @@ final class GlucoseObserverTests: XCTestCase {
         XCTAssertEqual(0, decodeBufferedDrafts("").count)
         XCTAssertEqual(0, decodeBufferedDrafts("{not json").count)
         XCTAssertNil(encodeBufferedDrafts([]))
+    }
+
+    // --- Overlapping deliveries ---------------------------------------------------------------
+
+    private struct PostFailed: Error {}
+
+    /// Runs [body] on an empty buffer, restoring what the simulator held.
+    private func withEmptyBuffer(_ body: () async throws -> Void) async rethrows {
+        let defaults = UserDefaults.standard
+        let sinceKey = "healthkit_glucose_buffer_since"
+        let since = defaults.object(forKey: sinceKey)
+        let file = try? Data(contentsOf: GlucoseObserver.bufferFile)
+        GlucoseObserver.clearBuffer()
+        defer {
+            GlucoseObserver.clearBuffer()
+            if let file { GlucoseObserver.writeBufferFile(file) }
+            defaults.set(since, forKey: sinceKey)
+        }
+        try await body()
+    }
+
+    private func pending() -> [MeasurementCreate] {
+        decodeBufferedDrafts((try? Data(contentsOf: GlucoseObserver.bufferFile)).map { String(decoding: $0, as: UTF8.self) })
+    }
+
+    // TWIN: GlucoseBroadcastReceiverTest / GlucoseBroadcastTest `remainingAfterFlush`.
+    func testAReadingDeliveredDuringAnUploadIsStillUploadedAfterwards() async {
+        await withEmptyBuffer {
+            let t0: Int64 = 1_700_000_000_000
+            let due = t0 + GLUCOSE_FLUSH_DEBOUNCE_MS
+            let first = drafts([sample("2024-03-01T09:00:00Z", 5.6)])
+            let second = drafts([sample("2024-03-01T09:05:00Z", 5.8)])
+            let late = drafts([sample("2024-03-01T09:06:00Z", 6.1)])
+            var posts: [[MeasurementCreate]] = []
+
+            let held = await GlucoseObserver.bufferAndFlush(first, anchor: nil, now: t0, epoch: GlucoseObserver.bufferEpoch()) { posts.append($0) }
+            XCTAssertFalse(held)
+            let flushed = await GlucoseObserver.bufferAndFlush(second, anchor: nil, now: due, epoch: GlucoseObserver.bufferEpoch()) { batch in
+                posts.append(batch)
+                // Another delivery lands while this POST waits: it is held, not a second POST.
+                let overlapping = await GlucoseObserver.bufferAndFlush(late, anchor: nil, now: due + 60_000, epoch: GlucoseObserver.bufferEpoch()) {
+                    posts.append($0)
+                }
+                XCTAssertFalse(overlapping)
+            }
+            XCTAssertTrue(flushed)
+            XCTAssertEqual(posts, [first + second])
+            XCTAssertEqual(pending(), late, "a reading delivered during the upload was dropped")
+
+            let now = Int64(Date().timeIntervalSince1970 * 1000)
+            _ = await GlucoseObserver.bufferAndFlush([], anchor: nil, now: now + GLUCOSE_FLUSH_DEBOUNCE_MS, epoch: GlucoseObserver.bufferEpoch()) {
+                posts.append($0)
+            }
+            XCTAssertEqual(posts.last, late)
+            XCTAssertEqual(pending(), [])
+        }
+    }
+
+    func testAFailedUploadKeepsEveryReadingAndWaitsOneDebounce() async {
+        await withEmptyBuffer {
+            let t0: Int64 = 1_700_000_000_000
+            let due = t0 + GLUCOSE_FLUSH_DEBOUNCE_MS
+            let first = drafts([sample("2024-03-01T09:00:00Z", 5.6)])
+            let late = drafts([sample("2024-03-01T09:06:00Z", 6.1)])
+            _ = await GlucoseObserver.bufferAndFlush(first, anchor: nil, now: t0, epoch: GlucoseObserver.bufferEpoch()) { _ in }
+            let failed = await GlucoseObserver.bufferAndFlush([], anchor: nil, now: due, epoch: GlucoseObserver.bufferEpoch()) { _ in
+                _ = await GlucoseObserver.bufferAndFlush(late, anchor: nil, now: due + 1, epoch: GlucoseObserver.bufferEpoch()) { _ in XCTFail("sent twice") }
+                throw PostFailed()
+            }
+            XCTAssertFalse(failed)
+            XCTAssertEqual(pending(), first + late)
+            _ = await GlucoseObserver.bufferAndFlush([], anchor: nil, now: due + 60_000, epoch: GlucoseObserver.bufferEpoch()) { _ in XCTFail("retried too soon") }
+            var retried: [MeasurementCreate] = []
+            _ = await GlucoseObserver.bufferAndFlush([], anchor: nil, now: due + GLUCOSE_FLUSH_DEBOUNCE_MS, epoch: GlucoseObserver.bufferEpoch()) { retried = $0 }
+            XCTAssertEqual(retried, first + late)
+        }
+    }
+
+    /// A delivery that was still reading HealthKit when the person signed out must not leave their
+    /// readings on disk, where the next login's flush would send them.
+    func testADeliveryThatOutlivesASignOutWritesNothing() async {
+        await withEmptyBuffer {
+            let epoch = GlucoseObserver.bufferEpoch()
+            GlucoseObserver.clearBuffer()
+            let late = drafts([sample("2024-03-01T09:00:00Z", 5.6)])
+            let sent = await GlucoseObserver.bufferAndFlush(late, anchor: nil, now: 1_700_000_000_000, epoch: epoch) { _ in
+                XCTFail("sent after sign-out")
+            }
+            XCTAssertFalse(sent)
+            XCTAssertFalse(FileManager.default.fileExists(atPath: GlucoseObserver.bufferFile.path))
+        }
+    }
+
+    func testACorrectedValueAtTheSameTimeIsNotTakenForTheSentOne() {
+        let sent = drafts([sample("2024-03-01T09:00:00Z", 5.6)])
+        let corrected = drafts([sample("2024-03-01T09:00:00Z", 5.9)])
+        XCTAssertEqual(corrected, glucoseRemainingAfterFlush(sent + corrected, sent: sent))
     }
 
     // --- Anchor codec -----------------------------------------------------------------------

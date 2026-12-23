@@ -80,6 +80,13 @@ struct GettingStartedCard: View {
         memberDraft.submit.snapshot != nil || recordDraft.submit.snapshot != nil
             || followUpWrites.contains { $0.submit.snapshot != nil }
     }
+    /// The step holding an unresolved attempt, if any. TWIN: Android `heldStep`.
+    private var heldStep: String? {
+        if memberDraft.submit.snapshot != nil { return "member" }
+        if recordDraft.submit.snapshot != nil { return "record" }
+        return [FollowUpKey.medication, FollowUpKey.lab, FollowUpKey.relatives, FollowUpKey.invite]
+            .first { followUpWrite($0)?.submit.snapshot != nil }
+    }
     private var busy: Bool {
         memberDraft.submit.saving || recordDraft.submit.saving
             || followUpWrites.contains { $0.submit.saving }
@@ -128,7 +135,9 @@ struct GettingStartedCard: View {
         if key == RECAP_KEY { finish("done") } else { finish(nil) }
     }
     private func requestDismiss() {
-        guard !busy else { return }
+        // SwiftUI can report the sheet's dismissal after `finish` closed it: asking then would leave
+        // the prompt armed, to pop up over the next replay.
+        guard !busy, !closed else { return }
         if unresolved { leaving = true; return }
         let key = currentKey
         guarded(key) { dismissFrom(key) }
@@ -282,12 +291,20 @@ struct GettingStartedCard: View {
             .accessibilityHidden(true)
             .onChange(of: forceOpen) { _, force in
                 // A replay starts over at the first step with no leftovers from the last run.
-                if force { closed = false; step = 0; goals = nil; goalsError = nil; recapItems = []; formDirty = false }
+                // Reopened over an unresolved attempt (left with "Leave form"), it starts on that
+                // attempt's own step: its locked form and Retry. TWIN: Android `heldStep`.
+                if force {
+                    closed = false; goals = nil; goalsError = nil; recapItems = []; formDirty = false
+                    leaving = false; pendingDiscard = nil
+                    step = replayStartStep(wizard?.steps.map(\.key) ?? [], heldStep)
+                }
             }
             .sheet(
                 isPresented: Binding(
                     get: { wizard != nil && !closed },
-                    set: { presented in if !presented { requestDismiss() } }
+                    // Only a dismiss the person started asks first: the sheet closing after
+                    // `finish` reports here too, and must not leave a stale prompt for a reopen.
+                    set: { presented in if !presented && !closed { requestDismiss() } }
                 )
             ) {
                 if let data = wizard {
@@ -433,9 +450,6 @@ private let ONBOARD_METRICS: [(String, String)] = [
     "weight", "height", "blood_pressure", "heart_rate", "blood_glucose", "temperature",
 ].map { key in (key, METRIC_OPTIONS.first(where: { $0.0 == key })?.1 ?? "") }
 
-private extension String {
-    var trimmed: String { trimmingCharacters(in: .whitespacesAndNewlines) }
-}
 
 /// Shared "Save" button for the inline onboarding forms (the follow-up steps reuse it).
 struct OnboardSaveButton: View {
@@ -461,6 +475,7 @@ private struct OnboardProfileForm: View {
 
     @State private var birthYear: String
     @State private var sex: String
+    @State private var submit = CreateSubmit()
 
     init(repo: DossierMDRepository, fid: String, member: MemberDto, onDirty: @escaping (Bool) -> Void, onSaved: @escaping () -> Void) {
         self.repo = repo
@@ -473,6 +488,7 @@ private struct OnboardProfileForm: View {
     }
 
     var body: some View {
+        FormActionMessage(error: submit.error)
         Field("Birth year", text: $birthYear, keyboard: .numberPad)
             .onChange(of: birthYear) { _, value in
                 let digits = value.filter(\.isNumber)
@@ -486,20 +502,19 @@ private struct OnboardProfileForm: View {
         ) { sex = $0 }
         // Typed input not yet saved (the stored values are the defaults, not input).
         let dirty = birthYear != (member.birth_year.map(String.init) ?? "") || sex != (member.sex ?? "")
-        OnboardSaveButton(enabled: !birthYear.trimmed.isEmpty || !sex.trimmed.isEmpty) {
-            Task {
-                _ = try? await repo.api.updateMember(
-                    fid,
-                    member.id,
-                    FamilyMemberCreate(
-                        display_name: member.display_name,
-                        sex: sex.isEmpty ? nil : sex,
-                        birth_year: Int(birthYear)
-                    )
-                )
+        OnboardSaveButton(enabled: !submit.saving && (!birthYear.trimmed.isEmpty || !sex.trimmed.isEmpty),
+                          label: submit.saving ? "Saving…" : "Save") {
+            let update = FamilyMemberCreate(
+                display_name: member.display_name,
+                sex: sex.isEmpty ? nil : sex,
+                birth_year: Int(birthYear)
+            )
+            sendEdit($submit, failure: "Couldn't save this person.", {
+                _ = try await repo.api.updateMember(fid, member.id, update)
+            }, onSaved: {
                 MembersRefresh.shared.bump()
                 onSaved()
-            }
+            })
         }
         .onChange(of: dirty, initial: true) { _, isDirty in onDirty(isDirty) }
     }
@@ -853,6 +868,8 @@ private struct OnboardDocumentForm: View {
     // Save; a lost answer keeps them locked with Retry of the same upload and key.
     // TWIN: web GettingStartedWizard DocumentForm / Android OnboardDocumentForm.
     @State private var submit = CreateSubmit()
+    // The read or send in flight, cancelled when the step goes away (as UploadDocumentDialog).
+    @State private var uploadTask: Task<Void, Never>?
     @State private var reading = false
     @State private var readError: String?
 
@@ -889,7 +906,7 @@ private struct OnboardDocumentForm: View {
         .onChange(of: picked != nil, initial: true) { _, chosen in draft.chosen = chosen }
         // The step leaving the screen hides a send still on the wire: it becomes UNKNOWN and its
         // late answer is ignored (the canonical in-flight rule).
-        .onDisappear { draft.chosen = false; submit.parkForPersonSwitch() }
+        .onDisappear { draft.chosen = false; submit.parkForPersonSwitch(); uploadTask?.cancel() }
         // "Use mobile data?" — confirming uploads unchanged; cancelling closes the prompt and
         // nothing is queued or deferred.
         .confirmDialog(
@@ -923,10 +940,12 @@ private struct OnboardDocumentForm: View {
         readError = nil
         let name = docName.trimmingCharacters(in: .whitespacesAndNewlines)
         let fields = DocumentUploadFields(member_id: memberId, document_type: type, display_name: name.isEmpty ? nil : name)
-        Task { @MainActor in
-            let part = try? await Task.detached(priority: .userInitiated) { try readUploadPart(url, field: "file") }.value
+        let owner = vm.uploadWriteOwner(session, endpoint: "documents")
+        uploadTask = Task { @MainActor in
+            let part = try? await readUploadParts([url], field: "file").first
             reading = false
-            guard let part, let proposal = try? uploadSnapshot(submit, endpoint: "documents", fields: fields, parts: [part]) else {
+            guard !Task.isCancelled else { return }
+            guard let part, let proposal = try? uploadSnapshot(submit, owner: owner, fields: fields, parts: [part]) else {
                 readError = "We couldn't read that file. Choose it again."
                 return
             }
@@ -937,7 +956,7 @@ private struct OnboardDocumentForm: View {
     private func dispatch(_ proposal: WriteSnapshot) {
         guard let frozen = submit.begin(snapshot: proposal) else { return }
         let attempt = submit.attempt
-        Task { @MainActor in
+        uploadTask = Task { @MainActor in
             let result = await runFormWrite(snapshot: frozen) { [vm, session] sending in
                 switch await vm.uploadDocument(session: session, frozen: sending, idempotencyKey: sending.key) {
                 case .Success: return .SYNCED

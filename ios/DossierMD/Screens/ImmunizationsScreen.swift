@@ -8,6 +8,7 @@ import SwiftUI
 // TWIN: this ports web/src/lib/immunizations.ts byte-for-byte — the curated CDC/childhood
 // + adolescent + adult schedule and the "given / due / overdue / upcoming" math are derived
 // CLIENT-SIDE from the member's DOB + recorded doses (the server stores only Tier-0 doses).
+// Ages and statuses are pinned with web and Android by tests/fixtures/immunization_schedule_v1.json.
 // Change both files together. Curated for tracking convenience, NOT medical advice.
 // ===========================================================================
 
@@ -173,17 +174,25 @@ let VACCINE_BY_CODE: [String: Vaccine] = Dictionary(uniqueKeysWithValues: VACCIN
 
 func vaccineName(_ code: String) -> String { VACCINE_BY_CODE[code]?.name ?? code }
 
-/// Age in whole months on [todayIso], or nil if no DOB.
-func ageInMonths(_ birthDate: String?, _ todayIso: String) -> Int? {
-    guard let birthDate, !birthDate.isEmpty else { return nil }
-    guard let b = LocalDate.parse(birthDate), let t = LocalDate.parse(todayIso) else { return nil }
-    var months = (t.year - b.year) * 12 + (t.month - b.month)
-    if t.day < b.day { months -= 1 }
-    return max(0, months)
+/// Age in whole months on `today`, by the rules of `memberAgeYears`: measured at death for someone
+/// who has died, and nil without a date of birth, without a date of death for the deceased, or for
+/// a birth after that day. TWIN: web `ageInMonths`, Android `ageInMonths`.
+func ageInMonths(_ birthDate: String?, _ isDeceased: Bool, _ deceasedOn: String?, _ today: LocalDate) -> Int? {
+    guard let day = ageReferenceDay(isDeceased, deceasedOn, today),
+          let birthDate, let b = LocalDate.parse(birthDate) else { return nil }
+    var months = (day.year - b.year) * 12 + (day.month - b.month)
+    if day.day < b.day { months -= 1 }
+    return months >= 0 ? months : nil
 }
 
 enum DoseStatus {
     case GIVEN, DUE, OVERDUE, UPCOMING
+    /// A repeating vaccine (flu, COVID, Td) whose only record has no date: given at some point, but
+    /// nothing says it is up to date.
+    case DATE_UNKNOWN
+    /// An adult with no record of this dose. Many had it before anyone kept a record here, so its
+    /// absence is not a missed dose.
+    case NO_RECORD
     /// No date of birth, so nothing about timing can be derived.
     case UNKNOWN
     /// The routine window for this vaccine has closed for this person.
@@ -198,6 +207,9 @@ struct ScheduleDose: Hashable {
 }
 
 private let OVERDUE_GRACE_MONTHS = 1
+
+/// From this age a dose that isn't on record reads "No record", never due or overdue.
+let ADULT_AGE_MONTHS = 18 * 12
 
 /// Resolve every catalog dose to a status for one member, given their age (months) + the doses
 /// already recorded. Every catalog dose gets a row, always — an aged-out one carries
@@ -214,34 +226,41 @@ func scheduleStatus(_ records: [ImmunizationOut], _ ageMonths: Int?) -> [Schedul
             .map { $0.element }
         // A dose_number the recorder supplied is EVIDENCE; positional order is a fallback for
         // imported rows that carry none. Matching purely by position credited dose 1 for a
-        // record explicitly labelled dose 3. First writer wins on a duplicated number.
+        // record explicitly labelled dose 3. First writer wins on a duplicated number, except that
+        // a dated record replaces an undated one: they sort first, and are the same dose with less
+        // known.
         var byNumber: [Int: ImmunizationOut] = [:]
         var unnumbered: [ImmunizationOut] = []
         for r in given {
-            if let n = r.dose_number, byNumber[n] == nil { byNumber[n] = r } else { unnumbered.append(r) }
+            let held = r.dose_number.flatMap { byNumber[$0] }
+            let takesNumber = held == nil || ((held?.given_on ?? "").isEmpty && !(r.given_on ?? "").isEmpty)
+            if let n = r.dose_number, takesNumber { byNumber[n] = r } else { unnumbered.append(r) }
         }
         var nextUnnumbered = 0
         let agedOut = ageMonths != nil && vaccine.maxMonths != nil && ageMonths! > vaccine.maxMonths!
         for dose in vaccine.doses {
-            var rec = byNumber[dose.dose]
+            // A repeating vaccine is as current as its latest dose, whatever number that carries.
+            var rec = vaccine.recurring ? given.last : byNumber[dose.dose]
             if rec == nil && nextUnnumbered < unnumbered.count {
                 rec = unnumbered[nextUnnumbered]
                 nextUnnumbered += 1
             }
             let status: DoseStatus
             // A dose that was actually given is a fact, and it outranks any catalog window.
-            if rec != nil {
-                status = .GIVEN
+            if let rec {
+                status = vaccine.recurring && (rec.given_on ?? "").isEmpty ? .DATE_UNKNOWN : .GIVEN
             } else if ageMonths == nil {
                 status = .UNKNOWN
             } else if agedOut {
                 status = .NOT_APPLICABLE
+            } else if ageMonths! < dose.months {
+                status = .UPCOMING
+            } else if ageMonths! >= ADULT_AGE_MONTHS {
+                status = .NO_RECORD
             } else if ageMonths! >= dose.months + OVERDUE_GRACE_MONTHS {
                 status = .OVERDUE
-            } else if ageMonths! >= dose.months {
-                status = .DUE
             } else {
-                status = .UPCOMING
+                status = .DUE
             }
             out.append(ScheduleDose(vaccine: vaccine, dose: dose, status: status, givenOn: rec?.given_on))
         }
@@ -264,7 +283,7 @@ struct ImmunizationSummary {
 func summarize(_ schedule: [ScheduleDose], _ records: [ImmunizationOut]) -> ImmunizationSummary {
     ImmunizationSummary(
         recorded: records.count,
-        given: schedule.filter { $0.status == .GIVEN }.count,
+        given: schedule.filter { $0.status == .GIVEN || $0.status == .DATE_UNKNOWN }.count,
         due: schedule.filter { $0.status == .DUE }.count,
         overdue: schedule.filter { $0.status == .OVERDUE }.count
     )
@@ -272,6 +291,8 @@ func summarize(_ schedule: [ScheduleDose], _ records: [ImmunizationOut]) -> Immu
 
 let STATUS_LABEL: [DoseStatus: String] = [
     .GIVEN: "Given",
+    .DATE_UNKNOWN: "Given, date unknown",
+    .NO_RECORD: "No record",
     .DUE: "Due now",
     .OVERDUE: "Overdue",
     .UPCOMING: "Upcoming",
@@ -279,13 +300,27 @@ let STATUS_LABEL: [DoseStatus: String] = [
     .NOT_APPLICABLE: "Not in the routine schedule",
 ]
 
+/// A row's status in words: a dose recorded without a date says so, whatever its status.
+/// TWIN: web/Android `doseStatusLabel`.
+func doseStatusLabel(_ s: ScheduleDose) -> String {
+    let undated = s.status == .GIVEN && (s.givenOn ?? "").isEmpty
+    return STATUS_LABEL[undated ? .DATE_UNKNOWN : s.status] ?? ""
+}
+
+/// The action on a "No record" row: saves the dose with no date. TWIN: web/Android.
+let HAD_IT_DATE_UNKNOWN = "I've had this, date unknown"
+
 private func statusTone(_ s: DoseStatus) -> Color {
     switch s {
     case .GIVEN: return Color(hex: 0xFF059669)
     case .DUE: return Color(hex: 0xFFB45309)
     case .OVERDUE: return Color(hex: 0xFFE11D48)
     case .UPCOMING: return Color(hex: 0xFF6B7280)
-    // Neither carries urgency: an unrecorded age is a gap, a closed window is not a claim.
+    // None carries urgency: a repeating vaccine given at an unknown time is not up to date, a
+    // missing record for an adult is not a missed dose, an unrecorded age is a gap, and a closed
+    // window is not a claim.
+    case .DATE_UNKNOWN: return Color(hex: 0xFF6B7280)
+    case .NO_RECORD: return Color(hex: 0xFF6B7280)
     case .UNKNOWN: return Color(hex: 0xFF6B7280)
     case .NOT_APPLICABLE: return Color(hex: 0xFF6B7280)
     }
@@ -295,13 +330,24 @@ private func statusTone(_ s: DoseStatus) -> Color {
 // Screen
 // ===========================================================================
 
+/// TWIN: web `ONBOARDING_KEYS`, Android `IMMUNIZATIONS_ONBOARDING_KEY`.
+let IMMUNIZATIONS_ONBOARDING_KEY = "immunizations"
+
 struct ImmunizationsScreen: View {
     let repo: DossierMDRepository
     let session: Session
     var preselectMemberId: String? = nil
+    /// Marks the first-run step "done" or "skipped"; nil offers no first-run card.
+    var onMarkOnboarding: ((String) -> Void)? = nil
 
     @ObservedObject private var activePerson = ActivePerson.shared
+    @StateObject private var actions = ActionWrites()
     @State private var refresh = 0
+    @State private var deleting: ImmunizationOut?
+    // Either answer on the first-run card opens the page at once, also when it can't be saved
+    // (offline): the schedule must never stay behind the card. "Record a dose" opens it on its form.
+    @State private var setupAnswered = false
+    @State private var openForm = false
     @State private var membersState: LoadState<[MemberDto]> = .loading
     @State private var immsState: LoadState<[ImmunizationOut]> = .loading
     @State private var membersScope: String? = nil
@@ -333,12 +379,17 @@ struct ImmunizationsScreen: View {
 
         let requestedDosesScope = "\(accountScope)|\(memberId ?? "")"
         let records = immsState.value ?? []
-        let ageMonths = ageInMonths(member?.birth_date, today())
-        let schedule = scheduleStatus(records, ageMonths)
+        let ageMonths = member.flatMap { ageInMonths($0.birth_date, $0.is_deceased, $0.deceased_on, LocalDate.now()) }
+        // Someone who has died has recorded doses and no schedule: nothing is due or upcoming.
+        let deceased = member?.is_deceased == true
+        let schedule = deceased ? [] : scheduleStatus(records, ageMonths)
         let summary = summarize(schedule, records)
+        let firstRun = onMarkOnboarding != nil && !setupAnswered && !deceased && records.isEmpty
+            && onboardingActive(session, IMMUNIZATIONS_ONBOARDING_KEY)
 
+        ScrollViewReader { proxy in
         ScreenColumn("Immunisations") {
-            MutedText("Track vaccines against the standard schedule — what's given, due, and overdue.")
+            if !deceased { MutedText("Track vaccines against the standard schedule — what's given, due, and overdue.") }
             if let memberId {
                 let owner = doseOwner(fid, memberId)
                 let marks = submitStore.rows(owner).filter { $0.key.hasPrefix("mark|") && $0.value.snapshot != nil }
@@ -357,14 +408,28 @@ struct ImmunizationsScreen: View {
             } else if membersState.error != nil || immsState.error != nil {
                 MutedText("Could not load immunisations. Try again to see the recorded doses.")
                 Button("Try again") { retryRead { refresh += 1 } }
-            } else if let memberId, member != nil {
-                if (member?.birth_date ?? "").isEmpty {
+            } else if member != nil, firstRun {
+                PageSetup(
+                    session: session,
+                    pageKey: IMMUNIZATIONS_ONBOARDING_KEY,
+                    title: "Record a vaccination",
+                    description: "Add the doses already given and see what's due next — the schedule fills in like the preview behind this.",
+                    primaryLabel: "Record a dose",
+                    onPrimary: { onMarkOnboarding?("done"); setupAnswered = true; openForm = true },
+                    onSkip: { onMarkOnboarding?("skipped"); setupAnswered = true },
+                    icon: "syringe"
+                )
+            } else if let memberId, let member {
+                if deceased {
+                    MutedText(hasDiedLine(member.display_name))
+                } else if (member.birth_date ?? "").isEmpty {
                     AmberNote(
                         "Add this person's date of birth (on their profile) to see which vaccines are due " +
                         "or overdue by age."
                     )
                 }
 
+                if !deceased {
                 // Summary tiles.
                 HStack(spacing: 8) {
                     // "Recorded" counts RECORDS, not credited schedule rows — this tile and the
@@ -383,7 +448,7 @@ struct ImmunizationsScreen: View {
                             ScheduleRow(
                                 s: s,
                                 write: submitStore.peek(doseOwner(fid, memberId), row: markRow(s)),
-                                onMark: editable ? { markGiven(s, fid: fid, memberId: memberId) } : nil
+                                onMark: editable ? { undated in markGiven(s, givenOn: undated ? nil : today(), fid: fid, memberId: memberId) } : nil
                             )
                         }
                     }
@@ -403,11 +468,12 @@ struct ImmunizationsScreen: View {
                                 ScheduleRow(
                                     s: s,
                                     write: submitStore.peek(doseOwner(fid, memberId), row: markRow(s)),
-                                    onMark: editable ? { markGiven(s, fid: fid, memberId: memberId) } : nil
+                                    onMark: editable ? { undated in markGiven(s, givenOn: undated ? nil : today(), fid: fid, memberId: memberId) } : nil
                                 )
                             }
                         }
                     }
+                }
                 }
 
                 if editable {
@@ -441,16 +507,13 @@ struct ImmunizationsScreen: View {
                                             (im.dose_number.map { " · dose \($0)" } ?? "")
                                     )
                                     .font(.subheadline)
-                                    MutedText(im.given_on.map { fmtDate($0) } ?? "—")
+                                    MutedText(im.given_on.map { fmtDate($0) } ?? "Date unknown")
                                 }
                                 .frame(maxWidth: .infinity, alignment: .leading)
                                 // Deleting a dose is a write — viewers get the read-only list.
                                 if editable {
                                     Button {
-                                        Task {
-                                            _ = try? await repo.deleteImmunization(fid, im.id)
-                                            refresh += 1
-                                        }
+                                        deleting = im
                                     } label: {
                                         Image(systemName: "trash")
                                     }
@@ -462,18 +525,35 @@ struct ImmunizationsScreen: View {
                     }
                 }
 
-                MutedText(
+                if !deceased { MutedText(
                     "The schedule shown is a general routine guide, not medical advice — vaccine timing " +
                     "varies by country and individual circumstances. Follow your clinician and national " +
                     "immunisation schedule."
-                )
+                ) }
             } else {
                 MutedText("Add a person to start tracking.")
             }
         }
+        .onChange(of: openForm) { _, now in
+            // The form exists only once the card has gone, so scroll on the next pass.
+            if now { DispatchQueue.main.async { withAnimation { proxy.scrollTo(requestedDosesScope, anchor: .top) } } }
+        }
+        }
+        .actionWriteErrors(actions)
+        .confirmDialog(
+            "Delete this dose?",
+            isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } }),
+            message: deleting.map(deleteDosePrompt)
+        ) {
+            if let im = deleting {
+                actions.run("delete|\(im.id)", "Could not remove this dose. Try again.", deleting: true) {
+                    try await repo.deleteImmunization(fid, im.id)
+                } onDone: { refresh += 1 }
+            }
+        }
         // A person switch hides the taps and the Record card's attempt (CreateSubmitStore); the shown
         // person's own Record attempt reseeds the card, else it starts afresh.
-        .retainsCreateSubmit(owner: doseOwner(fid, memberId ?? ""), row: Self.recordRow) { restored in
+        .retainsCreateSubmit(owner: doseOwner(fid, memberId ?? ""), row: Self.recordRow, onShow: { restored in
             if let restored, let sent = try? restored.decoded(ImmunizationCreate.self) {
                 recordCode = sent.vaccine_code; recordDose = sent.dose_number.map(String.init) ?? ""
                 recordGivenOn = sent.given_on ?? ""; recordProvider = sent.provider ?? ""; recordLot = sent.lot ?? ""
@@ -481,7 +561,7 @@ struct ImmunizationsScreen: View {
             }
             recordCode = VACCINES.first!.code
             recordDose = "1"; recordGivenOn = today(); recordProvider = ""; recordLot = ""
-        }
+        })
         .onReceive(NotificationCenter.default.publisher(for: TokenStore.sessionBoundaryChanged, object: repo.tokens).receive(on: DispatchQueue.main)) { _ in
             recordProvider = ""; recordLot = ""
         }
@@ -512,12 +592,17 @@ struct ImmunizationsScreen: View {
         }
     }
 
+    private func deleteDosePrompt(_ im: ImmunizationOut) -> String {
+        [vaccineName(im.vaccine_code), im.dose_number.map { "dose \($0)" }, im.given_on.map { "given \(fmtDate($0))" }]
+            .compactMap { $0 }.joined(separator: " · ") + " will be removed from this person's record."
+    }
+
     /// The tap target's row: this person's vaccine dose (the owner carries the person).
     private func markRow(_ s: ScheduleDose) -> String { "mark|\(s.vaccine.code)/\(s.dose.dose)" }
 
-    private func markGiven(_ s: ScheduleDose, fid: String, memberId: String) {
+    private func markGiven(_ s: ScheduleDose, givenOn: String?, fid: String, memberId: String) {
         let owner = doseOwner(fid, memberId), row = markRow(s)
-        let body = ImmunizationCreate(member_id: memberId, vaccine_code: s.vaccine.code, dose_number: s.dose.dose, given_on: today())
+        let body = ImmunizationCreate(member_id: memberId, vaccine_code: s.vaccine.code, dose_number: s.dose.dose, given_on: givenOn)
         do { dispatchMark(row, try formWriteSnapshot(body, owner: owner, submit: submitStore[owner, row: row])) }
         catch { submitStore[owner, row: row].end(formWriteFailureMessage(error, "Could not prepare this dose.")) }
     }
@@ -559,12 +644,13 @@ private struct SummaryTile: View {
     }
 }
 
-// Nil onMark = read-only (viewer): the row renders without the mark-given action.
+// Nil onMark = read-only (viewer): the row renders without the mark-given actions. onMark takes
+// whether the dose is saved without a date.
 private struct ScheduleRow: View {
     let s: ScheduleDose
     // This dose's "Mark given" in flight or failed; nil when there is none.
     let write: CreateSubmit?
-    let onMark: (() -> Void)?
+    let onMark: ((_ undated: Bool) -> Void)?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 2) {
@@ -577,17 +663,24 @@ private struct ScheduleRow: View {
             VStack(alignment: .leading, spacing: 1) {
                 Text(s.vaccine.name).font(.subheadline)
                 MutedText(s.dose.label)
+                if s.status == .NO_RECORD, let onMark {
+                    Button(HAD_IT_DATE_UNKNOWN) { onMark(true) }
+                        .font(.footnote)
+                        .buttonStyle(.borderless)
+                        .disabled(write?.editsLocked == true)
+                        .accessibilityLabel("\(s.vaccine.name), \(s.dose.label): \(HAD_IT_DATE_UNKNOWN)")
+                }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             let badge = (s.status == .GIVEN && s.givenOn != nil)
                 ? fmtDate(s.givenOn)
-                : (STATUS_LABEL[s.status] ?? "")
+                : doseStatusLabel(s)
             Text(badge)
                 .font(.caption)
                 .fontWeight(.medium)
                 .foregroundStyle(statusTone(s.status))
             if s.status != .GIVEN, let onMark {
-                Button(action: onMark) {
+                Button { onMark(false) } label: {
                     Image(systemName: "checkmark")
                 }
                 .disabled(write?.editsLocked == true)
@@ -693,7 +786,6 @@ private struct AmberNote: View {
 }
 
 private extension String {
-    var trimmed: String { trimmingCharacters(in: .whitespacesAndNewlines) }
     /// Kotlin `.trim().ifBlank { null }`.
     var blankToNil: String? {
         let t = trimmed

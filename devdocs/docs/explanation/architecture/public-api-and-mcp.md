@@ -144,12 +144,20 @@ An assistant connects in one of two ways:
   `/.well-known/`. The person approves the connection on a consent page in the web app, which
   names the assistant and the host the data will go to.
 
+Each approval makes its own connection. If two accounts of the same assistant sign in for the same
+family, or one account signs in again, each sign-in has the access approved for it. Removing a
+connection, disconnecting in the assistant or using a refresh token twice ends that sign-in only.
+The AI assistants page lists every sign-in with the time it was made, and the consent page says
+when the family is already connected to the same host. A sign-in whose tokens have all ended is no
+longer listed and does not count towards the limit of 25 connections.
+
 Minting and approving both ask the person to confirm their identity again. Tokens are stored as
 digests, and revoking access ends the grant. For a zero-standing-key family the connection
 carries its own wrapped copy of the standard key, as a personal access token does, and never the
 key for private items; turning on strict mode revokes it. The same events that revoke personal access tokens
 end every assistant grant. The daily retention job deletes a token 30 days after it was revoked,
-replaced or expired, and a revoked grant 30 days after revocation.
+replaced or expired, a revoked grant 30 days after revocation, and a grant left with no token once it
+is 30 days old.
 
 The tools read people, measurements (summaries and series), labs, records, medications, events,
 sleep, exercise and document metadata, and offer search. Three write tools (`log_measurement`,

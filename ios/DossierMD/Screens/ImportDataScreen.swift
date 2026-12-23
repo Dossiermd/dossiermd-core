@@ -12,6 +12,7 @@ struct ImportDataScreen: View {
 
     @ObservedObject private var activePerson = ActivePerson.shared
     @ObservedObject private var importsRefresh = ImportsRefresh.shared
+    @StateObject private var actions = ActionWrites()
     @State private var sourcesRefresh = 0
     @State private var sources: LoadState<[HealthSourceOut]> = .loading
     /// A measurement page's import link names the person (adopted into the header
@@ -63,7 +64,8 @@ struct ImportDataScreen: View {
                 // help copy explicitly says is not how this works (twin: web ImportDataPage.tsx).
                 ListState(
                     state: sources,
-                    empty: "Nothing has fed this record yet. Import a file above, or sync from HealthKit."
+                    empty: "Nothing has fed this record yet. Import a file above, or sync from HealthKit.",
+                    onRetry: { sourcesRefresh += 1 }
                 ) { list in
                     ForEach(list) { s in
                         VStack(spacing: 0) {
@@ -78,10 +80,9 @@ struct ImportDataScreen: View {
                                 .frame(maxWidth: .infinity, alignment: .leading)
                                 if editable {
                                     Button("Remove", role: .destructive) {
-                                        Task {
-                                            try? await repo.api.deleteHealthSource(fid, s.id)
-                                            sourcesRefresh += 1
-                                        }
+                                        actions.run("remove|\(s.id)", "Couldn't remove \(s.label). Try again.", deleting: true) {
+                                            try await repo.api.deleteHealthSource(fid, s.id)
+                                        } onDone: { sourcesRefresh += 1 }
                                     }
                                     .buttonStyle(.plain)
                                     .foregroundStyle(Color.brandDestructive)
@@ -93,6 +94,7 @@ struct ImportDataScreen: View {
                 }
             }
         }
+        .actionWriteErrors(actions)
         .loadTask(id: "\(fid)|import-roster|\(preselectMemberId ?? "")", into: $roster) {
             guard preselectMemberId != nil else { return [] }
             return try await vm.repo.api.members(fid)
@@ -305,6 +307,7 @@ struct ImportHistoryCard: View {
     @ObservedObject private var importsRefresh = ImportsRefresh.shared
     @State private var showAll = false
     @State private var history: LoadState<ImportRunListOut> = .loading
+    @State private var retry = 0
 
     var body: some View {
         let fid = session.activeFamilyId
@@ -317,7 +320,7 @@ struct ImportHistoryCard: View {
             case .loading:
                 ProgressView().controlSize(.small)
             case .failed:
-                MutedText("Couldn't load — pull again later.")
+                SectionReadError("your recent imports") { retry += 1 }
             case .loaded(let list):
                 let shown = showAll ? list.runs : Array(list.runs.prefix(3))
                 if shown.isEmpty {
@@ -336,7 +339,7 @@ struct ImportHistoryCard: View {
             }
         }
         .loadTask(
-            id: "\(fid)|\(memberId ?? "")|\(showAll)|\(importsRefresh.version)",
+            id: "\(fid)|\(memberId ?? "")|\(showAll)|\(importsRefresh.version)|\(retry)",
             into: $history
         ) {
             try await vm.repo.listImportRuns(

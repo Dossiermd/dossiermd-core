@@ -66,6 +66,30 @@ let PIN_MIN_DIGITS = 6
 /// What the UNLOCK screen accepts, kept at 4 so an existing PIN still opens the app.
 let PIN_MIN_UNLOCK_DIGITS = 4
 
+/// What one owner's Documents screen shows about its uploads. TWIN: Android `UploadUiState`.
+struct UploadUiState: Equatable {
+    var uploading = false
+    var message: String?
+}
+
+/// Whose upload it is: the login (its token generation), family, own person and role.
+/// TWIN: Android `UploadUiOwner`, whose generation covers the login.
+private struct UploadUiOwner: Equatable {
+    let accountId: String
+    let familyId: String
+    let selfMemberId: String?
+    let role: String
+    let editable: Bool
+    let epoch: Int
+}
+
+private struct UploadPresentation {
+    let owner: UploadUiOwner
+    let generation: Int
+    var uploading: Bool
+    var message: String?
+}
+
 @MainActor
 final class MainViewModel: ObservableObject {
     let repo: DossierMDRepository
@@ -157,6 +181,11 @@ final class MainViewModel: ObservableObject {
 
     @Published var pendingServerKeyConfirmation: PendingServerKeyConfirmation?
     @Published private(set) var syncing = false
+    /// The running health, LibreView or cycle upload, cancelled when the session ends: an upload may wait
+    /// minutes, and until it returned the next login could not sync.
+    private var healthSyncTask: Task<Void, Never>?
+    private var cgmSyncTask: Task<Void, Never>?
+    private var cycleImportTask: Task<Void, Never>?
     @Published var syncMessage: String?
     // Cycle import from HealthKit (the Cycle screen) — kept separate from the vitals sync.
     @Published private(set) var cycleImporting = false
@@ -167,8 +196,11 @@ final class MainViewModel: ObservableObject {
     /// while this is non-nil — the samples sit encrypted on a `pending` ImportRun server-side.
     @Published var importPreview: ImportPreviewOut?
     @Published private(set) var importCommitting = false
-    @Published private(set) var uploading = false
-    @Published var uploadMessage: String?
+    /// The one upload slot, tagged with whose upload it is. Screens read it through
+    /// ``uploadUiState(_:)`` only, so one family never sees or waits on another family's upload.
+    /// TWIN: Android ui/MainViewModel.kt `uploadPresentation`/`uploadGeneration`.
+    @Published private var uploadPresentation: UploadPresentation?
+    private var uploadGeneration = 0
     // TWIN: Android MainViewModel acceptedLeave / pending-leave recovery. Memory only.
     @Published var leavingFamily: LeaveFamilyDraft?
     @Published var acceptedLeave: AcceptedLeave?
@@ -252,9 +284,10 @@ final class MainViewModel: ObservableObject {
     private var reminderLifecycleEpoch: UInt64 = 0
     private var reminderTeardown: ReminderRetirement?
 
-    private func beginReminderTeardown() {
+    /// [locking]: the app lock, not the end of the session (see ReminderPublication.retire).
+    private func beginReminderTeardown(locking: Bool = false) {
         reminderLifecycleEpoch &+= 1
-        reminderTeardown = Reminders.beginTeardown(repo.tokens)
+        reminderTeardown = Reminders.beginTeardown(repo.tokens, keepingNeutralDoses: locking)
     }
 
     /// A synchronous lock/ending hook starts retirement; only this join proves it completed.
@@ -416,12 +449,19 @@ final class MainViewModel: ObservableObject {
             // TWIN: Android onSessionEnding; sign-in still joins the bounded restore.
             self?.sessionEnding = true
             PendingUploads.shared.clear()
+            self?.uploadPresentation = nil
             // A minted AI-assistant token shown once on its screen. The screen also drops it on the
             // session boundary; this is the backstop. TWIN: Android LocalPhi.clearAll.
             McpTokenState.clearAll()
             // A wearable connect begun by this login never finishes for the next one.
             PendingOAuth.shared.clear()
             self?.stopRecovery()
+            self?.healthSyncTask?.cancel()
+            self?.cgmSyncTask?.cancel()
+            self?.cycleImportTask?.cancel()
+            self?.syncMessage = nil
+            self?.cgmMessage = nil
+            self?.cycleImportMessage = nil
             self?.clearLeaveRecovery()
             self?.clearAccountFormatState()
         }
@@ -615,7 +655,7 @@ final class MainViewModel: ObservableObject {
         let previous = familySettingsTail
         let job = Task { @MainActor () async throws -> T in
             await previous?.value
-            func current() throws -> Session {
+            @MainActor func current() throws -> Session {
                 try Task.checkCancellation()
                 guard !self.sessionEnding, self.settingsOwnerKey(family: true) == owner,
                       case .LoggedIn(let session) = self.auth, session.activeFamilyId == family, canManage(session) else { throw SettingsQueueError.retired }
@@ -745,16 +785,14 @@ final class MainViewModel: ObservableObject {
             auth = .Loading
             return
         }
-        biometricEnabled = repo.tokens.biometricMode
-        pinLockEnabled = repo.tokens.pinMode
+        showSavedLock()
         biometricCapability = AppLock.capability()
-        lockTimeoutMinutes = repo.tokens.lockTimeoutMinutes()
         // Lock armed + no live session → show the lock screen; we restore the session only
         // after an unlock releases the sealed refresh token (biometric [unlock] or [unlockWithPin]).
         if case .locked = credentials {
             // A prior process may have died before replacing its rich shade. No usable lease
             // exists here, so clear through the sole retirement owner before adopting the lock.
-            beginReminderTeardown()
+            beginReminderTeardown(locking: true)
             let epoch = reminderLifecycleEpoch
             await awaitReminderTeardown()
             guard !Task.isCancelled, epoch == reminderLifecycleEpoch,
@@ -820,6 +858,7 @@ final class MainViewModel: ObservableObject {
     /// the second must land exactly where a cold start with those tokens would. Twin: Android
     /// `openWithoutLiveSession`.
     private func openWithoutLiveSession(_ error: Error? = nil) async {
+        showSavedLock()
         // Sign out ONLY when the token store no longer holds a session — i.e. the 401-retry in
         // ApiService asked to refresh and the SERVER rejected the refresh token. A bare 401 out
         // of /me is NOT enough: a refresh that could not reach DossierMD now surfaces as
@@ -1778,7 +1817,7 @@ final class MainViewModel: ObservableObject {
         unlockLifecycle.lock()
         pauseLeaveRecovery()
         stopRecovery()
-        beginReminderTeardown()
+        beginReminderTeardown(locking: true)
         repo.tokens.clearMemory()
         unlocking = false // start each lock from a clean state so the prompt/button work
         pinError = nil
@@ -1883,7 +1922,16 @@ final class MainViewModel: ObservableObject {
         return true
     }
 
+    /// The lock switches and the auto-lock time show what the store holds: a fresh sign-in saves its
+    /// tokens with no app lock, and a sign-out clears the time. TWIN: Android `showSavedLock`.
+    private func showSavedLock() {
+        biometricEnabled = repo.tokens.biometricMode
+        pinLockEnabled = repo.tokens.pinMode
+        lockTimeoutMinutes = repo.tokens.lockTimeoutMinutes()
+    }
+
     private func onLoggedIn(_ session: Session) async {
+        showSavedLock()
         authRetries.clearAll()
         clearLeaveRecovery()
         stopRecovery()
@@ -2072,20 +2120,36 @@ final class MainViewModel: ObservableObject {
         loginError = OfflinePolicy.isUnreachable(failure.underlying) ? Self.cannotReach : Self.vaultUnlockFailedCopy
     }
 
-    /// Sign-up needs a code DossierMD emails (`/auth/opaque/register/finish` takes it as
-    /// `email_code`), and the app has no step to enter it yet. Rather than start a ceremony it
-    /// cannot finish, Create account is refused before anything is sent: no key check, no
-    /// registration start. `DossierMDRepository.opaqueRegister` keeps the password-never-sent
-    /// crypto for when the code step is built (tracked as an issue). The tap refuses at once: no
-    /// form opens and no account policy is read. TWIN: Android ui/MainViewModel.kt `refuseSignup`.
-    func refuseSignup() {
+    /// Whether the signed-out screen shows the sign-up form (Screens/SignUpScreen.swift).
+    /// TWIN: Android ui/MainViewModel.kt `signupOpen` / `openSignup` / `signedUp`.
+    @Published var signupOpen = false
+
+    func openSignup() {
         if loggingIn { return }
-        loginError = Self.signUpUnavailable
+        loginError = nil
+        signupOpen = true
     }
 
-    /// Exact copy, shown when Create account is tapped.
-    static let signUpUnavailable =
-        "Creating an account isn't available in the app yet. Use the DossierMD web app to create one, or ask someone who uses this server to invite you."
+    /// The same server-key check sign-in runs, before a sign-up sends anything. On a first-use
+    /// prompt `retry` runs once the person confirms; a failure leaves its copy in `loginError`.
+    func signUpKeysVerified(retry: @escaping () -> Void) async -> Bool {
+        loginError = nil
+        return await serverKeysVerified(retry: retry)
+    }
+
+    /// A sign-up finished and its recovery phrase was shown: sign in as the sign-in form does. When
+    /// the session could not be read just after the sign-up, it is read again as a cold start does.
+    func signedUp(_ outcome: DossierMDRepository.OpaqueRegisterOutcome) {
+        signupOpen = false
+        if outcome.signInRequired {
+            loginError = outcome.keyProblem ?? SIGNUP_SIGN_IN_AFTER
+        } else if let session = outcome.session {
+            Task { await onLoggedIn(session) }
+        } else {
+            restoreError = nil
+            restoreTask = Task { await restore() }
+        }
+    }
 
     /// The passkey check after a correct password. The two POSTs are bounded one by one; the
     /// ceremony between them is not, because it waits on a person at the system sheet. The adapter
@@ -2439,8 +2503,8 @@ final class MainViewModel: ObservableObject {
             // session actually dies (not just locally). BEFORE clearing — the call needs
             // the access token; failure (offline, demo) changes nothing. Bounded so signing out
             // on a dead network stays snappy instead of sitting on the request timeout (Android
-            // twin: `withTimeoutOrNull(5_000) { api.logout() }`).
-            _ = try? await OfflinePolicy.withDeadline(5) { [repo] in try await repo.api.logout() }
+            // twin: `withTimeoutOrNull(5_000)` in DossierMDRepository.logout).
+            _ = try? await OfflinePolicy.withDeadline(5) { [repo] in try await repo.revokeSession() }
             guard epoch == reminderLifecycleEpoch else { return }
             repo.logout()
             if await finishLoggedOutState() { loginError = message }
@@ -2457,7 +2521,7 @@ final class MainViewModel: ObservableObject {
     ///
     /// The request is bounded at ``Deadlines/upload`` (``unconfirmedWriteMessage``), and
     /// cancelling the caller — the sheet going away — cancels the call itself. Every exit releases
-    /// the one upload claim (``uploading``).
+    /// this family's upload claim (``claimUpload(_:)``).
     ///
     /// [idempotencyKey] is the frozen attempt's key: a retry under it replays the stored document
     /// instead of storing it again. Twin: Android `MainViewModel.uploadDocument(session, frozen,
@@ -2467,10 +2531,10 @@ final class MainViewModel: ObservableObject {
               let parts = frozen.upload?.parts, parts.count == 1, let part = parts.first else {
             return .Failed(message: "Choose a file to upload.", cause: LocalWriteRefusal(message: "Choose a file to upload."))
         }
-        if uploading { return uploadAlreadyInProgress() }
-        uploading = true
-        uploadMessage = nil
-        defer { uploading = false }
+        guard uploadBelongs(frozen, to: session) else { return uploadChangedOwner() }
+        guard let claim = claimUpload(session) else { return uploadAlreadyInProgress() }
+        var message: String?
+        defer { finishUpload(claim, message) }
         let familyId = session.activeFamilyId
         let password = fields.password ?? ""
         var sent = false
@@ -2484,30 +2548,39 @@ final class MainViewModel: ObservableObject {
                     password: password.isEmpty ? nil : password, documentDate: fields.document_date,
                     idempotencyKey: idempotencyKey, displayName: fields.display_name
                 )
-            }) else { return uploadTimedOut() }
+            }) else {
+                message = Self.unconfirmedWriteMessage
+                return uploadTimedOut()
+            }
             // Only after the server answered, and only when these ARE the stored bytes, so the
             // uploader can open the file while it is still being virus-checked. Before the message:
             // the Documents list re-reads when it changes, and must find the copy already there.
-            if keepsLocalCopy(part.filename, docs, passwordSent: !password.isEmpty, contentType: part.contentType) {
+            // Never after this login ended: sign-out cleared these copies.
+            if !sessionEnding, repo.tokens.displayGeneration() == claim.owner.epoch,
+               keepsLocalCopy(part.filename, docs, passwordSent: !password.isEmpty, contentType: part.contentType) {
                 PendingUploads.shared.put(docs[0].id, bytes: part.bytes, contentType: docs[0].content_type)
             }
             // Web's toast reads "Document uploaded & encrypted — checking it now".
-            uploadMessage = docs.contains { $0.scan_status == "pending" }
+            message = docs.contains { $0.scan_status == "pending" }
                 ? "Uploaded \(docs.count) file(s) — checking it now"
                 : "Uploaded \(docs.count) file(s)."
             return .Success(count: docs.count)
         } catch {
-            if error is CancellationError { return uploadCancelled(sent: sent) }
+            if error is CancellationError {
+                message = sent ? Self.cancelledUploadMessage : nil
+                return uploadCancelled(sent: sent)
+            }
             switch uploadErrorCode(error) {
             case "password_required": return .PasswordRequired
             // A wrong ZIP password is a 400, a wrong file password a 422: both re-prompt.
             case "password_incorrect", "zip_password_invalid": return .PasswordIncorrect
             default:
-                let message = friendlyWriteError(error, "Upload failed.")
-                uploadMessage = message
+                let failure = friendlyWriteError(error, "Upload failed.")
+                message = failure
                 // DossierMD refused the file before storing anything (unreadable, too large, wrong
-                // type): correctable under the same key, never a locked form.
-                return .Failed(message: message, cause: isDefiniteRefusal(error) ? LocalWriteRefusal(message: message) : error)
+                // type, document processing unavailable): correctable under the same key, never a
+                // locked form.
+                return .Failed(message: failure, cause: isDefiniteUploadRefusal(error) ? LocalWriteRefusal(message: failure) : error)
             }
         }
     }
@@ -2522,10 +2595,10 @@ final class MainViewModel: ObservableObject {
             return .Failed(message: "Choose a folder or files to upload.",
                            cause: LocalWriteRefusal(message: "Choose a folder or files to upload."))
         }
-        if uploading { return uploadAlreadyInProgress() }
-        uploading = true
-        uploadMessage = nil
-        defer { uploading = false }
+        guard uploadBelongs(frozen, to: session) else { return uploadChangedOwner() }
+        guard let claim = claimUpload(session) else { return uploadAlreadyInProgress() }
+        var message: String?
+        defer { finishUpload(claim, message) }
         let familyId = session.activeFamilyId
         let files: [(String, String?, Data)] = parts.map { ($0.filename, $0.contentType, $0.bytes) }
         var sent = false
@@ -2539,14 +2612,20 @@ final class MainViewModel: ObservableObject {
                     collectionDate: (fields.collection_date?.isEmpty ?? true) ? nil : fields.collection_date,
                     files: files, idempotencyKey: idempotencyKey
                 )
-            }) else { return uploadTimedOut() }
-            uploadMessage = "Uploaded \"\(collection.name)\" — \(collection.document_count) file(s)."
+            }) else {
+                message = Self.unconfirmedWriteMessage
+                return uploadTimedOut()
+            }
+            message = "Uploaded \"\(collection.name)\" — \(collection.document_count) file(s)."
             return .Success(count: collection.document_count)
         } catch {
-            if error is CancellationError { return uploadCancelled(sent: sent) }
-            let message = friendlyWriteError(error, "Upload failed.")
-            uploadMessage = message
-            return .Failed(message: message, cause: isDefiniteRefusal(error) ? LocalWriteRefusal(message: message) : error)
+            if error is CancellationError {
+                message = sent ? Self.cancelledUploadMessage : nil
+                return uploadCancelled(sent: sent)
+            }
+            let failure = friendlyWriteError(error, "Upload failed.")
+            message = failure
+            return .Failed(message: failure, cause: isDefiniteUploadRefusal(error) ? LocalWriteRefusal(message: failure) : error)
         }
     }
 
@@ -2558,34 +2637,75 @@ final class MainViewModel: ObservableObject {
 
     /// An upload cancelled after its request went out: the server may be storing the file as the
     /// client gives up. Publishing it also makes the Documents list look again (it re-reads when
-    /// ``uploadMessage`` changes), so a file that did land shows up. Twin: Android
+    /// the message changes), so a file that did land shows up. Twin: Android
     /// `CANCELLED_UPLOAD_MESSAGE`.
     static let cancelledUploadMessage =
         "Upload cancelled, but it may still have gone through. Check your documents before uploading it again."
 
-    /// A second upload while one holds the claim. The document sheet shows the message itself and
-    /// stays open (its key must survive a retry); the collection sheet closes and leaves the message
-    /// to the Documents screen, so without ``uploadMessage`` it closed on nothing at all.
+    /// What `session`'s own screens show about uploads: another account's, family's or login's
+    /// upload reads as none. TWIN: Android `uploadUiState`.
+    func uploadUiState(_ session: Session) -> UploadUiState {
+        guard let current = uploadPresentation, current.owner == uploadOwner(session) else { return UploadUiState() }
+        return UploadUiState(uploading: current.uploading, message: current.message)
+    }
+
+    private func uploadOwner(_ session: Session) -> UploadUiOwner {
+        UploadUiOwner(accountId: session.me.id, familyId: session.activeFamilyId, selfMemberId: session.selfMemberId,
+                      role: session.role, editable: canEdit(session), epoch: repo.tokens.displayGeneration())
+    }
+
+    /// Who an upload sheet belongs to, taken when it opens and frozen into its attempt.
+    func uploadWriteOwner(_ session: Session, endpoint: String) -> WriteOwner {
+        formWriteOwner(repo, session.activeFamilyId, "", endpoint, userId: session.me.id)
+    }
+
+    /// The file and person were chosen in one family under one login; they are never sent to another.
+    private func uploadBelongs(_ frozen: WriteSnapshot, to session: Session) -> Bool {
+        frozen.owner == uploadWriteOwner(session, endpoint: frozen.owner.endpoint)
+    }
+
+    private func uploadChangedOwner() -> UploadOutcome {
+        let message = "You switched family or signed in again. Close this and start the upload again."
+        return .Failed(message: message, cause: LocalWriteRefusal(message: message))
+    }
+
+    /// Nil only while the SAME owner's upload is running; another owner's claim replaces the slot.
+    /// TWIN: Android `claimUpload`.
+    private func claimUpload(_ session: Session) -> UploadPresentation? {
+        let owner = uploadOwner(session)
+        if let current = uploadPresentation, current.uploading, current.owner == owner { return nil }
+        uploadGeneration += 1
+        let claim = UploadPresentation(owner: owner, generation: uploadGeneration, uploading: true, message: nil)
+        uploadPresentation = claim
+        return claim
+    }
+
+    /// Publishes only into the claim's own slot: after a sign-out or another owner's upload a late
+    /// answer says nothing. TWIN: Android `finishUpload`.
+    private func finishUpload(_ claim: UploadPresentation, _ message: String?) {
+        guard uploadPresentation?.generation == claim.generation else { return }
+        uploadPresentation?.uploading = false
+        uploadPresentation?.message = message
+    }
+
+    /// A second upload while one holds the claim. The sheet that asked shows the message itself and
+    /// stays open; the running upload keeps the slot and its own message.
     private func uploadAlreadyInProgress() -> UploadOutcome {
         let message = "An upload is already in progress."
-        uploadMessage = message
         return .Failed(message: message, cause: LocalWriteRefusal(message: message))
     }
 
     /// The upload did not finish inside ``Deadlines/upload``. URLSession's inactivity timer
     /// never fires while a slow upload is still progressing, and DNS is not covered at all: a study
-    /// on one bar held the sheet — and this one upload claim, which refuses every other upload —
-    /// for as long as the link stayed up.
+    /// on one bar held the sheet and its family's upload claim for as long as the link stayed up.
     private func uploadTimedOut() -> UploadOutcome {
-        uploadMessage = Self.unconfirmedWriteMessage
-        return .Failed(message: Self.unconfirmedWriteMessage, cause: URLError(.timedOut))
+        .Failed(message: Self.unconfirmedWriteMessage, cause: URLError(.timedOut))
     }
 
     /// The caller went away. Before the request went out nothing was sent, so there is nothing to
     /// say; after, it may have landed (``cancelledUploadMessage``).
     private func uploadCancelled(sent: Bool) -> UploadOutcome {
-        uploadMessage = sent ? Self.cancelledUploadMessage : nil
-        return .Failed(message: sent ? Self.cancelledUploadMessage : "Upload cancelled.", cause: CancellationError())
+        .Failed(message: sent ? Self.cancelledUploadMessage : "Upload cancelled.", cause: CancellationError())
     }
 
     /// Read a picker-provided file URL (handles security-scoped access from the
@@ -2675,7 +2795,7 @@ final class MainViewModel: ObservableObject {
         if cgmSyncing { return }
         cgmSyncing = true
         cgmMessage = nil
-        Task {
+        cgmSyncTask = Task {
             let trimmedRegion = region.trimmingCharacters(in: .whitespaces)
             let r: CgmSyncResult
             do {
@@ -2688,6 +2808,7 @@ final class MainViewModel: ObservableObject {
                 r = CgmSyncResult(created: 0, error: friendlyWriteError(error, "Could not connect."))
             }
             cgmSyncing = false
+            if Task.isCancelled { return }
             if r.error == nil {
                 Reminders.scheduleCgmSync()
                 cgmMessage = "Connected — pulled \(r.created) reading(s)."
@@ -2703,10 +2824,11 @@ final class MainViewModel: ObservableObject {
         if cgmSyncing { return }
         cgmSyncing = true
         cgmMessage = nil
-        Task {
+        cgmSyncTask = Task {
             let r = await repo.syncCgm(session)
-            cgmMessage = r.error ?? "Synced — \(r.created) new reading(s)."
             cgmSyncing = false
+            if Task.isCancelled { return }
+            cgmMessage = r.error ?? "Synced — \(r.created) new reading(s)."
             onDone()
         }
     }
@@ -2731,8 +2853,11 @@ final class MainViewModel: ObservableObject {
     /// launch the permission request (the result handler then calls `syncHealth`).
     func startSync(session: Session, requestPermissions: @escaping () -> Void) {
         if syncing { return }
+        let login = repo.tokens.loginGeneration()
         Task {
-            if await repo.health.hasAllPermissions() {
+            let granted = await repo.health.hasAllPermissions()
+            guard repo.tokens.loginGeneration() == login else { return }
+            if granted {
                 syncHealth(session: session)
             } else {
                 requestPermissions()
@@ -2744,12 +2869,14 @@ final class MainViewModel: ObservableObject {
         if syncing { return }
         syncing = true
         syncMessage = nil
-        Task {
+        healthSyncTask = Task {
+            defer { syncing = false }
             do {
                 let r = try await repo.syncHealth(session)
+                if Task.isCancelled { return }
                 if healthSyncHasFigure(r) {
                     syncMessage = "Synced \(healthSyncFigure(r)) from Apple Health."
-                } else if r.incremental {
+                } else if r.incremental || r.sleepFound {
                     syncMessage = "Up to date — no new readings since your last sync."
                 } else {
                     syncMessage = "Apple Health has no data yet for the selected types. " +
@@ -2757,9 +2884,9 @@ final class MainViewModel: ObservableObject {
                         "then sync here again."
                 }
             } catch {
+                if Task.isCancelled { return }
                 syncMessage = friendlyWriteError(error, "Sync failed.")
             }
-            syncing = false
         }
     }
 
@@ -2768,14 +2895,16 @@ final class MainViewModel: ObservableObject {
         if syncing { return }
         syncing = true
         syncMessage = nil
-        Task {
+        healthSyncTask = Task {
+            defer { syncing = false }
             do {
                 let r = try await repo.resyncHealthFromScratch(session)
+                if Task.isCancelled { return }
                 syncMessage = "Re-imported \(healthSyncFigure(r)), de-duplicated."
             } catch {
+                if Task.isCancelled { return }
                 syncMessage = friendlyWriteError(error, "Re-import failed.")
             }
-            syncing = false
         }
     }
 
@@ -2794,14 +2923,18 @@ final class MainViewModel: ObservableObject {
         else { return }
         // A read-only viewer can't post readings (the batch endpoint 403s) — skip.
         if syncing || session.selfMemberId == nil || !canEdit(session) { return }
+        let login = repo.tokens.loginGeneration()
         Task {
-            if await repo.health.hasAllPermissions() {
-                repo.tokens.setHealthGranted(true)
-                syncing = true
-                if let r = try? await repo.syncHealth(session), healthSyncHasFigure(r) {
+            guard await repo.health.hasAllPermissions() else { return }
+            // Another sync, or a sign-out, may have come first while the permission was read.
+            if syncing || repo.tokens.loginGeneration() != login { return }
+            repo.tokens.setHealthGranted(true)
+            syncing = true
+            healthSyncTask = Task {
+                defer { syncing = false }
+                if let r = try? await repo.syncHealth(session), healthSyncHasFigure(r), !Task.isCancelled {
                     syncMessage = "Synced \(healthSyncFigure(r))."
                 }
-                syncing = false
             }
         }
     }
@@ -2810,8 +2943,11 @@ final class MainViewModel: ObservableObject {
     /// already granted; otherwise ask the caller to launch the request (mirrors `startSync`).
     func startCycleImport(session: Session, memberId: String, requestPermissions: @escaping () -> Void) {
         if cycleImporting { return }
+        let login = repo.tokens.loginGeneration()
         Task {
-            if await repo.health.hasCyclePermissions() {
+            let granted = await repo.health.hasCyclePermissions()
+            guard repo.tokens.loginGeneration() == login else { return }
+            if granted {
                 importCycle(session: session, memberId: memberId)
             } else {
                 requestPermissions()
@@ -2824,11 +2960,13 @@ final class MainViewModel: ObservableObject {
         if cycleImporting { return }
         cycleImporting = true
         cycleImportMessage = nil
-        Task {
+        cycleImportTask = Task {
+            defer { cycleImporting = false }
             let until = Date()
             let since = until.addingTimeInterval(-Double(days) * 86_400)
             do {
                 let result = try await repo.importCycleFromHealthConnect(familyId: session.activeFamilyId, memberId: memberId, since: since, until: until)
+                if Task.isCancelled { return }
                 // Found days are never "no data": the repository throws when none of them saved.
                 // Twin: Android `importCycle`.
                 if result.found == 0 {
@@ -2839,9 +2977,9 @@ final class MainViewModel: ObservableObject {
                     cycleImportMessage = "Imported \(result.imported) of \(result.found) day(s) from Apple Health. The rest could not be saved — try again."
                 }
             } catch {
+                if Task.isCancelled { return }
                 cycleImportMessage = friendlyWriteError(error, "Import failed.")
             }
-            cycleImporting = false
         }
     }
 }
@@ -2863,6 +3001,10 @@ func mimeType(for url: URL) -> String? {
 /// same clauses, same order, same "; ". iOS reports no submitted count or workout uploads.
 func healthSyncFigure(_ result: HealthSyncResult) -> String {
     let readings = "\(result.count) \(result.count == 1 ? "reading" : "readings")"
+    // A night is stored only as a sleep entry, so new nights are named beside the readings, or alone.
+    let nights = "\(result.sleepImported) \(result.sleepImported == 1 ? "sleep session" : "sleep sessions")"
+    let synced = result.sleepImported == 0 ? readings
+        : result.count == 0 ? nights : "\(readings) and \(nights)"
     var clauses: [String] = []
     if result.sleepFailed > 0 {
         clauses.append("\(result.sleepFailed) \(result.sleepFailed == 1 ? "sleep session" : "sleep sessions") did not upload")
@@ -2870,12 +3012,12 @@ func healthSyncFigure(_ result: HealthSyncResult) -> String {
     if result.skippedCloud > 0 {
         clauses.append("\(result.skippedCloud) skipped — a cloud connection supplies them")
     }
-    return clauses.isEmpty ? readings : "\(readings) (\(clauses.joined(separator: "; ")))"
+    return clauses.isEmpty ? synced : "\(synced) (\(clauses.joined(separator: "; ")))"
 }
 
 /// True when a sync has something for ``healthSyncFigure(_:)`` to report. Keyed on the reading
 /// count alone, a sync that stored nothing but lost a night said "Up to date". Twin of Android
 /// `healthSyncHasFigure`.
 func healthSyncHasFigure(_ result: HealthSyncResult) -> Bool {
-    result.count > 0 || result.sleepFailed > 0 || result.skippedCloud > 0
+    result.count > 0 || result.sleepImported > 0 || result.sleepFailed > 0 || result.skippedCloud > 0
 }

@@ -1,17 +1,17 @@
 [
   {
     "path": "android/app/src/main/java/com/dossiermd/data/DossierMDRepository.kt",
-    "symbol": "DossierMDRepository.syncHealth.upload",
+    "symbol": "DossierMDRepository.syncHealthNow.upload",
     "expression": "minutes . toDouble ( )",
     "count": 1,
-    "reason": "E10: Typed numeric arithmetic/cast in DossierMDRepository.syncHealth.upload; no editable string input."
+    "reason": "E10: Typed numeric arithmetic/cast in DossierMDRepository.syncHealthNow.upload; no editable string input."
   },
   {
     "path": "android/app/src/main/java/com/dossiermd/data/DossierMDRepository.kt",
-    "symbol": "DossierMDRepository.syncHealth.upload",
+    "symbol": "DossierMDRepository.syncHealthNow.upload",
     "expression": "it . t . epochSecond . toDouble ( )",
     "count": 1,
-    "reason": "E10: Typed numeric arithmetic/cast in DossierMDRepository.syncHealth.upload; no editable string input."
+    "reason": "E10: Typed numeric arithmetic/cast in DossierMDRepository.syncHealthNow.upload; no editable string input."
   },
   {
     "path": "android/app/src/main/java/com/dossiermd/data/DossierMDRepository.kt",
@@ -82,6 +82,20 @@
     "expression": "it [ StepsRecord . COUNT_TOTAL ] ?. toDouble ( )",
     "count": 1,
     "reason": "E10: Typed numeric arithmetic/cast in HealthConnectManager.context.aggregateDailyTotals; no editable string input."
+  },
+  {
+    "path": "android/app/src/main/java/com/dossiermd/ui/AgpChart.kt",
+    "symbol": "agpRunPoints",
+    "expression": "run [ 0 ] . fromMinute . toFloat ( )",
+    "count": 1,
+    "reason": "E10: Typed numeric arithmetic/cast in agpRunPoints; no editable string input."
+  },
+  {
+    "path": "android/app/src/main/java/com/dossiermd/ui/AgpChart.kt",
+    "symbol": "agpRunPoints",
+    "expression": "run [ 0 ] . toMinute . toFloat ( )",
+    "count": 1,
+    "reason": "E10: Typed numeric arithmetic/cast in agpRunPoints; no editable string input."
   },
   {
     "path": "android/app/src/main/java/com/dossiermd/ui/AgpChart.kt",
@@ -385,18 +399,32 @@
     "reason": "E10: Typed numeric arithmetic/cast in DicomSeriesViewer; no editable string input."
   },
   {
-    "path": "android/app/src/main/java/com/dossiermd/ui/DicomViewer.kt",
-    "symbol": "dicomFitWidthScale.widthScale",
-    "expression": "viewport . width . toFloat ( )",
+    "path": "android/app/src/main/java/com/dossiermd/ui/DocumentPreview.kt",
+    "symbol": "renderDocumentPage.scale",
+    "expression": "PREVIEW_DETAIL_PIXELS . toFloat ( )",
     "count": 1,
-    "reason": "E10: Typed numeric arithmetic/cast in dicomFitWidthScale.widthScale; no editable string input."
+    "reason": "E10: Typed numeric arithmetic/cast in renderDocumentPage.scale; no editable string input."
   },
   {
-    "path": "android/app/src/main/java/com/dossiermd/ui/DicomViewer.kt",
-    "symbol": "dicomFitWidthScale",
-    "expression": "viewport . height . toFloat ( )",
+    "path": "android/app/src/main/java/com/dossiermd/ui/DocumentPreview.kt",
+    "symbol": "renderDocumentImage.turn",
+    "expression": "exif . rotationDegrees . toFloat ( )",
     "count": 1,
-    "reason": "E10: Typed numeric arithmetic/cast in dicomFitWidthScale; no editable string input."
+    "reason": "E10: Typed numeric arithmetic/cast in renderDocumentImage.turn; no editable string input."
+  },
+  {
+    "path": "android/app/src/main/java/com/dossiermd/ui/DocumentPreview.kt",
+    "symbol": "renderDocumentImage.frame",
+    "expression": "decoded . width . toFloat ( )",
+    "count": 1,
+    "reason": "E10: Typed numeric arithmetic/cast in renderDocumentImage.frame; no editable string input."
+  },
+  {
+    "path": "android/app/src/main/java/com/dossiermd/ui/DocumentPreview.kt",
+    "symbol": "renderDocumentImage.frame",
+    "expression": "decoded . height . toFloat ( )",
+    "count": 1,
+    "reason": "E10: Typed numeric arithmetic/cast in renderDocumentImage.frame; no editable string input."
   },
   {
     "path": "android/app/src/main/java/com/dossiermd/ui/Documents.kt",
@@ -1073,14 +1101,14 @@
   {
     "path": "android/app/src/main/java/com/dossiermd/ui/NutritionScreen.kt",
     "symbol": "NutritionTargetsDialog.water",
-    "expression": "( goal ?. water_target_ml ?: 2000 ) . toDouble ( )",
+    "expression": "goal . water_target_ml . toDouble ( )",
     "count": 1,
     "reason": "E10: Typed numeric arithmetic/cast in NutritionTargetsDialog.water; no editable string input."
   },
   {
     "path": "android/app/src/main/java/com/dossiermd/ui/NutritionScreen.kt",
     "symbol": "NutritionTargetsDialog.water",
-    "expression": "waterToDisplay ( ( goal ?. water_target_ml ?: 2000 ) . toDouble ( ) , imperial ) . toDouble ( )",
+    "expression": "waterToDisplay ( goal . water_target_ml . toDouble ( ) , imperial ) . toDouble ( )",
     "count": 1,
     "reason": "E10: Typed numeric arithmetic/cast in NutritionTargetsDialog.water; no editable string input."
   },
@@ -1274,20 +1302,6 @@
     "reason": "E06: Saved document filename display removes its extension; the result remains text, never a decimal draft."
   },
   {
-    "path": "android/app/src/main/java/com/dossiermd/ui/RegimenPresentation.kt",
-    "symbol": "regimenAdherence.fraction.denominator",
-    "expression": "expectedDosesBetween ( regimen , start , end ) ?. toDouble ( )",
-    "count": 1,
-    "reason": "E10: Typed numeric arithmetic/cast in regimenAdherence.fraction.denominator; no editable string input."
-  },
-  {
-    "path": "android/app/src/main/java/com/dossiermd/ui/RegimenPresentation.kt",
-    "symbol": "regimenAdherence.fraction",
-    "expression": "count . toDouble ( )",
-    "count": 1,
-    "reason": "E10: Typed numeric arithmetic/cast in regimenAdherence.fraction; no editable string input."
-  },
-  {
     "path": "android/app/src/main/java/com/dossiermd/ui/SleepScreen.kt",
     "symbol": "SLEEP_METRICS",
     "expression": "it . quality ?. toDouble ( )",
@@ -1436,20 +1450,6 @@
   },
   {
     "path": "android/app/src/main/java/com/dossiermd/ui/SupplementsScreen.kt",
-    "symbol": "AddSupplementDialog",
-    "expression": "it . filter { c -> c . isDigit ( ) }",
-    "count": 1,
-    "reason": "E01: Integer birth year, recurrence count/course days or share expiry; not a decimal amount."
-  },
-  {
-    "path": "android/app/src/main/java/com/dossiermd/ui/SupplementsScreen.kt",
-    "symbol": "EditSupplementDialog",
-    "expression": "it . filter { c -> c . isDigit ( ) }",
-    "count": 1,
-    "reason": "E01: Integer birth year, recurrence count/course days or share expiry; not a decimal amount."
-  },
-  {
-    "path": "android/app/src/main/java/com/dossiermd/ui/SupplementsScreen.kt",
     "symbol": "trimNum",
     "expression": "v . toLong ( ) . toDouble ( )",
     "count": 1,
@@ -1549,7 +1549,7 @@
   {
     "path": "android/app/src/main/java/com/dossiermd/ui/TrendsLibrary.kt",
     "symbol": "regimenSummary.weighted.expected",
-    "expression": "expectedDosesBetween ( r , today . minusDays ( 29 ) , today ) ?. takeIf { it > 0 } ?. toDouble ( )",
+    "expression": "scoredDoses ( r , mapOf ( today . toString ( ) to r . doses_today ) , today . minusDays ( 29 ) , today , today ) ?. expected ?. takeIf { it > 0 } ?. toDouble ( )",
     "count": 1,
     "reason": "E10: Typed numeric arithmetic/cast in regimenSummary.weighted.expected; no editable string input."
   },
@@ -1557,7 +1557,7 @@
     "path": "android/app/src/main/java/com/dossiermd/ui/VoiceAssistant.kt",
     "symbol": "VoiceRowEditor",
     "expression": "KeyboardType . Decimal",
-    "count": 3,
+    "count": 2,
     "reason": "E08: VField decimal discriminator delegates to canonical DecimalField before the ordinary text branch; not a bare decimal keyboard."
   },
   {
@@ -1828,10 +1828,24 @@
   },
   {
     "path": "ios/DossierMD/Data/WidgetRefresh.swift",
-    "symbol": "WidgetRefresh.drainPendingActions.outcome",
+    "symbol": "WidgetRefresh.withHeldTaps",
+    "expression": "Double ( total . loggedMl )",
+    "count": 1,
+    "reason": "E10: Typed numeric arithmetic/cast in WidgetRefresh.withHeldTaps; no editable string input."
+  },
+  {
+    "path": "ios/DossierMD/Data/WidgetRefresh.swift",
+    "symbol": "WidgetRefresh.keepingTapCounts",
+    "expression": "Double ( kept )",
+    "count": 1,
+    "reason": "E10: Typed numeric arithmetic/cast in WidgetRefresh.keepingTapCounts; no editable string input."
+  },
+  {
+    "path": "ios/DossierMD/Data/WidgetRefresh.swift",
+    "symbol": "WidgetRefresh.sendPendingActions.outcome",
     "expression": "Double ( action . amountMl )",
     "count": 1,
-    "reason": "E10: Typed numeric arithmetic/cast in WidgetRefresh.drainPendingActions.outcome; no editable string input."
+    "reason": "E10: Typed numeric arithmetic/cast in WidgetRefresh.sendPendingActions.outcome; no editable string input."
   },
   {
     "path": "ios/DossierMD/Screens/AssessmentsScreen.swift",
@@ -2486,14 +2500,14 @@
   },
   {
     "path": "ios/DossierMD/Screens/MeasurementsScreen.swift",
-    "symbol": "MeasurementsScreen.resolvedContent.rows",
+    "symbol": "MeasurementsScreen.resolvedContent.withReads.rows",
     "expression": "Double ( edge . endMs )",
     "count": 1,
     "reason": "E10: Typed numeric arithmetic/cast in MeasurementsScreen.resolvedContent.rows; typed epoch milliseconds of a bucket edge, no editable string input."
   },
   {
     "path": "ios/DossierMD/Screens/MeasurementsScreen.swift",
-    "symbol": "MeasurementsScreen.resolvedContent.rows",
+    "symbol": "MeasurementsScreen.resolvedContent.withReads.rows",
     "expression": "Double ( edge . startMs )",
     "count": 1,
     "reason": "E10: Typed numeric arithmetic/cast in MeasurementsScreen.resolvedContent.rows; typed epoch milliseconds of a bucket edge, no editable string input."
@@ -2556,7 +2570,7 @@
   },
   {
     "path": "ios/DossierMD/Screens/NutritionScreen.swift",
-    "symbol": "NutritionBody.body",
+    "symbol": "NutritionBody.page",
     "expression": "Double ( g ?. water_target_ml ?? 2000 )",
     "count": 1,
     "reason": "E10: Typed numeric arithmetic/cast in NutritionBody.body; no editable string input."
@@ -2661,10 +2675,10 @@
   },
   {
     "path": "ios/DossierMD/Screens/PersonSections.swift",
-    "symbol": "CaregiverSection.body.avgAdherence",
+    "symbol": "CaregiverSection.medicationRows.average",
     "expression": "Double ( adherences . count )",
     "count": 1,
-    "reason": "E10: Typed numeric arithmetic/cast in CaregiverSection.body.avgAdherence; no editable string input."
+    "reason": "E10: Typed numeric arithmetic/cast in CaregiverSection.medicationRows.average; no editable string input."
   },
   {
     "path": "ios/DossierMD/Screens/PersonSections.swift",
@@ -3045,20 +3059,6 @@
     "reason": "E10: Typed numeric arithmetic/cast in summarise.mean; typed sample count for a mean, no editable string input."
   },
   {
-    "path": "ios/DossierMD/Screens/SupplementDialogs.swift",
-    "symbol": "AddSupplementDialog.formSection",
-    "expression": "$0 . filter ( \\ . isNumber )",
-    "count": 1,
-    "reason": "E01: Integer birth year, recurrence count/course days or share expiry; not a decimal amount."
-  },
-  {
-    "path": "ios/DossierMD/Screens/SupplementDialogs.swift",
-    "symbol": "EditSupplementDialog.body",
-    "expression": "$0 . filter ( \\ . isNumber )",
-    "count": 1,
-    "reason": "E01: Integer birth year, recurrence count/course days or share expiry; not a decimal amount."
-  },
-  {
     "path": "ios/DossierMD/Screens/SupplementsScreen.swift",
     "symbol": "doseChipTime.date",
     "expression": "Double ( millis )",
@@ -3183,6 +3183,27 @@
     "expression": "Double ( adherences . count )",
     "count": 1,
     "reason": "E10: Typed numeric arithmetic/cast in YearReviewScreen.reviewBody.avgAdherence; no editable string input."
+  },
+  {
+    "path": "ios/DossierMD/UI/AgpChart.swift",
+    "symbol": "agpRunPoints",
+    "expression": "Double ( run [ 0 ] . from_minute )",
+    "count": 1,
+    "reason": "E10: Typed numeric arithmetic/cast in agpRunPoints; no editable string input."
+  },
+  {
+    "path": "ios/DossierMD/UI/AgpChart.swift",
+    "symbol": "agpRunPoints",
+    "expression": "Double ( run [ 0 ] . to_minute )",
+    "count": 1,
+    "reason": "E10: Typed numeric arithmetic/cast in agpRunPoints; no editable string input."
+  },
+  {
+    "path": "ios/DossierMD/UI/AgpChart.swift",
+    "symbol": "agpRunPoints",
+    "expression": "Double ( $0 . from_minute + $0 . to_minute )",
+    "count": 1,
+    "reason": "E10: Typed numeric arithmetic/cast in agpRunPoints; no editable string input."
   },
   {
     "path": "ios/DossierMD/UI/Analytics.swift",
@@ -4142,20 +4163,6 @@
     "expression": "< Input id = \"sl-noct\" type = \"number\" min = { 0 } value = { nocturia } onChange = { ( e ) => set ( \"nocturia\" , e . target . value ) } / >",
     "count": 1,
     "reason": "E03: Integer awakenings/nocturia counter, not hours/minutes/latency."
-  },
-  {
-    "path": "web/src/components/AddSupplementDialog.tsx",
-    "symbol": "RegimenFields",
-    "expression": "< Input id = { ( \"\" ( idPrefix ) \"-coursedays\" ) } type = \"number\" min = \"1\" inputMode = \"numeric\" placeholder = \"e.g. 7\" value = { state . courseDays } onChange = { ( e ) => onChange ( { . . . state , courseDays : e . target . value } ) } / >",
-    "count": 1,
-    "reason": "E01: Integer course length in days, not dose."
-  },
-  {
-    "path": "web/src/components/AddSupplementDialog.tsx",
-    "symbol": "regimenBody.days",
-    "expression": "Number . parseInt ( regimen . courseDays , 10 )",
-    "count": 1,
-    "reason": "E01: Integer course length in days, not dose."
   },
   {
     "path": "web/src/components/AddWorkoutDialog.tsx",
@@ -5283,6 +5290,41 @@
     "expression": "( source . canonical [ \"occurred_year\" ] as ? Number ) ?. toDouble ( )",
     "count": 1,
     "reason": "E10: Typed numeric cast of a stored JSON year (whole-number check follows); no editable string input."
+  },
+  {
+    "path": "android/app/src/main/java/com/dossiermd/ui/ZoomableImage.kt",
+    "symbol": "ZoomState",
+    "expression": "viewport . width . toFloat ( )",
+    "count": 1,
+    "reason": "E10: Typed numeric arithmetic/cast in ZoomState; no editable string input."
+  },
+  {
+    "path": "android/app/src/main/java/com/dossiermd/ui/ZoomableImage.kt",
+    "symbol": "ZoomState",
+    "expression": "viewport . height . toFloat ( )",
+    "count": 1,
+    "reason": "E10: Typed numeric arithmetic/cast in ZoomState; no editable string input."
+  },
+  {
+    "path": "android/app/src/main/java/com/dossiermd/ui/ZoomableImage.kt",
+    "symbol": "ZoomState.clamped.fit",
+    "expression": "viewport . width . toFloat ( )",
+    "count": 1,
+    "reason": "E10: Typed numeric arithmetic/cast in ZoomState.clamped.fit; no editable string input."
+  },
+  {
+    "path": "android/app/src/main/java/com/dossiermd/ui/ZoomableImage.kt",
+    "symbol": "ZoomState.clamped.fit",
+    "expression": "viewport . height . toFloat ( )",
+    "count": 1,
+    "reason": "E10: Typed numeric arithmetic/cast in ZoomState.clamped.fit; no editable string input."
+  },
+  {
+    "path": "web/src/lib/regimenCreation.ts",
+    "symbol": "parseCourseDays",
+    "expression": "Number ( text )",
+    "count": 2,
+    "reason": "E01: Integer course length in days, checked as 1 to 4 ASCII digits first; not dose."
   },
   {
     "path": "web/src/lib/reportPrint.ts",

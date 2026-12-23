@@ -22,14 +22,22 @@ struct RouteView: View {
     var body: some View {
         VStack(spacing: 0) {
             FeatureAvailabilityNotice(session: session)
-            routeContent
+            // Every flagged page is gated here and only here, whatever opens it (a deep link, a
+            // notification, a restored route). A page's flag comes from `routeGateFlag`.
+            if let flag = routeGateFlag(route) {
+                RequireFlag(flag, session: session, vm: vm, onRedirect: { goTop(Dest.Me.route) }, onManageFeatures: { goTop("settings?panel=features") }) {
+                    routeContent
+                }
+            } else {
+                routeContent
+            }
         }.environment(\.currentFeatureSession, { vm.currentFeatureSession() })
             .environment(\.refreshFeatureAvailability, { vm.reloadSession() })
     }
 
     /// A regimen row of the other kind opens on its own page (TWIN: Android AppRoot `openRegimenItem`).
-    private func openRegimenItem(_ s: SupplementOut) {
-        if let target = regimenSearchRoute(s.kind, s.member_id, s.id) { navigate(target) }
+    private func openRegimenItem(_ kind: String, _ memberId: String, _ itemId: String) {
+        if let target = regimenSearchRoute(kind, memberId, itemId) { navigate(target) }
     }
 
     @ViewBuilder private var routeContent: some View {
@@ -116,7 +124,7 @@ struct RouteView: View {
                 },
                 onOpenDashboard: { goTop(Dest.Home.route) },
                 // A "Running low" row opens its item (TWIN: Android TodayScreen → regimenSearchRoute).
-                onOpenRegimen: openRegimenItem
+                onOpenRegimen: { openRegimenItem($0.kind, $0.member_id, $0.id) }
             )
         case "home":
             DashboardScreen(
@@ -215,7 +223,6 @@ struct RouteView: View {
         case "measurement-data":
             MeasurementDataScreen(vm: vm, session: session, onBack: { dismiss() })
         case "assessments":
-            RequireFlag("assessments", session: session, vm: vm, onRedirect: { goTop(Dest.Me.route) }, onManageFeatures: { goTop("settings?panel=features") }) {
             AssessmentsScreen(
                 repo: vm.repo,
                 session: session,
@@ -227,57 +234,50 @@ struct RouteView: View {
                 }
             )
             .id("\(session.me.id)|\(session.activeFamilyId)|\(args.first ?? "")|\(query["take"] ?? "")|\(assessmentRequestGeneration)")
-            }
         case "episodes":
             EpisodesScreen(repo: vm.repo, session: session, preselectMemberId: args.first)
         case "screening":
-            RequireFlag("screening", session: session, vm: vm, onRedirect: { goTop(Dest.Me.route) }, onManageFeatures: { goTop("settings?panel=features") }) {
-                ScreeningScreen(repo: vm.repo, session: session, preselectMemberId: args.first)
-            }
+            ScreeningScreen(repo: vm.repo, session: session, preselectMemberId: args.first)
         case "condition":
             // Existing deep links (record rows, check-in reminders) name a condition RECORD; its hub
             // is resolved server-side now. This route only redirects,
             // replacing itself (goTop) so Back doesn't bounce into it again.
-            RequireFlag("condition_hubs", session: session, vm: vm, onRedirect: { goTop(Dest.Me.route) }, onManageFeatures: { goTop("settings?panel=features") }) {
-                ConditionHubRedirect(
-                    repo: vm.repo,
-                    session: session,
-                    recordId: args.first ?? "",
-                    onResolved: { goTop(hubRoute($0, checkin: query["do"] == "checkin")) }
-                )
-            }
+            ConditionHubRedirect(
+                repo: vm.repo,
+                session: session,
+                recordId: args.first ?? "",
+                onResolved: { goTop(hubRoute($0, checkin: query["do"] == "checkin")) }
+            )
         case "hubs":
             // `hubs` = the person's list; `hubs/{hubId}` = one hub (a UUID or a percent-encoded
             // virtual `r:<record>:<n>` id — never a condition key).
-            RequireFlag("condition_hubs", session: session, vm: vm, onRedirect: { goTop(Dest.Me.route) }, onManageFeatures: { goTop("settings?panel=features") }) {
-                if let raw = args.first {
-                    let hubId = raw.removingPercentEncoding ?? raw
-                    HubScreen(
-                        repo: vm.repo,
-                        session: session,
-                        hubId: hubId,
-                        openCheckin: query["do"] == "checkin",
-                        // Saving a virtual hub creates its row: swap the route to the new id in place.
-                        onHubIdChanged: { goTop(hubRoute($0)) },
-                        onBack: { goTop(Dest.Hubs.route) },
-                        nav: HubNav(
-                            onOpenDocument: { navigate("document/\($0)") },
-                            onOpenMedications: { navigate("medications/\($0)") },
-                            onOpenEpisodes: { navigate("episodes/\($0)") },
-                            onOpenAssessments: { navigate("assessments/\($0)") },
-                            onOpenLabs: { navigate("labs/\($0)") }
-                        )
+            if let raw = args.first {
+                let hubId = raw.removingPercentEncoding ?? raw
+                HubScreen(
+                    repo: vm.repo,
+                    session: session,
+                    hubId: hubId,
+                    openCheckin: query["do"] == "checkin",
+                    // Saving a virtual hub creates its row: swap the route to the new id in place.
+                    onHubIdChanged: { goTop(hubRoute($0)) },
+                    onBack: { goTop(Dest.Hubs.route) },
+                    nav: HubNav(
+                        onOpenDocument: { navigate("document/\($0)") },
+                        onOpenMedications: { navigate("medications/\($0)") },
+                        onOpenEpisodes: { navigate("episodes/\($0)") },
+                        onOpenAssessments: { navigate("assessments/\($0)") },
+                        onOpenLabs: { navigate("labs/\($0)") }
                     )
-                    .id("\(session.me.id)|\(session.activeFamilyId)|\(hubId)")
-                } else {
-                    HubsScreen(
-                        repo: vm.repo,
-                        session: session,
-                        onOpenHub: { navigate(hubRoute($0)) },
-                        onMarkOnboarding: { vm.markOnboarding($0, $1) }
-                    )
-                    .id("\(session.me.id)|\(session.activeFamilyId)")
-                }
+                )
+                .id("\(session.me.id)|\(session.activeFamilyId)|\(hubId)")
+            } else {
+                HubsScreen(
+                    repo: vm.repo,
+                    session: session,
+                    onOpenHub: { navigate(hubRoute($0)) },
+                    onMarkOnboarding: { vm.markOnboarding($0, $1) }
+                )
+                .id("\(session.me.id)|\(session.activeFamilyId)")
             }
         case "sleep":
             SleepScreen(
@@ -287,19 +287,12 @@ struct RouteView: View {
                 openLogger: query["log"] == "true"
             )
         case "cycle":
-            RequireFlag(args.dropFirst().first == "intimacy" ? "intimacy_log" : "cycle",
-                session: session, vm: vm, onRedirect: { goTop(Dest.Me.route) },
-                onManageFeatures: { goTop("settings?panel=features") }) {
-                CycleScreen(vm: vm, session: session, preselectMemberId: args.first,
-                    intimacyOnly: args.dropFirst().first == "intimacy")
-            }
+            CycleScreen(vm: vm, session: session, preselectMemberId: args.first,
+                intimacyOnly: args.dropFirst().first == "intimacy")
         case "intimacy":
             // The Intimacy page: gated by `intimacy_log` alone. The old `cycle/<id>/intimacy` route above
             // renders the same list, so a saved link still works.
-            RequireFlag("intimacy_log", session: session, vm: vm, onRedirect: { goTop(Dest.Me.route) },
-                onManageFeatures: { goTop("settings?panel=features") }) {
-                CycleScreen(vm: vm, session: session, preselectMemberId: args.first, intimacyOnly: true)
-            }
+            CycleScreen(vm: vm, session: session, preselectMemberId: args.first, intimacyOnly: true)
         case "pregnancy":
             PregnancyScreen(
                 repo: vm.repo,
@@ -310,17 +303,14 @@ struct RouteView: View {
         case "newborn":
             NewbornScreen(repo: vm.repo, session: session)
         case "labs":
-            RequireFlag("labs", session: session, vm: vm, onRedirect: { goTop(Dest.Me.route) }, onManageFeatures: { goTop("settings?panel=features") }) {
-                LabsScreen(repo: vm.repo, session: session, preselectMemberId: args.first)
-            }
+            LabsScreen(repo: vm.repo, session: session, preselectMemberId: args.first)
         case "immunizations":
-            ImmunizationsScreen(repo: vm.repo, session: session, preselectMemberId: args.first)
+            ImmunizationsScreen(repo: vm.repo, session: session, preselectMemberId: args.first,
+                                onMarkOnboarding: { vm.markOnboarding(IMMUNIZATIONS_ONBOARDING_KEY, $0) })
         case "journal":
             JournalScreen(repo: vm.repo, session: session, preselectMemberId: args.first)
         case "travel":
-            RequireFlag("travel", session: session, vm: vm, onRedirect: { goTop(Dest.Me.route) }, onManageFeatures: { goTop("settings?panel=features") }) {
-                TravelScreen(repo: vm.repo, session: session, preselectMemberId: args.first)
-            }
+            TravelScreen(repo: vm.repo, session: session, preselectMemberId: args.first, onOpenRegimen: openRegimenItem)
         case "growth":
             GrowthScreen(repo: vm.repo, session: session, preselectMemberId: args.first)
         case "medical-history":
@@ -338,27 +328,17 @@ struct RouteView: View {
                 ExerciseScreen(repo: vm.repo, session: session, preselectMemberId: args.first)
             }
         case "supplements":
-            RequireFlag("supplements", session: session, vm: vm, onRedirect: { goTop(Dest.Me.route) }, onManageFeatures: { goTop("settings?panel=features") }) {
-                SupplementsScreen(vm: vm, session: session, preselectMemberId: args.first?.removingPercentEncoding, preselectItemId: regimenItem, onOpenItem: openRegimenItem)
-            }
+            SupplementsScreen(vm: vm, session: session, preselectMemberId: args.first?.removingPercentEncoding, preselectItemId: regimenItem, onOpenItem: openRegimenItem)
         case "medications":
-            RequireFlag("medications", session: session, vm: vm, onRedirect: { goTop(Dest.Me.route) }, onManageFeatures: { goTop("settings?panel=features") }) {
-                SupplementsScreen(vm: vm, session: session, kind: "medication", preselectMemberId: args.first?.removingPercentEncoding, preselectItemId: regimenItem, onOpenTreatments: { goTop(Dest.Treatments.route) }, onOpenItem: openRegimenItem)
-            }
+            SupplementsScreen(vm: vm, session: session, kind: "medication", preselectMemberId: args.first?.removingPercentEncoding, preselectItemId: regimenItem, onOpenTreatments: { goTop(Dest.Treatments.route) }, onOpenItem: openRegimenItem)
         case "careteam":
             CareTeamScreen(repo: vm.repo, session: session)
         case "insurance":
-            RequireFlag("insurance", session: session, vm: vm, onRedirect: { goTop(Dest.Me.route) }, onManageFeatures: { goTop("settings?panel=features") }) {
-                InsuranceScreen(repo: vm.repo, session: session, onOpenDocument: { navigate("document/\($0)") })
-            }
+            InsuranceScreen(repo: vm.repo, session: session, onOpenDocument: { navigate("document/\($0)") })
         case "genetics":
-            RequireFlag("genetics", session: session, vm: vm, onRedirect: { goTop(Dest.Me.route) }, onManageFeatures: { goTop("settings?panel=features") }) {
-                GeneticsScreen(repo: vm.repo, session: session)
-            }
+            GeneticsScreen(repo: vm.repo, session: session)
         case "treatments":
-            RequireFlag("treatments", session: session, vm: vm, onRedirect: { goTop(Dest.Me.route) }, onManageFeatures: { goTop("settings?panel=features") }) {
-                TreatmentScreen(repo: vm.repo, session: session)
-            }
+            TreatmentScreen(repo: vm.repo, session: session)
         case "dataquality":
             DataQualityScreen(
                 repo: vm.repo,
@@ -368,9 +348,7 @@ struct RouteView: View {
                 onOpenCalendar: { goTop(Dest.Calendar.route) }
             )
         case "yearreview":
-            RequireFlag("year_review", session: session, vm: vm, onRedirect: { goTop(Dest.Me.route) }, onManageFeatures: { goTop("settings?panel=features") }) {
-                YearReviewScreen(repo: vm.repo, session: session)
-            }
+            YearReviewScreen(repo: vm.repo, session: session)
         case "integrations":
             IntegrationsScreen(
                 vm: vm, session: session,
@@ -401,9 +379,7 @@ struct RouteView: View {
             )
             .id("\(session.me.id)|\(session.activeFamilyId)")
         case "extract":
-            RequireFlag("documents", session: session, vm: vm, onRedirect: { goTop(Dest.Me.route) }, onManageFeatures: { goTop("settings?panel=features") }) {
-                ParseDocumentScreen(repo: vm.repo, session: session, currentSession: { vm.currentFeatureSession() }, preselectDocumentId: args.first)
-            }
+            ParseDocumentScreen(repo: vm.repo, session: session, currentSession: { vm.currentFeatureSession() }, preselectDocumentId: args.first)
         case "log":
             LogMeasurementScreen(
                 repo: vm.repo,
@@ -412,17 +388,17 @@ struct RouteView: View {
                 onDone: { dismiss() }
             )
         case "documents":
-            RequireFlag("documents", session: session, vm: vm, onRedirect: { goTop(Dest.Me.route) }, onManageFeatures: { goTop("settings?panel=features") }) {
-                DocumentsScreen(
-                    vm: vm,
-                    session: session,
-                    preselectMemberId: query["member"],
-                    onOpenCollection: { navigate("collection/\($0)") },
-                    onOpenExtract: { navigate("extract") },
-                    onOpenDocument: { navigate("document/\($0)") },
-                    onOpenInbox: { navigate("inbox") }
-                )
-            }
+            DocumentsScreen(
+                vm: vm,
+                session: session,
+                preselectMemberId: query["member"],
+                onOpenCollection: { navigate("collection/\($0)") },
+                onOpenExtract: { navigate("extract") },
+                onOpenDocument: { navigate("document/\($0)") },
+                onOpenInbox: { navigate("inbox") }
+            )
+            // An upload sheet closes with the family or login it was opened in.
+            .id("\(session.me.id)|\(session.activeFamilyId)")
         case "record":
             // A linked record's canonical read detail — every role, no hub flag.
             // Twin: Android "record/{recordId}" (linkedDocumentRecordRoute).
@@ -434,25 +410,21 @@ struct RouteView: View {
                 onOpenCollection: { navigate("collection/\($0)") }
             )
         case "collection":
-            RequireFlag("documents", session: session, vm: vm, onRedirect: { goTop(Dest.Me.route) }, onManageFeatures: { goTop("settings?panel=features") }) {
-                CollectionDetailScreen(
-                    repo: vm.repo,
-                    session: session,
-                    collectionId: args.first ?? "",
-                    onBack: { dismiss() },
-                    onOpenLinkedRecord: { navigate("record/\($0.id)") }
-                )
-            }
+            CollectionDetailScreen(
+                repo: vm.repo,
+                session: session,
+                collectionId: args.first ?? "",
+                onBack: { dismiss() },
+                onOpenLinkedRecord: { navigate("record/\($0.id)") }
+            )
         case "document":
-            RequireFlag("documents", session: session, vm: vm, onRedirect: { goTop(Dest.Me.route) }, onManageFeatures: { goTop("settings?panel=features") }) {
-                DocumentDetailScreen(
-                    repo: vm.repo,
-                    session: session,
-                    documentId: args.first ?? "",
-                    onBack: { dismiss() },
-                    onOpenLinkedRecord: { navigate("record/\($0.id)") }
-                )
-            }
+            DocumentDetailScreen(
+                repo: vm.repo,
+                session: session,
+                documentId: args.first ?? "",
+                onBack: { dismiss() },
+                onOpenLinkedRecord: { navigate("record/\($0.id)") }
+            )
         case "inbox":
             // Authenticated, owned history remains reachable when receiving is off.
             if let itemId = args.first {
@@ -486,17 +458,15 @@ struct RouteView: View {
                     historySubjectId: query["subject"].flatMap { $0.isEmpty ? nil : $0 } ?? session.selfMemberId
                 )
             } else {
-                RequireFlag("family_history", session: session, vm: vm, onRedirect: { goTop(Dest.Me.route) }, onManageFeatures: { goTop("settings?panel=features") }) {
-                    FamilyHistoryEntryRoute(repo: vm.repo, session: session,
-                        onOpenRelative: { relative, subject in navigate(familyHistoryPersonRoute(relative, subjectId: subject)) })
-                }
+                FamilyHistoryEntryRoute(repo: vm.repo, session: session,
+                    onOpenRelative: { relative, subject in navigate(familyHistoryPersonRoute(relative, subjectId: subject)) })
             }
         case "allergies":
             AllergiesScreen(repo: vm.repo, session: session, preselectMemberId: args.first)
         case "connections":
             ConnectionsScreen(repo: vm.repo, session: session)
         case "sharing":
-            SharingScreen(repo: vm.repo, session: session,
+            SharingScreen(repo: vm.repo, session: session, vm: vm,
                           onOpenPerson: { navigate("person/\($0)") },
                           onOpenHelp: { navigate(Dest.Help.route) },
                           onOpenSecurity: { navigate(Dest.Security.route) })
@@ -534,10 +504,7 @@ struct RouteView: View {
                 onOpenHelp: { navigate(Dest.Help.route) }
             )
         case "ai-assistants":
-            // The help article stays visible with the feature off (no flagByRoute entry), like web.
-            RequireFlag("mcp_connector", session: session, vm: vm, onRedirect: { goTop(Dest.Me.route) }, onManageFeatures: { goTop("settings?panel=features") }) {
-                AiAssistantsScreen(repo: vm.repo, session: session, onOpenHelp: { navigate(Dest.Help.route) })
-            }
+            AiAssistantsScreen(repo: vm.repo, session: session, onOpenHelp: { navigate(Dest.Help.route) })
         case "api-keys":
             ApiKeysScreen(vm: vm, session: session)
                 .id("\(session.me.id)|\(session.activeFamilyId)")
@@ -568,14 +535,10 @@ struct RouteView: View {
                 showVotes: session.operatorFlag("feedback")
             )
         case "support":
-            // A deep link, notification tap or restored route reaches here too, so the page is
-            // gated like the nav entry (Android gates every route through its flag in appComposable).
-            RequireFlag("support", session: session, vm: vm, onRedirect: { goTop(Dest.Me.route) }, onManageFeatures: { goTop("settings?panel=features") }) {
-                if let ticketId = args.first {
-                    SupportTicketScreen(repo: vm.repo, session: session, ticketId: ticketId)
-                } else {
-                    SupportScreen(repo: vm.repo, session: session, onOpenTicket: { navigate("support/\($0)") })
-                }
+            if let ticketId = args.first {
+                SupportTicketScreen(repo: vm.repo, session: session, ticketId: ticketId)
+            } else {
+                SupportScreen(repo: vm.repo, session: session, onOpenTicket: { navigate("support/\($0)") })
             }
         default:
             // Unknown route (e.g. a stale deep link) — show a safe empty state rather

@@ -6111,23 +6111,6 @@
         "bounded-db",
         "decrypt"
       ],
-      "endpoint": "app.api.schedule.complete_calendar_event",
-      "key": {
-        "method": "POST",
-        "path": "/families/{family_id}/events/{event_id}/complete"
-      },
-      "missing_controls": [
-        "closed-admission"
-      ],
-      "owner_finding": "admission-reads",
-      "owner_package": "admission-reads",
-      "reason": "bounded-db, decrypt; missing closed-admission"
-    },
-    {
-      "cost": [
-        "bounded-db",
-        "decrypt"
-      ],
       "endpoint": "app.api.schedule.resolve_calendar_event",
       "key": {
         "method": "POST",
@@ -14517,10 +14500,10 @@
       ],
       "authority": {
         "enforcement": [],
-        "reason": "Own operator security notices only (signin, refresh_reuse, factor_reset), keyset-paged by before_id with limit 1-50. get_current_admin enforces a session-bound UV-assured admin access token; the closed admin.notices.user budget (120/60 s) precedes the query.",
+        "reason": "Own operator security notices only (sign-ins, refresh reuse and account changes), keyset-paged by before_id with limit 1-50. get_current_admin enforces a session-bound UV-assured admin access token; the closed admin.notices.user budget (120/60 s) precedes the query.",
         "role": null,
         "scope": null,
-        "subject_rule": "Own operator security notices only (signin, refresh_reuse, factor_reset), keyset-paged by before_id with limit 1-50. get_current_admin enforces a session-bound UV-assured admin access token; the closed admin.notices.user budget (120/60 s) precedes the query."
+        "subject_rule": "Own operator security notices only (sign-ins, refresh reuse and account changes), keyset-paged by before_id with limit 1-50. get_current_admin enforces a session-bound UV-assured admin access token; the closed admin.notices.user budget (120/60 s) precedes the query."
       },
       "capability": null,
       "cost": [
@@ -14537,6 +14520,332 @@
       "legacy_cost_debt": null,
       "limiter_ids": [
         "admin.notices.user"
+      ],
+      "overlap_reasons": [],
+      "payload_bounds": [],
+      "realm": "operator-session",
+      "session_adapter": null,
+      "terminal_refusal": null
+    },
+    {
+      "absence_reasons": [
+        [
+          "family",
+          "No patient family authority or medical family binding is granted by this operation. Operator query selectors, where present, are described in subject_rule; the enum lacks query source."
+        ],
+        [
+          "capability",
+          "No FAMILY capability applies. Session, inline credential/provider proof, configuration or public admission semantics are described in authentication/subject_rule."
+        ],
+        [
+          "feature",
+          "No registered feature evaluator gates this operation. Demo and verification configuration checks, and operator flag configuration, are described in subject_rule where applicable."
+        ]
+      ],
+      "authentication": [
+        {
+          "arguments": [],
+          "call_chain": [],
+          "callable": "app.deps.get_current_admin",
+          "kind": "dependency",
+          "phase": "handler",
+          "regression_node": "tests/test_admin_issuer.py::test_security_notices_are_self_only"
+        }
+      ],
+      "authority": {
+        "enforcement": [
+          {
+            "arguments": [],
+            "call_chain": [
+              "app.api.admin_auth.admin_passkey_remove",
+              "app.services.admin_account.remove_passkey",
+              "app.services.admin_factors.consume_operator_step_up_locked"
+            ],
+            "callable": "app.services.admin_factors.consume_operator_step_up_locked",
+            "kind": "service-call",
+            "phase": "handler",
+            "regression_node": "tests/test_admin_account.py::test_removing_a_passkey_needs_another_one_and_signs_out"
+          }
+        ],
+        "reason": "Own passkey only, any role, and never the last one. Closed per-operator budget; a fresh own_passkey_remove receipt for exactly this passkey, confirmed with a DIFFERENT own passkey, is consumed with the effect: the passkey is deleted and every chain, pending proof and capability revoked with one version bump; a passkey_removed notice and an audit row commit together.",
+        "role": "support",
+        "scope": null,
+        "subject_rule": "Own passkey only, any role, and never the last one. Closed per-operator budget; a fresh own_passkey_remove receipt for exactly this passkey, confirmed with a DIFFERENT own passkey, is consumed with the effect: the passkey is deleted and every chain, pending proof and capability revoked with one version bump; a passkey_removed notice and an audit row commit together."
+      },
+      "capability": null,
+      "cost": [
+        "bounded-db",
+        "email"
+      ],
+      "endpoint": "app.api.admin_auth.admin_passkey_remove",
+      "exposure": "operator",
+      "family_source": "none",
+      "feature_actions": [],
+      "key": {
+        "method": "DELETE",
+        "path": "/admin/auth/passkeys/{passkey_id}"
+      },
+      "legacy_cost_debt": null,
+      "limiter_ids": [
+        "admin.step_up.user"
+      ],
+      "overlap_reasons": [],
+      "payload_bounds": [],
+      "realm": "operator-session",
+      "session_adapter": null,
+      "terminal_refusal": null
+    },
+    {
+      "absence_reasons": [
+        [
+          "family",
+          "No patient family authority or medical family binding is granted by this operation. Operator query selectors, where present, are described in subject_rule; the enum lacks query source."
+        ],
+        [
+          "capability",
+          "No FAMILY capability applies. Session, inline credential/provider proof, configuration or public admission semantics are described in authentication/subject_rule."
+        ],
+        [
+          "feature",
+          "No registered feature evaluator gates this operation. Demo and verification configuration checks, and operator flag configuration, are described in subject_rule where applicable."
+        ]
+      ],
+      "authentication": [
+        {
+          "arguments": [],
+          "call_chain": [],
+          "callable": "app.deps.get_current_admin",
+          "kind": "dependency",
+          "phase": "handler",
+          "regression_node": "tests/test_admin_issuer.py::test_security_notices_are_self_only"
+        }
+      ],
+      "authority": {
+        "enforcement": [],
+        "reason": "Own passkeys only (row ID, name, added, last used; never a credential ID or key), at most ten. get_current_admin enforces a session-bound UV-assured admin access token; the closed admin.step_up.user budget (30/60 s) precedes the query.",
+        "role": null,
+        "scope": null,
+        "subject_rule": "Own passkeys only (row ID, name, added, last used; never a credential ID or key), at most ten. get_current_admin enforces a session-bound UV-assured admin access token; the closed admin.step_up.user budget (30/60 s) precedes the query."
+      },
+      "capability": null,
+      "cost": [
+        "bounded-db"
+      ],
+      "endpoint": "app.api.admin_auth.admin_passkeys",
+      "exposure": "operator",
+      "family_source": "none",
+      "feature_actions": [],
+      "key": {
+        "method": "GET",
+        "path": "/admin/auth/passkeys"
+      },
+      "legacy_cost_debt": null,
+      "limiter_ids": [
+        "admin.step_up.user"
+      ],
+      "overlap_reasons": [],
+      "payload_bounds": [],
+      "realm": "operator-session",
+      "session_adapter": null,
+      "terminal_refusal": null
+    },
+    {
+      "absence_reasons": [
+        [
+          "family",
+          "No patient family authority or medical family binding is granted by this operation. Operator query selectors, where present, are described in subject_rule; the enum lacks query source."
+        ],
+        [
+          "capability",
+          "No FAMILY capability applies. Session, inline credential/provider proof, configuration or public admission semantics are described in authentication/subject_rule."
+        ],
+        [
+          "feature",
+          "No registered feature evaluator gates this operation. Demo and verification configuration checks, and operator flag configuration, are described in subject_rule where applicable."
+        ]
+      ],
+      "authentication": [
+        {
+          "arguments": [],
+          "call_chain": [],
+          "callable": "app.deps.get_current_admin",
+          "kind": "dependency",
+          "phase": "handler",
+          "regression_node": "tests/test_admin_issuer.py::test_security_notices_are_self_only"
+        }
+      ],
+      "authority": {
+        "enforcement": [
+          {
+            "arguments": [],
+            "call_chain": [
+              "app.api.admin_auth.admin_passkey_complete",
+              "app.services.admin_account.complete_passkey_add"
+            ],
+            "callable": "app.services.admin_account.complete_passkey_add",
+            "kind": "service-call",
+            "phase": "handler",
+            "regression_node": "tests/test_admin_account.py::test_a_passkey_challenge_is_bound_to_its_session_and_used_once"
+          }
+        ],
+        "reason": "Own live UV-assured operator session only, any role. Closed per-operator budget, then a UV registration for the caller's own single-use passkey_add challenge; context, operator, chain and challenge are rechecked under lock before the passkey, a passkey_added notice and an audit row commit together. Grants no session and revokes none.",
+        "role": "support",
+        "scope": null,
+        "subject_rule": "Own live UV-assured operator session only, any role. Closed per-operator budget, then a UV registration for the caller's own single-use passkey_add challenge; context, operator, chain and challenge are rechecked under lock before the passkey, a passkey_added notice and an audit row commit together. Grants no session and revokes none."
+      },
+      "capability": null,
+      "cost": [
+        "bounded-db",
+        "email"
+      ],
+      "endpoint": "app.api.admin_auth.admin_passkey_complete",
+      "exposure": "operator",
+      "family_source": "none",
+      "feature_actions": [],
+      "key": {
+        "method": "POST",
+        "path": "/admin/auth/passkeys/complete"
+      },
+      "legacy_cost_debt": null,
+      "limiter_ids": [
+        "admin.step_up.user"
+      ],
+      "overlap_reasons": [],
+      "payload_bounds": [],
+      "realm": "operator-session",
+      "session_adapter": null,
+      "terminal_refusal": null
+    },
+    {
+      "absence_reasons": [
+        [
+          "family",
+          "No patient family authority or medical family binding is granted by this operation. Operator query selectors, where present, are described in subject_rule; the enum lacks query source."
+        ],
+        [
+          "capability",
+          "No FAMILY capability applies. Session, inline credential/provider proof, configuration or public admission semantics are described in authentication/subject_rule."
+        ],
+        [
+          "feature",
+          "No registered feature evaluator gates this operation. Demo and verification configuration checks, and operator flag configuration, are described in subject_rule where applicable."
+        ]
+      ],
+      "authentication": [
+        {
+          "arguments": [],
+          "call_chain": [],
+          "callable": "app.deps.get_current_admin",
+          "kind": "dependency",
+          "phase": "handler",
+          "regression_node": "tests/test_admin_issuer.py::test_security_notices_are_self_only"
+        }
+      ],
+      "authority": {
+        "enforcement": [
+          {
+            "arguments": [],
+            "call_chain": [
+              "app.api.admin_auth.admin_passkey_options",
+              "app.services.admin_account.begin_passkey_add",
+              "app.services.admin_factors.consume_operator_step_up_locked"
+            ],
+            "callable": "app.services.admin_factors.consume_operator_step_up_locked",
+            "kind": "service-call",
+            "phase": "handler",
+            "regression_node": "tests/test_admin_account.py::test_passkey_options_exclude_existing_keys_and_spend_the_receipt"
+          }
+        ],
+        "reason": "Own live UV-assured operator session only, any role. Closed per-operator budget, then the caller's exact browser context; a fresh own_passkey_add receipt for exactly the caller's account is consumed with one registration challenge bound to session and context, which expires with the receipt and excludes the passkeys already held (at most ten).",
+        "role": "support",
+        "scope": null,
+        "subject_rule": "Own live UV-assured operator session only, any role. Closed per-operator budget, then the caller's exact browser context; a fresh own_passkey_add receipt for exactly the caller's account is consumed with one registration challenge bound to session and context, which expires with the receipt and excludes the passkeys already held (at most ten)."
+      },
+      "capability": null,
+      "cost": [
+        "bounded-db"
+      ],
+      "endpoint": "app.api.admin_auth.admin_passkey_options",
+      "exposure": "operator",
+      "family_source": "none",
+      "feature_actions": [],
+      "key": {
+        "method": "POST",
+        "path": "/admin/auth/passkeys/options"
+      },
+      "legacy_cost_debt": null,
+      "limiter_ids": [
+        "admin.step_up.user"
+      ],
+      "overlap_reasons": [],
+      "payload_bounds": [],
+      "realm": "operator-session",
+      "session_adapter": null,
+      "terminal_refusal": null
+    },
+    {
+      "absence_reasons": [
+        [
+          "family",
+          "No patient family authority or medical family binding is granted by this operation. Operator query selectors, where present, are described in subject_rule; the enum lacks query source."
+        ],
+        [
+          "capability",
+          "No FAMILY capability applies. Session, inline credential/provider proof, configuration or public admission semantics are described in authentication/subject_rule."
+        ],
+        [
+          "feature",
+          "No registered feature evaluator gates this operation. Demo and verification configuration checks, and operator flag configuration, are described in subject_rule where applicable."
+        ]
+      ],
+      "authentication": [
+        {
+          "arguments": [],
+          "call_chain": [],
+          "callable": "app.deps.get_current_admin",
+          "kind": "dependency",
+          "phase": "handler",
+          "regression_node": "tests/test_admin_issuer.py::test_security_notices_are_self_only"
+        }
+      ],
+      "authority": {
+        "enforcement": [
+          {
+            "arguments": [],
+            "call_chain": [
+              "app.api.admin_auth.admin_change_password",
+              "app.services.admin_account.change_password",
+              "app.services.admin_factors.consume_operator_step_up_locked"
+            ],
+            "callable": "app.services.admin_factors.consume_operator_step_up_locked",
+            "kind": "service-call",
+            "phase": "handler",
+            "regression_node": "tests/test_admin_account.py::test_password_change_without_a_fresh_receipt_never_reaches_the_kdf"
+          }
+        ],
+        "reason": "Own active operator account only, any role. Closed admin.password.user budget (5/300 s), then the password policy, then a fresh own_password receipt for exactly the caller's account is spent in its own commit BEFORE the current-password KDF. Under the operator lock the proven password must still be the stored one; the new hash, one version bump, revocation of every chain, pending proof and capability, a password_change notice and an audit row commit together. A wrong current password is a 400 and keeps the session.",
+        "role": "support",
+        "scope": null,
+        "subject_rule": "Own active operator account only, any role. Closed admin.password.user budget (5/300 s), then the password policy, then a fresh own_password receipt for exactly the caller's account is spent in its own commit BEFORE the current-password KDF. Under the operator lock the proven password must still be the stored one; the new hash, one version bump, revocation of every chain, pending proof and capability, a password_change notice and an audit row commit together. A wrong current password is a 400 and keeps the session."
+      },
+      "capability": null,
+      "cost": [
+        "bounded-db",
+        "kdf",
+        "email"
+      ],
+      "endpoint": "app.api.admin_auth.admin_change_password",
+      "exposure": "operator",
+      "family_source": "none",
+      "feature_actions": [],
+      "key": {
+        "method": "POST",
+        "path": "/admin/auth/password"
+      },
+      "legacy_cost_debt": null,
+      "limiter_ids": [
+        "admin.password.user",
+        "kdf.process"
       ],
       "overlap_reasons": [],
       "payload_bounds": [],
@@ -21213,7 +21522,7 @@
             "regression_node": ""
           }
         ],
-        "reason": "list_export_jobs selects at most 50 family jobs; endpoint hides another user's archive and hides backups from non-admins. No artifact loading or rebuild; bounded metadata still has no closed admission. The foreground-admission work owns the missing shared foreground non-auth admission on this path; no additional missing KDF/ZIP/parser class is implied.",
+        "reason": "list_export_jobs selects at most 50 family jobs; its query hides another user's archive and hides backups from non-admins. No artifact loading or rebuild; bounded metadata still has no closed admission. The foreground-admission work owns the missing shared foreground non-auth admission on this path; no additional missing KDF/ZIP/parser class is implied.",
         "role": "viewer|member|admin|owner",
         "scope": null,
         "subject_rule": "Current active session user has Membership for the explicit path family. Read membership; another requester's archive is hidden, backups require inline user_is_admin."
@@ -34702,6 +35011,218 @@
         [
           "feature",
           "No registered feature evaluator gates this operation. Demo and verification configuration checks, and operator flag configuration, are described in subject_rule where applicable."
+        ]
+      ],
+      "authentication": [
+        {
+          "arguments": [],
+          "call_chain": [],
+          "callable": "app.deps.get_current_admin",
+          "kind": "dependency",
+          "phase": "handler",
+          "regression_node": "tests/test_inbound_health.py::test_needs_an_operator_session"
+        }
+      ],
+      "authority": {
+        "enforcement": [
+          {
+            "arguments": [],
+            "call_chain": [],
+            "callable": "app.deps.require_admin",
+            "kind": "dependency",
+            "phase": "handler",
+            "regression_node": "tests/test_inbound_health.py::test_needs_an_operator_session"
+          }
+        ],
+        "reason": "Any operator (support and above). Closed per-operator budget. Installation-wide Email-in health: counts of forwarded emails by status, the last receipt per entry point, dropped counts by fixed reason code from Redis, and the malware scanner's limits check, which may probe the configured daemon at most once a minute. Never a family, a login, an address or anything from an email; changes nothing.",
+        "role": "support",
+        "scope": null,
+        "subject_rule": "Any operator (support and above). Closed per-operator budget. Installation-wide Email-in health: counts of forwarded emails by status, the last receipt per entry point, dropped counts by fixed reason code from Redis, and the malware scanner's limits check, which may probe the configured daemon at most once a minute. Never a family, a login, an address or anything from an email; changes nothing."
+      },
+      "capability": null,
+      "cost": [
+        "bounded-db"
+      ],
+      "endpoint": "app.api.observability.email_in",
+      "exposure": "operator",
+      "family_source": "none",
+      "feature_actions": [],
+      "key": {
+        "method": "GET",
+        "path": "/admin/observability/email-in"
+      },
+      "legacy_cost_debt": null,
+      "limiter_ids": [
+        "admin.privileged.user"
+      ],
+      "overlap_reasons": [],
+      "payload_bounds": [],
+      "realm": "operator-session",
+      "session_adapter": null,
+      "terminal_refusal": null
+    },
+    {
+      "absence_reasons": [
+        [
+          "family",
+          "No patient family authority or medical family binding is granted by this operation. Operator query selectors, where present, are described in subject_rule; the enum lacks query source."
+        ],
+        [
+          "capability",
+          "No FAMILY capability applies. Session, inline credential/provider proof, configuration or public admission semantics are described in authentication/subject_rule."
+        ],
+        [
+          "feature",
+          "No registered feature evaluator gates this operation. Demo and verification configuration checks, and operator flag configuration, are described in subject_rule where applicable."
+        ]
+      ],
+      "authentication": [
+        {
+          "arguments": [],
+          "call_chain": [],
+          "callable": "app.deps.get_current_admin",
+          "kind": "dependency",
+          "phase": "handler",
+          "regression_node": "tests/test_family_owner.py::test_super_admin_only"
+        }
+      ],
+      "authority": {
+        "enforcement": [
+          {
+            "arguments": [
+              [
+                "minimum",
+                "super_admin"
+              ]
+            ],
+            "call_chain": [],
+            "callable": "app.deps.require_admin_role.<locals>._dep",
+            "kind": "dependency",
+            "phase": "handler",
+            "regression_node": "tests/test_family_owner.py::test_super_admin_only"
+          }
+        ],
+        "reason": "super_admin only. Closed per-operator budget. Lists families that have logins but no owner, page-limited: family id and each login's id, name, email, role and why it can't own; never the family's name, people or records. Audited as admin_user_list.",
+        "role": "super_admin",
+        "scope": null,
+        "subject_rule": "super_admin only. Closed per-operator budget. Lists families that have logins but no owner, page-limited: family id and each login's id, name, email, role and why it can't own; never the family's name, people or records. Audited as admin_user_list."
+      },
+      "capability": null,
+      "cost": [
+        "bounded-db"
+      ],
+      "endpoint": "app.api.admin.admin_ownerless_families",
+      "exposure": "operator",
+      "family_source": "none",
+      "feature_actions": [],
+      "key": {
+        "method": "GET",
+        "path": "/admin/ownerless-families"
+      },
+      "legacy_cost_debt": null,
+      "limiter_ids": [
+        "admin.privileged.user"
+      ],
+      "overlap_reasons": [],
+      "payload_bounds": [],
+      "realm": "operator-session",
+      "session_adapter": null,
+      "terminal_refusal": null
+    },
+    {
+      "absence_reasons": [
+        [
+          "family",
+          "No patient family authority or medical family binding is granted by this operation. Operator query selectors, where present, are described in subject_rule; the enum lacks query source."
+        ],
+        [
+          "capability",
+          "No FAMILY capability applies. Session, inline credential/provider proof, configuration or public admission semantics are described in authentication/subject_rule."
+        ],
+        [
+          "feature",
+          "No registered feature evaluator gates this operation. Demo and verification configuration checks, and operator flag configuration, are described in subject_rule where applicable."
+        ]
+      ],
+      "authentication": [
+        {
+          "arguments": [],
+          "call_chain": [],
+          "callable": "app.deps.get_current_admin",
+          "kind": "dependency",
+          "phase": "handler",
+          "regression_node": "tests/test_family_owner.py::test_super_admin_only"
+        }
+      ],
+      "authority": {
+        "enforcement": [
+          {
+            "arguments": [
+              [
+                "minimum",
+                "super_admin"
+              ]
+            ],
+            "call_chain": [],
+            "callable": "app.deps.require_admin_role.<locals>._dep",
+            "kind": "dependency",
+            "phase": "handler",
+            "regression_node": "tests/test_family_owner.py::test_super_admin_only"
+          },
+          {
+            "arguments": [],
+            "call_chain": [
+              "app.api.admin.admin_assign_family_owner",
+              "app.api.admin._consume_step_up",
+              "app.services.admin_factors.consume_operator_step_up_locked"
+            ],
+            "callable": "app.services.admin_factors.consume_operator_step_up_locked",
+            "kind": "service-call",
+            "phase": "handler",
+            "regression_node": "tests/test_family_owner.py::test_needs_a_fresh_confirmation_of_exactly_this_member"
+          }
+        ],
+        "reason": "super_admin only. Closed per-operator budget. Under the family crypto lock, the locked roster and the locked login: refuses while the family has any owner whose login is not being erased, for a login outside the family, and for one that is inactive, being erased, demo, unverified or (zero-standing-key family) without a usable key copy. A fresh destructive receipt for exactly this membership is consumed with the effect; the member becomes owner, their token version is bumped, and the audit row commits together. Grants the operator no family access; the family's logins are mailed.",
+        "role": "super_admin",
+        "scope": null,
+        "subject_rule": "super_admin only. Closed per-operator budget. Under the family crypto lock, the locked roster and the locked login: refuses while the family has any owner whose login is not being erased, for a login outside the family, and for one that is inactive, being erased, demo, unverified or (zero-standing-key family) without a usable key copy. A fresh destructive receipt for exactly this membership is consumed with the effect; the member becomes owner, their token version is bumped, and the audit row commits together. Grants the operator no family access; the family's logins are mailed."
+      },
+      "capability": null,
+      "cost": [
+        "bounded-db",
+        "email"
+      ],
+      "endpoint": "app.api.admin.admin_assign_family_owner",
+      "exposure": "operator",
+      "family_source": "none",
+      "feature_actions": [],
+      "key": {
+        "method": "POST",
+        "path": "/admin/families/{family_id}/memberships/{membership_id}/owner"
+      },
+      "legacy_cost_debt": null,
+      "limiter_ids": [
+        "admin.privileged.user"
+      ],
+      "overlap_reasons": [],
+      "payload_bounds": [],
+      "realm": "operator-session",
+      "session_adapter": null,
+      "terminal_refusal": null
+    },
+    {
+      "absence_reasons": [
+        [
+          "family",
+          "No patient family authority or medical family binding is granted by this operation. Operator query selectors, where present, are described in subject_rule; the enum lacks query source."
+        ],
+        [
+          "capability",
+          "No FAMILY capability applies. Session, inline credential/provider proof, configuration or public admission semantics are described in authentication/subject_rule."
+        ],
+        [
+          "feature",
+          "No registered feature evaluator gates this operation. Demo and verification configuration checks, and operator flag configuration, are described in subject_rule where applicable."
         ],
         [
           "limiter",
@@ -37538,10 +38059,10 @@
       "authentication": [],
       "authority": {
         "enforcement": [],
-        "reason": "Anonymous OAuth surface of the patient MCP connector. Closed per-network budgets run before any flag, client, code or token lookup, one per kind of traffic so none starves another: mcp.oauth.token.network (600/60 s) on token and revoke, mcp.oauth.authorize.network (60/60 s) on authorize and register, mcp.oauth.discovery.network (120/60 s) on the discovery documents; the global mcp.oauth.global (600/60 s) is charged only when a presented client, client metadata document, code or refresh token matched nothing, never on success, and a credential that matched but is expired, revoked, reused or another client's keeps its real answer (invalid_grant) whatever that budget says; register and authorize also spend the separate closed global mcp.oauth.state.global (600/60 s) before a client row is created, a client metadata document is fetched or a consent is parked, which token, revoke and discovery never touch; a missing store is 503 security_store_unavailable. While mcp_connector is off on every family (feature_may_be_enabled) the operation answers 404. authorization_code: the single-use code (60 s, Redis, stored by SHA-256, GETDEL) must match client_id, redirect_uri, resource and the S256 verifier; refresh_token: the presented dmr_ token is hash-resolved FOR UPDATE, must belong to the client's live grant and is spent (rotation), ending every earlier access token of the grant (so a grant holds one live access token); a spent one revokes the whole grant and audits mcp_refresh_reuse. Both re-check the grant's login (active, non-demo), live membership and the public_api and mcp_connector use policies (grant_scopes), downscoping write for a role that cannot write. Issues dma_ (3600 s) and dmr_ (30 d) tokens stored as SHA-256, shown once. A raw JSONResponse with no response model, Cache-Control no-store and Pragma no-cache; not a session issuer.",
+        "reason": "Anonymous OAuth surface of the patient MCP connector. Closed per-network budgets run before any flag, client, code or token lookup, one per kind of traffic so none starves another: mcp.oauth.token.network (600/60 s) on token and revoke, mcp.oauth.authorize.network (60/60 s) on authorize and register, mcp.oauth.discovery.network (120/60 s) on the discovery documents; the global mcp.oauth.global (600/60 s) is charged only when a presented client, client metadata document, code or refresh token matched nothing, never on success, and a credential that matched but is expired, revoked, reused or another client's keeps its real answer (invalid_grant) whatever that budget says; register and authorize also spend the separate closed global mcp.oauth.state.global (600/60 s) before a client row is created, a client metadata document is fetched or a consent is parked, which token, revoke and discovery never touch; a missing store is 503 security_store_unavailable. While mcp_connector is off on every family (feature_may_be_enabled) the operation answers 404. authorization_code: the single-use code (60 s, Redis, stored by SHA-256, GETDEL) must match client_id, redirect_uri, resource and the S256 verifier; refresh_token: the presented dmr_ token is hash-resolved FOR UPDATE, must belong to the client's live grant and is spent (rotation), ending the grant's earlier access token (so a grant, one per approved sign-in, holds one live access token); a spent one revokes the grant and audits mcp_refresh_reuse. Both re-check the grant's login (active, non-demo), live membership and the public_api and mcp_connector use policies (grant_scopes), downscoping write for a role that cannot write. Issues dma_ (3600 s) and dmr_ (30 d) tokens stored as SHA-256, shown once. A raw JSONResponse with no response model, Cache-Control no-store and Pragma no-cache; not a session issuer.",
         "role": null,
         "scope": null,
-        "subject_rule": "Anonymous OAuth surface of the patient MCP connector. Closed per-network budgets run before any flag, client, code or token lookup, one per kind of traffic so none starves another: mcp.oauth.token.network (600/60 s) on token and revoke, mcp.oauth.authorize.network (60/60 s) on authorize and register, mcp.oauth.discovery.network (120/60 s) on the discovery documents; the global mcp.oauth.global (600/60 s) is charged only when a presented client, client metadata document, code or refresh token matched nothing, never on success, and a credential that matched but is expired, revoked, reused or another client's keeps its real answer (invalid_grant) whatever that budget says; register and authorize also spend the separate closed global mcp.oauth.state.global (600/60 s) before a client row is created, a client metadata document is fetched or a consent is parked, which token, revoke and discovery never touch; a missing store is 503 security_store_unavailable. While mcp_connector is off on every family (feature_may_be_enabled) the operation answers 404. authorization_code: the single-use code (60 s, Redis, stored by SHA-256, GETDEL) must match client_id, redirect_uri, resource and the S256 verifier; refresh_token: the presented dmr_ token is hash-resolved FOR UPDATE, must belong to the client's live grant and is spent (rotation), ending every earlier access token of the grant (so a grant holds one live access token); a spent one revokes the whole grant and audits mcp_refresh_reuse. Both re-check the grant's login (active, non-demo), live membership and the public_api and mcp_connector use policies (grant_scopes), downscoping write for a role that cannot write. Issues dma_ (3600 s) and dmr_ (30 d) tokens stored as SHA-256, shown once. A raw JSONResponse with no response model, Cache-Control no-store and Pragma no-cache; not a session issuer."
+        "subject_rule": "Anonymous OAuth surface of the patient MCP connector. Closed per-network budgets run before any flag, client, code or token lookup, one per kind of traffic so none starves another: mcp.oauth.token.network (600/60 s) on token and revoke, mcp.oauth.authorize.network (60/60 s) on authorize and register, mcp.oauth.discovery.network (120/60 s) on the discovery documents; the global mcp.oauth.global (600/60 s) is charged only when a presented client, client metadata document, code or refresh token matched nothing, never on success, and a credential that matched but is expired, revoked, reused or another client's keeps its real answer (invalid_grant) whatever that budget says; register and authorize also spend the separate closed global mcp.oauth.state.global (600/60 s) before a client row is created, a client metadata document is fetched or a consent is parked, which token, revoke and discovery never touch; a missing store is 503 security_store_unavailable. While mcp_connector is off on every family (feature_may_be_enabled) the operation answers 404. authorization_code: the single-use code (60 s, Redis, stored by SHA-256, GETDEL) must match client_id, redirect_uri, resource and the S256 verifier; refresh_token: the presented dmr_ token is hash-resolved FOR UPDATE, must belong to the client's live grant and is spent (rotation), ending the grant's earlier access token (so a grant, one per approved sign-in, holds one live access token); a spent one revokes the grant and audits mcp_refresh_reuse. Both re-check the grant's login (active, non-demo), live membership and the public_api and mcp_connector use policies (grant_scopes), downscoping write for a role that cannot write. Issues dma_ (3600 s) and dmr_ (30 d) tokens stored as SHA-256, shown once. A raw JSONResponse with no response model, Cache-Control no-store and Pragma no-cache; not a session issuer."
       },
       "capability": null,
       "cost": [
@@ -42353,6 +42874,142 @@
         "auth.credential_change.account",
         "auth.credential_change.user",
         "auth.credential_change.session"
+      ],
+      "overlap_reasons": [],
+      "payload_bounds": [],
+      "realm": "patient-session",
+      "session_adapter": null,
+      "terminal_refusal": null
+    },
+    {
+      "absence_reasons": [
+        [
+          "family",
+          "No patient family authority applies: the restored family has no memberships; the operator-issued one-time claim token stands for it."
+        ],
+        [
+          "capability",
+          "No FAMILY capability applies."
+        ],
+        [
+          "feature",
+          "No registered feature evaluator gates vault key custody."
+        ]
+      ],
+      "authentication": [
+        {
+          "arguments": [],
+          "call_chain": [],
+          "callable": "app.deps.get_current_user",
+          "kind": "dependency",
+          "phase": "handler",
+          "regression_node": ""
+        }
+      ],
+      "authority": {
+        "enforcement": [
+          {
+            "arguments": [],
+            "call_chain": [],
+            "callable": "app.deps.get_current_user",
+            "kind": "dependency",
+            "phase": "handler",
+            "regression_node": ""
+          }
+        ],
+        "reason": "Validated session and closed credential_change admission precede the one-time operator claim link check under the family crypto lock and row lock; the link is not spent. Returns the family's phrase-wrapped keys and an X-Wing possession challenge bound to this login.",
+        "role": null,
+        "scope": null,
+        "subject_rule": "Any signed-in login with enrolled pub_user_kem/pub_user_sign that holds the live operator-issued claim token for a tno_v3 family with no memberships."
+      },
+      "capability": null,
+      "cost": [
+        "bounded-db"
+      ],
+      "endpoint": "app.api.units.start_family_claim",
+      "exposure": "public",
+      "family_source": "none",
+      "feature_actions": [],
+      "key": {
+        "method": "POST",
+        "path": "/family-claims/start"
+      },
+      "legacy_cost_debt": null,
+      "limiter_ids": [
+        "auth.credential_change.account",
+        "auth.credential_change.user",
+        "auth.credential_change.session"
+      ],
+      "overlap_reasons": [],
+      "payload_bounds": [],
+      "realm": "patient-session",
+      "session_adapter": null,
+      "terminal_refusal": null
+    },
+    {
+      "absence_reasons": [
+        [
+          "family",
+          "No patient family authority applies: the restored family has no memberships; the operator-issued one-time claim token stands for it."
+        ],
+        [
+          "capability",
+          "No FAMILY capability applies."
+        ],
+        [
+          "feature",
+          "No registered feature evaluator gates vault key custody."
+        ]
+      ],
+      "authentication": [
+        {
+          "arguments": [],
+          "call_chain": [],
+          "callable": "app.deps.get_current_user",
+          "kind": "dependency",
+          "phase": "handler",
+          "regression_node": ""
+        }
+      ],
+      "authority": {
+        "enforcement": [
+          {
+            "arguments": [],
+            "call_chain": [],
+            "callable": "app.deps.get_current_user",
+            "kind": "dependency",
+            "phase": "handler",
+            "regression_node": ""
+          }
+        ],
+        "reason": "Validated session, then the family-erase re-auth (password or OPAQUE KE3, enrolled second factor, typed DELETE) precede the claim link check, the possession-proof HMAC against the challenge issued to this login and canonical Ed25519 signature verification; under both families' crypto locks the replaced family must be this login's only one, owned and held alone. One owner Membership and FamilyMemberKey are added, the link is deleted and the replaced family is cut in the same transaction.",
+        "role": null,
+        "scope": null,
+        "subject_rule": "Any signed-in login holding the live claim token, the challenge issued to it and proof of the family's vault private key, re-authenticated, whose only family it owns alone; the restored family must still have no memberships."
+      },
+      "capability": null,
+      "cost": [
+        "bounded-db",
+        "kdf",
+        "decrypt",
+        "vendor",
+        "email"
+      ],
+      "endpoint": "app.api.units.finish_family_claim",
+      "exposure": "public",
+      "family_source": "none",
+      "feature_actions": [],
+      "key": {
+        "method": "POST",
+        "path": "/family-claims/finish"
+      },
+      "legacy_cost_debt": null,
+      "limiter_ids": [
+        "kdf.process",
+        "kdf.family",
+        "auth.family_erase.account",
+        "auth.family_erase.user",
+        "auth.family_erase.session"
       ],
       "overlap_reasons": [],
       "payload_bounds": [],
@@ -47388,84 +48045,6 @@
         ],
         "owner_finding": "admission-domain-records",
         "owner_package": "admission-domain-records",
-        "reason": "bounded-db, decrypt; missing closed-admission"
-      },
-      "limiter_ids": [],
-      "overlap_reasons": [],
-      "payload_bounds": [],
-      "realm": "patient-session",
-      "session_adapter": null,
-      "terminal_refusal": null
-    },
-    {
-      "absence_reasons": [
-        [
-          "capability",
-          "Bearer patient access-token session only; no public capability token/hash resolver or PAT is accepted on this reviewed operation."
-        ],
-        [
-          "feature",
-          "No require_flag dependency or inline registered feature check on this operation; catalog/classification enums, data filters and input validation do not count as feature gates."
-        ],
-        [
-          "limiter",
-          "No registered request-admission limiter executes on this handler/service path; physical body, SQL/page and algorithm bounds are recorded in legacy_cost_debt.reason."
-        ]
-      ],
-      "authentication": [
-        {
-          "arguments": [],
-          "call_chain": [],
-          "callable": "app.deps.get_current_user",
-          "kind": "dependency",
-          "phase": "handler",
-          "regression_node": ""
-        }
-      ],
-      "authority": {
-        "enforcement": [
-          {
-            "arguments": [],
-            "call_chain": [],
-            "callable": "app.deps.require_family_member",
-            "kind": "dependency",
-            "phase": "handler",
-            "regression_node": ""
-          }
-        ],
-        "reason": "",
-        "role": "member",
-        "scope": null,
-        "subject_rule": "Current active access-token login must hold member/admin/owner role in the path family. _resolve loads/family-checks and locks one event, reserves idempotency, resolves/advances its recurrence or logs a dose and reads/decrypts the resulting event. Treatment recurrence uses guarded next-infusion search; no worker batch enumeration. Conditional treatment path: next_unresolved_infusion materializes all matching resolved CalendarEvent dates with no SQL LIMIT, then loops up to MAX_RECURRENCE_COUNT + len(resolved) + 1. The recurrence step/end-date guards do not cap metadata row density; the read-bounds work owns this history fan-out."
-      },
-      "capability": null,
-      "cost": [
-        "bounded-db",
-        "decrypt"
-      ],
-      "endpoint": "app.api.schedule.complete_calendar_event",
-      "exposure": "public",
-      "family_source": "path",
-      "feature_actions": [],
-      "key": {
-        "method": "POST",
-        "path": "/families/{family_id}/events/{event_id}/complete"
-      },
-      "legacy_cost_debt": {
-        "cost": [
-          "bounded-db",
-          "decrypt"
-        ],
-        "endpoint": "app.api.schedule.complete_calendar_event",
-        "key": {
-          "method": "POST",
-          "path": "/families/{family_id}/events/{event_id}/complete"
-        },
-        "missing_controls": [
-          "closed-admission"
-        ],
-        "owner_finding": "admission-reads",
-        "owner_package": "admission-reads",
         "reason": "bounded-db, decrypt; missing closed-admission"
       },
       "limiter_ids": [],
@@ -56577,10 +57156,10 @@
             "regression_node": "tests/test_mcp_oauth.py::test_consent_requires_sharing_proof"
           }
         ],
-        "reason": "Settings -> AI assistants, the signed-in login's own connections only. The closed per-login mcp.manage.user budget (60/60 s) runs before any lookup or write. Deny spends the parked request and answers the verified redirect URI with error=access_denied. Approve: the body family must be a membership with public_api and mcp_connector allowed (404), write only if asked for (422) and the role can write (403 role_read_only); the new-device hold and the recent-auth sharing proof (428) precede the sorted family freeze, a policy recheck and the credential lock; only then is the request spent (GETDEL), so a refusal leaves it usable. Creates or refreshes the user x family x client grant (a grant older than the login's current membership is revoked and replaced; audited mcp_grant_create), parks the single-use 60 s code by digest and then commits, so a store failure leaves no grant; the answer carries the redirect with code and state, no-store.",
+        "reason": "Settings -> AI assistants, the signed-in login's own connections only. The closed per-login mcp.manage.user budget (60/60 s) runs before any lookup or write. Deny spends the parked request and answers the verified redirect URI with error=access_denied. Approve: the body family must be a membership with public_api and mcp_connector allowed (404), write only if asked for (422) and the role can write (403 role_read_only); the new-device hold and the recent-auth sharing proof (428) precede the sorted family freeze, a policy recheck and the credential lock; only then is the request spent (GETDEL), so a refusal leaves it usable. Creates a grant of its own for this sign-in, never touching an earlier one (409 mcp_grant_limit at 25 live connections; audited mcp_grant_create), parks the single-use 60 s code by digest and then commits, so a store failure leaves no grant; the answer carries the redirect with code and state, no-store.",
         "role": null,
         "scope": null,
-        "subject_rule": "Settings -> AI assistants, the signed-in login's own connections only. The closed per-login mcp.manage.user budget (60/60 s) runs before any lookup or write. Deny spends the parked request and answers the verified redirect URI with error=access_denied. Approve: the body family must be a membership with public_api and mcp_connector allowed (404), write only if asked for (422) and the role can write (403 role_read_only); the new-device hold and the recent-auth sharing proof (428) precede the sorted family freeze, a policy recheck and the credential lock; only then is the request spent (GETDEL), so a refusal leaves it usable. Creates or refreshes the user x family x client grant (a grant older than the login's current membership is revoked and replaced; audited mcp_grant_create), parks the single-use 60 s code by digest and then commits, so a store failure leaves no grant; the answer carries the redirect with code and state, no-store."
+        "subject_rule": "Settings -> AI assistants, the signed-in login's own connections only. The closed per-login mcp.manage.user budget (60/60 s) runs before any lookup or write. Deny spends the parked request and answers the verified redirect URI with error=access_denied. Approve: the body family must be a membership with public_api and mcp_connector allowed (404), write only if asked for (422) and the role can write (403 role_read_only); the new-device hold and the recent-auth sharing proof (428) precede the sorted family freeze, a policy recheck and the credential lock; only then is the request spent (GETDEL), so a refusal leaves it usable. Creates a grant of its own for this sign-in, never touching an earlier one (409 mcp_grant_limit at 25 live connections; audited mcp_grant_create), parks the single-use 60 s code by digest and then commits, so a store failure leaves no grant; the answer carries the redirect with code and state, no-store."
       },
       "capability": null,
       "cost": [
@@ -57362,6 +57941,65 @@
           "unit": "bytes"
         }
       ],
+      "realm": "patient-session",
+      "session_adapter": null,
+      "terminal_refusal": null
+    },
+    {
+      "absence_reasons": [
+        [
+          "capability",
+          "No FAMILY capability applies."
+        ],
+        [
+          "feature",
+          "No registered feature evaluator gates the recovery phrase check."
+        ]
+      ],
+      "authentication": [
+        {
+          "arguments": [],
+          "call_chain": [],
+          "callable": "app.deps.require_family_member",
+          "kind": "dependency",
+          "phase": "handler",
+          "regression_node": ""
+        }
+      ],
+      "authority": {
+        "enforcement": [
+          {
+            "arguments": [],
+            "call_chain": [],
+            "callable": "app.deps.require_family_member",
+            "kind": "dependency",
+            "phase": "handler",
+            "regression_node": ""
+          }
+        ],
+        "reason": "Validated family write membership and closed security_read admission precede reading the stored Argon2id-sealed recovery wrap for family_id, so the phrase is checked on the device; no KDF runs on the server.",
+        "role": "owner|admin|member",
+        "scope": null,
+        "subject_rule": "Active member with at least member write rank of the path family_id."
+      },
+      "capability": null,
+      "cost": [
+        "bounded-db"
+      ],
+      "endpoint": "app.api.units.get_unit_recovery_wrap",
+      "exposure": "public",
+      "family_source": "path",
+      "feature_actions": [],
+      "key": {
+        "method": "GET",
+        "path": "/units/{family_id}/recovery-phrase/wrap"
+      },
+      "legacy_cost_debt": null,
+      "limiter_ids": [
+        "auth.security_read.user"
+      ],
+      "overlap_reasons": [],
+      "payload_bounds": [],
       "realm": "patient-session",
       "session_adapter": null,
       "terminal_refusal": null
@@ -59232,7 +59870,7 @@
     "duplicate_v1_alias_reason": "The sole public developer data-plane prefix is /api/v1. The self-host sample refuses the canonical doubled alias /api/api/v1 and its descendants on both hosts; the backend guard denies normalised docs paths under every prefix.",
     "probe_paths": "The self-host sample does not deny probes: /api/health, /api/healthz, /api/health/ready and /api/readyz reach the API's unauthenticated health routes, which return no data and single-flight the readiness check (app/api/health.py).",
     "sources": [
-      "examples/self-host/Caddyfile"
+      "deploy/edge/Caddyfile"
     ]
   },
   "review_notes": {
@@ -59240,7 +59878,7 @@
       "Each operation is reviewed against its handler body, its effective dependencies, the services it calls and its regression tests. A row under debt_proposals names a cost control the operation does not have yet."
     ],
     "operator-realm": [
-      "Every admin, admin_auth and observability operation belongs to the operator console, in the separate AdminUser realm. The core's reachability review covers examples/self-host/Caddyfile, which refuses /api/admin and /api/admin/* on the patient host and forwards them on the console host.",
+      "Every admin, admin_auth and observability operation belongs to the operator console, in the separate AdminUser realm. The core's reachability review covers deploy/edge/Caddyfile, which refuses /api/admin and /api/admin/* on the patient host and forwards them on the console host.",
       "Operator access is session-bound with user verification. POST /admin/auth/factor/complete is the one operator issuer; sign-in and enrollment steps run behind admin_issuer_guard. Privileged operator actions consume a fresh step-up receipt bound to their purpose and target."
     ],
     "auth-realms": [

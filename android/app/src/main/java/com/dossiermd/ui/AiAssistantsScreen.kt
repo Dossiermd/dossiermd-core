@@ -178,8 +178,9 @@ private fun GrantRow(repo: DossierMDRepository, grant: McpGrantOut, onTapped: ()
     DisposableEffect(Unit) { onDispose { visible = false } }
     val label = grantLabel(grant)
     val host = grantHostLine(grant)
+    val signedIn = if (grant.kind == "oauth") fmtDateTime(grant.created_at) else null
     val details = listOfNotNull(
-        if (grant.kind == "oauth") SIGNED_IN_KIND_LABEL else TOKEN_KIND_LABEL,
+        signedIn?.let { signedInLabel(it) } ?: TOKEN_KIND_LABEL,
         scopeLabel(grant.scope),
         grant.family_name,
         lastUsedLabel(grant.last_used_at?.let { fmtDateTime(it) }),
@@ -194,13 +195,13 @@ private fun GrantRow(repo: DossierMDRepository, grant: McpGrantOut, onTapped: ()
         OutlinedButton(
             enabled = !busy,
             onClick = { error = null; onTapped(); confirm = true },
-            modifier = Modifier.semantics { contentDescription = disconnectLabel(label) },
+            modifier = Modifier.semantics { contentDescription = disconnectLabel(label, signedIn) },
         ) { Text(DISCONNECT, color = MaterialTheme.colorScheme.error) }
     }
     if (confirm) {
         ConfirmDialog(
             title = disconnectTitle(label),
-            body = DISCONNECT_DESCRIPTION,
+            body = disconnectDescription(signedIn),
             confirmLabel = DISCONNECT,
             destructive = true,
             busy = busy,
@@ -347,14 +348,16 @@ internal fun McpAccessChoice(
     }
 }
 
-/** A labelled value that wraps (never scrolls sideways) with a Copy button named after it. */
+/** A labelled value that wraps (never scrolls sideways) with a Copy button named after it. A sensitive
+ *  value is not selectable: a long-press copy would not carry the sensitive mark. */
 @Composable
 private fun CopyValueRow(label: String, value: String, sensitive: Boolean) {
     val context = LocalContext.current
     var copied by remember(value) { mutableStateOf(false) }
     Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
         Text(label, style = MaterialTheme.typography.labelMedium)
-        SelectionContainer { Text(value, fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall) }
+        val text = @Composable { Text(value, fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall) }
+        if (sensitive) text() else SelectionContainer { text() }
         Row(verticalAlignment = Alignment.CenterVertically) {
             TextButton(
                 onClick = { copyShareText(context, label, value, sensitive = sensitive); copied = true },

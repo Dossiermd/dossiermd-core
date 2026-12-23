@@ -8,7 +8,7 @@ import { formWriteManifest as manifest } from "@/test/formWriteManifest";
 
 vi.mock("@/providers/AuthProvider", async () => ({
   ...await vi.importActual<typeof import("@/providers/AuthProvider")>("@/providers/AuthProvider"),
-  useAuth: () => ({ user: { id: "u1", unit_system: "metric", country: "GB", onboarding: { welcome: "done", nutrition: "done", measurements: "done", records: "done", supplements: "done", medications: "done", people: "done", hubs: "done" } } }),
+  useAuth: () => ({ user: { id: "u1", unit_system: "metric", country: "GB", onboarding: { immunizations: "done", welcome: "done", nutrition: "done", measurements: "done", records: "done", supplements: "done", medications: "done", people: "done", hubs: "done" } } }),
 }));
 vi.unmock("sonner");
 

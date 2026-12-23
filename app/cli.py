@@ -27,7 +27,7 @@ import sys
 import uuid
 from collections.abc import Callable, Coroutine
 from functools import wraps
-from typing import IO, Any
+from typing import IO, Any, NoReturn
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -54,6 +54,10 @@ ERASURE_DRAIN_MAX_ITERATIONS = 1000
 _RECOVERY_REISSUE_NOTICE = (
     "The recovery phrase still restores backups. Account recovery by phrase needs an owner "
     "to reissue the phrase in Settings → Security."
+)
+_CLAIM_LINK_NOTICE = (
+    "The restored family has no logins. Run `claim-link --family {family_id}` and send the link "
+    "to the person who should own it."
 )
 
 
@@ -93,11 +97,21 @@ def _private_file(out: str, mode: str) -> IO[Any]:
     return os.fdopen(fd, mode, encoding="utf-8" if "b" not in mode else None)
 
 
+def _write_failed(out: str, exc: OSError) -> NoReturn:
+    """One plain line, never a traceback, when the output file cannot be written (inside
+    the containers everything but /tmp is read-only)."""
+    print(f"error: cannot write {out}: {exc.strerror or exc}", file=sys.stderr)
+    raise SystemExit(1) from None
+
+
 def _emit(payload: dict[str, Any], out: str | None) -> None:
     text = json.dumps(payload, indent=2)
     if out:
-        with _private_file(out, "w") as fh:
-            fh.write(text)
+        try:
+            with _private_file(out, "w") as fh:
+                fh.write(text)
+        except OSError as exc:
+            _write_failed(out, exc)
         print(f"wrote {out}", file=sys.stderr)
     else:
         print(text)
@@ -148,6 +162,8 @@ def _write_spool(spool: IO[bytes], out: str) -> int:
         with _private_file(out, "wb") as fh:
             shutil.copyfileobj(spool, fh)
             return fh.tell()
+    except OSError as exc:
+        _write_failed(out, exc)
     finally:
         spool.close()
 
@@ -283,6 +299,7 @@ async def _restore(args: argparse.Namespace) -> None:
     # Success is announced only after the generation is verified complete.
     print(f"restored family {family_id}", file=sys.stderr)
     print(_RECOVERY_REISSUE_NOTICE, file=sys.stderr)
+    print(_CLAIM_LINK_NOTICE.format(family_id=family_id), file=sys.stderr)
     print(json.dumps(dataclasses.asdict(summaries[family_id]), indent=2, default=str))
 
 
@@ -437,9 +454,9 @@ async def _reapply_erasures(args: argparse.Namespace) -> None:
             file=sys.stderr,
         )
         print(
-            "No ownership-recovery tool is available. Preserve needed data with an operator "
-            "export/archive, or erase the family with "
-            "python -m app.cli erase --scope family --family <id> --reason <reason>.",
+            "Make a member the owner: python -m app.cli assign-owner --family <id>. If nobody "
+            "qualifies, save its data (python -m app.cli archive --family <id> --out <file>) or "
+            "run python -m app.cli erase --scope family --family <id> --reason <reason>.",
             file=sys.stderr,
         )
 
@@ -1197,7 +1214,7 @@ async def _backfill_shared_parents(args: argparse.Namespace) -> None:
     """Repair full siblings that lack shared parent edges (data created before the
     maintenance existed, or via raw seeds). Idempotent; safe to re-run."""
     from app.models.relationship import MemberRelationship, RelationType
-    from app.services.tree import closure_parent_edges
+    from app.services.tree import EdgeGuard, ParentEdge, closure_parent_edges
 
     async with SessionLocal() as session:
         stmt = select(MemberRelationship)
@@ -1210,7 +1227,8 @@ async def _backfill_shared_parents(args: argparse.Namespace) -> None:
 
         total = 0
         for fid, frels in by_family.items():
-            added = closure_parent_edges(frels)
+            guard = EdgeGuard(frels)
+            added = [e for e in closure_parent_edges(frels) if guard.add(ParentEdge(*e)) is None]
             for parent_id, child_id in added:
                 session.add(
                     MemberRelationship(
@@ -1486,7 +1504,7 @@ async def _backfill_rollups(args: argparse.Namespace) -> None:
     import datetime as _dt
 
     from app.config import get_settings
-    from app.services.measurement import backfill_rollups, families_needing_rollups
+    from app.services.measurement import backfill_rollups, families_needing_rollups, rollup_coverage
 
     settings = get_settings()
     async with SessionLocal() as session:
@@ -1507,60 +1525,13 @@ async def _backfill_rollups(args: argparse.Namespace) -> None:
                 Principal.worker("rollup-backfill"),
                 since=since,
                 pace_ms=pace,
+                resume_paused=bool(args.family),
             )
             await session.commit()
-        results.append({"family": str(fid), "days": days})
+            complete = (await rollup_coverage(session, fid))["complete"]
+        results.append({"family": str(fid), "days": days, "complete": complete})
     print(json.dumps({"families": len(family_ids), "results": results}, indent=2))
-
-
-def _canonical_batch_size(value: str) -> int:
-    try:
-        size = int(value)
-    except ValueError:
-        raise argparse.ArgumentTypeError("batch size must be between 1 and 500") from None
-    if not 1 <= size <= 500:
-        raise argparse.ArgumentTypeError("batch size must be between 1 and 500")
-    return size
-
-
-async def _backfill_measurement_canonical(args: argparse.Namespace) -> None:
-    from app.services.measurement_canonical_repair import (
-        backfill_measurement_canonical,
-        canonical_repair_candidates,
-    )
-
-    after = None
-    results = []
-    while True:
-        if args.family is not None:
-            family_ids = [args.family]
-        else:
-            async with SessionLocal() as discovery:
-                family_ids = await canonical_repair_candidates(discovery, after=after, limit=50)
-        if not family_ids:
-            break
-        for fid in family_ids:
-            async with SessionLocal() as session:
-                results.append(
-                    await backfill_measurement_canonical(
-                        session,
-                        fid,
-                        _OPERATOR,
-                        batch_size=args.batch_size,
-                        resume_paused=args.family is not None,
-                    )
-                )
-        if args.family is not None:
-            break
-        after = family_ids[-1]
-    print(json.dumps({"families": len(results), "results": results}, indent=2))
-    if any(
-        result["phase"] != "complete"
-        or result["busy"]
-        or result["pending_rows"]
-        or result["pending_chunks"]
-        for result in results
-    ):
+    if not all(r["complete"] for r in results):
         raise SystemExit(1)
 
 
@@ -1710,8 +1681,11 @@ async def _rewrap_master(args: argparse.Namespace) -> None:
 
     Stop ingress and workers first. Run while DM_MASTER_KEY is still the OLD key, then
     swap to the NEW key and restart only after the entire command succeeds."""
+    from functools import partial
+
     from app.security.kms import LocalKMS, get_kms, master_key_from_string
-    from app.security.rotation import rewrap_all
+    from app.security.rotation import SkippedCredentials, opens_wrap, rewrap_all
+    from app.services.oauth_health import kms_credential_aad
 
     raw = args.new_key
     if raw.startswith("@"):  # read the key from a file rather than the argv/shell history
@@ -1733,9 +1707,32 @@ async def _rewrap_master(args: argparse.Namespace) -> None:
         if await _holds_master_derived_keys(session) and not await _khs_seed_pinned(old_kms):
             print(f"error: {REWRAP_MASTER_REFUSED}", file=sys.stderr)
             raise SystemExit(1)
+        await session.rollback()  # nothing is held while the key service is asked
+        pacer = OperatorPacer()
+        aad = kms_credential_aad(uuid.uuid4())
+        probe = await pacer.call(partial(old_kms.wrap_async, os.urandom(32), aad=aad))
+        if await opens_wrap(new_kms, probe, aad=aad):
+            print("error: the new key is the current key. Nothing was changed.", file=sys.stderr)
+            raise SystemExit(1)
         # A busy key service is waited out with no transaction or lock held, up to
         # the one-hour preparation deadline; only then does the command fail (exit 1).
-        counts = await rewrap_all(session, old_kms, new_kms, pacer=OperatorPacer())
+        try:
+            counts = await rewrap_all(
+                session,
+                old_kms,
+                new_kms,
+                pacer=pacer,
+                accept_skipped=args.accept_skipped,
+            )
+        except SkippedCredentials as refused:
+            print(
+                "error: these open under neither the current key nor the new one: "
+                f"{json.dumps(refused.counts)}. This run changed nothing. If an earlier run used "
+                "another new key, run this again with that key. Otherwise run this again with "
+                "--accept-skipped to leave them as they are.",
+                file=sys.stderr,
+            )
+            raise SystemExit(1) from None
         await session.commit()  # Remaining TOTP/address-token transaction.
     print(json.dumps(counts, indent=2))
     print(
@@ -1773,14 +1770,28 @@ async def _rotate_dek(args: argparse.Namespace) -> None:
                     await session.rollback()
                     refused = busy
                 else:
-                    # Only now that the new DEK + swapped blob refs are durably committed do
-                    # we delete the superseded old-DEK blobs (fs backend). Before commit this
-                    # would risk data loss.
-                    await purge_rotation_blobs(session)
+                    try:
+                        # Shown before the clean-up, which can be slow or be killed: the old
+                        # phrase is already void, and the new one is shown only here.
+                        print(
+                            json.dumps(
+                                {"family": args.family, "new_recovery_phrase": phrase}, indent=2
+                            ),
+                            flush=True,
+                        )
+                        print(
+                            "Deleting files under the old key. Leave the command running.",
+                            file=sys.stderr,
+                        )
+                    finally:
+                        # Only now that the new DEK + swapped blob refs are durably committed
+                        # do we delete the superseded old-DEK blobs (fs backend). Before commit
+                        # this would risk data loss. Their refs are only in this session, so a
+                        # closed terminal must not skip it.
+                        await purge_rotation_blobs(session)
             if refused is None:
                 break
             await pacer.wait(refused)
-    print(json.dumps({"family": args.family, "new_recovery_phrase": phrase}, indent=2))
     print(_RECOVERY_REISSUE_NOTICE, file=sys.stderr)
 
 
@@ -2152,7 +2163,10 @@ def build_parser() -> argparse.ArgumentParser:
         help="rebuild the measurement rollup cache (after a restore/import, or a payload "
         "version bump). Resumable and paced; safe to re-run.",
     )
-    p_rollups.add_argument("--family", help="limit to one unit (default: all needing a rebuild)")
+    p_rollups.add_argument(
+        "--family",
+        help="limit to one unit, including a paused rebuild (default: all needing a rebuild)",
+    )
     p_rollups.add_argument("--since", help="resume from this date (YYYY-MM-DD)")
     p_rollups.add_argument(
         "--pace-ms", type=int, dest="pace_ms", help="sleep between windows (default from config)"
@@ -2160,15 +2174,6 @@ def build_parser() -> argparse.ArgumentParser:
     p_rollups.add_argument(
         "--max-families", type=int, dest="max_families", help="cap families per run"
     )
-
-    p_canonical = sub.add_parser(
-        "backfill-measurement-canonical",
-        help="repair canonical measurements and rebuild rollups",
-    )
-    p_canonical.add_argument(
-        "--family", type=uuid.UUID, help="retry one unit, including paused repair"
-    )
-    p_canonical.add_argument("--batch-size", type=_canonical_batch_size, default=500)
 
     p_catalog = sub.add_parser(
         "backfill-condition-catalog",
@@ -2190,6 +2195,11 @@ def build_parser() -> argparse.ArgumentParser:
         required=True,
         dest="new_key",
         help="the NEW 32-byte master key (base64 or hex), or @path to read it from a file",
+    )
+    p_rewrap.add_argument(
+        "--accept-skipped",
+        action="store_true",
+        help="finish although some credentials open under neither key; they are left as they are",
     )
 
     p_rotate = sub.add_parser(
@@ -2387,12 +2397,6 @@ def _dispatch(args: argparse.Namespace) -> None:
         asyncio.run(_backfill_sleep_semantics(args))
     elif args.command == "backfill-rollups":
         asyncio.run(_backfill_rollups(args))
-    elif args.command == "backfill-measurement-canonical":
-        try:
-            asyncio.run(_backfill_measurement_canonical(args))
-        except Exception:  # noqa: BLE001 — SQL parameters and exception text can contain PHI
-            print("error: measurement canonical backfill failed", file=sys.stderr)
-            raise SystemExit(1) from None
     elif args.command == "backfill-condition-catalog":
         try:
             asyncio.run(_backfill_condition_catalog(args))

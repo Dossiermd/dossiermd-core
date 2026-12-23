@@ -46,6 +46,7 @@ from .const import (
     SERVICE_LOG_DOSE,
     SERVICE_LOG_MEASUREMENT,
     SOURCE_DEVICE,
+    measurement_idempotency_key,
 )
 from .coordinator import DossierMDCoordinator
 
@@ -144,13 +145,7 @@ async def _log_measurement(call: ServiceCall) -> None:
             "readings into one series"
         )
 
-    # An automation that fires twice (a flapping sensor, a restart mid-call) must not
-    # double-log. The key is derived from the reading itself, so a genuine re-send of the
-    # same reading collapses while a real second reading still lands.
-    idempotency_key = (
-        f"ha:{member_id}:{payload['metric_type']}:{payload.get('custom_metric') or ''}"
-        f":{payload['measured_at']}:{payload['value']}"
-    )
+    idempotency_key = measurement_idempotency_key(payload)
     await _call(coordinator, coordinator.client.log_measurement(payload, idempotency_key))
 
 

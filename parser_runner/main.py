@@ -216,9 +216,16 @@ async def cancel(job_id: UUID, request: Request, service: str = Depends(authenti
 
 def create_app(*, runtime=None, token: str | None = None) -> FastAPI:
     if runtime is None:
-        from parser_runner.runtime import ContainerRuntime
+        # "process" is the single-machine sidecar (ADR-0068); the default is the dedicated
+        # parser host's fresh container per job (ADR-0047).
+        if os.environ.get("DM_PARSER_RUNTIME", "container") == "process":
+            from parser_runner.process_runtime import ProcessRuntime
 
-        runtime = ContainerRuntime(os.environ.get("DM_PARSER_IMAGE", ""))
+            runtime = ProcessRuntime(sweep=True)
+        else:
+            from parser_runner.runtime import ContainerRuntime
+
+            runtime = ContainerRuntime(os.environ.get("DM_PARSER_IMAGE", ""))
 
     @asynccontextmanager
     async def lifespan(app):

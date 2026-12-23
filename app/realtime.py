@@ -18,6 +18,7 @@ import asyncio
 import json
 import logging
 import uuid
+from weakref import WeakSet
 
 logger = logging.getLogger(__name__)
 
@@ -70,8 +71,8 @@ async def publish_change(redis, family_id: uuid.UUID | str, resource: str) -> No
         return
     try:
         payload = json.dumps({"resource": resource, "family_id": str(family_id)})
-        # Runs after the caller's commit, and the shared pool has no socket timeout: a
-        # half-open Redis must not hold the write's answer.
+        # Runs after the caller's commit: a half-open Redis must not hold the write's answer,
+        # not even for the shared pool's longer timeout.
         async with asyncio.timeout(_PUBLISH_TIMEOUT_S):
             await redis.publish(channel_for(family_id), payload)
     except Exception as exc:  # noqa: BLE001 - realtime is best-effort
@@ -104,7 +105,7 @@ _EVENT_PATTERN = f"{EVENT_CHANNEL_PREFIX}*"
 # overflows its queue just misses a hint (it refetches on the next one anyway).
 _QUEUE_MAX = 100
 
-# Self-healing. The open SSE streams send their own ": ping" heartbeats, so their clients
+# Self-healing. The open SSE streams send their own ping heartbeats, so their clients
 # never notice a dead pump and never reconnect — the pump has to heal itself.
 # - A Redis restart / network blip raises out of get_message: reconnect with backoff.
 # - A half-open socket (NAT / load-balancer idle drop, no RST) raises NOTHING: reads just
@@ -116,30 +117,51 @@ _PING_AFTER = 15.0  # nothing heard from Redis this long → PING the pub/sub co
 _PONG_TIMEOUT = 10.0  # that PING (or the psubscribe handshake) unanswered this long → dead
 _RETRY_FIRST = 1.0  # reconnect backoff: 1 s, 2 s, 4 s … capped; reset once Redis answers
 _RETRY_MAX = 30.0
+_READY_WAIT = 2.0  # how long opening a stream waits for Redis to confirm the subscription
+# Pub/sub has no replay: hints published while nothing is subscribed are lost. Once Redis confirms
+# the subscription, every stream that was open without one gets a None in its queue and ends
+# (app/api/events.py). Its client reconnects on its own jittered backoff and refetches, as after
+# any drop. Not before the confirmation: a client sent away earlier would refetch too soon.
 
 
 class RealtimeSubscriber:
     """Demultiplexes ``mm:events:*`` pub/sub messages to per-stream queues.
 
     ``register`` returns a queue that receives the payloads published to any of the
-    given channels; ``unregister`` stops delivery. The single pump task starts
-    lazily on first register and stops when the last stream unregisters. If Redis
-    fails under it, the pump re-arms itself after a backoff for as long as a stream
-    is registered (a new register restarts it at once)."""
+    given channels; ``unregister`` stops delivery. The single pump task starts with the
+    first stream and then runs until shutdown. If Redis fails under it, the pump re-arms
+    itself after a backoff for as long as a stream is registered (a new stream restarts it
+    at once), and then puts None in the queue of every stream that may have lost a hint:
+    that stream must end."""
 
     def __init__(self, redis) -> None:
         self.redis = redis
-        self._queues: dict[str, set[asyncio.Queue[str]]] = {}
+        self._queues: dict[str, set[asyncio.Queue[str | None]]] = {}
+        self._subscribed = asyncio.Event()  # Redis has confirmed the running pump's subscription
+        # Streams open without a subscription (weak: a stream that ended meanwhile drops out).
+        self._missed: WeakSet[asyncio.Queue[str | None]] = WeakSet()
         self._task: asyncio.Task[None] | None = None
         self._retry: asyncio.TimerHandle | None = None  # pending backoff reconnect
         self._backoff = _RETRY_FIRST  # next reconnect delay; doubles per failure
 
-    def register(self, channels: list[str]) -> asyncio.Queue[str]:
-        queue: asyncio.Queue[str] = asyncio.Queue(maxsize=_QUEUE_MAX)
+    def register(self, channels: list[str]) -> asyncio.Queue[str | None]:
+        queue: asyncio.Queue[str | None] = asyncio.Queue(maxsize=_QUEUE_MAX)
         for ch in channels:
             self._queues.setdefault(ch, set()).add(queue)
+        if not self._subscribed.is_set():
+            self._missed.add(queue)
         self._start()
         return queue
+
+    async def ready(self) -> None:
+        """Wait (bounded) until Redis has confirmed the subscription. Call it before a stream
+        opens: the client refetches as it opens, so a hint must not be lost after that. If Redis
+        does not answer in time the stream opens anyway and ends once it does."""
+        self._start()
+        try:
+            await asyncio.wait_for(self._subscribed.wait(), _READY_WAIT)
+        except TimeoutError:
+            pass
 
     def _start(self) -> None:
         """Run the pump unless it is already running (a pending backoff is skipped)."""
@@ -149,7 +171,7 @@ class RealtimeSubscriber:
         if self._task is None or self._task.done():
             self._task = asyncio.create_task(self._pump())
 
-    def unregister(self, channels: list[str], queue: asyncio.Queue[str]) -> None:
+    def unregister(self, channels: list[str], queue: asyncio.Queue[str | None]) -> None:
         for ch in channels:
             subs = self._queues.get(ch)
             if subs is None:
@@ -157,8 +179,16 @@ class RealtimeSubscriber:
             subs.discard(queue)
             if not subs:
                 self._queues.pop(ch, None)
-        if not self._queues:
-            self.stop()
+        # The pump keeps running without streams: ending every stream after a gap would otherwise
+        # drop the new subscription just as their clients come back for it.
+
+    def _end_missed(self) -> None:
+        """End every stream that was open without a subscription (its queued hints go too)."""
+        missed, self._missed = self._missed, WeakSet()
+        for queue in missed:
+            while not queue.empty():
+                queue.get_nowait()
+            queue.put_nowait(None)
 
     def stop(self) -> None:
         """Cancel the pump task and any pending reconnect (no await — safe from sync
@@ -166,6 +196,7 @@ class RealtimeSubscriber:
         if self._retry is not None:
             self._retry.cancel()
             self._retry = None
+        self._subscribed.clear()
         task, self._task = self._task, None
         if task is not None:
             task.cancel()
@@ -186,22 +217,24 @@ class RealtimeSubscriber:
     async def _pump(self) -> None:
         try:
             async with self.redis.pubsub() as pubsub:
-                # Bounded: the pool sets no socket_timeout, so a Redis that finishes the TCP/TLS
-                # setup and then goes silent would hang the handshake here forever — no error,
-                # so no reconnect would ever be armed. Timing out drops that socket (redis-py
-                # disconnects on cancel) and goes through the backoff below.
+                # Bounded here too, whatever pool this was given: a Redis that finishes the
+                # TCP/TLS setup and then goes silent raises no error, so no reconnect would ever
+                # be armed. Timing out drops that socket (redis-py disconnects on cancel) and
+                # goes through the backoff below.
                 await asyncio.wait_for(pubsub.psubscribe(_EVENT_PATTERN), _PONG_TIMEOUT)
                 loop = asyncio.get_running_loop()
                 heard = loop.time()  # last reply of any kind (a PONG counts)
                 pinged: float | None = None  # when the unanswered PING went out
                 while True:
-                    message = await pubsub.get_message(
-                        ignore_subscribe_messages=True, timeout=_READ_TIMEOUT
-                    )
+                    message = await pubsub.get_message(timeout=_READ_TIMEOUT)
                     now = loop.time()
                     if message:
                         heard, pinged = now, None
-                        self._backoff = _RETRY_FIRST
+                        if message.get("type") == "psubscribe":
+                            self._subscribed.set()
+                            self._end_missed()
+                        else:
+                            self._backoff = _RETRY_FIRST
                     elif pinged is None:
                         if now - heard >= _PING_AFTER:
                             await pubsub.ping()
@@ -230,8 +263,13 @@ class RealtimeSubscriber:
         except asyncio.CancelledError:
             raise
         except Exception as exc:  # noqa: BLE001 — re-armed below while anyone listens
+            if self._task is not asyncio.current_task():
+                return  # stopped: closing a dead socket raised instead of our cancellation
+            self._subscribed.clear()
             if not self._queues:
                 return  # the last stream left while we were failing: nothing to heal
+            for queues in self._queues.values():
+                self._missed.update(queues)
             delay = self._backoff
             self._backoff = min(_RETRY_MAX, delay * 2)
             reason = str(exc) or type(exc).__name__  # a bare TimeoutError() has no message

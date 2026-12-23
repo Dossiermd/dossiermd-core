@@ -1,9 +1,12 @@
-"""Self-host commands: ``server-fingerprint``, ``bootstrap-owner`` and ``doctor``.
+"""Self-host commands: ``server-fingerprint``, ``bootstrap-owner``, ``claim-link``,
+``assign-owner`` and ``doctor``.
 
 ``server-fingerprint`` prints what the apps' "Verify server security keys" dialog shows, so an
 operator can read it from the server and compare it with a phone or browser. ``bootstrap-owner``
-issues the one-time link that creates a new installation's first owner. ``doctor`` checks a
-running installation and says how to fix each failure.
+issues the one-time link that creates a new installation's first owner. ``claim-link`` issues the
+one-time link that lets a person open a family restored from a backup. ``assign-owner`` makes
+an existing member the owner of a family that has no owner. ``doctor`` checks a running
+installation and says how to fix each failure.
 """
 
 from __future__ import annotations
@@ -12,6 +15,7 @@ import argparse
 import asyncio
 import importlib.metadata
 import sys
+import uuid
 from collections.abc import Awaitable, Callable
 from pathlib import Path
 from typing import Any
@@ -83,6 +87,100 @@ async def bootstrap_owner(args: argparse.Namespace) -> None:
     )
     # In the fragment, so the token never reaches a server or proxy log.
     print(f"{base}/register#setup={token}")
+
+
+# ------------------------------------------------------------------------------------ claim-link
+
+
+async def claim_link(args: argparse.Namespace) -> None:
+    from app import db as appdb
+    from app.services import family_claim
+    from app.services.email import web_base_url
+
+    try:
+        base = web_base_url()
+    except RuntimeError:
+        raise SelfHostCliError("set DM_WEB_BASE_URL first; the link is built from it") from None
+    try:
+        family_id = uuid.UUID(args.family)
+    except ValueError:
+        raise SelfHostCliError("--family must be a family id") from None
+    async with appdb.SessionLocal() as session:
+        try:
+            token = await family_claim.issue(session, family_id)
+        except family_claim.ClaimRefused as exc:
+            raise SelfHostCliError(str(exc)) from None
+        await session.commit()
+    hours = family_claim.CLAIM_SECONDS // 3600
+    print(
+        "Send this link to the person who should own the restored family. They sign in, open "
+        "it and type the family's recovery phrase; the restored family replaces the one their "
+        f"account holds now. It works once and expires in {hours} hours:",
+        file=sys.stderr,
+    )
+    # In the fragment, so the token never reaches a server or proxy log.
+    print(f"{base}/claim-family#family={family_id}&claim={token}")
+
+
+# ---------------------------------------------------------------------------------- assign-owner
+
+
+async def assign_owner(args: argparse.Namespace) -> None:
+    """Without ``--user`` this only lists the family's logins and changes nothing."""
+    from sqlalchemy import select
+
+    from app import db as appdb
+    from app.models.family import Family
+    from app.services import family_owner
+
+    try:
+        family_id = uuid.UUID(args.family)
+        user_id = uuid.UUID(args.user) if args.user else None
+    except ValueError:
+        raise SelfHostCliError("--family and --user must be ids") from None
+    async with appdb.SessionLocal() as session:
+        if await session.scalar(select(Family.id).where(Family.id == family_id)) is None:
+            raise SelfHostCliError(family_owner.REFUSALS["family_not_found"])
+        roster = (await family_owner.rosters(session, [family_id])).get(family_id, [])
+        if user_id is None:
+            if not roster:
+                raise SelfHostCliError(
+                    "no login belongs to this family; use claim-link for a restored family"
+                )
+            if any(e.owns for e in roster):
+                raise SelfHostCliError(family_owner.REFUSALS["family_has_owner"])
+            for e in roster:
+                note = (
+                    f"can't be the owner: {family_owner.REFUSALS[e.blocker]}" if e.blocker else ""
+                )
+                print("\t".join((str(e.user.id), e.user.email, e.membership.role.value, note)))
+            print(
+                "Run again with --user <id> to make that member the owner. It signs them out, and "
+                "a phone then deletes entries it has not sent yet, so first ask them to open the "
+                "app while it is online.",
+                file=sys.stderr,
+            )
+            return
+        entry = next((e for e in roster if e.user.id == user_id), None)
+        if entry is None:
+            raise SelfHostCliError(family_owner.REFUSALS["membership_not_found"])
+        try:
+            assignment = await family_owner.assign_owner(
+                session, family_id=family_id, membership_id=entry.membership.id, actor_id="cli"
+            )
+        except family_owner.OwnerRefused as exc:
+            raise SelfHostCliError(str(exc)) from None
+        await session.commit()
+    print(f"{assignment.user_id} is now the owner of family {assignment.family_id}.")
+    results = await asyncio.gather(*family_owner.owner_notices(assignment))
+    unsent = sum(result != "sent" for result in results)
+    if not results or unsent:
+        print(
+            "The family was not told by email"
+            + (f" ({unsent} of {len(results)} messages not sent)" if results else "")
+            + "; tell its members yourself.",
+            file=sys.stderr,
+        )
 
 
 # ---------------------------------------------------------------------------------------- doctor
@@ -265,7 +363,7 @@ async def doctor(args: argparse.Namespace) -> None:
 
 
 def add_parsers(sub: argparse._SubParsersAction[argparse.ArgumentParser]) -> None:
-    """Register server-fingerprint, bootstrap-owner and doctor."""
+    """Register server-fingerprint, bootstrap-owner, claim-link, assign-owner and doctor."""
     fingerprint = sub.add_parser(
         "server-fingerprint",
         help="print what the apps' 'Verify server security keys' dialog shows",
@@ -279,6 +377,17 @@ def add_parsers(sub: argparse._SubParsersAction[argparse.ArgumentParser]) -> Non
         "bootstrap-owner",
         help="print a one-time link that creates this server's first owner",
     )
+    claim = sub.add_parser(
+        "claim-link",
+        help="print a one-time link that lets a person open a family restored from a backup",
+    )
+    claim.add_argument("--family", required=True, help="the restored family's id")
+    assign = sub.add_parser(
+        "assign-owner",
+        help="make an existing member the owner of a family that has no owner",
+    )
+    assign.add_argument("--family", required=True, help="the family's id")
+    assign.add_argument("--user", help="the member's login id; leave out to list the members")
     doc = sub.add_parser("doctor", help="check this installation and say how to fix failures")
     doc.add_argument("--send-to", help="also send a test message to this address")
     doc.add_argument("--ca-file", help="trust this CA for the HTTPS checks (a private CA)")
@@ -287,5 +396,7 @@ def add_parsers(sub: argparse._SubParsersAction[argparse.ArgumentParser]) -> Non
 COMMANDS = {
     "server-fingerprint": server_fingerprint,
     "bootstrap-owner": bootstrap_owner,
+    "claim-link": claim_link,
+    "assign-owner": assign_owner,
     "doctor": doctor,
 }

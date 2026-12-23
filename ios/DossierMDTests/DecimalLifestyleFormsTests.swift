@@ -26,6 +26,8 @@ import UIKit
             else if path.hasSuffix("/members") { body = #"[{"id":"m1","display_name":"Maya","is_self":true,"sex":"female"}]"# }
             else if path.hasSuffix("/weight-goal") { body = #"{"member_id":"m1","target_value":0.0000001,"unit":"lb","start_value":90,"start_date":"2026-10-01","active":true}"# }
             else if path.hasSuffix("/cycle-preference") { body = #"{"member_id":"m1"}"# }
+            // The cycle day editor holds Save until the family's privacy default is known.
+            else if path.hasSuffix("/usage") { body = #"{"default_private":false}"# }
             else if request.httpMethod == "POST" || request.httpMethod == "PUT" { body = #"{"id":"row","member_id":"m1","night_of":"2026-10-01","logged_on":"2026-10-01","kind":"bottle","started_at":"2026-10-01T08:05:00Z","symptoms":[],"source":"manual"}"# }
             else { body = "[]" }
             return .init(status: 200, contentType: "application/json", body: body)
@@ -156,7 +158,7 @@ import UIKit
         defer { vault.wipeAll(); tokens.clear(); OfflineState.shared.markOnline(); try? FileManager.default.removeItem(at: directory) }
         let queue = try XCTUnwrap(offlineRepo.offlineQueue())
         for offline in [false, true] {
-            if offline { OfflineState.shared.markOffline() }
+            if offline { OfflineState.shared.markOffline(nil) }
             let host = DecimalFormHost(SleepScreen(repo: offline ? offlineRepo : repo, session: session, preselectMemberId: "m1", openLogger: true))
             defer { host.close() }
             try await host.activate("Just how long")
@@ -297,7 +299,7 @@ import UIKit
         let api = ApiService(tokens: tokens, session: RepoStubURLProtocol.session(), baseURL: { URL(string: "https://fixture.invalid/")! })
         let offlineRepo = DossierMDRepository(api: api, rawApi: api, tokens: tokens, vault: vault)
         defer { vault.wipeAll(); tokens.clear(); DateFormatPrefs.timeZone = previousZone; OfflineState.shared.markOnline(); try? FileManager.default.removeItem(at: directory) }
-        OfflineState.shared.markOffline()
+        OfflineState.shared.markOffline(nil)
         let queue = try XCTUnwrap(offlineRepo.offlineQueue())
         for zone in ["Europe/London", "Asia/Kathmandu"] { for day in ["2026-03-29", "2026-10-25"] {
             DateFormatPrefs.timeZone = zone

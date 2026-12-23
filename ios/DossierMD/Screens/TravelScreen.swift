@@ -20,11 +20,13 @@ struct TravelScreen: View {
     let repo: DossierMDRepository
     let session: Session
     var preselectMemberId: String? = nil
+    var onOpenRegimen: OpenRegimen = { _, _, _ in }
 
     @ObservedObject private var activePerson = ActivePerson.shared
     @State private var refresh = 0
     @State private var membersState: LoadState<[MemberDto]> = .loading
     @State private var catalogState: LoadState<TravelCatalogOut> = .loading
+    @State private var catalogRetry = 0
     @State private var immsState: LoadState<[ImmunizationOut]> = .loading
     @State private var destKey: String? = nil
     // One-tap creates: each Record / Add row keys on its tap target. A tap retried after a
@@ -59,7 +61,7 @@ struct TravelScreen: View {
                 }
             }
             if let memberId {
-                ListState(state: catalogState, empty: "No destinations available.") { catalog in
+                ListState(state: catalogState, empty: "No destinations available.", onRetry: { catalogRetry += 1 }) { catalog in
                     let destinations = catalog.destinations
                     let dest = destinations.first { $0.key == destKey } ?? destinations.first
 
@@ -143,11 +145,15 @@ struct TravelScreen: View {
                                             }
                                         }
                                     )
+                                    .createDuplicateReview(write, personOf: { id in members.first { $0.id == id }?.display_name },
+                                        onConfirm: { sendMedication($0, fid: fid, memberId: memberId, rowId: rowId, addKey: addKey) },
+                                        onBack: { rowWrites[rowId]?.reopen() }, onView: onOpenRegimen)
                                     if write.error != nil {
                                         FormActionMessage(error: write.error, blockedReason: networkFormBlockReason(offline: OfflineState.shared.offline),
                                             onRetry: write.canRetry ? { if let snapshot = rowWrites[rowId]?.snapshot { dispatchMedication(rowId, addKey, snapshot) } } : nil,
                                             failureRevision: write.failureRevision,
                                             onStartNewAfterReview: write.phase == .PARKED ? { rowWrites[rowId]?.startNewAfterReview() } : nil)
+                                        SavedRegimenLink(submit: write, kind: "medication", onView: onOpenRegimen)
                                     }
                                 }
                                 if editable {
@@ -174,7 +180,7 @@ struct TravelScreen: View {
             rowWrites = rowWrites.filter { !$0.key.hasPrefix("vaccine|") }
         }
         .loadTask(id: "members|\(fid)", into: $membersState) { try await repo.api.members(fid) }
-        .loadTask(id: "catalog|\(fid)", into: $catalogState) { try await repo.api.travelCatalog(fid) }
+        .loadTask(id: "catalog|\(fid)|\(catalogRetry)", into: $catalogState) { try await repo.api.travelCatalog(fid) }
         .loadTask(id: "imms|\(fid)|\(memberId ?? "")|\(refresh)", into: $immsState) {
             guard let memberId else { return [] }
             return try await repo.immunizations(fid, memberId)
@@ -215,6 +221,9 @@ struct TravelScreen: View {
             frequency: "daily",
             started_on: today()
         )
+        sendMedication(body, fid: fid, memberId: memberId, rowId: rowId, addKey: addKey)
+    }
+    private func sendMedication(_ body: SupplementCreate, fid: String, memberId: String, rowId: String, addKey: String) {
         do { dispatchMedication(rowId, addKey, try formWriteSnapshot(body, owner: formWriteOwner(repo, fid, memberId, "supplements"), submit: rowWrites[rowId] ?? CreateSubmit())) }
         catch { rowWrites[rowId, default: CreateSubmit()].end(formWriteFailureMessage(error, "Couldn't add this medication.")) }
     }
@@ -223,7 +232,9 @@ struct TravelScreen: View {
               let frozen = rowWrites[rowId, default: CreateSubmit()].begin(snapshot: proposal) else { return }
         Task { @MainActor in
             let result = await runFormWrite(snapshot: frozen) { snapshot in
-                _ = try await repo.api.addSupplement(snapshot.owner.familyId, idempotencyKey: snapshot.key, bodyJson: snapshot.bodyJson)
+                _ = try await sendRegimen(snapshot) { body in
+                    try await repo.api.addSupplement(snapshot.owner.familyId, idempotencyKey: snapshot.key, bodyJson: body)
+                }
                 return .SYNCED
             }
             guard rowWrites[rowId]?.snapshot == frozen, formWriteCurrent(frozen, repo: repo) else { return }

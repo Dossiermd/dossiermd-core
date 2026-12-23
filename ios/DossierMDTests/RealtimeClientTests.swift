@@ -137,7 +137,7 @@ final class RealtimeClientTests: XCTestCase {
     }
 
     func testADeadStreamIsDetectedByTheServerHeartbeat() async throws {
-        // app/api/events.py writes ": ping" every _HEARTBEAT_SECONDS = 20. A timeout of a day
+        // app/api/events.py sends a `ping` event every _HEARTBEAT_SECONDS = 20. A timeout of a day
         // waits for ever on a half-open socket, so the stream dies silently and never reconnects.
         let heartbeat: TimeInterval = 20
         XCTAssertEqual(60, RealtimeClient.streamReadTimeout)
@@ -443,13 +443,65 @@ final class RealtimeClientTests: XCTestCase {
         XCTAssertEqual(0, StreamStubURLProtocol.streams.count, "a late ticket must not reopen a backgrounded stream")
     }
 
+    func testAShellThatReappearsReopensItsStreamAndResyncs() async throws {
+        // A full-screen cover (the workout editor) makes the shell disappear, which closes the
+        // stream, and reappear with no scene-phase change, which used to leave it closed.
+        let received = Received()
+        let tickets = TicketStub { "t\($0)" }
+        let client = RealtimeClient(api: tickets, session: stubbedStreams(), sleep: Waits().endAfter(1))
+        client.pause()
+
+        client.resume(active: false) { received.append($0) }
+        XCTAssertNil(client.task, "a backgrounded app keeps its stream closed")
+
+        client.resume(active: true) { received.append($0) }
+        let running = try XCTUnwrap(client.task)
+        client.resume(active: true) { _ in XCTFail("a running stream must not be replaced") }
+        XCTAssertEqual(client.task, running)
+        try await settle(client)
+
+        XCTAssertEqual(1, tickets.calls)
+        XCTAssertEqual(RealtimeClient.RESYNC_RESOURCES, received.values, "what was published while it was closed is gone")
+    }
+
+    func testAConnectUnderTheCoverStillResyncs() async throws {
+        // Backgrounded and reopened under the cover, the stream is opened by the scene phase.
+        let received = Received()
+        let client = RealtimeClient(api: TicketStub { "t\($0)" }, session: stubbedStreams(), sleep: Waits().endAfter(1))
+        client.pause()
+        client.close()
+
+        client.connect { received.append($0) }
+        try await settle(client)
+
+        XCTAssertEqual(RealtimeClient.RESYNC_RESOURCES, received.values)
+    }
+
+    func testAnAttemptReplacedBeforeItOpenedStillResyncs() async throws {
+        let received = Received()
+        let tickets = TicketStub { call in
+            if call == 1 { try await Task.sleep(nanoseconds: 5_000_000_000) }
+            return "t\(call)"
+        }
+        let client = RealtimeClient(api: tickets, session: stubbedStreams(), sleep: Waits().endAfter(1))
+        client.pause()
+        client.resume(active: true) { received.append($0) }
+        while tickets.calls == 0 { try await Task.sleep(nanoseconds: 10_000_000) }
+
+        client.connect { received.append($0) }
+        try await settle(client)
+
+        XCTAssertEqual(RealtimeClient.RESYNC_RESOURCES, received.values)
+    }
+
     func testAnEventReachesTheCallback() async throws {
         // The reconnect loop must not have lost the stream's one job: a `data:` frame's resource
-        // reaches the shell; comments (the heartbeat) and frames without one do not.
+        // reaches the shell; comments and the server's `ping` event do not, and the frame after a
+        // ping still does.
         StreamStubURLProtocol.respond { _ in
             .init(
                 status: 200, contentType: "text/event-stream",
-                body: ": connected\n\ndata: {\"resource\":\"notifications\",\"family_id\":\"f-1\"}\n\n: ping\n\ndata: {}\n\n"
+                body: ": connected\n\ndata: {\"resource\":\"notifications\",\"family_id\":\"f-1\"}\n\nevent: ping\ndata: {}\n\ndata: {\"resource\":\"profile\"}\n\n"
             )
         }
         let received = Received()
@@ -458,7 +510,7 @@ final class RealtimeClientTests: XCTestCase {
         client.connect { received.append($0) }
         try await settle(client)
 
-        XCTAssertEqual(["notifications"], received.values)
+        XCTAssertEqual(["notifications", "profile"], received.values)
     }
 
     func testAStreamReopenedAfterADropResyncsEveryResource() async throws {

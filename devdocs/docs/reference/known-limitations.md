@@ -128,7 +128,10 @@ item says what does not work or is simplified and, where there is one, the worka
 - An email link opened on the web (an invitation or a sign-in link) is kept only in that page's
   memory. Signing out, in any tab, drops it, and after 10 minutes the next action says it is
   unavailable. Open the email link again.
-- The phone apps have no sign-up screen. People create accounts on the web.
+- A sign-up started in a phone app must be finished there: the emailed code goes into the app that
+  asked for it. Leaving the sign-up screen drops it; start again to get a new code.
+- On the phones, an account that uses a Secret Key cannot change its password or email, or confirm
+  actions with its password. Use the web app for those.
 - People who accept an invitation start with an unverified email address, because the person who
   invited them holds the invitation link. They verify their address once.
 - Confirming an action with a passkey in the Android app needs Android 14 (API 34) or later.
@@ -228,14 +231,18 @@ item says what does not work or is simplified and, where there is one, the worka
 
 - Only questionnaires whose terms allow free use are bundled: PHQ-9, PHQ-15 and GAD-7 in their
   original wording, AUDIT-C in the US Department of Veterans Affairs wording, the MRC Dyspnoea
-  Scale (grades 1 to 5), Katz ADL and CDC STEADI Stay Independent. `NOTICE` lists
-  their terms. Instruments with other copyright terms are not included, and no freely usable
-  asthma-control questionnaire was found. AUDIT-C's different thresholds by sex are stated in the
+  Scale (grades 1 to 5), the Harvey-Bradshaw Index for Crohn's disease, Katz ADL and CDC STEADI
+  Stay Independent. `NOTICE` lists their terms. Instruments with other copyright terms are not
+  included, and no freely usable asthma-control questionnaire was found. AUDIT-C's different thresholds by sex are stated in the
   band labels, because bands do not depend on sex.
 - The MRC Dyspnoea Scale shows the 1959 grades as first-person statements, so one choice gives
   the grade. The 0 to 4 modified scale (mMRC) is not bundled: the Medical Research Council's
   terms do not cover modified versions. The VA AUDIT-C form's "None, I do not drink" answer is
   left out, because "Never" on the first question already covers it.
+- The Harvey-Bradshaw Index's abdominal mass item needs an examination, so it asks what a
+  clinician last found, and "No, or not checked" scores 0. It is the IBD hub's activity score for
+  Crohn's disease; there is no ulcerative colitis score yet. The IBD quality-of-life questionnaires
+  (IBDQ, SIBDQ) are licensed and not bundled.
 - PHQ-9 and GAD-7 leave out the paper form's last question, which asks how difficult the problems
   have made daily life. It is not part of the score.
 - Every PHQ-15 question needs an answer, so men answer the periods question with "Not bothered at
@@ -268,12 +275,14 @@ item says what does not work or is simplified and, where there is one, the worka
   multi-planar reconstruction, multi-pane layout or saved annotations. The phone apps draw
   uncompressed DICOM and offer compressed DICOM as a download. The phone viewers have no
   window/level controls and show no scanner, anatomy or series details.
-- The iOS app refuses to preview images over 100 megapixels, and DICOM images over 4 megapixels.
-- On Android, a PDF preview downloads only when you open it, moves page by page and is deleted
-  when you close it. Document scanning uses the system document scanner, so its screens do not
+- The phone apps refuse to preview images over 100 megapixels, and DICOM images over 4 megapixels.
+- On Android, a PDF or image preview downloads only when you open it and is deleted when you close
+  it. Zooming is in its full-screen view, one page at a time. Document scanning uses the system document scanner, so its screens do not
   match the app's look.
 - Document extraction proposes measurements and lab results only. It does not propose conditions
   or other records.
+- A lab result printed only as a limit, such as "CRP < 5 mg/L", is not proposed when a report is read.
+  Add it by hand from the report.
 - A lab report read before lab values were counted still shows only its vital-sign count until it
   is read again. Opening its review runs the extraction again, so the lab values appear there.
   Documents reviewed before reviews were recorded show as waiting until they are reviewed again.
@@ -421,6 +430,8 @@ item says what does not work or is simplified and, where there is one, the worka
   logged by voice keeps its real amount on the record.
 - Adherence reads "As needed" only for as-needed items. Any other item without a 30-day figure
   reads "Not enough history".
+- Adherence covers only the days since the last change to a schedule's doses, and starts the day
+  after that change. Earlier schedules are not kept, so earlier days cannot be scored.
 - A monthly dose schedule can use days 1 to 28 only. A schedule holds at most 12 dose times a day.
 - The duplicate check when you add or restart a medication matches the exact name only (ignoring
   case and spacing) for the same person and kind. It does no fuzzy or class-based matching and
@@ -434,6 +445,13 @@ item says what does not work or is simplified and, where there is one, the worka
   one, and measurement reminders, arrive by date, when the app next checks. Items saved before dose
   schedules existed have no time zone, show no "next due" label and stay that way until you save
   them again.
+- On Android a timed dose reminder normally arrives within about ten minutes of its time. On a phone
+  that has been idle for long it can take up to about an hour, because the app does not ask for the
+  exact-alarm permission. Battery restrictions set for the app can delay it further. A dose in the
+  last minutes before midnight gets no reminder if the alarm runs after midnight, because a reminder
+  does not carry over to the next day.
+- On Android an offline dose reminder says only "1 reminder due". It uses the schedule from the last
+  time the app reached the server, so it can appear for a dose logged on another device.
 - Calendar occurrences have no on/off switch. A cancelled or completed occurrence stays in the
   history. Treatment-cycle reminders are created by the server only.
 - Without an account time zone, the server uses its own date while the apps use the device's.
@@ -599,6 +617,9 @@ item says what does not work or is simplified and, where there is one, the worka
   were taken.
 - Scheduled report emails carry a revocable, expiring, password-protected link, never a PDF. A
   compromised mailbox then holds a link, not the health data.
+- A scheduled report whose email the mail server refuses is tried three times in all, on daily
+  runs, and then skipped until its next date. A temporary failure is retried daily for as long as
+  it lasts. Only the schedule's status says so; nobody is emailed about it.
 - A report link's label is stored unencrypted. Do not put health details in it.
 - Report sharing needs `DM_SESSION_MODE=enforce`.
 - Reports keeps saved templates, schedules and links, but no list of earlier generated reports. A
@@ -703,7 +724,14 @@ item says what does not work or is simplified and, where there is one, the worka
   sources are not de-duplicated. The connection card lists every kind it might cover. Daily totals
   that mix sources, LibreLinkUp pulls on the phone and glucose broadcasts are never skipped. A
   connection revoked after a successful pull can keep phone readings of its kinds skipped for up to
-  the 90-day window.
+  the 90-day window. When a pull skips a malformed row, phone copies of that kind are accepted until
+  a pull that reads every row. Later pulls read only recent days, so phone copies from the rest of
+  the period the first pull read, up to 90 days, are still accepted until you reconnect.
+- A night or workout from a cloud connection stays deleted once you delete it, including after you
+  reconnect. DossierMD keeps the night's date or the provider's workout ID, and nothing else from
+  the entry, so it can skip that item. The encrypted backup carries this list; the portable archive
+  does not. Entries that the phone uploads have no such list, so a phone re-import can bring a
+  deleted one back, including its own copy of a workout you deleted.
 - Readings imported before sources were recorded cannot be attributed to a provider, and readings
   from a file imported before then show the generic "Health app" label. Newer file imports show the
   file format as their source. Unattributed readings can overlap newer readings from the same
@@ -762,7 +790,8 @@ item says what does not work or is simplified and, where there is one, the worka
   content, a medication name or a reading is visible without unlocking unless you turn lock-screen
   detail off or turn on the app lock, which always hides them.
 - With the Android app lock on, reminder checks cannot sign in after the app was closed by the
-  system, because the tokens are sealed until unlock. Reminders catch up at the next unlock.
+  system, because the tokens are sealed until unlock. This includes timed dose
+  reminders. Reminders catch up at the next unlock.
 - Biometric unlock on Android needs a strong (Class 3) biometric. Weak face unlock counts as
   unavailable.
 - On Android phones with StrongBox secure hardware, the first offline open of a large dataset is
@@ -936,8 +965,9 @@ item says what does not work or is simplified and, where there is one, the worka
 
 ## Self-hosting and operations
 
-- The default Docker Compose stack does not start the isolated parser runner, so document uploads,
-  health-file and route imports, meal photos and voice logging do not work until you add one.
+- The development Compose stack (`docker-compose.yml`) does not start the isolated parser runner,
+  so document uploads, health-file and route imports, meal photos and voice logging do not work
+  there. The production file, `compose.selfhost.yml`, starts it.
   Restoring an encrypted backup needs a separate restore runner, which Compose does not provide.
   See [Run DossierMD locally](../tutorials/run-locally.md) and
   [Back up and restore](../how-to/self-hosting/back-up-and-restore.md).
@@ -967,12 +997,9 @@ item says what does not work or is simplified and, where there is one, the worka
   can be rotated on an installation that has such families only after `DM_KHS_SEED` is pinned. The operator commands that take
   no recovery phrase, such as `reindex`, `compact` and `import-archive`, cannot open such a family. See [Rotate a family key](../how-to/self-hosting/rotate-a-family-key.md) and
   [Rotate the master key](../how-to/self-hosting/rotate-the-master-key.md).
-- Keys wrapped by HashiCorp Vault and keys wrapped locally use different formats. Moving between
-  them needs a `rewrap-master` run with both reachable. If you use Vault, it becomes a hard
-  dependency for reading data and must stay available. The key service sidecar runs as a single
-  instance. See [Run the KMS sidecar](../how-to/self-hosting/run-the-kms-sidecar.md).
-- A Docker Compose installation builds its images from the source checkout. The project publishes
-  no prebuilt images and no automatic updates; a release is a signed tag. See
+- The key service sidecar runs as a single instance. See [Run the KMS sidecar](../how-to/self-hosting/run-the-kms-sidecar.md).
+- Nothing updates an installation by itself. Each release publishes signed images for amd64 and
+  arm64, and the Compose file in the repository still builds its images from the checkout. See
   [Upgrade](../how-to/self-hosting/upgrade.md) and
   [Verify a release](../how-to/security/verify-a-release.md).
 - Upgrade the API, the worker and the CLI together, and stop old workers first. Writers of
@@ -983,7 +1010,7 @@ item says what does not work or is simplified and, where there is one, the worka
 - The vector indexes for the assistant's document index are created by the database migrations
   only. A database built another way lacks them until you create them.
 - The audit log table is not partitioned. Its size is bounded by retention.
-- The first nightly runs on a large existing installation rebuild chart summaries for many
+- The first hourly runs on a large existing installation rebuild chart summaries for many
   families, capped by `DM_ROLLUP_BACKFILL_MAX_FAMILIES`. Watch the first runs.
 - Outgoing email is sent from the process that needs it, with no durable outbox. A send whose
   outcome is unknown is never repeated.

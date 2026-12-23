@@ -48,6 +48,7 @@ struct DataQualityScreen: View {
 
     @State private var members: LoadState<[MemberDto]> = .loading
     @State private var quality: LoadState<DataQualityOut> = .loading
+    @State private var retry = 0
 
     var body: some View {
         let fid = session.activeFamilyId
@@ -58,7 +59,7 @@ struct DataQualityScreen: View {
                 "Where the holes are — per person and per domain. Built entirely from " +
                     "unencrypted metadata: this page never touches your family key."
             )
-            ListState(state: quality, empty: "No data yet.") { data in
+            ListState(state: quality, empty: "No data yet.", onRetry: { retry += 1 }) { data in
                 let issues = buildIssues(data, memberById: memberById)
 
                 SectionCard("Needs attention") {
@@ -122,7 +123,7 @@ struct DataQualityScreen: View {
             }
         }
         .loadTask(id: fid, into: $members) { try await repo.api.members(fid) }
-        .loadTask(id: fid, into: $quality) { try await repo.api.dataQuality(fid) }
+        .loadTask(id: "\(fid)|\(retry)", into: $quality) { try await repo.api.dataQuality(fid) }
     }
 
     private func buildIssues(
@@ -152,12 +153,22 @@ struct DataQualityScreen: View {
             ))
         }
         for m in data.members {
-            guard let person = memberById[m.member_id], !m.is_deceased else { continue }
+            guard let person = memberById[m.member_id] else { continue }
+            let memberId = m.member_id
+            if m.problems.contains("impossible_dates") {
+                issues.append((
+                    "\(person.display_name) has dates of birth or passing that can't be right",
+                    { onOpenPerson(memberId) }
+                ))
+            }
+            if m.problems.contains("ancestry_loop") {
+                issues.append(("\(person.display_name) is recorded as their own ancestor", { onOpenPerson(memberId) }))
+            }
+            if m.is_deceased { continue }
             if !m.missing_demographics.isEmpty {
                 let what = m.missing_demographics
                     .map { $0 == "sex" ? "sex at birth" : "birth year" }
                     .joined(separator: " and ")
-                let memberId = m.member_id
                 issues.append(("\(person.display_name) is missing \(what)", { onOpenPerson(memberId) }))
             }
         }

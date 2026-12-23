@@ -2,6 +2,7 @@ import "@testing-library/jest-dom/vitest";
 import { fireEvent, render, screen } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 import type { Report, ReportProfile } from "@/lib/types";
+import { BMI_CHILD_NOTE } from "@/lib/analytics";
 import { convertLabValue } from "@/lib/labs";
 import { NUTRIENT_COPY, NUTRIENT_UPPER_LIMITS, UPPER_LIMIT_VERSION } from "@/lib/nutrition";
 import { formatDate, today } from "@/lib/utils";
@@ -264,6 +265,85 @@ describe("ReportView measurements", () => {
     expect(screen.getByText("118/95 mmHg")).toBeTruthy();
     expect(screen.getByText("Measurement summary unavailable.")).toBeTruthy();
     expect(screen.queryByText("Above your range")).toBeNull();
+  });
+});
+
+describe("a child's BMI on the report", () => {
+  const bmi = (over: Partial<Report>) => report({
+    sections: ["measurements"],
+    measurement_summaries: [{ ...summaryCase("complete"), metric_type: "bmi", unit: "kg/m²", median: 24 }] as Report["measurement_summaries"],
+    measurements: [{ metric_type: "bmi", custom_metric: null, unit: "kg/m²", measured_at: "2026-10-16T08:00:00Z",
+      value: 16, value2: null, canonical_value: 16, canonical_value2: null, canonical_unit: "kg/m²",
+      canonical_status: "ready", canonical_version: 1 }],
+    ...over,
+  });
+
+  it("is never given an adult category when the profile, and so the age, is off", () => {
+    render(<ReportView showPrint={false} metaLine="" report={bmi({ adult_bmi_bands: false })} />);
+    expect(screen.getByText(BMI_CHILD_NOTE)).toBeTruthy();
+    expect(screen.queryByText("Underweight")).toBeNull();
+    expect(document.body.textContent).not.toMatch(/year-old/);
+  });
+
+  it("is never ranked among adults when the birth year alone reads as 18", () => {
+    const seventeen = { sections: ["profile", "measurements"] as Report["sections"], generated_at: "2026-07-01T10:00:00Z",
+      profile: profile({ birth_year: 2008, sex: "male" }) };
+    const { rerender } = render(<ReportView showPrint={false} forPrint metaLine="" report={bmi(seventeen)} />);
+    expect(document.body.textContent).toContain("18-year-old");
+    rerender(<ReportView showPrint={false} forPrint metaLine="" report={bmi({ ...seventeen, adult_bmi_bands: false })} />);
+    expect(screen.getByText(BMI_CHILD_NOTE)).toBeTruthy();
+    expect(document.body.textContent).not.toContain("year-old");
+  });
+
+  it("compares an offline report's person at their exact age", () => {
+    render(<ReportView showPrint={false} forPrint metaLine="" report={bmi({ sections: ["profile", "measurements"],
+      generated_at: "2026-07-01T10:00:00Z", profile: profile({ birth_year: 1986, sex: "female", age_years: 39 }) })} />);
+    expect(document.body.textContent).toContain("39-year-old woman");
+  });
+
+  it("is given one for an adult, or when the report doesn't know", () => {
+    render(<ReportView showPrint={false} metaLine="" report={bmi({})} />);
+    expect(screen.getByText("Underweight")).toBeTruthy();
+    expect(screen.queryByText(BMI_CHILD_NOTE)).toBeNull();
+  });
+
+  it("follows the age on the day of the report, not the day it is opened", () => {
+    render(<ReportView showPrint={false} metaLine="" report={bmi({
+      sections: ["profile", "measurements"], generated_at: "2016-07-01T10:00:00Z", profile: profile({ birth_year: 2000 }),
+    })} />);
+    expect(screen.getByText(BMI_CHILD_NOTE)).toBeTruthy();
+  });
+});
+
+describe("documents on the report", () => {
+  const documents: Report["documents"] = [
+    { filename: "scan-0001.pdf", display_name: "Knee MRI letter", document_type: "letter", document_date: "2026-07-02", size_bytes: 2048 },
+    { filename: "bloods.pdf", display_name: null, document_type: "lab_report", document_date: null, size_bytes: 512 },
+  ];
+
+  it("lists each document's name, type, date and size", () => {
+    render(<ReportView showPrint={false} metaLine="" report={report({ sections: ["documents"], documents })} />);
+    expect(screen.getByRole("heading", { name: "Documents" })).toBeTruthy();
+    expect(screen.getByText("Knee MRI letter")).toBeTruthy();
+    expect(screen.queryByText("scan-0001.pdf")).toBeNull();
+    expect(screen.getByText(`Letter · ${formatDate("2026-07-02")} · 2 KB`)).toBeTruthy();
+    expect(screen.getByText("bloods.pdf")).toBeTruthy();
+    expect(screen.getByText("Lab report · 512 B")).toBeTruthy();
+  });
+
+  it("gives the header age on the day of the report", () => {
+    render(<ReportView showPrint={false} metaLine="" report={report({
+      sections: ["profile"], generated_at: "2016-07-01T10:00:00Z", profile: profile({ birth_year: 2000 }),
+    })} />);
+    expect(document.body.textContent).toContain("Age about 16 (b. 2000)");
+  });
+
+  it.each([
+    ["the section is not selected", { sections: [], documents }],
+    ["there are none", { sections: ["documents"], documents: [] }],
+  ] as [string, Partial<Report>][])("shows nothing when %s", (_, over) => {
+    render(<ReportView showPrint={false} metaLine="" report={report(over)} />);
+    expect(screen.queryByRole("heading", { name: "Documents" })).toBeNull();
   });
 });
 

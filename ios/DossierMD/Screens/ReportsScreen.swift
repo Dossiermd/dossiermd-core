@@ -211,7 +211,8 @@ final class ReportScheduleWrites: ObservableObject {
                 let send: @Sendable (String?) async throws -> ReportScheduleCreated = { stepUp in
                     try await repo.api.createReportSchedule(sending.owner.familyId, idempotencyKey: sending.key, bodyJson: sending.bodyJson, stepUpToken: stepUp)
                 }
-                let answer = try await (sharing?.runSharing(repo, send: send) ?? send(nil))
+                let answer: ReportScheduleCreated
+                if let sharing { answer = try await sharing.runSharing(repo, send: send) } else { answer = try await send(nil) }
                 await MainActor.run { if self.submit.attempt == attempt && self.submit.snapshot == frozen { self.created = answer } }
                 return .SYNCED
             }
@@ -368,6 +369,7 @@ struct ReportsScreen: View {
     // sections are opt-in, and an unavailable one is never offered or sent (the server 404s it).
     @State private var selected: Set<String>
     @State private var windowDays = ""
+    @StateObject private var actions = ActionWrites()
     @State private var refresh = 0
     @State private var saveOpen = false
     // "Save template" is one canonical keyed attempt. TWIN: Android templateWrite.
@@ -496,6 +498,7 @@ struct ReportsScreen: View {
 
             SectionCard("Preview") { previewBody() }
         }
+        .actionWriteErrors(actions)
         .onChange(of: memberIds, initial: true) {
             // Mirrors Kotlin `remember(members) { session.selfMemberId ?: members.first?.id ?: "" }`:
             // default the picked person once members arrive; keep a valid user choice.
@@ -607,10 +610,9 @@ struct ReportsScreen: View {
     }
 
     private func deleteTemplate(_ id: String) {
-        Task { @MainActor in
-            try? await repo.api.deleteReportTemplate(fid, id)
-            refresh += 1
-        }
+        actions.run("template|\(id)", "Could not delete the template. Try again.", deleting: true) {
+            try await repo.api.deleteReportTemplate(fid, id)
+        } onDone: { refresh += 1 }
     }
 
     /// One keyed template create; a retained attempt keeps its own frozen body ([CreateSubmit.begin]).
@@ -663,6 +665,7 @@ private struct ReportScheduleRow: View {
     let fid: String
     @ObservedObject var scheduleWrites: ReportScheduleWrites
     let onChanged: () -> Void
+    @StateObject private var actions = ActionWrites()
     @State private var confirmReplacement = false
     @State private var actionError: String?
     @State private var busy = false
@@ -695,6 +698,7 @@ private struct ReportScheduleRow: View {
                     ?? policyDeniedMessage(status) ?? status)
             }
             if let actionError { WriteErrorText(message: actionError) }
+            ActionWriteErrors(writes: actions)
             AuthRetryNotice(state: scheduleWrites.passwordAdmission, action: schedulePasswordAction(s.id))
             if scheduleWrites.errorScheduleId == s.id, let error = scheduleWrites.submit.error {
                 WriteErrorText(message: error)
@@ -722,10 +726,9 @@ private struct ReportScheduleRow: View {
     }
 
     private func delete() {
-        Task { @MainActor in
-            try? await repo.api.deleteReportSchedule(fid, s.id)
-            onChanged()
-        }
+        actions.run("schedule|\(s.id)", "Could not delete the schedule. Try again.", deleting: true) {
+            try await repo.api.deleteReportSchedule(fid, s.id)
+        } onDone: { onChanged() }
     }
 }
 

@@ -185,16 +185,21 @@ targets:
         buildPhase: resources
       - path: ../tests/fixtures/key_commitments_v1.json
         buildPhase: resources
-      # The widget chart maths + snapshot schema are pure, so they are testable without a device —
-      # the same reason the Kotlin twin lives in its own file (widget rendering is device-only and
-      # unverifiable in CI, so everything that CAN be checked is pulled out of the views).
-      - path: DossierMDWidgetsShared
+      - path: ../tests/fixtures/connection_scope_v1.json
+        buildPhase: resources
+      - path: ../tests/fixtures/immunization_schedule_v1.json
+        buildPhase: resources
+    # The widget chart maths + snapshot schema (DossierMDWidgetsShared) are pure, so they are
+    # testable without a device. The app target compiles them, so the tests reach them through
+    # `@testable import DossierMD`; compiling them here as well made every call ambiguous.
     dependencies:
       - target: DossierMD
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.dossiermd.app.tests
         GENERATE_INFOPLIST_FILE: YES
+        # TestBundleSetup turns on accessibility automation before any test runs.
+        INFOPLIST_KEY_NSPrincipalClass: DossierMDTestBundleSetup
 
   # Actual-host focus / target / navigation checks over the normal app. No new
   # dependency; it signs in with a disposable fictional account the owner supplies through

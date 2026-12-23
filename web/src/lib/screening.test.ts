@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { GENERAL_SCREENINGS, screeningPlan, SCREENINGS } from "./screening";
-import type { CalendarEvent } from "./types";
+import type { CalendarEvent, HereditaryRiskItem } from "./types";
 
 // Twin of Android ui/Screening.kt screeningPlan — keep the cases in sync.
 
@@ -39,6 +39,30 @@ const get = (plan: ReturnType<typeof screeningPlan>, key: string) =>
   plan.find((p) => p.def.key === key)!;
 
 describe("screeningPlan", () => {
+  it("plans nothing for someone who has died, and keeps what they had done", () => {
+    const died = { ...woman52, is_deceased: true };
+    const relative = [{ title: "Breast cancer", degree: 1 }] as HereditaryRiskItem[];
+    const plan = screeningPlan(
+      died,
+      [
+        ev({ title: "Mammogram", status: "completed", completed_on: "2015-04-02" }),
+        ev({ title: "Mammogram", scheduled_for: "2027-01-01" }),
+        ev({ title: "Dental check-up", scheduled_for: "2027-01-01" }),
+      ],
+      relative,
+      TODAY,
+    );
+    expect(get(plan, "mammogram")).toMatchObject({
+      state: "past",
+      lastDone: "2015-04-02",
+      nextDue: null,
+      scheduledFor: null,
+      hereditaryNote: null,
+    });
+    const rest = plan.filter((p) => p.def.key !== "mammogram");
+    expect(rest.every((p) => p.state === "not_applicable" && !p.scheduledFor)).toBe(true);
+  });
+
   it("applies age/sex windows", () => {
     const plan = screeningPlan(man30, [], [], TODAY);
     expect(get(plan, "mammogram").state).toBe("not_applicable"); // wrong sex
@@ -123,6 +147,28 @@ describe("screeningPlan", () => {
 
   it("catalog sanity: every entry has a match anchor", () => {
     for (const def of SCREENINGS) expect(def.aliases.length).toBeGreaterThan(0);
+  });
+
+  it("IBD reviews are condition-only and mirror the server's labels and aliases", () => {
+    const ibd = SCREENINGS.filter((d) =>
+      ["ibd_surveillance_colonoscopy", "bone_density_scan"].includes(d.key),
+    );
+    expect(ibd.map((d) => [d.key, d.label, d.intervalYears, d.aliases])).toEqual([
+      [
+        "ibd_surveillance_colonoscopy",
+        "IBD surveillance colonoscopy",
+        3,
+        ["colonoscopy", "chromoendoscopy", "ibd surveillance"],
+      ],
+      ["bone_density_scan", "Bone density scan (DEXA)", 0, ["dexa", "dxa", "bone density"]],
+    ]);
+    expect(ibd.every((d) => d.conditionOnly)).toBe(true);
+    // A colonoscopy that was done counts for the IBD review, so it is never asked for twice.
+    const done = ev({ title: "Colonoscopy", scheduled_for: "2025-06-01", status: "completed" });
+    const plan = screeningPlan({ sex: null, birth_year: 1980 }, [done], [], TODAY, ibd);
+    expect(plan.find((p) => p.def.key === "ibd_surveillance_colonoscopy")!.lastDone).toBe(
+      "2025-06-01",
+    );
   });
 
   describe("condition-specific reviews (diabetic annual review)", () => {

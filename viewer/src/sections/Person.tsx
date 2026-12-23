@@ -8,7 +8,6 @@ import { useFormatPreferences } from "@/lib/formatPreferences";
  * measurement links into its chart and a file into its preview.
  */
 import { MemberAvatar } from "@/components/MemberAvatar";
-import { EmptyState } from "@/components/ui/feedback";
 import { documentName, documentTypeLabel, formatBytes } from "@/lib/documents";
 import { groupClinicalRecords } from "@/lib/report";
 import { formatDate, titleCase } from "@/lib/utils";
@@ -22,6 +21,7 @@ import { familyHistoryBackLabel, familyHistoryReturnPath, rosterSelector } from 
 import { onsetAgeLabel, onsetPrecisionOf } from "@/lib/recordOnset";
 import { PageHeader } from "~/components/PageHeader";
 import { Panel } from "~/components/Panel";
+import { SectionEmpty } from "~/components/SectionEmpty";
 import type { DatasetRows } from "~/data/datasets";
 import { recordDates } from "~/data/display";
 import { useBoot, useDataset } from "~/data/hooks";
@@ -35,12 +35,12 @@ export function Person() {
   useFormatPreferences();
   const { id: memberId } = useParams();
   const intakeOmission = useBoot()?.manifest.dataset_omissions?.intake_submissions;
-  const { rows: members } = useDataset("members");
-  const { rows: records } = useDataset("records");
+  const { rows: members, status } = useDataset("members");
+  const { rows: records, status: recordsStatus } = useDataset("records");
   // Day buckets, not readings — see `summariseSeries`. A person page is a summary; it should
   // not be the page that pulls a decade of CGM off disk.
-  const { rows: buckets } = useDataset("measurements_daily");
-  const { rows: documents } = useDataset("documents");
+  const { rows: buckets, status: bucketsStatus } = useDataset("measurements_daily");
+  const { rows: documents, status: documentsStatus } = useDataset("documents");
   const { rows: histories } = useDataset("social_histories");
   const { rows: intake, status: intakeStatus } = useDataset("intake_submissions");
 
@@ -72,8 +72,10 @@ export function Person() {
     return (
       <div className="mx-auto max-w-4xl">
         <PageHeader title="Person" back={{ to: "/people", label: "All people" }} />
-        <EmptyState
+        <SectionEmpty
+          status={status}
           icon={<UserRound />}
+          loading="Loading this person…"
           title="This archive lists nobody at that address"
           description="They may have been added after the export, or the link is from another archive."
         />
@@ -89,12 +91,12 @@ export function Person() {
         back={back}
         subtitle={memberSummary(member)}
         actions={
-          <MemberAvatar memberId={member.id} name={member.display_name} className="size-14" />
+          <MemberAvatar memberId={member.id} name={member.display_name} className="size-14" decorative />
         }
       />
 
       <div className="space-y-8">
-        <Panel title="Records" empty="No records for this person.">
+        <Panel title="Records" status={recordsStatus} empty="No records for this person.">
           {mine.records.length > 0 && (
             <div className="space-y-4">
               <RecordGroup title="Allergies & intolerances" records={groups.allergies} />
@@ -107,7 +109,7 @@ export function Person() {
           )}
         </Panel>
 
-        <Panel title="Latest measurements" empty="No readings for this person.">
+        <Panel title="Latest measurements" status={bucketsStatus} empty="No readings for this person.">
           {mine.series.length > 0 && (
             <Table>
               <THead>
@@ -143,7 +145,7 @@ export function Person() {
           )}
         </Panel>
 
-        <Panel title="Documents" empty="No files for this person.">
+        <Panel title="Documents" status={documentsStatus} empty="No files for this person.">
           {mine.documents.length > 0 && (
             <div className="space-y-2">
               {mine.documents.map((doc) => (

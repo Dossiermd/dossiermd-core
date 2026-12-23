@@ -19,6 +19,14 @@
   },
   {
     "path": "app/api/admin.py",
+    "function": "admin_ownerless_families",
+    "action": "AuditAction.admin_user_list",
+    "arguments": {},
+    "argument_class": "identity",
+    "classification": "I"
+  },
+  {
+    "path": "app/api/admin.py",
     "function": "admin_update_user",
     "action": "AuditAction.admin_user_activate if req.is_active else AuditAction.admin_user_deactivate",
     "arguments": {
@@ -1278,6 +1286,17 @@
       "reason": "str(link.id)"
     },
     "argument_class": "dynamic",
+    "classification": "D"
+  },
+  {
+    "path": "app/services/admin_account.py",
+    "function": "_record_change",
+    "action": "AuditAction.admin_account_update",
+    "arguments": {
+      "reason": "reason",
+      "resource": "str(actor.id)"
+    },
+    "argument_class": "forwarded",
     "classification": "D"
   },
   {
@@ -2996,17 +3015,6 @@
     "classification": "D"
   },
   {
-    "path": "app/services/measurement_canonical_repair.py",
-    "function": "repair_measurement_canonical_batch",
-    "action": "AuditAction.measurement_canonical_repair",
-    "arguments": {
-      "resource": "resource",
-      "reason": "\"integrity failure\" if integrity else \"batch interrupted\""
-    },
-    "argument_class": "forwarded",
-    "classification": "D"
-  },
-  {
     "path": "app/services/measurement_compaction.py",
     "function": "compact_family",
     "action": "AuditAction.measurement_compact",
@@ -3068,6 +3076,22 @@
     "path": "app/services/owner_setup.py",
     "function": "issue",
     "action": "AuditAction.owner_setup_issue",
+    "arguments": {},
+    "argument_class": "identity",
+    "classification": "I"
+  },
+  {
+    "path": "app/services/family_claim.py",
+    "function": "issue",
+    "action": "AuditAction.family_claim_issue",
+    "arguments": {},
+    "argument_class": "identity",
+    "classification": "I"
+  },
+  {
+    "path": "app/services/family_claim.py",
+    "function": "finish",
+    "action": "AuditAction.family_claim_use",
     "arguments": {},
     "argument_class": "identity",
     "classification": "I"
@@ -3404,6 +3428,16 @@
     "action": "AuditAction.login_unknown_device",
     "arguments": {
       "resource": "str(device.id)"
+    },
+    "argument_class": "dynamic",
+    "classification": "I"
+  },
+  {
+    "path": "app/services/sessions.py",
+    "function": "_recover_change_locked",
+    "action": "AuditAction.session_change_recovered",
+    "arguments": {
+      "resource": "str(chain.id)"
     },
     "argument_class": "dynamic",
     "classification": "I"
@@ -3959,5 +3993,16 @@
     },
     "argument_class": "dynamic",
     "classification": "D"
+  },
+  {
+    "path": "app/services/family_owner.py",
+    "function": "assign_owner",
+    "action": "AuditAction.membership_role_change",
+    "arguments": {
+      "resource": "str(chosen.user.id)",
+      "reason": "\"owner assigned by operator\""
+    },
+    "argument_class": "dynamic",
+    "classification": "F"
   }
 ]

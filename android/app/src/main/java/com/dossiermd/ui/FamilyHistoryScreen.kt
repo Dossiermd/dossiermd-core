@@ -44,7 +44,7 @@ fun FamilyHistoryScreen(
     onOpenPerson: (String) -> Unit = {},
     onOpenTree: () -> Unit = {},
     subjectMemberId: String? = null,
-    onOpenRelative: (relativeId: String, subjectId: String?) -> Unit = { relative, _ -> onOpenPerson(relative) },
+    onOpenRelative: ((relativeId: String, subjectId: String?) -> Unit)? = null,
 ) {
     val editable = canEdit(session)
     key(
@@ -61,7 +61,7 @@ fun FamilyHistoryScreen(
             session,
             editable,
             subjectMemberId,
-            onOpenRelative,
+            onOpenRelative ?: { relative, _ -> onOpenPerson(relative) },
             onOpenTree,
         )
     }
@@ -201,6 +201,7 @@ private fun FamilyHistoryContent(
     var sharedOpen by remember { mutableStateOf(false) }
     val loading = history == null || records == null || members == null || tree == null
     val partial = listOf(history, records, members, tree).any { it?.isFailure == true }
+    // Read-safe: a failed read marks the summary as partial.
     val rows = hereditaryRows(fid, history?.getOrNull().orEmpty(), records?.getOrNull().orEmpty(),
         members?.getOrNull().orEmpty(), tree?.getOrNull())
     val conditionGroups = rows.groupBy { conditionGroupKey(it.title) }

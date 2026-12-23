@@ -91,9 +91,9 @@ The `pg` tests need a real PostgreSQL, migrated to head, and a Redis. Use the pg
    ```bash
    docker run -d --rm --name dm-test-pg -p 127.0.0.1:5432:5432 \
      -e POSTGRES_USER=dossiermd -e POSTGRES_PASSWORD=dossiermd -e POSTGRES_DB=dossiermd \
-     pgvector/pgvector:pg16@sha256:484e838076e04939d27d3e176e91c86eea96236126023be8d3059761122e579f
+     pgvector/pgvector:pg16-bookworm@sha256:484e838076e04939d27d3e176e91c86eea96236126023be8d3059761122e579f
    docker run -d --rm --name dm-test-redis -p 127.0.0.1:6379:6379 \
-     redis:7-alpine@sha256:6ab0b6e7381779332f97b8ca76193e45b0756f38d4c0dcda72dbb3c32061ab99
+     redis:7-alpine@sha256:7f7d30b7fdd09467bac58198a1f166dd69789d348d4fe859cccb20e0cf287fbe
    ```
 
 2. Apply the migrations. The settings come from `.env` in the current folder; the variable on the
@@ -234,7 +234,7 @@ A golden that moved without a change to that screen is a regression.
 The gate also runs two stdlib Python checks you can run from the repository root:
 
 ```bash
-python3 scripts/check_kotlin_sources.py   # package matches folder, no binary bytes, no logcat in shipped code
+python3 scripts/check_kotlin_sources.py   # package matches folder, no binary bytes, no logcat or unsafe default lambda in shipped code
 python3 scripts/check_android_dtos.py     # hand-written DTOs still match the API contract
 ```
 
@@ -249,9 +249,9 @@ xcodebuild test -project DossierMD.xcodeproj -scheme DossierMD \
 
 Use any installed simulator name. You can also press ⌘U in Xcode.
 
-iOS tests are not part of the pull-request gates. CI has a manually started macOS build that
-compiles the app for the simulator and can run a small set of XCTests. Treat a local `xcodebuild
-test` as the check for Swift changes, and say in the pull request whether you ran it.
+CI runs the same build and the whole `DossierMDTests` suite on a macOS runner for every pull
+request that touches the iOS app. The build blocks a merge; the tests do not yet (see
+[CI gates](../../reference/ci-gates.md#ios)).
 
 ## Browser end-to-end checks
 

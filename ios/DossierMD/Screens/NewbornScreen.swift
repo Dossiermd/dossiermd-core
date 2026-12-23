@@ -128,6 +128,7 @@ struct NewbornScreen: View {
     @StateObject private var captures = PendingCaptures()
     @State private var projection = PendingProjection<NewbornLogOut>()
     @State private var savedCapture: CaptureReceipt?
+    @StateObject private var actions = ActionWrites()
     @State private var refresh = 0
     @State private var bottleOpen = false
     // Each quick-log action is its own retained keyed create: a lost answer locks THAT action and
@@ -139,6 +140,7 @@ struct NewbornScreen: View {
     private func actionWrite(_ action: String) -> CreateSubmit? { submitStore.peek(actionOwner, row: action) }
 
     @State private var members: LoadState<[MemberDto]> = .loading
+    @State private var membersRetry = 0
     @State private var logs: LoadState<[NewbornLogOut]> = .loading
 
     private var fid: String { session.activeFamilyId }
@@ -196,18 +198,19 @@ struct NewbornScreen: View {
                 CaptureFeedback(repo: repo, writes: captures.current(repo).writes, familyId: fid, memberId: memberId, kinds: ["newborn_log"])
                 screenBody(memberId)
             } else {
-                ListState(state: members, empty: "Add a person first.") { (_: [MemberDto]) in
+                ListState(state: members, empty: "Add a person first.", onRetry: { membersRetry += 1 }) { (_: [MemberDto]) in
                     CenteredLoader()
                 }
             }
         }
+        .actionWriteErrors(actions)
         .observeCaptures(repo, captures, "\(session.me.id)|\(fid)")
         .onChange(of: captures.confirmations) { _, _ in
             if captures.writes.contains(where: { $0.familyId == fid && ["newborn_log"].contains($0.kind) && $0.confirmedId != nil }) {
                 refresh += 1
             }
         }
-        .loadTask(id: fid, into: $members) { try await repo.api.members(fid) }
+        .loadTask(id: "\(fid)|\(membersRetry)", into: $members) { try await repo.api.members(fid) }
         .loadTask(id: "newborn|\(memberId ?? "")|\(refresh)", into: $logs) {
             guard let memberId else { return [] }
             // Newest first: the collected window always holds the newest day groups shown.
@@ -234,7 +237,7 @@ struct NewbornScreen: View {
         // and restored with the same key when that baby is shown again); another unit or the session
         // boundary erases every one. TWIN: Android NewbornScreen newbornMemory (rememberCreateFormMemory).
         // (CreateSubmitStore; a family switch erases every one.)
-        .retainsCreateSubmit(owner: actionOwner) { _ in bottleOpen = false }
+        .retainsCreateSubmit(owner: actionOwner, onShow: { _ in bottleOpen = false })
         .onReceive(NotificationCenter.default.publisher(for: TokenStore.sessionBoundaryChanged, object: repo.tokens).receive(on: DispatchQueue.main)) { _ in
             bottleOpen = false
         }
@@ -339,14 +342,11 @@ struct NewbornScreen: View {
                         }
                         .frame(maxWidth: .infinity, alignment: .leading)
                         if newbornServerActionsAllowed(e.id) { Button("Finish") {
-                            Task {
-                                _ = try? await repo.api.updateNewbornLog(
-                                    fid,
-                                    e.id,
-                                    NewbornLogUpdate(ended_at: nowIso())
-                                )
-                                refresh += 1
-                            }
+                            // A retry keeps the finish time of the tap.
+                            let finished = NewbornLogUpdate(ended_at: nowIso())
+                            actions.run("finish|\(e.id)", "Couldn't finish this session. Retry keeps the recorded finish time.") {
+                                _ = try await repo.api.updateNewbornLog(fid, e.id, finished)
+                            } onDone: { refresh += 1 }
                         }
                         .font(.subheadline) } else { MutedText(CAPTURE_RECEIPT) }
                     }
@@ -359,7 +359,7 @@ struct NewbornScreen: View {
         case .loading:
             CenteredLoader()
         case .failed:
-            MutedText("Couldn't load — pull again later.")
+            SectionReadError("this newborn log") { refresh += 1 }
         case .loaded:
             let nowMs = Int64((Date().timeIntervalSince1970 * 1000).rounded(.down))
             let todayKey = today()
@@ -417,10 +417,9 @@ struct NewbornScreen: View {
                                 .frame(maxWidth: .infinity, alignment: .leading)
                                 if editable && newbornServerActionsAllowed(e.id) {
                                     Button {
-                                        Task {
-                                            try? await repo.api.deleteNewbornLog(fid, e.id)
-                                            refresh += 1
-                                        }
+                                        actions.run("delete|\(e.id)", "Couldn't remove this entry. Try again.", deleting: true) {
+                                            try await repo.api.deleteNewbornLog(fid, e.id)
+                                        } onDone: { refresh += 1 }
                                     } label: {
                                         Image(systemName: "xmark")
                                             .foregroundStyle(Color.brandMutedFg)

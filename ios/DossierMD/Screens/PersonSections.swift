@@ -25,6 +25,24 @@ func ReadFactSection<T, Content: View>(_ state: LoadState<T>, subject: String,
     }
 }
 
+/// A summary card that brings its own `SectionCard`: drawn only from a read that landed. Until
+/// then, and after a failure, the same titled card says which. Twin of Android `PersonReadCard`.
+private struct PersonReadCard<T, Card: View>: View {
+    let title: String
+    let state: LoadState<T>
+    let subject: String
+    let onRetry: () -> Void
+    @ViewBuilder let card: (T) -> Card
+
+    var body: some View {
+        if let value = state.value {
+            card(value)
+        } else {
+            SectionCard(title) { ReadFactSection(state, subject: subject, onRetry: onRetry) { _ in EmptyView() } }
+        }
+    }
+}
+
 struct ReadFactSectionError: View {
     let message: String
     var checking = false
@@ -51,6 +69,8 @@ struct PersonHealthSections: View {
     let memberId: String
     let memberName: String
     let editable: Bool
+    /// The person page's own: it shows a failed action at the foot of the page.
+    @ObservedObject var actions: ActionWrites
     let onOpenCollection: (String) -> Void
     let onOpenSleep: () -> Void
     let onOpenCycle: () -> Void
@@ -97,6 +117,8 @@ struct PersonHealthSections: View {
     @State private var editRecord: RecordOut? = nil
     @State private var deleteReading: MeasurementOut? = nil
     @State private var labRefresh = 0
+    @State private var hereditaryRetry = 0
+    @State private var hubsRetry = 0
     @State private var labLifetime = UUID()
     @State private var addLabOpen = false
     @State private var confirmDeletePanel: LabPanelOut? = nil
@@ -109,6 +131,11 @@ struct PersonHealthSections: View {
     @State private var docSort = "newest"
     @State private var docConditionIds: Set<String> = []
     @State private var shareDocsOpen = false
+    @State private var documentRefresh = 0
+    @State private var sleepRetry = 0
+    @State private var cycleRetry = 0
+    @State private var nutritionRetry = 0
+    @State private var exerciseRetry = 0
 
     @State private var records: LoadState<[RecordOut]> = .loading
     @State private var measurements: LoadState<[MeasurementOut]> = .loading
@@ -145,8 +172,49 @@ struct PersonHealthSections: View {
     // and medication/lab-result records remain readable in general clinical history.
     private let dedicatedTypes = ["allergy", "intolerance"]
 
-    var body: some View {
-        let labTicket = labLifetime
+    // Split into stages: as one expression the page passed the type checker's time limit.
+    private func repairPersonRecord(_ rec: RecordOut) async throws {
+        _ = try await repo.repairCatalogRecord(fid, rec.id)
+        try Task.checkCancellation()
+        guard editRecord?.id == rec.id else { throw CancellationError() }
+        editRecord = nil
+        recRefresh += 1
+        HubsRefresh.shared.bump(.DATA)
+    }
+
+    private func editRecordDialog(_ rec: RecordOut) -> some View {
+        var repair: (@MainActor () async throws -> Void)? = nil
+        if editable { repair = { @MainActor () async throws -> Void in try await repairPersonRecord(rec) } }
+        return AddRecordDialog(
+            memberId: memberId,
+            repo: repo,
+            familyId: fid,
+            session: session, currentSession: currentSession,
+            onDismiss: { editRecord = nil },
+            onSave: { upd, _ in
+                // An edit is a PATCH: no key. A throw keeps the edit open with its reason
+                // instead of closing as if it had saved.
+                _ = try await repo.api.updateRecord(fid, rec.id, upd)
+                editRecord = nil
+                recRefresh += 1
+            },
+            preferredTaxonomy: preferred,
+            existing: rec,
+            onDelete: { deletePersonRecord(rec) },
+            onRepairCatalogCode: repair
+        )
+        .id("\(fid)|\(rec.member_id)|\(rec.id)|\(repo.tokens.displayGeneration())")
+    }
+
+    private func deletePersonRecord(_ rec: RecordOut) {
+        // The sheet goes first: a failure is said, with its retry, on the page behind it.
+        editRecord = nil
+        actions.run("record|\(rec.id)", "Couldn't delete the record.", deleting: true) {
+            try await repo.api.deleteRecord(fid, rec.id)
+        } onDone: { recRefresh += 1 }
+    }
+
+    private var sections: some View {
         VStack(alignment: .leading, spacing: 12) {
             ExpandSection("Records", defaultOpen: true) { recordsCard }
             if hubsEnabled {
@@ -160,9 +228,10 @@ struct PersonHealthSections: View {
                     session: explanationSession,
                     onOpenHub: onOpenHub,
                     onOpenAll: { onOpenHubs(memberId) },
+                    onRetry: { hubsRetry += 1 },
                     memberName: memberName
                 )
-                .loadTask(id: "\(fid)|\(memberId)|\(hubsRefresh.layout)|hubs", into: $memberHubs) {
+                .loadTask(id: "\(fid)|\(memberId)|\(hubsRefresh.layout)|\(hubsRetry)|hubs", into: $memberHubs) {
                     try await repo.api.memberHubs(fid, memberId)
                 }
             }
@@ -175,7 +244,9 @@ struct PersonHealthSections: View {
                     fid: fid,
                     memberId: memberId,
                     records: records,
-                    medications: medications
+                    medications: medications,
+                    onRetryRecords: { recRefresh += 1 },
+                    onRetryMedications: { suppRefresh.bump() }
                 )
             }
             Group {
@@ -222,6 +293,10 @@ struct PersonHealthSections: View {
             domainCards
             if session.flag("documents") { documentsCard }
         }
+    }
+
+    private var loadedSections: some View {
+        sections
         .loadTask(id: "\(memberId)|\(recRefresh)|records", session: session, flags: [], currentSession: currentSession, into: $records) {
             try await repo.api.records(fid, memberId: memberId)
         }
@@ -237,7 +312,7 @@ struct PersonHealthSections: View {
         .loadTask(id: "\(fid)|labcat", session: session, flags: ["labs"], currentSession: currentSession, into: $labCatalog) {
             try await repo.api.labCatalog(fid)
         }
-        .loadTask(id: "\(memberId)|\(relRefresh)|hered", session: session, flags: ["family_history"], currentSession: currentSession, into: $hereditaryRisk) {
+        .loadTask(id: "\(memberId)|\(relRefresh)|\(hereditaryRetry)|hered", session: session, flags: ["family_history"], currentSession: currentSession, into: $hereditaryRisk) {
             try await repo.api.hereditaryRisk(fid, memberId)
         }
         .loadTask(id: "\(memberId)|\(suppRefresh.version)|supps", into: $supplements) {
@@ -246,7 +321,7 @@ struct PersonHealthSections: View {
         .loadTask(id: "\(memberId)|\(suppRefresh.version)|meds", into: $medications) {
             try await repo.api.supplements(fid, memberId: memberId, kind: "medication")
         }
-        .loadTask(id: "\(memberId)|docs", session: session, flags: ["documents"], currentSession: currentSession, into: $documents) {
+        .loadTask(id: "\(memberId)|\(documentRefresh)|docs", session: session, flags: ["documents"], currentSession: currentSession, into: $documents) {
             try await repo.api.documents(fid, memberId: memberId, ungrouped: true)
         }
         // Background malware scan: drop settled local copies, and re-read while a file is pending.
@@ -254,30 +329,33 @@ struct PersonHealthSections: View {
         .scanPolling(session.flag("documents") && (documents.value ?? []).contains { $0.scan_status == "pending" && $0.file_available }, scope: "\(session.featureReadKey)|\(memberId)") {
             await scanRefresh($documents, session: session, flags: ["documents"], currentSession: currentSession) { try await repo.api.documents(fid, memberId: memberId, ungrouped: true) }
         }
-        .loadTask(id: "\(memberId)|cols", session: session, flags: ["documents"], currentSession: currentSession, into: $collections) {
+        .loadTask(id: "\(memberId)|\(documentRefresh)|cols", session: session, flags: ["documents"], currentSession: currentSession, into: $collections) {
             try await repo.api.collections(fid, memberId: memberId)
         }
-        .loadTask(id: "\(memberId)|sleep", into: $sleep) {
+        .loadTask(id: "\(memberId)|\(sleepRetry)|sleep", into: $sleep) {
             try await repo.api.sleepEntries(fid, memberId: memberId)
         }
-        .loadTask(id: "\(memberId)|cycle", into: $cycle) {
+        .loadTask(id: "\(memberId)|\(cycleRetry)|cycle", into: $cycle) {
             try await repo.cycleLogs(fid, memberId)
         }
-        .loadTask(id: "\(memberId)|pregnancies", into: $cyclePregnancies) {
-            try await repo.api.pregnancyHistory(fid, memberId: memberId).completeOrThrow()
+        .loadTask(id: "\(memberId)|\(cycleRetry)|\(session.flagResolution)|\(session.operatorFlag("pregnancy"))|pregnancies", into: $cyclePregnancies) {
+            // Off by the operator: the route answers 403, and there is nothing to pause for. Flags
+            // that are pending or failed are not "off", so the read decides.
+            if session.flagResolution == .resolved, !session.operatorFlag("pregnancy") { return [] }
+            return try await repo.api.pregnancyHistory(fid, memberId: memberId).completeOrThrow()
         }
-        .loadTask(id: "\(memberId)|cyclepref", into: $cyclePref) {
+        .loadTask(id: "\(memberId)|\(cycleRetry)|cyclepref", into: $cyclePref) {
             try await repo.api.cyclePreference(fid, memberId: memberId)
         }
         // 14-day window covers the person-screen Nutrition card's "today + recent days".
-        .loadTask(id: "\(memberId)|food", into: $foodEntries) {
+        .loadTask(id: "\(memberId)|\(nutritionRetry)|food", into: $foodEntries) {
             // Day totals over the whole window, or the card's read failure — never a prefix.
             try await repo.api.foodEntryHistory(fid, memberId: memberId, start: isoDaysAgo(13), end: today()).completeOrThrow()
         }
         .loadTask(id: "\(memberId)|nutgoal", into: $nutritionGoal) {
             try await repo.api.nutritionGoal(fid, memberId: memberId)
         }
-        .loadTask(id: "\(memberId)|workouts", into: $workouts) {
+        .loadTask(id: "\(memberId)|\(exerciseRetry)|workouts", into: $workouts) {
             try await repo.api.workoutSessionHistory(fid, memberId: memberId, start: isoDaysAgo(27), end: today()).completeOrThrow()
         }
         .loadTask(id: "\(memberId)|workoutgoal", into: $workoutGoal) {
@@ -289,6 +367,10 @@ struct PersonHealthSections: View {
         .loadTask(id: "\(fid)|nutunits", into: $nutImperial) {
             try await repo.api.usage(fid).nutrition_units == "imperial"
         }
+    }
+
+    private var withRecordSheets: some View {
+        loadedSections
         .background {
             AddRecordDialog(
                 memberId: memberId,
@@ -332,40 +414,7 @@ struct PersonHealthSections: View {
             )
             .id("\(session.me.id)|\(fid)|\(memberId)|addRecordOpen|\(addRecordOpenRevision)")
         }
-        .sheet(item: $editRecord) { rec in
-            AddRecordDialog(
-                memberId: memberId,
-                repo: repo,
-                familyId: fid,
-                session: session, currentSession: currentSession,
-                onDismiss: { editRecord = nil },
-                onSave: { upd, _ in
-                    // An edit is a PATCH: no key. A throw keeps the edit open with its reason
-                    // instead of closing as if it had saved.
-                    _ = try await repo.api.updateRecord(fid, rec.id, upd)
-                    editRecord = nil
-                    recRefresh += 1
-                },
-                preferredTaxonomy: preferred,
-                existing: rec,
-                onDelete: {
-                    Task {
-                        try? await repo.api.deleteRecord(fid, rec.id)
-                        editRecord = nil
-                        recRefresh += 1
-                    }
-                },
-                onRepairCatalogCode: editable ? {
-                    _ = try await repo.repairCatalogRecord(fid, rec.id)
-                    try Task.checkCancellation()
-                    guard editRecord?.id == rec.id else { throw CancellationError() }
-                    editRecord = nil
-                    recRefresh += 1
-                    HubsRefresh.shared.bump(.DATA)
-                } : nil
-            )
-            .id("\(fid)|\(rec.member_id)|\(rec.id)|\(repo.tokens.displayGeneration())")
-        }
+        .sheet(item: $editRecord) { rec in editRecordDialog(rec) }
         .onChange(of: fid) { _, _ in editRecord = nil }
         .onChange(of: memberId) { _, _ in editRecord = nil }
         .onChange(of: editable) { _, _ in editRecord = nil }
@@ -395,6 +444,11 @@ struct PersonHealthSections: View {
         }
         // One dialog serves create AND edit — `panel` + `onUpdate` switch it to PATCH.
         // TWIN: Android PersonScreen. (The catalog gate lives on the row's `onEdit` above.)
+    }
+
+    var body: some View {
+        let labTicket = labLifetime
+        return withRecordSheets
         .sheet(item: $editLabPanel, onDismiss: { labLifetime = UUID() }) { target in
             AddLabPanelDialog(repo: repo, familyId: fid, 
                 memberId: memberId,
@@ -454,11 +508,9 @@ struct PersonHealthSections: View {
             presenting: deleteReading
         ) { m in
             Button("Delete", role: .destructive) {
-                Task {
-                    try? await repo.api.deleteMeasurement(fid, m.id)
-                    deleteReading = nil
-                    measRefresh += 1
-                }
+                actions.run("reading|\(m.id)", "Couldn't delete this reading.", deleting: true) {
+                    try await repo.api.deleteMeasurement(fid, m.id)
+                } onDone: { measRefresh += 1 }
             }
             Button("Cancel", role: .cancel) {}
         } message: { m in
@@ -470,17 +522,9 @@ struct PersonHealthSections: View {
             presenting: confirmDeletePanel
         ) { p in
             Button("Delete", role: .destructive) {
-                Task {
-                    do {
-                        try session.assertCurrentWrite(["labs"], currentSession: currentSession)
-                        guard labTicket == labLifetime else { throw CancellationError() }
-                        try await repo.api.deleteLabPanel(fid, p.id)
-                        try session.assertCurrentRead(["labs"], currentSession: currentSession)
-                        guard labTicket == labLifetime else { throw CancellationError() }
-                    } catch { return }
-                    confirmDeletePanel = nil
-                    labRefresh += 1
-                }
+                actions.run("panel|\(p.id)", "Could not delete this panel. Try again.", deleting: true) {
+                    try await repo.api.deleteLabPanel(fid, p.id)
+                } onDone: { labRefresh += 1 }
             }
             Button("Cancel", role: .cancel) {}
         } message: { _ in
@@ -503,7 +547,7 @@ struct PersonHealthSections: View {
             } else {
                 MutedText("General clinical history.")
             }
-            ListState(state: records, empty: "No records recorded.") { list in
+            ListState(state: records, empty: "No records recorded.", onRetry: { recRefresh += 1 }) { list in
                 let general = list.filter { !dedicatedTypes.contains($0.record_type) || $0.ended_on != nil }
                 if general.isEmpty {
                     MutedText("No records yet.")
@@ -540,7 +584,7 @@ struct PersonHealthSections: View {
                 }
                 .buttonStyle(.bordered)
             }
-            ListState(state: records, empty: "None recorded.") { list in
+            ListState(state: records, empty: "None recorded.", onRetry: { recRefresh += 1 }) { list in
                 let allergies = list
                     .filter { ["allergy", "intolerance"].contains($0.record_type) && $0.ended_on == nil }
                     .sorted { allergySeverityRank($0.details?["severity"]) > allergySeverityRank($1.details?["severity"]) }
@@ -763,19 +807,9 @@ struct PersonHealthSections: View {
                     onPick: { _ in onOpenMeasurements() },
                     overrides: metricRanges.value ?? [],
                     onToggleFavorite: editable ? { mt, cm, fav in
-                        Task {
-                            _ = try? await repo.api.setMetricFavorite(
-                                fid,
-                                MetricRangeFavorite(
-                                    member_id: memberId,
-                                    metric_type: mt,
-                                    custom_metric: cm,
-                                    favorite: fav
-                                )
-                            )
-                            measRefresh += 1
-                        }
+                    actions.setFavorite(repo, fid, MetricRangeFavorite(member_id: memberId, metric_type: mt, custom_metric: cm, favorite: fav)) { measRefresh += 1 }
                     } : nil,
+                    favoriteBusy: actions.busy(ActionWrites.FAVORITE),
                     me: explanationSession?.me,
                     repo: repo,
                     familyId: fid
@@ -803,7 +837,7 @@ struct PersonHealthSections: View {
                 }
                 .buttonStyle(.bordered)
             }
-            ListState(state: measurements, empty: "No measurements yet.") { list in
+            ListState(state: measurements, empty: "No measurements yet.", onRetry: { measRefresh += 1 }) { list in
                 MeasurementsBody(
                     list: list,
                     overrides: metricRanges.value ?? [],
@@ -838,7 +872,7 @@ struct PersonHealthSections: View {
                 }
                 .buttonStyle(.bordered)
             }
-            ListState(state: panels, empty: "No lab results yet.") { list in
+            ListState(state: panels, empty: "No lab results yet.", onRetry: { labRefresh += 1 }) { list in
                 // Per-analyte trend across panels (mirrors the web LabResultsCard chart).
                 LabTrendSection(
                     repo: repo,
@@ -879,7 +913,7 @@ struct PersonHealthSections: View {
     private var hereditaryCard: some View {
         SectionCard("Hereditary risk") {
             MutedText("Hereditary conditions among this person's blood relatives.")
-            ListState(state: hereditaryRisk, empty: "No hereditary conditions among blood relatives.") { list in
+            ListState(state: hereditaryRisk, empty: "No hereditary conditions among blood relatives.", onRetry: { hereditaryRetry += 1 }) { list in
                 ForEach(Array(list.enumerated()), id: \.offset) { _, risk in
                     HereditaryRiskRow(risk: risk)
                 }
@@ -896,30 +930,35 @@ struct PersonHealthSections: View {
 
     // Compact per-person summaries of the domains that have their own screens. All reuse
     // the canonical compute (PersonSleepCard / PersonNutritionCard / …) so the numbers match
-    // the full pages; each handles its own empty state and opens that page for details.
+    // the full pages; each handles its own empty state and opens that page for details. That empty
+    // state ("No sleep logged…") is a statement about the person, so a card is drawn only from a
+    // read that landed.
     @ViewBuilder private var domainCards: some View {
-        if sleep.isLoading {
-            SectionCard("Sleep") { ProgressView().controlSize(.small) }
-        } else {
-            PersonSleepCard(entries: sleep.value ?? [], onOpenSleep: onOpenSleep)
+        PersonReadCard(title: "Sleep", state: sleep, subject: "this person's sleep", onRetry: { sleepRetry += 1 }) { entries in
+            PersonSleepCard(entries: entries, onOpenSleep: onOpenSleep)
         }
 
         // Cycle — self-hides when the person has zero logs (mirrors CycleCard.tsx), so nothing
-        // renders while loading or for a non-tracker.
-        if let logs = cycle.value {
-            PersonCycleCard(
-                logs: logs,
-                onOpen: onOpenCycle,
-                pregnant: (cyclePregnancies.value ?? []).contains { $0.active == true },
-                pref: cyclePref.value
-            )
+        // renders while loading or for a non-tracker. Its summary also needs the pregnancies and
+        // the preference, and neither is read as "no" from a failure: that is a period predicted
+        // for someone pregnant, or a "Fertile window" told to someone on the pill.
+        if let logs = cycle.value, !logs.isEmpty {
+            switch zipKnown(cyclePregnancies, cyclePref) {
+            case .loaded(let basis):
+                PersonCycleCard(logs: logs, options: cycleOptionsFor(basis.0, basis.1), onOpen: onOpenCycle)
+            case .failed:
+                SectionCard("Cycle") {
+                    SectionReadError(message: "This person's cycle summary couldn't be loaded.") { cycleRetry += 1 }
+                }
+            case .loading:
+                EmptyView()
+            }
         }
 
-        if foodEntries.isLoading {
-            SectionCard("Nutrition") { ProgressView().controlSize(.small) }
-        } else {
+        PersonReadCard(title: "Nutrition", state: foodEntries, subject: "this person's food diary",
+                       onRetry: { nutritionRetry += 1 }) { entries in
             PersonNutritionCard(
-                entries: foodEntries.value ?? [],
+                entries: entries,
                 goal: nutritionGoal.value,
                 onOpenNutrition: onOpenNutrition,
                 imperial: nutImperial.value ?? false
@@ -927,13 +966,12 @@ struct PersonHealthSections: View {
         }
 
         NutrientsCard(repo: repo, familyId: fid, memberId: memberId, country: country, day: today(),
-                      zone: displayZone().identifier, imperial: nutImperial.value ?? false)
+                      zone: displayZone().identifier, imperial: nutImperial.value ?? false, editable: editable)
 
-        if workouts.isLoading {
-            SectionCard("Exercise") { ProgressView().controlSize(.small) }
-        } else {
+        PersonReadCard(title: "Exercise", state: workouts, subject: "this person's workouts",
+                       onRetry: { exerciseRetry += 1 }) { window in
             PersonExerciseCard(
-                window: workouts.value ?? [],
+                window: window,
                 goal: workoutGoal.value,
                 onOpen: onOpenExercise
             )
@@ -949,7 +987,7 @@ struct PersonHealthSections: View {
     }
 
     private var effectiveDocConditions: Set<String> {
-        validConditionSelection(docConditionIds, docConditionOptions)
+        keptConditionSelection(docConditionIds, records: records, docConditionOptions)
     }
 
     private func matchesCondition(_ linked: [String]) -> Bool {
@@ -969,8 +1007,16 @@ struct PersonHealthSections: View {
             let cols = collections.value ?? []
             let docs = documents.value ?? []
             let hasAny = !cols.isEmpty || !docs.isEmpty
+            // Two reads make this one list: it is whole, and may say "No documents yet", only once
+            // both have landed.
+            let documentsFact = zipKnown(documents, collections)
 
             if hasAny {
+                if documentsFact.error != nil {
+                    SectionReadError(message: "Some of this person's documents could not be loaded, so this list is incomplete.") {
+                        documentRefresh += 1
+                    }
+                }
                 MutedText("Type")
                 ChipRow(options: [("", "All types")] + DOCUMENT_TYPE_FILTERS, selected: docType) { docType = $0 }
                 MutedText("Sort")
@@ -978,8 +1024,11 @@ struct PersonHealthSections: View {
                     options: [("newest", "Newest first"), ("oldest", "Oldest first")],
                     selected: docSort
                 ) { docSort = $0 }
-                if !conditions.isEmpty {
-                    MutedText("Conditions")
+                if records.error != nil {
+                    SectionReadError("this person's conditions") { recRefresh += 1 }
+                }
+                if !conditions.isEmpty || !effective.isEmpty {
+                    MutedText(conditions.isEmpty ? "Showing only documents for the conditions you picked." : "Conditions")
                     ScrollView(.horizontal, showsIndicators: false) {
                         HStack(spacing: 8) {
                             Chip(label: "All", selected: effective.isEmpty) { docConditionIds = [] }
@@ -1010,7 +1059,9 @@ struct PersonHealthSections: View {
             }
 
             if !hasAny {
-                MutedText("No documents yet.")
+                ReadFactSection(documentsFact, subject: "this person's documents", onRetry: { documentRefresh += 1 }) { _ in
+                    MutedText("No documents yet.")
+                }
             } else {
                 let shownCols = cols.filter { matchesCondition($0.linked_record_ids) && matchesType($0.document_type) }
                 let shownDocs = docs.filter { matchesCondition($0.linked_record_ids) && matchesType($0.document_type) }
@@ -1080,90 +1131,45 @@ private struct CaregiverSection: View {
     let memberId: String
     let records: LoadState<[RecordOut]>
     let medications: LoadState<[SupplementOut]>
+    let onRetryRecords: () -> Void
+    let onRetryMedications: () -> Void
 
     @State private var assessments: LoadState<[AssessmentOut]> = .loading
     @State private var events: LoadState<[EventOut]> = .loading
     @State private var catalog: LoadState<QuestionnaireCatalogOut> = .loading
 
-    var body: some View {
-        let activeMeds = (medications.value ?? []).filter { $0.active }
-        let adherences = activeMeds.compactMap { $0.adherence_30d }
-        let avgAdherence: Int? = adherences.isEmpty
-            ? nil
-            : Int((adherences.reduce(0, +) / Double(adherences.count) * 100).rounded())
+    @State private var screensRefresh = 0
+    @State private var eventsRefresh = 0
 
+    // Four independent reads, so four facts: "0 active", "None" and "None scheduled" are said
+    // only from a read that landed, and one failure never hides what the others did answer.
+    var body: some View {
         // Calendar-6-months window (TWIN: web CaregiverCard localMonthsAgo(6)).
         let cutoff = isoMonthsAgo(6)
-        let recentIncidents = (records.value ?? [])
-            .filter { $0.record_type == "incident" && $0.occurred_on != nil && $0.occurred_on! >= cutoff }
-        let falls = recentIncidents.filter { $0.title.localizedCaseInsensitiveContains("fall") }.count
-
-        // Latest function screen per instrument the catalog offers (sorted so the newest
-        // taken_on wins). TWIN: web caregiverScreens.
-        let screens = caregiverScreens(catalog.value?.questionnaires ?? [])
-        let latest: [String: AssessmentOut] = {
-            var out: [String: AssessmentOut] = [:]
-            for a in (assessments.value ?? [])
-                .filter({ a in screens.contains { $0.key == a.questionnaire_key } })
-                .sorted(by: { $0.taken_on < $1.taken_on }) {
-                out[a.questionnaire_key] = a
-            }
-            return out
-        }()
-
-        let todayIso = today()
-        let nextEvent = (events.value ?? [])
-            .filter { $0.status == "scheduled" && $0.scheduled_for >= todayIso }
-            .min { $0.scheduled_for < $1.scheduled_for }
-
-        let rows: [(String, String, Bool)] = {
-            var out: [(String, String, Bool)] = []
-            out.append((
-                "Medications",
-                "\(activeMeds.count) active" + (activeMeds.count >= 5 ? " — polypharmacy" : ""),
-                activeMeds.count >= 5
-            ))
-            if let avgAdherence {
-                out.append(("Adherence (30 d)", "\(avgAdherence)%", avgAdherence < 80))
-            }
-            out.append((
-                "Falls / incidents (6 mo)",
-                recentIncidents.isEmpty
-                    ? "None"
-                    : "\(recentIncidents.count)" +
-                        (falls > 0 ? " (\(falls) fall\(falls == 1 ? "" : "s"))" : ""),
-                falls >= 2 || recentIncidents.count >= 2
-            ))
-            for screen in screens {
-                if let a = latest[screen.key] {
-                    out.append((
-                        screen.label,
-                        "\(a.interpretation ?? "Taken") · \(fmtDate(a.taken_on))",
-                        false
-                    ))
-                }
-            }
-            out.append((
-                "Next appointment",
-                nextEvent.map { fmtDate($0.scheduled_for) } ?? "None scheduled",
-                false
-            ))
-            return out
-        }()
+        let incidents = records.map { list in
+            list.filter { $0.record_type == "incident" && $0.occurred_on != nil && $0.occurred_on! >= cutoff }
+        }
+        // Only decides the advice below and the count beside a known list, so unknown reads as 0.
+        let falls = (incidents.value ?? []).filter { $0.title.localizedCaseInsensitiveContains("fall") }.count
 
         SectionCard("Caregiver overview") {
             MutedText("A geriatric snapshot — meds, falls, function screens, appointments.")
-            ForEach(Array(rows.enumerated()), id: \.offset) { _, row in
-                HStack(alignment: .center) {
-                    MutedText(row.0)
-                    Spacer()
-                    Text(row.1)
-                        .font(.subheadline)
-                        .fontWeight(.medium)
-                        .foregroundStyle(row.2 ? toneColor(.OCHRE) : Color.brandForeground)
-                }
-                .padding(.vertical, 4)
-                Divider().overlay(Color.brandBorder)
+            medicationRows
+            ReadFactSection(incidents, subject: "this person's falls and incidents", onRetry: onRetryRecords) { recent in
+                CaregiverFactRow(
+                    label: "Falls / incidents (6 mo)",
+                    value: recent.isEmpty
+                        ? "None"
+                        : "\(recent.count)" + (falls > 0 ? " (\(falls) fall\(falls == 1 ? "" : "s"))" : ""),
+                    warn: falls >= 2 || recent.count >= 2
+                )
+            }
+            ReadFactSection(zipKnown(catalog, assessments), subject: "this person's function screens",
+                            onRetry: { screensRefresh += 1 }) { offered, taken in
+                screenRows(caregiverScreens(offered.questionnaires), taken)
+            }
+            ReadFactSection(events, subject: "this person's appointments", onRetry: { eventsRefresh += 1 }) { list in
+                CaregiverFactRow(label: "Next appointment", value: nextAppointment(list) ?? "None scheduled")
             }
             if falls >= 2 {
                 MutedText(
@@ -1172,15 +1178,70 @@ private struct CaregiverSection: View {
                 )
             }
         }
-        .loadTask(id: "\(memberId)|caregiver-assessments", into: $assessments) {
+        .loadTask(id: "\(memberId)|\(screensRefresh)|caregiver-assessments", into: $assessments) {
             try await repo.api.assessments(fid, memberId: memberId)
         }
-        .loadTask(id: "\(memberId)|caregiver-events", into: $events) {
+        .loadTask(id: "\(memberId)|\(eventsRefresh)|caregiver-events", into: $events) {
             try await repo.api.events(fid, memberId: memberId)
         }
-        .loadTask(id: "\(fid)|caregiver-catalog", into: $catalog) {
+        .loadTask(id: "\(fid)|\(screensRefresh)|caregiver-catalog", into: $catalog) {
             try await repo.api.questionnaireCatalog(fid)
         }
+    }
+
+    private var medicationRows: some View {
+        ReadFactSection(medications, subject: "this person's medications", onRetry: onRetryMedications) { list in
+            let active = list.filter { $0.active }
+            let adherences = active.compactMap { $0.adherence_30d }
+            CaregiverFactRow(
+                label: "Medications",
+                value: "\(active.count) active" + (active.count >= 5 ? " — polypharmacy" : ""),
+                warn: active.count >= 5
+            )
+            if !adherences.isEmpty {
+                let average = Int((adherences.reduce(0, +) / Double(adherences.count) * 100).rounded())
+                CaregiverFactRow(label: "Adherence (30 d)", value: "\(average)%", warn: average < 80)
+            }
+        }
+    }
+
+    // Latest function screen per instrument the catalog offers (sorted so the newest
+    // taken_on wins). TWIN: web caregiverScreens.
+    private func screenRows(_ screens: [(key: String, label: String)], _ taken: [AssessmentOut]) -> some View {
+        var latest: [String: AssessmentOut] = [:]
+        for a in taken.sorted(by: { $0.taken_on < $1.taken_on }) { latest[a.questionnaire_key] = a }
+        return ForEach(screens.filter { latest[$0.key] != nil }, id: \.key) { screen in
+            if let a = latest[screen.key] {
+                CaregiverFactRow(label: screen.label, value: "\(a.interpretation ?? "Taken") · \(fmtDate(a.taken_on))")
+            }
+        }
+    }
+
+    private func nextAppointment(_ events: [EventOut]) -> String? {
+        let todayIso = today()
+        return events
+            .filter { $0.status == "scheduled" && $0.scheduled_for >= todayIso }
+            .min { $0.scheduled_for < $1.scheduled_for }
+            .map { fmtDate($0.scheduled_for) }
+    }
+}
+
+private struct CaregiverFactRow: View {
+    let label: String
+    let value: String
+    var warn = false
+
+    var body: some View {
+        HStack(alignment: .center) {
+            MutedText(label)
+            Spacer()
+            Text(value)
+                .font(.subheadline)
+                .fontWeight(.medium)
+                .foregroundStyle(warn ? toneColor(.OCHRE) : Color.brandForeground)
+        }
+        .padding(.vertical, 4)
+        Divider().overlay(Color.brandBorder)
     }
 }
 
@@ -1195,7 +1256,7 @@ private struct SupplementStackSection: View {
 
     var body: some View {
         SectionCard(title) {
-            ListState(state: data, empty: "No \(title.lowercased()) yet.") { list in
+            ListState(state: data, empty: "No \(title.lowercased()) yet.", onRetry: { SupplementsRefresh.shared.bump() }) { list in
                 let stack = list.filter { $0.active && !$0.course_complete }
                 if stack.isEmpty {
                     MutedText("No active \(title.lowercased()). Add them on the \(title) page.")
@@ -1439,8 +1500,7 @@ private struct MeasurementsBody: View {
     var body: some View {
         let override = findRangeOverride(overrides, activeMetric, activeCustom)
         let current = deliveredPolicy
-        var policyRange: ResolvedRangeOut? = nil
-        if case .ready(let delivered) = current { policyRange = delivered.resolved_range }
+        let policyRange: ResolvedRangeOut? = { if case .ready(let delivered) = current { return delivered.resolved_range }; return nil }()
         // What the server SUGGESTS where no range is set (canonical unit, as received); nil otherwise.
         let policySuggestion: ResolvedRangeOut? = { if case .ready(let delivered) = current { return delivered.suggested_range }; return nil }()
         // Whether a ready summary arrived at all: only without one does the range editor fall back to the built-in band.
@@ -1578,6 +1638,7 @@ struct DosesSection: View {
     @StateObject private var captures = PendingCaptures()
     @State private var projection = PendingProjection<DoseLogOut>()
     @State private var receipt: CaptureReceipt?
+    @StateObject private var actions = ActionWrites()
     @State private var refresh = 0
     @State private var addOpen = false
     // The dose's save in flight, and why the last one failed (LogDoseDialog has no slot).
@@ -1645,14 +1706,14 @@ struct DosesSection: View {
                 "Insulin, a painkiller, a rescue inhaler — one-off doses." +
                     (editable ? " Tap a dose to delete." : "")
             )
-            ListState(state: displayed, empty: "No doses logged.") { list in
+            ActionWriteErrors(writes: actions)
+            ListState(state: displayed, empty: "No doses logged.", onRetry: { refresh += 1 }) { list in
                 DosesBody(
                     list: list,
                     onDelete: !editable ? nil : { d in
-                        Task {
-                            try? await repo.api.deleteDose(fid, d.id)
-                            refresh += 1
-                        }
+                        actions.run("delete|\(d.id)", "Couldn't delete this dose.", deleting: true) {
+                            try await repo.api.deleteDose(fid, d.id)
+                        } onDone: { refresh += 1 }
                     }
                 )
             }
@@ -1671,7 +1732,7 @@ struct DosesSection: View {
         }
         // A person switch hides an unresolved dose (restored, same key, when
         // that person is shown again); the session boundary erases every one.
-        .retainsCreateSubmit(owner: doseOwner) { _ in addOpen = false; receipt = nil }
+        .retainsCreateSubmit(owner: doseOwner, onShow: { _ in addOpen = false; receipt = nil })
         .onReceive(NotificationCenter.default.publisher(for: TokenStore.sessionBoundaryChanged, object: repo.tokens).receive(on: DispatchQueue.main)) { _ in
             addOpen = false; receipt = nil
         }
@@ -1756,7 +1817,7 @@ struct LogDoseDialog: View {
     private func save() {
         guard write?.editsLocked != true else { return }
         let parsedAmount = parseNumber(amount)
-        if !amount.isEmpty && !(parsedAmount.map { $0 > 0 } ?? false) {
+        if !amount.isBlank && !(parsedAmount.map { $0 > 0 } ?? false) {
             localError = "Enter a positive amount."
             return
         }
@@ -1796,6 +1857,8 @@ struct LogDoseDialog: View {
                             DecimalField("Amount", text: $amount, error: localError) { _, _ in localError = nil }
                             Field("Unit", text: $unit)
                         }
+                        MutedText("Leave the amount blank for the usual dose."
+                            + (kind == "insulin" ? " Insulin with no amount is left out of charts and totals." : ""))
                         Field("Notes (optional)", text: $notes)
                     }
                     .padding(16)

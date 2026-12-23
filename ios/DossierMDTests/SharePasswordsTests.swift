@@ -1,5 +1,6 @@
 import XCTest
 #if canImport(UIKit)
+import SwiftUI
 import UIKit
 import UniformTypeIdentifiers
 #endif
@@ -70,7 +71,7 @@ final class SharePasswordsTests: XCTestCase {
             .appendingPathComponent("DossierMD")
         let person = try String(contentsOf: root.appendingPathComponent("Screens/PersonScreen.swift"), encoding: .utf8)
         let shared = String(person[person.range(of: "struct CreatedReportLink: View")!.lowerBound...])
-        XCTAssertTrue(shared.contains("copyShareText(value)"))
+        XCTAssertTrue(shared.contains("copyShareText(value, sensitive: true)"))
         XCTAssertFalse(shared.contains("UIPasteboard"))
         // Person, document and hub shares are ONE DoctorSharingFlow; its show-once result is
         // the shared CreatedReportLink, and neither former owner keeps a second copy.
@@ -83,6 +84,43 @@ final class SharePasswordsTests: XCTestCase {
         XCTAssertFalse(person.contains("struct ReportLinkDialog"))
     }
 
+    func testEveryShareAndReportLinkIsCopiedAsSensitive() throws {
+        let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+            .appendingPathComponent("DossierMD")
+        let helper = try String(contentsOf: root.appendingPathComponent("UI/SharePasswords.swift"), encoding: .utf8)
+        XCTAssertTrue(helper.contains("func copyShareLink(_ url: String) { copyShareText(url, sensitive: true) }"))
+        for file in ["DocumentRows", "PersonScreen", "IntakeWizard"] {
+            let source = try String(contentsOf: root.appendingPathComponent("Screens/\(file).swift"), encoding: .utf8)
+            XCTAssertTrue(source.contains("onClick: { copyShareLink(url); "), file)
+        }
+    }
+
+    func testCodesAndTheSecretKeyAreCopiedOnlyByTheirSensitiveCopyButton() throws {
+        let screens = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+            .appendingPathComponent("DossierMD/Screens")
+        for (file, copy) in [
+            ("ClaimGrantDialog", "copyShareText(result.token, sensitive: true)"),
+            ("ConnectionsScreen", "copyShareText(issued.code, sensitive: true)"),
+            ("SecurityScreen", "copyShareText(sk, sensitive: true)"),
+        ] {
+            let source = try String(contentsOf: screens.appendingPathComponent("\(file).swift"), encoding: .utf8)
+            XCTAssertFalse(source.contains(".textSelection(.enabled)"), file)
+            XCTAssertTrue(source.contains(copy), file)
+        }
+    }
+
+#if canImport(UIKit)
+    @MainActor
+    func testACreatedLinkRowGrowsToShowTheWholeLink() {
+        func height(_ title: String) -> CGFloat {
+            UIHostingController(rootView: RowItem(title: title, subtitle: "Tap to copy link", onClick: {}))
+                .sizeThatFits(in: CGSize(width: 328, height: CGFloat.greatestFiniteMagnitude)).height
+        }
+        let link = "https://app.example.test/share#token=" + String(repeating: "a1B2c3D4", count: 12)
+        XCTAssertGreaterThan(height(link), height("Link") + 2 * UIFont.preferredFont(forTextStyle: .body).lineHeight)
+    }
+#endif
+
     func testApiKeyRevealUsesLocalOnlyCopyWithoutSystemSelection() throws {
         let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
             .appendingPathComponent("DossierMD")
@@ -90,7 +128,7 @@ final class SharePasswordsTests: XCTestCase {
         let start = try XCTUnwrap(source.range(of: "private struct CreateApiKeyDialog: View"))
         let end = try XCTUnwrap(source.range(of: "/// Small muted status pill", range: start.upperBound..<source.endIndex))
         let dialog = String(source[start.lowerBound..<end.lowerBound])
-        XCTAssertTrue(dialog.contains("copyShareText(token)"))
+        XCTAssertTrue(dialog.contains("copyShareText(token, sensitive: true)"))
         XCTAssertFalse(dialog.contains(".textSelection(.enabled)"))
         XCTAssertFalse(dialog.contains("UIPasteboard"))
     }
@@ -486,7 +524,10 @@ final class SharePasswordsTests: XCTestCase {
         XCTAssertTrue(source.contains(".onChange(of: password) { _, _ in copied = false }"))
         XCTAssertTrue(source.contains("WriteErrorText(message: scheduleRecoveredRecipient(result.recipient))"))
         XCTAssertTrue(source.contains("reportSchedulePaused(s.active, s.password_set) ? \" · paused\""))
-        XCTAssertTrue(source.contains("if let status = s.last_status, !status.isEmpty { MutedText(status) }"), "server status is shown verbatim")
+        // A known status gets its plain sentence (outward-sharing copy or a policy refusal); any
+        // other status is shown verbatim.
+        XCTAssertTrue(source.contains("} else if let status = s.last_status, !status.isEmpty {"), "server status is no longer shown")
+        XCTAssertTrue(source.contains("?? policyDeniedMessage(status) ?? status)"), "server status is shown verbatim")
         XCTAssertFalse(source.contains("Set a password to resume sending this schedule."), "the client does not invent or suppress server status")
         XCTAssertTrue(source.contains(".disabled(writes.createFieldsReadOnly)"))
     }

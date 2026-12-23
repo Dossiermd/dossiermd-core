@@ -8,7 +8,7 @@ import shutil
 import subprocess
 import sys
 import tomllib
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 from threading import Thread
@@ -18,7 +18,7 @@ import pytest
 import yaml
 from packaging.version import Version
 
-from scripts import lock_python
+from scripts import ci_changes, lock_python
 
 ROOT = Path(__file__).resolve().parents[1]
 # Every file the two uv projects (the workspace and the SAST scanner) read.
@@ -131,6 +131,7 @@ PATCHED_FLOORS = {
     "opentelemetry-api": "1.45.1",  # tracestate regex
     "setuptools": "84.1.0",
     "filelock": "4.2.1",
+    "transformers": "5.25.0",  # `transformers serve` loads any model a client names
 }
 
 
@@ -256,8 +257,8 @@ def test_check_detects_dependency_changes_without_modifying_locks(
     _copy_inputs(tmp_path)
     path, old, new = {
         "remove-runtime": ("pyproject.toml", '    "mnemonic>=0.21",\n', ""),
-        "change-build-backend": ("pyproject.toml", '"hatchling==1.32.4"', '"hatchling==1.26.3"'),
-        "change-sidecar": ("kms/pyproject.toml", '"cryptography==50.0.2"', '"cryptography>=42"'),
+        "change-build-backend": ("pyproject.toml", '"hatchling==1.33.0"', '"hatchling==1.26.3"'),
+        "change-sidecar": ("kms/pyproject.toml", '"cryptography==51.0.1"', '"cryptography>=42"'),
     }[change]
     original = (tmp_path / path).read_text()
     assert old in original
@@ -337,6 +338,7 @@ import scripts.check_catalog_releases
             ["--upgrade", "--upgrade-package", "httpx"],
             "--upgrade and --upgrade-package cannot be combined",
         ),
+        (["--check-age", "--upgrade"], "--check-age cannot be combined with other options"),
     ],
 )
 def test_generator_rejects_conflicting_upgrade_modes(monkeypatch, capsys, arguments, message):
@@ -345,6 +347,23 @@ def test_generator_rejects_conflicting_upgrade_modes(monkeypatch, capsys, argume
         lock_python.main()
     assert error.value.code == 2
     assert message in capsys.readouterr().err
+
+
+def test_pillow_audit_exception_still_holds():
+    # security.yml ignores CVE-2026-137940 (ImageMath) because 13.0.0 has no fixed successor and
+    # nothing here uses ImageMath. A Pillow bump must drop that ignore and this test.
+    assert _packages()["pillow"]["version"] == "13.0.0"
+    for folder in (
+        "app",
+        "ai",
+        "kms",
+        "parser_runner",
+        "recovery_hsm",
+        "restore_runner",
+        "scripts",
+    ):
+        for path in (ROOT / folder).rglob("*.py"):
+            assert "ImageMath" not in path.read_text(encoding="utf-8"), path
 
 
 def test_security_audits_are_strict_and_include_public_torch_version(tmp_path):
@@ -370,6 +389,7 @@ def test_security_audits_are_strict_and_include_public_torch_version(tmp_path):
         assert export in exported
         assert re.search(r'-r "\$RUNNER_TEMP/(locks/)?[a-z]+(-audit)?\.txt"', audit), audit
     assert '-r "$DM_EXTENSION_DIR/backend/requirements-extension.txt"' in audits[7]
+    assert re.findall(r"--ignore-vuln (\S+)", audits[0]) == ["CVE-2026-137940"]
     assert set(re.findall(r"--ignore-vuln (\S+)", audits[1])) == {
         "PYSEC-2026-139",
         "PYSEC-2025-194",
@@ -392,10 +412,10 @@ def test_security_audits_are_strict_and_include_public_torch_version(tmp_path):
         "CVE-2026-115563",
         "CVE-2026-132276",
     }
-    for script in (audits[1], audits[4]):
+    for script in (audits[0], audits[1], audits[4]):
         for vuln in re.findall(r"--ignore-vuln (\S+)", script):
             assert f"# {vuln}: " in script, vuln
-    assert all("--ignore-vuln" not in audits[index] for index in (0, 2, 3, 5, 6, 7))
+    assert all("--ignore-vuln" not in audits[index] for index in (2, 3, 5, 6, 7))
     for script in audits:
         assert "--strict" in script
         assert "--require-hashes" in script
@@ -446,6 +466,35 @@ def test_generator_runs_uv_lock_per_project_and_keeps_the_cutoff(tmp_path, monke
             datetime.fromisoformat(stamp) > datetime.fromisoformat(cutoff)
             for stamp in packages.values()
         )
+
+
+def test_check_age_reports_each_overdue_cutoff(tmp_path, monkeypatch, capsys):
+    monkeypatch.setattr(lock_python, "ROOT", tmp_path)
+    monkeypatch.setattr(sys, "argv", ["lock_python.py", "--check-age"])
+
+    def write(project, age):
+        (tmp_path / project).mkdir(parents=True, exist_ok=True)
+        cutoff = lock_python.stamp(datetime.now(UTC) - age)
+        (tmp_path / project / "pyproject.toml").write_text(
+            f'[tool.uv]\nexclude-newer = "{cutoff}"\n'
+        )
+
+    limit = lock_python.MAX_CUTOFF_AGE
+    write(".", limit - timedelta(hours=1))
+    write("scripts/sast", limit - timedelta(hours=1))
+    assert lock_python.main() == 0
+    write("scripts/sast", limit + timedelta(hours=1))
+    assert lock_python.main() == 1
+    output = capsys.readouterr().out
+    assert "scripts/sast/pyproject.toml: exclude-newer is 45 days old\n" in output
+    assert "run python scripts/lock_python.py --upgrade" in output
+
+
+def test_the_lock_age_check_runs_weekly():
+    workflow = yaml.safe_load((ROOT / ".github/workflows/security.yml").read_text())
+    assert workflow[True]["schedule"]  # YAML reads the bare key `on` as true
+    steps = workflow["jobs"]["python-lock-age"]["steps"]
+    assert steps[-1]["run"] == "python3 scripts/lock_python.py --check-age"
 
 
 def test_check_reports_each_stale_lock(tmp_path, monkeypatch, capsys):
@@ -623,14 +672,10 @@ def test_lock_integration_skips_another_uv(monkeypatch, uv, skips):
 
 
 def test_backend_gate_cannot_skip_a_lock_only_change():
-    workflow = yaml.safe_load((ROOT / ".github/workflows/backend.yml").read_text())
-    script = next(
-        step["run"] for step in workflow["jobs"]["scope"]["steps"] if step.get("id") == "scope"
-    )
-    run, locks = re.findall(r"grep -qE '([^']+)'", script)[:2]
     for path in _INPUTS:
-        assert re.search(run, path), f"backend gate skips {path}"
-        assert re.search(locks, path), f"lock check skips {path}"
+        answers = ci_changes.decide([path], {})
+        assert answers["backend"] == "true", f"backend gate skips {path}"
+        assert answers["backend_locks"] == "true", f"lock check skips {path}"
 
 
 def test_backend_installs_the_locked_environment_before_checking_the_locks():

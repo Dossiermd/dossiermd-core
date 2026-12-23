@@ -4416,10 +4416,24 @@ WORKOUT_SECONDS_VECTORS_V1_END */
         )
     }
 
+    // TWIN: web screening.test.ts, Android ScreeningStateTest — the IBD reviews.
+    func testIbdReviewsAreConditionOnlyAndMatchTheWebCatalog() {
+        let ibd = SCREENINGS.filter { ["ibd_surveillance_colonoscopy", "bone_density_scan"].contains($0.key) }
+        XCTAssertEqual(["ibd_surveillance_colonoscopy", "bone_density_scan"], ibd.map(\.key))
+        XCTAssertEqual(["IBD surveillance colonoscopy", "Bone density scan (DEXA)"], ibd.map(\.label))
+        XCTAssertEqual([3, 0], ibd.map(\.intervalYears))
+        XCTAssertEqual(
+            [["colonoscopy", "chromoendoscopy", "ibd surveillance"], ["dexa", "dxa", "bone density"]],
+            ibd.map(\.aliases)
+        )
+        XCTAssertTrue(ibd.allSatisfy(\.conditionOnly))
+        XCTAssertFalse(GENERAL_SCREENINGS.contains { $0.key == "bone_density_scan" })
+    }
+
     func testEveryCatalogCategoryHasALabel() {
         for category in [
             "mental_health", "substance_use", "urology", "cognition",
-            "function", "falls", "respiratory", "risk", "fitness",
+            "function", "falls", "respiratory", "digestive", "risk", "fitness",
         ] {
             XCTAssertNotNil(CATEGORY_LABELS[category], category)
         }
@@ -5644,6 +5658,7 @@ WORKOUT_SECONDS_VECTORS_V1_END */
         XCTAssertEqual(copy["suggested_suffix"], SUGGESTED_SUFFIX)
         XCTAssertEqual(copy["report_flag_label"], REPORT_FLAG_LABEL)
         XCTAssertEqual(copy["report_flag_not_marked"], REPORT_FLAG_NOT_MARKED)
+        XCTAssertEqual(copy["range_unread_note"], RANGE_UNREAD_NOTE)
         XCTAssertEqual(copy["lab_dialog_intro"], LAB_DIALOG_INTRO)
         XCTAssertEqual(copy["lab_disclaimer"], LAB_DISCLAIMER)
         XCTAssertEqual(fixture["report_flag_options"] as? [String], REPORT_FLAG_OPTIONS)
@@ -7262,12 +7277,12 @@ extension TwinLogicTests {
     func testAvailabilitySharedVectors() throws {
         let raw = #"""
 [
-{"id":"H1-1","schedule":{"pattern":"daily","every":1,"weekdays":[],"month_day":null,"cycle_on":null,"cycle_off":null,"anchor_date":"2026-09-07","slots":[{"time":"08:00","label":null}],"remind":false,"tz":"Europe/London"},"started_on":"2026-09-07","ended_on":null,"as_of":"2026-09-07","window_start":"2026-08-09","expected":{"status":"waiting","minimum_days":3,"available_on":"2026-09-09"},"window":{"days":1,"expected":1}},
+{"id":"H1-1","schedule":{"pattern":"daily","every":1,"weekdays":[],"month_day":null,"cycle_on":null,"cycle_off":null,"anchor_date":"2026-09-07","slots":[{"time":"08:00","label":null}],"remind":false,"tz":"Europe/London"},"started_on":"2026-09-07","ended_on":null,"as_of":"2026-09-07","window_start":"2026-08-09","expected":{"status":"waiting","minimum_days":3,"available_on":"2026-09-10"},"window":{"days":1,"expected":1}},
 {"id":"H1-2","schedule":{"pattern":"daily","every":1,"weekdays":[],"month_day":null,"cycle_on":null,"cycle_off":null,"anchor_date":"2026-09-07","slots":[{"time":"08:00","label":null},{"time":"20:00","label":null}],"remind":false,"tz":"Europe/London"},"started_on":"2026-09-07","ended_on":null,"as_of":"2026-09-07","window_start":"2026-08-09","expected":{"status":"waiting","minimum_days":3,"available_on":"2026-09-09"},"window":{"days":1,"expected":2}},
 {"id":"H1-3","schedule":{"pattern":"daily","every":1,"weekdays":[],"month_day":null,"cycle_on":null,"cycle_off":null,"anchor_date":"2026-09-07","slots":[{"time":"08:00","label":null},{"time":"14:00","label":null},{"time":"20:00","label":null}],"remind":false,"tz":"Europe/London"},"started_on":"2026-09-07","ended_on":null,"as_of":"2026-09-07","window_start":"2026-08-09","expected":{"status":"waiting","minimum_days":3,"available_on":"2026-09-09"},"window":{"days":1,"expected":3}},
-{"id":"H2","schedule":{"pattern":"weekdays","every":1,"weekdays":[0],"month_day":null,"cycle_on":null,"cycle_off":null,"anchor_date":"2026-09-07","slots":[{"time":"08:00","label":null}],"remind":false,"tz":"Europe/London"},"started_on":"2026-09-07","ended_on":null,"as_of":"2026-09-07","window_start":"2026-08-09","expected":{"status":"waiting","minimum_days":15,"available_on":"2026-09-21"},"window":{"days":1,"expected":1}},
+{"id":"H2","schedule":{"pattern":"weekdays","every":1,"weekdays":[0],"month_day":null,"cycle_on":null,"cycle_off":null,"anchor_date":"2026-09-07","slots":[{"time":"08:00","label":null}],"remind":false,"tz":"Europe/London"},"started_on":"2026-09-07","ended_on":null,"as_of":"2026-09-07","window_start":"2026-08-09","expected":{"status":"waiting","minimum_days":15,"available_on":"2026-09-22"},"window":{"days":1,"expected":1}},
 {"id":"H2-day15","schedule":{"pattern":"weekdays","every":1,"weekdays":[0],"month_day":null,"cycle_on":null,"cycle_off":null,"anchor_date":"2026-09-07","slots":[{"time":"08:00","label":null}],"remind":false,"tz":"Europe/London"},"started_on":"2026-09-07","ended_on":null,"as_of":"2026-09-21","window_start":"2026-08-23","expected":{"status":"available"},"window":{"days":15,"expected":3}},
-{"id":"H3","schedule":{"pattern":"weekdays","every":1,"weekdays":[0],"month_day":null,"cycle_on":null,"cycle_off":null,"anchor_date":"2026-09-07","slots":[{"time":"08:00","label":null}],"remind":false,"tz":"Europe/London"},"started_on":"2026-09-08","ended_on":null,"as_of":"2026-09-08","window_start":"2026-08-10","expected":{"status":"waiting","minimum_days":21,"available_on":"2026-09-28"},"window":{"days":1,"expected":0}},
+{"id":"H3","schedule":{"pattern":"weekdays","every":1,"weekdays":[0],"month_day":null,"cycle_on":null,"cycle_off":null,"anchor_date":"2026-09-07","slots":[{"time":"08:00","label":null}],"remind":false,"tz":"Europe/London"},"started_on":"2026-09-08","ended_on":null,"as_of":"2026-09-08","window_start":"2026-08-10","expected":{"status":"waiting","minimum_days":21,"available_on":"2026-09-29"},"window":{"days":1,"expected":0}},
 {"id":"H4-monthly","schedule":{"pattern":"monthly","every":1,"weekdays":[],"month_day":7,"cycle_on":null,"cycle_off":null,"anchor_date":"2026-09-07","slots":[{"time":"08:00","label":null}],"remind":false,"tz":"Europe/London"},"started_on":"2026-09-07","ended_on":null,"as_of":"2026-09-07","window_start":"2026-08-09","expected":{"status":"too_sparse"},"window":{"days":1,"expected":1}},
 {"id":"H4-yearly","schedule":{"pattern":"monthly","every":12,"weekdays":[],"month_day":7,"cycle_on":null,"cycle_off":null,"anchor_date":"2026-09-07","slots":[{"time":"08:00","label":null}],"remind":false,"tz":"Europe/London"},"started_on":"2026-09-07","ended_on":null,"as_of":"2026-09-07","window_start":"2026-08-09","expected":{"status":"too_sparse"},"window":{"days":1,"expected":1}},
 {"id":"H5-unknown-start","schedule":{"pattern":"daily","every":1,"weekdays":[],"month_day":null,"cycle_on":null,"cycle_off":null,"anchor_date":"2026-09-07","slots":[{"time":"08:00","label":null}],"remind":false,"tz":"Europe/London"},"started_on":null,"ended_on":null,"as_of":"2026-09-07","window_start":"2026-08-09","expected":{"status":"start_unknown"},"window":{"days":0,"expected":0}},
@@ -7275,8 +7290,10 @@ extension TwinLogicTests {
 {"id":"H5-course","schedule":{"pattern":"daily","every":1,"weekdays":[],"month_day":null,"cycle_on":null,"cycle_off":null,"anchor_date":"2026-09-07","slots":[{"time":"08:00","label":null}],"remind":false,"tz":"Europe/London"},"started_on":"2026-09-07","ended_on":"2026-09-08","as_of":"2026-09-07","window_start":"2026-08-09","expected":{"status":"too_sparse"},"window":{"days":1,"expected":1}},
 {"id":"H6-archive","schedule":{"pattern":"monthly","every":1,"weekdays":[],"month_day":7,"cycle_on":null,"cycle_off":null,"anchor_date":"2024-01-01","slots":[{"time":"08:00","label":null}],"remind":false,"tz":"Europe/London"},"started_on":"2024-01-01","ended_on":null,"as_of":"2026-09-30","window_start":"2024-01-01","expected":{"status":"available"},"window":{"days":1004,"expected":33}},
 {"id":"H6-live","schedule":{"pattern":"monthly","every":1,"weekdays":[],"month_day":7,"cycle_on":null,"cycle_off":null,"anchor_date":"2024-01-01","slots":[{"time":"08:00","label":null}],"remind":false,"tz":"Europe/London"},"started_on":"2024-01-01","ended_on":null,"as_of":"2026-09-30","window_start":"2026-09-01","expected":{"status":"too_sparse"},"window":{"days":30,"expected":1}},
-{"id":"H7","schedule":{"pattern":"weekdays","every":1,"weekdays":[0],"month_day":null,"cycle_on":null,"cycle_off":null,"anchor_date":"2026-09-07","slots":[{"time":"08:00","label":null}],"remind":false,"tz":"Europe/London"},"started_on":"2026-09-07","ended_on":null,"as_of":"2026-09-14","window_start":"2026-09-07","expected":{"status":"waiting","minimum_days":15,"available_on":"2026-09-21"},"window":{"days":8,"expected":2}},
+{"id":"H7","schedule":{"pattern":"weekdays","every":1,"weekdays":[0],"month_day":null,"cycle_on":null,"cycle_off":null,"anchor_date":"2026-09-07","slots":[{"time":"08:00","label":null}],"remind":false,"tz":"Europe/London"},"started_on":"2026-09-07","ended_on":null,"as_of":"2026-09-14","window_start":"2026-09-07","expected":{"status":"waiting","minimum_days":15,"available_on":"2026-09-22"},"window":{"days":8,"expected":2}},
 {"id":"H8-start-after-end","schedule":{"pattern":"daily","every":1,"weekdays":[],"month_day":null,"cycle_on":null,"cycle_off":null,"anchor_date":"2026-09-20","slots":[{"time":"08:00","label":null}],"remind":false,"tz":"Europe/London"},"started_on":"2026-09-20","ended_on":"2026-09-08","as_of":"2026-09-07","window_start":"2026-08-09","expected":{"status":"too_sparse"},"window":{"days":0,"expected":0}},
+{"id":"H10-window-slides","schedule":{"pattern":"cycle","every":1,"weekdays":[],"month_day":null,"cycle_on":2,"cycle_off":27,"anchor_date":"2026-01-01","slots":[{"time":"08:00","label":null}],"remind":false,"tz":"Europe/London"},"started_on":"2026-01-01","ended_on":null,"as_of":"2026-01-10","window_start":"2025-12-12","expected":{"status":"too_sparse"},"window":{"days":10,"expected":2}},
+{"id":"H11-course-end","schedule":{"pattern":"daily","every":1,"weekdays":[],"month_day":null,"cycle_on":null,"cycle_off":null,"anchor_date":"2026-09-07","slots":[{"time":"08:00","label":null}],"remind":false,"tz":"Europe/London"},"started_on":"2026-09-07","ended_on":"2026-09-09","as_of":"2026-09-07","window_start":"2026-08-09","expected":{"status":"waiting","minimum_days":3,"available_on":"2026-09-10"},"window":{"days":1,"expected":1}},
 {"id":"H9-start-beyond-400","schedule":{"pattern":"daily","every":1,"weekdays":[],"month_day":null,"cycle_on":null,"cycle_off":null,"anchor_date":"2028-01-01","slots":[{"time":"08:00","label":null}],"remind":false,"tz":"Europe/London"},"started_on":"2028-01-01","ended_on":null,"as_of":"2026-09-07","window_start":"2026-08-09","expected":{"status":"too_sparse"},"window":{"days":0,"expected":0}}
 ]
 """#
@@ -7410,5 +7427,19 @@ extension TwinLogicTests {
         let nights = [night("2026-10-01", 420), night("2026-10-02", 420)]
         XCTAssertEqual(120, sleepDebt(nights, 480)!, accuracy: 0)
         XCTAssertEqual(0, sleepDebt(nights, sleepTargetMin(MemberDto(id: "m", display_name: "Alex", sleep_target_min: 420)))!, accuracy: 0)
+    }
+
+    // TWIN: web archiveImport.test.ts ↔ Android TwinLogicTest.kt.
+    func testImportLeftOut() {
+        func text(_ dates: Int, _ relationships: Int) -> String? {
+            importLeftOut(["life_dates_skipped": dates, "relationships_skipped": relationships])
+        }
+        XCTAssertNil(text(0, 0))
+        XCTAssertNil(importLeftOut(["members": 3]))
+        XCTAssertEqual("Left out 1 impossible date.", text(1, 0))
+        XCTAssertEqual("Left out 1 relationship that contradicts the family tree.", text(0, 1))
+        XCTAssertEqual(
+            "Left out 2 impossible dates and 3 relationships that contradict the family tree.", text(2, 3)
+        )
     }
 }

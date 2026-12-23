@@ -137,6 +137,17 @@ describe("how Compose shapes what each container sees", () => {
 });
 
 describe("notes", () => {
+  it("warns when a server file does not keep the web app on a private address", () => {
+    const warns = (bind?: string) => {
+      const { DM_EDGE_BIND: _, ...env } = resolve(byId.get("server-production")!);
+      const file = bind === undefined ? env : { ...env, DM_EDGE_BIND: bind };
+      return checkEnv(file, { run: "compose" }).notes.some((n) => n.setting === "DM_EDGE_BIND");
+    };
+    for (const open of [undefined, "", "0.0.0.0", "203.0.113.5", "<private address>"]) expect(warns(open), String(open)).toBe(true);
+    for (const kept of ["192.168.1.20", "100.101.102.103", "127.0.0.1"]) expect(warns(kept), kept).toBe(false);
+    expect(checkEnv(resolve(byId.get("local-development")!), { run: "compose" }).notes.some((n) => n.setting === "DM_EDGE_BIND")).toBe(false);
+  });
+
   const prod = () => resolve(byId.get("server-production")!);
 
   it("warns that prepare cannot sign anyone in", () => {

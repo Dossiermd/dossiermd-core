@@ -20,7 +20,7 @@ The worker is the same image as the API, started with a different command:
 arq app.worker.main.WorkerSettings
 ```
 
-[`WorkerSettings`](gh:app/worker/main.py#L2188) in `app/worker/main.py` lists two kinds of
+[`WorkerSettings`](gh:app/worker/main.py#L2153) in `app/worker/main.py` lists two kinds of
 function: **queued jobs**, which the API enqueues on demand, and **cron jobs**, which the worker
 runs on a schedule. Both come from one Redis-backed arq queue.
 
@@ -85,6 +85,9 @@ rules follow.
   opens at most three times. It holds the standard key only; an export ticket may also hold the
   key for private items. A malware scan gets a narrower ticket: the key of the one file, for 15
   minutes ([`app/security/worker_ticket.py`](gh:app/security/worker_ticket.py)).
+  A finished job marks its ticket as used in Redis. If Redis does not answer at that moment, the
+  job still counts as finished and does not run again: the worker process that ran it refuses the
+  ticket, and any other is held to the same open count and expiry.
 - **A job without a usable ticket does not read the family.** It ends without a result. For a
   reindex, a share refresh, a propagation, a parse or a record explanation the worker logs a line
   containing `job skipped: family keys unavailable`, with the job kind and the family id. A
@@ -102,14 +105,14 @@ service to unwrap its key for each job.
 
 For the work that matters most, the arq job is only a **wake-up call**. The truth is a row in
 PostgreSQL, written in the same transaction as the change that caused it. If Redis loses the job,
-a sweep finds the row and enqueues it again. Export jobs are the exception: they have a durable
-row but no re-enqueue sweep.
+a sweep finds the row and enqueues it again. Export jobs are the exception: their sweep
+enqueues nothing. It ends a job whose process has stopped, and the person starts it again.
 
 | Work | Durable record | Wake-up job | Backstop sweep |
 | --- | --- | --- | --- |
 | Document parsing, OCR and record explanations | `ai_jobs` row | `ai_queue_wake` | `ai_queue_sweep`, every 5 minutes |
 | Malware scanning | the file's `scan_status = pending` | `scan_file_job` | `scan_sweep`, every 2 minutes |
-| Exports, backups and archive imports | `export_jobs` row | `build_export_job` | None; `prune_export_jobs_job` only expires finished files |
+| Exports, backups and archive imports | `export_jobs` row | `build_export_job` | `end_stale_exports_job`, every 5 minutes: a running job that has given no sign of life for 15 minutes fails, and an import's uploaded file is deleted |
 | Erasure | `erasure_requests` row | `erasure_wake` | `erasure_sweep`, every minute |
 
 The AI queue in [`app/services/ai_queue.py`](gh:app/services/ai_queue.py) claims rows with
@@ -165,9 +168,10 @@ The cron list is long; these are the groups. Times are UTC.
 - **Every few minutes:** `tick_reminders` (every 5 minutes) rolls recurring events forward and
   creates due notifications; `integrations_sync` (every 15 minutes) fans out one
   `sync_one_integration` per connection that is due; the AI queue and scan sweeps.
+- **Hourly:** `rollup_backfill` (at :45) rebuilds missing or outdated chart buckets.
 - **Nightly, 02:00 to 05:45:** an optional encrypted backup to object storage (only when it is
   configured) at 02:00, `nightly_reindex` at 03:00, `compact_measurements` at 03:30,
-  `rollup_backfill` at 03:45, catalogue updates, weather (when enabled), and the prune jobs that
+  catalogue updates, weather (when enabled), and the prune jobs that
   expire old audit rows, finished exports, idempotency keys, import staging, unfiled mail, email
   challenges and abandoned meal photos.
 - **Daily nudges:** teen record-handover reminders, caregiver adherence-drop alerts and refill

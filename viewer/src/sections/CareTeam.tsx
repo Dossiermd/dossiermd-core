@@ -7,11 +7,11 @@ import { useFormatPreferences } from "@/lib/formatPreferences";
  * answer to "why is this person in my care team?" without opening anything.
  */
 import { GeneratedAvatar } from "@/components/GeneratedAvatar";
-import { EmptyState } from "@/components/ui/feedback";
 import { formatDate } from "@/lib/utils";
 import { Card } from "@dossiermd/shared/ui/card";
 import { Stethoscope } from "lucide-react";
 import { PageHeader } from "~/components/PageHeader";
+import { SectionEmpty } from "~/components/SectionEmpty";
 import type { DatasetRows } from "~/data/datasets";
 import { useMemberRows } from "~/data/hooks";
 import { useMemberScope } from "~/data/scope";
@@ -34,9 +34,11 @@ export function CareTeam() {
         subtitle="The clinicians and practices recorded in this archive, and what each is linked to."
       />
       {rows.length === 0 ? (
-        <EmptyState
+        <SectionEmpty
+          status={status}
           icon={<Stethoscope />}
-          title={status === "loading" ? "Loading the care team…" : "No care team in this archive"}
+          loading="Loading the care team…"
+          title="No care team in this archive"
           description="Providers recorded in the app appear here with their contact details and linked records."
         />
       ) : (
@@ -80,9 +82,15 @@ function ProviderCard({
         {provider.specialty && (
           <span className="text-sm text-muted-foreground">{provider.specialty}</span>
         )}
+        {provider.roles?.includes("emergency_contact") && (
+          <span className="rounded-full border px-2 py-0.5 text-xs font-medium">Emergency contact</span>
+        )}
         {who && <span className="text-xs text-muted-foreground">{who}</span>}
       </div>
       <dl className="mt-2 grid gap-x-6 gap-y-1 sm:grid-cols-2">
+        {provider.contact_relationship && (
+          <Line label="Relationship" value={provider.contact_relationship} />
+        )}
         {provider.phone && <Line label="Phone" value={provider.phone} />}
         {provider.email && <Line label="Email" value={provider.email} />}
         {provider.address && <Line label="Address" value={provider.address} />}

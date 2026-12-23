@@ -114,8 +114,13 @@ def validate_public_url(url: str) -> tuple[str, ...]:
     return addresses
 
 
-async def resolve_private_service_url(url: str, *, allow_loopback: bool = False) -> tuple[str, ...]:
-    """Separate fixed-service policy; never use this for caller-supplied fetches."""
+async def resolve_private_service_url(
+    url: str, *, allow_loopback: bool = False, allow_http: bool = False
+) -> tuple[str, ...]:
+    """Separate fixed-service policy; never use this for caller-supplied fetches.
+
+    ``allow_http`` accepts plain HTTP to a private address: a sidecar on an internal Docker
+    network on the same machine (ADR-0068). A service on another host needs HTTPS."""
     parsed = urlparse(url)
     if (
         not parsed.hostname
@@ -155,7 +160,9 @@ async def resolve_private_service_url(url: str, *, allow_loopback: bool = False)
                 continue
             if ip in CLOUD_METADATA_V6:
                 raise ValueError
-            if parsed.scheme != "https" or not any(ip in network for network in private):
+            if (parsed.scheme != "https" and not allow_http) or not any(
+                ip in network for network in private
+            ):
                 raise ValueError
     except (OSError, ValueError):
         raise ValueError("invalid private service address") from None

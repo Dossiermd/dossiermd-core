@@ -6,7 +6,6 @@ import asyncio
 import base64
 import binascii
 import contextlib
-import hmac
 import json
 import logging
 import secrets
@@ -550,6 +549,8 @@ async def _issue_session(
     user: User,
     context: BrowserAuthContext | None,
     device: UserDevice | None,
+    replaces: uuid.UUID | None = None,
+    change_id: str | None = None,
 ) -> tuple[NativeSessionOut | BrowserSessionOut, uuid.UUID]:
     """Enforce tail of every patient issuer. The caller holds its family → context →
     account locks and has staged its own writes (account, audit, device, proof). Create
@@ -565,6 +566,10 @@ async def _issue_session(
         policy=core.session_policy(get_settings(), "user"),
         now=now,
     )
+    if replaces is not None and change_id is not None:
+        await core.record_change_locked(
+            session, replaced_id=replaces, change_id=change_id, result=result
+        )
     try:
         await session.commit()
     except (OperationalError, InterfaceError, PoolTimeoutError, OSError, TimeoutError):
@@ -661,7 +666,7 @@ async def _enforced_signin(
 async def _enc_totp(secret: str, user_id: uuid.UUID) -> str:
     """KMS-wrap the TOTP secret under the master key (AAD-bound to the user), base64 for storage.
 
-    Async because a REMOTE KMS (Vault) is a network round trip — a sync call here would block
+    Async because a REMOTE KMS is a network round trip — a sync call here would block
     the event loop for every other request on the worker while 2FA is enrolled or verified."""
     wrapped = await get_kms().wrap_async(secret.encode(), aad=f"totp:{user_id}".encode())
     return base64.b64encode(wrapped).decode()
@@ -744,6 +749,10 @@ def reauth_passkey(req: Any) -> ReauthPasskey | None:
 OPAQUE_PROOF_REQUIRED = {
     "code": "opaque_proof_required",
     "message": "Confirm your password to continue.",
+}
+OPAQUE_REBIND_REQUIRED = {
+    "code": "opaque_rebind_required",
+    "message": "Update the app to change the email of this account.",
 }
 
 
@@ -1100,8 +1109,13 @@ async def prepare_reauth(
         verified_passkey = await _verify_reauth_passkey(
             session, redis, current, request, reservation, passkey
         )
-    if current.user.opaque_record is not None and verified_passkey is not None:
-        require_password = False
+    if (
+        not reservation.protected  # protection needs the password proof on every account
+        and current.user.opaque_record is not None
+        and verified_passkey is not None
+        and reauth_opaque(owner_proof) is None
+    ):
+        require_password = False  # a KE3 that is sent is always checked
     family = kdf_family_options(session, family_id)
     proof = await verify_reauth(
         redis,
@@ -1259,11 +1273,14 @@ async def prepare_mutation_reauthentication(
         owner_proof=owner_proof,
     )
     opaque_proof = reauth_opaque(owner_proof) if user.opaque_record is not None else None
-    if (
-        not password
+    # Outside protection a passkey stands in for an unsent KE3; protection needs the proof.
+    passkey_for_proof = (
+        not reservation.protected
+        and user.opaque_record is not None
+        and passkey is not None
         and opaque_proof is None
-        and not (user.opaque_record is not None and passkey is not None)
-    ):
+    )
+    if not password and opaque_proof is None and not passkey_for_proof:
         if not await auth_finish(redis, reservation, outcome="cancelled"):
             raise security_store_unavailable()
         raise HTTPException(
@@ -1287,7 +1304,7 @@ async def prepare_mutation_reauthentication(
         password,
         totp_code,
         reservation=reservation,
-        require_password=not (user.opaque_record is not None and verified_passkey is not None),
+        require_password=not passkey_for_proof,
         **kdf_family_options(session, family_id),
         opaque=opaque_proof,
     )
@@ -1833,6 +1850,7 @@ async def _start_invite_registration(
             password=req.password,
             registration=registration,
             admission_deadline=budget.deadline(),
+            offer_hash=offer.token_hash,
         )
     except HTTPException as exc:
         if exc.status_code not in (429, 503):
@@ -1985,9 +2003,7 @@ async def _check_registration_proof(
     if ch is None:
         raise HTTPException(400, ev.CODE_INVALID)
     # A once-bound offer that changed is unavailable, rather than a code hint.
-    if isinstance(ch.payload, dict) and any(
-        ch.payload.get(k) != v for k, v in ip._offer_binding(invitation).items()
-    ):
+    if isinstance(ch.payload, dict) and not ip.offer_matches(ch.payload, invitation):
         ip._expire(ch)
         await session.commit()
         raise HTTPException(400, _INVITE_UNAVAILABLE)
@@ -1998,9 +2014,9 @@ async def _check_registration_proof(
         and ch.attempts < ev.MAX_CODE_ATTEMPTS
         and ch.purpose == ("invite" if invitation.kind == "join" else "invite_graduate")
         and (
-            hmac.compare_digest(ch.code_hmac, ev.code_hmac(ch.id, ev.normalize_code(proof.code)))
+            ev.code_matches(ch, proof.code)
             if proof.code is not None
-            else hmac.compare_digest(ch.link_hash, cast(str, proof.presented_hash()))
+            else ev.link_matches(ch, cast(str, proof.presented_hash()))
         )
     )
     if isinstance(ch.payload, dict) and ("opaque_user_id" in ch.payload) != opaque:
@@ -3072,6 +3088,7 @@ async def refresh(
                 policy=policy,
                 now=now,
                 write_reuse_notice=security_alerts.notify_refresh_reuse,
+                change_id=req.change_id if isinstance(req, NativeRefreshRequest) else None,
             )
         else:
             outcome = await legacy_sessions.exchange_legacy(
@@ -3838,6 +3855,9 @@ async def _enforced_password_replacement(
             session, current.user_id, token_version=current.token_version
         )
         await recheck_current_session(session, current)
+        await core.refuse_abandoned_change(
+            session, session_id=current.session_id, change_id=req.change_id
+        )
         link_epoch = auth_links.auth_credential_epoch(user)
         await recheck_owner_session(session, current, proof)
         await recheck_reauth(session, user, proof)
@@ -3873,7 +3893,14 @@ async def _enforced_password_replacement(
             else None
         )
         out, _ = await _issue_session(
-            session, request, response, user=user, context=context, device=device
+            session,
+            request,
+            response,
+            user=user,
+            context=context,
+            device=device,
+            replaces=current.session_id,
+            change_id=req.change_id,
         )
     await auth_links.invalidate_auth_links(redis, email=email, credential_epoch=link_epoch)
     return out
@@ -3946,16 +3973,27 @@ async def change_email(
     confirmation. With verification off, switch immediately and bump ``token_version`` so
     every session signs in again. Both paths notify the OLD and NEW addresses after the switch.
     """
+    from app.api.opaque_auth import (
+        OPAQUE_NOT_ENROLLED,
+        STALE_CREDENTIAL_VERSION,
+        apply_email_rebind,
+        email_rebind,
+        mark_owner_escrow_stale,
+    )
+
+    # The OPAQUE record proves the address with the password: it is rebuilt on the device
+    # under the new address and changes with it, proved by this request's own KE3.
+    rebind = None
     if current.user.opaque_record is not None:
-        raise HTTPException(
-            status.HTTP_409_CONFLICT,
-            {
-                "code": "opaque_rebind_required",
-                "message": (
-                    "Changing email on an OPAQUE account requires OPAQUE credential rebinding."
-                ),
-            },
-        )
+        if req.opaque_rebind is None:
+            raise HTTPException(status.HTTP_409_CONFLICT, OPAQUE_REBIND_REQUIRED)
+        # The new record replaces the password, so the old one must be proved here, whatever
+        # second factor comes with it: both the ceremony and its KE3.
+        if reauth_opaque(req) is None:
+            raise HTTPException(status.HTTP_400_BAD_REQUEST, OPAQUE_PROOF_REQUIRED)
+        rebind = email_rebind(req.opaque_rebind.model_dump(), current.user)
+    elif req.opaque_rebind is not None:
+        raise HTTPException(status.HTTP_409_CONFLICT, OPAQUE_NOT_ENROLLED)
     await require_settled_device(session, current)
     membership_proof = set(
         await session.scalars(
@@ -4000,16 +4038,8 @@ async def change_email(
         raise HTTPException(409, "Your family access changed. Please try again.")
     if user.is_demo:
         raise HTTPException(status.HTTP_403_FORBIDDEN, "the demo account can't change its email")
-    if user.opaque_record is not None:
-        raise HTTPException(
-            status.HTTP_409_CONFLICT,
-            {
-                "code": "opaque_rebind_required",
-                "message": (
-                    "Changing email on an OPAQUE account requires OPAQUE credential rebinding."
-                ),
-            },
-        )
+    if (user.opaque_record is not None) != (rebind is not None):
+        raise HTTPException(409, "Your sign-in settings changed. Please try again.")
     await recheck_owner_session(session, current, proof)
     link_epoch = auth_links.auth_credential_epoch(user)
     await recheck_reauth(session, user, proof)
@@ -4019,6 +4049,8 @@ async def change_email(
     new_email = req.new_email
     if new_email == old_email:
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "that's already your email address")
+    if rebind is not None and rebind.cred_version != user.opaque_cred_version + 1:
+        raise HTTPException(status.HTTP_409_CONFLICT, STALE_CREDENTIAL_VERSION)
     if ev.verification_enabled():
         issued = await ev.issue_challenge(
             session,
@@ -4028,7 +4060,10 @@ async def change_email(
             user_id=current.user_id,
             # The link needs no session, so bind it to the credentials it started under,
             # as they stand after the proof (spending a recovery code changes them).
-            payload={"credential_epoch": auth_links.auth_credential_epoch(user)},
+            payload={
+                "credential_epoch": auth_links.auth_credential_epoch(user),
+                **({"opaque_rebind": rebind.as_payload()} if rebind is not None else {}),
+            },
         )
         await session.commit()
         await auth_links.invalidate_changed_auth_links(redis, user, link_epoch)
@@ -4047,7 +4082,10 @@ async def change_email(
     from app.services.breakglass import mark_creator_grants_for_rekey
 
     await mark_creator_grants_for_rekey(session, current.user_id)
+    await mark_owner_escrow_stale(session, current.user_id)
     user.email = new_email
+    if rebind is not None:
+        apply_email_rebind(user, rebind)
     user.email_verified_at = None  # unproven: verification is off
     await reset_hold.cancel_hold(session, user.id, reason=reset_hold.CANCELLED_BY_EMAIL_CHANGE)
     rescue_token = await issue_rescue_link(session, user, "email_change", restore_email=old_email)
@@ -5161,7 +5199,8 @@ async def step_up(
             reservation = await admit_authenticated(
                 redis, current, request, "bulk_step_up", owner_proof=req
             )
-            if current.user.totp_enabled and not req.totp_code:
+            # Protection needs the password proof: a passkey alone is not enough.
+            if reservation.protected or (current.user.totp_enabled and not req.totp_code):
                 if not await auth_finish(redis, reservation, outcome="cancelled"):
                     raise security_store_unavailable()
                 raise recent.reauth_failed()

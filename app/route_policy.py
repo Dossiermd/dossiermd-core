@@ -1281,6 +1281,100 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
             session_adapter=None,
             terminal_refusal=None,
         ),
+        OperationKey(method="DELETE", path="/admin/auth/passkeys/{passkey_id}"): OperationPolicy(
+            key=OperationKey(method="DELETE", path="/admin/auth/passkeys/{passkey_id}"),
+            realm="operator-session",
+            authentication=(
+                EnforcementRef(
+                    callable="app.deps.get_current_admin",
+                    arguments=(),
+                    kind="dependency",
+                    phase="handler",
+                    call_chain=(),
+                    regression_node=(
+                        "tests/test_admin_issuer.py::test_security_notices_are_self_only"
+                    ),
+                ),
+            ),
+            authority=AuthorityPolicy(
+                role="support",
+                scope=None,
+                subject_rule=(
+                    "Own passkey only, any role, and never the last one. Cl"
+                    "osed per-operator budget; a fresh own_passkey_remove r"
+                    "eceipt for exactly this passkey, confirmed with a DIFF"
+                    "ERENT own passkey, is consumed with the effect: the pa"
+                    "sskey is deleted and every chain, pending proof and ca"
+                    "pability revoked with one version bump; a passkey_remo"
+                    "ved notice and an audit row commit together."
+                ),
+                enforcement=(
+                    EnforcementRef(
+                        callable=("app.services.admin_factors.consume_operator_step_up_locked"),
+                        arguments=(),
+                        kind="service-call",
+                        phase="handler",
+                        call_chain=(
+                            "app.api.admin_auth.admin_passkey_remove",
+                            "app.services.admin_account.remove_passkey",
+                            ("app.services.admin_factors.consume_operator_step_up_locked"),
+                        ),
+                        regression_node=(
+                            "tests/test_admin_account.py::test_removing_a_passkey_n"
+                            "eeds_another_one_and_signs_out"
+                        ),
+                    ),
+                ),
+                reason=(
+                    "Own passkey only, any role, and never the last one. Cl"
+                    "osed per-operator budget; a fresh own_passkey_remove r"
+                    "eceipt for exactly this passkey, confirmed with a DIFF"
+                    "ERENT own passkey, is consumed with the effect: the pa"
+                    "sskey is deleted and every chain, pending proof and ca"
+                    "pability revoked with one version bump; a passkey_remo"
+                    "ved notice and an audit row commit together."
+                ),
+            ),
+            family_source="none",
+            capability=None,
+            feature_actions=(),
+            cost=("bounded-db", "email"),
+            limiter_ids=("admin.step_up.user",),
+            exposure="operator",
+            absence_reasons=(
+                (
+                    "family",
+                    (
+                        "No patient family authority or medical family binding "
+                        "is granted by this operation. Operator query selectors"
+                        ", where present, are described in subject_rule; the en"
+                        "um lacks query source."
+                    ),
+                ),
+                (
+                    "capability",
+                    (
+                        "No FAMILY capability applies. Session, inline credenti"
+                        "al/provider proof, configuration or public admission s"
+                        "emantics are described in authentication/subject_rule."
+                    ),
+                ),
+                (
+                    "feature",
+                    (
+                        "No registered feature evaluator gates this operation. "
+                        "Demo and verification configuration checks, and operat"
+                        "or flag configuration, are described in subject_rule w"
+                        "here applicable."
+                    ),
+                ),
+            ),
+            legacy_cost_debt=None,
+            overlap_reasons=(),
+            payload_bounds=(),
+            session_adapter=None,
+            terminal_refusal=None,
+        ),
         OperationKey(method="DELETE", path="/admin/feature-flags/{flag_id}"): OperationPolicy(
             key=OperationKey(method="DELETE", path="/admin/feature-flags/{flag_id}"),
             realm="operator-session",
@@ -8834,6 +8928,80 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
             session_adapter=None,
             terminal_refusal=None,
         ),
+        OperationKey(method="GET", path="/admin/auth/passkeys"): OperationPolicy(
+            key=OperationKey(method="GET", path="/admin/auth/passkeys"),
+            realm="operator-session",
+            authentication=(
+                EnforcementRef(
+                    callable="app.deps.get_current_admin",
+                    arguments=(),
+                    kind="dependency",
+                    phase="handler",
+                    call_chain=(),
+                    regression_node=(
+                        "tests/test_admin_issuer.py::test_security_notices_are_self_only"
+                    ),
+                ),
+            ),
+            authority=AuthorityPolicy(
+                role=None,
+                scope=None,
+                subject_rule=(
+                    "Own passkeys only (row ID, name, added, last used; nev"
+                    "er a credential ID or key), at most ten. get_current_a"
+                    "dmin enforces a session-bound UV-assured admin access "
+                    "token; the closed admin.step_up.user budget (30/60 s) "
+                    "precedes the query."
+                ),
+                enforcement=(),
+                reason=(
+                    "Own passkeys only (row ID, name, added, last used; nev"
+                    "er a credential ID or key), at most ten. get_current_a"
+                    "dmin enforces a session-bound UV-assured admin access "
+                    "token; the closed admin.step_up.user budget (30/60 s) "
+                    "precedes the query."
+                ),
+            ),
+            family_source="none",
+            capability=None,
+            feature_actions=(),
+            cost=("bounded-db",),
+            limiter_ids=("admin.step_up.user",),
+            exposure="operator",
+            absence_reasons=(
+                (
+                    "family",
+                    (
+                        "No patient family authority or medical family binding "
+                        "is granted by this operation. Operator query selectors"
+                        ", where present, are described in subject_rule; the en"
+                        "um lacks query source."
+                    ),
+                ),
+                (
+                    "capability",
+                    (
+                        "No FAMILY capability applies. Session, inline credenti"
+                        "al/provider proof, configuration or public admission s"
+                        "emantics are described in authentication/subject_rule."
+                    ),
+                ),
+                (
+                    "feature",
+                    (
+                        "No registered feature evaluator gates this operation. "
+                        "Demo and verification configuration checks, and operat"
+                        "or flag configuration, are described in subject_rule w"
+                        "here applicable."
+                    ),
+                ),
+            ),
+            legacy_cost_debt=None,
+            overlap_reasons=(),
+            payload_bounds=(),
+            session_adapter=None,
+            terminal_refusal=None,
+        ),
         OperationKey(method="GET", path="/admin/auth/security-notices"): OperationPolicy(
             key=OperationKey(method="GET", path="/admin/auth/security-notices"),
             realm="operator-session",
@@ -8853,19 +9021,19 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
                 role=None,
                 scope=None,
                 subject_rule=(
-                    "Own operator security notices only (signin, refresh_re"
-                    "use, factor_reset), keyset-paged by before_id with lim"
-                    "it 1-50. get_current_admin enforces a session-bound UV"
-                    "-assured admin access token; the closed admin.notices."
-                    "user budget (120/60 s) precedes the query."
+                    "Own operator security notices only (sign-ins, refresh "
+                    "reuse and account changes), keyset-paged by before_id "
+                    "with limit 1-50. get_current_admin enforces a session-"
+                    "bound UV-assured admin access token; the closed admin."
+                    "notices.user budget (120/60 s) precedes the query."
                 ),
                 enforcement=(),
                 reason=(
-                    "Own operator security notices only (signin, refresh_re"
-                    "use, factor_reset), keyset-paged by before_id with lim"
-                    "it 1-50. get_current_admin enforces a session-bound UV"
-                    "-assured admin access token; the closed admin.notices."
-                    "user budget (120/60 s) precedes the query."
+                    "Own operator security notices only (sign-ins, refresh "
+                    "reuse and account changes), keyset-paged by before_id "
+                    "with limit 1-50. get_current_admin enforces a session-"
+                    "bound UV-assured admin access token; the closed admin."
+                    "notices.user budget (120/60 s) precedes the query."
                 ),
             ),
             family_source="none",
@@ -9494,6 +9662,97 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
             session_adapter=None,
             terminal_refusal=None,
         ),
+        OperationKey(method="GET", path="/admin/observability/email-in"): OperationPolicy(
+            key=OperationKey(method="GET", path="/admin/observability/email-in"),
+            realm="operator-session",
+            authentication=(
+                EnforcementRef(
+                    callable="app.deps.get_current_admin",
+                    arguments=(),
+                    kind="dependency",
+                    phase="handler",
+                    call_chain=(),
+                    regression_node=(
+                        "tests/test_inbound_health.py::test_needs_an_operator_session"
+                    ),
+                ),
+            ),
+            authority=AuthorityPolicy(
+                role="support",
+                scope=None,
+                subject_rule=(
+                    "Any operator (support and above). Closed per-operator "
+                    "budget. Installation-wide Email-in health: counts of f"
+                    "orwarded emails by status, the last receipt per entry "
+                    "point, dropped counts by fixed reason code from Redis,"
+                    " and the malware scanner's limits check, which may pro"
+                    "be the configured daemon at most once a minute. Never "
+                    "a family, a login, an address or anything from an emai"
+                    "l; changes nothing."
+                ),
+                enforcement=(
+                    EnforcementRef(
+                        callable="app.deps.require_admin",
+                        arguments=(),
+                        kind="dependency",
+                        phase="handler",
+                        call_chain=(),
+                        regression_node=(
+                            "tests/test_inbound_health.py::test_needs_an_operator_session"
+                        ),
+                    ),
+                ),
+                reason=(
+                    "Any operator (support and above). Closed per-operator "
+                    "budget. Installation-wide Email-in health: counts of f"
+                    "orwarded emails by status, the last receipt per entry "
+                    "point, dropped counts by fixed reason code from Redis,"
+                    " and the malware scanner's limits check, which may pro"
+                    "be the configured daemon at most once a minute. Never "
+                    "a family, a login, an address or anything from an emai"
+                    "l; changes nothing."
+                ),
+            ),
+            family_source="none",
+            capability=None,
+            feature_actions=(),
+            cost=("bounded-db",),
+            limiter_ids=("admin.privileged.user",),
+            exposure="operator",
+            absence_reasons=(
+                (
+                    "family",
+                    (
+                        "No patient family authority or medical family binding "
+                        "is granted by this operation. Operator query selectors"
+                        ", where present, are described in subject_rule; the en"
+                        "um lacks query source."
+                    ),
+                ),
+                (
+                    "capability",
+                    (
+                        "No FAMILY capability applies. Session, inline credenti"
+                        "al/provider proof, configuration or public admission s"
+                        "emantics are described in authentication/subject_rule."
+                    ),
+                ),
+                (
+                    "feature",
+                    (
+                        "No registered feature evaluator gates this operation. "
+                        "Demo and verification configuration checks, and operat"
+                        "or flag configuration, are described in subject_rule w"
+                        "here applicable."
+                    ),
+                ),
+            ),
+            legacy_cost_debt=None,
+            overlap_reasons=(),
+            payload_bounds=(),
+            session_adapter=None,
+            terminal_refusal=None,
+        ),
         OperationKey(method="GET", path="/admin/observability/growth"): OperationPolicy(
             key=OperationKey(method="GET", path="/admin/observability/growth"),
             realm="operator-session",
@@ -9685,6 +9944,87 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
                 owner_package="admission-reads",
                 reason="bounded-db; missing closed-admission",
             ),
+            overlap_reasons=(),
+            payload_bounds=(),
+            session_adapter=None,
+            terminal_refusal=None,
+        ),
+        OperationKey(method="GET", path="/admin/ownerless-families"): OperationPolicy(
+            key=OperationKey(method="GET", path="/admin/ownerless-families"),
+            realm="operator-session",
+            authentication=(
+                EnforcementRef(
+                    callable="app.deps.get_current_admin",
+                    arguments=(),
+                    kind="dependency",
+                    phase="handler",
+                    call_chain=(),
+                    regression_node="tests/test_family_owner.py::test_super_admin_only",
+                ),
+            ),
+            authority=AuthorityPolicy(
+                role="super_admin",
+                scope=None,
+                subject_rule=(
+                    "super_admin only. Closed per-operator budget. Lists fa"
+                    "milies that have logins but no owner, page-limited: fa"
+                    "mily id and each login's id, name, email, role and why"
+                    " it can't own; never the family's name, people or reco"
+                    "rds. Audited as admin_user_list."
+                ),
+                enforcement=(
+                    EnforcementRef(
+                        callable="app.deps.require_admin_role.<locals>._dep",
+                        arguments=(("minimum", "super_admin"),),
+                        kind="dependency",
+                        phase="handler",
+                        call_chain=(),
+                        regression_node="tests/test_family_owner.py::test_super_admin_only",
+                    ),
+                ),
+                reason=(
+                    "super_admin only. Closed per-operator budget. Lists fa"
+                    "milies that have logins but no owner, page-limited: fa"
+                    "mily id and each login's id, name, email, role and why"
+                    " it can't own; never the family's name, people or reco"
+                    "rds. Audited as admin_user_list."
+                ),
+            ),
+            family_source="none",
+            capability=None,
+            feature_actions=(),
+            cost=("bounded-db",),
+            limiter_ids=("admin.privileged.user",),
+            exposure="operator",
+            absence_reasons=(
+                (
+                    "family",
+                    (
+                        "No patient family authority or medical family binding "
+                        "is granted by this operation. Operator query selectors"
+                        ", where present, are described in subject_rule; the en"
+                        "um lacks query source."
+                    ),
+                ),
+                (
+                    "capability",
+                    (
+                        "No FAMILY capability applies. Session, inline credenti"
+                        "al/provider proof, configuration or public admission s"
+                        "emantics are described in authentication/subject_rule."
+                    ),
+                ),
+                (
+                    "feature",
+                    (
+                        "No registered feature evaluator gates this operation. "
+                        "Demo and verification configuration checks, and operat"
+                        "or flag configuration, are described in subject_rule w"
+                        "here applicable."
+                    ),
+                ),
+            ),
+            legacy_cost_debt=None,
             overlap_reasons=(),
             payload_bounds=(),
             session_adapter=None,
@@ -16789,13 +17129,13 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
                     ),
                 ),
                 reason=(
-                    "list_export_jobs selects at most 50 family jobs; endpo"
-                    "int hides another user's archive and hides backups fro"
-                    "m non-admins. No artifact loading or rebuild; bounded "
-                    "metadata still has no closed admission. The foreground"
-                    "-admission work owns the missing shared foreground non"
-                    "-auth admission on this path; no additional missing KD"
-                    "F/ZIP/parser class is implied."
+                    "list_export_jobs selects at most 50 family jobs; its q"
+                    "uery hides another user's archive and hides backups fr"
+                    "om non-admins. No artifact loading or rebuild; bounded"
+                    " metadata still has no closed admission. The foregroun"
+                    "d-admission work owns the missing shared foreground no"
+                    "n-auth admission on this path; no additional missing K"
+                    "DF/ZIP/parser class is implied."
                 ),
             ),
             family_source="path",
@@ -28781,6 +29121,58 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
             session_adapter=None,
             terminal_refusal=None,
         ),
+        OperationKey(method="GET", path="/units/{family_id}/recovery-phrase/wrap"): OperationPolicy(
+            key=OperationKey(method="GET", path="/units/{family_id}/recovery-phrase/wrap"),
+            realm="patient-session",
+            authentication=(
+                EnforcementRef(
+                    callable="app.deps.require_family_member",
+                    arguments=(),
+                    kind="dependency",
+                    phase="handler",
+                    call_chain=(),
+                    regression_node="",
+                ),
+            ),
+            authority=AuthorityPolicy(
+                role="owner|admin|member",
+                scope=None,
+                subject_rule=(
+                    "Active member with at least member write rank of the path family_id."
+                ),
+                enforcement=(
+                    EnforcementRef(
+                        callable="app.deps.require_family_member",
+                        arguments=(),
+                        kind="dependency",
+                        phase="handler",
+                        call_chain=(),
+                        regression_node="",
+                    ),
+                ),
+                reason=(
+                    "Validated family write membership and closed security_"
+                    "read admission precede reading the stored Argon2id-sea"
+                    "led recovery wrap for family_id, so the phrase is chec"
+                    "ked on the device; no KDF runs on the server."
+                ),
+            ),
+            family_source="path",
+            capability=None,
+            feature_actions=(),
+            cost=("bounded-db",),
+            limiter_ids=("auth.security_read.user",),
+            exposure="public",
+            absence_reasons=(
+                ("capability", "No FAMILY capability applies."),
+                ("feature", ("No registered feature evaluator gates the recovery phrase check.")),
+            ),
+            legacy_cost_debt=None,
+            overlap_reasons=(),
+            payload_bounds=(),
+            session_adapter=None,
+            terminal_refusal=None,
+        ),
         OperationKey(method="GET", path="/voice/status"): OperationPolicy(
             key=OperationKey(method="GET", path="/voice/status"),
             realm="patient-session",
@@ -33110,6 +33502,293 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
             session_adapter=SessionAdapterPolicy(realm="admin", operation="logout"),
             terminal_refusal=None,
         ),
+        OperationKey(method="POST", path="/admin/auth/passkeys/complete"): OperationPolicy(
+            key=OperationKey(method="POST", path="/admin/auth/passkeys/complete"),
+            realm="operator-session",
+            authentication=(
+                EnforcementRef(
+                    callable="app.deps.get_current_admin",
+                    arguments=(),
+                    kind="dependency",
+                    phase="handler",
+                    call_chain=(),
+                    regression_node=(
+                        "tests/test_admin_issuer.py::test_security_notices_are_self_only"
+                    ),
+                ),
+            ),
+            authority=AuthorityPolicy(
+                role="support",
+                scope=None,
+                subject_rule=(
+                    "Own live UV-assured operator session only, any role. C"
+                    "losed per-operator budget, then a UV registration for "
+                    "the caller's own single-use passkey_add challenge; con"
+                    "text, operator, chain and challenge are rechecked unde"
+                    "r lock before the passkey, a passkey_added notice and "
+                    "an audit row commit together. Grants no session and re"
+                    "vokes none."
+                ),
+                enforcement=(
+                    EnforcementRef(
+                        callable="app.services.admin_account.complete_passkey_add",
+                        arguments=(),
+                        kind="service-call",
+                        phase="handler",
+                        call_chain=(
+                            "app.api.admin_auth.admin_passkey_complete",
+                            "app.services.admin_account.complete_passkey_add",
+                        ),
+                        regression_node=(
+                            "tests/test_admin_account.py::test_a_passkey_challenge_"
+                            "is_bound_to_its_session_and_used_once"
+                        ),
+                    ),
+                ),
+                reason=(
+                    "Own live UV-assured operator session only, any role. C"
+                    "losed per-operator budget, then a UV registration for "
+                    "the caller's own single-use passkey_add challenge; con"
+                    "text, operator, chain and challenge are rechecked unde"
+                    "r lock before the passkey, a passkey_added notice and "
+                    "an audit row commit together. Grants no session and re"
+                    "vokes none."
+                ),
+            ),
+            family_source="none",
+            capability=None,
+            feature_actions=(),
+            cost=("bounded-db", "email"),
+            limiter_ids=("admin.step_up.user",),
+            exposure="operator",
+            absence_reasons=(
+                (
+                    "family",
+                    (
+                        "No patient family authority or medical family binding "
+                        "is granted by this operation. Operator query selectors"
+                        ", where present, are described in subject_rule; the en"
+                        "um lacks query source."
+                    ),
+                ),
+                (
+                    "capability",
+                    (
+                        "No FAMILY capability applies. Session, inline credenti"
+                        "al/provider proof, configuration or public admission s"
+                        "emantics are described in authentication/subject_rule."
+                    ),
+                ),
+                (
+                    "feature",
+                    (
+                        "No registered feature evaluator gates this operation. "
+                        "Demo and verification configuration checks, and operat"
+                        "or flag configuration, are described in subject_rule w"
+                        "here applicable."
+                    ),
+                ),
+            ),
+            legacy_cost_debt=None,
+            overlap_reasons=(),
+            payload_bounds=(),
+            session_adapter=None,
+            terminal_refusal=None,
+        ),
+        OperationKey(method="POST", path="/admin/auth/passkeys/options"): OperationPolicy(
+            key=OperationKey(method="POST", path="/admin/auth/passkeys/options"),
+            realm="operator-session",
+            authentication=(
+                EnforcementRef(
+                    callable="app.deps.get_current_admin",
+                    arguments=(),
+                    kind="dependency",
+                    phase="handler",
+                    call_chain=(),
+                    regression_node=(
+                        "tests/test_admin_issuer.py::test_security_notices_are_self_only"
+                    ),
+                ),
+            ),
+            authority=AuthorityPolicy(
+                role="support",
+                scope=None,
+                subject_rule=(
+                    "Own live UV-assured operator session only, any role. C"
+                    "losed per-operator budget, then the caller's exact bro"
+                    "wser context; a fresh own_passkey_add receipt for exac"
+                    "tly the caller's account is consumed with one registra"
+                    "tion challenge bound to session and context, which exp"
+                    "ires with the receipt and excludes the passkeys alread"
+                    "y held (at most ten)."
+                ),
+                enforcement=(
+                    EnforcementRef(
+                        callable=("app.services.admin_factors.consume_operator_step_up_locked"),
+                        arguments=(),
+                        kind="service-call",
+                        phase="handler",
+                        call_chain=(
+                            "app.api.admin_auth.admin_passkey_options",
+                            "app.services.admin_account.begin_passkey_add",
+                            ("app.services.admin_factors.consume_operator_step_up_locked"),
+                        ),
+                        regression_node=(
+                            "tests/test_admin_account.py::test_passkey_options_excl"
+                            "ude_existing_keys_and_spend_the_receipt"
+                        ),
+                    ),
+                ),
+                reason=(
+                    "Own live UV-assured operator session only, any role. C"
+                    "losed per-operator budget, then the caller's exact bro"
+                    "wser context; a fresh own_passkey_add receipt for exac"
+                    "tly the caller's account is consumed with one registra"
+                    "tion challenge bound to session and context, which exp"
+                    "ires with the receipt and excludes the passkeys alread"
+                    "y held (at most ten)."
+                ),
+            ),
+            family_source="none",
+            capability=None,
+            feature_actions=(),
+            cost=("bounded-db",),
+            limiter_ids=("admin.step_up.user",),
+            exposure="operator",
+            absence_reasons=(
+                (
+                    "family",
+                    (
+                        "No patient family authority or medical family binding "
+                        "is granted by this operation. Operator query selectors"
+                        ", where present, are described in subject_rule; the en"
+                        "um lacks query source."
+                    ),
+                ),
+                (
+                    "capability",
+                    (
+                        "No FAMILY capability applies. Session, inline credenti"
+                        "al/provider proof, configuration or public admission s"
+                        "emantics are described in authentication/subject_rule."
+                    ),
+                ),
+                (
+                    "feature",
+                    (
+                        "No registered feature evaluator gates this operation. "
+                        "Demo and verification configuration checks, and operat"
+                        "or flag configuration, are described in subject_rule w"
+                        "here applicable."
+                    ),
+                ),
+            ),
+            legacy_cost_debt=None,
+            overlap_reasons=(),
+            payload_bounds=(),
+            session_adapter=None,
+            terminal_refusal=None,
+        ),
+        OperationKey(method="POST", path="/admin/auth/password"): OperationPolicy(
+            key=OperationKey(method="POST", path="/admin/auth/password"),
+            realm="operator-session",
+            authentication=(
+                EnforcementRef(
+                    callable="app.deps.get_current_admin",
+                    arguments=(),
+                    kind="dependency",
+                    phase="handler",
+                    call_chain=(),
+                    regression_node=(
+                        "tests/test_admin_issuer.py::test_security_notices_are_self_only"
+                    ),
+                ),
+            ),
+            authority=AuthorityPolicy(
+                role="support",
+                scope=None,
+                subject_rule=(
+                    "Own active operator account only, any role. Closed adm"
+                    "in.password.user budget (5/300 s), then the password p"
+                    "olicy, then a fresh own_password receipt for exactly t"
+                    "he caller's account is spent in its own commit BEFORE "
+                    "the current-password KDF. Under the operator lock the "
+                    "proven password must still be the stored one; the new "
+                    "hash, one version bump, revocation of every chain, pen"
+                    "ding proof and capability, a password_change notice an"
+                    "d an audit row commit together. A wrong current passwo"
+                    "rd is a 400 and keeps the session."
+                ),
+                enforcement=(
+                    EnforcementRef(
+                        callable=("app.services.admin_factors.consume_operator_step_up_locked"),
+                        arguments=(),
+                        kind="service-call",
+                        phase="handler",
+                        call_chain=(
+                            "app.api.admin_auth.admin_change_password",
+                            "app.services.admin_account.change_password",
+                            ("app.services.admin_factors.consume_operator_step_up_locked"),
+                        ),
+                        regression_node=(
+                            "tests/test_admin_account.py::test_password_change_with"
+                            "out_a_fresh_receipt_never_reaches_the_kdf"
+                        ),
+                    ),
+                ),
+                reason=(
+                    "Own active operator account only, any role. Closed adm"
+                    "in.password.user budget (5/300 s), then the password p"
+                    "olicy, then a fresh own_password receipt for exactly t"
+                    "he caller's account is spent in its own commit BEFORE "
+                    "the current-password KDF. Under the operator lock the "
+                    "proven password must still be the stored one; the new "
+                    "hash, one version bump, revocation of every chain, pen"
+                    "ding proof and capability, a password_change notice an"
+                    "d an audit row commit together. A wrong current passwo"
+                    "rd is a 400 and keeps the session."
+                ),
+            ),
+            family_source="none",
+            capability=None,
+            feature_actions=(),
+            cost=("bounded-db", "kdf", "email"),
+            limiter_ids=("admin.password.user", "kdf.process"),
+            exposure="operator",
+            absence_reasons=(
+                (
+                    "family",
+                    (
+                        "No patient family authority or medical family binding "
+                        "is granted by this operation. Operator query selectors"
+                        ", where present, are described in subject_rule; the en"
+                        "um lacks query source."
+                    ),
+                ),
+                (
+                    "capability",
+                    (
+                        "No FAMILY capability applies. Session, inline credenti"
+                        "al/provider proof, configuration or public admission s"
+                        "emantics are described in authentication/subject_rule."
+                    ),
+                ),
+                (
+                    "feature",
+                    (
+                        "No registered feature evaluator gates this operation. "
+                        "Demo and verification configuration checks, and operat"
+                        "or flag configuration, are described in subject_rule w"
+                        "here applicable."
+                    ),
+                ),
+            ),
+            legacy_cost_debt=None,
+            overlap_reasons=(),
+            payload_bounds=(),
+            session_adapter=None,
+            terminal_refusal=None,
+        ),
         OperationKey(method="POST", path="/admin/auth/refresh"): OperationPolicy(
             key=OperationKey(method="POST", path="/admin/auth/refresh"),
             realm="operator-session",
@@ -33657,6 +34336,119 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
                 owner_package="admission-general",
                 reason="bounded-db; missing closed-admission",
             ),
+            overlap_reasons=(),
+            payload_bounds=(),
+            session_adapter=None,
+            terminal_refusal=None,
+        ),
+        OperationKey(
+            method="POST", path=("/admin/families/{family_id}/memberships/{membership_id}/owner")
+        ): OperationPolicy(
+            key=OperationKey(
+                method="POST",
+                path=("/admin/families/{family_id}/memberships/{membership_id}/owner"),
+            ),
+            realm="operator-session",
+            authentication=(
+                EnforcementRef(
+                    callable="app.deps.get_current_admin",
+                    arguments=(),
+                    kind="dependency",
+                    phase="handler",
+                    call_chain=(),
+                    regression_node="tests/test_family_owner.py::test_super_admin_only",
+                ),
+            ),
+            authority=AuthorityPolicy(
+                role="super_admin",
+                scope=None,
+                subject_rule=(
+                    "super_admin only. Closed per-operator budget. Under th"
+                    "e family crypto lock, the locked roster and the locked"
+                    " login: refuses while the family has any owner whose l"
+                    "ogin is not being erased, for a login outside the fami"
+                    "ly, and for one that is inactive, being erased, demo, "
+                    "unverified or (zero-standing-key family) without a usa"
+                    "ble key copy. A fresh destructive receipt for exactly "
+                    "this membership is consumed with the effect; the membe"
+                    "r becomes owner, their token version is bumped, and th"
+                    "e audit row commits together. Grants the operator no f"
+                    "amily access; the family's logins are mailed."
+                ),
+                enforcement=(
+                    EnforcementRef(
+                        callable="app.deps.require_admin_role.<locals>._dep",
+                        arguments=(("minimum", "super_admin"),),
+                        kind="dependency",
+                        phase="handler",
+                        call_chain=(),
+                        regression_node="tests/test_family_owner.py::test_super_admin_only",
+                    ),
+                    EnforcementRef(
+                        callable=("app.services.admin_factors.consume_operator_step_up_locked"),
+                        arguments=(),
+                        kind="service-call",
+                        phase="handler",
+                        call_chain=(
+                            "app.api.admin.admin_assign_family_owner",
+                            "app.api.admin._consume_step_up",
+                            ("app.services.admin_factors.consume_operator_step_up_locked"),
+                        ),
+                        regression_node=(
+                            "tests/test_family_owner.py::test_needs_a_fresh_confirm"
+                            "ation_of_exactly_this_member"
+                        ),
+                    ),
+                ),
+                reason=(
+                    "super_admin only. Closed per-operator budget. Under th"
+                    "e family crypto lock, the locked roster and the locked"
+                    " login: refuses while the family has any owner whose l"
+                    "ogin is not being erased, for a login outside the fami"
+                    "ly, and for one that is inactive, being erased, demo, "
+                    "unverified or (zero-standing-key family) without a usa"
+                    "ble key copy. A fresh destructive receipt for exactly "
+                    "this membership is consumed with the effect; the membe"
+                    "r becomes owner, their token version is bumped, and th"
+                    "e audit row commits together. Grants the operator no f"
+                    "amily access; the family's logins are mailed."
+                ),
+            ),
+            family_source="none",
+            capability=None,
+            feature_actions=(),
+            cost=("bounded-db", "email"),
+            limiter_ids=("admin.privileged.user",),
+            exposure="operator",
+            absence_reasons=(
+                (
+                    "family",
+                    (
+                        "No patient family authority or medical family binding "
+                        "is granted by this operation. Operator query selectors"
+                        ", where present, are described in subject_rule; the en"
+                        "um lacks query source."
+                    ),
+                ),
+                (
+                    "capability",
+                    (
+                        "No FAMILY capability applies. Session, inline credenti"
+                        "al/provider proof, configuration or public admission s"
+                        "emantics are described in authentication/subject_rule."
+                    ),
+                ),
+                (
+                    "feature",
+                    (
+                        "No registered feature evaluator gates this operation. "
+                        "Demo and verification configuration checks, and operat"
+                        "or flag configuration, are described in subject_rule w"
+                        "here applicable."
+                    ),
+                ),
+            ),
+            legacy_cost_debt=None,
             overlap_reasons=(),
             payload_bounds=(),
             session_adapter=None,
@@ -35928,16 +36720,16 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
                     "nd the S256 verifier; refresh_token: the presented dmr"
                     "_ token is hash-resolved FOR UPDATE, must belong to th"
                     "e client's live grant and is spent (rotation), ending "
-                    "every earlier access token of the grant (so a grant ho"
-                    "lds one live access token); a spent one revokes the wh"
-                    "ole grant and audits mcp_refresh_reuse. Both re-check "
-                    "the grant's login (active, non-demo), live membership "
-                    "and the public_api and mcp_connector use policies (gra"
-                    "nt_scopes), downscoping write for a role that cannot w"
-                    "rite. Issues dma_ (3600 s) and dmr_ (30 d) tokens stor"
-                    "ed as SHA-256, shown once. A raw JSONResponse with no "
-                    "response model, Cache-Control no-store and Pragma no-c"
-                    "ache; not a session issuer."
+                    "the grant's earlier access token (so a grant, one per "
+                    "approved sign-in, holds one live access token); a spen"
+                    "t one revokes the grant and audits mcp_refresh_reuse. "
+                    "Both re-check the grant's login (active, non-demo), li"
+                    "ve membership and the public_api and mcp_connector use"
+                    " policies (grant_scopes), downscoping write for a role"
+                    " that cannot write. Issues dma_ (3600 s) and dmr_ (30 "
+                    "d) tokens stored as SHA-256, shown once. A raw JSONRes"
+                    "ponse with no response model, Cache-Control no-store a"
+                    "nd Pragma no-cache; not a session issuer."
                 ),
                 enforcement=(),
                 reason=(
@@ -35966,16 +36758,16 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
                     "nd the S256 verifier; refresh_token: the presented dmr"
                     "_ token is hash-resolved FOR UPDATE, must belong to th"
                     "e client's live grant and is spent (rotation), ending "
-                    "every earlier access token of the grant (so a grant ho"
-                    "lds one live access token); a spent one revokes the wh"
-                    "ole grant and audits mcp_refresh_reuse. Both re-check "
-                    "the grant's login (active, non-demo), live membership "
-                    "and the public_api and mcp_connector use policies (gra"
-                    "nt_scopes), downscoping write for a role that cannot w"
-                    "rite. Issues dma_ (3600 s) and dmr_ (30 d) tokens stor"
-                    "ed as SHA-256, shown once. A raw JSONResponse with no "
-                    "response model, Cache-Control no-store and Pragma no-c"
-                    "ache; not a session issuer."
+                    "the grant's earlier access token (so a grant, one per "
+                    "approved sign-in, holds one live access token); a spen"
+                    "t one revokes the grant and audits mcp_refresh_reuse. "
+                    "Both re-check the grant's login (active, non-demo), li"
+                    "ve membership and the public_api and mcp_connector use"
+                    " policies (grant_scopes), downscoping write for a role"
+                    " that cannot write. Issues dma_ (3600 s) and dmr_ (30 "
+                    "d) tokens stored as SHA-256, shown once. A raw JSONRes"
+                    "ponse with no response model, Cache-Control no-store a"
+                    "nd Pragma no-cache; not a session issuer."
                 ),
             ),
             family_source="none",
@@ -47879,102 +48671,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
             terminal_refusal=None,
         ),
         OperationKey(
-            method="POST", path="/families/{family_id}/events/{event_id}/complete"
-        ): OperationPolicy(
-            key=OperationKey(
-                method="POST", path="/families/{family_id}/events/{event_id}/complete"
-            ),
-            realm="patient-session",
-            authentication=(
-                EnforcementRef(
-                    callable="app.deps.get_current_user",
-                    arguments=(),
-                    kind="dependency",
-                    phase="handler",
-                    call_chain=(),
-                    regression_node="",
-                ),
-            ),
-            authority=AuthorityPolicy(
-                role="member",
-                scope=None,
-                subject_rule=(
-                    "Current active access-token login must hold member/adm"
-                    "in/owner role in the path family. _resolve loads/famil"
-                    "y-checks and locks one event, reserves idempotency, re"
-                    "solves/advances its recurrence or logs a dose and read"
-                    "s/decrypts the resulting event. Treatment recurrence u"
-                    "ses guarded next-infusion search; no worker batch enum"
-                    "eration. Conditional treatment path: next_unresolved_i"
-                    "nfusion materializes all matching resolved CalendarEve"
-                    "nt dates with no SQL LIMIT, then loops up to MAX_RECUR"
-                    "RENCE_COUNT + len(resolved) + 1. The recurrence step/e"
-                    "nd-date guards do not cap metadata row density; the re"
-                    "ad-bounds work owns this history fan-out."
-                ),
-                enforcement=(
-                    EnforcementRef(
-                        callable="app.deps.require_family_member",
-                        arguments=(),
-                        kind="dependency",
-                        phase="handler",
-                        call_chain=(),
-                        regression_node="",
-                    ),
-                ),
-                reason="",
-            ),
-            family_source="path",
-            capability=None,
-            feature_actions=(),
-            cost=("bounded-db", "decrypt"),
-            limiter_ids=(),
-            exposure="public",
-            absence_reasons=(
-                (
-                    "capability",
-                    (
-                        "Bearer patient access-token session only; no public ca"
-                        "pability token/hash resolver or PAT is accepted on thi"
-                        "s reviewed operation."
-                    ),
-                ),
-                (
-                    "feature",
-                    (
-                        "No require_flag dependency or inline registered featur"
-                        "e check on this operation; catalog/classification enum"
-                        "s, data filters and input validation do not count as f"
-                        "eature gates."
-                    ),
-                ),
-                (
-                    "limiter",
-                    (
-                        "No registered request-admission limiter executes on th"
-                        "is handler/service path; physical body, SQL/page and a"
-                        "lgorithm bounds are recorded in legacy_cost_debt.reaso"
-                        "n."
-                    ),
-                ),
-            ),
-            legacy_cost_debt=LegacyCostDebt(
-                key=OperationKey(
-                    method="POST", path="/families/{family_id}/events/{event_id}/complete"
-                ),
-                endpoint="app.api.schedule.complete_calendar_event",
-                cost=("bounded-db", "decrypt"),
-                missing_controls=("closed-admission",),
-                owner_finding="admission-reads",
-                owner_package="admission-reads",
-                reason="bounded-db, decrypt; missing closed-admission",
-            ),
-            overlap_reasons=(),
-            payload_bounds=(),
-            session_adapter=None,
-            terminal_refusal=None,
-        ),
-        OperationKey(
             method="POST", path="/families/{family_id}/events/{event_id}/resolve"
         ): OperationPolicy(
             key=OperationKey(method="POST", path="/families/{family_id}/events/{event_id}/resolve"),
@@ -57202,6 +57898,149 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
             session_adapter=None,
             terminal_refusal=None,
         ),
+        OperationKey(method="POST", path="/family-claims/finish"): OperationPolicy(
+            key=OperationKey(method="POST", path="/family-claims/finish"),
+            realm="patient-session",
+            authentication=(
+                EnforcementRef(
+                    callable="app.deps.get_current_user",
+                    arguments=(),
+                    kind="dependency",
+                    phase="handler",
+                    call_chain=(),
+                    regression_node="",
+                ),
+            ),
+            authority=AuthorityPolicy(
+                role=None,
+                scope=None,
+                subject_rule=(
+                    "Any signed-in login holding the live claim token, the "
+                    "challenge issued to it and proof of the family's vault"
+                    " private key, re-authenticated, whose only family it o"
+                    "wns alone; the restored family must still have no memb"
+                    "erships."
+                ),
+                enforcement=(
+                    EnforcementRef(
+                        callable="app.deps.get_current_user",
+                        arguments=(),
+                        kind="dependency",
+                        phase="handler",
+                        call_chain=(),
+                        regression_node="",
+                    ),
+                ),
+                reason=(
+                    "Validated session, then the family-erase re-auth (pass"
+                    "word or OPAQUE KE3, enrolled second factor, typed DELE"
+                    "TE) precede the claim link check, the possession-proof"
+                    " HMAC against the challenge issued to this login and c"
+                    "anonical Ed25519 signature verification; under both fa"
+                    "milies' crypto locks the replaced family must be this "
+                    "login's only one, owned and held alone. One owner Memb"
+                    "ership and FamilyMemberKey are added, the link is dele"
+                    "ted and the replaced family is cut in the same transac"
+                    "tion."
+                ),
+            ),
+            family_source="none",
+            capability=None,
+            feature_actions=(),
+            cost=("bounded-db", "kdf", "decrypt", "vendor", "email"),
+            limiter_ids=(
+                "kdf.process",
+                "kdf.family",
+                "auth.family_erase.account",
+                "auth.family_erase.user",
+                "auth.family_erase.session",
+            ),
+            exposure="public",
+            absence_reasons=(
+                (
+                    "family",
+                    (
+                        "No patient family authority applies: the restored fami"
+                        "ly has no memberships; the operator-issued one-time cl"
+                        "aim token stands for it."
+                    ),
+                ),
+                ("capability", "No FAMILY capability applies."),
+                ("feature", ("No registered feature evaluator gates vault key custody.")),
+            ),
+            legacy_cost_debt=None,
+            overlap_reasons=(),
+            payload_bounds=(),
+            session_adapter=None,
+            terminal_refusal=None,
+        ),
+        OperationKey(method="POST", path="/family-claims/start"): OperationPolicy(
+            key=OperationKey(method="POST", path="/family-claims/start"),
+            realm="patient-session",
+            authentication=(
+                EnforcementRef(
+                    callable="app.deps.get_current_user",
+                    arguments=(),
+                    kind="dependency",
+                    phase="handler",
+                    call_chain=(),
+                    regression_node="",
+                ),
+            ),
+            authority=AuthorityPolicy(
+                role=None,
+                scope=None,
+                subject_rule=(
+                    "Any signed-in login with enrolled pub_user_kem/pub_use"
+                    "r_sign that holds the live operator-issued claim token"
+                    " for a tno_v3 family with no memberships."
+                ),
+                enforcement=(
+                    EnforcementRef(
+                        callable="app.deps.get_current_user",
+                        arguments=(),
+                        kind="dependency",
+                        phase="handler",
+                        call_chain=(),
+                        regression_node="",
+                    ),
+                ),
+                reason=(
+                    "Validated session and closed credential_change admissi"
+                    "on precede the one-time operator claim link check unde"
+                    "r the family crypto lock and row lock; the link is not"
+                    " spent. Returns the family's phrase-wrapped keys and a"
+                    "n X-Wing possession challenge bound to this login."
+                ),
+            ),
+            family_source="none",
+            capability=None,
+            feature_actions=(),
+            cost=("bounded-db",),
+            limiter_ids=(
+                "auth.credential_change.account",
+                "auth.credential_change.user",
+                "auth.credential_change.session",
+            ),
+            exposure="public",
+            absence_reasons=(
+                (
+                    "family",
+                    (
+                        "No patient family authority applies: the restored fami"
+                        "ly has no memberships; the operator-issued one-time cl"
+                        "aim token stands for it."
+                    ),
+                ),
+                ("capability", "No FAMILY capability applies."),
+                ("feature", ("No registered feature evaluator gates vault key custody.")),
+            ),
+            legacy_cost_debt=None,
+            overlap_reasons=(),
+            payload_bounds=(),
+            session_adapter=None,
+            terminal_refusal=None,
+        ),
         OperationKey(method="POST", path="/inbound/confirm-sender"): OperationPolicy(
             key=OperationKey(method="POST", path="/inbound/confirm-sender"),
             realm="anonymous",
@@ -58240,13 +59079,13 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
                     "evice hold and the recent-auth sharing proof (428) pre"
                     "cede the sorted family freeze, a policy recheck and th"
                     "e credential lock; only then is the request spent (GET"
-                    "DEL), so a refusal leaves it usable. Creates or refres"
-                    "hes the user x family x client grant (a grant older th"
-                    "an the login's current membership is revoked and repla"
-                    "ced; audited mcp_grant_create), parks the single-use 6"
-                    "0 s code by digest and then commits, so a store failur"
-                    "e leaves no grant; the answer carries the redirect wit"
-                    "h code and state, no-store."
+                    "DEL), so a refusal leaves it usable. Creates a grant o"
+                    "f its own for this sign-in, never touching an earlier "
+                    "one (409 mcp_grant_limit at 25 live connections; audit"
+                    "ed mcp_grant_create), parks the single-use 60 s code b"
+                    "y digest and then commits, so a store failure leaves n"
+                    "o grant; the answer carries the redirect with code and"
+                    " state, no-store."
                 ),
                 enforcement=(
                     EnforcementRef(
@@ -58276,13 +59115,13 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
                     "evice hold and the recent-auth sharing proof (428) pre"
                     "cede the sorted family freeze, a policy recheck and th"
                     "e credential lock; only then is the request spent (GET"
-                    "DEL), so a refusal leaves it usable. Creates or refres"
-                    "hes the user x family x client grant (a grant older th"
-                    "an the login's current membership is revoked and repla"
-                    "ced; audited mcp_grant_create), parks the single-use 6"
-                    "0 s code by digest and then commits, so a store failur"
-                    "e leaves no grant; the answer carries the redirect wit"
-                    "h code and state, no-store."
+                    "DEL), so a refusal leaves it usable. Creates a grant o"
+                    "f its own for this sign-in, never touching an earlier "
+                    "one (409 mcp_grant_limit at 25 live connections; audit"
+                    "ed mcp_grant_create), parks the single-use 60 s code b"
+                    "y digest and then commits, so a store failure leaves n"
+                    "o grant; the answer carries the redirect with code and"
+                    " state, no-store."
                 ),
             ),
             family_source="stored-binding",

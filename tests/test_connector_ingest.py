@@ -13,6 +13,7 @@ from app.security.principal import Principal
 from app.services.connector_ingest import ensure_pull_source, persist_pulled_samples
 from app.services.health_import import ImportedSample
 from tests.connector_policy_support import configured_connectors  # noqa: F401
+from tests.measurement_helpers import derived_pair
 from tests.quota_cases import legacy_create_unit
 from tests.test_oauth_sync import _auth, _creator_user_id, _make_integration, _register
 
@@ -203,7 +204,6 @@ async def test_provider_unit_spellings_keep_provenance_and_canonical_values(clie
         ("steps", 9034, "count"),
         ("resting_heart_rate", 58, "count/min"),
     }
-    import json
 
     from app.security.boundary import open_family_cipher
 
@@ -214,13 +214,7 @@ async def test_provider_unit_spellings_keep_provenance_and_canonical_values(clie
             for row in await session.scalars(
                 select(Measurement).where(Measurement.family_id == uuid.UUID(unit))
             ):
-                assert row.canonical_status == "ready" and row.canonical_version == 1
-                cv = json.loads(
-                    cipher.decrypt_str(
-                        row.canonical_value_ciphertext,
-                        context=row.canonical_aad_context("canonical_value_ciphertext"),
-                    )
-                )
+                cv = derived_pair(cipher, row)
                 assert cv["value"] == (9034 if row.metric_type == MetricType.steps else 58)
 
 
@@ -269,7 +263,7 @@ async def test_a_refused_batch_rolls_back_alone_and_other_batches_persist(client
         # Raised AFTER that batch deleted its old row and inserted the correction, so this
         # pins the per-batch savepoint rollback, not just an early guard.
         if any(value.value == 81 for _row, _member, value in primaries):
-            raise ingest.PullCorrectionConflict
+            raise ingest.MirrorCheckUnavailable
         return await mirror(session, primaries=primaries, **kwargs)
 
     monkeypatch.setattr(ingest, "mirror_measurements_bulk", refuse_the_81_batch)
@@ -283,7 +277,7 @@ async def test_a_refused_batch_rolls_back_alone_and_other_batches_persist(client
         assert integration.reading_count == 4  # 3 earlier creates + the one new batch
 
 
-async def test_successful_correction_after_refused_batch_keeps_destination_unwrap_audit(
+async def test_successful_correction_after_a_conflict_keeps_destination_unwrap_audit(
     client, monkeypatch
 ):
     from app.services import connector_ingest as ingest
@@ -335,13 +329,13 @@ async def test_successful_correction_after_refused_batch_keeps_destination_unwra
             samples=[sample(at, 80), sample(later, 81)],
         )
         await session.commit()
-    assert (counts.created, counts.updated, counts.unchanged, counts.refused) == (0, 1, 0, 1)
+    assert (counts.created, counts.updated, counts.conflicts, counts.refused) == (0, 1, 1, 0)
 
     async with db.SessionLocal() as session:
         audits = (await session.scalars(destination_audits)).all()
         added = [row for row in audits if row.id not in before]
         assert len(added) == 1
-        assert added[0].reason == "3 key unwraps"  # verify, mirror write, destination rollup
+        assert added[0].reason == "4 key unwraps"  # two verifies, mirror write, destination rollup
     assert sorted(row["value"] for row in await rows(client, token, unit)) == [60, 81]
     assert sorted(row["value"] for row in await rows(client, token, other_id)) == [65, 81]
 
@@ -362,7 +356,7 @@ async def test_history_cap_refuses_incomplete_dedup_without_changing_rows(client
     assert await rows(client, token, unit) == before
 
 
-async def test_destination_local_edit_refuses_provider_correction(client):
+async def test_destination_local_edit_keeps_its_reading_and_saves_the_rest(client):
     token, unit, member = await _register(client, "mirror-conflict@example.com")
     integration_id = await _make_integration(
         unit, member, {"access_token": "AT"}, connected_by_user_id=await _creator_user_id(unit)
@@ -384,9 +378,12 @@ async def test_destination_local_edit_refuses_provider_correction(client):
         json={"notes": "destination note"},
     )
     assert patched.status_code == 200, patched.text
-    assert (await put(integration_id, [sample(at, 70)])).refused == 1
-    assert (await rows(client, token, unit))[0]["value"] == 60
-    assert (await rows(client, token, other_id))[0]["notes"] == "destination note"
+    later = at + datetime.timedelta(seconds=1)
+    counts = await put(integration_id, [sample(at, 70), sample(later, 71)])
+    assert (counts.created, counts.conflicts, counts.refused) == (1, 1, 0)
+    assert sorted(r["value"] for r in await rows(client, token, unit)) == [60, 71]
+    kept = next(r for r in await rows(client, token, other_id) if r["value"] == 60)
+    assert kept["notes"] == "destination note"
 
 
 async def test_matching_packed_replay_is_unchanged_and_unit_conflict_refuses(client):
@@ -411,7 +408,8 @@ async def test_matching_packed_replay_is_unchanged_and_unit_conflict_refuses(cli
     assert packed.rows_packed == 24
     replay = await put(integration_id, samples)
     assert (replay.created, replay.updated, replay.unchanged) == (0, 0, 24)
-    assert (await put(integration_id, [sample(at, 70, MetricType.weight, "lb")])).refused == 1
+    conflict = await put(integration_id, [sample(at, 70, MetricType.weight, "lb")])
+    assert (conflict.conflicts, conflict.refused) == (1, 0)
     assert len(await rows(client, token, unit)) == 24
 
 
@@ -444,7 +442,8 @@ async def test_readonly_mirror_correction_refuses_without_cascade(
         await session.commit()
     opened = track_opens(monkeypatch)
     corrected = await put(iid, [sample(at, 65)])
-    assert corrected.refused == 1 and corrected.created == corrected.updated == 0
+    assert (corrected.conflicts, corrected.refused) == (1, 0)
+    assert corrected.created == corrected.updated == 0
     assert dst not in opened
     async with db.SessionLocal() as session:
         assert (
@@ -454,3 +453,91 @@ async def test_readonly_mirror_correction_refuses_without_cascade(
                 .order_by(Measurement.id)
             )
         ).all() == original
+
+
+@pytest.mark.parametrize("problem", ["unit", "two_readings"])
+async def test_one_conflicting_stored_reading_costs_only_itself(client, caplog, problem):
+    """The rest of the batch is saved and the stored reading stays exactly as it is."""
+    token, unit, member = await _register(client, f"one-conflict-{problem}@example.com")
+    integration_id = await _make_integration(
+        unit,
+        member,
+        {"access_token": "AT"},
+        "withings",
+        connected_by_user_id=await _creator_user_id(unit),
+    )
+    base = datetime.datetime.now(datetime.UTC).replace(microsecond=0) - datetime.timedelta(hours=1)
+    at = [base + datetime.timedelta(minutes=i) for i in range(4)]
+
+    def kg(when, value, unit="kg"):
+        return sample(when, value, MetricType.weight, unit)
+
+    await put(integration_id, [kg(at[0], 70), kg(at[1], 71), kg(at[2], 72)])
+
+    async def stored():
+        async with db.SessionLocal() as session:
+            return {
+                row.id: (row.measured_at, row.unit, row.value_ciphertext)
+                for row in await session.scalars(select(Measurement))
+            }
+
+    async with db.SessionLocal() as session:
+        ordered = (
+            await session.scalars(select(Measurement).order_by(Measurement.measured_at))
+        ).all()
+        if problem == "two_readings":  # the person moved another synced reading onto this time
+            ordered[0].measured_at = ordered[1].measured_at
+        kept = {ordered[1].id} | ({ordered[0].id} if problem == "two_readings" else set())
+        await session.commit()
+    before = await stored()
+
+    async def unwraps():
+        async with db.SessionLocal() as session:
+            query = select(AuditLog.id).where(AuditLog.action == AuditAction.key_unwrap)
+            return len((await session.scalars(query)).all())
+
+    opened = await unwraps()
+    unit_sent = "lb" if problem == "unit" else "kg"
+    counts = await put(integration_id, [kg(at[1], 81, unit_sent), kg(at[2], 82), kg(at[3], 83)])
+    assert (counts.created, counts.updated, counts.conflicts, counts.refused) == (1, 1, 1, 0)
+    assert await unwraps() == opened + 1  # one open for the whole pull
+    after = await stored()
+    assert {i: after[i] for i in kept} == {i: before[i] for i in kept}
+    assert len(after) == 4
+    lines = [r.getMessage() for r in caplog.records if "left as stored" in r.getMessage()]
+    assert lines == [f"connector readings left as stored (withings, {integration_id}): 1"]
+
+
+async def test_a_mirror_family_that_cannot_be_opened_holds_the_batch(client, monkeypatch):
+    """A busy key service says nothing about the reading: retry, never drop the correction."""
+    from contextlib import asynccontextmanager
+
+    from app.security.kms import KMSBusy
+    from app.services import connector_ingest as ingest
+
+    token, unit, member = await _register(client, "mirror-busy@example.com")
+    integration_id = await _make_integration(
+        unit, member, {"access_token": "AT"}, connected_by_user_id=await _creator_user_id(unit)
+    )
+    other = await legacy_create_unit(
+        client,
+        "/units",
+        headers=_auth(token),
+        json={"name": "Other unit", "password": "correct horse battery staple"},
+    )
+    other_id = uuid.UUID(other.json()["id"])
+    at = datetime.datetime.now(datetime.UTC)
+    await put(integration_id, [sample(at, 60)])
+    real = ingest.open_family_cipher
+
+    @asynccontextmanager
+    async def busy(session, family_id, *args, **kwargs):
+        if family_id == other_id:
+            raise KMSBusy(5)
+        async with real(session, family_id, *args, **kwargs) as cipher:
+            yield cipher
+
+    monkeypatch.setattr(ingest, "open_family_cipher", busy)
+    counts = await put(integration_id, [sample(at, 70)])
+    assert (counts.updated, counts.conflicts, counts.refused) == (0, 0, 1)
+    assert [r["value"] for r in await rows(client, token, unit)] == [60]

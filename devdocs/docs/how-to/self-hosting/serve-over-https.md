@@ -9,8 +9,10 @@ description: "What DossierMD needs from the reverse proxy in front of it: TLS, t
 
 DossierMD does not terminate TLS itself. A reverse proxy in front of it holds the certificate,
 serves the built web app and the operator console, and passes API calls to the `api` container.
-[Install DossierMD on a server](install-on-a-server.md) sets this up with Caddy. This guide lists
-what the proxy must do, so you can check that setup, extend it, or use another proxy.
+In [`compose.selfhost.yml`](gh:compose.selfhost.yml), that proxy is the `edge` service: Caddy, with
+both built apps and the Caddyfile [`deploy/edge/Caddyfile`](gh:deploy/edge/Caddyfile) in its image.
+[Install DossierMD on a server](install-on-a-server.md) uses it. This guide lists what the proxy
+does, so you can check that setup, change it, or put another proxy in front of it.
 
 ## Why HTTPS is required
 
@@ -33,7 +35,12 @@ its routes from the root, such as `/readyz` and `/auth/login`. So the proxy:
 
 1. serves the built app on `https://app.example.com/`
 2. sends `https://app.example.com/api/…` to the API with the `/api` prefix removed
-3. does the same for the console on `https://admin.example.com/`
+3. does the same for the console on `https://admin.example.com:7402/`, a port of its own
+
+Give the console its own port, as here, or its own private address, and publish it only where
+operators are. If it shared the web app's port, anyone who can reach the web app could reach it by
+sending the console's name, whatever public DNS says
+([ADR-0073](/adr/0073-operator-console-off-the-public-ports)).
 
 Because the cookies are `SameSite=Strict`, keep this one-origin layout. An API on a different
 site from the app would not receive the sign-in cookies.
@@ -70,51 +77,37 @@ The optional [72-hour recovery service](../../reference/configuration.md#72-hour
 emails cancel and veto links that open the web app, which then calls
 `/recovery-hsm/public/…`. Send that path to `http://recovery-hsm:8003` with `/recovery-hsm`
 removed, and nothing else: the service's other paths are for the API and the worker only. The proxy
-reaches the service on the `recovery_cancel_internal` network, so join it to that network as well
-as `default`.
+reaches the service on the `recovery_cancel_internal` network, which the `edge` service joins as
+well as `default`.
 
-## A Caddy example
+## The edge's Caddyfile
 
-This is the site block for the web app from [the install
-guide](install-on-a-server.md#4-write-the-caddyfile). It carries the two paths above. Keep the
-`import` lines and the `admin.example.com` block from that guide as they are.
+[`deploy/edge/Caddyfile`](gh:deploy/edge/Caddyfile) carries every rule above. Its two site
+addresses come from `DM_APP_HOST` and `DM_ADMIN_HOST` (with port 7402), so you do not edit it to use your own
+names. Caddy tries each site's `handle` blocks in order and uses the first that matches.
 
-```text
-app.example.com {
-	@refused path /api/admin /api/admin/* /api/v1/docs /api/v1/docs/* /api/v1/redoc /api/v1/redoc/* /api/v1/openapi.json /api/v1/openapi.json/* /api/docs /api/docs/* /api/redoc /api/redoc/* /api/openapi.json /api/openapi.json/* /api/api/v1 /api/api/v1/*
-	handle @refused {
-		respond 404
-	}
-	@oauth_discovery path /.well-known/oauth-authorization-server* /.well-known/oauth-protected-resource*
-	handle @oauth_discovery {
-		reverse_proxy api:8000
-	}
-	handle_path /recovery-hsm/public/* {
-		rewrite * /public{path}
-		reverse_proxy recovery-hsm:8003
-	}
-	handle_path /api/* {
-		@publicv1 path /v1 /v1/*
-		rewrite @publicv1 /api{path}
-		reverse_proxy api:8000
-	}
-	handle {
-		import patient_html_headers
-		root * /srv/web
-		try_files {path} /index.html
-		file_server
-	}
-	header Strict-Transport-Security "max-age=31536000"
-}
+It also compresses the two apps' files and lets browsers keep the ones with a content hash in their
+name. API answers pass through as they are.
+
+To change it, for example for a proxy in front of the edge, copy it beside `compose.selfhost.yml`,
+edit the copy, and mount it over the one in the image with an override file:
+
+```yaml
+# compose.override.yml
+services:
+  edge:
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
 ```
 
-Caddy tries the five `handle` blocks in the order shown and uses the first that matches; `caddy adapt`
-confirms this for the block above. The project's own edge proxy uses the same rewrite. After you
-change the Caddyfile, recreate the proxy so that it reads the new file:
+Name the override in `.env` after the main file, `COMPOSE_FILE=compose.selfhost.yml:compose.override.yml`,
+and recreate the proxy so that it reads the new file:
 
 ```bash
 docker compose up -d --force-recreate edge
 ```
+
+Compare your copy with the new release's file at every upgrade: a release can add a rule to it.
 
 Check the public API through the proxy. Without a token it refuses you, but the answer comes from
 the API:
@@ -159,16 +152,15 @@ two addresses gives the API no address at all. Caddy replaces it by default.
 With a CDN or another proxy in front of Caddy, every connection reaches Caddy from that proxy, so by
 default every visitor gets the proxy's address: they share one rate-limit budget, and sign-in
 alerts name the proxy. Tell Caddy which addresses belong to that proxy, so it takes the visitor's
-address from the proxy's `X-Forwarded-For`. Add a global options block at the top of the
-Caddyfile, with the ranges your provider publishes in place of the example:
+address from the proxy's `X-Forwarded-For`. In your own copy of the Caddyfile (see [The edge's
+Caddyfile](#the-edges-caddyfile)), add these lines to the global options block at the top, with the
+ranges your provider publishes in place of the example:
 
 ```text
-{
 	servers {
 		trusted_proxies static 203.0.113.0/24 2001:db8::/32
 		trusted_proxies_strict
 	}
-}
 ```
 
 Then make each `reverse_proxy api:8000` line send that one address on, because once a proxy is
@@ -184,8 +176,8 @@ Trust only the proxy's own ranges. An address listed there can claim to be any v
 
 :::warning[Only the proxy may reach the API]
 In `caddy` mode, anything that can connect to the API from a trusted peer address can claim any
-client address. Remove the API's published port, as the install guide's override does with
-`ports: !reset []`, so that only the proxy reaches it.
+client address. Publish no port for the API, as `compose.selfhost.yml` does, so that only the
+proxy reaches it.
 :::
 
 The API ignores `X-Forwarded-Proto`, `X-Forwarded-Host` and `Forwarded`. It builds every link in
@@ -194,18 +186,19 @@ emails and share pages from `DM_WEB_BASE_URL`, never from the request.
 ## Origins that must match your hostnames
 
 Every address a browser uses must appear exactly in the settings. An origin is `https://` and a
-host, with no path and no trailing slash.
+host, with the port when it is not 443, no path and no trailing slash. `compose.selfhost.yml` sets each of these from
+`DM_APP_HOST` and `DM_ADMIN_HOST`; with another Compose file, set them yourself.
 
 | Setting | Value for the example |
 | --- | --- |
 | `DM_WEB_BASE_URL` | `https://app.example.com` |
 | `DM_BROWSER_USER_ORIGINS` | `["https://app.example.com"]` |
-| `DM_BROWSER_ADMIN_ORIGINS` | `["https://admin.example.com"]` |
-| `DM_ADMIN_CONSOLE_ORIGIN` | `https://admin.example.com` |
-| `DM_CORS_ORIGINS` | `["https://app.example.com","https://admin.example.com"]` |
+| `DM_BROWSER_ADMIN_ORIGINS` | `["https://admin.example.com:7402"]` |
+| `DM_ADMIN_CONSOLE_ORIGIN` | `https://admin.example.com:7402` |
+| `DM_CORS_ORIGINS` | `["https://app.example.com","https://admin.example.com:7402"]` |
 | `DM_WEBAUTHN_RP_ID` | `app.example.com` |
 | `DM_WEBAUTHN_ORIGINS` | `https://app.example.com` |
-| `DM_AUTH_USER_ISSUER`, `DM_AUTH_ADMIN_ISSUER` | `https://app.example.com`, `https://admin.example.com` |
+| `DM_AUTH_USER_ISSUER`, `DM_AUTH_ADMIN_ISSUER` | `https://app.example.com`, `https://admin.example.com:7402` |
 
 The API compares the browser's `Origin` header with `DM_BROWSER_USER_ORIGINS` (or the admin list)
 on every browser sign-in and session request, and refuses a request that carries the `Origin`, `Cookie` or
@@ -258,9 +251,10 @@ record query strings. Caddy writes no access log unless you add the `log` direct
 
 The web app and the console build write their Content Security Policy and other page headers to
 `dist-policy/` beside each `dist/`: `browser-policy.caddy` as a Caddy snippet, and
-`browser-policy.json` with the same values for other proxies. Set those headers on the HTML pages.
+`browser-policy.json` with the same values for other proxies. The edge image builds both apps and
+imports the snippets. Another proxy that serves the apps sets those headers on the HTML pages.
 The API sets its own security headers on API responses.
 
-The API does not send `Strict-Transport-Security`; the proxy does. The install guide's Caddyfile
+The API does not send `Strict-Transport-Security`; the proxy does. The edge's Caddyfile
 sets `Strict-Transport-Security: max-age=31536000` on both names, so browsers refuse plain HTTP to
 them for a year. Set the same header if you use another proxy.

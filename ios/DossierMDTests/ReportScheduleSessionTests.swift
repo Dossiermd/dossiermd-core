@@ -47,10 +47,14 @@ final class ReportScheduleSessionTests: XCTestCase {
     @MainActor private func signInAgainAndCheck(_ old: ReportScheduleWrites, late: Task<Void, Never>?) async throws {
         XCTAssertNil(old.password)
         XCTAssertNil(old.template)
-        vm.login("test@example.com", "secret")
+        // The session end cleared the pinned server keys with the rest of the vault custody.
+        try OpaqueLoginStub.arm()
+        vm.loginStubbed()
         try await waitUntil { if case .LoggedIn = self.vm.auth { return true }; return false }
         guard case .LoggedIn(let session) = vm.auth else { return XCTFail("sign-in did not restore the session") }
         let current = vm.reportScheduleWrites(session)
+        XCTAssertFalse(vm.pinLockEnabled, "a new sign-in has no app lock, so none may be shown as on")
+        XCTAssertEqual(vm.lockTimeoutMinutes, fixture.tokens.lockTimeoutMinutes(), "the auto-lock time shown is not the saved one")
         XCTAssertFalse(current === old)
         XCTAssertNil(current.password)
         if let late {
@@ -65,6 +69,7 @@ final class ReportScheduleSessionTests: XCTestCase {
 
     @MainActor func testHeldSchedulePasswordAndLateWriteDoNotSurviveLogoutAndSignIn() async throws {
         for held in [true, false] {
+            vm.setLockTimeout(0)
             let state = try await startCreate(held: held)
             let task = try XCTUnwrap(state.writeTask)
             vm.logout()
@@ -156,7 +161,6 @@ final class ReportScheduleSessionTests: XCTestCase {
 
     @MainActor func testHeldSchedulePasswordAndLateWriteDoNotSurviveDuressAndSignIn() async throws {
         for held in [true, false] {
-            fixture.tokens.setMemoryTokens("access", VMFixture.sealedRefresh)
             vm.enablePinLock(VMFixture.pin, "135790")
             try await waitUntil(timeout: 30) { self.vm.pinLockEnabled }
             vm.setLockTimeout(0)

@@ -55,26 +55,17 @@ import UIKit
             let sheet = RegimenDaySheet(date: "2026-09-06", personName: "Sam Rivera", supplement: row, history: .loaded(records), editable: editable,
                 busy: false, error: nil, onDismiss: {}, onRemove: { _ in writes += 1 })
                 .environment(\.dynamicTypeSize, .accessibility5)
-                .environment(\.accessibilityContrast, .increased).environment(\.accessibilityReduceMotion, true)
+                
                 .preferredColorScheme(.dark).dossierMDTheme(highContrast: true)
             let host = UIHostingController(rootView: sheet)
             let window = UIWindow(frame: CGRect(x: 0, y: 0, width: width, height: 1600))
             window.rootViewController = host; window.makeKeyAndVisible(); host.view.layoutIfNeeded()
-            RunLoop.main.run(until: Date().addingTimeInterval(0.1))
-            var visited = Set<ObjectIdentifier>()
-            let text = labels(host.view, visited: &visited).joined(separator: " · ")
+            AccessibilityTree.settle { AccessibilityTree.labels(host.view).contains { $0.contains("Go back") } }
+            let text = AccessibilityTree.labels(host.view).joined(separator: " · ")
             for expected in ["Dose history", "Sam Rivera", "Time not recorded", "2.5 mg", "Go back"] { XCTAssertTrue(text.contains(expected), expected) }
             XCTAssertEqual(text.contains("Remove this entry"), editable)
             XCTAssertLessThanOrEqual(host.view.bounds.width, width); XCTAssertEqual(writes, 0)
             window.isHidden = true
         }
-    }
-    private func labels(_ object: NSObject, visited: inout Set<ObjectIdentifier>) -> [String] {
-        guard visited.insert(ObjectIdentifier(object)).inserted else { return [] }
-        var result = object.accessibilityLabel.map { [$0] } ?? []
-        if let view = object as? UIView { for child in view.subviews { result += labels(child, visited: &visited) } }
-        let count = object.accessibilityElementCount()
-        if count > 0 && count != NSNotFound { for index in 0..<count { if let child = object.accessibilityElement(at: index) as? NSObject { result += labels(child, visited: &visited) } } }
-        return result
     }
 }

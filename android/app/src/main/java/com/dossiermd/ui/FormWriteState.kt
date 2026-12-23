@@ -60,6 +60,16 @@ internal val DEFINITE_REFUSAL_STATUSES = setOf(400, 403, 413, 415, 422, 429)
 internal fun isDefiniteRefusal(e: Throwable?): Boolean =
     com.dossiermd.data.offline.OfflinePolicy.isApiRejection(e, DEFINITE_REFUSAL_STATUSES)
 
+/** An upload's definite refusals: [isDefiniteRefusal], and DossierMD's own JSON 503 from the
+ *  document parser's admission lane (`parser_busy` / `parser_unavailable`), which the server answers
+ *  before it stores anything. Read before the error body is consumed. TWIN: web lib/useFormWrite.ts /
+ *  iOS UI/WriteSubmit.swift `isDefiniteUploadRefusal`. */
+internal fun isDefiniteUploadRefusal(e: Throwable?): Boolean =
+    isDefiniteRefusal(e) || (e != null &&
+        foregroundRetryFromError(e, System.currentTimeMillis() / 1000.0)?.code in PARSER_REFUSAL_CODES)
+
+private val PARSER_REFUSAL_CODES = setOf("parser_busy", "parser_unavailable")
+
 /** Android saved-instance counterpart of Swift CreateSubmit held with the editor's @State.
  * Only values are saved: the new composition binds its own scope, callbacks and owner check. */
 private data class SavedWriteAttempt(
@@ -116,7 +126,7 @@ internal class FormWriteState(
     /** The failure that ended the last keyed send (null after a landed one). A host that must act
      *  on the CAUSE of an unknown outcome reads it — the dose checklist's session check, since an
      *  uncertain failure never reaches [failureMessage]. */
-    var lastFailure: Throwable? = null
+    var lastFailure by mutableStateOf<Throwable?>(null)
         private set
     private var uncertain = false
     private var correctable = false
@@ -198,11 +208,14 @@ internal class FormWriteState(
         phase = WritePhase.UNKNOWN; error = KEYED_WRITE_UNKNOWN; failureRevision++
     }
 
+    /** The person's own Cancel: the attempt is hidden as above, and its send is stopped too. */
+    fun cancelSend() { hide(); flight?.cancel() }
+
     fun clear() { if (!busy) invalidate() }
     /** Teardown cuts publication even when a non-cancellable enqueue is still finishing. */
     fun invalidate() {
         version++
-        busy = false; error = null; snapshot = null; phase = WritePhase.EDITING
+        busy = false; error = null; lastFailure = null; snapshot = null; phase = WritePhase.EDITING
         uncertain = false; correctable = false; lastWall = null
         keyedWrite = null; keyedSuccess = null
     }
@@ -259,6 +272,20 @@ internal class FormWriteState(
 
     fun retry() { if (canRetry) dispatchKeyed() }
 
+    /** Sends a correctable attempt again under its own key, with [bodyJson] in place of its body. */
+    fun resend(bodyJson: String) {
+        val attempt = snapshot?.takeIf { canRetry && correctable } ?: return
+        snapshot = attempt.copy(bodyJson = bodyJson)
+        dispatchKeyed()
+    }
+
+    /** Back to editing after a correctable refusal: the key is kept, the refusal is answered. */
+    fun reopen(bodyJson: String) {
+        val attempt = snapshot?.takeIf { !busy && correctable } ?: return
+        snapshot = attempt.copy(bodyJson = bodyJson)
+        phase = WritePhase.EDITING; error = null; lastFailure = null
+    }
+
     private fun dispatchKeyed() {
         val attempt = snapshot ?: return
         val send = keyedWrite ?: return
@@ -306,19 +333,24 @@ internal class FormWriteState(
                 // reservation back): never spent, the values stay editable under the same key.
                 // TWIN: web useFormWrite ↔ iOS CreateSubmit.end.
                 val quota = quotaRefusalOf(failure) != null
-                val spent = !quota && OfflinePolicy.isApiRejection(failure, setOf(404, 409))
-                val gatewayAnswer = http != null && http.code() in listOf(404, 409) && !spent && !quota
+                // A possible duplicate medication: the server reads its receipt for this key first,
+                // so reaching the review proves that no attempt under the key stored anything, a
+                // lost one included. TWIN: web useFormWrite ↔ iOS CreateSubmit.end.
+                val duplicate = isDuplicateRefusal(failure)
+                if (duplicate) uncertain = false
+                val spent = !quota && !duplicate && OfflinePolicy.isApiRejection(failure, setOf(404, 409))
+                val gatewayAnswer = http != null && http.code() in listOf(404, 409) && !spent && !quota && !duplicate
                 val unknown = !local && !knownOffline && !refused && !partial &&
                     (http == null || gatewayAnswer || OfflinePolicy.isUnreachable(failure))
                 uncertain = uncertain || unknown
-                correctable = !uncertain && (local || knownOffline || refused || quota || http?.code() == 422)
+                correctable = !uncertain && (local || knownOffline || refused || quota || duplicate || http?.code() == 422)
                 phase = when {
                     spent -> WritePhase.PARKED
                     uncertain -> WritePhase.UNKNOWN
                     else -> WritePhase.FAILED
                 }
                 error = when {
-                    phase == WritePhase.PARKED -> KEYED_WRITE_SPENT
+                    phase == WritePhase.PARKED -> if (savedRegimenEntry(failure) != null) REGIMEN_INTENT_CHANGED else KEYED_WRITE_SPENT
                     uncertain -> KEYED_WRITE_UNKNOWN
                     local -> "Could not save on this device. Your details are still here."
                     refused || partial -> failure.message ?: "Couldn't save. Your details are still here."

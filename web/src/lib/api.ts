@@ -36,6 +36,7 @@ import {
   familyIdFromApiPath,
   finishOpaqueLoginClient,
   hasVaultBundle,
+  holdForVaultOpening,
   heldKeyEpoch,
   holdsPasswordNeverSentEvidence,
   journalKeyLockedError,
@@ -45,6 +46,7 @@ import {
   prepareOpaqueRegistration,
   prepareVaultRequestHeaders,
   requireClientJournalCiphertext,
+  resealStaleRecoveryCopies,
   restoreVaultCustodyFromReloadShare,
   startOpaqueLoginClient,
   stashPendingTwofaMuk,
@@ -431,7 +433,9 @@ if (browserSession.state() === "capability_blocked") clearLocalPHIForSessionBoun
 export function clearLocalPHI() { browserSession.end(); }
 export function clearTokens() { browserSession.end(); }
 function clearTokensIfCurrent(access: string | undefined) {
-  if (access !== undefined && browserSession.snapshot()?.access_token === access) browserSession.end();
+  // While a password change has no known outcome, a 401 may only mean that it went through: the
+  // refresh that asks about it decides whether the session ends.
+  if (access !== undefined && browserSession.snapshot()?.access_token === access && !browserSession.changePending()) browserSession.end();
 }
 export function hasSession(): boolean {
   return browserSession.snapshot() !== null || ["checking", "unverified", "migration_unavailable"].includes(browserSession.state());
@@ -1236,11 +1240,8 @@ export async function applyCredentialTokens(tokens: unknown): Promise<void> {
   }
 }
 
-/** Enter the credential-change lock on a fresh access token. */
-async function credentialChangeOnFreshAccess<T>(
-  send: (owner: BrowserOwner, signal: AbortSignal) => Promise<T>,
-  session?: (result: T) => unknown,
-): Promise<T> {
+/** Renew an access token about to run out before a credential change holds the lock. */
+async function freshAccessForChange(): Promise<void> {
   const owner = currentOwner();
   const left = owner ? accessSecondsLeft(owner) : null;
   if (owner && left !== null && left < CHANGE_ACCESS_MARGIN_S) {
@@ -1250,7 +1251,23 @@ async function credentialChangeOnFreshAccess<T>(
     // "unconfirmed"). With time still left, the change goes ahead on the old token.
     if (outcome !== "ok" && left <= 0) throw new NetworkError(outcome === "offline" ? undefined : SESSION_CHANGED);
   }
+}
+
+/** Enter the credential-change lock on a fresh access token. */
+async function credentialChangeOnFreshAccess<T>(
+  send: (owner: BrowserOwner, signal: AbortSignal) => Promise<T>,
+  session?: (result: T) => unknown,
+): Promise<T> {
+  await freshAccessForChange();
   return browserSession.credentialChange(send, session);
+}
+
+/** The same for a password change, whose lost answer the coordinator settles. */
+async function passwordChangeOnFreshAccess(path: string, body: Record<string, unknown>): Promise<void> {
+  await freshAccessForChange();
+  await browserSession.passwordChange((owner, signal, change_id) => request<Schemas["BrowserSessionOut"]>(path, {
+    method: "POST", body: { ...body, change_id }, retry: false, signal, headers: replacementHeaders(owner.epoch),
+  }));
 }
 
 /** One budget across the original request, shared refresh, retry and response body. Expiring
@@ -1378,6 +1395,17 @@ export function signinAbandoned(err: unknown): err is ApiError {
     (err.detail as { code?: unknown } | undefined)?.code === SIGNIN_ABANDONED;
 }
 
+/** After an unlock: seal again any 72-hour recovery copy an email change left out of date.
+ *  It runs on its own; nothing waits for it, and it never fails the unlock. */
+function resealRecoveryCopiesInBackground(vk: Schemas["VaultKeysOut"]): void {
+  void resealStaleRecoveryCopies({
+    vaultKeys: vk,
+    email: async () => (await api.me()).email,
+    pubRecovery: async () => (await api.vaultEpoch()).pub_recovery,
+    send: (body) => api.setStrictTno(body),
+  });
+}
+
 /** Unlock the vault with the key the OPAQUE flow derived in the browser, and mark the session as
  *  one that flow opened. A vault that stays locked fails the sign-in: never a signed-in app that
  *  silently cannot read or seal. Zeroizes `muk`. */
@@ -1386,6 +1414,7 @@ async function unlockAfterOpaqueSignin(muk: Uint8Array): Promise<void> {
     const vk = await api.vaultKeys();
     await unlockFromVaultKeys(vk, muk);
     markOpaqueSession(vk.user_id);
+    resealRecoveryCopiesInBackground(vk);
   } catch (err) {
     throw await abandonSignin(err);
   } finally {
@@ -1444,10 +1473,13 @@ export async function currentPasswordKey(
 export interface PendingOpaqueSignup {
   status: "verification_sent";
   legacy?: undefined;
-  finish(code: string): Promise<RegisterResponse>;
+  finish(code: string): Promise<OpaqueSignupResult>;
   /** Wipe the ceremony: the code step was left. A new start mints a new one. */
   discard(): void;
 }
+/** A finished sign-up. `keys_not_stored`: the account exists but this browser could not keep its
+ *  keys; the recovery phrase is still returned, because it is never shown again. */
+export type OpaqueSignupResult = RegisterResponse & { keys_not_stored?: true };
 /** The password-era code step, offered only by a server that is not in the new mode. */
 export interface LegacySignupPending { status: "verification_sent"; legacy: true }
 
@@ -1568,9 +1600,7 @@ export const api = {
     request<Schemas["OpaqueChangePasswordStartOut"]>("/auth/opaque/change-password/start", { method: "POST", body, retry: false, read: true }),
   // Replaces the session like /auth/change-password: published through the ONE credential-change lock.
   opaqueChangePasswordFinish: (body: Schemas["OpaqueChangePasswordFinishIn"]) =>
-    credentialChangeOnFreshAccess(async (owner, signal) => request<Schemas["BrowserSessionOut"]>("/auth/opaque/change-password/finish", {
-      method: "POST", body, retry: false, signal, headers: replacementHeaders(owner.epoch),
-    })),
+    passwordChangeOnFreshAccess("/auth/opaque/change-password/finish", body),
   opaqueResetStart: (body: Schemas["OpaqueResetStartIn"]) =>
     request<Schemas["OpaqueResetStartOut"]>("/auth/opaque/reset/start", { method: "POST", body, auth: false, retry: false, read: true }),
   opaqueResetFinish: (body: Schemas["OpaqueResetFinishIn"]) =>
@@ -1580,6 +1610,10 @@ export const api = {
     request<Schemas["MemberPublicKeyOut"][]>(`/units/${seg(familyId)}/member-keys/public`),
   shareMemberKey: (familyId: string, body: Schemas["MemberKeyWrapIn"]) =>
     request<Schemas["MemberKeyWrapOut"]>(`/units/${seg(familyId)}/member-keys`, { method: "POST", body, retry: false }),
+  familyClaimStart: (body: Schemas["FamilyClaimStartIn"]) =>
+    request<Schemas["FamilyClaimStartOut"]>("/family-claims/start", { method: "POST", body, retry: false }),
+  familyClaimFinish: (body: Schemas["FamilyClaimFinishIn"]) =>
+    request<Schemas["FamilyClaimFinishOut"]>("/family-claims/finish", { method: "POST", body, retry: false }),
   opaqueRegister: async (params: {
     email: string;
     password: string;
@@ -1591,7 +1625,7 @@ export const api = {
     strict_tno?: boolean;
     /** A first-owner setup link's token (`bootstrap-owner`): opens a closed sign-up once. */
     setup_token?: string | null;
-  }): Promise<RegisterResponse | PendingOpaqueSignup | LegacySignupPending> => {
+  }): Promise<OpaqueSignupResult | PendingOpaqueSignup | LegacySignupPending> => {
     const { blindScalar, blindedElementB64 } = await prepareOpaqueRegistration(
       params.password,
       params.secretKey,
@@ -1634,14 +1668,19 @@ export const api = {
       vkJournal.fill(0);
       wipeVaultBundle(bundle);
     };
-    const finish = async (emailCode?: string): Promise<RegisterResponse> => {
+    const finish = async (emailCode?: string): Promise<OpaqueSignupResult> => {
       if (wiped) throw new ApiError(0, SIGNUP_NOT_STARTED);
       const res = await api.opaqueRegisterFinish(emailCode ? { ...finishIn, email_code: emailCode } : finishIn, recoveryPhrase);
+      const recovery_code = res.recovery_code || recoveryPhrase;
       try {
         markOpaqueSession(startOut.user_id);
         await storeJournalKey(startOut.user_id, vkJournal, { persistReload: false });
         await storeVaultBundles([bundle], parsedEpoch);
-        return { ...res, recovery_code: res.recovery_code || recoveryPhrase };
+        return { ...res, recovery_code };
+      } catch {
+        // The account exists from here on, so its recovery phrase is returned whatever this
+        // browser could keep: it is shown once, and a thrown error would lose it for good.
+        return { ...res, recovery_code, keys_not_stored: true };
       } finally {
         wipe();
       }
@@ -1688,6 +1727,7 @@ export const api = {
       // A wrong password is detected here, in the browser; it reads as any refused sign-in.
       throw new ApiError(401, "Invalid email, password, or Secret Key", undefined, true);
     }
+    const release = holdForVaultOpening();
     try {
       const res = await api.opaqueLoginFinish({ ceremony_id: startOut.ceremony_id, ke3: ke3B64 });
       if (
@@ -1700,6 +1740,7 @@ export const api = {
       }
       return res;
     } finally {
+      release();
       muk.fill(0);
     }
   },
@@ -1710,11 +1751,25 @@ export const api = {
    * rather than opening a session with a locked vault. A challenge that never had a key (a
    * passkey sign-in asking for a code) is untouched.
    */
-  completeOpaqueFactor: async <T>(challenge: string, round: () => Promise<T>): Promise<T> => {
-    const { result, muk, lapsed } = await withPendingTwofaMuk(challenge, round);
-    if (muk) await unlockAfterOpaqueSignin(muk);
-    else if (lapsed) throw await abandonSignin(null);
-    return result;
+  completeOpaqueFactor: async <T>(
+    challenge: string,
+    round: () => Promise<T>,
+    /** What the person does first (the passkey prompt): keeps the key, never holds the app. */
+    prompt?: () => Promise<void>,
+  ): Promise<T> => {
+    let release = () => {};
+    try {
+      const { result, muk, lapsed } = await withPendingTwofaMuk(challenge, async () => {
+        await prompt?.();
+        release = holdForVaultOpening();
+        return round();
+      });
+      if (muk) await unlockAfterOpaqueSignin(muk);
+      else if (lapsed) throw await abandonSignin(null);
+      return result;
+    } finally {
+      release();
+    }
   },
   unlockVaultInPlace: async (params: {
     email: string;
@@ -1729,6 +1784,7 @@ export const api = {
       const vk = await api.vaultKeys();
       const unlocked = await unlockFromVaultKeys(vk, muk);
       markOpaqueSession(vk.user_id);
+      resealRecoveryCopiesInBackground(vk);
       return { unlocked, settled };
     } catch (err) {
       // The password was right; the keys could not be opened here. Never a raw crypto error.
@@ -1829,12 +1885,8 @@ export const api = {
       auth: false,
       read: true,
     }),
-  changePassword: async (current_password: string, new_password: string, proof?: Pick<Schemas["ChangePasswordRequest"], "preauth_nonce" | "attempt_grant" | "totp_code">) => {
-    await credentialChangeOnFreshAccess(async (owner, signal) => request<Schemas["BrowserSessionOut"]>("/auth/change-password", {
-      method: "POST", body: { current_password, new_password, ...proof }, retry: false, signal,
-      headers: replacementHeaders(owner.epoch),
-    }));
-  },
+  changePassword: async (current_password: string, new_password: string, proof?: Pick<Schemas["ChangePasswordRequest"], "preauth_nonce" | "attempt_grant" | "totp_code">) =>
+    passwordChangeOnFreshAccess("/auth/change-password", { current_password, new_password, ...proof }),
   verifySignup: (email: string, code: string, password: string) =>
     request<RegisterResponse>("/auth/register/verify", {
       method: "POST",
@@ -1847,7 +1899,7 @@ export const api = {
       body: { email },
       auth: false,
     }),
-  changeEmail: (new_email: string, current_password: string, proof?: Pick<Schemas["ChangeEmailRequest"], "preauth_nonce" | "attempt_grant" | "totp_code" | "passkey_handle" | "passkey_assertion">) =>
+  changeEmail: (new_email: string, current_password: string, proof?: Pick<Schemas["ChangeEmailRequest"], "preauth_nonce" | "attempt_grant" | "totp_code" | "passkey_handle" | "passkey_assertion" | "opaque_ceremony_id" | "opaque_ke3" | "opaque_rebind">) =>
     // 202 + body when this server verifies new addresses; 204 (undefined) when it doesn't.
     request<Schemas["ChangeEmailStartOut"] | undefined>("/auth/change-email", {
       method: "POST",
@@ -2514,17 +2566,18 @@ export const api = {
     }),
   updateEvent: (familyId: string, eventId: string, body: Record<string, unknown>) =>
     request<CalendarEvent>(`/families/${seg(familyId)}/events/${seg(eventId)}`, { method: "PATCH", body }),
-  // Keyed per resolve INTENT: a living reminder's resolve logs an intake and rolls the reminder
-  // forward, so a retry after a lost response used to log a phantom dose for the next day.
+  // `scheduledFor` is the occurrence the person answered for: a living reminder's row rolls
+  // forward, and the server must never log the dose for the day it has moved on to.
   resolveEvent: (
     familyId: string,
     eventId: string,
     status: "completed" | "cancelled" | "missed",
+    scheduledFor: string,
     opts?: CreateOptions,
   ) =>
     request<CalendarEvent>(`/families/${seg(familyId)}/events/${seg(eventId)}/resolve`, {
       method: "POST",
-      body: { status },
+      body: { status, scheduled_for: scheduledFor } satisfies Schemas["EventResolve"],
       headers: idempotencyHeader(opts),
     }),
   deleteEvent: (familyId: string, eventId: string) =>
@@ -4019,11 +4072,15 @@ export const api = {
     const match = /filename="?([^"]+)"?/.exec(disp);
     return { blob: await readBlob(res), filename: match?.[1] ?? "measurements.csv" };
   },
+  /** A legacy family's phrase check; a zero-standing-key family's runs on the device
+   *  (`checkRecoveryPhrase` in `opaqueAccount.ts`). */
   verifyRecoveryPhrase: (familyId: string, phrase: string) =>
     request<{ valid: boolean; well_formed: boolean }>(
       `/units/${seg(familyId)}/recovery-phrase/verify`,
       { method: "POST", body: { phrase } },
     ),
+  recoveryPhraseWrap: (familyId: string) =>
+    request<Schemas["RecoveryWrapOut"]>(`/units/${seg(familyId)}/recovery-phrase/wrap`),
   importArchive: (familyId: string, file: File, passphrase?: string, force = false) => {
     const fd = new FormData();
     fd.append("file", file);
@@ -4156,11 +4213,13 @@ export const api = {
     request<Connection>(`/connections/${seg(connectionId)}/reject`, { method: "POST" }),
   revokeConnection: (
     connectionId: string,
+    /** The status on screen. If it changed meanwhile the server answers 409 and does nothing. */
+    expected_status: "pending" | "accepted",
     mode: "preserve" | "remove" = "remove",
     revoke_shares = false,
   ) =>
     request<Connection>(
-      `/connections/${seg(connectionId)}/revoke?mode=${mode}&revoke_shares=${revoke_shares}`,
+      `/connections/${seg(connectionId)}/revoke?expected_status=${expected_status}&mode=${mode}&revoke_shares=${revoke_shares}`,
       { method: "POST" },
     ),
 

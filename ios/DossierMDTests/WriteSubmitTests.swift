@@ -46,7 +46,7 @@ final class WriteSubmitTests: XCTestCase {
     }
 
     func testUploadAgeParkingAndClearRetainCanonicalSemantics() throws {
-        for age in [Int64(0), -1, 6 * 86_400_000] {
+        for age: Int64 in [0, -1, 6 * 86_400_000] {
             let clock = MutableRetryClock()
             let original = WriteSnapshot(owner: snapshot(clock).owner, bodyJson: "{}", key: "upload-key-0001",
                 capturedAtEpochMs: age == 0 ? 0 : clock.wall,
@@ -94,16 +94,30 @@ final class WriteSubmitTests: XCTestCase {
         let screens = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
             .deletingLastPathComponent().appendingPathComponent("DossierMD/Screens")
         for name in ["PeopleDialogs", "WriteDialogs", "Onboarding", "AssessmentsScreen", "CalendarScreen",
-                     "CycleScreen", "ExerciseScreen", "InsuranceScreen", "IntakeWizard", "PersonScreen",
+                     "ExerciseScreen", "InsuranceScreen", "IntakeWizard", "PersonScreen",
                      "ScreeningScreen", "SleepScreen", "TreeScreen", "UsersScreen", "VoiceAssistant"] {
             let source = try String(contentsOf: screens.appendingPathComponent(name + ".swift"), encoding: .utf8)
             let observers = source.components(separatedBy: "\n").filter { $0.contains("publisher(for: TokenStore.sessionBoundaryChanged") }
             XCTAssertFalse(observers.isEmpty, name)
             for observer in observers {
                 XCTAssertTrue(observer.contains("object:"), "\(name) must not clear another token store's form")
-                XCTAssertTrue(observer.contains(".receive(on: DispatchQueue.main)"), "\(name) mutates SwiftUI state")
+                if observer.contains(".receive(on: DispatchQueue.main)") { continue }
+                // Handled as posted, so the handler itself must move to main when it isn't there.
+                let handler = source.components(separatedBy: observer)[1].components(separatedBy: "\n        }")[0]
+                XCTAssertTrue(handler.contains("if Thread.isMainThread { close() } else { DispatchQueue.main.async(execute: close) }"),
+                              "\(name) mutates SwiftUI state")
             }
         }
+        // The cycle forms keep nothing of their own: their attempts live in the session's store,
+        // which erases them at the same boundary, on main.
+        let cycle = try String(contentsOf: screens.appendingPathComponent("CycleScreen.swift"), encoding: .utf8)
+        XCTAssertTrue(cycle.contains("CreateSubmitStore.shared"))
+        XCTAssertTrue(cycle.contains(".retainsCreateSubmit("))
+        let store = try String(contentsOf: screens.deletingLastPathComponent()
+            .appendingPathComponent("UI/CreateSubmitStore.swift"), encoding: .utf8)
+        // `addObserver(queue: .main)` would make the poster wait for main while it holds the token lock.
+        XCTAssertTrue(store.contains("TokenStore.onSessionBoundary {"))
+        XCTAssertTrue(store.contains("self?.clearAll()"))
     }
 
     func testUploadsKeepTheLongTransferBudget() async throws {
@@ -141,6 +155,19 @@ final class WriteSubmitTests: XCTestCase {
         XCTAssertEqual(submit.phase, .CONFIRMED)
         XCTAssertNil(submit.snapshot)
         XCTAssertNotEqual(submit.key, original.key)
+    }
+
+    func testAFormsOwnFailureMessageReadsADefiniteRefusalOnly() async throws {
+        let refusal = ApiError.http(status: 422, body: #"{"detail":"Fictional field refusal"}"#,
+            contentType: "application/json", requestId: nil, retryAfterSeconds: nil)
+        for (error, expected) in [(refusal as Error, "Fictional fallback read by the form"), (URLError(.networkConnectionLost), KEYED_WRITE_UNKNOWN)] {
+            var submit = CreateSubmit()
+            let frozen = try XCTUnwrap(submit.begin(snapshot: snapshot(MutableRetryClock()), clock: MutableRetryClock().clock))
+            let result = await runFormWrite(snapshot: frozen, failure: "Fictional fallback",
+                failureMessage: { _, fallback in "\(fallback) read by the form" }) { _ in throw error }
+            XCTAssertTrue(submit.settle(frozen: frozen, attempt: submit.attempt, result: result))
+            XCTAssertEqual(submit.error, expected)
+        }
     }
 
     func testOnlyPreDispatchOfflineSentinelAllowsCorrection() throws {

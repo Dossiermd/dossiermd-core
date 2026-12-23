@@ -132,7 +132,7 @@ def test_development_ports_are_published_on_this_computer_only():
     published = {
         name: service["ports"] for name, service in SERVICES.items() if service.get("ports")
     }
-    assert set(published) == {"api", "web", "admin"}
+    assert set(published) == {"api", "web", "admin", "edge"}
     for name, ports in published.items():
         assert all(str(port).startswith("127.0.0.1:") for port in ports), name
 
@@ -144,3 +144,12 @@ def test_dev_servers_install_the_lock_file_without_scripts_or_capabilities(name)
     assert "npm install" not in service["command"]
     assert service["cap_drop"] == ["ALL"]
     assert service["security_opt"] == ["no-new-privileges:true"]
+
+
+@pytest.mark.parametrize("name", ["web", "admin"])
+def test_dev_servers_run_the_node_image_the_edge_builds_with(name):
+    """One digest-pinned Node 24 for the dev servers and the built apps, never an end-of-life Node."""
+    dockerfile = (_ROOT / "Dockerfile").read_text()
+    build_image = re.search(r"^FROM (node:\S+) AS apps$", dockerfile, re.MULTILINE).group(1)
+    assert build_image.startswith("node:24-alpine@sha256:")
+    assert SERVICES[name]["image"] == build_image

@@ -104,7 +104,7 @@ A family backup leaves out the search index, login accounts with their secrets a
 
 <Scenario id="archive" label="Portable archive" group="copies">
 
-A portable archive without a passphrase is the browsable ZIP a family member downloads to take their data elsewhere ([`build_portable_archive`](gh:app/export/portable.py#L2306)).
+A portable archive without a passphrase is the browsable ZIP a family member downloads to take their data elsewhere ([`build_portable_archive`](gh:app/export/portable.py#L2310)).
 
 <Yield rows="t0 t1 t2 files" verdict="open">
 
@@ -242,13 +242,13 @@ A database copy holds OPAQUE records, not password hashes. Testing a guess again
 
 <Scenario id="disk" label="Copy of the app host's disk" group="server" grants="db mk">
 
-A copy of the app host's disk is a stolen server, a disk image or a snapshot of the machine running the Compose install. It holds the PostgreSQL data volume and `.env`, and `.env` holds `DM_MASTER_KEY`, so it is a database copy together with the master key ([`docker-compose.yml`](gh:docker-compose.yml)). If the operator turned the recovery service on, `.env` also holds its seed; tick that row too. With `DM_KMS_BACKEND=vault` the master key is not on the disk, and the disk is a database copy only.
+A copy of the app host's disk is a stolen server, a disk image or a snapshot of the machine running the Compose install. It holds the PostgreSQL data volume and `.env`, and `.env` holds `DM_MASTER_KEY`, so it is a database copy together with the master key ([`docker-compose.yml`](gh:docker-compose.yml)). If the operator turned the recovery service on, `.env` also holds its seed; tick that row too.
 
 </Scenario>
 
 <Scenario id="api" label="Code running in the API" group="server" grants="db">
 
-Code running in the API means an attacker executing code inside the API process, for example through a bug in it. The API holds the database credentials and a token that asks the key service to unwrap login secrets and connector credentials. The key service refuses it every family key ([`kms/main.py`](gh:kms/main.py#L359-L360)).
+Code running in the API means an attacker executing code inside the API process, for example through a bug in it. The API holds the database credentials and a token that asks the key service to unwrap login secrets and connector credentials. The key service refuses it every family key ([`kms/main.py`](gh:kms/main.py#L353-L354)).
 
 <Yield rows="t1 t2 files index" verdict="partial">
 
@@ -300,7 +300,7 @@ A console account with the `super_admin` role can do what an admin does, and can
 
 <Yield rows="t1" verdict="partial">
 
-A super_admin still cannot read medical content in the console, but can change where the assistant sends the text it is given. Questions people ask after the change could reach an address the attacker chose: one on the server's own network, or an external host if the server's environment turns external AI on ([`put_ai_settings`](gh:app/api/admin.py#L1523-L1559)). Private items never reach the assistant.
+A super_admin still cannot read medical content in the console, but can change where the assistant sends the text it is given. Questions people ask after the change could reach an address the attacker chose: one on the server's own network, or an external host if the server's environment turns external AI on ([`put_ai_settings`](gh:app/api/admin.py#L1694-L1730)). Private items never reach the assistant.
 
 </Yield>
 

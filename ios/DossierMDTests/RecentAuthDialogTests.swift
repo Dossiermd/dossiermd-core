@@ -66,6 +66,19 @@ import XCTest
         try await Task.sleep(nanoseconds:20_000_000)
         view.layoutIfNeeded()
     }
+    /// The keyboard's safe area leaves over several frames: measure only once the layout is still.
+    private func settleLayout(_ view:UIView,_ scroll:UIScrollView) async throws {
+        var last:[CGRect]=[],still=0
+        for _ in 0..<250 {
+            try await settle(view)
+            let inset=scroll.adjustedContentInset
+            let now=[view.safeAreaLayoutGuide.layoutFrame,scroll.frame,CGRect(x:inset.left,y:inset.top,width:inset.right,height:inset.bottom)]
+            still=now==last ? still+1 : 0
+            last=now
+            if still>=10{return}
+        }
+        XCTFail("The dialog layout did not settle")
+    }
     func testActionsAreFullyVisibleAfterScrollingAtPhoneAndLargeTextSizes() async throws {
         for type in [DynamicTypeSize.large,.accessibility3] {
             for factor in [false,true] {for error in [String?.none,RECENT_AUTH_FAILED,RECENT_AUTH_REQUIRED] {
@@ -77,6 +90,7 @@ import XCTest
                 host.view.endEditing(true)
                 try await settle(host.view)
                 let scroll=try XCTUnwrap(scrollView(in:host.view))
+                try await settleLayout(host.view,scroll)
                 XCTAssertLessThanOrEqual(scroll.bounds.height,568)
                 if type == .accessibility3 && factor {
                     XCTAssertGreaterThan(scroll.contentSize.height,scroll.bounds.height,"Large text must exercise scrolling")
@@ -94,7 +108,7 @@ import XCTest
                     let element=try XCTUnwrap(action(label,in:host.view),label)
                     let frame=window.screen.coordinateSpace.convert(element.accessibilityFrame,to:window)
                     scroll.scrollRectToVisible(scroll.convert(frame,from:window),animated:false)
-                    try await settle(host.view)
+                    try await settleLayout(host.view,scroll)
                     let visible=window.bounds.intersection(host.view.convert(host.view.safeAreaLayoutGuide.layoutFrame,to:window)).intersection(scroll.convert(scroll.bounds.inset(by:scroll.adjustedContentInset),to:window))
                     let shown=try XCTUnwrap(action(label,in:host.view),label)
                     let bounds=window.screen.coordinateSpace.convert(shown.accessibilityFrame,to:window)

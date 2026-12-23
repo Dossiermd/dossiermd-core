@@ -78,6 +78,7 @@ from tests.account_security_artifacts import (
     assert_no_account_state,
     seed_account_security,
 )
+from tests.measurement_helpers import derived_pair
 from tests.recent_auth_cases import proof_headers
 from tests.restore_helpers import replay_restored, restore_in_scope
 from tests.test_viewer_emit import shard_payload as _shard_payload
@@ -1474,12 +1475,6 @@ async def test_backup_v1_json_still_restores(client, db_session, monkeypatch, au
     await assert_account_preserved(user_id, generation)
     await _assert_no_restored_authority(db_session)
     assert str(restored) == unit_id
-    from sqlalchemy.ext.asyncio import AsyncSession
-
-    from app.services.measurement_canonical_repair import canonical_repair_candidates
-
-    async with AsyncSession(db_session.bind, expire_on_commit=False) as discovery:
-        assert await canonical_repair_candidates(discovery) == []
     assert (await db_session.execute(select(ConnectionCode))).scalars().all() == []
     exported = json.dumps(
         await export_family(db_session, uuid.UUID(unit_id), Principal.worker("verify"))
@@ -1517,15 +1512,6 @@ def test_measurement_backup_dump_covers_all_model_columns(model):
     dumped = _dump_row(model(), excluded)
     assert "original_unit" in dumped
     assert set(dumped) == set(model.__table__.c.keys()) - excluded
-    if model is Measurement:
-        assert {
-            "canonical_value_ciphertext",
-            "canonical_unit",
-            "canonical_status",
-            "canonical_version",
-        } <= set(dumped)
-    else:
-        assert "canonical_version" in dumped
 
 
 def test_every_family_scoped_model_is_backed_up_or_explicitly_excluded():
@@ -1936,6 +1922,7 @@ async def _seed_connector_activity(client, family, member):
                 provider="oura",
                 credentials_ciphertext=b"",
                 unavailable="workout",
+                coverage_withheld="sleep",
                 connected_at=datetime.datetime(2024, 1, 2, tzinfo=datetime.UTC),
             )
         )
@@ -2065,7 +2052,7 @@ async def test_connector_activity_encrypted_backup_preserves_columns_and_aad(cli
     stored = await db_session.get(WorkoutSession, uuid.UUID(workout_row["id"]))
     saved_night = await db_session.get(SleepEntry, uuid.UUID(night_row["id"]))
     restored = await db_session.get(Integration, uuid.UUID(integration_row["id"]))
-    assert restored.unavailable == "workout"
+    assert restored.unavailable == "workout" and restored.coverage_withheld == "sleep"
     assert restored.connected_at.date() == datetime.date(2024, 1, 2)
     assert stored.source_app == saved_night.source_app == "Oura"
     assert stored.external_id == "oura:1"
@@ -2135,8 +2122,8 @@ def test_audit_evidence_remains_operational_not_portable():
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("kind", ["legacy", "stale", "current"])
-async def test_canonical_restore_classifies_serialized_backup(
+@pytest.mark.parametrize("kind", ["legacy", "current"])
+async def test_restore_keeps_entered_readings_and_derives_the_rest(
     client, db_session, monkeypatch, kind
 ):
     import base64
@@ -2154,7 +2141,7 @@ async def test_canonical_restore_classifies_serialized_backup(
     from app.models.measurement import MetricType, ObservationSource
     from app.security import kms as kms_mod
     from app.security.kms import LocalKMS
-    from app.services.measurement import _chunk_samples, write_measurement_value
+    from app.services.measurement import decode_chunk, write_measurement_value
     from app.services.measurement_codec import ChunkSample
 
     at = datetime.datetime(2026, 9, 10, tzinfo=datetime.UTC)
@@ -2231,13 +2218,6 @@ async def test_canonical_restore_classifies_serialized_backup(
                 source.add(chunk)
             await source.flush()
         await source.commit()
-    from app.services.measurement_canonical_repair import backfill_measurement_canonical
-
-    async with db.SessionLocal() as source:
-        result = await backfill_measurement_canonical(
-            source, uuid.UUID(family), Principal.worker("test")
-        )
-        assert result["phase"] == "complete"
     async with db.SessionLocal() as source:
         spool, _ = await create_backup_archive(
             source, uuid.UUID(family), Principal.worker("backup")
@@ -2252,9 +2232,8 @@ async def test_canonical_restore_classifies_serialized_backup(
         row for row in manifest["tables"]["measurements"] if row["id"] == ids["measurement_id"]
     )
     original_raw = base64.b64decode(serialized["value_ciphertext"])
-    original_canonical = base64.b64decode(serialized["canonical_value_ciphertext"])
     originals = {row["id"]: dict(row) for row in manifest["tables"]["measurements"]}
-    # Model the older serializer's v1 representation after the source repair completed.
+    # One packed chunk in the older v1 layout.
     async with db.SessionLocal() as source:
         async with open_family_cipher(
             source, uuid.UUID(family), Principal.worker("test"), reason="legacy backup fixture"
@@ -2274,20 +2253,15 @@ async def test_canonical_restore_classifies_serialized_backup(
                     context=chunk.aad_context("payload_ciphertext"),
                 )
             ).decode()
-            serialized_chunk["canonical_version"] = None
         await source.commit()
     original_chunks = {row["id"]: dict(row) for row in manifest["tables"]["measurement_chunks"]}
     for row in manifest["tables"]["measurements"] + manifest["tables"]["measurement_chunks"]:
         if kind == "legacy":
-            for key in tuple(row):
-                if key.startswith("canonical_") or key == "original_unit":
-                    del row[key]
-        elif kind == "stale":
-            row["canonical_version"] = 99
+            del row["original_unit"]
     manifest["tables"]["clinical_data_repair_state"] = [
         {
             "family_id": family,
-            "repair_key": "measurement_canonical_v1",
+            "repair_key": "measurement_rollup_v1",
             "phase": "complete",
             "registry_version": 1,
             "processed_count": 999,
@@ -2329,12 +2303,6 @@ async def test_canonical_restore_classifies_serialized_backup(
     await db_session.commit()
     restored = await db_session.get(Measurement, uuid.UUID(ids["measurement_id"]))
     assert restored.value_ciphertext == original_raw
-    if kind == "current":
-        assert restored.canonical_status == "ready" and restored.canonical_version == 1
-        assert restored.canonical_value_ciphertext == original_canonical
-    else:
-        assert restored.canonical_status == "pending" and restored.canonical_version is None
-        assert restored.canonical_value_ciphertext is None
     state = await db_session.scalar(
         select(MeasurementRollupState).where(MeasurementRollupState.family_id == restored_id)
     )
@@ -2351,12 +2319,12 @@ async def test_canonical_restore_classifies_serialized_backup(
     assert catalog_state.processed_count == catalog_state.changed_count == 0
     assert catalog_state.ambiguous_count == catalog_state.private_skipped_count == 0
 
-    # Pending reads derive through the existing boundary without certifying repair.
-    from app.services.measurement import read_series, rollup_coverage
+    # Reads derive the converted values straight away, before the daily totals are rebuilt.
+    from app.services.measurement import explode_chunk, read_series, rollup_coverage
     from tests.test_clinical_correctness import CLINICAL_BOUNDS
 
     async with open_family_cipher(
-        db_session, restored_id, Principal.worker("test"), reason="pending restore read"
+        db_session, restored_id, Principal.worker("test"), reason="restore read"
     ) as cipher:
         series = await read_series(
             db_session,
@@ -2394,9 +2362,6 @@ async def test_canonical_restore_classifies_serialized_backup(
                     )
                     == "original note"
                 )
-            assert row.canonical_status == (
-                original["canonical_status"] if kind == "current" else "pending"
-            )
         for chunk in await db_session.scalars(
             select(MeasurementChunk)
             .where(MeasurementChunk.family_id == restored_id)
@@ -2406,53 +2371,18 @@ async def test_canonical_restore_classifies_serialized_backup(
             assert chunk.original_unit == (None if kind == "legacy" else original["original_unit"])
             assert chunk.original_unit == (None if kind == "legacy" else "MG/DL")
             assert chunk.payload_ciphertext == base64.b64decode(original["payload_ciphertext"])
-            current = kind == "current" and original["canonical_version"] == 1
-            assert chunk.canonical_version == (1 if current else 0)
-            assert _chunk_samples(cipher, chunk)[0].canonical_value == (5 if current else None)
+            assert [v.canonical_value for _, v in explode_chunk(cipher, chunk)] == [5]
             chunk_originals.extend(
                 (sample.measured_at, sample.value, sample.value2, sample.original_unit)
-                for sample in _chunk_samples(cipher, chunk)
+                for sample in decode_chunk(cipher, chunk)
             )
+        assert [o[1] for o in chunk_originals] == [90.091, 90.091]
     from app.security.rotation import rotate_family_dek
-    from app.services.measurement import list_daily_rollups, rollup_coverage
+    from app.services.measurement import backfill_rollups, list_daily_rollups
 
     await db_session.commit()
-    result = await backfill_measurement_canonical(
-        db_session, restored_id, Principal.worker("test"), batch_size=1
-    )
-    assert (
-        result["phase"] == "complete"
-        and not result["pending_rows"]
-        and not result["pending_chunks"]
-    )
-    assert result["custom"] == (0 if kind == "current" else 1)
-    assert result["unconvertible"] == (0 if kind == "current" else 1)
+    await backfill_rollups(db_session, restored_id, Principal.worker("test"))
     db_session.expire_all()
-    for row in await db_session.scalars(
-        select(Measurement).where(Measurement.family_id == restored_id)
-    ):
-        original = originals[str(row.id)]
-        assert row.value_ciphertext == base64.b64decode(original["value_ciphertext"])
-        assert row.notes_ciphertext == (
-            base64.b64decode(original["notes_ciphertext"]) if original["notes_ciphertext"] else None
-        )
-    async with open_family_cipher(
-        db_session, restored_id, Principal.worker("test"), reason="verify repaired chunks"
-    ) as cipher:
-        repaired_originals = []
-        for chunk in await db_session.scalars(
-            select(MeasurementChunk)
-            .where(MeasurementChunk.family_id == restored_id)
-            .options(undefer(MeasurementChunk.payload_ciphertext))
-        ):
-            assert chunk.canonical_version == 1
-            samples = _chunk_samples(cipher, chunk)
-            assert all(sample.canonical_value == 5 for sample in samples)
-            repaired_originals.extend(
-                (sample.measured_at, sample.value, sample.value2, sample.original_unit)
-                for sample in samples
-            )
-        assert sorted(chunk_originals, key=repr) == sorted(repaired_originals, key=repr)
     cov = await rollup_coverage(db_session, restored_id)
     assert cov["version"] == 3 and cov["complete"] and not cov["rebuilding"]
     for grain in ("hour", "day"):
@@ -2478,25 +2408,17 @@ async def test_canonical_restore_classifies_serialized_backup(
                 )["value"]
                 is not None
             )
-            if row.canonical_value_ciphertext:
-                pair = json.loads(
-                    cipher.decrypt_str(
-                        row.canonical_value_ciphertext,
-                        context=row.canonical_aad_context("canonical_value_ciphertext"),
-                    )
-                )
-                assert pair["value"] > 0
-                if row.metric_type == MetricType.blood_pressure:
-                    assert pair == {
-                        "value": pytest.approx(120.00992),
-                        "value2": pytest.approx(75.0062),
-                    }
+            if row.metric_type == MetricType.blood_pressure:
+                assert derived_pair(cipher, row) == {
+                    "value": pytest.approx(120.00992),
+                    "value2": pytest.approx(75.0062),
+                }
         for chunk in await db_session.scalars(
             select(MeasurementChunk)
             .where(MeasurementChunk.family_id == restored_id)
             .options(undefer(MeasurementChunk.payload_ciphertext))
         ):
-            assert _chunk_samples(cipher, chunk)[0].value == 90.091
+            assert decode_chunk(cipher, chunk)[0].value == 90.091
 
     # The restored and rotated family emits the very same complete canonical oracle.
     from app.export.portable import build_portable_archive
@@ -2553,7 +2475,7 @@ async def test_canonical_restore_classifies_serialized_backup(
 @pytest.mark.parametrize("omit_unit", [True, False], ids=["omitted", "null"])
 async def test_backup_restores_measurement_without_unit(client, db_session, model, omit_unit):
     from app.models.measurement import MetricType, ObservationSource
-    from app.services.measurement import MeasurementValue, _chunk_samples, write_measurement_value
+    from app.services.measurement import MeasurementValue, decode_chunk, write_measurement_value
     from app.services.measurement_codec import ChunkSample
 
     _, family, member, recovery = await _ctx(client, "restore-null-unit@example.com")
@@ -2618,37 +2540,20 @@ async def test_backup_restores_measurement_without_unit(client, db_session, mode
         select(model).where(model.id == row_id).options(undefer("*"))
     )
     assert restored.unit is None and restored.original_unit is None
-    assert restored.canonical_version == 1
     async with open_family_cipher(
         db_session, family_id, Principal.worker("test"), reason="verify null-unit restore"
     ) as cipher:
         if is_chunk:
             assert restored.payload_ciphertext == target.payload_ciphertext
-            assert _chunk_samples(cipher, restored) == [
-                ChunkSample(
-                    at,
-                    70.0,
-                    None,
-                    canonical_value=70.0,
-                    canonical_unit="kg",
-                    canonical_status="ready",
-                    canonical_version=1,
-                )
-            ]
+            assert decode_chunk(cipher, restored) == [ChunkSample(at, 70.0, None)]
         else:
             assert restored.value_ciphertext == target.value_ciphertext
-            assert restored.canonical_value_ciphertext == target.canonical_value_ciphertext
             assert json.loads(
                 cipher.decrypt_str(
                     restored.value_ciphertext, context=restored.aad_context("value_ciphertext")
                 )
             ) == {"value": 70.0, "value2": None}
-            assert json.loads(
-                cipher.decrypt_str(
-                    restored.canonical_value_ciphertext,
-                    context=restored.canonical_aad_context("canonical_value_ciphertext"),
-                )
-            ) == {"value": 70.0, "value2": None}
+            assert derived_pair(cipher, restored) == {"value": 70.0, "value2": None}
 
 
 @pytest.mark.asyncio

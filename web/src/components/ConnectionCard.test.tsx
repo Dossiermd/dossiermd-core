@@ -9,7 +9,7 @@ import { cleanup, render, screen, waitFor, within } from "@testing-library/react
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { api } from "@/lib/api";
+import { api, ApiError } from "@/lib/api";
 import type { Connection } from "@/lib/types";
 import { ConnectionCard } from "./ConnectionCard";
 
@@ -27,16 +27,18 @@ const incoming: Connection = {
   created_at: "2026-09-20T10:00:00Z",
 };
 
-function mount() {
+function mount(connection: Connection = incoming) {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  qc.setQueryData(["connections", "f1"], [incoming]);
-  render(
+  qc.setQueryData(["connections", "f1"], [connection]);
+  const ui = (c: Connection) => (
     <QueryClientProvider client={qc}>
       <MemoryRouter>
-        <ConnectionCard connection={incoming} familyId="f1" members={[]} />
+        <ConnectionCard connection={c} familyId="f1" members={[]} />
       </MemoryRouter>
-    </QueryClientProvider>,
+    </QueryClientProvider>
   );
+  const { rerender } = render(ui(connection));
+  return { qc, update: (c: Connection) => rerender(ui(c)) };
 }
 
 beforeEach(() => {
@@ -92,5 +94,26 @@ describe("ConnectionCard accept", () => {
     await waitFor(() => expect(api.rejectConnection).toHaveBeenCalledWith("c1"));
     expect(screen.queryByRole("dialog")).toBeNull();
     expect(api.acceptConnection).not.toHaveBeenCalled();
+  });
+});
+
+describe("ConnectionCard while the other family acts", () => {
+  /** "Cancel" on a request the other family had just accepted disconnected the two families. */
+  it("cancels only a request that is still pending, and re-reads the list when refused", async () => {
+    vi.spyOn(api, "revokeConnection").mockRejectedValue(new ApiError(409, "This connection changed. Review it again."));
+    const { qc } = mount({ ...incoming, direction: "outgoing" });
+    await userEvent.setup().click(screen.getByRole("button", { name: "Cancel" }));
+    await waitFor(() => expect(api.revokeConnection).toHaveBeenCalledWith("c1", "pending"));
+    await waitFor(() => expect(qc.getQueryState(["connections", "f1"])?.isInvalidated).toBe(true));
+  });
+
+  it("says the connection changed when it ends while the disconnect dialog is open", async () => {
+    vi.spyOn(api, "listLinks").mockResolvedValue([]);
+    const accepted: Connection = { ...incoming, status: "accepted" };
+    const { update } = mount(accepted);
+    await userEvent.setup().click(screen.getByRole("button", { name: "Disconnect from Smith family" }));
+    expect(await screen.findByRole("dialog", { name: "Disconnect from Smith family?" })).toBeTruthy();
+    update({ ...accepted, status: "revoked" });
+    expect(await screen.findByRole("dialog", { name: "This connection changed" })).toBeTruthy();
   });
 });

@@ -49,19 +49,22 @@ cannot read another's rows by guessing identifiers.
 ## Invitations
 
 An owner or admin invites a new login by email ([`app/services/invitations.py`](gh:app/services/invitations.py),
-[`app/api/units.py`](gh:app/api/units.py#L623-L633)).
+[`app/api/units.py`](gh:app/api/units.py#L629-L639)).
 
 - The invitation token is random, returned once to the inviter, and stored only as a hash. The
   mailed link carries it in the URL fragment (`/accept-invite#token=…`), so it never appears in a
   server log or a `Referer` header ([`capability_link`](gh:app/services/email.py#L459-L462)).
-- An invitation lasts seven days. Resending issues a new token.
+- An invitation lasts seven days. Resending issues a new token. The old link stops
+  working once the mail server accepts the new email. If that email fails, the old link keeps
+  working until its own expiry. At most two links work at once. On a server that sends no email,
+  the old link stops at once. Cancelling the invitation stops every link.
 - An invitation to the `owner` or `admin` role joins as a `viewer`
-  ([`apply_acceptance`](gh:app/services/invitations.py#L192-L200)). The higher role waits as a
+  ([`apply_acceptance`](gh:app/services/invitations.py#L222-L230)). The higher role waits as a
   pending role (`pending_role`) until an owner confirms it, and an owner can confirm it only once
   the new login's email address is verified. On a server with email verification turned off,
   every address counts as verified. A leaked invitation therefore cannot hand a stranger control
   of the family. An admin who raises an existing login to `admin` also only creates a pending
-  role ([`update_membership`](gh:app/api/units.py#L1020-L1079)).
+  role ([`update_membership`](gh:app/api/units.py#L1026-L1094)).
 - An admin can manage invitations for any role except `owner`; only an owner can invite or revoke
   an owner.
 - Accepting an invitation as a new account needs a separate code or link mailed to the invited
@@ -190,9 +193,18 @@ shared collection ZIP, and from the public API's document download
 - This covers JPEG, PNG, WebP, GIF, BMP and TIFF, including multi-page TIFF scans. The API checks
   the runner's output itself and refuses it if any metadata block is left
   ([`metadata_free`](gh:parser_runner/file_previews.py)).
-- An image that cannot be cleaned is never sent with its metadata. That covers HEIC, HEIF and
-  AVIF (the runner has no decoder for them), animated images, images over 20 MB or 50 megapixels,
-  and files the decoder rejects. A link answers the same `404` as any unavailable link, and a
+- HEIC photos, the iPhone default, are cleaned without decoding them. The runner writes a new file
+  that holds the main picture's coded data, unchanged, and the properties needed to show it (size,
+  rotation, colour). EXIF, XMP, thumbnails, depth and HDR gain maps, further pictures and the video
+  of a motion photo are left behind, so an HDR photo arrives in standard range. The API accepts the
+  result only if every byte is one the cleaner itself would write
+  ([`strip_heif`](gh:parser_runner/heif.py)). Because the picture is not decoded, the padding a
+  camera adds at the edges stays in the file, although a viewer never shows it: less than one tile
+  (at most 511 pixels) at the right and bottom, and a few rows or columns more where the encoder
+  rounds up to its block size. A crop that small is not detected. Photo apps do not crop that way.
+- An image that cannot be cleaned is never sent with its metadata. That covers AVIF, HEIC photos
+  with transparency or with a crop that leaves the hidden pixels in the file, animated images,
+  images over 20 MB or 52 megapixels, and files that cannot be read. A link answers the same `404` as any unavailable link, and a
   collection ZIP that holds such an image is refused whole. The public API answers `409`
   (`image_metadata_unremovable`). If the runner is busy, both answer `503` with `Retry-After`. If
   it cannot be reached or does not answer in time, a link answers `404` and the public API `503`.
@@ -213,7 +225,7 @@ medication or supplement are titled "Medication reminder" or "Supplement reminde
 The single exception is an emergency release. In a family with a server-held key it is an ordinary report link, minted without a
 password, and when its grant says `include_private` it carries the person's private records and
 documents; private lab results, medications and cycle data stay out
-([`resolve_request`](gh:app/services/breakglass.py#L524-L534),
+([`resolve_request`](gh:app/services/breakglass.py#L522-L532),
 [`report_share.py`](gh:app/services/report_share.py#L878-L888)). Each grant defaults to leaving
 private items out, and for a person with their own login only that person can opt them in. Every
 request puts a notice in the owner family's notifications, and nothing is released before the
@@ -223,8 +235,8 @@ grant with no window releases on the grantee's next check
 than its grant now allows: editing a grant to take out a section, or to turn `include_private`
 off, revokes a live link that went beyond the new terms, and a lost link is reissued only when
 its scope still fits them, with the original expiry
-([`link_exceeds`](gh:app/services/breakglass.py#L586-L594),
-[`end_links_beyond_terms`](gh:app/services/breakglass.py#L619-L653)). Adding sections or changing
+([`link_exceeds`](gh:app/services/breakglass.py#L584-L592),
+[`end_links_beyond_terms`](gh:app/services/breakglass.py#L617-L651)). Adding sections or changing
 the veto window leaves a live link alone. Which egress paths honour Tier 2 is
 listed in full in the [data tier reference](../../reference/data-tiers.md).
 

@@ -4,10 +4,6 @@ import SwiftUI
 // private daily diary — one entry per person per day (the editor upserts today's in place);
 // NEVER in reports/shares, and all analytics here are computed ON-DEVICE and never leave the app.
 
-fileprivate extension String {
-    var trimmed: String { trimmingCharacters(in: .whitespacesAndNewlines) }
-    var isBlank: Bool { trimmed.isEmpty }
-}
 
 struct Mood {
     let value: Int
@@ -212,6 +208,7 @@ struct JournalScreen: View {
     @StateObject private var captures = PendingCaptures()
     @State private var projection = PendingProjection<JournalEntryOut>()
     @State private var savedCapture: CaptureReceipt?
+    @StateObject private var actions = ActionWrites()
     @State private var refresh = 0
     @State private var membersState: LoadState<[MemberDto]> = .loading
     @State private var entriesState: LoadState<[JournalEntryOut]> = .loading
@@ -313,6 +310,7 @@ struct JournalScreen: View {
                 content
             }
         }
+        .actionWriteErrors(actions)
         .observeCaptures(repo, captures, "\(session.me.id)|\(fid)")
         .onChange(of: captures.confirmations) { _, _ in
             if captures.writes.contains(where: { $0.familyId == fid && ["journal_entry"].contains($0.kind) && $0.confirmedId != nil }) {
@@ -347,11 +345,9 @@ struct JournalScreen: View {
             presenting: toDelete
         ) { entry in
             Button("Delete", role: .destructive) {
-                Task {
-                    _ = try? await repo.api.deleteJournalEntry(fid, entry.id)
-                    refresh += 1
-                    toDelete = nil
-                }
+                actions.run("delete|\(entry.id)", "Could not delete entry.", deleting: true) {
+                    _ = try await repo.api.deleteJournalEntry(fid, entry.id)
+                } onDone: { refresh += 1 }
             }
             Button("Cancel", role: .cancel) { toDelete = nil }
         } message: { entry in
@@ -488,7 +484,7 @@ struct JournalScreen: View {
         }
 
         SectionCard("Recent entries") {
-            ListState(state: entries.isEmpty ? entriesState : .loaded(entries), empty: "No entries yet.") { list in
+            ListState(state: entries.isEmpty ? entriesState : .loaded(entries), empty: "No entries yet.", onRetry: { refresh += 1 }) { list in
                 VStack(alignment: .leading, spacing: 12) {
                     ForEach(list.sorted { $0.entry_date > $1.entry_date }) { e in
                         JournalEntryRow(e: e, editable: editable && !e.id.hasPrefix("pending:"), recordName: recordName) { toDelete = e }

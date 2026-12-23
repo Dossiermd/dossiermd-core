@@ -30,6 +30,7 @@ struct ExerciseScreen: View {
     @State private var createOnly = OfflineState.shared.offline
 
     @State private var day = today()
+    @StateObject private var actions = ActionWrites()
     @State private var refresh = 0
     // The shared range selector drives both the volume trend and how far back the workout fetch
     // reaches (presets → days; 1Y/All → 365; Custom → its span).
@@ -99,6 +100,7 @@ struct ExerciseScreen: View {
     @StateObject private var planSheet = FocusPresentation()
 
     @State private var members: LoadState<[MemberDto]> = .loading
+    @State private var membersRetry = 0
     @State private var sessions: LoadState<[WorkoutSessionOut]> = .loading
     @State private var prSessions: LoadState<[WorkoutSessionOut]> = .loading
     /// Where the paged all-time history stopped: records and statistics wait for the end.
@@ -131,13 +133,13 @@ struct ExerciseScreen: View {
                 content(fid: fid, memberId: memberId, memberList: memberList)
             } else {
                 ScreenColumn("Exercise") {
-                    ListState(state: members, empty: "Add a person first.") { (_: [MemberDto]) in
+                    ListState(state: members, empty: "Add a person first.", onRetry: { membersRetry += 1 }) { (_: [MemberDto]) in
                         CenteredLoader()
                     }
                 }
             }
         }
-        .loadTask(id: fid, into: $members) { [repo] in try await repo.api.members(fid) }
+        .loadTask(id: "\(fid)|\(membersRetry)", into: $members) { [repo] in try await repo.api.members(fid) }
         .onChange(of: fid) { _, _ in clearClassAttempts() }
         .onReceive(NotificationCenter.default.publisher(for: TokenStore.sessionBoundaryChanged, object: repo.tokens).receive(on: DispatchQueue.main)) { _ in clearClassAttempts() }
     }
@@ -214,6 +216,7 @@ struct ExerciseScreen: View {
             analytics(c)
             manageSection(c)
         }
+        .actionWriteErrors(actions)
         .consumeQuickAdd("workout") { openFreshEditor(liveSession: false, exActivity: defaultActivity, from: nil) }
         .loadTask(id: "\(fid)|\(memberId)|\(day)|\(trendDays)|\(refresh)", into: $sessions) { [repo] in
             // The trend window's volume/day cards are sums: the whole window or a failed read.
@@ -394,7 +397,9 @@ struct ExerciseScreen: View {
         }
         .alert("Delete workout", isPresented: presenting($deleteSession), presenting: deleteSession) { s in
             Button("Delete", role: .destructive) {
-                Task { try? await repo.api.deleteWorkout(fid, s.id); deleteSession = nil; refresh += 1 }
+                actions.run("workout|\(s.id)", "Could not delete workout. Try again.", deleting: true) {
+                    try await repo.api.deleteWorkout(fid, s.id)
+                } onDone: { refresh += 1 }
             }
             Button("Cancel", role: .cancel) {}
         } message: { s in
@@ -402,7 +407,9 @@ struct ExerciseScreen: View {
         }
         .alert("Delete routine", isPresented: presenting($deleteRoutine), presenting: deleteRoutine) { r in
             Button("Delete", role: .destructive) {
-                Task { try? await repo.api.deleteRoutine(fid, r.id); deleteRoutine = nil; refresh += 1 }
+                actions.run("routine|\(r.id)", "Could not delete routine. Try again.", deleting: true) {
+                    try await repo.api.deleteRoutine(fid, r.id)
+                } onDone: { refresh += 1 }
             }
             Button("Cancel", role: .cancel) {}
         } message: { r in
@@ -410,7 +417,9 @@ struct ExerciseScreen: View {
         }
         .alert("Delete plan", isPresented: presenting($deletePlan), presenting: deletePlan) { p in
             Button("Delete", role: .destructive) {
-                Task { try? await repo.api.deleteWorkoutPlan(fid, p.id); deletePlan = nil; refresh += 1 }
+                actions.run("plan|\(p.id)", "Could not delete plan. Try again.", deleting: true) {
+                    try await repo.api.deleteWorkoutPlan(fid, p.id)
+                } onDone: { refresh += 1 }
             }
             Button("Cancel", role: .cancel) {}
         } message: { p in
@@ -673,7 +682,9 @@ struct ExerciseScreen: View {
                     },
                     onDeleteRoutine: { deleteRoutine = $0 },
                     onToggleShare: { r, v in
-                        Task { _ = try? await repo.api.updateRoutine(c.fid, r.id, RoutineUpdate(shared: v, name: nil)); refresh += 1 }
+                        actions.run("share|\(r.id)", "Could not change routine sharing. Try again.") {
+                            _ = try await repo.api.updateRoutine(c.fid, r.id, RoutineUpdate(shared: v, name: nil))
+                        } onDone: { refresh += 1 }
                     },
                     editAnchors: routineAnchors
                 )
@@ -760,7 +771,7 @@ struct ExerciseScreen: View {
                         FormActionMessage(error: write.error,
                             onRetry: write.canRetry ? { if let snapshot = write.snapshot { dispatchAttend(snapshot) } } : nil,
                             retryEnabled: !write.saving, failureRevision: write.failureRevision,
-                    onStartNewAfterReview: write.phase == .PARKED ? { attendWrites[e.id]?.startNewAfterReview() } : nil)
+                    onStartNewAfterReview: write.phase == .PARKED ? { attendWrites[e.id]?.startNewAfterReview(); pendingClassEvents[e.id] = nil; refresh += 1 } : nil)
                     }
                 }
             }
@@ -776,7 +787,7 @@ struct ExerciseScreen: View {
         do {
             pendingClassEvents[e.id] = e
             let owner = formWriteOwner(repo, fid, e.id, "events/\(e.id)/resolve", userId: session.me.id)
-            dispatchAttend(try formWriteSnapshot(EventResolve(status: "completed"), owner: owner, submit: attendWrites[e.id] ?? CreateSubmit()))
+            dispatchAttend(try formWriteSnapshot(EventResolve(status: "completed", scheduled_for: e.scheduled_for), owner: owner, submit: attendWrites[e.id] ?? CreateSubmit()))
         } catch { }
     }
     private func dispatchAttend(_ proposal: WriteSnapshot) {
@@ -1090,7 +1101,9 @@ private struct ConnectionSharedRoutines: View {
 
     var body: some View {
         let routines = shared.value ?? []
-        Group {
+        // A stack, not a Group: a Group with no rows yet holds no view, so its load never ran and
+        // the shared routines never appeared. The card's own spacing keeps the layout unchanged.
+        VStack(alignment: .leading, spacing: 8) {
             if !routines.isEmpty {
                 MutedText(connection.other_family_name)
                 ForEach(routines) { r in

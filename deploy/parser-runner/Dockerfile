@@ -29,17 +29,27 @@ ENV PATH=/opt/venv/bin:/usr/local/bin:/usr/bin:/bin LANG=C.UTF-8 \
     OMP_NUM_THREADS=1 ORT_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1 PYTHONDONTWRITEBYTECODE=1
 WORKDIR /srv
 RUN mkdir -p app/services app/export parser_runner && touch app/__init__.py app/services/__init__.py app/export/__init__.py parser_runner/__init__.py
-COPY parser_runner/contract.py parser_runner/algorithms.py parser_runner/clinical_types.py parser_runner/file_previews.py parser_runner/
+COPY parser_runner/contract.py parser_runner/algorithms.py parser_runner/clinical_types.py parser_runner/file_previews.py parser_runner/heif.py parser_runner/
 COPY app/export/dicom_preview_worker.py app/export/
 COPY app/services/image_worker.py app/services/
 COPY app/services/voice_intent.py app/services/voice_time.py app/services/supplement_classify.py app/services/
 COPY app/services/health_import.py app/services/import_issues.py app/services/route_import.py app/services/parser_limits.py app/services/
-COPY app/services/extract.py app/services/lab_catalog.py app/services/sandbox_worker.py app/services/zip_decode.py app/services/decrypt.py app/services/
+COPY app/services/extract.py app/services/lab_catalog.py app/services/lab_units.py app/services/sandbox_worker.py app/services/zip_decode.py app/services/decrypt.py app/services/
 # The licence and its notices travel with the image (pyproject.toml's license-files).
 COPY LICENSE NOTICE /usr/share/doc/dossiermd/
 LABEL org.opencontainers.image.licenses="LicenseRef-PolyForm-Shield-1.0.0"
 USER 10001:10001
 ENTRYPOINT ["/opt/venv/bin/python", "-m", "app.services.sandbox_worker"]
+
+# The broker and its jobs in one locked-down container, for a single-machine install (ADR-0068):
+# compose.selfhost.yml runs it. Each job is a fresh child process of the broker, with the job
+# image's own code, limits and empty environment; there is no container engine.
+FROM runtime AS sidecar
+COPY parser_runner/main.py parser_runner/process_runtime.py parser_runner/observer.py parser_runner/scheduler.py parser_runner/
+COPY app/route_freeze.py app/
+ENV DM_PARSER_RUNTIME=process
+EXPOSE 8004
+ENTRYPOINT ["/opt/venv/bin/uvicorn", "--factory", "parser_runner.main:create_app", "--host", "0.0.0.0", "--port", "8004", "--no-access-log", "--no-server-header"]
 
 FROM runtime AS probe
 COPY tests/parser_probe_worker.py /srv/parser_probe_worker.py

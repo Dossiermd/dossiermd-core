@@ -32,6 +32,14 @@ export const RESET_NO_PHRASE_TITLE = "I don't have my recovery phrase";
 /** The next action after a refusal on the first step: a spent or expired link only works again
  *  as a new one, so the way forward is always named. */
 export const RESET_NEW_LINK = "Request a new reset link";
+export const RESET_HELD_NOTE =
+  "Your new password does not take effect straight away. We email you, and it starts working after a waiting period, unless you cancel it.";
+/** The server's reset_unavailable says "reset link"; with only a phrase there is no link. */
+export const RESET_PHRASE_UNAVAILABLE = "That email and recovery phrase don't match an account.";
+export const RESET_NOW_NOTE =
+  "Your new password takes effect straight away. Every device is signed out, and we email you to say so.";
+export const RESET_PHRASE_SENT_NOTE =
+  "Your new password is used on this device only. Your recovery phrase is checked by the server once and is not kept.";
 export const RESET_NO_PHRASE_BODY =
   "Without the phrase, the only way back into records that nobody else can open is the 72-hour recovery. Nothing has been changed: your current password and your records are as they were.";
 
@@ -56,17 +64,22 @@ function refusalMessage(err: unknown): string {
  * (`lib/opaqueAccount.ts` `startOpaqueReset`). Two steps in one tab: the email and new password
  * start the reset and build a new set of login keys here; then each family's key is recovered
  * with its recovery phrase and wrapped to the new keys. A reset link only STAGES the change: it
- * takes effect after the hold shown at the end, and can be cancelled until then. The outcome is
+ * takes effect after the hold shown at the end, and can be cancelled until then. With the
+ * recovery phrase as the authority (no inbox) the first step asks for it too, the second step
+ * is shown only when another family needs its own phrase, and the reset applies at once. The outcome is
  * the page's to show (`onComplete`), inside its own layout.
  */
 export function OpaqueResetFlow({ authority, retryScope, onComplete }: {
-  /** The reset link's token (or a released recovery's grant), read when the reset starts. */
-  authority: () => Promise<ResetAuthority>;
+  /** The reset link's token (or a released recovery's grant), read when the reset starts; or
+   *  "phrase": no inbox, the first step asks for the recovery phrase and that is the authority. */
+  authority: (() => Promise<ResetAuthority>) | "phrase";
   retryScope: string;
   /** The reset finished: `held` is when a staged change takes effect, or null when it already has. */
   onComplete: (held: string | null) => void;
 }) {
+  const byPhrase = authority === "phrase";
   const [email, setEmail] = useState("");
+  const [startPhrase, setStartPhrase] = useState("");
   const [password, setPassword] = useState("");
   const [passwordError, setPasswordError] = useState<string>();
   const [ceremony, setCeremony] = useState<OpaqueResetCeremony | null>(null);
@@ -93,7 +106,7 @@ export function OpaqueResetFlow({ authority, retryScope, onComplete }: {
   }, [noPhrase, escrowServer]);
 
   const restart = (message: string | null) => {
-    ceremony?.discard();
+    live.current?.discard();
     setCeremony(null);
     setPhrases({});
     setNoPhrase(false);
@@ -104,7 +117,7 @@ export function OpaqueResetFlow({ authority, retryScope, onComplete }: {
   /** Start the 72-hour recovery with this reset link instead: the reset built here is discarded
    *  (nothing of it was sent), and the request continues on `/recovery`. */
   const startEscrow = async () => {
-    if (!ceremony || busy || !retry.canRetry("escrow")) return;
+    if (!ceremony || busy || !retry.canRetry("escrow") || authority === "phrase") return;
     setBusy(true);
     setEscrowError(null);
     try {
@@ -141,16 +154,70 @@ export function OpaqueResetFlow({ authority, retryScope, onComplete }: {
     setError(null);
     setPasswordError(undefined);
     try {
-      const next = await startOpaqueReset({ email, authority: await authority(), newPassword: password });
+      const phrase = startPhrase.trim();
+      const next = await startOpaqueReset({
+        email,
+        authority: authority === "phrase" ? { recovery_phrase: phrase } : await authority(),
+        newPassword: password,
+      });
       retry.clear("start");
       // The new credential is built; the password is not needed again and is not kept.
       setPassword("");
+      setStartPhrase("");
+      if (authority !== "phrase") {
+        setCeremony(next);
+        return;
+      }
+      // The phrase opens the family it was issued for (and any other it also wraps): fill it in
+      // there. The next step still shows, so the owner can add another family's phrase and reads
+      // that the reset applies at once before choosing to finish.
+      const filled: Record<string, string> = {};
+      for (const family of next.families.filter((f) => !!f.recovery_wrapped)) {
+        try {
+          (await recoverFamilyBundleFromPhrase(family, phrase)).fill(0);
+          filled[family.family_id] = phrase;
+        } catch {
+          /* another family's phrase */
+        }
+      }
+      setPhrases(filled);
       setCeremony(next);
+      live.current = next;
     } catch (err) {
-      if (!retry.record("start", err)) setError(refusalMessage(err));
+      if (!retry.record("start", err)) {
+        const code = err instanceof ApiError ? (err.detail as { code?: unknown } | undefined)?.code : undefined;
+        setError(authority === "phrase" && code === "reset_unavailable" ? RESET_PHRASE_UNAVAILABLE : refusalMessage(err));
+      }
     } finally {
       setBusy(false);
     }
+  };
+
+  /** Recover each family's key with its phrase and finish. Throws for the caller to show. */
+  const complete = async (current: OpaqueResetCeremony, typed: Record<string, string>) => {
+    const bundles = new Map<string, Uint8Array>();
+    try {
+      for (const family of current.families) {
+        const phrase = typed[family.family_id]?.trim();
+        if (!phrase) continue;
+        bundles.set(family.family_id, await recoverFamilyBundleFromPhrase(family, phrase));
+      }
+      const out = await current.finish(bundles);
+      retry.clear("finish");
+      setPhrases({});
+      setCeremony(null);
+      onComplete(out.held ? out.release_at ?? null : null);
+    } finally {
+      for (const bundle of bundles.values()) bundle.fill(0);
+    }
+  };
+
+  const finishFailed = (err: unknown) => {
+    if (retry.record("finish", err)) return;
+    const code = err instanceof ApiError ? (err.detail as { code?: unknown } | undefined)?.code : undefined;
+    // A reset that can no longer finish goes back to the first step with the reason.
+    if (code === "stale_credential_version" || code === "reset_unavailable") restart(refusalMessage(err));
+    else setError(refusalMessage(err));
   };
 
   const finish = async (e: React.FormEvent) => {
@@ -158,26 +225,11 @@ export function OpaqueResetFlow({ authority, retryScope, onComplete }: {
     if (!ceremony || busy || !retry.canRetry("finish")) return;
     setBusy(true);
     setError(null);
-    const bundles = new Map<string, Uint8Array>();
     try {
-      for (const family of ceremony.families) {
-        const phrase = phrases[family.family_id]?.trim();
-        if (!phrase) continue;
-        bundles.set(family.family_id, await recoverFamilyBundleFromPhrase(family, phrase));
-      }
-      const out = await ceremony.finish(bundles);
-      retry.clear("finish");
-      setPhrases({});
-      setCeremony(null);
-      onComplete(out.held ? out.release_at ?? null : null);
+      await complete(ceremony, phrases);
     } catch (err) {
-      if (retry.record("finish", err)) return;
-      const code = err instanceof ApiError ? (err.detail as { code?: unknown } | undefined)?.code : undefined;
-      // A reset that can no longer finish goes back to the first step with the reason.
-      if (code === "stale_credential_version" || code === "reset_unavailable") restart(refusalMessage(err));
-      else setError(refusalMessage(err));
+      finishFailed(err);
     } finally {
-      for (const bundle of bundles.values()) bundle.fill(0);
       setBusy(false);
     }
   };
@@ -190,15 +242,31 @@ export function OpaqueResetFlow({ authority, retryScope, onComplete }: {
             <Field label="Email" htmlFor="orp-email" hint="The email address you sign in with.">
               <Input id="orp-email" type="email" autoComplete="email" required autoFocus value={email} onChange={(e) => setEmail(e.target.value)} />
             </Field>
+            {byPhrase && (
+              <Field label="Recovery phrase" htmlFor="orp-start-phrase" hint={RESET_PHRASE_HINT}>
+                <textarea
+                  id="orp-start-phrase"
+                  rows={3}
+                  autoComplete="off"
+                  spellCheck={false}
+                  required
+                  className={PHRASE_CLASS}
+                  value={startPhrase}
+                  onChange={(e) => setStartPhrase(e.target.value)}
+                />
+              </Field>
+            )}
             <NewPasswordField id="orp-pass" label="New password" value={password}
               onChange={(e) => { setPassword(e.target.value); setPasswordError(undefined); }} error={passwordError} />
-            <p className="text-sm text-muted-foreground">Your new password is used on this device only. It is not sent to us.</p>
+            <p className="text-sm text-muted-foreground">
+              {byPhrase ? RESET_PHRASE_SENT_NOTE : "Your new password is used on this device only. It is not sent to us."}
+            </p>
             <FormError message={retry.message("start") ?? error} />
             <Button type="submit" className="w-full" disabled={busy || !retry.canRetry("start")}>
               {busy && <Spinner className="size-4 text-primary-foreground" />}
               {retry.label("start", "Continue")}
             </Button>
-            {error && (
+            {error && !byPhrase && (
               <p className="text-sm text-muted-foreground">
                 If this link no longer works:{" "}
                 <Link to="/forgot" className="font-medium text-primary hover:underline">{RESET_NEW_LINK}</Link>
@@ -241,15 +309,13 @@ export function OpaqueResetFlow({ authority, retryScope, onComplete }: {
             </div>
           ))}
           {waiting.length > 0 && <p className="text-sm text-muted-foreground">{RESET_MEMBER_NOTE}</p>}
-          <p className="text-sm text-muted-foreground">
-            Your new password does not take effect straight away. We email you, and it starts working after a waiting period, unless you cancel it.
-          </p>
+          <p className="text-sm text-muted-foreground">{byPhrase ? RESET_NOW_NOTE : RESET_HELD_NOTE}</p>
           <FormError message={retry.message("finish") ?? error} />
           <Button type="submit" className="w-full" disabled={busy || !retry.canRetry("finish") || soleWithoutPhrase}>
             {busy && <Spinner className="size-4 text-primary-foreground" />}
             {retry.label("finish", "Reset my password")}
           </Button>
-          {owned.some((f) => f.sole_key_holder || f.recovery_escrow) && (
+          {!byPhrase && owned.some((f) => f.sole_key_holder || f.recovery_escrow) && (
             <Button type="button" variant="link" disabled={busy} aria-expanded={noPhrase} onClick={() => setNoPhrase((v) => !v)}>
               {RESET_NO_PHRASE_TITLE}
             </Button>

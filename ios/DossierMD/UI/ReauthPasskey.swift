@@ -75,7 +75,7 @@ func passkeyNeededUpFront(_ me: Me?, twoFactorEnabled: Bool?) -> Bool {
     var needed: Bool { learnt || knownUpFront }
     private let passkeys: StepUpPasskeys
 
-    init(passkeys: StepUpPasskeys = StepUpPasskeys()) { self.passkeys = passkeys }
+    init(passkeys: StepUpPasskeys? = nil) { self.passkeys = passkeys ?? StepUpPasskeys() }
 
     /// The enrolled second factor alone, for a change whose password an OPAQUE exchange on this
     /// device proves (strict mode, the Secret Key): that exchange proves the password, never the
@@ -103,10 +103,7 @@ func passkeyNeededUpFront(_ me: Me?, twoFactorEnabled: Bool?) -> Bool {
     /// `familyId` is any family of the caller (the begin route needs one; the assertion is
     /// account-level); only read once a ceremony is needed.
     func send<T>(_ api: ApiService, familyId: String?, _ call: (ReauthPasskeyProof?) async throws -> T) async throws -> T {
-        // A password-never-sent account has no password DossierMD could check, and these forms send
-        // one: refuse before the passkey prompt and before anything is sent (the copy to show is
-        // the refusal's message, as for every other "nothing was sent" refusal here).
-        if let refusal = zeroKnowledgePasswordRefusal() { throw ReauthPasskeyRefusal(message: refusal) }
+        // A password-never-sent account's password becomes its proof in `ApiService.encodeBody`.
         var proof: ReauthPasskeyProof? = nil
         if needed {
             guard let familyId else { throw ReauthPasskeyRefusal(message: RECENT_AUTH_FAILED) }

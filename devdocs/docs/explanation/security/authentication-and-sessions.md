@@ -76,6 +76,10 @@ each as a `start` and `finish` pair under `/auth/opaque/`.
   the wrapped keys.
 - **Second factors still apply.** An authenticator app or passkey is asked for after the OPAQUE
   step, as for a legacy sign-in.
+- **An email change rebuilds the credential.** The OPAQUE record is bound to the email, so the
+  device sends a new record for the new address, with the user keys rewrapped and the same key
+  pair, alongside the re-authentication proof. It applies only when the change does (after the
+  emailed code when verification is on), and any credential change in between voids it.
 - **The password rule is length only, checked in the app.** The server never sees the password,
   so the common-password list and the breach check below do not apply.
 - **An optional Secret Key.** An account can add a 120-bit Client Secret Key
@@ -261,6 +265,14 @@ itself been used, is treated as theft: the chain is revoked and the person is to
 the original request id after the successor has been used is refused with
 `409 refresh_superseded` and revokes nothing.
 
+A password change ends every session and answers with a replacement for the device that made it.
+If that answer is lost, the device can fetch the replacement again for 24 hours. It presents the
+refresh credential it still holds and the random change id it stored before sending the change;
+either one alone is refused. If the change never reached the server, the same request rules it
+out for good, so the app can say that the password was not changed. Using the replacement, or
+anything that ends it, closes this path
+([`_recover_change_locked`](gh:app/services/sessions.py), [ADR-0074](/adr/0074-recover-a-lost-password-change)).
+
 The two clients carry the refresh credential differently.
 
 - On the web, the refresh credential is an `HttpOnly`, `SameSite=Strict` cookie. In the default
@@ -273,7 +285,7 @@ The two clients carry the refresh credential differently.
 - On Android and iOS, tokens live in the app's private storage or the Keychain, and can be
   sealed behind a biometric or PIN lock. See [Devices and offline data on phones](devices-and-offline-data.md).
 
-In `prepare` mode [`/auth/refresh`](gh:app/api/auth.py#L2789) checks the account, then
+In `prepare` mode [`/auth/refresh`](gh:app/api/auth.py#L2787) checks the account, then
 `token_version`, then the device, then expiry, in that order. Every sign-out raises the device's
 sign-out epoch, which each token carries, so a token copied before a sign-out stays refused
 (`device_revoked`) after the owner signs in again on the same install; access tokens are checked
@@ -300,7 +312,7 @@ Every client sends a device id it minted itself (`X-Device-Id`). The server keep
 `user_devices` row per login and device, with a label, platform, and when it was last seen
 ([`app/models/device.py`](gh:app/models/device.py)). A sign-in from an unknown device, from a
 device that was signed out, or with no device id at all, emails the account holder and adds a
-security notification ([`_finalize_signin`](gh:app/api/auth.py#L341)). Absence of the header is
+security notification ([`_finalize_signin`](gh:app/api/auth.py#L340)). Absence of the header is
 treated as a new device, so dropping it does not avoid the alert. The device that registers the
 account is recorded as known without an alert.
 
@@ -354,7 +366,7 @@ A receipt lasts five minutes and can be reused within that time, so several shar
 once ([`require_recent_auth`](gh:app/services/recent_auth.py#L177)). It is bound to its purpose,
 family and session, so a download receipt cannot authorise a share. Step-up takes the password or
 a passkey assertion, plus the TOTP code when the authenticator app is on
-([`step_up`](gh:app/api/auth.py#L4795)). On an account with a passkey and no authenticator app,
+([`step_up`](gh:app/api/auth.py#L4793)). On an account with a passkey and no authenticator app,
 the password branch of step-up is refused and the passkey is required. None of these routes exists under the public `/api/v1`, so a
 personal access token cannot reach them.
 
@@ -391,7 +403,7 @@ off, and the account is active ([`_still_bound`](gh:app/services/password_reset_
 **The recovery phrase** is the 24-word phrase shown when a family is created
 ([`app/security/recovery.py`](gh:app/security/recovery.py)). It exists first to restore backups
 ([ADR-0010](/adr/0010-recovery-phrase-for-backups)), and it can also authenticate
-[`POST /auth/recover-account`](gh:app/api/auth.py#L4328) for someone who has lost their password
+[`POST /auth/recover-account`](gh:app/api/auth.py#L4649) for someone who has lost their password
 and access to their inbox. The request carries the owner's email address, the phrase and a new
 password, and needs nothing from the inbox. The phrase must unwrap a family's key, the login must
 be the one recorded as holding that phrase, the login must still own that family, and the phrase
@@ -410,7 +422,7 @@ no session: the person then signs in with the new password and any second factor
 Forgetting the password loses the key derived from it, so an OPAQUE reset carries a whole new
 credential: a new record, key pair and wrapped keys, and for each family the family keys wrapped to
 the new key pair, with a proof that the device held them
-([`opaque_reset_finish`](gh:app/api/opaque_auth.py#L2910-L2934)). The device can get those keys
+([`opaque_reset_finish`](gh:app/api/opaque_auth.py#L3375-L3398)). The device can get those keys
 from another of the person's signed-in devices, from the family's recovery phrase or from the
 72-hour recovery escrow. The server cannot tell which.
 
@@ -419,7 +431,12 @@ from another of the person's signed-in devices, from the family's recovery phras
   of a family's key and the reset carries no proof for that family, nothing is staged
   (`409 recovery_key_required`), so an inbox alone never replaces the only copy of a family's key.
 - **The recovery phrase** opens the family's standard and private keys, so a person holding it
-  can stage a reset for that family.
+  can supply them to a reset for that family. An owner who has lost both the password and the
+  inbox can also reset with only the phrase (`recovery_phrase` in place of the link, web `/recover`).
+  The server checks it once, by opening a recovery wrap of a family this login still owns and is
+  the named phrase holder of, and does not keep it; the phrase does reach the server for that
+  check. That reset is not held: it applies at once, ends every session and emails the owner.
+  Android opens this page in the browser; iOS has no entry for it yet.
 - **The 72-hour recovery escrow** is a separate service (`recovery-hsm`) that holds a copy of each
   family's standard keys, sealed so only it can open them, never `DK_Private`. A release starts a
   72-hour hold, inside the service, with a notice to the owner, and then re-seals the standard
@@ -434,6 +451,11 @@ from another of the person's signed-in devices, from the family's recovery phras
   hold is cancelled by the owner's notice link, by a signed-in cancel in Settings → Security
   (`/me` reports `reset_hold_kind` as `recovery`, or `recovery_ready` once released), and by any
   change of password or sign-in email. Android and iOS do not offer it yet.
+  Each escrow copy names the owner's sign-in email at the time it was sealed, and the service
+  opens a hold only for that address. A change of sign-in email therefore marks the owner's copies
+  out of date (`recovery_escrow_stale` on `/auth/vault-keys`), and a recovery started meanwhile is
+  refused before the reset link is spent. The owner's next sign-in or vault unlock, on any client,
+  seals each copy again under the new address; Settings → Security says when one is waiting.
 - **Strict mode.** An owner can turn on strict mode (`/auth/strict-tno`), which deletes the
   family's escrow copy, cancels a pending escrow hold, switches off report schedules, revokes assistant
   connector grants and clears emergency-access key shares. Strict mode does not remove the

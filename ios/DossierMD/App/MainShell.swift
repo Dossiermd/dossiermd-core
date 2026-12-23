@@ -66,6 +66,13 @@ struct MainShell: View {
     /// with — issued by `issueQuickAdd` once that sheet has finished dismissing.
     @State private var pendingQuickAdd: (dest: String, key: String)? = nil
     @State private var intimacyOpen = false
+    /// The dose or intimacy sheet picked in the ＋ sheet, opened by `dismissShellSheet` once the
+    /// ＋ sheet has gone: a sheet presented while another is still going away is dropped.
+    @State private var sheetAfterQuickAdd: String? = nil
+    /// A route picked in the menu or the intimacy sheet while a Settings draft is dirty, requested
+    /// once that sheet has gone: the guard's "Unsaved changes" alert, presented under a sheet that
+    /// is still going away, never shows, and the navigation is then lost.
+    @State private var routeAfterSheet: String? = nil
     @State private var voiceOpen = false
     @State private var voiceAutoStart = false
     @State private var notifRefresh = 0
@@ -147,6 +154,24 @@ struct MainShell: View {
         }
         focusHost.dismissed(presentation)
         issueQuickAdd()
+        switch sheetAfterQuickAdd {
+        case "dose": doseOpen = true
+        case "intimacy": intimacyOpen = true
+        default: break
+        }
+        sheetAfterQuickAdd = nil
+    }
+
+    /// Navigate now, or, with a dirty Settings draft, once the closing sheet has gone
+    /// (`navigateAfterSheet`), so its "Unsaved changes" alert can show.
+    private func navigateClosingSheet(_ route: String) {
+        if vm.settingsDraftGuard.dirty { routeAfterSheet = route } else { navigate(route) }
+    }
+
+    private func navigateAfterSheet() {
+        guard let route = routeAfterSheet else { return }
+        routeAfterSheet = nil
+        navigate(route)
     }
 
     /// Cancel every pending return and install a fresh host on the current route (no arrival).
@@ -281,6 +306,7 @@ struct MainShell: View {
                 if vm.repo.offlineQueue()?.cannotOpenNow() == true {
                     FormActionMessage(error: QUEUE_CANNOT_OPEN_MESSAGE)
                 }
+                StuckWidgetTapsNotice()
                 ParkedCaptureNotice(writes: writes, familyId: session.activeFamilyId)
                     .id("\(session.me.id)|\(session.activeFamilyId)")
                 CaptureFeedback(repo: vm.repo, writes: writes, familyId: session.activeFamilyId,
@@ -308,7 +334,7 @@ struct MainShell: View {
                     focusHost.handoff(from: quickAddPresentation)
                     quickAddOpen = false
                     focusHost.open(dosePresentation, from: nil, route: nil)
-                    doseOpen = true
+                    sheetAfterQuickAdd = "dose"
                 },
                 onMedication: session.flag("medications") ? {
                     openAddRegimen("medication", quickAddSubject)
@@ -319,7 +345,7 @@ struct MainShell: View {
                     focusHost.handoff(from: quickAddPresentation)
                     quickAddOpen = false
                     focusHost.open(intimacyPresentation, from: nil, route: nil)
-                    intimacyOpen = true
+                    sheetAfterQuickAdd = "intimacy"
                 } : nil,
                 cycleEnabled: session.flag("cycle")
             )
@@ -355,13 +381,13 @@ struct MainShell: View {
                         focusHost.closeForNavigation(intimacyPresentation)
                         intimacyOpen = false
                         // Twins: Android AppRoot.openCaptureDestination ↔ web SettingsDraftGuard route blocking.
-                        navigate("intimacy/\(selfId)")
+                        navigateClosingSheet("intimacy/\(selfId)")
                     },
                     isPresented: $intimacyOpen
                 )
                 // The dialog presents itself (formPresentation); its sheet's onDismiss is this.
                 .focusPresented(intimacyPresentation)
-                .environment(\.formSheetOnDismiss, { focusHost.dismissed(intimacyPresentation) })
+                .environment(\.formSheetOnDismiss, { focusHost.dismissed(intimacyPresentation); navigateAfterSheet() })
                 .id("\(vm.repo.tokens.refreshOwner()?.generation ?? -1)|\(session.me.id)|\(session.activeFamilyId)|\(selfId)|intimacy")
             }
         }
@@ -448,6 +474,13 @@ struct MainShell: View {
             }
             pendingNav.route = nil
         }
+        #if DEBUG
+        .onChange(of: pendingNav.inAppRoute, initial: true) { _, target in
+            guard let target else { return }
+            navigate(target)
+            pendingNav.inAppRoute = nil
+        }
+        #endif
         // Live updates over SSE while the app is foregrounded: a `notifications` event
         // pushes immediately (refreshes the bell + local notifications) instead of
         // waiting for the background poll, which stays as the fallback.
@@ -475,13 +508,7 @@ struct MainShell: View {
             case .active:
                 let client = realtime ?? RealtimeClient(api: vm.repo.api)
                 realtime = client
-                client.connect { resource in
-                    Task { @MainActor in
-                        applyMainShellRealtimeResource(resource,
-                            notifications: { Reminders.pollNow(); notifRefresh += 1 },
-                            reloadSession: vm.reloadSession, measurements: vm.refreshGlanceSurfaces)
-                    }
-                }
+                client.connect(onResource: liveUpdate)
             default:
                 realtime?.close()
             }
@@ -489,7 +516,10 @@ struct MainShell: View {
         // The focus host is NOT cleared here: presenting a `.fullScreenCover` (the workout editor)
         // makes the shell disappear, and its focus flow must survive until that cover's onDismiss.
         // Session boundaries are the session-key onChange below; logout drops this @State.
-        .onDisappear { realtime?.close() }
+        // The stream does close with it — a lock or sign-out removes the shell without a scene-phase
+        // change — and reopens when the shell is back.
+        .onAppear { realtime?.resume(active: scenePhase == .active, onResource: liveUpdate) }
+        .onDisappear { realtime?.pause() }
         // The visible route: a real navigation focuses its heading unless a presentation or a
         // final close owns focus (the first appearance is not an arrival).
         .onChange(of: visibleRoute, initial: true) { old, new in
@@ -498,6 +528,17 @@ struct MainShell: View {
         // A new login or family: cancel every pending return and start a fresh host.
         .onChange(of: "\(session.me.id)|\(session.activeFamilyId)") { _, _ in replaceFocusHost() }
         .environment(\.focusHandoff, focusHost)
+    }
+
+    /// One live-update resource from the stream.
+    private func liveUpdate(_ resource: String) {
+        Task { @MainActor in
+            // A changed schedule, reminder or person changes the doses the poll schedules.
+            if ["supplements", "events", "members"].contains(resource) { Reminders.pollNow() }
+            applyMainShellRealtimeResource(resource,
+                notifications: { Reminders.pollNow(); notifRefresh += 1 },
+                reloadSession: vm.reloadSession, measurements: vm.refreshGlanceSurfaces)
+        }
     }
 
     // MARK: iPhone (compact) — Android chrome: top bar + bottom bar + menu sheet.
@@ -545,7 +586,7 @@ struct MainShell: View {
                     )
                 }
         }
-        .sheet(isPresented: $menuOpen, onDismiss: { focusHost.dismissed(menuPresentation) }) {
+        .sheet(isPresented: $menuOpen, onDismiss: { focusHost.dismissed(menuPresentation); navigateAfterSheet() }) {
             MenuSheet(
                 groups: navGroupsVisible,
                 route: path.last ?? rootRoute,
@@ -558,7 +599,7 @@ struct MainShell: View {
                     // A navigation: the destination's heading takes focus, not the Menu button.
                     focusHost.closeForNavigation(menuPresentation)
                     menuOpen = false
-                    navigate(r)
+                    navigateClosingSheet(r)
                 }
             )
             .focusPresented(menuPresentation)
@@ -592,9 +633,8 @@ struct MainShell: View {
                                     .accessibilityLabel(dest == Dest.Inbox && inboxWaiting > 0
                                         ? "Inbox, \(waitingLabel(inboxWaiting))"
                                         : (dest == Dest.People && soloPeople ? "My profile" : dest.label))
-                                    .accessibilityValue(dest == Dest.Inbox && inboxCountFailed
-                                        ? "Couldn't load — pull again later." : "")
                                     .tag(dest.route)
+                                if dest == Dest.Inbox && inboxCountFailed { InboxCountError() }
                             } else {
                                 DisclosureGroup {
                                     ForEach(dest.hub.filter { session.flag($0.flag) }, id: \.route) { child in
@@ -681,6 +721,14 @@ struct MainShell: View {
     }
 }
 
+/// The menu's failed Inbox count: a missing badge would read as "nothing waiting".
+private struct InboxCountError: View {
+    var body: some View {
+        PollReadError(message: "Couldn't load your Inbox count.", checking: false, retryLabel: "Try again",
+                      onRetry: { InboxRefresh.shared.bump() })
+    }
+}
+
 /// The grouped destination menu — compact-width stand-in for the Android drawer.
 private struct MenuSheet: View {
     let groups: [NavGroup]
@@ -700,6 +748,8 @@ private struct MenuSheet: View {
                         ForEach(group.dests) { dest in
                             if dest.hub.isEmpty {
                                 menuRow(dest)
+                                // Its own row: a Retry inside the Inbox button would open the Inbox.
+                                if dest == Dest.Inbox && inboxCountFailed { InboxCountError() }
                             } else {
                                 MenuHubGroup(dest: dest, route: route, flagOn: flagOn, onNavigate: onNavigate)
                             }
@@ -742,9 +792,6 @@ private struct MenuSheet: View {
                         .padding(.vertical, 2)
                         .background(Color.brandDestructive, in: Capsule())
                         .accessibilityLabel(waitingLabel(inboxWaiting))
-                }
-                if dest == Dest.Inbox && inboxCountFailed {
-                    MutedText("Couldn't load — pull again later.")
                 }
             }
         }

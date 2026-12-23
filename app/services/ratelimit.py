@@ -134,8 +134,8 @@ async def network_rate_limit(
             await rate_limit(redis, key, limit=limit, window_seconds=window_seconds)
 
 
-# The shared pool sets no socket timeout, so a half-open or black-holed Redis never errors;
-# it just never answers. Callers may hold a lock (AI rate limit: the family crypto lock).
+# One deadline for a whole check, shorter than the shared pool's per-reply timeout, because
+# callers may hold a lock (AI rate limit: the family crypto lock).
 _REDIS_TIMEOUT_S = 1
 
 # SET EX creates the first count with its expiry; INCR retains that expiry.
@@ -2643,6 +2643,8 @@ def limiter_registry(settings: Settings) -> Mapping[str, LimiterDefinition]:
         ("family_erase", "app.api.family_erase.erase", True),
         # Erasing one person re-authenticates like a family erase.
         ("family_erase", "app.api.members.delete_member", True),
+        # Claiming a restored family erases the claimant's own, re-authenticated the same way.
+        ("family_erase", "app.api.units.finish_family_claim", True),
         ("recovery_reissue", "app.api.units.reissue_unit_recovery_phrase", True),
         ("security_read", "app.api.passkeys.list_passkeys", False),
         ("security_read", "app.api.users.security_activity", False),
@@ -3282,6 +3284,13 @@ def limiter_registry(settings: Settings) -> Mapping[str, LimiterDefinition]:
         (("app.api.erasure.leave_family", "app.services.moveout.prepare_move_out"), mutation_node),
         (
             ("app.api.family_erase.erase", "app.services.erasure.preparation.prepare_erasure"),
+            mutation_node,
+        ),
+        (
+            (
+                "app.api.units.finish_family_claim",
+                "app.services.erasure.preparation.prepare_erasure",
+            ),
             mutation_node,
         ),
         (
@@ -4040,6 +4049,8 @@ def _tno_auth_bindings(definitions: dict[str, LimiterDefinition]) -> None:
         ("register", "app.api.opaque_auth.opaque_invitation_start"),
         ("invitation_verify", "app.api.opaque_auth.opaque_invitation_finish"),
         ("reset_password", "app.api.opaque_auth.opaque_reset_start"),
+        # The recovery-phrase authority: the account-recovery budget as well.
+        ("recover", "app.api.opaque_auth.opaque_reset_start"),
         ("reset_password", "app.api.opaque_auth.opaque_reset_finish"),
     ):
         admit = (endpoint, "app.api.auth.admit_request", "app.services.ratelimit.auth_admit")
@@ -4108,6 +4119,7 @@ def _tno_auth_bindings(definitions: dict[str, LimiterDefinition]) -> None:
     for read_ep in (
         "app.api.opaque_auth.get_vault_keys",
         "app.api.units.list_member_public_keys",
+        "app.api.units.get_unit_recovery_wrap",
     ):
         vk_admit = (
             read_ep,
@@ -4122,6 +4134,7 @@ def _tno_auth_bindings(definitions: dict[str, LimiterDefinition]) -> None:
     for cred_ep in (
         "app.api.opaque_auth.configure_strict_tno",
         "app.api.units.wrap_family_key_for_member",
+        "app.api.units.start_family_claim",
         "app.api.opaque_auth.opaque_change_password_finish",
     ):
         strict_admit = (
@@ -4341,13 +4354,67 @@ def _operator_ceremony_bindings(definitions: dict[str, LimiterDefinition]) -> No
         )
         for endpoint in ("admin_step_up_options", "admin_step_up_complete")
     )
+    # The operator's own passkeys share that budget; the own password has a tighter one.
+    account_node = "tests/test_admin_account.py::test_passkey_budget_denies_before_effects"
+    admit_step_up = "app.services.cost_admission.admit_operator_step_up"
+    step_up_refs += tuple(
+        ref(
+            admit_step_up,
+            (f"app.api.admin_auth.{endpoint}", *via, admit_step_up),
+            "handler",
+            account_node,
+        )
+        for endpoint, via in (
+            ("admin_passkeys", ()),
+            ("admin_passkey_options", ("app.api.admin_auth._step_up_start",)),
+            ("admin_passkey_complete", ("app.api.admin_auth._step_up_start",)),
+            ("admin_passkey_remove", ()),
+        )
+    )
     definitions["admin.step_up.user"] = LimiterDefinition(
         "admin.step_up.user", "user", 30, 60, None, 1.0, "closed", None, None, step_up_refs
     )
-    privileged_chain = (
-        "app.api.admin.reset_admin_factor",
-        "app.services.cost_admission.admit_operator_privileged",
+    from app.services.cost_admission import (
+        OPERATOR_PASSWORD_CHANGE_LIMIT,
+        OPERATOR_PASSWORD_CHANGE_WINDOW_SECONDS,
     )
+
+    password_node = "tests/test_admin_account.py::test_password_change_budget_denies_before_effects"  # noqa: S105 - a test
+    password_chain = (
+        "app.api.admin_auth.admin_change_password",
+        "app.services.cost_admission.admit_operator_password_change",
+    )
+    definitions["admin.password.user"] = LimiterDefinition(
+        "admin.password.user",
+        "user",
+        OPERATOR_PASSWORD_CHANGE_LIMIT,
+        OPERATOR_PASSWORD_CHANGE_WINDOW_SECONDS,
+        None,
+        1.0,
+        "closed",
+        None,
+        None,
+        (ref(password_chain[-1], password_chain, "handler", password_node),),
+    )
+    change = (password_chain[0], "app.services.admin_account.change_password")
+    run_kdf = "app.services.cost_admission.run_kdf"
+    definitions["kdf.process"] = replace(
+        definitions["kdf.process"],
+        enforcement=(
+            *definitions["kdf.process"].enforcement,
+            *(
+                ref(run_kdf, (*change, *steps, run_kdf), "handler", password_node)
+                for steps in (
+                    (
+                        "app.services.admin_factors.prove_operator_password",
+                        "app.security.passwords.verify_password_async",
+                    ),
+                    ("app.security.passwords.hash_password_async",),
+                )
+            ),
+        ),
+    )
+    admit_privileged = "app.services.cost_admission.admit_operator_privileged"
     definitions["admin.privileged.user"] = LimiterDefinition(
         "admin.privileged.user",
         "user",
@@ -4358,13 +4425,26 @@ def _operator_ceremony_bindings(definitions: dict[str, LimiterDefinition]) -> No
         "closed",
         None,
         None,
-        (
-            ref(
-                privileged_chain[-1],
-                privileged_chain,
-                "handler",
-                "tests/test_admin_step_up.py::test_factor_reset_budget_denies_before_effects",
-            ),
+        tuple(
+            ref(admit_privileged, (f"app.api.{endpoint}", admit_privileged), "handler", node)
+            for endpoint, node in (
+                (
+                    "admin.reset_admin_factor",
+                    "tests/test_admin_step_up.py::test_factor_reset_budget_denies_before_effects",
+                ),
+                (
+                    "admin.admin_ownerless_families",
+                    "tests/test_family_owner.py::test_budget_denies_before_effects",
+                ),
+                (
+                    "admin.admin_assign_family_owner",
+                    "tests/test_family_owner.py::test_budget_denies_before_effects",
+                ),
+                (
+                    "observability.email_in",
+                    "tests/test_inbound_health.py::test_budget_denies_before_any_read",
+                ),
+            )
         ),
     )
     notice_chain = (

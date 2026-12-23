@@ -3,18 +3,19 @@ import { useFormatPreferences } from "@/lib/formatPreferences";
  * Immunisations — what was given, and where that leaves the catalog schedule.
  *
  * The vaccine catalog and the schedule maths are the app's (`@/lib/immunizations`:
- * `VACCINES`, `vaccineName`, `ageInMonths`, `scheduleStatus`, `summarize`, `STATUS_LABEL`) —
+ * `VACCINES`, `vaccineName`, `ageInMonths`, `scheduleStatus`, `summarize`, `doseStatusLabel`) —
  * a curated client-side catalog, which is exactly why it still works with no server.
  *
  * Age is taken AS OF THE EXPORT, so "overdue" means what it meant on the day the archive was
  * made. Recomputing it against the reader's clock would turn a complete childhood schedule
- * into a wall of red the moment the child grew up.
+ * into a wall of red the moment the child grew up. Someone who has died has no schedule at all:
+ * their doses are listed, and nothing is due.
  */
-import { EmptyState } from "@/components/ui/feedback";
+import { hasDiedLine } from "@/lib/age";
 import {
   ageInMonths,
+  doseStatusLabel,
   scheduleStatus,
-  STATUS_LABEL,
   summarize,
   vaccineName,
   type DoseStatus,
@@ -27,12 +28,16 @@ import { Table, TBody, TD, TH, THead, TR } from "@dossiermd/shared/ui/table";
 import { Syringe } from "lucide-react";
 import { useMemo } from "react";
 import { PageHeader } from "~/components/PageHeader";
+import { SectionEmpty } from "~/components/SectionEmpty";
 import type { MemberRow } from "~/data/datasets";
 import { useBoot, useMemberRows } from "~/data/hooks";
 import { useMemberScope } from "~/data/scope";
 
 const STATUS_TONE: Record<DoseStatus, string> = {
   given: "bg-sage-tint text-sage",
+  // Not up to date, and not a missed dose: neither is a colour of its own.
+  date_unknown: "bg-muted text-muted-foreground",
+  no_record: "bg-muted text-muted-foreground",
   due: "bg-ochre-tint text-ochre",
   overdue: "bg-clay-tint text-clay",
   upcoming: "bg-muted text-muted-foreground",
@@ -57,9 +62,11 @@ export function Immunizations() {
         subtitle="Every vaccination in this archive, and how the recorded doses line up with the routine schedule."
       />
       {rows.length === 0 ? (
-        <EmptyState
+        <SectionEmpty
+          status={status}
           icon={<Syringe />}
-          title={status === "loading" ? "Loading vaccinations…" : "No vaccinations in this archive"}
+          loading="Loading vaccinations…"
+          title="No vaccinations in this archive"
           description="Vaccinations recorded in the app appear here with their date, provider and batch."
         />
       ) : (
@@ -97,7 +104,7 @@ export function Immunizations() {
                         <TD align="right" className="tabular-nums">
                           {row.dose_number ?? "—"}
                         </TD>
-                        <TD>{row.given_on ? formatDate(row.given_on) : "—"}</TD>
+                        <TD>{row.given_on ? formatDate(row.given_on) : "Date unknown"}</TD>
                         <TD>{row.provider || "—"}</TD>
                         <TD>{[row.lot, row.site].filter(Boolean).join(" · ") || "—"}</TD>
                       </TR>
@@ -107,15 +114,21 @@ export function Immunizations() {
             </div>
           </section>
 
-          {subjects.map((subject) => (
-            <Schedule
-              key={subject.id}
-              member={subject}
-              records={(rows as Immunization[]).filter((r) => r.member_id === subject.id)}
-              exportedOn={exportedOn}
-              showName={showMember}
-            />
-          ))}
+          {subjects.map((subject) =>
+            subject.is_deceased ? (
+              <p key={subject.id} className="text-sm text-muted-foreground">
+                {hasDiedLine(subject.display_name)}
+              </p>
+            ) : (
+              <Schedule
+                key={subject.id}
+                member={subject}
+                records={(rows as Immunization[]).filter((r) => r.member_id === subject.id)}
+                exportedOn={exportedOn}
+                showName={showMember}
+              />
+            ),
+          )}
         </div>
       )}
     </div>
@@ -136,8 +149,8 @@ function Schedule({
 }) {
   useFormatPreferences();
   const months = useMemo(
-    () => (exportedOn ? ageInMonths(member.birth_date, exportedOn) : null),
-    [member.birth_date, exportedOn],
+    () => (exportedOn ? ageInMonths(member, exportedOn) : null),
+    [member, exportedOn],
   );
   const schedule = useMemo(() => scheduleStatus(records, months), [records, months]);
   const summary = useMemo(() => summarize(schedule, records), [schedule, records]);
@@ -190,7 +203,7 @@ function Schedule({
                   <TD align="right">{dose.dose.label}</TD>
                   <TD>
                     <StatusPill className={STATUS_TONE[dose.status]}>
-                      {STATUS_LABEL[dose.status]}
+                      {doseStatusLabel(dose)}
                     </StatusPill>
                   </TD>
                   <TD>{dose.givenOn ? formatDate(dose.givenOn) : "—"}</TD>

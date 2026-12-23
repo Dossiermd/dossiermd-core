@@ -115,7 +115,7 @@ Everything sensitive flows through a **two-level key hierarchy**:
 KMS master key  --wraps-->  per-family DEK  --encrypts (AES-256-GCM)-->  Tier 1/2 fields
 ```
 
-- **`app/security/kms.py`** — KMS interface + `LocalKMS` / `ServiceKMS` / `VaultKMS`. The root
+- **`app/security/kms.py`** — KMS interface + `LocalKMS` / `ServiceKMS`. The root
   of trust. `LocalKMS` holds the master key in process memory for the process lifetime — in the
   same process that parses uploaded PDFs/images/zips — so **production deployments run
   `DM_KMS_BACKEND=service`**: the `kms/` component holds the key and the app gets only a token
@@ -124,9 +124,7 @@ KMS master key  --wraps-->  per-family DEK  --encrypts (AES-256-GCM)-->  Tier 1/
   needs **no re-wrap**; `validate_for_production` refuses to boot if `DM_MASTER_KEY` is still
   set alongside it. `local` is refused in prod/staging unless `DM_ALLOW_LOCAL_KMS_IN_PROD=true`.
   Remote backends override `wrap_async`/`unwrap_async` so a network round trip never blocks the
-  event loop — **use the async variants at every call site**. `VaultKMS` is implemented and
-  verified against OpenBao but not deployed (unseal lifecycle — tracked as an issue).
-  See **`devdocs/docs/how-to/self-hosting/run-the-kms-sidecar.md`** and ADR-0032. Docker Compose also runs `service` (the key only in the `kms`
+  event loop — **use the async variants at every call site**. See **`devdocs/docs/how-to/self-hosting/run-the-kms-sidecar.md`** and ADR-0032. Docker Compose also runs `service` (the key only in the `kms`
   container). The `kms/` process is where bulk-theft tripwires live, because an api
   compromise can't touch it: separate api/worker tokens (`DM_KMS_WORKER_TOKEN`), a
   distinct-family alert and api-only cap per window, and canary units
@@ -303,7 +301,10 @@ Three distinct guarantees — keep them distinct (`devdocs/docs/how-to/self-host
   from an earlier release. `rotate_family_dek` retires them rather than re-encrypting
   (`_retire_export_artifacts`: db bytes cleared, file refs left to the pruner, a running import
   left to its worker). A failed import deletes its source; an unopenable source fails with
-  `SOURCE_GONE_ERROR`; one artifact is at most `MAX_ARTIFACT_BYTES` (2 GiB). Cleanup retains refs on storage failure, returns 503
+  `SOURCE_GONE_ERROR`; one artifact is at most `max_artifact_bytes()` (2 GiB, or just under
+  1 GiB on the `db` file store). A running job touches its row every minute (`_sign_of_life`);
+  the `end_stale_exports_job` cron fails one that has been silent for 15 minutes and deletes an
+  import's source. Cleanup retains refs on storage failure, returns 503
   `artifact_cleanup_deferred` on explicit DELETE and lets cron retry. Completed imports
   keep their results while source cleanup retries; import sources are not downloadable.
   Backup/import jobs keep family-wide visibility; encrypted backups remain complete.
@@ -395,10 +396,21 @@ Three distinct guarantees — keep them distinct (`devdocs/docs/how-to/self-host
   `runner.py` reuses the parser runner's staged `parser_runner/runtime.py` isolation controls,
   reserves ciphertext spool capacity and independently revalidates the child's
   graph before the same atomic apply. CLI admission precedes the destination
-  Session and whole-restore timeout; no same-UID production fallback exists.
+  Session and whole-restore timeout; no same-UID production fallback exists,
+  except the Compose `restore-runner` (ADR-0072): `SocketRestoreRunner` speaks the
+  same frames over a Unix socket to `restore_runner/sidecar.py`, a network-less,
+  same-UID container whose first process serves one worker and then exits.
   `preflight_backup` streams bounded ciphertext/JSON in one refreshed snapshot;
   FS/S3 objects and DB document columns stream in chunks. Actual runtime and
   frozen/largest-corpus resource/recovery gates remain owner release evidence.
+- **`app/services/family_claim.py`** — getting into a restored family (which has no logins).
+  `claim-link --family` stores a hashed one-time token (24 h). `POST /family-claims/start`
+  (signed in) returns the recovery wrap and an X-Wing possession challenge; the browser opens the
+  family bundle with the phrase, seals and signs its own v3 wrap and proves possession
+  (`dm-claim-pop-v1`, web `tnoCrypto.claimPossessionProof`). `POST /family-claims/finish` is
+  re-authenticated like a family erase and, in one transaction, makes the claimant owner and
+  erases the claimant's own family (refused unless they are its sole login). Web only so far
+  (Android/iOS tracked as an issue).
 - **`app/security/recovery.py`** — the linchpin. A one-time **recovery phrase**
   (24-word BIP39 mnemonic = 256-bit entropy; words are just a friendlier,
   checksummed encoding — no security loss vs the old base32 code) feeds an
@@ -540,7 +552,10 @@ Two distinct kinds of "together":
     no SMTP host: nothing left the server), `failed` (the send raised); `None` on lists and
     replays, and when the relay has not answered within the wait (the send carries on in
     the background) — so no client claims an email that didn't go. A failed send logs only
-    the exception class, never the address or SMTP text. The `AcceptInvitePage` previews the
+    the exception class, never the address or SMTP text. A resend keeps the replaced link
+    (`invitations.previous_token`, its original expiry) until the relay accepts the new mail,
+    so a failed send never strands the invitee; every use still needs a pending `status`, so a
+    cancel stops both. The `AcceptInvitePage` previews the
     invite via the public
     `GET /invitations/lookup?token=` (whose `family_id` identifies the family for join invites
     only, so web can recover a lost accept response; `keep_connected` flags a graduation invite
@@ -623,7 +638,10 @@ are ordinary `FamilyMember` rows with optional demographics (`sex`, `birth_year`
   parent edges so full siblings actually sit under the same parents — a new
   `sibling` edge links both to each other's parents; a new `parent` edge links
   that parent to the child's existing siblings (so adding a parent *later* still
-  reaches them). Pure logic in `app/services/tree.py` `shared_parent_edges`
+  reaches them), but never to a recorded half-sibling or as anyone's third blood parent
+  (an edge that makes linked full siblings clash, over parents or a half link, is a 422, `splits_full_siblings`).
+  An import or backfill (`closure_parent_edges`) has nobody to ask, so it shares parents
+  only between people RECORDED as full siblings, never because two children share a parent. Pure logic in `app/services/tree.py` `shared_parent_edges`
   (mirrors the parent→sibling inference, the other direction), applied in
   `create_relationship`, gated by `RelationshipCreate.link_shared_parents`
   (default on). The extra edges are ordinary, individually removable parent edges.
@@ -648,15 +666,20 @@ are ordinary `FamilyMember` rows with optional demographics (`sex`, `birth_year`
   **Write guards (`app/api/members.py`):** `POST /members` takes an optional
   `relationship` (`NewMemberRelationship`) created in the SAME transaction as the
   person (`_add_relationship`, shared with `POST /relationships`), so a failure — e.g. a
-  target outside the path family, 404 — leaves no unlinked person behind. A new parent
-  edge, explicit or implied by shared parentage, that would make someone their own
-  ancestor is a 409 (`tree.creates_ancestry_cycle` counts EVERY parent edge, biological
-  or not; checked per unit only — a cross-unit check would reveal another family's
-  edges) under a per-family row lock (`quota.lock_family`). Create and PATCH refuse
-  impossible life dates (a future birth or death, death before birth) with a 422 list
-  detail (`_life_date_errors`); PATCH validates the MERGED values, and only when a
-  life-date field is sent, so legacy rows stay editable. Web assist twin (never the
-  guard): `web/src/lib/lifeDates.ts`.
+  target outside the path family, 404 — leaves no unlinked person behind. A new edge,
+  explicit or implied by shared parentage, that would make someone their own ancestor
+  (EVERY parent edge counts, biological or not) or make two people both BLOOD siblings and
+  BLOOD ancestor and descendant is a 409 (`tree.EdgeGuard`; checked per unit only — a
+  cross-unit check would reveal another family's edges) under a per-family row lock
+  (`quota.lock_family`). Create and PATCH refuse impossible life dates (a future birth or
+  death, death before birth) with a 422 list detail (`services/life_dates.py
+  life_date_errors`); PATCH validates the MERGED values, and only when a life-date field is
+  sent, so legacy rows stay editable. Web assist twin (never the guard):
+  `web/src/lib/lifeDates.ts`. **Every path that writes people or edges goes through these
+  two**: intake leaves an impossible birth out, both importers and disconnect-keep leave out
+  what they refuse (counted as `life_dates_skipped` / `relationships_skipped`, clients:
+  `importLeftOut`), and the data-quality page lists what is already stored (`problems`).
+  A backup restore and a move-out copy keep stored data as it is.
 - `app/models/member_link.py` `MemberLink` — cross-unit *identity* ("my Brother
   person" == "his self"), two-sided over an accepted connection. This is how two
   units' graphs merge without sharing keys.
@@ -694,7 +717,8 @@ are ordinary `FamilyMember` rows with optional demographics (`sex`, `birth_year`
   `representations: []` — edges run only between shown people, and `truncated` is set
   (clients show a partial note, never a count). Never put a hereditary or medical fact on
   a tree node. Propagation and family history walk the same tree and so share its
-  50-household budget; disconnect-keep copies only `visible_logical_ids`.
+  50-household budget; disconnect-keep copies only `visible_logical_ids`, loads the disconnected
+  household first and skips anyone the caller's tree still shows without that connection.
 - **Frontend member-linking (built):** the Connections page shows a "Linked
   people" panel per accepted connection (`ConnectionLinks`): you propose one of
   your members, the other side confirms with one of theirs (`app/api/links.py`;
@@ -737,7 +761,9 @@ are ordinary `FamilyMember` rows with optional demographics (`sex`, `birth_year`
   unit's DEK via the boundary, so the recipient reads with *its own* key, never
   the owner's. Revoke nulls `cek_wrapped_recipient`. `app/api/sharing.py`.
 - **Revoke-vs-keep** on disconnect: `POST /connections/{id}/revoke?mode=&revoke_shares=`
-  — two INDEPENDENT choices. `mode=preserve` copies the other family's people the tree
+  — two INDEPENDENT choices. Send `expected_status` (the status on screen): anything else by
+  then is a 409 `connection_changed` and nothing changes. A received pending request is
+  declined (`/reject`), never revoked. `mode=preserve` copies the other family's people the tree
   shows into the caller's family as managed members (`remove`, the default, just
   severs); `revoke_shares=true` revokes only the records the CALLER's family shared with
   the other (`sharing.revoke_outgoing_shares`) — incoming shares stay until their owner
@@ -1119,8 +1145,12 @@ row-deleting loop in an endpoint or CLI.
   If the restored snapshot has no eligible successor, replay still detaches the login
   and completes the recorded choice. `ReapplySummary.ownerless_families` lists
   affected live families with no non-pending owner, including on reruns; each gets an
-  ids-only warning. No operator ownership-recovery tool exists: preserve needed data
-  with an operator export/archive, or erase the family. Completed ownerless replay
+  ids-only warning. `app/services/family_owner.py` is the one operator way out: it makes an
+  EXISTING member the owner (console `POST /admin/families/{id}/memberships/{id}/owner`,
+  super_admin + `destructive` step-up on the membership id; CLI `assign-owner`), only while no
+  owner's login is live or merely deactivated, and in a `tno_v3` family only for a member with a
+  usable key wrap. It bumps the member's `token_version`, audits `owner assigned by operator`
+  and mails the family. Completed ownerless replay
   does not block startup.
   An open ordinary request covers its target only when it
   removes at least as much — a stronger recorded `stays` waits for it, then runs. It retries
@@ -1303,15 +1333,22 @@ encrypted title/notes/location. **Event outcomes**: `EventStatus` is `scheduled`
 → `completed` (attended) / `cancelled` / `missed` (no-show). `resolve_event`
 (`app/services/schedule.py`) sets the outcome and — for a recurring event —
 spawns the next occurrence **regardless of outcome** (a missed/cancelled
-occurrence still rolls the series forward). `POST …/events/{id}/resolve {status}`
-is the general endpoint; `…/complete` is the attended shortcut. `missed` is a
-native-enum value.
+occurrence still rolls the series forward). `POST …/events/{id}/resolve
+{status, scheduled_for}` is the one endpoint; `scheduled_for` is required and names the
+occurrence the person answered for. `missed` is a native-enum value.
 **Resolve under a lost response:** a resolve takes the row with `lock_event`
 (`SELECT … FOR UPDATE` + `populate_existing`, so the lock re-reads the row the request
-already loaded). A living reminder resolves only if the occurrence it read is still the
-current one; an overlapping resolve (a double-tap, an abandoned attempt still running)
-answers with the row as it now stands instead of resolving the next occurrence. Both
-endpoints take an `Idempotency-Key` (form kind `event_resolve`): a replay answers 200 with
+already loaded). A living reminder is one row that moves on, so only the named date decides:
+on its current open date it logs and rolls; on a date of its recurrence it has already left
+(`recurs_from`, at most `LATE_RESOLVE_DAYS` back and not before the row was created) a "taken" logs that day's dose unless the
+day's doses are already recorded, and nothing rolls.
+The dose records which occurrence it answered (`supplement_intakes.reminder_event_id` +
+`reminder_on`, unique together in a family; no foreign key, because a schedule edit re-creates the events),
+so a repeat without a key can neither log twice nor touch the next occurrence. Editing the
+reminder back onto a logged date is a new dose and detaches the old one. Any other date, and
+any date but its own for an appointment, is a 409 with nothing stored. The two columns ride
+the backup; the portable archive leaves them out, because an import re-creates the reminders.
+The endpoint takes an `Idempotency-Key` (form kind `event_resolve`): a replay answers 200 with
 the current `EventOut`, and a key replayed on a DIFFERENT living reminder or a
 still-scheduled event is a 409 ("Idempotency-Key reused for another event"); a one-off
 series' retry still answers with the spawned next occurrence.
@@ -1376,12 +1413,13 @@ reads the distinct zones in play and bounds each at its own local date), and aft
 The same publish covers `supply_low`/`supply_out` refill alerts (also `due_at`-gated, see "supplements"),
 so an overnight alert appears at 09:00 on open clients.
 **`GET /families/{id}/notifications/next-due`** → `NextDueOut {next_due_at}`: the earliest
-`due_at > now` among reminders the bell would show once due (same user scoping, snooze and
-inactive/satisfied/deceased and non-null unknown/unavailable questionnaire filters — both
-endpoints share `_surfacing_reminders`; key-less assessment reminders keep their legacy
-behaviour; no cipher opened). **Android** arms a one-shot poll just after it once every
+`due_at > now` among reminders and refill alerts the bell would show once due (same user scoping,
+snooze and inactive/satisfied/deceased and non-null unknown/unavailable questionnaire filters — both
+endpoints share `_surfacing_reminders` and `_surfacing_supply_alerts`; key-less assessment reminders
+keep their legacy behaviour; no cipher opened). **Android** arms a one-shot poll just after it once every
 reminder poll finishes
-(`notify/ReminderWake.kt` `nextWakeDelayMs`: at most 24 h ahead, +30 s slack; `Reminders.pollAfter`,
+(`notify/ReminderWake.kt` `nextWakeDelayMs`: at most 24 h ahead, +30 s slack, counted from the
+answer's own `Date` header so a phone clock that runs ahead can't lose it; `Reminders.pollAfter`,
 unique work `reminder-next-due`) with the periodic poll's CONNECTED constraint — deliberately not
 Wi-Fi-gated, the reminder poll's medical-safety exemption. iOS has no background poll (so no
 wake), and measurement reminders carry no timezone (still day-granular) — both
@@ -1464,7 +1502,8 @@ see "Sparse series" below); `max_points` **min/max-decimates** each metric serie
 never one representative point: it replaced LTTB, which chose one point per bucket by triangle
 area and — despite its docstring — gave no guarantee the bucket's extreme survived (measured on
 noisy series it dropped the global maximum outright; `tests/test_measurement_downsample.py`
-pins the replacement). Whole readings are emitted, so `value2` stays paired with its own
+pins the replacement). A paired series (blood pressure) keeps each bucket's `value2` extremes too, in the
+same budget. Whole readings are emitted, so `value2` stays paired with its own
 systolic and per-reading id/unit/provenance stay truthful. Note `max_points` bounds the
 PAYLOAD, not the server's work — the window is read and decrypted in full before decimation,
 which is why wide charts should use the rollup grains below instead
@@ -1910,7 +1949,8 @@ inlined in `app/api/measurement.py`, all crypto via `open_family_cipher`:
 - **`DoseLog`** (`app/models/dose.py`) — a one-off dose taken at a time (insulin units, a
   painkiller, a rescue inhaler), distinct from the supplement regimen. Tier-0: `taken_at`, `kind`
   (insulin/medication/other), `source`. Tier-1 payload `{name, amount, unit, notes}`. `GET/POST/DELETE
-  .../doses` (realtime `doses`, audited). The person page **`DosesCard`** (web) / Doses section
+  .../doses` (realtime `doses`, audited). `amount` is above zero, or absent: blank means the
+  usual dose and is never stored as zero (the form, the voice card and both endpoints agree). The person page **`DosesCard`** (web) / Doses section
   (Android `DosesBody`+`LogDoseDialog`) logs + lists doses and **charts insulin** (kind=insulin,
   amount over time) by mapping into the shared chart. `source` is the seam for a future connected
   insulin-pen / CGM import (insulin pens report to CGM apps) — the insulin chart aggregates *all*
@@ -1989,7 +2029,15 @@ caregiver ingestion does not impersonate the subject. An eligible reading is
 DEK** (no key sharing — the per-family boundary holds; the mirror write is audited
 in the target family). A mirror carries `Measurement.origin_id` = its primary's id;
 only primaries are mirrored (loop guard) and deleting a primary
-cascades its mirrors (FK). ALL ingest paths mirror via `mirror_measurement*` — the three
+cascades its mirrors (FK). Whatever deletes primaries takes `mirror_rollup_keys` BEFORE the delete, locks
+those families with its own and calls `refresh_mirror_rollups` after it, or the other unit's rollups keep
+counting the reading (`tests/test_mirror_rollups_after_delete.py`). An `overwrite` whose
+only match is a mirrored copy already holding the same writer's equal reading keeps that copy and
+stores nothing (`find_held_copies`): a second primary here would mirror a duplicate back. The unit's
+own packed sample at that instant is replaced only when it differs. An API token without
+`measurements:read` always overwrites: keeping the copy would tell it that its value is the stored one.
+A changed value replaces this unit's rows and is mirrored out like any new reading, so the unit that logged
+the original lists both values until it is corrected there. ALL ingest paths mirror via `mirror_measurement*` — the three
 manual/companion paths (`log`/`batch`/`import`) AND the server-pull connectors
 (`oauth_health.sync_oauth_integration` + `libreview.sync_integration`, mirrored on the
 stored `Integration.connected_by_user_id` actor, rechecked before credentials/vendor work
@@ -2280,7 +2328,8 @@ lines up) plus `source`/`source_app`; everything else — `sleep_start`, `sleep_
 portable archive silently drops it**; the mapper-walk drift tests in
 `tests/test_scaling_backup.py` + `tests/test_viewer_emit.py` enforce it). Sensor-derived
 sleep (a Health Connect / HealthKit `SleepSession`, stages included) and a self-reported
-morning check-in share the row.
+morning check-in share the row. The phones send a night ONLY here, never also as a custom
+`sleep` reading.
 
 **Cloud connector seam:** `app/services/connector_activity.py` writes through the canonical
 sleep services. Night ownership requires `source=device` and `source_app` equal to the
@@ -2289,6 +2338,33 @@ provider label; a manual, phone-synced or other-source night wins. The internal-
 (`journal`, `quality`, latency, awakenings, nocturia) survive vendor corrections. The seam reuses
 one cipher per sync via `family_cipher_scope`; the fingerprint never reaches API/portable/viewer
 output, while encrypted backup retains it.
+**Deleted stays deleted:** both DELETE endpoints call `remember_deleted` under the family crypto
+lock; for a connector-owned night or workout it writes a Tier-0 `ConnectorDeletion` (person,
+provider, `night:<vendor's date>` or the `external_id`; never a medical value, never expired, kept
+across reconnect). `drop_deleted` filters each pull before route requests and again under the lock.
+Any new way to delete a night or workout must call `remember_deleted` too. Moving a synced night to
+another date records its vendor date the same way and keeps it in `SleepEntry.synced_night_of`;
+recreating the night (Undo) forgets the record. Undo, the portable archive and a move-out carry
+`synced_night_of` so a recreated night stays moved; never infer it from the night's times, because
+the web editor stores a corrected time in UTC. A synced workout has no Undo: create cannot restore
+it whole. `log_sleep`
+also refuses the phone's copy of a deleted synced night. The records are backed up and follow a
+move-out and a claimed profile, but are not in the portable archive.
+**Skipped rows withhold coverage:** a mapper reports malformed rows through `_note_skipped`, which
+names the endpoint in `FetchResult.skipped`; a night or workout the canonical service refuses goes
+in `FetchResult.rejected`. The sync stores the affected kinds in `Integration.coverage_withheld`
+(server-only) and `device_precedence` accepts the phone's copy until a clean complete pull. That
+pull restores only the period it read (`next_withheld`), so an older skipped row stays the phone's.
+A measurement without a value is no data, not a skip; an Oura night without a sleep total is a
+skip, because the phone may have it. Never put a skip in `unavailable`: the clients read
+that as "reconnect".
+**One bad row costs only itself:** a mapper goes through `_map_rows`; only a wrong top-level shape
+fails its endpoint. A pulled reading whose stored one can't be corrected safely (another unit, two
+stored readings, a copy in another family that was edited or is read-only) is counted in
+`PulledCounts.conflicts`, stays as stored and never holds the cursor. A batch is refused, and the
+cursor held, only when a retry can help: an incomplete dedup read, or a copy's family that can't be
+opened now. A night or workout whose stored row can't be decrypted marks `<kind>:persist`. LibreView
+leaves out and counts malformed, future-dated and out-of-range points.
 
 **Endpoints:** `POST` / `GET` / `PATCH` / `DELETE /families/{id}/sleep-entries`. `PATCH`
 (`SleepEntryUpdate`, all-optional, no `member_id` — a night can't change person) is a
@@ -2352,7 +2428,9 @@ is LOGICAL accepted bytes, admitted at the canonical writer before any row/blob 
 `_apply_route` (exact UTF-8 of the canonical `{"points": …}`; replacement minus the old
 route; create/PUT/file import/connectors all converge). The four size columns carry `>= 0`
 checks. External blobs go through `app/services/blob_mutation.py`: a
-new ref is `stage_blob`-ed (deleted again on rollback) and a replaced old ref is
+new ref is `stage_blob`-ed (deleted again on rollback; a commit that raised may still have
+landed, so then a background check under the family lock deletes it only when its row is not
+there, and keeps it when that can't be read) and a replaced old ref is
 `defer_blob_delete`-d (deleted only after the root commit); `get_session` (and the test
 override) call `settle_blob_writes`. Connector sync turns a storage refusal into the
 retryable `<kind>:quota` failure (savepoint rolled back, nothing counted, cursor held).
@@ -2489,7 +2567,14 @@ twin, `tests/fixtures/lab_reference_ranges_v1.json`) so our number is never read
 the lab's. A parsed report's printed bounds win WHOLE (`seedRange` twin): one printed
 side is never completed from the catalogue, and a suggestion holds only in a unit it can be
 stated in (`suggestedRangeIn`): a row whose range is still ours re-derives it when its unit
-changes, or blanks its bounds (it stays ours, so restoring the unit restores it). **The report's own flag** is recorded per
+changes, or blanks its bounds (it stays ours, so restoring the unit restores it).
+**What the parser reads after a value** (`_read_lab_tail` in `app/services/extract.py`): the
+unit, one range ("3.5 - 5.1") or one-sided bound ("< 41", "≥ 90", "up to 5"), and the report's
+marker ("H", "LL", "CRITICAL", "↑") as `ExtractedLabResult.report_flag`, which seeds "Flag on the
+report". It never returns "normal". Two ranges, a second bare number, a marker that contradicts
+the range, words that make it a cut-off ("<25 deficient"), or a value equal to an exclusive bound return neither, with `range_unread: true`: the
+seeded row then shows `RANGE_UNREAD_NOTE` and keeps a BLANK range on every client, because a suggested one could call the value
+normal against the report. A result printed only as a limit ("< 0.5") is not a candidate. **The report's own flag** is recorded per
 result ("Flag on the report": low/high/critical low/critical high/abnormal) through the
 existing `flag` input (`flag_source: "user"`) and read back as `LabResultOut.report_flag`
 so editors round-trip it. A panel edit still REPLACES its results (a row sent without
@@ -2715,8 +2800,10 @@ workout diary mirroring nutrition, unified across **strength and cardio** by a s
 `weighted_bodyweight` / `assisted_bodyweight` / `duration` / `distance_duration` /
 `reps_only`, stored `native_enum=False`) — it decides which set fields are meaningful and
 how volume/e1RM/pace compute. The **catalog** (seeded common exercises + a family's custom
-ones; `family_id IS NULL` = global) is Tier-0 reference data, searched server-side like the
-food catalog. The **diary** is a session hierarchy: `WorkoutSession` (Tier-0: member,
+ones; `family_id IS NULL` = global) is Tier-0 reference data, searched server-side with
+accents folded and the best name match first (whole name → whole words → start of a word →
+letters inside a word, then custom, verified, name). The **diary** is a session hierarchy:
+`WorkoutSession` (Tier-0: member,
 `performed_on`, `activity_type`, `status`, `source`, ordering) → `WorkoutExercise` (Tier-0:
 `catalog_item_id`, `measurement_type` snapshot, `position`, `superset_group`, `rest_seconds`)
 → `WorkoutSet` (Tier-0: `position`, `set_type` warmup/working/drop/failure/amrap,
@@ -2833,8 +2920,8 @@ to read as one unbroken band from January — which overstates exposure exactly 
 before/after read of a chart depends on it. The new table records each contiguous period and
 is exposed as `SupplementOut.spans` (oldest first, batched via `spans_by_supplement` — never
 per row). It was added **additively**: `started_on`/`ended_on` keep meaning "first start" and
-"end of the current period", so `course_complete`, `days_remaining` and adherence are
-untouched. Maintained from four write paths (create / deactivate / reactivate / date-edit),
+"end of the current period", so `course_complete` and `days_remaining` are
+untouched; adherence scores only days inside a period (`scored_days`). Maintained from four write paths (create / deactivate / reactivate / date-edit),
 rides the portable archive **nested** under its supplement (like `lab_results` under a panel,
 so import re-parents it with no separate data file) and `BACKUP_TABLES`. It backs the
 measurement-chart **regimen overlay** (twin `web/src/lib/regimenOverlay.ts` ↔ Android
@@ -2934,17 +3021,19 @@ parse (a decimal-comma dose "2,5" is parsed, not nulled).
 **One day basis — the schedule's own day.** Every "today" an item is judged or dated on is its
 schedule's day: for a schedule with a `tz` that is `local_today(tz, now)` (`schedule_today`), the
 same date its timed reminders are keyed on; a tz-less (legacy) row is on the CALLER's account day
-(`account_day(User.timezone, now, server date)` — the viewer's day every client counts it on), and keeps
-the server date when the account has no zone (the clients then use the device day, which the server
-cannot know). Server-side jobs with no caller (reminders, the caregiver digest, the adherence-drop cron)
+(`account_day(User.timezone, now)` — the viewer's day every client counts it on), and on the UTC
+date when the account has no zone, as `count_day_zone` reads it (the clients then use the device day,
+which the server cannot know). Server-side jobs with no caller (reminders, the caregiver digest, the adherence-drop cron)
 keep the server date for a tz-less row.
-`list_supplements` computes `doses_today`, `taken_today`, `due_today` and the adherence window per
-row on it, the caregiver overview / digest trigger / adherence-drop cron judge each item's window
+An item added, resumed or stopped with no date of its own is dated on the same day, so its first dose never precedes its period.
+Reminder times sent without a zone, when an item is added or its schedule changes, are stored in the item's own zone, else the account's, so the reminder worker is on that day too.
+`list_supplements` computes `doses_today`, `taken_today`, `due_today`, a course's end and the adherence
+window per row on it, the bell and the refill-alert scan judge a course's end on it too, the caregiver overview / digest trigger / adherence-drop cron judge each item's window
 on it, and every "log now" path — `POST …/supplements/{id}/log`, the public API's
 `POST /api/v1/supplements/{id}/log` and voice apply — stamps it when no `taken_on` is sent (the
-date of `taken_at` in `tz` when one is sent; the app's `POST …/log` also files a zoneless legacy
-schedule's `taken_at` under its account-day date (`account_day`), clamped to today — the offline-replay rule in
-"login security & offline vault") — so a "Taken" tapped at 21:05 in Los Angeles counts
+date of `taken_at` in `tz` when one is sent). Both log routes and the patient MCP share `intake_day`, which
+also files a zoneless legacy schedule's `taken_at` under its account-day date and clamps to today — the
+offline-replay rule in "login security & offline vault" — so a "Taken" tapped at 21:05 in Los Angeles counts
 for the day its 21:00 reminder belongs to, not the server's UTC tomorrow, and the reminder clears. The
 clients never trust the server's `due_today` for this (it stays in the API for other consumers):
 the `isDueToday` twin decides from the schedule on the schedule's local day —
@@ -2956,11 +3045,16 @@ dose DAY = the slot count, so weekly is 1; null only for as-needed) + `taken_tod
 (target_per_day or 1)`) + **schedule-aware** `adherence_30d` (`compute_adherence`: `min(1, doses
 logged / Σ expected_doses(schedule, day))` over the days the item was active in the 30 ending on
 that day — twice-daily needs 2 doses/day, Mon/Wed/Fri expects nothing on the other days, a new item
-isn't penalised for days before it started; null for as-needed, and — the minimum-history floors
+isn't penalised for days before it started, a pause between two `SupplementSpan`s expects nothing,
+days before `schedule_from` — the day after the last edit that changed the doses — are left out
+because an older schedule set them (an edit on the item's first day, or within a day of creating it
+in the app, is a correction and leaves nothing out), and a dose still due today is not missed yet; null for as-needed, and — the minimum-history floors
 `_MIN_ACTIVE_DAYS`/`_MIN_EXPECTED_DOSES` (3 and 3) — for a scheduled item active fewer than 3
 days or with fewer than 3 doses expected, so a medication added today never reads 100% or 0%; ONE
-definition, shared with the caregiver adherence cron, whose "tracked" count uses
-`has_measurable_schedule` so an unscored weekly item still counts) + `reminder_times` (the distinct clock times
+definition, shared with the adherence-drop cron and the caregiver overview/digest, which score 14
+days and widen to 28 for an item with too few doses in 14 (weekly;
+`supplement_adherence_window_days` names the window used); their "tracked" count
+uses `has_measurable_schedule` so an unscored monthly item still counts) + `reminder_times` (the distinct clock times
 of its reminder events — except a paused `remind` item, which has none: it reports its schedule's
 timed slot times, the ones reactivation re-arms, so an old client echoing them isn't read as
 "reminders off") + `reminder_event_id`. A non-dose day reads "Not due today", never a 0/1.
@@ -3001,8 +3095,8 @@ suppresses it once the day's expected doses are logged (`satisfied_supplement_da
 `max(1, expected_doses(schedule, day))`) or once its day is past, and `advance_due_reminders` rolls
 the single row forward to the next occurrence (in place, no spawned rows — `roll_reminder_forward`)
 from the `tick_reminders` cron, so daily nudges keep coming without a dose-log having to roll them.
-Completing a supplement reminder from the calendar (`_resolve`) just logs an intake for that day and
-rolls the row forward (it does **not** spawn a "completed" occurrence the way non-supplement
+Completing a supplement reminder from the calendar (`_resolve`) just logs an intake for the day the
+request names (once per reminder and day) and rolls the row forward (it does **not** spawn a "completed" occurrence the way non-supplement
 recurring events do). **Deactivating (`active=false`) clears its reminders** (`clear_reminders`) so
 it stops nudging, and **reactivating re-arms them from the stored schedule** (they used to be lost
 for good); deletion cascades them via FK. As defence-in-depth, `list_notifications` also suppresses
@@ -3134,6 +3228,14 @@ Two complementary mechanisms, each the right tool for its case:
   `MembersRefresh` (local person edits only). Confirmation/decline also publishes the invitee's
   user-scoped `profile`, so their role updates via `/me` without changing the selected person.
   Shell selection is invalidated only by a successfully loaded roster, never loading/failure.
+  **Gaps:** pub/sub has no replay, so after the subscriber loses Redis and is subscribed again it
+  ENDS every stream that was open across the gap (`RealtimeSubscriber._end_missed`); each client
+  reconnects with its jittered backoff and resyncs. For the same reason `GET /events` waits (2 s at
+  most) for `RealtimeSubscriber.ready()` before it opens. The heartbeat is a real `event: ping` frame
+  (`data: {}`, no `resource`), sent as the stream opens and then every 20 s, because EventSource
+  hides comments from the page: web resyncs on the first delivery, not on `onopen`, and closes and
+  reopens a stream that delivers nothing for `STREAM_LIVENESS_MS` (three heartbeats); the phones
+  have a read timeout for that and ignore the ping.
   Events carry NO sensitive data — clients refetch through
   the normal audited endpoints. Best-effort: a publish failure never breaks the triggering request.
 - **Cross-family changes (connections, links, tree, shares, emergency access).** Server rules:
@@ -3351,13 +3453,17 @@ Two complementary mechanisms, each the right tool for its case:
   add a vaulted dataset, add it to `VaultSync` on BOTH mobile clients. A supplement intake
   sent with only `taken_at` (an offline replay, a widget drain) is filed under that
   instant's day on the schedule's own basis — its `tz`'s date, or the caller's account-day date
-  (`account_day`; server-local without an account zone) for a zoneless legacy schedule (a naive time is UTC; clamped to the schedule's today) — never
-  the replay day (`log_supplement`).
+  (`account_day`; UTC without an account zone) for a zoneless legacy schedule (a naive time is UTC; clamped to the schedule's today) — never
+  the replay day (`intake_day`). The public API's log honours the same `supplement_intake` receipts but
+  answers a replay with the dose itself, and 409 when the key named another item or a removed dose.
 - **Form creates** — the user-facing create forms take an `Idempotency-Key` too:
   `FORM_KINDS` in `app/services/idempotency.py` (a sibling of `QUEUE_KINDS`, discriminator
   `form_endpoint` = `<kind>:<family hex>`, the ordinary 7-day window). They call `reserve`
   (before any write, after the upload is validated and sized; the malware scan runs later, in the worker) and on `Replayed` re-read the resource and answer
   with the route's full `response_model`, not the queue's `{id, idempotent_replay}`.
+  A create passes `resource=<model>`, so a key whose row was deleted since creates again
+  instead of answering 404; the kinds that must keep replaying, each with its reason, are in
+  `tests/test_idempotency_deleted_resource.py`.
   `/api/v1` `POST /events` rides the same path (kind `event`). Details:
   ADR-0031.
 - **Session refresh** (`POST /auth/refresh`) checks user → `token_version` → device →
@@ -3366,20 +3472,22 @@ Two complementary mechanisms, each the right tool for its case:
   offline vault and queue for the same user — and an expired
   token never stamps its device (`last_seen_at`/`last_ip`). `POST /auth/change-password`
   answers 200 with a fresh `TokenPair` (N7; an older server's 204 is handled by the clients).
+  A client whose answer was lost refreshes with the `change_id` it sent and gets that session
+  again for 24 h, or rules the change out (`_recover_change_locked`, ADR-0074).
   The password-reset mail (`/auth/request-reset`) and the recover-account notice
   (`/auth/recover-account`) are spawned (`spawn_email`, labelled with the recipient), never
   awaited.
 - **Other degraded-network rules (backend).** Break-glass keeps one pending request per
   grant by locking the grant row (`FOR UPDATE` in `app/services/breakglass.py`
-  `create_request`); the lookup takes the OLDEST pending row, so legacy duplicates cannot
-  500. The assistant stream (`chat_stream`, `app/api/assistant.py`) creates a new thread
+  `create_request`), and the unique index `uq_break_glass_requests_pending_grant` holds the
+  same rule. The assistant stream (`chat_stream`, `app/api/assistant.py`) creates a new thread
   only just before it persists an answer, so a stopped or failed stream leaves no empty
   "New conversation".
 
 ## Architecture: email verification
 
-- **`app/models/email_challenge.py` + `app/services/email_verification.py`**: one unconsumed signup challenge per email, or one change/verify per user; new issuance deletes the previous row, serialized per scope by a Postgres transaction advisory lock.
-- **Secrets/lifetime**: 6-digit codes stored as JWT-secret-derived HMACs, links as SHA-256; 30-minute expiry, 5th wrong code expires (never consumes), resend rotates both within 24 hours; consumption clears the signup payload (password as Argon2 hash only). Daily pruning removes consumed/stale rows. Challenges are excluded from family backups/archives.
+- **`app/models/email_challenge.py` + `app/services/email_verification.py`**: one unconsumed signup challenge per email, or one change/verify per user; new issuance re-arms the live row when purpose, address and login all match, else deletes it, serialized per scope by a Postgres transaction advisory lock.
+- **Secrets/lifetime**: 6-digit codes stored as JWT-secret-derived HMACs, links as SHA-256; 30-minute expiry, 5th wrong code expires (never consumes), resend rotates both within 24 hours; the replaced code and link stay valid as `previous_*` until the relay accepts the new mail (`retiring_previous`), never past their own expiry, with one shared attempt count (always compare through `code_matches` / `link_matches`); consumption clears the signup payload (password as Argon2 hash only). Daily pruning removes consumed/stale rows. Challenges are excluded from family backups/archives.
 - **`app/api/auth_email.py` + `auth.py`**: verify-first signup creates no user/family/session before confirmation; `register` and `change-email` return uniform 202s for free/taken targets. Taken change targets still get a pending challenge, but never its code, including on resend; `/me.pending_email` must not become an oracle.
 - **Confirmation**: code or `/verify-email` confirm click (never page load); signup confirmation by code or link needs the signup password (400 `password_required` / `password_mismatch`; only mismatches count on the code-attempt counter). Signup/address-claim races return 400 `signup_unavailable` / `email_unavailable`, never 500. A confirmed change bumps `token_version`, audits and notifies both addresses; current-address verification does not sign out.
 - **Address binding**: invitation proof binds the invitation's normalized address, current offer and ceremony credentials; unrelated invitation/signup challenges are refused without mutation. New invitation accounts are verified by this proof, and existing accounts require a fresh matching inbox challenge even when verification is switched off. Other verify codes apply only to their issued address; immediate off-switch changes discard pending challenges. Every completed address change clears pending elevations through `clear_pending_elevations`, locking memberships in `(family_id, id)` order, auditing ids and publishing after commit. Reset links carry a mailed-address hash and verify only the current address; in prepare an old-address link still resets the password but verifies nothing. In enforce (`app/services/password_reset.py`) each link has a single-use `password_reset_authorities` row holding only the token's SHA-256 and bindings: an old-address or otherwise changed link answers 400 `reset_invalid` with nothing changed, and a successful reset issues no session and, in one locked transaction, cuts every session/refresh credential, revokes PATs and removes passkeys.
@@ -3438,7 +3546,7 @@ detection boxes back into physical LINES, which the analyte↔value matching and
 reviewer's `context` line both depend on) **in a sandboxed child process**
 (`app/services/sandbox.py` → `extract_text_isolated`, the ONE entry point — never call
 `extract_text` directly from app code). Those parsers eat attacker-supplied bytes while the
-API/worker holds the master key, a DB session and Vault credentials, so the child is spawned
+API/worker holds the master key, a DB session and service tokens, so the child is spawned
 (never forked — a fork copies the key), gets a scrubbed env, resource limits and no core
 dumps, and `sandbox_worker` must not import `app.config`/`app.db`/`app.security`/`app.models`
 (there's a static test). It stores the extracted text encrypted
@@ -3458,7 +3566,9 @@ regex+OCR result):
 - **The LLM second reader** (`app/services/extract_llm.py`, `POST /extract-entities`) — a
   schema-constrained model reads the same text and its candidates are MERGED with the regexes,
   stamping `source` (`regex`/`llm`/`both`) + `confidence` + `conflict`. **It can never drop or
-  demote a regex candidate** (unit-tested invariant); every field is re-validated locally
+  demote a regex candidate** (unit-tested invariant); for labs it also never supplies a range or
+  flag: one it saw differently becomes a `conflict` note plus `range_unread`, and a range that would then
+  call the value normal is left out; every field is re-validated locally
   against `MetricType`/`lab_catalog`, and `context` is located in the document rather than
   taken from the model. Stored encrypted (`llm_candidates_ciphertext`,
   rotation-registered, rides backup) because the pass is far too slow for the interactive
@@ -3575,8 +3685,10 @@ the link's bytes (single file in `document_content_action`, collection ZIP via
 `image_sanitize.clean_image_for_egress` AFTER the reading commit: parser-runner operation
 `image_strip` (`image_worker._strip`) re-encodes JPEG/PNG/WebP/GIF/BMP/TIFF in the same format and
 size with orientation applied and no EXIF/GPS/XMP/IPTC/comments, and the parent re-walks the output
-(`parser_runner.file_previews.metadata_free`). Fail closed: an uncleanable image (HEIC/AVIF,
-animated, over 20 MiB/50 MP, undecodable) is never served — link 404 (503 when the runner is busy),
+(`parser_runner.file_previews.metadata_free`). HEIC is not decoded (the HEVC codec wheels are GPL):
+`parser_runner/heif.py` copies the primary picture's coded data into a new, bare container, and the
+parent accepts only its canonical bytes. Fail closed: an uncleanable image (AVIF, HEIC with alpha,
+animated, over 20 MiB/52 MP, undecodable) is never served — link 404 (503 when the runner is busy),
 whole ZIP refused, PAT 409 `image_metadata_unremovable` (parser 503 when busy/unavailable).
 Non-images pass byte for byte; own downloads, archive and backups keep the original. Any NEW
 third-party egress of document bytes must call `clean_image_for_egress` (route policy: cost
@@ -3633,8 +3745,8 @@ share dialog (`ReportShareDialog`, incl. hub mode), the Reports builder (reviewe
 a non-`doctor-v1` template routes to a review + PATCH) and the native link/hub/builder entry points go
 selection → "Review what your doctor will see" (POST preview) → Continue → one explicit final action
 carrying the receipt; any scope/owner/format change or a 409 `report_review_required`/`report_changed`
-drops it (never an auto-retry). Staged renderer holds: `reportRendererComplete` (web `lib/report.ts`, also
-the offline viewer's Print hold) is false for any document metadata; native `NATIVE_RENDERER_COMPLETE =
+drops it (never an auto-retry). Web's `ReportView` draws every section, documents metadata
+included, so web and the offline viewer have no renderer hold; native `NATIVE_RENDERER_COMPLETE =
 false` holds every final native action until row 3. Native `mintHubShare`/`shareHub` take a REQUIRED
 `reviewToken`, map 409 codes to `ReviewRequired`/`ReportChanged`/`Blocked`. `/reports/print` never
 auto-prints.
@@ -3681,6 +3793,10 @@ The link and cadence commit before SMTP with "Link created; email delivery uncon
 SMTP runs without locks; outcome writes reacquire the family lock and preserve later
 replacement/access-loss/erasure status. Delivered mail remains counted if outcome persistence
 fails. There is no durable mail outbox: a crash can lose a send or its recorded outcome.
+A definite failure revokes its link and retries the same run on the next sweep. Only the relay's
+permanent refusals (`MailReservation.refused`, 5xx; never an outage or a 4xx) count in
+`delivery_failures`; at `MAX_DELIVERY_ATTEMPTS` (3) the schedule moves to its next date. Any edit
+of the schedule starts the count again.
 Password hashing runs off the event loop before the schedule row lock. Recipient changes clear
 the hash and require a new password. Access-loss and person-erasure explanations take precedence
 over the missing-password prompt; clients render server `last_status` verbatim. Native
@@ -3732,6 +3848,12 @@ share no table, no token, and no code path.
   bootstrap. Sign-in is password -> UV passkey (`POST /admin/auth/factor/complete`, the only
   issuer, `admin_factors.complete_operator_signin`); admin access is always session-bound
   with `AdminSessionAssurance`.
+- **An operator's own credentials** (`app/services/admin_account.py`, `POST /admin/auth/password`,
+  `/admin/auth/passkeys…`, console page Your account): each change spends its own step-up purpose
+  (`own_password`, `own_passkey_add`, `own_passkey_remove`; any role, own account only), writes an
+  `admin_account_update` audit row and a security notice, and is emailed. A password change and a
+  removal revoke every session; a removal is confirmed with a different passkey and never takes the
+  last one. `PATCH /admin/admins/{id}` refuses a password for the caller's own row.
 - **Instance settings (operator-tunable config)**: `InstanceSetting` (`app/models/
   instance_setting.py`) is a tiny `key→JSON` KV for config that shouldn't
   need an env change + restart, read via `app/services/instance_settings.py` (resilient: missing
@@ -4261,6 +4383,11 @@ reached three ways over ONE shared wizard + ONE question set:
 Forward-to-ingest: each login gets a private address; forwarded mail waits in an encrypted
 **Inbox** until that login **files** it. Operator guide: `devdocs/docs/how-to/self-hosting/enable-email-in.md`.
 
+- **Operator health** (`GET /admin/observability/email-in`, `health.py`): the console's Email in
+  page. Counts, times and fixed codes only (`InboundHealthOut`), instance-wide: never an address,
+  a family or content. Drops leave no row, so `note_drops` counts them best-effort in Redis (one
+  hash per UTC hour, a week kept); a new drop reason must join `InboundDropReason` and the page's
+  labels, or it is ignored. Attachments of private mail are never counted.
 - **Processor policy and consent**: `policy.py` resolves explicit deployment residency
   and nonsecret processor/route/retention/wording metadata; `gate.py` is the single metadata
   admission service for setup, address display, receive, enqueue and worker re-entry/finalization.
@@ -4615,7 +4742,10 @@ Forward-to-ingest: each login gets a private address; forwarded mail waits in an
 
 `app/services/record_explanations/` owns authorized source adapters, selected evidence, encrypted
 lifecycle, bounded generation and durable worker phases. `app/api/record_explanations.py` exposes
-the shared contract; the default-off `record_explanations` flag fails closed when absent. The
+the shared contract; the default-off `record_explanations` flag fails closed when absent.
+Reads check a saved result against the AI service's identity call alone
+(`lifecycle.resolve_read_context`), which touches no provider; only create, `/capability` and the
+worker run the full capability probe (`resolve_operation_context`). The
 feature `metrics.py` stages only closed dimensions at root-transaction outcomes; source callers
 retain their transaction ownership. Demo seed writes a genuine basic saved result without flags
 or model calls. Web's canonical `record-explanations/` reader/pure renderer, Android
@@ -4786,7 +4916,7 @@ always keeps its 401), `mcp.patient.token` (120, keyed on the GRANT so every tok
 connection shares it), `mcp.patient.family` (250 across every assistant into the family),
 commit `last_used_at`. `search` and each prompt render also charge
 `mcp.patient.family.heavy` (15 across every grant of the family): ≈ 250 + 15×16 = 490
-unwraps/min worst case, under the 600/min family KMS pool. A refresh rotation ends the grant's earlier access tokens.
+unwraps/min worst case, under the 600/min family KMS pool. Each OAuth approval makes its own `McpGrant` (one sign-in; never reused for the same client), so scope, host, reuse and revoke belong to that sign-in; `tokens.live_grants` is the one rule for which grants Settings lists and the 25-connection cap counts.
 OAuth: separate closed per-network buckets `mcp.oauth.token.network` (token, revoke; 600),
 `mcp.oauth.authorize.network` (authorize, register; 60), `mcp.oauth.discovery.network` (120),
 and `mcp.oauth.global` (600) charged only when a client, code or refresh token matches

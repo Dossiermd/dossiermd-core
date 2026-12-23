@@ -382,6 +382,10 @@ async def _secure(
             from app.services.breakglass import mark_creator_grants_for_rekey
 
             await mark_creator_grants_for_rekey(session, user_id)
+            # So do the 72-hour recovery copies this owner sealed.
+            from app.api.opaque_auth import mark_owner_escrow_stale
+
+            await mark_owner_escrow_stale(session, user_id)
             user.email = restore_email
             user.email_verified_at = now
         since = await _sweep_since(session, link, now)
@@ -561,7 +565,8 @@ async def _cancel_connection_requests(
         cancelled += 1
         with contextlib.suppress(Exception):  # realtime is best-effort
             for family_id in sides:
-                await publish_change(redis, family_id, "connections")
+                for resource in ("connections", "notifications"):
+                    await publish_change(redis, family_id, resource)
     return cancelled, failed
 
 

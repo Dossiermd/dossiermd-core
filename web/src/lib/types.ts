@@ -467,6 +467,9 @@ export interface Supplement {
   // period — reactivation clears the end date — so this is the history the regimen overlay
   // draws. Optional because an archive exported before an earlier migration has no spans.
   spans?: { started_on: string; ended_on: string | null }[];
+  // The first day the current schedule set the doses; null = since the start. Adherence leaves
+  // earlier days out. Optional because older archives and cached snapshots predate it.
+  schedule_from?: string | null;
   name: string;
   brand: string | null;
   dose: number | null;
@@ -743,6 +746,9 @@ export interface ReportProfile {
   deceased_on: string | null;
   deceased_on_approximate: boolean;
   blood_type: string | null;
+  /** The age from the full birth date, which only the offline report holds; a server report leaves
+   *  it out and the age is estimated from the birth year. */
+  age_years?: number | null;
 }
 export interface ReportRecord {
   record_type: RecordType;
@@ -933,6 +939,9 @@ export interface Report {
   measurement_unavailable_reason?: string | null;
   /** Exact counts supplied only by a complete offline measurement dataset. */
   measurement_counts?: { total:number; included:number; excluded:number };
+  /** False when the report holds BMI readings of someone under 18, whose BMI is never read
+   *  against the adult bands. Set even when the profile section, and so the age, is off. */
+  adult_bmi_bands?: boolean;
   labs: ReportLabPanel[];
   immunizations: ReportImmunizationItem[];
   hereditary: HereditaryRiskItem[];

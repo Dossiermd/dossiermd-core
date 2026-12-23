@@ -44,6 +44,10 @@ class SleepEntry(UUIDPrimaryKey, Timestamps, Base):
         Enum(ObservationSource, native_enum=False, length=20), default=ObservationSource.manual
     )
     source_app: Mapped[str | None] = mapped_column(String(120), default=None)
+    # The vendor's own date of a cloud-synced night the person moved to another one. None for
+    # every other night. A sync then leaves the row alone. Undo and the
+    # portable archive carry it; a hub never shows it.
+    synced_night_of: Mapped[datetime.date | None] = mapped_column(Date, default=None)
 
     # --- Tier 1: encrypted details ------------------------------------------
     # JSON: {sleep_start, sleep_end, duration_min, duration_basis, legacy_duration_min,

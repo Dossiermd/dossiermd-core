@@ -763,7 +763,7 @@ export function ReportShareDialog({
           {created ? (
             <div data-testid="doctor-created" className="min-w-0 space-y-3 rounded-md border bg-card p-3">
               <p className="text-sm font-medium" role="status">{createdNote(created)}</p>
-              {created.url && <CopyRow label="Link" value={created.url} />}
+              {created.url && <CopyRow label="Link" value={created.url} wrap />}
               {sealed && created.url && <ShareSheetButton url={created.url} />}
               {created.password && <CopyRow label="Password" value={created.password} mono />}
               <p className="text-xs text-muted-foreground">
@@ -790,6 +790,7 @@ export function ReportShareDialog({
                   <ReportReview
                     review={review}
                     memberName={personName}
+                    testIdPrefix="doctor"
                     available={hub ? [] : available}
                     onEdit={editSections}
                     continueLabel={DOCTOR_SHARING_COPY.CONTINUE_TO_DELIVERY}

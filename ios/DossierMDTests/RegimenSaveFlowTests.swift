@@ -169,8 +169,6 @@ final class RegimenSaveFlowTests: XCTestCase {
                 onDeactivate: {}, onDelete: {},
                 submitState: submit
             )
-            .environment(\.accessibilityContrast, .increased)
-            .environment(\.accessibilityReduceMotion, true)
             .environment(\.dynamicTypeSize, .accessibility5)
             let host = DecimalFormHost(dialog)
             defer { host.close() }
@@ -216,13 +214,11 @@ final class RegimenSaveFlowTests: XCTestCase {
         let submit = RegimenSubmitState()
         var saved = 0
         let host = DecimalFormHost(AddSupplementDialog(repo: repo, familyId: familyId, memberId: "mem-1",
-            kind: "medication", onDismiss: {}, onSaved: { saved += 1 }, submitState: submit)
-            .environment(\.accessibilityContrast, .increased)
-            .environment(\.accessibilityReduceMotion, true))
+            kind: "medication", onDismiss: {}, onSaved: { saved += 1 }, submitState: submit))
         defer { host.close() }
         try await host.activate("Custom")
         try await host.paste("Test medicine", into: host.field("Name"))
-        try await host.activate("mg")
+        try await host.toggle(DOSE_NOT_KNOWN)
         try await host.activate("Add a time") // 08:00 + 09:00, locally valid
         try await host.activate("Add medication")
         try await host.waitFor { submit.timingRefusal != nil }
@@ -282,8 +278,8 @@ final class RegimenSaveFlowTests: XCTestCase {
 
     /// The edit sheet's production Save (`submitEdit`) over the real API client.
     private func saveEdit(_ submit: RegimenSubmitState, _ draft: SupplementUpdate, onSaved: () -> Void = {}) async {
-        await submit.submitEdit(draft, write: { key in
-            _ = try await repo.api.updateSupplement(familyId, itemId, idempotencyKey: key, draft)
+        await submit.submitEdit(draft, write: { body, key in
+            _ = try await repo.api.updateSupplement(familyId, itemId, idempotencyKey: key, body)
         }, onSaved: onSaved)
     }
 

@@ -31,7 +31,7 @@ both are given.
 
 ## C
 
-**Canonical value.** A measurement converted into its metric's single canonical unit, stored encrypted beside the value as entered. Arithmetic uses it. See [measurements](../explanation/design/measurements.md#canonical-values-beside-the-originals).
+**Canonical value.** A measurement converted into its metric's single canonical unit, stored encrypted beside the value as entered. Arithmetic uses it. See [measurements](../explanation/design/measurements.md#original-and-canonical-values).
 
 **Capability token.** A secret, usually in a link, that grants narrow access on its own, such as a share link or an invitation. The server stores only its hash and shows the raw token once. See [sharing and links](../explanation/security/sharing-and-links.md).
 
@@ -91,7 +91,7 @@ both are given.
 
 ## K
 
-**KMS (key management service).** Whatever holds the master key. It wraps and unwraps legacy families' keys and the server's own secrets; with `DM_TNO_MODE=enforce` it refuses family keys. The backend is chosen with `DM_KMS_BACKEND`: `local` (the key in the server's environment), `service` (the KMS sidecar) or `vault` (HashiCorp Vault Transit). See [configuration](configuration.md).
+**KMS (key management service).** Whatever holds the master key. It wraps and unwraps legacy families' keys and the server's own secrets; with `DM_TNO_MODE=enforce` it refuses family keys. The backend is chosen with `DM_KMS_BACKEND`: `local` (the key in the server's environment) or `service` (the KMS sidecar). See [configuration](configuration.md).
 
 **KMS sidecar.** An optional separate service that holds the master key, so the API process never holds it. See [Keep the master key in the KMS sidecar](../how-to/self-hosting/run-the-kms-sidecar.md).
 
@@ -157,7 +157,7 @@ both are given.
 
 **Unit.** The code's older name for a family. See [family](#f).
 
-**Unit registry.** The versioned table of canonical units, accepted spellings, conversions and plausibility bounds for every known metric. See [measurements](../explanation/design/measurements.md#canonical-values-beside-the-originals).
+**Unit registry.** The versioned table of canonical units, accepted spellings, conversions and plausibility bounds for every known metric. See [measurements](../explanation/design/measurements.md#original-and-canonical-values).
 
 **User (login).** An account that can sign in. A login belongs to exactly one family. See [the family model](../explanation/design/family-model.md#people-and-logins-are-different-things).
 

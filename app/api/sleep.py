@@ -38,6 +38,12 @@ from app.schemas import (
 )
 from app.security.boundary import open_family_cipher
 from app.security.locks import acquire_family_crypto_lock
+from app.services.connector_activity import (
+    connector_identity,
+    deleted_night,
+    remember_deleted,
+    settle_live_night,
+)
 from app.services.device_precedence import (
     CLOUD_PRECEDENCE_DETAIL,
     SLEEP_KIND,
@@ -73,6 +79,7 @@ def _out(entry: SleepEntry, payload: dict) -> SleepEntryOut:
         night_of=entry.night_of,
         source=entry.source,
         source_app=entry.source_app,
+        synced_night_of=entry.synced_night_of,
         sleep_start=_dt("sleep_start"),
         sleep_end=_dt("sleep_end"),
         duration_min=payload.get("duration_min"),
@@ -144,6 +151,16 @@ async def log_sleep(
         source_app=req.source_app,
         kind=SLEEP_KIND,
         at=req.sleep_end or req.night_of,
+    ) or (
+        # The phone re-sends recent nights, and coverage is withheld after a skipped row.
+        req.source == ObservationSource.health_app
+        and await deleted_night(
+            session,
+            family_id=family_id,
+            member_id=req.member_id,
+            source_app=req.source_app,
+            day=req.night_of,
+        )
     ):
         raise HTTPException(status.HTTP_409_CONFLICT, detail=CLOUD_PRECEDENCE_DETAIL)
 
@@ -161,7 +178,9 @@ async def log_sleep(
             },
         )
 
-    payload = req.model_dump(mode="json", exclude={"member_id", "night_of", "source", "source_app"})
+    payload = req.model_dump(
+        mode="json", exclude={"member_id", "night_of", "synced_night_of", "source", "source_app"}
+    )
     try:
         async with open_family_cipher(
             session, family_id, current.principal, reason="record sleep"
@@ -175,6 +194,7 @@ async def log_sleep(
                 principal=current.principal,
                 source=req.source,
                 source_app=req.source_app,
+                synced_night_of=req.synced_night_of,
                 cipher=cipher,
                 origin=(
                     "sensor"
@@ -185,6 +205,7 @@ async def log_sleep(
             payload = decrypt_sleep(cipher, entry)
     except ValueError as exc:
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, str(exc)) from exc
+    await settle_live_night(session, entry)
     if reservation is not None:
         reservation.resource_id = entry.id
     await session.commit()
@@ -279,6 +300,8 @@ async def update_sleep(
                 },
             )
 
+    synced_as = connector_identity(entry)
+    vendor_night = entry.synced_night_of or entry.night_of
     try:
         merged = await update_sleep_entry(
             session, entry=entry, patch=patch, principal=current.principal
@@ -288,6 +311,14 @@ async def update_sleep(
         # session — drop the whole unit of work so a rejected edit changes nothing.
         await session.rollback()
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, str(exc)) from exc
+    # A synced night moved to another date (or relabelled) leaves the vendor's date behind: the
+    # next sync must not write the same night there again.
+    if synced_as is not None:
+        entry.synced_night_of = vendor_night if vendor_night != entry.night_of else None
+    if connector_identity(entry) is None:
+        await remember_deleted(session, synced_as)
+    else:
+        await settle_live_night(session, entry)
 
     await session.commit()
     await publish_change(redis, family_id, "sleep")
@@ -313,7 +344,10 @@ async def delete_sleep(
     entry = await session.get(SleepEntry, entry_id, populate_existing=True)
     if entry is None or entry.family_id != family_id:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "sleep entry not found")
+    synced_as = connector_identity(entry)
     await session.delete(entry)
+    await session.flush()
+    await remember_deleted(session, synced_as)
     await record_audit(
         session,
         actor_type=ActorType.user,

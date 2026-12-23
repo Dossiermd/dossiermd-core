@@ -37,6 +37,7 @@ SIDECAR_SECTIONS = {
     "Recovery service sidecar": "recovery_hsm",
 }
 VITE_SECTION = "Web app and console build variables"
+COMPOSE_SECTION = "Production Compose file variables"
 
 NAME = re.compile(r"`((?:DM|VITE)_[A-Z0-9_]+)`")
 CELL_SPLIT = re.compile(r"(?<!\\)\|")
@@ -124,7 +125,9 @@ def _other_readers() -> set[str]:
     for folder in ("parser_runner", "restore_runner"):
         paths += (ROOT / folder).glob("*.py")
     names = set(_env_reads(paths))
-    names |= set(re.findall(r"\bENV (DM_[A-Z0-9_]+)=", (ROOT / "Dockerfile").read_text()))
+    # An ENV line may set several names, one per continuation line.
+    for env in re.findall(r"^ENV (.*?[^\\])$", (ROOT / "Dockerfile").read_text(), re.M | re.S):
+        names |= set(re.findall(r"(?:^|\s)(DM_[A-Z0-9_]+)=", env))
     return names
 
 
@@ -164,7 +167,9 @@ def test_every_setting_is_documented_and_every_documented_setting_exists() -> No
     rows = _rows()
     app_rows = {
         n for section, names, _ in rows if section not in SIDECAR_SECTIONS for n in names
-    } - {n for section, names, _ in rows if section == VITE_SECTION for n in names}
+    } - {
+        n for section, names, _ in rows if section in (VITE_SECTION, COMPOSE_SECTION) for n in names
+    }
 
     undocumented = sorted(n for n in settings if n not in app_rows and not _hosted_only(n))
     assert not undocumented, f"in Settings but not on configuration.md: {undocumented}"
@@ -205,13 +210,23 @@ def test_direct_environment_reads_are_mentioned_on_the_page() -> None:
 
 def test_every_name_on_the_page_exists() -> None:
     """A ``DM_*`` name in the prose is a setting, a sidecar or runner read, or a Compose variable."""
-    compose = (ROOT / "docker-compose.yml").read_text(encoding="utf-8")
+    compose = "".join(
+        (ROOT / name).read_text(encoding="utf-8")
+        for name in ("docker-compose.yml", "compose.selfhost.yml")
+    )
     known = set(_settings()) | _kms_and_ai() | _other_readers()
     known |= set(re.findall(r"\$\{(DM_[A-Z0-9_]+)", compose))
     page = {n for n in NAME.findall(PAGE.read_text(encoding="utf-8")) if n.startswith("DM_")}
     vite = {n for s, ns, _ in _rows() if s == VITE_SECTION for n in ns}  # checked below
     unknown = sorted(page - known - vite)
     assert not unknown, f"named on configuration.md but not found in the code: {unknown}"
+
+
+def test_compose_variables_are_read_by_the_production_compose_file() -> None:
+    compose = (ROOT / "compose.selfhost.yml").read_text(encoding="utf-8")
+    used = set(re.findall(r"\$\{(DM_[A-Z0-9_]+)", compose))
+    names = {n for s, ns, _ in _rows() if s == COMPOSE_SECTION for n in ns}
+    assert names and names <= used, sorted(names - used)
 
 
 # Documented build variables that only a separate site build reads.
@@ -241,7 +256,7 @@ def test_documented_defaults_match_the_code() -> None:
     sidecars = {folder: _sidecar_reads(folder) for folder in SIDECAR_SECTIONS.values()}
     wrong = []
     for section, names, default in _rows():
-        if default is None or section == VITE_SECTION:
+        if default is None or section in (VITE_SECTION, COMPOSE_SECTION):
             continue
         for name in names:
             if section in SIDECAR_SECTIONS:

@@ -174,6 +174,43 @@ data class AdminLoginRequest(
     val password: String,
 )
 
+data class AdminOwnerAssignedOut(
+    val family_id: String,
+    val user_id: String,
+)
+
+data class AdminOwnerCandidateOut(
+    val blocker: String? = null,
+    val display_name: String,
+    val email: String,
+    val membership_id: String,
+    val role: Role,
+    val user_id: String,
+)
+
+data class AdminOwnerlessFamilyOut(
+    val family_id: String,
+    val members: List<AdminOwnerCandidateOut>,
+)
+
+data class AdminPasskeyCompleteRequest(
+    val challenge_id: String,
+    val credential: Map<String, Any?>,
+    val label: String,
+)
+
+data class AdminPasskeyOut(
+    val created_at: String,
+    val id: String,
+    val label: String,
+    val last_used_at: String? = null,
+)
+
+data class AdminPasswordChangeRequest(
+    val current_password: String,
+    val new_password: String,
+)
+
 typealias AdminRole = String // enum: super_admin | admin | support
 
 data class AdminSecurityNoticeOut(
@@ -625,6 +662,7 @@ data class BrowserLogoutRequest(
 )
 
 data class BrowserRefreshRequest(
+    val change_id: String? = null,
     val request_id: String,
 )
 
@@ -800,6 +838,7 @@ data class CaregiverMemberRow(
     val member_name: String,
     val overdue_reminders: Int? = null,
     val supplement_adherence: Double? = null,
+    val supplement_adherence_window_days: Int? = null,
     val supplements_assessed: Int? = null,
     val supplements_behind: Int? = null,
     val supplements_tracked: Int? = null,
@@ -854,6 +893,7 @@ data class ChangeEmailRequest(
     val new_email: String,
     val opaque_ceremony_id: String? = null,
     val opaque_ke3: String? = null,
+    val opaque_rebind: OpaqueRebindRequest? = null,
     val passkey_assertion: Map<String, Any?>? = null,
     val passkey_handle: String? = null,
     val preauth_nonce: String? = null,
@@ -867,6 +907,7 @@ data class ChangeEmailStartOut(
 
 data class ChangePasswordRequest(
     val attempt_grant: String? = null,
+    val change_id: String? = null,
     val current_password: String,
     val new_password: String,
     val opaque_ceremony_id: String? = null,
@@ -1281,6 +1322,7 @@ data class CycleLogCreate(
     val bbt: Double? = null,
     val cervical_mucus: String? = null,
     val exclude_from_processing: Boolean? = null,
+    val expected_updated_at: String? = null,
     val flow: String? = null,
     val lh_test: String? = null,
     val logged_on: String,
@@ -1304,12 +1346,14 @@ data class CycleLogOut(
     val notes: String? = null,
     val sexual_activity: String? = null,
     val symptoms: List<String>? = null,
+    val updated_at: String? = null,
 )
 
 data class CycleLogPatch(
     val bbt: Double? = null,
     val cervical_mucus: String? = null,
     val exclude_from_processing: Boolean? = null,
+    val expected_updated_at: String? = null,
     val flow: String? = null,
     val lh_test: String? = null,
     val logged_on: String,
@@ -1684,6 +1728,7 @@ data class EventOut(
 )
 
 data class EventResolve(
+    val scheduled_for: String,
     val status: EventStatus,
 )
 
@@ -1815,8 +1860,10 @@ data class ExtractedLabResult(
     val conflict: String? = null,
     val context: String? = null,
     val label: String? = null,
+    val range_unread: Boolean? = null,
     val ref_high: Double? = null,
     val ref_low: Double? = null,
+    val report_flag: ResultFlag? = null,
     val source: String? = null,
     val unit: String? = null,
     val value: Double,
@@ -1847,6 +1894,42 @@ data class ExtractionNotReadyOut(
 
 data class FamilyBusyOut(
     val detail: String? = null,
+)
+
+data class FamilyClaimFinishIn(
+    val attempt_grant: String? = null,
+    val confirm: String,
+    val family_id: String,
+    val key_epoch: Int,
+    val opaque_ceremony_id: String? = null,
+    val opaque_ke3: String? = null,
+    val passkey_assertion: Map<String, Any?>? = null,
+    val passkey_handle: String? = null,
+    val password: String? = null,
+    val possession_proof: String,
+    val preauth_nonce: String? = null,
+    val replace_family_id: String,
+    val signature: String,
+    val token: String,
+    val totp_code: String? = null,
+    val wrapped_vk: String,
+)
+
+data class FamilyClaimFinishOut(
+    val family_id: String,
+)
+
+data class FamilyClaimStartIn(
+    val family_id: String,
+    val token: String,
+)
+
+data class FamilyClaimStartOut(
+    val family_id: String,
+    val key_epoch: Int,
+    val possession_challenge: String,
+    val pub_vault: String,
+    val recovery_wrapped: String,
 )
 
 data class FamilyEraseOut(
@@ -1924,6 +2007,7 @@ data class FamilyMemberKeyOut(
     val pub_vault_private: String? = null,
     val pub_vault_private_owner_sig: String? = null,
     val recovery_escrow_active: Boolean,
+    val recovery_escrow_stale: Boolean? = null,
     val signature: String? = null,
     val signer_pub_user_sign: String? = null,
     val signer_user_id: String? = null,
@@ -2614,6 +2698,21 @@ data class InboundAddressOut(
     val setup_available: Boolean? = null,
 )
 
+data class InboundDropCount(
+    val last_24h: Int,
+    val last_7d: Int,
+    val reason: String,
+)
+
+data class InboundHealthOut(
+    val configured: Boolean,
+    val drops: List<InboundDropCount>? = null,
+    val receipts: List<InboundReceiptOut>,
+    val scanner: InboundScannerOut,
+    val statuses: List<InboundStatusCount>,
+    val switched_on: Boolean,
+)
+
 data class InboundProcessorConsent(
     val accepted: Boolean,
     val fingerprint: String? = null,
@@ -2629,6 +2728,27 @@ data class InboundProcessorPolicyOut(
     val retention_days: Int,
     val version: String,
 )
+
+data class InboundReceiptOut(
+    val configured: Boolean,
+    val last_received_at: String? = null,
+    val via: InboundVia,
+)
+
+data class InboundScannerOut(
+    val checked_at: String? = null,
+    val state: String,
+)
+
+typealias InboundStatus = String // enum: received | processing | policy_paused | ready | held | failed | filed | discarded | expired
+
+data class InboundStatusCount(
+    val last_24h: Int,
+    val last_7d: Int,
+    val status: InboundStatus,
+)
+
+typealias InboundVia = String // enum: postmark | imap | cli
 
 data class InboxAcceptRequest(
     val always_trust: Boolean? = null,
@@ -3444,6 +3564,7 @@ data class McpAuthorizeDecision(
 
 data class McpAuthorizeFamilyOut(
     val can_write: Boolean,
+    val existing_connections: Int,
     val id: String,
     val name: String,
 )
@@ -3856,6 +3977,7 @@ data class MemberDataQuality(
     val is_deceased: Boolean? = null,
     val member_id: String,
     val missing_demographics: List<String>,
+    val problems: List<String>,
 )
 
 data class MemberDeleteRequest(
@@ -4058,6 +4180,7 @@ data class NativeLogoutRequest(
 )
 
 data class NativeRefreshRequest(
+    val change_id: String? = null,
     val refresh_token: String,
     val request_id: String,
 )
@@ -4269,6 +4392,7 @@ data class OmittedSeries(
 
 data class OpaqueChangePasswordFinishIn(
     val ceremony_id: String,
+    val change_id: String? = null,
     val cred_version: Int,
     val ke3: String,
     val opaque_record: String,
@@ -4342,12 +4466,23 @@ data class OpaqueProofFinishIn(
 )
 
 data class OpaqueProofStartIn(
+    val blinded_element: String? = null,
     val ke1: String,
 )
 
 data class OpaqueProofStartOut(
     val ceremony_id: String,
+    val cred_version: Int? = null,
+    val evaluated_element: String? = null,
     val ke2: String,
+    val server_public_key: String? = null,
+)
+
+data class OpaqueRebindRequest(
+    val cred_version: Int,
+    val opaque_record: String,
+    val wrapped_user_keys: String,
+    val wrapped_vk_journal: String? = null,
 )
 
 data class OpaqueRegisterFinishIn(
@@ -4418,6 +4553,7 @@ data class OpaqueResetStartIn(
     val blinded_element: String,
     val email: String,
     val recovery_grant: String? = null,
+    val recovery_phrase: String? = null,
     val reset_token: String? = null,
 )
 
@@ -5012,6 +5148,11 @@ data class RecoveryVerifyResponse(
     val well_formed: Boolean,
 )
 
+data class RecoveryWrapOut(
+    val pub_vault: String? = null,
+    val recovery_wrapped: String? = null,
+)
+
 typealias RecurrenceUnit = String // enum: day | week | month | year
 
 data class RedisHealth(
@@ -5255,6 +5396,7 @@ data class ReportNutritionDay(
 )
 
 data class ReportOut(
+    val adult_bmi_bands: Boolean? = null,
     val assessments: List<ReportAssessmentItem>? = null,
     val cycle: ReportCycleSummary? = null,
     val documents: List<ReportDocumentItem>? = null,
@@ -6482,6 +6624,7 @@ data class SleepEntryCreate(
     val source: ObservationSource? = null,
     val source_app: String? = null,
     val stages: List<SleepStageIn>? = null,
+    val synced_night_of: String? = null,
     val tz_offset_min: Int? = null,
 )
 
@@ -6503,6 +6646,7 @@ data class SleepEntryOut(
     val source: ObservationSource,
     val source_app: String? = null,
     val stages: List<SleepStage>? = null,
+    val synced_night_of: String? = null,
     val tz_offset_min: Int? = null,
 )
 
@@ -6748,6 +6892,7 @@ data class StrictTnoOut(
     val rebind_ke2: String? = null,
     val rebind_server_public_key: String? = null,
     val recovery_escrow_active: Boolean,
+    val recovery_escrow_stale: Boolean? = null,
     val strict_tno: Boolean,
     val tokens: Any? = null,
 )
@@ -6865,6 +7010,7 @@ data class SupplementOut(
     val reminder_times: List<String>? = null,
     val route: String? = null,
     val schedule: DoseSchedule,
+    val schedule_from: String? = null,
     val source_url: String? = null,
     val spans: List<SupplementSpanOut>? = null,
     val started_on: String? = null,

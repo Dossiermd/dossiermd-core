@@ -1,20 +1,38 @@
 {
-  "_format": "Read by ConfigGenerator.tsx and by tests/test_devdocs_generator.py. A file is a list of parts. A part is used when every key in its `when` equals the answer (a list means any of those values). The used parts' lines are joined with newlines, a final newline is added, and each {{name}} is replaced by that variable's value. Values in angle brackets are placeholders the reader fills in.",
+  "_format": "Read by ConfigGenerator.tsx and by tests/test_devdocs_generator.py. A question or a field is shown, and a file or a part is used, when every key in its `when` equals the answer (a list means any of those values). A file's used parts' lines are joined with newlines, a final newline is added, and each {{name}} is replaced by that variable's value. A file with no used lines is left out. Values in angle brackets are placeholders the reader fills in.",
   "questions": [
     {
-      "id": "proxy",
-      "legend": "Reverse proxy",
-      "default": "caddy",
+      "id": "images",
+      "legend": "Images",
+      "default": "prebuilt",
       "options": [
         {
-          "value": "caddy",
-          "label": "Caddy, set up for me",
-          "hint": "Adds an edge service that gets certificates from Let's Encrypt, serves both apps and passes API calls on."
+          "value": "prebuilt",
+          "label": "Download the published images",
+          "hint": "docker compose pull fetches the signed release images from ghcr.io/dossiermd. Nothing is built on the server."
         },
         {
-          "value": "own",
-          "label": "My own proxy, as a Compose service",
-          "hint": "You add your own proxy to the override; the page lists the rules it must follow instead of a Caddyfile."
+          "value": "build",
+          "label": "Build them from the source",
+          "hint": "docker compose build makes every image from the release you check out. It takes several minutes and several gigabytes of memory."
+        }
+      ]
+    },
+    {
+      "id": "exposure",
+      "legend": "Who can reach it",
+      "default": "private",
+      "options": [
+        {
+          "value": "private",
+          "label": "Only my home network or VPN",
+          "hint": "Recommended. The proxy listens on one private address and signs its own certificates. Each device must trust its root certificate."
+        },
+        {
+          "value": "internet",
+          "label": "Anyone on the internet",
+          "hint": "Not recommended. The proxy listens on ports 80 and 443 of every network interface and gets its certificates from Let's Encrypt.",
+          "warning": "We strongly advise against this. Anyone can then try the sign-in page of a server that holds your family's health records, and use any fault found in it. A VPN such as Tailscale or WireGuard gives your family the same access from anywhere, without that risk."
         }
       ]
     },
@@ -38,17 +56,47 @@
     {
       "id": "ai",
       "legend": "AI features",
-      "default": "on",
+      "default": "local",
       "options": [
         {
-          "value": "on",
-          "label": "Run them on this server",
-          "hint": "The ai and ollama containers start; they have no internet access, and you download a chat model afterwards."
+          "value": "local",
+          "label": "Run a model on this server with Ollama",
+          "hint": "The ai and ollama containers start with no internet access. You download a chat model once."
+        },
+        {
+          "value": "remote",
+          "label": "Use my own model server on my network",
+          "hint": "Any OpenAI-compatible server you run, such as Ollama, vLLM or LM Studio on another machine. Ollama does not start here."
+        },
+        {
+          "value": "external",
+          "label": "Use a cloud provider",
+          "hint": "An OpenAI-compatible service on the internet. Questions and the matching record excerpts are sent to it."
         },
         {
           "value": "off",
           "label": "Leave them off",
           "hint": "Saves memory on a small server; the assistant then quotes passages instead of writing answers."
+        }
+      ]
+    },
+    {
+      "id": "gpu",
+      "legend": "Ollama hardware",
+      "default": "cpu",
+      "when": {
+        "ai": "local"
+      },
+      "options": [
+        {
+          "value": "cpu",
+          "label": "The processor (CPU)",
+          "hint": "Works on any server. A small model takes several seconds to answer."
+        },
+        {
+          "value": "nvidia",
+          "label": "An NVIDIA graphics card",
+          "hint": "Much faster answers. The server needs the NVIDIA driver and the NVIDIA Container Toolkit."
         }
       ]
     },
@@ -81,7 +129,7 @@
         },
         {
           "value": "on",
-          "label": "Scan every stored file",
+          "label": "Scan every stored file with ClamAV",
           "hint": "Starts the local ClamAV container, which needs about a gigabyte of memory; no file leaves the server."
         }
       ]
@@ -100,15 +148,30 @@
       "label": "Operator console address",
       "default": "admin.example.com",
       "kind": "host",
-      "hint": "A second DNS name for the console, used only by the people who run the installation."
+      "hint": "A second DNS name for the console, on port 7402. On the internet, only the server itself can open it, so you reach it through an SSH tunnel."
     },
     {
-      "id": "proxyService",
-      "label": "Your proxy's service name",
-      "default": "edge",
-      "kind": "service",
-      "when": { "proxy": "own" },
-      "hint": "The API trusts the client address only from this Compose service."
+      "id": "release",
+      "label": "Release",
+      "default": "0.2.0",
+      "kind": "version",
+      "when": {
+        "images": [
+          "build",
+          "prebuilt"
+        ]
+      },
+      "hint": "The DossierMD version to install, such as 0.2.0. The release notes list each one."
+    },
+    {
+      "id": "privateAddress",
+      "label": "The server's private address",
+      "default": "<private address>",
+      "kind": "ip",
+      "when": {
+        "exposure": "private"
+      },
+      "hint": "The server's own address on your network or tunnel, such as 192.168.1.20. Give the server a fixed address. To use DossierMD away from home, the VPN must reach this address. For a rented server, use its VPN address: the provider may connect its other addresses to the internet."
     },
     {
       "id": "emailFrom",
@@ -116,7 +179,9 @@
       "default": "dossiermd@example.com",
       "derive": "emailFrom",
       "kind": "email",
-      "when": { "email": "smtp" }
+      "when": {
+        "email": "smtp"
+      }
     },
     {
       "id": "smtpHost",
@@ -124,21 +189,63 @@
       "default": "smtp.example.com",
       "derive": "smtpHost",
       "kind": "host",
-      "when": { "email": "smtp" }
+      "when": {
+        "email": "smtp"
+      }
     },
     {
       "id": "smtpPort",
       "label": "SMTP port",
       "default": "587",
       "kind": "port",
-      "when": { "email": "smtp" }
+      "when": {
+        "email": "smtp"
+      }
+    },
+    {
+      "id": "localModel",
+      "label": "Chat model",
+      "default": "llama3.2:3b",
+      "kind": "text",
+      "when": {
+        "ai": "local"
+      },
+      "hint": "An Ollama model name. The default, llama3.2:3b, is about 2 GB and runs on a CPU."
+    },
+    {
+      "id": "aiUrl",
+      "label": "Model server address",
+      "default": "<model address>",
+      "kind": "url",
+      "when": {
+        "ai": [
+          "remote",
+          "external"
+        ]
+      },
+      "hint": "The OpenAI-compatible address, ending in /v1, such as http://192.168.1.30:11434/v1 for Ollama on another machine."
+    },
+    {
+      "id": "aiModel",
+      "label": "Model name",
+      "default": "<model name>",
+      "kind": "text",
+      "when": {
+        "ai": [
+          "remote",
+          "external"
+        ]
+      },
+      "hint": "The model as that server names it."
     },
     {
       "id": "s3Bucket",
       "label": "Bucket name",
       "default": "<bucket>",
       "kind": "text",
-      "when": { "storage": "s3" }
+      "when": {
+        "storage": "s3"
+      }
     },
     {
       "id": "s3Endpoint",
@@ -146,7 +253,9 @@
       "default": "",
       "kind": "url",
       "optional": true,
-      "when": { "storage": "s3" },
+      "when": {
+        "storage": "s3"
+      },
       "hint": "Leave it empty for AWS. For another provider, use the address it gives you."
     },
     {
@@ -155,7 +264,9 @@
       "default": "",
       "kind": "text",
       "optional": true,
-      "when": { "storage": "s3" }
+      "when": {
+        "storage": "s3"
+      }
     },
     {
       "id": "controller",
@@ -182,9 +293,17 @@
   "placeholders": [
     {
       "match": "<secret 1>",
-      "covers": ["<secret 1>", "<secret 2>", "<secret 3>", "<secret 4>", "<secret 5>", "<secret 6>"],
-      "label": "<secret 1> to <secret 6>",
-      "how": "Run this six times and use a different result for each.",
+      "covers": [
+        "<secret 1>",
+        "<secret 2>",
+        "<secret 3>",
+        "<secret 4>",
+        "<secret 5>",
+        "<secret 6>",
+        "<secret 7>"
+      ],
+      "label": "<secret 1> to <secret 7>",
+      "how": "Run this seven times and use a different result for each.",
       "command": "python3 -c \"import secrets;print(secrets.token_urlsafe(48))\""
     },
     {
@@ -201,7 +320,10 @@
     },
     {
       "match": "<smtp user>",
-      "covers": ["<smtp user>", "<smtp password>"],
+      "covers": [
+        "<smtp user>",
+        "<smtp password>"
+      ],
       "label": "<smtp user> and <smtp password>",
       "how": "The login of your SMTP account, from your mail provider."
     },
@@ -212,9 +334,31 @@
     },
     {
       "match": "<access key>",
-      "covers": ["<access key>", "<secret key>"],
+      "covers": [
+        "<access key>",
+        "<secret key>"
+      ],
       "label": "<access key> and <secret key>",
       "how": "A key pair that can read and write the bucket, from your storage provider."
+    },
+    {
+      "match": "<private address>",
+      "label": "<private address>",
+      "how": "The server's address on your private network or tunnel. On the server, ip -brief address lists them. You can also type it in above."
+    },
+    {
+      "match": "<model address>",
+      "covers": [
+        "<model address>",
+        "<model name>"
+      ],
+      "label": "<model address> and <model name>",
+      "how": "Your model server's OpenAI-compatible address and the model to use. You can also type them in above."
+    },
+    {
+      "match": "<provider api key>",
+      "label": "<provider api key>",
+      "how": "An API key from your AI provider. Only the ai container receives it, and it sends it only to the address above."
     }
   ],
   "files": [
@@ -226,10 +370,56 @@
       "parts": [
         {
           "lines": [
-            "# DossierMD production settings, from the configuration generator.",
-            "# Replace every value in angle brackets before you start DossierMD.",
-            "DM_ENVIRONMENT=production",
-            "DM_AUTO_CREATE_SCHEMA=false",
+            "# DossierMD production settings for compose.selfhost.yml, from the quick-start builder.",
+            "# Replace every value in angle brackets before you start DossierMD. compose.selfhost.yml",
+            "# fixes the production values and builds every address from the two names below."
+          ]
+        },
+        {
+          "when": {
+            "ai": [
+              "local",
+              "off"
+            ],
+            "gpu": "cpu"
+          },
+          "lines": [
+            "COMPOSE_FILE=compose.selfhost.yml"
+          ]
+        },
+        {
+          "when": {
+            "ai": "off",
+            "gpu": "nvidia"
+          },
+          "lines": [
+            "COMPOSE_FILE=compose.selfhost.yml"
+          ]
+        },
+        {
+          "when": {
+            "ai": [
+              "remote",
+              "external"
+            ]
+          },
+          "lines": [
+            "COMPOSE_FILE=compose.selfhost.yml:compose.override.yml"
+          ]
+        },
+        {
+          "when": {
+            "ai": "local",
+            "gpu": "nvidia"
+          },
+          "lines": [
+            "COMPOSE_FILE=compose.selfhost.yml:compose.override.yml"
+          ]
+        },
+        {
+          "lines": [
+            "DM_APP_HOST={{appHost}}",
+            "DM_ADMIN_HOST={{adminHost}}",
             "",
             "# Secrets",
             "DM_MASTER_KEY=<master key>",
@@ -239,34 +429,25 @@
             "DM_KMS_PROBE_TOKEN=<secret 4>",
             "DM_POSTGRES_PASSWORD=<secret 5>",
             "DM_AI_SERVICE_TOKEN=<secret 6>",
-            "",
-            "# Sessions and sign-in tokens",
-            "DM_SESSION_MODE=enforce",
-            "DM_BROWSER_COOKIE_MODE=secure",
-            "DM_AUTH_DEPLOYMENT_EPOCH=<uuid>",
-            "DM_AUTH_REGION=home",
-            "DM_AUTH_USER_ISSUER=https://{{appHost}}",
-            "DM_AUTH_ADMIN_ISSUER=https://{{adminHost}}",
-            "DM_AUTH_USER_AUDIENCE=dossiermd:home:user",
-            "DM_AUTH_ADMIN_AUDIENCE=dossiermd:home:admin",
-            "",
-            "# Public addresses",
-            "DM_WEB_BASE_URL=https://{{appHost}}",
-            "DM_BROWSER_USER_ORIGINS=[\"https://{{appHost}}\"]",
-            "DM_BROWSER_ADMIN_ORIGINS=[\"https://{{adminHost}}\"]",
-            "DM_ADMIN_CONSOLE_ORIGIN=https://{{adminHost}}",
-            "DM_CORS_ORIGINS=[\"https://{{appHost}}\",\"https://{{adminHost}}\"]",
-            "DM_WEBAUTHN_RP_ID={{appHost}}",
-            "DM_WEBAUTHN_ORIGINS=https://{{appHost}}",
-            "",
-            "# The reverse proxy",
-            "DM_CLIENT_IP_MODE=caddy"
+            "DM_PARSER_RUNNER_TOKEN=<secret 7>",
+            "DM_AUTH_DEPLOYMENT_EPOCH=<uuid>"
           ]
         },
-        { "when": { "proxy": "caddy" }, "lines": ["DM_TRUSTED_PROXY_PEERS=service:edge"] },
-        { "when": { "proxy": "own" }, "lines": ["DM_TRUSTED_PROXY_PEERS=service:{{proxyService}}"] },
         {
-          "when": { "email": "smtp" },
+          "when": {
+            "exposure": "private"
+          },
+          "lines": [
+            "",
+            "# Private: the web app listens only on this address, and Caddy signs the certificates itself.",
+            "DM_EDGE_BIND={{privateAddress}}",
+            "DM_EDGE_GLOBAL_OPTIONS=local_certs"
+          ]
+        },
+        {
+          "when": {
+            "email": "smtp"
+          },
           "lines": [
             "",
             "# Email",
@@ -280,7 +461,9 @@
           ]
         },
         {
-          "when": { "email": "none" },
+          "when": {
+            "email": "none"
+          },
           "lines": [
             "",
             "# Email: none. Invitation and password-reset links appear only in the API log.",
@@ -300,7 +483,9 @@
           ]
         },
         {
-          "when": { "storage": "s3" },
+          "when": {
+            "storage": "s3"
+          },
           "lines": [
             "",
             "# Uploaded files: encrypted, in an S3-compatible bucket",
@@ -313,252 +498,309 @@
           ]
         },
         {
-          "when": { "scan": "on" },
+          "when": {
+            "scan": "on"
+          },
           "lines": [
             "",
             "# Malware scanning with the local ClamAV container",
-            "DM_CLAMAV_HOST=clamav",
+            "DM_CLAMAV_HOST=clamav"
+          ]
+        },
+        {
+          "when": {
+            "ai": [
+              "local",
+              "remote",
+              "external"
+            ],
+            "scan": "off"
+          },
+          "lines": [
+            "",
+            "# Optional services Compose starts",
+            "COMPOSE_PROFILES=ai"
+          ]
+        },
+        {
+          "when": {
+            "ai": [
+              "local",
+              "remote",
+              "external"
+            ],
+            "scan": "on"
+          },
+          "lines": [
+            "",
+            "# Optional services Compose starts",
+            "COMPOSE_PROFILES=ai,scan"
+          ]
+        },
+        {
+          "when": {
+            "ai": "off",
+            "scan": "on"
+          },
+          "lines": [
+            "",
+            "# Optional services Compose starts",
             "COMPOSE_PROFILES=scan"
+          ]
+        },
+        {
+          "when": {
+            "ai": [
+              "local",
+              "remote",
+              "external"
+            ]
+          },
+          "lines": [
+            "",
+            "# The AI features: the ai container",
+            "DM_AI_SERVICE_URL=http://ai:8001",
+            "DM_EMBEDDING_BACKEND=remote"
+          ]
+        },
+        {
+          "when": {
+            "ai": "local"
+          },
+          "lines": [
+            "# The chat model Ollama runs on this server, with no internet access",
+            "DM_AI_CHAT_MODEL={{localModel}}"
+          ]
+        },
+        {
+          "when": {
+            "ai": "remote"
+          },
+          "lines": [
+            "# The chat model on your own model server (its address is in compose.override.yml)",
+            "DM_AI_CHAT_MODEL={{aiModel}}"
+          ]
+        },
+        {
+          "when": {
+            "ai": "external"
+          },
+          "lines": [
+            "# The chat model at your cloud provider (its address is in compose.override.yml).",
+            "# DM_AI_EXTERNAL_ENABLED=true lets questions and record excerpts leave the installation.",
+            "DM_AI_CHAT_MODEL={{aiModel}}",
+            "DM_AI_CHAT_API_KEY=<provider api key>",
+            "DM_AI_EXTERNAL_ENABLED=true"
+          ]
+        },
+        {
+          "when": {
+            "scan": "on"
+          },
+          "lines": [
+            "",
+            "# Malware scanning with the local ClamAV container",
+            "DM_CLAMAV_HOST=clamav"
           ]
         },
         {
           "lines": [
             "",
             "# Kept from .env.example",
-            "DM_MEASUREMENT_COMPACTION=on",
-            "DM_TNO_MODE=enforce"
+            "DM_MEASUREMENT_COMPACTION=on"
           ]
         }
       ]
     },
     {
       "id": "override",
-      "name": "docker-compose.override.yml",
-      "path": "/srv/dossiermd/docker-compose.override.yml",
+      "name": "compose.override.yml",
+      "path": "/srv/dossiermd/compose.override.yml",
       "language": "yaml",
       "parts": [
         {
+          "when": {
+            "ai": [
+              "remote",
+              "external"
+            ]
+          },
           "lines": [
+            "# Additions to compose.selfhost.yml, from the quick-start builder. COMPOSE_FILE in .env",
+            "# names both files, so every docker compose command reads them together.",
             "services:",
-            "  api:",
-            "    ports: !reset []",
-            "    restart: unless-stopped",
-            "  worker:",
-            "    restart: unless-stopped",
-            "  kms:",
-            "    restart: unless-stopped",
-            "  recovery-hsm:",
-            "    restart: unless-stopped",
-            "  db:",
-            "    restart: unless-stopped",
-            "  redis:",
-            "    restart: unless-stopped"
-          ]
-        },
-        {
-          "when": { "ai": "on" },
-          "lines": [
-            "  ollama:",
-            "    restart: unless-stopped",
+            "  # The ai container calls your model server instead of Ollama, so it joins a network with",
+            "  # a route out. Ollama does not start.",
             "  ai:",
-            "    restart: unless-stopped"
+            "    networks: [ai_egress]",
+            "    environment:",
+            "      DM_AI_CHAT_BASE_URL: \"{{aiUrl}}\""
           ]
         },
         {
-          "when": { "ai": "off" },
+          "when": {
+            "ai": "external"
+          },
           "lines": [
+            "      DM_AI_CHAT_API_KEY: ${DM_AI_CHAT_API_KEY:?set DM_AI_CHAT_API_KEY in .env}"
+          ]
+        },
+        {
+          "when": {
+            "ai": [
+              "remote",
+              "external"
+            ]
+          },
+          "lines": [
+            "    depends_on: !reset {}",
             "  ollama:",
-            "    profiles: [\"ai\"]",
-            "  ai:",
-            "    profiles: [\"ai\"]"
-          ]
-        },
-        {
-          "when": { "scan": "on" },
-          "lines": [
-            "  clamav:",
-            "    restart: unless-stopped",
-            "  clamav-update:",
-            "    restart: unless-stopped"
-          ]
-        },
-        {
-          "lines": [
-            "  web:",
-            "    profiles: [\"dev\"]",
-            "  admin:",
-            "    profiles: [\"dev\"]"
-          ]
-        },
-        {
-          "when": { "proxy": "caddy" },
-          "lines": [
-            "  edge:",
-            "    image: caddy:2@sha256:4851e54a46b206517c574821bb5cc67f170d2156041e9fbc4c9193b45e84a75b",
-            "    restart: unless-stopped",
-            "    # No capability but binding ports 80 and 443; it writes only /data, /config and /tmp.",
-            "    read_only: true",
-            "    cap_drop: [ALL]",
-            "    cap_add: [NET_BIND_SERVICE]",
-            "    security_opt: [\"no-new-privileges:true\"]",
-            "    tmpfs:",
-            "      - /tmp:size=16m,noexec,nosuid,nodev",
-            "    # recovery_cancel_internal: the one way to the recovery service's public links.",
-            "    networks: [default, recovery_cancel_internal]",
-            "    ports:",
-            "      - \"80:80\"",
-            "      - \"443:443\"",
-            "    volumes:",
-            "      - ./Caddyfile:/etc/caddy/Caddyfile:ro",
-            "      - ./web/dist:/srv/web:ro",
-            "      - ./web/dist-policy:/etc/caddy/policy/patient:ro",
-            "      - ./admin/dist:/srv/admin:ro",
-            "      - ./admin/dist-policy:/etc/caddy/policy/admin:ro",
-            "      - caddy_data:/data",
-            "      - caddy_config:/config",
-            "    depends_on:",
-            "      - api",
+            "    profiles: !override [\"ollama\"]",
             "",
-            "volumes:",
-            "  caddy_data:",
-            "  caddy_config:"
+            "networks:",
+            "  ai_egress:"
           ]
         },
         {
-          "when": { "proxy": "own" },
+          "when": {
+            "ai": "local",
+            "gpu": "nvidia"
+          },
           "lines": [
-            "  # Add your reverse proxy here, as the service \"{{proxyService}}\". It publishes",
-            "  # ports 80 and 443 and passes API calls to api:8000. proxy-rules.txt lists",
-            "  # everything it must do."
+            "# Additions to compose.selfhost.yml, from the quick-start builder. COMPOSE_FILE in .env",
+            "# names both files, so every docker compose command reads them together.",
+            "services:",
+            "  # Ollama runs the model on the server's NVIDIA graphics cards.",
+            "  ollama:",
+            "    deploy:",
+            "      resources:",
+            "        reservations:",
+            "          devices:",
+            "            - driver: nvidia",
+            "              count: all",
+            "              capabilities: [gpu]"
           ]
         }
       ]
     },
     {
-      "id": "caddyfile",
-      "name": "Caddyfile",
-      "path": "/srv/dossiermd/Caddyfile",
-      "language": "caddy",
-      "when": { "proxy": "caddy" },
+      "id": "commands",
+      "name": "commands.sh",
+      "path": "Run these on the server, in order",
+      "language": "bash",
       "parts": [
         {
           "lines": [
-            "import /etc/caddy/policy/patient/browser-policy.caddy",
-            "import /etc/caddy/policy/admin/browser-policy.caddy",
-            "# A CDN or another proxy in front of this one: add its addresses as described in \"A proxy in",
-            "# front of the edge\" in the HTTPS guide, or every visitor shares that proxy's address.",
+            "# 1. Get the release",
+            "git clone https://github.com/Dossiermd/dossiermd-core.git /srv/dossiermd",
+            "cd /srv/dossiermd",
+            "git checkout v{{release}}",
+            "# Check the release's signature before you go on, as step 3 of the upgrade guide describes.",
+            "# Download its envelope in /srv, so the checked map is at /srv/envelope/release.json.",
             "",
-            "{{appHost}} {",
-            "\t@refused path /api/admin /api/admin/* /api/v1/docs /api/v1/docs/* /api/v1/redoc /api/v1/redoc/* /api/v1/openapi.json /api/v1/openapi.json/* /api/docs /api/docs/* /api/redoc /api/redoc/* /api/openapi.json /api/openapi.json/* /api/api/v1 /api/api/v1/*",
-            "\thandle @refused {",
-            "\t\trespond 404",
-            "\t}",
-            "\t@oauth_discovery path /.well-known/oauth-authorization-server* /.well-known/oauth-protected-resource*",
-            "\thandle @oauth_discovery {",
-            "\t\treverse_proxy api:8000",
-            "\t}",
-            "\thandle_path /recovery-hsm/public/* {",
-            "\t\trewrite * /public{path}",
-            "\t\treverse_proxy recovery-hsm:8003",
-            "\t}",
-            "\thandle_path /api/* {",
-            "\t\t@publicv1 path /v1 /v1/*",
-            "\t\trewrite @publicv1 /api{path}",
-            "\t\treverse_proxy api:8000",
-            "\t}",
-            "\thandle {",
-            "\t\timport patient_html_headers",
-            "\t\troot * /srv/web",
-            "\t\ttry_files {path} /index.html",
-            "\t\tfile_server",
-            "\t}",
-            "\theader Strict-Transport-Security \"max-age=31536000\"",
-            "}",
-            "",
-            "{{adminHost}} {",
-            "\t@refused path /api/v1 /api/v1/* /api/docs /api/docs/* /api/redoc /api/redoc/* /api/openapi.json /api/openapi.json/* /api/api/v1 /api/api/v1/*",
-            "\thandle @refused {",
-            "\t\trespond 404",
-            "\t}",
-            "\thandle_path /api/* {",
-            "\t\treverse_proxy api:8000",
-            "\t}",
-            "\thandle {",
-            "\t\timport admin_html_headers",
-            "\t\troot * /srv/admin",
-            "\t\ttry_files {path} /index.html",
-            "\t\tfile_server",
-            "\t}",
-            "\theader Strict-Transport-Security \"max-age=31536000\"",
-            "}"
+            "# 2. Save the files from this page in /srv/dossiermd and fill in the values in angle",
+            "#    brackets. Then make .env private and check it: the second command prints nothing.",
+            "chmod 600 .env",
+            "docker compose config --quiet",
+            ""
           ]
-        }
-      ]
-    },
-    {
-      "id": "rules",
-      "name": "proxy-rules.txt",
-      "path": "Your proxy's own configuration",
-      "language": "text",
-      "when": { "proxy": "own" },
-      "parts": [
+        },
+        {
+          "when": {
+            "images": "build"
+          },
+          "lines": [
+            "# 3. Build every image from the checkout",
+            "docker compose build"
+          ]
+        },
+        {
+          "when": {
+            "images": "prebuilt"
+          },
+          "lines": [
+            "# 3. Name the published images by the digests in the map you checked, and download them",
+            "jq -r '.components | to_entries[] | \"DM_IMAGE_\\(.key | ascii_upcase | gsub(\"-\"; \"_\"))=\\(.value)\"' /srv/envelope/release.json >> .env",
+            "docker compose pull"
+          ]
+        },
+        {
+          "when": {
+            "ai": "local"
+          },
+          "lines": [
+            "# Download the chat model, once",
+            "docker compose --profile setup run --rm ollama-pull"
+          ]
+        },
         {
           "lines": [
-            "What your reverse proxy must do for DossierMD.",
-            "\"Serve DossierMD over HTTPS\" in the docs explains each rule.",
             "",
-            "https://{{appHost}}, in this order (the first match wins):",
-            "  /api/admin, /api/api/v1 and the API's documentation:",
-            "  /api/docs, /api/redoc, /api/openapi.json and the same under /api/v1",
-            "      refuse with 404 (each path and everything below it)",
-            "  /.well-known/oauth-authorization-server*",
-            "  /.well-known/oauth-protected-resource*",
-            "  /api/v1 and /api/v1/*",
-            "      to http://api:8000, path unchanged",
-            "  /recovery-hsm/public/*",
-            "      to http://recovery-hsm:8003, with /recovery-hsm removed",
-            "      (no other path of the recovery service)",
-            "  /api/*",
-            "      to http://api:8000, with /api removed",
-            "  everything else",
-            "      the files in web/dist; a path with no file gets /index.html",
-            "  on HTML pages",
-            "      the headers in web/dist-policy/browser-policy.json",
+            "# 4. Start DossierMD. The command returns when every service is healthy.",
+            "docker compose up -d --wait"
+          ]
+        },
+        {
+          "when": {
+            "exposure": "internet"
+          },
+          "lines": [
+            "curl -fsS https://{{appHost}}/api/readyz"
+          ]
+        },
+        {
+          "when": {
+            "exposure": "private"
+          },
+          "lines": [
+            "# Copy out Caddy's root certificate, and install it on each device that will use DossierMD",
+            "docker compose cp edge:/data/caddy/pki/authorities/local/root.crt dossiermd-root.crt",
+            "curl --cacert dossiermd-root.crt -fsS https://{{appHost}}/api/readyz"
+          ]
+        },
+        {
+          "when": {
+            "exposure": "internet"
+          },
+          "lines": [
+            "docker compose exec api python -m app.cli doctor"
+          ]
+        },
+        {
+          "when": {
+            "exposure": "private"
+          },
+          "lines": [
+            "docker compose exec -T api sh -c 'cat > /tmp/dossiermd-root.crt' < dossiermd-root.crt",
+            "docker compose exec api python -m app.cli doctor --ca-file /tmp/dossiermd-root.crt"
+          ]
+        },
+        {
+          "lines": [
             "",
-            "https://{{adminHost}}, in this order:",
-            "  /api/v1, /api/api/v1 and /api/docs, /api/redoc, /api/openapi.json",
-            "      refuse with 404 (each path and everything below it)",
-            "  /api/*",
-            "      to http://api:8000, with /api removed",
-            "  everything else",
-            "      the files in admin/dist; a path with no file gets /index.html",
-            "  on HTML pages",
-            "      the headers in admin/dist-policy/browser-policy.json",
+            "# 5. Open https://{{appHost}}/register and create your account. Before it sends your",
+            "#    family's keys, the browser shows a key: it must match the one this prints.",
+            "docker compose exec api python -m app.cli server-fingerprint"
+          ]
+        },
+        {
+          "when": {
+            "email": "none"
+          },
+          "lines": [
+            "# Sign-up is closed without email: this prints a one-time link that creates the first owner",
+            "docker compose exec api python -m app.cli bootstrap-owner"
+          ]
+        },
+        {
+          "lines": [
             "",
-            "On every response from both names",
-            "  - Strict-Transport-Security: max-age=31536000",
-            "",
-            "On every request to the API",
-            "  - Replace X-Forwarded-For with the client's address.",
-            "    Do not append to it.",
-            "  - Pass Origin, Cookie and Authorization through unchanged.",
-            "  - Allow request bodies of at least {{bodyLimitMiB}} MiB.",
-            "  - Do not buffer text/event-stream responses,",
-            "    and allow idle reads of more than 20 seconds.",
-            "  - Do not write query strings to the access log.",
-            "",
-            "Where it runs",
-            "  - As the Compose service \"{{proxyService}}\" in",
-            "    docker-compose.override.yml, so that it reaches api:8000",
-            "    and DM_TRUSTED_PROXY_PEERS matches it, on the networks",
-            "    default and recovery_cancel_internal.",
-            "  - With a certificate for both names, on ports 80 and 443."
+            "# 6. Create an operator account for the console at https://{{adminHost}}:7402, close",
+            "#    sign-up and set up backups: steps 5 and 6 of the install guide."
           ]
         }
       ]
     }
   ],
-  "constants": {
-    "bodyLimitMiB": "101"
-  }
+  "constants": {}
 }

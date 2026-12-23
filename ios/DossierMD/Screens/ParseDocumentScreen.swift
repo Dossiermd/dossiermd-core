@@ -16,6 +16,7 @@ struct ParseDocumentScreen: View {
 
     @State private var selectedDocId: String?
     @State private var docs: LoadState<[DocumentOut]> = .loading
+    @State private var docsRetry = 0
 
     var body: some View {
         let fid = session.activeFamilyId
@@ -35,7 +36,7 @@ struct ParseDocumentScreen: View {
             }
 
             SectionCard("Documents") {
-                ListState(state: docs, empty: "No documents uploaded yet.") { (list: [DocumentOut]) in
+                ListState(state: docs, empty: "No documents uploaded yet.", onRetry: { docsRetry += 1 }) { (list: [DocumentOut]) in
                     ForEach(list) { doc in
                         let found = session.flag("lab_extraction") && doc.extracted_count > 0 ? " · \(doc.extracted_count) reading(s) found" : ""
                         let subtitle = doc.document_type + " · " + fmtDate(doc.document_date) + found
@@ -57,7 +58,7 @@ struct ParseDocumentScreen: View {
                     .id("\(session.featureReadKey(["documents", "lab_extraction", "labs"]))|\(docId)")
             }
         }
-        .loadTask(id: fid, session: session, flags: ["documents"], currentSession: currentSession, into: $docs) { try await repo.api.documents(fid) }
+        .loadTask(id: "\(fid)|\(docsRetry)", session: session, flags: ["documents"], currentSession: currentSession, into: $docs) { try await repo.api.documents(fid) }
     }
 }
 
@@ -311,6 +312,9 @@ struct ExtractSection: View {
                 Text(error)
                     .font(.subheadline)
                     .foregroundStyle(Color.brandDestructive)
+                // A failed or mismatched read can be asked again (twin: Android ParseDocumentScreen's
+                // error branch); a processing denial cannot.
+                if processing.denial == nil { Button("Retry extraction") { guard admitted(ticket) else { return }; refresh += 1 }.buttonStyle(.bordered) }
             } else if processing.extract == nil || processing.rows.isEmpty {
                 MutedText(refusedReadings.isEmpty ?
                     (!labReview.linked.isEmpty ? "Lab results are saved in the linked panel above." : processing.labResults?.candidates.isEmpty == false ? "Lab results are ready to review above." : labReadError != nil ? "You can read the original document and add lab results by hand." : "No results recognised. You can read the original document and add lab results by hand.") : "Review the refused reading above.")

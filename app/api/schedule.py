@@ -28,7 +28,7 @@ from app.models.measurement import MetricType
 from app.models.member_link import MemberLink
 from app.models.schedule import CalendarEvent, EventStatus, EventType, Notification
 from app.models.share import SharedRecord, ShareStatus
-from app.models.supplement import Supplement
+from app.models.supplement import Supplement, SupplementIntake
 from app.models.treatment import TreatmentCycle
 from app.realtime import publish_change
 from app.schemas import (
@@ -43,12 +43,12 @@ from app.security.boundary import open_family_cipher
 from app.security.envelope import PrivateSlotUnavailableError
 from app.security.locks import acquire_family_crypto_lock
 from app.security.principal import Principal
-from app.security.tno_metadata import hydrate_member_display_names, is_blinded
+from app.security.tno_metadata import blind_if_strict, hydrate_member_display_names, is_blinded
 from app.services import questionnaire_catalog as qcatalog
 from app.services.assessment import satisfied_assessment_days
 from app.services.checkin import satisfied_checkin_days
 from app.services.cycle import satisfied_cycle_days
-from app.services.dose_schedule import local_today
+from app.services.dose_schedule import effective_schedule, local_today
 from app.services.idempotency import Replayed, form_endpoint, reserve
 from app.services.journal import satisfied_journal_days
 from app.services.measurement import require_keys_to_replace, satisfied_measurement_days
@@ -65,6 +65,7 @@ from app.services.schedule import (
     is_stale_handover_nudge,
     lock_event,
     public_event_filters,
+    recurs_from,
     resolve_event,
     roll_reminder_forward,
     update_reminder_timing,
@@ -77,6 +78,7 @@ from app.services.supplement import (
     decrypt_payload,
     log_intake,
     satisfied_supplement_days,
+    schedule_today,
 )
 from app.services.supply import SUPPLY_ALERT_KINDS
 from app.services.treatment import LIVE_STATUSES, find_reminder, next_unresolved_infusion
@@ -257,7 +259,7 @@ async def _create_calendar_event(
     # A form's retry after a lost response answers with the event the first attempt
     # created instead of adding a second one, which would also remind twice.
     reservation = await reserve(
-        session, request, current.user_id, form_endpoint("event", family_id)
+        session, request, current.user_id, form_endpoint("event", family_id), resource=CalendarEvent
     )
     if isinstance(reservation, Replayed):
         return await _read_event(
@@ -570,25 +572,30 @@ async def update_calendar_event(
         "recurrence_until",
         "recurrence_count",
         "metric_type",
-        "custom_metric",
-        "questionnaire_key",
     ):
         if field in data:
             setattr(event, field, data[field])
     if upcoming is not None:
         event.recurrence_count = upcoming.remaining
         event.recurrence_until = upcoming.until
-    # custom_metric only means something on an 'other' reminder — clear it when the
-    # metric moves off "other" so a stale name can't mis-key satisfied-day matching.
-    if event.metric_type != MetricType.other:
-        event.custom_metric = None
     eff_priv = await _effective_private(session, event)
     async with open_family_cipher(
         session, family_id, current.principal, reason="update event"
     ) as cipher:
         current_content = decrypt_event(cipher, event)
-        raw_qk = event.questionnaire_key
-        raw_cm = event.custom_metric
+        raw_qk = data.get("questionnaire_key", event.questionnaire_key)
+        # custom_metric only means something on an 'other' reminder — clear it when the
+        # metric moves off "other" so a stale name can't mis-key satisfied-day matching.
+        raw_cm = (
+            data.get("custom_metric", event.custom_metric)
+            if event.metric_type == MetricType.other
+            else None
+        )
+        # Names go on the row only once blinded, so a self-keyed family's never reach it plain.
+        event.questionnaire_key = (
+            blind_if_strict(cipher, "questionnaire_key", raw_qk) if raw_qk else None
+        )
+        event.custom_metric = blind_if_strict(cipher, "custom_metric", raw_cm) if raw_cm else None
         new_content = await canonical_event_content(
             session,
             cipher,
@@ -599,7 +606,13 @@ async def update_calendar_event(
                 location=data.get("location", current_content.location),
             ),
         )
-        _encrypt_into(cipher, event, new_content)
+        _encrypt_into(
+            cipher,
+            event,
+            new_content,
+            raw_custom_metric=None if is_blinded(raw_cm) else raw_cm,
+            raw_questionnaire_key=None if is_blinded(raw_qk) else raw_qk,
+        )
         _reencrypt_event_slot(cipher, event, private=eff_priv)
         if cipher.strict_versioned:
             await session.flush()
@@ -622,29 +635,59 @@ async def update_calendar_event(
     return _out(event, new_content, await _effective_private(session, event))
 
 
+#: How far back a living reminder's passed occurrence can still be resolved (a late "taken").
+LATE_RESOLVE_DAYS = 30
+
+
+def _occurrence_resolvable(event: CalendarEvent, asked: datetime.date, *, is_living: bool) -> bool:
+    """Whether a resolve of the occurrence dated ``asked`` can apply to the row as it stands.
+    Each occurrence of an appointment series is its own row, so only its own date fits; a
+    living reminder's single row may already have moved past one of its dates.
+
+    The row keeps no list of the dates it was on, so its recurrence and its creation decide.
+    An unanswered date someone moved it to by hand, off that recurrence, is refused: storing no
+    dose is safer than storing one for a day the reminder was never on."""
+    if asked == event.scheduled_for:
+        return True
+    oldest = max(
+        _today() - datetime.timedelta(days=LATE_RESOLVE_DAYS),
+        # A day of slack here and below: the date is the person's, the server's is UTC.
+        event.created_at.date() - datetime.timedelta(days=1),
+    )
+    # Someone may have moved the row ahead: the dates it skipped are still to come, not past.
+    newest = _today() + datetime.timedelta(days=1)
+    return (
+        is_living
+        and oldest <= asked <= newest
+        and asked < event.scheduled_for
+        and recurs_from(event, asked)
+    )
+
+
 async def _resolve(
     family_id: uuid.UUID,
     event_id: uuid.UUID,
-    new_status: EventStatus,
+    req: EventResolve,
     current: CurrentUser,
     session: AsyncSession,
     redis,
     request: Request,
 ) -> EventOut:
+    new_status = req.status
+    # The occurrence the client saw. The row may have moved since: another resolve, the
+    # worker's roll of an overdue reminder, or an edit.
+    occurrence_day = req.scheduled_for
     event = await _get_event(session, family_id, event_id)
-    # Snapshot the occurrence before waiting for the family lock, then lock before reserve.
-    # A keyed loser sees the winner's receipt; a keyless overlap must not resolve the next day.
-    occurrence_day = event.scheduled_for
+    # Lock before reserve, so a keyed loser sees the winner's receipt.
     await acquire_family_crypto_lock(session, family_id, blocking=True)
     locked = await lock_event(session, event_id)
     if locked is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "event not found")
     event = locked
     # A retry after a lost response answers with what the first attempt
-    # returned, as it stands now, and resolves nothing. Without the key a living reminder's
-    # retry resolves the NEXT occurrence — the first attempt already rolled the row forward —
-    # so a supplement's retry logs a dose dated tomorrow (which silences tomorrow's reminder)
-    # and rolls the series on to the day after.
+    # returned, as it stands now, and resolves nothing. Without the key, the occurrence date
+    # and the dose's own record of it (``reminder_event_id``, ``reminder_on``) tell a repeat
+    # from a new resolve, so it can never log or silence the next occurrence.
     #
     # Self-logging *recurring* reminders (supplement doses / measurement readings) are a
     # living schedule, never "consumed": completing a supplement reminder logs a dose for
@@ -677,45 +720,83 @@ async def _resolve(
                     status.HTTP_409_CONFLICT, "Idempotency-Key reused for another event"
                 )
         return await _read_event(session, family_id, reservation.resource_id, current.principal)
-    notifications_changed = (
-        event.status == EventStatus.scheduled
-        and (not is_living or event.scheduled_for == occurrence_day)
-        and await has_reminder_notifications(session, event)
+    is_open = event.status == EventStatus.scheduled and event.scheduled_for == occurrence_day
+    # A day this reminder already logged a dose for is a repeat, even if the row has moved in a
+    # way its recurrence no longer explains.
+    earlier_dose = (
+        await session.scalar(
+            select(SupplementIntake).where(
+                SupplementIntake.family_id == family_id,
+                SupplementIntake.reminder_event_id == event.id,
+                SupplementIntake.reminder_on == occurrence_day,
+            )
+        )
+        if is_living
+        else None
     )
+    if earlier_dose is None and not _occurrence_resolvable(
+        event, occurrence_day, is_living=is_living
+    ):
+        raise HTTPException(
+            status.HTTP_409_CONFLICT,
+            "This event has moved to another date. Refresh and check it before trying again.",
+        )
+    notifications_changed = is_open and await has_reminder_notifications(session, event)
     is_supplement = event.event_type == EventType.supplement and event.supplement_id is not None
     if is_living:
-        # A request that waited for the row answers its current state when the original
-        # occurrence has already rolled forward or recorded its final outcome.
-        if event.status == EventStatus.scheduled and event.scheduled_for == occurrence_day:
-            if is_supplement and new_status == EventStatus.completed:
-                supp = await session.get(Supplement, event.supplement_id)
-                if supp is not None:
-                    await log_intake(
-                        session,
-                        supp=supp,
-                        taken_on=occurrence_day,
-                        source="reminder",
-                        principal=current.principal,
-                    )
-                    # A dose can satisfy another slot; the reader keys it by supplement/day.
-                    notifications_changed = (
-                        notifications_changed
-                        or (
-                            await session.scalar(
-                                select(Notification.id)
-                                .join(CalendarEvent, Notification.event_id == CalendarEvent.id)
-                                .where(
-                                    Notification.family_id == family_id,
-                                    Notification.kind == "reminder",
-                                    Notification.due_on == occurrence_day,
-                                    CalendarEvent.event_type == EventType.supplement,
-                                    CalendarEvent.supplement_id == supp.id,
-                                )
-                                .limit(1)
+        if is_supplement and new_status == EventStatus.completed:
+            if is_open and earlier_dose is not None:
+                # An edit put the reminder back on (or reopened) a date it already logged, so
+                # this is a new dose. The earlier one stays, no longer tied to the reminder.
+                earlier_dose.reminder_event_id = None
+                earlier_dose.reminder_on = None
+                await session.flush()
+                earlier_dose = None
+            # A late answer adds nothing to a day whose doses are all recorded, wherever they
+            # were logged. While one is still unrecorded it is taken at its word: a dose logged
+            # from the medication names no slot, so it can't be matched to this one.
+            day_met = not is_open and bool(
+                await satisfied_supplement_days(session, {(event.supplement_id, occurrence_day)})
+            )
+            supp = await session.get(Supplement, event.supplement_id)
+            if supp is not None and earlier_dose is None and not day_met:
+                await log_intake(
+                    session,
+                    supp=supp,
+                    taken_on=occurrence_day,
+                    source="reminder",
+                    principal=current.principal,
+                    reminder_event_id=event.id,
+                )
+                # A dose can satisfy another slot; the reader keys it by supplement/day.
+                notifications_changed = (
+                    notifications_changed
+                    or (
+                        await session.scalar(
+                            select(Notification.id)
+                            .join(CalendarEvent, Notification.event_id == CalendarEvent.id)
+                            .where(
+                                Notification.family_id == family_id,
+                                Notification.kind == "reminder",
+                                Notification.due_on == occurrence_day,
+                                CalendarEvent.event_type == EventType.supplement,
+                                CalendarEvent.supplement_id == supp.id,
                             )
+                            .limit(1)
                         )
-                        is not None
                     )
+                    is not None
+                )
+            if (
+                not is_open
+                and event.scheduled_for == occurrence_day
+                and event.status != EventStatus.completed
+            ):
+                # The last occurrence was recorded as missed or cancelled, then taken.
+                event.status = EventStatus.completed
+                event.completed_on = _today()
+        # An occurrence the row has already left, or whose outcome is recorded, rolls nothing.
+        if is_open:
             if not roll_reminder_forward(
                 event, max(occurrence_day + datetime.timedelta(days=1), _today())
             ):
@@ -761,33 +842,6 @@ async def _resolve(
 
 
 @router.post(
-    "/events/{event_id}/complete",
-    response_description="Original create result or previously committed acknowledgement",
-    response_model=EventOut,
-)
-async def complete_calendar_event(
-    family_id: uuid.UUID,
-    event_id: uuid.UUID,
-    request: Request,
-    current: CurrentUser = Depends(require_family_member),
-    idempotency_key: str | None = Header(
-        default=None,
-        alias="Idempotency-Key",
-        description=(
-            "Optional opaque create key; the same key replays the original "
-            "acknowledgement within the supported retry horizon."
-        ),
-    ),
-    session: AsyncSession = Depends(get_session),
-    redis=Depends(get_redis),
-) -> EventOut:
-    """Mark an event done (attended). If it recurs, the next occurrence is returned."""
-    return await _resolve(
-        family_id, event_id, EventStatus.completed, current, session, redis, request
-    )
-
-
-@router.post(
     "/events/{event_id}/resolve",
     response_description="Original create result or previously committed acknowledgement",
     response_model=EventOut,
@@ -809,11 +863,12 @@ async def resolve_calendar_event(
     session: AsyncSession = Depends(get_session),
     redis=Depends(get_redis),
 ) -> EventOut:
-    """Resolve a past/scheduled event as attended, cancelled, or missed. If it
-    recurs, the next occurrence is returned (the series rolls forward either way)."""
+    """Resolve the occurrence dated ``scheduled_for`` as attended, cancelled, or missed. If it
+    recurs, the next occurrence is returned (the series rolls forward either way). An
+    occurrence is resolved once; 409 when the event is no longer on, or past, that date."""
     if req.status == EventStatus.scheduled:
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "cannot resolve to 'scheduled'")
-    return await _resolve(family_id, event_id, req.status, current, session, redis, request)
+    return await _resolve(family_id, event_id, req, current, session, redis, request)
 
 
 @router.delete("/events/{event_id}", status_code=status.HTTP_204_NO_CONTENT)
@@ -943,36 +998,14 @@ async def list_notifications(
         and not (n.member_id in by_id and is_stale_handover_nudge(by_id[n.member_id], n.due_on))
     ]
     adherence_drops = [n for n in adherence_drops if n.member_id not in deceased]
-    # Refill alerts surface only while their item still has a supply to alert on: tracked,
-    # active, not a completed course (paused, never alerted) and not private, for a living
-    # person. Deleting an item or a stock write clears its alerts already; this covers a row
-    # raised before the item changed, or a course that ended since. A course is judged on the
-    # day the regimen list judges it on (GET /supplements).
-    supply_live: list[tuple[Notification, Supplement]] = []
-    supply_ids = {n.source_record_id for n in supply_alerts if n.source_record_id}
-    if supply_ids:
-        regimen_day = account_day(current.user.timezone, now, datetime.date.today())
-        supply_items = {
-            s.id: s
-            for s in (
-                await session.execute(
-                    select(Supplement)
-                    .where(Supplement.family_id == family_id, Supplement.id.in_(supply_ids))
-                    .execution_options(populate_existing=True)
-                )
-            ).scalars()
-        }
-        for n in supply_alerts:
-            item = supply_items.get(n.source_record_id) if n.source_record_id else None
-            if (
-                item is not None
-                and item.active
-                and item.tracks_supply
-                and not course_complete(item, regimen_day)
-                and not item.exclude_from_processing
-                and n.member_id not in deceased
-            ):
-                supply_live.append((n, item))
+    supply_live = await _surfacing_supply_alerts(
+        session,
+        family_id,
+        supply_alerts,
+        deceased=deceased,
+        account_tz=current.user.timezone,
+        now=now,
+    )
     name = lambda mid: members.get(mid, "Unknown")  # noqa: E731
 
     out: list[NotificationOut] = []
@@ -1426,17 +1459,65 @@ async def _surfacing_reminders(
     return live
 
 
+async def _surfacing_supply_alerts(
+    session: AsyncSession,
+    family_id: uuid.UUID,
+    alerts: list[Notification],
+    *,
+    deceased: set[uuid.UUID],
+    account_tz: str | None,
+    now: datetime.datetime,
+) -> list[tuple[Notification, Supplement]]:
+    """The refill alerts the bell may show, each with its item — shared by the bell and
+    ``next-due`` so the two can never disagree. They surface only while their item still has a
+    supply to alert on: tracked, active, not a completed course (paused, never alerted) and not
+    private, for a living person. Deleting an item or a stock write clears its alerts already;
+    this covers a row raised before the item changed, or a course that ended since. A course is
+    judged on its schedule's own day, like the regimen list and the alert scan."""
+    ids = {n.source_record_id for n in alerts if n.source_record_id}
+    if not ids:
+        return []
+    regimen_day = account_day(account_tz, now)
+    items = {
+        s.id: s
+        for s in (
+            await session.execute(
+                select(Supplement)
+                .where(Supplement.family_id == family_id, Supplement.id.in_(ids))
+                .execution_options(populate_existing=True)
+            )
+        ).scalars()
+    }
+    live: list[tuple[Notification, Supplement]] = []
+    for n in alerts:
+        item = items.get(n.source_record_id) if n.source_record_id else None
+        if (
+            item is not None
+            and item.active
+            and item.tracks_supply
+            and not course_complete(
+                item,
+                schedule_today(effective_schedule(item, today=regimen_day), now, regimen_day),
+            )
+            and not item.exclude_from_processing
+            and n.member_id not in deceased
+        ):
+            live.append((n, item))
+    return live
+
+
 @router.get("/notifications/next-due", response_model=NextDueOut)
 async def next_due_notification(
     family_id: uuid.UUID,
     current: CurrentUser = Depends(require_family_access),
     session: AsyncSession = Depends(get_session),
 ) -> NextDueOut:
-    """The earliest instant a timed reminder the bell would show falls due (null when none) —
-    the Android poller arms a one-shot wake for it. Same scoping as the bell and the same
-    suppression (inactive supplement, satisfied day, deceased member, non-null
-    unknown/unavailable questionnaire key); key-less assessment reminders keep their legacy
-    behaviour. Tier-0 only, so the cipher stays shut."""
+    """The earliest instant a timed reminder or held refill alert the bell would show falls due
+    (null when none) — the Android poller arms a one-shot wake for it. Same scoping as the bell
+    and the same suppression (inactive supplement, satisfied day, deceased member, non-null
+    unknown/unavailable questionnaire key, a refill alert whose item no longer has a supply to
+    alert on); key-less assessment reminders keep their legacy behaviour. Tier-0 only, so the
+    cipher stays shut."""
     now = _now()
     upcoming = list(
         (
@@ -1444,8 +1525,10 @@ async def next_due_notification(
                 select(Notification)
                 .where(
                     Notification.family_id == family_id,
-                    Notification.kind == "reminder",
-                    Notification.event_id.isnot(None),
+                    or_(
+                        and_(Notification.kind == "reminder", Notification.event_id.isnot(None)),
+                        Notification.kind.in_(SUPPLY_ALERT_KINDS),
+                    ),
                     Notification.due_at > now,
                     Notification.read_at.is_(None),
                     or_(
@@ -1473,10 +1556,24 @@ async def next_due_notification(
             )
         ).scalars()
     )
-    live = await _surfacing_reminders(
-        session, family_id, upcoming, deceased=deceased, today=_today(), now=now
+    reminders = await _surfacing_reminders(
+        session,
+        family_id,
+        [n for n in upcoming if n.kind == "reminder"],
+        deceased=deceased,
+        today=_today(),
+        now=now,
     )
-    first = min((n.due_at for n, _ in live if n.due_at is not None), default=None)
+    alerts = await _surfacing_supply_alerts(
+        session,
+        family_id,
+        [n for n in upcoming if n.kind in SUPPLY_ALERT_KINDS],
+        deceased=deceased,
+        account_tz=current.user.timezone,
+        now=now,
+    )
+    live = [n for n, _ in reminders] + [n for n, _ in alerts]
+    first = min((n.due_at for n in live if n.due_at is not None), default=None)
     if first is not None and first.tzinfo is None:
         first = first.replace(tzinfo=datetime.UTC)  # SQLite hands timestamptz back naive
     return NextDueOut(next_due_at=first)

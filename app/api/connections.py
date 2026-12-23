@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import datetime
 import uuid
-from typing import Any, cast
+from typing import Any, Literal, cast
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
 from sqlalchemy import or_, select
@@ -61,13 +61,15 @@ from app.services.connection_codes import (
     resolve_connection_code,
     revoke_connection_code,
 )
-from app.services.family_tree import assemble_connected_tree, visible_logical_ids
+from app.services.family_tree import assemble_connected_tree, own_person, visible_logical_ids
 from app.services.integration_authority import family_actor_allowed
+from app.services.life_dates import drop_impossible_life_dates
 from app.services.quota import admit_person_creation, admit_quota
 from app.services.ratelimit import connection_admit
 from app.services.recent_auth import require_sharing_auth
 from app.services.retry_errors import AUTH_RESPONSES
 from app.services.sharing import revoke_outgoing_shares
+from app.services.tree import EdgeGuard, edge_key, edges_that_fit
 
 router = APIRouter(tags=["connections"])
 
@@ -128,6 +130,15 @@ async def _require_admin(session: AsyncSession, user_id: uuid.UUID, family_id: u
     except HTTPException:
         await note_foreign_refusal(session, user_id, family_id)
         raise
+
+
+def _connection_changed() -> HTTPException:
+    """The connection is no longer in the state the caller acted on. The code tells it apart
+    from the other 409s on these routes (a busy lock, a quota refusal)."""
+    return HTTPException(
+        status.HTTP_409_CONFLICT,
+        {"code": "connection_changed", "message": "This connection changed. Review it again."},
+    )
 
 
 async def _load(session: AsyncSession, connection_id: uuid.UUID) -> UnitConnection:
@@ -340,7 +351,7 @@ async def accept_connection(
     # Only the addressee unit can accept.
     await _require_admin(session, current.user.id, conn.addressee_family_id)
     if conn.status != ConnectionStatus.pending:
-        raise HTTPException(status.HTTP_409_CONFLICT, f"connection is {conn.status.value}")
+        raise _connection_changed()
     conn.status = ConnectionStatus.accepted
     conn.responded_by_user_id = current.user.id
     await record_audit(
@@ -373,7 +384,7 @@ async def reject_connection(
     conn = await lock_connection_sides(session, connection_id)
     await _require_admin(session, current.user.id, conn.addressee_family_id)
     if conn.status != ConnectionStatus.pending:
-        raise HTTPException(status.HTTP_409_CONFLICT, f"connection is {conn.status.value}")
+        raise _connection_changed()
     conn.status = ConnectionStatus.rejected
     conn.responded_by_user_id = current.user.id
     await sever_connection_links(session, conn)
@@ -395,38 +406,47 @@ async def reject_connection(
     return view
 
 
-def _edge_key(rtype: object, a: uuid.UUID, b: uuid.UUID) -> tuple:
-    # Symmetric edges (sibling/partner) collapse A-B and B-A.
-    return (rtype, frozenset((a, b))) if getattr(rtype, "is_symmetric", False) else (rtype, a, b)
-
-
 async def _preserve_other_unit_members(
     session: AsyncSession,
     *,
     perspective: uuid.UUID,
     other_family: uuid.UUID,
+    connection_id: uuid.UUID,
     actor_user_id: uuid.UUID,
 ) -> int:
     """Before disconnecting, copy the other unit's people who appear in MY combined
     tree (and the genetic edges among them) into MY unit as **managed** members, so
     the family tree/history survives. Copies only Tier-0 data (names/demographics/
-    relationships) — exactly what my unit could already see; the other unit's
-    encrypted health data I was never shared stays inaccessible. Returns the count.
+    relationships, with their half/adoptive flags) about people my unit could already
+    see; the other unit's encrypted health data I was never shared stays inaccessible.
+    Returns the count.
+
+    Someone my tree still shows without this connection (through another linked family) is
+    not copied: they would appear twice.
     """
-    self_member = (
-        (
+    root = await own_person(session, perspective, actor_user_id) or (
+        (  # an admin with no person of their own here
             await session.execute(
                 select(FamilyMember)
                 .where(FamilyMember.family_id == perspective)
-                .order_by(FamilyMember.is_self.desc())
+                .order_by(FamilyMember.is_self.desc(), FamilyMember.id)
             )
         )
         .scalars()
         .first()
     )
-    if self_member is None:
+    if root is None:
         return 0
-    tree = await assemble_connected_tree(session, perspective, self_member.id)
+    tree = await assemble_connected_tree(session, perspective, root.id, load_first=other_family)
+    after = await assemble_connected_tree(
+        session, perspective, root.id, without_connection=connection_id
+    )
+    shown_after = visible_logical_ids(after)
+    still_shown = {
+        tree.logical_of[mid]
+        for mid, logical in after.logical_of.items()
+        if logical in shown_after and mid in tree.logical_of
+    }
 
     # logical person id -> a member id IN MY unit (existing, or a fresh copy).
     logical_to_member: dict[uuid.UUID, uuid.UUID] = {}
@@ -442,6 +462,8 @@ async def _preserve_other_unit_members(
     for logical in visible_logical_ids(tree):
         if logical in logical_to_member:
             continue  # already represented in my unit
+        if logical in still_shown:
+            continue
         rep = next(
             (
                 m
@@ -458,12 +480,19 @@ async def _preserve_other_unit_members(
 
     copied = 0
     for logical, rep in to_copy:
+        dates = {
+            "birth_year": rep.birth_year,
+            "birth_date": None,
+            "is_deceased": rep.is_deceased,
+            "deceased_on": None,
+            "deceased_on_approximate": False,
+        }
+        drop_impossible_life_dates(dates)
         copy = FamilyMember(
             family_id=perspective,
             display_name=rep.display_name,
             sex=rep.sex,
-            birth_year=rep.birth_year,
-            is_deceased=rep.is_deceased,
+            **dates,
         )
         session.add(copy)
         await session.flush()
@@ -472,28 +501,33 @@ async def _preserve_other_unit_members(
 
     if copied == 0:
         return 0
-    # Recreate the genetic edges among the now-all-local people (deduped).
-    existing: set[tuple] = set()
-    for r in (
-        await session.execute(
-            select(MemberRelationship).where(MemberRelationship.family_id == perspective)
-        )
-    ).scalars():
-        existing.add(_edge_key(r.relation_type, r.from_member_id, r.to_member_id))
-    for fl, tl, rtype in tree.edges:
-        a = logical_to_member.get(fl)
-        b = logical_to_member.get(tl)
+    # Recreate the edges among the now-all-local people. My own edge wins; where the other
+    # households disagree, the strongest edge wins, as in the tree shown.
+    mine = list(
+        (
+            await session.execute(
+                select(MemberRelationship).where(MemberRelationship.family_id == perspective)
+            )
+        ).scalars()
+    )
+    known = {edge_key(r) for r in mine}
+    offered = []
+    for edge in tree.relationships:
+        a = logical_to_member.get(edge.from_member_id)
+        b = logical_to_member.get(edge.to_member_id)
         if not a or not b or a == b:
             continue
-        key = _edge_key(rtype, a, b)
-        if key in existing:
-            continue
-        existing.add(key)
-        session.add(
-            MemberRelationship(
-                family_id=perspective, from_member_id=a, to_member_id=b, relation_type=rtype
-            )
+        rel = MemberRelationship(
+            family_id=perspective,
+            from_member_id=a,
+            to_member_id=b,
+            relation_type=edge.relation_type,
+            half=edge.half,
+            biological=edge.biological,
         )
+        if edge_key(rel) not in known:
+            offered.append(rel)
+    session.add_all(edges_that_fit(offered, EdgeGuard(mine))[0])
     return copied
 
 
@@ -519,6 +553,12 @@ async def revoke_connection(
         "other unit (outgoing only). Records the other unit shared with you are never "
         "touched here; only their owner can revoke them. False (default): leave shared "
         "copies in place. Works with either mode.",
+    ),
+    expected_status: Literal["pending", "accepted"] | None = Query(
+        default=None,
+        description="The status the caller saw when it asked. If the connection has another "
+        "status by now, the answer is 409 `connection_changed` and nothing changes, so "
+        "cancelling a request can't end a connection that was just accepted.",
     ),
     current: CurrentUser = Depends(get_current_user),
     session: AsyncSession = Depends(get_session),
@@ -550,8 +590,10 @@ async def revoke_connection(
     )
     if not (admin_requester or admin_addressee):
         raise HTTPException(status.HTTP_404_NOT_FOUND, "connection not found")
-    if conn.status not in ACTIVE_CONNECTION_STATUSES:
-        raise HTTPException(status.HTTP_409_CONFLICT, f"connection is {conn.status.value}")
+    if conn.status not in ACTIVE_CONNECTION_STATUSES or (
+        expected_status is not None and conn.status.value != expected_status
+    ):
+        raise _connection_changed()
     perspective = conn.requester_family_id if admin_requester else conn.addressee_family_id
 
     # Preserve BEFORE severing — assemble_connected_tree only traverses accepted
@@ -565,6 +607,7 @@ async def revoke_connection(
             session,
             perspective=perspective,
             other_family=conn.other_family(perspective),
+            connection_id=conn.id,
             actor_user_id=current.user.id,
         )
 

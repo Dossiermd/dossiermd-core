@@ -82,13 +82,12 @@ private struct EmailInSettingsContent: View {
                     ProgressView().controlSize(.small)
                 case .failed:
                     // A failed read never offers Turn on as if the address were disabled.
-                    MutedText("Couldn't load — pull again later.")
-                    Button("Retry") { retryRead { refresh += 1 } }
+                    SectionReadError("your forwarding address") { refresh += 1 }
                         .disabled(busy)
                 case .loaded(let a):
                     if let disclosure = policy?.disclosure, !disclosure.isEmpty { MutedText(disclosure) }
                     if a.attachments_scanned == false { MutedText(attachmentsUnscannedNote) }
-                    if let link = policy?.privacy_url.flatMap(safeAuthorizeUrl), let url = URL(string: link) { Link("Email-processing policy", destination: url) }
+                    if let link = (policy?.privacy_url).flatMap(safeAuthorizeUrl), let url = URL(string: link) { Link("Email-processing policy", destination: url) }
                     if !setupAvailable {
                         MutedText(EMAIL_IN_UNAVAILABLE_NOTE)
                         Button("Retry") { retryRead { refresh += 1 } }.disabled(busy)
@@ -198,8 +197,7 @@ private struct EmailInSettingsContent: View {
             case .loading:
                 ProgressView().controlSize(.small)
             case .failed:
-                MutedText("Couldn't load — pull again later.")
-                Button("Retry") { retryRead { refresh += 1 } }
+                SectionReadError("your trusted senders") { refresh += 1 }
                     .disabled(busy)
             case .loaded(let list):
                 ForEach(list) { s in

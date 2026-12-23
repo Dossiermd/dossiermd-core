@@ -13,6 +13,7 @@
  *
  * A finding never contains a setting's value.
  */
+import { privateAddressError } from "../../generator/generator";
 import COMPOSE from "./compose.json";
 import DEFAULTS from "./defaults.json";
 import FIELDS from "./fields.json";
@@ -289,6 +290,7 @@ class View {
 
 type Problem = { setting: string; reason: string; fix: string; fileSetting?: string };
 
+const UNKNOWN_KMS_BACKEND: Problem = { setting: "DM_KMS_BACKEND", reason: "is not local or service.", fix: "Under Compose, leave it as it is: Compose uses service." };
 const DEGENERATE_KEY: Problem = {
   setting: "DM_MASTER_KEY",
   reason: "is a degenerate key (fewer than 8 different byte values, such as all zeros), so it protects nothing.",
@@ -619,8 +621,8 @@ function productionRound(v: View, file: Env, component: Component): Problem[] {
   }
   const backend = v.str("DM_KMS_BACKEND").trim().toLowerCase();
   const workerToken = component === "worker" && "DM_KMS_WORKER_TOKEN";
-  if (!["local", "service", "vault"].includes(backend)) {
-    add("DM_KMS_BACKEND", "is not one of local, service or vault.", "Under Compose, leave it as it is: Compose uses service.");
+  if (!["local", "service"].includes(backend)) {
+    out.push(UNKNOWN_KMS_BACKEND);
   } else if (backend === "service") {
     if (!v.str("DM_KMS_SERVICE_URL")) add("DM_KMS_SERVICE_URL", "is empty.", "Use http://kms:8002, the key service container.");
     const token = v.str("DM_KMS_SERVICE_TOKEN");
@@ -636,14 +638,6 @@ function productionRound(v: View, file: Env, component: Component): Problem[] {
     }
     if (v.str("DM_MASTER_KEY").trim()) {
       add("DM_MASTER_KEY", "is visible to the API although the key service holds the key.", "Under Compose this cannot happen: Compose blanks it. Without Compose, remove it from the API's environment.");
-    }
-  } else if (backend === "vault") {
-    if (!v.str("DM_VAULT_ADDR")) add("DM_VAULT_ADDR", "is empty, but DM_KMS_BACKEND=vault needs it.", "Set your Vault address, starting with https://.");
-    if (!v.str("DM_VAULT_TOKEN") && !(v.str("DM_VAULT_ROLE_ID") && v.str("DM_VAULT_SECRET_ID"))) {
-      add("DM_KMS_BACKEND", "is vault, but no Vault credential is set.", "Set DM_VAULT_ROLE_ID and DM_VAULT_SECRET_ID (preferred), or DM_VAULT_TOKEN.");
-    }
-    if (v.str("DM_VAULT_ADDR") && !v.str("DM_VAULT_ADDR").toLowerCase().startsWith("https://")) {
-      add("DM_VAULT_ADDR", "does not start with https://. Data keys come back over this connection.", "Use the https:// address of your Vault.");
     }
   } else if (!v.bool("DM_ALLOW_LOCAL_KMS_IN_PROD")) {
     add(
@@ -715,6 +709,7 @@ function secretsRound(v: View): Problem[] {
     out.push({ setting: "DM_JWT_SECRET", reason: "carries less than 32 bytes of randomness, so it is too weak to sign sign-in tokens.", fix: `Generate one: ${GENERATE_TOKEN}` });
   }
   if (degenerateKey(v.str("DM_MASTER_KEY"))) out.push(DEGENERATE_KEY);
+  if (!["local", "service"].includes(v.str("DM_KMS_BACKEND").trim().toLowerCase())) out.push(UNKNOWN_KMS_BACKEND);
   return out;
 }
 
@@ -833,6 +828,10 @@ function notesFor(file: Env, api: View, run: Run, template: Env | undefined): No
   }
   if (api.str("DM_DEPLOYMENT_KIND") === "hosted") {
     notes.push({ tone: "warn", setting: "DM_DEPLOYMENT_KIND", text: "is hosted. That turns on checks for the project's hosted service, which this lab does not model. Leave it unset when you run DossierMD yourself." });
+  }
+  const edge = file.DM_EDGE_BIND ?? "";
+  if (/compose\.(selfhost|quickstart)\.yml/.test(file.COMPOSE_FILE ?? "") && edge !== "127.0.0.1" && privateAddressError(edge)) {
+    notes.push({ tone: "warn", setting: "DM_EDGE_BIND", text: "is not a private address, so the web app can be open to the internet. We strongly advise against that. Set it to the server's address on your home network or VPN." });
   }
   if (run !== "direct") {
     const fixed = composeFixed(run);

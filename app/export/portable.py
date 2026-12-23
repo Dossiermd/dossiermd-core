@@ -34,7 +34,7 @@ import tempfile
 import uuid
 import zipfile
 from dataclasses import dataclass
-from typing import IO, TYPE_CHECKING, Any
+from typing import IO, TYPE_CHECKING, Any, get_args
 
 from pydantic import ValidationError
 from sqlalchemy import select
@@ -50,7 +50,7 @@ from app.export.dicom_preview import (
     PREVIEW_BATCH_SLICES,
     rasterize_dicom_batch_sandboxed,
 )
-from app.export.importer import member_life_date, member_sleep_target
+from app.export.importer import member_life_dates, member_sleep_target
 from app.export.measurement_policy import measurement_policy_snapshots
 from app.export.viewer import (
     BOOT_PROTOCOL,
@@ -119,7 +119,7 @@ from app.models.supplement import (
     SupplementStockEvent,
 )
 from app.models.treatment import TreatmentCycle
-from app.schemas import DoseSchedule, SupplyIn
+from app.schemas import CareProviderRole, DoseSchedule, SupplyIn
 from app.schemas.hubs import HubPayload
 from app.security.boundary import (
     family_cipher_scope,
@@ -132,7 +132,7 @@ from app.security.principal import Principal
 from app.security.rls import grant_session_rls_family
 from app.services.archive_import import InvalidPeriodArchive, UnsupportedArchive
 from app.services.blob_codec import compress_blob, decompress_blob
-from app.services.care_team import provider_record_ids
+from app.services.care_team import provider_payload, provider_record_ids, provider_roles
 from app.services.dose_schedule import derived_frequency, effective_schedule
 from app.services.feature_flags import (
     PolicyAction,
@@ -165,7 +165,10 @@ from app.services.measurement import (
     explode_chunk,
     mark_rollups_stale,
 )
-from app.services.measurement_units import measurement_registry_descriptor
+from app.services.measurement_units import (
+    MEASUREMENT_REGISTRY_VERSION,
+    measurement_registry_descriptor,
+)
 from app.services.nutrient_interpretation import NUTRIENT_UPPER_LIMITS, UPPER_LIMIT_VERSION
 from app.services.nutrition import decrypt_food
 from app.services.output_encoding import ZipNames
@@ -194,6 +197,7 @@ from app.services.supply import (
     _write_event,
     unit_now,
 )
+from app.services.tree import edges_that_fit
 from app.services.zip_build import AsyncZipWriter, ZipBuildSlot, build_entrance
 
 if TYPE_CHECKING:
@@ -1340,6 +1344,10 @@ async def _collect(
                     "email": payload.get("email"),
                     "address": payload.get("address"),
                     "notes": payload.get("notes"),
+                    # Who this entry is to the person: a care provider and/or an emergency
+                    # contact, and the contact's relationship ("daughter").
+                    "roles": provider_roles(payload),
+                    "contact_relationship": payload.get("contact_relationship"),
                     # Conditions this provider treats (remapped to fresh ids on import).
                     "record_ids": [str(rid) for rid in provider_links.get(cp.id, [])],
                 }
@@ -1671,6 +1679,8 @@ async def _collect(
                 }
             )
 
+        exported = {d["id"] for d in documents_out}
+        partial = {d.collection_id for d in documents if str(d.id) not in exported}
         for c in collections:
             collections_out.append(
                 {
@@ -1681,6 +1691,9 @@ async def _collect(
                     "collection_date": c.collection_date.isoformat() if c.collection_date else None,
                     # Optional: older archives omit it (imports as no links).
                     "linked_record_ids": links_by_collection.get(str(c.id), []),
+                    # A private file this export had no key for is missing above. The viewer's
+                    # doctor report then keeps the study's name out, as the server's does.
+                    "files_left_out": c.files_left_out or c.id in partial,
                 }
             )
 
@@ -1799,6 +1812,7 @@ async def _collect(
                     "is_course": sup.is_course,
                     "started_on": sup.started_on.isoformat() if sup.started_on else None,
                     "ended_on": sup.ended_on.isoformat() if sup.ended_on else None,
+                    "schedule_from": sup.schedule_from.isoformat() if sup.schedule_from else None,
                     # The full history the two columns above cannot hold: reactivating clears
                     # `ended_on`, so without these a stop-then-restart reads as one long span.
                     "spans": [
@@ -1842,6 +1856,20 @@ async def _collect(
         for it in supplement_intakes:
             if it.supplement_id not in kept_sup_ids:
                 continue
+            # The dose taken when it differed from the regimen's (Tier-1); null = as usual.
+            # Without it a re-imported dose counts as a usual one.
+            try:
+                dose = (
+                    cipher.decrypt(
+                        it.dose_ciphertext, context=it.aad_context("dose_ciphertext")
+                    ).decode()
+                    if it.dose_ciphertext
+                    else None
+                )
+            except PrivateSlotUnavailableError:
+                if cipher._dk_private is None:
+                    continue
+                raise
             supplement_intakes_out.append(
                 {
                     "id": str(it.id),
@@ -1850,6 +1878,7 @@ async def _collect(
                     "taken_on": it.taken_on.isoformat(),
                     "taken_at": it.taken_at.isoformat() if it.taken_at else None,
                     "source": it.source,
+                    "dose": dose,
                 }
             )
 
@@ -1891,6 +1920,9 @@ async def _collect(
                 {
                     "member_id": str(se.member_id),
                     "night_of": se.night_of.isoformat(),
+                    "synced_night_of": se.synced_night_of.isoformat()
+                    if se.synced_night_of
+                    else None,
                     "in_bed_min": payload["in_bed_min"],
                     "source": se.source.value,
                     "source_app": se.source_app,
@@ -2516,6 +2548,12 @@ async def build_portable_archive(
     )
     now = now or datetime.datetime.now(tz=datetime.UTC)
     created_at = now.isoformat()
+    # Only a CLI/operator archive borrows the owner's format; a move-out transport carries none.
+    display_format = (
+        await _owner_display_format(session, family_id)
+        if viewer_context is None and export_actor.export_mode == "operator"
+        else None
+    )
     # Before anything is decrypted: a missing viewer bundle is a build mistake, and finding
     # it out after opening the crypto boundary would waste a full decrypt pass.
     assets = load_viewer_assets()
@@ -2606,6 +2644,8 @@ async def build_portable_archive(
                 else None
             )
             manifest["viewer_context"] = viewer_context
+            if display_format is not None:
+                manifest["display_format"] = display_format
             await z.write_path("manifest.json", json.dumps(manifest, indent=2))
             await z.write_path("README.md", _render_readme(manifest))
             await z.write_path("index.html", render_index_html(assets, data["family"]["name"]))
@@ -2859,6 +2899,9 @@ ARCHIVE_EXCLUDED_TABLES: dict[str, str] = {
     "measurement_rollup_state": "bookkeeping for the derived rollup cache; reset on import",
     "health_data_sources": "instance-local device/connector registry; re-linked per install",
     "integrations": "instance-local connector credentials + sync state; re-connected per install",
+    "connector_deletions": (
+        "instance-local connector sync state: which synced nights/workouts not to pull again"
+    ),
     "sharing_policies": "cross-unit sharing config; a connection can't follow the data",
     "document_share_links": "capability tokens; deliberately never exported",
     "profile_share_links": "capability tokens; deliberately never exported",
@@ -2899,6 +2942,29 @@ ARCHIVE_EXCLUDED_TABLES: dict[str, str] = {
 }
 # Tables of the extensions named in DM_EXTENSIONS (app/extensions.py).
 ARCHIVE_EXCLUDED_TABLES.update(extension_archive_excluded(ARCHIVE_EXCLUDED_TABLES))
+
+
+async def _owner_display_format(
+    session: AsyncSession, family_id: uuid.UUID
+) -> dict[str, str | None] | None:
+    """The family owner's country and zone, for an archive with no exporting user.
+
+    A CLI or operator archive carries no ``viewer_context``, so its viewer would otherwise
+    format dates in the reader's browser locale (US dates for a UK account). Tier-0 account
+    settings only; ``None`` when the family has no owner login."""
+    from app.models.family import Membership, Role
+    from app.models.user import User
+
+    row = (
+        await session.execute(
+            select(User.country, User.timezone)
+            .join(Membership, Membership.user_id == User.id)
+            .where(Membership.family_id == family_id, Membership.role == Role.owner)
+            .order_by(User.id)
+            .limit(1)
+        )
+    ).first()
+    return None if row is None else {"country": row.country, "timezone": row.timezone}
 
 
 def _build_manifest(
@@ -3587,6 +3653,10 @@ async def apply_portable_import(
             "workout_goals",
             "hubs",
             "photos",
+            # Left out as impossible: dates (a future birth, a death before birth) and
+            # relationships that contradict the rest of the file's family tree.
+            "life_dates_skipped",
+            "relationships_skipped",
         )
     }
     # old id -> new id, for claims/expenses to re-link their policy/claim references on import.
@@ -3604,6 +3674,7 @@ async def apply_portable_import(
     panel_id_map: dict[str, uuid.UUID] = {}
     result_id_map: dict[str, uuid.UUID] = {}
     supplement_id_map: dict[str, uuid.UUID] = {}
+    supplement_private: dict[uuid.UUID, bool] = {}
     routine_id_map: dict[str, uuid.UUID] = {}
 
     # Rows are constructed with pre-assigned uuid4 ids so the AAD (bound to the row id)
@@ -3644,17 +3715,15 @@ async def apply_portable_import(
 
         # People (+ photos).
         for m in members:
+            dates, skipped = member_life_dates(m, keep_impossible=relocation)
+            counts["life_dates_skipped"] += skipped
             member = FamilyMember(
                 id=uuid.uuid4(),
                 family_id=target_family_id,
                 display_name="" if cipher.strict_versioned else m["display_name"],
                 relationship_label=m.get("relationship_label"),
                 sex=_enum(BiologicalSex, m.get("sex")),
-                birth_year=m.get("birth_year"),
-                birth_date=member_life_date(m, "birth_date"),
-                is_deceased=m.get("is_deceased", False),
-                deceased_on=member_life_date(m, "deceased_on"),
-                deceased_on_approximate=m.get("deceased_on_approximate", False),
+                **dates,
                 blood_type=m.get("blood_type"),
                 sleep_target_min=member_sleep_target(m),
                 is_self=False,
@@ -3686,11 +3755,12 @@ async def apply_portable_import(
         await _barrier()  # everything below references member ids
 
         # Relationships.
+        file_rels: list[MemberRelationship] = []
         for rel in relationships:
             frm, to = id_map.get(rel["from_member_id"]), id_map.get(rel["to_member_id"])
             if frm is None or to is None:
                 continue
-            session.add(
+            file_rels.append(
                 MemberRelationship(
                     family_id=target_family_id,
                     from_member_id=frm,
@@ -3701,6 +3771,9 @@ async def apply_portable_import(
                     biological=bool(rel.get("biological", True)),
                 )
             )
+        kept_rels, counts["relationships_skipped"] = edges_that_fit(file_rels)
+        for kept in kept_rels:
+            session.add(kept)
             counts["relationships"] += 1
             await _added()
 
@@ -3792,7 +3865,7 @@ async def apply_portable_import(
                         "canonical_value2": None,
                         "canonical_unit": None,
                         "canonical_status": "unconvertible",
-                        "canonical_version": measurement.canonical_version,
+                        "canonical_version": MEASUREMENT_REGISTRY_VERSION,
                     }
                 canonical_mismatches += any(
                     value != expected[key] for key, value in supplied.items()
@@ -3911,10 +3984,24 @@ async def apply_portable_import(
                 payload_ciphertext=b"",
             )
             session.add(provider)
-            payload = {"name": cp["name"]}
-            for key in ("specialty", "phone", "email", "address", "notes"):
-                if cp.get(key):
-                    payload[key] = cp[key]
+            # An archive written before roles rode it imports as a care provider; a role this
+            # server doesn't know is dropped, and cleared roles stay cleared.
+            roles = (
+                [r for r in cp["roles"] or [] if r in get_args(CareProviderRole)]
+                if "roles" in cp
+                else None
+            )
+            relationship = cp.get("contact_relationship")
+            payload = provider_payload(
+                cp["name"],
+                cp.get("specialty"),
+                cp.get("phone"),
+                cp.get("email"),
+                cp.get("address"),
+                cp.get("notes"),
+                roles=roles,
+                contact_relationship=relationship if isinstance(relationship, str) else None,
+            )
             provider.payload_ciphertext = cipher.encrypt_str(
                 json.dumps(payload),
                 context=provider.aad_context("payload_ciphertext"),
@@ -4295,6 +4382,11 @@ async def apply_portable_import(
                 ended_on=datetime.date.fromisoformat(sup["ended_on"])
                 if sup.get("ended_on")
                 else None,
+                schedule_from=(
+                    datetime.date.fromisoformat(sup["schedule_from"])
+                    if sup.get("schedule_from")
+                    else None
+                ),
                 # Coding system (Tier-0). Version-tolerant: an older archive without the key
                 # yields None (fine). The class rides the encrypted payload below.
                 code_system=sup.get("code_system"),
@@ -4342,6 +4434,7 @@ async def apply_portable_import(
                 private=bool(supplement.exclude_from_processing),
             )
             supplement_id_map[sup["id"]] = supplement.id
+            supplement_private[supplement.id] = bool(supplement.exclude_from_processing)
             if supply_ledger or supply_on_hand is not None:
                 supply_rows.append((supplement, supply_ledger, supply_on_hand, unit_now(payload)))
             # A stopped item has no reminders in the live app either (deactivating clears them).
@@ -4437,20 +4530,26 @@ async def apply_portable_import(
             member_id = id_map.get(it["member_id"])
             if supp_id is None or member_id is None:
                 continue
-            session.add(
-                SupplementIntake(
-                    family_id=target_family_id,
-                    supplement_id=supp_id,
-                    member_id=member_id,
-                    taken_on=datetime.date.fromisoformat(it["taken_on"]),
-                    taken_at=(
-                        datetime.datetime.fromisoformat(it["taken_at"])
-                        if it.get("taken_at")
-                        else None
-                    ),
-                    source=it.get("source", "manual"),
-                )
+            intake = SupplementIntake(
+                id=uuid.uuid4(),
+                family_id=target_family_id,
+                supplement_id=supp_id,
+                member_id=member_id,
+                taken_on=datetime.date.fromisoformat(it["taken_on"]),
+                taken_at=(
+                    datetime.datetime.fromisoformat(it["taken_at"]) if it.get("taken_at") else None
+                ),
+                source=it.get("source", "manual"),
             )
+            # The recorded dose, re-encrypted under the new id with its regimen's privacy.
+            dose = it.get("dose")
+            if isinstance(dose, str) and dose.strip():
+                intake.dose_ciphertext = cipher.encrypt(
+                    dose.strip().encode(),
+                    context=intake.aad_context("dose_ciphertext"),
+                    private=supplement_private[supp_id],
+                )
+            session.add(intake)
             counts["supplement_intakes"] += 1
             await _added()
         # The supply ledger, each entry re-encrypted under its NEW id. The re-created doses carry
@@ -4489,6 +4588,9 @@ async def apply_portable_import(
                 family_id=target_family_id,
                 member_id=member_id,
                 night_of=datetime.date.fromisoformat(se["night_of"]),
+                synced_night_of=datetime.date.fromisoformat(se["synced_night_of"])
+                if se.get("synced_night_of")
+                else None,
                 source=_enum(ObservationSource, se.get("source")) or ObservationSource.manual,
                 source_app=se.get("source_app"),
                 payload={k: se.get(k) for k in SLEEP_FIELDS if k not in SLEEP_INTERNAL_FIELDS},
@@ -5079,6 +5181,22 @@ async def apply_portable_import(
                     linked.append(new)
             return linked
 
+        # A row the archive carried WITHOUT its file (pending or removed at export) imports as
+        # metadata only. Same rule as skip_unexported_document_sources: only a pending or blocked
+        # row travels without bytes by design; any other path-less row is damage (skipped).
+        def _metadata_only(d: dict[str, Any]) -> bool:
+            return d.get("file_path") is None and d.get("scan_status") in {"pending", "blocked"}
+
+        def _damaged(d: dict[str, Any]) -> bool:
+            return not _metadata_only(d) and d.get("file_path") not in archive_names
+
+        archive_names = set(z.namelist())
+        lost_private = {
+            d.get("collection_id")
+            for d in documents
+            if d.get("exclude_from_processing") and _damaged(d)
+        }
+
         # Document collections (scan studies / uploaded folders) — recreate first so
         # documents can be re-grouped via the remapped ids.
         collection_links: list[tuple[uuid.UUID, list[uuid.UUID]]] = []
@@ -5094,6 +5212,8 @@ async def apply_portable_import(
                 name=c.get("name", "Collection"),
                 document_type=DocumentType(c.get("document_type", "imaging")),
                 collection_date=datetime.date.fromisoformat(cdate) if cdate else None,
+                # An archive that doesn't say reads as left out.
+                files_left_out=c.get("files_left_out") is not False or c["id"] in lost_private,
             )
             session.add(coll)
             collection_id_map[c["id"]] = coll.id
@@ -5122,10 +5242,8 @@ async def apply_portable_import(
             if member_id is None:
                 continue
             source_status = d.get("scan_status")
-            # Same rule as skip_unexported_document_sources: only a pending or blocked row
-            # travels without bytes by design; any other path-less row is damage (skipped).
-            metadata_only = path is None and source_status in {"pending", "blocked"}
-            if not metadata_only and (not path or path not in z.namelist()):
+            metadata_only = _metadata_only(d)
+            if _damaged(d):
                 continue
             raw = b"" if metadata_only else prepared.read(path)
             ddate = d.get("document_date")
@@ -5557,7 +5675,7 @@ def _render_readme(manifest: dict[str, Any]) -> str:
         f"## Contents\n\n"
         f"- {c['members']} people, {c['relationships']} relationships\n"
         f"- {c['records']} medical records\n"
-        f"- {c['measurements']} measurements\n"
+        f"- {c['measurements']} measurements, {c.get('lab_panels', 0)} lab panels\n"
         f"- {c.get('workouts', 0)} workouts\n"
         f"- {c.get('sleep_entries', 0)} sleep nights, {c.get('food_entries', 0)} food-diary "
         f"entries, {c.get('journal_entries', 0)} journal entries\n"

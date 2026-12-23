@@ -61,16 +61,30 @@ let DEFINITE_REFUSAL_STATUSES: Set<Int> = [400, 403, 413, 415, 422, 429]
 func isDefiniteRefusal(_ error: Error?) -> Bool {
     OfflinePolicy.isApiRejection(error, statusCodes: DEFINITE_REFUSAL_STATUSES)
 }
+
+/// An upload's definite refusals: ``isDefiniteRefusal(_:)``, and DossierMD's own JSON 503 from the
+/// document parser's admission lane (`parser_busy` / `parser_unavailable`), which the server answers
+/// before it stores anything. TWIN: web lib/useFormWrite.ts / Android ui/FormWriteState.kt
+/// `isDefiniteUploadRefusal`.
+func isDefiniteUploadRefusal(_ error: Error?) -> Bool {
+    if isDefiniteRefusal(error) { return true }
+    guard let error, let retry = foregroundRetryFromError(error, Date().timeIntervalSince1970) else { return false }
+    return retry.code == "parser_busy" || retry.code == "parser_unavailable"
+}
 struct FormWriteResult {
     let outcome: QuickLogOutcome?
     let error: Error?
     /// The form's own sentence for a failure that has no better words ("Could not save this provider.
     /// Your details are still here."). TWIN: Android `FormWriteState.run(message, …)`.
     var fallback: String? = nil
+    /// The form's own reading of a definite refusal, given the error and `fallback` (the lab panel
+    /// names each refused field). TWIN: Android `FormWriteState(failureMessage = …)`.
+    var failureMessage: ((Error, String) -> String)? = nil
 }
 
 /// Typed overload of the same bounded runner; classification happens before display mapping.
 func runFormWrite(snapshot: WriteSnapshot, deadline: TimeInterval? = nil, failure: String? = nil,
+    failureMessage: ((Error, String) -> String)? = nil,
     _ write: @escaping @Sendable (WriteSnapshot) async throws -> QuickLogOutcome) async -> FormWriteResult {
     do {
         let outcome = try await boundedFormWrite(deadline: deadline ?? (snapshot.upload == nil ? OfflinePolicy.formWriteDeadline : OfflinePolicy.longRequestDeadline)) {
@@ -89,7 +103,7 @@ func runFormWrite(snapshot: WriteSnapshot, deadline: TimeInterval? = nil, failur
             }
         }
         return FormWriteResult(outcome: outcome, error: nil)
-    } catch { return FormWriteResult(outcome: nil, error: error, fallback: failure) }
+    } catch { return FormWriteResult(outcome: nil, error: error, fallback: failure, failureMessage: failureMessage) }
 }
 
 /// The one measurement submit adapter, used by every canonical editor launcher.
@@ -199,7 +213,11 @@ func formWriteOwner(_ repo: DossierMDRepository, _ familyId: String, _ subjectId
 }
 
 func formWriteSnapshot<B: Encodable>(_ body: B, owner: WriteOwner, submit: CreateSubmit) throws -> WriteSnapshot {
-    WriteSnapshot(owner: owner, bodyJson: String(decoding: try JSONEncoder().encode(body), as: UTF8.self),
+    // Sorted keys: Foundation's key order is not stable between encodings, and a retry compares
+    // its body with the frozen one byte for byte.
+    let encoder = JSONEncoder()
+    encoder.outputFormatting = .sortedKeys
+    return WriteSnapshot(owner: owner, bodyJson: String(decoding: try encoder.encode(body), as: UTF8.self),
         key: submit.snapshot?.key ?? submit.key,
         capturedAtEpochMs: submit.snapshot?.capturedAtEpochMs ?? RetryClock.system.wallMs())
 }

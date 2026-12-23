@@ -646,6 +646,7 @@ def test_audit_policy_uuid_boundaries_caps_and_templates():
         (AuditAction.membership_role_change, "auto-promoted on owner leave"),
         (AuditAction.membership_role_change, "auto-promoted on owner person erasure"),
         (AuditAction.membership_role_change, "owner"),
+        (AuditAction.membership_role_change, "owner assigned by operator"),
         (AuditAction.trusted_sender_confirmed, "verified_login_email"),
         (AuditAction.trusted_sender_confirmed, "own"),
         (AuditAction.trusted_sender_confirmed, "accepted"),

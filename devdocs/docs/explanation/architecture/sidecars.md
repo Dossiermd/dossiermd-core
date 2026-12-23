@@ -124,7 +124,7 @@ controls the API's own logs but not this process:
 wrap format is byte-identical to `LocalKMS`, so moving an existing install from `local` to
 `service` needs no re-wrapping. The compose file forces `DM_KMS_BACKEND=service` for both
 processes and blanks `DM_MASTER_KEY` in their environment, so the key exists only in the `kms`
-container. A HashiCorp Vault transit backend (`vault`) is also implemented.
+container.
 
 **Without it.** If the backend is `service` and the key service is down, nothing that needs it
 can run: unwrapping a legacy family's key, an OPAQUE sign-in, or fetching the next hourly key
@@ -251,11 +251,20 @@ and DICOM previews. The closed list of operations is `Operation` in
 [`parser_runner/contract.py`](gh:parser_runner/contract.py).
 
 **Why it is separate.** Parsers for PDF, images, ZIP and DICOM are the code most exposed to
-hostile input. The runner is a private broker on its own Linux host. For each job it starts a
-fresh container from a digest-verified image, with user namespaces remapped, no network, a
-read-only filesystem, no capabilities, and fixed limits on memory, processes and CPU. The API and
-worker hold no container engine socket, and the runner holds none of their secrets. A parser
-exploit lands in a throwaway container that has nothing worth taking.
+hostile input. The runner is a private broker that holds none of the API's or worker's secrets,
+and it runs in one of two ways ([ADR-0047](/adr/0047-restricted-parser-runner),
+[ADR-0068](/adr/0068-single-machine-parser-sidecar)):
+
+- **On its own Linux host.** For each job it starts a fresh container from a digest-verified
+  image, with user namespaces remapped, no network, a read-only filesystem, no capabilities, and
+  fixed limits on memory, processes and CPU. The API and worker hold no container engine socket.
+- **As a sidecar on the same machine.** `compose.selfhost.yml` runs it as the `parser-runner`
+  service with `DM_PARSER_RUNTIME=process`: a non-root container with a read-only filesystem, no
+  capabilities, no new privileges, a process cap, and a network with no route out that only the
+  API and worker share. Each job runs in a fresh child process with a stripped environment, its
+  own scratch directory and resource limits, and the directory is removed when the job ends.
+
+Either way a parser exploit lands somewhere with nothing worth taking and no way out.
 
 **How it is called.** [`app/services/parser_client.py`](gh:app/services/parser_client.py)
 connects to `DM_PARSER_RUNNER_URL` with the bearer token `DM_PARSER_RUNNER_TOKEN` (at least 32
@@ -264,7 +273,8 @@ bounded result and closes the reservation. Each job carries the family ID and fi
 input size and wall time.
 
 **Without it.** There is no in-process fallback; that is deliberate. `DM_PARSER_SANDBOX` is on by
-default and `DM_PARSER_RUNNER_URL` is empty, and the compose file does not start a runner. On
+default. `compose.selfhost.yml` starts the sidecar and points `DM_PARSER_RUNNER_URL` at it; the
+development file, `docker-compose.yml`, does not, so `DM_PARSER_RUNNER_URL` stays empty there. On
 such an install, every operation that needs the parser is refused with a retryable 503
 `parser_unavailable`. Setting `DM_PARSER_SANDBOX=false` turns every runner operation off, and
 moves the Email in parsing described below into the calling process. See
@@ -291,9 +301,12 @@ processes, means a malformed file fails there rather than in a process that hold
 database connection.
 
 **How it is called.** Restore is an operator action, `python -m app.cli restore`. The CLI
-([`app/backup/runner.py`](gh:app/backup/runner.py)) starts the container from the image named by
-`DM_RESTORE_RUNNER_IMAGE`, streams the backup into it and spools the validated result to a
-private directory. Only then does it decrypt with the recovery phrase and write to the database.
+([`app/backup/runner.py`](gh:app/backup/runner.py)) streams the backup to the runner and spools
+the validated result to a private directory. Only then does it decrypt with the recovery phrase
+and write to the database. On a Compose install the `restore` job reaches the `restore-runner`
+service, which has no network and serves one restore over a Unix socket before it exits
+([ADR-0072](/adr/0072-compose-restore-runner)). Elsewhere the CLI starts a fresh container from
+the image named by `DM_RESTORE_RUNNER_IMAGE` on an engine of its own.
 
 **Without it.** A restore refuses with `runner_unavailable`. There is no unchecked path. See
 [back up and restore](../../how-to/self-hosting/back-up-and-restore.md).

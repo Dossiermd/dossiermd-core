@@ -23,8 +23,13 @@ the proxy from [Install DossierMD on a server](install-on-a-server.md), they are
 
 When it is not ready, `/readyz` answers `503` with a reason: `database busy`, `restore replay
 incomplete` or `kms unavailable`. [Troubleshooting](troubleshooting.md#checking-health) explains
-each one. The key-service answer is cached for 10 seconds, so a check every minute adds almost no
-load.
+each one. The key-service and Redis answers are cached for 10 seconds, so a check every minute adds
+almost no load.
+
+A `200` answer also carries `redis`, which is `ok` or `degraded`. `degraded` means Redis did not
+answer within a second. The API keeps serving without it, so the status code stays `200`, but live
+updates stop, background jobs wait or run inside requests, and most rate limits are not enforced.
+Alert on the word `degraded` as well if your checker can match text.
 
 To be alerted when the installation is down, point an uptime checker that runs somewhere other than
 your server at:
@@ -36,10 +41,11 @@ https://app.example.com/api/readyz
 Alert when it answers anything other than `200`. A check from the server itself cannot tell you
 that the server is off.
 
-Docker Compose runs its own health checks on `db`, `redis`, `kms`, `ai`, `ollama`, `api` and
-`clamav`. The `worker` and the proxy have none. [Services, ports and
-networks](../../reference/services-and-ports.md#start-order-and-health-checks) lists them. To see
-them:
+Docker Compose runs its own health checks on every long-running service in `compose.selfhost.yml`
+except `clamav-update`, including the `worker` and the `edge`. [Services, ports and
+networks](../../reference/services-and-ports.md#the-production-file) lists them. On the
+[quick start](quick-start-on-a-server.md), `server` has one check that covers the API and the
+worker. To see them:
 
 ```bash
 docker compose ps
@@ -89,21 +95,11 @@ sent, including sign-up codes and invitation links. Keep that log as private as 
 
 ### Keep the logs from filling the disk
 
-The Compose file sets no log options. With Docker's default `json-file` driver and no limit in
-the Docker daemon's settings, container logs grow without end. To cap them, add a `logging` block
-to each service in `docker-compose.override.yml`. For the API:
-
-```yaml
-services:
-  api:
-    logging:
-      driver: json-file
-      options:
-        max-size: "10m"
-        max-file: "5"
-```
-
-Repeat it for `worker`, `kms`, `db` and the other services, then run `docker compose up -d`.
+`compose.selfhost.yml` rotates every service's log: Docker's `json-file` driver keeps at most five
+files of 10 MB each, so a service's log never takes more than 50 MB and `docker compose logs`
+still reads it. To keep more, or to send the logs to another driver, set a `logging` block for
+the service in an override file ([Configure your installation](configure.md#how-dossiermd-reads-settings)
+explains how Compose reads one), then run `docker compose up -d`.
 
 ## The operator console's Observability page
 
@@ -126,10 +122,12 @@ minute.
 ## The worker
 
 The worker runs every scheduled job: reminders, erasure, retention, search indexing, connected
-devices, scans and the nightly maintenance. It has no Docker health check, so check it in two
-places:
+devices, scans and the nightly maintenance. Check it in two places:
 
-1. Run `docker compose ps`. The `worker` row shows `Up`.
+1. Run `docker compose ps`. The `worker` row shows `(healthy)`. Once it has started, the worker
+   writes a key to Redis every 20 seconds and the health check reads it, so the row turns
+   `(unhealthy)` within about three minutes of the worker stopping or hanging. A busy worker stays
+   healthy. While it starts, the row shows `(health: starting)` for up to 10 minutes.
 2. On the **Observability** page, read **Worker snapshot**. It shows how long ago the worker last
    wrote its figures. More than three minutes is flagged as stale, which means the worker is down
    or stuck.
@@ -148,20 +146,25 @@ Two more places show work that has stopped:
 A nightly `pg_dump` from cron, as in [Back up and restore](back-up-and-restore.md), reports
 nothing when it fails. Check its result instead:
 
-1. Check that last night's dump exists and is not empty:
+1. Read when the last good dump finished. The nightly job writes the time to `last-good` only
+   after the dump succeeded and `pg_restore` could read it back:
 
    ```bash
+   cat /var/backups/dossiermd/last-good
    ls -lh /var/backups/dossiermd | tail -n 3
    ```
 
-   You see a file named with today's or yesterday's date, of a similar size to the ones before.
+   You see today's or yesterday's date and time, and a dump of a similar size to the ones before.
 
-2. To be told when a dump is missing, add a check to cron that prints only on failure. Cron mails
+2. To be told when a dump fails, add a check to cron that prints only on failure. Cron mails
    what a job prints, if mail is set up on the server:
 
    ```text
-   30 4 * * * find /var/backups/dossiermd -name 'dossiermd-*.dump' -size +0 -mmin -1560 | grep -q . || echo "No DossierMD dump in the last 26 hours"
+   30 4 * * * find /var/backups/dossiermd -name last-good -mmin -1560 | grep -q . || echo "No good DossierMD dump in the last 26 hours"
    ```
+
+   For an alert that does not depend on mail, add `&& curl -fsS <your check URL>` to the end of
+   the dump line instead. A dead-man check service alerts you when the calls stop.
 
 3. Restore a dump into a test installation from time to time. Only a restore proves that the
    dump is usable.

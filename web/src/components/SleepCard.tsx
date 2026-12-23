@@ -26,7 +26,7 @@ const WINDOW = 14; // last-14-nights summary for the profile card
 /** Compact per-person sleep summary mirroring the other profile cards. Links to the
  *  full Sleep page (preselecting this member) and logs via the shared dialog. */
 export function SleepCard({ familyId, member, compact = false }: { familyId: string; member: Member; compact?: boolean }) {
-  useFormatPreferences();
+  const formatContext = useFormatPreferences();
   const sleep = useQuery({
     queryKey: ["sleep", familyId, member.id],
     queryFn: () => api.listSleep(familyId, member.id),
@@ -37,17 +37,17 @@ export function SleepCard({ familyId, member, compact = false }: { familyId: str
   const window = useMemo(() => sleepWindow(entries, WINDOW), [entries]);
   const summary = useMemo(() => summarise(window), [window]);
   const metric = sleepDurationMetric(window);
-  const chartData = useMemo(() => sleepChartData(window, metric), [window, metric]);
+  const chartData = useMemo(() => sleepChartData(window, metric), [window, metric, formatContext]);
 
   const sleepHref = `/sleep?member=${member.id}`;
 
   return (
     <Card>
-      <CardHeader className="flex-row items-center justify-between gap-2 space-y-0">
+      <CardHeader className="flex-row flex-wrap items-center justify-between gap-2 space-y-0">
         <CardTitle className="flex items-center gap-2">
           <Moon className="size-4 text-muted-foreground" /> Sleep
         </CardTitle>
-        <div className="flex items-center gap-3">
+        <div className="flex flex-wrap items-center gap-3">
           <WriteGate>
             <AddSleepDialog
               familyId={familyId}

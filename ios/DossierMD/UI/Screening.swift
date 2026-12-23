@@ -113,17 +113,39 @@ let SCREENINGS = [
         nil, 0, nil, 1, ["urine acr", "albumin creatinine", "microalbumin", "acr test", "kidney check"],
         conditionOnly: true
     ),
+    ScreeningDef(
+        "ibd_surveillance_colonoscopy", "IBD surveillance colonoscopy",
+        "For Crohn's or colitis affecting the large bowel, usually from 8 years after symptoms began. Your IBD team sets how often.",
+        nil, 0, nil, 3, ["colonoscopy", "chromoendoscopy", "ibd surveillance"],
+        conditionOnly: true
+    ),
+    ScreeningDef(
+        "bone_density_scan", "Bone density scan (DEXA)",
+        "Checks for thinning bones after long or repeated courses of steroids. Your IBD team decides if you need one.",
+        nil, 0, nil, 0, ["dexa", "dxa", "bone density"],
+        conditionOnly: true
+    ),
 ]
 
 /// The general Screening screen's set — everything except condition-only reviews (surfaced via
 /// the matching condition hub instead). TWIN: web `GENERAL_SCREENINGS`.
 let GENERAL_SCREENINGS = SCREENINGS.filter { !$0.conditionOnly }
 
+/// Every event, not the server's default last year of them: most screenings recur less often than
+/// that, and one done two years ago is still the last one. TWIN: web/Android.
+let SCREENING_EVENTS_START = "1900-01-01"
+
+/// Someone who has died, with nothing done on record. TWIN: web/Android.
+let NO_PAST_SCREENINGS = "No past screenings on record."
+
 enum ScreeningState {
     case OVERDUE
     case DUE
     case SCHEDULED
     case DONE
+    /// Done, by someone who has since died: a fact on their record, with nothing planned after it.
+    /// TWIN: web `screening.ts` `"past"`, Android `ScreeningState.PAST`.
+    case PAST
     case NOT_APPLICABLE
     /// Applicable, but nothing completed and nothing booked — so there is no date to derive a
     /// recall from. `.DUE` here was a clinical claim invented from the absence of evidence.
@@ -160,7 +182,8 @@ private func addYears(_ day: String, _ years: Int) -> String {
     LocalDate.parse(day)?.plusYears(years).description ?? day
 }
 
-/// TWIN: web `screeningPlan`.
+/// TWIN: web `screeningPlan`. Someone who has died gets no plan: what they had done is `.PAST`,
+/// everything else `.NOT_APPLICABLE`.
 func screeningPlan(
     _ member: MemberDto,
     _ events: [EventOut],
@@ -182,6 +205,12 @@ func screeningPlan(
             .map { $0.completed_on ?? $0.scheduled_for }
             .sorted()
         let lastDone = doneDates.last
+        if member.is_deceased {
+            return ScreeningStatus(
+                def: def, state: lastDone != nil ? .PAST : .NOT_APPLICABLE, lastDone: lastDone,
+                nextDue: nil, scheduledFor: nil, hereditaryNote: nil
+            )
+        }
         let scheduledFor = mine
             .filter { $0.status == "scheduled" && $0.scheduled_for >= today }
             .map { $0.scheduled_for }

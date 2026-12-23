@@ -355,7 +355,10 @@ class ApiService: @unchecked Sendable {
         let path = request.url?.path ?? ""
         let rawPath = rawRequestPath(request.url)
         let isAuthPath = path.hasSuffix("/auth/login") || path.hasSuffix("/auth/refresh") ||
-            path.hasSuffix("/auth/vault-epoch") || path.contains("/auth/opaque/") ||
+            path.hasSuffix("/auth/vault-epoch") ||
+            // The ceremonies a signed-in login runs need its bearer, unlike sign-in and sign-up.
+            (path.contains("/auth/opaque/") && !path.contains("/auth/opaque/reauth/") &&
+                !path.contains("/auth/opaque/change-password/")) ||
             path.contains("/auth/recovery-escrow/") || path.hasSuffix(CLIENT_POLICY_PATH)
         // TWIN: Network.kt AuthInterceptor/TokenAuthenticator. Keep logout's bearer without refresh.
         let isLogout = path.hasSuffix("/auth/logout")
@@ -368,6 +371,9 @@ class ApiService: @unchecked Sendable {
         }
         let reqOriginUrl = request.url ?? baseURL()
         let owner = try (isAuthPath ? nil : requestOwner())
+        // A 401 for a login that has since ended stands. An app lock is not an ending, so its 401
+        // reads as offline. TWIN: Android AuthInterceptor's LoginTag.
+        let login = tokens.loginGeneration()
         var activeBearer: String?
         if let owner, let access = try await requestAccess(owner, refreshAllowed: !isLogout) {
             activeBearer = access
@@ -394,7 +400,7 @@ class ApiService: @unchecked Sendable {
         let recoveryAcknowledgement = request.httpMethod == "POST" && path.hasSuffix("/auth/2fa/recovery/acknowledge")
         let nonReplayable = path.hasSuffix("/auth/step-up") || path.hasSuffix("/auth/step-up/passkey/begin") ||
             capturedPreparation || recoveryAcknowledgement || request.httpBodyStream != nil
-        if response.statusCode == 401, !isLogout, let owner, !nonReplayable {
+        if response.statusCode == 401, !isLogout, let owner, !nonReplayable, tokens.loginGeneration() == login {
             if let refreshed = try await bearerAfterRefresh(owner) {
                 activeBearer = refreshed
                 request.setValue("Bearer \(refreshed)", forHTTPHeaderField: "Authorization")
@@ -583,6 +589,7 @@ class ApiService: @unchecked Sendable {
         // Viewing the offline copy: no refresh is prepared or sent (nothing is persisted either).
         if ClientUpgradeState.offlineOnly { return .unreachable }
         return try await tokens.refreshSingleFlight(owner, reusePublishedAccess: reusePublishedAccess, deadline: refreshDeadline) { [self] in
+            var askedAbout: String?
             do {
                 guard let latest = try checkedRefreshOwner(), latest.generation == owner.generation else { return .rejected }
                 if latest != owner { return tokens.newerDurableAccess(owner) ?? .rejected }
@@ -591,12 +598,13 @@ class ApiService: @unchecked Sendable {
                       let pending = try await tokens.prepareRefresh(owner) else {
                     return tokens.newerDurableAccess(owner) ?? .unreachable
                 }
+                askedAbout = pending.request.change_id
                 var request = makeRequest("POST", "auth/refresh", query: [], bodyData: try encoder.encode(pending.request),
                                           contentType: "application/json", headers: [:])
                 request.url = capturedBase.appendingPathComponent("auth/refresh")
                 let (data, _) = try await execute(request)
                 let refreshed = try decoder.decode(TokenPair.self, from: data)
-                return try await tokens.saveRefreshed(owner, refreshed) ? .refreshed(refreshed.access_token) : .rejected
+                return try await tokens.saveRefreshed(owner, refreshed, changeId: askedAbout) ? .refreshed(refreshed.access_token) : .rejected
             } catch {
                 if let retry = authRetry(error, tokens.authRetryNow()) { return .deferred(retry) }
                 if let api = error as? ApiError, api.status == 409,
@@ -608,9 +616,19 @@ class ApiService: @unchecked Sendable {
                 }
                 if OfflinePolicy.isApiRejection(error) {
                     let refusal = RefreshRefusal.of(error)
+                    // Sent while a password change was on the wire: the refusal may only mean that
+                    // the change went through. The refresh that asks about it decides.
+                    if askedAbout == nil, tokens.pendingPasswordChange() != nil {
+                        _ = tokens.holdRefreshRefusal(owner, refusal)
+                        return .unreachable
+                    }
                     return tokens.rejectRefresh(owner, refusal) ? .refused(refusal) : .unreachable
                 }
-                return .unreachable
+                // A token published for the same session meanwhile is as good as this flight's own.
+                // Read it with the checked read: `newerDurableAccess` holds the owner back when the
+                // store cannot be read, and a failed refresh must leave the session as it was.
+                guard let live = try? tokens.accessForOwnerChecked(owner), live != owner.access else { return .unreachable }
+                return tokens.newerDurableAccess(owner) ?? .unreachable
             }
         }
     }
@@ -623,6 +641,9 @@ class ApiService: @unchecked Sendable {
     /// quick-log was refused instead of queued, on every access-token expiry over a flaky link.
     /// The original request was dispatched: this must never become a pre-dispatch KnownOfflineError.
     private func bearerAfterRefresh(_ owner: TokenStore.RefreshOwner) async throws -> String? {
+        // TWIN: Android TokenAuthenticator.accessForOwner. An unreadable store fails this one request as
+        // offline; going on to the refresh would hold the session back until the next check.
+        _ = try checkedRefreshOwner()
         switch try await refreshSession(owner) {
         case .refreshed:
             guard let access = try tokens.accessForOwnerChecked(owner) else { throw URLError(.notConnectedToInternet) }
@@ -638,14 +659,27 @@ class ApiService: @unchecked Sendable {
     }
 
     /// Encodes a JSON body. A session opened by OPAQUE never sends the account password
-    /// (`AccountPasswordBody`): the request is refused here, before anything leaves the device,
-    /// as the "nothing was sent" refusal every re-auth form already shows.
-    private func encodeBody<B: Encodable>(_ body: B) throws -> Data {
-        if let password = (body as? AccountPasswordBody)?.accountPassword, !password.isEmpty,
-           VaultCustody.isZeroKnowledgeSession() {
-            throw ReauthPasskeyRefusal(message: ZERO_KNOWLEDGE_UNAVAILABLE)
+    /// (`AccountPasswordBody`): the password runs an OPAQUE exchange with
+    /// `POST /auth/opaque/reauth/start` on this device and the body carries the proof
+    /// (`opaque_ceremony_id` + `opaque_ke3`) where the password was, the field sent empty or left
+    /// out. A wrong password is found here and reads as the server's own 400. Nothing protected is
+    /// sent for the legacy password and email changes (the forms run `changeOpaquePassword` /
+    /// `opaqueEmailChange`) or a Secret Key account, which the app cannot ask for mid-form yet.
+    /// TWIN: Android data/Network.kt `OpaquePasswordProofInterceptor` ↔ web lib/opaqueAccount.ts
+    /// `passwordProofFields`.
+    private func encodeBody<B: Encodable>(_ body: B) async throws -> Data {
+        let encoded = try encoder.encode(body)
+        guard let carrier = body as? AccountPasswordBody, let password = carrier.accountPassword, !password.isEmpty,
+              VaultCustody.isZeroKnowledgeSession() else { return encoded }
+        if carrier is ChangePasswordRequest { throw OpaqueAccount.Refusal(message: OpaqueAccount.passwordChangeNotPrepared) }
+        if carrier is ChangeEmailRequest { throw OpaqueAccount.Refusal(message: OpaqueAccount.emailChangeNotPrepared) }
+        let keys = try await vaultKeys()
+        if keys.has_secret_key { throw OpaqueAccount.Refusal(message: OpaqueAccount.secretKeyUnavailable) }
+        let email = try await me().email
+        let proof = try await OpaqueAccount.reauthProof(email: email, password: password, secretKey: nil) { ke1 in
+            try await self.opaqueReauthStart(OpaqueProofStartIn(ke1: ke1))
         }
-        return try encoder.encode(body)
+        return try OpaqueAccount.provenBody(encoded, proof: proof, omit: carrier.omitsPasswordBesideProof)
     }
 
     private func decodeBody<T: Decodable>(_ data: Data) throws -> T {
@@ -669,10 +703,13 @@ class ApiService: @unchecked Sendable {
     }
 
     private func request<T: Decodable, B: Encodable>(
-        _ method: String, _ path: String, query: [(String, String?)] = [], body: B, headers: [String: String] = [:]
+        _ method: String, _ path: String, query: [(String, String?)] = [], body: B, headers: [String: String] = [:],
+        timeout: TimeInterval? = nil
     ) async throws -> T {
-        let encoded = try encodeBody(body)
-        let (data, _) = try await execute(makeRequest(method, path, query: query, bodyData: encoded, contentType: "application/json", headers: headers))
+        let encoded = try await encodeBody(body)
+        var request = makeRequest(method, path, query: query, bodyData: encoded, contentType: "application/json", headers: headers)
+        if let timeout { request.timeoutInterval = timeout }
+        let (data, _) = try await execute(request)
         return try path.contains("/record-explanations") ? ExplanationJSONCodec.decode(T.self, from: data) : decodeBody(data)
     }
 
@@ -712,7 +749,7 @@ class ApiService: @unchecked Sendable {
     private func requestOptional<T: Decodable, B: Encodable>(
         _ method: String, _ path: String, query: [(String, String?)] = [], body: B
     ) async throws -> T? {
-        let encoded = try encodeBody(body)
+        let encoded = try await encodeBody(body)
         let (data, _) = try await execute(makeRequest(method, path, query: query, bodyData: encoded, contentType: "application/json", headers: [:]))
         return try decodeOptionalBody(data)
     }
@@ -726,7 +763,7 @@ class ApiService: @unchecked Sendable {
     private func requestVoid<B: Encodable>(
         _ method: String, _ path: String, query: [(String, String?)] = [], body: B
     ) async throws {
-        let encoded = try encodeBody(body)
+        let encoded = try await encodeBody(body)
         _ = try await execute(makeRequest(method, path, query: query, bodyData: encoded, contentType: "application/json", headers: [:]))
     }
 
@@ -805,6 +842,7 @@ class ApiService: @unchecked Sendable {
         let rawPath = rawRequestPath(request.url)
         let reqOriginUrl = request.url ?? baseURL()
         let owner = try requestOwner()
+        let login = tokens.loginGeneration()
         var activeBearer: String?
         if let owner, let access = try await requestAccess(owner) {
             activeBearer = access
@@ -825,7 +863,7 @@ class ApiService: @unchecked Sendable {
             dateHeader: response.value(forHTTPHeaderField: "Date"),
             baseURL: reqOriginUrl
         )
-        if response.statusCode == 401, let owner, request.httpBodyStream == nil {
+        if response.statusCode == 401, let owner, request.httpBodyStream == nil, tokens.loginGeneration() == login {
             if let refreshed = try await bearerAfterRefresh(owner) {
                 activeBearer = refreshed
                 request.setValue("Bearer \(refreshed)", forHTTPHeaderField: "Authorization")
@@ -945,12 +983,32 @@ class ApiService: @unchecked Sendable {
     func opaqueRegisterFinish(_ body: OpaqueRegisterFinishIn) async throws -> TokenPair {
         try await request("POST", "auth/opaque/register/finish", body: body)
     }
+    /// A new code for a sign-up waiting on one. TWIN: Android ApiService `resendSignup`.
+    func resendSignup(_ body: ResendSignupRequest) async throws -> VerificationSentOut {
+        try await request("POST", "auth/register/resend", body: body)
+    }
     func opaqueLoginStart(_ body: OpaqueLoginStartIn) async throws -> OpaqueLoginStartOut {
         try await request("POST", "auth/opaque/login/start", body: body)
     }
     func opaqueLoginFinish(_ body: OpaqueLoginFinishIn) async throws -> LoginResult {
         try await request("POST", "auth/opaque/login/finish", body: body)
     }
+    /// The proof of the current password for one sensitive request (`OpaqueAccount`).
+    func opaqueReauthStart(_ body: OpaqueProofStartIn) async throws -> OpaqueProofStartOut {
+        try await request("POST", "auth/opaque/reauth/start", body: body)
+    }
+    func opaqueChangePasswordStart(_ body: OpaqueChangePasswordStartIn) async throws -> OpaqueChangePasswordStartOut {
+        try await request("POST", "auth/opaque/change-password/start", body: body)
+    }
+    /// Answers with this device's replacement pair; every other session ends.
+    func opaqueChangePasswordFinish(_ body: OpaqueChangePasswordFinishIn) async throws -> TokenPair {
+        let encoded = try encoder.encode(body)
+        var request = makeRequest("POST", "auth/opaque/change-password/finish", query: [], bodyData: encoded, contentType: "application/json", headers: [:])
+        request.timeoutInterval = OfflinePolicy.formWriteDeadline
+        let (data, _) = try await execute(request)
+        return try decodeBody(data)
+    }
+
     func vaultKeys() async throws -> VaultKeysOut {
         try await request("GET", "auth/vault-keys")
     }
@@ -1012,7 +1070,7 @@ class ApiService: @unchecked Sendable {
 
     /// Enforce answers 200 with the caller's replacement session; prepare answers 204 (nil).
     func twofaDisable(_ body: TwoFACodeRequest) async throws -> TwoFADisableResponse? {
-        let encoded = try encodeBody(body)
+        let encoded = try await encodeBody(body)
         let (data, response) = try await execute(makeRequest("POST", "auth/2fa/disable", query: [], bodyData: encoded, contentType: "application/json", headers: [:]))
         if response.statusCode == 204 { return nil }
         let out: TwoFADisableResponse = try decodeBody(data)
@@ -1107,6 +1165,7 @@ class ApiService: @unchecked Sendable {
             ), forHTTPHeaderField: "X-Vault-Grant")
         }
         let owner = try requestOwner()
+        let login = tokens.loginGeneration()
         var activeBearer: String?
         if let owner, let access = try await requestAccess(owner) {
             activeBearer = access
@@ -1119,7 +1178,7 @@ class ApiService: @unchecked Sendable {
             dateHeader: response.value(forHTTPHeaderField: "Date"),
             baseURL: origin
         )
-        if response.statusCode == 401, let owner {
+        if response.statusCode == 401, let owner, tokens.loginGeneration() == login {
             if let refreshed = try await bearerAfterRefresh(owner) {
                 activeBearer = refreshed
                 request.setValue("Bearer \(refreshed)", forHTTPHeaderField: "Authorization")
@@ -1169,7 +1228,8 @@ class ApiService: @unchecked Sendable {
     }
 
     func createApiToken(_ body: ApiTokenCreate) async throws -> ApiTokenOut {
-        var request = makeRequest("POST", "me/api-tokens", query: [], bodyData: try encodeBody(body),
+        let encoded = try await encodeBody(body)
+        var request = makeRequest("POST", "me/api-tokens", query: [], bodyData: encoded,
                                   contentType: "application/json", headers: [:])
         request.timeoutInterval = OfflinePolicy.formWriteDeadline
         let (data, _) = try await execute(request)
@@ -1597,6 +1657,10 @@ class ApiService: @unchecked Sendable {
         try await request("PATCH", "families/\(p(familyId))/treatment-cycles/\(p(cycleId))", body: body)
     }
 
+    func setTreatmentStatus(_ familyId: String, _ cycleId: String, _ body: TreatmentStatusUpdate) async throws -> TreatmentCycleOut {
+        try await request("PATCH", "families/\(p(familyId))/treatment-cycles/\(p(cycleId))", body: body)
+    }
+
     func deleteTreatmentCycle(_ familyId: String, _ cycleId: String) async throws {
         try await requestVoid("DELETE", "families/\(p(familyId))/treatment-cycles/\(p(cycleId))")
     }
@@ -1864,9 +1928,11 @@ class ApiService: @unchecked Sendable {
         try await requestVoid("DELETE", "families/\(p(familyId))/health-sources/\(p(sourceId))")
     }
 
+    /// Both batch calls wait `longRequestDeadline`: the server answers only after it has encrypted
+    /// and committed up to 2,000 readings. Twin: Android `LongDownloadTimeoutInterceptor`.
     func batch(_ familyId: String, _ body: MeasurementBatch) async throws -> [MeasurementOut] {
         try await request("POST", "families/\(p(familyId))/measurements/batch", body: body,
-                          headers: [Self.backgroundWriteHeader: "1"])
+                          headers: [Self.backgroundWriteHeader: "1"], timeout: OfflinePolicy.longRequestDeadline)
     }
 
     /// The phone sync's batch: same route, counted receipt (with cloud precedence).
@@ -1877,7 +1943,8 @@ class ApiService: @unchecked Sendable {
     func batchDevice(_ familyId: String, _ body: MeasurementBatch, reportRejections: Bool = false) async throws -> MeasurementBatchOut {
         try await request("POST", "families/\(p(familyId))/measurements/batch",
                           query: [("report_skipped_cloud", "true"), ("report_rejections", String(reportRejections))],
-                          body: body, headers: [Self.backgroundWriteHeader: "1"])
+                          body: body, headers: [Self.backgroundWriteHeader: "1"],
+                          timeout: OfflinePolicy.longRequestDeadline)
     }
 
     func importMeasurements(_ familyId: String, _ memberId: String, _ fmt: String, _ file: MultipartPart) async throws -> MeasurementImportResult {
@@ -2109,14 +2176,14 @@ class ApiService: @unchecked Sendable {
     /// throws `DecodingError`, and it is NOT a change: a reverse-proxy auth gate's 200 sign-in
     /// page is one, and the POST never reached DossierMD.
     func changePassword(_ body: ChangePasswordRequest) async throws -> TokenPair {
-        let encoded = try encodeBody(body)
+        let encoded = try await encodeBody(body)
         let (data, response) = try await execute(makeRequest("POST", "auth/change-password", query: [], bodyData: encoded, contentType: "application/json", headers: [:]))
         if response.statusCode == 204 { throw PasswordChangedWithoutTokens() }
         return try decodeBody(data)
     }
 
     func changeEmail(_ body: ChangeEmailRequest) async throws -> ChangeEmailStartOut? {
-        let encoded = try encodeBody(body)
+        let encoded = try await encodeBody(body)
         let (data, response) = try await execute(makeRequest("POST", "auth/change-email", query: [], bodyData: encoded, contentType: "application/json", headers: [:]))
         if response.statusCode == 204 { return nil }
         let out: ChangeEmailStartOut = try decodeBody(data)
@@ -2383,7 +2450,13 @@ class ApiService: @unchecked Sendable {
         try await requestData("GET", "families/\(p(familyId))/backup", headers:stepUpHeaders(stepUpToken), timeout: OfflinePolicy.longRequestDeadline)
     }
 
-    /// Read-only check that a saved recovery phrase unwraps this unit's key (redemption path).
+    /// A zero-standing-key family's recovery wrap, opened on the device to check a phrase
+    /// (`Security/RecoveryCheck.swift`); nil for a legacy family.
+    func recoveryPhraseWrap(_ familyId: String) async throws -> RecoveryWrapOut {
+        try await request("GET", "units/\(p(familyId))/recovery-phrase/wrap")
+    }
+
+    /// A legacy family's read-only phrase check; a zero-standing-key family's runs on the device.
     func verifyRecoveryPhrase(_ familyId: String, _ body: RecoveryVerifyRequest) async throws -> RecoveryVerifyResponse {
         try await request("POST", "units/\(p(familyId))/recovery-phrase/verify", body: body)
     }
@@ -3417,7 +3490,8 @@ class ApiService: @unchecked Sendable {
 
     /// A prepare answer decoded, plus its `report` member's exact bytes (`OutwardSeal.rawJsonMember`).
     private func prepareRequest<B: Encodable>(_ path: String, body: B?, headers: [String: String] = [:]) async throws -> OutwardPreparedResponse {
-        let encoded = try body.map { try encodeBody($0) }
+        var encoded: Data? = nil
+        if let body { encoded = try await encodeBody(body) }
         let (data, _) = try await execute(makeRequest("POST", path, query: [], bodyData: encoded,
                                                       contentType: encoded == nil ? nil : "application/json", headers: headers))
         let prepared: OutwardPrepared = try decodeBody(data)

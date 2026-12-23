@@ -64,7 +64,9 @@ const RELATIVE = {
   title: "Familial condition", relative_id: "relative-fixture", relative_name: null,
   relation: "Parent", degree: 1, inheritance_pattern: null, occurred_on: null,
 };
-const DOCUMENT = { id: "d1", filename: "scan.pdf", document_type: "lab_report", uploaded_at: "2026-10-20T00:00:00Z" };
+const DOCUMENT: Report["documents"][number] = {
+  filename: "scan.pdf", document_type: "lab_report", document_date: "2026-10-20", size_bytes: 2048,
+};
 
 function fullReport(sections: string[], overrides: Partial<Report>): Report {
   return {
@@ -322,24 +324,18 @@ describe("ReportShareDialog review", () => {
     expect((await axe.run(document.body, { rules: RULES })).violations).toHaveLength(0);
   });
 
-  it("rendererHoldIsAnnouncedAndEditable", async () => {
-    const flow = await mountOrdinaryReport({ documents: [DOCUMENT] as unknown as Report["documents"] });
+  it("finishes a review whose report carries documents, which the preview shows", async () => {
+    const flow = await mountOrdinaryReport({ documents: [DOCUMENT] });
     await flow.review();
-    const hold = screen.getByText(REPORT_REVIEW_COPY.WEB_RENDERER_HOLD);
-    expect(hold.getAttribute("role")).toBe("status");
-    expect(hold.getAttribute("aria-live")).toBe("polite");
-    expect(screen.queryByRole("button", { name: DOCTOR_SHARING_COPY.CONTINUE_TO_DELIVERY })).toBeNull();
-    expect(screen.queryByRole("button", { name: DOCTOR_SHARING_COPY.CREATE_LINK })).toBeNull();
-    // Documents was never silently deselected.
+    expect(screen.getByRole("heading", { name: "Documents" })).toBeTruthy();
+    expect(screen.getByText("scan.pdf")).toBeTruthy();
+    // The id the Android and iOS doctor flows carry.
+    expect(screen.getByTestId("doctor.edit").textContent).toBe(REPORT_REVIEW_COPY.EDIT_SECTIONS);
     expect(flow.previewPosts()[0].body?.sections).toContain("documents");
     expect((await axe.run(document.body, { rules: RULES })).violations).toHaveLength(0);
-    screen.getByRole("button", { name: "Edit sections" }).focus();
-    await flow.user.keyboard("{Enter}");
-    expect(document.activeElement).toBe(screen.getByRole("heading", { name: "Sections to include" }));
-    expect(flow.currentReviewToken()).toBeNull();
-    expect(flow.linkPosts()).toHaveLength(0);
-    expect(flow.printCalls()).toBe(0);
-    expect((screen.getByRole("checkbox", { name: "Documents" }) as HTMLInputElement).checked).toBe(true);
+    await flow.user.click(screen.getByRole("button", { name: DOCTOR_SHARING_COPY.CONTINUE_TO_DELIVERY }));
+    await flow.user.click(screen.getByRole("button", { name: DOCTOR_SHARING_COPY.CREATE_LINK }));
+    await waitFor(() => expect(flow.linkPosts()).toHaveLength(1));
   });
 
   it("mints once after a complete review, carrying exactly the reviewed receipt", async () => {

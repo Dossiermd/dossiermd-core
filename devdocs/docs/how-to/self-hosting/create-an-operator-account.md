@@ -18,10 +18,89 @@ command line, which writes a one-use passkey enrollment code to a private file.
 ## Before you start
 
 - `DM_SESSION_MODE=enforce` is set in `.env`. The console cannot sign anyone in without it.
-- You know the console's address. On your own computer it is `http://localhost:7402`. On a server
-  it is the origin in `DM_ADMIN_CONSOLE_ORIGIN`, such as `https://admin.example.com`, which must
-  use HTTPS outside development.
+- You can open the console. On your own computer it is `http://localhost:7402`. On a server,
+  follow [Open the console on a server](#open-the-console-on-a-server) first.
 - Your browser or device can create a passkey.
+
+The commands below are for the full setup. On the [quick start](quick-start-on-a-server.md),
+write `docker compose exec server dossiermd-server` in place of
+`docker compose exec worker python -m app.cli`, and
+`docker compose exec server dossiermd-server exec` in place of any other
+`docker compose exec worker`.
+
+## Open the console on a server
+
+On a server the console's address is `https://admin.example.com:7402`, with your own name from
+`DM_ADMIN_HOST`. The console has a port of its own, and Docker publishes that port on
+`127.0.0.1`, so at first only the server itself can open it. Ports 80 and 443, which serve the web
+app, never serve the console or its API. This needs Docker Engine 28.3.3 or later: earlier versions
+let other computers on the server's network reach such a port.
+
+:::warning[Release 0.2.0 has no separate port]
+That release serves the console at `https://admin.example.com`, on the web app's ports, to anyone who
+can reach the web app. Its Compose file ignores `DM_ADMIN_BIND`. Use a later release, or keep the
+whole installation off the internet.
+:::
+
+You choose who else can open it. The address stays the same whichever you choose, so passkeys keep
+working if you change your mind.
+
+### Through an SSH tunnel (the default)
+
+This needs no change on the server.
+
+1. On your own computer, open a tunnel to the server and leave it running:
+
+   ```bash
+   ssh -N -L 7402:127.0.0.1:7402 you@your-server
+   ```
+
+2. On your own computer, add this line to the hosts file, which is `/etc/hosts` on macOS and Linux
+   and `C:\Windows\System32\drivers\etc\hosts` on Windows:
+
+   ```text
+   127.0.0.1 admin.example.com
+   ```
+
+3. Open `https://admin.example.com:7402`.
+
+Use the name, not `localhost`: the certificate, the sign-in and the passkey all belong to the name.
+
+### From your home network or a VPN
+
+Add the server's private address to `.env`, for example its address in your home network, Tailscale
+or WireGuard:
+
+```ini
+DM_ADMIN_BIND=192.168.1.20
+```
+
+Then run `docker compose up -d --wait`. Every device that can reach that address, and that resolves
+`admin.example.com` to it, can open the console. The address must exist when Docker starts, as
+[Keep your installation
+private](keep-your-installation-private.md#2-publish-the-proxy-on-the-private-address-only)
+explains.
+
+### From the internet
+
+:::danger[We advise against this]
+The console controls the whole installation. On the internet, anyone can try its sign-in page and
+use any fault found in it. A VPN gives you the same access from anywhere without that risk.
+:::
+
+If you still need it, set `DM_ADMIN_BIND=0.0.0.0` in `.env` and run `docker compose up -d --wait`.
+
+### If the browser refuses the certificate
+
+A browser does not offer passkeys on a page whose certificate it does not trust, even if you choose
+to continue past the warning. The console's certificate comes from the same place as the web app's:
+
+- **Let's Encrypt** (the default) checks `admin.example.com` through port 80, so the name must be in
+  public DNS and point at the server, although the console is not on the internet. The name then
+  appears in the public certificate logs. The console does not.
+- **Caddy's own authority** (`DM_EDGE_GLOBAL_OPTIONS=local_certs`) needs no public name. Each device
+  that opens the console must trust Caddy's root certificate, as [Keep your installation
+  private](keep-your-installation-private.md#3-get-a-certificate-without-opening-a-port) describes.
 
 ## 1. Create the first operator
 
@@ -85,6 +164,30 @@ exists, it refuses unless you ask for an offline recovery (see below).
 The enrollment code works once, and only for 10 minutes. If it has expired, make a new one with
 `issue-admin-enrollment`, described below.
 
+## Add a backup passkey
+
+With only one passkey, losing the device that holds it locks you out until someone resets it on the
+server. Add a second one on another device or a security key:
+
+1. Open **Your account**.
+
+2. Type a name for the new passkey and select **Add a passkey**.
+
+3. Confirm with the passkey you already have.
+
+4. Select **Create passkey** and use the device or security key you want to add.
+
+You can now sign in with either one. To remove a passkey, you confirm with a different one, and you
+are signed out everywhere. The last passkey cannot be removed.
+
+## Change your password
+
+Open **Your account**, enter your current password and the new one, and confirm with your passkey.
+You are signed out on every device and sign in again with the new password.
+
+If you have forgotten your password, another `super_admin` can set a new one on the **Admins** page.
+If nobody can, use the offline recovery below.
+
 ## Roles
 
 | Role | Can |
@@ -125,8 +228,11 @@ with their passkey again.
 
 ## If an operator loses their passkey
 
-There is no email or password-only recovery for operators. Reset the passkey from the command
-line:
+An operator with a backup passkey signs in with that one and removes the lost one on **Your
+account**.
+
+Otherwise there is no email or password-only recovery. Reset the operator's passkeys from the
+command line:
 
 ```bash
 docker compose exec worker python -m app.cli reset-admin-factor \
@@ -134,7 +240,7 @@ docker compose exec worker python -m app.cli reset-admin-factor \
   --enrollment-file /tmp/operator/reset.txt
 ```
 
-The command removes the passkey, ends all of that operator's sessions and writes a new enrollment
+The command removes every passkey they have, ends all of that operator's sessions and writes a new enrollment
 code. Read it and delete the file as before.
 
 If no operator can sign in at all, `create-admin --offline-recovery --reason-code

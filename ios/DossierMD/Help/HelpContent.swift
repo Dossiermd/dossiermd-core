@@ -194,7 +194,7 @@ private let gettingStarted: [HelpArticle] = [
                     "Give your family a name. A \"family\" is your private space — even if it's just you. You can invite others later if your plan allows it.",
                     "Tick the three confirmations: \"I confirm that I am 18 or older.\", \"I agree to the Terms of Service and acknowledge the Privacy Policy.\" (the form links to both when the server provides them), and \"I explicitly consent to the operator of this server storing and processing my health data to provide the record-keeping features I choose to use.\" Create account stays disabled until all three are ticked.",
                     "After you sign up we email you a 6-digit code (and a link). Enter the code, or open the link and enter your password, to finish creating your account. Your recovery phrase is shown after that step.",
-                    "Save your recovery phrase. Write it down — it's your last-resort key for restoring your data from a backup or if you ever lose access to both your password and your email. (A forgotten password alone is recovered by email reset.)",
+                    "Save your recovery phrase. Write it down — with it you can reset a forgotten password without losing your records, and it restores your data from a backup or onto a new server.",
                 ]
             ),
             .Callout(
@@ -212,10 +212,10 @@ private let gettingStarted: [HelpArticle] = [
         keywords: ["recovery", "mnemonic", "24 words", "lost password", "forgot password", "backup key"],
         body: [
             .Para(
-                "When you register, DossierMD shows a 24-word recovery phrase. Because your data is encrypted, this " +
-                    "phrase is your last-resort key: it restores your data from a backup or onto a new server. Family " +
-                    "owners can also use an eligible phrase for account recovery on the web if they lose access to both " +
-                    "their password and email. A forgotten password alone is recovered by email reset, without a phrase."
+                "When you register, DossierMD shows a 24-word recovery phrase. Because your " +
+                    "data is encrypted, this phrase is how you reset a forgotten password without " +
+                    "losing your records when you have no other signed-in device. It also " +
+                    "restores your data from a backup or onto a new server."
             ),
             .Bullets(
                 [
@@ -227,9 +227,11 @@ private let gettingStarted: [HelpArticle] = [
             .Para("If you lose the phrase while you still have access, an owner or admin can issue a replacement in Settings → Security after entering their current password. Save the new phrase securely. Replacing it invalidates the old phrase for future recovery; older backups still need the phrase they were created with."),
             .Callout(
                 .NOTE,
-                "A forgotten password can be reset by email. If you also lose email access, the family owner's " +
-                    "recovery phrase can provide a last-resort account recovery path on the web. An encrypted backup " +
-                    "requires its matching recovery phrase to restore."
+                "A forgotten password needs another way to reach your keys: another signed-in " +
+                    "device, your recovery phrase, or the 72-hour recovery where the server " +
+                    "offers it. If another owner of the family holds its keys, they can share the " +
+                    "records with you again after a reset. An encrypted backup requires its " +
+                    "matching recovery phrase to restore."
             ),
         ]
     ),
@@ -1373,7 +1375,9 @@ private let supplements: [HelpArticle] = [
             .Bullets(
                 [
                     "It's schedule-aware: the target is the doses your schedule expects on each day. A twice-daily supplement needs two doses a day to reach 100%, not one, and days your schedule skips — the days between Monday, Wednesday and Friday doses, or the off days of a cycle — don't count against you.",
-                    "A new supplement isn't penalised for days before it started — only the days it was actually active count toward the total.",
+                    "A new supplement isn't penalised for days before it started — only the days it was actually active count toward the total. Days it was paused don't count either.",
+                    "A dose still due today doesn't count as missed until the day is over.",
+                    "After you change the schedule, only the days since the change count, so the percentage may go away until there is enough new history.",
                     "An as-needed supplement has no fixed target, so it shows \"As needed\" instead of a percentage.",
                     "A scheduled supplement with no dose due in the last 30 days — say a Monday-only item added on a Wednesday — shows no percentage until a dose falls due.",
                 ]

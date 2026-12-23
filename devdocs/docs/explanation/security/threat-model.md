@@ -19,10 +19,10 @@ The model covers the DossierMD software as you run it. Transport security (HTTPS
 | --- | --- | --- |
 | Medical content (Tier 1) and private items (Tier 2) | PostgreSQL columns and the file store, as ciphertext | the family DEK (legacy); `DK_Standard` and `DK_Private` (zero-standing-key) |
 | Operational metadata (Tier 0) | PostgreSQL, in plaintext | database access control only |
-| The master key | the `kms` container, the API process, or Vault, depending on `DM_KMS_BACKEND` | process and network isolation |
+| The master key | the `kms` container or the API process, depending on `DM_KMS_BACKEND` | process and network isolation |
 | Family DEKs, legacy | `family_keys`, wrapped twice | the master key, and the recovery key |
 | Family keys, zero-standing-key | each member's copy wrapped to that login's key pair; one copy under the recovery key; standard keys in the 72-hour escrow, where it runs | the member's password, through OPAQUE; the recovery phrase; the escrow's seed and 72-hour wait |
-| Recovery phrases | with the people who saved them; never stored on the server, though the server sees one when it makes it (legacy families, a reissue) or when someone checks or restores with it | Argon2id; 144 bits of entropy for a phrase made on the device at sign-up, 256 bits for a BIP39 phrase the server makes |
+| Recovery phrases | with the people who saved them; never stored on the server, though the server sees one when it makes it (legacy families, a reissue) or when someone restores with it or checks a legacy family's phrase (a zero-standing-key family's phrase is checked on the device) | Argon2id; 144 bits of entropy for a phrase made on the device at sign-up, 256 bits for a BIP39 phrase the server makes |
 | Passwords | `users.password_hash` (legacy sign-in); an OPAQUE record, from which the password cannot be recovered without the server's OPRF key (OPAQUE sign-in) | Argon2id; the OPRF key, derived from the master key in the key service |
 | TOTP secrets, Email-in tokens and health-connector credentials | PostgreSQL, wrapped | the master key |
 | Share links and other capability tokens | PostgreSQL, as SHA-256 digests | the raw token is shown once and never stored |

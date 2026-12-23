@@ -13,8 +13,9 @@ is "the console stays in sync with the admin API". Backend realm + endpoint deta
   or `npm run gen:api` in `admin/`), per the root CLAUDE.md codegen rule.
 - Pages: Feature flags (CRUD + allow/deny targeting; `integration_*` keys are filtered
   out — the Integrations page is their one home), Integrations, Data sources
-  (food/code/DSLD ingestion + AI-assistant settings), and the patient/operator directories +
-  global audit log. Hosted builds add their own pages through the extension registry (below).
+  (food/code/DSLD ingestion + AI-assistant settings), Email in (counts, times and fixed codes only,
+  never an address or content; warns with the fix when ClamAV fails its limits check), the patient/operator directories (super admins also see families without an owner there and can make a member the owner) +
+  global audit log, and Your account (every role: own password and passkeys). Hosted builds add their own pages through the extension registry (below).
 - **Hosted pages (two-repository split, ADR-0063).** Pages that only the hosted service offers are not part
   of this app's source; they reach the console only through the `#extension/admin` import. It
   resolves to `<DM_CLIENT_EXTENSION>/admin/index.ts` when `DM_CLIENT_EXTENSION` names an extension

@@ -47,6 +47,7 @@ fun PageSetup(
     icon: ImageVector? = null,
     sample: SampleKind = SampleKind.LIST,
     emptyDescription: String? = null,
+    primaryEnabled: Boolean = true,
 ) {
     val active = canEdit(session) && session.onboarding[pageKey] == null
     if (!active) {
@@ -59,7 +60,7 @@ fun PageSetup(
         sample = sample,
         icon = icon,
         action = {
-            Button(onClick = onPrimary, modifier = Modifier.fillMaxWidth()) { Text(primaryLabel) }
+            Button(onClick = onPrimary, enabled = primaryEnabled, modifier = Modifier.fillMaxWidth()) { Text(primaryLabel) }
             TextButton(onClick = onSkip, modifier = Modifier.fillMaxWidth()) { Text("Skip for now") }
         },
     )

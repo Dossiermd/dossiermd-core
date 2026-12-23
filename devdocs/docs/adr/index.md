@@ -118,13 +118,14 @@ or address.
 | 0010 | [Each family has a recovery phrase that can restore its backups](/adr/0010-recovery-phrase-for-backups) | 2026-06-29 |
 | 0018 | [OCR, speech and language models run inside the deployment by default](/adr/0018-ai-runs-inside-the-deployment) | 2026-06-29 |
 | 0025 | [Envelope v2 with per-record subkeys, and RAG vectors are encrypted too](/adr/0025-envelope-v2-and-encrypted-vectors) | 2026-07-07 |
-| 0032 | [The master key can live in a separate key service](/adr/0032-kms-sidecar) | 2026-07-29 |
+| 0032 | [The master key can live in a separate key service](/adr/0032-kms-sidecar) (the Vault option is gone since [ADR-0075](/adr/0075-remove-the-vault-key-backend)) | 2026-07-29 |
 | 0035 | [Apps self-host their assets; map tiles are the one third-party request](/adr/0035-no-third-party-requests-from-apps) | 2026-08-25 |
 | 0054 | [Family reads take the shared mode of the family crypto lock](/adr/0054-shared-crypto-read-locks) | 2026-11-13 |
 | 0059 | [A custody mode with no standing family key on the server](/adr/0059-tno-zero-standing-key) | 2026-11-30 |
 | 0060 | [What the no-standing-key custody still leaves readable, and connector dedup without value tags](/adr/0060-tno-metadata-and-connector-limits) | 2026-12-04 |
 | 0061 | [Outward shares are sealed on a member's device](/adr/0061-device-sealed-outward-sharing) | 2026-12-05 |
 | 0067 | [An encrypted field's associated data names its column](/adr/0067-column-bound-field-context) | 2026-12-14 |
+| 0075 | [Remove the HashiCorp Vault key backend](/adr/0075-remove-the-vault-key-backend) | 2026-12-22 |
 
 ### Accounts and access
 
@@ -140,6 +141,7 @@ or address.
 | 0050 | [Live updates authenticate with one-use tickets](/adr/0050-one-use-live-update-tickets) | 2026-10-26 |
 | 0052 | [Account-takeover defences: rescue links, a passkey factor, a reset hold and a new-device hold](/adr/0052-account-takeover-defences) | 2026-11-07 |
 | 0055 | [MCP servers for AI assistants, in two separate realms, off by default](/adr/0055-mcp-servers-behind-flags) | 2026-11-14 |
+| 0074 | [A device can fetch the session its password change issued once more](/adr/0074-recover-a-lost-password-change) | 2026-12-22 |
 
 ### Health data
 
@@ -153,9 +155,10 @@ or address.
 | 0040 | [Wearables connect directly, not through an aggregator](/adr/0040-direct-wearable-connectors) | 2026-10-07 |
 | 0041 | [Cloud connections take precedence over phone data for the kinds they cover](/adr/0041-cloud-and-device-precedence) | 2026-10-09 |
 | 0043 | [Condition hubs are resolved on the server](/adr/0043-server-resolved-condition-hubs) | 2026-10-11 |
-| 0045 | [Canonical values are stored beside originals, with a versioned unit registry](/adr/0045-canonical-measurement-values) | 2026-10-19 |
+| 0045 | [Canonical values are stored beside originals, with a versioned unit registry](/adr/0045-canonical-measurement-values) (the stored value superseded by [ADR-0077](/adr/0077-canonical-values-are-derived-on-read)) | 2026-10-19 |
 | 0051 | [Reference ranges belong to the person](/adr/0051-reference-ranges-belong-to-the-person) | 2026-11-06 |
 | 0056 | [Medication on-hand is derived from a ledger, never kept as a running total](/adr/0056-ledger-derived-medication-supply) | 2026-11-17 |
+| 0077 | [Canonical measurement values are derived on read, not stored](/adr/0077-canonical-values-are-derived-on-read) | 2026-12-22 |
 
 ### Backup, export and erasure
 
@@ -177,11 +180,16 @@ or address.
 | 0030 | [Release images are built once, signed by digest, and deployed by digest](/adr/0030-signed-digest-pinned-releases) | 2026-07-17 |
 | 0034 | [Unready and higher-risk features ship switched off, and off is real on every install](/adr/0034-new-features-ship-switched-off) | 2026-08-24 |
 | 0042 | [Files are scanned after they are stored, and every egress checks the result](/adr/0042-scan-after-store-egress-gate) | 2026-10-11 |
-| 0047 | [Documents are parsed in a restricted runner on a separate host](/adr/0047-restricted-parser-runner) | 2026-10-20 |
+| 0047 | [Documents are parsed in a restricted runner on a separate host](/adr/0047-restricted-parser-runner) (a one-machine install uses a sidecar since [ADR-0068](/adr/0068-single-machine-parser-sidecar)) | 2026-10-20 |
 | 0048 | [An enforced Content Security Policy, generated at build time, with one owner per header](/adr/0048-enforced-content-security-policy) | 2026-10-22 |
 | 0053 | [A security operations console for operators, off by default](/adr/0053-security-operations-console) | 2026-11-08 |
-| 0064 | [Public releases are signed in the public repository, from the release tag](/adr/0064-public-releases-signed-from-tags) | 2026-12-13 |
+| 0064 | [Public releases are signed in the public repository, from the release tag](/adr/0064-public-releases-signed-from-tags) (superseded by [ADR-0069](/adr/0069-signed-multi-architecture-release-images)) | 2026-12-13 |
+| 0068 | [A single-machine install parses documents in a locked-down sidecar](/adr/0068-single-machine-parser-sidecar) | 2026-12-17 |
+| 0069 | [Public releases publish signed multi-architecture images](/adr/0069-signed-multi-architecture-release-images) | 2026-12-17 |
 | 0070 | [Python dependencies are one uv workspace with one hash lock](/adr/0070-python-dependencies-in-a-uv-workspace) | 2026-12-17 |
+| 0071 | [A three-container quick start beside the full setup](/adr/0071-three-container-quick-start) | 2026-12-21 |
+| 0072 | [A Compose install checks a backup in a locked-down runner on the same server](/adr/0072-compose-restore-runner) | 2026-12-21 |
+| 0073 | [The operator console has its own port, closed to the network by default](/adr/0073-operator-console-off-the-public-ports) | 2026-12-22 |
 
 ### All records in number order
 
@@ -218,7 +226,7 @@ or address.
 | 0029 | [A public /api/v1 with personal access tokens](/adr/0029-public-api-with-personal-access-tokens) | 2026-07-14 |
 | 0030 | [Release images are built once, signed by digest, and deployed by digest](/adr/0030-signed-digest-pinned-releases) | 2026-07-17 |
 | 0031 | [Phones keep an encrypted offline vault and a replay queue](/adr/0031-encrypted-offline-vault-on-phones) | 2026-07-18 |
-| 0032 | [The master key can live in a separate key service](/adr/0032-kms-sidecar) | 2026-07-29 |
+| 0032 | [The master key can live in a separate key service](/adr/0032-kms-sidecar) (the Vault option is gone since [ADR-0075](/adr/0075-remove-the-vault-key-backend)) | 2026-07-29 |
 | 0033 | [Every archive embeds an offline viewer, and its build is committed](/adr/0033-offline-viewer-in-every-archive) | 2026-08-17 |
 | 0034 | [Unready and higher-risk features ship switched off, and off is real on every install](/adr/0034-new-features-ship-switched-off) | 2026-08-24 |
 | 0035 | [Apps self-host their assets; map tiles are the one third-party request](/adr/0035-no-third-party-requests-from-apps) | 2026-08-25 |
@@ -231,9 +239,9 @@ or address.
 | 0042 | [Files are scanned after they are stored, and every egress checks the result](/adr/0042-scan-after-store-egress-gate) | 2026-10-11 |
 | 0043 | [Condition hubs are resolved on the server](/adr/0043-server-resolved-condition-hubs) | 2026-10-11 |
 | 0044 | [New passwords are screened against a pinned list of breached passwords](/adr/0044-breached-password-screening) | 2026-10-18 |
-| 0045 | [Canonical values are stored beside originals, with a versioned unit registry](/adr/0045-canonical-measurement-values) | 2026-10-19 |
+| 0045 | [Canonical values are stored beside originals, with a versioned unit registry](/adr/0045-canonical-measurement-values) (the stored value superseded by [ADR-0077](/adr/0077-canonical-values-are-derived-on-read)) | 2026-10-19 |
 | 0046 | [Sessions are server-side records](/adr/0046-server-side-sessions) | 2026-10-19 |
-| 0047 | [Documents are parsed in a restricted runner on a separate host](/adr/0047-restricted-parser-runner) | 2026-10-20 |
+| 0047 | [Documents are parsed in a restricted runner on a separate host](/adr/0047-restricted-parser-runner) (a one-machine install uses a sidecar since [ADR-0068](/adr/0068-single-machine-parser-sidecar)) | 2026-10-20 |
 | 0048 | [An enforced Content Security Policy, generated at build time, with one owner per header](/adr/0048-enforced-content-security-policy) | 2026-10-22 |
 | 0049 | [Operators sign in with a password and a passkey, and confirm privileged actions with a fresh passkey](/adr/0049-operator-passkeys) | 2026-10-26 |
 | 0050 | [Live updates authenticate with one-use tickets](/adr/0050-one-use-live-update-tickets) | 2026-10-26 |
@@ -250,8 +258,16 @@ or address.
 | 0061 | [Outward shares are sealed on a member's device](/adr/0061-device-sealed-outward-sharing) | 2026-12-05 |
 | 0062 | [Clients state their version and capabilities, and the server can require a minimum version](/adr/0062-client-version-signal-and-minimum-version) | 2026-12-05 |
 | 0063 | [Public core in two repositories, with the public one canonical](/adr/0063-public-core-in-two-repositories) (licence set by [ADR-0065](/adr/0065-source-available-under-polyform-shield)) | 2026-12-08 |
-| 0064 | [Public releases are signed in the public repository, from the release tag](/adr/0064-public-releases-signed-from-tags) | 2026-12-13 |
+| 0064 | [Public releases are signed in the public repository, from the release tag](/adr/0064-public-releases-signed-from-tags) (superseded by [ADR-0069](/adr/0069-signed-multi-architecture-release-images)) | 2026-12-13 |
 | 0065 | [The public code is source-available under the PolyForm Shield License](/adr/0065-source-available-under-polyform-shield) | 2026-12-13 |
 | 0066 | [The phone apps connect to a server address the person types](/adr/0066-phone-apps-connect-to-your-own-server) | 2026-12-14 |
 | 0067 | [An encrypted field's associated data names its column](/adr/0067-column-bound-field-context) | 2026-12-14 |
+| 0068 | [A single-machine install parses documents in a locked-down sidecar](/adr/0068-single-machine-parser-sidecar) | 2026-12-17 |
+| 0069 | [Public releases publish signed multi-architecture images](/adr/0069-signed-multi-architecture-release-images) | 2026-12-17 |
 | 0070 | [Python dependencies are one uv workspace with one hash lock](/adr/0070-python-dependencies-in-a-uv-workspace) | 2026-12-17 |
+| 0071 | [A three-container quick start beside the full setup](/adr/0071-three-container-quick-start) | 2026-12-21 |
+| 0072 | [A Compose install checks a backup in a locked-down runner on the same server](/adr/0072-compose-restore-runner) | 2026-12-21 |
+| 0073 | [The operator console has its own port, closed to the network by default](/adr/0073-operator-console-off-the-public-ports) | 2026-12-22 |
+| 0074 | [A device can fetch the session its password change issued once more](/adr/0074-recover-a-lost-password-change) | 2026-12-22 |
+| 0075 | [Remove the HashiCorp Vault key backend](/adr/0075-remove-the-vault-key-backend) | 2026-12-22 |
+| 0077 | [Canonical measurement values are derived on read, not stored](/adr/0077-canonical-values-are-derived-on-read) | 2026-12-22 |

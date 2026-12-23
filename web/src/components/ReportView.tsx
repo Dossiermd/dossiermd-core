@@ -16,6 +16,7 @@ import { egressSummaryState, readingStatus, type SummaryState } from "@/lib/meas
 import { MedicalDisclaimer } from "@/components/ui/disclaimer";
 import { ageInYears, formatAge } from "@/lib/age";
 import { FLAG_LABEL, flagVariant, referenceText, refSourceSuffix, resultValue } from "@/lib/labs";
+import { documentName, documentTypeLabel, formatBytes } from "@/lib/documents";
 import { vaccineName } from "@/lib/immunizations";
 import { groupClinicalRecords, reportSectionLabel } from "@/lib/report";
 import {
@@ -42,7 +43,7 @@ import type {
   ReportWorkout,
   SeriesSummary,
 } from "@/lib/types";
-import { cn, formatDate, isoDateInZone, titleCase, today } from "@/lib/utils";
+import { cn, effectiveTimeZone, formatDate, isoDateInZone, titleCase, today } from "@/lib/utils";
 import { recordDateGroup, recordDateLabel, recordDateRangeLabel } from "@/lib/records";
 import { onsetAgeLabel } from "@/lib/recordOnset";
 import { formatDistance, formatDuration, formatPace } from "@/lib/workouts";
@@ -96,7 +97,10 @@ export function ReportView({
   // Measurements → one time-series chart + analytics per metric (like the app's charts),
   // so the report has value beyond a single latest number.
   const measurementGroups = has("measurements") ? groupMeasurements(r.measurements) : [];
-  const reportAge = r.profile ? (ageInYears(r.profile, today())?.years ?? null) : null;
+  // An age is the person's on the day the report speaks for, not the day it is opened: an
+  // offline report or a sealed copy can be read years later.
+  const asOf = isoDateInZone(r.generated_at, effectiveTimeZone()) ?? undefined;
+  const reportAge = r.profile ? (r.profile.age_years ?? ageInYears(r.profile, asOf ?? today())?.years ?? null) : null;
   const reportSex =
     r.profile?.sex === "male" || r.profile?.sex === "female" ? r.profile.sex : null;
 
@@ -111,9 +115,9 @@ export function ReportView({
             <h1 className="font-serif text-[28px] font-semibold leading-tight tracking-tight">
               {r.member_name}
             </h1>
-            {demographicLine(r.profile) && (
+            {demographicLine(r.profile, asOf) && (
               <p className="mt-1 text-sm font-medium text-foreground/80">
-                {demographicLine(r.profile)}
+                {demographicLine(r.profile, asOf)}
               </p>
             )}
             <p className="mt-0.5 text-xs text-muted-foreground">{metaLine}</p>
@@ -203,6 +207,7 @@ export function ReportView({
                   summaries={r.measurement_summaries ?? []}
                   sex={reportSex}
                   ageYears={reportAge}
+                  adultBmiBands={r.adult_bmi_bands !== false}
                   forPrint={forPrint}
                 />
               ))}
@@ -450,6 +455,28 @@ export function ReportView({
             </div>
           </Section>
         )}
+
+        {/* What is on file, never the files themselves. */}
+        {has("documents") && r.documents.length > 0 && (
+          <Section title="Documents">
+            <div className="space-y-2">
+              {r.documents.map((d, i) => (
+                <div key={i} className="rounded-md border bg-card p-3">
+                  <p className="break-words text-sm font-medium">{documentName(d)}</p>
+                  <p className="text-xs text-muted-foreground">
+                    {[
+                      documentTypeLabel(d.document_type),
+                      d.document_date ? formatDate(d.document_date) : null,
+                      formatBytes(d.size_bytes),
+                    ]
+                      .filter(Boolean)
+                      .join(" · ")}
+                  </p>
+                </div>
+              ))}
+            </div>
+          </Section>
+        )}
       </div>
 
       {/* Disclaimer at the BOTTOM of the report (after the clinical content). */}
@@ -511,9 +538,9 @@ function windowSuffix(windowDays: number | null): string {
 /** A compact demographic line for the header banner (Sex · Age · Blood type · Deceased).
  *  Exported for tests. The payload carries no birth date (data minimisation), so an age is
  *  always "about"; a deceased person gets their age at death, never a present-day one. */
-export function demographicLine(profile: Report["profile"]): string {
+export function demographicLine(profile: Report["profile"], asOf = today()): string {
   if (!profile) return "";
-  const age = ageInYears(profile, today());
+  const age = ageInYears(profile, asOf);
   return [
     profile.sex ? titleCase(profile.sex) : null,
     profile.birth_year == null
@@ -563,12 +590,13 @@ function reportReading(m: ReportMeasurement, i = 0): Measurement {
   return { ...m, id:`report-${i}`, member_id:"", value:m.value ?? NaN, notes:null, source:"manual" };
 }
 
-function ReportMeasurementBlock({ readings, summaries, sex, ageYears, forPrint }: {
+function ReportMeasurementBlock({ readings, summaries, sex, ageYears, adultBmiBands, forPrint }: {
   readings: ReportMeasurement[];
   /** The report-scoped complete summaries (egress-neutralised policy). */
   summaries: SeriesSummary[];
   sex: "male" | "female" | null;
   ageYears: number | null;
+  adultBmiBands: boolean;
   forPrint?: boolean;
 }) {
   if (!readings.length) return null;
@@ -591,7 +619,7 @@ function ReportMeasurementBlock({ readings, summaries, sex, ageYears, forPrint }
       ref2Low={band.value2Low ?? null} ref2High={band.value2High ?? null} target={band.target ?? null}
       yLabel={`${label}${unit ? ` (${unit})` : ""}`} cumulative={cumulative} />}
     <MetricAnalyticsPanel summaryState={state} displayUnit={null} metric={first.metric_type} unit={unit}
-      cumulative={cumulative} sex={sex} ageYears={ageYears} forPrint={forPrint} sparseHint={false} />
+      cumulative={cumulative} sex={sex} ageYears={ageYears} adultBmiBands={adultBmiBands} forPrint={forPrint} sparseHint={false} />
     {readings.length > series.length && <p>{readings.length - series.length} excluded from calculations in the displayed readings — Unit needs review.</p>}
     {readings.map((m,i) => <VitalRow key={i} m={m} policy={state} />)}
   </div>;

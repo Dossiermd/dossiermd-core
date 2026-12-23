@@ -41,9 +41,7 @@ import SwiftUI
     init(observeSessionBoundary: Bool = true) {
         guard observeSessionBoundary else { return }
         // Every TokenStore posts this at a session boundary (sign-out, lock, refused refresh).
-        boundary = NotificationCenter.default.addObserver(forName: TokenStore.sessionBoundaryChanged, object: nil, queue: .main) { [weak self] _ in
-            MainActor.assumeIsolated { self?.clearAll() }
-        }
+        boundary = TokenStore.onSessionBoundary { [weak self] in self?.clearAll() }
     }
 
     deinit { if let boundary { NotificationCenter.default.removeObserver(boundary) } }
@@ -164,7 +162,8 @@ struct RetainedCreateSubmit: ViewModifier {
 
 extension View {
     /// See [RetainedCreateSubmit]: one per owner whose attempts a host binds in [CreateSubmitStore].
-    /// A trailing closure is [onShow] (forward-scan matching takes the first function parameter).
+    /// Always label `onShow:`: in Swift 5 mode an unlabelled trailing closure binds to the LAST
+    /// function parameter, [onAppearRestored], which never runs on an owner change.
     func retainsCreateSubmit(owner: WriteOwner, row: String = "",
                              onShow: @escaping (WriteSnapshot?) -> Void = { _ in },
                              onAppearRestored: ((WriteSnapshot) -> Void)? = nil) -> some View {

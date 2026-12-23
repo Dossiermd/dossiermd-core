@@ -4,15 +4,19 @@
  * answers replace the lines of the same name. Pure: the template text and the secrets come in
  * as arguments, so the tests can run it with fixed secrets.
  */
+import { privateAddressError } from "../../generator/generator";
 import { quoteValue } from "./envFile";
 import { urlPort, urlsplit } from "./urls";
 
 export type Purpose = "local" | "server";
 export type KeyBackend = "service" | "local";
+export type Access = "private" | "internet";
 export type EmailChoice = "smtp" | "none";
 
 export interface Answers {
   purpose: Purpose;
+  access: Access;
+  privateAddress: string;
   appAddress: string;
   consoleAddress: string;
   installName: string;
@@ -33,8 +37,10 @@ export interface Answers {
 
 export const DEFAULT_ANSWERS: Answers = {
   purpose: "server",
+  access: "private",
+  privateAddress: "",
   appAddress: "https://app.example.com",
-  consoleAddress: "https://admin.example.com",
+  consoleAddress: "https://admin.example.com:7402",
   installName: "home",
   keyBackend: "service",
   email: "smtp",
@@ -58,6 +64,7 @@ export interface Secrets {
   kmsWorkerToken: string;
   kmsProbeToken: string;
   aiServiceToken: string;
+  parserRunnerToken: string;
   postgresPassword: string;
   epoch: string;
 }
@@ -106,8 +113,10 @@ export function uuid4(random: Random = browserRandom): string {
  */
 export function makeSecrets(random: Random = browserRandom): Secrets {
   const tokens = new Set<string>();
-  while (tokens.size < 6) tokens.add(tokenUrlsafe(random));
-  const [jwtSecret, kmsServiceToken, kmsWorkerToken, kmsProbeToken, aiServiceToken, postgresPassword] = [...tokens];
+  while (tokens.size < 7) tokens.add(tokenUrlsafe(random));
+  const [jwtSecret, kmsServiceToken, kmsWorkerToken, kmsProbeToken, aiServiceToken, parserRunnerToken, postgresPassword] = [
+    ...tokens,
+  ];
   return {
     masterKey: base64(random(32)),
     jwtSecret,
@@ -115,6 +124,7 @@ export function makeSecrets(random: Random = browserRandom): Secrets {
     kmsWorkerToken,
     kmsProbeToken,
     aiServiceToken,
+    parserRunnerToken,
     postgresPassword,
     epoch: uuid4(random),
   };
@@ -136,7 +146,7 @@ export function normaliseAddress(input: string): { value?: string; host?: string
     return { error: "Use only the scheme and the host, such as https://app.example.com, with no path." };
   }
   const host = parts.hostname ?? "";
-  if (host === "localhost" || host.endsWith(".localhost")) return { error: "Use the public name of your server, not localhost." };
+  if (host === "localhost" || host.endsWith(".localhost")) return { error: "Use your server's own name, not localhost." };
   if (/^[0-9.]+$/.test(host) || host.includes(":")) return { error: "Use a host name, not an IP address. Passkeys need a name." };
   if (!HOST.test(host)) return { error: "Use a full host name, such as app.example.com." };
   const port = urlPort(parts);
@@ -167,8 +177,13 @@ function serverAssignments(a: Answers, s: Secrets, errors: Generated["errors"]):
     errors.installName = "Use lowercase letters, digits and hyphens, up to 32 characters, and not development.";
   }
   const appUrl = app.value ?? "";
-  const adminUrl = admin.value ?? "";
+  // compose.selfhost.yml serves the console on its own port, whatever port is typed.
+  const adminUrl = admin.host ? `https://${admin.host}:7402` : "";
   const out: Assignment[] = [
+    // compose.selfhost.yml reads these three itself.
+    ["COMPOSE_FILE", "compose.selfhost.yml"],
+    ["DM_APP_HOST", app.host ?? ""],
+    ["DM_ADMIN_HOST", admin.host ?? ""],
     ["DM_ENVIRONMENT", "production"],
     ["DM_AUTO_CREATE_SCHEMA", "false"],
     ["DM_MASTER_KEY", s.masterKey],
@@ -177,6 +192,7 @@ function serverAssignments(a: Answers, s: Secrets, errors: Generated["errors"]):
     ["DM_KMS_WORKER_TOKEN", s.kmsWorkerToken],
     ["DM_KMS_PROBE_TOKEN", s.kmsProbeToken],
     ["DM_AI_SERVICE_TOKEN", s.aiServiceToken],
+    ["DM_PARSER_RUNNER_TOKEN", s.parserRunnerToken],
     ["DM_POSTGRES_PASSWORD", s.postgresPassword],
     ["DM_SESSION_MODE", "enforce"],
     ["DM_BROWSER_COOKIE_MODE", "secure"],
@@ -196,6 +212,13 @@ function serverAssignments(a: Answers, s: Secrets, errors: Generated["errors"]):
     ["DM_CLIENT_IP_MODE", "caddy"],
     ["DM_TRUSTED_PROXY_PEERS", "service:edge"],
   ];
+  if (a.access === "private") {
+    const address = a.privateAddress.trim();
+    const error = address ? privateAddressError(address) : "Enter the server's address on your home network or VPN.";
+    if (error) errors.privateAddress = error;
+    // Never leave these out: without them the web app is open on every network interface.
+    out.push(["DM_EDGE_BIND", error ? "<private address>" : address], ["DM_EDGE_GLOBAL_OPTIONS", "local_certs"]);
+  }
   if (a.keyBackend === "local") out.push(["DM_KMS_BACKEND", "local"], ["DM_ALLOW_LOCAL_KMS_IN_PROD", "true"]);
   if (a.email === "smtp") {
     if (!a.smtpHost.trim()) errors.smtpHost = "Enter your SMTP server's host name.";
@@ -278,6 +301,7 @@ export function generateEnv(template: string, answers: Answers, secrets: Secrets
       ["DM_KMS_WORKER_TOKEN", secrets.kmsWorkerToken],
       ["DM_KMS_PROBE_TOKEN", secrets.kmsProbeToken],
       ["DM_AI_SERVICE_TOKEN", secrets.aiServiceToken],
+      ["DM_PARSER_RUNNER_TOKEN", secrets.parserRunnerToken],
       ["DM_POSTGRES_PASSWORD", secrets.postgresPassword],
     ];
   } else {

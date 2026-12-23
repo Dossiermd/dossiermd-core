@@ -194,6 +194,7 @@ final class TokenStore: @unchecked Sendable {
     }
     private let sessionMutationLock = NSRecursiveLock()
     private var sessionGeneration = 0
+    private var loginCount = 0
     private var formatRevision = 0
     private var rejectedGeneration: Int?
     private var rejectedOwnerGeneration: Int?
@@ -294,6 +295,16 @@ final class TokenStore: @unchecked Sendable {
     // TWIN: Android TokenStore.sessionBoundary; web LOCAL_PHI_CLEARED_EVENT.
     static let sessionBoundaryChanged = Notification.Name("dm-token-session-boundary")
 
+    /// Runs [action] on the main thread at every session boundary. The boundary is posted under
+    /// [sessionMutationLock], so an observer must never make the poster wait for the main thread
+    /// (`addObserver(queue: .main)` does): the main thread may be waiting for that same lock.
+    static func onSessionBoundary(_ action: @escaping @MainActor () -> Void) -> NSObjectProtocol {
+        NotificationCenter.default.addObserver(forName: sessionBoundaryChanged, object: nil, queue: nil) { _ in
+            if Thread.isMainThread { MainActor.assumeIsolated { action() } }
+            else { DispatchQueue.main.async { action() } }
+        }
+    }
+
     private func bumpGeneration() {
         endingReservation?.retire()
         endingReservation = nil
@@ -334,6 +345,18 @@ final class TokenStore: @unchecked Sendable {
         sessionMutationLock.lock(); defer { sessionMutationLock.unlock() }
         guard sessionGeneration == generation, revision == nil || revision == formatRevision else { return false }
         publish(); return true
+    }
+
+    /// Which login this phone holds: it moves when one ends. Unlike [displayGeneration] it survives an
+    /// app lock and new tokens for the same person, so a long health upload still finishes for them.
+    func loginGeneration() -> Int { mutation { loginCount } }
+
+    /// Runs [publish] only while [expected] is still the login; throws once it has ended.
+    func withLogin(_ expected: Int, _ publish: () throws -> Void = {}) throws {
+        try mutation {
+            guard loginCount == expected else { throw CancellationError() }
+            try publish()
+        }
     }
 
     // TWIN: Android TokenStore.withSessionGeneration. TokenStore → LocalPHI lock order.
@@ -405,8 +428,10 @@ final class TokenStore: @unchecked Sendable {
         }
     }
 
-    func saveRefreshed(_ owner: RefreshOwner, _ tokens: TokenPair) async throws -> Bool {
-        try await publishPair(owner, tokens, replacement: false)
+    /// `changeId` is the password change this refresh asked about: its answer settles that change,
+    /// with the session the change issued or with the next pair of the same session.
+    func saveRefreshed(_ owner: RefreshOwner, _ tokens: TokenPair, changeId: String? = nil) async throws -> Bool {
+        try await publishPair(owner, tokens, replacement: false, changeId: changeId)
     }
 
     /// End `owner`'s session because DossierMD refused its refresh token, and hand `refusal` (why)
@@ -462,8 +487,46 @@ final class TokenStore: @unchecked Sendable {
         return true
     }
 
+    /// Seal a new change ID into `owner`'s record, under the open fence and before the change is
+    /// sent. If the answer is lost, every refresh after the fence closes carries the ID, also after
+    /// a restart: the server then hands this device the session the change issued, or rules the
+    /// change out. Nil when the login moved on or an earlier change is unsettled; a failed write
+    /// throws. Nothing was sent then.
+    /// Twin: Android `TokenStore.beginPasswordChange`.
+    func beginPasswordChange(_ owner: RefreshOwner) async throws -> String? {
+        guard pendingPasswordChange() == nil else { return nil } // its outcome is still unknown
+        let id = try requestIdFactory()
+        return try await editRecord(owner) { $0.pending_change_id = id } ? id : nil
+    }
+
+    /// DossierMD refused the change `id`: nothing was saved, so nothing needs settling.
+    func dropPasswordChange(_ owner: RefreshOwner, _ id: String) async throws {
+        _ = try await editRecord(owner) { if $0.pending_change_id == id { $0.pending_change_id = nil } }
+    }
+
+    func pendingPasswordChange() -> String? { mutation { (try? currentRecord())?.pending_change_id } }
+
+    /// Rewrite the record of `owner`'s login under its seal. A refresh that rotated it meanwhile
+    /// only means "read it again", as in ``publishCredentialPair(before:pair:)``.
+    private func editRecord(_ owner: RefreshOwner, _ edit: (inout CredentialRecord) -> Void) async throws -> Bool {
+        while true {
+            guard let live = refreshOwner(), live.generation == owner.generation else { return false }
+            guard let s = try snapshot(live, replacement: false) else {
+                if refreshOwner() == live { return false }
+                continue
+            }
+            var current = try await Task.detached { try self.decodeSnapshot(s) }.value
+            guard matchesCredential(live, current) else { return false }
+            edit(&current)
+            let next = current
+            let stored = try await Task.detached { try self.sealSnapshot(s, next) }.value
+            if try commit(s, next, stored, replacement: false) { return true }
+        }
+    }
+
     /// The password change sent from `owner`'s session is over. If it `published` its pair the
-    /// refusal held meanwhile was for the revoked tokens it replaced, and is dropped; otherwise it
+    /// refusal held meanwhile was for the revoked tokens it replaced, and is dropped, as it is for a
+    /// password change with no known outcome (``pendingPasswordChange()``); otherwise it
     /// is applied now, through [rejectRefresh], which re-checks that its owner is still the live
     /// session. Twin: Android `TokenStore.endCredentialChange`.
     func endCredentialChange(_ owner: RefreshOwner, published: Bool) {
@@ -474,7 +537,7 @@ final class TokenStore: @unchecked Sendable {
         let deferred = deferredRefusal
         deferredRefusal = nil
         sessionMutationLock.unlock()
-        if !published, let deferred { rejectRefresh(deferred.owner, deferred.refusal) }
+        if !published, let deferred, pendingPasswordChange() == nil { rejectRefresh(deferred.owner, deferred.refusal) }
     }
 
     /// Publish the pair a password change minted into the session that sent it (`before`, read
@@ -633,6 +696,7 @@ final class TokenStore: @unchecked Sendable {
     private let dateStyleKey = "date_style"
     private let timeStyleKey = "time_style"
     private let shownNotesKey = "shown_notification_ids"
+    private let scheduledDosesKey = "scheduled_doses"
     // User ids that have dismissed/finished the getting-started wizard. Keyed by
     // user so the flag doesn't leak between accounts on a shared device.
     private let gettingStartedDoneKey = "getting_started_dismissed"
@@ -1098,7 +1162,10 @@ final class TokenStore: @unchecked Sendable {
             catch { if mutation({ sessionGeneration != owner.generation }) { return nil }; throw CredentialStorageError() }
             try Task.checkCancellation()
             if try commit(s, next, stored, replacement: false, pendingRetry: current.pending_request_id != nil) {
-                return PendingRefresh(request: NativeRefreshRequest(refresh_token: next.refresh_token, request_id: next.pending_request_id!), owner: owner)
+                // Never while the change itself is on the wire: asking would rule it out.
+                let asks = mutation { credentialChangeGeneration != owner.generation }
+                return PendingRefresh(request: NativeRefreshRequest(refresh_token: next.refresh_token, request_id: next.pending_request_id!,
+                                                                    change_id: asks ? next.pending_change_id : nil), owner: owner)
             }
             if refreshOwner() != owner { return nil }
         }
@@ -1138,8 +1205,8 @@ final class TokenStore: @unchecked Sendable {
         }
     }
 
-    private func publishPair(_ owner: RefreshOwner, _ pair: TokenPair, replacement: Bool) async throws -> Bool {
-        let incoming = try CredentialRecord.fromPair(pair, apiBase: apiBase())
+    private func publishPair(_ owner: RefreshOwner, _ pair: TokenPair, replacement: Bool, changeId: String? = nil) async throws -> Bool {
+        let received = try CredentialRecord.fromPair(pair, apiBase: apiBase())
         while true {
             guard let s = try snapshot(owner, replacement: replacement) else { return false }
             let current: CredentialRecord
@@ -1153,7 +1220,14 @@ final class TokenStore: @unchecked Sendable {
                 }
                 return false
             }
-            if current.session_id != nil {
+            // A refresh that did not ask about a pending password change leaves it pending.
+            let settles = replacement || changeId == current.pending_change_id
+            var kept = received
+            if !settles { kept.pending_change_id = current.pending_change_id }
+            let incoming = kept
+            let recovered = changeId != nil && settles && incoming.session_id != nil &&
+                incoming.session_id != current.session_id && incoming.refresh_generation == 0
+            if current.session_id != nil, !recovered {
                 let valid: Bool
                 if replacement { valid = incoming.session_id != nil && incoming.session_id != s.replacementSid && incoming.refresh_generation == 0 &&
                     (incoming.session_id != current.session_id ||
@@ -1194,6 +1268,7 @@ final class TokenStore: @unchecked Sendable {
     private func clearValue() {
         reminderPublication.retireIdentity()
         bumpGeneration()
+        loginCount += 1
         // The device-local copies of DECRYPTED content go with the session — the twin of web
         // `clearTokens()` → `clearLocalPHI()` and of Android `TokenStore.clear()`. Signing out
         // (or a rejected session, via `clearBlocking()`) must not leave an in-progress workout
@@ -1219,7 +1294,7 @@ final class TokenStore: @unchecked Sendable {
         for key in [
             bioEnabledKey, pinEnabledKey, lockTimeoutKey, bioPromptShownKey, sourceIdKey,
             lastSyncKey, healthGrantedKey, themeKey, accentKey, highContrastKey,
-            widgetSnapshotKey, shownNotesKey,
+            widgetSnapshotKey, shownNotesKey, scheduledDosesKey,
             gettingStartedDoneKey, cgmConnectedKey, cgmRegionKey, cgmMemberKey, cgmPatientKey,
             cgmSourceIdKey, cgmWatermarkKey, cgmLastSyncKey, cgmLastErrorKey, cgmReadingCountKey,
             // DossierMDRepository.HEALTH_FIRST_SYNC_STARTED (private there); Android clears it with
@@ -1446,8 +1521,9 @@ final class TokenStore: @unchecked Sendable {
     func clearMemory(sessionEnding: Bool = false) {
         if sessionEnding { notifySessionEnding() }
         mutation {
-            reminderPublication.retireIdentity()
+            reminderPublication.retireIdentity(keepingNeutralDoses: !sessionEnding)
             bumpGeneration()
+            if sessionEnding { loginCount += 1 }
             record = nil
             VaultCustody.lockInMemory()
         }
@@ -1606,9 +1682,37 @@ final class TokenStore: @unchecked Sendable {
         setPref(shownNotesKey, merged.suffix(500).joined(separator: ","))
     }
 
+    func removeShownNotificationIds(_ ids: [String]) {
+        sessionMutationLock.lock(); defer { sessionMutationLock.unlock() }
+        let left = (pref(shownNotesKey) ?? "").split(separator: ",").map(String.init).filter { !ids.contains($0) }
+        setPref(shownNotesKey, left.isEmpty ? nil : left.joined(separator: ","))
+    }
+
     func clearShownNotificationIds() {
         sessionMutationLock.lock(); defer { sessionMutationLock.unlock() }
         setPref(shownNotesKey, nil)
+    }
+
+    /// Doses handed to the system ahead of time (Notify/DoseNotices.swift), by notice id. Opaque item
+    /// ids and times only: no name, dose or person. Written by ReminderPublication alone.
+    func scheduledDoses() -> [String: ScheduledDose] {
+        sessionMutationLock.lock(); defer { sessionMutationLock.unlock() }
+        var out: [String: ScheduledDose] = [:]
+        for entry in (pref(scheduledDosesKey) ?? "").split(separator: ";") {
+            let parts = entry.split(separator: ",")
+            guard parts.count == 6, let atMs = Int64(parts[1]), let cover = Int(parts[3]) else { continue }
+            out[String(parts[0])] = ScheduledDose(atMs: atMs, neutral: parts[2] == "1", cover: cover,
+                                                       zone: String(parts[4]), takenDown: parts[5] == "1")
+        }
+        return out
+    }
+
+    func setScheduledDoses(_ doses: [String: ScheduledDose]) {
+        sessionMutationLock.lock(); defer { sessionMutationLock.unlock() }
+        let raw = doses.map { id, dose in
+            "\(id),\(dose.atMs),\(dose.neutral ? 1 : 0),\(dose.cover),\(dose.zone),\(dose.takenDown ? 1 : 0)"
+        }.joined(separator: ";")
+        setPref(scheduledDosesKey, raw.isEmpty ? nil : raw)
     }
 
     /// Has [userId] dismissed (or finished) the getting-started wizard?

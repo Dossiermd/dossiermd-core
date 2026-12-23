@@ -18,6 +18,7 @@ from app.services import oauth_health as oh
 from app.services.connector_activity import upsert_pulled_workout
 from tests.account_acceptance import valid_acceptance
 from tests.connector_policy_support import configured_connectors  # noqa: F401
+from tests.measurement_helpers import derived_pair
 
 
 @pytest.fixture(autouse=True)
@@ -478,7 +479,6 @@ async def test_sync_dedups_packed_lookback_without_extra_unwrap(
     # Read, fresh-generation recheck and store are separate credential accesses;
     # non-empty pulls add ONE shared measurement boundary.
     assert unwraps == (3 if empty else 4)
-    import json
 
     from app.models.measurement import Measurement
     from app.security.boundary import open_family_cipher
@@ -499,13 +499,7 @@ async def test_sync_dedups_packed_lookback_without_extra_unwrap(
             for row in await session.scalars(
                 select(Measurement).where(Measurement.family_id == uuid.UUID(unit_id))
             ):
-                assert row.canonical_status == "ready" and row.canonical_version == 1
-                pair = json.loads(
-                    cipher.decrypt_str(
-                        row.canonical_value_ciphertext,
-                        context=row.canonical_aad_context("canonical_value_ciphertext"),
-                    )
-                )
+                pair = derived_pair(cipher, row)
                 assert pair["value"] in (5, 6)
 
 
@@ -1025,6 +1019,46 @@ async def test_a_refused_persist_batch_holds_the_cursor(client, monkeypatch):
         assert integration.status == "error" and integration.last_error == "partial: persist"
         assert integration.last_synced_at is None
         await session.commit()
+
+
+async def test_a_conflicting_stored_reading_never_holds_the_cursor(client, monkeypatch):
+    from sqlalchemy import select
+
+    from app.models.measurement import Measurement, MetricType
+    from app.services.health_import import ImportedSample
+
+    _, unit, member = await _register(client, "stored-conflict@example.com")
+    integration_id = await _make_integration(
+        unit,
+        member,
+        {"access_token": "AT", "expires_at": "2999-01-01T00:00:00+00:00"},
+        connected_by_user_id=await _creator_user_id(unit),
+    )
+    at = datetime.datetime.now(datetime.UTC) - datetime.timedelta(hours=2)
+    pulled = [("kg", 70.0, at)]
+
+    async def fetch(_client, _provider, _token, _since, until, *, scopes=None):
+        return oh.FetchResult(
+            [ImportedSample(MetricType.weight, v, None, u, t, None, None) for u, v, t in pulled],
+            [],
+        )
+
+    monkeypatch.setattr(oh, "fetch_readings", fetch)
+
+    async def sync():
+        async with _appdb.SessionLocal() as session:
+            integration = await session.get(Integration, integration_id)
+            await oh.sync_oauth_integration(session, integration, Principal.worker("test"))
+            await session.commit()
+            return integration.status, integration.last_error, integration.last_synced_at
+
+    first = (await sync())[2]
+    pulled[:] = [("lb", 154.0, at), ("lb", 155.0, at + datetime.timedelta(hours=1))]
+    status, error, synced = await sync()
+    assert (status, error) == ("active", None) and synced > first
+    async with _appdb.SessionLocal() as session:
+        units = await session.scalars(select(Measurement.unit).order_by(Measurement.measured_at))
+        assert units.all() == ["kg", "lb"]
 
 
 @pytest.mark.parametrize(("refreshed_user", "registers"), [("999", []), ("1000", [1000])])

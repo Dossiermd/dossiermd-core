@@ -136,7 +136,7 @@ describe("TriggersPanel (hub daily check-in reminder)", () => {
 
   it("starts a reviewed new check-in reminder without automatically sending", async () => {
     renderWith(ui);
-    api.createEvent.mockRejectedValueOnce(new ApiError(409, "spent"));
+    api.createEvent.mockRejectedValueOnce(new ApiError(409, "spent", undefined, true));
     await toggleOn(); await screen.findByRole("alert");
     fireEvent.click(screen.getByRole("button", { name: "Start a new entry" }));
     fireEvent.click(screen.getByRole("button", { name: "Start new entry" }));
@@ -187,7 +187,7 @@ describe("AssessmentReminderDialog", () => {
 
   it("starts a reviewed new assessment reminder without automatically sending", async () => {
     renderWith(ui);
-    api.createEvent.mockRejectedValueOnce(new ApiError(409, "spent"));
+    api.createEvent.mockRejectedValueOnce(new ApiError(409, "spent", undefined, true));
     await scheduleMonthly(); await screen.findByRole("alert");
     fireEvent.click(screen.getByRole("button", { name: "Start a new entry" }));
     fireEvent.click(screen.getByRole("button", { name: "Start new entry" }));
@@ -289,7 +289,7 @@ describe("ScheduleScreeningDialog", () => {
 
   it("starts a reviewed new screening without automatically sending", async () => {
     renderWith(ui);
-    api.createEvent.mockRejectedValueOnce(new ApiError(409, "spent"));
+    api.createEvent.mockRejectedValueOnce(new ApiError(409, "spent", undefined, true));
     await submit(); await screen.findByRole("alert");
     fireEvent.click(screen.getByRole("button", { name: "Start a new entry" }));
     fireEvent.click(screen.getByRole("button", { name: "Start new entry" }));
@@ -321,7 +321,7 @@ describe("ScheduleScreeningDialog", () => {
 
   it("screeningA409ParksTheAttemptForHistoryReview", async () => {
     renderWith(ui);
-    api.createEvent.mockRejectedValueOnce(new ApiError(409, "idempotency key already used"));
+    api.createEvent.mockRejectedValueOnce(new ApiError(409, "idempotency key already used", undefined, true));
     await submit();
     await screen.findByRole("alert");
     expect(screen.queryByRole("button", { name: "Retry" })).toBeNull();
@@ -332,7 +332,7 @@ describe("ScheduleScreeningDialog", () => {
 
 
 it("associates simultaneous screening errors with distinct form IDs", async () => {
-  api.createEvent.mockRejectedValue(new ApiError(409, "spent"));
+  api.createEvent.mockRejectedValue(new ApiError(409, "spent", undefined, true));
   const def = { key: "colon", label: "Colon cancer screening", intervalYears: 10 } as unknown as ScreeningDef;
   renderWith(<>{["person-a", "person-b"].map((memberId) => <ScheduleScreeningDialog key={memberId}
     familyId="f1" memberId={memberId} def={def} onClose={() => {}} />)}</>);

@@ -367,6 +367,7 @@ async def create_sleep_entry(
     source_app: str | None = None,
     cipher: FamilyCipher | None = None,
     origin: Literal["patient", "sensor", "archive"] = "patient",
+    synced_night_of: datetime.date | None = None,
 ) -> SleepEntry:
     from app.security.boundary import validate_family_cipher
 
@@ -394,6 +395,9 @@ async def create_sleep_entry(
         night_of=night_of,
         source=source,
         source_app=source_app,
+        # Undo, an archive import or a move-out recreates a synced night the person had moved.
+        # Never read the vendor's date from the night's times: a corrected one is in UTC.
+        synced_night_of=synced_night_of if synced_night_of != night_of else None,
         payload_ciphertext=b"",
     )
     session.add(entry)

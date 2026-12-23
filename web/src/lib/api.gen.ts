@@ -51,7 +51,8 @@ export interface paths {
          * Update Admin
          * @description Edit an operator (name/role/active/password). Super-admin + fresh step-up. You can't
          *     deactivate or demote your own account (no self-lockout). A role, activation or password
-         *     change revokes every chain, pending proof and capability of that operator.
+         *     change revokes every chain, pending proof and capability of that operator. Your own
+         *     password changes only through ``POST /admin/auth/password``, which asks for the current one.
          */
         patch: operations["update_admin_admin_admins__admin_id__patch"];
         trace?: never;
@@ -343,6 +344,99 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/admin/auth/passkeys": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Admin Passkeys */
+        get: operations["admin_passkeys_admin_auth_passkeys_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/auth/passkeys/complete": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Admin Passkey Complete */
+        post: operations["admin_passkey_complete_admin_auth_passkeys_complete_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/auth/passkeys/options": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Admin Passkey Options */
+        post: operations["admin_passkey_options_admin_auth_passkeys_options_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/auth/passkeys/{passkey_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Admin Passkey Remove
+         * @description Remove one of several own passkeys. The confirmation must come from another one, so
+         *     the last passkey can't be removed and the operator can still sign in.
+         */
+        delete: operations["admin_passkey_remove_admin_auth_passkeys__passkey_id__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/auth/password": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Admin Change Password
+         * @description Change the own password: a fresh passkey confirmation AND the current password. A
+         *     refused new password keeps the receipt; a wrong current password spends it.
+         */
+        post: operations["admin_change_password_admin_auth_password_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/admin/auth/refresh": {
         parameters: {
             query?: never;
@@ -490,6 +584,27 @@ export interface paths {
         put?: never;
         /** Admin Erasure Retry */
         post: operations["admin_erasure_retry_admin_erasure_requests__request_id__retry_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/families/{family_id}/memberships/{membership_id}/owner": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Admin Assign Family Owner
+         * @description Make an existing member the owner of a family that has none (fresh step-up for that
+         *     membership). Gives the operator no access to the family's records; its logins are told.
+         */
+        post: operations["admin_assign_family_owner_admin_families__family_id__memberships__membership_id__owner_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -696,6 +811,28 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/admin/observability/email-in": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Email In
+         * @description Whether forwarded mail arrives, what is dropped and why, and the scanner's limits check.
+         *     Counts, times and fixed codes across the whole installation: never a family, an address
+         *     or anything from an email.
+         */
+        get: operations["email_in_admin_observability_email_in_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/admin/observability/growth": {
         parameters: {
             query?: never;
@@ -722,6 +859,27 @@ export interface paths {
         };
         /** History */
         get: operations["history__admin_observability_history_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/ownerless-families": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Admin Ownerless Families
+         * @description Families whose logins have no owner among them, with who could become it. Shows logins
+         *     only: never the family's name, its people or its records.
+         */
+        get: operations["admin_ownerless_families_admin_ownerless_families_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -1886,6 +2044,9 @@ export interface paths {
          * @description Open a proof of the current password for ONE sensitive request (leave, erase, close
          *     account, API key, claim permission, step-up, cancelling a held reset, ...). That request
          *     then carries ``opaque_ceremony_id`` + ``opaque_ke3`` where it carried the password.
+         *
+         *     With ``blinded_element`` (an email change) it also returns the OPRF evaluation for the
+         *     next credential version, from which the device builds the record under the new address.
          */
         post: operations["opaque_reauth_start_auth_opaque_reauth_start_post"];
         delete?: never;
@@ -1993,6 +2154,9 @@ export interface paths {
          *     for each family, what the device needs to prove it still holds that family's key: a
          *     possession challenge, and for an owner the recovery-phrase wrap (useless without the
          *     256-bit phrase).
+         *
+         *     With the recovery phrase the phrase itself is checked here, against the wrap of a family
+         *     this login owns and holds the phrase for, under the stricter account-recovery budget.
          */
         post: operations["opaque_reset_start_auth_opaque_reset_start_post"];
         delete?: never;
@@ -4317,26 +4481,6 @@ export interface paths {
         patch: operations["update_calendar_event_families__family_id__events__event_id__patch"];
         trace?: never;
     };
-    "/families/{family_id}/events/{event_id}/complete": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Complete Calendar Event
-         * @description Mark an event done (attended). If it recurs, the next occurrence is returned.
-         */
-        post: operations["complete_calendar_event_families__family_id__events__event_id__complete_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/families/{family_id}/events/{event_id}/resolve": {
         parameters: {
             query?: never;
@@ -4348,8 +4492,9 @@ export interface paths {
         put?: never;
         /**
          * Resolve Calendar Event
-         * @description Resolve a past/scheduled event as attended, cancelled, or missed. If it
-         *     recurs, the next occurrence is returned (the series rolls forward either way).
+         * @description Resolve the occurrence dated ``scheduled_for`` as attended, cancelled, or missed. If it
+         *     recurs, the next occurrence is returned (the series rolls forward either way). An
+         *     occurrence is resolved once; 409 when the event is no longer on, or past, that date.
          */
         post: operations["resolve_calendar_event_families__family_id__events__event_id__resolve_post"];
         delete?: never;
@@ -5337,7 +5482,8 @@ export interface paths {
         /**
          * Oauth Complete
          * @description Finish an OAuth connect: exchange the authorization code for tokens, store them
-         *     encrypted, and run an initial sync. The signed state must match this request.
+         *     encrypted, and run an initial sync. The signed state must match this request. Answers 201
+         *     both for a new connection and for a reconnect that replaces an existing one.
          */
         post: operations["oauth_complete_families__family_id__integrations_oauth__provider__complete_post"];
         delete?: never;
@@ -6738,11 +6884,12 @@ export interface paths {
         };
         /**
          * Next Due Notification
-         * @description The earliest instant a timed reminder the bell would show falls due (null when none) —
-         *     the Android poller arms a one-shot wake for it. Same scoping as the bell and the same
-         *     suppression (inactive supplement, satisfied day, deceased member, non-null
-         *     unknown/unavailable questionnaire key); key-less assessment reminders keep their legacy
-         *     behaviour. Tier-0 only, so the cipher stays shut.
+         * @description The earliest instant a timed reminder or held refill alert the bell would show falls due
+         *     (null when none) — the Android poller arms a one-shot wake for it. Same scoping as the bell
+         *     and the same suppression (inactive supplement, satisfied day, deceased member, non-null
+         *     unknown/unavailable questionnaire key, a refill alert whose item no longer has a supply to
+         *     alert on); key-less assessment reminders keep their legacy behaviour. Tier-0 only, so the
+         *     cipher stays shut.
          */
         get: operations["next_due_notification_families__family_id__notifications_next_due_get"];
         put?: never;
@@ -7552,8 +7699,10 @@ export interface paths {
          * Shares Overview
          * @description Every active OUTBOUND grant of access this unit has made, in one place — public
          *     document/collection links, physician report links and schedules, connected units, and shared
-         *     records — so the user can review and revoke from a single screen. Tier-0 metadata
-         *     only (no decryption); revoke via the per-kind endpoints (see ShareOverviewItem).
+         *     records — so the user can review and revoke from a single screen. Tier-0 metadata, plus
+         *     the file and person names a device-held family keeps sealed (opened with the request's
+         *     vault grant, when it carries one); revoke via the per-kind endpoints (see
+         *     ShareOverviewItem).
          */
         get: operations["shares_overview_families__family_id__shares_overview_get"];
         put?: never;
@@ -8214,6 +8363,50 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/family-claims/finish": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Finish Family Claim
+         * @description Spend the link: check the possession proof and the signed key copy, make this login the
+         *     restored family's owner, and erase the family it held until now in the same transaction.
+         *     Refused unless that family is this login's only one and it is its only login.
+         */
+        post: operations["finish_family_claim_family_claims_finish_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/family-claims/start": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Start Family Claim
+         * @description Open a family restored from a backup with the operator's one-time link: check the link
+         *     (not spent here) and return the family's phrase-wrapped keys plus a possession challenge
+         *     for this login. The recovery phrase is used on the device only.
+         */
+        post: operations["start_family_claim_family_claims_start_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/feature-flags": {
         parameters: {
             query?: never;
@@ -8269,6 +8462,9 @@ export interface paths {
          *
          *     A KMS outage answers 503 here but leaves ``/healthz`` green: the platform should stop
          *     routing to an instance that cannot open the crypto boundary, never restart it.
+         *
+         *     A Redis outage stays 200 with ``"redis": "degraded"``: the app is built to run through one
+         *     (no live updates, background work inline, most rate limits open), so it only shows here.
          */
         get: operations["readyz_health_ready_get"];
         put?: never;
@@ -8888,6 +9084,9 @@ export interface paths {
          *
          *     A KMS outage answers 503 here but leaves ``/healthz`` green: the platform should stop
          *     routing to an instance that cannot open the crypto boundary, never restart it.
+         *
+         *     A Redis outage stays 200 with ``"redis": "degraded"``: the app is built to run through one
+         *     (no live updates, background work inline, most rate limits open), so it only shows here.
          */
         get: operations["readyz_readyz_get"];
         put?: never;
@@ -9298,8 +9497,11 @@ export interface paths {
          * @description Re-send a pending invite (owner/admin), refreshing its expiry window — for an
          *     invitee who never responded or whose link expired. Because only the token's hash is
          *     stored (the raw can't be recovered), resend mints a FRESH token: the new link is emailed
-         *     and returned once, and any previously-held link stops working. Accepted/revoked invites
-         *     can't be resent.
+         *     and returned once. The link it replaces stops working once the new email is accepted for
+         *     delivery. If that email fails, the earlier link keeps working until its own original
+         *     expiry. At most two links work at once: when resends keep failing, the newest link and the
+         *     one from before the first failure. A server that sends no email replaces the link at once.
+         *     Cancelling the invite stops every link. Accepted/revoked invites can't be resent.
          */
         post: operations["resend_invitation_units__family_id__invitations__invitation_id__resend_post"];
         delete?: never;
@@ -9387,13 +9589,38 @@ export interface paths {
         put?: never;
         /**
          * Verify Unit Recovery Phrase
-         * @description Check that a saved recovery phrase actually unwraps this unit's key — read-only, it
-         *     changes nothing. This is the phrase's redemption path in-app: it lets a user confirm the
-         *     words they wrote down are correct (and current) instead of discovering a typo only during
-         *     a real disaster restore. Rate-limited so it can't be used to grind guesses (moot at 144 or
+         * @description Check that a saved recovery phrase actually unwraps a LEGACY unit's key — read-only, it
+         *     changes nothing. A zero-standing-key family's phrase is checked on the device against
+         *     ``GET …/recovery-phrase/wrap`` instead, so this refuses one (409 ``check_on_device``)
+         *     without touching the phrase. Rate-limited so it can't be used to grind guesses (moot at
          *     256 bits of entropy, but defence in depth).
          */
         post: operations["verify_unit_recovery_phrase_units__family_id__recovery_phrase_verify_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/units/{family_id}/recovery-phrase/wrap": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Unit Recovery Wrap
+         * @description The recovery-phrase wrap of a zero-standing-key family, so "Check your recovery phrase"
+         *     runs on the device and the phrase never reaches the server. The wrap is an Argon2id-sealed
+         *     copy of the family keys: without the phrase it opens nothing. The family's published vault
+         *     key comes with it, so a phrase that opens a stale wrap is not reported as correct. A legacy
+         *     family answers null: its phrase is a BIP39 mnemonic the server checks
+         *     (``POST …/recovery-phrase/verify``), because the server already holds that family's key.
+         */
+        get: operations["get_unit_recovery_wrap_units__family_id__recovery_phrase_wrap_get"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -9737,7 +9964,7 @@ export interface components {
         };
         /**
          * AdminChallengeOut
-         * @description A single-use, 300-second operator WebAuthn challenge (sign-in or enrollment).
+         * @description A single-use operator WebAuthn challenge, 300 seconds at most.
          */
         AdminChallengeOut: {
             /**
@@ -9876,6 +10103,93 @@ export interface components {
             /** Password */
             password: string;
         };
+        /** AdminOwnerAssignedOut */
+        AdminOwnerAssignedOut: {
+            /**
+             * Family Id
+             * Format: uuid
+             */
+            family_id: string;
+            /**
+             * User Id
+             * Format: uuid
+             */
+            user_id: string;
+        };
+        /** AdminOwnerCandidateOut */
+        AdminOwnerCandidateOut: {
+            /** Blocker */
+            blocker: ("member_inactive" | "member_erasure_pending" | "member_demo" | "member_email_unverified" | "member_has_no_key") | null;
+            /** Display Name */
+            display_name: string;
+            /** Email */
+            email: string;
+            /**
+             * Membership Id
+             * Format: uuid
+             */
+            membership_id: string;
+            role: components["schemas"]["Role"];
+            /**
+             * User Id
+             * Format: uuid
+             */
+            user_id: string;
+        };
+        /** AdminOwnerlessFamilyOut */
+        AdminOwnerlessFamilyOut: {
+            /**
+             * Family Id
+             * Format: uuid
+             */
+            family_id: string;
+            /** Members */
+            members: components["schemas"]["AdminOwnerCandidateOut"][];
+        };
+        /** AdminPasskeyCompleteRequest */
+        AdminPasskeyCompleteRequest: {
+            /**
+             * Challenge Id
+             * Format: uuid
+             */
+            challenge_id: string;
+            /** Credential */
+            credential: {
+                [key: string]: unknown;
+            };
+            /** Label */
+            label: string;
+        };
+        /**
+         * AdminPasskeyOut
+         * @description One of the operator's own passkeys; never its credential ID or public key.
+         */
+        AdminPasskeyOut: {
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Label */
+            label: string;
+            /** Last Used At */
+            last_used_at: string | null;
+        };
+        /**
+         * AdminPasswordChangeRequest
+         * @description The new password's length and strength are the password policy's (422 with its text).
+         */
+        AdminPasswordChangeRequest: {
+            /** Current Password */
+            current_password: string;
+            /** New Password */
+            new_password: string;
+        };
         /**
          * AdminRole
          * @description Operator privilege tiers. Rank order: support < admin < super_admin.
@@ -9901,7 +10215,7 @@ export interface components {
              * Kind
              * @enum {string}
              */
-            kind: "signin" | "refresh_reuse" | "factor_reset" | "role_change";
+            kind: "signin" | "refresh_reuse" | "factor_reset" | "role_change" | "password_change" | "passkey_added" | "passkey_removed";
         };
         /** AdminStats */
         AdminStats: {
@@ -10520,12 +10834,18 @@ export interface components {
         BiologicalSex: "female" | "male" | "intersex" | "unknown";
         /** Body_import_archive_families__family_id__archive_import_post */
         Body_import_archive_families__family_id__archive_import_post: {
-            /** File */
+            /**
+             * File
+             * Format: binary
+             */
             file: string;
         };
         /** Body_import_measurements_families__family_id__measurements_import_post */
         Body_import_measurements_families__family_id__measurements_import_post: {
-            /** File */
+            /**
+             * File
+             * Format: binary
+             */
             file: string;
             /**
              * Fmt
@@ -10542,7 +10862,10 @@ export interface components {
         };
         /** Body_import_workout_route_families__family_id__workout_sessions_import_post */
         Body_import_workout_route_families__family_id__workout_sessions_import_post: {
-            /** File */
+            /**
+             * File
+             * Format: binary
+             */
             file: string;
             /**
              * Member Id
@@ -10552,7 +10875,10 @@ export interface components {
         };
         /** Body_preview_measurement_import_families__family_id__measurements_import_preview_post */
         Body_preview_measurement_import_families__family_id__measurements_import_preview_post: {
-            /** File */
+            /**
+             * File
+             * Format: binary
+             */
             file: string;
             /** Format */
             format?: string | null;
@@ -10564,12 +10890,18 @@ export interface components {
         };
         /** Body_request_import_families__family_id__exports_import_post */
         Body_request_import_families__family_id__exports_import_post: {
-            /** File */
+            /**
+             * File
+             * Format: binary
+             */
             file: string;
         };
         /** Body_transcribe_voice_transcribe_post */
         Body_transcribe_voice_transcribe_post: {
-            /** File */
+            /**
+             * File
+             * Format: binary
+             */
             file: string;
             /**
              * Hints
@@ -10614,7 +10946,10 @@ export interface components {
              * @description Keep private. Omitted: the family's 'Private by default' setting.
              */
             exclude_from_processing?: boolean | null;
-            /** File */
+            /**
+             * File
+             * Format: binary
+             */
             file: string;
             /**
              * Member Id
@@ -10626,7 +10961,10 @@ export interface components {
         };
         /** Body_upload_meal_photo_families__family_id__meal_photos_post */
         Body_upload_meal_photo_families__family_id__meal_photos_post: {
-            /** File */
+            /**
+             * File
+             * Format: binary
+             */
             file: string;
             /**
              * Logged On
@@ -10646,7 +10984,10 @@ export interface components {
         };
         /** Body_upload_member_photo_families__family_id__members__member_id__photo_put */
         Body_upload_member_photo_families__family_id__members__member_id__photo_put: {
-            /** File */
+            /**
+             * File
+             * Format: binary
+             */
             file: string;
         };
         /** BpBelowStage1Out */
@@ -11030,6 +11371,11 @@ export interface components {
          * @description One persisted browser refresh flight; never carries a refresh credential.
          */
         BrowserRefreshRequest: {
+            /**
+             * Change Id
+             * @description ID of a password change whose answer this client never got, once the client has given that request up. Returns the session that change issued; if the change has not committed, it never will.
+             */
+            change_id?: string | null;
             /**
              * Request Id
              * @description Persisted operation ID: canonical unpadded base64url of 32 random bytes.
@@ -11546,6 +11892,8 @@ export interface components {
             overdue_reminders: number;
             /** Supplement Adherence */
             supplement_adherence?: number | null;
+            /** Supplement Adherence Window Days */
+            supplement_adherence_window_days?: number | null;
             /**
              * Supplements Assessed
              * @default 0
@@ -11702,6 +12050,7 @@ export interface components {
             opaque_ceremony_id?: string | null;
             /** Opaque Ke3 */
             opaque_ke3?: string | null;
+            opaque_rebind?: components["schemas"]["OpaqueRebindRequest"] | null;
             /** Passkey Assertion */
             passkey_assertion?: {
                 [key: string]: unknown;
@@ -11731,6 +12080,11 @@ export interface components {
         ChangePasswordRequest: {
             /** Attempt Grant */
             attempt_grant?: string | null;
+            /**
+             * Change Id
+             * @description Fresh random ID of this attempt, stored by the client before it sends the change. A refresh carrying it recovers the new session if this answer is lost.
+             */
+            change_id?: string | null;
             /** Current Password */
             current_password: string;
             /**
@@ -12675,6 +13029,8 @@ export interface components {
              * @default false
              */
             exclude_from_processing: boolean;
+            /** Expected Updated At */
+            expected_updated_at?: string | null;
             /** Flow */
             flow?: ("spotting" | "light" | "medium" | "heavy") | null;
             /** Lh Test */
@@ -12739,6 +13095,8 @@ export interface components {
              * @default []
              */
             symptoms: string[];
+            /** Updated At */
+            updated_at: string | null;
         };
         /**
          * CycleLogPatch
@@ -12753,6 +13111,8 @@ export interface components {
             cervical_mucus?: ("dry" | "sticky" | "creamy" | "eggwhite" | "watery") | null;
             /** Exclude From Processing */
             exclude_from_processing?: boolean | null;
+            /** Expected Updated At */
+            expected_updated_at?: string | null;
             /** Flow */
             flow?: ("spotting" | "light" | "medium" | "heavy") | null;
             /** Lh Test */
@@ -13730,6 +14090,11 @@ export interface components {
          * @description Resolve a scheduled event to a final outcome (attended/cancelled/missed).
          */
         EventResolve: {
+            /**
+             * Scheduled For
+             * Format: date
+             */
+            scheduled_for: string;
             status: components["schemas"]["EventStatus"];
         };
         /**
@@ -14042,10 +14407,16 @@ export interface components {
              * @default
              */
             label: string;
+            /**
+             * Range Unread
+             * @default false
+             */
+            range_unread: boolean;
             /** Ref High */
             ref_high?: number | null;
             /** Ref Low */
             ref_low?: number | null;
+            report_flag?: components["schemas"]["ResultFlag"] | null;
             /**
              * Source
              * @default regex
@@ -14117,6 +14488,91 @@ export interface components {
              * @constant
              */
             detail: "Your family is busy. Please try again.";
+        };
+        /**
+         * FamilyClaimFinishIn
+         * @description The claim, plus the erase of the family this login holds now: one account owns one
+         *     family, so the restored family replaces it. Re-authenticated like a family erase (the
+         *     password or an OPAQUE KE3, the enrolled second factor) with a typed ``confirm="DELETE"``.
+         */
+        FamilyClaimFinishIn: {
+            /** Attempt Grant */
+            attempt_grant?: string | null;
+            /** Confirm */
+            confirm: string;
+            /**
+             * Family Id
+             * Format: uuid
+             */
+            family_id: string;
+            /** Key Epoch */
+            key_epoch: number;
+            /** Opaque Ceremony Id */
+            opaque_ceremony_id?: string | null;
+            /** Opaque Ke3 */
+            opaque_ke3?: string | null;
+            /** Passkey Assertion */
+            passkey_assertion?: {
+                [key: string]: unknown;
+            } | null;
+            /** Passkey Handle */
+            passkey_handle?: string | null;
+            /**
+             * Password
+             * @default
+             */
+            password: string;
+            /** Possession Proof */
+            possession_proof: string;
+            /** Preauth Nonce */
+            preauth_nonce?: string | null;
+            /**
+             * Replace Family Id
+             * Format: uuid
+             */
+            replace_family_id: string;
+            /** Signature */
+            signature: string;
+            /** Token */
+            token: string;
+            /** Totp Code */
+            totp_code?: string | null;
+            /** Wrapped Vk */
+            wrapped_vk: string;
+        };
+        /** FamilyClaimFinishOut */
+        FamilyClaimFinishOut: {
+            /**
+             * Family Id
+             * Format: uuid
+             */
+            family_id: string;
+        };
+        /** FamilyClaimStartIn */
+        FamilyClaimStartIn: {
+            /**
+             * Family Id
+             * Format: uuid
+             */
+            family_id: string;
+            /** Token */
+            token: string;
+        };
+        /** FamilyClaimStartOut */
+        FamilyClaimStartOut: {
+            /**
+             * Family Id
+             * Format: uuid
+             */
+            family_id: string;
+            /** Key Epoch */
+            key_epoch: number;
+            /** Possession Challenge */
+            possession_challenge: string;
+            /** Pub Vault */
+            pub_vault: string;
+            /** Recovery Wrapped */
+            recovery_wrapped: string;
         };
         /** FamilyEraseOut */
         FamilyEraseOut: {
@@ -14295,6 +14751,11 @@ export interface components {
             pub_vault_private_owner_sig?: string | null;
             /** Recovery Escrow Active */
             recovery_escrow_active: boolean;
+            /**
+             * Recovery Escrow Stale
+             * @default false
+             */
+            recovery_escrow_stale: boolean;
             /**
              * Signature
              * @default
@@ -16125,6 +16586,32 @@ export interface components {
              */
             setup_available: boolean;
         };
+        /** InboundDropCount */
+        InboundDropCount: {
+            /** Last 24H */
+            last_24h: number;
+            /** Last 7D */
+            last_7d: number;
+            /**
+             * Reason
+             * @enum {string}
+             */
+            reason: "too_large" | "unknown_address" | "not_accepted" | "rate_limited" | "inbox_full" | "unscanned" | "infected" | "blocked_type" | "blocked_container" | "too_many_parts" | "logo" | "tracking_pixel" | "signature" | "vcard";
+        };
+        /** InboundHealthOut */
+        InboundHealthOut: {
+            /** Configured */
+            configured: boolean;
+            /** Drops */
+            drops: components["schemas"]["InboundDropCount"][] | null;
+            /** Receipts */
+            receipts: components["schemas"]["InboundReceiptOut"][];
+            scanner: components["schemas"]["InboundScannerOut"];
+            /** Statuses */
+            statuses: components["schemas"]["InboundStatusCount"][];
+            /** Switched On */
+            switched_on: boolean;
+        };
         /** InboundProcessorConsent */
         InboundProcessorConsent: {
             /** Accepted */
@@ -16151,6 +16638,45 @@ export interface components {
             /** Version */
             version: string;
         };
+        /** InboundReceiptOut */
+        InboundReceiptOut: {
+            /** Configured */
+            configured: boolean;
+            /** Last Received At */
+            last_received_at: string | null;
+            via: components["schemas"]["InboundVia"];
+        };
+        /** InboundScannerOut */
+        InboundScannerOut: {
+            /** Checked At */
+            checked_at: string | null;
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "off" | "checking" | "verified" | "unverified" | "unavailable";
+        };
+        /**
+         * InboundStatus
+         * @enum {string}
+         */
+        InboundStatus: "received" | "processing" | "policy_paused" | "ready" | "held" | "failed" | "filed" | "discarded" | "expired";
+        /**
+         * InboundStatusCount
+         * @description Emails received in the window, by the status they have now.
+         */
+        InboundStatusCount: {
+            /** Last 24H */
+            last_24h: number;
+            /** Last 7D */
+            last_7d: number;
+            status: components["schemas"]["InboundStatus"];
+        };
+        /**
+         * InboundVia
+         * @enum {string}
+         */
+        InboundVia: "postmark" | "imap" | "cli";
         /** InboxAcceptRequest */
         InboxAcceptRequest: {
             /**
@@ -18035,6 +18561,8 @@ export interface components {
         McpAuthorizeFamilyOut: {
             /** Can Write */
             can_write: boolean;
+            /** Existing Connections */
+            existing_connections: number;
             /**
              * Id
              * Format: uuid
@@ -18071,9 +18599,9 @@ export interface components {
         };
         /**
          * McpGrantOut
-         * @description One live connection: a connector token the patient minted, or a hosted assistant they
-         *     approved. ``client_name`` is what the client declared about itself, so the clients show
-         *     ``redirect_host`` beside it.
+         * @description One live connection: a connector token the patient minted, or one sign-in of a hosted
+         *     assistant they approved (signing in again adds another). ``client_name`` is what the client
+         *     declared about itself, so the clients show ``redirect_host`` beside it.
          */
         McpGrantOut: {
             /** Client Name */
@@ -19069,6 +19597,8 @@ export interface components {
             member_id: string;
             /** Missing Demographics */
             missing_demographics: string[];
+            /** Problems */
+            problems: string[];
         };
         /**
          * MemberDeleteRequest
@@ -19630,6 +20160,11 @@ export interface components {
          */
         NativeRefreshRequest: {
             /**
+             * Change Id
+             * @description ID of a password change whose answer this client never got, once the client has given that request up. Returns the session that change issued; if the change has not committed, it never will.
+             */
+            change_id?: string | null;
+            /**
              * Refresh Token
              * @description Opaque refresh credential presented by the native adapter.
              */
@@ -19936,8 +20471,8 @@ export interface components {
         };
         /**
          * NextDueOut
-         * @description Earliest upcoming timed reminder the bell would show once due — the Android
-         *     poller arms a one-shot wake for it.
+         * @description Earliest upcoming timed reminder or held refill alert the bell would show once due —
+         *     the Android poller arms a one-shot wake for it.
          */
         NextDueOut: {
             /** Next Due At */
@@ -20304,6 +20839,11 @@ export interface components {
         OpaqueChangePasswordFinishIn: {
             /** Ceremony Id */
             ceremony_id: string;
+            /**
+             * Change Id
+             * @description Fresh random ID of this attempt, stored by the client before it sends the change. A refresh carrying it recovers the new session if this answer is lost.
+             */
+            change_id?: string | null;
             /** Cred Version */
             cred_version: number;
             /** Ke3 */
@@ -20446,6 +20986,8 @@ export interface components {
         };
         /** OpaqueProofStartIn */
         OpaqueProofStartIn: {
+            /** Blinded Element */
+            blinded_element?: string | null;
             /** Ke1 */
             ke1: string;
         };
@@ -20453,8 +20995,33 @@ export interface components {
         OpaqueProofStartOut: {
             /** Ceremony Id */
             ceremony_id: string;
+            /** Cred Version */
+            cred_version?: number | null;
+            /** Evaluated Element */
+            evaluated_element?: string | null;
             /** Ke2 */
             ke2: string;
+            /** Server Public Key */
+            server_public_key?: string | null;
+        };
+        /**
+         * OpaqueRebindRequest
+         * @description The login record rebuilt on the device under the NEW address, for an account whose
+         *     password is never sent: the address is part of what the record proves, so it changes
+         *     with it. Built from the current password and the next-version OPRF evaluation that
+         *     ``POST /auth/opaque/reauth/start`` returns when it is sent a ``blinded_element``. The key
+         *     pair stays; its private keys (and the journal key) are wrapped again under the new
+         *     password-derived key, as in a password change.
+         */
+        OpaqueRebindRequest: {
+            /** Cred Version */
+            cred_version: number;
+            /** Opaque Record */
+            opaque_record: string;
+            /** Wrapped User Keys */
+            wrapped_user_keys: string;
+            /** Wrapped Vk Journal */
+            wrapped_vk_journal?: string | null;
         };
         /** OpaqueRegisterFinishIn */
         OpaqueRegisterFinishIn: {
@@ -20594,7 +21161,8 @@ export interface components {
         /**
          * OpaqueResetOut
          * @description ``held``: nothing has changed yet; the new credential applies at ``release_at`` unless
-         *     the owner cancels. Not held (a released recovery escrow): it applies now.
+         *     the owner cancels. Not held (a released recovery escrow, or the recovery phrase): it
+         *     applies now.
          */
         OpaqueResetOut: {
             /** Held */
@@ -20604,8 +21172,9 @@ export interface components {
         };
         /**
          * OpaqueResetStartIn
-         * @description Exactly one authority: the mailed reset link's token, or the one-time grant a released
-         *     72-hour recovery escrow returned.
+         * @description Exactly one authority: the mailed reset link's token, the one-time grant a released
+         *     72-hour recovery escrow returned, or the recovery phrase of a family this login owns and
+         *     holds the phrase for (no inbox needed).
          */
         OpaqueResetStartIn: {
             /** Blinded Element */
@@ -20614,6 +21183,8 @@ export interface components {
             email: string;
             /** Recovery Grant */
             recovery_grant?: string | null;
+            /** Recovery Phrase */
+            recovery_phrase?: string | null;
             /** Reset Token */
             reset_token?: string | null;
         };
@@ -22013,6 +22584,18 @@ export interface components {
             well_formed: boolean;
         };
         /**
+         * RecoveryWrapOut
+         * @description A zero-standing-key family's recovery wrap (base64url), for checking a phrase on the
+         *     device, with the family's published vault key (base64url) the opened bundle must match;
+         *     both null for a legacy family, whose phrase the server checks.
+         */
+        RecoveryWrapOut: {
+            /** Pub Vault */
+            pub_vault?: string | null;
+            /** Recovery Wrapped */
+            recovery_wrapped: string | null;
+        };
+        /**
          * RecurrenceUnit
          * @enum {string}
          */
@@ -22596,6 +23179,11 @@ export interface components {
          * @description The decrypted, read-only report a physician sees via a share link.
          */
         ReportOut: {
+            /**
+             * Adult Bmi Bands
+             * @default true
+             */
+            adult_bmi_bands: boolean;
             /** Assessments */
             assessments?: components["schemas"]["ReportAssessmentItem"][];
             cycle?: components["schemas"]["ReportCycleSummary"] | null;
@@ -25377,7 +25965,8 @@ export interface components {
          *
          *     `kind` tells the client which revoke endpoint to call with `id`:
          *     document_link → DELETE /document-share-links/{id}; report_link →
-         *     DELETE /report-links/{id}; connection → POST /connections/{id}/revoke;
+         *     DELETE /report-links/{id}; connection → POST /connections/{id}/revoke
+         *     (a pending request the other unit sent → POST /connections/{id}/reject);
          *     record_share → POST /shares/{id}/revoke. All fields are Tier-0 (no decryption).
          */
         ShareOverviewItem: {
@@ -25651,6 +26240,8 @@ export interface components {
             source_app?: string | null;
             /** Stages */
             stages?: components["schemas"]["SleepStageIn"][] | null;
+            /** Synced Night Of */
+            synced_night_of?: string | null;
             /** Tz Offset Min */
             tz_offset_min?: number | null;
         };
@@ -25702,6 +26293,8 @@ export interface components {
             source_app?: string | null;
             /** Stages */
             stages?: components["schemas"]["SleepStage"][] | null;
+            /** Synced Night Of */
+            synced_night_of?: string | null;
             /** Tz Offset Min */
             tz_offset_min?: number | null;
         };
@@ -26279,6 +26872,11 @@ export interface components {
             rebind_server_public_key?: string | null;
             /** Recovery Escrow Active */
             recovery_escrow_active: boolean;
+            /**
+             * Recovery Escrow Stale
+             * @default false
+             */
+            recovery_escrow_stale: boolean;
             /** Strict Tno */
             strict_tno: boolean;
             /** Tokens */
@@ -26574,6 +27172,8 @@ export interface components {
             /** Route */
             route?: string | null;
             schedule: components["schemas"]["DoseSchedule"];
+            /** Schedule From */
+            schedule_from?: string | null;
             /** Source Url */
             source_url?: string | null;
             /** Spans */
@@ -29676,6 +30276,488 @@ export interface operations {
             };
         };
     };
+    admin_passkeys_admin_auth_passkeys_get: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The signed-in operator's own passkeys, oldest first. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminPasskeyOut"][];
+                };
+            };
+            /** @description Invalid browser transport, credentials or CSRF barrier. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SessionErrorOut"] | components["schemas"]["LegacySessionErrorOut"];
+                };
+            };
+            /** @description Refresh authority invalid, revoked, device revoked or expired. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SessionErrorOut"] | components["schemas"]["LegacySessionErrorOut"];
+                };
+            };
+            /** @description Existing authentication or demo write policy refused the request. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SessionErrorOut"] | components["schemas"]["LegacySessionErrorOut"];
+                };
+            };
+            /** @description Context or acknowledged refresh operation superseded. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SessionErrorOut"];
+                };
+            };
+            /** @description Request validation failed. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SessionErrorOut"] | components["schemas"]["LegacySessionValidationOut"];
+                };
+            };
+            /** @description Reload the browser to use the supported session transport. */
+            426: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SessionErrorOut"];
+                };
+            };
+            /** @description Admission limit reached; retry after the indicated interval. */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SessionErrorOut"];
+                };
+            };
+            /** @description Session or admission service unavailable; retry after the indicated interval. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SessionErrorOut"];
+                };
+            };
+        };
+    };
+    admin_passkey_complete_admin_auth_passkeys_complete_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AdminPasskeyCompleteRequest"];
+            };
+        };
+        responses: {
+            /** @description The added passkey. Existing sessions stay signed in. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminPasskeyOut"];
+                };
+            };
+            /** @description Invalid browser transport, credentials or CSRF barrier. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SessionErrorOut"] | components["schemas"]["LegacySessionErrorOut"];
+                };
+            };
+            /** @description Refresh authority invalid, revoked, device revoked or expired. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SessionErrorOut"] | components["schemas"]["LegacySessionErrorOut"];
+                };
+            };
+            /** @description Fresh operator step-up required */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AuditErrorOut"];
+                };
+            };
+            /** @description Context or acknowledged refresh operation superseded. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SessionErrorOut"];
+                };
+            };
+            /** @description Request validation failed. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SessionErrorOut"] | components["schemas"]["LegacySessionValidationOut"];
+                };
+            };
+            /** @description Reload the browser to use the supported session transport. */
+            426: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SessionErrorOut"];
+                };
+            };
+            /** @description Admission limit reached; retry after the indicated interval. */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SessionErrorOut"];
+                };
+            };
+            /** @description Session or admission service unavailable; retry after the indicated interval. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SessionErrorOut"];
+                };
+            };
+        };
+    };
+    admin_passkey_options_admin_auth_passkeys_options_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description One-use operator step-up receipt for exactly this action and target. */
+                "X-Operator-Step-Up"?: string | null;
+                authorization?: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A single-use registration challenge for one more passkey. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminChallengeOut"];
+                };
+            };
+            /** @description Invalid browser transport, credentials or CSRF barrier. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SessionErrorOut"] | components["schemas"]["LegacySessionErrorOut"];
+                };
+            };
+            /** @description Refresh authority invalid, revoked, device revoked or expired. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SessionErrorOut"] | components["schemas"]["LegacySessionErrorOut"];
+                };
+            };
+            /** @description Fresh operator step-up required */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AuditErrorOut"];
+                };
+            };
+            /** @description Context or acknowledged refresh operation superseded. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SessionErrorOut"];
+                };
+            };
+            /** @description Request validation failed. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SessionErrorOut"] | components["schemas"]["LegacySessionValidationOut"];
+                };
+            };
+            /** @description Reload the browser to use the supported session transport. */
+            426: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SessionErrorOut"];
+                };
+            };
+            /** @description Admission limit reached; retry after the indicated interval. */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SessionErrorOut"];
+                };
+            };
+            /** @description Session or admission service unavailable; retry after the indicated interval. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SessionErrorOut"];
+                };
+            };
+        };
+    };
+    admin_passkey_remove_admin_auth_passkeys__passkey_id__delete: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description One-use operator step-up receipt for exactly this action and target. */
+                "X-Operator-Step-Up"?: string | null;
+                authorization?: string;
+            };
+            path: {
+                passkey_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Passkey removed. Every session is signed out, this one included. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Invalid browser transport, credentials or CSRF barrier. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SessionErrorOut"] | components["schemas"]["LegacySessionErrorOut"];
+                };
+            };
+            /** @description Refresh authority invalid, revoked, device revoked or expired. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SessionErrorOut"] | components["schemas"]["LegacySessionErrorOut"];
+                };
+            };
+            /** @description Fresh operator step-up required */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AuditErrorOut"];
+                };
+            };
+            /** @description Context or acknowledged refresh operation superseded. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SessionErrorOut"];
+                };
+            };
+            /** @description Request validation failed. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SessionErrorOut"] | components["schemas"]["LegacySessionValidationOut"];
+                };
+            };
+            /** @description Reload the browser to use the supported session transport. */
+            426: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SessionErrorOut"];
+                };
+            };
+            /** @description Admission limit reached; retry after the indicated interval. */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SessionErrorOut"];
+                };
+            };
+            /** @description Session or admission service unavailable; retry after the indicated interval. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SessionErrorOut"];
+                };
+            };
+        };
+    };
+    admin_change_password_admin_auth_password_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description One-use operator step-up receipt for exactly this action and target. */
+                "X-Operator-Step-Up"?: string | null;
+                authorization?: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AdminPasswordChangeRequest"];
+            };
+        };
+        responses: {
+            /** @description Password changed. Every session is signed out, this one included. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Invalid browser transport, credentials or CSRF barrier. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SessionErrorOut"] | components["schemas"]["LegacySessionErrorOut"];
+                };
+            };
+            /** @description Refresh authority invalid, revoked, device revoked or expired. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SessionErrorOut"] | components["schemas"]["LegacySessionErrorOut"];
+                };
+            };
+            /** @description Fresh operator step-up required */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AuditErrorOut"];
+                };
+            };
+            /** @description Context or acknowledged refresh operation superseded. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SessionErrorOut"];
+                };
+            };
+            /** @description Request validation failed. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SessionErrorOut"] | components["schemas"]["LegacySessionValidationOut"];
+                };
+            };
+            /** @description Reload the browser to use the supported session transport. */
+            426: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SessionErrorOut"];
+                };
+            };
+            /** @description Admission limit reached; retry after the indicated interval. */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SessionErrorOut"];
+                };
+            };
+            /** @description Session or admission service unavailable; retry after the indicated interval. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SessionErrorOut"];
+                };
+            };
+        };
+    };
     admin_refresh_admin_auth_refresh_post: {
         parameters: {
             query?: never;
@@ -30156,6 +31238,51 @@ export interface operations {
             };
         };
     };
+    admin_assign_family_owner_admin_families__family_id__memberships__membership_id__owner_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description One-use operator step-up receipt for exactly this action and target. */
+                "X-Operator-Step-Up"?: string | null;
+                authorization?: string;
+            };
+            path: {
+                family_id: string;
+                membership_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminOwnerAssignedOut"];
+                };
+            };
+            /** @description Fresh operator step-up required */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AuditErrorOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     list_feature_flags_admin_feature_flags_get: {
         parameters: {
             query?: never;
@@ -30582,6 +31709,37 @@ export interface operations {
             };
         };
     };
+    email_in_admin_observability_email_in_get: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InboundHealthOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     growth__admin_observability_growth_get: {
         parameters: {
             query?: {
@@ -30635,6 +31793,40 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HistoryPoint"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    admin_ownerless_families_admin_ownerless_families_get: {
+        parameters: {
+            query?: {
+                limit?: number;
+                offset?: number;
+            };
+            header?: {
+                authorization?: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminOwnerlessFamilyOut"][];
                 };
             };
             /** @description Validation Error */
@@ -38447,6 +39639,8 @@ export interface operations {
                 mode?: string;
                 /** @description True: also permanently revoke every record YOUR unit shared with the other unit (outgoing only). Records the other unit shared with you are never touched here; only their owner can revoke them. False (default): leave shared copies in place. Works with either mode. */
                 revoke_shares?: boolean;
+                /** @description The status the caller saw when it asked. If the connection has another status by now, the answer is 409 `connection_changed` and nothing changes, so cancelling a request can't end a connection that was just accepted. */
+                expected_status?: ("pending" | "accepted") | null;
             };
             header?: {
                 authorization?: string;
@@ -42281,42 +43475,6 @@ export interface operations {
         };
         responses: {
             /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["EventOut"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    complete_calendar_event_families__family_id__events__event_id__complete_post: {
-        parameters: {
-            query?: never;
-            header?: {
-                /** @description Optional opaque create key; the same key replays the original acknowledgement within the supported retry horizon. */
-                "Idempotency-Key"?: string | null;
-                authorization?: string;
-            };
-            path: {
-                family_id: string;
-                event_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Original create result or previously committed acknowledgement */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -53369,6 +54527,144 @@ export interface operations {
             };
         };
     };
+    finish_family_claim_family_claims_finish_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["FamilyClaimFinishIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FamilyClaimFinishOut"];
+                };
+            };
+            /** @description The credential or ceremony could not be verified. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The request or decoded credential exceeds its size limit. */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PayloadError"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Wait for Retry-After before retrying. */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RateLimitError"];
+                };
+            };
+            /** @description Security admission is temporarily unavailable; retry after Retry-After. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SecurityStoreError"];
+                };
+            };
+        };
+    };
+    start_family_claim_family_claims_start_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["FamilyClaimStartIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FamilyClaimStartOut"];
+                };
+            };
+            /** @description The credential or ceremony could not be verified. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The request or decoded credential exceeds its size limit. */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PayloadError"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Wait for Retry-After before retrying. */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RateLimitError"];
+                };
+            };
+            /** @description Security admission is temporarily unavailable; retry after Retry-After. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SecurityStoreError"];
+                };
+            };
+        };
+    };
     feature_flags_feature_flags_get: {
         parameters: {
             query?: {
@@ -56594,6 +57890,73 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["RecoveryVerifyResponse"];
+                };
+            };
+            /** @description The credential or ceremony could not be verified. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The request or decoded credential exceeds its size limit. */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PayloadError"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Wait for Retry-After before retrying. */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RateLimitError"];
+                };
+            };
+            /** @description Security admission is temporarily unavailable; retry after Retry-After. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SecurityStoreError"];
+                };
+            };
+        };
+    };
+    get_unit_recovery_wrap_units__family_id__recovery_phrase_wrap_get: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string;
+            };
+            path: {
+                family_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RecoveryWrapOut"];
                 };
             };
             /** @description The credential or ceremony could not be verified. */

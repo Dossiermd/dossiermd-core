@@ -475,6 +475,8 @@ async def sweep_person(
             from app.services.journal import release_unused_journal
 
             await release_unused_journal(session, member)
+            if member.birth_year is None and member.birth_date is not None:
+                member.birth_year = member.birth_date.year  # the year is promised to stay
             member.birth_date = None
             member.blood_type = None
             member.sleep_target_min = None

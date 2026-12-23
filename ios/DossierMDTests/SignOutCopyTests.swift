@@ -34,6 +34,17 @@ final class SignOutCopyTests: XCTestCase {
 
     // MARK: - Tripwires
 
+    /// A 204 password change ended this phone's sign-in: the dialog signs out through the shared
+    /// confirm, so entries waiting to be sent are never deleted without asking.
+    /// Twin: Android ChangePasswordSessionTest.
+    func testAPasswordChangeWithoutTokensAsksBeforeSigningOut() throws {
+        let dialogs = try source("Screens/AccountDialogs.swift")
+        XCTAssertTrue(dialogs.contains("catch is PasswordChangedWithoutTokens"))
+        XCTAssertTrue(dialogs.contains(".signOutConfirm($askSignOut) { onSignInAgain() }"))
+        XCTAssertTrue(try source("Screens/SecurityScreen.swift")
+            .contains("vm.logout(message: PASSWORD_CHANGED_SIGN_IN_AGAIN)"))
+    }
+
     private func source(_ path: String) throws -> String {
         let app = URL(fileURLWithPath: #filePath)
             .deletingLastPathComponent().deletingLastPathComponent()
@@ -85,6 +96,6 @@ final class SignOutCopyTests: XCTestCase {
 
     /// The banner's Retry lifts the exit dwell (OfflineRecoveryTests.testBannerRetryEndsADwellingEpisodeAtOnce).
     func testTheOfflineBannerRetriesThroughRetryOffline() throws {
-        XCTAssertTrue(try source("App/MainShell.swift").contains("OfflineBanner(onRetry: vm.retryOffline)"))
+        XCTAssertTrue(try source("App/MainShell.swift").contains("OfflineBanner(onRetry: vm.retryOffline,"))
     }
 }

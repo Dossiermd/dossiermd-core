@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { access, CONTEXT, deferred, json, refusal, sessionHarness } from "./browserSession.testSupport";
-import { newBrowserOperationId, type SigninReservation } from "@dossiermd/shared/browserSession";
+import { newBrowserOperationId, PASSWORD_NOT_CHANGED, type SigninReservation } from "@dossiermd/shared/browserSession";
 export function realmVectors(realm: "user" | "admin") {
   describe(`${realm} cookie coordinator`, () => {
     // Operator enrollment ends without a session. Only the admin realm may
@@ -442,6 +442,68 @@ export function realmVectors(realm: "user" | "admin") {
       await Promise.all([a, b]); expect(h.count("logout")).toBe(1);
       expect(h.pending("logout")).toBeNull(); expect(second.state()).toBe("signed_out"); h.session.dispose(); second.dispose();
     });
+    /** Storage writes reach another tab late: the first tab's sign-out is on the wire (its answer
+     * is up to the caller) when the second, which cannot see it yet, signs out too. */
+    async function overlappingLogouts(reply: (init: RequestInit) => Promise<Response>) {
+      const h = sessionHarness(realm); await h.establishSession();
+      const shared = h.browser.tab(); let hidden: Map<string, string | null> | null = null;
+      const second = h.make({ events: shared.events, storage: { ...h.browser.storage,
+        getItem: (key: string) => hidden?.has(key) ? hidden.get(key)! : shared.storage.getItem(key),
+        setItem: (key: string, value: string) => { hidden?.delete(key); shared.storage.setItem(key, value); },
+        removeItem: (key: string) => { shared.storage.removeItem(key); } } as Storage });
+      await second.bootstrap(); expect(second.snapshot()).not.toBeNull();
+      const keys = realm === "user" ? ["dm-session-boundary", "dm-auth-logout-pending"] : ["dm-admin-session-boundary", "dm-admin-auth-logout-pending"];
+      hidden = new Map(keys.map((key) => [key, h.storage.getItem(key)] as const));
+      const sent = deferred<void>();
+      h.queue(() => { sent.resolve(); return reply(h.sent[h.sent.length - 1].init); });
+      const a = h.session.logout(); await sent.promise;
+      const first = h.pending("logout").operation_id;
+      const b = second.logout();
+      expect(h.pending("logout").operation_id).not.toBe(first); // both tabs passed the check
+      expect(h.session.snapshot()).toBeNull(); expect(second.snapshot()).toBeNull();
+      return { h, second, done: Promise.all([a, b]) };
+    }
+    const untilAborted = (init: RequestInit) => new Promise<Response>((_resolve, reject) => {
+      init.signal!.addEventListener("abort", () => reject(new DOMException("Aborted", "AbortError")));
+    });
+    it("sends one logout when a second tab signs out before it can see the first", async () => {
+      const answer = deferred<Response>();
+      const { h, second, done } = await overlappingLogouts(() => answer.promise);
+      expect(h.sent[h.sent.length - 1].init.signal?.aborted).toBe(false);
+      answer.resolve(new Response(null, { status: 204 })); await done;
+      expect(h.count("logout")).toBe(1); expect(h.pending("logout")).toBeNull();
+      expect(h.session.state()).toBe("signed_out"); expect(second.state()).toBe("signed_out");
+      h.session.dispose(); second.dispose();
+    });
+    it("a stalled logout leaves a second tab time to end the session itself", async () => {
+      vi.useFakeTimers();
+      const { h, second, done } = await overlappingLogouts(untilAborted);
+      h.queue(() => new Promise((resolve) => setTimeout(() => resolve(new Response(null, { status: 204 })), 500)));
+      await vi.advanceTimersByTimeAsync(4_000); await done;
+      expect(h.count("logout")).toBe(2); expect(h.pending("logout")).toBeNull();
+      expect(second.state()).toBe("signed_out"); expect(h.session.snapshot()).toBeNull();
+      h.session.dispose(); second.dispose();
+    });
+    it("a blocked browser stays blocked when an earlier logout is answered", async () => {
+      const h = sessionHarness(realm); await h.establishSession();
+      const sent = deferred<void>();
+      h.queue(() => { sent.resolve(); return untilAborted(h.sent[h.sent.length - 1].init); });
+      const logout = h.session.logout(); await sent.promise;
+      const boundaryKey = realm === "user" ? "dm-session-boundary" : "dm-admin-session-boundary";
+      const boundary = h.storage.getItem(boundaryKey)!;
+      h.storage.setItem(boundaryKey, "not-a-boundary"); h.session.identity();
+      expect(h.session.state()).toBe("capability_blocked");
+      h.storage.setItem(boundaryKey, boundary); await logout;
+      expect(h.session.state()).toBe("capability_blocked"); h.session.dispose();
+    });
+    it("a second tab still ends the session when the first tab's logout fails", async () => {
+      const h = sessionHarness(realm); const second = h.make(); await Promise.all([h.session.bootstrap(), second.bootstrap()]);
+      h.queue(async () => { throw new TypeError("Failed to fetch"); });
+      await Promise.all([h.session.logout(), second.logout()]);
+      expect(h.count("logout")).toBe(2); expect(h.pending("logout")).toBeNull();
+      expect(h.session.snapshot()).toBeNull(); expect(second.state()).toBe("signed_out");
+      h.session.dispose(); second.dispose();
+    });
     it("fences a delayed body at logout and drains its operation before sign-in", async () => {
       const h = sessionHarness(realm); await h.establishSession();
       const body = deferred<unknown>(); const started = deferred<void>();
@@ -472,6 +534,95 @@ describe("replacement fences", () => {
   });
 });
 
+// The answer to a password change can be lost after the server saved it.
+describe("a password change with a lost answer", () => {
+  const NEW_SID = "44444444-4444-4444-8444-444444444444";
+  const lost = () => Promise.reject(new TypeError("Failed to fetch"));
+  const gone = Object.assign(new Error("Refused"), { status: 401, isApiResponse: true });
+  const lastBody = (h: ReturnType<typeof sessionHarness>) => h.sent[h.sent.length - 1].body;
+
+  it("adopts the session the change issued and keeps the identity", async () => {
+    for (const failure of [new TypeError("Failed to fetch"), gone, Object.assign(new Error("Down"), { status: 503, isApiResponse: true })]) {
+      const h = sessionHarness(realm); await h.establishSession(); const identity = h.session.identity();
+      let sentId = "";
+      h.queue(json(access(0, "recovered", NEW_SID)));
+      await h.session.passwordChange(async (_o, _s, id) => {
+        sentId = id; expect(h.pending("change").change_id).toBe(id); throw failure;
+      });
+      expect(lastBody(h).change_id).toBe(sentId);
+      expect(lastBody(h).request_id).not.toBe(sentId);
+      expect(h.session.snapshot()?.access_token).toBe("recovered");
+      expect(h.session.identity()).toBe(identity); expect(h.boundaryCount).toBe(0);
+      expect(h.pending("change")).toBeNull(); expect(h.session.changePending()).toBe(false);
+      h.session.dispose();
+    }
+  });
+  it("adopts a replacement whose cookie arrived and already rotated", async () => {
+    const h = sessionHarness(realm); await h.establishSession();
+    h.queue(json(access(1, "rotated", NEW_SID)));
+    await h.session.passwordChange(lost);
+    expect(h.session.snapshot()?.access_token).toBe("rotated"); h.session.dispose();
+  });
+  it("says the password wasn't changed when the same session goes on", async () => {
+    const h = sessionHarness(realm); await h.establishSession(); h.setGeneration(2);
+    await expect(h.session.passwordChange(lost)).rejects.toThrow(PASSWORD_NOT_CHANGED);
+    expect(h.session.snapshot()?.access_token).toBe("access-2");
+    expect(h.pending("change")).toBeNull(); h.session.dispose();
+  });
+  it("keeps the ID while the server can't be reached and settles on a later refresh or load", async () => {
+    for (const reload of [false, true]) {
+      const h = sessionHarness(realm); await h.establishSession(); const down = new TypeError("Failed to fetch");
+      let sentId = "";
+      h.queue(() => Promise.reject(down));
+      await expect(h.session.passwordChange(async (_o, _s, id) => { sentId = id; throw down; })).rejects.toBe(down);
+      expect(h.session.changePending()).toBe(true); expect(h.session.state()).toBe("active");
+      if (reload) h.session.dispose();
+      const session = reload ? h.make() : h.session;
+      if (reload) h.queue(json({ context_id: CONTEXT, epoch: 2 }));
+      h.queue(json(access(0, "recovered", NEW_SID)));
+      if (reload) await session.bootstrap(); else expect(await session.refresh(session.snapshot())).toBe("ok");
+      expect(lastBody(h).change_id).toBe(sentId);
+      expect(session.snapshot()?.access_token).toBe("recovered"); expect(session.changePending()).toBe(false);
+      session.dispose();
+    }
+  });
+  it("settles an earlier change before it starts another one", async () => {
+    const h = sessionHarness(realm); await h.establishSession(); const ids: string[] = [];
+    h.queue(lost);
+    await expect(h.session.passwordChange(async (_o, _s, id) => { ids.push(id); return lost(); })).rejects.toThrow("Failed to fetch");
+    h.queue(json(access(0, "first", NEW_SID)));
+    await h.session.passwordChange(async (o, _s, id) => {
+      ids.push(id); expect(o.access_token).toBe("first");
+      return access(0, "second", "55555555-5555-4555-8555-555555555555");
+    });
+    expect(ids[0]).not.toBe(ids[1]); expect(h.session.snapshot()?.access_token).toBe("second"); h.session.dispose();
+  });
+  it("asks nothing after an answer or a refusal", async () => {
+    const h = sessionHarness(realm); await h.establishSession(); const calls = h.sent.length;
+    const wrong = Object.assign(new Error("Wrong password"), { status: 400, isApiResponse: true });
+    await expect(h.session.passwordChange(() => Promise.reject(wrong))).rejects.toBe(wrong);
+    await h.session.passwordChange(async () => access(0, "changed", NEW_SID));
+    expect(h.sent.length).toBe(calls); expect(h.pending("change")).toBeNull(); h.session.dispose();
+  });
+  it("holds an ordinary refresh until the change is settled", async () => {
+    const h = sessionHarness(realm); await h.establishSession(); const calls = h.sent.length;
+    const sending = deferred<never>();
+    h.queue(json(access(0, "recovered", NEW_SID)));
+    const change = h.session.passwordChange(() => sending.promise);
+    await vi.waitFor(() => expect(h.session.changePending()).toBe(true));
+    const refresh = h.session.refresh(h.session.snapshot());
+    expect(h.sent.length).toBe(calls);
+    sending.resolve(Promise.reject(new TypeError("Failed to fetch")) as never);
+    await change; await refresh;
+    expect(h.sent.slice(calls).every((r) => typeof r.body.change_id === "string")).toBe(true);
+    expect(h.session.snapshot()?.access_token).toBe("recovered"); h.session.dispose();
+  });
+  it("ends the session when the server refuses the credential", async () => {
+    const h = sessionHarness(realm); await h.establishSession(); h.noCookie();
+    await expect(h.session.passwordChange(lost)).rejects.toThrow("Failed to fetch");
+    expect(h.session.snapshot()).toBeNull(); expect(h.boundaryCount).toBe(1); h.session.dispose();
+  });
+});
+
   });
 }
-

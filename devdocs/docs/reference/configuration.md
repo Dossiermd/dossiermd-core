@@ -19,9 +19,9 @@ This page lists every setting a self-hoster can set: the `DM_*` settings of the 
 
 ### Startup checks
 
-`DM_ENVIRONMENT` is `development`, `test`, `staging` or `production`; any other value refuses to start, so a typo such as `prod` cannot skip the checks. In `staging` and `production`, [`validate_for_production`](gh:app/config.py#L1191-L1560) runs at API and worker startup and refuses to start on any insecure value. Rows below that say **Startup check** describe what it requires. A few checks run only when `DM_ENVIRONMENT=production`; those rows say so.
+`DM_ENVIRONMENT` is `development`, `test`, `staging` or `production`; any other value refuses to start, so a typo such as `prod` cannot skip the checks. In `staging` and `production`, [`validate_for_production`](gh:app/config.py#L1245-L1650) runs at API and worker startup and refuses to start on any insecure value. Rows below that say **Startup check** describe what it requires. A few checks run only when `DM_ENVIRONMENT=production`; those rows say so.
 
-Some checks run in every environment: [`validate_startup_secrets`](gh:app/config.py#L1163-L1189) refuses an empty `DM_JWT_SECRET`, the published default or one with less than 32 bytes of entropy, and a degenerate `DM_MASTER_KEY` (the `kms` container refuses that key too); browser origins must be exact `scheme://host[:port]` values, the patient and operator origin lists must not overlap, `DM_TRUSTED_PROXY_PEERS` must match `DM_CLIENT_IP_MODE`, and `DM_MEASUREMENT_COMPACT_AFTER_DAYS` must be at least 7. With `DM_KMS_BACKEND=service` the API also checks `DM_KMS_PROBE_TOKEN` at startup in every environment.
+Some checks run in every environment: [`validate_startup_secrets`](gh:app/config.py#L1213-L1243) refuses an empty `DM_JWT_SECRET`, the published default or one with less than 32 bytes of entropy, and a degenerate `DM_MASTER_KEY` (the `kms` container refuses that key too); browser origins must be exact `scheme://host[:port]` values, the patient and operator origin lists must not overlap, `DM_TRUSTED_PROXY_PEERS` must match `DM_CLIENT_IP_MODE`, and `DM_MEASUREMENT_COMPACT_AFTER_DAYS` must be at least 7. With `DM_KMS_BACKEND=service` the API also checks `DM_KMS_PROBE_TOKEN` at startup in every environment.
 
 ## Required secrets
 
@@ -35,7 +35,7 @@ Some checks run in every environment: [`validate_startup_secrets`](gh:app/config
 | `DM_KMS_PROBE_TOKEN` | secret | empty | The API's separate credential for its readiness probe. The key service lets it wrap 32 zero bytes and nothing else. Required with `service`, checked at API startup in every environment: at least 32 ASCII characters and different from `DM_KMS_SERVICE_TOKEN`. The key service also requires it to differ from the worker's token. |
 | `DM_AI_SERVICE_TOKEN` | secret | empty | The credential the API and the worker present to the AI service, which refuses every call but `/health` without it. The AI service reads the same variable and refuses to start without one of at least 32 characters. **Startup check:** in `staging` and `production`, at least 32 characters whenever `DM_AI_SERVICE_URL` is set. |
 
-[`scripts/make_env.py`](gh:scripts/make_env.py) creates a `.env` from `.env.example` with all six generated. By default it also sets `DM_ENVIRONMENT=production`, `DM_AUTO_CREATE_SCHEMA=false` and `DM_BROWSER_COOKIE_MODE=secure`, so the production start-up checks run; `--dev` keeps the development values for a stack on your own computer. The Compose file has no fallback for the three key-service tokens or the AI service token: Docker Compose refuses to start until `.env` sets them.
+[`scripts/make_env.py`](gh:scripts/make_env.py) creates a `.env` from `.env.example` with all six generated. By default it also sets `DM_ENVIRONMENT=production`, `DM_AUTO_CREATE_SCHEMA=false` and `DM_BROWSER_COOKIE_MODE=secure`, so the production start-up checks run, and asks for the server's names, its data controller, its terms links and SMTP (or takes them as flags, listed by `--help`); `--dev` keeps the development values for a stack on your own computer. The Compose file has no fallback for the three key-service tokens or the AI service token: Docker Compose refuses to start until `.env` sets them.
 
 ## Installation
 
@@ -134,18 +134,11 @@ These three settings open a bounded window in which refresh tokens issued by a r
 
 | Setting | Type | Default | Description |
 | --- | --- | --- | --- |
-| `DM_KMS_BACKEND` | `local` \| `service` \| `vault` | `local` | Where the master key lives. `local`: in the API and worker processes. `service`: in the separate key service; `docker-compose.yml` sets this on the API and worker, and a `local` or `vault` installation overrides it in `docker-compose.override.yml`. `vault`: in a HashiCorp Vault transit engine. `local` and `service` share one wrap format, so switching between them needs no re-wrap; Vault wraps use a different format. **Startup check:** any other value is refused, and `local` is refused unless `DM_ALLOW_LOCAL_KMS_IN_PROD=true`. See [Keep the master key in the KMS sidecar](../how-to/self-hosting/run-the-kms-sidecar.md). |
+| `DM_KMS_BACKEND` | `local` \| `service` | `local` | Where the master key lives. `local`: in the API and worker processes. `service`: in the separate key service; `docker-compose.yml` sets this on the API and worker, and a `local` installation overrides it in `docker-compose.override.yml`. `local` and `service` share one wrap format, so switching between them needs no re-wrap. **Startup check:** any other value is refused, and `local` is refused unless `DM_ALLOW_LOCAL_KMS_IN_PROD=true`. See [Keep the master key in the KMS sidecar](../how-to/self-hosting/run-the-kms-sidecar.md). |
 | `DM_ALLOW_LOCAL_KMS_IN_PROD` | bool | `false` | Accepts the `local` backend in production. Reasonable for a single-household installation where the operator is the data subject. |
 | `DM_TNO_MODE` | `compat` \| `enforce` | `compat` | The key custody mode. `enforce`: the key service refuses to wrap or unwrap a family's key, and the API refuses the older paths that relied on it, so a family's keys reach the server only on its own members' requests. `compat`: families created before this mode keep working through the key service. The code's default is `compat`; `.env.example` and `docker-compose.yml` set `enforce`. Set the same value on the API, the worker and the key service. **Startup check:** must be `enforce`, and `DM_KMS_BACKEND=local` is then refused unless `DM_ALLOW_LOCAL_KMS_IN_PROD=true`. See [ADR-0059](/adr/0059-tno-zero-standing-key). |
 | `DM_KMS_SERVICE_URL` | string | `http://kms:8002` | URL of the key service. **Startup check (with `service`):** set, and on a private network: a hostname with dots must end in `.internal`. |
 | `DM_KMS_SERVICE_TIMEOUT_SECONDS` | float | `5.0` | Timeout for one key-service call. |
-| `DM_VAULT_ADDR` | string | empty | Vault address. **Startup check (with `vault`):** set, and `https://`. |
-| `DM_VAULT_TOKEN` | secret | empty | A static Vault token. Use AppRole instead where you can. |
-| `DM_VAULT_ROLE_ID`, `DM_VAULT_SECRET_ID` | secret | empty | AppRole credentials. **Startup check:** either these or `DM_VAULT_TOKEN`. |
-| `DM_VAULT_NAMESPACE` | string | empty | Vault Enterprise or HCP namespace. |
-| `DM_VAULT_TRANSIT_MOUNT` | string | `transit` | Mount path of the transit engine. |
-| `DM_VAULT_TRANSIT_KEY` | string | `dossiermd-dek` | Transit key name. Create it with `derived=true`, so each family's context is bound into its wrap. On a key without derivation Vault rejects every wrap and unwrap, so the mistake shows on first use. |
-| `DM_VAULT_TIMEOUT_SECONDS` | float | `5.0` | Timeout for one Vault call. |
 
 For the key hierarchy these settings protect, see [The encryption model](../explanation/security/encryption-model.md).
 
@@ -193,7 +186,7 @@ Read by the `recovery-hsm` container. It refuses to start on an invalid value.
 | `DM_WEB_BASE_URL` | string | empty | The web app's address, used to build the cancel link in the warning email. |
 | `DM_SMTP_HOST`, `DM_SMTP_PORT`, `DM_SMTP_USE_TLS`, `DM_SMTP_USERNAME`, `DM_SMTP_PASSWORD`, `DM_EMAIL_FROM` | | | The same mail settings as the API, read from the same `.env`. The service sends its warnings itself, over its own connection, so a compromised API cannot suppress them. |
 
-The cancel link opens the web app, which posts to `/recovery-hsm/public/…` on the same origin. Your reverse proxy must pass that prefix, and only that prefix, to the recovery service with `/recovery-hsm` removed. The Vite development server in `docker-compose.yml` does this already.
+The cancel link opens the web app, which posts to `/recovery-hsm/public/…` on the same origin. Your reverse proxy must pass that prefix, and only that prefix, to the recovery service with `/recovery-hsm` removed. The `edge` container in `docker-compose.yml` does this already, and so does the Vite development server of its `dev` profile.
 
 ## Email
 
@@ -243,13 +236,13 @@ Uploaded documents are parsed in a separate runner that holds no keys and no dat
 | --- | --- | --- | --- |
 | `DM_PARSER_SANDBOX` | bool | `true` | Uses the parser runner. `false` turns document parsing off; there is no in-process fallback. Email in's message splitting and calendar-invite parsing normally run in a separate child process; with `false` they run inside the calling API or worker process. |
 | `DM_PARSER_SANDBOX_TIMEOUT_SECONDS` | float | `120.0` | Wall-clock limit for one parse job on the runner; values above 120 count as 120. Also the limit for Email in's message-splitting child process, without that cap. |
-| `DM_PARSER_RUNNER_URL` | string | empty | Base URL of the parser runner. Empty means there is no runner to call, so text extraction, OCR and the other parser jobs answer a retryable `503 parser_unavailable`. The Compose file does not start a runner. |
+| `DM_PARSER_RUNNER_URL` | string | empty | Base URL of the parser runner. Empty means there is no runner to call, so text extraction, OCR and the other parser jobs answer a retryable `503 parser_unavailable`. `compose.selfhost.yml` sets `http://parser-runner:8004`, its sidecar; `docker-compose.yml` starts no runner. A self-hosted server may use plain `http` here, because the address must be private; the hosted service requires `https`. |
 | `DM_PARSER_RUNNER_TOKEN` | secret | empty | Shared secret with the parser runner. |
 
 | `DM_MAIL_SPLIT_URL` | string | empty | Base URL of a separate mail-splitting service. When set, the API and worker send Email in message splitting and calendar-invite parsing to its `/mail-split` endpoint and no longer run them in a local child process. A failure is not retried locally. The repository contains the service's application ([`mail_split_service.py`](gh:app/services/inbound_mail/mail_split_service.py)) but no container or Compose service that runs it. |
 | `DM_MAIL_SPLIT_TOKEN` | secret | empty | Shared secret with that service, at least 32 bytes. |
 
-The parser runner itself ([`parser_runner/main.py`](gh:parser_runner/main.py)) reads `DM_PARSER_RUNNER_TOKEN` (the same secret) and `DM_PARSER_IMAGE`, the container image it starts for each job, given as an immutable `repository@sha256:…` digest or a local `sha256:…` image id.
+The parser runner itself ([`parser_runner/main.py`](gh:parser_runner/main.py)) reads `DM_PARSER_RUNNER_TOKEN` (the same secret) and `DM_PARSER_RUNTIME`: `container` (the default) starts a fresh container for each job from `DM_PARSER_IMAGE`, given as an immutable `repository@sha256:…` digest or a local `sha256:…` image id; `process` runs each job as a child process inside the runner's own container, the way `compose.selfhost.yml` runs it ([ADR-0068](/adr/0068-single-machine-parser-sidecar)).
 
 ## Malware scanning
 
@@ -345,8 +338,8 @@ Beyond these bounds a family falls back to a slower, truncated per-query scan.
 | `DM_ROLLUP_DEFAULT_WINDOW_DAYS` | int | `1825` | Window of the daily and hourly rollup endpoint when no dates are given. |
 | `DM_ROLLUP_MAX_DAYS` | int | `3660` | Widest window one rollup request may ask for. |
 | `DM_ROLLUP_MAX_ROWS` | int | `20000` | Most rollup rows in one response. |
-| `DM_ROLLUP_BACKFILL` | `on` \| `off` | `on` | Nightly rebuild of missing or outdated rollups, for restored, imported or older families. Leave it on: until a family's rollups are complete, long chart windows fall back to 30 days of raw readings. |
-| `DM_ROLLUP_BACKFILL_MAX_FAMILIES` | int | `50` | Most families rebuilt per night. |
+| `DM_ROLLUP_BACKFILL` | `on` \| `off` | `on` | Hourly rebuild of missing or outdated rollups, for restored, imported or older families. Leave it on: until a family's rollups are complete, long chart windows fall back to 30 days of raw readings. |
+| `DM_ROLLUP_BACKFILL_MAX_FAMILIES` | int | `50` | Most families rebuilt per run. |
 | `DM_ROLLUP_BACKFILL_PACE_MS` | int | `50` | Pause between rebuild windows. |
 | `DM_HUB_DECRYPT_BUDGET` | int | `200000` | Most rows one condition-hub request may decrypt. A tile that needs more asks for a shorter window. |
 
@@ -361,6 +354,7 @@ See [How measurements are stored and charted](../explanation/design/measurements
 | `DM_ARCHIVE_DICOM_PREVIEWS_MAX` | int | `2000` | Most DICOM slices pre-rendered for one archive's offline viewer. |
 | `DM_ERASURE_LEDGER_DIR` | string | `/var/lib/dossiermd/erasure-ledger` | Directory of the erasure ledger mirror when `DM_BLOB_BACKEND=db`. Mount it as its own volume and never roll it back with the database. |
 | `DM_RESTORE_RUNNER_IMAGE` | string | empty | The restore-runner image, as an immutable `repository@sha256:…` digest or a local `sha256:…` image id. Read by `python -m app.cli restore`, not by `Settings`. Tags are refused. |
+| `DM_RESTORE_RUNNER_SOCKET` | string | empty | The Unix socket of the Compose restore runner ([ADR-0072](/adr/0072-compose-restore-runner)). When set, `python -m app.cli restore` checks the backup through the `restore-runner` service on this socket instead of starting a container itself, and `DM_RESTORE_RUNNER_IMAGE` is not read. The `restore` Compose service sets it. Read by the CLI, not by `Settings`. |
 | `DM_RESTORE_SPOOL_DIR` | string | `/var/lib/dossiermd/restore` | Working directory for a restore, owned by the operator with mode 0700. Restore reserves 10 GiB in it before it starts. Read by the CLI, not by `Settings`. |
 
 See [Back up and restore](../how-to/self-hosting/back-up-and-restore.md) and [Backup, archive and export formats](./file-formats.md).
@@ -516,6 +510,19 @@ Read by the Vite builds of the web app ([`web/`](gh:web/)) and the operator cons
 | `DM_APP_VERSION` | web | the `version` in `web/package.json` | The version the web app states to the API in `X-Client-Version`, such as `v1.6.0`. The release build sets it to the newest release tag. `DM_MIN_CLIENT_VERSION_WEB` is compared with it. |
 | `VITE_WHISPER_MODEL_ID` | web | `onnx-community/whisper-large-v3-turbo` | The model id loaded from that origin. |
 | `VITE_DEVELOPMENT_DOCS` | web dev server | unset | `true` shows the API reference page in development. The API itself does not serve `/docs` or `/openapi.json` in any environment. |
+
+## Production Compose file variables
+
+Read by [`compose.selfhost.yml`](gh:compose.selfhost.yml) itself, from `.env`, not by the application.
+
+| Variable | Default | Description |
+| --- | --- | --- |
+| `DM_APP_HOST` | none, required | The web app's host name, such as `app.example.com`. Compose derives the public URL, the allowed origins and the passkey settings from it, and the edge gets a certificate for it. The edge reads it as `DM_APP_ADDRESS`. |
+| `DM_ADMIN_HOST` | none, required | The operator console's host name, such as `admin.example.com`. The console is at `https://<DM_ADMIN_HOST>:7402`. The edge reads that name and port as `DM_ADMIN_ADDRESS`. |
+| `DM_ADMIN_BIND` | `127.0.0.1` | The host address the edge publishes the operator console's port, 7402, on. By default only the server itself can open it, for example through an SSH tunnel. Set a home network or VPN address to open it there. `0.0.0.0` opens it to the internet on a server with a public address; we advise against that. |
+| `DM_EDGE_BIND` | `0.0.0.0` | The host address the edge publishes ports 80 and 443 on. Set `127.0.0.1` to keep the installation on this machine, or a VPN address. |
+| `DM_EDGE_GLOBAL_OPTIONS` | empty | Text placed in the global options block of the edge's Caddyfile. `local_certs` makes Caddy issue certificates from its own local authority instead of a public one. |
+| `DM_IMAGE_API`, `DM_IMAGE_EDGE`, `DM_IMAGE_KMS`, `DM_IMAGE_AI`, `DM_IMAGE_RECOVERY_HSM`, `DM_IMAGE_PARSER_SIDECAR`, `DM_IMAGE_RESTORE_RUNNER` | a local build | The image each service runs, such as a published release image. Each one left empty is built from the checkout. `DM_IMAGE_API` also runs the worker, the migration job and the `restore` job. |
 
 ## Not covered
 

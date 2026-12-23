@@ -30,7 +30,7 @@ def test_ready_pr_requires_the_same_built_browser_runner_as_ci():
     # Skipped only for a draft (through `changes`) or a change the app never runs
     # (scripts/ci_changes.py, pinned by tests/test_ci_changes.py).
     assert caller["needs"] == "changes"
-    assert caller["if"] == "needs.changes.outputs.app == 'true'"
+    assert caller["if"] == "needs.changes.outputs.app != 'false'"
     assert "!github.event.pull_request.draft" in gate["jobs"]["changes"]["if"]
     runner = "./.github/workflows/web-browser.yml"
     assert caller["uses"] == runner
@@ -90,6 +90,12 @@ def test_browser_runner_provisions_the_operator_through_private_files():
         "export E2E_ADMIN_ENROLLMENT_CODE"
     )
     assert script.index("export E2E_ADMIN_PASSWORD") < script.index('"${compose[@]}" up')
+
+
+def test_a_failed_browser_run_prints_the_server_logs_before_removing_the_stack():
+    script = (ROOT / ".github/scripts/web-browser-gate.sh").read_text()
+    logs = script.index('"${compose[@]}" logs --no-color --tail 200 api kms')
+    assert logs < script.index('"${compose[@]}" down --volumes')
 
 
 def test_the_operator_files_land_on_the_writable_scratch_volume():

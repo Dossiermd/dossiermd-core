@@ -1,6 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { GitFork, Info, List, Users } from "lucide-react";
-import { lazy, Suspense, useState } from "react";
+import { lazy, Suspense, useId, useState } from "react";
 import { Link } from "react-router-dom";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -49,6 +49,7 @@ export function ConnectedTreeLimitNote({ tree }: { tree: ConnectedTree }) {
 
 /** The degree-grouped chip list of linked relatives (used as the combined tree's "list" view). */
 export function ConnectedFamilyList({ tree: t, familyId }: { tree: ConnectedTree; familyId: string }) {
+  const headingId = useId();
   const unitName = (id: string) => t.units.find((u) => u.family_id === id)?.name ?? "another family";
   // No kinship label and no blood degree: "Other family" when a recorded path reaches them,
   // otherwise "Not yet connected" — never assume someone is an in-law.
@@ -77,12 +78,10 @@ export function ConnectedFamilyList({ tree: t, familyId }: { tree: ConnectedTree
   }
   return (
     <div className="space-y-3">
-      {[...groups.entries()].map(([heading, people]) => (
-        <div key={heading}>
-          {/* A heading (the level of the single-family List's group headings) so screen-reader
-              heading navigation reaches each group — not a region per kinship label, which
-              would flood landmark navigation. */}
-          <h3 className="mb-1 text-xs font-semibold text-muted-foreground">{heading}</h3>
+      {[...groups.entries()].map(([heading, people], i) => (
+        // A named region under a heading, like the single-family List's groups (FamilyTree).
+        <section key={heading} aria-labelledby={`${headingId}-${i}`}>
+          <h3 id={`${headingId}-${i}`} className="mb-1 text-xs font-semibold text-muted-foreground">{heading}</h3>
           <div className="flex flex-wrap gap-1.5">
             {people.map((n) => {
               const mine = n.representations.find((r) => r.family_id === familyId);
@@ -125,7 +124,7 @@ export function ConnectedFamilyList({ tree: t, familyId }: { tree: ConnectedTree
               );
             })}
           </div>
-        </div>
+        </section>
       ))}
     </div>
   );

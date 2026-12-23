@@ -183,7 +183,7 @@ fun SupplementsScreen(
     onOpenRegimen: (kind: String, memberId: String) -> Unit = { _, _ -> },
     onOpenTreatments: (() -> Unit)? = null,
     /** Opens a regimen of the OTHER kind, whose doses this screen lists but cannot open itself. */
-    onOpenItem: (SupplementOut) -> Unit = {},
+    onOpenItem: OpenRegimen = { _, _, _ -> },
     preselectItemId: String? = null,
 ) {
     val repository = vm.repo
@@ -305,7 +305,7 @@ private fun RegimenAuthorizationOwner(
     onOpenRegimen: (kind: String, memberId: String) -> Unit = { _, _ -> },
     onOpenTreatments: (() -> Unit)? = null,
     /** Opens a regimen of the OTHER kind, whose doses this screen lists but cannot open itself. */
-    onOpenItem: (SupplementOut) -> Unit = {},
+    onOpenItem: OpenRegimen = { _, _, _ -> },
     preselectItemId: String? = null,
 ) {
     var authorizationFailure by remember { mutableStateOf<Pair<Throwable, Long>?>(null) }
@@ -391,7 +391,7 @@ private fun RegimenContent(
     onOpenRegimen: (kind: String, memberId: String) -> Unit = { _, _ -> },
     onOpenTreatments: (() -> Unit)? = null,
     /** Opens a regimen of the OTHER kind, whose doses this screen lists but cannot open itself. */
-    onOpenItem: (SupplementOut) -> Unit = {},
+    onOpenItem: OpenRegimen = { _, _, _ -> },
     preselectItemId: String? = null,
 ) {
     val repo = owner.repository
@@ -410,6 +410,7 @@ private fun RegimenContent(
     val members by load(listOf(owner, authorizationGeneration, MembersRefresh.version)) {
         regimenOwnedRequest(onAuthorizationError) { repo.api.members(fid) }
     }
+    // Read-safe: people's names and the picker; a failed roster only drops names.
     val memberList = members?.getOrNull().orEmpty().filter { it.linked_unit_name == null }
     val memberId = selectedScope.takeIf { it.isNotBlank() }
     if (members == null) {
@@ -483,6 +484,7 @@ private fun RegimenContent(
             repo.api.supplements(fid, memberId, kind = otherKind)
         } else emptyList()
     }
+    // Read-safe: only widens the days of doses to read.
     val otherActive = otherRegimens?.getOrNull().orEmpty().filter { it.kind == otherKind && it.active && !it.course_complete }
     // Every active regimen's OWN day (doseReadWindow): the account's day for the common case, widened
     // when a schedule in another zone is already on another date — its doses are filed on that day.
@@ -507,15 +509,21 @@ private fun RegimenContent(
     }
     val window = if(isMed) 49 else 30
     // The generic intake vault has a bounded lookback; exact aggregate history must not silently use it.
-    val history by load(Triple(fid, selectedScope, "$day-$window-$refresh-$extRefresh")) {
+    // Each regimen's figure ends on its own day (regimenAdherence), so the read covers those days.
+    val historyWindow = when (val listed = supplements.readFact()) {
+        is com.dossiermd.ui.design.ReadFact.Known ->
+            doseReadWindow(listed.value.filter { it.active && !it.course_complete }, day, presentationAt, window)
+        else -> day.minusDays(window - 1L) to day
+    }
+    val history by load(Triple(fid, selectedScope, "$day-$refresh-$extRefresh-$historyWindow")) {
         regimenOwnedRequest(onAuthorizationError) {
             if (OfflineState.shortCircuit) throw java.io.IOException("Exact dose history is unavailable offline")
             kotlinx.coroutines.withTimeoutOrNull(OfflinePolicy.READ_DEADLINE_MS) {
                 repo.rawApi.supplementIntakes(
                     fid,
                     memberId = memberId,
-                    start = day.minusDays(window.toLong() - 1).toString(),
-                    end = day.toString(),
+                    start = historyWindow.first.toString(),
+                    end = historyWindow.second.toString(),
                 )
             } ?: throw java.io.IOException("Dose history timed out")
         }
@@ -528,6 +536,7 @@ private fun RegimenContent(
     val selfId = session.selfMemberId
     fun inScope(regimen: SupplementOut) = regimen.member_id in eligibleIds && (memberId == null || regimen.member_id == memberId) &&
         (memberId != null || !regimen.exclude_from_processing || regimen.member_id == selfId)
+    // Read-safe: the list shows its own read state.
     val all = supplements?.getOrNull().orEmpty().filter { it.kind == kind && inScope(it) }
     val otherInScope = otherActive.filter(::inScope)
     val linkedItem = all.firstOrNull { it.id == preselectItemId && it.member_id == memberId }
@@ -633,6 +642,7 @@ private fun RegimenContent(
     // One person's own scope counts their private regimens (as the per-row ring does); Everyone
     // keeps the caregiver overview's exclusion.
     val adherence = if(history?.isSuccess == true && supplements?.isSuccess == true)
+        // Read-safe: computed only when both reads landed.
         regimenAdherence(active, history?.getOrNull().orEmpty(), day, window, includePrivate = memberId != null) else null
     fun selectRegimen(id: String) {
         val next = if (!twoPane && detailId == id) null else id
@@ -724,7 +734,7 @@ private fun RegimenContent(
                         enabled = false,
                         compact = compactLandscape && isMed,
                         onLog = {},
-                        onOpen = { onOpenItem(row.regimen) },
+                        onOpen = { onOpenItem(row.regimen.kind, row.regimen.member_id, row.regimen.id) },
                     )
                 }
             }
@@ -880,7 +890,7 @@ private fun RegimenContent(
     }
 
     /** One small detail write at a time; a failure is reported in place and never signs out. */
-    fun detailWrite(failure: String, success: String? = null, write: suspend () -> Unit) {
+    fun detailWrite(failure: String, success: String? = null, handled: (Exception) -> Boolean = { false }, write: suspend () -> Unit) {
         if (detailBusy) return
         detailBusy = true
         scope.launch {
@@ -891,7 +901,7 @@ private fun RegimenContent(
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (error: Exception) {
-                if (!OfflinePolicy.isSessionRejected(error)) message = friendlyWriteError(error, failure)
+                if (!OfflinePolicy.isSessionRejected(error) && !handled(error)) message = friendlyWriteError(error, failure)
             } finally { detailBusy = false }
         }
     }
@@ -899,10 +909,18 @@ private fun RegimenContent(
         repo.api.deleteSupplementIntake(fid, intakeId)
     }
     fun stopRegimen(regimen: SupplementOut) = detailWrite("Couldn't stop ${regimen.name}.", regimenVocabulary(regimen.kind).stopped) {
-        repo.api.updateSupplement(fid, regimen.id, SupplementUpdate(active = false, ended_on = day.toString()).toBody())
+        // No `ended_on`: the server ends the period on the schedule's own day.
+        repo.api.updateSupplement(fid, regimen.id, SupplementUpdate(active = false).toBody())
     }
-    fun reactivateRegimen(regimen: SupplementOut) = detailWrite("Couldn't reactivate ${regimen.name}.", regimenVocabulary(regimen.kind).start) {
-        repo.api.updateSupplement(fid, regimen.id, SupplementUpdate(active = true).toBody())
+    // A restart that would make a second active entry of one name asks first; never confirmed by itself.
+    var restartReview by remember { mutableStateOf<Pair<SupplementOut, com.dossiermd.data.RegimenDuplicateReviewDetail>?>(null) }
+    fun reactivateRegimen(regimen: SupplementOut, review: com.dossiermd.data.RegimenDuplicateReviewDetail? = null) = detailWrite(
+        "Couldn't reactivate ${regimen.name}.", regimenVocabulary(regimen.kind).start,
+        handled = { failure -> duplicateReview(failure, regimen.member_id, regimen.kind)?.let { restartReview = regimen to it } != null },
+    ) {
+        sendRegimen(confirmingDuplicate("""{"active":true}""", review)) {
+            repo.api.updateSupplement(fid, regimen.id, it.toRequestBody(JSON_BODY))
+        }
     }
     // The two-pane detail pane. Controls DISABLE while this regimen's dose is pending — they
     // never unmount, so a swipe elsewhere cannot make Edit and Log dose vanish for five seconds.
@@ -969,6 +987,7 @@ private fun RegimenContent(
         },
         contentSpacing = 9.dp,
     ) {
+        // Read-safe: names for refused doses kept on this device.
         RefusedIntakeReceipts(repo, pendingWrites, supplements?.getOrNull().orEmpty(), fid, memberId)
         message?.let { MutedText(it) }
         if (missingTarget) MutedText("This item is no longer available.")
@@ -1263,6 +1282,7 @@ private fun RegimenContent(
             defaultPrivate = session.usage?.default_private,
             onAuthorizationError = onAuthorizationError,
             onDismiss = { addOpen = false },
+            onOpenItem = { k, person, id -> addOpen = false; onOpenItem(k, person, id) },
             onSaved = { savedFor ->
                 message = regimenVocabulary(kind).added
                 addOpen = false
@@ -1289,6 +1309,48 @@ private fun RegimenContent(
         var editAttempt by key(repo, session.me.id, fid, selectedScope, "edit", s.id) {
             remember { mutableStateOf<EditAttempt?>(null) }
         }
+        // More days on a finished course start it again, beside an active entry of the same name.
+        var editReview by key(repo, session.me.id, fid, selectedScope, "edit-review", s.id) {
+            remember { mutableStateOf<Pair<String, com.dossiermd.data.RegimenDuplicateReviewDetail>?>(null) }
+        }
+        // The review [editAttempt] confirmed. The attempt is named by the form's own body, so an
+        // unchanged Save after a lost confirmation sends the confirmation again under its key.
+        var confirmedReview by key(repo, session.me.id, fid, selectedScope, "edit-confirmed", s.id) {
+            remember { mutableStateOf<com.dossiermd.data.RegimenDuplicateReviewDetail?>(null) }
+        }
+        fun saveEdit(bodyJson: String, review: com.dossiermd.data.RegimenDuplicateReviewDetail? = null) {
+            editRefusal = null // a new attempt answers for itself
+            editReview = null
+            editWrite.run("Couldn't save ${s.name}. Your changes have not been saved.",
+                write = {
+                    // The form's exact bytes name the attempt; they go on the wire, with the
+                    // confirmation when there is one.
+                    val attempt = editAttemptKey(editAttempt, bodyJson)
+                    val confirmed = review ?: confirmedReview.takeIf { attempt.key == editAttempt?.key }
+                    editAttempt = attempt
+                    confirmedReview = confirmed
+                    val sent = if (confirmed == null) bodyJson else confirmingDuplicate(bodyJson, confirmed)
+                    try {
+                        regimenOwnedRequest(onAuthorizationError) {
+                            sendRegimen(sent) { repo.api.updateSupplement(fid, s.id, it.toRequestBody(JSON_BODY), attempt.key) }
+                        }
+                    } catch (failure: Exception) {
+                        // Captured before the generic failure message; rethrown so the
+                        // success branch (dismiss + refresh) never runs.
+                        scheduleTimingRefusal(failure)?.let { editRefusal = it }
+                        duplicateReview(failure, s.member_id, s.kind)?.let { editReview = bodyJson to it }
+                        // DossierMD's own refusal stored nothing: the next Save is a new
+                        // attempt. A lost answer (deadline, transport, 5xx) keeps this one.
+                        if (!outcomeUnknown(failure)) editAttempt = null
+                        throw failure
+                    }
+                    editAttempt = null
+                },
+                onSuccess = {
+                    editTarget = null
+                    refresh++
+                })
+        }
         EditSupplementDialog(
             supplement = s,
             owner = memberList.find { it.id == s.member_id }?.display_name,
@@ -1297,33 +1359,24 @@ private fun RegimenContent(
             onDismiss = { if (!editWrite.busy) editTarget = null },
             timingRefusal = editRefusal,
             onTimingRefusalResolved = { editRefusal = null },
-            onSave = { body ->
-                editRefusal = null // a new attempt answers for itself
-                editWrite.run("Couldn't save ${s.name}. Your changes have not been saved.",
-                    write = {
-                        // The body's exact bytes name the attempt; the same bytes go on the wire.
-                        val attempt = editAttemptKey(editAttempt, okio.Buffer().also(body::writeTo).readUtf8())
-                        editAttempt = attempt
-                        try {
-                            regimenOwnedRequest(onAuthorizationError) {
-                                repo.api.updateSupplement(fid, s.id, body, attempt.key)
-                            }
-                        } catch (failure: Exception) {
-                            // Captured before the generic failure message; rethrown so the
-                            // success branch (dismiss + refresh) never runs.
-                            scheduleTimingRefusal(failure)?.let { editRefusal = it }
-                            // DossierMD's own refusal stored nothing: the next Save is a new
-                            // attempt. A lost answer (deadline, transport, 5xx) keeps this one.
-                            if (!outcomeUnknown(failure)) editAttempt = null
-                            throw failure
-                        }
-                        editAttempt = null
-                    },
-                    onSuccess = {
-                        editTarget = null
-                        refresh++
-                    })
-            },
+            onSave = { body -> saveEdit(okio.Buffer().also(body::writeTo).readUtf8()) },
+        )
+        editReview?.let { (body, review) ->
+            RegimenDuplicateReview(
+                review = review, person = memberList.find { it.id == review.member_id }?.display_name, restart = true,
+                onConfirm = { saveEdit(body, review) },
+                onBack = { editReview = null; editWrite.clear() },
+                onView = { k, person, id -> editTarget = null; onOpenItem(k, person, id) },
+            )
+        }
+    }
+
+    restartReview?.let { (regimen, review) ->
+        RegimenDuplicateReview(
+            review = review, person = memberList.find { it.id == review.member_id }?.display_name, restart = true,
+            onConfirm = { restartReview = null; reactivateRegimen(regimen, review) },
+            onBack = { restartReview = null },
+            onView = { k, person, id -> restartReview = null; onOpenItem(k, person, id) },
         )
     }
 
@@ -1906,43 +1959,6 @@ fun classifySupplement(name: String?): String {
     return "other"
 }
 
-/** Dose-unit picker: chips of common units (not a free-text field) + an "Other…" chip that
- *  reveals a field for a rare unlisted unit. */
-@Composable
-private fun DoseUnitPicker(
-    value: String,
-    enabled: Boolean = true,
-    onChange: (String) -> Unit,
-) {
-    var custom by remember { mutableStateOf(value.isNotBlank() && value !in DOSE_UNITS) }
-    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        Text("Unit", style = MaterialTheme.typography.labelMedium)
-        ChipRow(
-            options = DOSE_UNITS.map { it to it } + ("__custom" to "Other…"),
-            selected = if (custom) "__custom" else value,
-            enabled = enabled,
-        ) { picked ->
-            if (picked == "__custom") {
-                custom = true
-                onChange("")
-            } else {
-                custom = false
-                onChange(picked)
-            }
-        }
-        if (custom) {
-            OutlinedTextField(
-                value = value,
-                onValueChange = onChange,
-                enabled = enabled,
-                label = { Text("Custom unit") },
-                singleLine = true,
-                modifier = Modifier.fillMaxWidth(),
-            )
-        }
-    }
-}
-
 // --- single-ingredient nutrient recognition --------------------------------
 // Twin of web `web/src/lib/supplements.ts derivedSupplementNutrient` + backend
 // `derive_supplement_nutrients`: recognise a single-nutrient supplement (Vitamin C, Iron, …)
@@ -2041,8 +2057,7 @@ private fun DerivedNutrientHint(
 
 // A course's end = start + (length − 1) inclusive (so "7 days" from today ends on day 7).
 private fun courseEnd(startIso: String, daysStr: String): String? {
-    val days = daysStr.toIntOrNull() ?: return null
-    if (days <= 0) return null
+    val days = parseCourseDays(daysStr) ?: return null
     return runCatching {
         java.time.LocalDate.parse(startIso).plusDays((days - 1).toLong()).toString()
     }.getOrNull()
@@ -2067,8 +2082,8 @@ private fun trimDose(d: Double): String =
         d.toLong().toString()
     } else d.toString()
 
-/** Nonblank invalid amounts block Save before PATCH omission/clear handling. */
-private fun doseParses(dose: String): Boolean = dose.isBlank() || parseAmount(dose) != null
+/** A nonblank malformed nutrient amount blocks Save. */
+private fun amountParses(text: String): Boolean = text.isBlank() || parseAmount(text) != null
 
 /** "5 mg" — the regimen's dose (also the quick-dose sheet's prefill); null when unset. */
 internal fun doseLine(supplement: SupplementOut): String? = doseLine(supplement.dose, supplement.dose_unit)
@@ -2134,8 +2149,10 @@ fun ADHERENCE_NO_HISTORY(availability: AdherenceAvailabilityOut?, archiveWindow:
     if (availability.status == "waiting" && availability.minimum_days != null) {
         return "Not enough history yet — adherence appears after ${availability.minimum_days} days"
     }
-    return "Not enough history yet — fewer than 3 doses are expected in this scoring period."
+    return ADHERENCE_TOO_SPARSE
 }
+
+const val ADHERENCE_TOO_SPARSE = "Not enough history yet — fewer than 3 doses are expected in this scoring period."
 
 /** The short pill a live regimen list shows for a scheduled item with no figure yet; its full
  *  [ADHERENCE_NO_HISTORY] sentence sits once in the list's explanation region and describes it.
@@ -2155,13 +2172,21 @@ fun regimenHistoryMessage(
 ): String? {
     val schedule = scheduleOf(s, todayIso)
     if (schedule.pattern == "as_needed" || s.adherence_30d != null) return null
+    return ADHERENCE_NO_HISTORY(availabilityOf(s, todayIso, now))
+}
+
+private fun availabilityOf(s: SupplementOut, todayIso: String, now: java.time.Instant): AdherenceAvailabilityOut? {
     // The fallback scores on the schedule's OWN day, as the server's `schedule_today` does.
+    val schedule = scheduleOf(s, todayIso)
     val day = schedule.tz?.let { todayIn(it, now) } ?: todayIso
-    val availability = s.adherence_availability ?: adherenceAvailability(
+    return s.adherence_availability ?: adherenceAvailability(
         schedule, s.started_on, s.ended_on, day, java.time.LocalDate.parse(day).minusDays(29).toString(),
     )
-    return ADHERENCE_NO_HISTORY(availability)
 }
+
+/** Whether the item's schedule can never reach enough doses in the scoring window. */
+internal fun tooSparse(s: SupplementOut, todayIso: String, now: java.time.Instant): Boolean =
+    availabilityOf(s, todayIso, now)?.status == "too_sparse"
 
 /** The list pill: "As needed", "NN% (30d)" or [ADHERENCE_BUILDING]. */
 fun supplementAdherencePill(supplement: SupplementOut): String {
@@ -2405,6 +2430,7 @@ private fun TodayControl(
 
 /** Progress pill (sage-tint + ✓ when the day's target is met) + today's dose chips, each
  *  removable. Shared by the two-pane control and the phone detail page. */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun DoseChips(
     supplement: SupplementOut,
@@ -2424,10 +2450,11 @@ private fun DoseChips(
         count > 0 -> "$count logged today"
         else -> "none logged today"
     }
-    Row(
-        Modifier.horizontalScroll(rememberScrollState()),
+    // They wrap: a row that scrolled sideways hid the end of the line at large text sizes.
+    FlowRow(
         horizontalArrangement = Arrangement.spacedBy(6.dp),
-        verticalAlignment = Alignment.CenterVertically,
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+        itemVerticalAlignment = Alignment.CenterVertically,
     ) {
         Surface(
             shape = RoundedCornerShape(50),
@@ -2461,7 +2488,8 @@ private fun DoseChip(label: String, time: String, enabled: Boolean = true, onRem
             Text(
                 label,
                 style = MaterialTheme.typography.labelMedium,
-                modifier = Modifier.padding(start = 10.dp),
+                // A long label wraps and leaves the ✕ its full size.
+                modifier = Modifier.weight(1f, fill = false).padding(start = 10.dp),
             )
             IconButton(
                 enabled = enabled,
@@ -2597,19 +2625,19 @@ internal fun parseAmount(text: String): Double? = parseNumber(text)
  *  explicit null too. Every other optional field the user emptied is an explicit null as well.
  *  Follows web's edit body for the schedule, `timing` (`regimenBody`'s `timing: slotsSayWhen ? null
  *  : legacyTiming`) and the trimmed brand/link/storage/route/prescriber; unlike web it keeps the
- *  unit, form, food timing and notes as typed (only a blank one goes to null). The nulls clear the stored
+ *  form, food timing and notes as typed (only a blank one goes to null). The nulls clear the stored
  *  values: the server's `update_supplement` (app/services/supplement.py) reads an explicit null
  *  as a removal.
  *
- *  The dose uses the shared decimal grammar. Only an emptied field clears it. Forms refuse
- *  invalid nonblank drafts before calling this adapter; its defensive omission stays unchanged.
+ *  [dose] is the pair to save, two nulls to clear it. Null leaves both keys out: the dose is as it
+ *  opened, so an old half-filled one stays as stored.
  */
 internal fun supplementEditBody(
     update: SupplementUpdate,
     legacyTiming: String?,
-    doseText: String,
+    dose: RegimenDose?,
     stopSupply: Boolean = false,
-): RequestBody = supplementEditPatch(update, legacyTiming, doseText, stopSupply).toWireBody()
+): RequestBody = supplementEditPatch(update, legacyTiming, dose, stopSupply).toWireBody()
 
 /** [supplementEditBody] as the JSON tree it writes — what the edit dialog hands an Inbox draft
  *  (draft mode). Its JsonNull members are the clears, and only a null-writing writer keeps them:
@@ -2617,7 +2645,7 @@ internal fun supplementEditBody(
 internal fun supplementEditPatch(
     update: SupplementUpdate,
     legacyTiming: String?,
-    doseText: String,
+    dose: RegimenDose?,
     /** The Track supply switch went off on a tracked item: `"supply": null` stops tracking. */
     stopSupply: Boolean = false,
 ): JsonObject {
@@ -2625,12 +2653,11 @@ internal fun supplementEditPatch(
     // unrelated save never re-stamps a zone, re-sends a stored conflict or clears `timing`.
     val scheduleSent = update.schedule != null
     val timing = if (!scheduleSent || update.schedule?.let(::slotsCarryWhen) == true) null else legacyTiming
-    val dose = parseAmount(doseText)
-    var clear = if (dose == null && doseText.isNotBlank()) EDIT_OPTIONAL_FIELDS - "dose" else EDIT_OPTIONAL_FIELDS
+    var clear = if (dose == null) EDIT_OPTIONAL_FIELDS - setOf("dose", "dose_unit") else EDIT_OPTIONAL_FIELDS
     if (!scheduleSent) clear = clear - "timing"
     // Supply: omitted while untouched (unchanged), an object when changed, null only on switch-off.
     if (!stopSupply || update.supply != null) clear = clear - "supply"
-    return update.copy(timing = timing, dose = dose).toPatchJson(clear).apply {
+    return update.copy(timing = timing, dose = dose?.dose, dose_unit = dose?.dose_unit).toPatchJson(clear).apply {
         get("supply")?.takeIf { it.isJsonObject }?.asJsonObject?.let { supply ->
             for (key in SUPPLY_NULLABLE_SETTINGS) if (!supply.has(key)) supply.add(key, JsonNull.INSTANCE)
         }
@@ -2643,8 +2670,8 @@ internal fun supplementEditPatch(
  *  [initialSchedule] (a legacy row's derived schedule, a legacy time of day moved onto its first
  *  dose) and saves it in a zone ([normalizeForSave]). The legacy `timing`: none once a dose says
  *  when ([supplementEditPatch]). The text, as [EditSupplementDialog]'s Save builds it: the name
- *  trimmed; the brand, source link, storage, route and prescriber trimmed, a blank one to null; the
- *  unit, form, food timing and notes as typed, spaces kept, but one that is blank or only
+ *  trimmed; the unit, brand, source link, storage, route and prescriber trimmed, a blank one to null;
+ *  the form, food timing and notes as typed, spaces kept, but one that is blank or only
  *  whitespace to null. Every other field goes back as [s] holds it, bar a zero nutrient, which Save
  *  drops (no editor writes one). Built on [recordJson], never `copy()`: a record Gson read can hold
  *  null in a non-null field (an older server's), which `copy()` refuses.
@@ -2659,8 +2686,8 @@ internal fun supplementAsEdited(s: SupplementOut): JsonObject {
         add("schedule", recordJson(schedule))
         add("timing", (if (slotsCarryWhen(schedule)) null else legacyTiming(s))?.let(::JsonPrimitive) ?: JsonNull.INSTANCE)
         asSaved("name") { it.trim() }
-        for (key in listOf("brand", "source_url", "storage", "route", "prescriber")) asSaved(key) { it.trim().ifBlank { null } }
-        for (key in listOf("dose_unit", "form", "intake_timing", "notes")) asSaved(key) { it.ifBlank { null } }
+        for (key in listOf("dose_unit", "brand", "source_url", "storage", "route", "prescriber")) asSaved(key) { it.trim().ifBlank { null } }
+        for (key in listOf("form", "intake_timing", "notes")) asSaved(key) { it.ifBlank { null } }
     }
 }
 
@@ -2850,6 +2877,8 @@ internal fun AddSupplementDialog(
     onSaved: (memberId: String) -> Unit,
     draft: SupplementCreate? = null,
     onDraft: ((SupplementCreate) -> Unit)? = null,
+    /** Leaves for an entry the person already has. */
+    onOpenItem: OpenRegimen? = null,
 ) {
     val noun = if (kind == "medication") "medication" else "supplement"
     val draftMode = onDraft != null
@@ -2870,8 +2899,8 @@ internal fun AddSupplementDialog(
     // Shared supplement fields (prefilled from catalog or typed for custom, or a reopened draft's).
     var name by remember { mutableStateOf(draft?.name.orEmpty()) }
     var brand by remember { mutableStateOf(draft?.brand.orEmpty()) }
-    var dose by remember { mutableStateOf(draft?.dose?.let { trimDose(it) }.orEmpty()) }
-    var doseUnit by remember { mutableStateOf(draft?.dose_unit.orEmpty()) }
+    // A named draft was saved from these fields, so one without a dose was saved as not known.
+    var dose by remember { mutableStateOf(doseDraft(draft?.dose, draft?.dose_unit, unknown = draft?.name?.isNotBlank() == true)) }
     var form by remember { mutableStateOf(draft?.form.orEmpty()) }
     // When it's taken + optional timed reminders (DoseScheduleEditor).
     var schedule by remember { mutableStateOf(draft?.schedule ?: initialSchedule(null)) }
@@ -2953,13 +2982,14 @@ internal fun AddSupplementDialog(
         val toSave = normalizeForSave(schedule, scheduleZone(schedule, resolvedTimeZone()))
         // A reopened draft keeps the day it started on, and so its course end: never re-dated to today.
         val startedOn = draft?.started_on ?: today()
+        val (amount, unit) = dose.asTyped()
         return SupplementCreate(
             member_id = memberId,
             kind = kind,
             name = name.trim(),
             brand = brand.trim().ifBlank { null },
-            dose = parseAmount(dose),
-            dose_unit = doseUnit.ifBlank { null },
+            dose = amount,
+            dose_unit = unit,
             form = form.ifBlank { null },
             intake_timing = intakeTiming.ifBlank { null },
             source_url = sourceUrl.trim().ifBlank { null },
@@ -2982,7 +3012,8 @@ internal fun AddSupplementDialog(
         )
     }
 
-    val canSave = name.isNotBlank() && privacyReady && !busy && doseParses(dose) && nutrientEdits.values.all { doseParses(it) } &&
+    val canSave = name.isNotBlank() && privacyReady && !busy && dose.parsed() != null && nutrientEdits.values.all { amountParses(it) } &&
+        (!isCourse || parseCourseDays(courseDays) != null) &&
         scheduleProblem(schedule) == null && activeRefusal == null &&
         (draftMode || !supplyBlocksSave(supply, supplyForm, asNeeded))
     // Anything typed makes dismissal ask first (`android/CLAUDE.md` (UI conventions): "if any field has
@@ -2992,7 +3023,7 @@ internal fun AddSupplementDialog(
     val dirty = if (draft != null) {
         buildRequest().copy(member_id = draft.member_id) != draft
     } else {
-        name.isNotBlank() || query.isNotBlank() || dose.isNotBlank() || brand.isNotBlank() ||
+        name.isNotBlank() || query.isNotBlank() || dose != DoseDraft() || brand.isNotBlank() ||
             form.isNotBlank() || sourceUrl.isNotBlank() || storage.isNotBlank() || route.isNotBlank() ||
             prescriber.isNotBlank() || courseDays.isNotBlank() || nutrientEdits.values.any { it.isNotBlank() } ||
             schedule != openedSchedule || supply != supplyDraft(null)
@@ -3026,7 +3057,9 @@ internal fun AddSupplementDialog(
                 members = members,
                 selectedId = memberId,
                 enabled = !busy,
-                onSelect = onMemberChange,
+                // An attempt belongs to one person. One still open to editing stored nothing, so
+                // another person's Save starts a new one.
+                onSelect = { addWrite.clear(); onMemberChange(it) },
             )
         }),
         confirmButton = {
@@ -3037,6 +3070,7 @@ internal fun AddSupplementDialog(
                 // the refused bytes: no Retry while it is pending.
                 FormActionMessage(addWrite.error, onRetry = addWrite.retryAction.takeIf { !lastRefused },
                     failureRevision = addWrite.failureRevision, onStartNewAfterReview = addWrite.startNewAction)
+                CreateDuplicateReview(addWrite, { id -> members.find { it.id == id }?.display_name }, onView = onOpenItem)
                 Button(
                     modifier = Modifier.fillMaxWidth().heightIn(min = 44.dp),
                     shape = RoundedCornerShape(12.dp),
@@ -3092,7 +3126,7 @@ internal fun AddSupplementDialog(
                                 }
                                 try {
                                     regimenOwnedRequest(onAuthorizationError) {
-                                        repo.api.addSupplement(frozen.owner.familyId, frozen.requestBody(), frozen.key)
+                                        sendRegimen(frozen.bodyJson) { repo.api.addSupplement(frozen.owner.familyId, frozen.copy(bodyJson = it).requestBody(), frozen.key) }
                                     }
                                 } catch (refused: retrofit2.HttpException) {
                                     // Captured BEFORE the generic failure path, then
@@ -3183,8 +3217,7 @@ internal fun AddSupplementDialog(
                                 onClick = if (busy) null else {
                                     {
                                         name = item.name
-                                        dose = item.default_dose?.let { formatDecimalInput(it) } ?: ""
-                                        doseUnit = item.default_unit.orEmpty()
+                                        dose = doseDraft(item.default_dose, item.default_unit)
                                         form = item.form.orEmpty()
                                         // Carry the catalog row's structured identity onto the regimen.
                                         classOverride = item.category.orEmpty()
@@ -3200,7 +3233,7 @@ internal fun AddSupplementDialog(
                 } else {
                     if (mode == "search" && picked && !reopened) {
                         TextButton(enabled = !busy, onClick = {
-                            picked = false; name = ""; classOverride = ""; uniiCode = null; uniiDisplay = null
+                            picked = false; name = ""; dose = DoseDraft(); classOverride = ""; uniiCode = null; uniiDisplay = null
                         }) { Text("‹ Back to search") }
                     }
                     OutlinedTextField(
@@ -3212,20 +3245,15 @@ internal fun AddSupplementDialog(
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth(),
                     )
-                    DecimalField(
-                        value = dose, label = "Dose", onChange = { raw, _ -> dose = raw }, enabled = !busy,
-                        error = if (!doseParses(dose)) "Enter a number using a dot or comma." else null,
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                    DoseUnitPicker(doseUnit, enabled = !busy) { doseUnit = it }
+                    RegimenDoseFields(dose, enabled = !busy) { dose = it }
                     // What one dose adds to the day's nutrients — a supplement's concern, never a
                     // medication's (web hides it on the medication form too).
                     if (kind != "medication") {
                         SupplementNutrientFields(
                             nutrientEdits,
                             name,
-                            dose,
-                            doseUnit,
+                            dose.amount,
+                            dose.unit,
                             enabled = !busy,
                         )
                     }
@@ -3253,16 +3281,7 @@ internal fun AddSupplementDialog(
                         onSelect = { isCourse = it == "true" },
                     )
                     if (isCourse) {
-                        OutlinedTextField(
-                            value = courseDays,
-                            onValueChange = { courseDays = it.filter { c -> c.isDigit() } },
-                            enabled = !busy,
-                            label = { Text("Course length (days)") },
-                            singleLine = true,
-                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                            modifier = Modifier.fillMaxWidth(),
-                        )
-                        MutedText("Reminders stop at the end of the course.")
+                        CourseDaysField(courseDays, enabled = !busy) { courseDays = it }
                     }
 
                     DoseScheduleEditor(schedule, enabled = !busy, refusal = activeRefusal,
@@ -3283,7 +3302,10 @@ internal fun AddSupplementDialog(
 
                     // Not in draft mode: the Inbox filing's own Keep private decides.
                     if (!draftMode) {
-                        ToggleRow("Keep private", keepPrivate, enabled = !busy) {
+                        // Locked until the family default has settled: the fail-closed "on" shown
+                        // meanwhile is a placeholder the seed may still replace, so it must not read
+                        // as a choice the person can rely on (or make) yet.
+                        ToggleRow("Keep private", keepPrivate, enabled = !busy && privacyReady) {
                             privacyTouched = true
                             keepPrivate = it
                         }
@@ -3418,8 +3440,8 @@ internal fun EditSupplementDialog(
     var confirmDiscard by remember { mutableStateOf(false) }
     var name by remember { mutableStateOf(supplement.name) }
     var brand by remember { mutableStateOf(supplement.brand.orEmpty()) }
-    var dose by remember { mutableStateOf(supplement.dose?.let { formatDecimalInput(it) } ?: "") }
-    var doseUnit by remember { mutableStateOf(supplement.dose_unit.orEmpty()) }
+    val openedDose = remember { doseDraft(supplement.dose, supplement.dose_unit, unknown = true) }
+    var dose by remember { mutableStateOf(openedDose) }
     var form by remember { mutableStateOf(supplement.form.orEmpty()) }
     var schedule by remember { mutableStateOf(initialSchedule(supplement)) }
     // What the editor opened on: a schedule changed from it is an unsaved change (dismissal asks).
@@ -3434,7 +3456,7 @@ internal fun EditSupplementDialog(
     val keptTiming = remember { legacyTiming(supplement) }
     var isCourse by remember { mutableStateOf(supplement.is_course) }
     var courseDays by remember {
-        mutableStateOf(if (supplement.is_course) courseDaysBetween(supplement.started_on, supplement.ended_on) else "")
+        mutableStateOf(if (supplement.is_course) courseDaysBetween(courseStart(supplement.started_on, supplement.spans), supplement.ended_on) else "")
     }
     var intakeTiming by remember { mutableStateOf(supplement.intake_timing.orEmpty()) } // "" = unset
     var sourceUrl by remember { mutableStateOf(supplement.source_url.orEmpty()) }
@@ -3456,9 +3478,11 @@ internal fun EditSupplementDialog(
     val asNeeded = schedule.pattern == "as_needed"
     val supplyForm = form.jsTrim().ifEmpty { null }
     val supplyBlocked = !draftMode && supplyBlocksSave(supply, supplyForm, asNeeded)
+    val fieldsValid = name.isNotBlank() && (dose == openedDose || dose.parsed() != null) &&
+        (!isCourse || parseCourseDays(courseDays) != null) && nutrientEdits.values.all { amountParses(it) }
 
     val dirty = name != supplement.name || brand != supplement.brand.orEmpty() ||
-        dose != (supplement.dose?.let { formatDecimalInput(it) } ?: "") || doseUnit != supplement.dose_unit.orEmpty() ||
+        dose != openedDose ||
         form != supplement.form.orEmpty() || schedule != openedSchedule || isCourse != supplement.is_course ||
         intakeTiming != supplement.intake_timing.orEmpty() ||
         sourceUrl != supplement.source_url.orEmpty() || storage != supplement.storage.orEmpty() ||
@@ -3506,18 +3530,16 @@ internal fun EditSupplementDialog(
             Button(
                 modifier = Modifier.fillMaxWidth().heightIn(min = 44.dp),
                 shape = RoundedCornerShape(12.dp),
-                enabled = name.isNotBlank() && !busy && doseParses(dose) && nutrientEdits.values.all { doseParses(it) } &&
+                enabled = fieldsValid && !busy &&
                     (scheduleUntouched || scheduleProblem(schedule) == null) && activeRefusal == null && !supplyBlocked,
                 onClick = save@{
-                    if (busy || name.isBlank() || !doseParses(dose) || nutrientEdits.values.any { !doseParses(it) }) return@save
+                    if (busy || !fieldsValid) return@save
                     if (activeRefusal != null || (!scheduleUntouched && scheduleProblem(schedule) != null) || supplyBlocked) return@save
                     // An untouched section is omitted, a switch-off is an explicit null.
                     val supplyChange = if (draftMode) SupplyBody.Omit else supplyBody(supply, supplyForm, asNeeded)
                     val update = SupplementUpdate(
                         name = name.trim(),
                         brand = brand.trim().ifBlank { null },
-                        // `dose` is read from the typed text by supplementEditBody.
-                        dose_unit = doseUnit.ifBlank { null },
                         form = form.ifBlank { null },
                         intake_timing = intakeTiming.ifBlank { null },
                         source_url = sourceUrl.trim().ifBlank { null },
@@ -3530,7 +3552,7 @@ internal fun EditSupplementDialog(
                         is_course = isCourse,
                         exclude_from_processing = keepPrivate,
                         ended_on = if (isCourse) {
-                            courseEnd(supplement.started_on ?: today(), courseDays)
+                            courseEnd(courseStart(supplement.started_on, supplement.spans) ?: today(), courseDays)
                         } else {
                             null
                         },
@@ -3546,8 +3568,8 @@ internal fun EditSupplementDialog(
                         supply = (supplyChange as? SupplyBody.Track)?.supply,
                     )
                     // A draft is the Inbox's to file: it gets the same JSON the PATCH would send.
-                    if (onDraft != null) onDraft(supplementEditPatch(update, keptTiming, dose))
-                    else onSave(supplementEditBody(update, keptTiming, dose, stopSupply = supplyChange == SupplyBody.Stop))
+                    if (onDraft != null) onDraft(supplementEditPatch(update, keptTiming, dose.asTyped()))
+                    else onSave(supplementEditBody(update, keptTiming, dose.takeIf { it != openedDose }?.parsed(), stopSupply = supplyChange == SupplyBody.Stop))
                 },
             ) { Text(if (busy) "Saving…" else "Save changes") }
         },
@@ -3564,16 +3586,11 @@ internal fun EditSupplementDialog(
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth(),
                 )
-                DecimalField(
-                    value = dose, label = "Dose", onChange = { raw, _ -> dose = raw }, enabled = !busy,
-                    error = if (!doseParses(dose)) "Enter a number using a dot or comma." else null,
-                    modifier = Modifier.fillMaxWidth(),
-                )
-                DoseUnitPicker(doseUnit, enabled = !busy) { doseUnit = it }
+                RegimenDoseFields(dose, enabled = !busy) { dose = it }
                 // A supplement's question, not a medication's — as on the add form (web and iOS
                 // hide it too). Hidden, not cleared: the stored values still ride the save.
                 if (supplement.kind != "medication") {
-                    SupplementNutrientFields(nutrientEdits, name, dose, doseUnit, enabled = !busy)
+                    SupplementNutrientFields(nutrientEdits, name, dose.amount, dose.unit, enabled = !busy)
                 }
 
                 Text("Class", style = MaterialTheme.typography.bodyMedium)
@@ -3603,15 +3620,7 @@ internal fun EditSupplementDialog(
                     onSelect = { isCourse = it == "true" },
                 )
                 if (isCourse) {
-                    OutlinedTextField(
-                        value = courseDays,
-                        onValueChange = { courseDays = it.filter { c -> c.isDigit() } },
-                        enabled = !busy,
-                        label = { Text("Course length (days)") },
-                        singleLine = true,
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                        modifier = Modifier.fillMaxWidth(),
-                    )
+                    CourseDaysField(courseDays, enabled = !busy) { courseDays = it }
                 }
 
                 DoseScheduleEditor(schedule, enabled = !busy, originalSchedule = baseline, refusal = activeRefusal,
@@ -3745,7 +3754,9 @@ internal fun intakeLevelOf(
     // today). TWIN: web SupplementsPage IntakeHistory.
     val effStart = supplement.started_on ?: intakes.minByOrNull { it.taken_on }?.taken_on ?: today
     return { day ->
-        if (!dayKnown(day)) -1 else intakeDayLevel(day, countByDay[day] ?: 0, expectedDoses(schedule, day), effStart, supplement.ended_on, today)
+        if (!dayKnown(day)) -1
+        else if (underEarlierSchedule(supplement, day) && schedule.pattern != "as_needed") 0
+        else intakeDayLevel(day, countByDay[day] ?: 0, doseTarget(supplement, schedule, day), effStart, supplement.ended_on, today)
     }
 }
 
@@ -3814,11 +3825,11 @@ internal fun IntakeHeatmap(
                                 val iso = date.toString()
                                 val lvl = levelOf(iso)
                                 val entries = intakes.filter { it.taken_on == iso }
-                                val expected = expectedDoses(scheduleOf(supplement, statusToday.toString()), iso)
+                                val expected = doseTargetLabel(supplement, scheduleOf(supplement, statusToday.toString()), iso)
                                 val first = supplement.started_on ?: intakes.minOfOrNull { it.taken_on } ?: statusToday.toString()
                                 val outside = iso < first || supplement.ended_on?.let { iso > it } == true
                                 val status = if (lvl < 0) "Dose history unavailable" else "${entries.size} taken · " +
-                                    if (outside) "outside active period" else if (expected == null) "as needed" else if (expected == 0) "not scheduled" else "$expected expected"
+                                    if (outside) "outside active period" else expected
                                 val description = "${fmtDate(iso)} — $status · $personName · ${supplement.name}" +
                                     entries.joinToString(separator = "", transform = { " · ${regimenInspectionTime(it.taken_at).replaceFirstChar { c -> c.lowercase() }}" })
                                 Box(Modifier.size(13.dp)
@@ -3836,7 +3847,7 @@ internal fun IntakeHeatmap(
         }
         // TWIN: web SupplementsPage IntakeHistory ↔ iOS SupplementDialogs IntakeHeatmap.
         Box {
-            MutedText("Full · Incomplete · Not yet complete today / not scheduled / outside active period · Unknown")
+            MutedText("Full · Incomplete · Not yet complete today / not scheduled / earlier schedule / outside active period · Unknown")
             DateGridAnnouncement(focus.announcement)
         }
     }
@@ -3870,6 +3881,7 @@ internal fun SupplementHistoryDialog(
     }
     val intakes = historyRead.result
     val coverage = intakes?.getOrNull()?.coverage
+    // Read-safe: the history shows its own read state.
     val list = intakes?.getOrNull()?.rows.orEmpty()
     val countByDay = list.groupingBy { it.taken_on }.eachCount()
     val timesByDay = list.groupBy { it.taken_on }
@@ -4020,7 +4032,7 @@ private fun SupplementNutrientFields(
                 DecimalField(
                     value = edits[k] ?: "", label = "${NUTRIENT_LABELS[k] ?: k} per dose",
                     onChange = { raw, _ -> edits[k] = raw }, enabled = enabled,
-                    error = if (!doseParses(edits[k] ?: "")) "Enter a number using a dot or comma." else null,
+                    error = if (!amountParses(edits[k] ?: "")) "Enter a number using a dot or comma." else null,
                     modifier = Modifier.weight(1f),
                 )
                 Text(NUTRIENT_UNITS[k] ?: "", style = MaterialTheme.typography.labelSmall)

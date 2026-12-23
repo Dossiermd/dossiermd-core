@@ -110,7 +110,7 @@ CONSTRUCTORS = {
         "binds current key to the owning root transaction"
     ),
     "app.security.rotation.rotate_family_dek": "new DEK bound to the locked root transaction",
-    # Client-supplied next-epoch keys for a tno_v3 family. Not wired to any endpoint, CLI or job.
+    # Client-supplied next-epoch keys for a tno_v3 family. Not wired to any endpoint, CLI or job yet.
     "app.security.rotation.rotate_tno_family_keys": (
         "new client-supplied vault keys bound to the locked root transaction"
     ),
@@ -163,6 +163,11 @@ SPECIAL_WRITERS = {
     ),
     "app.api.members.create_member": (
         "tests/test_tno_metadata_encryption.py::test_tno_v3_blinds_and_encrypts_all_clinical_discriminators_filenames_and_names",
+    ),
+    # The owner's own person on a family created with prepared client keys (a new unit, the
+    # erasure survivor): the name is sealed one-way to the public vault key, as at sign-up.
+    "app.services.units._add_self_member": (
+        "tests/test_tno_v3_sealed_names.py::test_create_unit_seals_the_owner_name_on_a_device_held_family",
     ),
     "app.security.tno_metadata.persist_and_mask_member_name": (
         "tests/test_tno_journal_v4.py::test_claimed_journal_prose_stays_client_only_0x04_and_survives_archive_moveout",

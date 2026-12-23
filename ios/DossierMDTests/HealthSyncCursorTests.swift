@@ -112,7 +112,7 @@ final class HealthSyncCursorTests: XCTestCase {
         RepoStubURLProtocol.respond(Self.server())
         _ = try await repo.syncHealth(session())
         let req=try XCTUnwrap(RepoStubURLProtocol.requests(pathSuffix:"/sleep-entries",method:"POST").first)
-        let body=try JSONDecoder().decode(SleepEntryCreate.self,from:try XCTUnwrap(req.httpBody))
+        let body=try JSONDecoder().decode(SleepEntryCreate.self,from:try XCTUnwrap(req.body))
         XCTAssertEqual(420,try XCTUnwrap(body.duration_min),accuracy:1e-9)
         XCTAssertEqual("device",body.duration_basis)
         XCTAssertEqual(["light","awake"],body.stages!.map { $0.stage })
@@ -124,7 +124,7 @@ final class HealthSyncCursorTests: XCTestCase {
         health.sleep=[Self.night]; RepoStubURLProtocol.respond(Self.server())
         _ = try await repo.syncHealth(session())
         let req=try XCTUnwrap(RepoStubURLProtocol.requests(pathSuffix:"/sleep-entries",method:"POST").first)
-        let body=try JSONDecoder().decode(SleepEntryCreate.self,from:try XCTUnwrap(req.httpBody))
+        let body=try JSONDecoder().decode(SleepEntryCreate.self,from:try XCTUnwrap(req.body))
         XCTAssertNil(body.duration_min); XCTAssertEqual("unknown",body.duration_basis)
     }
 
@@ -150,7 +150,70 @@ final class HealthSyncCursorTests: XCTestCase {
         XCTAssertNotNil(tokens.lastSync())
     }
 
-    /// A night already on the record (the server's 409) is imported, not failed.
+    /// A phone that shares only sleep has no readings; its nights alone settle the window.
+    func testAPhoneThatSharesOnlySleepStillSettlesTheCursor() async throws {
+        health.samples = []
+        health.sleep = [Self.night]
+        RepoStubURLProtocol.respond(Self.server())
+
+        let result = try await repo.syncHealth(session())
+
+        XCTAssertEqual(result.count, 0)
+        XCTAssertEqual(result.sleepImported, 1)
+        XCTAssertNotNil(tokens.lastSync())
+    }
+
+    /// A short nap with stages must not take the place of a full night without them.
+    func testANapWithStagesDoesNotReplaceANightWithout() async throws {
+        let end = Calendar.current.startOfDay(for: Date().addingTimeInterval(-3 * 86_400)).addingTimeInterval(7 * 3_600)
+        let start = end.addingTimeInterval(-8 * 3_600)
+        let napEnd = end.addingTimeInterval(7 * 3_600), napStart = napEnd.addingTimeInterval(-1_500)
+        health.sleep = [
+            HcSleepSession(start: napStart, end: napEnd, stages: [HcSleepStage(stage: "light", start: napStart, end: napEnd)]),
+            HcSleepSession(start: start, end: end, stages: []),
+        ]
+        RepoStubURLProtocol.respond(Self.server(sleepPost: 503))
+
+        let result = try await repo.syncHealth(session())
+
+        XCTAssertTrue(result.sleepFound)
+        XCTAssertEqual(result.sleepFailed, 1, "the nap was tried in place of the night")
+        let req = try XCTUnwrap(RepoStubURLProtocol.requests(pathSuffix: "/sleep-entries", method: "POST").first)
+        let body = try JSONDecoder().decode(SleepEntryCreate.self, from: try XCTUnwrap(req.body))
+        XCTAssertEqual(ISO8601DateFormatter().string(from: end), body.sleep_end)
+    }
+
+    /// One entry per night: the session with recorded sleep wins over a longer one without stages.
+    /// The "last synced" bump failing does not fail a sync whose nights are stored.
+    func testTheNightWithStagesIsSentFirstAndAFailedBumpDoesNotFailTheSync() async throws {
+        let end = Self.night.end, start = Self.night.start
+        health.samples = []
+        health.sleep = [
+            HcSleepSession(start: start.addingTimeInterval(-3_600), end: end, stages: []),
+            HcSleepSession(start: start, end: end, stages: [HcSleepStage(stage: "light", start: start, end: end)]),
+        ]
+        RepoStubURLProtocol.respond(Self.server(batch: 503))
+
+        let result = try await repo.syncHealth(session())
+
+        XCTAssertEqual(result.sleepImported, 1)
+        XCTAssertEqual(sleepPosts(), 1)
+        XCTAssertNotNil(tokens.lastSync())
+    }
+
+    /// A background sync without the family's keys is answered 428: the next unlocked sync can send it.
+    func testANightRefusedForWantOfKeysHoldsTheCursor() async throws {
+        health.samples = []
+        health.sleep = [Self.night]
+        RepoStubURLProtocol.respond(Self.server(sleepPost: 428))
+
+        let result = try await repo.syncHealth(session())
+
+        XCTAssertEqual(result.sleepFailed, 1)
+        XCTAssertNil(tokens.lastSync())
+    }
+
+    /// A night already on the record (the server's 409) is neither new nor failed.
     func testANightAlreadyOnTheRecordStillAdvancesTheCursor() async throws {
         health.samples = [Self.reading]
         health.sleep = [Self.night]
@@ -158,7 +221,7 @@ final class HealthSyncCursorTests: XCTestCase {
 
         let result = try await repo.syncHealth(session())
 
-        XCTAssertEqual(result.sleepImported, 1)
+        XCTAssertEqual(result.sleepImported, 0)
         XCTAssertEqual(result.sleepFailed, 0)
         XCTAssertNotNil(tokens.lastSync())
     }
@@ -346,6 +409,27 @@ final class HealthSyncCursorTests: XCTestCase {
         RepoStubURLProtocol.respond(Self.server())
         _ = try await repo.syncHealth(session())
         XCTAssertEqual(overwriteFlags(), [false], "the resume flag outlived the sync it was for")
+    }
+
+    /// The background observer sent a finger-stick reading before any windowed sync ran. The first
+    /// sync reads it again, and only an `overwrite` row at the same time and writer replaces it.
+    func testAFirstSyncReplacesTheGlucoseTheObserverAlreadySent() async throws {
+        let fingerstick = HcSample(metricType: "blood_glucose", value: 5.6, unit: "mmol/L",
+                                   measuredAt: Date().addingTimeInterval(-86_400), originApp: "Apple Health")
+        let observed = DossierMDRepository.buildHealthDrafts(samples: [fingerstick], memberId: "member-1", overwrite: true)
+        RepoStubURLProtocol.respond(Self.server())
+        _ = try await repo.ingestHealthKitReadings("family-1", "member-1", observed)
+        XCTAssertNil(tokens.lastSync())
+
+        RepoStubURLProtocol.reset()
+        RepoStubURLProtocol.respond(Self.server())
+        health.samples = [fingerstick, Self.reading]
+        _ = try await repo.syncHealth(session())
+
+        XCTAssertEqual(overwriteFlags(), [true, false], "glucose is replaced; other metrics still insert")
+        let body = try XCTUnwrap(RepoStubURLProtocol.requests(pathSuffix: "/measurements/batch").first?.body)
+        let sent = try JSONDecoder().decode(MeasurementBatch.self, from: body)
+        XCTAssertEqual(sent.measurements.first, observed.first)
     }
 
     func testIncrementalAndResumedSyncsKeepEachWriterAndRequestOverwrite() async throws {
@@ -538,6 +622,125 @@ final class HealthSyncCursorTests: XCTestCase {
         XCTAssertEqual(registrations(), 0, "a failed lookup registered a duplicate source")
         XCTAssertEqual(batches(), 0)
         XCTAssertNil(tokens.healthSourceId())
+    }
+
+    // MARK: - a sign-out while the server is still answering
+
+    /// Another person signs in on this phone.
+    private func switchLogin() {
+        tokens.clear()
+        try! tokens.save(TokenPair(access_token: "access-2", refresh_token: "refresh-2", token_type: "bearer"))
+    }
+
+    /// The upload was answered after the sign-out: its cursor would make the next login's first sync
+    /// read only the last few days, and never import their year of history.
+    func testASyncThatOutlivesASignOutLeavesTheNextLoginNoCursor() async throws {
+        health.samples = [Self.reading]
+        let serve = Self.server()
+        RepoStubURLProtocol.respond { [self] request in
+            if request.url?.path.hasSuffix("/measurements/batch") == true { switchLogin() }
+            return serve(request)
+        }
+
+        _ = try? await repo.syncHealth(session())
+
+        XCTAssertEqual(batches(), 1)
+        XCTAssertNil(tokens.lastSync())
+        XCTAssertFalse(UserDefaults.standard.bool(forKey: "health_first_sync_started"))
+    }
+
+    /// Nor are the first person's nights sent on the next login's credentials.
+    func testNoNightIsSentAfterASignOutDuringTheReadings() async throws {
+        health.samples = [Self.reading]
+        health.sleep = [Self.night]
+        let serve = Self.server()
+        RepoStubURLProtocol.respond { [self] request in
+            if request.url?.path.hasSuffix("/measurements/batch") == true { switchLogin() }
+            return serve(request)
+        }
+
+        _ = try? await repo.syncHealth(session())
+
+        XCTAssertEqual(batches(), 1)
+        XCTAssertEqual(sleepPosts(), 0)
+    }
+
+    /// Re-import: the wipe was answered after the sign-out. The next login keeps its own cursor.
+    func testAReimportThatOutlivesASignOutSendsNothing() async throws {
+        health.samples = [Self.reading]
+        let kept = "2026-09-01T00:00:00Z"
+        RepoStubURLProtocol.respond { [self] request in
+            guard request.httpMethod == "DELETE" else { return Self.server()(request) }
+            switchLogin()
+            tokens.setLastSync(kept)
+            return Self.json(200, #"{"deleted":0}"#)
+        }
+
+        do { _ = try await repo.resyncHealthFromScratch(session()); XCTFail("the login had ended") } catch {}
+
+        XCTAssertEqual(batches(), 0)
+        XCTAssertEqual(tokens.lastSync(), kept)
+    }
+
+    /// An app lock is not a sign-out: the upload it interrupted on screen still counts.
+    func testASyncThatOutlivesAnAppLockKeepsItsCursor() async throws {
+        health.samples = [Self.reading]
+        let serve = Self.server()
+        RepoStubURLProtocol.respond { [self] request in
+            if request.url?.path.hasSuffix("/measurements/batch") == true { tokens.clearMemory() }
+            return serve(request)
+        }
+
+        _ = try await repo.syncHealth(session())
+
+        XCTAssertNotNil(tokens.lastSync())
+    }
+
+    /// The source lookup was answered after the sign-out: the id is not the next login's, and the
+    /// readings are not sent on their credentials.
+    func testAGlucoseUploadThatOutlivesASignOutSendsNothing() async throws {
+        tokens.clearHealthSourceId()
+        RepoStubURLProtocol.respond { [self] request in
+            guard request.url?.path.hasSuffix("/health-sources") == true else { return Self.server()(request) }
+            switchLogin()
+            return Self.json(200, #"[{"id":"source-9","member_id":"member-1","kind":"apple_health","label":"iOS · HealthKit"}]"#)
+        }
+        let drafts = DossierMDRepository.buildHealthDrafts(samples: [Self.reading], memberId: "member-1", overwrite: true)
+
+        _ = try? await repo.ingestHealthKitReadings("family-1", "member-1", drafts)
+
+        XCTAssertEqual(batches(), 0)
+        XCTAssertNil(tokens.healthSourceId())
+    }
+
+    /// New tokens for the person already signed in (a security setting changed) are not a sign-out.
+    func testASyncThatOutlivesNewTokensForTheSameLoginKeepsItsCursor() async throws {
+        health.samples = [Self.reading]
+        let serve = Self.server()
+        RepoStubURLProtocol.respond { [self] request in
+            if request.url?.path.hasSuffix("/measurements/batch") == true {
+                try! tokens.save(TokenPair(access_token: "access-2", refresh_token: "refresh-2", token_type: "bearer"))
+            }
+            return serve(request)
+        }
+
+        _ = try await repo.syncHealth(session())
+
+        XCTAssertNotNil(tokens.lastSync())
+    }
+
+    /// The first person's cycle days are not sent on the next login's credentials.
+    func testACycleImportThatOutlivesASignOutSendsNoMoreDays() async throws {
+        health.cycle = [HcCycleDay(date: "2026-09-19", flow: "light"), HcCycleDay(date: "2026-09-20", flow: "medium")]
+        RepoStubURLProtocol.respond { [self] request in
+            if request.httpMethod == "GET" { return Self.json(200, "[]") }
+            switchLogin()
+            return Self.json(201, Self.cycleDay("2026-09-19"))
+        }
+
+        do { _ = try await importCycle(); XCTFail("the login had ended") } catch {}
+
+        XCTAssertEqual(RepoStubURLProtocol.requests(pathSuffix: "/cycle-logs", method: "POST").count, 1)
     }
 
     // MARK: - cycle import outcome

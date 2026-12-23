@@ -22,10 +22,27 @@ final class ReadRetryTripwireTests: XCTestCase {
         ]
         for name in files {
             let text = try source(name)
-            XCTAssertTrue(text.contains("retryRead {"), "\(name) has a retry that does not arm OfflineState.retry()")
+            // The shared failed-read view arms the token itself.
+            XCTAssertTrue(text.contains("retryRead {") || text.contains("PollReadError("),
+                          "\(name) has a retry that does not arm OfflineState.retry()")
         }
-        XCTAssertFalse(try source("DicomViewer.swift").contains("Button(\"Retry\", action: onRetry)"),
-                       "FetchFailed's Retry must go through retryRead")
+        XCTAssertTrue(try source("../UI/ListReadStates.swift").contains("retryRead(onRetry)"))
+        XCTAssertFalse(try source("DicomViewer.swift").contains("Button(\"Retry\""),
+                       "FetchFailed must use the shared failed-read view")
+    }
+
+    /// The app has no pull-to-refresh, so no failure may tell anyone to pull.
+    func testNoCopyAsksForAPullToRefresh() throws {
+        let app = URL(fileURLWithPath: #filePath)
+            .deletingLastPathComponent().deletingLastPathComponent().appendingPathComponent("DossierMD")
+        let files = try XCTUnwrap(FileManager.default.enumerator(at: app, includingPropertiesForKeys: nil))
+        var read = 0
+        for case let file as URL in files where file.pathExtension == "swift" {
+            read += 1
+            let text = try String(contentsOf: file, encoding: .utf8)
+            XCTAssertFalse(text.contains("pull again later"), file.lastPathComponent)
+        }
+        XCTAssertGreaterThan(read, 100)
     }
 
     func testMeasurementReadFailuresCannotRenderTheEmptyChartOrStatistics() throws {
@@ -35,7 +52,7 @@ final class ReadRetryTripwireTests: XCTestCase {
         XCTAssertTrue(text.contains("if rawSummary.error != nil"))
         XCTAssertTrue(text.contains("if analyticsRaw.error != nil"))
         XCTAssertTrue(text.contains("else if !series.isEmpty && rawSummary.error == nil"))
-        XCTAssertTrue(text.contains("if let api = error as? ApiError, api.status == 409 { throw error }"))
+        XCTAssertTrue(text.contains("if let api = error as? ApiError, [401, 403, 409, 422].contains(api.status) { throw error }"))
         XCTAssertFalse(text.contains("let raw = try? await vm.repo.api.measurements("))
         XCTAssertTrue(text.contains("message: \"Could not load measurement history.\""))
     }
@@ -65,19 +82,24 @@ final class ReadRetryTripwireTests: XCTestCase {
         XCTAssertTrue(text.contains("(measurements.value == nil || probed == nil) ? nil"))
     }
 
-    func testATravelRowRecordedByALaterReadDropsItsStaleFailure() throws {
-        XCTAssertTrue(try source("TravelScreen.swift").contains("if !recorded, let error = write.error"))
+    /// A vaccine row a later read finds recorded shows "Recorded" once no attempt of its own is
+    /// pending; a frozen attempt keeps its Retry. TWIN: Android TravelScreen.kt.
+    func testATravelRowRecordedByALaterReadShowsRecordedOnceNoAttemptIsPending() throws {
+        XCTAssertTrue(try source("TravelScreen.swift").contains("if (recorded || write.phase == .CONFIRMED) && write.snapshot == nil"))
     }
 
+    /// Travel's write failures and the tree's add-person form use the announced action message.
     func testTreeAndTravelErrorLinesAreAnnounced() throws {
-        XCTAssertTrue(try source("TreeScreen.swift").contains("WriteErrorText("))
-        XCTAssertTrue(try source("TravelScreen.swift").contains("WriteErrorText("))
+        XCTAssertTrue(try source("TravelScreen.swift").contains("FormActionMessage("))
+        XCTAssertTrue(try source("TreeScreen.swift").contains("AddMemberDialog("))
+        XCTAssertTrue(try source("PeopleDialogs.swift").contains("DialogSheet(title: \"Edit person\""))
     }
 
-    func testTheRelationshipRetryUsesItsOwnCopy() throws {
+    /// The person and their relationship are one POST /members, so the tree has no separate
+    /// relationship write (and no "person saved, relationship not yet" retry) to recover.
+    func testTheTreeSendsThePersonAndRelationshipInOneRequest() throws {
         let tree = try source("TreeScreen.swift")
-        XCTAssertTrue(tree.contains("retry: true"))
-        // TWIN: Android TreeScreen.kt retry-failure copy.
-        XCTAssertTrue(tree.contains("The person is saved. Their relationship could not be saved yet."))
+        XCTAssertTrue(tree.contains("repo.api.createMember(fid, idempotencyKey: memberKey, bodyJson:"))
+        XCTAssertFalse(tree.contains("createRelationship("))
     }
 }

@@ -14,6 +14,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.withContext
 
 // TWIN: iOS Notify/ReminderPublication.swift. Identity is store-local generation + adopted scope,
@@ -37,6 +38,9 @@ sealed interface ReminderActionOwner {
     data object Rejected : ReminderActionOwner
 }
 
+/** The owner a reminder run started with, taken in one step before it awaits anything. */
+internal class PollEntry(val identity: TokenStore.ReminderIdentity, val generation: Long, val lease: ReminderLease?)
+
 class ReminderRetirement internal constructor() {
     private val completion = CompletableDeferred<Unit>()
     val isFinished: Boolean get() = completion.isCompleted
@@ -47,11 +51,14 @@ class ReminderRetirement internal constructor() {
 /** Delivery seams observe the actual synchronous boundary; they never grant admission. */
 internal class ReminderDelivery(
     context: Context,
-    val cancelPolls: () -> List<Operation> = { Reminders.cancelPolls(context) },
-    val clear: () -> Unit = { NotificationManagerCompat.from(context).cancelAll() },
+    cancelPolls: (() -> List<Operation>)? = null,
+    clear: (() -> Unit)? = null,
     var beforeClear: (() -> Unit)? = null,
     var beforeEffect: (() -> Unit)? = null,
-)
+) {
+    val cancelPolls: () -> List<Operation> = cancelPolls ?: { Reminders.cancelPolls(context) }
+    val clear: () -> Unit = clear ?: { NotificationManagerCompat.from(context).cancelAll() }
+}
 
 /** State, notify/shown transactions and retirement share the token mutation monitor. No Main hop
  *  or await under it. DataStore transforms are IO-only (TokenStore.editPrefs). Cancellation
@@ -67,10 +74,20 @@ class ReminderPublication internal constructor(
     private var teardownGeneration = 0L
     private var coldStartEligible = true
     private var bootstrapEligible = true
+    /** No owner has left in this process, so it has only had the session it started with. */
+    private var firstOwner = true
     private var retirement: ReminderRetirement? = null
     private val polls = mutableSetOf<Job>()
     // One retained operation, independent of the initiating caller's cancellation.
     private val drainScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    /** One poll's session read, and one feed read, at a time. Each owner has its own, so a retired
+     *  read that is slow to stop never holds up the next owner's. */
+    @Volatile internal var sessionMutex = Mutex()
+        private set
+    @Volatile internal var feedMutex = Mutex()
+        private set
+    /** When this process last started a feed read that succeeded; 0 for a new owner. */
+    @Volatile internal var feedReadAtMs = 0L
     val currentRetirement: ReminderRetirement? get() = synchronized(sessionLock) { retirement }
 
     fun bind(scope: ReminderScope, identity: TokenStore.ReminderIdentity): Boolean = synchronized(sessionLock) {
@@ -104,9 +121,13 @@ class ReminderPublication internal constructor(
     fun retire(): ReminderRetirement = synchronized(sessionLock) {
         retirement?.let { return@synchronized it }
         coldStartEligible = false
+        firstOwner = false
         invalidateIdentity()
         scope = null
         ownerStamp = null
+        feedReadAtMs = 0L
+        sessionMutex = Mutex()
+        feedMutex = Mutex()
         val handle = ReminderRetirement()
         retirement = handle
         polls.forEach { it.cancel() }
@@ -119,12 +140,17 @@ class ReminderPublication internal constructor(
                 delivery.beforeClear?.invoke()
                 tokens.lockedSession {
                     delivery.clear()
-                    tokens.clearShownNotificationIds()
+                    tokens.clearNoticeRecords()
                     handle.complete()
                 }
             }
         }
         handle
+    }
+
+    /** Null while the session is sealed or signed out. */
+    internal fun enter(): PollEntry? = synchronized(sessionLock) {
+        tokens.reminderIdentity()?.let { PollEntry(it, generation(), capture()) }
     }
 
     internal fun registerPoll(job: Job, identity: TokenStore.ReminderIdentity, generation: Long): Boolean = synchronized(sessionLock) {
@@ -145,7 +171,19 @@ class ReminderPublication internal constructor(
 
     /** Bootstrap may bind only the unchanged unbound owner captured before /me, atomically. */
     internal fun bindBootstrap(scope: ReminderScope, identity: TokenStore.ReminderIdentity, generation: Long): ReminderLease? = synchronized(sessionLock) {
-        if (!bootstrapEligible || !isCurrentBootstrap(identity, generation) || this.scope != null || !bind(scope, identity)) null else capture()
+        if (!isCurrentBootstrap(identity, generation)) return@synchronized null
+        // Another headless run (the poll and an alarm start together) bound this same owner first.
+        if (this.scope == scope) return@synchronized capture()
+        if (!bootstrapEligible || this.scope != null || !bind(scope, identity)) null else capture()
+    }
+
+    /** Preferences and an OS effect as one step that a retirement can't fall between. */
+    internal suspend fun commit(owned: () -> Boolean, effect: suspend () -> Unit): Boolean = withContext(Dispatchers.IO) {
+        val caller = currentCoroutineContext()
+        tokens.lockedSession {
+            caller.ensureActive()
+            if (!owned()) false else { effect(); true }
+        }
     }
 
     fun withLease(lease: ReminderLease, effect: () -> Unit): Boolean {
@@ -166,7 +204,13 @@ class ReminderPublication internal constructor(
 
     fun captureActionOwner(familyId: String, ownerStamp: String?): ReminderActionOwner = synchronized(sessionLock) {
         capture()?.let { lease ->
-            return@synchronized if (familyId == lease.scope.familyId && ownerStamp == lease.requestOwnerStamp)
+            // While this process still has the session it started with, a stamp from another process is
+            // this owner's too: a retirement clears the shade, and the same tap on a cold start is
+            // accepted as Unbound. Without this, a poll, a second look or opening the app between the
+            // notice and the tap would make "✓ Taken" do nothing.
+            val ownNotice = ownerStamp == lease.requestOwnerStamp ||
+                (firstOwner && lease.identity == tokens.coldStartReminderIdentity)
+            return@synchronized if (familyId == lease.scope.familyId && ownNotice)
                 ReminderActionOwner.Bound(lease) else ReminderActionOwner.Rejected
         }
         val identity = tokens.reminderIdentity()

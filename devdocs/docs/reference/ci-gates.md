@@ -37,11 +37,14 @@ Rules for the pre-merge workflow:
   triggers `ready_for_review`, which runs every lane on the head commit; every later push runs
   them again.
 - **A newer push cancels the older run** of the same pull request.
-- **Lanes skip what a pull request does not touch.** Most lanes scope themselves in a first step
-  and finish in seconds when nothing relevant changed. The **Changes** job
-  ([scripts/ci_changes.py](gh:scripts/ci_changes.py)) skips the two built-browser lanes when a
-  pull request changes only documentation, `devdocs/`, the phone apps or workflows those lanes
-  do not run. A skipped lane counts as passed for **CI passed**.
+- **Lanes skip what a pull request does not touch.** The **Changes** job runs one script,
+  [scripts/ci_changes.py](gh:scripts/ci_changes.py), which holds the paths each lane reads and
+  answers `true` or `false` for every lane that can skip. Only the answer `false` skips a lane, and
+  a skipped lane counts as passed for **CI passed**. When the change list cannot be read, or
+  `ci.yml`, that script or one it uses changed, every lane runs. When the job fails, **CI passed** fails.
+- **A new input of a lane goes in that script.** `tests/test_ci_changes.py` fails when a client's
+  test names a repository file that its lane does not cover, or a backend test reads one that the
+  backend lane skips.
 
 The workflow can also be started by hand on any branch (`workflow_dispatch`), by someone with
 write access to the repository; a manual run skips no lane by path.
@@ -56,13 +59,15 @@ Every lane below runs inside `ci.yml`, so each check on a pull request is shown 
 | Offline archive viewer | `viewer-gate.yml` | yes |
 | Backend, including the PostgreSQL security lane | `backend.yml` → `backend-pg-security.yml` | yes |
 | Android | `android.yml` | yes |
+| iOS build | `ios.yml` | yes |
+| iOS tests (does not block a merge yet; see below) | `ios-tests.yml` | yes |
 | Web SPA, unit test shards and coverage | `web.yml` | yes |
-| Web built browser | `web-browser.yml` | yes (Changes job) |
-| Browser session policy | `browser-session-policy.yml` | yes (Changes job) |
+| Web built browser | `web-browser.yml` | yes |
+| Browser session policy | `browser-session-policy.yml` | yes |
 | Clinical correctness | `clinical-correctness-gate.yml` | no |
 | Sharing portability browser | `sharing-portability-browser-gate.yml` | yes |
 | Secret scan | `secret-scan.yml` | no |
-| Lint (actionlint, zizmor, Biome) | `lint.yml` | no |
+| Lint (actionlint, zizmor, input boundaries, Biome) | `lint.yml` | no |
 | OpenAPI compatibility | `api-compat-gate.yml` | no |
 | Docs site | `docs-gate.yml` | yes |
 | **CI passed** (the required check) | `ci.yml` | no |
@@ -83,12 +88,9 @@ Every lane below runs inside `ci.yml`, so each check on a pull request is shown 
 
 Workflow: [viewer-gate.yml](gh:.github/workflows/viewer-gate.yml).
 
-- **Always runs:** the decimal-input boundary check
-  ([scripts/check_decimal_inputs.py](gh:scripts/check_decimal_inputs.py)) and the patient date and
-  clock formatting check ([scripts/check_patient_formatting.py](gh:scripts/check_patient_formatting.py)).
-- **Scope:** the rest runs when the pull request changes `viewer/`, `web/`, `shared/`, the
-  committed dist, the Android or iOS app sources, the country format data, the root
-  `package.json` or lockfile, or the workflow itself.
+- **Scope:** runs when the pull request changes `viewer/`, `web/`, `shared/`, the shared test
+  fixtures in `tests/fixtures/`, the committed dist, the root `package.json` or lockfile, or the
+  workflow itself.
 - **Runs:** builds `shared`, installs `web` and `viewer`, runs `npm run lint:css` and
   `npm run build` in `viewer/`, then the step **Committed viewer dist is fresh
   (rebuild-and-diff)**, which fails if `app/export/viewer_assets/` differs from the fresh build
@@ -109,7 +111,6 @@ Workflow: [backend.yml](gh:.github/workflows/backend.yml).
   [scripts/select_backend_tests.py](gh:scripts/select_backend_tests.py). A change to the backend
   workflows, `ci.yml` or a Python script under `.github/scripts/` runs everything.
 - **Runs:**
-  - the decimal-input and formatting boundary checks
   - `ruff check .` and `ruff format --check .` (blocking)
   - `mypy app` (advisory: reported, never fails the job)
   - the `timing` tests, with 4 workers
@@ -147,29 +148,63 @@ Workflow: [backend-pg-security.yml](gh:.github/workflows/backend-pg-security.yml
 Workflow: [android.yml](gh:.github/workflows/android.yml).
 
 - **Scope:** runs when the pull request changes `android/`, `scripts/`, `web/src/`,
-  `viewer/src/`, `shared/src/`, the iOS app sources, `openapi.json`, the country format data or
-  the Android workflows. The decimal-input and formatting checks always run.
+  `viewer/src/`, `shared/src/`, the iOS app sources, `tests/fixtures/`, `openapi.json`, the country
+  format data, one of the server files the Kotlin tests read (`app/schemas/__init__.py`,
+  `app/services/health_import.py`, `app/services/integration_registry.py`) or the Android
+  workflows.
 - **Runs:** [scripts/check_kotlin_sources.py](gh:scripts/check_kotlin_sources.py) (package matches folder,
-  no binary bytes, no logcat in shipped code),
+  no binary bytes, no logcat in shipped code, no default lambda that uses another parameter),
   [scripts/check_android_dtos.py](gh:scripts/check_android_dtos.py) (no hand-written DTO field the
-  contract dropped), then parallel Gradle jobs on JDK 17: `lintDebug`, `assembleDebug` (the
+  contract dropped), then parallel Gradle jobs on JDK 21: `lintDebug`, `assembleDebug` (the
   debug build of the phone and watch apps), and the JVM unit tests (including `TwinLogicTest`)
   with the screenshot tests against the committed goldens (`verifyRoborazziDebug`), split by test
   class into six jobs with `-Pdm.testShard=N/6`. A last job merges the shards' coverage data into
   one JaCoCo report. Every Gradle run but the tests' uses the build cache, which `cache-warm.yml` keeps filled
-  from the default branch.
+  from the default branch. Every run checks the libraries it downloads against the SHA-256 in
+  [android/gradle/verification-metadata.xml](gh:android/gradle/verification-metadata.xml).
 - **Run locally:** `./gradlew lintDebug createDebugUnitTestCoverageReport assembleDebug verifyRoborazziDebug`
   in `android/` (without `-Pdm.testShard` every test class runs), and the two Python scripts from
   the repository root.
+
+### iOS
+
+Workflows: [ios.yml](gh:.github/workflows/ios.yml) and [ios-tests.yml](gh:.github/workflows/ios-tests.yml),
+both called from `ci.yml`, on macOS runners.
+
+- **Scope:** runs when the pull request changes `ios/`, `tests/fixtures/` (the test bundle reads
+  them), `shared/tno-pins.json`, `NOTICE`, the iOS workflows, `scripts/ios_test_report.py`, or one of
+  the other platforms' files the XCTests compare against (`app/services/idempotency.py`,
+  `app/services/integration_registry.py`, `web/src/lib/formWriteSites.json`, `web/src/lib/erasure.ts`,
+  `web/src/components/RetentionChooser.tsx` and Android `StaysChooser.kt`).
+- **Runs:** two jobs, each after `xcodegen generate` with a pinned, checksum-verified XcodeGen
+  release. Both build with ad-hoc signing for the simulator (no team or profile), so the test host
+  has its keychain and app group, and both use an iPhone simulator on the iOS version of the
+  Xcode SDK, never a newer runtime the image also carries.
+  - **iOS (build)**: `xcodebuild build-for-testing` for an installed iPhone
+    simulator (the app, the widget extension and both test bundles). The job summary lists every
+    compile error.
+  - **iOS (unit tests + coverage)**, in `ios-tests.yml`: the same build, then `xcodebuild
+    test-without-building -only-testing:DossierMDTests` with code coverage, two parallel simulator
+    clones and a time limit for each test. The job summary
+    ([ios_test_report.py](gh:scripts/ios_test_report.py)) gives the test counts, names any failure
+    that is not in [known-test-failures.txt](gh:ios/known-test-failures.txt) apart from the known
+    ones, lists listed tests that now pass, and shows per-target coverage. Any failing test fails
+    the job, and so does a listed test that passes.
+  - **iOS (build)** blocks a merge through **CI passed**. The unit-test lane does not yet: it joins
+    **CI passed** when the known-failures list is empty.
+  - The UI tests (`DossierMDUITests`) are compiled but not run: they need a live server and a
+    disposable account.
+- **Run locally:** on a Mac, the `xcodebuild test` command in
+  [Run the tests](../how-to/contributing/run-the-tests.md).
 
 ### Web SPA
 
 Workflow: [web.yml](gh:.github/workflows/web.yml).
 
-- **Always runs:** the decimal-input and patient formatting checks.
-- **Scope:** the rest runs when the pull request changes `web/`, `shared/`, `viewer/`, `brand/`,
-  `scripts/`, the shared test fixtures in `tests/fixtures/`, `app/data/`, the committed viewer
-  dist, `openapi.json`, the root `package.json` or lockfile, or the web workflows.
+- **Scope:** runs when the pull request changes `web/`, `shared/`, `viewer/`, `brand/`,
+  `scripts/`, `ios/`, the Android and console sources, the shared test fixtures in
+  `tests/fixtures/`, `app/api/`, `app/services/`, `app/data/`, the committed viewer dist,
+  `openapi.json`, the root `package.json` or lockfile, or the workflow.
 - **Runs:** brand asset tests, `lint:css`, `build` (contrast check, type check and Vite build),
   the page stories (`test:pages`) and the Storybook build in one job. Beside it the vitest suite
   runs in four shards (`--shard`, blob reports); a last job merges their reports and holds the
@@ -241,12 +276,18 @@ Workflow: [lint.yml](gh:.github/workflows/lint.yml).
   Both are pinned by version and checksum. zizmor's settings are in
   [.github/zizmor.yml](gh:.github/zizmor.yml); a finding that is safe by design is suppressed on
   its own line with `# zizmor: ignore[<rule>]` and a comment saying why.
+- **Runs:** the decimal-input boundary check
+  ([scripts/check_decimal_inputs.py](gh:scripts/check_decimal_inputs.py)) and the patient date and
+  clock formatting check ([scripts/check_patient_formatting.py](gh:scripts/check_patient_formatting.py))
+  over the web, Android and iOS sources.
 - **Runs:** [Biome](https://biomejs.dev/) over the JavaScript and TypeScript of every Node
   project, configured once in [biome.json](gh:biome.json) with Biome's recommended rules. The
   rules the code did not meet when Biome was added are listed there as `off`; every other rule
   fails the lane, warnings included. Biome does not format: CSS stays with stylelint.
 - **Run locally:** `SHELLCHECK_OPTS=--severity=warning actionlint` and `zizmor .` from the
-  repository root, and `npm ci --ignore-scripts && npm run lint:js` for Biome.
+  repository root, `python3 scripts/check_decimal_inputs.py` and
+  `python3 scripts/check_patient_formatting.py` for the input boundaries, and
+  `npm ci --ignore-scripts && npm run lint:js` for Biome.
 
 ### Secret scan
 
@@ -300,14 +341,12 @@ Workflow: [docs-gate.yml](gh:.github/workflows/docs-gate.yml).
 
 | Workflow | Trigger | Runs |
 | --- | --- | --- |
-| [security.yml](gh:.github/workflows/security.yml) | Mondays 05:00 UTC, manual | `pip-audit --strict --require-hashes` over the Python locks (the app, the AI and key-service sidecars, and the build, SAST, audit and catalogue tools); `npm audit --omit=dev --audit-level=high` in `web`, `admin`, `viewer` and `shared`; a Trivy filesystem scan for vulnerabilities, misconfigurations and secrets (HIGH and CRITICAL fail); a TruffleHog secret scan |
-| [image-scan.yml](gh:.github/workflows/image-scan.yml) | Mondays 05:30 UTC, manual | a Trivy scan, by digest, of every image the newest recorded release lists and of every image `docker-compose.yml` pins, and of each image the repository's own Dockerfiles build, built fresh on its own runner; a CRITICAL finding that has a fix, or a base system past its end of support, fails |
+| [security.yml](gh:.github/workflows/security.yml) | Mondays 05:00 UTC, manual | `pip-audit --strict --require-hashes` over the Python locks (the app, the AI and key-service sidecars, and the build, SAST, audit and catalogue tools); a check that fails when a Python lock's `exclude-newer` cutoff is more than 45 days old; `npm audit --omit=dev --audit-level=high` in `web`, `admin`, `viewer` and `shared`; a Trivy filesystem scan for vulnerabilities, misconfigurations and secrets (HIGH and CRITICAL fail); a TruffleHog secret scan |
+| [image-scan.yml](gh:.github/workflows/image-scan.yml) | Mondays 05:30 UTC, manual | a Trivy scan, by digest, of every image the newest recorded release lists and of every image `docker-compose.yml` pins, and of each image the repository's own Dockerfiles build, built fresh on its own runner; a CRITICAL finding that has a fix, or a base system past its end of support, fails, except for the reviewed findings in [scripts/trivy/image-exceptions.yaml](gh:scripts/trivy/image-exceptions.yaml) |
 | [sast.yml](gh:.github/workflows/sast.yml) | manual | Semgrep (`semgrep ci`) with the `p/default` and `p/secrets` rulesets; it uploads nothing |
-| [ios-build.yml](gh:.github/workflows/ios-build.yml) | manual, on macOS | `xcodegen generate`, then `xcodebuild build` for the iOS Simulator with signing off; optionally a named subset of XCTests |
+| [ios-build.yml](gh:.github/workflows/ios-build.yml) | manual, on macOS | `xcodegen generate`, then `xcodebuild build` for the iOS Simulator with signing off; optionally a named subset of XCTests, ad-hoc signed so the tests can use the keychain |
 | [clinical-browser-gate.yml](gh:.github/workflows/clinical-browser-gate.yml) | manual | the clinical correctness fixture through the built web app against a real stack, and the viewer over archives the server produced |
 | [catalog-releases.yml](gh:.github/workflows/catalog-releases.yml) | the 3rd of each month, manual | checks that the default catalogue download URLs in `app/config.py` are the newest releases, and opens or updates an issue if not |
-
-iOS tests are not part of any pull-request gate.
 
 ## Git hooks
 

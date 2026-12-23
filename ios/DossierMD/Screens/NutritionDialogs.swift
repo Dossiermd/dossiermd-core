@@ -10,8 +10,6 @@ import SwiftUI
 // UI/Nutrients.swift — never redefined here.
 
 fileprivate extension String {
-    var trimmed: String { trimmingCharacters(in: .whitespacesAndNewlines) }
-    var isBlank: Bool { trimmed.isEmpty }
     /// Kotlin `.trim().ifBlank { null }`.
     var blankToNil: String? {
         let t = trimmed
@@ -187,7 +185,9 @@ struct NutritionTargetsDialog: View {
     var defaultTab: String = "macros"
     var imperial: Bool = false
     let onDismiss: () -> Void
-    let onSave: (NutritionGoalUpdate) -> Void
+    let onSave: @MainActor (NutritionGoalUpdate) async throws -> Void
+    /// The host closes the sheet and reads again.
+    let onSaved: @MainActor () -> Void
 
     @State private var tab: Int
     @State private var cal: String
@@ -198,6 +198,7 @@ struct NutritionTargetsDialog: View {
     @State private var preset: String
     // Per-nutrient overrides being edited (string inputs); blank = fall back to the preset.
     @State private var edits: [String: String]
+    @State private var submit = CreateSubmit()
 
     init(
         goal: NutritionGoalOut?,
@@ -205,7 +206,8 @@ struct NutritionTargetsDialog: View {
         defaultTab: String = "macros",
         imperial: Bool = false,
         onDismiss: @escaping () -> Void,
-        onSave: @escaping (NutritionGoalUpdate) -> Void
+        onSave: @escaping @MainActor (NutritionGoalUpdate) async throws -> Void,
+        onSaved: @escaping @MainActor () -> Void = {}
     ) {
         self.goal = goal
         self.country = country
@@ -213,6 +215,7 @@ struct NutritionTargetsDialog: View {
         self.imperial = imperial
         self.onDismiss = onDismiss
         self.onSave = onSave
+        self.onSaved = onSaved
         self._tab = State(initialValue: defaultTab == "micros" ? 1 : 0)
         self._cal = State(initialValue: "\(goal?.calorie_target ?? 2000)")
         self._protein = State(initialValue: "\(goal?.protein_g ?? 100)")
@@ -239,25 +242,26 @@ struct NutritionTargetsDialog: View {
             title: "Daily nutrition targets",
             saveLabel: "Save targets",
             valid: validNumbers,
+            edit: submit,
             onDismiss: onDismiss,
+            onSaved: onSaved,
             onSave: {
                 guard validNumbers else { return }
                 var targets: [String: Double] = [:]
                 for k in SECONDARY_MACROS + MICRO_KEYS {
                     if let s = edits[k], !s.isBlank, let v = parseNumber(s) { targets[k] = v }
                 }
-                onSave(
-                    NutritionGoalUpdate(
-                        calorie_target: Int(cal) ?? (goal?.calorie_target ?? 2000),
-                        protein_g: Int(protein) ?? (goal?.protein_g ?? 100),
-                        carbs_g: Int(carbs) ?? (goal?.carbs_g ?? 250),
-                        fat_g: Int(fat) ?? (goal?.fat_g ?? 67),
-                        water_target_ml: parseNumber(water).map { Int(waterFromDisplay($0, imperial).rounded()) }
-                            ?? (goal?.water_target_ml ?? 2000),
-                        dri_preset: preset,
-                        nutrient_targets: targets
-                    )
+                let update = NutritionGoalUpdate(
+                    calorie_target: Int(cal) ?? (goal?.calorie_target ?? 2000),
+                    protein_g: Int(protein) ?? (goal?.protein_g ?? 100),
+                    carbs_g: Int(carbs) ?? (goal?.carbs_g ?? 250),
+                    fat_g: Int(fat) ?? (goal?.fat_g ?? 67),
+                    water_target_ml: parseNumber(water).map { Int(waterFromDisplay($0, imperial).rounded()) }
+                        ?? (goal?.water_target_ml ?? 2000),
+                    dri_preset: preset,
+                    nutrient_targets: targets
                 )
+                sendEdit($submit, failure: "Couldn't save nutrition targets.", { try await onSave(update) }, onSaved: onSaved)
             }
         ) {
             Picker("Targets tab", selection: $tab) {
@@ -300,13 +304,18 @@ struct NutritionTargetsDialog: View {
 /// Twin of the web NutritionPage MealsDialog.
 struct MealsEditorDialog: View {
     let onDismiss: () -> Void
-    let onSave: ([String]) -> Void
+    let onSave: @MainActor ([String]) async throws -> Void
+    /// The host closes the sheet and reads again.
+    let onSaved: @MainActor () -> Void
 
     @State private var slots: [String]
+    @State private var submit = CreateSubmit()
 
-    init(goal: NutritionGoalOut?, onDismiss: @escaping () -> Void, onSave: @escaping ([String]) -> Void) {
+    init(goal: NutritionGoalOut?, onDismiss: @escaping () -> Void, onSave: @escaping @MainActor ([String]) async throws -> Void,
+         onSaved: @escaping @MainActor () -> Void) {
         self.onDismiss = onDismiss
         self.onSave = onSave
+        self.onSaved = onSaved
         self._slots = State(initialValue: mealsFor(goal))
     }
 
@@ -315,9 +324,12 @@ struct MealsEditorDialog: View {
             title: "Meals",
             saveLabel: "Save",
             valid: slots.contains { !$0.isBlank },
+            edit: submit,
             onDismiss: onDismiss,
+            onSaved: onSaved,
             onSave: {
-                onSave(slots.map { $0.trimmed }.filter { !$0.isEmpty })
+                let meals = slots.map { $0.trimmed }.filter { !$0.isEmpty }
+                sendEdit($submit, failure: "Couldn't save meal slots.", { try await onSave(meals) }, onSaved: onSaved)
             }
         ) {
             MutedText(
@@ -420,6 +432,7 @@ struct AddFoodDialog: View {
 
     init(
         repo: DossierMDRepository,
+        photoPolicyAllowed: Bool = false,
         familyId: String,
         memberId: String,
         day: String,
@@ -429,6 +442,7 @@ struct AddFoodDialog: View {
         onLogged: @escaping (FoodEntryBatch?) -> Void
     ) {
         self.repo = repo
+        self.photoPolicyAllowed = photoPolicyAllowed
         self.familyId = familyId
         self.memberId = memberId
         self.day = day
@@ -845,7 +859,7 @@ struct AddFoodDialog: View {
             if let parent, parent.confirmedId == nil {
                 try await saveToMyFoodsRow { [repo] in
                     do {
-                        let created = try await repo.api.createFood(snapshot.owner.familyId, idempotencyKey: parent.key, parent.body)
+                        let created = try await repo.api.createFood(snapshot.owner.familyId, idempotencyKey: parent.key, bodyJson: parent.bodyJson)
                         await MainActor.run { if catalogParent?.key == parent.key { catalogParent?.confirmedId = created.id; catalogParent?.entryKey = snapshot.key } }
                     } catch let refusal as ApiError where refusal.status >= 400 && refusal.status < 500 && !OfflinePolicy.isUnreachable(refusal) {
                         // Only a definitive refusal frees the next Save to mint a new parent (TWIN: supplements).
@@ -875,11 +889,22 @@ typealias FoodSender = @MainActor (WriteSnapshot, FoodCatalogParent?) async -> F
 struct FoodCatalogParent: Equatable {
     let key: String
     let body: FoodCatalogCreate
+    /// The bytes the first send put on the wire: a Retry resends exactly these (its nutrient map
+    /// would otherwise encode in another key order).
+    let bodyJson: String
     var confirmedId: String? = nil
     /// The server definitively refused this parent (nothing filed): the next Save mints a new key.
     var refused = false
     /// The entry attempt (its key) the confirmation belongs to: only that entry keeps the parent.
     var entryKey: String? = nil
+
+    init(key: String, body: FoodCatalogCreate) {
+        self.key = key
+        self.body = body
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.sortedKeys]
+        bodyJson = (try? encoder.encode(body)).map { String(decoding: $0, as: UTF8.self) } ?? "{}"
+    }
 }
 
 // MARK: - Save to my foods

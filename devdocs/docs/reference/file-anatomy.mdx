@@ -321,7 +321,7 @@ The ZIP has no encryption of its own. Anyone with the file can read every entry,
 - **Plaintext:** every entry.
 - **Ciphertext:** none.
 - **Key:** none in the file. The family DEK is used only while the archive is built.
-- **Code:** [`build_portable_archive`](gh:app/export/portable.py#L2306-L2503)
+- **Code:** [`build_portable_archive`](gh:app/export/portable.py#L2310-L2507)
 
 </Facts>
 
@@ -335,7 +335,7 @@ The archive's `index.html` is the page that starts the offline viewer: the commi
 - **Plaintext:** the page and the family name.
 - **Ciphertext:** none.
 - **Key:** none.
-- **Code:** [`render_index_html`](gh:app/export/viewer.py#L169-L171), [where it is written](gh:app/export/portable.py#L2436)
+- **Code:** [`render_index_html`](gh:app/export/viewer.py#L169-L171), [where it is written](gh:app/export/portable.py#L2440)
 
 </Facts>
 
@@ -349,7 +349,7 @@ The archive's `README.md` is a plain-language guide: the family name and export 
 - **Plaintext:** all of it.
 - **Ciphertext:** none.
 - **Key:** none.
-- **Code:** [`_render_readme`](gh:app/export/portable.py#L5184-L5242)
+- **Code:** [`_render_readme`](gh:app/export/portable.py#L5194-L5252)
 
 </Facts>
 
@@ -363,7 +363,7 @@ The archive's `manifest.json` describes the archive: `format` (`dossiermd.archiv
 - **Plaintext:** all of it.
 - **Ciphertext:** none.
 - **Key:** none.
-- **Code:** [`_build_manifest`](gh:app/export/portable.py#L2723-L2780), [where it is written](gh:app/export/portable.py#L2434)
+- **Code:** [`_build_manifest`](gh:app/export/portable.py#L2727-L2784), [where it is written](gh:app/export/portable.py#L2438)
 
 </Facts>
 
@@ -377,7 +377,7 @@ The archive's `data/` folder is the canonical copy of the family's data: `family
 - **Plaintext:** every row.
 - **Ciphertext:** none.
 - **Key:** none.
-- **Code:** [`_DATA_KEYS`](gh:app/export/portable.py#L2504), [where they are written](gh:app/export/portable.py#L2438-L2440)
+- **Code:** [`_DATA_KEYS`](gh:app/export/portable.py#L2508), [where they are written](gh:app/export/portable.py#L2442-L2444)
 
 </Facts>
 
@@ -391,7 +391,7 @@ The archive's `documents/` folder holds each person's uploaded files, decrypted 
 - **Plaintext:** the file.
 - **Ciphertext:** none.
 - **Key:** none.
-- **Code:** [the document files](gh:app/export/portable.py#L1526-L1540), [`decrypt_file_snapshot`](gh:app/services/file_snapshot.py#L206), [`is_servable`](gh:app/services/scan_gate.py#L25-L31)
+- **Code:** [the document files](gh:app/export/portable.py#L1530-L1544), [`decrypt_file_snapshot`](gh:app/services/file_snapshot.py#L206), [`is_servable`](gh:app/services/scan_gate.py#L25-L31)
 
 </Facts>
 
@@ -405,7 +405,7 @@ The archive's `photos/` folder holds one decrypted profile photo per person who 
 - **Plaintext:** the photo.
 - **Ciphertext:** none.
 - **Key:** none.
-- **Code:** [the photos](gh:app/export/portable.py#L1073-L1083)
+- **Code:** [the photos](gh:app/export/portable.py#L1077-L1087)
 
 </Facts>
 
@@ -419,7 +419,7 @@ The archive's `meal-photos/` folder holds the photographs of logged meals, decry
 - **Plaintext:** the photo.
 - **Ciphertext:** none.
 - **Key:** none.
-- **Code:** [the meal photos](gh:app/export/portable.py#L1785-L1794)
+- **Code:** [the meal photos](gh:app/export/portable.py#L1789-L1798)
 
 </Facts>
 
@@ -433,7 +433,7 @@ The archive's `fhir/bundle.json` is an HL7 FHIR R4 `Bundle` of the family's peop
 - **Plaintext:** all of it.
 - **Ciphertext:** none.
 - **Key:** none.
-- **Code:** [where it is written](gh:app/export/portable.py#L2441-L2453), [`to_bundle`](gh:app/export/fhir.py#L160)
+- **Code:** [where it is written](gh:app/export/portable.py#L2445-L2457), [`to_bundle`](gh:app/export/fhir.py#L160)
 
 </Facts>
 
@@ -489,7 +489,7 @@ The archive's `viewer/previews/<document id>.png` files are DICOM scan slices re
 - **Plaintext:** the image.
 - **Ciphertext:** none.
 - **Key:** none.
-- **Code:** [`_emit_previews`](gh:app/export/portable.py#L255-L280), [`app/export/dicom_preview.py`](gh:app/export/dicom_preview.py)
+- **Code:** [`_emit_previews`](gh:app/export/portable.py#L259-L284), [`app/export/dicom_preview.py`](gh:app/export/dicom_preview.py)
 
 </Facts>
 

@@ -54,6 +54,7 @@ struct AllergiesScreen: View {
     // The person comes from the top-bar switcher (ActivePerson); a deep-link arg wins.
     @ObservedObject private var activePerson = ActivePerson.shared
 
+    @StateObject private var actions = ActionWrites()
     @State private var refresh = 0
     @State private var addOpen = false
     @State private var addOpenRevision = 0
@@ -72,6 +73,59 @@ struct AllergiesScreen: View {
         return 2
     }
 
+    private func repairCode(_ rec: RecordOut) async throws {
+        _ = try await repo.repairCatalogRecord(fid, rec.id)
+        try Task.checkCancellation()
+        guard edit?.id == rec.id else { throw CancellationError() }
+        edit = nil
+        refresh += 1
+        HubsRefresh.shared.bump(.DATA)
+    }
+
+    private func deleteAllergy(_ rec: RecordOut) {
+        // The sheet goes first: a failure is said, with its retry, on the list behind it.
+        edit = nil
+        actions.run("delete|\(rec.id)", "Couldn't delete the record.", deleting: true) {
+            try await repo.api.deleteRecord(fid, rec.id)
+        } onDone: { refresh += 1 }
+    }
+
+    private func activeBySeverity(_ shown: [RecordOut]) -> [RecordOut] {
+        let open: [RecordOut] = shown.filter { $0.ended_on == nil }
+        let ranked: [(offset: Int, element: RecordOut)] = Array(open.enumerated())
+        return ranked.sorted { a, b in
+            let ra = severityOrder(a.element), rb = severityOrder(b.element)
+            return ra != rb ? ra < rb : a.offset < b.offset
+        }.map { $0.element }
+    }
+
+    private func emergencyLine(_ r: RecordOut) -> String {
+        var line = "⚠ \(r.title)"
+        if let reaction = r.details?["reaction"] { line += " · \(reaction)" }
+        if let severity = severityLabel(r.details?["severity"]) { line += " · \(severity)" }
+        return line
+    }
+
+    private func activeSubtitle(_ r: RecordOut) -> String {
+        let parts: [String?] = [
+            r.record_type == "allergy" ? "Allergy" : "Intolerance",
+            allergyPatternLabel(r.details?["pattern"]),
+            r.details?["reaction"],
+            severityLabel(r.details?["severity"]),
+            codedTermLabel(r.code_system, r.code, r.code_display),
+        ]
+        return parts.compactMap { $0 }.joined(separator: " · ")
+    }
+
+    private func resolvedSubtitle(_ r: RecordOut) -> String {
+        let parts: [String?] = [
+            r.record_type == "allergy" ? "Allergy" : "Intolerance",
+            r.ended_on.map { "until \(fmtDate($0))" },
+            codedTermLabel(r.code_system, r.code, r.code_display),
+        ]
+        return parts.compactMap { $0 }.joined(separator: " · ")
+    }
+
     var body: some View {
         let editable = canEdit(session) // read-only viewers get no write affordances
         let preferred = usage.value?.preferred_taxonomy ?? "none"
@@ -82,13 +136,7 @@ struct AllergiesScreen: View {
         let all = (records.value ?? [])
             .filter { $0.record_type == "allergy" || $0.record_type == "intolerance" }
         let shown = memberId == nil ? all : all.filter { $0.member_id == memberId }
-        let active = shown.filter { $0.ended_on == nil }
-            .enumerated()
-            .sorted { a, b in
-                let ra = severityOrder(a.element), rb = severityOrder(b.element)
-                return ra != rb ? ra < rb : a.offset < b.offset
-            }
-            .map { $0.element }
+        let active = activeBySeverity(shown)
         let resolved = shown.filter { $0.ended_on != nil }
         let emergencies = active.filter { isEmergency($0.details?["severity"]) }
 
@@ -105,11 +153,7 @@ struct AllergiesScreen: View {
             if !emergencies.isEmpty {
                 SectionCard("Emergency — severe allergies") {
                     ForEach(emergencies) { r in
-                        MutedText(
-                            "⚠ \(r.title)"
-                                + ((r.details?["reaction"]).map { " · \($0)" } ?? "")
-                                + (severityLabel(r.details?["severity"]).map { " · \($0)" } ?? "")
-                        )
+                        MutedText(emergencyLine(r))
                     }
                 }
             }
@@ -130,13 +174,7 @@ struct AllergiesScreen: View {
                         ForEach(active) { r in
                             RowItem(
                                 title: r.title,
-                                subtitle: [
-                                    r.record_type == "allergy" ? "Allergy" : "Intolerance",
-                                    allergyPatternLabel(r.details?["pattern"]),
-                                    r.details?["reaction"],
-                                    severityLabel(r.details?["severity"]),
-                                    codedTermLabel(r.code_system, r.code, r.code_display),
-                                ].compactMap { $0 }.joined(separator: " · "),
+                                subtitle: activeSubtitle(r),
                                 onClick: editable ? { edit = r } : nil
                             )
                         }
@@ -147,11 +185,7 @@ struct AllergiesScreen: View {
                         ForEach(resolved) { r in
                             RowItem(
                                 title: r.title,
-                                subtitle: [
-                                    r.record_type == "allergy" ? "Allergy" : "Intolerance",
-                                    r.ended_on.map { "until \(fmtDate($0))" },
-                                    codedTermLabel(r.code_system, r.code, r.code_display),
-                                ].compactMap { $0 }.joined(separator: " · "),
+                                subtitle: resolvedSubtitle(r),
                                 onClick: editable ? { edit = r } : nil
                             )
                         }
@@ -159,70 +193,65 @@ struct AllergiesScreen: View {
                 }
             }
         }
-        .background {
-            if let memberId {
-                AddRecordDialog(
-                    memberId: memberId,
-                    repo: repo,
-                    familyId: fid,
-                    session: session, currentSession: currentSession,
-                    onDismiss: { addOpen = false },
-                    onSave: { create, createKey in
-                        // A throw keeps the form open with its fields, for a retry under the same
-                        // key (a lost response then replays the allergy instead of filing two).
-                        _ = try await repo.api.createRecord(fid, idempotencyKey: createKey, bodyJson: try formWriteBody(create))
-                        try formWriteCheckCurrent(repo)
-                        addOpen = false
-                        addOpenRevision += 1
-                        refresh += 1
-                    },
-                    preferredTaxonomy: preferred,
-                    defaultType: "allergy",
-                    allowedTypes: ["allergy", "intolerance"],
-                    isPresented: $addOpen
-                )
-                .id("\(session.me.id)|\(fid)|\(memberId)|addOpen|\(addOpenRevision)")
-            }
-        }
-        .sheet(item: $edit) { rec in
-            AddRecordDialog(
-                memberId: rec.member_id,
-                repo: repo,
-                familyId: fid,
-                    session: session, currentSession: currentSession,
-                onDismiss: { edit = nil },
-                onSave: { upd, _ in
-                    // An edit is a PATCH: no key. A throw keeps the edit open with its reason
-                    // instead of closing as if it had saved.
-                    _ = try await repo.api.updateRecord(fid, rec.id, upd)
-                    edit = nil
-                    refresh += 1
-                },
-                preferredTaxonomy: preferred,
-                existing: rec,
-                onDelete: {
-                    Task {
-                        try? await repo.api.deleteRecord(fid, rec.id)
-                        edit = nil
-                        refresh += 1
-                    }
-                },
-                onRepairCatalogCode: editable ? {
-                    _ = try await repo.repairCatalogRecord(fid, rec.id)
-                    try Task.checkCancellation()
-                    guard edit?.id == rec.id else { throw CancellationError() }
-                    edit = nil
-                    refresh += 1
-                    HubsRefresh.shared.bump(.DATA)
-                } : nil
-            )
-            .id("\(fid)|\(rec.member_id)|\(rec.id)|\(repo.tokens.displayGeneration())")
-        }
+        .actionWriteErrors(actions)
+        .background { addDialog(memberId: memberId, preferred: preferred) }
+        .sheet(item: $edit) { rec in editDialog(rec, preferred: preferred, editable: editable) }
         .onChange(of: fid) { _, _ in edit = nil }
         .onChange(of: memberId) { _, _ in edit = nil }
         .onChange(of: editable) { _, _ in edit = nil }
         .loadTask(id: fid, session: session, flags: [], into: $members) { try await repo.api.members(fid) }
         .loadTask(id: "\(fid)|\(refresh)", session: session, flags: [], into: $records) { try await repo.api.records(fid) }
         .loadTask(id: fid, session: session, flags: [], into: $usage) { try await repo.api.usage(fid) }
+    }
+
+    @ViewBuilder
+    private func addDialog(memberId: String?, preferred: String) -> some View {
+        if let memberId {
+            AddRecordDialog(
+                memberId: memberId,
+                repo: repo,
+                familyId: fid,
+                session: session, currentSession: currentSession,
+                onDismiss: { addOpen = false },
+                onSave: { create, createKey in
+                    // A throw keeps the form open with its fields, for a retry under the same
+                    // key (a lost response then replays the allergy instead of filing two).
+                    _ = try await repo.api.createRecord(fid, idempotencyKey: createKey, bodyJson: try formWriteBody(create))
+                    try formWriteCheckCurrent(repo)
+                    addOpen = false
+                    addOpenRevision += 1
+                    refresh += 1
+                },
+                preferredTaxonomy: preferred,
+                defaultType: "allergy",
+                allowedTypes: ["allergy", "intolerance"],
+                isPresented: $addOpen
+            )
+            .id("\(session.me.id)|\(fid)|\(memberId)|addOpen|\(addOpenRevision)")
+        }
+    }
+
+    private func editDialog(_ rec: RecordOut, preferred: String, editable: Bool) -> some View {
+        var repair: (@MainActor () async throws -> Void)? = nil
+        if editable { repair = { @MainActor () async throws -> Void in try await repairCode(rec) } }
+        return AddRecordDialog(
+            memberId: rec.member_id,
+            repo: repo,
+            familyId: fid,
+            session: session, currentSession: currentSession,
+            onDismiss: { edit = nil },
+            onSave: { upd, _ in
+                // An edit is a PATCH: no key. A throw keeps the edit open with its reason
+                // instead of closing as if it had saved.
+                _ = try await repo.api.updateRecord(fid, rec.id, upd)
+                edit = nil
+                refresh += 1
+            },
+            preferredTaxonomy: preferred,
+            existing: rec,
+            onDelete: { deleteAllergy(rec) },
+            onRepairCatalogCode: repair
+        )
+        .id("\(fid)|\(rec.member_id)|\(rec.id)|\(repo.tokens.displayGeneration())")
     }
 }

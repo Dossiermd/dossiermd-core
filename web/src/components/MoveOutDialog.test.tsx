@@ -103,7 +103,7 @@ describe("MoveOutDialog result", () => {
     // looser match would pass whatever this dialog said.
     expect(
       screen.getByText(
-        /^You now have your own family with a copy of your data\. It has its own recovery phrase, shown once below — your last-resort key\. Forget just your password\? Reset it by email; you won['’]t need this\.$/,
+        /^You now have your own family with a copy of your data\. It has its own recovery phrase, shown once below\.$/,
       ),
     ).toBeTruthy();
     expect(document.body.textContent).not.toMatch(/only way/i);

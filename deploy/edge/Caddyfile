@@ -1,0 +1,86 @@
+# The edge's Caddyfile, baked into the edge image (the root Dockerfile, target `edge`) and the
+# quick-start server image (target `server`). DM_APP_ADDRESS and DM_ADMIN_ADDRESS name the two
+# sites: a host name gets a certificate automatically, and a bare port such as ":7401" serves
+# plain HTTP (docker-compose.yml, for development). On a server the console's address carries
+# its own port (admin.example.com:7402), so ports 80 and 443 never serve it.
+# DM_EDGE_GLOBAL_OPTIONS adds one line of Caddy global options: "local_certs" has Caddy sign
+# the certificates itself, for a server the internet cannot reach (compose.selfhost.yml).
+# The route-policy review (tests/snapshots/route-policy-review.json) reviews the core's ingress
+# against this file, so a change here makes tests/snapshots/route-policy.json stale.
+
+{
+	# The admin endpoint answers only inside the container (the full setup's health check). The
+	# quick-start server turns it off: there the API shares this loopback, and the endpoint
+	# would let it replace the config.
+	admin {$DM_EDGE_ADMIN:localhost:2019}
+	{$DM_EDGE_GLOBAL_OPTIONS}
+}
+
+import /etc/caddy/policy/patient/browser-policy.caddy
+import /etc/caddy/policy/admin/browser-policy.caddy
+# A CDN or another proxy in front of this one: add its addresses as described in "A proxy in
+# front of the edge" in the HTTPS guide, or every visitor shares that proxy's address.
+
+{$DM_APP_ADDRESS} {
+	@refused path /api/admin /api/admin/* /api/v1/docs /api/v1/docs/* /api/v1/redoc /api/v1/redoc/* /api/v1/openapi.json /api/v1/openapi.json/* /api/docs /api/docs/* /api/redoc /api/redoc/* /api/openapi.json /api/openapi.json/* /api/api/v1 /api/api/v1/*
+	handle @refused {
+		respond 404
+	}
+	@oauth_discovery path /.well-known/oauth-authorization-server* /.well-known/oauth-protected-resource*
+	handle @oauth_discovery {
+		reverse_proxy api:8000
+	}
+	handle_path /recovery-hsm/public/* {
+		rewrite * /public{path}
+		reverse_proxy recovery-hsm:8003
+	}
+	handle_path /api/* {
+		@publicv1 path /v1 /v1/*
+		rewrite @publicv1 /api{path}
+		reverse_proxy api:8000
+	}
+	handle {
+		import patient_html_headers
+		root * /srv/web
+		encode zstd gzip
+		# A file with a content hash in its name never changes, so a browser keeps it. A missing
+		# one answers 404, so a browser never reads the page as a script.
+		handle /assets/* {
+			import patient_hashed_assets
+			header @patient_hashed_assets Cache-Control "public, max-age=31536000, immutable"
+			file_server
+		}
+		handle {
+			try_files {path} /index.html
+			file_server
+		}
+	}
+	header Strict-Transport-Security "max-age=31536000"
+}
+
+{$DM_ADMIN_ADDRESS} {
+	@refused path /api/v1 /api/v1/* /api/docs /api/docs/* /api/redoc /api/redoc/* /api/openapi.json /api/openapi.json/* /api/api/v1 /api/api/v1/*
+	handle @refused {
+		respond 404
+	}
+	handle_path /api/* {
+		reverse_proxy api:8000
+	}
+	handle {
+		import admin_html_headers
+		root * /srv/admin
+		encode zstd gzip
+		# A file with a content hash in its name never changes, so a browser keeps it. A missing
+		# one answers 404, so a browser never reads the page as a script.
+		handle /assets/* {
+			import admin_hashed_assets
+			header @admin_hashed_assets Cache-Control "public, max-age=31536000, immutable"
+			file_server
+		}
+		handle {
+			try_files {path} /index.html
+			file_server
+		}
+	}
+	header Strict-Transport-Security "max-age=31536000"
+}

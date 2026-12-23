@@ -153,7 +153,38 @@ export const SCREENINGS: ScreeningDef[] = [
     aliases: ["urine acr", "albumin creatinine", "microalbumin", "acr test", "kidney check"],
     conditionOnly: true,
   },
+  // IBD (Crohn's, ulcerative colitis) reviews. The interval is a middle value: the IBD team
+  // sets 1, 3 or 5 years by risk, which the description says.
+  {
+    key: "ibd_surveillance_colonoscopy",
+    label: "IBD surveillance colonoscopy",
+    description: "For Crohn's or colitis affecting the large bowel, usually from 8 years after symptoms began. Your IBD team sets how often.",
+    sex: null,
+    minAge: 0,
+    maxAge: null,
+    intervalYears: 3,
+    aliases: ["colonoscopy", "chromoendoscopy", "ibd surveillance"],
+    conditionOnly: true,
+  },
+  {
+    key: "bone_density_scan",
+    label: "Bone density scan (DEXA)",
+    description: "Checks for thinning bones after long or repeated courses of steroids. Your IBD team decides if you need one.",
+    sex: null,
+    minAge: 0,
+    maxAge: null,
+    intervalYears: 0,
+    aliases: ["dexa", "dxa", "bone density"],
+    conditionOnly: true,
+  },
 ];
+
+/** Every event, not the server's default last year of them: most screenings recur less often than
+ *  that, and one done two years ago is still the last one. TWIN: Android/iOS. */
+export const SCREENING_EVENTS_START = "1900-01-01";
+
+/** Someone who has died, with nothing done on record. TWIN: Android/iOS. */
+export const NO_PAST_SCREENINGS = "No past screenings on record.";
 
 /** The general Screening page's set — everything except condition-only reviews, which are
  *  surfaced through the matching condition hub instead. */
@@ -170,6 +201,9 @@ export type ScreeningState =
    */
   | "no_record"
   | "done"
+  /** Done, by someone who has since died: a fact on their record, with nothing planned after it.
+   *  TWIN: Android `ScreeningState.PAST`, iOS `.PAST`. */
+  | "past"
   | "not_applicable";
 
 export interface ScreeningStatus {
@@ -218,10 +252,16 @@ const addYears = (day: string, years: number): string => {
 /**
  * Coverage per screening for one person, from their decrypted events. An event
  * counts when its (decrypted) title matches the catalog entry and its type is a
- * screening-ish one; completed = done, future scheduled = covered.
+ * screening-ish one; completed = done, future scheduled = covered. Someone who has died gets no
+ * plan: what they had done is `past`, everything else `not_applicable`.
  */
 export function screeningPlan(
-  member: { sex: string | null; birth_date?: string | null; birth_year?: number | null },
+  member: {
+    sex: string | null;
+    birth_date?: string | null;
+    birth_year?: number | null;
+    is_deceased?: boolean | null;
+  },
   events: CalendarEvent[],
   hereditary: HereditaryRiskItem[],
   today: string,
@@ -245,6 +285,10 @@ export function screeningPlan(
       .map((e) => e.completed_on ?? e.scheduled_for)
       .sort();
     const lastDone = doneDates.length ? doneDates[doneDates.length - 1] : null;
+    if (member.is_deceased) {
+      const state = lastDone ? "past" : "not_applicable";
+      return { def, state, lastDone, nextDue: null, scheduledFor: null, hereditaryNote: null };
+    }
     const scheduled = mine
       .filter((e) => e.status === "scheduled" && e.scheduled_for >= today)
       .map((e) => e.scheduled_for)

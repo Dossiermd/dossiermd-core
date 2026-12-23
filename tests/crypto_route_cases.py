@@ -7,7 +7,9 @@ from functools import partial
 from uuid import uuid4
 
 from httpx import ASGITransport, AsyncClient
+from sqlalchemy.ext.asyncio import async_sessionmaker
 
+from app import db
 from app.api.v1 import api_v1
 from app.db import get_session
 from app.main import app
@@ -76,6 +78,14 @@ async def _request(session, seed, spec, body, *, path=None, bearer_token=None):
     }
     for application in previous:
         application.dependency_overrides[get_session] = participant_session
+    # Work after the commit opens `db.SessionLocal`. On the app's own engine it would leave a
+    # pooled connection on this test's event loop, which breaks the next test to start the app.
+    # A case that already replaced it keeps its own.
+    app_sessions, app_pool = db.SessionLocal, db.engine.sync_engine.pool.status()
+    if getattr(app_sessions, "kw", {}).get("bind") is db.engine:
+        db.SessionLocal = async_sessionmaker(
+            session.bind, expire_on_commit=False, sync_session_class=db.RestoreGuardedSession
+        )
     try:
         with writer_commit_fault(session, seed, (spec.model,)) as evidence:
             token = bearer_token or create_token(str(seed.rows["actor"]), "access", token_version=0)
@@ -97,8 +107,10 @@ async def _request(session, seed, spec, body, *, path=None, bearer_token=None):
                 await session.rollback()
                 return False
             assert response.status_code == spec.success_status, response.text
+            assert db.engine.sync_engine.pool.status() == app_pool, "the app's engine was used"
             return True
     finally:
+        db.SessionLocal = app_sessions
         for application, override in previous.items():
             if override is sentinel:
                 application.dependency_overrides.pop(get_session, None)
@@ -277,11 +289,13 @@ async def _prepare_private_reminder(session, seed):
 
 
 async def _run_resolve_private_reminder(session, seed):
+    event = await session.get(CalendarEvent, seed.rows["api_target"])
+    day = event.scheduled_for
     if not await _request(
         session,
         seed,
         RESOLVE_REMINDER_SPEC,
-        {"status": "cancelled"},
+        {"status": "cancelled", "scheduled_for": day.isoformat()},
         path=f"/families/{seed.family_id}/events/{seed.rows['api_target']}/resolve",
     ):
         return []
@@ -362,11 +376,6 @@ async def _run_measurement_ingress(session, seed, *, spec, pat, batch):
     assert len(rows) == len(readings)
     cells = []
     for row, expected in zip(rows, readings, strict=True):
-        assert (row.canonical_status, row.canonical_unit, row.canonical_version) == (
-            "ready",
-            "kg",
-            1,
-        )
         cells.extend(
             [
                 EncryptedCell(
@@ -374,13 +383,6 @@ async def _run_measurement_ingress(session, seed, *, spec, pat, batch):
                     row.id,
                     "value_ciphertext",
                     row.aad_context("value_ciphertext"),
-                    json.dumps({"value": expected["value"], "value2": None}).encode(),
-                ),
-                EncryptedCell(
-                    Measurement,
-                    row.id,
-                    "canonical_value_ciphertext",
-                    row.canonical_aad_context("canonical_value_ciphertext"),
                     json.dumps({"value": expected["value"], "value2": None}).encode(),
                 ),
                 EncryptedCell(

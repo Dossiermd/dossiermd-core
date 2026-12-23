@@ -74,48 +74,59 @@ class GlucoseBroadcastReceiver : BroadcastReceiver() {
         val pending = goAsync()
         CoroutineScope(Dispatchers.IO).launch {
             try {
-                val tokens = repo.tokens
-                val stored = runCatching { tokens.cgmBroadcastTarget() }.getOrNull()
-                val target = broadcastTarget(
-                    enabled = runCatching { tokens.cgmBroadcastEnabled() }.getOrDefault(false),
-                    hasSession = runCatching { repo.hasSession() }.getOrDefault(false),
-                    familyId = stored?.first,
-                    memberId = stored?.second,
-                ) ?: return@launch
-
-                val now = System.currentTimeMillis()
-                val reading = parseGlucodataBroadcast(extras, now) ?: return@launch
-
-                // Glanceable surfaces first and locally — this is what moves the watch in seconds
-                // instead of at the next flush. Skipped for a re-broadcast of a value we have
-                // already shown: senders repeat the same reading (~5× on a Libre 2), and each
-                // patch is a DataStore write, a re-render of every placed widget and a Wear push
-                // that deliberately can't be deduped downstream (pushWearPayload adds a `seq`).
-                val lastGlance = runCatching { tokens.cgmGlanceAt() }.getOrNull()
-                val at = reading.measuredAt.toEpochMilli()
-                if (lastGlance == null || at > lastGlance) {
-                    runCatching {
-                        applyGlucoseReading(context, repo, reading.valueMgdl, reading.measuredAt)
-                        tokens.setCgmGlanceAt(at)
-                    }
-                }
-
-                // Append + flush decision in ONE DataStore transform (see appendCgmBroadcastReading).
-                val state = runCatching { tokens.appendCgmBroadcastReading(reading, now) }
-                    .getOrNull() ?: return@launch
-                if (state.flush) {
-                    flush(
-                        repo = repo,
-                        familyId = target.familyId,
-                        memberId = target.memberId,
-                        pending = state.pending,
-                        sourceApp = broadcastSourceApp(extras, sentFrom),
-                        nowMillis = now,
-                    )
-                }
+                repo.tokens.duringLogin { receive(context, repo, extras, sentFrom) }
             } finally {
                 pending.finish()
             }
+        }
+    }
+
+    /** One pushed reading, under the login it arrived in: a sign-out meanwhile must not leave it
+     *  in the buffer the next person's feed uploads. */
+    private suspend fun receive(
+        context: Context,
+        repo: DossierMDRepository,
+        extras: Map<String, Any?>,
+        sentFrom: String?,
+    ) {
+        val tokens = repo.tokens
+        val stored = runCatching { tokens.cgmBroadcastTarget() }.getOrNull()
+        val target = broadcastTarget(
+            enabled = runCatching { tokens.cgmBroadcastEnabled() }.getOrDefault(false),
+            hasSession = runCatching { repo.hasSession() }.getOrDefault(false),
+            familyId = stored?.first,
+            memberId = stored?.second,
+        ) ?: return
+
+        val now = System.currentTimeMillis()
+        val reading = parseGlucodataBroadcast(extras, now) ?: return
+
+        // Glanceable surfaces first and locally — this is what moves the watch in seconds
+        // instead of at the next flush. Skipped for a re-broadcast of a value we have
+        // already shown: senders repeat the same reading (~5× on a Libre 2), and each
+        // patch is a DataStore write, a re-render of every placed widget and a Wear push
+        // that deliberately can't be deduped downstream (pushWearPayload adds a `seq`).
+        val lastGlance = runCatching { tokens.cgmGlanceAt() }.getOrNull()
+        val at = reading.measuredAt.toEpochMilli()
+        if (lastGlance == null || at > lastGlance) {
+            runCatching {
+                applyGlucoseReading(context, repo, reading.valueMgdl, reading.measuredAt)
+                tokens.setCgmGlanceAt(at)
+            }
+        }
+
+        // Append + flush decision in ONE DataStore transform (see appendCgmBroadcastReading).
+        val state = runCatching { tokens.appendCgmBroadcastReading(reading, now) }
+            .getOrNull() ?: return
+        if (state.flush) {
+            flush(
+                repo = repo,
+                familyId = target.familyId,
+                memberId = target.memberId,
+                pending = state.pending,
+                sourceApp = broadcastSourceApp(extras, sentFrom),
+                nowMillis = now,
+            )
         }
     }
 

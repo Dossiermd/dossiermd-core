@@ -9,10 +9,12 @@ Run with:  arq app.worker.main.WorkerSettings
 
 from __future__ import annotations
 
+import asyncio
 import datetime
 import functools
 import itertools
 import logging
+import socket
 import time
 import uuid
 from collections.abc import AsyncIterator, Awaitable, Callable, Sequence
@@ -64,6 +66,7 @@ from app.services.email_verification import trusted_email
 from app.services.export_jobs import (
     EXPORT_BUILD_TRIES,
     ExportBuildBusy,
+    end_stale_exports,
     mark_export_busy_failed,
     prune_expired_exports,
     run_export_job,
@@ -835,7 +838,7 @@ def _digest_dispatch_callbacks(
     from app.models.family import Family
     from app.models.supplement import Supplement, SupplementIntake
     from app.services.caregiver import (
-        DIGEST_ADHERENCE_WINDOW,
+        WIDEST_ADHERENCE_WINDOW,
         adherence_intakes,
         adherence_schedules,
         attention_events,
@@ -944,7 +947,7 @@ def _digest_dispatch_callbacks(
                         select(SupplementIntake.id)
                         .where(
                             SupplementIntake.family_id == family_id,
-                            adherence_intakes(day_of, DIGEST_ADHERENCE_WINDOW),
+                            adherence_intakes(day_of, WIDEST_ADHERENCE_WINDOW),
                         )
                         .order_by(SupplementIntake.id)
                         .with_for_update(read=True)
@@ -1694,8 +1697,15 @@ async def compact_measurements(ctx: dict[str, Any]) -> int:
     return total
 
 
+async def enqueue_rollup_backfill(ctx: dict[str, Any]) -> None:
+    """Hourly trigger; the fixed job id keeps a long sweep from overlapping the next one."""
+    redis = ctx.get("redis")
+    if redis is not None:
+        await redis.enqueue_job("rollup_backfill", _job_id="rollup_backfill")
+
+
 async def rollup_backfill(ctx: dict[str, Any]) -> int:
-    """Cron (nightly): rebuild the measurement rollup cache for families that are missing
+    """Hourly: rebuild the measurement rollup cache for families that are missing
     one or are below the current payload version.
 
     A family whose readings arrived outside the normal write path — backup restore,
@@ -1730,48 +1740,6 @@ async def rollup_backfill(ctx: dict[str, Any]) -> int:
         except Exception:  # noqa: BLE001 — one family must never abort the sweep
             logging.getLogger("mm.worker").warning("rollup backfill failed family=%s", fid)
     return total
-
-
-async def enqueue_measurement_canonical_backfill(ctx: dict[str, Any]) -> None:
-    """Repeatable startup/hourly trigger; database discovery is the durable backstop."""
-    redis = ctx.get("redis")
-    if redis is not None:
-        await redis.enqueue_job(
-            "measurement_canonical_backfill", _job_id="repair:measurement_canonical_v1"
-        )
-
-
-async def measurement_canonical_backfill(ctx: dict[str, Any]) -> int:
-    from app.services.measurement_canonical_repair import (
-        REPAIR_PRINCIPAL,
-        backfill_measurement_canonical,
-        canonical_repair_candidates,
-        canonical_repair_counts,
-    )
-
-    after = None
-    total = 0
-    while True:
-        async with SessionLocal() as discovery:
-            family_ids = await canonical_repair_candidates(discovery, after=after, limit=50)
-        if not family_ids:
-            return total
-        for fid in family_ids:
-            try:
-                async with SessionLocal() as discovery:
-                    before = (await canonical_repair_counts(discovery, fid))["processed"]
-                async with SessionLocal() as session:
-                    result = await backfill_measurement_canonical(session, fid, REPAIR_PRINCIPAL)
-                # Erasure/restore can replace the checkpoint after discovery.
-                changed = max(0, int(result["processed"]) - before)
-                total += changed
-                if changed or result["phase"] == "complete":
-                    await publish_change(ctx.get("redis"), fid, "measurements")
-            except Exception:  # noqa: BLE001 — isolate families, never log SQL/PHI/tracebacks
-                logging.getLogger("mm.worker").warning(
-                    "measurement canonical backfill failed family=%s registry_version=1", fid
-                )
-        after = family_ids[-1]
 
 
 async def enqueue_condition_catalog_repair(ctx: dict[str, Any]) -> None:
@@ -1990,7 +1958,13 @@ async def build_export_job(ctx: dict[str, Any], job_id: str) -> int:
     ticket = await fetch_job_ticket(redis, "export", job_uuid)
     try:
         async with SessionLocal() as session:
-            await run_export_job(session, job_uuid, redis=redis, worker_ticket=ticket)
+            await run_export_job(
+                session,
+                job_uuid,
+                redis=redis,
+                worker_ticket=ticket,
+                resume=ctx.get("job_try", 1) > 1,
+            )
     except ExportBuildBusy:
         # ZIP admission refused the build; the job is pending with fixed copy.
         if ctx.get("job_try", 1) < EXPORT_BUILD_TRIES:
@@ -2008,6 +1982,14 @@ async def prune_export_jobs_job(ctx: dict[str, Any]) -> int:
     mark those jobs expired (see app/models/export_job.py for the storage/privacy tradeoff)."""
     async with SessionLocal() as session:
         return await prune_expired_exports(session, now=datetime.datetime.now(tz=datetime.UTC))
+
+
+async def end_stale_exports_job(ctx: dict[str, Any]) -> int:
+    """Cron (every 5 min): fail export and import jobs whose process stopped before they ended."""
+    async with SessionLocal() as session:
+        return await end_stale_exports(
+            session, now=datetime.datetime.now(tz=datetime.UTC), redis=ctx.get("redis")
+        )
 
 
 async def prune_idempotency_keys_job(ctx: dict[str, Any]) -> int:
@@ -2153,6 +2135,28 @@ async def prune_orphan_meal_photos_job(ctx: dict[str, Any]) -> int:
         return n
 
 
+# The Compose health check (compose.selfhost.yml) reads this key, named after the container so
+# that each worker answers for itself. A task of its own writes it, not arq's poll loop, which
+# waits for a free job slot and would read as down while busy.
+WORKER_HEARTBEAT_KEY = "dossiermd:worker:heartbeat:{host}"
+WORKER_HEARTBEAT_SECONDS = 20
+WORKER_HEARTBEAT_TTL_SECONDS = 90
+
+
+def _heartbeat_key() -> str:
+    return WORKER_HEARTBEAT_KEY.format(host=socket.gethostname())
+
+
+async def _worker_heartbeat(redis: Any) -> None:
+    key = _heartbeat_key()
+    while True:
+        try:
+            await redis.set(key, b"1", ex=WORKER_HEARTBEAT_TTL_SECONDS)
+        except Exception as exc:  # noqa: BLE001 - a missed beat is what the check reports
+            logging.getLogger("mm.worker").warning("heartbeat failed (%s)", type(exc).__name__)
+        await asyncio.sleep(WORKER_HEARTBEAT_SECONDS)
+
+
 async def on_startup(ctx: dict[str, Any]) -> None:
     """Fail fast on the same insecure-production checks the API's `lifespan` runs
     (`app/main.py`), before this process claims a single job. Without this, a worker with
@@ -2240,10 +2244,6 @@ async def on_startup(ctx: dict[str, Any]) -> None:
                     "erasure history is not verified complete; recovery continues on restart"
                 ) from None
     try:
-        await enqueue_measurement_canonical_backfill(ctx)
-    except Exception:  # noqa: BLE001 — hourly discovery retries without logging exception text
-        logging.getLogger("mm.worker").warning("startup measurement canonical backfill failed")
-    try:
         await enqueue_condition_catalog_repair(ctx)
     except Exception:  # noqa: BLE001 — hourly discovery retries
         logging.getLogger("mm.worker").warning("startup condition catalog repair failed")
@@ -2273,7 +2273,18 @@ async def on_startup(ctx: dict[str, Any]) -> None:
     ctx["kms_alarm"] = kms_alarm.start("worker")
 
 
+async def on_worker_startup(ctx: dict[str, Any]) -> None:
+    """`on_startup`, then the heartbeat: a worker still starting up, or one that refused to
+    start, never reads as healthy."""
+    # A restarted container keeps its name: drop the last run's beat until this one starts.
+    await ctx["redis"].delete(_heartbeat_key())
+    await on_startup(ctx)
+    ctx["heartbeat"] = asyncio.create_task(_worker_heartbeat(ctx["redis"]))
+
+
 async def on_shutdown(ctx: dict[str, Any]) -> None:
+    if heartbeat := ctx.get("heartbeat"):
+        heartbeat.cancel()
     await kms_alarm.stop(ctx.get("kms_alarm"))
     await flusher.stop_loop(ctx.get("secops_loop"))
     await flusher.final_flush()
@@ -2286,6 +2297,13 @@ async def on_shutdown(ctx: dict[str, Any]) -> None:
         logging.getLogger("mm.worker").warning(
             "blob settlement drain failed (%s)", type(exc).__name__
         )
+    if heartbeat:
+        try:
+            await ctx["redis"].delete(_heartbeat_key())
+        except Exception as exc:  # noqa: BLE001 - the key lapses on its own
+            logging.getLogger("mm.worker").warning(
+                "heartbeat delete failed (%s)", type(exc).__name__
+            )
 
 
 async def ledger_fence_resume(ctx: dict[str, Any]) -> int:
@@ -2391,7 +2409,7 @@ _EXTENSION_JOBS = extension_worker_jobs(instrument)
 class WorkerSettings:
     job_serializer = serialize_job
     job_deserializer = deserialize_job
-    on_startup = on_startup
+    on_startup = on_worker_startup
     on_shutdown = on_shutdown
     functions = [
         instrument(erasure_wake),
@@ -2429,11 +2447,10 @@ class WorkerSettings:
         # DM_MEASUREMENT_COMPACTION; fixed _job_id so double-triggers coalesce.
         arq_func(instrument(compact_measurements), keep_result=0),
         # Same shape: an operator (or a restore/import) can ask for a rebuild now
-        # instead of waiting for the 03:45 cron. Self-gates on DM_ROLLUP_BACKFILL.
+        # instead of waiting for the hourly cron. Self-gates on DM_ROLLUP_BACKFILL.
         arq_func(instrument(rollup_backfill), keep_result=0),
         arq_func(instrument(sleep_semantics_backfill), keep_result=0),
         arq_func(instrument(private_reminder_title_backfill), keep_result=0),
-        arq_func(instrument(measurement_canonical_backfill), keep_result=0),
         arq_func(cast(WorkerCoroutine, instrument(condition_catalog_repair)), keep_result=0),
         # Async archive/backup/import — one job per request, no coalescing (each is distinct).
         arq_func(instrument(build_export_job), keep_result=0, max_tries=EXPORT_BUILD_TRIES),
@@ -2471,11 +2488,10 @@ class WorkerSettings:
         # Measurement chunk compaction (no-op unless DM_MEASUREMENT_COMPACTION is
         # shadow/on). 03:30: clear of the 03:00 reindex and the 04:15-05:10 cluster.
         cron(instrument(compact_measurements), hour=3, minute=30),
-        # Rollup cache rebuild (no-op unless DM_ROLLUP_BACKFILL=on). 03:45: after
-        # compaction at 03:30, so a night's chunking is already reflected.
-        cron(instrument(rollup_backfill), hour=3, minute=45),
+        # Rollup cache rebuild (no-op unless DM_ROLLUP_BACKFILL=on). Hourly, so a restored or
+        # imported family's long charts come back soon; :45 follows compaction at 03:30.
+        cron(instrument(enqueue_rollup_backfill), minute=45),
         cron(instrument(enqueue_private_reminder_title_backfill), minute=12),
-        cron(instrument(enqueue_measurement_canonical_backfill), minute=17),
         cron(cast(WorkerCoroutine, instrument(enqueue_condition_catalog_repair)), minute=19),
         cron(instrument(enqueue_sleep_semantics_backfill), minute=23),
         # AI-queue durability backstop: requeue crash-orphaned jobs + drain lost wake-ups.
@@ -2506,6 +2522,7 @@ class WorkerSettings:
         # Prune observability snapshots past their retention window, daily.
         cron(instrument(prune_metric_snapshots_job), hour=4, minute=15),
         cron(instrument(prune_export_jobs_job), hour=4, minute=50),
+        cron(instrument(end_stale_exports_job), minute=set(range(3, 60, 5))),
         # Offline-replay idempotency keys expire after 7 days.
         cron(instrument(prune_idempotency_keys_job), hour=4, minute=40),
         # Spent and stale email-verification challenges; 04:25 belongs to Email in's prune.

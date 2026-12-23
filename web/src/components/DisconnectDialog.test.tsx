@@ -6,28 +6,37 @@ vi.unmock("@/lib/api");
 vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
 
 import { onlineManager, QueryClient, QueryClientProvider, type QueryKey } from "@tanstack/react-query";
-import { cleanup, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useState } from "react";
 import { toast } from "sonner";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { api, ApiError, NetworkError } from "@/lib/api";
+import { markOffline, resetOfflineState } from "@/lib/offlineState";
 import { UNCONFIRMED_WRITE_MESSAGE } from "@/lib/writeOutcome";
 import type { Connection } from "@/lib/types";
 import { DisconnectDialog } from "./DisconnectDialog";
 
-const connection = { id: "c1", other_family_name: "Smith family" };
+type Conn = Parameters<typeof DisconnectDialog>[0]["connection"];
+const connection: Conn = {
+  id: "c1", other_family_name: "Smith family", status: "accepted", direction: "outgoing",
+};
+const connectionChanged = () => new ApiError(
+  409, "This connection changed. Review it again.",
+  { code: "connection_changed", message: "This connection changed. Review it again." }, true,
+);
 
-function mount(seed: QueryKey[] = [], conn: Parameters<typeof DisconnectDialog>[0]["connection"] = connection) {
+function mount(seed: QueryKey[] = [], conn: Conn = connection) {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   for (const key of seed) qc.setQueryData(key, []);
-  const onOpenChange = vi.fn();
-  render(
+  const onClose = vi.fn();
+  const ui = (c: Conn, stale = false) => (
     <QueryClientProvider client={qc}>
-      <DisconnectDialog connection={conn} familyId="f1" open onOpenChange={onOpenChange} />
-    </QueryClientProvider>,
+      <DisconnectDialog connection={c} familyId="f1" stale={stale} onClose={onClose} />
+    </QueryClientProvider>
   );
-  return { qc, onOpenChange };
+  const { rerender } = render(ui(conn));
+  return { qc, onClose, update: (c: Conn, stale?: boolean) => rerender(ui(c, stale)) };
 }
 
 const revokeSwitch = () =>
@@ -44,6 +53,7 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
   onlineManager.setOnline(true);
+  resetOfflineState();
   vi.restoreAllMocks();
   vi.mocked(toast.success).mockClear();
   vi.mocked(toast.error).mockClear();
@@ -55,6 +65,13 @@ afterEach(() => {
  * or that emergency access ends. Tree retention and record revocation are independent choices.
  */
 describe("DisconnectDialog", () => {
+  it("names the question the two people choices answer", () => {
+    mount();
+    const group = screen.getByRole("group", { name: "Their people in your tree" });
+    const pressed = within(group).getAllByRole("button").map((b) => b.getAttribute("aria-pressed"));
+    expect(pressed).toEqual(["true", "false"]);
+  });
+
   // Twins: Android SharingScheduleTest ↔ iOS StarterNavigationTests.
   it.each((["accepted", "pending"] as const).flatMap(status =>
     [false, true].map(goOffline => ({ status, goOffline })),
@@ -64,14 +81,14 @@ describe("DisconnectDialog", () => {
       ["connections", "f1"], ["shares-overview", "f1"], ["connected-tree", "f1"],
       ["family-history", "f1"], ["members", "f1"], ["break-glass-grants", "f1"],
     ];
-    const { qc, onOpenChange } = mount(keys, { ...connection, status });
+    const { qc, onClose } = mount(keys, { ...connection, status });
     let reject!: (error: Error) => void;
     vi.mocked(api.revokeConnection).mockImplementationOnce(() => new Promise((_, fail) => { reject = fail; }));
     await user.click(screen.getByRole("button", { name: status === "pending" ? "Cancel request" : "Keep & disconnect" }));
     await waitFor(() => expect(api.revokeConnection).toHaveBeenCalledTimes(1));
     if (goOffline) onlineManager.setOnline(false);
     reject(new NetworkError(UNCONFIRMED_WRITE_MESSAGE));
-    await waitFor(() => expect(onOpenChange).toHaveBeenCalledWith(false));
+    await waitFor(() => expect(onClose).toHaveBeenCalled());
     await waitFor(() => {
       for (const key of keys) expect(qc.getQueryState(key)?.isInvalidated, String(key)).toBe(true);
     });
@@ -85,10 +102,10 @@ describe("DisconnectDialog", () => {
 
   it("keeps a refused disconnect available without treating it as committed", async () => {
     vi.mocked(api.revokeConnection).mockRejectedValueOnce(new ApiError(422, "Invalid choice"));
-    const { qc, onOpenChange } = mount([["shares-overview", "f1"]]);
+    const { qc, onClose } = mount([["shares-overview", "f1"]]);
     await userEvent.setup().click(screen.getByRole("button", { name: "Keep & disconnect" }));
     await waitFor(() => expect(toast.error).toHaveBeenCalledWith("Invalid choice"));
-    expect(onOpenChange).not.toHaveBeenCalled();
+    expect(onClose).not.toHaveBeenCalled();
     expect(qc.getQueryState(["shares-overview", "f1"])?.isInvalidated).toBe(false);
   });
 
@@ -98,7 +115,7 @@ describe("DisconnectDialog", () => {
     await user.click(revokeSwitch());
     await user.click(screen.getByRole("button", { name: "Keep & disconnect" }));
     await waitFor(() =>
-      expect(api.revokeConnection).toHaveBeenCalledWith("c1", "preserve", true),
+      expect(api.revokeConnection).toHaveBeenCalledWith("c1", "accepted", "preserve", true),
     );
   });
 
@@ -109,7 +126,7 @@ describe("DisconnectDialog", () => {
     await user.click(screen.getByRole("button", { name: /Remove from my tree/ }));
     expect(revokeSwitch().getAttribute("aria-checked")).toBe("true");
     await user.click(screen.getByRole("button", { name: "Disconnect" }));
-    await waitFor(() => expect(api.revokeConnection).toHaveBeenCalledWith("c1", "remove", true));
+    await waitFor(() => expect(api.revokeConnection).toHaveBeenCalledWith("c1", "accepted", "remove", true));
 
     cleanup();
     vi.mocked(api.revokeConnection).mockClear();
@@ -121,7 +138,7 @@ describe("DisconnectDialog", () => {
     await user.click(screen.getByRole("button", { name: /Remove from my tree/ }));
     expect(revokeSwitch().getAttribute("aria-checked")).toBe("false");
     await user.click(screen.getByRole("button", { name: "Disconnect" }));
-    await waitFor(() => expect(api.revokeConnection).toHaveBeenCalledWith("c1", "remove", false));
+    await waitFor(() => expect(api.revokeConnection).toHaveBeenCalledWith("c1", "accepted", "remove", false));
   });
 
   it("states what happens to incoming records and emergency access in both modes", async () => {
@@ -166,8 +183,7 @@ describe("DisconnectDialog", () => {
     expect(confirm.className).toMatch(/bg-destructive/);
   });
 
-  /** The Connections page keeps this dialog mounted between openings: a permanent "revoke"
-   *  (or "remove") the user backed out of must not come back pre-selected. */
+  /** A permanent "revoke" (or "remove") the user backed out of must not come back pre-selected. */
   it("starts from keep-people and no revoke every time it opens", async () => {
     const user = userEvent.setup();
     function Harness() {
@@ -177,7 +193,7 @@ describe("DisconnectDialog", () => {
           <button type="button" onClick={() => setOpen(true)}>
             Open disconnect
           </button>
-          <DisconnectDialog connection={connection} familyId="f1" open={open} onOpenChange={setOpen} />
+          {open && <DisconnectDialog connection={connection} familyId="f1" onClose={() => setOpen(false)} />}
         </>
       );
     }
@@ -212,13 +228,13 @@ describe("DisconnectDialog", () => {
       ["connected-tree", "f1"],
       ["connections", "f1"],
     ];
-    const { qc, onOpenChange } = mount(keys);
+    const { qc, onClose } = mount(keys);
     await user.click(screen.getByRole("button", { name: "Keep & disconnect" }));
     await waitFor(() => {
       for (const key of keys) expect(qc.getQueryState(key)?.isInvalidated, String(key)).toBe(true);
     });
-    expect(onOpenChange).toHaveBeenCalledWith(false);
-    expect(api.revokeConnection).toHaveBeenCalledWith("c1", "preserve", false);
+    expect(onClose).toHaveBeenCalled();
+    expect(api.revokeConnection).toHaveBeenCalledWith("c1", "accepted", "preserve", false);
   });
 
   /**
@@ -230,7 +246,7 @@ describe("DisconnectDialog", () => {
   it("cancels a pending request plainly, with no keep/remove or revoke choice", async () => {
     const user = userEvent.setup();
     const keys: QueryKey[] = [["connections", "f1"], ["shares-overview", "f1"]];
-    const { qc, onOpenChange } = mount(keys, { ...connection, status: "pending" });
+    const { qc, onClose } = mount(keys, { ...connection, status: "pending" });
 
     const dialog = screen.getByRole("dialog", { name: "Cancel this connection request?" });
     expect(dialog.textContent).toContain(
@@ -241,10 +257,10 @@ describe("DisconnectDialog", () => {
     expect(screen.queryByRole("switch")).toBeNull();
 
     await user.click(screen.getByRole("button", { name: "Cancel request" }));
-    await waitFor(() => expect(api.revokeConnection).toHaveBeenCalledWith("c1", "remove", false));
+    await waitFor(() => expect(api.revokeConnection).toHaveBeenCalledWith("c1", "pending"));
     await waitFor(() => expect(toast.success).toHaveBeenCalledWith("Request cancelled"));
     expect(vi.mocked(toast.success).mock.calls.flat().join(" ")).not.toMatch(/kept|Disconnected/);
-    expect(onOpenChange).toHaveBeenCalledWith(false);
+    expect(onClose).toHaveBeenCalled();
     await waitFor(() => {
       for (const key of keys) expect(qc.getQueryState(key)?.isInvalidated, String(key)).toBe(true);
     });
@@ -252,39 +268,90 @@ describe("DisconnectDialog", () => {
 
   it("backs out of cancelling a pending request without sending anything", async () => {
     const user = userEvent.setup();
-    const { onOpenChange } = mount([], { ...connection, status: "pending" });
+    const { onClose } = mount([], { ...connection, status: "pending" });
     await user.click(screen.getByRole("button", { name: "Keep request" }));
-    expect(onOpenChange).toHaveBeenCalledWith(false);
+    expect(onClose).toHaveBeenCalled();
     expect(api.revokeConnection).not.toHaveBeenCalled();
   });
 
-  /**
-   * A request the other family declines while its cancel is open comes back "rejected" on the
-   * next refresh. The dialog swapped to "Disconnect from Smith family?" with "Keep their people
-   * in my tree" for a request that was never accepted, and confirming showed the server's raw
-   * "connection is rejected". Anything not accepted stays a plain cancel, and says it has ended.
-   */
-  it("keeps a declined request a plain cancel and says plainly that it has ended", async () => {
-    vi.mocked(api.revokeConnection).mockRejectedValue(new ApiError(409, "connection is rejected"));
+  /** Revoking a request this family RECEIVED told the other family "Disconnected". */
+  it("declines a request the other family sent", async () => {
+    vi.spyOn(api, "rejectConnection").mockResolvedValue({ id: "c1", status: "rejected" } as Connection);
     const user = userEvent.setup();
-    const keys: QueryKey[] = [["connections", "f1"], ["shares-overview", "f1"]];
-    const { qc, onOpenChange } = mount(keys, { ...connection, status: "rejected" });
-    expect(screen.getByRole("dialog", { name: "Cancel this connection request?" })).toBeTruthy();
-    expect(screen.queryByRole("button", { name: /Keep their people in my tree/ })).toBeNull();
-    expect(screen.queryByRole("switch")).toBeNull();
+    const { onClose } = mount([], { ...connection, status: "pending", direction: "incoming" });
+    expect(screen.getByRole("dialog", { name: "Decline this connection request?" })).toBeTruthy();
+    await user.click(screen.getByRole("button", { name: "Decline" }));
+    await waitFor(() => expect(toast.success).toHaveBeenCalledWith("Request declined"));
+    expect(api.rejectConnection).toHaveBeenCalledWith("c1");
+    expect(api.revokeConnection).not.toHaveBeenCalled();
+    expect(onClose).toHaveBeenCalled();
+  });
 
-    await user.click(screen.getByRole("button", { name: "Cancel request" }));
-    await waitFor(() =>
-      expect(toast.error).toHaveBeenCalledWith(
-        "This request has already ended, so there's nothing to cancel.",
-      ),
+  /**
+   * The dialog used to follow the live status: an accepted connection the other side ended
+   * turned into "Cancel this connection request? You haven't connected yet", and an accepted
+   * request turned into the full disconnect.
+   */
+  it.each([
+    ["accepted", "revoked"], ["pending", "accepted"], ["pending", "rejected"],
+  ] as const)("says a connection changed when it goes from %s to %s while open", async (from, to) => {
+    const { update, onClose } = mount([], { ...connection, status: from });
+    update({ ...connection, status: to });
+    const dialog = screen.getByRole("dialog", { name: "This connection changed" });
+    expect(dialog.textContent).not.toMatch(/haven't connected yet/);
+    expect(within(dialog).queryByRole("button", { name: /disconnect|cancel request/i })).toBeNull();
+    // "Close" is the footer button; the corner X has the same name.
+    await userEvent.setup().click(within(dialog).getAllByRole("button", { name: "Close" })[0]);
+    expect(onClose).toHaveBeenCalled();
+    expect(api.revokeConnection).not.toHaveBeenCalled();
+  });
+
+  it.each(["accepted", "pending"] as const)("says a %s connection changed when the server refuses", async (status) => {
+    vi.mocked(api.revokeConnection).mockRejectedValue(connectionChanged());
+    const keys: QueryKey[] = [["connections", "f1"], ["shares-overview", "f1"]];
+    const { qc } = mount(keys, { ...connection, status });
+    await userEvent.setup().click(
+      screen.getByRole("button", { name: status === "pending" ? "Cancel request" : "Keep & disconnect" }),
     );
-    expect(api.revokeConnection).toHaveBeenCalledWith("c1", "remove", false);
-    expect(onOpenChange).toHaveBeenCalledWith(false);
-    // The lists re-read, so a row that still read "pending" doesn't offer the cancel again.
+    expect(await screen.findByRole("dialog", { name: "This connection changed" })).toBeTruthy();
+    expect(toast.success).not.toHaveBeenCalled();
     await waitFor(() => {
       for (const key of keys) expect(qc.getQueryState(key)?.isInvalidated, String(key)).toBe(true);
     });
+  });
+
+  it("keeps the request open to cancel when another 409 refuses it", async () => {
+    vi.mocked(api.revokeConnection).mockRejectedValue(
+      new ApiError(409, "Connection is busy. Please try again.", undefined, true),
+    );
+    mount([], { ...connection, status: "pending" });
+    await userEvent.setup().click(screen.getByRole("button", { name: "Cancel request" }));
+    await waitFor(() => expect(toast.error).toHaveBeenCalledWith("Connection is busy. Please try again."));
+    expect(screen.getByRole("dialog", { name: "Cancel this connection request?" })).toBeTruthy();
+  });
+
+  /** The server publishes the new status before it answers the write that caused it. */
+  it("doesn't call its own disconnect somebody else's change", async () => {
+    vi.mocked(api.revokeConnection).mockReturnValue(new Promise(() => {}));
+    const { update } = mount();
+    await userEvent.setup().click(screen.getByRole("button", { name: "Keep & disconnect" }));
+    await waitFor(() => expect(api.revokeConnection).toHaveBeenCalled());
+    update({ ...connection, status: "revoked" });
+    expect(screen.queryByRole("dialog", { name: "This connection changed" })).toBeNull();
+  });
+
+  it.each(["outgoing", "incoming"])("won't end an %s request from a cached status or offline", async (direction) => {
+    const request: Conn = { ...connection, status: "pending", direction };
+    const { update } = mount([], request);
+    const confirm = () => screen.getByRole("button", { name: /^(Cancel request|Decline)$/ }) as HTMLButtonElement;
+    expect(confirm().disabled).toBe(false);
+    update(request, true);
+    expect(confirm().disabled).toBe(true);
+    expect(screen.getByRole("status").textContent).toMatch(/can't check right now/);
+    update(request, false);
+    expect(confirm().disabled).toBe(false);
+    act(() => markOffline());
+    expect(confirm().disabled).toBe(true);
   });
 
   it("keeps the full disconnect choice for an accepted connection", async () => {
@@ -292,7 +359,7 @@ describe("DisconnectDialog", () => {
     mount([], { ...connection, status: "accepted" });
     expect(screen.getByRole("dialog", { name: "Disconnect from Smith family?" })).toBeTruthy();
     await user.click(screen.getByRole("button", { name: "Keep & disconnect" }));
-    await waitFor(() => expect(api.revokeConnection).toHaveBeenCalledWith("c1", "preserve", false));
+    await waitFor(() => expect(api.revokeConnection).toHaveBeenCalledWith("c1", "accepted", "preserve", false));
     await waitFor(() =>
       expect(toast.success).toHaveBeenCalledWith(
         "Disconnected — Smith family's people kept in your tree",

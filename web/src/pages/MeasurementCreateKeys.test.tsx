@@ -27,7 +27,10 @@ vi.mock("@/components/WriteGate", () => ({
 vi.mock("@/components/TakeAssessmentDialog", () => ({ TakeAssessmentDialog: () => null }));
 vi.mock("@/components/AssessmentReminderDialog", () => ({ AssessmentReminderDialog: () => null }));
 vi.mock("@/components/AddFoodDialog", () => ({ AddFoodDialog: () => null }));
-vi.mock("@/components/NutritionGoalDialog", () => ({ NutritionGoalDialog: () => null }));
+vi.mock("@/components/NutritionGoalDialog", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/components/NutritionGoalDialog")>()),
+  NutritionGoalDialog: () => null,
+}));
 vi.mock("@/components/PageSetup", () => ({ PageSetup: () => null }));
 vi.mock("@/lib/api", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/lib/api")>();

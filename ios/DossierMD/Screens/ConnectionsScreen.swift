@@ -7,7 +7,14 @@ private func connectionAdmissionRefused(_ error: Error) -> Bool {
           let body = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
           let detail = body["detail"] as? [String: Any], detail["message"] is String,
           let code = detail["code"] as? String else { return false }
-    return ["security_store_unavailable", "resource_busy", "kdf_busy"].contains(code)
+    return ["security_store_unavailable", "resource_busy", "kdf_busy", "restore_replay_pending"].contains(code)
+}
+
+/// Whether a connection write may have been saved. A refusal DossierMD made before the write, and a request
+/// that never left the phone, are definite. TWIN: Android `connectionOutcomeUnknown`.
+private func connectionOutcomeUnknown(_ error: Error) -> Bool {
+    formWriteOutcomeUnknown(error) && !connectionAdmissionRefused(error)
+        && !(error is ClientUpgradeRequiredError) && foregroundRetryMessage(error) == nil
 }
 
 // Port of android ui/ConnectionsScreen.kt. Kotlin names verbatim (ios/PORTING.md).
@@ -68,6 +75,7 @@ private struct ConnectionsContent: View {
     @State private var scanning = false
     @State private var conns: LoadState<[ConnectionOut]> = .loading
     @State private var disconnectFor: ConnectionOut?
+    @State private var acceptFor: ConnectionOut?
 
     var body: some View {
         let fid = session.activeFamilyId
@@ -81,7 +89,7 @@ private struct ConnectionsContent: View {
                 SectionCard("Your connection code") {
                     MutedText(CONNECTION_COPY["share"]!)
                     if let issued = issue.issued {
-                        Text(issued.code).font(.system(.footnote, design: .monospaced)).textSelection(.enabled)
+                        Text(issued.code).font(.system(.footnote, design: .monospaced))
                         MutedText(CONNECTION_COPY["expires"]!.replacingOccurrences(of: "{date/time}", with: fmtDateTime(issued.expires_at)))
                         HStack(spacing: 8) {
                             Button("Copy code") {
@@ -97,9 +105,8 @@ private struct ConnectionsContent: View {
                     } else if unknownMint || metadata.value?.exists == true {
                         MutedText(CONNECTION_COPY[unknownMint ? "unknownMint" : "revisit"]!)
                     }
-                    if let failure = metadata.error {
-                        MutedText(failure)
-                        Button("Retry code status") { metadataRefresh += 1 }
+                    if metadata.error != nil {
+                        SectionReadError(message: "Couldn't check your connection code.") { metadataRefresh += 1 }
                     }
                     let replace = issue.issued != nil || metadata.value?.exists == true || unknownMint
                     Button(CONNECTION_COPY[replace ? "replace" : "create"]!) {
@@ -110,6 +117,8 @@ private struct ConnectionsContent: View {
                     }
                 }
                 SectionCard("Connect with a relative") {
+                    // Above both ways to send: a scanned code sends its request straight away.
+                    ConnectionScopeNotice(stage: .CONNECT)
                     MutedText(CONNECTION_COPY["scanAlternative"]!)
                     Field("Their connection code", text: $requestCode).focused($entryFocused)
                     HStack(spacing: 8) {
@@ -124,7 +133,7 @@ private struct ConnectionsContent: View {
             case .loading:
                 ProgressView().controlSize(.small)
             case .failed:
-                MutedText("Couldn't load — pull again later.")
+                SectionReadError("your connections") { refresh += 1 }
             case .loaded(let list):
                 if list.isEmpty {
                     EmptyState(icon: "tray", title: "No connections yet.")
@@ -139,11 +148,7 @@ private struct ConnectionsContent: View {
                                 ConnHeader(c: c)
                                 if manageable {
                                     HStack(spacing: 8) {
-                                        Button("Accept") {
-                                            act(deadline: SHARING_WRITE_DEADLINE) { [repo, sharing] in
-                                                _ = try await sharing.runSharing(repo) { stepUp in try await repo.api.acceptConnection(c.id, stepUpToken: stepUp) }
-                                            }
-                                        }
+                                        Button("Accept") { acceptFor = c }
                                             .buttonStyle(.plain)
                                             .foregroundStyle(Color.brandPrimary)
                                         Button("Reject") { act { _ = try await repo.api.rejectConnection(c.id) } }
@@ -165,7 +170,8 @@ private struct ConnectionsContent: View {
                                     .buttonStyle(.plain)
                                     .foregroundStyle(Color.brandDestructive)
                             }
-                            ConnectionLinksPanel(repo: repo, session: session, connectionId: c.id, manageable: manageable)
+                            ConnectionLinksPanel(repo: repo, session: session, connectionId: c.id,
+                                                 otherFamilyName: c.other_family_name, manageable: manageable)
                             if session.flag("break_glass") {
                                 BreakGlassPanel(repo: repo, session: session, connection: c)
                             }
@@ -237,6 +243,17 @@ private struct ConnectionsContent: View {
                 connectionCode: true
             )
         }
+        .sheet(item: $acceptFor) { c in
+            ConnectionScopeConfirm(
+                repo: repo, familyId: fid, title: "Connection request",
+                question: "Connect with \(c.other_family_name)?", stage: .CONNECT, confirmLabel: "Accept & connect",
+                write: { [repo] stepUp in _ = try await repo.api.acceptConnection(c.id, stepUpToken: stepUp) },
+                onClose: { sent, _ in
+                    acceptFor = nil
+                    if sent { refresh += 1 }
+                }
+            )
+        }
         .sheet(item: $disconnectFor) { c in
             DisconnectDialog(
                 connection: c,
@@ -276,7 +293,7 @@ private struct ConnectionsContent: View {
                 showQr = false; unknownMint = false; codeConfirm = nil; metadataRefresh += 1
             } catch {
                 guard currentSession, issue.isCurrent(owner: captured, generation: generation), !Task.isCancelled else { return }
-                if formWriteOutcomeUnknown(error) && !connectionAdmissionRefused(error) {
+                if connectionOutcomeUnknown(error) {
                     issue.expire(); showQr = false; unknownMint = !stop; codeConfirm = nil
                     self.error = UNCONFIRMED_WRITE_MESSAGE; needsStatus = true; metadataRefresh += 1
                 } else { self.error = connectionFailure(error) }
@@ -286,7 +303,7 @@ private struct ConnectionsContent: View {
     private func connectionFailure(_ error: Error) -> String {
         if (error as? ApiError)?.status == 410 { return CONNECTION_COPY["upgrade"]! }
         if (error as? ApiError)?.status == 404 { return CONNECTION_COPY["invalid"]! }
-        if formWriteOutcomeUnknown(error), !connectionAdmissionRefused(error) { return UNCONFIRMED_WRITE_MESSAGE }
+        if connectionOutcomeUnknown(error) { return UNCONFIRMED_WRITE_MESSAGE }
         return formWriteFailureMessage(error, "Couldn't save this change.")
     }
     private func sendCode(_ raw: String) {
@@ -321,12 +338,88 @@ private struct ConnectionsContent: View {
     }
 }
 
+/// The link a person is about to make, held while its confirmation is open.
+enum LinkIntent: Identifiable {
+    case propose(MemberDto, LinkCandidateOut)
+    case confirm(MemberLinkOut, MemberDto)
+
+    var id: String {
+        switch self {
+        case .propose(let ours, let theirs): return "propose|\(ours.id)|\(theirs.id)"
+        case .confirm(let link, let person): return "confirm|\(link.id)|\(person.id)"
+        }
+    }
+    var question: String {
+        switch self {
+        case .propose(let ours, let theirs): return "Link “\(ours.display_name)” to “\(theirs.display_name)”?"
+        case .confirm(let link, let person): return "Link “\(link.a_member_name)” to “\(person.display_name)”?"
+        }
+    }
+    var confirmLabel: String {
+        if case .propose = self { return "Propose link" }
+        return "Confirm link"
+    }
+}
+
+/// The confirmation behind Accept, Propose link and Confirm link: it shows what the other family will
+/// see, and only its own button writes. A failure keeps it open. A sheet, because the notice is too
+/// long for an alert; it hosts its own sharing proof, which can't be presented from behind it.
+/// Twin: the ConfirmDialogs in Android ui/ConnectionsScreen.kt.
+struct ConnectionScopeConfirm: View {
+    let repo: DossierMDRepository
+    let familyId: String
+    let title: String
+    let question: String
+    let stage: ConnectionScopeStage
+    var otherFamilyName: String? = nil
+    let confirmLabel: String
+    let write: @Sendable (String?) async throws -> Void
+    /// Whether anything was sent (so the list must be read again), and whether it landed.
+    let onClose: (_ sent: Bool, _ saved: Bool) -> Void
+
+    @ObservedObject private var offline = OfflineState.shared
+    @StateObject private var sharing = RecentAuthState(purpose: "sharing")
+    @State private var busy = false
+    @State private var sent = false
+    @State private var error: String?
+
+    var body: some View {
+        DialogSheet(title: title, saveLabel: confirmLabel, valid: !offline.shortCircuit, busy: busy, error: error,
+                    onDismiss: { onClose(sent, false) }, onSave: { send() }) {
+            Text(question).font(.headline).fixedSize(horizontal: false, vertical: true)
+            ConnectionScopeNotice(stage: stage, otherFamilyName: otherFamilyName)
+        }
+        .interactiveDismissDisabled(busy)
+        .sharingAuthHost(sharing, repo: repo, familyId: familyId)
+    }
+
+    private func send() {
+        guard !busy else { return }
+        busy = true; sent = true; error = nil
+        Task { @MainActor in
+            defer { busy = false }
+            do {
+                try await sharing.runSharing(repo, send: write)
+                onClose(true, true)
+            } catch is CancellationError {
+            } catch {
+                // An answer that never came may still have saved: never say it plainly failed.
+                self.error = connectionOutcomeUnknown(error)
+                    ? UNCONFIRMED_WRITE_MESSAGE
+                    : (error as? LocalWriteRefusal)?.message
+                        ?? formWriteFailureMessage(error, "Couldn't save this change. Try again.")
+            }
+        }
+    }
+}
+
 /** Per-connection people-linking: confirm what the other side proposed, propose your
  *  own, and remove links. Mirrors the web ConnectionLinks. */
 private struct ConnectionLinksPanel: View {
     let repo: DossierMDRepository
     let session: Session
     let connectionId: String
+    let otherFamilyName: String
     // Propose/confirm/remove are family management (server: admin); false = summary only.
     let manageable: Bool
 
@@ -336,9 +429,14 @@ private struct ConnectionLinksPanel: View {
     @State private var members: LoadState<[MemberDto]> = .loading
     @State private var mine: String?
     @State private var theirs: String?
+    /// The person picked for each incoming proposal; the proposer's suggestion until then.
+    @State private var chosen: [String: String] = [:]
+    @State private var linking: LinkIntent?
     // "Manage links" — the propose/confirm/remove controls, collapsed by default so the card
     // leads with the summary (the web app puts these on a focused review page instead).
     @State private var managing = false
+    @StateObject private var actions = ActionWrites()
+    @State private var removal: LinkRemoval?
 
     var body: some View {
         let fid = session.activeFamilyId
@@ -349,7 +447,12 @@ private struct ConnectionLinksPanel: View {
         // confirmation". The full propose/confirm/remove controls live behind "Manage links".
         VStack(alignment: .leading, spacing: 8) {
             SectionLabel("Linked people")
-            if active.isEmpty {
+            ActionWriteErrors(writes: actions)
+            if links.isLoading {
+                ProgressView().controlSize(.small)
+            } else if links.error != nil {
+                SectionReadError(message: "The people linked on this connection could not be loaded.") { refresh += 1 }
+            } else if active.isEmpty {
                 MutedText("No people linked yet.")
             } else {
                 ForEach(active) { link in
@@ -395,20 +498,25 @@ private struct ConnectionLinksPanel: View {
                         RowItem(
                             title: "\(link.a_member_name) ↔ \(link.b_member_name ?? "?")",
                             subtitle: "Linked · tap to remove",
-                            onClick: { act { _ = try await repo.api.removeLink(link.id) } }
+                            onClick: { removal = LinkRemoval(link: link, kind: .remove) }
                         )
                     } else if link.b_family_id == fid {
                         // They proposed; my side confirms by picking one of my people.
                         VStack(alignment: .leading, spacing: 6) {
                             MutedText("They want to link “\(link.a_member_name)” to one of your people:")
-                            let myList = members.value ?? []
-                            ChipRow(
-                                options: myList.map { ($0.id, $0.display_name) },
-                                selected: link.suggested_member_id ?? ""
-                            ) { chosen in
-                                act { _ = try await repo.api.confirmLink(link.id, MemberLinkConfirm(member_id: chosen)) }
+                            ReadFactSection(members, subject: "your people", onRetry: { refresh += 1 }) { myList in
+                                let person = myList.first { $0.id == (chosen[link.id] ?? link.suggested_member_id) }
+                                ChipRow(
+                                    options: myList.map { ($0.id, $0.display_name) },
+                                    selected: person?.id ?? ""
+                                ) { chosen[link.id] = $0 }
+                                Button("Confirm") {
+                                    if let person { linking = .confirm(link, person) }
+                                }
+                                .buttonStyle(.borderedProminent)
+                                .disabled(person == nil)
                             }
-                            Button("Dismiss") { act { _ = try await repo.api.removeLink(link.id) } }
+                            Button("Dismiss") { removal = LinkRemoval(link: link, kind: .dismiss) }
                                 .buttonStyle(.plain)
                                 .foregroundStyle(Color.brandDestructive)
                         }
@@ -417,34 +525,42 @@ private struct ConnectionLinksPanel: View {
                         RowItem(
                             title: link.a_member_name,
                             subtitle: "Waiting for them to confirm · tap to cancel",
-                            onClick: { act { _ = try await repo.api.removeLink(link.id) } }
+                            onClick: { removal = LinkRemoval(link: link, kind: .cancel) }
                         )
                     }
                 }
 
                 // Propose a new link: my person ↔ their person.
-                let myList = members.value ?? []
-                let theirList = candidates.value ?? []
-                if !myList.isEmpty && !theirList.isEmpty {
-                    MutedText("Link a person")
-                    MutedText("Your person")
-                    ChipRow(options: myList.map { ($0.id, $0.display_name) }, selected: mine ?? "") { mine = $0 }
-                    MutedText("Their person")
-                    ChipRow(options: theirList.map { ($0.id, $0.display_name) }, selected: theirs ?? "") { theirs = $0 }
-                    Button {
-                        if let mine {
-                            let suggested = theirs
-                            act { _ = try await repo.api.proposeLink(connectionId, MemberLinkPropose(member_id: mine, suggested_member_id: suggested)) }
-                        }
-                        mine = nil
-                        theirs = nil
-                    } label: {
-                        Text("Propose link").frame(maxWidth: .infinity)
-                    }
-                    .buttonStyle(.borderedProminent)
-                    .disabled(mine == nil || theirs == nil)
+                ReadFactSection(zipKnown(members, candidates), subject: "who can be linked", onRetry: { refresh += 1 }) { lists in
+                    proposeLink(lists.0, lists.1)
                 }
             }
+        }
+        .alert(removal?.title ?? "", isPresented: Binding(get: { removal != nil }, set: { if !$0 { removal = nil } }),
+               presenting: removal) { removal in
+            Button(removal.confirmLabel, role: .destructive) {
+                act("remove|\(removal.link.id)") { _ = try await repo.api.removeLink(removal.link.id) }
+            }
+            Button("Keep link", role: .cancel) {}
+        } message: { Text($0.message) }
+        .sheet(item: $linking) { intent in
+            ConnectionScopeConfirm(
+                repo: repo, familyId: fid, title: "Link people", question: intent.question,
+                stage: .LINK, otherFamilyName: otherFamilyName, confirmLabel: intent.confirmLabel,
+                write: { [repo, connectionId] _ in
+                    switch intent {
+                    case .propose(let ours, let theirs):
+                        _ = try await repo.api.proposeLink(connectionId, MemberLinkPropose(member_id: ours.id, suggested_member_id: theirs.id))
+                    case .confirm(let link, let person):
+                        _ = try await repo.api.confirmLink(link.id, MemberLinkConfirm(member_id: person.id))
+                    }
+                },
+                onClose: { sent, saved in
+                    if saved, case .propose = intent { mine = nil; theirs = nil }
+                    linking = nil
+                    if sent { refresh += 1 }
+                }
+            )
         }
         .loadTask(id: "\(connectionId)|\(refresh)", into: $links) {
             try await repo.api.connectionLinks(connectionId)
@@ -452,15 +568,61 @@ private struct ConnectionLinksPanel: View {
         .loadTask(id: "\(connectionId)|\(refresh)|c", into: $candidates) {
             try await repo.api.candidateMembers(connectionId)
         }
-        .loadTask(id: fid, into: $members) {
+        .loadTask(id: "\(fid)|\(refresh)", into: $members) {
             try await repo.api.members(fid)
         }
     }
 
-    private func act(_ block: @escaping () async throws -> Void) {
-        Task {
-            try? await block()
-            refresh += 1
+    @ViewBuilder private func proposeLink(_ myList: [MemberDto], _ theirList: [LinkCandidateOut]) -> some View {
+        if !myList.isEmpty && !theirList.isEmpty {
+            MutedText("Link a person")
+            MutedText("Your person")
+            ChipRow(options: myList.map { ($0.id, $0.display_name) }, selected: mine ?? "") { mine = $0 }
+            MutedText("Their person")
+            ChipRow(options: theirList.map { ($0.id, $0.display_name) }, selected: theirs ?? "") { theirs = $0 }
+            let mineRow = myList.first { $0.id == mine }
+            let theirsRow = theirList.first { $0.id == theirs }
+            Button {
+                if let mineRow, let theirsRow { linking = .propose(mineRow, theirsRow) }
+            } label: {
+                Text("Propose link").frame(maxWidth: .infinity)
+            }
+            .buttonStyle(.borderedProminent)
+            .disabled(mineRow == nil || theirsRow == nil)
+        }
+    }
+
+    // A removal is not `deleting`: DossierMD also answers 404 to someone who may no longer remove it.
+    private func act(_ id: String, _ block: @escaping @Sendable () async throws -> Void) {
+        actions.run(id, "Couldn't save this change. Try again.", block) { refresh += 1 }
+    }
+}
+
+/// Removing a link asks first, in the words of what it ends. Twin: Android ConnectionsScreen.kt.
+private struct LinkRemoval {
+    enum Kind { case remove, dismiss, cancel }
+    let link: MemberLinkOut
+    let kind: Kind
+
+    var title: String {
+        switch kind {
+        case .remove: "Remove this link?"
+        case .dismiss: "Dismiss this link request?"
+        case .cancel: "Cancel this link?"
+        }
+    }
+    var message: String {
+        switch kind {
+        case .remove: "“\(link.a_member_name) ↔ \(link.b_member_name ?? "?")” will no longer be linked across the two families."
+        case .dismiss: "“\(link.a_member_name)” will no longer be waiting for your confirmation."
+        case .cancel: "“\(link.a_member_name)” will no longer be waiting for the other family to confirm."
+        }
+    }
+    var confirmLabel: String {
+        switch kind {
+        case .remove: "Remove link"
+        case .dismiss: "Dismiss request"
+        case .cancel: "Cancel link"
         }
     }
 }

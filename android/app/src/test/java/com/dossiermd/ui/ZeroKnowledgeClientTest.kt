@@ -3,7 +3,6 @@ package com.dossiermd.ui
 import com.dossiermd.data.JournalEntryOut
 import com.dossiermd.data.MemberDto
 import com.dossiermd.data.ServerPinConfirmationRequiredException
-import com.dossiermd.data.StepUpPasskeys
 import com.dossiermd.data.VAULT_UNLOCK_FAILED
 import com.dossiermd.data.VaultUnlockFailedException
 import com.dossiermd.data.VoiceApplyRequest
@@ -28,52 +27,19 @@ import retrofit2.HttpException
 import retrofit2.Response
 
 /**
- * The client halves of the 2026-12 security review that live in the UI layer: a zero-knowledge
- * account's password-confirmed forms send nothing, a sign-in step whose keys were refused or could
+ * The client halves of the 2026-12 security review that live in the UI layer: a sign-in step whose keys were refused or could
  * not be unlocked says so, and a dictated journal note is sealed exactly as a typed one.
  * TWIN: iOS — the same rules and the same strings.
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [36], application = android.app.Application::class)
 class ZeroKnowledgeClientTest {
-    private val zeroKnowledgeCopy = "This isn't available in the app yet. Use the DossierMD web app to do this."
     private val userId = "00000000-0000-4000-8000-000000000011"
     private val familyId = "11111111-2222-4333-8444-555555555555"
 
     @After fun reset() {
         VaultCustody.clearAll()
         VaultCustody.resetPinsForTest()
-    }
-
-    // --- 3. the one re-auth helper behind the eight password-confirmed forms --------------------
-
-    @Test fun aZeroKnowledgeAccountsPasswordConfirmedFormSendsNothing() = runBlocking {
-        assertEquals(zeroKnowledgeCopy, ZERO_KNOWLEDGE_UNAVAILABLE)
-        val fake = FakeApi()
-        try {
-            val state = ReauthPasskeyState(fake.service(), StepUpPasskeys { """{"id":"credential","type":"public-key"}""" })
-            var sends = 0
-
-            // A legacy account keeps today's behaviour: the form's call runs.
-            state.send(familyId) { sends++ }
-            assertEquals(1, sends)
-
-            state.zeroKnowledge = true
-            state.knownUpFront = true // even with a passkey on the account: the form still carries the password
-            try {
-                state.send(familyId) { sends++ }
-                fail("a zero-knowledge account's password-confirmed form was sent")
-            } catch (refusal: ReauthPasskeyRefusal) {
-                assertEquals(zeroKnowledgeCopy, refusal.message)
-                // Every form shows a refusal's own sentence.
-                assertEquals(zeroKnowledgeCopy, reauthRefusalMessage(refusal))
-                assertEquals(zeroKnowledgeCopy, friendlyWriteError(refusal, "fallback"))
-            }
-            assertEquals("the form's call ran", 1, sends)
-            assertTrue("nothing may be sent, not even the passkey ceremony: ${fake.requests}", fake.requests.isEmpty())
-        } finally {
-            fake.stop()
-        }
     }
 
     // --- 1 + 7. a sign-in step that could not end in an unlocked vault --------------------------

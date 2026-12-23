@@ -439,7 +439,7 @@ export function SleepPage() {
   const excludedSensors = sensorRows.filter((m) => !measurementForComputation(m)).length;
   const metric = trendMetric === "duration" ? sleepDurationMetric(windowEntries) :
     SLEEP_METRICS.find((m) => m.key === trendMetric) ?? SLEEP_METRICS[0];
-  const chartData = useMemo(() => sleepChartData(windowEntries, metric), [windowEntries, metric]);
+  const chartData = useMemo(() => sleepChartData(windowEntries, metric), [windowEntries, metric, formatContext]);
   const chartAvg = useMemo(() => avgMetric(windowEntries, metric), [windowEntries, metric]);
 
   const memberName = members.data?.find((m) => m.id === activeMember)?.display_name ?? "this person";
@@ -1244,6 +1244,7 @@ function SleepEntryRestore({ familyId, entry, onSaved }: { familyId: string; ent
   const submit = () => void write.submit({
         member_id: entry.member_id,
         night_of: entry.night_of,
+        synced_night_of: entry.synced_night_of,
         sleep_start: entry.sleep_start,
         sleep_end: entry.sleep_end,
         duration_min: entry.duration_min,

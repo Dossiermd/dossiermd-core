@@ -146,6 +146,7 @@ import com.dossiermd.ui.autoFlag
 import com.dossiermd.ui.LAB_DIALOG_INTRO
 import com.dossiermd.ui.LAB_DISCLAIMER
 import com.dossiermd.ui.REPORT_FLAG_LABEL
+import com.dossiermd.ui.RANGE_UNREAD_NOTE
 import com.dossiermd.ui.REPORT_FLAG_NOT_MARKED
 import com.dossiermd.ui.REPORT_FLAG_OPTIONS
 import com.dossiermd.ui.SUGGESTED_SUFFIX
@@ -180,6 +181,7 @@ import com.dossiermd.ui.unitNote
 import com.dossiermd.ui.addDaysIso
 import com.dossiermd.ui.agpProfile
 import com.dossiermd.ui.agpQuantile
+import com.dossiermd.ui.agpRunPoints
 import com.dossiermd.ui.agpRuns
 import com.dossiermd.ui.analyzeCycles
 import com.dossiermd.ui.avatarHue
@@ -4197,6 +4199,7 @@ WORKOUT_SECONDS_VECTORS_V1_END */
         assertEquals(copy["suggested_suffix"].asString, SUGGESTED_SUFFIX)
         assertEquals(copy["report_flag_label"].asString, REPORT_FLAG_LABEL)
         assertEquals(copy["report_flag_not_marked"].asString, REPORT_FLAG_NOT_MARKED)
+        assertEquals(copy["range_unread_note"].asString, RANGE_UNREAD_NOTE)
         assertEquals(copy["lab_dialog_intro"].asString, LAB_DIALOG_INTRO)
         assertEquals(copy["lab_disclaimer"].asString, LAB_DISCLAIMER)
         assertEquals(fixture["report_flag_options"].asJsonArray.map { it.asString }, REPORT_FLAG_OPTIONS)
@@ -5637,6 +5640,15 @@ WORKOUT_SECONDS_VECTORS_V1_END */
         assertEquals(listOf(14, 15), runs[1].map { it.slot })
     }
 
+    @Test
+    fun agpRunPoints_draws_a_slot_with_no_neighbours_across_its_own_width() {
+        // Finger-sticks at fixed times fill slots that never touch: one point per run paints nothing.
+        val rows = listOf(6, 20, 21).map { glucoseAt("2026-03-01T%02d:00:00Z".format(it), 5.0) }
+        val runs = agpRuns(agpProfile(rows, 24, java.time.ZoneOffset.UTC))
+        assertEquals(listOf(360f, 420f), agpRunPoints(runs[0]).map { it.second })
+        assertEquals(listOf(1230f, 1290f), agpRunPoints(runs[1]).map { it.second })
+    }
+
     // --- assessments: item-level risk flags ----------
     // TWIN of web `src/lib/questionnaires.test.ts` and the backend's own tests. If one of
     // these numbers moves on a single client, the twin has drifted.
@@ -5758,7 +5770,7 @@ WORKOUT_SECONDS_VECTORS_V1_END */
     fun everyCatalogCategoryHasALabel() {
         for (category in listOf(
             "mental_health", "substance_use", "urology", "cognition",
-            "function", "falls", "respiratory", "risk", "fitness",
+            "function", "falls", "respiratory", "digestive", "risk", "fitness",
         )) {
             assertTrue(category, CATEGORY_LABELS.containsKey(category))
         }
@@ -6656,12 +6668,12 @@ WORKOUT_SECONDS_VECTORS_V1_END */
     // Byte-identical AVAILABILITY_VECTORS in tests/test_dose_schedule.py, doseSchedule.test.ts, TwinLogicTests.swift.
     @Test fun availabilitySharedVectors() {
         val vectors = com.google.gson.JsonParser.parseString("""[
-{"id":"H1-1","schedule":{"pattern":"daily","every":1,"weekdays":[],"month_day":null,"cycle_on":null,"cycle_off":null,"anchor_date":"2026-09-07","slots":[{"time":"08:00","label":null}],"remind":false,"tz":"Europe/London"},"started_on":"2026-09-07","ended_on":null,"as_of":"2026-09-07","window_start":"2026-08-09","expected":{"status":"waiting","minimum_days":3,"available_on":"2026-09-09"},"window":{"days":1,"expected":1}},
+{"id":"H1-1","schedule":{"pattern":"daily","every":1,"weekdays":[],"month_day":null,"cycle_on":null,"cycle_off":null,"anchor_date":"2026-09-07","slots":[{"time":"08:00","label":null}],"remind":false,"tz":"Europe/London"},"started_on":"2026-09-07","ended_on":null,"as_of":"2026-09-07","window_start":"2026-08-09","expected":{"status":"waiting","minimum_days":3,"available_on":"2026-09-10"},"window":{"days":1,"expected":1}},
 {"id":"H1-2","schedule":{"pattern":"daily","every":1,"weekdays":[],"month_day":null,"cycle_on":null,"cycle_off":null,"anchor_date":"2026-09-07","slots":[{"time":"08:00","label":null},{"time":"20:00","label":null}],"remind":false,"tz":"Europe/London"},"started_on":"2026-09-07","ended_on":null,"as_of":"2026-09-07","window_start":"2026-08-09","expected":{"status":"waiting","minimum_days":3,"available_on":"2026-09-09"},"window":{"days":1,"expected":2}},
 {"id":"H1-3","schedule":{"pattern":"daily","every":1,"weekdays":[],"month_day":null,"cycle_on":null,"cycle_off":null,"anchor_date":"2026-09-07","slots":[{"time":"08:00","label":null},{"time":"14:00","label":null},{"time":"20:00","label":null}],"remind":false,"tz":"Europe/London"},"started_on":"2026-09-07","ended_on":null,"as_of":"2026-09-07","window_start":"2026-08-09","expected":{"status":"waiting","minimum_days":3,"available_on":"2026-09-09"},"window":{"days":1,"expected":3}},
-{"id":"H2","schedule":{"pattern":"weekdays","every":1,"weekdays":[0],"month_day":null,"cycle_on":null,"cycle_off":null,"anchor_date":"2026-09-07","slots":[{"time":"08:00","label":null}],"remind":false,"tz":"Europe/London"},"started_on":"2026-09-07","ended_on":null,"as_of":"2026-09-07","window_start":"2026-08-09","expected":{"status":"waiting","minimum_days":15,"available_on":"2026-09-21"},"window":{"days":1,"expected":1}},
+{"id":"H2","schedule":{"pattern":"weekdays","every":1,"weekdays":[0],"month_day":null,"cycle_on":null,"cycle_off":null,"anchor_date":"2026-09-07","slots":[{"time":"08:00","label":null}],"remind":false,"tz":"Europe/London"},"started_on":"2026-09-07","ended_on":null,"as_of":"2026-09-07","window_start":"2026-08-09","expected":{"status":"waiting","minimum_days":15,"available_on":"2026-09-22"},"window":{"days":1,"expected":1}},
 {"id":"H2-day15","schedule":{"pattern":"weekdays","every":1,"weekdays":[0],"month_day":null,"cycle_on":null,"cycle_off":null,"anchor_date":"2026-09-07","slots":[{"time":"08:00","label":null}],"remind":false,"tz":"Europe/London"},"started_on":"2026-09-07","ended_on":null,"as_of":"2026-09-21","window_start":"2026-08-23","expected":{"status":"available"},"window":{"days":15,"expected":3}},
-{"id":"H3","schedule":{"pattern":"weekdays","every":1,"weekdays":[0],"month_day":null,"cycle_on":null,"cycle_off":null,"anchor_date":"2026-09-07","slots":[{"time":"08:00","label":null}],"remind":false,"tz":"Europe/London"},"started_on":"2026-09-08","ended_on":null,"as_of":"2026-09-08","window_start":"2026-08-10","expected":{"status":"waiting","minimum_days":21,"available_on":"2026-09-28"},"window":{"days":1,"expected":0}},
+{"id":"H3","schedule":{"pattern":"weekdays","every":1,"weekdays":[0],"month_day":null,"cycle_on":null,"cycle_off":null,"anchor_date":"2026-09-07","slots":[{"time":"08:00","label":null}],"remind":false,"tz":"Europe/London"},"started_on":"2026-09-08","ended_on":null,"as_of":"2026-09-08","window_start":"2026-08-10","expected":{"status":"waiting","minimum_days":21,"available_on":"2026-09-29"},"window":{"days":1,"expected":0}},
 {"id":"H4-monthly","schedule":{"pattern":"monthly","every":1,"weekdays":[],"month_day":7,"cycle_on":null,"cycle_off":null,"anchor_date":"2026-09-07","slots":[{"time":"08:00","label":null}],"remind":false,"tz":"Europe/London"},"started_on":"2026-09-07","ended_on":null,"as_of":"2026-09-07","window_start":"2026-08-09","expected":{"status":"too_sparse"},"window":{"days":1,"expected":1}},
 {"id":"H4-yearly","schedule":{"pattern":"monthly","every":12,"weekdays":[],"month_day":7,"cycle_on":null,"cycle_off":null,"anchor_date":"2026-09-07","slots":[{"time":"08:00","label":null}],"remind":false,"tz":"Europe/London"},"started_on":"2026-09-07","ended_on":null,"as_of":"2026-09-07","window_start":"2026-08-09","expected":{"status":"too_sparse"},"window":{"days":1,"expected":1}},
 {"id":"H5-unknown-start","schedule":{"pattern":"daily","every":1,"weekdays":[],"month_day":null,"cycle_on":null,"cycle_off":null,"anchor_date":"2026-09-07","slots":[{"time":"08:00","label":null}],"remind":false,"tz":"Europe/London"},"started_on":null,"ended_on":null,"as_of":"2026-09-07","window_start":"2026-08-09","expected":{"status":"start_unknown"},"window":{"days":0,"expected":0}},
@@ -6669,8 +6681,10 @@ WORKOUT_SECONDS_VECTORS_V1_END */
 {"id":"H5-course","schedule":{"pattern":"daily","every":1,"weekdays":[],"month_day":null,"cycle_on":null,"cycle_off":null,"anchor_date":"2026-09-07","slots":[{"time":"08:00","label":null}],"remind":false,"tz":"Europe/London"},"started_on":"2026-09-07","ended_on":"2026-09-08","as_of":"2026-09-07","window_start":"2026-08-09","expected":{"status":"too_sparse"},"window":{"days":1,"expected":1}},
 {"id":"H6-archive","schedule":{"pattern":"monthly","every":1,"weekdays":[],"month_day":7,"cycle_on":null,"cycle_off":null,"anchor_date":"2024-01-01","slots":[{"time":"08:00","label":null}],"remind":false,"tz":"Europe/London"},"started_on":"2024-01-01","ended_on":null,"as_of":"2026-09-30","window_start":"2024-01-01","expected":{"status":"available"},"window":{"days":1004,"expected":33}},
 {"id":"H6-live","schedule":{"pattern":"monthly","every":1,"weekdays":[],"month_day":7,"cycle_on":null,"cycle_off":null,"anchor_date":"2024-01-01","slots":[{"time":"08:00","label":null}],"remind":false,"tz":"Europe/London"},"started_on":"2024-01-01","ended_on":null,"as_of":"2026-09-30","window_start":"2026-09-01","expected":{"status":"too_sparse"},"window":{"days":30,"expected":1}},
-{"id":"H7","schedule":{"pattern":"weekdays","every":1,"weekdays":[0],"month_day":null,"cycle_on":null,"cycle_off":null,"anchor_date":"2026-09-07","slots":[{"time":"08:00","label":null}],"remind":false,"tz":"Europe/London"},"started_on":"2026-09-07","ended_on":null,"as_of":"2026-09-14","window_start":"2026-09-07","expected":{"status":"waiting","minimum_days":15,"available_on":"2026-09-21"},"window":{"days":8,"expected":2}},
+{"id":"H7","schedule":{"pattern":"weekdays","every":1,"weekdays":[0],"month_day":null,"cycle_on":null,"cycle_off":null,"anchor_date":"2026-09-07","slots":[{"time":"08:00","label":null}],"remind":false,"tz":"Europe/London"},"started_on":"2026-09-07","ended_on":null,"as_of":"2026-09-14","window_start":"2026-09-07","expected":{"status":"waiting","minimum_days":15,"available_on":"2026-09-22"},"window":{"days":8,"expected":2}},
 {"id":"H8-start-after-end","schedule":{"pattern":"daily","every":1,"weekdays":[],"month_day":null,"cycle_on":null,"cycle_off":null,"anchor_date":"2026-09-20","slots":[{"time":"08:00","label":null}],"remind":false,"tz":"Europe/London"},"started_on":"2026-09-20","ended_on":"2026-09-08","as_of":"2026-09-07","window_start":"2026-08-09","expected":{"status":"too_sparse"},"window":{"days":0,"expected":0}},
+{"id":"H10-window-slides","schedule":{"pattern":"cycle","every":1,"weekdays":[],"month_day":null,"cycle_on":2,"cycle_off":27,"anchor_date":"2026-01-01","slots":[{"time":"08:00","label":null}],"remind":false,"tz":"Europe/London"},"started_on":"2026-01-01","ended_on":null,"as_of":"2026-01-10","window_start":"2025-12-12","expected":{"status":"too_sparse"},"window":{"days":10,"expected":2}},
+{"id":"H11-course-end","schedule":{"pattern":"daily","every":1,"weekdays":[],"month_day":null,"cycle_on":null,"cycle_off":null,"anchor_date":"2026-09-07","slots":[{"time":"08:00","label":null}],"remind":false,"tz":"Europe/London"},"started_on":"2026-09-07","ended_on":"2026-09-09","as_of":"2026-09-07","window_start":"2026-08-09","expected":{"status":"waiting","minimum_days":3,"available_on":"2026-09-10"},"window":{"days":1,"expected":1}},
 {"id":"H9-start-beyond-400","schedule":{"pattern":"daily","every":1,"weekdays":[],"month_day":null,"cycle_on":null,"cycle_off":null,"anchor_date":"2028-01-01","slots":[{"time":"08:00","label":null}],"remind":false,"tz":"Europe/London"},"started_on":"2028-01-01","ended_on":null,"as_of":"2026-09-07","window_start":"2026-08-09","expected":{"status":"too_sparse"},"window":{"days":0,"expected":0}}
 ]""").asJsonArray
         val gson = com.google.gson.Gson()
@@ -9245,4 +9259,15 @@ class FileScanTwinTest {
         assertEquals("60 min under your target", com.dossiermd.ui.sleepTile(nights, today, "m")!!.note)
     }
 
+    // TWIN: web archiveImport.test.ts ↔ iOS TwinLogicTests.swift.
+    @Test fun import_left_out_names_what_was_impossible() {
+        fun text(dates: Int, relationships: Int) = com.dossiermd.ui.importLeftOut(
+            mapOf("life_dates_skipped" to dates, "relationships_skipped" to relationships),
+        )
+        assertEquals(null, text(0, 0))
+        assertEquals(null, com.dossiermd.ui.importLeftOut(mapOf("members" to 3)))
+        assertEquals("Left out 1 impossible date.", text(1, 0))
+        assertEquals("Left out 1 relationship that contradicts the family tree.", text(0, 1))
+        assertEquals("Left out 2 impossible dates and 3 relationships that contradict the family tree.", text(2, 3))
+    }
 }

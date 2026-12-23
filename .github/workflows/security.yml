@@ -55,7 +55,11 @@ jobs:
       # Audits the shipped runtime set (the app's third-party + transitive deps). Exits
       # non-zero on a known vulnerability; --desc prints the advisory details.
       - name: pip-audit
-        run: pip-audit --desc --strict --disable-pip --require-hashes -r "$RUNNER_TEMP/locks/runtime.txt"
+        run: |
+          # CVE-2026-137940: ImageMath division crash, no fixed Pillow yet; nothing here uses
+          # ImageMath. Remove this with the Pillow bump.
+          pip-audit --desc --strict --disable-pip --require-hashes -r "$RUNNER_TEMP/locks/runtime.txt" \
+            --ignore-vuln CVE-2026-137940
       # The ai/ sidecar ships its own dependency tree (sentence-transformers etc.);
       # audit it too so a sidecar CVE cannot hide behind the API audit.
       - name: pip-audit (ai sidecar requirements)
@@ -144,6 +148,18 @@ jobs:
         if: env.DM_EXTENSION_DIR != ''
         run: pip-audit --desc --strict --disable-pip --require-hashes -r "$DM_EXTENSION_DIR/backend/requirements-extension.txt"
 
+  # Version updates are off for Python (.github/dependabot.yml): the locks move only with a
+  # manual refresh. This job turns red when one is due.
+  python-lock-age:
+    name: Python lock refresh due
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: python3 scripts/lock_python.py --check-age
+
   node-deps:
     name: Node dependency audit (npm audit)
     runs-on: ubuntu-latest
@@ -190,17 +206,16 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      # The image itself, by digest, not aquasecurity/trivy-action: the action installs Trivy by
+      # a tag. scripts/trivy/Dockerfile holds the pin, for scripts/scan_images.py too.
+      # No GHAS, so we can't upload SARIF to the Security tab — fail the job directly on a
+      # HIGH/CRITICAL finding and print it in the run log instead.
       - name: Trivy filesystem scan
-        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
-        with:
-          scan-type: fs
-          scanners: "vuln,misconfig,secret"
-          severity: "HIGH,CRITICAL"
-          format: table
-          # No GHAS, so we can't upload SARIF to the Security tab — fail the job
-          # directly on a HIGH/CRITICAL finding and print it in the run log instead.
-          exit-code: "1"
-          ignore-unfixed: true
+        run: |
+          trivy="$(sed -n 's/^FROM //p' scripts/trivy/Dockerfile)"
+          docker run --rm -v "$PWD:/repo:ro" -w /repo "$trivy" \
+            fs --scanners vuln,misconfig,secret --severity HIGH,CRITICAL --ignore-unfixed \
+            --ignorefile .trivyignore.yaml --exit-code 1 .
 
   secrets:
     name: Secret scan (TruffleHog)
@@ -213,6 +228,8 @@ jobs:
       - name: TruffleHog
         uses: trufflesecurity/trufflehog@4ef51f69ca6347aaa76a5e64a87eac9c0c909f71 # v3.100.1
         with:
+          # The scanner image, by digest: the action's default is `latest`. Move it with the action.
+          version: "3.100.1@sha256:9c7a8325d43a4af2960d3f21d61a08981d8a1bf0542e007efa2e47097e386452"
           # Scan the whole working tree; only fail on credentials verified as live
           # (avoids false positives on .env.example placeholders and test keys).
           path: ./

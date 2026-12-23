@@ -38,9 +38,7 @@ final class ReportReviewTests: XCTestCase {
             "EMPTY_REPORT": ReportReviewCopy.EMPTY_REPORT,
             "REVIEW_REQUIRED": ReportReviewCopy.REVIEW_REQUIRED,
             "REPORT_CHANGED": ReportReviewCopy.REPORT_CHANGED,
-            "WEB_RENDERER_HOLD": ReportReviewCopy.WEB_RENDERER_HOLD,
             "NATIVE_RENDERER_HOLD": ReportReviewCopy.NATIVE_RENDERER_HOLD,
-            "VIEWER_RENDERER_HOLD": ReportReviewCopy.VIEWER_RENDERER_HOLD,
             "LEGACY_LINK_REVIEW": ReportReviewCopy.LEGACY_LINK_REVIEW,
             "EDIT_SECTIONS": ReportReviewCopy.EDIT_SECTIONS,
             "CONTINUE": ReportReviewCopy.CONTINUE,
@@ -212,12 +210,12 @@ final class ReportReviewTests: XCTestCase {
         let older = try JSONDecoder().decode(ReportLinkOut.self, from: Data(
             #"{"id":"l2","expires_at":"2026-12-01","created_at":"2026-11-01"}"#.utf8))
         XCTAssertFalse(older.review_required)
-        // The rows render the copy (person dialog + Sharing & access) and a review-paused schedule
+        // The rows render the copy (the doctor sharing flow + Sharing & access) and a review-paused schedule
         // keeps no Resume.
         let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
             .appendingPathComponent("DossierMD")
-        let person = try String(contentsOf: root.appendingPathComponent("Screens/PersonScreen.swift"), encoding: .utf8)
-        XCTAssertTrue(person.contains("link.review_required ? \" · \\(ReportReviewCopy.LEGACY_LINK_REVIEW)\""))
+        let links = try String(contentsOf: root.appendingPathComponent("UI/DoctorSharingFlow.swift"), encoding: .utf8)
+        XCTAssertTrue(links.contains("link.review_required ? \" · \\(ReportReviewCopy.LEGACY_LINK_REVIEW)\""))
         let sharing = try String(contentsOf: root.appendingPathComponent("Screens/SharingScreen.swift"), encoding: .utf8)
         XCTAssertTrue(sharing.contains("item.kind == \"report_link\" && item.review_required"))
         let reports = try String(contentsOf: root.appendingPathComponent("Screens/ReportsScreen.swift"), encoding: .utf8)

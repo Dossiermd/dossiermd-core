@@ -1,19 +1,23 @@
 import { describe, expect, it } from "vitest";
 import {
   AI_ASSISTANTS_TITLE,
+  SIGN_OUT_EVERYWHERE_ASSISTANTS_NOTE,
   AI_ASSISTANTS_UNAVAILABLE,
   BRIDGE_PATH,
   claudeCodeCommand,
   claudeDesktopConfig,
   CONSENT_EXPIRED,
   consentDestinationLine,
+  consentExistingLine,
   consentWarning,
   CREATE_TOKEN_FAMILY_UNAVAILABLE,
+  disconnectDescription,
   disconnectLabel,
   isAllowedRedirect,
   grantHostLine,
   grantLabel,
   scopeLabel,
+  signedInLabel,
 } from "./aiAssistants";
 import type { Schemas } from "./schema";
 
@@ -29,6 +33,12 @@ function grant(over: Partial<Schemas["McpGrantOut"]>): Schemas["McpGrantOut"] {
 describe("AI assistants copy", () => {
   it("names the page", () => {
     expect(AI_ASSISTANTS_TITLE).toBe("AI assistants");
+  });
+
+  it("says sign out everywhere leaves assistants connected", () => {
+    expect(SIGN_OUT_EVERYWHERE_ASSISTANTS_NOTE).toBe(
+      "AI assistants stay connected. Disconnect them on the AI assistants page.",
+    );
   });
 
   it("warns what a read grant shares and where it goes", () => {
@@ -54,7 +64,26 @@ describe("AI assistants copy", () => {
 
   // several Disconnect buttons can be told apart.
   it("names each Disconnect button after its grant", () => {
-    expect(disconnectLabel("Claude (claude.ai)")).toBe("Disconnect Claude (claude.ai)");
+    expect(disconnectLabel("Laptop", null)).toBe("Disconnect Laptop");
+    expect(disconnectLabel("Claude (claude.ai)", "3 Nov 2026, 9:00")).toBe(
+      "Disconnect Claude (claude.ai), signed in 3 Nov 2026, 9:00",
+    );
+  });
+
+  // two sign-ins of one assistant have the same name; the sign-in time tells them apart.
+  it("says when a hosted connection signed in", () => {
+    expect(signedInLabel("3 Nov 2026, 9:00")).toBe("Signed in 3 Nov 2026, 9:00");
+    expect(disconnectDescription("3 Nov 2026, 9:00")).toBe(
+      "Signed in 3 Nov 2026, 9:00. It stops working at once. To use it again, connect it again.",
+    );
+    expect(disconnectDescription(null)).toBe("It stops working at once. To use it again, connect it again.");
+  });
+
+  it("says that allowing adds to the connections already made", () => {
+    expect(consentExistingLine("claude.ai", "Rivera family", 1)).toBe(
+      "You already have 1 connection to claude.ai for Rivera family. Allowing this adds another, with its own access. You can disconnect an earlier one on the AI assistants page.",
+    );
+    expect(consentExistingLine("claude.ai", "Rivera family", 2)).toContain("2 connections to claude.ai");
   });
 
   // the server's `available` covers ANY family; a mint 404 is about the active one.

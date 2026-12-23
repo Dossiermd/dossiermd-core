@@ -2,10 +2,12 @@ import { Navigate, Route, Routes } from "react-router-dom";
 import { AdminShell, ROLE_RANK } from "@/components/AdminShell";
 import { OperatorStepUpProvider } from "@/components/OperatorStepUp";
 import { Spinner } from "@/components/ui";
+import { AccountPage } from "@/pages/AccountPage";
 import { AdminsPage } from "@/pages/AdminsPage";
 import { AuditPage } from "@/pages/AuditPage";
 import { DashboardPage } from "@/pages/DashboardPage";
 import { DataSourcesPage } from "@/pages/DataSourcesPage";
+import { EmailInPage } from "@/pages/EmailInPage";
 import { ErasuresPage } from "@/pages/ErasuresPage";
 import { FeatureFlagsPage } from "@/pages/FeatureFlagsPage";
 import { IntegrationsPage } from "@/pages/IntegrationsPage";
@@ -43,6 +45,7 @@ export function App() {
           element={isAdmin ? <SecurityPage /> : <Navigate to="/" replace />}
         />
         <Route path="/observability" element={<ObservabilityPage />} />
+        <Route path="/email-in" element={<EmailInPage />} />
         <Route path="/users" element={<PatientUsersPage />} />
         <Route
           path="/erasures"
@@ -56,6 +59,7 @@ export function App() {
           path="/admins"
           element={isSuper ? <AdminsPage /> : <Navigate to="/" replace />}
         />
+        <Route path="/account" element={<AccountPage />} />
         {/* The hosted pages: none in a build without an extension, so their paths reach "*". */}
         {eeAdmin.routes.map(({ path, Page, minRole }) => (
           <Route

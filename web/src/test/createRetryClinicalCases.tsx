@@ -17,7 +17,7 @@ const inDialog = async (name: string) => { fireEvent.click(within(screen.getByRo
 export const createRetryClinicalCases = [
   createRenderedCase({ id: "web:web/src/components/AddLabPanelDialog.tsx:AddLabPanelDialog:createLabPanel:1", group: "clinical", path: `${familyPath}/lab-panels`,
     view: () => <AddLabPanelDialog familyId="f1" member={person} catalog={{ panels: [], analytes: [] }} open
-      seed={{ panelType: "other", results: [{ analyte: "synthetic", analyte_label: "Synthetic", value: 1, confidence: 1, context: "", label: "", source: "regex" }] }} />,
+      seed={{ panelType: "other", results: [{ analyte: "synthetic", analyte_label: "Synthetic", value: 1, confidence: 1, context: "", range_unread: false, label: "", source: "regex" }] }} />,
     fill: async () => { input("Notes", "Fictional café 🌱"); }, submit: () => click("Save results"),
   }),
   createRenderedCase({ id: id("CareTeamPage", "ProviderDialog", "createCareProvider"), group: "clinical", path: `${familyPath}/care-providers`,

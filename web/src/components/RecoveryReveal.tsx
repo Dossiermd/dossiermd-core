@@ -4,7 +4,7 @@ import { useNavigate } from "react-router-dom";
 import { Button } from "@/components/ui/button";
 import { useClipboard } from "@/lib/clipboard";
 import type { Schemas } from "@/lib/schema";
-import type { RegisterResponse } from "@/lib/types";
+import type { OpaqueSignupResult } from "@/lib/api";
 import { useAuth } from "@/providers/AuthProvider";
 import { browserSession } from "@/lib/browserSession";
 
@@ -12,8 +12,10 @@ export function useRegistrationRecovery(destination = "/") {
   const navigate = useNavigate();
   const { refreshUser } = useAuth();
   const [recoveryCode, setRecoveryCode] = useState<string | null>(null);
+  const [keysNotStored, setKeysNotStored] = useState(false);
 
-  const completeRegistration = (res: RegisterResponse | Schemas["BrowserSignupLinkOut"]) => {
+  const completeRegistration = (res: OpaqueSignupResult | Schemas["BrowserSignupLinkOut"]) => {
+    setKeysNotStored("keys_not_stored" in res && res.keys_not_stored === true);
     setRecoveryCode(res.recovery_code!);
   };
 
@@ -23,7 +25,7 @@ export function useRegistrationRecovery(destination = "/") {
     navigate(destination, { replace: true });
   };
 
-  return { recoveryCode, completeRegistration, onContinue };
+  return { recoveryCode, keysNotStored, completeRegistration, onContinue };
 }
 
 /**
@@ -56,11 +58,10 @@ export function RecoveryReveal({
         <div className="text-sm">
           <p className="font-semibold text-foreground">Save your recovery phrase</p>
           <p className="mt-1 text-muted-foreground">
-            Write these {words.length} words down in order. This is your last-resort key — it
-            restores your data from a backup or onto a new server, and unlocks your account if you
-            ever lose access to both your password and your email. We can’t see it or recover it for
-            you, and we won’t show it again. (Forgot just your password? Reset it by email; items marked
-            Keep private still need this phrase.)
+            Write these {words.length} words down in order. If you forget your password and have no
+            other signed-in device, you need this phrase to reset it and keep your records. It also
+            restores your data from a backup or onto a new server. We can’t see it or recover it for
+            you, and we won’t show it again.
           </p>
         </div>
       </div>

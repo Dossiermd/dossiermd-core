@@ -7,13 +7,13 @@ requires-python = ">=3.12"
 # DM_AI_CHAT_PROVIDER/DM_AI_CHAT_BASE_URL (OpenAI-compatible, e.g. a local Ollama).
 dependencies = [
     "torch==2.9.1",
-    "fastapi==0.142.2",
-    "uvicorn[standard]==0.54.0",
-    "pydantic==2.13.5",
-    "httpx==0.28.1",
+    "fastapi==0.168.1",
+    "uvicorn[standard]==0.57.0",
+    "pydantic==2.14.4",
+    "httpx==0.29.0",
     "httpcore==1.0.9",
-    "sentence-transformers==6.1.0",
-    "python-multipart==0.0.32",
+    "sentence-transformers==6.3.0",
+    "python-multipart==0.0.34",
     # Local speech-to-text (CTranslate2 backend — CPU-friendly, no torch dependency).
     "faster-whisper==1.2.1",
     # faster-whisper imports `requests` at module load (faster_whisper/utils.py) but doesn't

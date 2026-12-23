@@ -178,7 +178,7 @@ export const containers = [
     tech: "React single-page app",
     versions: { packageJson: "web/package.json", deps: ["react", "vite"] },
     summary:
-      "The patient app in a browser. A static build in production; the compose file runs it as a development server that passes /api to the API.",
+      "The patient app in a browser. The edge serves its static build; the compose file's dev profile runs it as a development server instead.",
     code: ["web/", "shared/"],
     docs: "/explanation/architecture/clients#the-web-app",
   },
@@ -194,6 +194,17 @@ export const containers = [
       "A separate app for the people who run the deployment, with its own account table and token realm. It receives no family keys.",
     code: ["admin/"],
     docs: "/explanation/architecture/operator-console",
+  },
+  {
+    id: "edge",
+    name: "Edge proxy",
+    compose: "edge",
+    shape: "service",
+    tech: "Caddy",
+    summary:
+      "Serves the built web app and operator console with their browser security headers, passes /api to the API and the recovery cancel links to the recovery service, and ends TLS on a server.",
+    code: ["deploy/edge/"],
+    docs: "/reference/services-and-ports#edge",
   },
   {
     id: "android",
@@ -359,10 +370,10 @@ export const containers = [
     name: "Parser runner",
     zone: "apart",
     shape: "service",
-    tech: "Python, one throwaway container per job",
+    tech: "Python, one throwaway job per file",
     optional: true,
     summary:
-      "Parses untrusted files on its own host, in a fresh container with no network, no keys and no database. Without it, operations that need a parser are refused.",
+      "Parses untrusted files with no network, no keys and no database: in a fresh container on its own host, or as a locked-down sidecar that the production compose file starts. Without it, operations that need a parser are refused.",
     code: ["parser_runner/"],
     docs: "/explanation/architecture/sidecars#the-parser-runner",
     evidence: ["app/services/parser_client.py", "app/config.py::parser_runner_url"],
@@ -370,15 +381,27 @@ export const containers = [
   {
     id: "restore",
     name: "Restore runner",
-    zone: "apart",
+    compose: "restore-runner",
     shape: "service",
     tech: "Python standard library only",
     optional: true,
     summary:
-      "Checks a backup file before a restore writes any of it. Started on demand, with no credentials, database or network.",
+      "Checks a backup file before a restore writes any of it, with no credentials, database or network. The compose file starts a fresh one for each restore; elsewhere the restore command starts it as a container of its own.",
     code: ["restore_runner/"],
     docs: "/explanation/architecture/sidecars#the-restore-runner",
-    evidence: ["app/backup/runner.py::DM_RESTORE_RUNNER_IMAGE"],
+    evidence: ["app/backup/runner.py::DM_RESTORE_RUNNER_IMAGE", "app/backup/runner.py::DM_RESTORE_RUNNER_SOCKET"],
+  },
+  {
+    id: "restore-job",
+    name: "Restore job",
+    compose: "restore",
+    shape: "service",
+    tech: "Python, run once",
+    optional: true,
+    summary:
+      "An operator job. Restores one family from its encrypted backup and recovery phrase, after the restore runner has checked the file, then exits.",
+    docs: "/how-to/self-hosting/back-up-and-restore#restore-a-family-from-an-encrypted-backup",
+    evidence: ["app/cli.py::_restore"],
   },
 ];
 
@@ -559,6 +582,8 @@ export const relations = [
 
   // Clients to the server.
   { from: "web", to: "api", label: "JSON over HTTPS" },
+  { from: "edge", to: "api", label: "passes /api" },
+  { from: "edge", to: "recovery", label: "passes on cancel links" },
   { from: "web", to: "recovery", label: "passes on cancel links" },
   { from: "admin", to: "api", label: "JSON over HTTPS, /admin" },
   { from: "android", to: "api", label: "JSON over HTTPS" },
@@ -575,7 +600,6 @@ export const relations = [
   { from: "api", to: "recovery", label: "starts and ends holds" },
   { from: "api", to: "clamav", label: "sends file bytes to scan" },
   { from: "api", to: "parser", label: "sends files to parse" },
-  { from: "api", to: "restore", label: "the command line starts it" },
   { from: "worker", to: "db", label: "reads and writes" },
   { from: "worker", to: "redis", label: "takes jobs" },
   { from: "worker", to: "kms", label: "wrap, unwrap, job tickets" },
@@ -586,6 +610,9 @@ export const relations = [
   { from: "ai", to: "ollama", label: "prompts" },
   { from: "ollama-pull", to: "ollama", label: "fills the model volume", via: "volume" },
   { from: "clamav-update", to: "clamav", label: "fills the signature volume", via: "volume" },
+  { from: "restore-job", to: "restore", label: "streams the backup to check", via: "volume" },
+  { from: "restore-job", to: "db", label: "writes the restored family" },
+  { from: "restore-job", to: "kms", label: "wraps an older family's key" },
 
   // Out of the server.
   { from: "worker", to: "wearables", label: "pulls readings" },
@@ -644,7 +671,6 @@ export const unmapped = {
   // Top-level directories of the repository.
   root: {
     brand: "the design kit; not something that runs",
-    deploy: "deployment tooling, outside the public model",
     devdocs: "this documentation site",
     examples: "sample files",
     scripts: "developer and CI scripts",
@@ -658,5 +684,7 @@ export const unmapped = {
   // Compose `depends_on` pairs with no relation above.
   dependsOn: {
     "worker>api": "start order only: the worker waits until the api has created the tables",
+    "restore>api": "start order only, as the worker it extends",
+    "restore>redis": "start order only, as the worker it extends",
   },
 };

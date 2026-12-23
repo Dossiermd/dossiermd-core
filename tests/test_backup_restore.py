@@ -15,10 +15,11 @@ import uuid
 
 import pytest
 from cryptography.exceptions import InvalidTag
-from sqlalchemy import select
+from sqlalchemy import func, select
 
 from app import db
-from app.backup.archive import create_backup, restore_backup
+from app.backup.archive import create_backup, create_backup_archive, restore_backup
+from app.models.audit import AuditAction, AuditLog
 from app.models.family import Family
 from app.models.family_key import FamilyKey
 from app.models.record import MedicalRecord
@@ -69,6 +70,31 @@ async def _backup(family_id: uuid.UUID) -> dict:
         archive = await create_backup(s, family_id, Principal.worker("backup"))
         await s.commit()
     return archive
+
+
+@pytest.mark.asyncio
+async def test_building_a_backup_opens_no_family_key(client, monkeypatch):
+    """The key service would refuse, and no ``key_unwrap`` row is written."""
+    family_id, _, _ = await _seed(client, "backup-keyless@example.com")
+
+    async def unwraps() -> int:
+        async with db.SessionLocal() as s:
+            return await s.scalar(
+                select(func.count())
+                .select_from(AuditLog)
+                .where(AuditLog.family_id == family_id, AuditLog.action == AuditAction.key_unwrap)
+            )
+
+    def refuse():
+        raise AssertionError("building a backup asked for a family key")
+
+    before = await unwraps()
+    monkeypatch.setattr("app.security.boundary.get_kms", refuse)
+    async with db.SessionLocal() as s:
+        spool, _ = await create_backup_archive(s, family_id, Principal.worker("backup"))
+        spool.close()
+        await s.commit()
+    assert await unwraps() == before > 0
 
 
 @pytest.mark.asyncio

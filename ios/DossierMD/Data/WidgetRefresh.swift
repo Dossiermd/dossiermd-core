@@ -89,11 +89,15 @@ enum WidgetRefresh {
     ///
     /// Twin: Kotlin `refreshWidget` (android/…/widget/WidgetRefresh.kt).
     @discardableResult
-    static func refresh(repo: DossierMDRepository, session: Session, nowMs: Int64? = nil) async -> Bool {
+    static func refresh(repo: DossierMDRepository, session: Session, nowMs: Int64? = nil, drained: Bool = false) async -> Bool {
         let generation = LocalPHI.generation
         let widgetGeneration = WidgetSnapshotStore.read().sessionGeneration
         // TWIN: Android refreshAfterWrite. A local capture must release without another GET.
-        guard await drainPendingActions(repo: repo, session: session) else { return false }
+        // [drained]: the fast path has just sent the taps itself.
+        if !drained {
+            guard await drainPendingActions(repo: repo, session: session) else { return false }
+        }
+        let savedBefore = savedCount()
 
         // Taken BEFORE `today`, so the stamp can never fall on a later day than the one every
         // figure below is computed for.
@@ -176,6 +180,8 @@ enum WidgetRefresh {
             )
         }
 
+        let imperial = (session.usage?.nutrition_units ?? "metric") == "imperial"
+        var freshReadings = false
         if let selfId {
             let fetched = await bounded { try await api.measurements(familyId, memberId: selfId, maxPoints: 400, tz: waterWindow.tz) }
             let readings = fetched ?? []
@@ -203,11 +209,11 @@ enum WidgetRefresh {
             // Hydration: today's total against the nutrition goal, in the family's own units. The
             // goal changes about once a year, so a failed read keeps the cached one rather than
             // dropping the ring's target.
-            let imperial = (session.usage?.nutrition_units ?? "metric") == "imperial"
             let targetMl = (await bounded { try await api.nutritionGoal(familyId, memberId: selfId) })?.water_target_ml
                 ?? (samePerson ? cached.water?.targetMl : nil) ?? 0
             snap.water = waterSnap(readings, window: waterWindow, targetMl: targetMl, imperial: imperial)
             if fetched != nil {
+                freshReadings = true
                 // Unstamped when the readings read failed: `water` is then a 0 ml placeholder.
                 snap.readingsSyncedAt = startedAt
                 let stamp = latestReadingStamp(latestPerSeries)
@@ -241,24 +247,14 @@ enum WidgetRefresh {
                 snap.adherencePct = min(100, max(0, Int((mean * 100).rounded())))
             }
 
-            // A readings read that FAILED has nothing to put in: this person's cached readings, and
-            // their stamps, stand. Only with nothing of theirs cached does the unstamped placeholder
-            // go in.
-            if fetched == nil, samePerson {
-                snap.measurements = cached.measurements
-                snap.measurementsTotal = cached.measurementsTotal
-                snap.vitals = cached.vitals
-                snap.water = cached.water
-                snap.readingsSyncedAt = cached.readingsSyncedAt
-                snap.latestReadingAt = cached.latestReadingAt
-                snap.latestReadingMetric = cached.latestReadingMetric
-                // Readiness too, while the cached score is TODAY's: recomputed without the readings,
-                // one that needed HRV or a resting heart rate went to nil under the fresh stamp, and
-                // the widget said "Not enough signal yet." as today's answer. Yesterday's score is
-                // not today's, so past its day it is recomputed from what there is.
-                if let kept = cached.readiness, widgetFreshness(cached, nowMs: startedAt, zone: zone).day {
-                    snap.readiness = kept
-                }
+            // A failed readings read keeps today's cached readiness (the readings themselves are
+            // kept at the write, below): recomputed without them, a score that needed HRV or a
+            // resting heart rate went to nil under the fresh stamp, and the widget said "Not enough
+            // signal yet." as today's answer. Yesterday's score is not today's, so past its day it
+            // is recomputed from what there is.
+            if fetched == nil, samePerson, let kept = cached.readiness,
+               widgetFreshness(cached, nowMs: startedAt, zone: zone).day {
+                snap.readiness = kept
             }
         }
 
@@ -267,7 +263,22 @@ enum WidgetRefresh {
         // was CANCELLED would overwrite a good snapshot with a half-built one. So it publishes nothing.
         guard !Task.isCancelled else { return false }
         snap.sessionGeneration = widgetGeneration
-        guard WidgetSnapshotStore.write(snap, ifCurrent: { LocalPHI.generation == generation }) else { return false }
+        let readReadings = freshReadings
+        guard WidgetSnapshotStore.write(snap, ifCurrent: { LocalPHI.generation == generation }, merging: { snap, current, held in
+            let samePerson = current.familyId == snap.familyId && current.memberId == snap.memberId
+            // A rebuild that began later has already published. Twin: Kotlin refreshWidget.
+            if samePerson, isNewer(current.syncedAt, than: startedAt) { return current }
+            var out = snap
+            // Readings that could not be read, or that a later read has already published, stand with
+            // their stamps. Only with nothing of this person's cached does the placeholder go in.
+            let keepReadings = samePerson && (!readReadings || isNewer(current.readingsSyncedAt, than: startedAt))
+            if keepReadings { out.takeReadings(from: current) }
+            let saved = savedTaps(after: savedBefore)
+            // Between the save and its removal a tap is in both lists; it is counted by the second.
+            let owed = held.filter { tap in !saved.contains { $0.idempotencyKey == tap.idempotencyKey } }
+            out = withHeldTaps(out, owed, day: today, zone: zone, doses: true, water: readReadings && !keepReadings, imperial: imperial)
+            return samePerson ? keepingTapCounts(out, of: saved, in: current, zone: zone, imperial: imperial) : out
+        }) else { return false }
         WidgetCenter.shared.reloadAllTimelines()
         return true
     }
@@ -351,10 +362,11 @@ enum WidgetRefresh {
         // The full rebuild can fall back to patching old-day readings; stop BEFORE either path
         // when a widget tap was just handed to the encrypted queue.
         guard await drainPendingActions(repo: repo, session: session) else { return }
+        let savedBefore = savedCount()
         guard let memberId = session.selfMemberId else { return }
         let cached = WidgetSnapshotStore.read()
         if cached.familyId.isEmpty || !widgetFreshness(cached, nowMs: widgetEpochMs(Date()), zone: zone).day {
-            if await refresh(repo: repo, session: session) || cached.familyId.isEmpty { return }
+            if await refresh(repo: repo, session: session, drained: true) || cached.familyId.isEmpty { return }
         }
         var snap = cached
         let familyId = session.activeFamilyId
@@ -399,7 +411,20 @@ enum WidgetRefresh {
         // Same rule as `refresh`: a refresh cancelled mid-flight publishes nothing.
         guard !Task.isCancelled else { return }
         snap.sessionGeneration = widgetGeneration
-        guard WidgetSnapshotStore.write(snap, ifCurrent: { LocalPHI.generation == generation }) else { return }
+        // Patched into the snapshot as it stands NOW: a dose tapped, or a full rebuild published,
+        // during the reads was written back over with the older copy. Twin: Kotlin refreshMeasurements.
+        guard WidgetSnapshotStore.write(snap, ifCurrent: { LocalPHI.generation == generation }, merging: { snap, current, held in
+            guard current.familyId == snap.familyId, current.memberId == snap.memberId,
+                  !isNewer(current.readingsSyncedAt, than: startedAt) else { return current }
+            var out = current
+            out.takeReadings(from: snap)
+            out.zone = snap.zone
+            let saved = savedTaps(after: savedBefore)
+            // Between the save and its removal a tap is in both lists; it is counted by the second.
+            let owed = held.filter { tap in !saved.contains { $0.idempotencyKey == tap.idempotencyKey } }
+            out = withHeldTaps(out, owed, day: today, zone: zone, doses: false, water: true, imperial: imperial)
+            return keepingTapCounts(out, of: saved, in: current, zone: zone, imperial: imperial)
+        }) else { return }
         WidgetCenter.shared.reloadAllTimelines()
     }
 
@@ -412,6 +437,8 @@ enum WidgetRefresh {
     private static func bounded<T: Sendable>(_ read: @escaping @Sendable () async throws -> T) async -> T? {
         try? await OfflinePolicy.withDeadline(OfflinePolicy.readDeadline, read)
     }
+
+    private static let WATER_UNAVAILABLE = "Unavailable"
 
     /// Today's hydration total against [targetMl], in the family's own units. Shared by the full and
     /// fast paths so the two can't disagree about it.
@@ -429,7 +456,7 @@ enum WidgetRefresh {
         return WaterSnap(
             loggedMl: Int(loggedMl.rounded()),
             targetMl: targetMl,
-            display: unavailable ? "Unavailable" : formatWater(loggedMl, imperial),
+            display: unavailable ? WATER_UNAVAILABLE : formatWater(loggedMl, imperial),
             unit: targetMl > 0 ? formatWater(Double(targetMl), imperial) : "",
             quickAddMl: Int(quick.1.rounded()),
             quickAddLabel: quick.0
@@ -574,29 +601,88 @@ enum WidgetRefresh {
     static let WATER_NOT_LOGGED = "Couldn't log water — open DossierMD to try again"
     static let DOSE_NOT_LOGGED = "Couldn't log that dose — open DossierMD to try again"
 
+    /// [snap] with [held] — the taps DossierMD does not have yet — counted in. A rebuild that showed
+    /// the server's figures alone would un-tick a dose the user already tapped, and invite a second
+    /// tap. [doses] / [water] say which figures came fresh from the server; a cached one already
+    /// carries its taps' own bump. Only taps made on [day] count towards its figures.
+    static func withHeldTaps(_ snap: WidgetSnapshot, _ held: [PendingWidgetAction], day: String, zone: TimeZone,
+                             doses: Bool, water: Bool, imperial: Bool) -> WidgetSnapshot {
+        var out = snap
+        for tap in held where isoDate(tap.at, in: zone) == day {
+            switch tap.kind {
+            case .dose:
+                if doses { out = out.withDoseLogged(tap.supplementId) }
+            case .water:
+                // "Unavailable": the day holds water in a unit nothing can add to.
+                guard water, var total = out.water, total.display != WATER_UNAVAILABLE else { continue }
+                total.loggedMl += tap.amountMl
+                total.display = formatWater(Double(total.loggedMl), imperial)
+                out.water = total
+            }
+        }
+        return out
+    }
+
+    /// [snap] with the counts of [taps] — saved by another refresh's drain during this one's reads —
+    /// kept from [current], which carries their bump. The reads may have crossed the save, so each is
+    /// the larger of the two counts, never the sum. Twin: Kotlin `keepingTapCount`.
+    static func keepingTapCounts(_ snap: WidgetSnapshot, of taps: [PendingWidgetAction], in current: WidgetSnapshot,
+                                 zone: TimeZone, imperial: Bool) -> WidgetSnapshot {
+        var out = snap
+        let fresh = widgetFreshness(current, nowMs: widgetEpochMs(Date()), zone: zone)
+        for tap in taps {
+            switch tap.kind {
+            case .dose:
+                func count(_ s: WidgetSnapshot) -> Int? { s.meds.first { $0.id == tap.supplementId }?.dosesToday }
+                guard fresh.day, let kept = count(current), let read = count(out), read < kept else { continue }
+                for _ in read ..< kept { out = out.withDoseLogged(tap.supplementId) }
+            case .water:
+                guard fresh.water, let kept = current.water?.loggedMl, var total = out.water,
+                      total.loggedMl < kept, total.display != WATER_UNAVAILABLE else { continue }
+                total.loggedMl = kept
+                total.display = formatWater(Double(kept), imperial)
+                out.water = total
+            }
+        }
+        return out
+    }
+
+    /// Send the widget's queued taps, then say whether the snapshot may be rebuilt.
+    ///
+    /// Single-flight: the foreground can start two refreshes at once (the reminder poll and the
+    /// fast path, which rebuilds on a new day), and both would send the same queued taps. The second
+    /// waits for the running drain and takes its answer. A cancelled caller (a background run that
+    /// iOS is ending) stops the drain at once; the taps stay queued, and a caller still running
+    /// starts another drain.
+    private static func drainPendingActions(repo: DossierMDRepository, session: Session) async -> Bool {
+        var mayRefresh = true
+        while true {
+            let drain = sharedDrain { await sendPendingActions(repo: repo, session: session) }
+            let answer = await withTaskCancellationHandler { await drain.value } onCancel: { drain.cancel() }
+            mayRefresh = mayRefresh && answer
+            guard drain.isCancelled, !Task.isCancelled else { return mayRefresh }
+        }
+    }
+
     /// Perform the quick-logs the widget queued, through the SAME offline-capable repository
     /// wrappers the in-app editors use — one definition of a quick-log, and the write still queues
     /// for idempotent replay if the phone is offline.
     ///
     /// **A tap leaves the App Group only once its write is settled** (`WidgetActionQueue.remove`):
-    /// `.SYNCED`, `.SAVED_OFFLINE` (the repository's offline queue owns it from there), refused by
-    /// DossierMD (`isRefused`), or answered with a 2xx body that did not decode. The queue used to
-    /// be emptied before any write was tried, and each write sat behind `try?` — so a write the
-    /// repository threw instead of capturing (no offline queue while signed out or locked, a
-    /// timeout, a cancelled task) was lost, as was every tap behind it when the app was killed
-    /// mid-drain. Now such a write stays queued for the next drain. The last two are dropped AND
-    /// said so (`WATER_NOT_LOGGED` / `DOSE_NOT_LOGGED`): a refusal is the same answer every time,
-    /// and kept, it would be re-sent on every refresh and — 32 of them — block every later tap.
+    /// `.SYNCED`, handed to the repository's offline queue (which owns it from there), or refused by
+    /// DossierMD (`isRefused`) — dropped AND said so (`WATER_NOT_LOGGED` / `DOSE_NOT_LOGGED`),
+    /// because a refusal is the same answer every time. Every other failure keeps the tap for the
+    /// next drain. A re-send is safe: the tap carries one key from the moment it was made.
     ///
-    /// Single-flight: the foreground can start two refreshes at once (the reminder poll and the
-    /// fast path, which rebuilds on a new day), and both would send the same queued taps.
-    private static func drainPendingActions(repo: DossierMDRepository, session: Session) async -> Bool {
+    /// Returns false — do not rebuild — while the widgets are locked or their session has changed,
+    /// and when a tap was just handed to the offline queue: the server does not have it yet, and its
+    /// figures would replace the tap's bump. TWIN: Android refreshAfterWrite. A tap that stays here
+    /// does not stop the rebuild; it is counted in instead (`withHeldTaps`).
+    private static func sendPendingActions(repo: DossierMDRepository, session: Session) async -> Bool {
         guard WidgetSnapshotStore.read().appCanWrite(lockArmed: repo.tokens.biometricEnabled() || repo.tokens.pinLockEnabled(),
                                                      hasSession: repo.hasSession()) else { return false }
         // Before the queue is touched: with no person to write for, every tap stays where it is.
         guard let memberId = session.selfMemberId else { return true }
-        guard beginDrain() else { return false }
-        defer { endDrain() }
         let familyId = session.activeFamilyId
         let zone = displayZone(resolveFormatContext(accountFormatPreferences(session.me), deviceDisplayRuntime()))
         var mayRefresh = true
@@ -604,6 +690,8 @@ enum WidgetRefresh {
             guard widgetGenerationIsCurrent(action.sessionGeneration, WidgetSnapshotStore.read().sessionGeneration ?? "") else { return false }
             guard WidgetSnapshotStore.read().appCanWrite(lockArmed: repo.tokens.biometricEnabled() || repo.tokens.pinLockEnabled(),
                                                      hasSession: repo.hasSession()) else { return false }
+            // Discarded by the user while the taps ahead of it were being sent.
+            guard WidgetActionQueue.pending().contains(where: { $0.idempotencyKey == action.idempotencyKey }) else { continue }
             do {
                 let outcome = try await CaptureIdentity.$idempotencyKey.withValue(action.idempotencyKey) {
                     switch action.kind {
@@ -617,7 +705,7 @@ enum WidgetRefresh {
                                 unit: "ml",
                                 // The tap's OWN time, not now — a glass logged at breakfast belongs to
                                 // breakfast even if the app only ran at lunch.
-                                measured_at: hydrationMeasuredAt(isoDate(action.at, in: zone)),
+                                measured_at: hydrationMeasuredAt(isoDate(action.at, in: zone), now: action.at),
                                 source: "manual",
                                 custom_metric: "hydration"
                             ),
@@ -640,23 +728,32 @@ enum WidgetRefresh {
                     }
                 }
                 if outcome != .SYNCED { mayRefresh = false }
+                noteSaved(action)
                 WidgetActionQueue.remove(action)
             } catch {
-                mayRefresh = false
-                // A 2xx whose body did not decode is EITHER a page answering instead of DossierMD —
-                // a self-hosted auth gate's sign-in page, reached by a followed redirect: not written,
-                // and not captured either, since it is not "could not reach" — OR an answer of
-                // DossierMD's this build cannot read, which WAS written. Nothing here tells them
-                // apart. Dropped silently, the first was lost with nobody told; kept, the second
-                // would be re-sent under a fresh key on every drain, one more glass or dose each
-                // time. So it goes, and says so: at worst the user logs it once more.
-                guard isRefused(error) || error is DecodingError else { continue }
-                WidgetActionQueue.remove(action)
-                let message = action.kind == .water ? WATER_NOT_LOGGED : DOSE_NOT_LOGGED
-                Task { @MainActor in OfflineState.shared.toast = message }
+                if isRefused(error) {
+                    WidgetActionQueue.remove(action)
+                    let message = action.kind == .water ? WATER_NOT_LOGGED : DOSE_NOT_LOGGED
+                    Task { @MainActor in OfflineState.shared.toast = message }
+                } else if isUndelivered(error) {
+                    WidgetActionQueue.recordUndelivered(action)
+                } else if OfflinePolicy.isTransportFailure(error) {
+                    // No connection: the taps behind this one would each wait out the same deadline.
+                    break
+                }
             }
         }
+        await StuckWidgetTaps.shared.reload()
         return mayRefresh
+    }
+
+    /// The send was answered without a verdict on the tap — a sign-in page's 2xx, a proxy's page, a
+    /// 5xx — or this device could not save it. Unlike a lost connection it may never clear by itself, so
+    /// it is counted, and the app shows a tap that keeps meeting one (`StuckWidgetTapsNotice`).
+    private static func isUndelivered(_ error: Error) -> Bool {
+        if error is DecodingError || error is CaptureStorageError { return true }
+        guard let api = error as? ApiError else { return false }
+        return replayUnreachable(api.status, api.contentType)
     }
 
     /// DossierMD itself refused the write — its own JSON 4xx: the supplement was deleted on another
@@ -677,20 +774,58 @@ enum WidgetRefresh {
     }
 
     private static let drainLock = NSLock()
-    private static var draining = false
+    private static var runningDrain: Task<Bool, Never>?
+    private static var savedTotal = 0
+    private static var recentlySaved: [(tap: PendingWidgetAction, number: Int)] = []
 
-    /// Claim the drain; false when one is already running in this process.
-    private static func beginDrain() -> Bool {
+    /// How many taps the drains have saved: taken before a refresh's reads, for [savedTaps].
+    private static func savedCount() -> Int {
         drainLock.lock()
         defer { drainLock.unlock() }
-        if draining { return false }
-        draining = true
-        return true
+        return savedTotal
+    }
+
+    /// The taps saved after [count] was taken. Numbered, not timed: a clock set back would miss one.
+    private static func savedTaps(after count: Int) -> [PendingWidgetAction] {
+        drainLock.lock()
+        defer { drainLock.unlock() }
+        return recentlySaved.filter { $0.number > count }.map(\.tap)
+    }
+
+    /// Call BEFORE the tap leaves the queue, so no write can see it neither held nor saved.
+    private static func noteSaved(_ action: PendingWidgetAction) {
+        drainLock.lock()
+        savedTotal += 1
+        // The queue holds at most 32 taps: more than one refresh can overlap.
+        if recentlySaved.count >= 64 { recentlySaved.removeFirst() }
+        recentlySaved.append((action, savedTotal))
+        drainLock.unlock()
+    }
+
+    /// [stamp] is later than [startedAt]. One later than now is a clock that was set back, not a
+    /// later read, and must not freeze the widgets. Twin: Kotlin refreshWidget / refreshMeasurements.
+    private static func isNewer(_ stamp: Int64?, than startedAt: Int64) -> Bool {
+        guard let stamp else { return false }
+        return stamp > startedAt && stamp <= widgetEpochMs(Date())
+    }
+
+    /// The running drain, or [drain] started as the running one.
+    private static func sharedDrain(_ drain: @escaping @Sendable () async -> Bool) -> Task<Bool, Never> {
+        drainLock.lock()
+        defer { drainLock.unlock() }
+        if let runningDrain { return runningDrain }
+        let task = Task {
+            let mayRefresh = await drain()
+            endDrain()
+            return mayRefresh
+        }
+        runningDrain = task
+        return task
     }
 
     private static func endDrain() {
         drainLock.lock()
-        draining = false
+        runningDrain = nil
         drainLock.unlock()
     }
 
@@ -714,6 +849,7 @@ enum WidgetRefresh {
     static func clear() {
         WidgetSnapshotStore.clear()
         WidgetActionQueue.clear()
+        Task { @MainActor in StuckWidgetTaps.shared.reload() }
         WidgetCenter.shared.reloadAllTimelines()
     }
 

@@ -8,6 +8,7 @@ import { CalendarPlus, Check, FileUp, Syringe, Trash2 } from "lucide-react";
 import { useId, useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
 import { PageHeader } from "@/components/PageHeader";
+import { PageSetup } from "@/components/PageSetup";
 import { WriteGate } from "@/components/WriteGate";
 import { UploadDocumentDialog } from "@/components/UploadDocumentDialog";
 import { Button } from "@/components/ui/button";
@@ -32,18 +33,21 @@ import {
   type Tone,
 } from "@/components/ui/section";
 import { api, LOCAL_PHI_CLEARED_EVENT, sessionEpoch } from "@/lib/api";
+import { hasDiedLine } from "@/lib/age";
 import { IMMUNIZATION_TEXT_FIELDS, clinicalTextFieldErrors } from "@/lib/clinicalText";
 import { useMemberRoute } from "@/lib/memberRoute";
 import {
   type DoseStatus,
+  HAD_IT_DATE_UNKNOWN,
   type ScheduleDose,
-  STATUS_LABEL,
   VACCINES,
   ageInMonths,
+  doseStatusLabel,
   scheduleStatus,
   summarize,
   vaccineName,
 } from "@/lib/immunizations";
+import { useShouldShowSetup } from "@/lib/onboarding";
 import type { Immunization } from "@/lib/types";
 import { cn, formatDate, today } from "@/lib/utils";
 import { useUnit } from "@/providers/UnitProvider";
@@ -51,6 +55,10 @@ import { useUnit } from "@/providers/UnitProvider";
 // Status → tinted pill + icon-tile tone (the design's editorial accent set).
 const STATUS_PILL: Record<DoseStatus, string> = {
   given: "bg-sage-tint text-sage",
+  // A repeating vaccine given at an unknown time is not up to date, and a missing record for an
+  // adult is not a missed dose: neither is a colour of its own.
+  date_unknown: "bg-muted text-muted-foreground",
+  no_record: "bg-muted text-muted-foreground",
   due: "bg-ochre-tint text-ochre",
   overdue: "bg-destructive/10 text-destructive",
   upcoming: "bg-muted text-muted-foreground",
@@ -61,6 +69,8 @@ const STATUS_PILL: Record<DoseStatus, string> = {
 };
 const STATUS_ICON_TONE: Record<DoseStatus, Tone> = {
   given: "sage",
+  date_unknown: "muted",
+  no_record: "muted",
   due: "ochre",
   overdue: "clay",
   upcoming: "muted",
@@ -91,8 +101,13 @@ export function ImmunizationsPage() {
     enabled: !!familyId && !!activeMember,
   });
 
-  const ageMonths = ageInMonths(member?.birth_date, today());
-  const schedule = useMemo(() => scheduleStatus(imms.data ?? [], ageMonths), [imms.data, ageMonths]);
+  const ageMonths = member ? ageInMonths(member, today()) : null;
+  // Someone who has died has recorded doses and no schedule: nothing is due or upcoming.
+  const deceased = !!member?.is_deceased;
+  const schedule = useMemo(
+    () => (deceased ? [] : scheduleStatus(imms.data ?? [], ageMonths)),
+    [imms.data, ageMonths, deceased],
+  );
   const summary = summarize(schedule, imms.data ?? []);
 
   const invalidate = () =>
@@ -107,15 +122,26 @@ export function ImmunizationsPage() {
   // its DATE (not everything happened today), scheduling books a vaccination event,
   // and deleting a recorded dose confirms like every other destructive action.
   const [markTarget, setMarkTarget] = useState<ScheduleDose | null>(null);
+  const [markUndated, setMarkUndated] = useState(false);
+  const mark = (s: ScheduleDose, undated: boolean) => { setMarkUndated(undated); setMarkTarget(s); };
   const [scheduleTarget, setScheduleTarget] = useState<ScheduleDose | null>(null);
   const [confirmDel, setConfirmDel] = useState<Immunization | null>(null);
   const [certOpen, setCertOpen] = useState(false);
+
+  // Either answer on the setup card opens the page at once, also when it can't be saved (the
+  // schedule must never stay behind the card); "Record a dose" opens it on its form.
+  const [setupAnswer, setSetupAnswer] = useState<"record" | "skip" | null>(null);
+  const setupEmpty = imms.isSuccess && imms.data.length === 0 && !!member && !deceased;
+  const firstRun = useShouldShowSetup("immunizations", setupEmpty) && !setupAnswer;
+  useEffect(() => {
+    if (setupAnswer === "record") document.getElementById("im-vaccine")?.focus();
+  }, [setupAnswer]);
 
   if (!activeUnit) return <LoadingScreen />;
   return <>
       {schedule.map((entry) => (
         <MarkDoseDialog key={`${activeUnit.id}|${activeMember}|${entry.vaccine.code}|${entry.dose.dose}`}
-          familyId={activeUnit.id} memberId={activeMember} s={entry}
+          familyId={activeUnit.id} memberId={activeMember} s={entry} undated={markUndated}
           open={markTarget?.vaccine.code === entry.vaccine.code && markTarget?.dose.dose === entry.dose.dose}
           onClose={() => setMarkTarget(null)} onSaved={invalidate} />
       ))}
@@ -151,26 +177,47 @@ export function ImmunizationsPage() {
         }
       />
 
-      {!member?.birth_date && (
+      {!setupAnswer && (
+        <PageSetup
+          pageKey="immunizations"
+          icon={<Syringe />}
+          title="Record a vaccination"
+          description="Add the doses already given and see what's due next — the schedule fills in like the preview behind this."
+          sample="list"
+          empty={setupEmpty}
+          onSkip={() => setSetupAnswer("skip")}
+          action={(markDone) => (
+            <Button onClick={() => { markDone(); setSetupAnswer("record"); }}>Record a dose</Button>
+          )}
+        />
+      )}
+
+      {!firstRun && (
+      <>
+      {deceased && (
+        <p className="mb-4 text-sm text-muted-foreground">{hasDiedLine(member.display_name)}</p>
+      )}
+
+      {!deceased && !member.birth_date && (
         <p className="mb-4 rounded-lg border border-ochre/30 bg-ochre-tint px-3 py-2 text-xs text-ochre">
           Add this person's date of birth (on their profile) to see which vaccines are due or
           overdue by age.
         </p>
       )}
 
-      <div className="mb-4 grid grid-cols-3 gap-3.5">
+      {!deceased && <div className="mb-4 grid grid-cols-3 gap-3.5">
         {/* "Recorded" counts RECORDS, not credited schedule rows — the tile and the list of
             recorded doses on the same screen must not disagree. */}
         <Stat label="Recorded" value={String(summary.recorded)} />
         <Stat label="Due now" value={String(summary.due)} tone="text-ochre" />
         <Stat label="Overdue" value={String(summary.overdue)} tone="text-destructive" />
-      </div>
+      </div>}
 
       {/* `grid-cols-1` (minmax(0,1fr)) below lg: without a template the implicit column
           sized itself to the longest vaccine name / <select> option and widened the page on
           a phone. */}
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
-        <div className="flex flex-col gap-4">
+        {!deceased && <div className="flex flex-col gap-4">
           {(overdue.length > 0 || due.length > 0) && (
             <SectionCard label="Needs attention">
               <DividedList>
@@ -178,7 +225,8 @@ export function ImmunizationsPage() {
                   <ScheduleRow
                     key={`${s.vaccine.code}-${s.dose.dose}-${i}`}
                     s={s}
-                    onMark={() => setMarkTarget(s)}
+                    onMark={() => mark(s, false)}
+                    onMarkUndated={() => mark(s, true)}
                     onSchedule={() => setScheduleTarget(s)}
                     marking={false}
                   />
@@ -206,7 +254,8 @@ export function ImmunizationsPage() {
                         <ScheduleRow
                           key={`${s.vaccine.code}-${s.dose.dose}-${i}`}
                           s={s}
-                          onMark={() => setMarkTarget(s)}
+                          onMark={() => mark(s, false)}
+                          onMarkUndated={() => mark(s, true)}
                           onSchedule={() => setScheduleTarget(s)}
                           marking={false}
                         />
@@ -217,7 +266,7 @@ export function ImmunizationsPage() {
               })}
             </div>
           </SectionCard>
-        </div>
+        </div>}
 
         <div className="flex flex-col gap-4">
           <WriteGate>
@@ -248,7 +297,7 @@ export function ImmunizationsPage() {
                     }
                     trailing={
                       <span className="flex shrink-0 items-center gap-2 text-[12px] text-muted-foreground">
-                        {im.given_on ? formatDate(im.given_on) : "—"}
+                        {im.given_on ? formatDate(im.given_on) : "Date unknown"}
                         <WriteGate>
                           <button
                             aria-label="Delete dose"
@@ -270,11 +319,13 @@ export function ImmunizationsPage() {
         </div>
       </div>
 
-      <p className="mt-6 text-xs text-muted-foreground">
+      {!deceased && <p className="mt-6 text-xs text-muted-foreground">
         The schedule shown is a general routine guide, not medical advice — vaccine timing varies by
         country and individual circumstances. Follow your clinician and national immunisation
         schedule.
-      </p>
+      </p>}
+      </>
+      )}
 
       {schedule.map((entry) => (
         <ScheduleDoseDialog key={`${activeUnit.id}|${activeMember}|${entry.vaccine.code}|${entry.dose.dose}`}
@@ -314,13 +365,15 @@ export function ImmunizationsPage() {
 }
 
 /** Record a schedule dose with ITS date — not silently "today" (the previous ✓ button
- *  stamped today with no way to say it happened last week). */
+ *  stamped today with no way to say it happened last week) — or, when `undated`, with none. */
 function MarkDoseDialog({
   s,
+  undated,
   onClose,
   familyId, memberId, open, onSaved,
 }: {
   s: ScheduleDose;
+  undated: boolean;
   onClose: () => void;
   familyId: string; memberId: string; open: boolean; onSaved: () => void;
 }) {
@@ -334,6 +387,8 @@ function MarkDoseDialog({
     onAcknowledged: () => { onSaved(); toast.success("Dose recorded"); onClose(); },
   });
   const close = () => { if (write.busy) return; if (write.snapshot) setConfirmLeave(true); else onClose(); };
+  // An unconfirmed save is shown as it was sent, whichever button reopened the dialog.
+  const noDate = write.snapshot ? !write.snapshot.body.given_on : undated;
   return (
     <>
     <Dialog open={open} onOpenChange={(o) => !o && close()}>
@@ -341,8 +396,8 @@ function MarkDoseDialog({
         <form aria-describedby={errorId}
           onSubmit={(e) => {
             e.preventDefault();
-            if (!givenOn) return;
-            const body = { member_id: memberId, vaccine_code: s.vaccine.code, dose_number: s.dose.dose, given_on: givenOn };
+            if (!noDate && !givenOn) return;
+            const body = { member_id: memberId, vaccine_code: s.vaccine.code, dose_number: s.dose.dose, given_on: noDate ? null : givenOn };
             write.correct(body); void write.submit(body);
           }}
         >
@@ -350,20 +405,24 @@ function MarkDoseDialog({
             <DialogTitle>
               Record {s.vaccine.name} — {s.dose.label}
             </DialogTitle>
-            <DialogDescription>When was this dose given?</DialogDescription>
+            <DialogDescription>
+              {noDate ? "This saves the dose as given, with no date." : "When was this dose given?"}
+            </DialogDescription>
           </DialogHeader>
           <fieldset disabled={write.editsLocked} className="mt-4 min-w-0 space-y-4">
-            <Field label="Date given" htmlFor="mark-date">
-              <Input
-                id="mark-date"
-                type="date"
-                required
-                max={today()}
-                value={givenOn}
-                onChange={(e) => setGivenOn(e.target.value)}
-              />
-            </Field>
-            <Button type="submit" className="w-full" disabled={!givenOn}>
+            {!noDate && (
+              <Field label="Date given" htmlFor="mark-date">
+                <Input
+                  id="mark-date"
+                  type="date"
+                  required
+                  max={today()}
+                  value={givenOn}
+                  onChange={(e) => setGivenOn(e.target.value)}
+                />
+              </Field>
+            )}
+            <Button type="submit" className="w-full" disabled={!noDate && !givenOn}>
               Record dose
             </Button>
           </fieldset>
@@ -491,11 +550,13 @@ function Stat({ label, value, tone }: { label: string; value: string; tone?: str
 function ScheduleRow({
   s,
   onMark,
+  onMarkUndated,
   onSchedule,
   marking,
 }: {
   s: ScheduleDose;
   onMark: () => void;
+  onMarkUndated: () => void;
   onSchedule: () => void;
   marking: boolean;
 }) {
@@ -522,9 +583,22 @@ function ScheduleRow({
             <>
               {" "}
               <StatusPill className={cn(STATUS_PILL[s.status], "ml-2 inline-block sm:hidden")}>
-                {STATUS_LABEL[s.status]}
+                {doseStatusLabel(s)}
               </StatusPill>
             </>
+          )}
+          {s.status === "no_record" && (
+            <WriteGate>
+              <Button
+                size="sm"
+                variant="link"
+                className="mt-0.5 flex h-7 px-0 text-[12px]"
+                onClick={onMarkUndated}
+                aria-label={`${s.vaccine.name}, ${s.dose.label}: ${HAD_IT_DATE_UNKNOWN}`}
+              >
+                {HAD_IT_DATE_UNKNOWN}
+              </Button>
+            </WriteGate>
           )}
         </>
       }
@@ -534,7 +608,7 @@ function ScheduleRow({
             <span className="text-[12px] font-medium text-sage">{formatDate(givenOn)}</span>
           ) : (
             <StatusPill className={cn(STATUS_PILL[s.status], "hidden sm:inline")}>
-              {STATUS_LABEL[s.status]}
+              {doseStatusLabel(s)}
             </StatusPill>
           )}
           {s.status !== "given" && (

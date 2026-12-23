@@ -172,6 +172,7 @@ struct AssessmentsScreen: View {
     var onOpenMeasurements: (String, String) -> Void = { _, _ in }
 
     @ObservedObject private var activePerson = ActivePerson.shared
+    @StateObject private var actions = ActionWrites()
     @State private var refresh = 0
 
     @State private var membersState = AssessmentMembersState()
@@ -355,6 +356,7 @@ struct AssessmentsScreen: View {
             }
             }
         }
+        .actionWriteErrors(actions)
         .loadTask(id: "\(fid)|\(refresh)",
                   into: Binding(get: { membersState.state }, set: { membersState.accept($0) })) {
             try await repo.api.members(fid)
@@ -501,11 +503,9 @@ struct AssessmentsScreen: View {
             presenting: toDelete
         ) { a in
             Button("Delete", role: .destructive) {
-                toDelete = nil
-                Task {
-                    try? await repo.api.deleteAssessment(fid, a.id)
-                    refresh += 1
-                }
+                actions.run("delete|\(a.id)", "Could not delete assessment. Try again.", deleting: true) {
+                    try await repo.api.deleteAssessment(fid, a.id)
+                } onDone: { refresh += 1 }
             }
             Button("Cancel", role: .cancel) {}
         } message: { _ in
@@ -756,7 +756,7 @@ private struct AssessmentReminderDialog: View {
         .formPresentation(isPresented)
         // A person switch hides this person's reminder attempts (CreateSubmitStore); returning
         // restores them. The session boundary erases them in the store.
-        .retainsCreateSubmit(owner: writeOwner) { _ in picked = nil }
+        .retainsCreateSubmit(owner: writeOwner, onShow: { _ in picked = nil })
         .onReceive(NotificationCenter.default.publisher(for: TokenStore.sessionBoundaryChanged, object: repo.tokens).receive(on: DispatchQueue.main)) { _ in picked = nil }
     }
 }
@@ -1156,8 +1156,12 @@ struct TakeAssessmentDialog: View {
             if let restored, reseed(from: restored) { return }
             attemptDef = nil; answers = [:]; rawCounts = [:]; notes = ""; pickerQuery = ""; takenOn = today()
         }, onAppearRestored: { _ = reseed(from: $0) })
-        .onReceive(NotificationCenter.default.publisher(for: TokenStore.sessionBoundaryChanged, object: repo?.tokens).receive(on: DispatchQueue.main)) { _ in
-            attemptDef = nil; answers = [:]; rawCounts = [:]; notes = ""; pickerQuery = ""; takenOn = today(); isPresented?.wrappedValue = false
+        // Handled as posted when on main, not re-queued: the same post clears CreateSubmitStore,
+        // which this form observes, and the re-render that follows resubscribed and dropped a
+        // queued delivery (the form stayed open with the old entries).
+        .onReceive(NotificationCenter.default.publisher(for: TokenStore.sessionBoundaryChanged, object: repo?.tokens)) { _ in
+            let close = { attemptDef = nil; answers = [:]; rawCounts = [:]; notes = ""; pickerQuery = ""; takenOn = today(); isPresented?.wrappedValue = false }
+            if Thread.isMainThread { close() } else { DispatchQueue.main.async(execute: close) }
         }
         .presentationDetents([.medium, .large])
         .interactiveDismissDisabled(submit.editsLocked)

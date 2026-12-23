@@ -4,11 +4,11 @@
 // (the reported "insights don't update" bug). blood_glucose default is 3.9–7.8 mmol/L, so a
 // reading of 7.0 is "Normal" by default but "High" under a 4–6.5 override — the chip must say High.
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { render, screen } from "@testing-library/react";
+import { render, screen, waitFor } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { MeasurementSparklines } from "./MeasurementSparklines";
-import { api } from "@/lib/api";
+import { ApiError, NetworkError, api } from "@/lib/api";
 import { tileBucketsKey, tileFetchWindow, tileLatestKey } from "@/lib/tileSeries";
 import type { Me, Measurement, MeasurementDaily, MeasurementDailyResponse, MetricRange, SeriesSummary } from "@/lib/types";
 import type { ResolvedRange } from "@/lib/measurementSummary";
@@ -333,10 +333,11 @@ describe("MeasurementSparklines over rollup buckets", () => {
     measured_at: new Date().toISOString(), ...over,
   }) as Measurement;
 
-  function renderBuckets({ days, latest = [], coverage = covered, raw, policy }: {
+  function renderBuckets({ days, latest = [], latestRefused = false, coverage = covered, raw, policy }: {
     days: MeasurementDaily[];
     /** null: the read has not landed yet. */
     latest?: Measurement[] | null;
+    latestRefused?: boolean | Error;
     coverage?: MeasurementDailyResponse["coverage"];
     raw?: Measurement[];
     policy?: [Measurement, Partial<SeriesSummary>];
@@ -346,6 +347,7 @@ describe("MeasurementSparklines over rollup buckets", () => {
     const qc = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity, retry: false } } });
     qc.setQueryData(tileBucketsKey(FAM, MEM, tileFetchWindow()), { coverage, days });
     if (latest) qc.setQueryData(tileLatestKey(FAM, MEM), latest);
+    else if (latestRefused) listLatest.mockRejectedValue(latestRefused === true ? new ApiError(429, "refused") : latestRefused);
     else listLatest.mockReturnValue(new Promise(() => {}));
     if (raw) qc.setQueryData(["measurements", FAM, MEM], raw);
     qc.setQueryData(["metric-ranges", FAM, MEM], []);
@@ -359,7 +361,7 @@ describe("MeasurementSparklines over rollup buckets", () => {
         </MemoryRouter>
       </QueryClientProvider>,
     );
-    return { listRaw, listLatest };
+    return { qc, listRaw, listLatest };
   }
 
   it("heads a dense tile with the newest reading's own pair and skips the raw read", () => {
@@ -371,6 +373,134 @@ describe("MeasurementSparklines over rollup buckets", () => {
     expect(screen.getByText("118/76")).toBeTruthy();
     expect(screen.queryByText(/^150/)).toBeNull();
     expect(listRaw).not.toHaveBeenCalled();
+  });
+
+  it("keeps the line, and never reads raw, when the newest readings are refused", async () => {
+    const summary = vi.spyOn(api, "getMeasurementsSummary");
+    const day = (ago: number) => new Date(Date.now() - ago * 86_400_000).toISOString().slice(0, 10);
+    const { qc, listRaw, listLatest } = renderBuckets({
+      days: [bucket("weight", "kg", { day: day(1) }), bucket("weight", "kg", { mean: 151 })],
+      latest: null,
+      latestRefused: true,
+    });
+
+    expect(await screen.findByText("Latest reading unavailable")).toBeTruthy();
+    expect(screen.getByText("Weight")).toBeTruthy();
+    expect(document.querySelector("svg polyline, svg path[d]")).toBeTruthy();
+    expect(screen.queryByText(/15[01]/)).toBeNull();
+    expect(summary).not.toHaveBeenCalled();
+
+    // Asking again keeps the tiles, and the figure appears once it lands.
+    let land = (_: Measurement[]) => {};
+    listLatest.mockReturnValue(new Promise((resolve) => { land = resolve; }));
+    act(() => { void qc.invalidateQueries({ queryKey: tileLatestKey(FAM, MEM) }); });
+    await waitFor(() => expect(listLatest).toHaveBeenCalledTimes(2));
+    expect(screen.getByText("Latest reading unavailable")).toBeTruthy();
+    land([reading("weight", "kg", 71.5)]);
+    expect(await screen.findByText("71.5")).toBeTruthy();
+    expect(listRaw).not.toHaveBeenCalled();
+  });
+
+  it("asks again after a minute when the server names no wait", async () => {
+    vi.useFakeTimers();
+    try {
+      const { listRaw, listLatest } = renderBuckets({ days: [bucket("weight", "kg")], latest: null, latestRefused: true });
+      await act(async () => { await vi.advanceTimersByTimeAsync(0); });
+      expect(listLatest).toHaveBeenCalledTimes(1);
+      await act(async () => { await vi.advanceTimersByTimeAsync(60_100); });
+      expect(listLatest).toHaveBeenCalledTimes(2);
+      expect(listRaw).not.toHaveBeenCalled();
+
+      // A next try that is lost, not refused, reads raw; the tiles stay meanwhile.
+      vi.spyOn(api, "listMeasurements").mockReturnValue(new Promise(() => {}));
+      listLatest.mockRejectedValue(new NetworkError("timed out"));
+      await act(async () => { await vi.advanceTimersByTimeAsync(60_100); });
+      expect(listLatest).toHaveBeenCalledTimes(3);
+      expect(screen.getByText("Latest reading unavailable")).toBeTruthy();
+      expect(listRaw).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("asks again when the server says", async () => {
+    vi.useFakeTimers();
+    try {
+      const { listLatest } = renderBuckets({
+        days: [bucket("weight", "kg")], latest: null,
+        latestRefused: new ApiError(429, "refused", undefined, true, undefined, 20),
+      });
+      await act(async () => { await vi.advanceTimersByTimeAsync(0); });
+      await act(async () => { await vi.advanceTimersByTimeAsync(19_000); });
+      expect(listLatest).toHaveBeenCalledTimes(1);
+      await act(async () => { await vi.advanceTimersByTimeAsync(1_100); });
+      expect(listLatest).toHaveBeenCalledTimes(2);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("starts no retries while raw rows are held", async () => {
+    vi.useFakeTimers();
+    try {
+      const { listLatest } = renderBuckets({
+        days: [bucket("weight", "kg")], latest: null, latestRefused: true, raw: [reading("weight", "kg", 71.5)],
+      });
+      await act(async () => { await vi.advanceTimersByTimeAsync(0); });
+      await act(async () => { await vi.advanceTimersByTimeAsync(180_000); });
+      expect(listLatest).toHaveBeenCalledTimes(1);
+      expect(screen.getByText("71.5")).toBeTruthy();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("keeps held raw rows heading the tiles, and up to date, when the newest readings are refused", async () => {
+    const { qc, listRaw } = renderBuckets({
+      days: [bucket("weight", "kg")], latest: null, latestRefused: true, raw: [reading("weight", "kg", 71.5)],
+    });
+    await waitFor(() => expect(qc.getQueryState(tileLatestKey(FAM, MEM))?.status).toBe("error"));
+    expect(screen.getByText("71.5")).toBeTruthy();
+
+    // A write is read again, so the replaced figure does not stay.
+    vi.spyOn(api, "getMeasurementsDaily").mockResolvedValue({ coverage: covered, days: [bucket("weight", "kg")] } as Awaited<ReturnType<typeof api.getMeasurementsDaily>>);
+    listRaw.mockResolvedValue([reading("weight", "kg", 80.5)]);
+    act(() => { void qc.invalidateQueries({ queryKey: ["measurements", FAM, MEM] }); });
+    expect(await screen.findByText("80.5")).toBeTruthy();
+    expect(screen.queryByText("71.5")).toBeNull();
+    expect(screen.queryByText("Latest reading unavailable")).toBeNull();
+  });
+
+  it.each([
+    ["a lost connection", new NetworkError("timed out")],
+    ["a server fault", new ApiError(500, "fault")],
+    ["a missing rate-limit store", new ApiError(503, "down", { code: "security_store_unavailable" })],
+  ])("falls back to the raw read after %s", async (_name, error) => {
+    vi.spyOn(api, "listMeasurements").mockResolvedValue([reading("weight", "kg", 71.5)]);
+    const { qc, listRaw, listLatest } = renderBuckets({ days: [bucket("weight", "kg")], latest: null, latestRefused: error });
+    await waitFor(() => expect(listRaw).toHaveBeenCalledTimes(1));
+    expect(await screen.findByText("71.5")).toBeTruthy();
+
+    // Those rows stay when the next try is refused.
+    listLatest.mockRejectedValue(new ApiError(429, "refused"));
+    act(() => { void qc.invalidateQueries({ queryKey: tileLatestKey(FAM, MEM) }); });
+    await waitFor(() => expect(qc.getQueryState(tileLatestKey(FAM, MEM))?.errorUpdateCount).toBe(2));
+    expect(screen.getByText("71.5")).toBeTruthy();
+    expect(screen.queryByText("Latest reading unavailable")).toBeNull();
+  });
+
+  it("never replaces a figure it has with a later refusal", async () => {
+    const { qc, listLatest } = renderBuckets({ days: [bucket("weight", "kg")], latest: [reading("weight", "kg", 71.5)] });
+    listLatest.mockRejectedValue(new ApiError(429, "refused"));
+    act(() => { void qc.invalidateQueries({ queryKey: tileLatestKey(FAM, MEM) }); });
+    await waitFor(() => expect(qc.getQueryState(tileLatestKey(FAM, MEM))?.status).toBe("error"));
+    expect(screen.getByText("71.5")).toBeTruthy();
+  });
+
+  it("states no date for a one-day line when the newest readings are refused", async () => {
+    renderBuckets({ days: [bucket("weight", "kg")], latest: null, latestRefused: true });
+    expect(await screen.findByText("Latest reading unavailable")).toBeTruthy();
+    expect(screen.queryByText(/1 reading|Latest ·/)).toBeNull();
   });
 
   it("keeps the raw tiles and skips the latest read while the cache is incomplete", () => {
@@ -394,6 +524,17 @@ describe("MeasurementSparklines over rollup buckets", () => {
 
     expect(screen.getByText(/\b80\b/)).toBeTruthy();
     expect(screen.queryByText(/9,?000/)).toBeNull();
+  });
+
+  it("asks for the policy of the shown tiles only", async () => {
+    const summary = vi.spyOn(api, "getMeasurementsSummary").mockResolvedValue([]);
+    const names = Array.from({ length: 7 }, (_, i) => `Series ${i}`);
+    renderBuckets({
+      days: names.map((n) => bucket("other", "score", { custom_metric: n })),
+      latest: names.map((n) => reading("other", "score", 5, { custom_metric: n })),
+    });
+
+    await waitFor(() => expect(summary).toHaveBeenCalledTimes(5));
   });
 
   it("shows no figure until the exact daily total has landed", () => {

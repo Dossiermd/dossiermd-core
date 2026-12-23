@@ -91,7 +91,7 @@
         "Menu",
         "People"
       ],
-      "ios_text": "People"
+      "ios_text": "Family tree"
     },
     {
       "id": "assistant",
@@ -1586,7 +1586,7 @@
         "Menu",
         "Me"
       ],
-      "ios_text": "Taking"
+      "ios_text": "Latest vitals"
     },
     {
       "id": "search",
@@ -1658,7 +1658,7 @@
         "Menu",
         "People"
       ],
-      "ios_text": "People"
+      "ios_text": "Family tree"
     },
     {
       "id": "all-entries",

@@ -16,7 +16,7 @@ plugins {
     jacoco
 }
 
-// Pin JaCoCo to a JDK-17-compatible release (the CI android job runs on Java 17).
+// Pin JaCoCo to a release that supports JDK 21, which the Gradle daemon runs on.
 jacoco { toolVersion = "0.8.12" }
 
 // On CI, rerun a failed test once in the same build: a few load-sensitive tests can fail on a
@@ -260,6 +260,7 @@ dependencies {
     // Biometric app-lock (fingerprint/face unlock) + whole-app background detector.
     implementation(libs.androidx.biometric)
     implementation(libs.androidx.credentials)
+    implementation(libs.androidx.exifinterface)
     implementation(libs.androidx.lifecycle.process)
     // Vetted crypto primitives (ML-KEM-768, SHA-3/SHAKE, P-256, X25519, Ed25519, Argon2id).
     implementation(libs.bouncycastle.bcprov)

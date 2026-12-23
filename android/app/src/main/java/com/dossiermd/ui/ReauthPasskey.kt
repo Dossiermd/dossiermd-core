@@ -48,11 +48,6 @@ suspend fun reauthPasskeyProof(api: ApiService, familyId: String, passkeys: Step
     return ReauthPasskeyProof(begin.handle, JsonParser.parseString(json).asJsonObject)
 }
 
-/** What every password-confirmed form says on a password-never-sent account:
- *  the password is never sent, and that account's versions of these flows are web-only for now.
- *  Exact copy. TWIN: iOS UI/ReauthPasskey.swift. */
-const val ZERO_KNOWLEDGE_UNAVAILABLE = com.dossiermd.security.VaultCustody.ZERO_KNOWLEDGE_UNAVAILABLE
-
 /** Shown under the password when the passkey will be asked for too.
  *  TWIN: web components/ReauthFields.tsx `REAUTH_PASSKEY_NOTE` ↔ iOS UI/ReauthPasskey.swift. */
 const val REAUTH_PASSKEY_NOTE = "You'll also confirm with your passkey."
@@ -71,7 +66,7 @@ fun passkeyNeededUpFront(me: com.dossiermd.data.Me?, twoFactorEnabled: Boolean?)
  * learnt: a 400 `passkey_required` turns it on (the form shows [PASSKEY_REQUIRED] through
  * `reauthFactorMessage`). While it is on, the form shows [REAUTH_PASSKEY_NOTE] and every submit
  * first runs the passkey ceremony and sends the password with it. On a password-never-sent account
- * the password is never sent: every submit is refused with [ZERO_KNOWLEDGE_UNAVAILABLE], nothing sent.
+ * the network layer turns the password into its proof on the device (`OpaquePasswordProofInterceptor`).
  * TWIN: iOS UI/ReauthPasskey.swift.
  */
 class ReauthPasskeyState(private val api: ApiService, private val passkeys: StepUpPasskeys) {
@@ -79,10 +74,6 @@ class ReauthPasskeyState(private val api: ApiService, private val passkeys: Step
 
     /** Set by [rememberReauthPasskey] on every composition from the form's `/me` and 2FA status. */
     internal var knownUpFront by mutableStateOf(false)
-
-    /** Set by [rememberReauthPasskey]: a password-never-sent account, whose password never leaves the
-     *  device. [send] then refuses before the passkey prompt and before [send]'s call runs. */
-    internal var zeroKnowledge by mutableStateOf(false)
 
     val needed: Boolean get() = learnt || knownUpFront
 
@@ -113,7 +104,6 @@ class ReauthPasskeyState(private val api: ApiService, private val passkeys: Step
     }
 
     suspend fun <T> send(familyId: String?, call: suspend (ReauthPasskeyProof?) -> T): T {
-        if (zeroKnowledge) throw ReauthPasskeyRefusal(ZERO_KNOWLEDGE_UNAVAILABLE)
         val proof = if (needed) reauthPasskeyProof(api, familyId ?: throw ReauthPasskeyRefusal(RECENT_AUTH_FAILED), passkeys) else null
         try {
             return call(proof)
@@ -135,8 +125,7 @@ internal fun rememberReauthPasskey(
     val context = LocalContext.current
     val state = remember(api) { ReauthPasskeyState(api, passkeys ?: StepUpPasskeys.platform(context)) }
     val upFront = passkeyNeededUpFront(me, twoFactorEnabled)
-    val zeroKnowledge = com.dossiermd.security.VaultCustody.isZeroKnowledgeAccount(context)
-    SideEffect { state.knownUpFront = upFront; state.zeroKnowledge = zeroKnowledge }
+    SideEffect { state.knownUpFront = upFront }
     return state
 }
 

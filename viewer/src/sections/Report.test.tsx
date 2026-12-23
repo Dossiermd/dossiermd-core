@@ -50,7 +50,7 @@ function datasetsReadBy(sections: readonly string[]): DatasetKey[] {
       return target[prop as keyof typeof target];
     },
   }) as LoadedRows;
-  buildReport(spy, { sections: [...sections], memberIds: [] });
+  buildReport(spy, { sections: [...sections], memberId: MAYA });
   return [...touched];
 }
 
@@ -82,8 +82,6 @@ describe("what a report declares it reads", () => {
   });
 });
 
-const HOLD =
-  "A complete preview is not available here yet. Edit the sections to print a report without documents.";
 const printButton = () => screen.getByRole("button", { name: "Print / Save PDF" }) as HTMLButtonElement;
 /** Untick every checked section except the named one, then build. */
 function buildOnly(label: string) {
@@ -96,29 +94,18 @@ function buildOnly(label: string) {
 }
 
 describe("printing the offline report", () => {
-  it("holds viewer printing while selected document metadata is invisible", () => {
+  it("shows and prints the selected documents", () => {
     const print = vi.spyOn(window, "print").mockImplementation(() => {});
     show();
-    const documents = screen.getByRole("checkbox", { name: "Documents" }) as HTMLInputElement;
-    expect(documents.checked).toBe(true);
-    // The report also carries analytics panels with their own role=status, so find the hold
-    // by its copy and check it IS the announced status.
-    const status = screen.getByText(HOLD);
-    expect(status.getAttribute("role")).toBe("status");
-    expect(status.getAttribute("aria-live")).toBe("polite");
+    expect((screen.getByRole("checkbox", { name: "Documents" }) as HTMLInputElement).checked).toBe(true);
+    expect(screen.getByRole("heading", { name: "Documents" })).toBeTruthy();
+    const { documents } = buildReport(FIXTURES, { memberId: MAYA, sections: ["documents"] });
+    expect(documents).toHaveLength(3);
+    for (const d of documents) expect(screen.getByText(d.display_name ?? d.filename)).toBeTruthy();
     // The ONE print action: ReportView's built-in button is suppressed.
     expect(screen.getAllByRole("button", { name: /Print/ })).toHaveLength(1);
-    const button = printButton();
-    expect(button.disabled).toBe(true);
-    fireEvent.click(button);
-    expect(print).not.toHaveBeenCalled();
-    // Documents stays selected and its rows intact — never silently deselected.
-    expect((screen.getByRole("checkbox", { name: "Documents" }) as HTMLInputElement).checked).toBe(true);
-    const report = buildReport(FIXTURES, { memberIds: [MAYA], sections: ["documents"] });
-    expect(report.sections).toEqual(["documents"]);
-    expect(report.documents.map((row) => row.filename)).toEqual([
-      "referral-2026-07.pdf", "lipid-panel-2026-05.pdf", "knee-mri-0001.dcm",
-    ]);
+    fireEvent.click(printButton());
+    expect(print).toHaveBeenCalledTimes(1);
   });
 
   it("prints one complete records-only report after explicit review", () => {
@@ -126,7 +113,6 @@ describe("printing the offline report", () => {
     show({ build: false });
     buildOnly("Conditions & records");
     expect(screen.getByRole("heading", { name: "Active conditions" })).toBeTruthy();
-    expect(screen.queryByText(/A complete preview is not available here yet/)).toBeNull();
     expect(print).not.toHaveBeenCalled();
     const button = printButton();
     expect(button.disabled).toBe(false);
@@ -141,7 +127,7 @@ describe("printing the offline report", () => {
     show();
     expect((screen.getByRole("checkbox", { name: "Documents" }) as HTMLInputElement).checked).toBe(true);
     expect(screen.getByRole("heading", { name: "Active conditions" })).toBeTruthy();
-    expect(screen.queryByText(HOLD)).toBeNull();
+    expect(screen.queryByRole("heading", { name: "Documents" })).toBeNull();
     expect(printButton().disabled).toBe(false);
     fireEvent.click(printButton());
     expect(print).toHaveBeenCalledTimes(1);
@@ -214,7 +200,7 @@ describe("the offline report", () => {
   });
   it.each([undefined, null])("shows legacy report minutes without inferring pace (seconds %s)", (duration_seconds) => {
     const report = buildReport(Object.fromEntries(DATASET_KEYS.map((key) => [key, []])) as LoadedRows,
-      { sections: ["exercise"], memberIds: [] });
+      { sections: ["exercise"], memberId: MAYA });
     report.exercise = [{ performed_on: "2026-10-16", activity_type: "running", title: "Old run",
       duration_seconds, duration_minutes: 33, distance_km: 5.2, exercises: [] }];
     render(<ReportView report={report} showPrint={false} metaLine="" />);
@@ -264,7 +250,13 @@ describe("the offline report", () => {
     expect(theo.checked).toBe(false);
     fireEvent.click(theo);
     fireEvent.click(screen.getByRole("button", { name: "Build report" }));
-    expect(screen.getAllByText(/Maya Rivera, Theo Rivera/).length).toBeGreaterThan(0);
+    // Each person's report stands on its own: their name, then only their rows.
+    const [maya, his] = screen.getAllByRole("heading", { level: 1 }).slice(-2);
+    expect([maya.textContent, his.textContent]).toEqual(["Maya Rivera", "Theo Rivera"]);
+    const isAfter = (a: Element, b: Element) => !!(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING);
+    const asthma = screen.getByText("Asthma");
+    const eczema = screen.getByText("Eczema");
+    expect(isAfter(maya, asthma) && isAfter(asthma, his) && isAfter(his, eczema)).toBe(true);
   });
 
   it("opens with the safe sections ticked and every sensitive one unticked", () => {

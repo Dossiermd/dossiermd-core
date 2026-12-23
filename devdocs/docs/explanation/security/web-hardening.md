@@ -15,7 +15,7 @@ installation gets, from what has to be added in front of the web app.
 ## Headers on every API response
 
 `SecurityHeadersMiddleware` in [`app/main.py`](gh:app/main.py) stamps a baseline on every response,
-including error responses ([`_stamp_security_headers`](gh:app/main.py#L392-L411)):
+including error responses ([`_stamp_security_headers`](gh:app/main.py#L393-L412)):
 
 | Header | Value |
 | --- | --- |
@@ -88,7 +88,10 @@ The same build emits `Cross-Origin-Opener-Policy: same-origin`,
 `Cross-Origin-Resource-Policy: same-origin`, `Referrer-Policy: no-referrer`, `X-Frame-Options: DENY`,
 `X-Content-Type-Options: nosniff`, `Cache-Control: no-cache`, and a `Permissions-Policy` that allows the camera and microphone only to the app itself (for
 scanning and voice) and denies geolocation, payment, USB, serial and Bluetooth. Trusted Types are
-declared in report-only mode. The operator console gets a stricter variant: no workers, frames, media
+declared in report-only mode. The edge's Caddyfile replaces `no-cache` only for the built files under
+`/assets/` whose name holds a content hash: they are the same for everyone, carry no health data and
+never change, so a browser keeps them for a year. Worker scripts stay `no-cache`, because a worker
+runs under the policy its own script arrived with. The operator console gets a stricter variant: no workers, frames, media
 or map tiles, and no camera or microphone.
 
 Some choices in that list deserve a reason:
@@ -243,10 +246,9 @@ proxy in front keeps its own access log; configure it not to record query string
 
 - Headers on the HTML are the deployer's job. The API protects its own responses; the policy for
   the web app's page depends on the server that serves it.
-- Neither the API nor the generated header policy sends `Strict-Transport-Security`, and the
-  example Caddyfile in [Install DossierMD on a server](../../how-to/self-hosting/install-on-a-server.md)
-  does not add it. A browser that has never visited over HTTPS can be sent to a plain-HTTP address
-  first; add the header in your reverse proxy if you want browsers to refuse plain HTTP.
+- Neither the API nor the generated header policy sends `Strict-Transport-Security`. The edge's
+  Caddyfile ([`deploy/edge/Caddyfile`](gh:deploy/edge/Caddyfile)) adds it, for one year and
+  without `includeSubDomains` or `preload`. If you run your own proxy, add it there.
 - Styles allow inline attributes. An injected style cannot run script, but it can change what a
   page looks like.
 - Map tiles are fetched from OpenStreetMap. Viewing a route map tells the tile server which area

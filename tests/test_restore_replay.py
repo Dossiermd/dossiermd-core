@@ -1004,7 +1004,7 @@ async def test_readyz_checks_replay_before_kms(client, monkeypatch):
     for path in ("/healthz", "/health"):
         assert (await client.get(path)).status_code == 200
     assert await resume_restore_replays() == 1
-    assert (await client.get("/readyz")).json() == {"status": "ready"}
+    assert (await client.get("/readyz")).json()["status"] == "ready"
     assert health.kms_ready.calls["n"] == 1
 
 
@@ -1147,7 +1147,7 @@ async def test_readiness_checkout_is_bounded(monkeypatch):
     monkeypatch.setattr(restore, "RESTORE_GATE_ADMISSION_SECONDS", 0.05)
     started = time.monotonic()
     with pytest.raises(HTTPException) as refused:
-        await health.readyz()
+        await health.readyz(redis=None)
     assert (refused.value.status_code, refused.value.detail) == (503, "database busy")
     assert time.monotonic() - started < 1.0
 

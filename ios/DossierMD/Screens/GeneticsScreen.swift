@@ -41,6 +41,7 @@ struct GeneticsScreen: View {
     @ObservedObject private var activePerson = ActivePerson.shared
     @ObservedObject private var membersRefresh = MembersRefresh.shared
 
+    @StateObject private var actions = ActionWrites()
     @State private var refresh = 0
     @State private var addOpen = false
     @State private var editing: GeneticVariantOut? = nil
@@ -101,6 +102,7 @@ struct GeneticsScreen: View {
             ListState(
                 state: variants,
                 empty: "",
+                onRetry: { refresh += 1 },
                 emptyContent: {
                     BlurredPreview(
                         title: "No variants recorded",
@@ -182,6 +184,7 @@ struct GeneticsScreen: View {
                     "counsellor."
             )
         }
+        .actionWriteErrors(actions)
         .loadTask(id: "\(fid)|\(membersRefresh.version)", session: session, flags: ["genetics"], into: $members) {
             try await repo.api.members(fid)
         }
@@ -221,11 +224,9 @@ struct GeneticsScreen: View {
             presenting: confirmDelete
         ) { v in
             Button("Remove", role: .destructive) {
-                Task {
-                    try? await repo.api.deleteGeneticVariant(fid, v.id)
-                    confirmDelete = nil
-                    refresh += 1
-                }
+                actions.run("delete|\(v.id)", "Could not remove this variant. Try again.", deleting: true) {
+                    try await repo.api.deleteGeneticVariant(fid, v.id)
+                } onDone: { refresh += 1 }
             }
             Button("Cancel", role: .cancel) {}
         } message: { v in

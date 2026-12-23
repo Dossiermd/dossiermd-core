@@ -22,6 +22,7 @@ from app.models.exercise import WorkoutSession
 from app.models.family import Family, FamilyMember, Membership
 from app.models.quota import PersonCreationDaily
 from app.schemas.quota import QUOTA_MESSAGES
+from app.security.principal import Principal
 from app.services.quota import admit_person_creation, admit_quota
 from tests.test_quotas_taxonomy import _auth, _ctx, _set_quota
 
@@ -321,13 +322,25 @@ async def test_profile_photo_replacement_delta(client):
         assert member.has_photo and member.photo_size_bytes == len(_PNG)
 
 
+async def _stage(session, store, ref, data):
+    from app.services.blob_mutation import stage_blob
+
+    await stage_blob(
+        session,
+        store=store,
+        ref=ref,
+        data=data,
+        family_id=uuid.uuid4(),
+        column=FamilyMember.photo_storage_ref,
+    )
+
+
 @pytest.mark.asyncio
 async def test_blob_mutation_savepoint_and_root_semantics(tmp_path):
     from app.services.blob_mutation import (
         defer_blob_delete,
         mark_settle_owner,
         settle_blob_writes,
-        stage_blob,
     )
     from app.services.blobstore import FsBlobStore
 
@@ -339,18 +352,18 @@ async def test_blob_mutation_savepoint_and_root_semantics(tmp_path):
         async with s.begin():
             try:
                 async with s.begin_nested():
-                    await stage_blob(s, store=store, ref="a.bin", data=b"a")
+                    await _stage(s, store, "a.bin", b"a")
                     defer_blob_delete(s, store=store, ref="old.bin")
                     raise RuntimeError("refused")
             except RuntimeError:
                 pass
-            await stage_blob(s, store=store, ref="b.bin", data=b"b")
+            await _stage(s, store, "b.bin", b"b")
         await settle_blob_writes(s)
         names = sorted(p.name for p in tmp_path.iterdir() if p.is_file())
         assert names == ["b.bin", "old.bin"]
         # A root rollback deletes the new ref and keeps the old one.
         await s.begin()
-        await stage_blob(s, store=store, ref="c.bin", data=b"c")
+        await _stage(s, store, "c.bin", b"c")
         defer_blob_delete(s, store=store, ref="old.bin")
         await s.rollback()
         await settle_blob_writes(s)
@@ -365,30 +378,44 @@ async def test_blob_mutation_savepoint_and_root_semantics(tmp_path):
 
 
 @pytest.mark.asyncio
-async def test_connector_quota_refusal_holds_the_cursor_and_counts_nothing():
+async def test_connector_quota_refusal_holds_the_cursor_and_counts_nothing(monkeypatch):
+    from app.services import oauth_health
     from app.services.connector_ingest import PulledCounts
-    from app.services.oauth_health import _persist_one
     from app.services.quota import quota_refusal
+    from tests.test_connector_activity import workout
 
     class _Result:
         failures: list[str] = []
 
-    async def refused():
+    async def persist(write):
+        monkeypatch.setattr(oauth_health, "upsert_pulled_workout", write)
+        async with db.SessionLocal() as s:
+            await oauth_health._persist_one(
+                s,
+                result,
+                counts,
+                workout(),
+                family_id=uuid.uuid4(),
+                member_id=uuid.uuid4(),
+                provider="oura",
+                principal=Principal.worker("test"),
+                cipher=None,
+            )
+
+    async def refused(*args, **kwargs):
         raise quota_refusal("storage_limit_reached")
 
     result, counts = _Result(), PulledCounts()
     result.failures = []
-    async with db.SessionLocal() as s:
-        await _persist_one(s, result, "workouts", counts, refused())
+    await persist(refused)
     assert result.failures == ["workouts:quota"]
     assert (counts.created, counts.updated, counts.unchanged, counts.skipped) == (0, 0, 0, 0)
 
-    async def other_http():
+    async def other_http(*args, **kwargs):
         raise HTTPException(409, "busy")
 
-    async with db.SessionLocal() as s:
-        with pytest.raises(HTTPException):
-            await _persist_one(s, result, "workouts", counts, other_http())
+    with pytest.raises(HTTPException):
+        await persist(other_http)
 
 
 # --- All-or-nothing bulk admission --------------------------------------------------
@@ -809,13 +836,13 @@ async def test_connector_resync_in_a_worker_session_releases_the_replaced_route(
 
 @pytest.mark.asyncio
 async def test_a_rolled_back_worker_session_deletes_its_staged_blob(tmp_path):
-    from app.services.blob_mutation import drain_scheduled_settlements, stage_blob
+    from app.services.blob_mutation import drain_scheduled_settlements
     from app.services.blobstore import FsBlobStore
 
     store = FsBlobStore(str(tmp_path))
     async with db.SessionLocal() as s:
         await s.begin()
-        await stage_blob(s, store=store, ref="new.bin", data=b"n")
+        await _stage(s, store, "new.bin", b"n")
         await s.rollback()
     await drain_scheduled_settlements()
     assert not [p for p in tmp_path.iterdir() if p.is_file()]

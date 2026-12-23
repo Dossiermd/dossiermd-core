@@ -13,9 +13,27 @@ This guide downloads the models they need. Before you start, read [AI features a
 goes](../../explanation/security/ai-and-data-egress.md), which explains what text each feature
 sends and to where. [ADR-0018](/adr/0018-ai-runs-inside-the-deployment) records the decision.
 
-## What runs out of the box
+## Turn the AI features on
 
-The Compose file starts two AI containers:
+On a server installed with [`compose.selfhost.yml`](install-on-a-server.md), the AI containers
+start only when you ask for them. Add these lines to `.env`:
+
+```ini
+COMPOSE_PROFILES=ai
+DM_AI_SERVICE_URL=http://ai:8001
+DM_EMBEDDING_BACKEND=remote
+```
+
+If `COMPOSE_PROFILES` is already set, add `ai` to its list, for example `COMPOSE_PROFILES=ai,scan`.
+If you run the published images, the `DM_IMAGE_AI` line that the install guide wrote from the
+release map already names the `ai` image. Then start them:
+
+```bash
+docker compose up -d --wait
+```
+
+The development file, `docker-compose.yml`, starts them without any change. Either way, two AI
+containers run:
 
 | Container | What it does | Models |
 | --- | --- | --- |
@@ -82,9 +100,9 @@ model, which `llama3.2:3b` is not.
    The camera option now appears. A photo estimate on a CPU takes up to about a minute.
 
 :::note[Meal photos also need the parser runner]
-DossierMD cleans every meal photo in the isolated parser runner before it stores it. The Compose
-file does not start that runner, so on a default installation a meal photo is refused as
-unreadable and the app falls back to a typed description.
+DossierMD cleans every meal photo in the isolated parser runner before it stores it.
+`compose.selfhost.yml` starts it; the development file `docker-compose.yml` does not, so there a
+meal photo is refused as unreadable and the app falls back to a typed description.
 :::
 
 ## Choose a different model
@@ -93,9 +111,10 @@ The chat model is set in two places:
 
 - In the operator console, under **Data sources → AI assistant**. This setting applies to the
   assistant at once. Changing it needs a `super_admin` and a passkey confirmation.
-- In `docker-compose.yml`, as `DM_AI_CHAT_MODEL` on the `ai` and `ollama-pull` services. To
-  change the default there, override both in `docker-compose.override.yml`, then run the helper
-  again to download the model.
+- In the Compose file, as `DM_AI_CHAT_MODEL` on the `ai` and `ollama-pull` services. To
+  change the default there, override both in a `compose.override.yml` beside it (add it to
+  `COMPOSE_FILE`, as in [Configure your installation](configure.md)), then run the helper again
+  to download the model.
 
 If you change the embedding model, rebuild each legacy family's search index:
 
@@ -148,7 +167,9 @@ processing opt-out](../../explanation/security/data-tiers.md) explains how.
 
 ## Turn the AI features off
 
-To save memory on a small server, keep the AI containers from starting. Add this to
+On a server, remove `ai` from `COMPOSE_PROFILES` in `.env` and remove the `DM_AI_SERVICE_URL`
+and `DM_EMBEDDING_BACKEND` lines, then run `docker compose up -d --wait --remove-orphans`. In the
+development file, the containers start unless you give them a profile in
 `docker-compose.override.yml`:
 
 ```yaml
@@ -165,6 +186,6 @@ quotes passages instead of writing answers. To hide the features from people, sw
 
 :::note[Voice logging also needs the parser runner]
 The voice assistant turns speech into text in the `ai` container, then reads the text in the
-isolated parser runner. The Compose file does not start that runner, so voice logging answers
-"Document processing is unavailable. Please try again." on a default installation.
+isolated parser runner. `compose.selfhost.yml` starts that runner; `docker-compose.yml` does not,
+so in development voice logging answers "Document processing is unavailable. Please try again."
 :::

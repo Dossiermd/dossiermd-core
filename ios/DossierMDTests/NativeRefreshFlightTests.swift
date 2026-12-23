@@ -67,7 +67,7 @@ final class NativeRefreshFlightTests: XCTestCase {
             }
             switch request.url?.path {
             case "/me": return .init(status: 200, contentType: "application/json",
-                body: #"{"id":"user-1","email":"a@example.test","display_name":"T"}"#)
+                body: RecoveryURLProtocol.me("T"))
             case "/families/family-1/measurements": return .init(status: 201, contentType: "application/json",
                 body: #"{"id":"saved-1","idempotent_replay":false}"#)
             case "/families/family-1/assistant/chat/stream": return .init(status: 200, contentType: "text/event-stream", body: "data: {}\n\n")
@@ -654,8 +654,7 @@ final class NativeRefreshFlightTests: XCTestCase {
         XCTAssertEqual(AuthStubURLProtocol.count(pathSuffix: "/auth/refresh"), 2)
         let bodies = await refreshDeliveries.bodies
         XCTAssertEqual(bodies.count, 2)
-        let requests = try bodies.map { try JSONDecoder().decode(NativeRefreshRequest.self, from: $0) }
-        XCTAssertTrue(requests.allSatisfy {
+        XCTAssertTrue(bodies.allSatisfy {
             $0.request_id == NativeRefreshFixtures.RID && $0.refresh_token == NativeRefreshFixtures.R0
         })
         XCTAssertEqual(AuthStubURLProtocol.count(pathSuffix: "/me"), 1)
@@ -753,12 +752,16 @@ final class NativeRefreshFlightTests: XCTestCase {
 }
 
 private actor RefreshDeliveries {
-    private(set) var bodies: [Data] = []
+    /// Decoded: a repeated request may send its keys in another order.
+    private(set) var bodies: [NativeRefreshRequest] = []
     private(set) var deliveryInstants: [String] = []
     var rotations: Int { Set(bodies).count }
     func addAtFixedInstant(_ body: Data) -> Int {
         deliveryInstants.append(["2026-10-18T12:00:00Z", "2026-10-18T12:00:31Z"][bodies.count])
         return add(body)
     }
-    func add(_ body: Data) -> Int { bodies.append(body); return bodies.count }
+    func add(_ body: Data) -> Int {
+        bodies.append(try! JSONDecoder().decode(NativeRefreshRequest.self, from: body))
+        return bodies.count
+    }
 }

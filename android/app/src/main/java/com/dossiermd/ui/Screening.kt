@@ -93,17 +93,40 @@ val SCREENINGS = listOf(
         null, 0, null, 1, listOf("urine acr", "albumin creatinine", "microalbumin", "acr test", "kidney check"),
         conditionOnly = true,
     ),
+    ScreeningDef(
+        "ibd_surveillance_colonoscopy", "IBD surveillance colonoscopy",
+        "For Crohn's or colitis affecting the large bowel, usually from 8 years after symptoms began. Your IBD team sets how often.",
+        null, 0, null, 3, listOf("colonoscopy", "chromoendoscopy", "ibd surveillance"),
+        conditionOnly = true,
+    ),
+    ScreeningDef(
+        "bone_density_scan", "Bone density scan (DEXA)",
+        "Checks for thinning bones after long or repeated courses of steroids. Your IBD team decides if you need one.",
+        null, 0, null, 0, listOf("dexa", "dxa", "bone density"),
+        conditionOnly = true,
+    ),
 )
 
 /** The general Screening screen's set — everything except condition-only reviews (surfaced via
  *  the matching condition hub instead). TWIN: web `GENERAL_SCREENINGS`. */
 val GENERAL_SCREENINGS = SCREENINGS.filter { !it.conditionOnly }
 
+/** Every event, not the server's default last year of them: most screenings recur less often than
+ *  that, and one done two years ago is still the last one. TWIN: web/iOS. */
+const val SCREENING_EVENTS_START = "1900-01-01"
+
+/** Someone who has died, with nothing done on record. TWIN: web/iOS. */
+const val NO_PAST_SCREENINGS = "No past screenings on record."
+
 enum class ScreeningState {
     OVERDUE,
     DUE,
     SCHEDULED,
     DONE,
+
+    /** Done, by someone who has since died: a fact on their record, with nothing planned after it.
+     *  TWIN: web `screening.ts` "past", iOS `.PAST`. */
+    PAST,
     NOT_APPLICABLE,
 
     /** Applicable, but nothing completed and nothing booked — so there is no date to derive a
@@ -140,7 +163,8 @@ private fun matchesDef(title: String, def: ScreeningDef): Boolean {
 private fun addYears(day: String, years: Int): String =
     java.time.LocalDate.parse(day).plusYears(years.toLong()).toString()
 
-/** TWIN: web `screeningPlan`. */
+/** TWIN: web `screeningPlan`. Someone who has died gets no plan: what they had done is PAST,
+ *  everything else NOT_APPLICABLE. */
 fun screeningPlan(
     member: MemberDto,
     events: List<EventOut>,
@@ -162,6 +186,10 @@ fun screeningPlan(
             .map { it.completed_on ?: it.scheduled_for }
             .sorted()
         val lastDone = doneDates.lastOrNull()
+        if (member.is_deceased) {
+            val state = if (lastDone != null) ScreeningState.PAST else ScreeningState.NOT_APPLICABLE
+            return@map ScreeningStatus(def, state, lastDone, null, null, null)
+        }
         val scheduledFor = mine
             .filter { it.status == "scheduled" && it.scheduled_for >= today }
             .map { it.scheduled_for }

@@ -16,6 +16,7 @@ struct SleepScreen: View {
     var openLogger: Bool = false
 
     @ObservedObject private var activePerson = ActivePerson.shared
+    @StateObject private var actions = ActionWrites()
     @State private var refresh = 0
     // Reminders use the calendar/events infra; bump to refetch after create/clear.
     @State private var reminderRefresh = 0
@@ -159,6 +160,26 @@ struct SleepScreen: View {
         return samples.reduce(0) { $0 + $1.value } / Double(samples.count)
     }
 
+    // Out of `body`: inline, the optional array sums pushed it past the type checker's time limit.
+    private var overnightNote: String? {
+        let rows: [MeasurementOut] = (overnightHr.value ?? []) + (overnightSpo2.value ?? [])
+        return measurementExclusionNote(rows)
+    }
+
+    private var openedSensorNote: String? {
+        let rows: [MeasurementOut] = (openedHr.value ?? []) + (openedSpo2.value ?? []) + (openedResp.value ?? [])
+        return measurementExclusionNote(rows).map { openedQuality == nil ? "Sleep corroboration unavailable · \($0)" : $0 }
+    }
+
+    /// This person's refused sleep captures, shown as receipts.
+    private func refusedNights(_ writes: [OfflineQueue.PendingWrite]) -> [OfflineQueue.PendingWrite] {
+        writes.filter { write -> Bool in
+            guard write.familyId == fid, write.kind == "sleep", write.failureStatus != nil else { return false }
+            let body = try? JSONDecoder().decode(SleepEntryCreate.self, from: Data(write.bodyJson.utf8))
+            return body?.member_id == memberId
+        }
+    }
+
     var body: some View {
         let captureRead = captures.current(repo)
         ScreenColumn("Sleep") {
@@ -174,10 +195,7 @@ struct SleepScreen: View {
                 .disabled(memberId == nil)
             }
 
-            ForEach(captureRead.writes.filter {
-                $0.familyId == fid && $0.kind == "sleep" && $0.failureStatus != nil &&
-                (try? JSONDecoder().decode(SleepEntryCreate.self, from: Data($0.bodyJson.utf8)))?.member_id == memberId
-            }, id: \.idempotencyKey) { write in
+            ForEach(refusedNights(captureRead.writes), id: \.idempotencyKey) { write in
                 let night = (try? JSONDecoder().decode(SleepEntryCreate.self, from: Data(write.bodyJson.utf8)))?.night_of ?? ""
                 let existing = write.failureBody.flatMap { conflictEntryId(.http(status: 409, body: $0, contentType: nil, requestId: nil, retryAfterSeconds: nil)) }
                 RefusedCaptureReceipt(repo: repo, write: write, title: "Sleep refused: \(fmtDate(night))", noun: "night",
@@ -197,6 +215,7 @@ struct SleepScreen: View {
             ListState(
                 state: projection.hasBaseline || !projectedEntries.isEmpty ? .loaded(projectedEntries) : entriesState,
                 empty: "No sleep entries yet.",
+                onRetry: { refresh += 1 },
                 emptyContent: {
                     BlurredPreview(
                         title: "No sleep logged yet",
@@ -215,7 +234,7 @@ struct SleepScreen: View {
 
                     SleepScheduleCard(entries: sorted, sel: sel)
 
-                    if let note=measurementExclusionNote((overnightHr.value ?? [])+(overnightSpo2.value ?? [])) {
+                    if let note = overnightNote {
                         SectionCard("Sleep corroboration") { if holistic == nil { MutedText("Sleep corroboration unavailable") }; MutedText(note) }
                     }
                     if let holistic, let holisticNight {
@@ -237,15 +256,15 @@ struct SleepScreen: View {
                     onStartNewAfterReview: { submitStore[reminderOwner(memberId), row: Self.reminderRow].startNewAfterReview() },
                     onCreate: { create in createReminder(create, memberId: memberId) },
                     onClear: { event in
-                        Task {
-                            try? await repo.api.deleteEvent(fid, event.id)
-                            reminderRefresh += 1
-                        }
+                        actions.run("reminder|\(event.id)", "Could not clear the sleep reminder. Try again.", deleting: true) {
+                            try await repo.api.deleteEvent(fid, event.id)
+                        } onDone: { reminderRefresh += 1 }
                     },
                     memberId: memberId
                 )
             }
         }
+        .actionWriteErrors(actions)
         .observeCaptures(repo, captures, "\(session.me.id)|\(fid)|\(memberId ?? "")")
         // A person switch hides the reminder attempt; returning restores it (CreateSubmitStore).
         .retainsCreateSubmit(owner: reminderOwner(memberId ?? ""), row: Self.reminderRow)
@@ -269,35 +288,35 @@ struct SleepScreen: View {
             guard let memberId else { return [] }
             return try await repo.api.events(fid, memberId: memberId)
         }
-        .loadTask(id: ("sleep-hr-\(holisticNight?.id ?? "none")|\(memberId ?? "")") + "|\(displayZone().identifier)", into: $overnightHr) {
+        .loadTask(id: "sleep-hr-\(holisticNight?.id ?? "none")|\(memberId ?? "")|\(displayZone().identifier)", into: $overnightHr) {
             guard let memberId, let n = holisticNight else { return [] }
             return try await repo.api.measurements(
                 fid, memberId: memberId, metricType: "heart_rate",
                 start: n.sleep_start, end: n.sleep_end
             )
         }
-        .loadTask(id: ("sleep-spo2-\(holisticNight?.id ?? "none")|\(memberId ?? "")") + "|\(displayZone().identifier)", into: $overnightSpo2) {
+        .loadTask(id: "sleep-spo2-\(holisticNight?.id ?? "none")|\(memberId ?? "")|\(displayZone().identifier)", into: $overnightSpo2) {
             guard let memberId, let n = holisticNight else { return [] }
             return try await repo.api.measurements(
                 fid, memberId: memberId, metricType: "oxygen_saturation",
                 start: n.sleep_start, end: n.sleep_end
             )
         }
-        .loadTask(id: ("night-hr-\(detail?.id ?? "none")|\(memberId ?? "")") + "|\(displayZone().identifier)", into: $openedHr) {
+        .loadTask(id: "night-hr-\(detail?.id ?? "none")|\(memberId ?? "")|\(displayZone().identifier)", into: $openedHr) {
             guard let memberId, let n = detail, openedWindow != nil else { return [] }
             return try await repo.api.measurements(
                 fid, memberId: memberId, metricType: "heart_rate",
                 start: n.sleep_start, end: n.sleep_end
             )
         }
-        .loadTask(id: ("night-spo2-\(detail?.id ?? "none")|\(memberId ?? "")") + "|\(displayZone().identifier)", into: $openedSpo2) {
+        .loadTask(id: "night-spo2-\(detail?.id ?? "none")|\(memberId ?? "")|\(displayZone().identifier)", into: $openedSpo2) {
             guard let memberId, let n = detail, openedWindow != nil else { return [] }
             return try await repo.api.measurements(
                 fid, memberId: memberId, metricType: "oxygen_saturation",
                 start: n.sleep_start, end: n.sleep_end
             )
         }
-        .loadTask(id: ("night-resp-\(detail?.id ?? "none")|\(memberId ?? "")") + "|\(displayZone().identifier)", into: $openedResp) {
+        .loadTask(id: "night-resp-\(detail?.id ?? "none")|\(memberId ?? "")|\(displayZone().identifier)", into: $openedResp) {
             guard let memberId, let n = detail, openedWindow != nil else { return [] }
             return try await repo.api.measurements(
                 fid, memberId: memberId, metricType: "respiratory_rate",
@@ -349,7 +368,7 @@ struct SleepScreen: View {
                 editable: editable && !night.id.hasPrefix("pending:"),
                 restingHr: openedQuality?.hrMin,
                 breathsPerMin: openedBreathsPerMin,
-                sensorNote: measurementExclusionNote((openedHr.value ?? [])+(openedSpo2.value ?? [])+(openedResp.value ?? [])).map { openedQuality == nil ? "Sleep corroboration unavailable · \($0)" : $0 },
+                sensorNote: openedSensorNote,
                 onEdit: {
                     // Swap sheets: dismiss the detail first, then present the logger
                     // (SwiftUI can't present while another sheet is dismissing).

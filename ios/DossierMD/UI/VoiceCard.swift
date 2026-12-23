@@ -292,7 +292,7 @@ private func hm(_ s: String) -> (Int, Int)? {
 }
 
 /// "YYYY-MM-DD" `days` before/after `iso` (calendar arithmetic, zone-free).
-private func addDaysIso(_ iso: String, _ days: Int) -> String {
+private func voiceAddDaysIso(_ iso: String, _ days: Int) -> String {
     guard let parts = ymd(iso) else { return iso }
     let (y, m, d) = parts
     let c = zonedCalendar(TimeZone(identifier: "UTC")!)
@@ -343,7 +343,7 @@ func voiceDraft(_ a: VoiceAction, key: Int, zone: TimeZone, today: String, imper
         unit: a.unit ?? (water ? "ml" : ""),
         hours: a.kind == "sleep" ? duration.map { String($0 / 60) } ?? "" : "",
         minutes: a.kind == "sleep" ? duration.map { String($0 % 60) } ?? "" : "",
-        nightOf: a.kind == "sleep" ? (a.night_of ?? addDaysIso(today, -1)) : "",
+        nightOf: a.kind == "sleep" ? (a.night_of ?? voiceAddDaysIso(today, -1)) : "",
         doseKind: a.dose_kind,
         doseName: a.dose_name ?? "",
         doseAmount: a.dose_amount.map { formatDecimalInput($0) } ?? "",
@@ -411,7 +411,7 @@ extension VoiceDraft {
             metricType: water ? "other" : "",
             customMetric: water ? "hydration" : "",
             unit: water ? "ml" : "",
-            nightOf: kind == "sleep" ? addDaysIso(today, -1) : ""
+            nightOf: kind == "sleep" ? voiceAddDaysIso(today, -1) : ""
         )
     }
 
@@ -459,6 +459,13 @@ extension VoiceDraft {
         return measurementDraftError(metricType, value, isBp ? value2 : nil, unit)?.message
     }
 
+    /// Blank means the usual dose. TWIN: web voiceDraft.doseAmountProblem ↔ Android VoiceDraft.doseAmountProblem.
+    func doseAmountProblem() -> String? {
+        guard blankToNil(doseAmount) != nil else { return nil }
+        guard let amount = parseNumber(doseAmount) else { return DECIMAL_HINT }
+        return amount <= 0 ? "Enter a positive amount." : nil
+    }
+
     /// Whether the row has everything its kind needs. An unknown row is never loggable.
     func valid() -> Bool {
         switch kind {
@@ -474,7 +481,7 @@ extension VoiceDraft {
         case "sleep":
             return voiceSleepMinutes(hours, minutes) != nil && blankToNil(nightOf) != nil
         case "dose":
-            return blankToNil(doseName) != nil && (blankToNil(doseAmount) == nil || parseNumber(doseAmount) != nil)
+            return blankToNil(doseName) != nil && doseAmountProblem() == nil
         case "journal":
             return mood != nil || blankToNil(journalText) != nil || !tags.isEmpty
         case "symptom":
@@ -526,7 +533,7 @@ extension VoiceDraft {
             let today = isoDate(now, in: zone)
             let night = nightOf.trimmingCharacters(in: .whitespaces)
             if night > today { return VoiceLabels.FUTURE_TIME }
-            if night < addDaysIso(today, -30) { return VoiceLabels.TOO_FAR_BACK }
+            if night < voiceAddDaysIso(today, -30) { return VoiceLabels.TOO_FAR_BACK }
             return nil
         }
         guard let at = occurredInstant(zone, nowMs) else { return nil }

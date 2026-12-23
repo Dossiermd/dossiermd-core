@@ -4,6 +4,7 @@ import {
   Gauge,
   LayoutDashboard,
   LogOut,
+  Mail,
   Moon,
   Plug,
   ScrollText,
@@ -11,6 +12,7 @@ import {
   ShieldAlert,
   Sun,
   Trash2,
+  UserRound,
   Users,
 } from "lucide-react";
 import { type ReactNode, useEffect, useState } from "react";
@@ -26,6 +28,7 @@ const CORE_NAV: EeNavItem[] = [
   { to: "/", label: "Dashboard", icon: LayoutDashboard },
   { to: "/security", label: "Security", icon: ShieldAlert, minRole: "admin" as const },
   { to: "/observability", label: "Observability", icon: Gauge },
+  { to: "/email-in", label: "Email in", icon: Mail },
   { to: "/users", label: "Patient users", icon: Users },
   { to: "/erasures", label: "Erasures", icon: Trash2, minRole: "admin" as const },
   { to: "/flags", label: "Feature flags", icon: FlagTriangleRight },
@@ -33,6 +36,7 @@ const CORE_NAV: EeNavItem[] = [
   { to: "/audit", label: "Audit log", icon: ScrollText },
   { to: "/data-sources", label: "Data sources", icon: Activity },
   { to: "/admins", label: "Admins", icon: Shield, minRole: "super_admin" as const },
+  { to: "/account", label: "Your account", icon: UserRound },
 ];
 
 // The hosted entries slot in after the core entry they name; none in a build without an extension.

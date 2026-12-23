@@ -345,7 +345,7 @@ async def test_an_import_already_running_when_the_key_rotates_fails_with_fixed_c
         with pytest.raises(BlobNotFound):
             await store.get(before.artifact_ref)
     async with db.SessionLocal() as session:
-        await export_jobs.run_export_job(session, job_id)
+        await export_jobs.run_export_job(session, job_id, resume=True)
 
     job, stored = await _stored(job_id)
     assert (job.status, job.error) == ("failed", export_jobs.SOURCE_GONE_ERROR)
@@ -416,8 +416,9 @@ async def test_the_pruner_removes_a_failed_import_source_that_has_no_expiry(clie
 
 @pytest.mark.asyncio
 async def test_an_upload_too_large_to_seal_is_refused_before_anything_is_stored(
-    client, monkeypatch
+    client, monkeypatch, tmp_path
 ):
+    _use_fs(monkeypatch, tmp_path)
     token, family_id, _ = await _ctx(client, "too-large@example.com")
     await _allow_archive_import(family_id)
     monkeypatch.setattr(export_jobs, "MAX_ARTIFACT_BYTES", 16)
@@ -627,3 +628,27 @@ async def test_a_tno_family_backup_is_stored_as_built_and_opens_without_a_key(
         assert job.artifact_ref.endswith(".zip") and not job.artifact_ref.endswith(".zip.enc")
     async with db.SessionLocal() as session:  # no vault bundle in reach
         assert await export_jobs.open_artifact(session, job, stored, TEST) == data
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(("backend", "refused"), [("db", True), ("fs", False)])
+async def test_an_upload_over_the_database_limit_is_refused_only_on_the_database_store(
+    client, monkeypatch, tmp_path, backend, refused
+):
+    """One PostgreSQL value is under 1 GiB, so the database store takes less than the others."""
+    token, family_id, _ = await _ctx(client, f"db-limit-{backend}@example.com")
+    await _allow_archive_import(family_id)
+    if backend == "fs":
+        _use_fs(monkeypatch, tmp_path)
+    assert export_jobs.MAX_DB_ARTIFACT_BYTES == 2**30 - 2**20
+    assert export_jobs.max_artifact_bytes() == (2**30 - 2**20 if refused else 2**31 - 1)
+    monkeypatch.setattr(export_jobs, "MAX_DB_ARTIFACT_BYTES", 16)
+    response = await client.post(
+        f"/families/{family_id}/exports/import",
+        files={"file": ("archive.zip", _unusable_archive(), "application/zip")},
+        headers=_auth(token),
+    )
+    assert response.status_code == (413 if refused else 202), response.text
+    async with db.SessionLocal() as session:
+        stored = (await session.scalars(select(ExportJob))).first()
+        assert (stored is None) is refused

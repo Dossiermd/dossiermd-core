@@ -10,7 +10,7 @@ import json
 import logging
 import secrets
 import time
-from dataclasses import replace
+from dataclasses import dataclass, replace
 from datetime import UTC, datetime, timedelta
 from functools import partial
 from typing import Annotated, Any, Literal, Self, cast
@@ -24,8 +24,8 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
 from cryptography.hazmat.primitives.kdf.hkdf import HKDF
 from fastapi import APIRouter, Depends, Header, HTTPException, Request, Response, status
 from fastapi.responses import JSONResponse
-from pydantic import BaseModel, ConfigDict, Field, model_validator
-from sqlalchemy import delete, select, update
+from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, ValidationError, model_validator
+from sqlalchemy import ColumnElement, delete, or_, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -59,13 +59,16 @@ from app.schemas import (
     CountryCode,
     InvitationVerifiedOut,
     LoginResult,
+    NormalizedEmail,
     TokenPair,
 )
 from app.schemas.sessions import (
+    CHANGE_ID_SENT,
     SESSION_ERROR_RESPONSES,
     BrowserSessionOut,
     NativeSessionOut,
     PasskeyFactorChallengeOut,
+    RequestId,
     SessionInvitationVerifiedOut,
     SessionOut,
     TwofaChallengeOut,
@@ -83,12 +86,15 @@ from app.security.khs_client import get_khs_client
 from app.security.locks import acquire_family_crypto_lock, acquire_family_crypto_locks
 from app.security.opaque import (
     OPAQUE_RECORD_LEN,
+    RECOVERY_WRAP_V4_LEN,
+    RECOVERY_WRAP_V4_VERSION,
     OpaqueProtocolError,
     OpaqueRegistrationRecord,
     OpaqueServerAuthState,
     b64u_decode,
     b64u_encode,
     opaque_server_respond_login,
+    unwrap_recovery_v4,
 )
 from app.security.principal import Principal
 from app.security.tokens import decode_token
@@ -106,6 +112,7 @@ from app.services.account_acceptance import (
 )
 from app.services.account_rescue import email_reserved
 from app.services.api_key import lock_credential_user, revoke_all_for_user
+from app.services.cost_admission import run_kdf
 from app.services.device_hold import require_settled_device
 from app.services.email import MailIntent, send_email, spawn_email
 from app.services.invitations import get_valid_invitation_by_hash
@@ -306,6 +313,10 @@ SIGNUP_UNAVAILABLE = {
 }
 
 
+# How many sign-up starts inside one mail cooldown may take over the code already mailed.
+_COOLDOWN_MOVES = 3
+
+
 def _ceremony_digest(ceremony_id: str) -> str:
     return hashlib.sha256(f"dossiermd/opaque-signup/v1\0{ceremony_id}".encode()).hexdigest()
 
@@ -494,6 +505,9 @@ class FamilyMemberKeyOut(BaseModel):
     key_epoch: int
     strict_tno: bool
     recovery_escrow_active: bool
+    # The owner's sign-in address changed since the copy was sealed: the owner's device seals
+    # it again under the current address (``POST /auth/opaque/strict-tno``).
+    recovery_escrow_stale: bool = False
     pub_vault: str | None = None
     pub_vault_private: str | None = None
     pub_vault_owner_sig: str | None = None
@@ -575,6 +589,7 @@ class StrictTnoOut(BaseModel):
     family_id: UUID
     strict_tno: bool
     recovery_escrow_active: bool
+    recovery_escrow_stale: bool = False
     has_secret_key: bool
     rebind_cred_version: int | None = None
     rebind_evaluated_element: str | None = None
@@ -720,28 +735,39 @@ async def opaque_register_start(
     if verify_first:
         cid = uuid4().hex
         existing = await session.scalar(select(User).where(User.email == email))
-        if reservation is None:
-            pass  # mail budget spent: the same reply, and nothing to complete
-        elif existing is None and not await email_reserved(session, email):
+        payload = {
+            **registration,
+            # Only the caller of this start holds the ceremony id.
+            "opaque_ceremony": _ceremony_digest(cid),
+            # No password exists server-side. The legacy code step reads this key,
+            # so it holds a hash nothing matches: that step refuses, never crashes.
+            "password_hash": unusable_password_hash(),
+            "submitted_at": datetime.now(UTC).isoformat(),
+        }
+        if existing is not None or await email_reserved(session, email):
+            if reservation is not None and existing is not None and not existing.is_demo:
+                ev.spawn_already_registered_mail(existing.email, reservation=reservation)
+        elif reservation is not None:
             issued = await ev.issue_challenge(
                 session,
                 purpose=ev.ChallengePurpose.signup,
                 reservation=reservation,
                 email=email,
-                payload={
-                    **registration,
-                    # Only the caller of this start holds the ceremony id.
-                    "opaque_ceremony": _ceremony_digest(cid),
-                    # No password exists server-side. The legacy code step reads this key,
-                    # so it holds a hash nothing matches: that step refuses, never crashes.
-                    "password_hash": unusable_password_hash(),
-                    "submitted_at": datetime.now(UTC).isoformat(),
-                },
+                payload=payload,
             )
             await session.commit()
             ev.spawn_code_mail(issued)
-        elif existing is not None and not existing.is_demo:
-            ev.spawn_already_registered_mail(existing.email, reservation=reservation)
+        else:
+            # The mail cooldown sends no new code. When the person went back and started
+            # again, the code already in their inbox moves to this start (the newest start
+            # replaces the older one, as a mailed start does), so it still finishes. A few
+            # moves per mailed code: a stranger who knows the address can displace a pending
+            # sign-up no more often than a mailed start already lets them.
+            pending = await ev.pending_signup(session, email)
+            moves = int((pending.payload or {}).get("cooldown_moves", 0)) if pending else 0
+            if pending is not None and ev.is_live(pending) and moves < _COOLDOWN_MOVES:
+                pending.payload = {**payload, "cooldown_moves": moves + 1}
+                await session.commit()
     else:
         cid = await _save_ceremony(redis, "reg", registration)
     return OpaqueRegisterStartOut(
@@ -1228,7 +1254,7 @@ async def get_vault_keys(
     user = current.user
     rows = (
         await session.execute(
-            select(FamilyMemberKey, FamilyKey)
+            select(FamilyMemberKey, FamilyKey, Membership.role)
             .join(FamilyKey, FamilyKey.family_id == FamilyMemberKey.family_id)
             .join(
                 Membership,
@@ -1239,7 +1265,7 @@ async def get_vault_keys(
         )
     ).all()
 
-    signer_ids = {fmk.signer_user_id for fmk, _ in rows if fmk.signer_user_id is not None}
+    signer_ids = {fmk.signer_user_id for fmk, _, _ in rows if fmk.signer_user_id is not None}
     signer_pubs: dict[UUID, bytes] = {}
     if signer_ids:
         signer_rows = (
@@ -1257,6 +1283,10 @@ async def get_vault_keys(
             key_epoch=fmk.key_epoch,
             strict_tno=fk.strict_tno,
             recovery_escrow_active=fk.recovery_hsm_wrapped is not None and not fk.strict_tno,
+            # Only an owner can seal the copy again, so only an owner is asked to.
+            recovery_escrow_stale=role == Role.owner
+            and _escrow_sealed_by(fk, fmk.user_id)
+            and _escrow_stale(fk),
             pub_vault=b64u_encode(fk.pub_vault) if fk.pub_vault else None,
             pub_vault_private=b64u_encode(fk.pub_vault_private) if fk.pub_vault_private else None,
             pub_vault_owner_sig=(
@@ -1278,14 +1308,14 @@ async def get_vault_keys(
             ),
             signature=b64u_encode(fmk.signature) if fmk.signature else "",
         )
-        for fmk, fk in rows
+        for fmk, fk, role in rows
         # A wrap kept through a reset is sealed to the replaced public key: not a held key.
         if password_reset_hold.wrap_is_usable(user, fmk)
     ]
 
     held = {
         (fmk.family_id, fmk.key_epoch)
-        for fmk, _ in rows
+        for fmk, _, _ in rows
         if password_reset_hold.wrap_is_usable(user, fmk)
     }
     pending = (
@@ -1452,6 +1482,7 @@ async def configure_strict_tno(
                 family_id=req.family_id,
                 strict_tno=fk.strict_tno,
                 recovery_escrow_active=fk.recovery_hsm_wrapped is not None and not fk.strict_tno,
+                recovery_escrow_stale=_escrow_stale(fk),
                 has_secret_key=current.user.has_secret_key,
                 rebind_cred_version=next_version,
                 rebind_evaluated_element=eval_out_elem,
@@ -1633,6 +1664,8 @@ async def configure_strict_tno(
         fk.strict_tno = next_strict
         if next_strict:
             fk.recovery_hsm_wrapped = None
+            fk.recovery_escrow_stale = False
+            fk.recovery_escrow_owner_id = None
             # No recovery-escrow hold, and no grant a released one left, outlives strict mode.
             await password_reset_hold.cancel_escrow_hold(session, locked_user)
             await session.execute(
@@ -1703,6 +1736,8 @@ async def configure_strict_tno(
                     status.HTTP_503_SERVICE_UNAVAILABLE, RECOVERY_ESCROW_SERVICE_DOWN
                 ) from exc
             fk.recovery_hsm_wrapped = escrow_blob
+            fk.recovery_escrow_owner_id = current.user_id
+            fk.recovery_escrow_stale = False
 
         await record_audit(
             session,
@@ -1740,6 +1775,7 @@ async def configure_strict_tno(
             family_id=req.family_id,
             strict_tno=fk.strict_tno,
             recovery_escrow_active=fk.recovery_hsm_wrapped is not None and not fk.strict_tno,
+            recovery_escrow_stale=_escrow_stale(fk),
             has_secret_key=locked_user.has_secret_key,
             tokens=fresh_tokens,
         )
@@ -1790,6 +1826,7 @@ async def start_recovery_escrow(
                 Membership.role == Role.owner,
                 FamilyKey.strict_tno.is_(False),
                 FamilyKey.recovery_hsm_wrapped.is_not(None),
+                *_usable_escrow_for(user.id),
             )
         )
     ).all()
@@ -1900,6 +1937,7 @@ async def _escrow_family_ids(session: AsyncSession, user_id: UUID) -> set[UUID]:
                 Membership.role == Role.owner,
                 FamilyKey.strict_tno.is_(False),
                 FamilyKey.recovery_hsm_wrapped.is_not(None),
+                *_usable_escrow_for(user_id),
             )
         )
     )
@@ -2141,6 +2179,111 @@ def _opaque_record(value: str) -> bytes:
     return record
 
 
+@dataclass(frozen=True)
+class EmailRebind:
+    """A decoded ``ChangeEmailRequest.opaque_rebind``: the login record rebuilt under the new
+    address, and the same private keys wrapped again under its password-derived key."""
+
+    cred_version: int
+    record: bytes
+    wrapped_user_keys: bytes
+    wrapped_vk_journal: bytes | None
+
+    def as_payload(self) -> dict[str, Any]:
+        """For the email challenge that holds it until the new address is confirmed."""
+        return {
+            "cred_version": self.cred_version,
+            "opaque_record": b64u_encode(self.record),
+            "wrapped_user_keys": b64u_encode(self.wrapped_user_keys),
+            "wrapped_vk_journal": b64u_encode(self.wrapped_vk_journal)
+            if self.wrapped_vk_journal is not None
+            else None,
+        }
+
+
+def email_rebind(data: dict[str, Any], user: User) -> EmailRebind:
+    """Decode and validate a rebind (``OpaqueRebindRequest``, or the email challenge's stored
+    copy) for ``user``; 422 before anything is spent or written. Whether it is still current
+    is checked under the account lock, with the address change."""
+    journal = data.get("wrapped_vk_journal")
+    rebind = EmailRebind(
+        cred_version=int(data["cred_version"]),
+        record=_opaque_record(str(data["opaque_record"])),
+        wrapped_user_keys=_decode_b64_exact(
+            str(data["wrapped_user_keys"]), 93, "wrapped_user_keys"
+        ),
+        wrapped_vk_journal=_decode_b64_exact(str(journal), 61, "wrapped_vk_journal")
+        if journal
+        else None,
+    )
+    if user.wrapped_vk_journal is not None and rebind.wrapped_vk_journal is None:
+        raise HTTPException(
+            status.HTTP_422_UNPROCESSABLE_CONTENT,
+            "wrapped_vk_journal must be re-wrapped when replacing OPAQUE credentials",
+        )
+    return rebind
+
+
+def _escrow_stale(fk: FamilyKey) -> bool:
+    return fk.recovery_hsm_wrapped is not None and not fk.strict_tno and fk.recovery_escrow_stale
+
+
+def _escrow_sealed_by(fk: FamilyKey, user_id: UUID) -> bool:
+    # A copy names the owner who sealed it; one from before that was recorded counts as anyone's.
+    return fk.recovery_escrow_owner_id is None or fk.recovery_escrow_owner_id == user_id
+
+
+def _usable_escrow_for(user_id: UUID) -> tuple[ColumnElement[bool], ...]:
+    """Filters for a copy the recovery service would open for this login: sealed for it, and
+    not under an address it has since changed."""
+    return (
+        or_(
+            FamilyKey.recovery_escrow_owner_id.is_(None),
+            FamilyKey.recovery_escrow_owner_id == user_id,
+        ),
+        FamilyKey.recovery_escrow_stale.is_(False),
+    )
+
+
+async def mark_owner_escrow_stale(session: AsyncSession, user_id: UUID) -> None:
+    """With an address change: every 72-hour recovery copy this login sealed, in a family it
+    owns, names the old address, which the recovery service checks a hold against. Mark them out
+    of date; the owner's device seals them again under the new address (``POST
+    /auth/strict-tno``), and a recovery start skips them until then. A copy another
+    owner sealed is left alone. The caller commits."""
+    owned = select(Membership.family_id).where(
+        Membership.user_id == user_id, Membership.role == Role.owner
+    )
+    await session.execute(
+        update(FamilyKey)
+        .where(
+            FamilyKey.family_id.in_(owned),
+            FamilyKey.recovery_hsm_wrapped.is_not(None),
+            or_(
+                FamilyKey.recovery_escrow_owner_id.is_(None),
+                FamilyKey.recovery_escrow_owner_id == user_id,
+            ),
+        )
+        .values(recovery_escrow_stale=True)
+    )
+
+
+def apply_email_rebind(user: User, rebind: EmailRebind) -> None:
+    """Under the account lock, with the address change: the record must be the next version
+    of the one the change was proved against, or nothing is applied. The server cannot see
+    which password the device built the record from, so it may be a new one. That needs no
+    more than the change already proved (the current password and the enrolled factor, as a
+    password change asks), and the change already ends every session, cancels a held reset and
+    tells both addresses."""
+    if user.opaque_record is None or rebind.cred_version != user.opaque_cred_version + 1:
+        raise HTTPException(status.HTTP_409_CONFLICT, STALE_CREDENTIAL_VERSION)
+    user.opaque_record = rebind.record
+    user.opaque_cred_version = rebind.cred_version
+    user.wrapped_user_keys = rebind.wrapped_user_keys
+    if rebind.wrapped_vk_journal is not None:
+        user.wrapped_vk_journal = rebind.wrapped_vk_journal
+
+
 def _credential(req: OpaqueCredentialIn, user_id: UUID) -> auth_api.OpaqueAccount:
     """Decode and validate every field; 422 before anything is spent or written."""
     record = _opaque_record(req.opaque_record)
@@ -2250,10 +2393,12 @@ async def opaque_invitation_start(
     blinded = _decode_b64_exact(req.blinded_element, 33, "blinded_element")
     offer = await auth_api.invitation_offer_input(redis, handle=x_capability_handle)
     invitation: Invitation | None = None
+    offer_hash: str | None = None
     display_name = req.display_name
     try:
         if offer is None:
             raise HTTPException(404, "invitation not found or already used")
+        offer_hash = offer.token_hash
         invitation = await get_valid_invitation_by_hash(
             session, offer.token_hash, invitation_id=offer.invitation_id, lock=False
         )
@@ -2288,6 +2433,7 @@ async def opaque_invitation_start(
                 "submitted_at": datetime.now(UTC).isoformat(),
             },
             admission_deadline=budget.deadline(),
+            offer_hash=offer_hash,
         )
     except HTTPException as exc:
         if exc.status_code not in (429, 503):
@@ -2480,11 +2626,18 @@ class OpaqueProofStartIn(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     ke1: str = Field(max_length=200)  # base64url of 98B KE1
+    # An email change rebuilds the login record under the new address: the current password,
+    # blinded, evaluated for the next credential version (``ChangeEmailRequest.opaque_rebind``).
+    blinded_element: str | None = Field(default=None, max_length=128)
 
 
 class OpaqueProofStartOut(BaseModel):
     ceremony_id: str
     ke2: str
+    # Set only when the start carried a ``blinded_element``.
+    cred_version: int | None = None
+    evaluated_element: str | None = None
+    server_public_key: str | None = None
 
 
 async def _charged_proof_start(
@@ -2514,11 +2667,31 @@ async def opaque_reauth_start(
 ) -> OpaqueProofStartOut:
     """Open a proof of the current password for ONE sensitive request (leave, erase, close
     account, API key, claim permission, step-up, cancelling a held reset, ...). That request
-    then carries ``opaque_ceremony_id`` + ``opaque_ke3`` where it carried the password."""
+    then carries ``opaque_ceremony_id`` + ``opaque_ke3`` where it carried the password.
+
+    With ``blinded_element`` (an email change) it also returns the OPRF evaluation for the
+    next credential version, from which the device builds the record under the new address."""
+    blinded = (
+        _decode_b64_exact(req.blinded_element, 33, "blinded_element")
+        if req.blinded_element is not None
+        else None
+    )
     ceremony_id, ke2 = await _charged_proof_start(
         redis, current, request, req.ke1, purpose="reauth", prefix="reauth"
     )
-    return OpaqueProofStartOut(ceremony_id=ceremony_id, ke2=ke2)
+    if blinded is None:
+        return OpaqueProofStartOut(ceremony_id=ceremony_id, ke2=ke2)
+    next_version = current.user.opaque_cred_version + 1
+    evaluation = await get_khs_client().evaluate_oprf(
+        user_ref=str(current.user_id), cred_version=next_version, blinded_element=blinded
+    )
+    return OpaqueProofStartOut(
+        ceremony_id=ceremony_id,
+        ke2=ke2,
+        cred_version=next_version,
+        evaluated_element=b64u_encode(evaluation.evaluated_element),
+        server_public_key=b64u_encode(evaluation.server_public_key),
+    )
 
 
 class OpaqueProofFinishIn(BaseModel):
@@ -2588,6 +2761,7 @@ class OpaqueChangePasswordFinishIn(BaseModel):
     totp_code: str | None = Field(default=None, min_length=4, max_length=64, repr=False)
     passkey_handle: str | None = Field(default=None, min_length=1, max_length=128, repr=False)
     passkey_assertion: dict[str, Any] | None = Field(default=None, repr=False)
+    change_id: RequestId | None = Field(default=None, description=CHANGE_ID_SENT, repr=False)
 
     @model_validator(mode="after")
     def paired_passkey_proof(self) -> Self:
@@ -2741,6 +2915,9 @@ async def opaque_change_password_finish(
                 session, current.user_id, token_version=current.token_version
             )
             await recheck_current_session(session, current)
+            await session_core.refuse_abandoned_change(
+                session, session_id=current.session_id, change_id=req.change_id
+            )
             await _spend_change_factor(session, user, factor)
             link_epoch, email = auth_links.auth_credential_epoch(user), user.email
             await session_core.revoke_user_sessions_locked(
@@ -2758,7 +2935,14 @@ async def opaque_change_password_finish(
                 else None
             )
             out, _ = await auth_api._issue_session(
-                session, request, response, user=user, context=context, device=device
+                session,
+                request,
+                response,
+                user=user,
+                context=context,
+                device=device,
+                replaces=current.session_id,
+                change_id=req.change_id,
             )
         await auth_links.invalidate_auth_links(redis, email=email, credential_epoch=link_epoch)
         return out
@@ -2778,21 +2962,27 @@ async def opaque_change_password_finish(
     return auth_api._issue_tokens(user, device)
 
 
+def _one_authority(*authorities: str | None) -> None:
+    if sum(a is not None for a in authorities) != 1:
+        raise ValueError("Supply the reset token, the recovery grant or the recovery phrase")
+
+
 class OpaqueResetStartIn(BaseModel):
-    """Exactly one authority: the mailed reset link's token, or the one-time grant a released
-    72-hour recovery escrow returned."""
+    """Exactly one authority: the mailed reset link's token, the one-time grant a released
+    72-hour recovery escrow returned, or the recovery phrase of a family this login owns and
+    holds the phrase for (no inbox needed)."""
 
     model_config = ConfigDict(extra="forbid")
 
     email: str = Field(min_length=3, max_length=320)
     reset_token: str | None = Field(default=None, min_length=1, max_length=2048, repr=False)
     recovery_grant: str | None = Field(default=None, pattern=_SECRET43, repr=False)
+    recovery_phrase: str | None = Field(default=None, min_length=1, max_length=512, repr=False)
     blinded_element: str = Field(max_length=128)
 
     @model_validator(mode="after")
     def one_authority(self) -> OpaqueResetStartIn:
-        if (self.reset_token is None) == (self.recovery_grant is None):
-            raise ValueError("Supply the reset token or the recovery grant")
+        _one_authority(self.reset_token, self.recovery_grant, self.recovery_phrase)
         return self
 
 
@@ -2845,14 +3035,17 @@ class OpaqueResetFinishIn(OpaqueCredentialIn):
 
     @model_validator(mode="after")
     def one_authority(self) -> OpaqueResetFinishIn:
-        if (self.reset_token is None) == (self.recovery_grant is None):
-            raise ValueError("Supply the reset token or the recovery grant")
+        # The start's authority again, or none for a phrase start: the phrase is sent once and
+        # the ceremony, which only the device that started it can finish, stands for it.
+        if self.reset_token is not None and self.recovery_grant is not None:
+            raise ValueError("Supply the reset token or the recovery grant, not both")
         return self
 
 
 class OpaqueResetOut(BaseModel):
     """``held``: nothing has changed yet; the new credential applies at ``release_at`` unless
-    the owner cancels. Not held (a released recovery escrow): it applies now."""
+    the owner cancels. Not held (a released recovery escrow, or the recovery phrase): it
+    applies now."""
 
     held: bool
     release_at: datetime | None = None
@@ -2994,6 +3187,154 @@ def _possession_tag(
     return hmac.new(shared_secret, message, hashlib.sha256).digest()
 
 
+# A well-framed v4 wrap that no phrase opens: an unknown address, or a login with no family to
+# try, spends the same Argon2id work as one wrong phrase against one family.
+_PHRASE_TIMING_WRAP = bytes([4]) + bytes(16 + 12 + 128 + 16)
+# Every phrase check runs at least this many unwraps, so an unknown address, a login with no
+# family and an owner of up to this many families take the same time. An owner of more
+# families takes longer; the "recover" limit bounds how often anyone can ask.
+_PHRASE_MIN_TRIES = 3
+
+
+def _try_phrase(family_id: UUID, phrase: str, wrapped: bytes) -> bool:
+    try:
+        unwrap_recovery_v4(family_id, phrase, wrapped)
+    except Exception:  # noqa: BLE001 - a wrong phrase is a GCM refusal
+        return False
+    return True
+
+
+# The authority a phrase start leaves in its ceremony: never a digest (which is hex), and what a
+# finish that carries neither a token nor a grant must match.
+_PHRASE_AUTHORITY = "phrase"
+
+
+def _authority_digest(req: OpaqueResetStartIn | OpaqueResetFinishIn) -> str:
+    """What the start's ceremony remembers of its authority, for the finish to match."""
+    secret = req.recovery_grant or req.reset_token
+    return _PHRASE_AUTHORITY if secret is None else _grant_digest(secret)
+
+
+async def _phrase_authority(session: AsyncSession, user: User | None, phrase: str) -> UUID:
+    """The family whose recovery phrase this is, when ``user`` owns it, is the login the
+    phrase was issued to and the phrase was never shown to anyone else, else the one fixed
+    refusal. Every owned family's wrap is tried, whichever matches, padded to
+    ``_PHRASE_MIN_TRIES``, so the work done does not say which check failed. The phrase opens
+    the family key here and is then dropped: it is never stored, and nothing it opens leaves
+    this function."""
+    keys: list[FamilyKey] = []
+    if user is not None:
+        keys = list(
+            await session.scalars(
+                select(FamilyKey)
+                .join(Membership, Membership.family_id == FamilyKey.family_id)
+                .where(
+                    Membership.user_id == user.id,
+                    Membership.role == Role.owner,
+                    FamilyKey.custody_mode == CUSTODY_TNO_V3,
+                    FamilyKey.recovery_wrapped_dek.is_not(None),
+                )
+                .order_by(FamilyKey.family_id)
+            )
+        )
+    tries: list[tuple[UUID, bytes]] = []
+    for key in keys:
+        wrapped = bytes(cast(bytes, key.recovery_wrapped_dek))
+        if len(wrapped) != RECOVERY_WRAP_V4_LEN or wrapped[0] != RECOVERY_WRAP_V4_VERSION:
+            wrapped = _PHRASE_TIMING_WRAP  # not a phrase wrap: the same work, and no match
+        tries.append((key.family_id, wrapped))
+    tries += [(UUID(int=0), _PHRASE_TIMING_WRAP)] * (_PHRASE_MIN_TRIES - len(keys))
+    # One admitted KDF operation for the whole check: an anonymous caller's Argon2id work
+    # takes a slot in the process KDF lane like every other public derive.
+    opened = await run_kdf(lambda: [_try_phrase(fid, phrase, wrapped) for fid, wrapped in tries])
+    found: UUID | None = None
+    for key, ok in zip(keys, opened, strict=False):
+        if (
+            ok
+            and found is None
+            and user is not None
+            and key.recovery_holder_user_id == user.id
+            and not key.recovery_phrase_disclosed
+        ):
+            found = key.family_id
+    if found is None:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, RESET_UNAVAILABLE)
+    return found
+
+
+def _phrase_wrap_digest(wrapped: bytes | None) -> str:
+    return hashlib.sha256(bytes(wrapped or b"")).hexdigest()
+
+
+async def _phrase_family_still_holds(
+    session: AsyncSession, user_id: UUID, family_id: UUID, wrap_digest: str
+) -> bool:
+    """Under the locks: the phrase still authorizes this login (same wrap, still the owner and
+    the holder, still undisclosed)."""
+    key = await session.scalar(
+        select(FamilyKey)
+        .where(FamilyKey.family_id == family_id)
+        .execution_options(populate_existing=True)
+    )
+    role = await session.scalar(
+        select(Membership.role).where(
+            Membership.family_id == family_id, Membership.user_id == user_id
+        )
+    )
+    return (
+        key is not None
+        and role == Role.owner
+        and key.recovery_holder_user_id == user_id
+        and not key.recovery_phrase_disclosed
+        and hmac.compare_digest(_phrase_wrap_digest(key.recovery_wrapped_dek), wrap_digest)
+    )
+
+
+async def _apply_phrase_reset(
+    session: AsyncSession,
+    request: Request,
+    redis: Any,
+    locked: User,
+    credential: dict[str, Any],
+    *,
+    now: datetime,
+) -> OpaqueResetOut:
+    """A recovery-phrase reset applies now, as the legacy phrase recovery did: the phrase is
+    the strongest proof the account has, and its holder may have lost the inbox. Every device
+    is signed out, passkeys removed, and the address is told."""
+    prior_epoch, email, user_id = auth_links.auth_credential_epoch(locked), locked.email, locked.id
+    session_state = None
+    if auth_api._enforced():
+        session_state = await session_core.lock_user_session_state_locked(session, user=locked)
+    await password_reset_hold.cancel_hold(
+        session, user_id, reason=password_reset_hold.CANCELLED_BY_RECOVERY
+    )
+    try:
+        await password_reset_hold.apply_opaque_reset_locked(
+            session, locked, credential, now=now, locked=session_state, email_proved=False
+        )
+    except password_reset_hold.SoleKeyHolderError:
+        raise HTTPException(status.HTTP_409_CONFLICT, RECOVERY_KEY_REQUIRED) from None
+    await session.commit()
+    await send_hold_ends(session, user_id=user_id)
+    emit(SignalKind.RECOVERY_USED, request=request, user_id=user_id)
+    await auth_links.invalidate_auth_links(redis, email=email, credential_epoch=prior_epoch)
+    spawn_email(
+        send_email(
+            MailIntent("security", email, str(uuid4()), user_id, None),
+            subject="Your DossierMD password was reset",
+            text=(
+                "Your DossierMD password was just reset using your recovery phrase. Every "
+                "device was signed out and your passkeys were removed.\n\nIf this wasn't you, "
+                "someone has your recovery phrase: reset your password now, then issue a new "
+                "phrase from Settings → Security."
+            ),
+        ),
+        label="recovery-reset",
+    )
+    return OpaqueResetOut(held=False)
+
+
 @router.post("/opaque/reset/start", response_model=OpaqueResetStartOut)
 async def opaque_reset_start(
     req: OpaqueResetStartIn,
@@ -3005,10 +3346,29 @@ async def opaque_reset_start(
     checked but not spent. Returns the OPRF evaluation for the next credential version and,
     for each family, what the device needs to prove it still holds that family's key: a
     possession challenge, and for an owner the recovery-phrase wrap (useless without the
-    256-bit phrase)."""
+    256-bit phrase).
+
+    With the recovery phrase the phrase itself is checked here, against the wrap of a family
+    this login owns and holds the phrase for, under the stricter account-recovery budget."""
     await admit_request(redis, request, "reset_password")
     blinded = _decode_b64_exact(req.blinded_element, 33, "blinded_element")
-    user = await _reset_subject(session, req.email, req.reset_token)
+    phrase_family: UUID | None = None
+    if req.recovery_phrase is not None:
+        try:
+            TypeAdapter(NormalizedEmail).validate_python(req.email.strip())
+        except ValidationError as exc:
+            raise HTTPException(status.HTTP_400_BAD_REQUEST, RESET_UNAVAILABLE) from exc
+        await admit_request(redis, request, "recover", email=req.email)
+        # Looked up as the finish (``_reset_subject``) and the record's identity spell it.
+        subject = await session.scalar(select(User).where(User.email == req.email.strip().lower()))
+        if subject is None or not subject.is_active or subject.is_demo:
+            subject = None
+        if subject is not None and subject.opaque_record is None:
+            subject = None
+        phrase_family = await _phrase_authority(session, subject, req.recovery_phrase)
+        user = cast(User, subject)
+    else:
+        user = await _reset_subject(session, req.email, req.reset_token)
     if req.recovery_grant is not None:
         if not _live_grant(user, req.recovery_grant, datetime.now(UTC)):
             raise HTTPException(status.HTTP_400_BAD_REQUEST, RESET_UNAVAILABLE)
@@ -3016,17 +3376,21 @@ async def opaque_reset_start(
             (password_reset_hold.staged_for_current_credential(user) or {}).get("hsm_hold_id"),
             user.id,
         )
-    else:
-        await _reset_token_authority(
-            session, redis, user, cast(str, req.reset_token), consume_mail=False
-        )
+    elif req.reset_token is not None:
+        await _reset_token_authority(session, redis, user, req.reset_token, consume_mail=False)
     next_version = user.opaque_cred_version + 1
     evaluation = await get_khs_client().evaluate_oprf(
         user_ref=str(user.id), cred_version=next_version, blinded_element=blinded
     )
     families: list[ResetFamilyOut] = []
     challenges: dict[str, dict[str, Any]] = {}
+    phrase: dict[str, Any] = {}
     for fk, role, sole in await _reset_families(session, user.id):
+        if fk.family_id == phrase_family:
+            phrase = {
+                "phrase_family": str(phrase_family),
+                "phrase_wrap": _phrase_wrap_digest(fk.recovery_wrapped_dek),
+            }
         challenge = None
         if fk.pub_vault:
             ciphertext, shared = xwing_encaps(bytes(fk.pub_vault))
@@ -3047,18 +3411,20 @@ async def opaque_reset_start(
                 recovery_salt=b64u_encode(fk.recovery_salt) if owner and fk.recovery_salt else None,
                 recovery_escrow=role == Role.owner
                 and not fk.strict_tno
-                and fk.recovery_hsm_wrapped is not None,
+                and fk.recovery_hsm_wrapped is not None
+                and not fk.recovery_escrow_stale
+                and _escrow_sealed_by(fk, user.id),
             )
         )
-    authority = req.recovery_grant if req.recovery_grant is not None else req.reset_token
     ceremony_id = await _save_ceremony(
         redis,
         "reset",
         {
             "user_id": str(user.id),
             "cred_version": next_version,
-            "authority": _grant_digest(cast(str, authority)),
+            "authority": _authority_digest(req),
             "families": challenges,
+            **phrase,
         },
         ttl=_RESET_CEREMONY_TTL_S,
     )
@@ -3102,7 +3468,6 @@ async def opaque_reset_finish(
     refused = HTTPException(status.HTTP_400_BAD_REQUEST, RESET_UNAVAILABLE)
     user = await _reset_subject(session, req.email, req.reset_token)
     account = replace(account, user_id=user.id)
-    presented = req.recovery_grant if req.recovery_grant is not None else req.reset_token
     ceremony = await _pop_ceremony(redis, "reset", req.ceremony_id)
     authority = ceremony.get("authority") if ceremony is not None else None
     if (
@@ -3110,9 +3475,14 @@ async def opaque_reset_finish(
         or ceremony.get("user_id") != str(user.id)
         or not isinstance(authority, str)
         or not authority.isascii()
-        or not hmac.compare_digest(authority, _grant_digest(cast(str, presented)))
+        or not hmac.compare_digest(authority, _authority_digest(req))
     ):
         raise refused
+    phrase_family: UUID | None = None
+    if authority == _PHRASE_AUTHORITY:
+        if "phrase_family" not in ceremony:
+            raise refused
+        phrase_family = UUID(str(ceremony["phrase_family"]))
     if int(ceremony["cred_version"]) != req.cred_version or (
         req.cred_version != user.opaque_cred_version + 1
     ):
@@ -3221,6 +3591,12 @@ async def opaque_reset_finish(
         raise refused
     if await password_reset_hold.unprotected_sole_families(session, locked.id, credential):
         raise HTTPException(status.HTTP_409_CONFLICT, RECOVERY_KEY_REQUIRED)
+    if phrase_family is not None:
+        if not await _phrase_family_still_holds(
+            session, locked.id, phrase_family, str(ceremony["phrase_wrap"])
+        ):
+            raise refused
+        return await _apply_phrase_reset(session, request, redis, locked, credential, now=now)
     if req.recovery_grant is None:
         await _consume_reset_authority_locked(session, authority_id, now)
         held = await password_reset_hold.stage_opaque_reset_locked(

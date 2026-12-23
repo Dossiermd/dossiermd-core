@@ -71,6 +71,7 @@ struct NotificationOut: Codable, Hashable, Identifiable {
     var regimen_kind: String?
     var title: String?
     var scheduled_for: String?
+    var scheduled_time: String?
     var connection_id: String?
     var link_id: String?
     @DefaultFalse var shared: Bool = false
@@ -99,6 +100,7 @@ struct EventCreate: Codable, Hashable {
 
 struct EventResolve: Codable, Hashable {
     var status: String // completed | cancelled | missed
+    var scheduled_for: String // the occurrence the person answered for; the row may have moved on
 }
 
 // --- family history ---------------------------------------------------------
@@ -367,6 +369,8 @@ struct MemberDataQuality: Codable, Hashable, Identifiable {
     var member_id: String
     @DefaultFalse var is_deceased: Bool = false
     @DefaultEmptyList var missing_demographics: [String] = []
+    /// impossible_dates | ancestry_loop
+    @DefaultEmptyList var problems: [String] = []
     @DefaultEmptyMap var domains: [String: DomainFreshness] = [:]
 
     var id: String { member_id }

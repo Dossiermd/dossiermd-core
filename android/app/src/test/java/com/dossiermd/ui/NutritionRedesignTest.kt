@@ -74,9 +74,8 @@ class NutritionRedesignTest {
             hasText("Nutrition", substring = false) and
                 SemanticsMatcher("is heading") { it.config.contains(SemanticsProperties.Heading) },
         ).assertExists()
-        // `ScreenHeader`'s own eyebrow renders `.uppercase()` on the string itself (unlike the
-        // old `NutritionDayLayout`'s `SectionLabel`, which kept natural-case semantics text).
-        compose.onNodeWithText("TRACK · NUTRITION", substring = false).assertIsDisplayed()
+        // The eyebrow is drawn in capitals but announced as written.
+        compose.onNodeWithText("Track · Nutrition", substring = false).assertIsDisplayed()
         // Both moved into the body, Targets at the FOOT after `NutrientsCard`
         // — off the first screenful now, so scroll first. The row is read-honest: a successful
         // goal read states the real figures, not a placeholder.
@@ -111,8 +110,9 @@ class NutritionRedesignTest {
         // The goal read is a separate request from the food entries above — wait for its own
         // failure text rather than assuming it has already landed.
         compose.awaitText("Couldn't load targets")
-        compose.onNode(hasText("Targets") and hasClickAction() and hasText("Couldn't load targets", substring = true))
-            .performScrollTo().assertIsDisplayed().assertIsEnabled()
+        // It opens nothing either: an editor seeded from an unread goal would save over it.
+        compose.onNodeWithText("Couldn't load targets")
+            .performScrollTo().assertIsDisplayed().assertHasNoClickAction()
     }
 
     @Test fun `nutrition dark phone`() = render("screen-nutrition-dark", ThemeMode.DARK)

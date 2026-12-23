@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { asUser, quickAdd, registerFreshUser, signIn } from "./helpers";
+import { addPerson, asUser, quickAdd, registerFreshUser, signIn } from "./helpers";
 import { expectAxe, expectPrimaryNav, expectScrollbar, expectStandaloneTargets, expectTarget } from "./accessibility-assertions";
 import type { DocumentCollection } from "../../src/lib/types";
 
@@ -28,11 +28,47 @@ test("compact Search meets 44 px and the full header fits 320 px", async ({ page
   }
 });
 
+// WCAG reflow: text twice the size never makes the page itself scroll sideways.
+test("Person page and header reflow at 200% text from 320 to 768 px", async ({ page, request }) => {
+  const user = await registerFreshUser(request);
+  const long = await addPerson(request, user, "Amina Ōkubo-Hasegawa 長谷川 Adeyemi-Thornton de la Fuente-Wolfeschlegel");
+  await signIn(page, user);
+  const overflow: string[] = [];
+  for (const [person, id] of [["self", user.selfMemberId], ["long name", long]]) {
+    await page.setViewportSize({ width: 1280, height: 1000 });
+    await page.goto(`/people/${id}`);
+    await expect(page.getByTestId("doctor.entry")).toBeVisible();
+    // Every section open: a collapsed card is not laid out, so it could not overflow.
+    const collapsed = page.locator("main section:has(> div > button[aria-expanded=false])");
+    await expect(collapsed.first()).toBeVisible();
+    while (await collapsed.count()) await collapsed.first().locator("> div > button[aria-expanded=false]").click();
+    await expect(page.getByRole("button", { name: "Add results" })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Log measurement" })).toBeVisible();
+    for (const scale of [100, 200]) {
+      await page.evaluate((s) => { document.documentElement.style.fontSize = `${s}%`; }, scale);
+      for (const width of [320, 390, 670, 768]) {
+        await page.setViewportSize({ width, height: 1000 });
+        const found = await page.evaluate(() => {
+          const { scrollWidth, clientWidth } = document.documentElement;
+          if (scrollWidth <= clientWidth) return null;
+          const wide = Array.from(document.querySelectorAll("body *"))
+            .filter((node) => node.getBoundingClientRect().right > clientWidth + 1)
+            .slice(0, 5).map((node) => `${node.tagName}.${node.getAttribute("class") ?? ""}`);
+          return `${scrollWidth}>${clientWidth} ${wide.join(" | ")}`;
+        });
+        if (found) overflow.push(`${person}, ${width} at ${scale}%: ${found}`);
+      }
+    }
+  }
+  expect(overflow).toEqual([]);
+});
+
 async function expectRouteHeading(page: Page, name?: string) {
+  // First wait for the page itself: while it loads, the temporary heading is focused and would pass.
+  await expect(page.getByRole("heading", { name: "Health record", exact: true })).toHaveCount(0);
   const heading = page.locator("main").getByRole("heading", { level: 1, ...(name ? { name, exact: true } : {}) });
   await expect(heading).toHaveCount(1);
   await expect(heading).toBeFocused();
-  await expect(page.getByRole("heading", { name: "Health record", exact: true })).toHaveCount(0);
 }
 
 test("target floors, long dialog title clearance and no-write Earlier across widths and appearances", async ({ page, request }) => {

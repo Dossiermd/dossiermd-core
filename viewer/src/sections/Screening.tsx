@@ -13,10 +13,12 @@ import { useFormatPreferences } from "@/lib/formatPreferences";
  * relatedness walk ported for the family tree) and which of their records are marked
  * hereditary — are both in the archive, so the note is computed rather than dropped.
  *
- * "Today" is the export date, so "overdue" means overdue then, not overdue now.
+ * "Today" is the export date, so "overdue" means overdue then, not overdue now. Someone who has
+ * died has no plan: only the checks they had are listed.
  */
 import { EmptyState } from "@/components/ui/feedback";
-import { GENERAL_SCREENINGS, screeningPlan, type ScreeningState } from "@/lib/screening";
+import { hasDiedLine } from "@/lib/age";
+import { GENERAL_SCREENINGS, NO_PAST_SCREENINGS, SCREENINGS, screeningPlan, type ScreeningState } from "@/lib/screening";
 import type { CalendarEvent, HereditaryRiskItem, Relationship } from "@/lib/types";
 import { formatDate } from "@/lib/utils";
 import { Card } from "@dossiermd/shared/ui/card";
@@ -24,6 +26,7 @@ import { StatusPill } from "@dossiermd/shared/ui/section";
 import { ShieldCheck } from "lucide-react";
 import { useMemo } from "react";
 import { PageHeader } from "~/components/PageHeader";
+import { combinedStatus, SectionEmpty } from "~/components/SectionEmpty";
 import type { DatasetRows, MemberRow } from "~/data/datasets";
 import { useBoot, useDataset } from "~/data/hooks";
 import { useMemberScope } from "~/data/scope";
@@ -35,6 +38,7 @@ const STATE_LABEL: Record<ScreeningState, string> = {
   scheduled: "Booked",
   no_record: "Nothing recorded",
   done: "Up to date",
+  past: "Done",
   not_applicable: "Not applicable",
 };
 
@@ -45,19 +49,23 @@ const STATE_TONE: Record<ScreeningState, string> = {
   // Nothing recorded carries no urgency — never clay or ochre.
   no_record: "bg-muted text-muted-foreground",
   done: "bg-sage-tint text-sage",
+  past: "bg-muted text-muted-foreground",
   not_applicable: "bg-muted text-muted-foreground",
 };
 
 export function Screening() {
   useFormatPreferences();
   const boot = useBoot();
-  const { member, members } = useMemberScope();
+  const { member, members, status: membersStatus } = useMemberScope();
   // Deliberately NOT member-scoped: a screening plan is about ONE person, and the hereditary
   // tightening needs their RELATIVES' records — so the page reads the whole family and
   // narrows itself.
-  const { rows: events, status } = useDataset("events");
-  const { rows: records } = useDataset("records");
-  const { rows: relationships } = useDataset("relationships");
+  const { rows: events, status: eventsStatus } = useDataset("events");
+  const { rows: records, status: recordsStatus } = useDataset("records");
+  const { rows: relationships, status: relationshipsStatus } = useDataset("relationships");
+  // Every shard has to be read before the plan says anything: with the events missing, a check
+  // someone has had would read "Nothing recorded", or overdue.
+  const statuses = [membersStatus, eventsStatus, recordsStatus, relationshipsStatus];
   const exportedOn = (boot?.manifest.created_at ?? "").slice(0, 10);
   const subject = member ?? members.find((m) => m.is_self) ?? members[0];
 
@@ -70,10 +78,11 @@ export function Screening() {
       subject && exportedOn
         ? screeningPlan(
             subject,
-            events as CalendarEvent[],
+            (events as CalendarEvent[]).filter((e) => e.member_id === subject.id),
             hereditary,
             exportedOn,
-            GENERAL_SCREENINGS,
+            // Past checks come from the whole catalogue, the ones tied to a condition included.
+            subject.is_deceased ? SCREENINGS : GENERAL_SCREENINGS,
           )
         : [],
     [subject, events, hereditary, exportedOn],
@@ -83,31 +92,38 @@ export function Screening() {
   const shown = plan.filter((row) => row.state !== "not_applicable");
   // No birth at all means no age to plan by — say so rather than imply nothing applied yet.
   const birthUnknown = subject?.birth_date == null && subject?.birth_year == null;
+  const died = subject?.is_deceased ? hasDiedLine(subject.display_name) : null;
 
   return (
     <div className="mx-auto max-w-3xl">
       <PageHeader
         title="Screening"
         subtitle={
-          subject
+          died ??
+          (subject
             ? `Routine checks for ${subject.display_name}, as they stood when this archive was exported.`
-            : "Routine checks, as they stood when this archive was exported."
+            : "Routine checks, as they stood when this archive was exported.")
         }
       />
-      {!subject ? (
-        <EmptyState icon={<ShieldCheck />} title="This archive lists no people" />
+      {!subject || combinedStatus(...statuses) !== "settled" ? (
+        <SectionEmpty
+          status={statuses}
+          icon={<ShieldCheck />}
+          loading="Working out the plan…"
+          title="This archive lists no people"
+        />
       ) : shown.length === 0 ? (
         <EmptyState
           icon={<ShieldCheck />}
           title={
-            status === "loading"
-              ? "Working out the plan…"
-              : birthUnknown
-                ? "Age unknown"
-                : "No routine screening applies yet"
+            died
+              ? NO_PAST_SCREENINGS
+              : birthUnknown ? "Age unknown" : "No routine screening applies yet"
           }
           description={
-            birthUnknown
+            died
+              ? "Screenings and tests recorded in the app appear here."
+              : birthUnknown
               ? `This archive records no date of birth or birth year for ${subject.display_name}, so it can't tell which checks applied.`
               : "Checks become relevant with age, and appear here once they do — or once one is booked."
           }
@@ -128,7 +144,7 @@ export function Screening() {
                   row.lastDone ? `Last done ${formatDate(row.lastDone)}` : "No record of one yet",
                   row.nextDue ? `next due ${formatDate(row.nextDue)}` : null,
                   row.scheduledFor ? `booked for ${formatDate(row.scheduledFor)}` : null,
-                  row.def.intervalYears > 0 ? `every ${row.def.intervalYears} years` : "one-off",
+                  died ? null : row.def.intervalYears > 0 ? `every ${row.def.intervalYears} years` : "one-off",
                 ]
                   .filter(Boolean)
                   .join(" · ")}
@@ -138,10 +154,12 @@ export function Screening() {
               )}
             </Card>
           ))}
-          <p className="text-xs text-ink-3">
-            A typical programme shape, not your local one — timing varies by country, and this
-            is a prompt to ask rather than an instruction.
-          </p>
+          {!died && (
+            <p className="text-xs text-ink-3">
+              A typical programme shape, not your local one — timing varies by country, and this
+              is a prompt to ask rather than an instruction.
+            </p>
+          )}
         </div>
       )}
     </div>

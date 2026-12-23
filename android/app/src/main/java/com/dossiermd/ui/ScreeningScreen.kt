@@ -46,6 +46,7 @@ fun ScreeningScreen(
     val editable = canEdit(session)
 
     val members by featureLoad(session, emptyList(), fid) { repo.api.members(fid) }
+    // Read-safe: who is on screen; the screen shows its own error when people fail to load.
     val memberList = members?.getOrNull().orEmpty()
     val memberId = preselectMemberId ?: ActivePerson.memberId ?: session.selfMemberId
         ?: memberList.firstOrNull()?.id
@@ -64,7 +65,7 @@ fun ScreeningScreen(
     // the same screenings, which is where the Schedule button lived — one concept drawn twice.
     var selectedKey by remember { mutableStateOf<String?>(null) }
     var scheduling by remember { mutableStateOf<ScreeningDef?>(null) }
-    val events by featureLoad(session, emptyList(), memberId to refresh) { repo.api.events(fid, memberId) }
+    val events by featureLoad(session, emptyList(), memberId to refresh) { repo.api.events(fid, memberId, start = SCREENING_EVENTS_START) }
     val hereditary by featureLoad(session, listOf("family_history"), memberId to refresh) { repo.api.hereditaryRisk(fid, memberId) }
 
     ScreenColumn("Screening", eyebrow = "Records", intro = "Recall intervals and what is due next.") {
@@ -89,9 +90,20 @@ fun ScreeningScreen(
             // Was "Couldn't load — pull again later.", which named a pull-to-refresh gesture
             // this screen does not have (states-05).
             SectionReadError(
-                "Couldn't load this person's appointments, so what is due can't be worked out.",
+                if (member.is_deceased) "Couldn't load this person's appointments, so past screenings can't be shown."
+                else "Couldn't load this person's appointments, so what is due can't be worked out.",
                 onRetry = { refresh++ },
             )
+        } else if (member.is_deceased) {
+            // Family history only tightens a plan, and someone who has died has none.
+            // Past checks come from the whole catalogue, the ones tied to a condition included.
+            val past = screeningPlan(member, events?.getOrThrow().orEmpty(), emptyList(), today(), SCREENINGS)
+                .filter { it.state == ScreeningState.PAST }
+            MutedText(hasDiedLine(member.display_name))
+            SectionCard("Past screenings") {
+                if (past.isEmpty()) MutedText(NO_PAST_SCREENINGS)
+                past.forEach { ScreeningRowItem(it, editable = false) {} }
+            }
         } else if (!session.flag("family_history")) {
             MutedText("The screening plan needs available family history before intervals can be shown.")
         } else if (hereditary?.isFailure == true) {
@@ -197,6 +209,7 @@ private fun screeningStateLabel(state: ScreeningState): String = when (state) {
     ScreeningState.DUE -> "Due"
     ScreeningState.SCHEDULED -> "Scheduled"
     ScreeningState.DONE -> "Up to date"
+    ScreeningState.PAST -> "Done"
     ScreeningState.NO_RECORD -> "Nothing recorded"
     ScreeningState.NOT_APPLICABLE -> ""
 }

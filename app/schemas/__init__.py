@@ -21,6 +21,8 @@ from pydantic import (
     StrictBool,
     StrictInt,
     StrictStr,
+    TypeAdapter,
+    ValidationError,
     ValidationInfo,
     WithJsonSchema,
     field_validator,
@@ -35,6 +37,7 @@ from app.schemas.measurement_reference import (
 )
 from app.schemas.measurement_summary import SeriesSummaryOut
 from app.schemas.measurement_window import MeasurementWindowOut
+from app.schemas.sessions import CHANGE_ID_SENT, RequestId
 from app.schemas.sessions import BrowserContextBegin as BrowserContextBegin
 from app.schemas.sessions import BrowserContextOut as BrowserContextOut
 from app.schemas.sessions import BrowserContextRead as BrowserContextRead
@@ -574,12 +577,47 @@ class ChangePasswordRequest(OwnerProofRequest):
         description="12 to 256 Unicode code points; at most 1,024 UTF-8 bytes.",
         json_schema_extra={"minLength": 12, "maxLength": 256},
     )
+    change_id: RequestId | None = Field(default=None, description=CHANGE_ID_SENT, repr=False)
+
+
+class OpaqueRebindRequest(BaseModel):
+    """The login record rebuilt on the device under the NEW address, for an account whose
+    password is never sent: the address is part of what the record proves, so it changes
+    with it. Built from the current password and the next-version OPRF evaluation that
+    ``POST /auth/opaque/reauth/start`` returns when it is sent a ``blinded_element``. The key
+    pair stays; its private keys (and the journal key) are wrapped again under the new
+    password-derived key, as in a password change."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    cred_version: int = Field(ge=2)
+    opaque_record: str = Field(max_length=300)
+    wrapped_user_keys: str = Field(max_length=200)
+    wrapped_vk_journal: str | None = Field(default=None, max_length=200)
 
 
 class ChangeEmailRequest(PasskeyReauthRequest):
     totp_code: str | None = Field(default=None, min_length=4, max_length=64, repr=False)
     new_email: NormalizedEmail
     current_password: str
+    # Required on an account whose password is never sent (else 409 opaque_rebind_required).
+    opaque_rebind: OpaqueRebindRequest | None = None
+
+    @model_validator(mode="before")
+    @classmethod
+    def rebind_names_the_stored_address(cls, data: Any) -> Any:
+        # The rebound record is built for the address as sent, trimmed and lowercased; one
+        # that normalising would change could never sign in again, so it is refused here.
+        if isinstance(data, dict) and data.get("opaque_rebind") is not None:
+            raw = data.get("new_email")
+            if isinstance(raw, str):
+                try:
+                    stored = TypeAdapter(NormalizedEmail).validate_python(raw)
+                except ValidationError:
+                    return data  # the field's own error says what is wrong
+                if stored != raw.strip().lower():
+                    raise ValueError(f"Type the new address as it will be saved: {stored}")
+        return data
 
 
 class RequestResetRequest(BaseModel):
@@ -831,6 +869,15 @@ class RecoveryVerifyResponse(BaseModel):
     valid: bool
     # Distinguishes a typo/mangled phrase (checksum fails) from a well-formed-but-wrong one.
     well_formed: bool
+
+
+class RecoveryWrapOut(BaseModel):
+    """A zero-standing-key family's recovery wrap (base64url), for checking a phrase on the
+    device, with the family's published vault key (base64url) the opened bundle must match;
+    both null for a legacy family, whose phrase the server checks."""
+
+    recovery_wrapped: str | None
+    pub_vault: str | None = None
 
 
 class UnitCreate(PasskeyReauthRequest):
@@ -1671,7 +1718,8 @@ class VoiceApplyRequest(BaseModel):
     night_of: datetime.date | None = None
     dose_kind: str | None = Field(default=None, max_length=20)
     dose_name: str | None = Field(default=None, max_length=120)
-    dose_amount: float | None = None
+    # The same rule as ``DoseLogCreate.amount``.
+    dose_amount: float | None = Field(default=None, gt=0, allow_inf_nan=False)
     dose_unit: str | None = Field(default=None, max_length=20)
     taken_on: datetime.date | None = None
     notes: str | None = Field(default=None, max_length=500)
@@ -2436,7 +2484,8 @@ class ShareOverviewItem(BaseModel):
 
     `kind` tells the client which revoke endpoint to call with `id`:
     document_link → DELETE /document-share-links/{id}; report_link →
-    DELETE /report-links/{id}; connection → POST /connections/{id}/revoke;
+    DELETE /report-links/{id}; connection → POST /connections/{id}/revoke
+    (a pending request the other unit sent → POST /connections/{id}/reject);
     record_share → POST /shares/{id}/revoke. All fields are Tier-0 (no decryption)."""
 
     kind: Literal["document_link", "report_link", "connection", "record_share"]
@@ -3696,6 +3745,10 @@ class ReportOut(BaseModel):
     records: list[ReportRecordItem] = Field(default_factory=list)
     measurements: list[ReportMeasurementItem] = Field(default_factory=list)
     measurement_summaries: list[SeriesSummaryOut] = Field(default_factory=list)
+    # False when `measurements` holds BMI readings of someone under 18, whose BMI is never read
+    # against the adult bands. Sent even when the profile section, and so the age, is off; a
+    # report with no BMI reading says nothing about the person's age here.
+    adult_bmi_bands: bool = True
     labs: list[ReportLabPanelItem] = Field(default_factory=list)
     immunizations: list[ReportImmunizationItem] = Field(default_factory=list)
     hereditary: list[HereditaryRiskItem] = Field(default_factory=list)
@@ -3821,6 +3874,8 @@ class EventResolve(BaseModel):
     """Resolve a scheduled event to a final outcome (attended/cancelled/missed)."""
 
     status: EventStatus
+    # The date of the occurrence the person saw: a repeating reminder's row moves on.
+    scheduled_for: datetime.date
 
 
 class EventOut(BaseModel):
@@ -4427,6 +4482,8 @@ class MemberDataQuality(BaseModel):
     member_id: uuid.UUID
     is_deceased: bool = False
     missing_demographics: list[str]  # subset of ["sex", "birth_year"]
+    # Stored before today's checks: subset of ["impossible_dates", "ancestry_loop"].
+    problems: list[str]
     domains: dict[str, DomainFreshness]
 
 
@@ -4710,7 +4767,8 @@ class DoseLogCreate(BaseModel):
 
     member_id: uuid.UUID
     name: str = Field(min_length=1, max_length=120)
-    amount: float | None = None
+    # Blank means the usual dose, never zero.
+    amount: float | None = Field(default=None, gt=0, allow_inf_nan=False)
     unit: str | None = Field(default=None, max_length=20)
     kind: str = Field(default="other", max_length=20)  # insulin | medication | other
     notes: str | None = Field(default=None, max_length=1000)
@@ -4926,6 +4984,11 @@ class ExtractedLabResult(BaseModel):
     unit: str | None = None
     ref_low: float | None = None
     ref_high: float | None = None
+    # The report's own marker beside the value ("H", "LL", …). Null when none could be read.
+    report_flag: ResultFlag | None = None
+    # The report prints a range or marker the parser could not read safely: leave the range
+    # blank for the reviewer instead of filling in a suggested one.
+    range_unread: bool = False
     label: str = ""  # the raw analyte name as printed
     context: str = ""  # the surrounding line
     # Same two-reader provenance as ExtractedMeasurement.
@@ -4958,7 +5021,9 @@ class MeasurementBatch(BaseModel):
     # Optional registered HealthDataSource this batch came from (the mobile
     # companion passes the source it registered); its sync stats are bumped.
     source_id: uuid.UUID | None = None
-    measurements: list[dict[str, Any]] = Field(min_length=1, max_length=2000)
+    # Empty only with a source: a sync that brought no readings (a phone that shares only
+    # sleep) still records itself against it.
+    measurements: list[dict[str, Any]] = Field(max_length=2000)
 
     @model_validator(mode="before")
     @classmethod
@@ -4966,6 +5031,12 @@ class MeasurementBatch(BaseModel):
         from app.schemas.measurement_reference import reject_measurement_canonical_fields
 
         return reject_measurement_canonical_fields(value)
+
+    @model_validator(mode="after")
+    def _empty_needs_a_source(self) -> MeasurementBatch:
+        if not self.measurements and self.source_id is None:
+            raise ValueError("measurements must not be empty without a source_id")
+        return self
 
 
 class MeasurementBatchOut(BaseModel):
@@ -5099,6 +5170,8 @@ class SleepNightConflictResponse(BaseModel):
 class SleepEntryCreate(BaseModel):
     member_id: uuid.UUID
     night_of: datetime.date  # the date you woke up
+    # Undo of a synced night that was moved: its ``SleepEntryOut.synced_night_of``.
+    synced_night_of: datetime.date | None = None
     sleep_start: datetime.datetime | None = None
     sleep_end: datetime.datetime | None = None
     duration_min: float | None = Field(default=None, gt=0, le=1440, allow_inf_nan=False)
@@ -5146,6 +5219,8 @@ class SleepEntryOut(BaseModel):
     id: uuid.UUID
     member_id: uuid.UUID
     night_of: datetime.date
+    # The vendor's own date of a synced night the person moved to another one, else null.
+    synced_night_of: datetime.date | None = None
     source: ObservationSource
     source_app: str | None = Field(default=None, max_length=120)
     sleep_start: datetime.datetime | None
@@ -5201,6 +5276,10 @@ class CycleLogCreate(BaseModel):
     sexual_activity: SexualActivity | None = None
     # Tier-0 "Keep private" — this day is withheld from every egress path.
     exclude_from_processing: bool = False
+    # The `updated_at` of the saved day this whole-day write replaces, as the client read it.
+    # Null (or absent) means no day was saved: the write may create the day but never replace
+    # one. A mismatch is 409 `cycle_day_conflict`, so a stale capture can't erase a newer day.
+    expected_updated_at: datetime.datetime | None = None
 
 
 class IntimacyLogCreate(BaseModel):
@@ -5230,6 +5309,9 @@ class CycleLogPatch(BaseModel):
     cervical_mucus: CervicalMucus | None = None
     sexual_activity: SexualActivity | None = None
     exclude_from_processing: bool | None = None
+    # Optional. When sent, checked like CycleLogCreate's (null: no day was saved); when left
+    # out, the merge rewrites only the fields it sends.
+    expected_updated_at: datetime.datetime | None = None
 
 
 class CyclePreferencePatch(BaseModel):
@@ -5259,6 +5341,9 @@ class CycleLogOut(BaseModel):
     cervical_mucus: CervicalMucus | None = None
     sexual_activity: SexualActivity | None = None
     exclude_from_processing: bool = False
+    # The day's revision: send it back as `expected_updated_at` to replace this day. The live
+    # API always sends one; an archive's copy carries none (the offline viewer only reads).
+    updated_at: datetime.datetime | None
 
 
 class CyclePreferenceUpdate(BaseModel):
@@ -6458,7 +6543,8 @@ class SupplementOutBase(BaseModel):
     # Derived (Tier-0). taken_today = today's target met; doses_today = #logged today;
     # target_per_day = doses per dose day (len(slots)); null for as_needed.
     # due_today = today is a dose day. adherence_30d = doses taken / doses expected over the
-    # days the supplement was active in the last 30 (schedule-aware). Its NULL means TWO
+    # days the supplement was active in the last 30 (schedule-aware; compute_adherence names the
+    # days left out). Its NULL means TWO
     # different things and a client must never collapse them: as_needed (no schedule to be
     # adherent to) OR a scheduled regimen with too little history to score yet
     # (compute_adherence's _MIN_ACTIVE_DAYS / _MIN_EXPECTED_DOSES). A medication added today
@@ -6481,6 +6567,9 @@ class SupplementOutBase(BaseModel):
 class SupplementOut(SupplementOutBase):
     # How much is left and when it runs out; null when supply tracking is off.
     supply: SupplyOut | None = None
+    # The first day the current schedule set the doses; null = since the start. Adherence leaves
+    # earlier days out, because an older schedule set their doses.
+    schedule_from: datetime.date | None = None
 
 
 class SupplementIntakeOut(BaseModel):
@@ -6495,12 +6584,22 @@ class SupplementIntakeOut(BaseModel):
     dose: str | None = None
 
 
+def _plausible_dose_time(value: datetime.datetime) -> datetime.datetime:
+    # Some clients send year 1 for "unset": filed there, the dose would never count as taken.
+    if not 1900 <= value.year < 9999:
+        raise ValueError("taken_at is out of range; leave it out for now")
+    return value
+
+
+DoseTime = Annotated[datetime.datetime, AfterValidator(_plausible_dose_time)]
+
+
 class SupplementIntakeCreate(BaseModel):
     # Default: the schedule's local day for a timed item, else the server date.
     taken_on: datetime.date | None = None
     source: ClientSourceText = Field(default="manual", max_length=PROTOCOL_TEXT_MAX)
     # Optional overrides for "taken with different parameters" (e.g. from a reminder).
-    taken_at: datetime.datetime | None = None  # actual time taken
+    taken_at: DoseTime | None = None  # actual time taken
     dose: str | None = Field(default=None, max_length=120)  # actual dose if it differed
 
 
@@ -6972,6 +7071,8 @@ class CaregiverMemberRow(BaseModel):
     supplements_unassessed: int = Field(default=0, ge=0)
     supplements_behind: int = 0  # of those, how many are below the adherence target
     supplement_adherence: float | None = None  # worst-case (min) recent adherence, 0..1
+    # The days that figure covers: the overview's window, or 28 for a regimen too sparse for it.
+    supplement_adherence_window_days: int | None = Field(default=None, gt=0)
 
 
 class CaregiverOverviewOut(BaseModel):
@@ -7026,8 +7127,8 @@ class NotificationOut(BaseModel):
 
 
 class NextDueOut(BaseModel):
-    """Earliest upcoming timed reminder the bell would show once due — the Android
-    poller arms a one-shot wake for it."""
+    """Earliest upcoming timed reminder or held refill alert the bell would show once due —
+    the Android poller arms a one-shot wake for it."""
 
     next_due_at: datetime.datetime | None = None
 

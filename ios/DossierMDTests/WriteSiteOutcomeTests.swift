@@ -199,9 +199,9 @@ final class WriteSiteOutcomeTests: XCTestCase {
         XCTAssertEqual("old-refresh", tokens.refreshToken())
     }
 
-    /// With no session when the change started there is no session to publish into: the repository
-    /// saves nothing, whatever the server answers.
-    func testNoSessionWhenTheChangeStartedSavesNothing() async throws {
+    /// With no session when the change started there is nowhere to seal the change ID: the repository
+    /// sends nothing and saves nothing.
+    func testNoSessionWhenTheChangeStartedSendsAndSavesNothing() async throws {
         AuthStubURLProtocol.reset()
         defer { AuthStubURLProtocol.reset() }
         AuthStubURLProtocol.respond { _ in
@@ -213,9 +213,14 @@ final class WriteSiteOutcomeTests: XCTestCase {
         let api = ApiService(tokens: tokens, session: URLSession(configuration: config), baseURL: { URL(string: "http://localhost/")! })
         let repo = DossierMDRepository(api: api, tokens: tokens)
 
-        try await repo.changePassword(ChangePasswordRequest(current_password: "old-secret", new_password: "new-secret-123"))
+        do {
+            try await repo.changePassword(ChangePasswordRequest(current_password: "old-secret", new_password: "new-secret-123"))
+            XCTFail("a password change was sent with no session to seal its ID in")
+        } catch let error as URLError {
+            XCTAssertEqual(.userAuthenticationRequired, error.code)
+        }
 
-        XCTAssertEqual(1, AuthStubURLProtocol.count(pathSuffix: "/auth/change-password"))
+        XCTAssertEqual(0, AuthStubURLProtocol.count(pathSuffix: "/auth/change-password"))
         XCTAssertNil(tokens.refreshToken())
         XCTAssertNil(tokens.accessToken())
     }
@@ -382,6 +387,28 @@ final class WriteSiteOutcomeTests: XCTestCase {
         XCTAssertEqual([], offenders, "these creates swallow their failure — keep the sheet open with the reason and retry under its key")
     }
 
+    /// Deletes, one-tap changes and pins go through `ActionWrites`, edit sheets through `sendEdit`: a
+    /// `try?` hides the failure, and the sheet closes or the row comes back with no word about why.
+    func testNoScreenSwallowsAFailedChange() throws {
+        // Background clean-up of a photo nobody kept.
+        let allowed = ["FoodEstimateDialog.swift": 1]
+        let screens = URL(fileURLWithPath: #filePath)
+            .deletingLastPathComponent().deletingLastPathComponent()
+            .appendingPathComponent("DossierMD/Screens")
+        let swallowed = try NSRegularExpression(
+            pattern: #"try\?\s+await\s+[\w.]*\brepo\.(api\.)?(delete|remove|update|set|mark)[A-Z]\w*\("#)
+        for case let file as URL in try XCTUnwrap(FileManager.default.enumerator(at: screens, includingPropertiesForKeys: nil))
+        where file.pathExtension == "swift" {
+            let source = try String(contentsOf: file, encoding: .utf8)
+            let found = swallowed.numberOfMatches(in: source, range: NSRange(source.startIndex..., in: source))
+            XCTAssertEqual(allowed[file.lastPathComponent] ?? 0, found, file.lastPathComponent)
+            XCTAssertNil(source.range(of: #"private struct \w*DialogSheet"#, options: .regularExpression),
+                         "\(file.lastPathComponent): form sheets share UI/DialogSheet.swift")
+            XCTAssertNil(source.range(of: #"\brepo\.(api\.)?(delete|remove|submit)[A-Z]\w*\([^{}]*\}\s*catch\s*\{\s*(return)?\s*\}"#,
+                                      options: .regularExpression), "\(file.lastPathComponent): a caught failure is said")
+        }
+    }
+
     /// The tests above pin the helpers; this pins that the screens still call them, with the argument
     /// that makes each fix work. Dropping any of these compiles (at most an unused-result warning)
     /// and brings its bug back: a password change's pair dropped signs the user out and wipes the
@@ -398,9 +425,15 @@ final class WriteSiteOutcomeTests: XCTestCase {
                 "self.error = changePasswordFailureMessage(error)",
             ],
             "CalendarScreen.swift": [
-                "guard let key = beginResolve(e.id, held: resolveKey, inFlight: resolvingKey) else { return }",
-                "idempotencyKey: key.key",
-                ".interactiveDismissDisabled(resolvingKey != nil)",
+                // Per event, so closing and reopening the sheet can't mint a second key.
+                "var write = actionWrites[target] ?? CreateSubmit()",
+                "write.begin(snapshot: proposal)",
+                "dispatchAction(try formWriteSnapshot(EventResolve(status: status, scheduled_for: e.scheduled_for), owner: owner, submit: write))",
+                "idempotencyKey: snapshot.key",
+                "actionWrites[target]?.end(outcome: result.outcome, error: result.error)",
+            ],
+            "EventDetailDialog.swift": [
+                ".interactiveDismissDisabled(busy || write?.snapshot != nil)",
             ],
             "SecurityScreen.swift": [
                 "self.error = reissueFailureMessage(error)",
@@ -415,8 +448,8 @@ final class WriteSiteOutcomeTests: XCTestCase {
                 "syncBuildFailureMessage(error, \"backup\", canPrepare: editable, passphraseSet: false)",
             ],
             "JournalScreen.swift": [
-                "saving || !journalSaveEnabled(",
-                "try await repo.saveJournalEntry(fid, body)",
+                "journalSubmit.editsLocked || !journalSaveEnabled(",
+                "try snapshot.decoded(JournalEntryUpsert.self), idempotencyKey: snapshot.key",
             ],
         ]
         for (name, needed) in calls {

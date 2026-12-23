@@ -11,7 +11,7 @@ import SwiftUI
 // together. For tracking + visualisation, NOT a clinical growth assessment.
 // ===========================================================================
 
-private struct Band {
+private struct GrowthBand {
     let m: Double
     let p3: Double
     let p50: Double
@@ -32,7 +32,7 @@ private struct GrowthChartDef {
     let source: String // "weight" | "height" | "head_circumference" | "bmi"
     let minMonths: Double
     let maxMonths: Double
-    let bands: [String: [Band]] // "male" / "female"
+    let bands: [String: [GrowthBand]] // "male" / "female"
 
     init(
         _ metric: String,
@@ -41,7 +41,7 @@ private struct GrowthChartDef {
         _ source: String,
         _ minMonths: Double,
         _ maxMonths: Double,
-        _ bands: [String: [Band]]
+        _ bands: [String: [GrowthBand]]
     ) {
         self.metric = metric
         self.label = label
@@ -55,55 +55,55 @@ private struct GrowthChartDef {
 
 // WHO weight-for-age (kg)
 private let WHO_WEIGHT_M = [
-    Band(0.0, 2.5, 3.3, 4.4), Band(1.0, 3.4, 4.5, 5.8), Band(2.0, 4.4, 5.6, 7.1),
-    Band(3.0, 5.1, 6.4, 8.0), Band(6.0, 6.4, 7.9, 9.8), Band(9.0, 7.1, 8.9, 11.0),
-    Band(12.0, 7.7, 9.6, 11.8), Band(18.0, 8.8, 10.9, 13.5), Band(24.0, 9.7, 12.2, 15.3),
-    Band(36.0, 11.3, 14.3, 18.3), Band(48.0, 12.7, 16.3, 21.2), Band(60.0, 14.1, 18.3, 24.2),
+    GrowthBand(0.0, 2.5, 3.3, 4.4), GrowthBand(1.0, 3.4, 4.5, 5.8), GrowthBand(2.0, 4.4, 5.6, 7.1),
+    GrowthBand(3.0, 5.1, 6.4, 8.0), GrowthBand(6.0, 6.4, 7.9, 9.8), GrowthBand(9.0, 7.1, 8.9, 11.0),
+    GrowthBand(12.0, 7.7, 9.6, 11.8), GrowthBand(18.0, 8.8, 10.9, 13.5), GrowthBand(24.0, 9.7, 12.2, 15.3),
+    GrowthBand(36.0, 11.3, 14.3, 18.3), GrowthBand(48.0, 12.7, 16.3, 21.2), GrowthBand(60.0, 14.1, 18.3, 24.2),
 ]
 private let WHO_WEIGHT_F = [
-    Band(0.0, 2.4, 3.2, 4.2), Band(1.0, 3.2, 4.2, 5.5), Band(2.0, 4.0, 5.1, 6.6),
-    Band(3.0, 4.6, 5.8, 7.5), Band(6.0, 5.7, 7.3, 9.3), Band(9.0, 6.5, 8.2, 10.5),
-    Band(12.0, 7.0, 8.9, 11.5), Band(18.0, 8.1, 10.2, 13.2), Band(24.0, 9.0, 11.5, 14.8),
-    Band(36.0, 10.8, 13.9, 18.1), Band(48.0, 12.3, 15.9, 21.5), Band(60.0, 13.7, 18.0, 24.9),
+    GrowthBand(0.0, 2.4, 3.2, 4.2), GrowthBand(1.0, 3.2, 4.2, 5.5), GrowthBand(2.0, 4.0, 5.1, 6.6),
+    GrowthBand(3.0, 4.6, 5.8, 7.5), GrowthBand(6.0, 5.7, 7.3, 9.3), GrowthBand(9.0, 6.5, 8.2, 10.5),
+    GrowthBand(12.0, 7.0, 8.9, 11.5), GrowthBand(18.0, 8.1, 10.2, 13.2), GrowthBand(24.0, 9.0, 11.5, 14.8),
+    GrowthBand(36.0, 10.8, 13.9, 18.1), GrowthBand(48.0, 12.3, 15.9, 21.5), GrowthBand(60.0, 13.7, 18.0, 24.9),
 ]
 // WHO length/height-for-age (cm)
 private let WHO_HEIGHT_M = [
-    Band(0.0, 46.3, 49.9, 53.4), Band(1.0, 51.1, 54.7, 58.4), Band(2.0, 54.7, 58.4, 62.2),
-    Band(3.0, 57.6, 61.4, 65.3), Band(6.0, 63.3, 67.6, 71.9), Band(9.0, 67.5, 72.0, 76.5),
-    Band(12.0, 71.0, 75.7, 80.5), Band(18.0, 76.9, 82.3, 87.7), Band(24.0, 81.7, 87.8, 93.9),
-    Band(36.0, 88.7, 96.1, 103.5), Band(48.0, 94.9, 103.3, 111.7), Band(60.0, 100.7, 110.0, 119.2),
+    GrowthBand(0.0, 46.3, 49.9, 53.4), GrowthBand(1.0, 51.1, 54.7, 58.4), GrowthBand(2.0, 54.7, 58.4, 62.2),
+    GrowthBand(3.0, 57.6, 61.4, 65.3), GrowthBand(6.0, 63.3, 67.6, 71.9), GrowthBand(9.0, 67.5, 72.0, 76.5),
+    GrowthBand(12.0, 71.0, 75.7, 80.5), GrowthBand(18.0, 76.9, 82.3, 87.7), GrowthBand(24.0, 81.7, 87.8, 93.9),
+    GrowthBand(36.0, 88.7, 96.1, 103.5), GrowthBand(48.0, 94.9, 103.3, 111.7), GrowthBand(60.0, 100.7, 110.0, 119.2),
 ]
 private let WHO_HEIGHT_F = [
-    Band(0.0, 45.6, 49.1, 52.7), Band(1.0, 50.0, 53.7, 57.4), Band(2.0, 53.2, 57.1, 61.1),
-    Band(3.0, 55.8, 59.8, 63.9), Band(6.0, 61.2, 65.7, 70.3), Band(9.0, 65.3, 70.1, 75.0),
-    Band(12.0, 68.9, 74.0, 79.2), Band(18.0, 74.9, 80.7, 86.5), Band(24.0, 80.0, 86.4, 92.9),
-    Band(36.0, 87.4, 95.1, 102.7), Band(48.0, 94.1, 102.7, 111.3), Band(60.0, 99.9, 109.4, 118.9),
+    GrowthBand(0.0, 45.6, 49.1, 52.7), GrowthBand(1.0, 50.0, 53.7, 57.4), GrowthBand(2.0, 53.2, 57.1, 61.1),
+    GrowthBand(3.0, 55.8, 59.8, 63.9), GrowthBand(6.0, 61.2, 65.7, 70.3), GrowthBand(9.0, 65.3, 70.1, 75.0),
+    GrowthBand(12.0, 68.9, 74.0, 79.2), GrowthBand(18.0, 74.9, 80.7, 86.5), GrowthBand(24.0, 80.0, 86.4, 92.9),
+    GrowthBand(36.0, 87.4, 95.1, 102.7), GrowthBand(48.0, 94.1, 102.7, 111.3), GrowthBand(60.0, 99.9, 109.4, 118.9),
 ]
 // WHO head-circumference-for-age (cm)
 private let WHO_HEAD_M = [
-    Band(0.0, 32.1, 34.5, 36.9), Band(1.0, 35.1, 37.3, 39.5), Band(2.0, 36.9, 39.1, 41.3),
-    Band(3.0, 38.3, 40.5, 42.7), Band(6.0, 41.5, 43.3, 45.2), Band(9.0, 43.5, 45.2, 46.9),
-    Band(12.0, 44.8, 46.1, 47.5), Band(18.0, 45.8, 47.4, 48.6), Band(24.0, 46.6, 48.3, 49.5),
-    Band(36.0, 47.6, 49.5, 50.8), Band(48.0, 48.3, 50.2, 51.6), Band(60.0, 48.8, 50.7, 52.2),
+    GrowthBand(0.0, 32.1, 34.5, 36.9), GrowthBand(1.0, 35.1, 37.3, 39.5), GrowthBand(2.0, 36.9, 39.1, 41.3),
+    GrowthBand(3.0, 38.3, 40.5, 42.7), GrowthBand(6.0, 41.5, 43.3, 45.2), GrowthBand(9.0, 43.5, 45.2, 46.9),
+    GrowthBand(12.0, 44.8, 46.1, 47.5), GrowthBand(18.0, 45.8, 47.4, 48.6), GrowthBand(24.0, 46.6, 48.3, 49.5),
+    GrowthBand(36.0, 47.6, 49.5, 50.8), GrowthBand(48.0, 48.3, 50.2, 51.6), GrowthBand(60.0, 48.8, 50.7, 52.2),
 ]
 private let WHO_HEAD_F = [
-    Band(0.0, 31.7, 33.9, 36.1), Band(1.0, 34.3, 36.5, 38.4), Band(2.0, 36.0, 38.3, 40.2),
-    Band(3.0, 37.4, 39.5, 41.7), Band(6.0, 40.3, 42.2, 44.0), Band(9.0, 42.3, 44.0, 45.8),
-    Band(12.0, 43.5, 44.9, 46.3), Band(18.0, 44.6, 46.2, 47.7), Band(24.0, 45.5, 47.2, 48.7),
-    Band(36.0, 46.5, 48.3, 49.9), Band(48.0, 47.2, 49.1, 50.7), Band(60.0, 47.7, 49.6, 51.3),
+    GrowthBand(0.0, 31.7, 33.9, 36.1), GrowthBand(1.0, 34.3, 36.5, 38.4), GrowthBand(2.0, 36.0, 38.3, 40.2),
+    GrowthBand(3.0, 37.4, 39.5, 41.7), GrowthBand(6.0, 40.3, 42.2, 44.0), GrowthBand(9.0, 42.3, 44.0, 45.8),
+    GrowthBand(12.0, 43.5, 44.9, 46.3), GrowthBand(18.0, 44.6, 46.2, 47.7), GrowthBand(24.0, 45.5, 47.2, 48.7),
+    GrowthBand(36.0, 46.5, 48.3, 49.9), GrowthBand(48.0, 47.2, 49.1, 50.7), GrowthBand(60.0, 47.7, 49.6, 51.3),
 ]
 // CDC BMI-for-age (kg/m²)
 private let CDC_BMI_M = [
-    Band(24.0, 14.7, 16.6, 18.4), Band(48.0, 13.9, 15.8, 17.6), Band(72.0, 13.7, 15.5, 18.0),
-    Band(96.0, 13.8, 16.0, 20.0), Band(120.0, 14.2, 16.8, 22.6), Band(144.0, 14.9, 17.9, 25.0),
-    Band(168.0, 15.7, 19.2, 27.6), Band(192.0, 16.8, 20.5, 29.5), Band(216.0, 17.7, 21.5, 30.9),
-    Band(240.0, 18.4, 22.4, 31.9),
+    GrowthBand(24.0, 14.7, 16.6, 18.4), GrowthBand(48.0, 13.9, 15.8, 17.6), GrowthBand(72.0, 13.7, 15.5, 18.0),
+    GrowthBand(96.0, 13.8, 16.0, 20.0), GrowthBand(120.0, 14.2, 16.8, 22.6), GrowthBand(144.0, 14.9, 17.9, 25.0),
+    GrowthBand(168.0, 15.7, 19.2, 27.6), GrowthBand(192.0, 16.8, 20.5, 29.5), GrowthBand(216.0, 17.7, 21.5, 30.9),
+    GrowthBand(240.0, 18.4, 22.4, 31.9),
 ]
 private let CDC_BMI_F = [
-    Band(24.0, 14.4, 16.4, 18.3), Band(48.0, 13.6, 15.5, 18.0), Band(72.0, 13.5, 15.3, 18.8),
-    Band(96.0, 13.7, 15.9, 21.0), Band(120.0, 14.2, 16.9, 23.3), Band(144.0, 15.0, 18.0, 25.2),
-    Band(168.0, 15.9, 19.0, 27.0), Band(192.0, 16.8, 19.9, 28.9), Band(216.0, 17.5, 20.6, 30.3),
-    Band(240.0, 18.0, 21.0, 31.5),
+    GrowthBand(24.0, 14.4, 16.4, 18.3), GrowthBand(48.0, 13.6, 15.5, 18.0), GrowthBand(72.0, 13.5, 15.3, 18.8),
+    GrowthBand(96.0, 13.7, 15.9, 21.0), GrowthBand(120.0, 14.2, 16.9, 23.3), GrowthBand(144.0, 15.0, 18.0, 25.2),
+    GrowthBand(168.0, 15.9, 19.0, 27.0), GrowthBand(192.0, 16.8, 19.9, 28.9), GrowthBand(216.0, 17.5, 20.6, 30.3),
+    GrowthBand(240.0, 18.0, 21.0, 31.5),
 ]
 
 private let GROWTH_CHARTS = [
@@ -132,7 +132,7 @@ private func lerp(_ a: Double, _ b: Double, _ t: Double) -> Double { a + (b - a)
 private func mathRound(_ v: Double) -> Double { (v + 0.5).rounded(.down) }
 
 /// Interpolate a band {p3,p50,p97} at an arbitrary age (months), clamped to the table range.
-private func bandAt(_ bands: [Band], _ months: Double) -> Band {
+private func bandAt(_ bands: [GrowthBand], _ months: Double) -> GrowthBand {
     if months <= bands.first!.m { return bands.first! }
     if months >= bands.last!.m { return bands.last! }
     for i in 1..<bands.count {
@@ -140,7 +140,7 @@ private func bandAt(_ bands: [Band], _ months: Double) -> Band {
             let lo = bands[i - 1]
             let hi = bands[i]
             let t = (months - lo.m) / (hi.m - lo.m)
-            return Band(months, lerp(lo.p3, hi.p3, t), lerp(lo.p50, hi.p50, t), lerp(lo.p97, hi.p97, t))
+            return GrowthBand(months, lerp(lo.p3, hi.p3, t), lerp(lo.p50, hi.p50, t), lerp(lo.p97, hi.p97, t))
         }
     }
     return bands.last!
@@ -233,6 +233,8 @@ struct GrowthScreen: View {
 
     @State private var membersState: LoadState<[MemberDto]> = .loading
     @State private var measState: LoadState<[MeasurementOut]> = .loading
+    @State private var membersRetry = 0
+    @State private var measRetry = 0
     // Growth standards are sex-specific; default to the member's sex, overridable —
     // reset per member (Kotlin `remember(memberId)`).
     @State private var sexOverride: String? = nil
@@ -249,13 +251,13 @@ struct GrowthScreen: View {
         let memberSex = member?.sex == "male" ? "male" : "female"
         let activeSex = sexOverride ?? memberSex
 
-        let measurements = measState.value ?? []
-
         ScreenColumn("Growth charts") {
             MutedText("Plot weight, length/height, head circumference and BMI against WHO/CDC percentiles.")
 
-            if memberId == nil {
-                MutedText("Add a person to start tracking.")
+            // Without the person, their birth date and sex are unknown, not missing.
+            if memberId == nil || membersState.value == nil {
+                ListState(state: membersState, empty: "Add a person to start tracking.",
+                          onRetry: { membersRetry += 1 }) { _ in CenteredLoader() }
             } else {
                 MutedText("Reference")
                 ChipRow(
@@ -270,7 +272,13 @@ struct GrowthScreen: View {
                         "Add this person's date of birth (on their profile) to plot growth — the " +
                             "charts are by age, so an exact birth date is needed."
                     )
-                } else {
+                } else if measState.error != nil {
+                    SectionCard {
+                        SectionReadError(message: "This person's growth readings could not be loaded, so the chart is not drawn.") {
+                            measRetry += 1
+                        }
+                    }
+                } else if let measurements = measState.value {
                     ForEach(GROWTH_CHARTS, id: \.metric) { chart in
                         GrowthChartCard(
                             chart: chart,
@@ -286,15 +294,17 @@ struct GrowthScreen: View {
                             "clinical growth assessment. Discuss any concern about growth with your " +
                             "pediatrician."
                     )
+                } else {
+                    CenteredLoader()
                 }
             }
         }
-        .loadTask(id: fid, into: $membersState) {
+        .loadTask(id: "\(fid)|\(membersRetry)", into: $membersState) {
             try await repo.api.members(fid)
         }
         // Growth charts plot the WHOLE history (birth → now) against percentiles, so this needs
         // an explicit far-past start — the server otherwise defaults to just the last 90 days.
-        .loadTask(id: ("\(fid)|\(memberId ?? "")|growth") + "|\(displayZone().identifier)", into: $measState) {
+        .loadTask(id: ("\(fid)|\(memberId ?? "")|growth|\(measRetry)") + "|\(displayZone().identifier)", into: $measState) {
             guard let memberId else { return [] }
             return try await repo.api.measurements(
                 fid, memberId: memberId, start: measurementFetchBounds(TimeRangeSel(preset: "all")).start, maxPoints: 1000
@@ -378,7 +388,7 @@ private struct GrowthCanvas: View {
     }
 
     // The draw math is a verbatim port of the Compose Canvas block.
-    private func draw(_ context: inout GraphicsContext, size: CGSize, bands: [Band]) {
+    private func draw(_ context: inout GraphicsContext, size: CGSize, bands: [GrowthBand]) {
         let axisColor = Color.brandMutedFg
         let bandColor = Color.brandMutedFg.opacity(0.45)
         let medianColor = Color.brandMutedFg.opacity(0.75)
@@ -414,7 +424,7 @@ private struct GrowthCanvas: View {
             return topPad + (1 - CGFloat((v - yMin) / span)) * plotH
         }
 
-        func bandPath(_ key: (Band) -> Double) -> Path {
+        func bandPath(_ key: (GrowthBand) -> Double) -> Path {
             var p = Path()
             for (i, b) in inRange.enumerated() {
                 let point = CGPoint(x: xOf(b.m), y: yOf(key(b)))

@@ -17,6 +17,7 @@ import com.dossiermd.data.SupplementCreate
 import com.dossiermd.ui.CATALOGUE_MIN_QUERY
 import com.dossiermd.ui.CatalogueScopeNote
 import com.dossiermd.ui.CatalogueSearchNotice
+import com.dossiermd.ui.CreateDuplicateReview
 import com.dossiermd.ui.catalogueAnswer
 import com.dossiermd.ui.ChipRow
 import com.dossiermd.ui.FormActionMessage
@@ -32,13 +33,17 @@ import com.dossiermd.ui.design.RecordListBody
 import com.dossiermd.ui.design.RecordRow
 import com.dossiermd.ui.design.RecordSection
 import com.dossiermd.ui.design.RowTrail
+import com.dossiermd.ui.doseDraft
 import com.dossiermd.ui.field
+import com.dossiermd.ui.isDuplicateRefusal
+import com.dossiermd.ui.load
 import com.dossiermd.ui.networkFormBlockReason
 import com.dossiermd.ui.normalizeForSave
 import com.dossiermd.ui.rememberCatalogueSearch
 import com.dossiermd.ui.requestBody
 import com.dossiermd.ui.resolvedTimeZone
 import com.dossiermd.ui.retryAction
+import com.dossiermd.ui.sendRegimen
 import com.dossiermd.ui.startNewAction
 import com.dossiermd.ui.today
 
@@ -74,12 +79,14 @@ internal fun medicationBody(
     keepPrivate: Boolean,
 ): SupplementCreate {
     val schedule = normalizeForSave(applyPreset(defaultSchedule(tz), presetKey), tz)
+    // Only a whole suggestion: half a dose would be refused.
+    val dose = doseDraft(picked?.default_dose, picked?.default_unit).parsed()
     return SupplementCreate(
         member_id = memberId,
         kind = "medication",
         name = typed.trim(),
-        dose = picked?.default_dose,
-        dose_unit = picked?.default_unit,
+        dose = dose?.dose,
+        dose_unit = dose?.dose_unit,
         form = picked?.form,
         supplement_class = picked?.category ?: "other",
         unii_code = picked?.unii,
@@ -111,6 +118,11 @@ internal fun MedicationStep(scope: FollowUpScope) {
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         FormActionMessage(write.error, networkFormBlockReason(OfflineState.offline),
             onRetry = write.retryAction, failureRevision = write.failureRevision, onStartNewAfterReview = write.startNewAction)
+        if (isDuplicateRefusal(write.lastFailure)) {
+            val members by load(scope.familyId) { scope.repo.api.members(scope.familyId) }
+            // Read-safe: an unread roster names nobody, which holds the confirmation.
+            CreateDuplicateReview(write, { id -> members?.getOrNull()?.find { it.id == id }?.display_name }, personLoading = members == null)
+        }
         field(name, "Medication", enabled = !locked) { name = it }
         MutedText("Pick from the list, or type your own.")
         CatalogueSearchNotice(search)
@@ -130,7 +142,7 @@ internal fun MedicationStep(scope: FollowUpScope) {
             val body = medicationBody(scope.selfId, typed, preset, pickedMedication(typed, search.items),
                 today(), resolvedTimeZone(), scope.defaultPrivate)
             write.runKeyed(scope.repo, scope.familyId, scope.selfId, "supplements", body,
-                write = { frozen -> scope.repo.api.addSupplement(frozen.owner.familyId, frozen.requestBody(), frozen.key) },
+                write = { frozen -> sendRegimen(frozen.bodyJson) { scope.repo.api.addSupplement(frozen.owner.familyId, frozen.copy(bodyJson = it).requestBody(), frozen.key) } },
                 onSuccess = { created ->
                     scope.addRecap(medicationRecap(created.id, typed))
                     scope.markDirty(false)

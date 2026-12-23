@@ -100,7 +100,7 @@ values. In `staging` or `production`, both the API and the key service refuse to
    curl -fsS http://localhost:7400/readyz
    ```
 
-   You see `{"status":"ready"}`. The readiness check makes one real wrap through the key service.
+   You see `{"status":"ready","redis":"ok"}`. The readiness check makes one real wrap through the key service.
    On a server where the API has no published port, use `https://app.example.com/api/readyz`.
 
 If the `kms` container exits, the API and the worker still start, because Compose treats it as an
@@ -143,15 +143,15 @@ key service can read them.
 
 ## Use another backend
 
-The key service is the right choice for every Compose installation. Two other backends exist.
+The key service is the right choice for every Compose installation. One other backend exists.
 
 | Backend | The key lives in | Use when |
 | --- | --- | --- |
 | `service` | The `kms` container | Every Docker Compose installation (the default). |
 | `local` | The API and worker processes | You run the API outside Compose, for example with `uvicorn` on your machine. |
-| `vault` | HashiCorp Vault's transit engine | You already run Vault, and you start a new installation on it. |
 
-To use `vault`, or to stay on `local` under Compose, create a `docker-compose.override.yml` that
+To stay on `local` under Compose, create an override file ([Configure your
+installation](configure.md#how-dossiermd-reads-settings) explains how Compose reads one) that
 keeps the `kms` container from starting and sets the backend on both services:
 
 ```yaml
@@ -160,28 +160,21 @@ services:
     profiles: ["kms"]
   api:
     environment:
-      DM_KMS_BACKEND: vault
+      DM_KMS_BACKEND: local
+      DM_MASTER_KEY: ${DM_MASTER_KEY}
+      DM_KHS_SEED: ${DM_KHS_SEED:-}
   worker:
     environment:
-      DM_KMS_BACKEND: vault
+      DM_KMS_BACKEND: local
+      DM_MASTER_KEY: ${DM_MASTER_KEY}
+      DM_KHS_SEED: ${DM_KHS_SEED:-}
 ```
 
-For `vault`, set `DM_VAULT_ADDR` (it must use `https://`) and either `DM_VAULT_ROLE_ID` with
-`DM_VAULT_SECRET_ID` or `DM_VAULT_TOKEN` in `.env`. The transit key must be created with
-`derived=true`, so that each family's wrapped key is bound to that family.
-
-:::warning[Vault wraps keys in a different format]
-Keys wrapped by Vault are stored in a different format from keys wrapped by `service` or `local`.
-`rewrap-master` re-wraps only into the `local`/`service` format, so there is no command that moves
-an existing installation onto Vault. Choose Vault before the first family signs up.
-:::
-
 Only the `service` backend keeps the keys behind sign-in and behind zero-standing-key families'
-grants out of the API. With `local` or `vault`, the API and the worker derive them in their own
-process from `DM_MASTER_KEY` ([`app/security/khs_client.py`](gh:app/security/khs_client.py)).
+grants out of the API. With `local`, the API and the worker derive them in their own process
+from `DM_MASTER_KEY` ([`app/security/khs_client.py`](gh:app/security/khs_client.py)).
 
-For `local`, set `DM_KMS_BACKEND: local` and `DM_MASTER_KEY: ${DM_MASTER_KEY}` on both services,
-and, in production, `DM_ALLOW_LOCAL_KMS_IN_PROD=true` in `.env`.
+In production, also set `DM_ALLOW_LOCAL_KMS_IN_PROD=true` in `.env`.
 
 :::warning[With `local`, the API holds the master key]
 The API is the process that receives uploads and talks to the internet. With `local`, a flaw that
@@ -190,4 +183,6 @@ apply. Production refuses `local` unless you accept that risk with `DM_ALLOW_LOC
 :::
 
 Moving from `local` to `service` needs no data migration, because both wrap keys in the same
-format. Add the three tokens and run `docker compose up -d`.
+format. Delete the override file above and any `DM_ALLOW_LOCAL_KMS_IN_PROD` line in `.env`, add
+the three tokens, and run `docker compose up -d`. With the override still in place, the API keeps
+the keys.

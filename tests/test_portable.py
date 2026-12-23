@@ -13,8 +13,10 @@ import pytest
 from sqlalchemy import select
 
 from app.security.field_aad import field_aad
+from app.services.measurement import decrypt_measurement
 from tests.account_acceptance import valid_acceptance
 from tests.invitation_helpers import complete_invite_signup
+from tests.measurement_helpers import derived_pair
 from tests.quota_cases import family_owner
 from tests.recent_auth_cases import proof_headers
 
@@ -1779,6 +1781,7 @@ async def test_supplement_schedule_round_trips_and_rearms_reminders(client, priv
     from app.models.schedule import CalendarEvent
     from app.models.supplement import SupplementIntake
     from app.security.principal import Principal
+    from app.security.rotation import _is_private_slot
 
     token, unit_id, self_id = await _ctx(client, "sched-src@example.com")
     h = _auth(token)
@@ -1812,7 +1815,7 @@ async def test_supplement_schedule_round_trips_and_rearms_reminders(client, priv
     logged = await client.post(
         f"/families/{unit_id}/supplements/{sid}/log",
         headers=h,
-        json={"taken_on": "2026-09-07", "taken_at": "2026-09-07T07:00:00Z"},
+        json={"taken_on": "2026-09-07", "taken_at": "2026-09-07T07:00:00Z", "dose": "2.5 mg"},
     )
     assert logged.status_code == 201, logged.text
     stopped = await client.post(
@@ -1857,9 +1860,11 @@ async def test_supplement_schedule_round_trips_and_rearms_reminders(client, priv
     assert exported["dose"] == 7.5 and exported["dose_unit"] == "mg"
     with zipfile.ZipFile(io.BytesIO(archive)) as zipped:
         intakes = json.loads(zipped.read("data/supplement_intakes.json"))
-        assert [(i["id"], i["supplement_id"], i["taken_on"]) for i in intakes] == [
-            (logged.json()["id"], sid, "2026-09-07")
+        assert [(i["id"], i["supplement_id"], i["taken_on"], i["dose"]) for i in intakes] == [
+            (logged.json()["id"], sid, "2026-09-07", "2.5 mg")
         ]
+        # Which reminder a dose answered is internal: an import re-creates its reminders.
+        assert all("reminder_event_id" not in i and "reminder_on" not in i for i in intakes)
         assert all(
             e.get("supplement_id") is None for e in json.loads(zipped.read("data/events.json"))
         )
@@ -1900,6 +1905,16 @@ async def test_supplement_schedule_round_trips_and_rearms_reminders(client, priv
         assert str(intake.id) != logged.json()["id"]
         assert str(intake.member_id) == letrozole["member_id"]
         assert intake.taken_on == datetime.date(2026, 9, 7)
+        # The recorded dose is re-encrypted under the new intake, in its regimen's slot.
+        assert intake.dose_ciphertext is not None
+        assert _is_private_slot(intake.dose_ciphertext) is private
+    listed = await client.get(
+        f"/families/{unit2}/supplement-intakes",
+        params={"supplement_id": letrozole["id"]},
+        headers=h2,
+    )
+    assert listed.status_code == 200, listed.text
+    assert [i["dose"] for i in listed.json()] == ["2.5 mg"]
     live_events = await client.get(f"/families/{unit2}/events", headers=h2)
     assert live_events.status_code == 200, live_events.text
     titles = {e["title"] for e in live_events.json() if e["supplement_id"] == letrozole["id"]}
@@ -2176,17 +2191,13 @@ async def test_historical_import_recomputes_supplied_canonical_and_preserves_ori
             )
         )
         assert len(rows) == 3 and all(str(r.id) not in {i["id"] for i in inputs} for r in rows)
-        assert {r.canonical_status for r in rows} == {"ready", "unconvertible", "custom"}
         async with open_family_cipher(
             session, uuid.UUID(family2), Principal.worker("test"), reason="canonical archive test"
         ) as cipher:
-            row = next(r for r in rows if r.canonical_status == "ready")
-            assert json.loads(
-                cipher.decrypt_str(
-                    row.canonical_value_ciphertext,
-                    context=row.canonical_aad_context("canonical_value_ciphertext"),
-                )
-            ) == {"value": 5, "value2": None}
+            by_status = {decrypt_measurement(cipher, r).canonical_status: r for r in rows}
+            assert set(by_status) == {"ready", "unconvertible", "custom"}
+            row = by_status["ready"]
+            assert derived_pair(cipher, row) == {"value": 5, "value2": None}
             with pytest.raises(InvalidTag):
                 cipher.decrypt(
                     row.value_ciphertext,
@@ -3029,3 +3040,27 @@ async def test_family_names_are_bounded_on_every_entry(client):
         headers=_auth(token),
     )
     assert created.status_code == 422, created.text
+
+
+def test_readme_contents_counts_lab_panels():
+    from app.export.portable import _render_readme
+
+    readme = _render_readme(
+        {
+            "family": {"name": "Example"},
+            "created_at": "2026-12-21",
+            "format": "dossiermd.archive.v1",
+            "schema_version": 1,
+            "counts": {
+                "members": 1,
+                "relationships": 0,
+                "records": 0,
+                "measurements": 4,
+                "lab_panels": 3,
+                "events": 0,
+                "documents": 0,
+                "photos": 0,
+            },
+        }
+    )
+    assert "- 4 measurements, 3 lab panels\n" in readme

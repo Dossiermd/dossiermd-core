@@ -68,7 +68,7 @@ class SecretClipboardCallsitesTest {
         compose.onNodeWithText("Copy", substring = false).assertDoesNotExist()
     }
 
-    @Test fun intakePasswordCallsiteMarksSecretAndItsLinkStaysOrdinary() {
+    @Test fun intakePasswordAndItsLinkAreBothCopiedAsSensitive() {
         api.onMethod("$base/intake-links", "POST", """{"id":"link","member_id":"mem-1","url":"https://example.test/intake","password":"intake-secret","password_protected":true,"expires_at":"2026-12-01","created_at":"2026-10-11"}""")
         val repo = api.repository()
         compose.renderScreen { SendIntakeLinkDialog(repo, FAMILY_ID, "mem-1", "Robert", {}) }
@@ -78,7 +78,7 @@ class SecretClipboardCallsitesTest {
         compose.onNodeWithText("intake-secret").performScrollTo().performClick()
         assertClip("intake-secret", sensitive = true)
         compose.onNodeWithText("https://example.test/intake").performScrollTo().performClick()
-        assertClip("https://example.test/intake", sensitive = false)
+        assertClip("https://example.test/intake", sensitive = true)
     }
 
     // ADR-0061: a share link is the capability (a sealed one carries its key in the fragment), so
@@ -93,6 +93,23 @@ class SecretClipboardCallsitesTest {
         assertClip("shared-secret", sensitive = true)
         compose.onNodeWithText("https://example.test/shared-report").performClick()
         assertClip("https://example.test/shared-report", sensitive = true)
+    }
+
+    @Config(qualifiers = "w360dp-h800dp")
+    @Test fun createdReportLinkIsShownInFullAtPhoneWidth() {
+        val url = "https://app.example.test/share#token=" + "a1B2c3D4".repeat(12)
+        val link = com.google.gson.Gson().fromJson(
+            """{"id":"link","url":"$url","password_protected":false,"expires_at":"2026-12-01","created_at":"2026-10-11"}""",
+            com.dossiermd.data.ReportLinkOut::class.java,
+        )
+        compose.renderScreen { androidx.compose.foundation.layout.Column { CreatedReportLink(link, chooserTitle = "Share report link") } }
+        val layouts = mutableListOf<androidx.compose.ui.text.TextLayoutResult>()
+        compose.onNodeWithText(url, useUnmergedTree = true)
+            .performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.GetTextLayoutResult) { it(layouts) }
+        val layout = layouts.single()
+        assertTrue("wraps", layout.lineCount > 1)
+        assertFalse("no ellipsis", layout.isLineEllipsized(layout.lineCount - 1))
+        assertEquals(url.length, layout.getLineEnd(layout.lineCount - 1))
     }
 
     // The person, document and hub shares are ONE DoctorSharingFlow; its show-once result

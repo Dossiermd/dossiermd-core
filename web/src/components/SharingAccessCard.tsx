@@ -125,19 +125,19 @@ function SharingAccessCardForFamily({ familyId }: { familyId: string }) {
   const past = allItems.filter((i) => i.status !== "active");
   const hasData = overview.data !== undefined;
   // The overview lists connection requests beside accepted connections; the Connections list
-  // (same cache as the Connections page) says which is which, so a request is only cancelled.
-  // A cached status can predate the other family accepting, and "Cancel request" sends remove,
-  // so the list is re-read whenever this card shows it (staleTime 0) and Revoke waits for the
-  // read. Only a read that succeeded counts: a failed one keeps the old list, and an unknown
-  // status gets the full dialog.
+  // (same cache as the Connections page) says which is which and who asked, so a request is only
+  // cancelled or declined. A cached status can predate the other family's answer, so the list is
+  // re-read whenever this card shows it (staleTime 0) and the action waits for a read that
+  // succeeded: a failed one keeps the old list, and offline there is no read at all.
   const connections = useQuery({
     queryKey: ["connections", familyId],
     queryFn: () => api.listConnections(familyId),
     enabled: !!familyId && canManage && items.some((i) => i.kind === "connection"),
     staleTime: 0,
   });
-  const connectionStatus = (id: string) =>
-    connections.isSuccess ? connections.data.find((c) => c.id === id)?.status : undefined;
+  const connectionsRead =
+    connections.isSuccess && connections.isFetchedAfterMount && !connections.isFetching;
+  const connectionRow = (id: string) => connections.data?.find((c) => c.id === id);
 
   const clearOne = useMutation({
     mutationFn: (id: string) => api.clearShareHistoryItem(familyId, id),
@@ -172,6 +172,12 @@ function SharingAccessCardForFamily({ familyId }: { familyId: string }) {
               <Button variant="ghost" size="sm" disabled={overview.isFetching} onClick={() => void overview.refetch()}>Try again</Button>
             </p>
           )}
+          {connections.isEnabled && !connectionsRead && !connections.isFetching && (
+            <p role="status" className="mb-2 flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+              Couldn't check your connections, so you can't end one here yet.
+              <Button variant="ghost" size="sm" onClick={() => void connections.refetch()}>Try again</Button>
+            </p>
+          )}
           <ul className="divide-y">
             {items.map((item) => {
               const meta = KIND_META[item.kind];
@@ -188,6 +194,8 @@ function SharingAccessCardForFamily({ familyId }: { familyId: string }) {
                     : item.kind === "report_schedule"
                       ? canEdit
                       : canManage;
+              const row = item.kind === "connection" ? connectionRow(item.id) : undefined;
+              const declines = row?.status === "pending" && row.direction === "incoming";
               return (
                 <li key={`${item.kind}:${item.id}`} className="flex flex-wrap items-center gap-3 py-3">
                   <IconTile tone={meta.tone}>
@@ -220,11 +228,11 @@ function SharingAccessCardForFamily({ familyId }: { familyId: string }) {
                       variant="outline"
                       size="sm"
                       disabled={
-                        revoke.isPending || (item.kind === "connection" && connections.isFetching)
+                        revoke.isPending || (item.kind === "connection" && !connectionsRead)
                       }
                       onClick={() => setPending(item)}
                     >
-                      {item.kind === "report_schedule" ? "Pause" : "Revoke"}
+                      {item.kind === "report_schedule" ? "Pause" : declines ? "Decline" : "Revoke"}
                     </Button>
                   )}
                 </li>
@@ -286,18 +294,19 @@ function SharingAccessCardForFamily({ familyId }: { familyId: string }) {
       {/* A connection opens the one canonical disconnect dialog: the same keep/remove and
           revoke-records choices, and the same consequences, as the Connections page. The
           overview item's id is the connection id and its title the other family's name. A
-          request (anything not accepted) gets the dialog's plain cancel; an unknown status keeps
-          the full dialog, so "remove" never reaches an accepted connection without the choice. */}
+          request gets the dialog's plain cancel or decline. A connection the list no longer has
+          is over, which the dialog says. */}
       {pending?.kind === "connection" && (
         <DisconnectDialog
           connection={{
             id: pending.id,
             other_family_name: pending.title,
-            status: connectionStatus(pending.id),
+            status: connectionRow(pending.id)?.status ?? "revoked",
+            direction: connectionRow(pending.id)?.direction ?? "outgoing",
           }}
           familyId={familyId}
-          open
-          onOpenChange={(o) => !o && setPending(null)}
+          stale={!connectionsRead}
+          onClose={() => setPending(null)}
         />
       )}
       <ConfirmDialog

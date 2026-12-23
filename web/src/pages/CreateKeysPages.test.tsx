@@ -30,7 +30,7 @@ const sibling = { id: "m2", display_name: "Rosa", birth_date: "2021-06-01", is_s
 const route = vi.hoisted(() => ({ activeMember: "m1" }));
 
 vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
-vi.mock("@/providers/AuthProvider", () => ({ useAuth: () => ({ user: { id: "u1" } }) }));
+vi.mock("@/providers/AuthProvider", () => ({ useAuth: () => ({ user: { id: "u1", onboarding: { immunizations: "done" } } }) }));
 vi.mock("@/providers/UnitProvider", () => ({
   useUnit: () => ({ activeUnit: { id: "f1", role: "owner" } }),
 }));
@@ -47,6 +47,8 @@ vi.mock("@/lib/api", () => ({
     constructor(
       public status: number,
       message: string,
+      public detail?: unknown,
+      public isApiResponse = false,
     ) {
       super(message);
     }
@@ -101,7 +103,7 @@ const startNewEntry = async () => {
 
 /** A definitive answer (a 4xx) to the first submit: the next one is a fresh create. */
 async function expectAnAnswerDropsTheKey(fn: Mock, submit: () => unknown) {
-  fn.mockRejectedValueOnce(new ApiError(404, "not found"));
+  fn.mockRejectedValueOnce(new ApiError(404, "not found", undefined, true));
   await submit();
   await calledTimes(fn, 1);
   await startNewEntry();
@@ -113,7 +115,7 @@ async function expectAnAnswerDropsTheKey(fn: Mock, submit: () => unknown) {
 /** A non-definitive answer (a 422/429 — nothing replayed, maybe nothing reserved) after an
  *  unanswered attempt: the retry must keep the key, or a committed first attempt is stored twice. */
 async function expectAnErrorKeepsTheKey(fn: Mock, status: number, submit: () => unknown) {
-  fn.mockRejectedValueOnce(new Error("offline")).mockRejectedValueOnce(new ApiError(status, "no"));
+  fn.mockRejectedValueOnce(new Error("offline")).mockRejectedValueOnce(new ApiError(status, "no", undefined, true));
   await submit();
   await calledTimes(fn, 1);
   await retryWrite();
@@ -299,7 +301,7 @@ describe("ImmunizationsPage", () => {
   });
 
   it("aSpentBookingIsParkedForReview", async () => {
-    api.createEvent.mockRejectedValue(new ApiError(409, "spent"));
+    api.createEvent.mockRejectedValue(new ApiError(409, "spent", undefined, true));
     renderPage(<ImmunizationsPage />);
     fireEvent.submit(await openBooking());
     await screen.findByRole("alert");

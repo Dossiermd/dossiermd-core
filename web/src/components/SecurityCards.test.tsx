@@ -46,8 +46,11 @@ vi.mock("@/lib/vaultCustody", async (importOriginal) => {
 // The cards read the active unit (and the caller's role in it) from UnitProvider. Mutable so a
 // test can switch units the way the top-bar switcher does (the card stays mounted).
 const unit = vi.hoisted(() => ({ active: { id: "fam-1", role: "owner" } }));
-const features = vi.hoisted(() => ({ publicApi: false }));
-vi.mock("@/lib/featureFlags", () => ({ useFeatureFlags: () => () => features.publicApi }));
+const features = vi.hoisted(() => ({ publicApi: false, mcpConnector: false }));
+vi.mock("@/lib/featureFlags", () => ({
+  useFeatureFlags: () => () => features.publicApi,
+  useOperatorFlag: () => (key: string) => key === "mcp_connector" && features.mcpConnector,
+}));
 vi.mock("@/providers/UnitProvider", () => ({
   useUnit: () => ({
     activeUnit: unit.active,
@@ -77,9 +80,10 @@ import {
   ZeroKnowledgeCustodyCard,
 } from "@/components/SecurityCards";
 import { SESSION_ENDED_EVENT, ApiError, api, clearTokens, hasSession } from "@/lib/api";
-import { b64uEncode, opaqueClientFinishLogin, sealTier1ToRecovery } from "@/lib/tnoCrypto";
+import { b64uEncode, opaqueClientFinishLogin, sealTier1ToRecovery, wrapVaultToRecoveryKey, xwingKeygenDerand } from "@/lib/tnoCrypto";
 import { getUnlockedTier1ForEscrow, verifyPinnedRecoveryKey } from "@/lib/vaultCustody";
 import { createQueryClient } from "@/lib/queryClient";
+import { RECOVERY_ESCROW_COPY } from "@/lib/recoveryEscrow";
 import { clearUserFormatPreferences, formatDateTime, setUserFormatPreferences } from "@/lib/utils";
 import { resetOfflineState } from "@/lib/offlineState";
 import type { Me } from "@/lib/types";
@@ -109,6 +113,7 @@ let sessionEnded: Mock<() => void>;
 beforeEach(async () => {
   unit.active = { id: "fam-1", role: "owner" };
   features.publicApi = false;
+  features.mcpConnector = false;
   resetOfflineState();
   await saveTokens(OLD);
   fetchMock = vi.fn();
@@ -221,6 +226,43 @@ describe("EncryptionKeysCard", () => {
     expect(screen.getByText("Your medical data is encrypted with a key unique to your family. DossierMD's service can decrypt data to run features you use. Access goes through an audited boundary. Keep-private items are excluded from sharing and the assistant. Your recovery phrase is a last-resort way to restore access.")).toBeTruthy();
     expect(screen.getByLabelText("Check your recovery phrase")).toBeTruthy();
   });
+
+  const PHRASE = "anchor autumn beacon birch breeze canyon cedar cipher cobalt coral crystal dawn delta ember falcon fjord forest glacier granite harbor horizon ivory jasper lantern";
+
+  async function checkPhrase(typed: string) {
+    renderCards(<EncryptionKeysCard />);
+    fireEvent.change(screen.getByLabelText("Check your recovery phrase"), { target: { value: typed } });
+    fireEvent.click(screen.getByRole("button", { name: "Check" }));
+    return (await screen.findByText(/^[✓✗]/, {}, { timeout: 15_000 })).textContent;
+  }
+
+  const vaultKey = (fill: number) => b64uEncode(xwingKeygenDerand(new Uint8Array(32).fill(fill)).publicKey);
+
+  it.each([
+    ["the right phrase", PHRASE, 7, "✓ That's the correct phrase — it unlocks this family's key."],
+    ["a wrong phrase", PHRASE.replace("anchor", "zircon"), 7, "✗ That's a valid-looking phrase, but it doesn't match this family."],
+    // The wrap opens, but its bundle is not the one behind the family's published vault key.
+    ["a stale wrap", PHRASE, 8, "✗ That's a valid-looking phrase, but it doesn't match this family."],
+  ])("checks a zero-standing-key family's phrase on the device and never sends it (%s)", async (_case, typed, vaultFill, shown) => {
+    const wrapped = await wrapVaultToRecoveryKey({ recoveryKey: PHRASE, familyId: "fam-1", bundle128: new Uint8Array(128).fill(7) });
+    fetchMock.mockResolvedValueOnce(jsonResp(200, { recovery_wrapped: b64uEncode(wrapped), pub_vault: vaultKey(vaultFill) }));
+    expect(await checkPhrase(typed)).toBe(shown);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    const [url, init] = fetchMock.mock.calls[0];
+    expect(new URL(url, "https://example.com").pathname).toMatch(/\/units\/fam-1\/recovery-phrase\/wrap$/);
+    expect(init?.method ?? "GET").toBe("GET");
+    expect(JSON.stringify(fetchMock.mock.calls)).not.toContain("anchor autumn");
+  }, 30_000);
+
+  it("asks the server only for a legacy family, which serves no wrap", async () => {
+    fetchMock
+      .mockResolvedValueOnce(jsonResp(200, { recovery_wrapped: null, pub_vault: null }))
+      .mockResolvedValueOnce(jsonResp(200, { valid: true, well_formed: true }));
+    expect(await checkPhrase("legacy words")).toBe("✓ That's the correct phrase — it unlocks this family's key.");
+    const [url, init] = fetchMock.mock.calls[1];
+    expect(new URL(url, "https://example.com").pathname).toMatch(/\/units\/fam-1\/recovery-phrase\/verify$/);
+    expect(JSON.parse(init.body)).toEqual({ phrase: "legacy words" });
+  });
 });
 
 describe("PasswordCard", () => {
@@ -253,7 +295,7 @@ describe("PasswordCard", () => {
     fetchMock.mockResolvedValueOnce(jsonResp(200, NEW));
     await user.click(screen.getByRole("button", { name: "Change password" }));
     await waitFor(() => expect(toast.success).toHaveBeenCalledWith("Password changed"));
-    expect(JSON.parse(fetchMock.mock.calls[1][1].body)).toEqual({ current_password: "old-password-1", new_password: "short" });
+    expect(JSON.parse(fetchMock.mock.calls[1][1].body)).toMatchObject({ current_password: "old-password-1", new_password: "short" });
   });
   it("aPasswordChangeKeepsTheSameUserSignedIn", async () => {
     fetchMock.mockResolvedValueOnce(jsonResp(200, NEW));
@@ -284,6 +326,24 @@ describe("PasswordCard", () => {
     expect(message).toMatch(/sign in with your new password/i);
     expect(message).not.toMatch(/could not change password/i);
     expect(hasSession()).toBe(true);
+  });
+
+  it("recoversTheSessionAChangeWithALostAnswerIssued", async () => {
+    // The 401 is what the replaced session gets once the change went through: never a sign-out.
+    for (const lost of [() => Promise.reject(new TypeError("Failed to fetch")), () => Promise.resolve(jsonResp(401, { detail: "session expired" }))]) {
+      vi.mocked(toast.success).mockClear(); fetchMock.mockReset();
+      fetchMock.mockImplementationOnce(lost).mockResolvedValueOnce(jsonResp(200, { ...NEW, session_id: crypto.randomUUID() }));
+      const user = renderCards(<PasswordCard />);
+      await changePassword(user);
+      await waitFor(() => expect(toast.success).toHaveBeenCalledWith("Password changed"));
+      const [change, recovery] = fetchMock.mock.calls.map((c) => JSON.parse(c[1].body));
+      expect(fetchMock.mock.calls[1][0]).toMatch(/\/auth\/refresh$/);
+      expect(recovery.change_id).toBe(change.change_id);
+      expect(recovery).not.toHaveProperty("new_password");
+      expect(storedSession()).toMatchObject({ access_token: NEW.access_token });
+      expect(sessionEnded).not.toHaveBeenCalled();
+      cleanup();
+    }
   });
 
   it("aWrongCurrentPasswordIsAnAnswerAndKeepsTheSession", async () => {
@@ -825,6 +885,27 @@ describe("DevicesCard provenance", () => {
   });
 });
 
+describe("DevicesCard AI-assistant sign-out note", () => {
+  const note = "AI assistants stay connected. Disconnect them on the AI assistants page.";
+
+  beforeEach(() => {
+    fetchMock.mockImplementation(async (url: string) => {
+      if (url.endsWith("/me")) return jsonResp(200, { id: "usr_1", email: "a@example.com" });
+      if (url.endsWith("/me/devices")) return jsonResp(200, []);
+      if (url.endsWith("/auth/refresh")) return jsonResp(401, { detail: "Session expired" });
+      throw new Error(`unexpected fetch ${url}`);
+    });
+  });
+
+  it.each([true, false])("says assistants stay connected only while the connector is on (%s)", async (on) => {
+    features.mcpConnector = on;
+    const user = renderCards(<AuthProvider><DevicesCard /></AuthProvider>);
+    await user.click(await screen.findByRole("button", { name: "Sign out everywhere" }));
+    const dialog = await screen.findByRole("dialog");
+    expect(dialog.textContent?.includes(note)).toBe(on);
+  });
+});
+
 describe("DevicesCard API-key sign-out note", () => {
   const note = "This doesn't revoke your API keys — you can revoke them in Settings.";
   const key = { id: "key-1", name: "Script", revoked_at: null, expires_at: null };
@@ -1189,6 +1270,16 @@ describe("ZeroKnowledgeCustodyCard (C4/D5 copy, C6 no SEV-SNP badge, token swap)
     await waitFor(() => expect(storedSession()?.access_token).toBe("fresh-access-after-strict"));
     expect(strictAnswers).toHaveBeenCalledTimes(1);
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  });
+
+  it("says when an email change left the 72-hour recovery out of date", async () => {
+    vi.spyOn(api, "vaultKeys").mockResolvedValue({
+      ...vaultKeysOff,
+      family_keys: [{ ...vaultKeysOff.family_keys[0], recovery_escrow_stale: true }],
+    } as never);
+    vi.spyOn(api, "vaultEpoch").mockResolvedValue({ epoch: null, pub_recovery: null, tno_mode: "enforce" } as never);
+    renderCard();
+    expect(await screen.findByText(RECOVERY_ESCROW_COPY.escrow_stale)).toBeTruthy();
   });
 
   it("asks for the authenticator code and sends it with the change, not with the challenge", async () => {

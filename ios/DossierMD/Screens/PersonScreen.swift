@@ -52,6 +52,7 @@ struct PersonScreen: View {
     @State private var intakeLinkOpen = false
     // Bumped after an intake is applied (local wizard or an approved review) so the person's
     // health sections reload — a whole batch of records/meds/demographics may have landed.
+    @StateObject private var actions = ActionWrites()
     @State private var intakeRefresh = 0
     @State private var deleteError: String? = nil
     @State private var deletionRequestId: String?
@@ -119,6 +120,8 @@ struct PersonScreen: View {
                         .frame(maxWidth: .infinity, alignment: .leading)
                     }
                 }
+            } else if member.error != nil {
+                SectionReadError(message: "Couldn't load this person's profile.") { memberRefresh += 1 }
             }
 
             if linked {
@@ -144,6 +147,7 @@ struct PersonScreen: View {
 
             relationshipsCard
         }
+        .actionWriteErrors(actions)
         .loadTask(id: "\(memberId)|\(memberRefresh)", into: $member) { try await repo.api.member(fid, memberId) }
         .loadTask(id: "\(fid)|\(relRefresh)|members", into: $members) { try await repo.api.members(fid) }
         .loadTask(id: "\(fid)|\(relRefresh)|rels", into: $rels) { try await repo.api.relationships(fid) }
@@ -168,6 +172,7 @@ struct PersonScreen: View {
                         if response == nil { editMemberOpen = false; onBack() }
                         memberRefresh += 1
                         MembersRefresh.shared.bump() // person removed → refresh switcher/lists
+                        Reminders.pollNow() // their waiting dose notices go too
                     },
                     onDeparture: { message in editMemberOpen = false; deleteError = message },
                     me: session.me
@@ -177,12 +182,12 @@ struct PersonScreen: View {
                     member: m,
                     onDismiss: { editMemberOpen = false },
                     onSave: { upd in
-                        Task {
-                            _ = try? await repo.api.updateMemberProfile(fid, memberId, upd, previousBirthDate: m.birth_date)
-                            editMemberOpen = false
-                            memberRefresh += 1
-                            MembersRefresh.shared.bump() // top-bar switcher + member lists pick up the edit
-                        }
+                        _ = try await repo.api.updateMemberProfile(fid, memberId, upd, previousBirthDate: m.birth_date)
+                    },
+                    onSaved: {
+                        editMemberOpen = false
+                        memberRefresh += 1
+                        MembersRefresh.shared.bump() // top-bar switcher + member lists pick up the edit
                     },
                     // A linked (shared-in) person can't be deleted here — the Connections
                     // page is the only way to remove them. Hide the in-dialog delete.
@@ -257,7 +262,8 @@ struct PersonScreen: View {
                         MembersRefresh.shared.bump()
                         vm.reloadSession()
                     },
-                    me: session.me
+                    me: session.me,
+                    movingSelf: m.user_id == session.me.id
                 )
             }
         }
@@ -312,11 +318,9 @@ struct PersonScreen: View {
             presenting: deleteRel
         ) { rel in
             Button("Remove", role: .destructive) {
-                Task {
-                    _ = try? await repo.api.deleteRelationship(fid, rel.id)
-                    deleteRel = nil
-                    relRefresh += 1
-                }
+                actions.run("relationship|\(rel.id)", "Couldn't remove this relationship.", deleting: true) {
+                    _ = try await repo.api.deleteRelationship(fid, rel.id)
+                } onDone: { relRefresh += 1 }
             }
             Button("Cancel", role: .cancel) {}
         } message: { _ in
@@ -385,6 +389,7 @@ struct PersonScreen: View {
             memberId: memberId,
             memberName: m?.display_name ?? "this person",
             editable: editable,
+            actions: actions,
             onOpenCollection: onOpenCollection,
             onOpenSleep: { onOpenSleep(memberId) },
             onOpenCycle: { onOpenCycle(memberId) },
@@ -412,7 +417,8 @@ struct PersonScreen: View {
             deceasedOn: m?.deceased_on,
             relRefresh: relRefresh
         )
-        .id(intakeRefresh)
+        // Scoped to family + person: a document filter picked for one person never filters another's.
+        .id("\(fid)|\(memberId)|\(intakeRefresh)")
         // Move-out is a rare, heavy account action: only for a LOGIN member (has a user
         // account) and only when the caller may manage that login, OR this is the caller
         // themselves (is_self, per-caller). Kept discreet (low-emphasis text button).
@@ -440,7 +446,7 @@ struct PersonScreen: View {
                 .buttonStyle(.bordered)
             }
             if rels.error != nil || members.error != nil {
-                MutedText("Couldn't load relationships.")
+                SectionReadError(message: "Couldn't load relationships.") { relRefresh += 1 }
             } else if rels.isLoading || members.isLoading {
                 ProgressView().controlSize(.small)
             } else {
@@ -542,6 +548,7 @@ private struct MemberPhotoHeader: View {
         .onChange(of: pickedItem) { _, item in
             guard let item, !uploading else { return }
             uploading = true
+            let generation = repo.tokens.displayGeneration()
             Task {
                 do {
                     guard let bytes = try await item.loadTransferable(type: Data.self) else {
@@ -557,7 +564,8 @@ private struct MemberPhotoHeader: View {
                     )
                     // Only after the server answered: the uploader sees their own photo while it
                     // is still being virus-checked (the server would 409 a fetch until then).
-                    if updated.photo_scan_status == "pending" {
+                    // Never after this login ended: sign-out cleared these copies.
+                    if updated.photo_scan_status == "pending", repo.tokens.displayGeneration() == generation {
                         PendingUploads.shared.put(member.id, bytes: bytes, contentType: mime ?? "image/jpeg")
                     }
                     invalidateMemberAvatar(member.id) // drop the cached photo so the new one loads
@@ -692,10 +700,10 @@ private struct GiveLoginAccessDialog: View {
         // A navigation push hides this retained launcher without retiring its attempt.
         // A person switch hides the attempt (CreateSubmitStore); that person's own retained attempt,
         // if any, reseeds the email.
-        .retainsCreateSubmit(owner: inviteOwner) { restored in
+        .retainsCreateSubmit(owner: inviteOwner, onShow: { restored in
             email = (try? restored?.decoded(InvitationCreate.self))?.email ?? ""
             invite = nil; isPresented?.wrappedValue = false
-        }
+        })
         .onReceive(NotificationCenter.default.publisher(for: TokenStore.sessionBoundaryChanged, object: repo.tokens).receive(on: DispatchQueue.main)) { _ in
             email = ""; invite = nil; isPresented?.wrappedValue = false
         }
@@ -731,7 +739,7 @@ struct CreatedReportLink: View {
                     "if lost, revoke it and create a new one." +
                     (link.emailed ? " A copy was emailed to the recipient." : "")
             )
-            RowItem(title: url, subtitle: "Tap to copy link", onClick: { copy(url, "Link copied") })
+            RowItem(title: url, subtitle: "Tap to copy link", onClick: { copyShareLink(url); onCopied("Link copied") })
             ShareLink(item: url) { Text("Share") }
                 .font(.subheadline)
         }

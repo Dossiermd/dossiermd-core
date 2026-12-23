@@ -443,3 +443,138 @@ async def test_fhir_title_is_one_xhtml_text_node(client):
         f"/families/{family}/export", headers=await proof_headers(client, _auth(token), family)
     )
     assert ordinary.json()["records"][0]["title"] == stored
+
+
+def _broken_export() -> dict:
+    """A file from elsewhere: a death before birth, a future birth, and a parent loop."""
+    people = [
+        {"id": "a", "display_name": "Ada", "birth_year": 1950, "is_deceased": True}
+        | {"deceased_on": "1940-01-01", "deceased_on_approximate": True},
+        {"id": "b", "display_name": "Ben", "birth_date": "2999-01-01", "birth_year": 1970},
+        {"id": "c", "display_name": "Cy"},
+    ]
+    parents = [("a", "b"), ("b", "c"), ("c", "a")]
+    return {
+        "format": "dossiermd.export.v1",
+        "members": people,
+        "relationships": [
+            {"from_member_id": f, "to_member_id": t, "relation_type": "parent"} for f, t in parents
+        ],
+        "records": [],
+    }
+
+
+async def _assert_imported_sound(client, token, unit) -> None:
+    people = (await client.get(f"/families/{unit}/members", headers=_auth(token))).json()
+    by_name = {m["display_name"]: m for m in people}
+    ada, ben = by_name["Ada"], by_name["Ben"]
+    assert (ada["birth_year"], ada["is_deceased"], ada["deceased_on"]) == (1950, True, None)
+    assert ada["deceased_on_approximate"] is False
+    assert (ben["birth_year"], ben["birth_date"]) == (1970, None)
+    rels = (await client.get(f"/families/{unit}/relationships", headers=_auth(token))).json()
+    names = {m["id"]: m["display_name"] for m in people}
+    assert {(names[r["from_member_id"]], names[r["to_member_id"]]) for r in rels} == {
+        ("Ada", "Ben"),
+        ("Ben", "Cy"),
+    }
+
+
+@pytest.mark.asyncio
+async def test_import_leaves_out_impossible_dates_and_loops(client):
+    token, unit, _ = await _ctx(client, "impossible-json@example.com")
+    resp = await client.post(
+        f"/families/{unit}/import", json=_broken_export(), headers=_auth(token)
+    )
+    assert resp.status_code in (200, 201), resp.text
+    out = resp.json()
+    assert (out["members"], out["relationships"]) == (3, 2)
+    assert (out["life_dates_skipped"], out["relationships_skipped"]) == (2, 1)
+    await _assert_imported_sound(client, token, unit)
+
+
+@pytest.mark.asyncio
+async def test_import_refuses_a_birth_year_that_is_no_year(client):
+    token, unit, _ = await _ctx(client, "birth-year-json@example.com")
+    payload = _broken_export()
+    payload["members"][0]["birth_year"] = "1950"
+    resp = await client.post(f"/families/{unit}/import", json=payload, headers=_auth(token))
+    assert resp.status_code == 422, resp.text
+
+
+@pytest.mark.asyncio
+async def test_archive_import_leaves_out_impossible_dates_and_loops(client):
+    """The same broken family in a portable archive; a sound archive reports nothing."""
+    from tests.test_portable import _rewrite_dataset
+
+    token, unit, _ = await _ctx(client, "impossible-src@example.com")
+    ids = {}
+    for name in ("Ada", "Ben", "Cy"):
+        r = await client.post(
+            f"/families/{unit}/members", json={"display_name": name}, headers=_auth(token)
+        )
+        ids[name] = r.json()["id"]
+    for frm, to in (("Ada", "Ben"), ("Ben", "Cy")):
+        r = await client.post(
+            f"/families/{unit}/relationships",
+            json={
+                "from_member_id": ids[frm],
+                "to_member_id": ids[to],
+                "relation_type": "parent",
+            },
+            headers=_auth(token),
+        )
+        assert r.status_code == 201, r.text
+    archive = (
+        await client.get(
+            f"/families/{unit}/archive", headers=await proof_headers(client, _auth(token), unit)
+        )
+    ).content
+    broken = {m["display_name"]: m for m in _broken_export()["members"]}
+
+    def spoil_people(rows):
+        for row in rows:
+            row.update({k: v for k, v in broken.get(row["display_name"], {}).items() if k != "id"})
+        return rows
+
+    def spoil_edges(rows):
+        return [*rows, {**rows[0], "from_member_id": ids["Cy"], "to_member_id": ids["Ada"]}]
+
+    spoiled = _rewrite_dataset(archive, "members", spoil_people)
+    spoiled = _rewrite_dataset(spoiled, "relationships", spoil_edges)
+    for blob, email, skipped in (
+        (archive, "sound-dst@example.com", (0, 0)),
+        (spoiled, "impossible-dst@example.com", (2, 1)),
+    ):
+        to_token, to_unit, _ = await _ctx(client, email)
+        resp = await client.post(
+            f"/families/{to_unit}/archive/import",
+            files={"file": ("archive.zip", blob, "application/zip")},
+            headers=_auth(to_token),
+        )
+        assert resp.status_code == 200, resp.text
+        counts = resp.json()["counts"]
+        assert (counts["life_dates_skipped"], counts["relationships_skipped"]) == skipped
+        assert counts["relationships"] == 2
+    await _assert_imported_sound(client, to_token, to_unit)
+
+
+@pytest.mark.asyncio
+async def test_import_keeps_half_siblings_apart(client):
+    """Children of one father and two mothers: neither may be given the other's mother."""
+    token, unit, _ = await _ctx(client, "half-import@example.com")
+    people = ["Dad", "Mum1", "Mum2", "Kid1", "Kid2"]
+    edges = {("Dad", "Kid1"), ("Mum1", "Kid1"), ("Dad", "Kid2"), ("Mum2", "Kid2")}
+    export = {
+        "format": "dossiermd.export.v1",
+        "members": [{"id": p, "display_name": p} for p in people],
+        "relationships": [
+            {"from_member_id": a, "to_member_id": b, "relation_type": "parent"} for a, b in edges
+        ],
+    }
+    resp = await client.post(f"/families/{unit}/import", json=export, headers=_auth(token))
+    assert resp.status_code == 200, resp.text
+    assert resp.json()["relationships"] == len(edges)
+    members = (await client.get(f"/families/{unit}/members", headers=_auth(token))).json()
+    name = {m["id"]: m["display_name"] for m in members}
+    rels = (await client.get(f"/families/{unit}/relationships", headers=_auth(token))).json()
+    assert {(name[r["from_member_id"]], name[r["to_member_id"]]) for r in rels} == edges

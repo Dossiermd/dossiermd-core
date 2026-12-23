@@ -173,9 +173,10 @@ struct SecurityScreen: View {
                     Task {
                         defer { checking = false }
                         do {
-                            checkResult = try await repo.api.verifyRecoveryPhrase(
-                                session.activeFamilyId,
-                                RecoveryVerifyRequest(phrase: checkPhrase.trimmingCharacters(in: .whitespacesAndNewlines)))
+                            checkResult = try await checkRecoveryPhrase(
+                                api: repo.api,
+                                familyId: session.activeFamilyId,
+                                phrase: checkPhrase.trimmingCharacters(in: .whitespacesAndNewlines))
                             retries.clear("check")
                         } catch {
                             retries.record("check", error)
@@ -230,7 +231,13 @@ struct SecurityScreen: View {
         }
         .toast(message: $holdToast)
         .sheet(isPresented: $changePwOpen) {
-            ChangePasswordDialog(repo: repo, onDismiss: { changePwOpen = false })
+            ChangePasswordDialog(
+                repo: repo,
+                familyId: session.activeFamilyId,
+                me: session.me,
+                onSignInAgain: { changePwOpen = false; vm.logout(message: PASSWORD_CHANGED_SIGN_IN_AGAIN) },
+                onDismiss: { changePwOpen = false }
+            )
         }
         .sheet(isPresented: $changeEmailOpen, onDismiss: { vm.reloadSession() }) {
             ChangeEmailDialog(
@@ -594,6 +601,17 @@ private struct DevicesCardContent: View {
         }
     }
 
+    /// The "Sign out everywhere?" message: what survives a sign-out, said only when it applies.
+    private var signOutAllMessage: String {
+        var message = "Every device — including this one — is signed out immediately. You'll need to sign in again."
+        if session.flag("public_api"),
+           state.apiTokens?.contains(where: { $0.revoked_at == nil && !isApiTokenExpired($0) }) == true {
+            message += " This doesn't revoke your API keys — you can revoke them in Settings."
+        }
+        if session.flag("mcp_connector") { message += " " + SIGN_OUT_EVERYWHERE_ASSISTANTS_NOTE }
+        return message
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             MutedText(
@@ -601,12 +619,10 @@ private struct DevicesCardContent: View {
                 "in — if one of these isn't yours, sign it out and change your password."
             )
             if let message = state.message { MutedText(message) }
-            if let error = state.devices.error {
-                Text("Could not load devices").accessibilityAddTraits(.isHeader)
-                MutedText(error)
-                Button("Try again") { retryRead { state.refresh += 1 } }
-            } else {
-                ListState(state: state.devices, empty: "No signed-in devices recorded yet.") { list in
+            Group {
+                ListState(state: state.devices, empty: "No signed-in devices recorded yet.",
+                          failed: "Could not load devices. \(state.devices.error ?? "")",
+                          onRetry: { state.refresh += 1 }) { list in
                     ForEach(list) { d in
                         RowItem(
                             title: d.label,
@@ -636,10 +652,7 @@ private struct DevicesCardContent: View {
             .disabled(state.busy)
             .confirmDialog(
                 "Sign out everywhere?", isPresented: $state.confirmAll,
-                message: "Every device — including this one — is signed out immediately. " +
-                    "You'll need to sign in again." +
-                    (session.flag("public_api") && state.apiTokens?.contains(where: { $0.revoked_at == nil && !isApiTokenExpired($0) }) == true
-                        ? " This doesn't revoke your API keys — you can revoke them in Settings." : ""),
+                message: signOutAllMessage,
                 confirmLabel: "Sign out everywhere", onConfirm: revokeAll
             )
         }
@@ -964,6 +977,7 @@ private struct ZeroKnowledgeCustodyCard: View {
     @State private var strictConfirmPassword = ""
     @State private var strictConfirmSecretKey = ""
     @State private var previewSecretKey: String?
+    @State private var copiedSecretKey = false
     @State private var currentSecretKey = ""
     @State private var confirmPassword = ""
     @State private var errorMsg: String?
@@ -995,6 +1009,11 @@ private struct ZeroKnowledgeCustodyCard: View {
                                 ? "A 72-hour email-warned recovery is active. If nobody cancels it, it can restore access to standard records (not private records or your personal diary). 72-hour recovery does not restore sealed diary text."
                                 : "No 72-hour server-assisted recovery is stored on this server. Your self-custodied 24-word recovery-phrase backup stays because only the phrase holder can open it."
                     )
+                    if fk.recovery_escrow_stale == true {
+                        Text(RECOVERY_ESCROW_COPY.escrow_stale)
+                            .font(.footnote)
+                            .fontWeight(.medium)
+                    }
                     if vk.has_secret_key {
                         MutedText("31-character Client Secret Key active.")
                     }
@@ -1024,7 +1043,7 @@ private struct ZeroKnowledgeCustodyCard: View {
                                     defer { busy = false }
                                     do {
                                         let cleanEmail = userEmail.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-                                        let out = try await changeStrictMode(
+                                        _ = try await changeStrictMode(
                                             familyId: familyId,
                                             nextStrict: nextStrict,
                                             email: cleanEmail,
@@ -1056,14 +1075,11 @@ private struct ZeroKnowledgeCustodyCard: View {
                                                 return TnoCrypto.b64uEncode(sealed)
                                             },
                                             challenge: { try await repo.api.setStrictTno($0) },
-                                            apply: { try await repo.api.setStrictTno($0) },
+                                            apply: { try await repo.setStrictTno($0) },
                                             secondFactor: {
                                                 try await reauth.secondFactor(repo.api, familyId: familyId, totpCode: factorCode)
                                             }
                                         )
-                                        if let freshTokens = out.tokens {
-                                            try repo.tokens.save(freshTokens)
-                                        }
                                         strictConfirmPassword = ""
                                         strictConfirmSecretKey = ""
                                         factorCode = ""
@@ -1111,6 +1127,7 @@ private struct ZeroKnowledgeCustodyCard: View {
                         Button {
                             errorMsg = nil
                             previewSecretKey = TnoCrypto.generateClientSecretKey()
+                            copiedSecretKey = false
                         } label: {
                             Text(vk.has_secret_key ? "Rotate 31-char Secret Key" : "Add 31-char Secret Key")
                                 .frame(maxWidth: .infinity)
@@ -1120,7 +1137,20 @@ private struct ZeroKnowledgeCustodyCard: View {
                     }
                     if let sk = previewSecretKey {
                         MutedText("Save this 31-character Secret Key offline before activating:")
-                        Text(sk).font(.system(.caption, design: .monospaced)).textSelection(.enabled)
+                        Text(sk).font(.system(.caption, design: .monospaced))
+                        // ↔ Android ui/Screens.kt: the key is not selectable, so this protected Copy is its only copy path.
+                        Button(copiedSecretKey ? "Secret Key copied" : "Copy Secret Key") {
+                            copyShareText(sk, sensitive: true)
+                            copiedSecretKey = true
+                        }
+                        .buttonStyle(.bordered)
+                        // The copy is gone after a minute, so the button must stop saying it was copied.
+                        .task(id: copiedSecretKey) {
+                            guard copiedSecretKey, (try? await Task.sleep(for: .seconds(60))) != nil else { return }
+                            copiedSecretKey = false
+                        }
+                        // The key is gone after activation, so the copy's one-minute life must be said first.
+                        MutedText("The copy lasts one minute and stays on this device. Paste it somewhere safe before activating.")
                         if vk.has_secret_key {
                             TextField("Current 31-char Secret Key", text: $currentSecretKey)
                                 .textFieldStyle(.roundedBorder)
@@ -1178,10 +1208,7 @@ private struct ZeroKnowledgeCustodyCard: View {
                                         rebindKe3: TnoCrypto.b64uEncode(fin.ke3)
                                     )
                                     let factor = try await reauth.secondFactor(repo.api, familyId: familyId, totpCode: factorCode)
-                                    let out = try await repo.api.setStrictTno(factor.on(rebindBody))
-                                    if let freshTokens = out.tokens {
-                                        try repo.tokens.save(freshTokens)
-                                    }
+                                    try await repo.setStrictTno(factor.on(rebindBody))
                                     confirmPassword = ""
                                     currentSecretKey = ""
                                     factorCode = ""

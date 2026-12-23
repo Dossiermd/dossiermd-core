@@ -9,6 +9,9 @@ import com.dossiermd.data.McpGrantOut
 // web-only: consent always runs in a browser, so the natives have no consent screen.
 
 const val AI_ASSISTANTS_TITLE = "AI assistants"
+// "Sign out everywhere" ends sessions only; assistant connections survive it.
+const val SIGN_OUT_EVERYWHERE_ASSISTANTS_NOTE =
+    "AI assistants stay connected. Disconnect them on the AI assistants page."
 const val AI_ASSISTANTS_INTRO =
     "Let an AI assistant such as Claude or ChatGPT read your family's health records. If you allow it, it can also add readings, doses and calendar entries. It shows you each entry first and adds nothing until you confirm."
 const val AI_ASSISTANTS_LIMITS =
@@ -36,7 +39,8 @@ const val NEVER_USED = "Never used"
 fun lastUsedLabel(formatted: String?): String = if (!formatted.isNullOrEmpty()) "Last used $formatted" else NEVER_USED
 fun expiresLabel(formatted: String): String = "Expires $formatted"
 const val TOKEN_KIND_LABEL = "Token"
-const val SIGNED_IN_KIND_LABEL = "Signed in"
+/** A hosted connection is one sign-in; its time tells several of one assistant apart. */
+fun signedInLabel(formatted: String): String = "Signed in $formatted"
 
 const val CREATE_TOKEN = "Create a token"
 const val CREATE_TOKEN_DESCRIPTION =
@@ -70,8 +74,12 @@ const val DISCONNECT = "Disconnect"
 const val DISCONNECT_DESCRIPTION = "It stops working at once. To use it again, connect it again."
 const val DISCONNECTED = "Disconnected"
 const val DISCONNECT_FAILED = "Couldn't disconnect. Try again."
-/** The accessible name of a row's Disconnect button, so several rows can be told apart. */
-fun disconnectLabel(name: String): String = "$DISCONNECT $name"
+/** The accessible name of a row's Disconnect button, so several rows can be told apart.
+ *  [signedIn] is a hosted connection's formatted sign-in time, null for a token. */
+fun disconnectLabel(name: String, signedIn: String?): String =
+    if (signedIn != null) "$DISCONNECT $name, signed in $signedIn" else "$DISCONNECT $name"
+fun disconnectDescription(signedIn: String?): String =
+    if (signedIn != null) "${signedInLabel(signedIn)}. $DISCONNECT_DESCRIPTION" else DISCONNECT_DESCRIPTION
 fun disconnectTitle(name: String): String = "Disconnect “$name”?"
 
 fun scopeLabel(scope: String): String = if (scope == "write") "Read and add entries" else "Read only"

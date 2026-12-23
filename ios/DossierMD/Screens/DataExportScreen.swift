@@ -384,8 +384,13 @@ private struct DataPortabilityCard: View {
             )
             pendingBytes = nil
             onImported()
-            message = "Imported \(c.counts["members"] ?? 0) people, \(c.counts["records"] ?? 0) records, " +
+            let imported = "Imported \(c.counts["members"] ?? 0) people, \(c.counts["records"] ?? 0) records, " +
                 "\(c.counts["measurements"] ?? 0) measurements, \(c.counts["documents"] ?? 0) documents."
+            if let leftOut = importLeftOut(c.counts) {
+                message = "\(imported) \(leftOut)"
+            } else {
+                message = imported
+            }
             if let suggested = c.suggested_self_member_id { claimMemberId = suggested }
         } catch let e as ApiError where e.status == 409 && (e.detail?.hasPrefix("archive_already_imported") ?? false) {
             // The exact archive was already imported before — offer to re-import anyway rather
@@ -451,7 +456,7 @@ func mobileDataConfirmMessage(sizeBytes: Int64?, verb: String) -> String {
 /// `downloadZip` (FileProvider + ACTION_SEND). Maps the 429 export rate-limit to a plain
 /// sentence the callers surface verbatim.
 @MainActor
-func downloadZip(fileId: String, format: GeneratedFileFormat, tokens:TokenStore, ownerValid:()->Bool, fetch: () async throws -> Data) async throws {
+func downloadZip(fileId: String, format: GeneratedFileFormat, tokens:TokenStore, ownerValid:()->Bool, scene: @MainActor () -> UIWindowScene? = activeScene, fetch: () async throws -> Data) async throws {
     let generation = LocalPHI.generation
     let sessionGeneration = tokens.refreshOwner()?.generation ?? -1
     guard ownerValid() else{throw RecentAuthCancelled()}
@@ -469,20 +474,24 @@ func downloadZip(fileId: String, format: GeneratedFileFormat, tokens:TokenStore,
         try LocalPHI.write(data,to:out,generation:generation)
         guard ownerValid() else{throw RecentAuthCancelled()}
         try tokens.withSessionGeneration(sessionGeneration) {
-            try LocalPHI.withGeneration(generation){presentShareSheet(url:out)}
+            try LocalPHI.withGeneration(generation){presentShareSheet(url:out,over:scene())}
         }
     }catch{try? FileManager.default.removeItem(at:out);throw error}
+}
+
+/// The only scene a download is shared over: an inactive one may be about to lock.
+@MainActor
+func activeScene() -> UIWindowScene? {
+    UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+        .first { $0.activationState == .foregroundActive }
 }
 
 /// Present the system share sheet for a file URL (the Intent.createChooser substitution).
 /// Anchored as a centred popover on iPad (UIActivityViewController requires a source there).
 @MainActor
-private func presentShareSheet(url: URL) {
+private func presentShareSheet(url: URL, over scene: UIWindowScene?) {
     guard
-        let scene = UIApplication.shared.connectedScenes
-            .compactMap({ $0 as? UIWindowScene })
-            .first(where: { $0.activationState == .foregroundActive }),
-        let root = scene.keyWindow?.rootViewController
+        let root = scene?.keyWindow?.rootViewController
     else { try? FileManager.default.removeItem(at: url); return }
     let controller = UIActivityViewController(activityItems: [url], applicationActivities: nil)
     controller.completionWithItemsHandler = { _, _, _, _ in
@@ -496,4 +505,22 @@ private func presentShareSheet(url: URL) {
     var top = root
     while let presented = top.presentedViewController { top = presented }
     top.present(controller, animated: true)
+}
+
+/// What an archive import left out as impossible, or nil when nothing was: dates (a future
+/// birth, a death before birth) and relationships that contradict the family tree.
+/// TWIN: web `lib/archiveImport.ts` ↔ Android `ui/Screens.kt` `importLeftOut`.
+func importLeftOut(_ counts: [String: Int]) -> String? {
+    let dates = counts["life_dates_skipped"] ?? 0
+    let relationships = counts["relationships_skipped"] ?? 0
+    var parts: [String] = []
+    if dates > 0 { parts.append(dates == 1 ? "1 impossible date" : "\(dates) impossible dates") }
+    if relationships > 0 {
+        parts.append(
+            relationships == 1
+                ? "1 relationship that contradicts the family tree"
+                : "\(relationships) relationships that contradict the family tree"
+        )
+    }
+    return parts.isEmpty ? nil : "Left out \(parts.joined(separator: " and "))."
 }

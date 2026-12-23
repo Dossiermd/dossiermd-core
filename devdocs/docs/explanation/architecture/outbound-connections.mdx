@@ -82,17 +82,13 @@ The map puts the server on the left, inside a dashed boundary, and each destinat
 <Datum tier={1} state="cipher">files</Datum>
 <Datum tier={1} state="cipher">prepared exports</Datum>
 </EgressRow>
-<EgressRow part="vault" from="api, worker" when="each key wrap and unwrap" status="off" off="`DM_KMS_BACKEND` not `vault`" label="HashiCorp Vault" sub="DM_VAULT_ADDR" shape="key">
-<Key>family DEK</Key>
-<Key wrapped>wrapped DEK</Key>
-</EgressRow>
 <EgressRow part="backups" from="worker" when="nightly" status="off" off="empty `DM_REGIONAL_BACKUP_BUCKET`" label="Installation backup bucket" sub="and a heartbeat URL" shape="store">
 <Datum state="cipher">whole-installation backup</Datum>
 </EgressRow>
 <EgressRow part="audit" from="worker" when="every minute" status="off" off="empty `DM_AUDIT_SINK_S3_BUCKET`" label="Audit copy bucket" sub="S3 with Object Lock" shape="store">
 <Datum tier={0} state="plain">audit rows</Datum>
 </EgressRow>
-<EgressRow part="parser" from="api, worker" when="a document is read" status="off" off="empty `DM_PARSER_RUNNER_URL`" label="Parser runner" sub="your private host">
+<EgressRow part="parser" from="api, worker" when="a document is read" status="off" off="empty `DM_PARSER_RUNNER_URL`" label="Parser runner" sub="sidecar or your private host">
 <Datum tier={1} state="plain">document bytes</Datum>
 </EgressRow>
 </EgressGroup>
@@ -239,7 +235,7 @@ With Email in configured and `DM_INBOUND_IMAP_HOST`, its user and its password a
 - **Sends:** the mailbox user name and password.
 - **Default:** off.
 - **Off switch:** leave `DM_INBOUND_IMAP_HOST` empty.
-- **Code:** [`app/services/inbound_mail/adapters/imap.py`](gh:app/services/inbound_mail/adapters/imap.py), [`inbound_imap_poll`](gh:app/worker/main.py#L2174-L2182)
+- **Code:** [`app/services/inbound_mail/adapters/imap.py`](gh:app/services/inbound_mail/adapters/imap.py), [`inbound_imap_poll`](gh:app/worker/main.py#L2139-L2147)
 
 </Facts>
 
@@ -328,20 +324,6 @@ With `DM_BLOB_BACKEND=s3`, the API and the worker keep document files, profile p
 </Facts>
 
 </Detail>
-<Detail part="vault" title="HashiCorp Vault">
-
-With `DM_KMS_BACKEND=vault`, the master key lives in Vault's transit engine at `DM_VAULT_ADDR`. The API and the worker send a key there to be wrapped, and a wrapped key to be unwrapped, with its binding as context: a legacy family's data key, or one of the server's own secrets such as an authenticator-app secret. The Compose file sets the `service` backend, which uses the key service container and no outside host. Production and staging refuse `vault` when `DM_TNO_MODE=enforce`, because the sign-in keys and worker key epochs live only in the key service.
-
-<Facts>
-
-- **Sends:** family data keys to wrap, and wrapped keys to unwrap.
-- **Default:** off.
-- **Off switch:** any `DM_KMS_BACKEND` other than `vault`.
-- **Code:** [`VaultKMS`](gh:app/security/kms.py#L147)
-
-</Facts>
-
-</Detail>
 <Detail part="backups" title="Installation backup bucket">
 
 Each night the worker dumps the whole database and copies every stored file into an S3-compatible bucket, encrypted so that only an offline custody private key can read it, then removes expired sets. After a set is written and expiry finishes cleanly, it calls `DM_REGIONAL_BACKUP_HEARTBEAT_URL` if one is set. Nothing runs until the bucket, both credentials and the custody public key are set.
@@ -351,7 +333,7 @@ Each night the worker dumps the whole database and copies every stored file into
 - **Sends:** encrypted backup sets, and a heartbeat request.
 - **Default:** off.
 - **Off switch:** leave `DM_REGIONAL_BACKUP_BUCKET` empty.
-- **Code:** [`regional_backup`](gh:app/worker/main.py#L1934-L1934), [`app/backup/regional.py`](gh:app/backup/regional.py)
+- **Code:** [`regional_backup`](gh:app/worker/main.py#L1899-L1899), [`app/backup/regional.py`](gh:app/backup/regional.py)
 
 </Facts>
 
@@ -372,12 +354,12 @@ With `DM_AUDIT_SINK_S3_BUCKET` set, the worker copies new audit rows every minut
 </Detail>
 <Detail part="parser" title="Parser runner">
 
-The API and the worker send each document they need read to the parser runner at `DM_PARSER_RUNNER_URL`, with a bearer token. The runner is a separate host you run, so the bytes leave the server but not your network: the address must resolve to a private range, and the connection goes only to the addresses checked. With the setting empty, document parsing is unavailable.
+The API and the worker send each document they need read to the parser runner at `DM_PARSER_RUNNER_URL`, with a bearer token. Under `compose.selfhost.yml` the runner is a sidecar on the same machine, on an internal network with no route out. A larger install can run it on a separate host, so the bytes leave the server but not your network. Either way the address must resolve to a private range, and the connection goes only to the addresses checked. With the setting empty, document parsing is unavailable.
 
 <Facts>
 
 - **Sends:** the decrypted bytes of the document being read. Private documents are not parsed.
-- **Default:** off.
+- **Default:** on under `compose.selfhost.yml`; off under `docker-compose.yml`.
 - **Off switch:** leave `DM_PARSER_RUNNER_URL` empty.
 - **Code:** [`ParserClient`](gh:app/services/parser_client.py#L62)
 
@@ -480,13 +462,13 @@ The `clamav-update` container downloads new virus signatures from the ClamAV mir
 </Detail>
 <Detail part="acme" title="Certificate authority">
 
-In the install guide, the Caddy proxy `edge` obtains and renews TLS certificates from Let's Encrypt for the host names in the Caddyfile. This is Caddy's behaviour, set by its own configuration, not DossierMD code.
+Under `compose.selfhost.yml`, the Caddy proxy `edge` obtains and renews TLS certificates from Let's Encrypt for `DM_APP_HOST` and `DM_ADMIN_HOST`. This is Caddy's behaviour, set by its own configuration, not DossierMD code.
 
 <Facts>
 
 - **Sends:** certificate requests that name your host names.
-- **Default:** on with the guide's Caddyfile.
-- **Off switch:** Caddy's own TLS settings, for example certificates you provide.
+- **Default:** on under `compose.selfhost.yml`.
+- **Off switch:** `DM_EDGE_GLOBAL_OPTIONS=local_certs`, or Caddy's own TLS settings in your own Caddyfile, for example certificates you provide.
 
 </Facts>
 
@@ -527,17 +509,16 @@ In the development Compose file, the `web` and `admin` containers run `npm insta
 | A vision OCR endpoint | ai sidecar | a scanned document is read | page images | off | `DM_AI_OCR_MODEL` and `DM_AI_OCR_BASE_URL` empty |
 | An AI assistant's client document | api | an assistant starts the OAuth sign-in | nothing from the installation | off | `mcp_connector` flag off for every family |
 | An S3-compatible file bucket | api, worker | each file stored or read | file ciphertext, including prepared export archives | off | `DM_BLOB_BACKEND=db` |
-| HashiCorp Vault | api, worker | each key wrap and unwrap | keys to wrap, wrapped keys to unwrap | off | `DM_KMS_BACKEND` other than `vault` |
 | Installation backup bucket and heartbeat | worker | nightly | encrypted backup sets; a ping | off | `DM_REGIONAL_BACKUP_BUCKET` empty |
 | Audit copy bucket | worker | every minute | audit rows, unencrypted | off | `DM_AUDIT_SINK_S3_BUCKET` empty |
-| Parser runner, on your private network | api, worker | a document is read | the decrypted document | off | `DM_PARSER_RUNNER_URL` empty |
+| Parser runner, the sidecar or a host on your private network | api, worker | a document is read | the decrypted document | off (on under `compose.selfhost.yml`) | `DM_PARSER_RUNNER_URL` empty |
 | Pwned Passwords range API | api | a new password is set | the first 5 hex characters of its SHA-1 hash | off | `DM_PASSWORD_HIBP_ENABLED=false` |
 | Security alert webhook, or mailbox | worker | a detection rule fires | rule name, count, a short label | off | `DM_SECURITY_ALERT_WEBHOOK_URL` and `DM_SECURITY_ALERT_EMAIL` empty |
 | abuse.ch, Spamhaus and Tor Project lists | worker | four times a day | nothing from the installation | off | `DM_SECOPS_ENABLED=false` |
 | Security operations webhook and heartbeat | worker | new alerts; each detection run | alert counts, severities, titles, a console link; a ping | off | `DM_SECOPS_ENABLED=false` |
 | ClamAV signature mirrors | clamav-update | while the scanner runs | nothing from the installation | off (`scan` profile) | no DossierMD setting |
 | Ollama model library | ollama-pull | when you run it | nothing from the installation | set-up only | not applicable |
-| Image and package registries, Hugging Face | `docker compose build` | when you build or pull | nothing from the installation | set-up only | not applicable |
+| Image and package registries, Hugging Face | `docker compose build`, `docker compose pull` | when you build or pull | nothing from the installation | set-up only | not applicable |
 | Let's Encrypt | edge (Caddy) | certificate issue and renewal | your host names | on with the guide's proxy | Caddy's TLS settings |
 | npm registry | web, admin, site | each start | nothing from the installation | development only | not started by the guide's override |
 

@@ -772,14 +772,22 @@ export async function unwrapUserPrivateBundle(
 export const RECOVERY_WRAP_V4_VERSION = 0x04;
 export const RECOVERY_WRAP_V4_BLOB_LEN = 1 + 16 + 12 + 128 + 16; // 173 bytes
 
+// One rule for a typed or pasted recovery phrase on every platform: server
+// `app/security/opaque.py` `normalize_recovery_key` ↔ Android `TnoCrypto.normalizeRecoveryKey`
+// ↔ iOS `TnoCrypto.normalizeRecoveryKey`, pinned by `recovery_phrase_normalization` in
+// tests/fixtures/tno_crypto_vectors_v1.json. NFKC, then split on this explicit separator set
+// (Unicode White_Space plus U+200B and the byte-order mark U+FEFF; never `\s`, whose set
+// differs per language) and drop empty words, then lowercase ASCII A-Z only.
+const RECOVERY_PHRASE_SEPARATORS =
+  /[\t\n\v\f\r \u0085\u00a0\u1680\u2000-\u200b\u2028\u2029\u202f\u205f\u3000\ufeff]+/;
+
 export function normalizeRecoveryKey(recoveryKey: string): string {
   return recoveryKey
     .normalize("NFKC")
-    .trim()
-    .toLowerCase()
-    .split(/\s+/)
+    .split(RECOVERY_PHRASE_SEPARATORS)
     .filter(Boolean)
-    .join(" ");
+    .join(" ")
+    .replace(/[A-Z]/g, (c) => c.toLowerCase());
 }
 
 export async function wrapVaultToRecoveryKey(params: {
@@ -1126,7 +1134,7 @@ export function familyKeyWrapSignedMessage(aad: Uint8Array, wrappedVk: Uint8Arra
  * where `ss` is the secret only the family's vault private key can decapsulate from the
  * server's challenge. Binds the new public key and the new wrap it authorizes.
  */
-export async function resetPossessionProof(params: {
+type PossessionProofParams = {
   possessionChallenge: Uint8Array;
   privVaultSeed: Uint8Array;
   familyId: string;
@@ -1134,20 +1142,32 @@ export async function resetPossessionProof(params: {
   keyEpoch: number;
   pubUserKem: Uint8Array;
   wrappedVk: Uint8Array;
-}): Promise<Uint8Array> {
+};
+
+async function possessionProof(domain: string, params: PossessionProofParams): Promise<Uint8Array> {
   const ss = xwingDecaps(params.possessionChallenge, params.privVaultSeed);
   try {
     const binding = await sha256(concatBytes(params.pubUserKem, params.wrappedVk));
     return await hmacSha256(
       ss,
       concatBytes(
-        utf8Bytes(`dm-reset-pop-v1|${params.familyId}|${params.userId}|${params.keyEpoch}|`),
+        utf8Bytes(`${domain}|${params.familyId}|${params.userId}|${params.keyEpoch}|`),
         binding,
       ),
     );
   } finally {
     zeroizeBytes(ss);
   }
+}
+
+export async function resetPossessionProof(params: PossessionProofParams): Promise<Uint8Array> {
+  return possessionProof("dm-reset-pop-v1", params);
+}
+
+/** Proof that this device opened a restored family's vault key, for its one-time claim link.
+ *  Twin of the server's `app/services/family_claim.py` `possession_tag`. */
+export async function claimPossessionProof(params: PossessionProofParams): Promise<Uint8Array> {
+  return possessionProof("dm-claim-pop-v1", params);
 }
 
 export const DEFAULT_RECOVERY_ESCROW_DELAY_SECONDS = 259_200; // 72 hours

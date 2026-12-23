@@ -1,0 +1,35 @@
+# Reviewed Trivy exceptions for the filesystem scan in .github/workflows/security.yml.
+# Each entry names the one file it covers and says why the finding cannot reach a user; drop it
+# once the fix ships upstream.
+vulnerabilities:
+  - id: CVE-2026-24747
+    paths: ["uv.lock"]
+    # pip-audit carries the same reasoning (PYSEC-2026-2286 / PYSEC-2026-1856).
+    statement: >-
+      torch: crafted checkpoint files can corrupt memory under torch.load(weights_only=True).
+      The ai/ sidecar loads only the models fetched at image build time, never an uploaded file.
+  - id: CVE-2026-73231
+    paths: ["devdocs/package-lock.json"]
+    statement: >-
+      @faker-js/faker: helpers.fake() templates can run code. postman-collection pins faker 5.5.3
+      exactly and breaks on newer majors; it only runs while building the docs site, over our own
+      openapi.json, and nothing from it ships in the site.
+  - id: CVE-2026-115563
+    paths: ["scripts/sast/uv.lock"]
+    # pip-audit carries the same exception.
+    statement: >-
+      mcp: its OAuth client can send credentials to the wrong server. semgrep pins mcp 1.29.0
+      exactly; the scanner's command line connects to no MCP server.
+misconfigurations:
+  - id: DS-0002
+    paths: ["scripts/trivy/Dockerfile"]
+    statement: >-
+      The file only holds the scanner's version for Dependabot. Nothing builds an image from it.
+  - id: DS-0002
+    paths: ["Dockerfile"]
+    statement: >-
+      Two targets of the root Dockerfile run as root. The edge image names no USER: Caddy binds
+      ports 80 and 443 and writes its certificate volumes as root, and the Compose files drop
+      every capability except binding those ports. The quick-start server image starts its
+      supervisor as root, which runs each part under its own user and keeps only SETUID, SETGID
+      and KILL. The api image and every other target run as appuser.

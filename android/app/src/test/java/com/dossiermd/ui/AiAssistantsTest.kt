@@ -23,6 +23,13 @@ class AiAssistantsTest {
         assertEquals("AI assistants", AI_ASSISTANTS_TITLE)
     }
 
+    @Test fun saysSignOutEverywhereLeavesAssistantsConnected() {
+        assertEquals(
+            "AI assistants stay connected. Disconnect them on the AI assistants page.",
+            SIGN_OUT_EVERYWHERE_ASSISTANTS_NOTE,
+        )
+    }
+
     @Test fun warnsWhatAReadGrantSharesAndWhereItGoes() {
         assertEquals(
             "Claude will be able to read the health records of the people in Rivera family. Your data will be sent to claude.ai.",
@@ -39,7 +46,17 @@ class AiAssistantsTest {
 
     // Several Disconnect buttons can be told apart.
     @Test fun namesEachDisconnectButtonAfterItsGrant() {
-        assertEquals("Disconnect Claude (claude.ai)", disconnectLabel("Claude (claude.ai)"))
+        assertEquals("Disconnect Laptop", disconnectLabel("Laptop", null))
+        assertEquals(
+            "Disconnect Claude (claude.ai), signed in 3 Nov 2026, 9:00",
+            disconnectLabel("Claude (claude.ai)", "3 Nov 2026, 9:00"),
+        )
+        assertEquals("Signed in 3 Nov 2026, 9:00", signedInLabel("3 Nov 2026, 9:00"))
+        assertEquals(
+            "Signed in 3 Nov 2026, 9:00. It stops working at once. To use it again, connect it again.",
+            disconnectDescription("3 Nov 2026, 9:00"),
+        )
+        assertEquals("It stops working at once. To use it again, connect it again.", disconnectDescription(null))
         assertEquals("Disconnect “Laptop”?", disconnectTitle("Laptop"))
     }
 

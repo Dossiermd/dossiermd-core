@@ -27,7 +27,7 @@ from app.config import Settings, degenerate_master_key_problem
 from app.models.document import DocumentShareLink
 from app.models.report import ProfileShareLink
 from app.services.net_guard import validate_public_url
-from app.services.share_link import hash_token
+from app.services.share_link import check_share_password, hash_token
 from tests.account_acceptance import valid_acceptance
 from tests.auth_settings import AUTH_SETTINGS
 from tests.capability_client import document_content, invite_preview, report_content
@@ -316,7 +316,7 @@ def test_production_refuses_local_kms_without_an_explicit_decision():
     reviewed.
 
     NOTE: this is a deployment-breaking change by design — an existing hosted instance must
-    either move to DM_KMS_BACKEND=vault or set DM_ALLOW_LOCAL_KMS_IN_PROD=true before deploying.
+    either move to DM_KMS_BACKEND=service or set DM_ALLOW_LOCAL_KMS_IN_PROD=true before deploying.
     """
     import pytest
 
@@ -624,6 +624,26 @@ async def test_document_share_link_token_stored_hashed(client):
         row = (await s.execute(select(DocumentShareLink))).scalar_one()
     assert row.token != raw, "raw capability token must not be persisted"
     assert row.token == hash_token(raw), "stored value must be sha256(token)"
+
+
+@pytest.mark.asyncio
+async def test_link_password_stored_with_argon2id(client):
+    token, unit_id, self_id = await _ctx(client, "hash-link-password@example.com")
+    doc_id = await _upload(
+        client,
+        token,
+        unit_id,
+        self_id,
+        filename="a.pdf",
+        content=b"%PDF-1.4 x",
+        content_type="application/pdf",
+    )
+    link = await _doc_link(client, token, unit_id, doc_id, password_protect=True)
+    async with db.SessionLocal() as s:
+        stored = (await s.execute(select(DocumentShareLink))).scalar_one().password_hash
+    assert stored.startswith("$argon2id$")
+    assert check_share_password(stored, link["password"])
+    assert not check_share_password(stored, "AAA-BBB-CCC")
 
 
 @pytest.mark.asyncio
@@ -1072,3 +1092,15 @@ def test_an_empty_console_origin_means_no_console_and_still_starts(environment):
         assert "DM_ADMIN_CONSOLE_ORIGIN" not in str(exc)
     with pytest.raises(ValueError):
         settings.operator_console()
+
+
+def test_a_malformed_sign_in_seed_stops_startup_on_the_local_backend() -> None:
+    """Otherwise the API reports ready and every sign-in fails."""
+    from app.config import Settings
+    from app.main import _verify_master_key_loadable
+    from tests.auth_settings import AUTH_SETTINGS
+
+    key = "DossierMDTestOnlyMasterKeyNotARealSecret000="
+    settings = Settings(**AUTH_SETTINGS, kms_backend="local", master_key=key, khs_seed="truncated")  # type: ignore[arg-type]
+    with pytest.raises(ValueError, match="DM_KHS_SEED"):
+        _verify_master_key_loadable(settings)

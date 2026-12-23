@@ -1,5 +1,7 @@
 import { useMemo, useRef } from "react";
 import { quotaRefusalOf } from "./quotaMessages";
+import { isDuplicateRefusal } from "./regimenCreation";
+import { outcomeUnknown } from "./writeOutcome";
 
 /**
  * Idempotency keys for creates.
@@ -99,10 +101,12 @@ export function useCreateKeys(): {
 /**
  * Whether a failed create spends its key (mirrors DosesCard.tsx's Log dose).
  *
- * A key is dropped ONLY when the server said it has nothing to replay under it: 404 (the replayed
- * resource, or the person, is gone) or 409 (`app/services/idempotency.py` `_receipt`: "idempotency
+ * A key is dropped ONLY when DossierMD itself (its own JSON answer) said it has nothing to replay
+ * under it: 404 (the replayed resource, or the person, is gone) or 409 (`app/services/idempotency.py` `_receipt`: "idempotency
  * key already used for a different request" — another endpoint or unit — or a domain conflict
- * that wrote nothing). No retry under that key can get past either answer.
+ * that wrote nothing). No retry under that key can get past either answer. A proxy's page with one
+ * of those statuses says nothing about the write, so it keeps the key and the outcome is unknown.
+ * TWIN: Android `FormWriteState.kt` / iOS `WriteSubmit.swift`.
  *
  * Everything else KEEPS it: a NetworkError, 408, 429, 422, 403 and every 5xx. The reservation
  * lives in the resource's own transaction, so a failed request rolls it back (idempotency.py
@@ -111,11 +115,21 @@ export function useCreateKeys(): {
  * harmless, the next submit simply creates. Dropping it is not: after an earlier unanswered
  * attempt that may have committed, a fresh key on the retry duplicates the create.
  *
- * Structural on purpose (no api.ts import): only `ApiError` carries a numeric `status`.
+ * Structural on purpose (no api.ts import): only `ApiError` carries `status` and `isApiResponse`.
  * An exact quota 409 (person/login limit, family already exists) stored nothing, so it
- * keeps the key like any other definite refusal (`quotaRefusalOf`).
+ * keeps the key like any other definite refusal (`quotaRefusalOf`), and so does a possible
+ * duplicate medication: its confirmation goes under the same key (`isDuplicateRefusal`).
  */
 export function dropsCreateKey(err: unknown): boolean {
-  const status = (err as { status?: unknown } | null)?.status;
-  return (status === 404 || status === 409) && !quotaRefusalOf(err);
+  const { status, isApiResponse } = (err ?? {}) as { status?: unknown; isApiResponse?: unknown };
+  return (status === 404 || status === 409) && isApiResponse === true && !quotaRefusalOf(err) && !isDuplicateRefusal(err);
+}
+
+/**
+ * Whether a failed create may still have saved: no usable answer (`outcomeUnknown`), or a 404/409
+ * page that did not come from DossierMD. TWIN: Android `FormWriteState.kt` `gatewayAnswer`.
+ */
+export function createOutcomeUnknown(err: unknown): boolean {
+  const { status, isApiResponse } = (err ?? {}) as { status?: unknown; isApiResponse?: unknown };
+  return outcomeUnknown(err) || ((status === 404 || status === 409) && isApiResponse !== true);
 }

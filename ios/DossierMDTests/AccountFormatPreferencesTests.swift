@@ -65,11 +65,12 @@ final class AccountFormatPreferencesTests: XCTestCase {
         try! fixture.tokens.save(TokenPair(access_token: "A", refresh_token: "A", token_type: "bearer"))
         let generation = fixture.tokens.displayGeneration()
         let me = try decode(String(RecoveryURLProtocol.me("Late A").dropLast()) + #", "country":"US","date_style":"mdy"}"#)
+        let confirmed = try XCTUnwrap(fixture.vault.read("user-1", "family-1", VaultDatasets.ME)?.json)
         fixture.tokens.clear()
         try! fixture.tokens.save(TokenPair(access_token: "B", refresh_token: "B", token_type: "bearer"))
         fixture.repository.persistDisplayPrefs(me, generation: generation)
         XCTAssertNil(DateFormatPrefs.context.country)
-        XCTAssertNil(fixture.vault.activeScope())
+        XCTAssertEqual(fixture.vault.read("user-1", "family-1", VaultDatasets.ME)?.json, confirmed)
     }
 
     @MainActor func testMountedDateAndTimeFieldsUpdateAccessibilityWithoutChangingDraft() async throws {
@@ -115,6 +116,8 @@ final class AccountFormatPreferencesTests: XCTestCase {
             if let old { defaults.set(old, forKey: "dm.date_style") } else { defaults.removeObject(forKey: "dm.date_style") }
         }
         try await waitFor { if case .LoggedIn = vm.auth { return true }; return false }
+        // The failed start-up read marked the app offline, which refuses the PATCH before it is sent.
+        vm.onAppBackgrounded(); OfflineState.shared.markOnline()
         guard case .LoggedIn(let session) = vm.auth else { return XCTFail("No owned session") }
         let host = UIHostingController(rootView: AccountFormatControls(vm: vm, me: session.me))
         let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 390, height: 844))
@@ -162,6 +165,7 @@ final class AccountFormatPreferencesTests: XCTestCase {
         defer { gate.release(); vm.onAppBackgrounded(); fixture.tearDown(); DateFormatPrefs.clear(); RecoveryURLProtocol.reset() }
         try await waitFor { if case .LoggedIn = vm.auth { return true }; return false }
         vm.onAppBackgrounded()
+        OfflineState.shared.markOnline()
         vm.legacyFormatPreferences = LegacyFormatPreferences(dateStyle: "mdy", timeStyle: "h12")
         func receipt(_ date: String, _ time: String) -> String {
             String(initial.dropLast()) + #", "date_style":""# + date + #"", "time_style":""# + time + #""}"#
@@ -233,7 +237,7 @@ final class AccountFormatPreferencesTests: XCTestCase {
     }
     @MainActor private func descendant<T: UIView>(_ view: UIView, _ type: T.Type) -> T? {
         if let match = view as? T { return match }
-        return view.subviews.lazy.compactMap { descendant($0, type) }.first
+        return view.subviews.lazy.compactMap { self.descendant($0, type) }.first
     }
 
     @MainActor private func accessible(_ root: UIView, label: String) -> NSObject? {
@@ -276,6 +280,7 @@ final class AccountFormatPreferencesTests: XCTestCase {
         defer { vm.onAppBackgrounded(); fixture.tearDown(); DateFormatPrefs.clear(); RecoveryURLProtocol.reset() }
         try await waitFor { if case .LoggedIn = vm.auth { return true }; return false }
         vm.onAppBackgrounded()
+        OfflineState.shared.markOnline()
         let receipt = String(gb.dropLast()) + #", "date_style":"mdy"}"#
         let latest = gb.replacingOccurrences(of: #""country":"GB""#, with: #""country":"US""#)
         RecoveryURLProtocol.route("/me", .init(body: receipt, delay: 0.3), .init(body: latest))
@@ -363,6 +368,7 @@ final class AccountFormatPreferencesTests: XCTestCase {
         }
         try await waitFor { if case .LoggedIn = vm.auth { return true }; return false }
         vm.onAppBackgrounded()
+        OfflineState.shared.markOnline()
         let styled = String(initial.dropLast()) + #", "date_style":"mdy"}"#
         let timezone = initial.replacingOccurrences(of: #""timezone":"UTC""#, with: #""timezone":"Asia/Tokyo""#)
         RecoveryURLProtocol.route("/me", .init(body: styled, gate: styleGate))
@@ -402,6 +408,7 @@ final class AccountFormatPreferencesTests: XCTestCase {
         defer { vm.onAppBackgrounded(); fixture.tearDown(); DateFormatPrefs.clear(); RecoveryURLProtocol.reset() }
         try await waitFor { if case .LoggedIn = vm.auth { return true }; return false }
         vm.onAppBackgrounded()
+        OfflineState.shared.markOnline()
         guard case .LoggedIn(let session) = vm.auth else { return XCTFail("No session") }
         let host = UIHostingController(rootView: AccountFormatControls(vm: vm, me: session.me))
         let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 390, height: 844))
@@ -455,6 +462,7 @@ final class AccountFormatPreferencesTests: XCTestCase {
         }
         try await waitFor { if case .LoggedIn = vm.auth { return true }; return false }
         vm.onAppBackgrounded()
+        OfflineState.shared.markOnline()
         let timezone = initial.replacingOccurrences(of: #""timezone":"UTC""#, with: #""timezone":"Asia/Tokyo""#)
         let latest = String(timezone.dropLast()) + #", "date_style":"mdy"}"#
         RecoveryURLProtocol.route("/me", .init(body: timezone, gate: timezoneGate), .init(body: latest, gate: styleGate), .init(status: 503))
@@ -498,6 +506,7 @@ final class AccountFormatPreferencesTests: XCTestCase {
         }
         try await waitFor { if case .LoggedIn = vm.auth { return true }; return false }
         vm.onAppBackgrounded()
+        OfflineState.shared.markOnline()
         let stored = fixture.vault.read("user-1", "family-1", VaultDatasets.ME)?.json
         RecoveryURLProtocol.route("/me", .init(body: String(initial.dropLast()) + #", "date_style":"mdy"}"#, gate: saveGate))
         RecoveryURLProtocol.route("/auth/logout", .init(gate: logoutGate))

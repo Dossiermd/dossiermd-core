@@ -173,7 +173,7 @@ async def test_caregiver_adherence_is_judged_on_the_schedules_day(db_session):
 
 @pytest.mark.asyncio
 async def test_unknown_coverage_alone_never_triggers_digest(db_session):
-    family, _ = await _coverage_fixture(db_session, daily=0, weekly=7)
+    family, _ = await _coverage_fixture(db_session, daily=0, monthly=7)
     assert await members_needing_attention(db_session, family.id, TODAY, now=NOW) == 0
 
 
@@ -188,8 +188,8 @@ async def test_coverage_digest_counts_people_not_items(db_session):
     "started_on,ended_on,counts,attention",
     [
         ("2026-10-18", "2026-10-20", (1, 0, 0, 1, None), 0),
-        ("2026-10-17", "2026-10-19", (1, 1, 1, 0, 0.0), 1),
-        ("2026-10-17", "2026-10-20", (1, 1, 1, 0, 0.0), 1),
+        ("2026-10-16", "2026-10-19", (1, 1, 1, 0, 0.0), 1),
+        ("2026-10-16", "2026-10-20", (1, 1, 1, 0, 0.0), 1),
         ("2026-10-16", "2026-10-18", (0, 0, 0, 0, None), 0),
     ],
     ids=["too-new", "ends-today", "still-in-force", "finished"],
@@ -307,7 +307,7 @@ async def test_private_event_sources_never_send_digest(
 
 @pytest.mark.asyncio
 async def test_finished_private_and_self_log_items_never_trigger_digest(db_session):
-    family, member = await _coverage_fixture(db_session, daily=0, weekly=0)
+    family, member = await _coverage_fixture(db_session, daily=0, monthly=0)
     db_session.add_all(
         [
             Supplement(
@@ -357,15 +357,15 @@ async def test_finished_private_and_self_log_items_never_trigger_digest(db_sessi
     )
     await db_session.flush()
     assert await members_needing_attention(db_session, family.id, TODAY, now=NOW) == 1
-    await _coverage_fixture(db_session, daily=2, weekly=0, family=family, member=member)
+    await _coverage_fixture(db_session, daily=2, monthly=0, family=family, member=member)
     assert await members_needing_attention(db_session, family.id, TODAY, now=NOW) == 1
-    await _coverage_fixture(db_session, daily=1, weekly=0, family=family)
+    await _coverage_fixture(db_session, daily=1, monthly=0, family=family)
     assert await members_needing_attention(db_session, family.id, TODAY, now=NOW) == 2
     deceased = FamilyMember(family_id=family.id, display_name="Deceased", is_deceased=True)
     db_session.add(deceased)
     await db_session.flush()
-    await _coverage_fixture(db_session, daily=1, weekly=0, family=family, member=deceased)
-    await _coverage_fixture(db_session, daily=1, weekly=0)
+    await _coverage_fixture(db_session, daily=1, monthly=0, family=family, member=deceased)
+    await _coverage_fixture(db_session, daily=1, monthly=0)
     assert await members_needing_attention(db_session, family.id, TODAY, now=NOW) == 2
 
 
@@ -396,7 +396,7 @@ async def test_caregiver_worker_sends_only_checkin_count_and_link(client, mail, 
         )
         owner.is_active = True
         owner.email_verified_at = NOW
-        await _coverage_fixture(session, daily=0, weekly=7, family=family, member=member)
+        await _coverage_fixture(session, daily=0, monthly=7, family=family, member=member)
         await session.commit()
     assert await worker.caregiver_digest({}) == 0
     await mail.flush()

@@ -9,6 +9,7 @@ PHI, always bound server-side to one person by the token.
 from __future__ import annotations
 
 import datetime
+from zoneinfo import ZoneInfo
 
 import pytest
 from sqlalchemy import select
@@ -226,6 +227,65 @@ async def test_intake_merges_a_condition_the_person_already_has(client):
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "demographics",
+    [{"birth_date": "2999-05-15"}, {"birth_year": 2199}, {"birth_date": "1995-01-01"}],
+)
+async def test_intake_never_stores_an_impossible_birth(client, demographics):
+    """A future birth, or one after the date of passing on record, is left out; the rest of
+    the submission still applies."""
+    token, unit_id, _ = await _ctx(client, "impossible-birth@example.com")
+    created = await client.post(
+        f"/families/{unit_id}/members",
+        json={
+            "display_name": "Gran",
+            "birth_year": 1930,
+            "is_deceased": True,
+            "deceased_on": "1990-02-01",
+        },
+        headers=_auth(token),
+    )
+    assert created.status_code == 201, created.text
+    person = created.json()["id"]
+    r = await client.post(
+        f"/families/{unit_id}/members/{person}/intake-submissions",
+        json={"answers": {"demographics": {"sex": "female", **demographics}}},
+        headers=_auth(token),
+    )
+    assert r.status_code == 201, r.text
+    member = (
+        await client.get(f"/families/{unit_id}/members/{person}", headers=_auth(token))
+    ).json()
+    assert (member["birth_year"], member["birth_date"]) == (1930, None)
+    assert member["sex"] == "female"
+
+
+@pytest.mark.asyncio
+async def test_intake_birth_year_is_not_refused_for_an_old_bad_date(client):
+    """A stored impossible date (a restored backup) is not the new answer's fault."""
+    import datetime
+    import uuid
+
+    import app.db as db
+    from app.models.family import FamilyMember
+
+    token, unit_id, _ = await _ctx(client, "old-bad-date@example.com")
+    person = await _member(client, token, unit_id, "Gran")
+    async with db.SessionLocal() as session:
+        member = await session.get(FamilyMember, uuid.UUID(person))
+        member.birth_date = datetime.date(2999, 1, 1)
+        await session.commit()
+    r = await client.post(
+        f"/families/{unit_id}/members/{person}/intake-submissions",
+        json={"answers": {"demographics": {"birth_year": 1950}}},
+        headers=_auth(token),
+    )
+    assert r.status_code == 201, r.text
+    got = await client.get(f"/families/{unit_id}/members/{person}", headers=_auth(token))
+    assert got.json()["birth_year"] == 1950
+
+
+@pytest.mark.asyncio
 async def test_local_wizard_applies_immediately(client):
     token, unit_id, _ = await _ctx(client, "local@example.com")
     person = await _member(client, token, unit_id, "Grandma Jo")
@@ -325,6 +385,34 @@ async def test_custom_medication_frequency_falls_back_to_as_needed(client):
     warfarin = next(m for m in meds if m["name"] == "Warfarin")
     assert warfarin["frequency"] == "as_needed"
     assert warfarin["schedule"]["pattern"] == "as_needed"
+
+
+@pytest.mark.asyncio
+async def test_intake_medication_starts_on_the_account_day(client):
+    token, unit_id, _ = await _ctx(client, "intake-day@example.com")
+    person = await _member(client, token, unit_id, "Uncle Ray")
+    # A zone whose date differs from UTC's right now, whatever the time of day.
+    now = datetime.datetime.now(datetime.UTC)
+    zone, day = next(
+        (z, d)
+        for z in ("Pacific/Kiritimati", "Etc/GMT+12")
+        if (d := now.astimezone(ZoneInfo(z)).date()) != now.date()
+    )
+    r = await client.patch("/me", headers=_auth(token), json={"timezone": zone})
+    assert r.status_code == 200, r.text
+    r = await client.post(
+        f"/families/{unit_id}/members/{person}/intake-submissions",
+        json={"answers": {"medications": [{"name": "Warfarin"}]}},
+        headers=_auth(token),
+    )
+    assert r.status_code == 201, r.text
+    (med,) = (
+        await client.get(
+            f"/families/{unit_id}/supplements?member_id={person}&kind=medication",
+            headers=_auth(token),
+        )
+    ).json()
+    assert med["started_on"] == day.isoformat()
 
 
 # --- capability link + public write path ------------------------------------------

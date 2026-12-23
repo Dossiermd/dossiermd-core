@@ -26,7 +26,7 @@ final class NutrientInterpretationUiTests: XCTestCase {
     }
 
     private func mount(foodD: Double, plannedD: Double, weekly: Bool = true, intakes: String = "[]",
-                       goalD: Double? = nil, memberId: String = "mem-1") async throws {
+                       goalD: Double? = nil, memberId: String = "mem-1", editable: Bool = true) async throws {
         let supplement = """
             [{"id":"s1","member_id":"mem-1","name":"Vitamin D3","active":true,"frequency":"\(weekly ? "weekly" : "as_needed")",
               "schedule":\(schedule(weekly: weekly)),"started_on":"2026-10-16","ended_on":null,
@@ -43,7 +43,7 @@ final class NutrientInterpretationUiTests: XCTestCase {
             let path = request.url?.path ?? ""
             let body: String
             if path.hasSuffix("/members/\(memberId)") {
-                body = #"{"id":"\#(memberId)","display_name":"Maya","is_self":true,"birth_date":"1980-01-02","birth_year":1980}"#
+                body = #"{"id":"\#(memberId)","display_name":"Maya","is_self":true,"birth_date":"1980-01-02","birth_year":1980,"journal_visibility":"private"}"#
             } else if path.hasSuffix("/food-entries") { body = foods }
             else if path.hasSuffix("/supplements") { body = supplement }
             else if path.hasSuffix("/supplement-intakes") { body = intakes }
@@ -58,7 +58,7 @@ final class NutrientInterpretationUiTests: XCTestCase {
         OfflineState.shared.markOnline()
         let host = UIHostingController(rootView: ScrollView {
             NutrientsCard(repo: repo, familyId: fid, memberId: memberId, country: "US", day: "2026-10-16",
-                          zone: "Europe/London", imperial: false)
+                          zone: "Europe/London", imperial: false, editable: editable)
         })
         let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 390, height: 2400))
         window.rootViewController = host
@@ -68,18 +68,7 @@ final class NutrientInterpretationUiTests: XCTestCase {
     }
 
     private func labels() -> [String] {
-        var visited = Set<ObjectIdentifier>(), out: [String] = []
-        func collect(_ object: NSObject) {
-            guard visited.insert(ObjectIdentifier(object)).inserted else { return }
-            if let label = object.accessibilityLabel { out.append(label) }
-            if let view = object as? UIView { view.subviews.forEach(collect) }
-            let count = object.accessibilityElementCount()
-            if count > 0 && count != NSNotFound {
-                for index in 0..<count { if let child = object.accessibilityElement(at: index) as? NSObject { collect(child) } }
-            }
-        }
-        if let window { collect(window) }
-        return out
+        window.map { AccessibilityTree.labels($0) } ?? []
     }
 
     private func shows(_ text: String) -> Bool { labels().contains { $0.contains(text) } }
@@ -94,26 +83,30 @@ final class NutrientInterpretationUiTests: XCTestCase {
 
     private func tap(_ text: String) async throws {
         try await waitFor(text)
-        var visited = Set<ObjectIdentifier>()
-        func find(_ object: NSObject) -> NSObject? {
-            guard visited.insert(ObjectIdentifier(object)).inserted else { return nil }
-            if object.accessibilityLabel?.contains(text) == true && object.accessibilityTraits.contains(.button) { return object }
-            if let view = object as? UIView { for sub in view.subviews { if let hit = find(sub) { return hit } } }
-            let count = object.accessibilityElementCount()
-            if count > 0 && count != NSNotFound {
-                for index in 0..<count {
-                    if let child = object.accessibilityElement(at: index) as? NSObject, let hit = find(child) { return hit }
-                }
-            }
-            return nil
+        // A choice stays disabled until the person's age has been read.
+        func enabled() -> NSObject? {
+            window.flatMap { AccessibilityTree.nodes($0).first {
+                $0.accessibilityLabel?.contains(text) == true && $0.accessibilityTraits.contains(.button)
+                    && !$0.accessibilityTraits.contains(.notEnabled)
+            } }
         }
-        let control = try XCTUnwrap(window.flatMap { find($0) }, text)
+        for _ in 0..<500 where enabled() == nil { try await Task.sleep(nanoseconds: 20_000_000) }
+        let control = try XCTUnwrap(enabled(), text)
         XCTAssertTrue(control.accessibilityActivate(), text)
         await Task.yield()
     }
 
     private func onlyGets() {
         XCTAssertTrue(RepoStubURLProtocol.requests.allSatisfy { $0.request.httpMethod == "GET" })
+    }
+
+    /// Targets opens an editor whose Save writes the goal, so a view-only login never sees it.
+    func testOnlyAnEditorIsOfferedTargets() async throws {
+        try await mount(foodD: 1000, plannedD: 4000)
+        try await waitFor("Targets")
+        window?.isHidden = true
+        try await mount(foodD: 1000, plannedD: 4000, editable: false)
+        XCTAssertFalse(shows("Targets"))
     }
 
     func testRecordedAndPlannedStaySeparateOnTheSelectedDay() async throws {

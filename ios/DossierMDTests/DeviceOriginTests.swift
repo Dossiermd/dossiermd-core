@@ -35,9 +35,9 @@ final class DeviceOriginTests: XCTestCase {
         XCTAssertEqual(healthConnectOriginLabel("com.dossiermd.app"), "DossierMD")
     }
 
-    func testSleepEntriesGroupByWriterLabelWhileSleepHoursStayOnePerNight() {
+    func testSleepEntriesGroupByWriterLabel() {
         let start = Date(timeIntervalSince1970: 1_700_000_000)
-        func sample(_ writer: String?, _ from: TimeInterval, _ to: TimeInterval, _ stage: String?) -> HealthSleepSample {
+        func sample(_ writer: String, _ from: TimeInterval, _ to: TimeInterval, _ stage: String?) -> HealthSleepSample {
             HealthSleepSample(writer: writer, start: start.addingTimeInterval(from),
                               end: start.addingTimeInterval(to), stage: stage)
         }
@@ -58,13 +58,6 @@ final class DeviceOriginTests: XCTestCase {
         XCTAssertEqual(entries.filter { $0.originApp == "Apple Health" }.count, 1)
         XCTAssertEqual(entries.first { $0.originApp == "Apple Health" }?.stages.count, 2)
         XCTAssertFalse(entries.contains { $0.originApp == "Notes" })
-        // The sleep-hours reading: every writer merged, one session per night, no origin, so two
-        // apps recording one night never upload two "sleep" readings.
-        let merged = healthSleepSessions(rows.map {
-            HealthSleepSample(writer: nil, start: $0.start, end: $0.end, stage: $0.stage)
-        })
-        XCTAssertEqual(merged.count, 2)  // the 0–7200 s night and the 12000–15000 s session
-        XCTAssertTrue(merged.allSatisfy { $0.originApp == nil })
     }
 
     func testIdenticalReadingsRetainDistinctOriginsUntilServerFiltering() {

@@ -789,7 +789,7 @@ struct ShareLinkDialog: View {
                                 RowItem(
                                     title: url,
                                     subtitle: "Tap to copy link",
-                                    onClick: { copy(url, "Link copied") }
+                                    onClick: { copyShareLink(url); toast = "Link copied" }
                                 )
                                 ShareLink(item: url) { Text("Share") }
                                     .font(.subheadline)
@@ -805,7 +805,7 @@ struct ShareLinkDialog: View {
                             }
                         }
                         MutedText(activeLinksHeader(anyRevocable: (links.value ?? []).contains { $0.can_revoke != false }))
-                        ListState(state: links, empty: "No active links.") { list in
+                        ListState(state: links, empty: "No active links.", onRetry: { refresh += 1 }) { list in
                             ForEach(list) { link in
                                 // Only the link's creator or an owner/admin may revoke it;
                                 // nil (an older server, which let any member) reads as allowed.

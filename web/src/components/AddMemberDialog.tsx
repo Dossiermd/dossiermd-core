@@ -29,6 +29,7 @@ import {
   NO_RELATIONSHIP,
   NO_RELATIONSHIP_LABEL,
   parentIdsOf,
+  relationshipRefusal,
   RELATION_OPTIONS,
   RELATIONSHIP_ANCHOR_PLACEHOLDER,
   RELATIONSHIP_PLACEHOLDER,
@@ -81,6 +82,9 @@ export function AddMemberDialog({
   const [internalOpen, setInternalOpen] = useState(controlledOpen ?? false);
   const open = internalOpen;
   const setOpen = (next: boolean) => { setInternalOpen(next); onOpenChange?.(next); };
+  // Counts form resets: a new entry gets a fresh birth-date field, so the date it remembers for
+  // one person never comes back for the next.
+  const [entry, setEntry] = useState(0);
   const [name, setName] = useState("");
   // UNSELECTED_RELATIONSHIP until the person picks; NO_RELATIONSHIP is a deliberate no-edge
   // choice — there is no silent first-option default.
@@ -144,8 +148,11 @@ export function AddMemberDialog({
     if (!option || !target) return null;
     const list = rels.data ?? [];
     if (option.relation === "sibling") {
-      const names = parentIdsOf(list, resolvedTargetId).map(nameOf).filter(Boolean) as string[];
-      return names.length ? { kind: "parents" as const, names } : null;
+      const ids = parentIdsOf(list, resolvedTargetId);
+      // The server shares no parents when more than two are recorded. The switch still says
+      // full or half, whatever is recorded.
+      const names = ids.length > 2 ? [] : ids.map(nameOf).filter(Boolean) as string[];
+      return { kind: "parents" as const, names };
     }
     if (option.relation === "parent" && (option.newIsParent ?? true)) {
       const names = siblingIdsOf(list, resolvedTargetId).map(nameOf).filter(Boolean) as string[];
@@ -155,6 +162,7 @@ export function AddMemberDialog({
   })();
 
   const reset = () => {
+    setEntry((n) => n + 1);
     setName("");
     setRelationLabel(UNSELECTED_RELATIONSHIP);
     setTargetId(initialAnchor);
@@ -216,6 +224,7 @@ export function AddMemberDialog({
     send: async (snapshot) => ({ outcome: "confirmed", result: await api.createMember(
       snapshot.owner.familyId, snapshot.body, { idempotencyKey: snapshot.key },
     ) }),
+    failureMessage: relationshipRefusal,
     onAcknowledged: (ack, snapshot) => {
       if (ack.outcome !== "confirmed") return;
       const created = ack.result;
@@ -291,7 +300,7 @@ export function AddMemberDialog({
           )}
         </DialogTrigger>
       )}
-      <DialogContent>
+      <DialogContent busy={write.busy}>
         <form aria-describedby={write.error ? "member-write-error" : undefined}
           onSubmit={(e) => {
             e.preventDefault();
@@ -365,7 +374,7 @@ export function AddMemberDialog({
                 <div className="flex items-center justify-between gap-3">
                   <label htmlFor="m-share" className="text-sm font-medium">
                     {propagation.kind === "parents"
-                      ? `Also a child of ${propagation.names.join(" & ")}`
+                      ? propagation.names.length ? `Also a child of ${propagation.names.join(" & ")}` : "Full sibling"
                       : `Also a parent of ${propagation.names.join(", ")}`}
                   </label>
                   <Switch id="m-share" checked={shareParents} onCheckedChange={setShareParents} />
@@ -406,6 +415,7 @@ export function AddMemberDialog({
                 </Select>
               </Field>
               <BirthDateField
+                key={entry}
                 birthDate={birthDate}
                 birthYear={birthYear}
                 allowUnknown

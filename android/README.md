@@ -30,7 +30,8 @@ that touches `android/` (`.github/workflows/android.yml`).
 
 ## Requirements
 
-- Android Studio matching the project's **AGP 9.2.1** and the Gradle wrapper. JDK 17.
+- Android Studio matching the project's **AGP 9.2.1** and the Gradle wrapper. JDK 21:
+  install it yourself, because Gradle is set not to download one.
 - A device/emulator on **API 26+**. For Health Connect: it's built into Android 14+,
   or install the *Health Connect* app from Play on Android 13.
 - The DossierMD API running (repo root: `docker compose up`).
@@ -74,6 +75,26 @@ debug builds badge every environment (`DEV`, `PROD_EU`, …) because the choice 
 persisted in DataStore and survives reinstalls. The 7-tap on the auth screen's version
 text opens the picker. A staging entry appears there only when the build names its host
 (`mm.stagingHost` in `local.properties`, or `-Pmm.stagingHost=...`).
+
+## Dependency checksums
+
+Gradle checks the SHA-256 of every plugin and library it downloads against
+`gradle/verification-metadata.xml` and stops on a file that is missing there or differs. After
+changing a version (a Dependabot pull request included), add the new checksums from `android/`:
+
+```bash
+./gradlew --no-configuration-cache --write-verification-metadata sha256 \
+  lintDebug assembleDebug assembleRelease createDebugUnitTestCoverageReport verifyRoborazziDebug
+```
+
+Then read the diff: only the artifacts you meant to change, and what they pull in, should be new.
+A new `also-trust` line means the file published for a version already listed has changed: Gradle
+keeps the old checksum and trusts the new file beside it. Find out why before you commit it.
+
+Gradle records only the files your own computer needs. AGP's `aapt2` has one jar per operating
+system, so after an AGP bump add the other two by hand (`linux`, `osx`, `windows`); a test in
+`tests/test_build_tool_pins.py` fails while one is missing. For each, run
+`curl -sSfL https://dl.google.com/android/maven2/com/android/tools/build/aapt2/<version>/aapt2-<version>-<os>.jar | sha256sum`.
 
 ## AGP and Kotlin versions
 

@@ -18,7 +18,7 @@ struct SupplementsScreen: View {
     var preselectItemId: String? = nil
     var onOpenTreatments: (() -> Void)? = nil
     /// Opens a regimen of the OTHER kind (its "logged today" rows). TWIN: Android `onOpenItem`.
-    var onOpenItem: (SupplementOut) -> Void = { _ in }
+    var onOpenItem: OpenRegimen = { _, _, _ in }
     @ObservedObject private var activePerson = ActivePerson.shared
     @State private var boundary = 0
 
@@ -41,7 +41,7 @@ private struct RegimenScreenContent: View {
     var preselectMemberId: String?
     var preselectItemId: String?
     var onOpenTreatments: (() -> Void)?
-    var onOpenItem: (SupplementOut) -> Void
+    var onOpenItem: OpenRegimen
 
     @ObservedObject private var activePerson = ActivePerson.shared
     // Include the global SupplementsRefresh signal so a change made elsewhere (e.g. a reminder
@@ -52,6 +52,7 @@ private struct RegimenScreenContent: View {
     @StateObject private var captures = PendingCaptures()
     @State private var projection = PendingProjection<SupplementIntakeOut>()
 
+    @StateObject private var actions = ActionWrites()
     @State private var refresh = 0
     @State private var addOpen = false
     @State private var editTarget: SupplementOut? = nil
@@ -78,6 +79,7 @@ private struct RegimenScreenContent: View {
     }
 
     @State private var members: LoadState<[MemberDto]> = .loading
+    @State private var membersRetry = 0
     @State private var supplements: LoadState<[SupplementOut]> = .loading
     @State private var todayIntakes: LoadState<[SupplementIntakeOut]> = .loading
     // The other kind's regimens: the dose sheet logs either kind, so a dose of it logged from here
@@ -91,7 +93,7 @@ private struct RegimenScreenContent: View {
         preselectMemberId: String? = nil,
         preselectItemId: String? = nil,
         onOpenTreatments: (() -> Void)? = nil,
-        onOpenItem: @escaping (SupplementOut) -> Void = { _ in }
+        onOpenItem: @escaping OpenRegimen = { _, _, _ in }
     ) {
         self.vm = vm
         self.session = session
@@ -126,13 +128,13 @@ private struct RegimenScreenContent: View {
                 }
             } else {
                 ScreenColumn("Supplements") {
-                    ListState(state: members, empty: "Add a person first.") { (_: [MemberDto]) in
+                    ListState(state: members, empty: "Add a person first.", onRetry: { membersRetry += 1 }) { (_: [MemberDto]) in
                         CenteredLoader()
                     }
                 }
             }
         }
-        .loadTask(id: fid, into: $members) { [vm] in
+        .loadTask(id: "\(fid)|\(membersRetry)", into: $members) { [vm] in
             try await vm.repo.api.members(fid)
         }
     }
@@ -223,6 +225,7 @@ private struct RegimenScreenContent: View {
             ListState(
                 state: supplements,
                 empty: "No \(noun)s yet.",
+                onRetry: { refresh += 1 },
                 emptyContent: {
                     // First run: the skippable setup card. Once skipped/done (or for a read-only
                     // viewer) PageSetup shows the compact empty state below instead — never a
@@ -266,10 +269,9 @@ private struct RegimenScreenContent: View {
                                 },
                                 // Explicit undo of one specific logged dose.
                                 onRemoveDose: { intakeId in
-                                    Task {
-                                        try? await repo.api.deleteSupplementIntake(fid, intakeId)
-                                        refresh += 1
-                                    }
+                                    actions.run("dose|\(intakeId)", "Couldn't remove this dose.", deleting: true) {
+                                        try await repo.api.deleteSupplementIntake(fid, intakeId)
+                                    } onDone: { refresh += 1 }
                                 },
                                 onLogEarlier: { logEarlierTarget = s },
                                 onOpen: { editTarget = s },
@@ -306,7 +308,7 @@ private struct RegimenScreenContent: View {
                 LoggedElsewhereSection(
                     label: isMed ? "Supplements logged today" : "Medications logged today",
                     rows: loggedElsewhere,
-                    onOpen: onOpenItem
+                    onOpen: { onOpenItem($0.kind, $0.member_id, $0.id) }
                 )
             }
 
@@ -320,7 +322,8 @@ private struct RegimenScreenContent: View {
             if !inactive.isEmpty {
                 StoppedRegimensSection(
                     repo: repo, session: session, familyId: fid, noun: noun,
-                    editable: editable, inactive: inactive, onSaved: { refresh += 1 }, selectedItemId: preselectItemId
+                    editable: editable, inactive: inactive, onSaved: { refresh += 1 }, selectedItemId: preselectItemId,
+                    personOf: { id in members.value?.first { $0.id == id }?.display_name }, onOpenItem: onOpenItem
                 )
                 .id("\(session.me.id)|\(fid)|\(memberId)|\(kind)")
             }
@@ -334,6 +337,7 @@ private struct RegimenScreenContent: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
         }
+        .actionWriteErrors(actions)
         // Quick add → "Add a medication" / the dose sheet's "Add a new medication|supplement"
         // land here with this page's add dialog open.
         .consumeQuickAdd(isMed ? "medication" : "supplement") {
@@ -357,6 +361,8 @@ private struct RegimenScreenContent: View {
         .observeCaptures(repo, captures, "\(session.me.id)|\(fid)")
         .onAppear { doseLog.configure(session.me.id, fid) }
         .onChange(of: captures.confirmations) { _, _ in refresh += 1 }
+        // A saved change here (a new "Keep private" above all) must reach the waiting dose notices now.
+        .onChange(of: refresh) { _, _ in Reminders.pollNow() }
         .onChange(of: "\(session.me.id)|\(fid)|\(memberId)|\(todayIso)") { _, _ in projection = PendingProjection<SupplementIntakeOut>() }
         .onReceive(captures.$writes) { writes in doseLog.handoff(writes, Set((todayIntakes.value ?? []).map(\.id))) }
         .onChange(of: Set((todayIntakes.value ?? []).map(\.id))) { _, ids in doseLog.handoff(captureRead.writes, ids) }
@@ -384,6 +390,11 @@ private struct RegimenScreenContent: View {
                     refresh += 1
                     // First item added → the setup step is complete (synced, so it never reappears).
                     if session.onboarding[onboardKey] == nil { vm.markOnboarding(onboardKey, "done") }
+                },
+                personName: members.value?.first { $0.id == memberId }?.display_name,
+                onOpenItem: { kind, member, id in
+                    addOpen = false
+                    onOpenItem(kind, member, id)
                 }
             )
             .focusPresented(addSheet)
@@ -405,8 +416,9 @@ private struct RegimenScreenContent: View {
                 onDeactivate: {
                     Task {
                         do {
+                            // No `ended_on`: the server ends the period on the schedule's own day.
                             _ = try await repo.api.updateSupplement(fid, s.id,
-                                SupplementUpdate(active: !s.active, ended_on: s.active ? today() : nil))
+                                SupplementUpdate(active: !s.active))
                             OfflineState.shared.toast = s.active ? regimenVocabulary(s.kind).stopped : regimenVocabulary(s.kind).start
                             editTarget = nil
                             refresh += 1
@@ -422,6 +434,11 @@ private struct RegimenScreenContent: View {
                         try? await Task.sleep(nanoseconds: 350_000_000)
                         deleteTarget = s
                     }
+                },
+                personOf: { id in members.value?.first { $0.id == id }?.display_name },
+                onOpenItem: { kind, member, id in
+                    editTarget = nil
+                    onOpenItem(kind, member, id)
                 }
             )
         }
@@ -434,11 +451,9 @@ private struct RegimenScreenContent: View {
             presenting: deleteTarget
         ) { s in
             Button("Delete", role: .destructive) {
-                Task {
-                    try? await repo.api.deleteSupplement(fid, s.id)
-                    deleteTarget = nil
-                    refresh += 1
-                }
+                actions.run("delete|\(s.id)", "Couldn't delete \(s.name). Try again.", deleting: true) {
+                    try await repo.api.deleteSupplement(fid, s.id)
+                } onDone: { refresh += 1 }
             }
             Button("Cancel", role: .cancel) {}
         } message: { s in
@@ -491,10 +506,10 @@ private struct RegimenScreenContent: View {
         // Another person never SEES a retained "Log earlier" attempt: a switch hides every one of the
         // person left behind (any regimen) and returning restores them;
         // another unit or the session boundary erases them (CreateSubmitStore).
-        .retainsCreateSubmit(owner: formWriteOwner(repo, fid, memberId, "supplements/log", userId: session.me.id)) { _ in
+        .retainsCreateSubmit(owner: formWriteOwner(repo, fid, memberId, "supplements/log", userId: session.me.id), onShow: { _ in
             logEarlierTarget = nil
             stockTarget = nil
-        }
+        })
         .onReceive(NotificationCenter.default.publisher(for: TokenStore.sessionBoundaryChanged, object: repo.tokens).receive(on: DispatchQueue.main)) { _ in
             logEarlierTarget = nil
             stockTarget = nil
@@ -563,21 +578,36 @@ struct StoppedRegimensSection: View {
     let inactive: [SupplementOut]
     let onSaved: () -> Void
     var selectedItemId: String? = nil
+    var personOf: (String) -> String? = { _ in nil }
+    var onOpenItem: OpenRegimen? = nil
+    // A restart that would make a second active entry of one name asks first; never confirmed by itself.
+    @State private var restartReview: RegimenRestartReview?
     @State private var submit = CreateSubmit()
     @State private var writeTask: Task<Void, Never>?
 
     // Twin: Android reactivateRegimen/detailWrite retains the item and the server's reason.
     @MainActor
-    private func reactivateRegimen(_ id: String) {
+    private func reactivateRegimen(_ item: SupplementOut, review: RegimenDuplicateReviewDetail? = nil) {
         guard let createKey = submit.begin() else { return }
         let repo = self.repo
-        let fid = familyId
+        let fid = familyId, id = item.id
         writeTask = Task { @MainActor in
+            let asked = RestartRefusal()
             let failure = await runFormWrite(key: createKey, failure: "Could not reactivate.") { _ in
-                _ = try await repo.api.updateSupplement(fid, id, SupplementUpdate(active: true))
+                let restart = SupplementUpdate(active: true)
+                do {
+                    _ = try await sendRegimen(confirmingDuplicate(restart, review), unconfirmed: { restart }) { body in
+                        try await repo.api.updateSupplement(fid, id, body)
+                    }
+                } catch {
+                    let found = duplicateReview(error, memberId: item.member_id, kind: item.kind)
+                    await MainActor.run { asked.review = found }
+                    throw error
+                }
             }
             guard !Task.isCancelled else { return }
-            submit.end(failure)
+            restartReview = asked.review.map { RegimenRestartReview(item: item, review: $0) }
+            submit.end(asked.review == nil ? failure : nil)
             if failure == nil { onSaved() }
         }
     }
@@ -602,7 +632,7 @@ struct StoppedRegimensSection: View {
                             title: s.name,
                             subtitle: subtitle,
                             trailing: {
-                                Button(regimenVocabulary(s.kind).start) { reactivateRegimen(s.id) }
+                                Button(regimenVocabulary(s.kind).start) { reactivateRegimen(s) }
                                 .disabled(submit.saving)
                                 .font(.subheadline)
                             }
@@ -620,8 +650,28 @@ struct StoppedRegimensSection: View {
         .onDisappear {
             writeTask?.cancel()
             submit = CreateSubmit()
+            restartReview = nil
+        }
+        .sheet(isPresented: Binding(get: { restartReview != nil }, set: { if !$0 && !submit.saving { restartReview = nil } })) {
+            if let asked = restartReview {
+                RegimenDuplicateReview(
+                    review: asked.review, person: personOf(asked.review.member_id), restart: true, busy: submit.saving,
+                    onConfirm: { reactivateRegimen(asked.item, review: asked.review) },
+                    onBack: { restartReview = nil },
+                    onView: onOpenItem.map { open -> OpenRegimen in { kind, member, id in restartReview = nil; open(kind, member, id) } }
+                )
+            }
         }
     }
+}
+
+/// What a refused restart asks for, handed out of its bounded write.
+@MainActor private final class RestartRefusal { var review: RegimenDuplicateReviewDetail? }
+
+/// A restart waiting for the person's answer, with the entries it would sit beside.
+private struct RegimenRestartReview {
+    let item: SupplementOut
+    let review: RegimenDuplicateReviewDetail
 }
 
 /// Pick a past date + time and log a forgotten/backdated dose.
@@ -1298,19 +1348,20 @@ private struct TodayControl: View {
         }()
         VStack(alignment: .leading, spacing: 8) {
             // Progress pill (sage-tint + ✓ when the day's target is met) + today's dose chips.
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 6) {
-                    Text((met ? "✓ " : "") + progress)
-                        .font(.footnote)
-                        .fontWeight(.medium)
-                        .foregroundStyle(met ? toneColor(.SAGE) : Color.brandMutedFg)
-                        .padding(.horizontal, 10)
-                        .padding(.vertical, 5)
-                        .background(Capsule().fill(met ? toneTint(.SAGE) : Color.brandMuted))
-                    ForEach(todayDoses) { d in
-                        DoseChip(label: (d.id.hasPrefix("pending:") ? "Pending · " : "") + doseChipLabel(doseChipTime(d), d.dose), time: doseChipTime(d)) { onRemoveDose(d.id) }
-                            .disabled(d.id.hasPrefix("pending:"))
-                    }
+            // They wrap: a row that scrolled sideways hid the end of the line at large text sizes.
+            FlowLayout(spacing: 6) {
+                Text((met ? "✓ " : "") + progress)
+                    .font(.footnote)
+                    .fontWeight(.medium)
+                    .foregroundStyle(met ? toneColor(.SAGE) : Color.brandMutedFg)
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 5)
+                    .background(Capsule().fill(met ? toneTint(.SAGE) : Color.brandMuted))
+                    // As tall as a dose chip, so the two line up in a row.
+                    .frame(minHeight: todayDoses.isEmpty ? nil : ACCESSIBLE_TARGET_PT)
+                ForEach(todayDoses) { d in
+                    DoseChip(label: (d.id.hasPrefix("pending:") ? "Pending · " : "") + doseChipLabel(doseChipTime(d), d.dose), time: doseChipTime(d)) { onRemoveDose(d.id) }
+                        .disabled(d.id.hasPrefix("pending:"))
                 }
             }
             // Primary "Log dose" filled (design) + a quiet "Earlier…" backdate.
@@ -1417,11 +1468,17 @@ private struct MedChangeCard: View {
 
     @State private var refresh = 0
     @State private var logOpen = false
-    @State private var logSaving = false
-    @State private var logError: String? = nil
     @State private var analysis: LoadState<TriggerAnalysisOut> = .loading
     @StateObject private var captures = PendingCaptures()
     @ObservedObject private var offline = OfflineState.shared
+    /// ONE retained keyed attempt for the dose-change log PER PERSON, in the session's
+    /// CreateSubmitStore: Retry resends the frozen note and day under the same key, so a lost
+    /// answer can't log the change twice. TWIN: Android SupplementsScreen.kt MedChangeCard changeWrite.
+    @ObservedObject private var submitStore = CreateSubmitStore.shared
+    /// The owner names the path the log is sent to: `quickLog` refuses a snapshot frozen for another
+    /// one. [changeRow] keeps the attempt apart from the Episodes page's own.
+    private var changeOwner: WriteOwner { formWriteOwner(repo, fid, memberId, "episodes", userId: session.me.id) }
+    private let changeRow = "dose-change"
 
     init(repo: DossierMDRepository, session: Session, fid: String, memberId: String) {
         self.repo = repo
@@ -1440,7 +1497,7 @@ private struct MedChangeCard: View {
             CaptureRefusalNotice(writes: changes, familyId: fid, kinds: ["episode"])
             MutedText("Record a dose change to see how your sleep, mood, energy and heart rate followed.")
             if changes.contains(where: { $0.willReplay }) {
-                MutedText("Pending · \(offline.shortCircuit ? "Saved on this device — it will send when you're back online." : CAPTURE_RECEIPT)")
+                MutedText("Pending · \(offline.shortCircuit ? OFFLINE_RECEIPT : CAPTURE_RECEIPT)")
             }
             if canEdit(session) {
                 Button {
@@ -1492,52 +1549,59 @@ private struct MedChangeCard: View {
         // TWIN: Android SupplementsScreen.kt MedChangeCard acknowledgement-driven refresh.
         .observeCaptures(repo, captures, "\(session.me.id)|\(fid)|\(memberId)")
         .onChange(of: confirmations) { _, _ in refresh += 1 }
-        .sheet(isPresented: $logOpen, onDismiss: { logError = nil }) {
+        .sheet(isPresented: $logOpen) {
+            let owner = changeOwner
+            let write = submitStore[owner, row: changeRow]
             DoseChangeDialog(
-                saving: logSaving,
-                error: logError,
-                onDismiss: { if !logSaving { logOpen = false } },
+                write: write,
+                onRetry: { if let snapshot = write.snapshot { sendChange(snapshot) } },
+                onStartNewAfterReview: { submitStore[owner, row: changeRow].startNewAfterReview() },
+                onDismiss: { if !write.saving { logOpen = false; if write.snapshot == nil { submitStore.clear(owner, row: changeRow) } } },
                 onSave: { notes, date in
-                    guard !logSaving else { return }
-                    logSaving = true
-                    logError = nil
-                    // Captured offline like every other episode: a dose
-                    // change is exactly the note made away from a desk. It used to close first and
-                    // `try?` the raw create, so an offline or refused save vanished unsaid. The sheet
-                    // closes only once the log is saved or captured; the repository toasts the offline
-                    // case. TWIN: Android SupplementsScreen.kt MedChangeCard's DoseChangeDialog onSave.
-                    Task {
-                        do {
-                            let outcome = try await repo.logEpisode(
-                                fid,
-                                EpisodeCreate(
-                                    member_id: memberId,
-                                    started_at: "\(date)T09:00:00Z",
-                                    kind: "dose_change",
-                                    notes: notes
-                                )
-                            )
-                            logOpen = false
-                            // Captures refresh when their acknowledgement arrives above.
-                            if outcome == .SYNCED { refresh += 1 }
-                        } catch {
-                            logError = friendlyWriteError(error, "Could not save the dose change.")
-                        }
-                        logSaving = false
-                    }
+                    guard !write.editsLocked else { return }
+                    let body = EpisodeCreate(member_id: memberId, started_at: "\(date)T09:00:00Z", kind: "dose_change", notes: notes)
+                    do { sendChange(try formWriteSnapshot(body, owner: owner, submit: write)) }
+                    catch { submitStore[owner, row: changeRow].end(formWriteFailureMessage(error, "Could not save the dose change.")) }
                 }
             )
         }
+        .retainsCreateSubmit(owner: changeOwner, row: changeRow)
     }
+
+    /// The ONE sender for Save and Retry. Captured offline like every other episode: a dose change
+    /// is exactly the note made away from a desk. The sheet closes only once the log is saved or
+    /// captured; the repository toasts the offline case. TWIN: Android SupplementsScreen.kt
+    /// MedChangeCard's DoseChangeDialog onSave.
+    private var sendChange: (WriteSnapshot) -> Void { { proposal in
+        guard formWriteCurrent(proposal, repo: repo) else { return }
+        var submit = submitStore[proposal.owner, row: changeRow]
+        let begun = submit.begin(snapshot: proposal)
+        submitStore[proposal.owner, row: changeRow] = submit
+        guard let frozen = begun else { return }
+        let attempt = submit.attempt
+        Task { @MainActor in
+            let result = await runFormWrite(snapshot: frozen) { snapshot in
+                try await repo.logEpisode(snapshot.owner.familyId, try snapshot.decoded(EpisodeCreate.self), idempotencyKey: snapshot.key)
+            }
+            guard formWriteCurrent(frozen, repo: repo), submitStore.settle(frozen, row: changeRow, attempt: attempt, result) else { return }
+            if let outcome = result.outcome {
+                logOpen = false
+                // Captures refresh when their acknowledgement arrives above.
+                if outcome == .SYNCED { refresh += 1 }
+            }
+        }
+    } }
 }
 
 /// Log-a-dose-change form. TWIN: web `DoseChangeDialog` in components/MedChangeCard.tsx.
 private struct DoseChangeDialog: View {
-    let saving: Bool
-    /// Why the last save failed; the sheet stays open with the typed change intact.
-    let error: String?
+    /// The keyed attempt: while it is unresolved the typed change stays locked, and Retry resends it.
+    let write: CreateSubmit
+    let onRetry: () -> Void
+    let onStartNewAfterReview: () -> Void
     let onDismiss: () -> Void
     let onSave: (_ notes: String, _ date: String) -> Void
+    private var saving: Bool { write.saving }
 
     @State private var med = ""
     @State private var from = ""
@@ -1545,13 +1609,15 @@ private struct DoseChangeDialog: View {
     @State private var date = today()
 
     init(
-        saving: Bool,
-        error: String?,
+        write: CreateSubmit,
+        onRetry: @escaping () -> Void,
+        onStartNewAfterReview: @escaping () -> Void,
         onDismiss: @escaping () -> Void,
         onSave: @escaping (_ notes: String, _ date: String) -> Void
     ) {
-        self.saving = saving
-        self.error = error
+        self.write = write
+        self.onRetry = onRetry
+        self.onStartNewAfterReview = onStartNewAfterReview
         self.onDismiss = onDismiss
         self.onSave = onSave
     }
@@ -1561,7 +1627,6 @@ private struct DoseChangeDialog: View {
             ScrollView {
                 ContentColumn {
                     VStack(alignment: .leading, spacing: 12) {
-                        if let error { WriteErrorText(message: error) }
                         Field("Medication", text: $med, placeholder: "e.g. Sertraline")
                         HStack(spacing: 12) {
                             Field("From", text: $from, placeholder: "50 mg")
@@ -1570,6 +1635,7 @@ private struct DoseChangeDialog: View {
                         DateField("Date of change", value: date) { date = $0 }
                     }
                     .padding(16)
+                    .disabled(write.editsLocked)
                 }
             }
             .background(Color.brandBackground)
@@ -1590,11 +1656,23 @@ private struct DoseChangeDialog: View {
                         onSave(notes.isEmpty ? "Dose change" : notes, date)
                     }
                     .fontWeight(.semibold)
-                    .disabled(saving || med.trimmingCharacters(in: .whitespaces).isEmpty)
+                    .disabled(write.editsLocked || med.trimmingCharacters(in: .whitespaces).isEmpty)
                 }
             }
         }
-        .interactiveDismissDisabled(saving)
+        .safeAreaInset(edge: .bottom) {
+            FormActionMessage(error: write.error,
+                onRetry: write.canRetry ? onRetry : nil,
+                retryEnabled: !write.saving, failureRevision: write.failureRevision,
+                onStartNewAfterReview: write.phase == .PARKED ? onStartNewAfterReview : nil)
+        }
+        // A form reopened over an unresolved attempt shows exactly what was sent.
+        .onAppear {
+            if let sent = try? write.snapshot?.decoded(EpisodeCreate.self) {
+                med = sent.notes ?? ""; from = ""; to = ""; date = String(sent.started_at.prefix(10))
+            }
+        }
+        .interactiveDismissDisabled(saving || write.snapshot != nil)
         .presentationDetents([.medium, .large])
     }
 }

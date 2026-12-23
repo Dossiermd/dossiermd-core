@@ -344,7 +344,10 @@ def test_session_request_and_result_shapes():
         NativeRefreshRequest(refresh_token="fictional", request_id=request_id).request_id
         == request_id
     )
-    assert BrowserRefreshRequest(request_id=request_id).model_dump() == {"request_id": request_id}
+    assert BrowserRefreshRequest(request_id=request_id).model_dump() == {
+        "request_id": request_id,
+        "change_id": None,
+    }
     for extra in ({"refresh_token": "fictional"}, {"refresh_token": None}, {"unknown": True}):
         with pytest.raises(ValidationError):
             BrowserRefreshRequest.model_validate({"request_id": request_id, **extra})
@@ -1504,7 +1507,6 @@ CONTRACT_CASES = [
     ("post", F + "/supplements", "201", "SupplementOut", "F"),
     ("post", F + "/supplements/{supplement_id}/stock", "200", "SupplementOut", "F"),
     ("post", F + "/events", "201", "EventOut", "F"),
-    ("post", F + "/events/{event_id}/complete", "200", "EventOut", "F"),
     ("post", F + "/events/{event_id}/resolve", "200", "EventOut", "F"),
     ("post", F + "/treatment-cycles", "201", "TreatmentCycleOut", "F"),
     ("post", F + "/assessments", "201", "AssessmentOut", "F"),

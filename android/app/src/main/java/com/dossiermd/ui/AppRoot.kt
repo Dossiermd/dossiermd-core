@@ -1299,6 +1299,7 @@ private fun MainShellContent(
     val shellMembers by androidx.compose.runtime.key(state.session.activeFamilyId) {
         load(MembersRefresh.version) { vm.repo.api.members(state.session.activeFamilyId) }
     }
+    // Read-safe: names for the shell; no list or count is drawn from it.
     val shellMemberList = shellMembers?.getOrNull().orEmpty()
     val targetPerson = quickAddPerson(shellMemberList, ActivePerson.memberId, selfId)
     val openQuickAddVoice: ((Boolean) -> Unit)? =
@@ -1406,8 +1407,8 @@ private fun MainShellContent(
         val section = if (kind == "medication") MemberSection.MEDICATIONS else MemberSection.SUPPLEMENTS
         openCaptureDestination(memberDestinationFor(section, person), routedQuickAdd = true)
     }
-    val openRegimenItem: (com.dossiermd.data.SupplementOut) -> Unit = { regimen ->
-        regimenSearchRoute(regimen.kind, regimen.member_id, regimen.id)?.let { nav.navigate(it) }
+    val openRegimenItem: OpenRegimen = { kind, memberId, itemId ->
+        regimenSearchRoute(kind, memberId, itemId)?.let { nav.navigate(it) }
     }
 
     /**
@@ -1551,6 +1552,8 @@ private fun MainShellContent(
                     Thread {
                         realtime.connect { resource ->
                             mainHandler.post {
+                                // A changed schedule moves the dose alarms the poll arms.
+                                if (resource == "supplements") Reminders.pollNow(context)
                                 realtimeEffects(resource).forEach { effect ->
                                     applyShellRealtimeEffect(
                                         effect,
@@ -2318,12 +2321,16 @@ private fun MainShellContent(
                     preselectMemberId = entry.arguments?.getString("memberId"),
                 )
             }
-            appComposable(Dest.Immunizations.route) { ImmunizationsScreen(vm.repo, state.session) }
+            appComposable(Dest.Immunizations.route) {
+                ImmunizationsScreen(vm.repo, state.session,
+                    onMarkOnboarding = { vm.markOnboarding(IMMUNIZATIONS_ONBOARDING_KEY, it) })
+            }
             appComposable("immunizations/{memberId}") { entry ->
                 ImmunizationsScreen(
                     vm.repo,
                     state.session,
                     preselectMemberId = entry.arguments?.getString("memberId"),
+                    onMarkOnboarding = { vm.markOnboarding(IMMUNIZATIONS_ONBOARDING_KEY, it) },
                 )
             }
             appComposable(Dest.Journal.route) { JournalScreen(vm.repo, state.session) }
@@ -2335,13 +2342,14 @@ private fun MainShellContent(
                 )
             }
             appComposable(Dest.Travel.route) {
-                TravelScreen(vm.repo, state.session)
+                TravelScreen(vm.repo, state.session, onOpenRegimen = openRegimenItem)
             }
             appComposable("travel/{memberId}") { entry ->
                 TravelScreen(
                     vm.repo,
                     state.session,
                     preselectMemberId = entry.arguments?.getString("memberId"),
+                    onOpenRegimen = openRegimenItem,
                 )
             }
             appComposable(Dest.Growth.route) { GrowthScreen(vm.repo, state.session) }
@@ -2676,6 +2684,7 @@ private fun MainShellContent(
                     onOpenPerson = { nav.navigate("person/$it") },
                     onOpenHelp = { nav.navigate(Dest.Help.route) },
                     onOpenSecurity = { nav.navigate(Dest.Security.route) },
+                    vm = vm,
                 )
             }
             appComposable("notifications") {

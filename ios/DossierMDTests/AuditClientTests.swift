@@ -182,11 +182,17 @@ final class AuditClientTests: XCTestCase {
         defer { fixture.tearDown(); RecoveryURLProtocol.reset() }
         try fixture.tokens.save(TokenPair(access_token: "access-1", refresh_token: "refresh-1", token_type: "bearer"))
         RecoveryURLProtocol.route("/families/family-1/sharing-policy",
-            .init(body: #"{"enabled":true,"max_degree":2,"only_hereditary":false,"receive_history_alerts":true}"#))
+            .init(body: #"{"id":"policy-1","family_id":"family-1","enabled":true,"max_degree":2,"only_hereditary":false,"receive_history_alerts":true}"#))
         _ = try await fixture.repository.api.updateSharingPolicy("family-1",
             SharingPolicyUpdate(enabled: true, max_degree: 2, only_hereditary: false, receive_history_alerts: true), stepUpToken: "receipt")
         let request = try XCTUnwrap(RecoveryURLProtocol.requests().last { $0.url?.path.hasSuffix("/sharing-policy") == true })
         XCTAssertEqual(request.value(forHTTPHeaderField: "X-Step-Up-Token"), "receipt")
+    }
+
+    /// Only the changed field is sent: echoing a stale read could undo another admin's narrowing.
+    func testAPolicyUpdateEncodesOnlyWhatChanged() throws {
+        let body = try JSONSerialization.jsonObject(with: JSONEncoder().encode(SharingPolicyUpdate(max_degree: 2))) as? [String: Int]
+        XCTAssertEqual(body, ["max_degree": 2])
     }
 
     // --- Remaining client halves -----------------------------------------------------------------

@@ -3,6 +3,7 @@ package com.dossiermd.ui
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createComposeRule
 import com.dossiermd.data.MemberDto
+import com.dossiermd.ui.design.sectionReadError
 import com.google.gson.Gson
 import java.time.LocalDate
 import org.junit.After
@@ -304,6 +305,7 @@ class FailedReadEmptyStateTest {
         api.on("$base/cycle-logs", cycleLog)
         api.on("$base/pregnancies", "[]")
         api.on("$base/cycle-preference", "{}", 503)
+        api.on("$base/nutrition-goal", """{"member_id":"mem-1"}""")
         val repo = api.repository()
         compose.renderScreen { PersonScreen(testViewModel(repo), personSession(), "mem-1", {}, today = today) }
 
@@ -385,9 +387,9 @@ class FailedReadEmptyStateTest {
         compose.awaitText("Sumatriptan")
         compose.onNodeWithText("More about your health").performScrollTo().performClick()
 
-        compose.awaitText("Your allergies could not be loaded")
+        compose.awaitText(sectionReadError("your allergies"))
         absent("None recorded.")
-        compose.onNodeWithText("Your calendar could not be loaded", substring = true).assertExists()
+        compose.onNodeWithText(sectionReadError("your calendar")).assertExists()
         absent("Nothing scheduled.")
     }
 

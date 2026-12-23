@@ -11,6 +11,12 @@ Work through this list once your server runs and before anyone enters real healt
 item is a check, with a link to the guide that sets it up. If you followed [Install DossierMD on a
 server](install-on-a-server.md), most items are already done; this list confirms them.
 
+## It is not on the internet
+
+- [ ] Only your home network or your VPN can reach the server. You did [the check from
+      outside](keep-your-installation-private.md#check-it-from-outside), with a phone on mobile
+      data. We strongly advise you never to put DossierMD on the public internet.
+
 ## The API runs in production mode
 
 - [ ] `.env` sets `DM_ENVIRONMENT=production`.
@@ -19,7 +25,7 @@ server](install-on-a-server.md), most items are already done; this list confirms
 In production, the API and the worker check their configuration when they start and refuse to run
 if any check fails. They list every problem at once, under `Insecure production configuration:`.
 A healthy `api` therefore means the checks passed. The checks are in
-[`validate_for_production`](gh:app/config.py#L1191). Among other things, they refuse:
+[`validate_for_production`](gh:app/config.py#L1245). Among other things, they refuse:
 
 - a missing or weak `DM_JWT_SECRET`, or development key-service tokens
 - the development database password (set `DM_POSTGRES_PASSWORD`)
@@ -74,7 +80,7 @@ is in the zero-standing-key mode (see [Rotate the master key](rotate-the-master-
 ## The master key lives only in the key service
 
 - [ ] `docker compose logs kms` shows no start-up error.
-- [ ] `curl -fsS https://app.example.com/api/readyz` answers `{"status":"ready"}`.
+- [ ] `curl -fsS https://app.example.com/api/readyz` answers `{"status":"ready","redis":"ok"}`.
 
 The ready answer proves that the API reached the key service and that the key service accepted
 the API's readiness token. [Keep the master key in the KMS sidecar](run-the-kms-sidecar.md) explains
@@ -138,7 +144,9 @@ else it does.
 ## An operator account exists
 
 - [ ] You can sign in to the operator console with your operator password and passkey.
-- [ ] The console's address is reachable only from networks you trust, if you can arrange that.
+- [ ] The console's port, 7402, is open only to the server itself or to a network you trust. In
+      `docker compose ps`, its entry starts with `127.0.0.1` or with a private address, never with
+      `0.0.0.0`, and `docker version` shows Docker Engine 28.3.3 or later.
 
 See [Create an operator account](create-an-operator-account.md).
 
@@ -174,9 +182,5 @@ See [Monitor your installation](monitor-your-install.md).
 - [ ] Malware scanning: on or off. See [Turn on malware scanning](enable-malware-scanning.md).
 - [ ] `DM_EXTENSIONS` is empty. Extensions are for the project's own hosted service.
 
-:::note[Document uploads need a parser runner]
-The Compose file does not start the isolated parser runner. Without it, uploading documents,
-importing health-data files, filing emailed attachments and voice logging answer "Document
-processing is unavailable. Please try again." Decide whether your family can live with that before
-they start.
-:::
+- [ ] `docker compose ps parser-runner` shows it healthy, so documents, health-data files,
+  emailed attachments and voice logs can be read.

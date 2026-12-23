@@ -22,6 +22,7 @@ import {
   ed25519Verify,
   familyKeyWrapAad,
   familyKeyWrapSignedMessage,
+  unwrapVaultFromRecoveryKey,
   utf8Bytes,
   xwingEncaps,
   xwingKeygenDerand,
@@ -103,6 +104,9 @@ export class FakeOpaqueServer {
   private clear(account: Account): void { this.charged.set(account.email, 0); }
   /** Extra routes a test adds (a sensitive endpoint, a status read): path → answer. */
   readonly extra = new Map<string, (body: Record<string, unknown>, request: RecordedRequest) => Response | Promise<Response>>();
+  /** Restored families' live claim links: family id → token (`dossiermd claim-link`). */
+  readonly claims = new Map<string, string>();
+  private readonly claimChallenges = new Map<string, { user_id: string; ss: Uint8Array }>();
   private seq = 100;
   private readonly staticPriv = p256.Point.Fn.toBytes(scalar("server-static"));
   private readonly staticPub = p256.getPublicKey(this.staticPriv, true);
@@ -232,7 +236,18 @@ export class FakeOpaqueServer {
   }
 
   /** The reset's authority: the mailed link's token, or a released recovery's unspent grant. */
-  private resetAuthorityValid(account: Account, body: Record<string, unknown>): boolean {
+  private async resetAuthorityValid(account: Account, body: Record<string, unknown>): Promise<boolean> {
+    if (body.recovery_phrase !== undefined) {
+      // Like the server: the phrase must open the wrap of a family this login owns.
+      for (const f of this.families.values()) {
+        if (f.roles.get(account.user_id) !== "owner" || !f.recovery_wrapped) continue;
+        try {
+          await unwrapVaultFromRecoveryKey({ recoveryKey: String(body.recovery_phrase), familyId: f.family_id, wrapped: b64uDecode(f.recovery_wrapped) });
+          return true;
+        } catch { /* not this family's phrase */ }
+      }
+      return false;
+    }
     if (body.recovery_grant !== undefined) {
       const hold = this.escrowHold;
       return !!hold && !hold.closed && hold.user_id === account.user_id && hold.grant !== null && body.recovery_grant === hold.grant;
@@ -333,7 +348,30 @@ export class FakeOpaqueServer {
     if (path === "/auth/opaque/reauth/start") {
       const account = this.me();
       if (!account) return refused("opaque_not_enrolled", 409);
-      return json(this.respondLogin(b64uDecode(String(body.ke1)), account, "reauth"));
+      const proof = this.respondLogin(b64uDecode(String(body.ke1)), account, "reauth");
+      if (body.blinded_element === undefined) return json(proof);
+      // An email change: the next version's evaluation, for the record under the new address.
+      const next = account.cred_version + 1;
+      return json({
+        ...proof, cred_version: next,
+        evaluated_element: b64uEncode(this.evaluate(account.user_id, next, b64uDecode(String(body.blinded_element)))),
+        server_public_key: b64uEncode(this.staticPub),
+      });
+    }
+    if (path === "/auth/change-email" && this.me()) {
+      const account = this.me()!;
+      const rebind = body.opaque_rebind as Record<string, unknown> | undefined;
+      if (!rebind) return refused("opaque_rebind_required", 409, "Update the app to change the email of this account.");
+      const refusal = this.reauthAccepted(body, "current_password");
+      if (refusal) return refusal;
+      if (rebind.cred_version !== account.cred_version + 1) return refused("stale_credential_version", 409, "Your sign-in settings changed. Start again.");
+      this.accounts.delete(account.email);
+      Object.assign(account, {
+        email: String(body.new_email), record: b64uDecode(String(rebind.opaque_record)), cred_version: rebind.cred_version,
+        wrapped_user_keys: rebind.wrapped_user_keys, wrapped_vk_journal: rebind.wrapped_vk_journal ?? account.wrapped_vk_journal,
+      });
+      this.accounts.set(account.email, account);
+      return new Response(null, { status: 204 });
     }
     if (path === "/auth/opaque/reauth/finish") {
       // Settles a proof that rides no sensitive request: clears the attempt, grants nothing.
@@ -456,7 +494,7 @@ export class FakeOpaqueServer {
     // --- reset ---------------------------------------------------------------------------------
     if (path === "/auth/opaque/reset/start") {
       const account = this.accounts.get(String(body.email).trim().toLowerCase());
-      if (!account || !this.resetAuthorityValid(account, body)) return refused("reset_unavailable", 400, "This reset link is invalid or has expired.");
+      if (!account || !await this.resetAuthorityValid(account, body)) return refused("reset_unavailable", 400, "This reset link is invalid or has expired.");
       const next = account.cred_version + 1;
       const challenges: Record<string, { epoch: number; ss: string }> = {};
       const families = [...this.families.values()].filter((f) => f.roles.has(account.user_id)).map((f) => {
@@ -476,7 +514,7 @@ export class FakeOpaqueServer {
         };
       });
       const ceremony_id = `rst${this.seq++}`.padEnd(20, "0");
-      this.ceremonies.set(`reset:${ceremony_id}`, { user_id: account.user_id, cred_version: next, challenges });
+      this.ceremonies.set(`reset:${ceremony_id}`, { user_id: account.user_id, cred_version: next, challenges, phrase: body.recovery_phrase !== undefined });
       return json({
         ceremony_id, user_id: account.user_id, cred_version: next,
         evaluated_element: b64uEncode(this.evaluate(account.user_id, next, b64uDecode(String(body.blinded_element)))),
@@ -487,7 +525,13 @@ export class FakeOpaqueServer {
       const account = this.accounts.get(String(body.email).trim().toLowerCase());
       const c = this.ceremonies.get(`reset:${String(body.ceremony_id)}`);
       this.ceremonies.delete(`reset:${String(body.ceremony_id)}`);
-      if (!account || !c || c.user_id !== account.user_id || !this.resetAuthorityValid(account, body)) return refused("reset_unavailable", 400, "This reset link is invalid or has expired.");
+      // Like the server: the phrase never comes back at the finish; a phrase ceremony takes no
+      // other authority, and any other ceremony needs its own again.
+      if (body.recovery_phrase !== undefined) return json({ detail: "extra field recovery_phrase" }, 422);
+      const authorised = c?.phrase
+        ? body.reset_token === undefined && body.recovery_grant === undefined
+        : !!account && await this.resetAuthorityValid(account, body);
+      if (!account || !c || c.user_id !== account.user_id || !authorised) return refused("reset_unavailable", 400, "This reset link is invalid or has expired.");
       if (body.cred_version !== c.cred_version) return refused("stale_credential_version", 409, "Your sign-in settings changed. Start again.");
       const family_keys = body.family_keys as { family_id: string; key_epoch: number; wrapped_vk: string; signature: string; possession_proof: string }[];
       const challenges = c.challenges as Record<string, { epoch: number; ss: string }>;
@@ -506,6 +550,10 @@ export class FakeOpaqueServer {
         return refused("recovery_key_required", 409, "You are the only one holding this family's key. Use your recovery phrase or the 72-hour recovery to reset your password.");
       }
       account.staged = { ...body, family_keys };
+      if (c.phrase) {
+        this.releaseReset(account.email); // the phrase applies at once
+        return json({ held: false, release_at: null });
+      }
       if (body.recovery_grant !== undefined) {
         // A released recovery applies at once (the 72 hours were the wait): grant spent.
         this.escrowHold = null;
@@ -513,6 +561,43 @@ export class FakeOpaqueServer {
         return json({ held: false, release_at: null });
       }
       return json({ held: true, release_at: "2026-12-04T10:00:00Z" });
+    }
+
+    // --- claiming a restored family (server `app/services/family_claim.py`) --------------------
+    if (path === "/family-claims/start") {
+      const account = this.me();
+      const f = this.families.get(String(body.family_id));
+      if (!account || !f || this.claims.get(f.family_id) !== body.token || f.roles.size || !f.pub_vault) return refused("family_claim_invalid");
+      const { ciphertext, sharedSecret } = xwingEncaps(f.pub_vault);
+      this.claimChallenges.set(f.family_id, { user_id: account.user_id, ss: sharedSecret });
+      return json({
+        family_id: f.family_id, key_epoch: f.key_epoch, pub_vault: b64uEncode(f.pub_vault),
+        recovery_wrapped: f.recovery_wrapped, possession_challenge: b64uEncode(ciphertext),
+      });
+    }
+    if (path === "/family-claims/finish") {
+      const account = this.me();
+      const f = this.families.get(String(body.family_id));
+      if (!account) return refused("family_claim_invalid");
+      if (body.confirm !== "DELETE") return json({ detail: "type DELETE to confirm" }, 400);
+      const refusal = this.reauthAccepted(body, "password");
+      if (refusal) return refusal;
+      const issued = f ? this.claimChallenges.get(f.family_id) : undefined;
+      if (!f || this.claims.get(f.family_id) !== body.token || f.roles.size || !issued || issued.user_id !== account.user_id) return refused("family_claim_invalid");
+      const own = this.families.get(String(body.replace_family_id));
+      if (!own || own.roles.get(account.user_id) !== "owner" || own.roles.size !== 1) return refused("family_claim_replace_refused", 409);
+      const wrapped = String(body.wrapped_vk);
+      const binding = sha256(concatBytes(b64uDecode(account.pub_user_kem), b64uDecode(wrapped)));
+      const expected = hmac(sha256, issued.ss, concatBytes(utf8Bytes(`dm-claim-pop-v1|${f.family_id}|${account.user_id}|${f.key_epoch}|`), binding));
+      if (!constantTimeEqual(expected, b64uDecode(String(body.possession_proof)))) return refused("family_claim_proof_invalid");
+      if (!await this.verifyFamilyWrap(account.pub_user_sign, f.family_id, account.user_id, f.key_epoch, wrapped, String(body.signature))) {
+        return json({ detail: "invalid signature" }, 422);
+      }
+      f.roles.set(account.user_id, "owner");
+      f.wraps.set(account.user_id, { wrapped_vk: wrapped, signature: String(body.signature), signer: account.user_id });
+      this.claims.delete(f.family_id);
+      this.families.delete(own.family_id);
+      return json({ family_id: f.family_id }, 201);
     }
     return json({ detail: `unexpected ${path}` }, 500);
   }

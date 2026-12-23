@@ -47,6 +47,7 @@ from app.security.boundary import family_cipher_scope, open_family_cipher
 from app.security.envelope import FamilyCipher
 from app.security.locks import acquire_family_crypto_lock
 from app.security.principal import Principal
+from app.security.tno_metadata import blind_if_strict, is_blinded
 from app.services import questionnaire_catalog as qcatalog
 from app.services.account_acceptance import is_underage
 from app.services.dose_schedule import due_at, local_today
@@ -143,6 +144,29 @@ def next_occurrence_date(event: CalendarEvent | Row[Any]) -> datetime.date | Non
     if nxt is None or (event.recurrence_until and nxt > event.recurrence_until):
         return None
     return nxt
+
+
+def recurs_from(event: CalendarEvent, day: datetime.date) -> bool:
+    """Whether ``day`` is an earlier date of the recurrence that has reached the event's
+    ``scheduled_for``. Any count or end date is ignored: the row has already got there."""
+    interval, unit = event.recurrence_interval, event.recurrence_unit
+    if not interval or unit is None:
+        return False
+    weekdays = _parse_weekdays(event.recurrence_weekdays) if unit == RecurrenceUnit.week else []
+    if weekdays:
+        monday = day - datetime.timedelta(days=day.weekday())
+        now_monday = event.scheduled_for - datetime.timedelta(days=event.scheduled_for.weekday())
+        return day.weekday() in weekdays and (now_monday - monday).days // 7 % interval == 0
+    if unit in (RecurrenceUnit.day, RecurrenceUnit.week):
+        step = interval * (7 if unit == RecurrenceUnit.week else 1)
+        return (event.scheduled_for - day).days % step == 0
+    # Months and years clamp to the shorter month at each step, so walk them.
+    cur: datetime.date | None = day
+    for _ in range(MAX_RECURRENCE_COUNT):
+        if cur is None or cur >= event.scheduled_for:
+            break
+        cur = add_interval(cur, interval, unit)
+    return cur == event.scheduled_for
 
 
 def roll_reminder_forward(event: CalendarEvent, min_next: datetime.date) -> bool:
@@ -525,8 +549,6 @@ async def create_event(
     async with family_cipher_scope(
         session, family_id, principal, reason="create event", cipher=cipher
     ) as cipher:
-        from app.security.tno_metadata import blind_if_strict
-
         if cipher.strict_versioned:
             if raw_cm is not None:
                 event.custom_metric = blind_if_strict(cipher, "custom_metric", raw_cm)
@@ -554,7 +576,7 @@ async def create_event(
     return event
 
 
-_TNO_EVENT_META_PREFIX = "\x00tno:"
+TNO_EVENT_META_PREFIX = "\x00tno:"
 
 
 def _encrypt_into(
@@ -570,8 +592,14 @@ def _encrypt_into(
         raise PermissionError("cipher belongs to another family")
     priv = bool(event.exclude_from_processing)
     title_payload = content.title
+    # An edit passes no names: decrypt_event left them readable on the event. Without them the
+    # row would keep an index token that nothing can name.
+    if raw_custom_metric is None and not is_blinded(event.custom_metric):
+        raw_custom_metric = event.custom_metric
+    if raw_questionnaire_key is None and not is_blinded(event.questionnaire_key):
+        raw_questionnaire_key = event.questionnaire_key
     if cipher.strict_versioned and (raw_custom_metric or raw_questionnaire_key):
-        title_payload = _TNO_EVENT_META_PREFIX + json.dumps(
+        title_payload = TNO_EVENT_META_PREFIX + json.dumps(
             {"t": content.title, "cm": raw_custom_metric, "qk": raw_questionnaire_key}
         )
     event.title_ciphertext = cipher.encrypt_str(
@@ -597,8 +625,8 @@ def decrypt_event(cipher: FamilyCipher, event: CalendarEvent) -> EventContent:
     raw_title = cipher.decrypt_str(
         event.title_ciphertext, context=event.aad_context("title_ciphertext")
     )
-    if raw_title.startswith(_TNO_EVENT_META_PREFIX):
-        meta = json.loads(raw_title[len(_TNO_EVENT_META_PREFIX) :])
+    if raw_title.startswith(TNO_EVENT_META_PREFIX):
+        meta = json.loads(raw_title[len(TNO_EVENT_META_PREFIX) :])
         title = str(meta.get("t", ""))
         if meta.get("cm") is not None:
             set_committed_value(event, "custom_metric", str(meta["cm"]))
@@ -611,8 +639,6 @@ def decrypt_event(cipher: FamilyCipher, event: CalendarEvent) -> EventContent:
             and event.questionnaire_key
             and event.questionnaire_key.startswith("h1:")
         ):
-            from app.security.tno_metadata import blind_if_strict
-
             for k in qcatalog.CATALOG:
                 if blind_if_strict(cipher, "questionnaire_key", k) == event.questionnaire_key:
                     set_committed_value(event, "questionnaire_key", k)
@@ -839,8 +865,6 @@ async def resolve_event(
         async with open_family_cipher(
             session, event.family_id, principal, reason="schedule next occurrence"
         ) as cipher:
-            from app.security.tno_metadata import is_blinded
-
             content = await canonical_event_content(
                 session, cipher, event, decrypt_event(cipher, event)
             )
