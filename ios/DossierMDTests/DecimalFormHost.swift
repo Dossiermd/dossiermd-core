@@ -115,7 +115,8 @@ import UIKit
         return matches[0]
     }
 
-    func paste(_ text: String, into field: UITextField, file: StaticString = #filePath, line: UInt = #line) async throws {
+    /// `leaving` is what the field must show afterwards, for a form that refuses some text.
+    func paste(_ text: String, into field: UITextField, leaving kept: String? = nil, file: StaticString = #filePath, line: UInt = #line) async throws {
         // A form that has just saved keeps its fields locked until the answer is applied.
         try await waitFor(file: file, line: line) { field.isEnabled }
         // Some forms focus a field as they open. Put that keyboard away first.
@@ -133,13 +134,14 @@ import UIKit
             field.sendActions(for: .editingChanged)
             delegate?.textFieldDidChangeSelection?(field)
         }
-        try await waitFor(file: file, line: line) { field.text == text }
+        if kept == nil { try await waitFor(file: file, line: line) { field.text == text } }
         try await settle()
         _ = delegate?.textFieldShouldEndEditing?(field)
         delegate?.textFieldDidEndEditing?(field)
         field.sendActions(for: .editingDidEnd)
         try await settle()
-        XCTAssertEqual(field.text, text, "after resigning\(where_(file, line))", file: file, line: line)
+        if let kept { try await waitFor(file: file, line: line) { field.text == kept } }
+        XCTAssertEqual(field.text, kept ?? text, "after resigning\(where_(file, line))", file: file, line: line)
     }
 
     func activate(_ label: String, file: StaticString = #filePath, line: UInt = #line) async throws {

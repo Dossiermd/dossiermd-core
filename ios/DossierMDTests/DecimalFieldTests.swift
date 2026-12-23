@@ -130,34 +130,15 @@ import UIKit
     }
 
     func testMeasurementFormRejectsNegativeTypingAndKeepsItsBlankHint() async throws {
-        let host = UIHostingController(rootView: AddMeasurementDialog(memberId: "m", onDismiss: {},
+        let host = DecimalFormHost(AddMeasurementDialog(memberId: "m", onDismiss: {},
             onSave: { _ in XCTFail("Opening or typing must not save") }, lockedMetric: "blood_pressure"))
-        let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 390, height: 844))
-        window.rootViewController = host
-        window.makeKeyAndVisible()
-        let oldClipboard = UIPasteboard.general.items
-        defer {
-            UIPasteboard.general.items = oldClipboard
-            window.isHidden = true
-        }
-        try await waitFor { self.descendant(host.view, UITextField.self) != nil }
-        let field = try XCTUnwrap(descendant(host.view, UITextField.self))
+        defer { host.close() }
+        try await host.waitFor { host.fields.contains { $0.accessibilityLabel == "Systolic" } }
+        let field = try host.field("Systolic")
         XCTAssertEqual(field.placeholder, "Tap to enter")
-        for (pasted, expected) in [("-5", ""), ("120,5", "120,5"), ("−5", "120,5")] {
-            XCTAssertTrue(field.becomeFirstResponder())
-            field.selectedTextRange = field.textRange(from: field.beginningOfDocument, to: field.endOfDocument)
-            UIPasteboard.general.string = pasted
-            field.paste(nil)
-            try await settle(window)
-            field.resignFirstResponder()
-            try await waitFor { field.text == expected }
+        for (pasted, expected) in [("-5", ""), ("120,5", "120,5"), ("−5", "120,5"), ("", "")] {
+            try await host.paste(pasted, into: field, leaving: expected)
             XCTAssertEqual(field.placeholder, "Tap to enter")
         }
-        XCTAssertTrue(field.becomeFirstResponder())
-        field.selectedTextRange = field.textRange(from: field.beginningOfDocument, to: field.endOfDocument)
-        field.deleteBackward()
-        try await settle(window)
-        field.resignFirstResponder()
-        try await waitFor { field.text == "" }
     }
 }
