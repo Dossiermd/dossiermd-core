@@ -70,6 +70,7 @@ export function MeasurementChart({
   discrete = false,
   refLabel = "your range",
   pointRanges,
+  dateOnly = false,
   onRangeChange,
   annotations,
   annotationsUntil,
@@ -175,6 +176,9 @@ export function MeasurementChart({
   // either this or a band. Absent — the default — is byte-identical to today's output.
   // TWIN: Android `ui/PersonScreen.kt` / iOS `UI/MeasurementChart.swift` `pointRanges`.
   pointRanges?: Record<string, LabPointRange>;
+  /** Every point is a whole day (a lab result's collection date), placed at `civilNoonIso`: no
+   *  label shows a clock time. TWIN: Android / iOS `dateOnly`. */
+  dateOnly?: boolean;
   onRangeChange?: (start: Date | null, end: Date | null) => void;
   // Timeline notes — vertical markers at a date with a hover note (e.g. "started insulin").
   annotations?: { id: string; at: string; note: string }[];
@@ -1308,8 +1312,8 @@ export function MeasurementChart({
               const m = chart.pts[hover];
               const hx = chart.x(new Date(m.measured_at).getTime());
               const valueLabel = readingLabel(m);
-              // Show date AND time (honouring the user's date/time format preference).
-              const dateLabel = formatDateTime(m.measured_at);
+              // Date AND time in the user's format; a whole-day point has no time to show.
+              const dateLabel = dateOnly ? formatDate(m.measured_at) : formatDateTime(m.measured_at);
               // A bucket also names its exact extremes — the mean alone would hide them.
               const rangeLabel =
                 m.bucketMin != null && m.bucketMax != null

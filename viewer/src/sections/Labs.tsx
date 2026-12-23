@@ -22,7 +22,7 @@ import {
 } from "@/lib/labs";
 import type { BucketPoint } from "@/lib/rollup";
 import type { LabPanel, LabResult } from "@/lib/types";
-import { formatDate, titleCase } from "@/lib/utils";
+import { civilNoonIso, formatDate, titleCase } from "@/lib/utils";
 import { Badge } from "@dossiermd/shared/ui/badge";
 import { Card } from "@dossiermd/shared/ui/card";
 import { Table, TBody, TD, TH, THead, TR } from "@dossiermd/shared/ui/table";
@@ -272,6 +272,7 @@ function AnalyteTrend({
           refHigh={series.refHigh}
           refLabel={series.suggested ? SUGGESTED_BAND_LABEL : REFERENCE_BAND_LABEL}
           pointRanges={series.pointRanges}
+          dateOnly
           yLabel={series.unit ? `${label} (${series.unit})` : label}
           xLabel="Date"
           regimenLanes={lanes.length > 0 ? lanes : undefined}
@@ -340,7 +341,7 @@ export function analyteSeries(
       metric_type: "other",
       custom_metric: analyte,
       unit,
-      measured_at: `${panel.collected_on}T12:00:00.000Z`,
+      measured_at: civilNoonIso(panel.collected_on),
       value,
       value2: null,
       notes: result.notes ?? null,

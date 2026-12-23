@@ -466,20 +466,7 @@ struct ExtractSection: View {
                 }
                 processing.extract = result
                 review.observe(result.extraction_review_version)
-                processing.rows = result.candidates.map { c in
-                    ExtractRow(
-                        metricType: c.metric_type,
-                        value: formatDecimalInput(c.value),
-                        value2: c.value2,
-                        unit: c.unit ?? "",
-                        label: c.label,
-                        context: c.context,
-                        measuredAt: c.measured_at,
-                        qualifier: c.qualifier,
-                        // A summary statistic isn't a point reading — default it to Skip.
-                        include: c.qualifier == nil
-                    )
-                }
+                processing.rows = byNeedsAttention(result.candidates.map(ExtractRow.init(candidate:)))
                 if session.flag("labs") {
                     do {
                         guard processing.accepts(request), admitted(ticket, labs: true) else { return }
@@ -801,6 +788,9 @@ struct ExtractRow: Identifiable {
     // Aggregate qualifier ('mean'/'min'/'max'/…): a summary statistic, not a point-in-time
     // reading — badged + excluded by default in the review UI (twin of the web reviewer).
     let qualifier: String?
+    // Two-reader provenance — twin of the web reviewer's ReviewRow.source/.conflict.
+    let source: String
+    let conflict: String?
     var include: Bool
 
     init(
@@ -812,6 +802,8 @@ struct ExtractRow: Identifiable {
         context: String,
         measuredAt: String? = nil,
         qualifier: String? = nil,
+        source: String = "regex",
+        conflict: String? = nil,
         include: Bool = true
     ) {
         self.metricType = metricType
@@ -823,8 +815,35 @@ struct ExtractRow: Identifiable {
         self.measuredAt = measuredAt
         self.detected = measuredAt != nil
         self.qualifier = qualifier
+        self.source = source
+        self.conflict = conflict
         self.include = include
     }
+
+    init(candidate c: ExtractedMeasurement) {
+        self.init(
+            metricType: c.metric_type,
+            value: formatDecimalInput(c.value),
+            value2: c.value2,
+            unit: c.unit ?? "",
+            label: c.label,
+            context: c.context,
+            measuredAt: c.measured_at,
+            qualifier: c.qualifier,
+            source: c.source ?? "regex",
+            conflict: c.conflict,
+            // A summary statistic isn't a point reading — default it to Skip. A reading only the
+            // AI second reader saw is likewise unconfirmed: it must be opted IN, never out of.
+            include: c.qualifier == nil && c.source != "llm"
+        )
+    }
+}
+
+/// Disagreements first, then unconfirmed second-reader guesses, then the rest, each group in
+/// document order. Twin: web `byNeedsAttention` ↔ Android ParseDocumentScreen's `ordered`.
+func byNeedsAttention(_ rows: [ExtractRow]) -> [ExtractRow] {
+    func rank(_ r: ExtractRow) -> Int { r.conflict != nil ? 0 : r.source == "llm" ? 1 : 2 }
+    return (0...2).flatMap { group in rows.filter { rank($0) == group } }
 }
 
 private struct CandidateRow: View {
@@ -850,6 +869,14 @@ private struct CandidateRow: View {
                 .fontWeight(.medium)
             if let q = row.qualifier, !q.isEmpty {
                 MutedText("Summary statistic (not a point reading) — excluded by default.")
+            }
+            if let conflict = row.conflict, !conflict.isEmpty {
+                MutedText("Readers disagree — \(conflict)")
+            }
+            if row.source == "llm" {
+                MutedText("AI second reader only — not confirmed by the parser.")
+            } else if row.source == "both" {
+                MutedText("Both readers agree.")
             }
             if !row.context.isEmpty {
                 // The line the value was read from — so the reviewer can verify it in context.

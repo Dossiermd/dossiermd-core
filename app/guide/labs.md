@@ -27,6 +27,13 @@ the lab's. A parsed report's printed bounds win WHOLE (`seedRange` twin): one pr
 side is never completed from the catalogue, and a suggestion holds only in a unit it can be
 stated in (`suggestedRangeIn`): a row whose range is still ours re-derives it when its unit
 changes, or blanks its bounds (it stays ours, so restoring the unit restores it).
+**Collection dates.** `POST .../lab-extract` dates a report by the first date read from its text, else
+by the document's own `document_date`, else null. Null leaves the review form's date EMPTY with
+`COLLECTION_DATE_NEEDED` under it and Save off: never today, because a wrong day moves the result on
+its trend. A result has a day and no time, so its chart point is stamped `civilNoonIso(collected_on)`
+(noon in the account zone) and the chart is given `dateOnly`, which drops the clock time from its
+labels. Never stamp `T00:00:00` or a UTC noon: west or far east of Greenwich that is another day.
+
 **What the parser reads after a value** (`_read_lab_tail` in `app/services/extract.py`): the
 unit, one range ("3.5 - 5.1") or one-sided bound ("< 41", "≥ 90", "up to 5"), and the report's
 marker ("H", "LL", "CRITICAL", "↑") as `ExtractedLabResult.report_flag`, which seeds "Flag on the

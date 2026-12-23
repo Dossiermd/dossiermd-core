@@ -51,16 +51,24 @@ private func utcDay(_ d: String) -> Date? {
     return utcChartCalendar.date(from: comps)
 }
 
-/// Epoch ms at the UTC start of an ISO date (0 when invalid).
-func dateStartMillis(_ d: String) -> Int64 {
-    guard let date = utcDay(d) else { return 0 }
+/// Midnight of an ISO date in `zone`, from its UTC-midnight Date.
+private func startOfDay(_ utc: Date, in zone: TimeZone) -> Date? {
+    var zoned = utcChartCalendar
+    zoned.timeZone = zone
+    return zoned.date(from: utcChartCalendar.dateComponents([.year, .month, .day], from: utc))
+}
+
+/// Epoch ms at the start of an ISO date in `zone`, UTC by default (0 when invalid).
+func dateStartMillis(_ d: String, in zone: TimeZone = TimeZone(secondsFromGMT: 0)!) -> Int64 {
+    guard let day = utcDay(d), let date = startOfDay(day, in: zone) else { return 0 }
     return Int64(date.timeIntervalSince1970 * 1000)
 }
 
-/// Epoch ms at the last instant of an ISO date, UTC (0 when invalid).
-func dateEndMillis(_ d: String) -> Int64 {
+/// Epoch ms at the last instant of an ISO date in `zone`, UTC by default (0 when invalid).
+func dateEndMillis(_ d: String, in zone: TimeZone = TimeZone(secondsFromGMT: 0)!) -> Int64 {
     guard let date = utcDay(d),
-          let next = utcChartCalendar.date(byAdding: .day, value: 1, to: date)
+          let following = utcChartCalendar.date(byAdding: .day, value: 1, to: date),
+          let next = startOfDay(following, in: zone)
     else { return 0 }
     return Int64(next.timeIntervalSince1970 * 1000) - 1
 }
@@ -330,7 +338,9 @@ func chartWindow(
     _ zoom: (Int64, Int64)?,
     _ domain: ChartDomain?,
     _ lastNoteMs: Int64? = nil,
-    measurementWindow: MeasurementWindow? = nil
+    measurementWindow: MeasurementWindow? = nil,
+    // The zone whose days a custom range names: UTC, or the account's for whole-day points.
+    dayZone: TimeZone = TimeZone(secondsFromGMT: 0)!
 ) -> ChartWindow {
     if let zoom { return ChartWindow(zoom.0, zoom.1) }
     func reach(_ edge: Int64) -> Int64 {
@@ -361,8 +371,8 @@ func chartWindow(
         return ChartWindow(max(start, firstMs), hi, labelMax: min(hi, end - 1))
     }
     if sel.preset == "custom", let s = sel.start, !s.isEmpty, let e = sel.end, !e.isEmpty {
-        let sm = dateStartMillis(s)
-        let em = dateEndMillis(e)
+        let sm = dateStartMillis(s, in: dayZone)
+        let em = dateEndMillis(e, in: dayZone)
         return ChartWindow(min(sm, em), reach(max(sm, em)))
     }
     if sel.preset != "all" {
@@ -639,6 +649,9 @@ struct MeasurementChart: View {
     var range: TimeRangeSel? = nil
     // TWIN: web / Android MeasurementChart. Value formatting never changes axis ticks.
     var formatValue: ((Double) -> String)? = nil
+    /// Every point is a whole day (a lab result's collection date), placed at `civilNoonIso`: labels
+    /// name the day with no clock time, and a custom range is the account's days. TWIN: web, Android.
+    var dateOnly: Bool = false
     var refLow: Double? = nil
     var refHigh: Double? = nil
     var target: Double? = nil
@@ -737,7 +750,8 @@ struct MeasurementChart: View {
         measurementWindow: MeasurementWindow? = nil,
         measurementDates: Bool = false,
         formatValue: ((Double) -> String)? = nil,
-        trendCaption: Bool = false
+        trendCaption: Bool = false,
+        dateOnly: Bool = false
     ) {
         self.points = points
         self.showControls = showControls
@@ -769,6 +783,7 @@ struct MeasurementChart: View {
         self.readingCount = readingCount
         self.labelZone = labelZone
         self.formatValue = formatValue
+        self.dateOnly = dateOnly
         self._sel = State(initialValue: TimeRangeSel(preset: showControls ? "14d" : "all"))
     }
 
@@ -857,12 +872,18 @@ struct MeasurementChart: View {
         .onChange(of: seriesKey) { _, _ in fitTypical = false }
     }
 
+    /// A point's date and time, or its day alone when the points are whole days.
+    private func pointWhen(_ p: ChartPt, _ context: FormatContext) -> String {
+        dateOnly ? fmtDay(p.t, context: context) : fmtInstant(p.t, context: context)
+    }
+
     private func computeWindow(sorted: [ChartPt], effSel: TimeRangeSel) -> ChartWindow {
         let now = Int64(Date().timeIntervalSince1970 * 1000)
         let dataMin = sorted.first?.t ?? (now - 7 * CHART_DAY)
         let dataMax = sorted.last?.t ?? now
         return chartWindow(
-            dataMin, dataMax, sorted.count, effSel, zoom, domain, latestNoteWithin(annotationsAt, annotationsUntil), measurementWindow: hardWindow
+            dataMin, dataMax, sorted.count, effSel, zoom, domain, latestNoteWithin(annotationsAt, annotationsUntil), measurementWindow: hardWindow,
+            dayZone: dateOnly ? displayZone() : TimeZone(secondsFromGMT: 0)!
         )
     }
 
@@ -1006,7 +1027,7 @@ struct MeasurementChart: View {
         // value, even when a focused axis clamps its highlight to the edge.
         if let s = selected, s < pts.count {
             let p = pts[s]
-            Text("\(readingText(p, paired))\(unit) · \(fmtInstant(p.t, in: labelZone ?? displayZone()))")
+            Text("\(readingText(p, paired))\(unit) · \(pointWhen(p, formatContext))")
                 .font(.subheadline)
                 .fontWeight(.semibold)
         }
@@ -1043,7 +1064,7 @@ struct MeasurementChart: View {
             // The last point of a bucketed series is a bucket MEAN (or day total), never a reading.
             let latestLabel = grain == .raw ? "Latest"
                 : (cumulative ? "Latest daily total" : "Latest \(grainAdjective(grain)) mean")
-            MutedText("\(latestLabel) \(readingText(last, paired))\(unit) · \(fmtInstant(last.t, in: labelZone ?? displayZone()))")
+            MutedText("\(latestLabel) \(readingText(last, paired))\(unit) · \(pointWhen(last, formatContext))")
         }
         ForEach(bandCaptions(refLabel, band, band2, paired, unit, formatValue), id: \.self) { caption in
             MutedText(caption)

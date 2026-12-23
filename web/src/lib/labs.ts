@@ -156,6 +156,9 @@ export const RANGE_UNREAD_NOTE = "We couldn't read this line in full. Check the 
  *  scroll to the disclaimer. */
 export const RANGE_CAVEAT =
   "Flags compare each value with the reference range recorded for that result. They are not a diagnosis.";
+/** Under an empty collection date: a report's date we don't know is never filled with today. */
+export const COLLECTION_DATE_NEEDED = "Add the date these results were collected.";
+
 export const LAB_DIALOG_INTRO =
   "Pick a panel to pre-fill analytes and units with suggested reference ranges. Change each range to match the report.";
 /** The `MedicalDisclaimer` under every lab panel list (Labs page, person-page card). */
