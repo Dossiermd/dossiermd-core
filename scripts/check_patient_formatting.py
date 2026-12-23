@@ -263,6 +263,8 @@ CANONICAL_FILES = {
 INPUT_FILES = {
     "web/src/components/ui/input.tsx",
     "android/app/src/main/java/com/dossiermd/ui/Pickers.kt",
+    # Only wraps the picker so the app lock can hide it; a caller outside Pickers.kt still fails.
+    "android/app/src/main/java/com/dossiermd/ui/design/AppWindows.kt",
     "ios/DossierMD/UI/Pickers.swift",
 }
 

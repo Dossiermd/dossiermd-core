@@ -16,7 +16,7 @@ fun ClaimSelfDialog(repo: DossierMDRepository, familyId: String, memberId: Strin
     key(repo, familyId, memberId) {
         val member by load(listOf(repo, familyId, memberId)) { repo.api.member(familyId, memberId) }
         val write = rememberFormWrite(listOf(repo, familyId, memberId), failureMessage = { e, _ -> claimPermissionError(e) })
-        var code by remember { mutableStateOf("") }
+        var code by rememberUntilLock { "" }
         var success by remember { mutableStateOf<String?>(null) }
         DisposableEffect(Unit) { onDispose { code = "" } }
         val target = member?.getOrNull()

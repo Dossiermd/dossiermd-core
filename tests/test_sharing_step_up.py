@@ -44,6 +44,7 @@ from tests.recent_auth_cases import (  # noqa: F401
     mint_receipt,
     receipt_store,
 )
+from tests.record_share_helpers import share_with
 from tests.report_review_cases import (  # noqa: F401 — enforced_mode is a fixture
     enforced_mode,
     review_token,
@@ -258,14 +259,6 @@ async def _schedule_recipient(w: World) -> Call:
     )
 
 
-async def _record_share(w: World) -> Call:
-    return w._call(
-        "POST",
-        f"/families/{w.fid}/records/{await w.record()}/shares",
-        {"recipient_family_id": w.other.family_id},
-    )
-
-
 async def _invitation(w: World) -> Call:
     return w._call("POST", f"/units/{w.fid}/invitations", {"email": "new@example.com"})
 
@@ -395,7 +388,6 @@ CASES: dict[str, Callable[[World], Awaitable[Call]]] = {
     "intake_link": _intake_link,
     "report_schedule": _report_schedule,
     "report_schedule_recipient": _schedule_recipient,
-    "record_share": _record_share,
     "invitation": _invitation,
     "graduation_invite": _graduation,
     "invitation_resend": _invitation_resend,
@@ -659,7 +651,7 @@ async def test_revocation_needs_no_proof(world, sharing_proof, client):
     intake = (await _send(client, await _intake_link(world))).json()
     invited = (await _send(client, await _invitation(world))).json()
     schedule = await world.schedule()
-    shared = (await _send(client, await _record_share(world))).json()
+    shared = (await share_with(await world.record(), world.other.family_id)).json()
     await _send(client, await _connection_code(world))
     grant = (await _send(client, await _break_glass_grant(world))).json()
     sharing_proof.enforce()

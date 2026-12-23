@@ -17,7 +17,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.Shield
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
@@ -55,6 +54,7 @@ import com.dossiermd.data.errorDetailCode
 import com.dossiermd.data.offline.OfflinePolicy
 import com.dossiermd.security.OutwardSeal
 import com.dossiermd.security.TnoCrypto
+import com.dossiermd.ui.design.AlertDialog
 import com.dossiermd.ui.design.FormDialog
 import com.dossiermd.ui.design.SectionReadError
 import com.dossiermd.ui.design.WriteError

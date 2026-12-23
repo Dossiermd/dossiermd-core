@@ -18,7 +18,6 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
@@ -48,6 +47,7 @@ import com.dossiermd.data.SupplementIntakeCreate
 import com.dossiermd.data.SupplementIntakeOut
 import com.dossiermd.data.offline.OfflineQueue
 import com.dossiermd.data.SupplementOut
+import com.dossiermd.ui.design.ModalBottomSheet
 import com.dossiermd.ui.design.SectionReadError
 import java.time.LocalDate
 

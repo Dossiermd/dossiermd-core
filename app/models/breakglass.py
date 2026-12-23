@@ -104,9 +104,6 @@ class BreakGlassRequest(UUIDPrimaryKey, Timestamps, Base):
     veto_deadline: Mapped[datetime.datetime] = mapped_column(DateTime(timezone=True))
     # pending | vetoed | released | expired | cancelled — varchar (no migration for new values).
     status: Mapped[str] = mapped_column(String(20), default="pending", index=True)
-    vetoed_at: Mapped[datetime.datetime | None] = mapped_column(
-        DateTime(timezone=True), default=None
-    )
     released_at: Mapped[datetime.datetime | None] = mapped_column(
         DateTime(timezone=True), default=None
     )

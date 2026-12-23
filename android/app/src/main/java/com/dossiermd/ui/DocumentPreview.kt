@@ -61,10 +61,10 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.window.Dialog
 import androidx.exifinterface.media.ExifInterface
 import com.dossiermd.data.DocumentOut
 import com.dossiermd.data.DossierMDRepository
+import com.dossiermd.ui.design.Dialog
 import com.dossiermd.ui.theme.ControlShape
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.currentCoroutineContext

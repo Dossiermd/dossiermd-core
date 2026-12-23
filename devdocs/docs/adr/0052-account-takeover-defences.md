@@ -51,7 +51,7 @@ We added five defences that work together.
 - Rescue links. The new-device alert, the email-change notice and the reset-hold notice
   each carry a one-use "this wasn't me" link, valid for 72 hours and stored only as a hash.
   Redeeming a new-device or email-change link
-  ([`redeem_rescue_link`](gh:app/services/account_rescue.py#L532)) signs out every session,
+  ([`redeem_rescue_link`](gh:app/services/account_rescue.py#L522)) signs out every session,
   revokes API tokens, replaces the known password with a random one, and removes any passkey,
   authenticator app or recovery-phrase holding set up since the earliest live alert. Factors
   that predate that alert stay. An email-change link also restores the old address, and a

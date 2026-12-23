@@ -67,8 +67,7 @@
         }
       ],
       "realm": "service",
-      "session_adapter": null,
-      "terminal_refusal": null
+      "session_adapter": null
     },
     {
       "absence_reasons": [
@@ -150,8 +149,7 @@
         }
       ],
       "realm": "service",
-      "session_adapter": null,
-      "terminal_refusal": null
+      "session_adapter": null
     },
     {
       "absence_reasons": [
@@ -200,8 +198,7 @@
       "overlap_reasons": [],
       "payload_bounds": [],
       "realm": "service",
-      "session_adapter": null,
-      "terminal_refusal": null
+      "session_adapter": null
     }
   ],
   "review_notes": [
