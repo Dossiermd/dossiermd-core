@@ -30,6 +30,9 @@ struct FamilyHistoryScreen: View {
     @State private var records: LoadState<[RecordOut]> = .loading
     // The opened row's full detail (inheritance pattern + notes); inline rows stay terse.
     @State private var detail: HereditaryRow?
+    // The server refused one of the reads, so nothing already read stays on screen.
+    // TWIN: Android FamilyHistoryAuthorizationOwner.
+    @State private var accessRejected = false
 
     private var fid: String { session.activeFamilyId }
 
@@ -42,6 +45,27 @@ struct FamilyHistoryScreen: View {
     private var subjectName: String? {
         guard let id = subjectId, id != session.selfMemberId else { return nil }
         return members.value?.first { $0.id == id }?.display_name
+    }
+
+    /// One read of this family's history; a refused one hides everything the others brought.
+    @MainActor private func protected<T>(_ read: () async throws -> T) async throws -> T {
+        do { return try await read() } catch {
+            if !Task.isCancelled, OfflinePolicy.isSessionRejected(error) {
+                accessRejected = true
+                detail = nil
+                captureRoster = nil
+            }
+            throw error
+        }
+    }
+
+    private func retryAfterRejection() {
+        history = .loading
+        members = .loading
+        tree = .loading
+        records = .loading
+        accessRejected = false
+        refresh += 1
     }
 
     /// Names a condition shared about the subject themself.
@@ -79,59 +103,10 @@ struct FamilyHistoryScreen: View {
 
     var body: some View {
         ScreenColumn("Family history") {
-            if let subjectName { MutedText(subjectName.uppercased()) }
-            if canEdit(session) {
-                Button { captureRoster = members.value } label: { Text(FamilyHistoryCopy.addRelative).frame(maxWidth: .infinity) }
-                    .buttonStyle(.borderedProminent)
-                    .disabled(members.value == nil)
-            }
-            if !session.flag("family_history") {
-                MutedText("Checking family history…")
+            if accessRejected {
+                ReadFactSectionError(message: "Access to this family history was rejected. Try again before showing protected family records.", retryLabel: "Try again", onRetry: retryAfterRejection)
             } else {
-                MutedText("Hereditary conditions relatives have shared with this family, for you and your clinicians.")
-
-                // "Your hereditary risk" comes first — the actionable summary. Every hereditary
-                // condition in your blood relatives (degree ≥ 1), from shared family-history plus
-                // locally-recorded hereditary records. Mirrors the web Family-history page order.
-                SectionCard("Your hereditary risk") {
-                    MutedText(
-                        "Every hereditary condition among your blood relatives. Flag a relative's " +
-                        "condition as hereditary when you record it, and it appears here."
-                    )
-                    exposureList
-                }
-
-                if let resp = tree.value {
-                    let relatives = TreeResponse(root_member_id: resp.root_member_id, nodes: resp.nodes.filter { $0.id != resp.root_member_id }, edges: resp.edges)
-                    TreeList(repo: repo, familyId: fid, resp: relatives, onOpenPerson: { onOpenRelative($0, subjectId) })
-                } else if tree.error != nil {
-                    ReadFactSectionError(message: emergencySectionError("the family tree"), retryLabel: "Try again", onRetry: { refresh += 1 })
-                }
-
-                // The shared-history feed as a dated timeline (newest first; the condition's year in the gutter).
-                SectionCard("Shared family history") {
-                    ListState(state: history, empty: "No shared family history yet.", onRetry: { refresh += 1 }) { list in
-                        ForEach(sortSharedTimeline(list)) { h in
-                            let row = h.toTimelineRow(subjectLabel: subjectLabel)
-                            HStack(alignment: .top, spacing: 8) {
-                                Text(timelineYear(h) ?? "—")
-                                    .font(.caption2)
-                                    .foregroundStyle(Color.brandMutedFg)
-                                    .frame(width: 60, alignment: .trailing)
-                                    .padding(.top, 12)
-                                    .accessibilityHidden(true) // the row says the date, or that it is unknown
-                                FamilyHistoryConditionRow(row: row, onClick: { detail = row })
-                                    .padding(.leading, 10)
-                                    .overlay(alignment: .leading) {
-                                        Rectangle()
-                                            .fill(Color.brandBorder)
-                                            .frame(width: 2)
-                                            .accessibilityHidden(true)
-                                    }
-                            }
-                        }
-                    }
-                }
+                sections
             }
         }
         .onChange(of: members.value, initial: true) { _, value in
@@ -153,7 +128,7 @@ struct FamilyHistoryScreen: View {
             // A non-self subject waits for the roster to validate it; nothing is read before then.
             guard case .resolved(let root) = subject else { try await Task.sleep(nanoseconds: .max); throw CancellationError() }
             do {
-                let entries = try await repo.api.familyHistory(fid, rootMemberId: root).entries
+                let entries = try await protected { try await repo.api.familyHistory(fid, rootMemberId: root).entries }
                 // A copied detail must never outlive the current recipient read.
                 await MainActor.run { detail = nil }
                 return entries
@@ -162,12 +137,69 @@ struct FamilyHistoryScreen: View {
                 throw error
             }
         }
-        .loadTask(id: "\(fid)|\(refresh)", session: session, flags: ["family_history"], into: $members) { try await repo.api.members(fid) }
+        .loadTask(id: "\(fid)|\(refresh)", session: session, flags: ["family_history"], into: $members) { try await protected { try await repo.api.members(fid) } }
         .loadTask(id: "\(fid)|\(refresh)|\(subjectKey)", session: session, flags: ["family_history"], into: $tree) {
             guard case .resolved(let root) = subject else { try await Task.sleep(nanoseconds: .max); throw CancellationError() }
-            return try await repo.api.tree(fid, rootMemberId: root)
+            return try await protected { try await repo.api.tree(fid, rootMemberId: root) }
         }
-        .loadTask(id: "\(fid)|\(refresh)|\(sharingRefresh.version)", session: session, flags: ["family_history"], into: $records) { try await repo.api.records(fid) }
+        .loadTask(id: "\(fid)|\(refresh)|\(sharingRefresh.version)", session: session, flags: ["family_history"], into: $records) { try await protected { try await repo.api.records(fid) } }
+    }
+
+    @ViewBuilder private var sections: some View {
+        if let subjectName { MutedText(subjectName.uppercased()) }
+        if canEdit(session) {
+            Button { captureRoster = members.value } label: { Text(FamilyHistoryCopy.addRelative).frame(maxWidth: .infinity) }
+                .buttonStyle(.borderedProminent)
+                .disabled(members.value == nil)
+        }
+        if !session.flag("family_history") {
+            MutedText("Checking family history…")
+        } else {
+            MutedText("Hereditary conditions relatives have shared with this family, for you and your clinicians.")
+
+            // "Your hereditary risk" comes first — the actionable summary. Every hereditary
+            // condition in your blood relatives (degree ≥ 1), from shared family-history plus
+            // locally-recorded hereditary records. Mirrors the web Family-history page order.
+            SectionCard("Your hereditary risk") {
+                MutedText(
+                    "Every hereditary condition among your blood relatives. Flag a relative's " +
+                    "condition as hereditary when you record it, and it appears here."
+                )
+                exposureList
+            }
+
+            if let resp = tree.value {
+                let relatives = TreeResponse(root_member_id: resp.root_member_id, nodes: resp.nodes.filter { $0.id != resp.root_member_id }, edges: resp.edges)
+                TreeList(repo: repo, familyId: fid, resp: relatives, onOpenPerson: { onOpenRelative($0, subjectId) })
+            } else if tree.error != nil {
+                ReadFactSectionError(message: emergencySectionError("the family tree"), retryLabel: "Try again", onRetry: { refresh += 1 })
+            }
+
+            // The shared-history feed as a dated timeline (newest first; the condition's year in the gutter).
+            SectionCard("Shared family history") {
+                ListState(state: history, empty: "No shared family history yet.", onRetry: { refresh += 1 }) { list in
+                    ForEach(sortSharedTimeline(list)) { h in
+                        let row = h.toTimelineRow(subjectLabel: subjectLabel)
+                        HStack(alignment: .top, spacing: 8) {
+                            Text(timelineYear(h) ?? "—")
+                                .font(.caption2)
+                                .foregroundStyle(Color.brandMutedFg)
+                                .frame(width: 60, alignment: .trailing)
+                                .padding(.top, 12)
+                                .accessibilityHidden(true) // the row says the date, or that it is unknown
+                            FamilyHistoryConditionRow(row: row, onClick: { detail = row })
+                                .padding(.leading, 10)
+                                .overlay(alignment: .leading) {
+                                    Rectangle()
+                                        .fill(Color.brandBorder)
+                                        .frame(width: 2)
+                                        .accessibilityHidden(true)
+                                }
+                        }
+                    }
+                }
+            }
+        }
     }
 }
 

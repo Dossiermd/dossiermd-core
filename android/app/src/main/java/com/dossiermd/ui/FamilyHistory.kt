@@ -117,13 +117,13 @@ internal fun mergeHereditaryExposures(local: List<HereditaryRow>, shared: List<F
 
 private fun mergeRows(rows: List<HereditaryRow>): HereditaryRow {
     val lead = rows.first()
-    // The first row's onset stands (local first), an explicit unknown included: a connected family's
-    // age is never spliced into a local unknown. Only another record from the SAME family fills it.
-    val onset = if (lead.onsetYears != null) lead
-        else rows.firstOrNull { it.family == lead.family && it.onsetYears != null } ?: lead
+    // The earliest onset the first row's own family recorded, with that record's date: the earliest
+    // age is the one that matters for heredity. Another family's age is never spliced into a local
+    // unknown.
+    val onset = rows.filter { it.family == lead.family && it.onsetYears != null }.minByOrNull { it.onsetYears!! } ?: lead
     return lead.copy(
         degree = rows.mapNotNull { it.degree }.minOrNull(),
-        date = rows.firstNotNullOfOrNull { it.date },
+        date = onset.date ?: rows.firstNotNullOfOrNull { it.date },
         inheritancePattern = rows.firstNotNullOfOrNull { it.inheritancePattern },
         body = rows.mapNotNull { r -> r.body?.takeIf(String::isNotBlank) }.distinct().joinToString("\n\n").ifEmpty { null },
         onsetYears = onset.onsetYears, onsetPrecision = onset.onsetPrecision,

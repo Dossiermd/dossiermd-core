@@ -57,6 +57,12 @@ class FamilyHistoryTwinTest {
         assertEquals(case.text("name"), case.getAsJsonArray("first").map { it.asInt }, conditionGroups(keys))
     }
 
+    /** Merged rows carry several keys: agreeing on one system's code never hides a conflict in another. */
+    @Test fun mergedRowsThatDisagreeInOneSystemStayApart() {
+        fun item(icd: String) = listOf(conditionKey("Diabetes", "snomed", "1"), conditionKey("Diabetes", "icd10", icd))
+        assertEquals(listOf(0, 1, 0), conditionGroups(listOf(item("E10"), item("E11"), item("E10"))))
+    }
+
     @Test fun mergesExposuresOnTheSharedVectors() = cases("merge").forEach { case ->
         val expected = case.getAsJsonArray("rows").map { it.asJsonObject }.map { row ->
             val date = row.getAsJsonObject("date")?.let {

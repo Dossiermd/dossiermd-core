@@ -51,9 +51,18 @@ internal fun conditionGroups(items: List<List<ConditionKey>>): List<Int> {
     fun conflicts(a: ConditionKey, b: ConditionKey) =
         a.code != null && b.code != null && a.codeSystem == b.codeSystem && a.code != b.code
     val (coded, uncoded) = items.indices.partition { i -> items[i].any { it.code != null } }
-    val byCode = coded.groupBy { i -> items[i].first { it.code != null }.let { it.codeSystem to it.code } }
+    // An item merged from two code systems can agree with another on one code and differ on the other.
+    val byCode = mutableListOf<MutableList<Int>>()
+    for (i in coded) {
+        val part = byCode.find { p ->
+            val held = p.flatMap { items[it] }
+            items[i].any { a -> a.code != null && held.any { it.codeSystem == a.codeSystem && it.code == a.code } } &&
+                items[i].none { a -> held.any { conflicts(a, it) } }
+        }
+        if (part != null) part += i else byCode += mutableListOf(i)
+    }
     val groups = mutableListOf<MutableList<Int>>()
-    for (part in byCode.values + uncoded.map { listOf(it) }) {
+    for (part in byCode + uncoded.map { listOf(it) }) {
         val keys = part.flatMap { items[it] }
         val group = groups.find { g ->
             val held = g.flatMap { items[it] }

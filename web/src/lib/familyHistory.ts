@@ -69,7 +69,7 @@ export interface Exposure {
   sources: string[];
 }
 
-/** One row per person and condition, in input order. The first input's wording, onset and link win. */
+/** One row per person and condition, in input order. The first input's wording and link win. */
 export function groupExposures(inputs: readonly ExposureInput[]): Exposure[] {
   const people = new Map<string, ExposureInput[]>();
   for (const input of inputs) people.set(input.person, [...(people.get(input.person) ?? []), input]);
@@ -79,8 +79,25 @@ export function groupExposures(inputs: readonly ExposureInput[]): Exposure[] {
   });
 }
 
+function takeDate(to: HereditaryItem, from: ExposureInput) {
+  to.date = from.date;
+  to.dateApproximate = from.dateApproximate;
+  to.datePrecision = from.datePrecision;
+  to.dateYear = from.dateYear;
+}
+
 function mergeExposure({ person, condition, family, source, ...lead }: ExposureInput, others: readonly ExposureInput[]): Exposure {
   const it: HereditaryItem = { key: `hx:${person}|${condition.codeSystem}|${condition.code}|${condition.name}`, ...lead };
+  // The earliest onset the first row's own family recorded, with that record's date: the earliest
+  // age is the one that matters for heredity. Another family's age is never spliced into a local
+  // unknown.
+  for (const next of others) {
+    if (next.family !== family || next.onsetAgeYears == null) continue;
+    if (it.onsetAgeYears != null && it.onsetAgeYears <= next.onsetAgeYears) continue;
+    it.onsetAgeYears = next.onsetAgeYears;
+    it.onsetAgePrecision = next.onsetAgePrecision;
+    if (dated(next)) takeDate(it, next);
+  }
   const sources = [source];
   const titles = [lead.title];
   const bodies = lead.body?.trim() ? [lead.body] : [];
@@ -92,20 +109,8 @@ function mergeExposure({ person, condition, family, source, ...lead }: ExposureI
     if (next.body?.trim() && !bodies.includes(next.body)) bodies.push(next.body);
     it.href ??= next.href;
     it.pattern ??= next.pattern;
-    // The first row's onset stands (local first), an explicit unknown included: a connected
-    // family's age is never spliced into a local unknown. Only another record from the SAME
-    // family fills it.
-    if (next.family === family && it.onsetAgeYears == null && next.onsetAgeYears != null) {
-      it.onsetAgeYears = next.onsetAgeYears;
-      it.onsetAgePrecision = next.onsetAgePrecision;
-    }
     // Local rows come first, so the first date seen is a local one when any local row has one.
-    if (!dated(it) && dated(next)) {
-      it.date = next.date;
-      it.dateApproximate = next.dateApproximate;
-      it.datePrecision = next.datePrecision;
-      it.dateYear = next.dateYear;
-    }
+    if (!dated(it) && dated(next)) takeDate(it, next);
   }
   if (bodies.length > 0) it.body = bodies.join("\n\n");
   if (titles.length > 1) it.alsoRecordedAs = titles.slice(1);

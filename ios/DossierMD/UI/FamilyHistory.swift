@@ -136,14 +136,15 @@ func mergeHereditaryExposures(local: [HereditaryRow], shared: [FamilyHistoryEntr
 private func mergeRows(_ rows: [HereditaryRow]) -> HereditaryRow {
     var row = rows[0]
     let lead = rows[0]
-    // The first row's onset stands (local first), an explicit unknown included: a connected family's
-    // age is never spliced into a local unknown. Only another record from the SAME family fills it.
-    if lead.onsetYears == nil, let known = rows.first(where: { $0.family == lead.family && $0.onsetYears != nil }) {
-        row.onsetYears = known.onsetYears
-        row.onsetPrecision = known.onsetPrecision
-    }
+    // The earliest onset the first row's own family recorded, with that record's date: the earliest
+    // age is the one that matters for heredity. Another family's age is never spliced into a local
+    // unknown.
+    let onset = rows.filter { $0.family == lead.family && $0.onsetYears != nil }
+        .min { ($0.onsetYears ?? 0) < ($1.onsetYears ?? 0) } ?? lead
+    row.onsetYears = onset.onsetYears
+    row.onsetPrecision = onset.onsetPrecision
     row.degree = rows.compactMap(\.degree).min()
-    row.dateLabel = rows.lazy.compactMap(\.dateLabel).first
+    row.dateLabel = onset.dateLabel ?? rows.lazy.compactMap(\.dateLabel).first
     row.inheritancePattern = rows.lazy.compactMap(\.inheritancePattern).first
     let bodies = distinct(rows.compactMap(\.body).filter { !$0.trimmed.isEmpty }) { $0 }
     row.body = bodies.isEmpty ? nil : bodies.joined(separator: "\n\n")
