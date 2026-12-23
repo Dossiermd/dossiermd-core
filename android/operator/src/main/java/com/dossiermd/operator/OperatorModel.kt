@@ -23,9 +23,9 @@ sealed interface OperatorState {
     data object NotPaired : OperatorState
 
     /** Paired, and no session: the fingerprint opens one. */
-    data class Locked(val paired: PairedConsole, val passwordNeeded: Boolean = false) : OperatorState
+    data class Locked(val paired: PairedConsole, val passwordNeeded: Boolean = false, val note: String? = null) : OperatorState
 
-    class Open(val console: Console, val account: AdminAccountOut) : OperatorState
+    class Open(val paired: PairedConsole, val console: Console, val account: AdminAccountOut) : OperatorState
 }
 
 /** How long the app may be out of sight before its session ends. */
@@ -130,23 +130,12 @@ class OperatorModel(
                 state = OperatorState.Locked(paired, passwordNeeded = true)
                 return
             }
-            val unsigned = PhoneCredential.unsignedAssertion(challenge.options, paired.origin)
-            val released = prompt.release(signature, "Unlock the console", consoleHost(paired.origin)) ?: return
-            val signed = withContext(io) {
-                released.update(unsigned.message)
-                released.sign()
-            }
-            console.signIn(
-                AdminFactorAnswerRequest(
-                    challenge.challenge_id,
-                    unsigned.signed(paired.credentialId, signed),
-                    password.takeIf { challenge.password_required },
-                ),
-            )
+            val host = consoleHost(paired.origin)
+            console.signIn(answer(challenge, paired, signature, password, prompt, "Unlock the console", host, io) ?: return)
             val account = console.api.me()
             // The lock may have come while the last answer was on its way.
             if (!viewModelScope.isActive || work?.isActive != true) return
-            state = OperatorState.Open(console, account)
+            state = OperatorState.Open(paired, console, account)
             opened = true
         } catch (e: retrofit2.HttpException) {
             throw if (refusalCode(e) == "operator_factor_invalid") PhoneException(PHONE_REFUSED) else e
@@ -155,14 +144,17 @@ class OperatorModel(
         }
     }
 
+    /** Confirms changes made in [open]. */
+    fun stepUp(open: OperatorState.Open, prompt: FingerprintPrompt) = StepUp(open.console.api, open.paired, keys, prompt, io)
+
     /** Ends the session here at once and on the server as soon as it can be reached. */
-    fun lock() {
+    fun lock(note: String? = null) {
         work?.cancel()
         busy = false
         message = null
         locks++
         (state as? OperatorState.Open)?.let { open -> farewell.launch { open.console.end() } }
-        state = rest()
+        state = rest().let { if (it is OperatorState.Locked) it.copy(note = note) else it }
     }
 
     /** Deletes the key. The console still lists the phone until the operator removes it there. */

@@ -173,7 +173,7 @@ fun refusalCode(error: Throwable): String? = refusal(error)?.first
 /** What to tell the operator about [error]. Only the console's own sentences are shown as they are. */
 fun errorMessage(error: Throwable, fallback: String = "Something went wrong. Try again."): String = when (error) {
     is PhoneException -> error.message!!
-    is HttpException -> refusal(error)?.second ?: "$fallback (${error.code()})"
+    is HttpException -> refusal(error).let { REFUSAL_COPY[it?.first] ?: it?.second } ?: "$fallback (${error.code()})"
     is IOException -> "Can't reach the console. Check your connection and try again."
     else -> fallback
 }
