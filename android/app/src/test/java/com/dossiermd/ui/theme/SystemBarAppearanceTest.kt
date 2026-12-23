@@ -53,4 +53,23 @@ class SystemBarAppearanceTest {
             assertEquals(true, controller.isAppearanceLightNavigationBars)
         }
     }
+
+    /** The signed-out screens are dark in the light theme too; leaving them gives the bars back. */
+    @Test @Config(qualifiers = "notnight")
+    fun theSignInCoverUsesLightIconsAndHandsTheBarsBack() {
+        val signedOut = mutableStateOf(true)
+        lateinit var view: View
+        compose.setContent {
+            DossierMDTheme(mode = ThemeMode.LIGHT) {
+                view = LocalView.current
+                if (signedOut.value) com.dossiermd.ui.SignInCover {}
+            }
+        }
+        fun icons() = compose.runOnIdle {
+            WindowCompat.getInsetsController(requireNotNull(systemBarWindow(view)), view).isAppearanceLightStatusBars
+        }
+        assertEquals(false, icons())
+        compose.runOnIdle { signedOut.value = false }
+        assertEquals(true, icons())
+    }
 }

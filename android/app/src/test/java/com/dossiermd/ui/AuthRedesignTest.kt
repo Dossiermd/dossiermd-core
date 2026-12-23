@@ -9,8 +9,12 @@ import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performTextInput
+import com.dossiermd.data.OpaqueRegisterFinishIn
+import com.dossiermd.data.PendingSignup
+import com.dossiermd.security.TnoCrypto
 import com.dossiermd.ui.theme.ThemeMode
 import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.ResponseBody.Companion.toResponseBody
 import org.junit.After
 import org.junit.Before
 import org.junit.Rule
@@ -60,6 +64,53 @@ class AuthRedesignTest {
     }
     private val policy = """{"minimum_age":16,"terms_version":"t1","privacy_version":"p1","health_consent_version":"h1",""" +
         """"age_statement":"I am 16 or older","terms_statement":"I agree to the terms","health_consent_statement":"I consent to health data"}"""
+
+    private fun pendingSignup() = PendingSignup(
+        email = "new@example.test", needsCode = true,
+        finishIn = OpaqueRegisterFinishIn(
+            ceremony_id = "c-1", opaque_record = "r", pub_user_kem = "k", pub_user_sign = "s",
+            wrapped_user_keys = "w", pub_vault = "v", pub_vault_private = "vp", wrapped_vk = "wv",
+            recovery_wrapped = "rw", kc_std = "a", kc_priv = "b",
+        ),
+        bundle = TnoCrypto.VaultKeyBundle(familyId = "fam-1", keyEpoch = 1, dkStandard = ByteArray(32) { 7 }),
+        recoveryPhrase = "alpha bravo", epoch = null,
+    )
+
+    /** The phone's Back leaves the app at a step that waits for an emailed code; only the screen's
+     *  own controls discard it. */
+    @Test fun thePhonesBackKeepsTheSignUpThatWaitsForItsCode() {
+        api.on("auth/account-policy", policy)
+        val vm = testViewModel(api.repository())
+        vm.openSignup()
+        val step = pendingSignup()
+        vm.signupPending = step
+        lateinit var back: androidx.activity.OnBackPressedDispatcher
+        compose.renderScreen {
+            back = androidx.activity.compose.LocalOnBackPressedDispatcherOwner.current!!.onBackPressedDispatcher
+            LoginScreen(vm)
+        }
+        compose.awaitText("Check your email")
+        compose.runOnIdle { back.onBackPressed() }
+        compose.waitForIdle()
+        assertSame(step, vm.signupPending)
+        compose.onNodeWithContentDescription("Back").performClick()
+        compose.awaitText("Create your space")
+        assertNull(vm.signupPending)
+    }
+
+    /** After a rotation the form is blank again, so its first page is what the refusal comes back to. */
+    @Test fun aRefusedSignUpSaysWhyOnTheFirstPage() {
+        api.on("auth/account-policy", policy)
+        val vm = testViewModel(api.repository())
+        vm.openSignup()
+        val step = pendingSignup()
+        vm.signupPending = step
+        vm.signupFinishFailure = SignupFinishFailure(step, retrofit2.HttpException(retrofit2.Response.error<Any>(400,
+            """{"detail":{"code":"signup_unavailable","message":"Start again, please."}}""".toResponseBody("application/json".toMediaType()))))
+        compose.renderScreen { LoginScreen(vm) }
+        compose.awaitText("Create your space")
+        compose.awaitText("Start again, please.")
+    }
 
     /** "Create account" opens the sign-up form with the server's live terms. */
     @Test fun createAccountOpensTheFormWithTheLiveTerms() {

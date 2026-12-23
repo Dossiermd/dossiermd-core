@@ -69,6 +69,7 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.dossiermd.ui.design.ModalBottomSheet
@@ -535,7 +536,7 @@ private fun SignInForm(
                 )
                 TextButton(enabled = !vm.loggingIn, onClick = { onOpen(SignInStep.FORGOT) }, contentPadding = PaddingValues(0.dp),
                     // Centred on the label's line, its touch area reaching into the gap above.
-                    modifier = Modifier.align(Alignment.TopEnd).offset(y = (-15).dp)) {
+                    modifier = Modifier.align(Alignment.TopEnd).offset { IntOffset(0, (9.sp.toPx() - 24.dp.toPx()).toInt()) }) {
                     Text(if (vm.loginError?.let(::authErrorMessage) == INVALID_SIGNIN || waiting) "Reset password" else "Forgot password?")
                 }
             }

@@ -209,7 +209,7 @@ internal fun SignUpScreen(vm: MainViewModel, onClose: () -> Unit) {
                 modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp).testTag("signup.confirm"),
                 shape = RoundedCornerShape(12.dp),
                 colors = authButtonColors(),
-            ) { Text(retries.label("confirm", "Continue", retryNow)) }
+            ) { Text(retries.label("confirm", "Continue", retryNow), style = MaterialTheme.typography.titleMedium) }
             TextButton(enabled = !busy && !resent, onClick = {
                 busy = true
                 scope.launch {
@@ -313,7 +313,7 @@ internal fun SignUpScreen(vm: MainViewModel, onClose: () -> Unit) {
                     modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp).testTag("signup.submit"),
                     shape = RoundedCornerShape(12.dp),
                     colors = authButtonColors(),
-                ) { Text(retries.label("register", if (restartHint) "Restart signup" else "Create account", retryNow)) }
+                ) { Text(retries.label("register", if (restartHint) "Restart signup" else "Create account", retryNow), style = MaterialTheme.typography.titleMedium) }
             }
         }
     }

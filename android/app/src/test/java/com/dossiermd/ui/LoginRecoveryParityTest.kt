@@ -77,6 +77,20 @@ class LoginRecoveryParityTest {
         Assert.assertFalse(vm.loggingIn)
         Assert.assertTrue(api.requests.none { it.startsWith("POST ") })
     }
+    /** ADR-0066: the warning stands on the sign-in form, where the password is typed. */
+    @Test fun anOwnServerIsNamedWithItsWarningOnTheForm() {
+        val before = com.dossiermd.data.ApiEnvironment.current
+        com.dossiermd.data.ApiEnvironment.setCustom("https://health.example.org/api/")
+        try {
+            val vm = testViewModel(api.repository())
+            compose.renderScreen { LoginScreen(vm) }
+            compose.onNodeWithText("health.example.org", substring = true).assertExists()
+            compose.onNodeWithText(com.dossiermd.data.ServerAddressCopy.trust_warning).assertExists()
+            compose.capture("login-own-server-light")
+        } finally {
+            com.dossiermd.data.ApiEnvironment.set(before)
+        }
+    }
     @Test fun serverChoiceHasItsOwnScreen() {
         val vm = testViewModel(api.repository())
         compose.renderScreen { LoginScreen(vm) }

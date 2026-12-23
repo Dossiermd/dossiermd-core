@@ -150,6 +150,33 @@ class SigninCodeFlowTest {
         Assert.assertEquals("This sign-in proof is invalid or has expired.", vm.loginError)
     }
 
+    @Test fun anAcceptedCodeSurvivesOpeningTheCodeScreenAgain() {
+        api.on("auth/signin-link/exchange", """{"attempt_grant":"grant","expires_in":300}""")
+        val vm = loggedOutModel()
+        vm.authRetries.recordRetry("password", parseAuthRetry("120", null, System.currentTimeMillis() / 1_000.0))
+        compose.renderScreen { LoginScreen(vm) }
+        compose.onNodeWithText("Email", substring = false).performTextInput("person@example.test")
+        exchangeOnSignIn()
+        compose.onNodeWithText(OTHER_WAYS_TO_SIGN_IN).performScrollTo().performClick()
+        compose.onNodeWithText(GET_SIGNIN_CODE).performScrollTo().performClick()
+        compose.awaitText("Create account")
+        compose.onNodeWithText("Sign in", substring = false).assertIsEnabled()
+        Assert.assertTrue(vm.signinCode.ready)
+    }
+
+    @Test fun correctingTheEmailKeepsTheTypedCode() {
+        val vm = loggedOutModel()
+        compose.renderScreen { LoginScreen(vm) }
+        compose.onNodeWithText(OTHER_WAYS_TO_SIGN_IN).performScrollTo().performClick()
+        compose.onNodeWithText(GET_SIGNIN_CODE).performScrollTo().performClick()
+        compose.onNodeWithText("I already have a code").performScrollTo().performClick()
+        compose.onNodeWithText("Sign-in code", substring = false).performTextInput("00000-00000")
+        compose.onNodeWithText("Email", substring = false).performTextInput("person@example.test")
+        compose.waitForIdle()
+        compose.onNodeWithText("Sign-in code", substring = false).assertExists()
+        Assert.assertEquals("00000-00000", vm.signinCode.code)
+    }
+
     @Test fun resetUsesPriorCodeOnlyInExplicitResetBody() {
         api.on("auth/request-reset", "null")
         val vm = loggedOutModel()
