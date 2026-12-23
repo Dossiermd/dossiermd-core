@@ -17,7 +17,7 @@ from typing import Literal, cast
 
 from fastapi import HTTPException
 from pydantic import ValidationError
-from sqlalchemy import delete, select
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.audit import ActorType
@@ -148,7 +148,7 @@ async def existing_reading_keys(
 # How long a staged preview survives before the cron reaps it. `expires_at` is stamped at
 # preview time as `now + PENDING_RUN_TTL`; commit returns 410 past it. There is deliberately
 # NO discard endpoint — abandonment IS the discard, so this TTL plus
-# prune_pending_import_runs is the only thing that cleans up a superseded staging row.
+# the daily retention sweep is the only thing that cleans up a superseded staging row.
 PENDING_RUN_TTL = datetime.timedelta(hours=24)
 
 # The uniqueness key for a file-import provenance source: ONE per (member, format).
@@ -847,18 +847,3 @@ async def mark_import_run_failed(
     run.completed_at = datetime.datetime.now(tz=datetime.UTC)
     run.staged_ciphertext = b""
     await session.commit()
-
-
-async def prune_pending_import_runs(session: AsyncSession, *, now: datetime.datetime) -> int:
-    """Delete abandoned `pending` runs past ``expires_at``. Returns the count.
-
-    Completed/failed rows are history and are never touched here — modelled on
-    ``prune_expired_exports`` / ``prune_idempotency_keys``.
-    """
-    result = await session.execute(
-        delete(ImportRun).where(ImportRun.status == "pending", ImportRun.expires_at < now)
-    )
-    deleted = int(getattr(result, "rowcount", 0) or 0)
-    if deleted:
-        await session.commit()
-    return deleted
