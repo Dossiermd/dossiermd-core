@@ -169,7 +169,7 @@ suspend fun ApiService.medicalExpenseHistory(
 }
 
 suspend fun ApiService.foodEntryHistory(
-    familyId: String, memberId: String, start: String? = null, end: String? = null, cursor: String? = null,
+    familyId: String, memberId: String?, start: String? = null, end: String? = null, cursor: String? = null,
 ): CollectedHistory<FoodEntryOut> = collectHistoryWindow({ it.id }, cursor) { c ->
     foodEntries(familyId, memberId, start, end, HISTORY_PAGE_LIMIT, c).historyPage()
 }

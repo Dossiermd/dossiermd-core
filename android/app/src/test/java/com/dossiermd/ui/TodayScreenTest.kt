@@ -366,7 +366,7 @@ class TodayScreenTest {
         val raw = repo.api
         val known = KnownOfflineApi.wrap(raw)
         repo.rebindApi(object : ApiService by raw {
-            override suspend fun foodEntries(familyId: String, memberId: String, start: String?, end: String?, limit: Int, cursor: String?) =
+            override suspend fun foodEntries(familyId: String, memberId: String?, start: String?, end: String?, limit: Int, cursor: String?) =
                 known.foodEntries(familyId, memberId, start, end, limit, cursor)
             override suspend fun nutritionGoal(familyId: String, memberId: String) = known.nutritionGoal(familyId, memberId)
             override suspend fun workoutSessions(familyId: String, memberId: String, start: String?, end: String?, limit: Int, cursor: String?) =

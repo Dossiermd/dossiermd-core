@@ -507,10 +507,19 @@ final class OfflineQueue {
         }
     }
 
-    func reconcile(_ kind: String, _ familyId: String, _ savedIds: Set<String>, matchesRead: (PendingWrite) -> Bool = { _ in true }) async throws {
+    /// `readSentAtEpochMs`: when the read behind `savedIds` was sent. A capture confirmed before that,
+    /// whose row the read does not hold, was deleted since or belongs to a day outside it.
+    func reconcile(_ kind: String, _ familyId: String, _ savedIds: Set<String>, readSentAtEpochMs: Int64? = nil,
+                   matchesRead: (PendingWrite) -> Bool = { _ in true }) async throws {
         try locked {
             ensureLoaded()
-            let next = entries.filter { !($0.kind == kind && $0.familyId == familyId && savedIds.contains($0.confirmedId ?? "") && matchesRead($0)) }
+            func answered(_ write: PendingWrite) -> Bool {
+                guard let id = write.confirmedId else { return false }
+                if savedIds.contains(id) { return matchesRead(write) }
+                guard let readSentAtEpochMs else { return false }
+                return (write.acknowledgedAtEpochMs ?? Int64.max) < readSentAtEpochMs
+            }
+            let next = entries.filter { !($0.kind == kind && $0.familyId == familyId && answered($0)) }
             if next.count != entries.count {
                 let confirmed = entries.filter { item in !next.contains { $0.idempotencyKey == item.idempotencyKey } }
                 try publish(next, confirmed: confirmed)
@@ -518,8 +527,29 @@ final class OfflineQueue {
         }
     }
 
+    /// The row `confirmedId` was deleted, so its receipt must not add it back to a saved copy.
+    /// TWIN: Android OfflineQueue.forgetDeleted.
+    func forgetDeleted(_ familyId: String, _ confirmedId: String) async throws {
+        try locked {
+            ensureLoaded()
+            func deleted(_ write: PendingWrite) -> Bool { write.familyId == familyId && write.confirmedId == confirmedId }
+            receipts = receipts.filter { !deleted($0.value) }
+            let next = entries.filter { !deleted($0) }
+            if next.count != entries.count {
+                try publish(next)
+            } else {
+                publishMemory()
+                DispatchQueue.main.async { NotificationCenter.default.post(name: Self.didChange, object: nil) }
+            }
+        }
+    }
+
     // TWIN: Android reconcileSnapshot. The publisher verifies the durable dataset first.
     func reconcileSnapshot(_ kind: String, _ familyId: String, _ json: String) async throws {
+        if kind == "food_entry" || kind == "meal_preset_log" {
+            guard let food = foodSnapshot(json) else { return }
+            return try await reconcile(kind, familyId, Set(food.rows.map(\.id)), readSentAtEpochMs: food.fetched_at)
+        }
         let data = kind == "supplement_intake" ? try intakeRowsData(json) : Data(json.utf8)
         guard let rows = try JSONSerialization.jsonObject(with: data) as? [[String: Any]] else { return }
         let ids = Set(rows.compactMap { $0["id"] as? String })

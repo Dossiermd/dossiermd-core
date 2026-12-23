@@ -170,7 +170,7 @@ extension ApiService {
         }
     }
 
-    func foodEntryHistory(_ familyId: String, memberId: String, start: String? = nil, end: String? = nil,
+    func foodEntryHistory(_ familyId: String, memberId: String?, start: String? = nil, end: String? = nil,
                           cursor: String? = nil) async throws -> CollectedHistory<FoodEntryOut> {
         try await collectHistoryWindow(idOf: { $0.id }, startCursor: cursor) { c in
             try await foodEntries(familyId, memberId: memberId, start: start, end: end, cursor: c)
