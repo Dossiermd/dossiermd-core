@@ -13,7 +13,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -58,6 +57,7 @@ import com.dossiermd.data.MemberDto
 import com.dossiermd.data.DossierMDRepository
 import com.dossiermd.data.Session
 import com.dossiermd.data.offline.OfflinePolicy
+import com.dossiermd.ui.design.AlertDialog
 import com.dossiermd.ui.design.ConfirmDialog
 import com.dossiermd.ui.design.ListReadError
 import com.dossiermd.ui.design.RetainedDataBanner
@@ -244,7 +244,9 @@ private fun IntegrationsContent(
     val context = androidx.compose.ui.platform.LocalContext.current
     // Finish an OAuth connect once the provider redirected back to dossiermd://oauth-callback
     // (delivered into PendingOAuth by MainActivity). Exchanges the code for tokens server-side.
-    LaunchedEffect(PendingOAuth.code, PendingOAuth.state, owner) {
+    val covered = LocalAppLocked.current
+    LaunchedEffect(PendingOAuth.code, PendingOAuth.state, owner, covered) {
+        if (covered) return@LaunchedEffect // the code works once: exchanged after the unlock
         val code = PendingOAuth.code
         val state = PendingOAuth.state
         val provider = PendingOAuth.provider

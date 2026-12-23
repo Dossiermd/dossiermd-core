@@ -27,7 +27,6 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -68,6 +67,7 @@ import com.dossiermd.data.MedicalExpenseOut
 import com.dossiermd.data.Session
 import com.dossiermd.data.SupplementOut
 import com.dossiermd.ui.design.ConfirmDialog
+import com.dossiermd.ui.design.DropdownMenu
 import com.dossiermd.ui.design.FormDialog
 import com.dossiermd.ui.design.ReadFact
 import com.dossiermd.ui.design.ReadFactSection
@@ -467,7 +467,7 @@ private fun InboxItemForm(
                                 )
                                 act(block = { repo.api.fileInboxItem(fid, itemId, req) }, state = filing, onSuccess = {
                                     val name = members.firstOrNull { it.id == req.member_id }?.display_name.orEmpty()
-                                    Toast.makeText(context, "Filed to $name", Toast.LENGTH_SHORT).show()
+                                    Toast.makeText(context, "Filed to $name", Toast.LENGTH_SHORT).showUnlessLocked()
                                     InboxRefresh.bump()
                                     DocumentsRefresh.bump()
                                     // An open Medications screen reloads (web invalidates ["supplements"]). Insurance

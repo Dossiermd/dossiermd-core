@@ -47,7 +47,6 @@ import androidx.compose.material.icons.outlined.Group
 import androidx.compose.material.icons.outlined.Inbox
 import androidx.compose.material.icons.outlined.Notifications
 import androidx.compose.material.icons.outlined.RadioButtonUnchecked
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
@@ -123,6 +122,7 @@ import com.dossiermd.data.shouldConfirmLargeTransfer
 import com.dossiermd.health.SAMSUNG_HEALTH_PACKAGE
 import com.dossiermd.health.samsungHealthContributing
 import com.dossiermd.security.checkRecoveryPhrase
+import com.dossiermd.ui.design.AlertDialog
 import com.dossiermd.ui.design.ConfirmDialog
 import com.dossiermd.ui.design.ListReadEmpty
 import com.dossiermd.ui.design.ListReadError
@@ -162,11 +162,25 @@ import okhttp3.RequestBody.Companion.toRequestBody
  * banner, `friendlyWriteError`, `OfflinePolicy.isTransportFailure` — reads it as what it is: we
  * could not reach DossierMD.
  *
- * Cancellation still propagates: leaving the screen is not a failure to report. */
+ * Cancellation still propagates: leaving the screen is not a failure to report.
+ *
+ * Behind the app lock ([HiddenShell]) a read waits for the unlock, and one the lock interrupted is
+ * read again then: its failure is not an answer for the screen to come back to. */
 internal suspend fun <T> boundedRead(
     deadlineMs: Long = OfflinePolicy.READ_DEADLINE_MS,
     block: suspend () -> T,
-): Result<T> =
+): Result<T> {
+    while (true) {
+        HiddenShell.awaitShown()
+        val result = boundedAttempt(deadlineMs, block)
+        val failure = result.exceptionOrNull() ?: return result
+        if (failure !is com.dossiermd.data.offline.AppLockedException && !HiddenShell.hidden) return result
+        // The lock refuses a request a moment before the shell is hidden and until the unlock.
+        kotlinx.coroutines.delay(100)
+    }
+}
+
+private suspend fun <T> boundedAttempt(deadlineMs: Long, block: suspend () -> T): Result<T> =
     try {
         val fresh = kotlinx.coroutines.withTimeout(deadlineMs) { block() }
         kotlinx.coroutines.currentCoroutineContext().ensureActive()
@@ -1916,7 +1930,7 @@ fun ChangePasswordDialog(
     var signInAgain by remember { mutableStateOf(false) }
     val latestSignInAgain by rememberUpdatedState(onSignInAgain)
     val dismissOwner: () -> Unit = { if (!signInAgain) { owner.clear(); onDismiss() } }
-    val retries = rememberAuthRetryState(repo.tokens.sessionOwnerGeneration())
+    val retries = rememberAuthRetryState(repo.tokens.formEpoch.value)
     val retryNow = authRetryNow()
     val scope = rememberCoroutineScope()
     var current by remember { mutableStateOf("") }
@@ -2037,7 +2051,7 @@ internal fun EmailCodeField(
     onBack: (() -> Unit)? = null,
     onIssued: () -> Unit = {},
 ) {
-    val retries = rememberAuthRetryState(listOf(repo.tokens.sessionOwnerGeneration(), email))
+    val retries = rememberAuthRetryState(listOf(repo.tokens.formEpoch.value, email))
     val retryNow = authRetryNow()
     val scope = rememberCoroutineScope()
     var code by remember(email) { mutableStateOf("") }
@@ -2162,7 +2176,7 @@ fun ChangeEmailDialog(
     val totpStatus by load(Unit) { repo.api.twofaStatus() }
     val reauth = rememberReauthPasskey(repo.api, me = me, twoFactorEnabled = totpStatus?.getOrNull()?.enabled)
     val dismissOwner: () -> Unit = { owner.clear(); onDismiss() }
-    val retries = rememberAuthRetryState(repo.tokens.sessionOwnerGeneration())
+    val retries = rememberAuthRetryState(repo.tokens.formEpoch.value)
     val retryNow = authRetryNow()
     val scope = rememberCoroutineScope()
     var email by remember { mutableStateOf("") }
@@ -2442,7 +2456,7 @@ internal fun twofaDisableError(error: Throwable): String {
 @Composable
 internal fun TwoFactorSettings(repo: DossierMDRepository) {
     val owner = rememberSigninCodeState(repo)
-    val retries = rememberAuthRetryState(repo.tokens.sessionOwnerGeneration())
+    val retries = rememberAuthRetryState(repo.tokens.formEpoch.value)
     val retryNow = authRetryNow()
     val context = LocalContext.current
     val scope = rememberCoroutineScope()

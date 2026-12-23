@@ -18,6 +18,7 @@ import com.dossiermd.data.MeasurementCreate
 import com.dossiermd.data.MeasurementOut
 import com.dossiermd.data.MeasurementUpdate
 import com.dossiermd.data.MemberDto
+import com.dossiermd.ui.design.DropdownMenu
 import com.dossiermd.ui.design.EntryPage
 import com.dossiermd.ui.design.FormDialog
 import com.dossiermd.ui.design.ReadFact
@@ -102,7 +103,7 @@ fun AddMeasurementDialog(
 ) {
     val context = androidx.compose.ui.platform.LocalContext.current
     val scope = rememberCoroutineScope()
-    val owner = WriteOwner(repo?.tokens?.refreshOwner()?.generation, userId.orEmpty(), familyId.orEmpty(), memberId, "measurements")
+    val owner = WriteOwner(repo?.tokens?.formEpoch?.value, userId.orEmpty(), familyId.orEmpty(), memberId, "measurements")
     // Scope saved-instance slots too: restored rememberSaveable inputs are not compared.
     key(userId, owner.epoch, familyId, editing?.id) {
     val liveOwner by rememberUpdatedState(owner)
@@ -110,7 +111,7 @@ fun AddMeasurementDialog(
     val queue = repo?.offlineQueue()
     val clock = queue?.retryClock ?: com.dossiermd.data.offline.RetryClock.SYSTEM
     fun newWriteState() = FormWriteState(scope, retryClock = clock, isCurrent = { submitted ->
-            liveOwner == submitted && repo?.tokens?.refreshOwner()?.generation == submitted.epoch &&
+            liveOwner == submitted && repo?.tokens?.formEpoch?.value == submitted.epoch &&
                 repo?.offlineQueue() === queue &&
                 (repo?.offlineScope()?.let { it.first == submitted.userId && it.second == submitted.familyId } ?: true)
         })

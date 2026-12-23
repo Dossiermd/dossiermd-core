@@ -154,6 +154,8 @@ class OfflineFallbackApi(
             // transport failure to `OfflinePolicy.isTransportFailure` — so the user was shown
             // "read timed out after 12000 ms" instead of "you're offline".
             java.io.InterruptedIOException("read timed out after ${OfflinePolicy.VAULT_ATTEMPT_DEADLINE_MS} ms")
+        } catch (e: AppLockedException) {
+            throw e
         } catch (e: IOException) {
             e
         } catch (e: HttpException) {
@@ -485,6 +487,8 @@ class OfflineFallbackApi(
                 return fresh
             }
             java.io.InterruptedIOException("read timed out after ${OfflinePolicy.VAULT_ATTEMPT_DEADLINE_MS} ms")
+        } catch (e: AppLockedException) {
+            throw e
         } catch (e: IOException) {
             e
         } catch (e: HttpException) {

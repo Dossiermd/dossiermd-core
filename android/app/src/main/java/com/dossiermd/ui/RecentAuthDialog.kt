@@ -17,9 +17,9 @@ import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.dossiermd.data.*
+import com.dossiermd.ui.design.Dialog
 import com.dossiermd.ui.design.formDialogProperties
 import com.dossiermd.ui.design.formDialogWidth
 import com.google.gson.JsonParser

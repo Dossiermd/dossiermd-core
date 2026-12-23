@@ -160,6 +160,18 @@ Keychain, available only on this device. Someone who controls the unlocked devic
 guess faster than the screen allows, and would learn whether a duress PIN is set. Biometric unlock
 is rate limited by the operating system's biometric lockout instead.
 
+**The screen behind the lock (Android).** Locking does not close the screen a person was on. It
+stays in memory with any text they had typed, so unlocking returns them to the same place. While the
+lock screen is up, that screen is not drawn, is hidden from screen readers, cannot take focus or
+Back, and stops its timers and reads. Its open dialogs and menus are hidden as well, and a request
+it tries to make is refused on the phone
+([`HiddenShell.kt`](gh:android/app/src/main/java/com/dossiermd/ui/HiddenShell.kt),
+[`AppWindows.kt`](gh:android/app/src/main/java/com/dossiermd/ui/design/AppWindows.kt)). The duress
+PIN and "Use password instead" remove the screen and its text before anything else is shown. If
+Android closes the app while it is locked, unlocking opens the first screen. So the lock protects a
+phone someone else picks up, not one on which they can read the app's memory. The iOS app closes its
+screens when it locks.
+
 Without either lock, tokens sit in the app's private storage and rely on the operating system's
 sandbox and device encryption.
 

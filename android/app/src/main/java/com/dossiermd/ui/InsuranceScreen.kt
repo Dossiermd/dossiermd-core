@@ -617,12 +617,12 @@ private fun PoliciesTab(
     // A one-tap create keys on its tap target — the policy — and takes a fresh key once its
     // reminder lands: a tap retried after a lost answer replays instead of adding a second one.
     val reminderWrites = remember(repo, fid) { mutableMapOf<String, FormWriteState>() }
-    val generation = repo.tokens.refreshOwner()?.generation
+    val generation = repo.tokens.formEpoch.value
     androidx.compose.runtime.DisposableEffect(repo, fid, generation) {
         onDispose { reminderWrites.values.forEach { it.invalidate() } }
     }
     fun reminderWrite(id: String): FormWriteState = reminderWrites.getOrPut(id) {
-        FormWriteState(scope, isCurrent = { owner -> repo.tokens.refreshOwner()?.generation == owner.epoch &&
+        FormWriteState(scope, isCurrent = { owner -> repo.tokens.formEpoch.value == owner.epoch &&
             (repo.offlineScope()?.let { it.first == owner.userId && it.second == owner.familyId } ?: true) })
     }
     fun addRenewalReminder(p: InsurancePolicyOut) {
@@ -633,7 +633,7 @@ private fun PoliciesTab(
                 title = "Insurance renewal — ${p.insurer}", recurrence_interval = 1,
                 recurrence_unit = "year", reminder_days_before = 14),
             write = { frozen -> repo.api.createEvent(frozen.owner.familyId, frozen.requestBody(), frozen.key) },
-            onSuccess = { Toast.makeText(context, "Yearly renewal reminder added to the calendar", Toast.LENGTH_SHORT).show() })
+            onSuccess = { Toast.makeText(context, "Yearly renewal reminder added to the calendar", Toast.LENGTH_SHORT).showUnlessLocked() })
     }
 
     if (loading) {

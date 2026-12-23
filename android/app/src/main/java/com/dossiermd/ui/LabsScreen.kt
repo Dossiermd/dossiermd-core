@@ -1510,7 +1510,7 @@ private fun ReportFlagChoice(analyte: String, selected: String?, enabled: Boolea
                 // TalkBack reads a content description instead of the text, so the choice is the state.
                 modifier = Modifier.semantics { contentDescription = name; stateDescription = shown },
             ) { Text(shown) }
-            androidx.compose.material3.DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+            com.dossiermd.ui.design.DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
                 (listOf<String?>(null) + REPORT_FLAG_OPTIONS).forEach { option ->
                     androidx.compose.material3.DropdownMenuItem(
                         text = { Text(option?.let(::flagLabel) ?: REPORT_FLAG_NOT_MARKED) },

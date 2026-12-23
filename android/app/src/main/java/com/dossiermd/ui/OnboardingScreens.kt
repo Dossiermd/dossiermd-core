@@ -308,7 +308,7 @@ internal fun GettingStartedCard(
             if (target == androidx.compose.material3.SheetValue.Hidden && hideBlocked) { dismissGuard(); false } else true
         },
     )
-    androidx.compose.material3.ModalBottomSheet(
+    com.dossiermd.ui.design.ModalBottomSheet(
         onDismissRequest = requestDismiss,
         sheetState = sheetState,
         // Opaque scrim (theme background, not the default dimmed black) so the empty app
@@ -386,7 +386,7 @@ internal fun GettingStartedCard(
 /** "Discard what you've typed?" — the wizard's guard over unsaved input. TWIN: web DiscardConfirm. */
 @Composable
 internal fun DiscardConfirmation(open: Boolean, onKeep: () -> Unit, onDiscard: () -> Unit) {
-    if (open) androidx.compose.material3.AlertDialog(
+    if (open) com.dossiermd.ui.design.AlertDialog(
         onDismissRequest = onKeep,
         title = { Text(DISCARD_TITLE) },
         confirmButton = { TextButton(onClick = onDiscard) { Text(DISCARD_CONFIRM) } },
@@ -707,7 +707,7 @@ internal fun OnboardDocumentForm(vm: MainViewModel, session: Session, memberId: 
                 // carry the real one: uploadSnapshot's blank owner is never current and Save sent nothing.
                 uploadSnapshot(write.snapshot, "documents", DocumentUploadFields(memberId, type, display_name = docName.trim().ifBlank { null }),
                     listOf(readUploadPart(context, uri, "file"))).let {
-                    it.copy(owner = WriteOwner(vm.repo.tokens.refreshOwner()?.generation,
+                    it.copy(owner = WriteOwner(vm.repo.tokens.formEpoch.value,
                         vm.repo.offlineScope()?.first.orEmpty(), session.activeFamilyId, memberId, "documents"))
                 }
             } catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }

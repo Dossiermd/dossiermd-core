@@ -102,7 +102,7 @@ class QuickLogCaptureTest {
             }
             val key = "frozen-wrapper-$index"
             val identity = com.dossiermd.data.offline.CaptureIdentity(key, capturedAtEpochMs = clock.wall,
-                ownerGeneration = repo.tokens.refreshOwner()!!.generation, frozenBodyJson = wrapper.json,
+                ownerGeneration = repo.tokens.formEpoch.value, frozenBodyJson = wrapper.json,
                 userId = "user-1", familyId = FAMILY, endpoint = wrapper.path)
             kotlinx.coroutines.withContext(identity) { assertEquals(if (wrapper.kind == "workout") QuickLogOutcome.SAVED_OFFLINE else QuickLogOutcome.CAPTURED, wrapper.call(repo)) }
             awaitSender { sent.size == 1 && OfflineState.offline }
@@ -327,7 +327,7 @@ class QuickLogCaptureTest {
 
     @Test fun directCaptureAndWorkoutRespectAgeBeforeEveryHttpWrite() = runSessionIo {
         repo.tokens.save(TokenPair("access", "refresh"))
-        val generation = repo.tokens.refreshOwner()!!.generation
+        val generation = repo.tokens.formEpoch.value
         val q = repo.offlineQueue()!!
         for ((index, age) in listOf(364L * 86_400_000, 365L * 86_400_000 + 1).withIndex()) {
             val captured = clock.wall - age
@@ -367,7 +367,7 @@ class QuickLogCaptureTest {
 
     @Test fun staleCaptureGenerationCannotEnqueueForTheReplacementOwner() = runSessionIo {
         repo.tokens.save(TokenPair("access", "refresh"))
-        val generation = repo.tokens.refreshOwner()!!.generation
+        val generation = repo.tokens.formEpoch.value
         repo.tokens.clear(); repo.tokens.save(TokenPair("new-access", "new-refresh"))
         val identity = com.dossiermd.data.offline.CaptureIdentity("stale-owner-key", capturedAtEpochMs = clock.wall, ownerGeneration = generation)
         try { kotlinx.coroutines.withContext(identity) { repo.logMeasurement(FAMILY, reading, confirmOffline = false) }; org.junit.Assert.fail("stale owner") }

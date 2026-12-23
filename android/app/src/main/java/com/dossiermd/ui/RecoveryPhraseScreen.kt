@@ -9,9 +9,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.dossiermd.data.DossierMDRepository
+import com.dossiermd.ui.design.Dialog
 import com.dossiermd.ui.design.DossierScreen
 import com.dossiermd.ui.design.FormDialog
 import com.dossiermd.ui.theme.Tone
@@ -75,7 +75,7 @@ internal fun ReissueRecoveryDialog(
     val twofa by load(enrolled) { if (enrolled) repo.api.twofaStatus() else null }
     val reauth = rememberReauthPasskey(repo.api, me = me, twoFactorEnabled = twofa?.getOrNull()?.enabled)
     val dismissOwner: () -> Unit = { owner.clear(); onDismiss() }
-    val retries = rememberAuthRetryState(listOf(repo.tokens.sessionOwnerGeneration(), familyId))
+    val retries = rememberAuthRetryState(listOf(repo.tokens.formEpoch.value, familyId))
     val retryNow = authRetryNow()
     val scope = rememberCoroutineScope()
     var password by remember { mutableStateOf("") }

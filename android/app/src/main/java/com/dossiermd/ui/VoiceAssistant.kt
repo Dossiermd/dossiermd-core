@@ -9,14 +9,14 @@ import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.ExpandMore
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import com.dossiermd.ui.design.Dialog
+import com.dossiermd.ui.design.DropdownMenu
 import com.dossiermd.ui.theme.CardShape
 import com.dossiermd.ui.theme.Tone
 import com.dossiermd.ui.theme.toneTint
@@ -154,9 +154,10 @@ fun VoiceAssistant(
     autoStart: Boolean = false,
     open: Boolean = true,
 ) {
-    var started by remember(repo, session.me.id, session.activeFamilyId, repo.tokens.refreshOwner()?.generation) { mutableStateOf(false) }
+    val generation = sessionGeneration(repo)
+    var started by remember(repo, session.me.id, session.activeFamilyId, generation) { mutableStateOf(false) }
     if (open) androidx.compose.runtime.SideEffect { started = true }
-    if (open || started) androidx.compose.runtime.key(repo, session.me.id, session.activeFamilyId, repo.tokens.refreshOwner()?.generation) {
+    if (open || started) androidx.compose.runtime.key(repo, session.me.id, session.activeFamilyId, generation) {
         VoiceAssistantContent(repo, session, onDismiss, initialMemberId, today, autoStart, open)
     }
 }
@@ -488,7 +489,7 @@ private fun VoiceAssistantContent(
             }
             undoing = false
             if (failed == 0) {
-                Toast.makeText(context, "Undone", Toast.LENGTH_SHORT).show()
+                Toast.makeText(context, "Undone", Toast.LENGTH_SHORT).showUnlessLocked()
                 onDismiss()
             } else {
                 error = "Couldn't undo everything — remove the rest where it was logged."

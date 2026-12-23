@@ -35,7 +35,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconToggleButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
@@ -70,6 +69,7 @@ import com.dossiermd.data.SupplementOut
 import com.dossiermd.data.TreatmentCycleOut
 import com.dossiermd.ui.design.AddTarget
 import com.dossiermd.ui.design.HouseholdRail
+import com.dossiermd.ui.design.ModalBottomSheet
 import com.dossiermd.ui.design.ReadFact
 import com.dossiermd.ui.design.ScreenTitleVariant
 import com.dossiermd.ui.design.SectionReadError

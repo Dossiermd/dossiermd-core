@@ -187,7 +187,7 @@ fun SupplementsScreen(
     preselectItemId: String? = null,
 ) {
     val repository = vm.repo
-    val sessionBoundary by repository.tokens.sessionBoundary.collectAsState()
+    val formEpoch by repository.tokens.formEpoch.collectAsState()
     val familyId = session.activeFamilyId
     val editable = canEdit(session)
     val isMedication = kind == "medication"
@@ -222,7 +222,7 @@ fun SupplementsScreen(
         kind,
         preselectMemberId,
         preselectItemId,
-        sessionBoundary,
+        formEpoch,
         ambientOwner,
         day,
     ) {
@@ -865,7 +865,7 @@ private fun RegimenContent(
                         androidx.compose.material3.IconButton(onClick = { actionsOpen = true }) {
                             Icon(Icons.Outlined.MoreVert, contentDescription = regimenVocabulary(kind).actions)
                         }
-                        androidx.compose.material3.DropdownMenu(
+                        com.dossiermd.ui.design.DropdownMenu(
                             expanded = actionsOpen,
                             onDismissRequest = { actionsOpen = false },
                         ) {
@@ -1613,7 +1613,7 @@ private fun RegimenActionsMenu(
                 Icon(Icons.Outlined.MoreVert, contentDescription = regimenVocabulary("medication").actions)
             }
         }
-        androidx.compose.material3.DropdownMenu(
+        com.dossiermd.ui.design.DropdownMenu(
             expanded = expanded,
             onDismissRequest = { onExpandedChange(false) },
         ) {

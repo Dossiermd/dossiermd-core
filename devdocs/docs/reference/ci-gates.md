@@ -153,7 +153,8 @@ Workflow: [android.yml](gh:.github/workflows/android.yml).
   `app/services/health_import.py`, `app/services/integration_registry.py`) or the Android
   workflows.
 - **Runs:** [scripts/check_kotlin_sources.py](gh:scripts/check_kotlin_sources.py) (package matches folder,
-  no binary bytes, no logcat in shipped code, no default lambda that uses another parameter),
+  no binary bytes, no logcat in shipped code, no default lambda that uses another parameter, no dialog,
+  sheet or menu the app lock cannot hide),
   [scripts/check_android_dtos.py](gh:scripts/check_android_dtos.py) (no hand-written DTO field the
   contract dropped), then parallel Gradle jobs on JDK 21: `lintDebug`, `assembleDebug` (the
   debug build of the phone and watch apps), and the JVM unit tests (including `TwinLogicTest`)

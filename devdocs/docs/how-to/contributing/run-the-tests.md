@@ -234,7 +234,7 @@ A golden that moved without a change to that screen is a regression.
 The gate also runs two stdlib Python checks you can run from the repository root:
 
 ```bash
-python3 scripts/check_kotlin_sources.py   # package matches folder, no binary bytes, no logcat or unsafe default lambda in shipped code
+python3 scripts/check_kotlin_sources.py   # package matches folder, no binary bytes, no logcat, unsafe default lambda or dialog outside the app lock in shipped code
 python3 scripts/check_android_dtos.py     # hand-written DTOs still match the API contract
 ```
 
