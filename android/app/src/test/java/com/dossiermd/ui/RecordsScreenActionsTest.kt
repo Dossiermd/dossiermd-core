@@ -132,6 +132,8 @@ class RecordsScreenActionsTest {
             hasText("Save", substring = false) and hasClickAction() and hasAnyAncestor(isDialog()),
         ).performClick()
 
+        // The form holds the same words until the save lands, so wait for it to close.
+        compose.waitUntilShowing(20_000) { compose.countOf("Edit record") == 0 }
         compose.awaitText("Asthma (well controlled)")
         val patches = api.requestBodies.filter { it.first == "PATCH" && it.second == "$base/records/rec-1" }
         assertEquals(1, patches.size)

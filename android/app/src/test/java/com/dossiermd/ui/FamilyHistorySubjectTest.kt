@@ -109,6 +109,7 @@ class FamilyHistorySubjectTest {
     @Test fun inspectingARelativeKeepsTheGlobalSelectionAndBackReturnsToTheSubject() {
         renderShell(testSession(), selected = "mem-2")
         compose.awaitText("Tom Ellison")
+        compose.settleFakeApi() // the tree names Tom too, and may land first
         assertTrue("roots ${roots("$base/family-history")} selection ${ActivePerson.memberId}",
             roots("$base/family-history").isNotEmpty() && roots("$base/family-history").all { it == "mem-2" })
         compose.onNodeWithText("Tom Ellison").performScrollTo().performClick()

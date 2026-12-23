@@ -32,7 +32,6 @@ import com.dossiermd.data.UnitDto
 import com.dossiermd.health.HealthConnectManager
 import com.dossiermd.ui.theme.DossierMDTheme
 import com.dossiermd.ui.theme.ThemeMode
-import com.github.takahirom.roborazzi.RoborazziOptions
 import com.github.takahirom.roborazzi.captureRoboImage
 import java.time.LocalDate
 import okhttp3.mockwebserver.Dispatcher
@@ -88,10 +87,6 @@ class RealScreenScreenshotTest {
     val compose = createComposeRule()
 
     private companion object {
-        val OPTIONS = RoborazziOptions(
-            compareOptions = RoborazziOptions.CompareOptions(changeThreshold = 0.01f),
-        )
-
         const val PHONE_W = 412
         const val PHONE_H = 900
 
@@ -201,7 +196,7 @@ class RealScreenScreenshotTest {
     }
 
     private fun capture(name: String) {
-        compose.onRoot().captureRoboImage("src/test/snapshots/$name.png", OPTIONS)
+        compose.onRoot().captureRoboImage("src/test/snapshots/$name.png", SCREENSHOT_OPTIONS)
     }
 
     private fun matches(text: String) =
