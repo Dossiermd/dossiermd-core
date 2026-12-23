@@ -23,7 +23,7 @@ The parity rule covers patient features. Operator features belong only in the op
 
 ## Before you start
 
-- [ ] Read the feature's section in `app/CLAUDE.md` ("Architecture: …"). Each section names the
+- [ ] Read the feature's guide in `app/guide/` (index in `app/CLAUDE.md`). Each guide names the
       models, endpoints and client components for its domain, on every client.
 - [ ] Read [the design principles](../../explanation/design/design-principles.md). The feature must work for a
       non-technical person through the plain UI, and must not fork logic per kind of user.

@@ -5,7 +5,7 @@ The root CLAUDE.md's binding rules (cross-platform parity, the twins list, the
 Android-DTO reconcile step of the contract codegen, the a11y / axis-label /
 date-input conventions) apply here. The patient-UI feature map — including every
 Android mirror by name — is `web/CLAUDE.md`'s "Web UI" section; domain architecture
-is `app/CLAUDE.md` — read the relevant "Architecture:" section before feature work.
+is in `app/guide/` (index in `app/CLAUDE.md`) — read the subject's guide before feature work.
 Offline vault: the offline-vault design is binding (overview: `devdocs/docs/explanation/security/devices-and-offline-data.md`, ADR-0031) — quick-log writes go through the
 repository wrappers so they queue offline, and a new vaulted dataset is added to
 `VaultSync` on BOTH mobile clients (full detail in `app/CLAUDE.md` → "Architecture:
