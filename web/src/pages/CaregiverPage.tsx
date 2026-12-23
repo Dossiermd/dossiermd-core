@@ -1,15 +1,34 @@
 import { useQuery } from "@tanstack/react-query";
-import { AlertTriangle, CalendarClock, FlaskConical, HeartHandshake, Pill } from "lucide-react";
+import { AlertTriangle, CalendarClock, FlaskConical, HeartHandshake, Pill, UserPlus } from "lucide-react";
 import { Link } from "react-router-dom";
 import { GeneratedAvatar } from "@/components/GeneratedAvatar";
 import { PageHeader } from "@/components/PageHeader";
 import { StatCard } from "@/components/StatCard";
+import { buttonVariants } from "@/components/ui/button";
 import { LoadError, LoadingScreen } from "@/components/ui/feedback";
 import { SectionCard, StatusPill } from "@/components/ui/section";
 import { api } from "@/lib/api";
 import { calendarPath } from "@/lib/calendarRoutes";
-import { CAREGIVER_STATUS_LABEL, type CaregiverStatus, caregiverStatus } from "@/lib/caregiver";
+import {
+  CAREGIVER_STATUS_LABEL,
+  type CaregiverStatus,
+  caregiverAdherenceValue,
+  caregiverCanAddPerson,
+  caregiverCoverageLine,
+  caregiverIsSolo,
+  caregiverLastRecorded,
+  caregiverPercentCaption,
+  caregiverSoloNote,
+  caregiverStatus,
+  caregiverUntrackedNote,
+  caregiverUntrackedTitle,
+  caregiverWindowLabel,
+} from "@/lib/caregiver";
+import { useOffline } from "@/lib/offlineState";
+import { useUnitRole } from "@/lib/roles";
 import type { CaregiverMemberRow } from "@/lib/types";
+import { formatDate } from "@/lib/utils";
+import { useAuth } from "@/providers/AuthProvider";
 import { useUnit } from "@/providers/UnitProvider";
 
 /** How well is each person keeping up? Reads the server-side caregiver aggregation (overdue
@@ -27,6 +46,11 @@ export function CaregiverPage() {
 
   if (!activeUnit) return <LoadingScreen />;
   const rows = overview.data?.members ?? [];
+  const solo = caregiverIsSolo(rows);
+  // Two groups, each in the server's order. Someone on their own still gets their row: the
+  // missed-dose notification opens this page.
+  const tracked = rows.filter((m) => caregiverStatus(m) !== "untracked");
+  const untracked = rows.filter((m) => caregiverStatus(m) === "untracked");
 
   return (
     <div>
@@ -46,21 +70,82 @@ export function CaregiverPage() {
           onRetry={() => void overview.refetch()}
           retrying={overview.isFetching}
         />
-      ) : rows.length === 0 ? (
-        <SectionCard>
-          <div className="flex items-center gap-3 py-4 text-sm text-muted-foreground">
-            <HeartHandshake className="size-5 text-muted-foreground" />
-            No people to summarise yet. Add someone on the People page to see their care pulse.
-          </div>
-        </SectionCard>
       ) : (
         <div className="space-y-4">
-          {rows.map((m) => (
-            <CaregiverRow key={m.member_id} m={m} />
+          {solo && <CaregiverSolo familyId={activeUnit.id} selfId={rows[0]?.member_id} />}
+          {tracked.map((m) => (
+            <CaregiverRow key={m.member_id} m={m} windowDays={overview.data!.adherence_window_days} />
           ))}
+          {!solo && untracked.length > 0 && <CaregiverUntracked rows={untracked} />}
         </div>
       )}
     </div>
+  );
+}
+
+/** Nobody else to look after yet: what the page is for, and the way to add someone. */
+function CaregiverSolo({ familyId, selfId }: { familyId: string; selfId?: string }) {
+  const { user } = useAuth();
+  const { canEdit } = useUnitRole();
+  const offline = useOffline();
+  const usage = useQuery({ queryKey: ["usage", familyId], queryFn: () => api.unitUsage(familyId) });
+  // Add only from a usage read that answered: a failed one says nothing about room.
+  const canAdd =
+    !usage.isError && caregiverCanAddPerson(usage.data, canEdit) && !user?.is_demo && !offline;
+  return (
+    <SectionCard>
+      <div className="flex flex-wrap items-center gap-3 py-4">
+        <HeartHandshake className="size-5 text-muted-foreground" />
+        <p className="min-w-0 flex-1 text-sm text-muted-foreground">{caregiverSoloNote}</p>
+        {selfId && (
+          <Link to={`/people/${selfId}`} className={buttonVariants({ variant: "outline" })}>
+            View my health
+          </Link>
+        )}
+        {canAdd && (
+          <Link to="/people?do=add-person" className={buttonVariants()}>
+            <UserPlus /> Add a person
+          </Link>
+        )}
+      </div>
+    </SectionCard>
+  );
+}
+
+function lastRecorded(m: CaregiverMemberRow): string | null {
+  return caregiverLastRecorded(
+    m.last_lab_on ? formatDate(m.last_lab_on) : null,
+    m.last_appointment_on ? formatDate(m.last_appointment_on) : null,
+  );
+}
+
+/** People with nothing to check yet: names only, never a grid of zeros that reads as "all fine". */
+function CaregiverUntracked({ rows }: { rows: CaregiverMemberRow[] }) {
+  return (
+    <SectionCard label={caregiverUntrackedTitle}>
+      <p className="text-sm text-muted-foreground">{caregiverUntrackedNote}</p>
+      <ul className="mt-3 space-y-2">
+        {rows.map((m) => {
+          const last = lastRecorded(m);
+          return (
+            <li key={m.member_id} className="flex flex-wrap items-center gap-x-3 gap-y-1">
+              <GeneratedAvatar name={m.member_name} className="size-7 shrink-0" decorative />
+              <PersonLink m={m} />
+              {last && <span className="text-xs text-muted-foreground">{last}</span>}
+            </li>
+          );
+        })}
+      </ul>
+    </SectionCard>
+  );
+}
+
+function PersonLink({ m }: { m: CaregiverMemberRow }) {
+  return (
+    <Link to={`/people/${m.member_id}`} className="text-[15px] font-semibold hover:text-primary hover:underline">
+      {m.member_name}
+      {m.is_self && <span className="ml-1.5 text-xs text-muted-foreground">(you)</span>}
+    </Link>
   );
 }
 
@@ -73,13 +158,21 @@ const STATUS_PILL_CLASS: Record<CaregiverStatus, string> = {
   untracked: "bg-muted text-muted-foreground",
 };
 
-export function CaregiverRow({ m, interactive = true }: { m: CaregiverMemberRow; interactive?: boolean }) {
-  const adherence =
-    m.supplement_adherence == null ? "—" : `${Math.round(m.supplement_adherence * 100)}%`;
+export function CaregiverRow({
+  m,
+  windowDays,
+  interactive = true,
+}: {
+  m: CaregiverMemberRow;
+  /** The overview's own window, for a person whose figure doesn't name a wider one. */
+  windowDays: number;
+  interactive?: boolean;
+}) {
   const status = caregiverStatus(m);
+  const last = lastRecorded(m);
   // No results in the window is "—", not 0: zero abnormal out of nothing checked says nothing.
   const labValue =
-    m.labs_recent === 0 ? "—"
+    m.labs_recent === 0 && m.abnormal_labs_recent === 0 ? "—"
     : m.critical_labs_recent > 0 ? `${m.abnormal_labs_recent} (${m.critical_labs_recent} critical)`
     : m.abnormal_labs_recent > 0 ? m.abnormal_labs_recent
     : 0;
@@ -90,24 +183,14 @@ export function CaregiverRow({ m, interactive = true }: { m: CaregiverMemberRow;
         <GeneratedAvatar name={m.member_name} className="size-10 shrink-0" decorative />
         <div className="min-w-0 flex-1">
           {interactive ? (
-            <Link
-              to={`/people/${m.member_id}`}
-              className="text-[15px] font-semibold hover:text-primary hover:underline"
-            >
-              {m.member_name}
-              {m.is_self && <span className="ml-1.5 text-xs text-muted-foreground">(you)</span>}
-            </Link>
+            <PersonLink m={m} />
           ) : (
             <span className="text-[15px] font-semibold">
               {m.member_name}
               {m.is_self && <span className="ml-1.5 text-xs text-muted-foreground">(you)</span>}
             </span>
           )}
-          {status === "untracked" && (
-            <p className="text-xs text-muted-foreground">
-              No appointments, recent lab results or regimen on record yet.
-            </p>
-          )}
+          {last && <p className="text-xs text-muted-foreground">{last}</p>}
         </div>
         <StatusPill className={STATUS_PILL_CLASS[status]}>{CAREGIVER_STATUS_LABEL[status]}</StatusPill>
       </div>
@@ -134,14 +217,14 @@ export function CaregiverRow({ m, interactive = true }: { m: CaregiverMemberRow;
           icon={m.critical_labs_recent > 0 ? <AlertTriangle /> : <FlaskConical />}
           tone={m.critical_labs_recent > 0 ? "clay" : m.abnormal_labs_recent > 0 ? "ochre" : "muted"}
           hint={
-            m.labs_recent === 0 ? "none in last 90 days"
+            m.labs_recent === 0 && m.abnormal_labs_recent === 0 ? "none in last 90 days"
             : `${m.labs_recent} ${m.labs_recent === 1 ? "result" : "results"} · last 90 days`
           }
           to={interactive ? `/people/${m.member_id}` : undefined}
         />
         <StatCard
           label="Adherence"
-          value={adherence}
+          value={caregiverAdherenceValue(m.supplement_adherence)}
           icon={<Pill />}
           tone={
             m.supplement_adherence == null ? "muted"
@@ -151,12 +234,19 @@ export function CaregiverRow({ m, interactive = true }: { m: CaregiverMemberRow;
           }
           hint={
             m.supplements_tracked > 0
-              ? `${m.supplements_behind}/${m.supplements_tracked} behind`
-              : "no regimen"
+              ? (
+                <>
+                  {caregiverPercentCaption}
+                  <br />
+                  {caregiverWindowLabel(m.supplement_adherence_window_days ?? windowDays)}
+                </>
+              )
+              : "no scheduled regimen"
           }
           to={interactive ? `/medications/${m.member_id}` : undefined}
         />
       </div>
+      <p className="mt-3 text-sm text-muted-foreground">{caregiverCoverageLine(m)}</p>
     </SectionCard>
   );
 }

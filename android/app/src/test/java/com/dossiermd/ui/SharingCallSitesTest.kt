@@ -29,6 +29,14 @@ class SharingCallSitesTest {
         assertEquals(emptyList<String>(), bare)
     }
 
+    /** A new emergency link opens a person's records. TWIN: web sharingSites.test.ts `reissueBreakGlass`. */
+    @Test fun everyReissueBreakGlassCallRunsThroughRunSharingWithItsReceipt() {
+        val calls = callers("reissueBreakGlass")
+        assertTrue("expected reissueBreakGlass callers", calls.isNotEmpty())
+        val bare = calls.filterNot { Regex("""runSharing \{ stepUp ->.*\.reissueBreakGlass\(.*\bstepUp\)""").containsMatchIn(it) }
+        assertEquals(emptyList<String>(), bare)
+    }
+
     private fun callers(method: String): List<String> = File(moduleDir(), "src/main/java").walkTopDown()
         .filter { it.isFile && it.extension == "kt" && it.name != "ApiService.kt" }
         .flatMap { file -> file.readLines().mapIndexedNotNull { i, line ->

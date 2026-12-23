@@ -170,7 +170,8 @@ async def test_today_counts_as_upcoming_not_overdue(db_session):
         (EventType.assessment, 0),
         (EventType.checkin, 0),
         (EventType.journal, 0),
-        (EventType.other, 0),
+        # Not made as a reminder, so an appointment (tests/test_custom_reminders.py).
+        (EventType.other, 1),
     ],
 )
 async def test_upcoming_counts_only_care_appointments(db_session, event_type, appointments):

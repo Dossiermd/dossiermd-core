@@ -1,5 +1,8 @@
 import { describe, expect, it } from "vitest";
+import fixture from "../../../tests/fixtures/family_history_v1.json";
+import { conditionGroups, conditionKey } from "@/lib/conditionIdentity";
 import {
+  alsoRecordedAsLabel,
   mergeHereditaryExposures,
   sharedConditionItems,
   sharedEntryDateLabel,
@@ -337,5 +340,54 @@ describe("onset and subject context", () => {
     const [item] = sharedConditionItems(
       [shared({ linked_member_id: "m1", onset_age_years: 3, onset_age_precision: "years" })], "m1");
     expect(item).toMatchObject({ onsetAgeYears: 3, onsetAgePrecision: "years" });
+  });
+});
+
+// The vectors the Android and iOS twins read too: FamilyHistoryTwinTest.kt, FamilyHistoryTwinTests.swift.
+describe("shared vectors", () => {
+  const entry = (over: object) => over as FamilyHistoryEntry;
+
+  it.each(fixture.condition_groups)("groups conditions: $name", ({ keys, first }) => {
+    expect(conditionGroups(keys.map(([title, system, code]) => conditionKey(title!, system, code)))).toEqual(first);
+  });
+
+  it.each(fixture.merge)("merges: $name", ({ local: here, shared: connected, rows }) => {
+    const merged = mergeHereditaryExposures(here as HereditaryRiskItem[], connected as unknown as FamilyHistoryEntry[]);
+    expect(new Set(merged.map((r) => r.key)).size).toBe(merged.length);
+    expect(
+      merged.map((r) => ({
+        title: r.title,
+        also: r.alsoRecordedAs ?? [],
+        who: r.relativeName,
+        degree: r.degree ?? null,
+        source: r.source,
+        pattern: r.pattern ?? null,
+        body: r.body ?? null,
+        date: [r.date ?? null, r.dateYear ?? null, r.dateApproximate],
+        onset_age_years: r.onsetAgeYears,
+      })),
+    ).toEqual(
+      rows.map((r) => {
+        const row = { also: [], pattern: null, body: null, onset_age_years: null, date: {}, ...r };
+        const date = row.date as { occurred_on?: string; occurred_year?: number; occurred_on_approximate?: boolean };
+        return { ...row, date: [date.occurred_on ?? null, date.occurred_year ?? null, date.occurred_on_approximate === true] };
+      }),
+    );
+  });
+
+  it.each(fixture.also_recorded_as)("names the other titles: $label", ({ titles, label }) => {
+    expect(alsoRecordedAsLabel(titles)).toBe(label);
+  });
+
+  it("orders the shared timeline", () => {
+    expect(sortSharedTimeline(fixture.timeline.entries.map(entry)).map((e) => e.shared_id)).toEqual(fixture.timeline.order);
+  });
+
+  it.each(fixture.date_labels)("labels an undated entry: $label", ({ entry: e, label }) => {
+    expect(sharedEntryDateLabel(entry(e))).toBe(label && label.replace("{shared}", formatDate(e.shared_at)));
+  });
+
+  it.each(fixture.relation_labels)("labels the relation: $label", ({ entry: e, label }) => {
+    expect(sharedRelationLabel(entry(e))).toBe(label);
   });
 });

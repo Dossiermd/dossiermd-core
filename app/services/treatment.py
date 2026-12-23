@@ -67,9 +67,11 @@ async def create_treatment_cycle(
     status: str,
     regimen: str,
     notes: str | None = None,
-    exclude_from_processing: bool = False,
+    exclude_from_processing: bool | None = None,
     principal: Principal,
 ) -> TreatmentCycle:
+    from app.services.private_egress import creation_private
+
     await acquire_family_crypto_lock(session, family_id, blocking=True)
     cycle = TreatmentCycle(
         family_id=family_id,
@@ -78,7 +80,9 @@ async def create_treatment_cycle(
         cycle_length_days=cycle_length_days,
         cycles_planned=cycles_planned,
         status=status,
-        exclude_from_processing=exclude_from_processing,
+        exclude_from_processing=await creation_private(
+            session, family_id=family_id, explicit=exclude_from_processing, member_id=member_id
+        ),
         payload_ciphertext=b"",
     )
     session.add(cycle)

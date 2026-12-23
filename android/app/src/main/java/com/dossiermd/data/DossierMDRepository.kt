@@ -2925,6 +2925,10 @@ class DossierMDRepository(
     suspend fun memberMeasurementSummaries(familyId: String, memberId: String, window: com.dossiermd.ui.MeasurementWindow): List<SeriesSummaryOut> =
         api.measurementsSummary(familyId, memberId, start = window.start, end = window.end, tz = window.tz, histBins = 12, agpSlots = 0)
 
+    /** One metric's summary for everyone in the family over [window]. No saved copy: it fails offline. */
+    suspend fun familyMeasurementSummaries(familyId: String, metric: String, window: com.dossiermd.ui.MeasurementWindow): List<SeriesSummaryOut> =
+        api.measurementsSummary(familyId, metricType = metric, start = window.start, end = window.end, tz = window.tz, histBins = 12, agpSlots = 0)
+
     /** The validated state for one scope: selection by person/series/unit, then `summaryForScope`. */
     suspend fun measurementSummaryState(familyId: String, scope: com.dossiermd.ui.SummaryScope, viaRaw: Boolean = false): com.dossiermd.ui.SummaryState {
         val rows = try {
@@ -3111,8 +3115,9 @@ class DossierMDRepository(
                         cervical_mucus = d.cervicalMucus ?: prev?.cervical_mucus,
                         sexual_activity = d.sexualActivity ?: prev?.sexual_activity,
                         // The upsert rewrites the flag too, so carry "Keep private" across or an
-                        // imported day silently loses its opt-out (iOS already does).
-                        exclude_from_processing = prev?.exclude_from_processing ?: false,
+                        // imported day silently loses its opt-out (iOS already does). A new day
+                        // sends none: the server applies the family's "Private by default".
+                        exclude_from_processing = prev?.exclude_from_processing,
                         // Replace only the version read above; a day changed since is refused.
                         expected_updated_at = prev?.updated_at,
                     ),

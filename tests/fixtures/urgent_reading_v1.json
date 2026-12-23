@@ -1,0 +1,54 @@
+{
+  "version": 1,
+  "about": "The urgent-reading prompt: what the server flags (measurement_urgency), how long it prompts, its words and its evidence. Read by tests/test_urgent_reading_fixture.py, web urgentReading.test.ts, Android UrgentReadingTest.kt and iOS UrgentReadingTests.swift.",
+  "max_age_hours": 48,
+  "copy": [
+    { "trigger": "bp_very_high", "glucose_unit": "mmol/L", "text": "Very high reading (180/120 or above). If you feel unwell, get medical help." },
+    { "trigger": "bp_very_high", "glucose_unit": "mg/dL", "text": "Very high reading (180/120 or above). If you feel unwell, get medical help." },
+    { "trigger": "glucose_very_low", "glucose_unit": "mmol/L", "text": "Very low reading (below 3.0 mmol/L). If you feel unwell, get medical help." },
+    { "trigger": "glucose_very_low", "glucose_unit": "mg/dL", "text": "Very low reading (54 mg/dL or below). If you feel unwell, get medical help." },
+    { "trigger": "something_new", "glucose_unit": "mmol/L", "text": null }
+  ],
+  "check_failed": "Couldn't check for very high or very low readings.",
+  "triggers": [
+    { "id": "glucose 2.8", "metric": "blood_glucose", "value": 2.8, "value2": null, "trigger": "glucose_very_low" },
+    { "id": "glucose 2.99", "metric": "blood_glucose", "value": 2.99, "value2": null, "trigger": "glucose_very_low" },
+    { "id": "glucose at the limit", "metric": "blood_glucose", "value": 3.0, "value2": null, "trigger": null },
+    { "id": "both values high", "metric": "blood_pressure", "value": 185, "value2": 115, "trigger": "bp_very_high" },
+    { "id": "diastolic alone at the limit", "metric": "blood_pressure", "value": 150, "value2": 120, "trigger": "bp_very_high" },
+    { "id": "systolic with no diastolic", "metric": "blood_pressure", "value": 185, "value2": null, "trigger": "bp_very_high" },
+    { "id": "just under both limits", "metric": "blood_pressure", "value": 179, "value2": 119, "trigger": null }
+  ],
+  "fresh": [
+    { "id": "just now", "observed_at": "2026-12-20T08:00:00Z", "now": "2026-12-20T08:00:00Z", "fresh": true },
+    { "id": "exactly 48 hours", "observed_at": "2026-12-18T08:00:00Z", "now": "2026-12-20T08:00:00Z", "fresh": true },
+    { "id": "a second past 48 hours", "observed_at": "2026-12-18T07:59:59Z", "now": "2026-12-20T08:00:00Z", "fresh": false },
+    { "id": "a clock three hours ahead", "observed_at": "2026-12-20T11:00:00Z", "now": "2026-12-20T08:00:00Z", "fresh": true },
+    { "id": "an offset instant", "observed_at": "2026-12-18T10:00:00+02:00", "now": "2026-12-20T08:00:00Z", "fresh": true },
+    { "id": "unreadable", "observed_at": "yesterday", "now": "2026-12-20T08:00:00Z", "fresh": false }
+  ],
+  "evidence": [
+    { "id": "pair", "trigger": "bp_very_high", "value": 185, "value2": 115, "glucose_unit": "mmol/L", "text": "latest 185/115 mmHg · WHEN" },
+    { "id": "no diastolic", "trigger": "bp_very_high", "value": 185, "value2": null, "glucose_unit": "mmol/L", "text": "latest 185 mmHg · WHEN" },
+    { "id": "mmol/L", "trigger": "glucose_very_low", "value": 2.8, "value2": null, "glucose_unit": "mmol/L", "text": "latest 2.8 mmol/L · WHEN" },
+    { "id": "never rounded up to the limit", "trigger": "glucose_very_low", "value": 2.997, "value2": null, "glucose_unit": "mmol/L", "text": "latest 2.99 mmol/L · WHEN" },
+    { "id": "whole mmol/L", "trigger": "glucose_very_low", "value": 2, "value2": null, "glucose_unit": "mmol/L", "text": "latest 2 mmol/L · WHEN" },
+    { "id": "54 mg/dL as entered", "trigger": "glucose_very_low", "value": 2.99697, "value2": null, "glucose_unit": "mg/dL", "text": "latest 54 mg/dL · WHEN" },
+    { "id": "mg/dL", "trigger": "glucose_very_low", "value": 2.5, "value2": null, "glucose_unit": "mg/dL", "text": "latest 45 mg/dL · WHEN" }
+  ],
+  "prompts": {
+    "now": "2026-12-20T08:00:00Z",
+    "eligible": ["ana", "ben"],
+    "summaries": [
+      { "member_id": "ana", "complete": true, "trigger": "bp_very_high", "observed_at": "2026-12-19T08:00:00Z" },
+      { "member_id": "ana", "complete": true, "trigger": "glucose_very_low", "observed_at": "2026-12-20T07:00:00Z" },
+      { "member_id": "ben", "complete": true, "trigger": "glucose_very_low", "observed_at": "2026-12-20T07:30:00Z" },
+      { "member_id": "ben", "complete": true, "trigger": null, "observed_at": null },
+      { "member_id": "ben", "complete": true, "trigger": "bp_very_high", "observed_at": "2026-12-10T08:00:00Z" },
+      { "member_id": "ana", "complete": true, "trigger": "something_new", "observed_at": "2026-12-20T07:00:00Z" },
+      { "member_id": "not-eligible", "complete": true, "trigger": "bp_very_high", "observed_at": "2026-12-20T07:00:00Z" },
+      { "member_id": "ben", "complete": false, "trigger": "bp_very_high", "observed_at": "2026-12-20T07:45:00Z" }
+    ],
+    "expected": ["urgent:ben:glucose_very_low", "urgent:ana:glucose_very_low", "urgent:ana:bp_very_high"]
+  }
+}

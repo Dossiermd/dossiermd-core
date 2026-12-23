@@ -9,6 +9,8 @@ import UIKit
         func walk(_ node: NSObject) {
             guard seen.insert(ObjectIdentifier(node)).inserted else { return }
             result.append(node)
+            // A wheel lists thousands of repeated rows, which took a slow simulator minutes to walk.
+            if node is UIPickerView { return }
             if let view = node as? UIView { view.subviews.forEach(walk) }
             node.accessibilityElements?.compactMap { $0 as? NSObject }.forEach(walk)
             let count = node.accessibilityElementCount()

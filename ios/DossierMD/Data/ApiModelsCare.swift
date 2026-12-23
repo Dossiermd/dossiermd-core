@@ -143,7 +143,10 @@ struct FamilyHistoryEntry: Codable, Hashable, Identifiable {
     var owner_family_name: String?
     var source_member_id: String?
     var source_member_name: String?
+    var linked_member_id: String? // the person here this is identity-linked to
     var degree: Int?
+    // With no degree: true = not a close blood relative, false or absent = relationship unknown.
+    var relatedness_known: Bool?
     var record_type: String
     var title: String
     var body: String?
@@ -224,6 +227,10 @@ struct CaregiverMemberRow: Codable, Hashable, Identifiable {
     // New servers emit counts; old server/cache payloads have unknown assessment coverage.
     var supplements_assessed: Int? = nil
     var supplements_unassessed: Int? = nil
+    // The days supplement_adherence covers; the overview's own window when nil.
+    var supplement_adherence_window_days: Int? = nil
+    var last_lab_on: String? = nil
+    var last_appointment_on: String? = nil
 
     var id: String { member_id }
 }

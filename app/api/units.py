@@ -94,6 +94,7 @@ from app.schemas import (
     UnitCreated,
     UnitOut,
     UnitUpdate,
+    UploadLimitsOut,
     UsageOut,
 )
 from app.schemas.quota import quota_responses
@@ -157,6 +158,7 @@ from app.services.moveout import (
     prepare_move_out,
     scope_graduation_bundle,
 )
+from app.services.parser_client import upload_limits
 from app.services.password_reset_hold import wrap_is_usable
 from app.services.plan_summary import usage_plan_summary
 from app.services.quota import (
@@ -577,6 +579,7 @@ async def unit_usage(
     family = await get_family(session, family_id)
     usage = await get_usage(session, family)
     plan = await entitlements().usage(session, family, current.user)
+    limits = upload_limits(get_settings())
     out = UsageOut(
         members_used=usage.members_used,
         member_seats=usage.member_seats,
@@ -584,6 +587,11 @@ async def unit_usage(
         user_seats=usage.user_seats,
         storage_used_bytes=usage.storage_used_bytes,
         storage_quota_bytes=usage.storage_quota_bytes,
+        upload_limits=UploadLimitsOut(
+            file_bytes=limits["input_file_bytes"],
+            total_bytes=limits["input_total_bytes"],
+            files=limits["max_files"],
+        ),
         preferred_taxonomy=TaxonomySystem(family.preferred_taxonomy),
         default_private=family.default_private,
         nutrition_units=NutritionUnits(family.nutrition_units or "metric"),

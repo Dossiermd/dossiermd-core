@@ -19,9 +19,9 @@ import { Input, Select } from "@/components/ui/input";
 import { api, ApiError, sessionEpoch } from "@/lib/api";
 import { isDefiniteUploadRefusal, useFormWrite } from "@/lib/useFormWrite";
 import { useAuth } from "@/providers/AuthProvider";
-import { DOCUMENT_TYPES, oversizeMessage } from "@/lib/documents";
+import { DOCUMENT_TYPES } from "@/lib/documents";
 import type { DocumentType, Member } from "@/lib/types";
-import { useUploadCapBytes } from "@/lib/useUploadCap";
+import { uploadRefusal, useUploadLimits } from "@/lib/useUploadLimits";
 
 /**
  * Upload a folder or zip of files (e.g. a DICOM scan) as one collection/study.
@@ -57,9 +57,7 @@ export function UploadCollectionDialog({
   const [type, setType] = useState<DocumentType>("imaging");
   const [date, setDate] = useState("");
   const [files, setFiles] = useState<File[]>([]);
-  // The server caps each file at this size (the study's total has a larger cap of its own that
-  // it doesn't echo), so a slice over it is refused before the whole study is sent.
-  const capBytes = useUploadCapBytes(familyId, open);
+  const limits = useUploadLimits(familyId);
 
   // webkitdirectory isn't in the TS DOM types and must be present when the input
   // mounts — a ref callback sets it reliably on attach (a useEffect races Radix's
@@ -126,7 +124,7 @@ export function UploadCollectionDialog({
   });
   const submit = () => {
     if (files.length === 0) { toast.error("Choose a folder or files to upload."); return; }
-    const tooBig = oversizeMessage(files, capBytes);
+    const tooBig = uploadRefusal(files, limits);
     if (tooBig) { toast.error(tooBig); return; }
     const body = {
       files: [...files],

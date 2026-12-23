@@ -23,7 +23,6 @@ import pytest
 from sqlalchemy import event
 from sqlalchemy.orm import Session
 
-import app.api.auth as auth_api
 import app.db as app_db
 from app.config import get_settings
 from app.db import get_session
@@ -61,10 +60,6 @@ def sender(monkeypatch):
 
 async def _drain() -> None:
     """Let the fire-and-forget sign-in alerts and spawned sends finish on THIS loop."""
-    await asyncio.sleep(0)
-    mine = {t for t in auth_api._BG_EMAIL_TASKS if t.get_loop() is asyncio.get_running_loop()}
-    if mine:
-        await asyncio.wait(mine, timeout=5)
     await email_service.drain_spawned_emails(timeout=5)
 
 

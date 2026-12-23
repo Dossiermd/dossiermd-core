@@ -45,7 +45,9 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -60,6 +62,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewModelScope
 import com.dossiermd.data.EventOut
+import com.dossiermd.data.MemberDto
 import com.dossiermd.data.MetricRangeOut
 import com.dossiermd.data.PregnancyOut
 import com.dossiermd.data.Session
@@ -89,6 +92,7 @@ import com.dossiermd.ui.theme.toneColor
 import com.dossiermd.ui.theme.toneTint
 import java.time.LocalDate
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -180,6 +184,30 @@ private fun TodayScreenContent(
         featureLoad(session, emptyList(), Unit) { roster?.let { loadHomeHouseholdSignals(repo, fid, it, today) }
             ?: throw java.io.IOException("Household profiles unavailable") }
     }.value
+    // Very high blood pressure and very low glucose, for everyone here: the first thing on Today.
+    var urgentRetry by remember { mutableStateOf(0) }
+    val urgentCheck = remember(repo, session.me.id, fid) { UrgentCheck() }
+    val urgentDay by rememberUpdatedState(today)
+    val urgentOffline by rememberUpdatedState(offline)
+    LaunchedEffect(urgentCheck, zone.id) {
+        // Conflated, never restarted: a sync that keeps saving readings can't stop a check from
+        // finishing, and one more runs after it.
+        snapshotFlow { listOf(MeasurementsRefresh.version, urgentRetry, OfflineState.recoveryVersion, urgentDay, urgentOffline) }
+            .conflate().collect {
+                // Three days hold every reading of the last 48 hours.
+                val window = measurementFetchBounds(TimeRangeSel("custom", urgentDay.minusDays(2).toString(), urgentDay.toString()), zone)
+                urgentCheck.run { metric -> repo.familyMeasurementSummaries(fid, metric, window) }
+            }
+    }
+    // The last roster that answered, so a failed re-read of it never hides a prompt.
+    val urgentPeople = remember(urgentCheck) { arrayOf(emptyList<MemberDto>()) }
+    if (roster != null) urgentPeople[0] = roster
+    val urgent = urgentPrompts(
+        urgentCheck.summaries,
+        urgentPeople[0].filterNot { it.is_deceased }.map { it.id }.toSet(),
+        nowMillis(),
+    )
+    val glucoseUnit = glucoseDefaultUnit(session.me.country)
     var eventsRetry by remember { mutableStateOf(0) }
     val events by load(fid to eventsRetry) { repo.api.events(fid) }
     // Above the person key below, and ONE per account and family — the same one Regimen uses
@@ -298,7 +326,7 @@ private fun TodayScreenContent(
                 // A roster that failed draws no rail; Worth a look says so and offers the retry.
                 loaded.getOrNull()?.let { loadedRoster ->
                     HouseholdRail(
-                        people = railPeople(loadedRoster, today, scheduled, household?.getOrNull()),
+                        people = railPeople(loadedRoster, today, scheduled, household?.getOrNull(), urgent, glucoseUnit),
                         selectedId = selectedId,
                         onSelect = { ActivePerson.memberId = it.id },
                         avatar = { person ->
@@ -314,6 +342,15 @@ private fun TodayScreenContent(
             }
         }),
     ) {
+        UrgentReadings(
+            urgent, urgentPeople[0], glucoseUnit,
+            failed = members?.isFailure == true || urgentCheck.failed,
+            onOpen = { onOpen("measurements/${android.net.Uri.encode(it.memberId)}?metric=${urgentReadingMetric(it.urgency.trigger)}") },
+            onRetry = {
+                urgentRetry++
+                if (members?.isFailure == true) rosterRetry++
+            },
+        )
         if (!offline) MfaPromptCard(session.me, onSetUp = { onOpen("security") },
             onNotNow = { vm.markOnboarding(MFA_PROMPT_ONBOARDING_KEY, "skipped") })
         if (offline) {

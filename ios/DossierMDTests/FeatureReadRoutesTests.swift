@@ -849,6 +849,26 @@ import XCTest
         for _ in 0..<40 { await Task.yield() }
         XCTAssertEqual(RecoveryURLProtocol.count("/condition-catalog"), 1)
     }
+    /// A refused read hides what the other reads brought. Twin: Android FamilyHistoryAuthorizationOwner.
+    func testARefusedFamilyHistoryReadShowsNoProtectedSection() async throws {
+        let shell = try await SettingsShellHarness.open(usageCase: "solo", hidden: []); defer { shell.close() }
+        let owner = Owner(try base(shell))
+        RecoveryURLProtocol.route("/family-history", .init(status: 403, body: #"{"detail":"Forbidden"}"#))
+        await mount(shell, owner) { s in AnyView(FamilyHistoryScreen(repo: shell.fixture.repository, session: s)) }
+        try await shell.assertText("Access to this family history was rejected. Try again before showing protected family records.")
+        XCTAssertFalse(shell.containsText("Shared family history"))
+        XCTAssertFalse(shell.containsText("Your hereditary risk"))
+    }
+    /// A captive portal answers for DossierMD with its own page: one failed read, not a refusal.
+    func testACaptivePortalPageKeepsTheOtherFamilyHistorySections() async throws {
+        let shell = try await SettingsShellHarness.open(usageCase: "solo", hidden: []); defer { shell.close() }
+        let owner = Owner(try base(shell))
+        RecoveryURLProtocol.route("/family-history", .init(status: 403, contentType: "text/html", body: "<html>Sign in</html>"))
+        await mount(shell, owner) { s in AnyView(FamilyHistoryScreen(repo: shell.fixture.repository, session: s)) }
+        try await shell.assertText("Your hereditary risk")
+        try await shell.assertText("Try again")
+        XCTAssertFalse(shell.containsText("Access to this family history was rejected. Try again before showing protected family records."))
+    }
     func testStandaloneFamilyHistoryRespectsFiveStates() async throws {
         let shell = try await SettingsShellHarness.open(usageCase: "solo", hidden: []); defer { shell.close() }
         let enabled = try base(shell); let owner = Owner(enabled)
@@ -1056,11 +1076,11 @@ import XCTest
         let shell = try await SettingsShellHarness.open(usageCase: "solo", hidden: ["labs"])
         defer { shell.close() }
         guard case .LoggedIn(let session) = shell.vm.auth else { return XCTFail("No accepted session") }
-        // The shell's own background read would take the first of the two ordered answers below.
         shell.vm.onAppBackgrounded(); OfflineState.shared.markOnline()
         var restored = session.me; restored.hidden_features = []
-        RecoveryURLProtocol.route("/me", .init(body: String(decoding: try JSONEncoder().encode(session.me), as: UTF8.self)),
-            .init(body: String(decoding: try JSONEncoder().encode(restored), as: UTF8.self)))
+        // The app can read the profile in the background too, so the change follows its PATCH.
+        RecoveryURLProtocol.route("/me", .init(body: String(decoding: try JSONEncoder().encode(session.me), as: UTF8.self)))
+        RecoveryURLProtocol.routeOncePatched("/me", .init(body: String(decoding: try JSONEncoder().encode(restored), as: UTF8.self)))
         let before = RecoveryURLProtocol.count("/lab-panels")
         shell.go("labs/member-1")
         let label = try XCTUnwrap(HIDEABLE_FEATURES.first { $0.key == "labs" }?.label)
@@ -1076,7 +1096,7 @@ import XCTest
         let shell = try await SettingsShellHarness.open(usageCase: "solo", hidden: [], operatorFlags: ["genetics": true])
         defer { shell.close() }
         let vault = shell.fixture.vault
-        vault.write("user-1", "family-1", VaultDatasets.RECORDS, "[]")
+        XCTAssertTrue(vault.write("user-1", "family-1", VaultDatasets.RECORDS, "[]"), "The vault has no owner yet, so nothing was saved")
         let queue = vault.queue("user-1")
         try queue.enqueueNow(.init(idempotencyKey: "s07-policy-kept", kind: "measurement", familyId: "family-1",
             pathSuffix: "measurements", bodyJson: "{}", capturedAtEpochMs: 1, failureStatus: 409))

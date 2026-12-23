@@ -20,6 +20,7 @@ from tests.capability_client import invite_post
 from tests.claim_helpers import authorize_claim
 from tests.erasure_helpers import _add_co_member, _add_member, _add_record, _auth, _ctx
 from tests.recent_auth_cases import proof_headers
+from tests.window_counter import CountsInWindow
 
 PW = "correct horse battery staple"
 
@@ -784,7 +785,7 @@ async def test_leave_publishes_changes_after_commit(client, *, mail):
     me = await _self_member(client, co, unit)
     events = []
 
-    class Redis:
+    class Redis(CountsInWindow):
         async def incr(self, key):
             return 1
 

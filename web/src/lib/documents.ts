@@ -71,7 +71,7 @@ export function formatBytes(n: number): string {
 }
 
 /** Why `files` can't be sent — the first one over the cap — or null when they all fit (or the
- *  cap is unknown). The cap comes from `useUploadCapBytes` (lib/useUploadCap.ts). */
+ *  cap is unknown). The cap comes from `useUploadLimits` (lib/useUploadLimits.ts). */
 export function oversizeMessage(files: File[], capBytes: number | null): string | null {
   if (capBytes == null) return null;
   const big = files.find((f) => f.size > capBytes);
