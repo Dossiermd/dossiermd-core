@@ -1862,6 +1862,12 @@ class ApiService: @unchecked Sendable {
         ])
     }
 
+    /// One person's series over the last 90 days without reading a dense one in full: every reading
+    /// when there are at most 1,000, else each series' first and newest ones.
+    func measurementIndex(_ familyId: String, memberId: String) async throws -> MeasurementIndexOut {
+        try await request("GET", "families/\(p(familyId))/measurements/index", query: [("member_id", memberId)])
+    }
+
     /// Rollup aggregates — one point per bucket per series, no raw-row decrypt (wide chart
     /// windows). `grain` is "day" or "hour" (an hour grain lets a 90-day chart render at
     /// bucket resolution with the exact per-bucket extremes). Answers an ENVELOPE: the buckets

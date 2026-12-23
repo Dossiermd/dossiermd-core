@@ -1,0 +1,125 @@
+import Foundation
+
+/*
+ * Where the at-a-glance measurement cards get their data. A dense series used to be read in full
+ * just to draw a small line. The index names every series and holds its newest readings (a small
+ * history comes back whole); day buckets draw the lines it cannot. A bucket is never a headline:
+ * it has no reading identity and cannot pair a systolic with its own diastolic.
+ * TWIN: web lib/tileSeries.ts ↔ Android ui/TileSeries.kt.
+ */
+
+/// The server's default `GET /measurements` window, which the raw cards have always read.
+let tileWindowDays: Double = 90
+
+/// Leaves the raw fallback and its saved copy room inside `OfflinePolicy.readDeadline`.
+private let tileBucketsDeadline: TimeInterval = 6
+
+private let daySeconds: TimeInterval = 86_400
+
+/// One line per series; a custom series with two units is two scales. The bucket's half of
+/// `measurementComputationKey`.
+func tileSeriesKey(_ d: MeasurementDailyOut) -> String {
+    guard d.metric_type == "other" else { return d.metric_type }
+    let custom = d.custom_metric ?? ""
+    let series = custom.isEmpty ? d.metric_type : promotedMetricFor(custom) ?? "other:\(custom)"
+    return series + "\u{001f}\(d.unit ?? "")"
+}
+
+/// The inclusive UTC dates of the last `tileWindowDays` days.
+func tileFetchWindow(_ now: Date = Date()) -> (start: String, end: String) {
+    let utc = TimeZone(secondsFromGMT: 0)!
+    return (isoDate(now.addingTimeInterval(-tileWindowDays * daySeconds), in: utc), isoDate(now, in: utc))
+}
+
+/// Can the buckets draw every line?
+func tileBucketsDraw(_ coverage: RollupCoverage?, _ days: [MeasurementDailyOut]) -> Bool {
+    canRenderBuckets(coverage) && coverage?.truncated != true && !days.contains { $0.mixed_units }
+}
+
+struct TileLine: Equatable {
+    let values: [Double]
+    let count: Int
+    let excluded: Int
+}
+
+/// One series' line from its day buckets; `count` and `excluded` describe the whole window, as a
+/// raw line's do. `unit` is the account's display unit, or nil to keep the bucket's own.
+func bucketTileLine(_ days: [MeasurementDailyOut], _ latest: MeasurementOut, _ unit: String?) -> TileLine {
+    let key = measurementComputationKey(latest)
+    let cumulative = isCumulativeMetric(latest.metric_type, latest.custom_metric)
+    let own = days.filter { tileSeriesKey($0) == key }.sorted { $0.day < $1.day }
+    let shown = own.compactMap { d in unit.map { measurementDailyForDisplay(d, $0) } ?? d }
+    return TileLine(
+        values: shown.compactMap { bucketToPoint($0, cumulative: cumulative)?.value },
+        count: own.reduce(0) { $0 + $1.n_total },
+        excluded: own.reduce(0) { $0 + $1.excluded_unconvertible }
+    )
+}
+
+/// One person's readings for the cards that draw every series.
+struct PersonReadings: Equatable {
+    /// Every reading when `days` is nil; else each series' first and newest ones.
+    var readings: [MeasurementOut]
+    /// Day buckets for the lines `readings` cannot draw; empty when neither they nor the raw
+    /// window could be read, so only latest figures are shown.
+    var days: [MeasurementDailyOut]? = nil
+}
+
+/// The buckets a series' line needs, or nil when `rows` already holds every one of its readings.
+/// TWIN: Android ui/TileSeries.kt.
+func lineDays(_ rows: [MeasurementOut], _ days: [MeasurementDailyOut]?) -> [MeasurementDailyOut]? {
+    guard let days, let first = rows.first else { return nil }
+    let key = measurementComputationKey(first)
+    let own = days.filter { tileSeriesKey($0) == key }
+    let total = own.reduce(0) { $0 + $1.n_total }
+    return total >= 1 && total <= rows.count ? nil : own
+}
+
+/// What a card says where a series' line could not be read. TWIN: Android ui/TileSeries.kt.
+let LINE_UNAVAILABLE = "The trend isn't available right now. Open Measurements to see it."
+/// A bucketed cumulative tile whose latest day has no delivered total. TWIN: web MeasurementSparklines.
+let DAY_TOTAL_UNAVAILABLE = "Latest total unavailable in this window"
+
+/// Does the index's 90 days hold all of this window? A longer or earlier one needs the raw read.
+func indexHolds(_ window: MeasurementWindow, now: Date = Date()) -> Bool {
+    window.startInstant >= now.addingTimeInterval(-tileWindowDays * daySeconds) && window.endExclusiveInstant >= now
+}
+
+extension DossierMDRepository {
+    /// Day buckets that can draw every line of `start`...`end`, or nil when they can't be used.
+    func tileBuckets(_ familyId: String, _ memberId: String, start: String, end: String) async throws -> [MeasurementDailyOut]? {
+        do {
+            let api = self.api
+            guard let daily = try await OfflinePolicy.withDeadline(tileBucketsDeadline, {
+                try await api.measurementsDaily(familyId, memberId: memberId, grain: "day", start: start, end: end)
+            }) else { return nil }
+            return tileBucketsDraw(daily.coverage, daily.days) ? daily.days : nil
+        } catch {
+            if Task.isCancelled || error is CancellationError { throw CancellationError() }
+            return nil
+        }
+    }
+
+    /// The person page's one measurements read. The raw 90-day window is read only when the index
+    /// is not whole and the buckets cannot draw (an unbuilt, rebuilding or truncated cache, mixed
+    /// units, a failed read). TWIN: Android ui/TileSeries.kt `personReadings`.
+    func personReadings(_ familyId: String, _ memberId: String) async throws -> PersonReadings {
+        let started = Date()
+        let index = try await api.measurementIndex(familyId, memberId: memberId)
+        if index.complete { return PersonReadings(readings: index.readings) }
+        let window = tileFetchWindow()
+        if let days = try await tileBuckets(familyId, memberId, start: window.start, end: window.end) {
+            return PersonReadings(readings: index.readings, days: days)
+        }
+        let left = OfflinePolicy.readDeadline - 1 - Date().timeIntervalSince(started)
+        do {
+            if let raw = try await OfflinePolicy.withDeadline(max(left, 0.001), { try await self.measurements(familyId, memberId) }) {
+                return PersonReadings(readings: raw)
+            }
+        } catch {
+            if Task.isCancelled || error is CancellationError { throw CancellationError() }
+            if let api = error as? ApiError, [401, 403, 409].contains(api.status) { throw error }
+        }
+        return PersonReadings(readings: index.readings, days: [])
+    }
+}

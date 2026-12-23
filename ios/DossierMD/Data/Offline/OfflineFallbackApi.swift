@@ -288,6 +288,37 @@ final class OfflineFallbackApi: ApiService, @unchecked Sendable {
         }
     }
 
+    /// The saved measurements are the last 90 days, so a saved answer is a whole index.
+    private struct SavedIndex: Decodable, Sendable {
+        var index: MeasurementIndexOut
+        init(_ index: MeasurementIndexOut) { self.index = index }
+        init(from decoder: Decoder) throws {
+            index = MeasurementIndexOut(complete: true, readings: try [MeasurementOut](from: decoder))
+        }
+    }
+
+    /// The index read, or the plain reads where the server can't give one.
+    /// TWIN: Android OfflineFallbackApi `measurementIndex` / `liveMeasurementIndex`.
+    override func measurementIndex(_ familyId: String, memberId: String) async throws -> MeasurementIndexOut {
+        try await fallback(familyId, VaultDatasets.MEASUREMENTS, filter: { saved in
+            SavedIndex(MeasurementIndexOut(complete: true, readings: saved.index.readings.filter { $0.member_id == memberId }))
+        }) {
+            do {
+                return SavedIndex(try await super.measurementIndex(familyId, memberId: memberId))
+            } catch let error as ApiError {
+                let bounds = try measurementRequestBounds()
+                // The index needs the server's limiter; the plain read does not. TWIN: web `listMeasurementIndex`.
+                if error.status == 503, error.structuredDetail?["code"] as? String == "security_store_unavailable" {
+                    return SavedIndex(MeasurementIndexOut(complete: true, readings: try await super.measurements(
+                        familyId, memberId: memberId, maxPoints: 1000, tz: bounds.tz)))
+                }
+                guard isRawWindowRefusal(error) else { throw error }
+                return SavedIndex(MeasurementIndexOut(complete: false, readings: try await super.measurements(
+                    familyId, memberId: memberId, limit: 50, tz: bounds.tz)))
+            }
+        }.index
+    }
+
     override func events(
         _ familyId: String,
         memberId: String?,

@@ -989,6 +989,14 @@ interface ApiService {
         @Query("tz") tz: String = com.dossiermd.ui.measurementRequestBounds().tz,
     ): List<MeasurementOut>
 
+    // One person's series over the last 90 days without reading a dense one in full: every reading
+    // when there are at most 1,000, else each series' first and newest ones.
+    @GET("families/{familyId}/measurements/index")
+    suspend fun measurementIndex(
+        @Path("familyId") familyId: String,
+        @Query("member_id") memberId: String,
+    ): MeasurementIndexOut
+
     // Per-BUCKET rollup aggregates + the coverage envelope — one point per bucket per series, no
     // raw-row decrypt (wide chart windows). `grain` is "day" or "hour" and is picked by the CALL
     // SITE from the visible span (ui/Rollup.kt `grainForSpan`), never by the endpoint. With no

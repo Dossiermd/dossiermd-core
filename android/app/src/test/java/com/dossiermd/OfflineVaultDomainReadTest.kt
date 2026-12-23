@@ -120,6 +120,18 @@ class OfflineVaultDomainReadTest {
         assertEquals(vault.read("u", "f", VaultDatasets.STAND_TESTS)!!.second, OfflineState.snapshotAt)
     }
 
+    /** The saved measurements are the whole 90 days, so offline they are a complete index. */
+    @Test fun offlineTheSavedReadingsAreTheWholeIndexOfThatPerson() = runBlocking {
+        vault.setActiveScope("u", "f")
+        seed(VaultDatasets.MEASUREMENTS, """[
+            {"id":"r1","member_id":"m1","metric_type":"weight","unit":"kg","value":70,"source":"manual","measured_at":"2026-09-06T08:00:00Z"},
+            {"id":"r2","member_id":"m2","metric_type":"weight","unit":"kg","value":80,"source":"manual","measured_at":"2026-09-06T08:00:00Z"}]""")
+        val got = OfflineFallbackApi(deadApi(), vault).measurementIndex("f", "m1")
+        assertTrue(got.complete)
+        assertEquals(listOf("r1"), got.readings.map { it.id })
+        assertTrue(OfflineState.offline)
+    }
+
     @Test fun aTransportFailureFallsBackToTheVaultAndRaisesTheOfflineState() = runBlocking {
         seedTrackers()
         OfflineState.markOnline()

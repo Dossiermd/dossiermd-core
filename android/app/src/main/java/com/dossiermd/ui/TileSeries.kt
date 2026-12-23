@@ -1,0 +1,102 @@
+package com.dossiermd.ui
+
+import com.dossiermd.data.DossierMDRepository
+import com.dossiermd.data.MeasurementDailyOut
+import com.dossiermd.data.MeasurementOut
+import com.dossiermd.data.RollupCoverage
+import com.dossiermd.data.offline.OfflinePolicy
+import java.time.Instant
+import java.time.ZoneOffset
+import java.time.temporal.ChronoUnit
+import retrofit2.HttpException
+
+/*
+ * Where the at-a-glance measurement cards get their data. A dense series used to be read in full
+ * just to draw a small line. The index names every series and holds its newest readings (a small
+ * history comes back whole); day buckets draw the lines it cannot. A bucket is never a headline:
+ * it has no reading identity and cannot pair a systolic with its own diastolic.
+ * TWIN: web lib/tileSeries.ts ↔ iOS UI/TileSeries.swift.
+ */
+
+/** The server's default `GET /measurements` window, which the raw cards have always read. */
+const val TILE_WINDOW_DAYS = 90L
+
+/** Leaves the raw fallback and its saved copy room inside [OfflinePolicy.READ_DEADLINE_MS]. */
+private const val TILE_BUCKETS_DEADLINE_MS = 6_000L
+
+/** One line per series; a custom series with two units is two scales. The bucket's half of
+ *  [measurementComputationKey]. */
+internal fun tileSeriesKey(d: MeasurementDailyOut): String =
+    seriesKeyOfBucket(d) + if (d.metric_type == "other") "\u001f${d.unit.orEmpty()}" else ""
+
+/** The inclusive UTC dates of the last [TILE_WINDOW_DAYS] days. */
+internal fun tileFetchWindow(now: Instant = Instant.now()): Pair<String, String> =
+    now.minus(TILE_WINDOW_DAYS, ChronoUnit.DAYS).atOffset(ZoneOffset.UTC).toLocalDate().toString() to
+        now.atOffset(ZoneOffset.UTC).toLocalDate().toString()
+
+/** Can the buckets draw every line? */
+internal fun tileBucketsDraw(coverage: RollupCoverage?, days: List<MeasurementDailyOut>): Boolean =
+    canRenderBuckets(coverage) && coverage?.truncated != true && days.none { it.mixed_units }
+
+internal data class TileLine(val values: List<Double>, val count: Int, val excluded: Int)
+
+/** One series' line from its day buckets; [count][TileLine.count] and [excluded][TileLine.excluded]
+ *  describe the whole window, as a raw line's do. [unit] is the account's display unit, or null to
+ *  keep the bucket's own. */
+internal fun bucketTileLine(days: List<MeasurementDailyOut>, latest: MeasurementOut, unit: String?): TileLine {
+    val key = measurementComputationKey(latest)
+    val cumulative = isCumulativeMetric(latest.metric_type, latest.custom_metric)
+    val own = days.filter { tileSeriesKey(it) == key }.sortedBy { it.day }
+    return TileLine(
+        own.mapNotNull { d -> (if (unit == null) d else measurementDailyForDisplay(d, unit))?.let { bucketToPoint(it, cumulative)?.value } },
+        own.sumOf { it.n_total }, own.sumOf { it.excluded_unconvertible },
+    )
+}
+
+/** One person's last 90 days for the cards that draw every series. */
+internal data class PersonReadings(
+    /** Every reading when [days] is null; else each series' first and newest ones. */
+    val readings: List<MeasurementOut>,
+    /** Day buckets for the lines [readings] cannot draw; empty when neither they nor the raw
+     *  window could be read, so only latest figures are shown. */
+    val days: List<MeasurementDailyOut>? = null,
+)
+
+/** The buckets a series' line needs, or null when [rows] already holds every one of its readings.
+ *  TWIN: iOS UI/TileSeries.swift. */
+internal fun lineDays(rows: List<MeasurementOut>, days: List<MeasurementDailyOut>?): List<MeasurementDailyOut>? {
+    if (days == null || rows.isEmpty()) return null
+    val key = measurementComputationKey(rows.first())
+    val own = days.filter { tileSeriesKey(it) == key }
+    return own.takeUnless { it.sumOf { d -> d.n_total } in 1..rows.size }
+}
+
+/** What a card says where a series' line could not be read. TWIN: iOS UI/TileSeries.swift. */
+internal const val LINE_UNAVAILABLE = "The trend isn't available right now. Open Measurements to see it."
+/** A bucketed cumulative tile whose latest day has no delivered total. TWIN: web MeasurementSparklines. */
+internal const val DAY_TOTAL_UNAVAILABLE = "Latest total unavailable in this window"
+
+/**
+ * The person page's and Me's one measurements read. The raw 90-day window is read only when the
+ * index is not whole and the buckets cannot draw (an unbuilt, rebuilding or truncated cache, mixed
+ * units, a failed read). TWIN: iOS UI/TileSeries.swift `personReadings`.
+ */
+internal suspend fun DossierMDRepository.personReadings(familyId: String, memberId: String): PersonReadings {
+    val started = System.nanoTime()
+    val index = api.measurementIndex(familyId, memberId)
+    if (index.complete) return PersonReadings(index.readings)
+    val (start, end) = tileFetchWindow()
+    // Read-safe: without buckets the raw window below is read.
+    val daily = boundedRead(TILE_BUCKETS_DEADLINE_MS) {
+        measurementsDaily(familyId, memberId, metricType = null, grain = "day", start = start, end = end)
+    }.getOrNull()
+    if (daily != null && tileBucketsDraw(daily.coverage, daily.days)) return PersonReadings(index.readings, daily.days)
+    val left = OfflinePolicy.READ_DEADLINE_MS - 1_000L - (System.nanoTime() - started) / 1_000_000L
+    return boundedRead(left.coerceAtLeast(1L)) { measurements(familyId, memberId) }.fold(
+        { PersonReadings(it) },
+        { error ->
+            if (error is HttpException && error.code() in listOf(401, 403, 409)) throw error
+            PersonReadings(index.readings, emptyList())
+        },
+    )
+}

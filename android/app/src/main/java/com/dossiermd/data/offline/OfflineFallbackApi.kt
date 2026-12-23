@@ -17,6 +17,7 @@ import com.dossiermd.data.EpisodeOut
 import com.dossiermd.data.EventOut
 import com.dossiermd.data.JournalEntryOut
 import com.dossiermd.data.Me
+import com.dossiermd.data.MeasurementIndexOut
 import com.dossiermd.data.MeasurementOut
 import com.dossiermd.data.MemberDto
 import com.dossiermd.data.NewbornLogOut
@@ -314,6 +315,21 @@ class OfflineFallbackApi(
             }
         },
     ) { delegate.measurements(familyId, memberId, metricType, window.start, window.end, limit, offset, maxPoints, customMetric, window.tz) }
+    }
+
+    /** The saved measurements are the last 90 days, so a saved answer is a whole index. */
+    override suspend fun measurementIndex(familyId: String, memberId: String): MeasurementIndexOut {
+        var complete = true
+        val rows = fallback(
+            familyId, VaultDatasets.MEASUREMENTS, object : TypeToken<List<MeasurementOut>>() {},
+            filter = { list -> list.filter { it.member_id == memberId } },
+            onCached = { _, _ -> complete = true },
+        ) {
+            val live = liveMeasurementIndex(delegate, familyId, memberId)
+            complete = live.complete
+            live.readings
+        }
+        return MeasurementIndexOut(complete, rows)
     }
 
     override suspend fun events(
@@ -714,6 +730,21 @@ class OfflineFallbackApi(
         filter = { list -> list.filter { it.member_id == m } },
     ) { delegate.standTests(f, m) }
 }
+
+/** The live index read, or the plain reads where the server can't give one. TWIN: iOS OfflineFallbackApi. */
+internal suspend fun liveMeasurementIndex(api: ApiService, familyId: String, memberId: String): MeasurementIndexOut =
+    try {
+        api.measurementIndex(familyId, memberId)
+    } catch (error: HttpException) {
+        when {
+            // The index needs the server's limiter; the plain read does not. TWIN: web `listMeasurementIndex`.
+            error.code() == 503 && com.dossiermd.ui.httpDetailCode(error) == "security_store_unavailable" ->
+                MeasurementIndexOut(true, api.measurements(familyId, memberId, maxPoints = 1000))
+            com.dossiermd.ui.isRawWindowRefusal(error) ->
+                MeasurementIndexOut(false, api.measurements(familyId, memberId, limit = 50))
+            else -> throw error
+        }
+    }
 
 /** Measurement-only predicate; civil-date domains retain inWindow. TWIN: iOS OfflineFallbackApi. */
 internal fun inMeasurementWindow(value: String, start: String?, end: String?): Boolean {

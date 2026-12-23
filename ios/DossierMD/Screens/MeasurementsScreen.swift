@@ -158,6 +158,9 @@ struct MeasurementsScreen: View {
     // the active series alone (`seriesRaw`); only THAT read's refusal charts buckets
     // (UI/Rollup.swift `needsSeriesRawRead`). TWIN: android MeasurementsRead ↔ web useMeasurementSeries.
     @State private var indexRefusedTask: String? = nil
+    // The day buckets behind the snapshot tiles while the index names a dense history without all of
+    // its readings (UI/TileSeries.swift); tagged with the task that read them.
+    @State private var tileDays: (task: String, days: [MeasurementDailyOut])? = nil
     @State private var seriesRaw: LoadState<SeriesRawLoad> = .loading
     // Per-reading identity/provenance is RAW-only (delete by id, source label, notes), so the
     // recent list has its own small newest-first fetch that works at any window.
@@ -637,6 +640,7 @@ struct MeasurementsScreen: View {
                     }
                     MeasurementSparklines(
                         points: readings,
+                        days: tileDays?.task == measurementsTask ? tileDays?.days : nil,
                         onPick: { selectedMetric = $0 },
                         overrides: overrides,
                         onToggleFavorite: onToggleFavorite,
@@ -786,6 +790,26 @@ struct MeasurementsScreen: View {
         let withReads = AnyView(
         columnView
         .loadTask(id: measurementsTask, into: $measurements) {
+            // The index read holds every series of its 90 days without a dense one in full; a longer or
+            // earlier window still needs the raw read. Incomplete, it only names the series, as a
+            // refused one, and day buckets draw the tiles. TWIN: android MeasurementsRead.
+            if indexHolds(requestedWindow) {
+                let index = try await vm.repo.api.measurementIndex(fid, memberId: memberId)
+                let inWindow = index.readings.filter { measurementContains($0.measured_at, requestedWindow) }
+                if index.complete {
+                    await MainActor.run { if indexRefusedTask == measurementsTask { indexRefusedTask = nil } }
+                    return inWindow
+                }
+                let utc = TimeZone(secondsFromGMT: 0)!
+                if let days = try await vm.repo.tileBuckets(fid, memberId, start: isoDate(requestedWindow.startInstant, in: utc), end: isoDate(Date(), in: utc)) {
+                    try Task.checkCancellation()
+                    await MainActor.run {
+                        tileDays = (measurementsTask, days)
+                        indexRefusedTask = measurementsTask
+                    }
+                    return inWindow
+                }
+            }
             do {
                 let rows = try await vm.repo.api.measurements(
                     // Every metric of the person, so always decimated: exact counts come from the
@@ -1436,6 +1460,8 @@ private struct SparseNudge: View {
 /// MeasurementSparklines; shown on the person screen and atop the Measurements screen.
 struct MeasurementSparklines: View {
     let points: [MeasurementOut]
+    /// The lines of a dense history (`PersonReadings.days`); nil when `points` holds every reading.
+    var days: [MeasurementDailyOut]? = nil
     let onPick: (String) -> Void
     var overrides: [MetricRangeOut] = []
     var onToggleFavorite: ((_ metricType: String, _ custom: String?, _ favorite: Bool) -> Void)? = nil
@@ -1450,6 +1476,7 @@ struct MeasurementSparklines: View {
 
     init(
         points: [MeasurementOut],
+        days: [MeasurementDailyOut]? = nil,
         onPick: @escaping (String) -> Void,
         overrides: [MetricRangeOut] = [],
         onToggleFavorite: ((_ metricType: String, _ custom: String?, _ favorite: Bool) -> Void)? = nil,
@@ -1459,6 +1486,7 @@ struct MeasurementSparklines: View {
         familyId: String? = nil
     ) {
         self.points = points
+        self.days = days
         self.onPick = onPick
         self.overrides = overrides
         self.onToggleFavorite = onToggleFavorite
@@ -1493,6 +1521,10 @@ struct MeasurementSparklines: View {
             let label = prettyMetric(original.metric_type,original.custom_metric) + (original.metric_type == "other" ? " (\(original.unit ?? ""))" : "")
             guard let latest=measurementForAccount(original, me) else {
                 return SparkTile(key:key,label:label,headline:"—",vals:[],count:rows.count,latestAt:original.measured_at,statusLabel:"Unit needs review — excluded from calculations",statusTone:"neutral",metricType:original.metric_type,customMetric:original.custom_metric)
+            }
+            if let own = lineDays(rows, days) {
+                return bucketTile(key, label, original, latest, rows.count,
+                                  bucketTileLine(own, original, accountDisplayUnit(original.metric_type, me)))
             }
             // Cumulative metrics (steps/distance/calories) chart as DAILY TOTALS — the tile
             // must match, else it shows the last partial reading (~0) vs the chart's total.
@@ -1533,6 +1565,28 @@ struct MeasurementSparklines: View {
             }
         }
         return tiles.sorted { $0.latestAt > $1.latestAt }
+    }
+
+    /// A dense series' tile: its line from day buckets, its headline from its newest reading. A day
+    /// bucket is a UTC day, so a cumulative headline is the account's own day, from the server.
+    private func bucketTile(_ key: String, _ label: String, _ original: MeasurementOut, _ latest: MeasurementOut,
+                            _ held: Int, _ line: TileLine) -> SparkTile {
+        let policy = policyFor(policies, original)
+        let cumulative = isCumulativeMetric(latest.metric_type, latest.custom_metric)
+        var total: Double? = nil
+        if cumulative, case .ready(let summary) = policy { total = summary.daily_totals?.last }
+        let (sl, st): (String, String) = cumulative && total == nil ? (DAY_TOTAL_UNAVAILABLE, "neutral") : sparkStatus(
+            latest.metric_type, latest.custom_metric, latest.unit,
+            total ?? latest.value, cumulative ? nil : latest.value2, original, policy
+        )
+        let headline = !cumulative ? latest.display()
+            : total.map { fmtReadingValue($0) + (latest.unit.map { " \($0)" } ?? "") } ?? "—"
+        return SparkTile(
+            key: key, label: label, headline: headline,
+            vals: line.values, count: max(line.count, held), latestAt: latest.measured_at,
+            statusLabel: sl, statusTone: st,
+            metricType: latest.metric_type, customMetric: latest.custom_metric
+        )
     }
 
     var body: some View {

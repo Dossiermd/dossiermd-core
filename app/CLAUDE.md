@@ -1590,7 +1590,7 @@ plugin's polling primitive; see `integrations/CLAUDE.md` — and its session twi
 `GET /families/{id}/measurements/latest`, the web tiles' headline read, which carries its own
 closed per-family budget `measurements.latest.family` rather than cost debt.)
 
-**The web's 90-day index names series without reading them in full** (`GET /families/{id}/measurements/index?member_id=`,
+**The 90-day index names series without reading them in full** (`GET /families/{id}/measurements/index?member_id=`,
 `app/services/measurement_index.py`; web `measurementIndexQuery`). The Measurements page, the person card and the
 tiles share it. A window of at most 1,000 readings comes back whole (`complete`). A larger one comes back as the
 first and newest nine readings of every series, the newest in each unit, and every weight, height, waist or hip
@@ -1598,7 +1598,10 @@ reading left out of calculations, so the picker, the latest figures, the person 
 composition come out as they would from the whole window. Every weight, height, waist and hip reading, and on
 `tno_v3` every custom one, is still opened, because only opening a reading tells whether it needs review or which
 name it carries. A new use of the index must be added to `_part_of` first: `tests/test_measurement_index.py`
-compares it with the full read. Android and iOS still read the 90 days (tracked as an issue).
+compares it with the full read. Both phones use it too: the Measurements screen for a window inside the 90 days,
+and the person page through `personReadings` (Android `ui/TileSeries.kt` ↔ iOS `UI/TileSeries.swift`), with day
+buckets for the lines of a dense series and the raw read only when the buckets cannot draw. Offline, the saved
+measurements answer as a complete index.
 
 **Window summaries are computed SERVER-SIDE (`GET .../measurements/summary`).** A client may
 not derive a statistic from the series it was handed to plot: `max_points` min/max-decimation
@@ -1694,7 +1697,9 @@ sum only when no summary answers. A window holding at most
 `RAW_PROMOTE_MAX_READINGS`, a custom series on two scales (which `/measurements/daily` splits into ordinary
 rows) and a failed read take the shared index, which holds a sparse window whole. Only a dense window whose
 buckets cannot draw (an unbuilt, rebuilding or truncated cache, or mixed units) keeps the raw 90-day read. A dense tile's line is therefore
-one daily mean per day. Android and iOS still read raw (tracked as an issue).
+one daily mean per day. On both phones the person page, and iOS's Measurements screen and Android's Me page, draw the same
+way from `personReadings`; iOS's Me page still reads raw, because its readiness card needs every reading (tracked
+as an issue).
 
 **Per-metric analytics panel (built).** Below the chart on the Measurements page each metric shows an
 analytics panel: **blood_glucose** renders the richer `GlucoseAnalyticsCard` (Time-in-Range/eA1c); every
