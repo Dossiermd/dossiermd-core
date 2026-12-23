@@ -862,9 +862,11 @@ async def resolve_event(
     event = locked
     first_resolution = event.status == EventStatus.scheduled
 
-    event.status = status
-    # ``completed_on`` is the attended date; cancel/miss leave it null.
-    event.completed_on = today if status == EventStatus.completed else None
+    if event.status != status:
+        event.status = status
+        # ``completed_on`` is the attended date; cancel/miss leave it null. A repeat of the same
+        # outcome keeps it: a row still on screen the next day must not move the date.
+        event.completed_on = today if status == EventStatus.completed else None
 
     next_event: CalendarEvent | None = None
     # The series rolls forward unless an end condition is hit: count exhausted

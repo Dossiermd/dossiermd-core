@@ -113,18 +113,17 @@ internal fun labPanelBody(
     value: String,
     unit: String,
     collectedOn: String,
-    keepPrivate: Boolean,
 ): LabPanelCreate {
     val typed = name.trim()
     val entry = labEntry(analytes, typed)
     val range = labRange(entry, unit)
+    // The step has no "Keep private" and sends none: the server applies the family's setting.
     return LabPanelCreate(
         member_id = memberId,
         panel_type = "custom",
         panel_name = entry?.label ?: typed,
         collected_on = collectedOn,
         fasting = false,
-        exclude_from_processing = keepPrivate,
         results = listOf(LabResultIn(
             analyte = entry?.key ?: slugAnalyte(typed),
             value = parseNumber(value),
@@ -187,7 +186,7 @@ internal fun LabStep(scope: FollowUpScope) {
         MutedText(LAB_FULL_REPORT_NOTE)
         OnboardSaveButton(!locked && !OfflineState.offline && canSaveLab(name, value), "Save result") {
             if (locked) return@OnboardSaveButton
-            val body = labPanelBody(scope.selfId, analytes, name, value, unit, today(), scope.defaultPrivate)
+            val body = labPanelBody(scope.selfId, analytes, name, value, unit, today())
             val shownName = body.panel_name
             val shownValue = value
             val shownUnit = unit

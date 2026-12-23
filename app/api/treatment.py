@@ -251,7 +251,11 @@ async def create_cycle(
         status=req.status.value,
         regimen=req.regimen,
         notes=req.notes,
-        exclude_from_processing=req.exclude_from_processing,
+        exclude_from_processing=(
+            req.exclude_from_processing
+            if "exclude_from_processing" in req.model_fields_set
+            else None
+        ),
         principal=current.principal,
     )
     if reservation is not None:

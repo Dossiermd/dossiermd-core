@@ -6,6 +6,7 @@ import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import com.dossiermd.data.FlagResolution
 import com.dossiermd.data.Session
+import com.dossiermd.ui.design.sectionReadError
 import com.dossiermd.ui.theme.ThemeMode
 import org.junit.*
 import org.junit.runner.RunWith
@@ -398,7 +399,7 @@ class FeatureReadRoutesTest {
         val repo = api.repository()
         api.on("$base/family-history", "{}", 503)
         matrix("family_history", "$base/family-history") { FamilyHistoryScreen(repo, it) }
-        compose.awaitText("Some family records could not be loaded. The summary may be incomplete.")
+        compose.awaitText(sectionReadError("the hereditary conditions in this family"))
         api.on("$base/family-history", """{"entries":[{"shared_id":"shared-1","record_type":"condition","title":"Synthetic shared condition","degree":1}]}""")
         compose.onAllNodesWithText("Try again").onFirst().performClick()
         compose.waitUntilShowing(10_000) { count("$base/family-history") == 2 }

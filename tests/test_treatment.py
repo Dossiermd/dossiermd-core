@@ -30,6 +30,7 @@ from sqlalchemy import select
 
 from tests.account_acceptance import valid_acceptance
 from tests.event_helpers import resolve_body
+from tests.window_counter import CountsInWindow
 
 TODAY = datetime.datetime.now(datetime.UTC).date()
 pytestmark = pytest.mark.usefixtures("treatment_clock")
@@ -1390,7 +1391,7 @@ async def test_writes_are_rate_limited(client, monkeypatch):
 
     monkeypatch.setattr(ratelimit, "time", FrozenWindow())
 
-    class FakeRedis:
+    class FakeRedis(CountsInWindow):
         def __init__(self) -> None:
             self.counts: dict[str, int] = {}
             self.expiries: dict[str, int] = {}

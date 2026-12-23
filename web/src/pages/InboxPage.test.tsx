@@ -117,11 +117,12 @@ function item(over: Partial<InboxItemDetail>): InboxItemDetail {
 
 function renderInbox(
   path: string,
-  who: { user?: typeof demoMe; unit?: typeof demoUnit } = {},
+  who: { user?: typeof demoMe; unit?: typeof demoUnit; cachedUsage?: { default_private: boolean } } = {},
 ) {
   const user = who.user ?? demoMe;
   const unit = who.unit ?? demoUnit;
-  const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const qc = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: 15_000 } } }); // the app's own
+  if (who.cachedUsage) qc.setQueryData(["usage", unit.id], who.cachedUsage);
   const view = render(
     <QueryClientProvider client={qc}>
       <MemoryRouter initialEntries={[path]}>
@@ -327,7 +328,6 @@ describe("InboxPage — filing a ready item", () => {
     expect(api.fileInboxItem).toHaveBeenCalledWith("fam_demo", "item-1", {
       member_id: "mem_child",
       keep_email: true,
-      private: false,
       parts: [{ part_id: "2", include: true, document_type: "letter" }],
       appointments: [{ proposal_id: "txt:0", action: "add", event_id: null }],
       new_appointments: [],
@@ -452,16 +452,44 @@ describe("Inbox failures keep the house semantics", () => {
     },
   );
 
-  it("does not allow filing until the privacy defaults are known", async () => {
+  it("holds File, private, until the family's setting is read afresh, whatever was cached", async () => {
     api.listInbox.mockResolvedValue([item({})]);
     api.getInboxItem.mockResolvedValue(item({}));
-    api.unitUsage.mockRejectedValueOnce(new NetworkError()).mockResolvedValueOnce({ default_private: true });
+    let answer!: (usage: { default_private: boolean }) => void;
+    api.unitUsage.mockReturnValue(new Promise((ok) => { answer = ok; }));
+    renderInbox("/inbox/item-1", { cachedUsage: { default_private: false } });
+    const toggle = await screen.findByLabelText("Keep private") as HTMLButtonElement;
+    const file = screen.getByRole("button", { name: "File" }) as HTMLButtonElement;
+    expect([toggle.getAttribute("aria-checked"), toggle.disabled, file.disabled]).toEqual(["true", true, true]);
+    await act(async () => answer({ default_private: true }));
+    await waitFor(() => expect(file.disabled).toBe(false));
+    expect(toggle.getAttribute("aria-checked")).toBe("true");
+  });
+
+  it("stays private when the family's setting can't be read", async () => {
+    api.listInbox.mockResolvedValue([item({})]);
+    api.getInboxItem.mockResolvedValue(item({}));
+    api.unitUsage.mockRejectedValue(new NetworkError());
     renderInbox("/inbox/item-1");
-    await screen.findByLabelText("File to");
-    expect(await screen.findByText("Couldn't load your Inbox.")).toBeTruthy();
-    expect((screen.getByRole("button", { name: "File" }) as HTMLButtonElement).disabled).toBe(true);
-    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    const file = await screen.findByRole("button", { name: "File" }) as HTMLButtonElement;
+    await waitFor(() => expect(file.disabled).toBe(false));
+    expect(screen.getByLabelText("Keep private").getAttribute("aria-checked")).toBe("true");
+  });
+
+  it("shows the family's setting after a refusal, when it was turned on meanwhile", async () => {
+    api.listInbox.mockResolvedValue([item({})]);
+    api.getInboxItem.mockResolvedValue(item({}));
+    renderInbox("/inbox/item-1", { cachedUsage: { default_private: false } });
+    const file = await screen.findByRole("button", { name: "File" }) as HTMLButtonElement;
+    await waitFor(() => expect(file.disabled).toBe(false));
+    api.unitUsage.mockResolvedValue({ default_private: true });
+    api.fileInboxItem.mockRejectedValueOnce(new ApiError(422, "A private item can't add or change appointments."));
+    fireEvent.click(file);
     await waitFor(() => expect(screen.getByLabelText("Keep private").getAttribute("aria-checked")).toBe("true"));
+    await waitFor(() => expect(file.disabled).toBe(false));
+    fireEvent.click(file);
+    await waitFor(() => expect(api.fileInboxItem).toHaveBeenCalledTimes(2));
+    expect(api.fileInboxItem.mock.calls[1][2]).toMatchObject({ private: true });
   });
 });
 
@@ -829,7 +857,6 @@ describe("Inbox — Add to your records", () => {
     expect(api.fileInboxItem.mock.calls[0][2]).toEqual({
       member_id: "mem_child",
       keep_email: true,
-      private: false,
       parts: [{ part_id: "2", include: true, document_type: "lab_report" }],
       appointments: [{ proposal_id: "txt:0", action: "add", event_id: null }],
       new_appointments: [],

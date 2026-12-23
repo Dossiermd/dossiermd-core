@@ -57,6 +57,7 @@ from app.services.inbound_mail.gate import (
     require_email_in,
 )
 from tests.account_acceptance import valid_acceptance
+from tests.window_counter import CountsInWindow
 
 _ROOT = pathlib.Path(__file__).resolve().parents[1]
 
@@ -156,7 +157,7 @@ async def enable_email_in(
         await session.commit()
 
 
-class FakeRedis:
+class FakeRedis(CountsInWindow):
     """Just enough of redis/arq for rate limits and the AI-queue wake."""
 
     def __init__(self) -> None:
@@ -390,7 +391,7 @@ def test_calendar_event_and_document_type_additions() -> None:
 
 def test_file_request_defaults_and_limits() -> None:
     req = InboxFileRequest(member_id=uuid.uuid4())
-    assert req.keep_email is True and req.private is False
+    assert req.keep_email is True and req.private is None
     assert req.parts == [] and req.appointments == []
     assert InboxFilePart(part_id="2").document_type is DocumentType.letter
     assert InboxFilePart(part_id="2").password is None

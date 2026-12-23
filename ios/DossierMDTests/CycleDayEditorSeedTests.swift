@@ -127,6 +127,17 @@ import UIKit
         XCTAssertEqual(try posted()["exclude_from_processing"] as? Bool, true)
     }
 
+    /// An "off" nobody chose is left out: the server applies the setting as it is when the day is saved.
+    func testAnOffNobodyChoseIsLeftToTheServer() async throws {
+        script(usage: [ok(#"{"default_private":false}"#)], logs: [ok("[]")])
+        let host = DecimalFormHost(CycleScreen(vm: MainViewModel(repo: repo, startBackgroundWork: false), session: session, preselectMemberId: "m1"))
+        defer { host.close() }
+        try await host.reveal("Save day")
+        try await host.activate("Save day")
+        try await host.waitFor { RepoStubURLProtocol.requests(pathSuffix: "/cycle-logs", method: "POST").count == 1 }
+        XCTAssertNil(try posted()["exclude_from_processing"])
+    }
+
     func testAFailedPrivacyDefaultOffersARetryAndAChoiceWins() async throws {
         script(usage: [refused, ok(#"{"default_private":false}"#, delay: 2)], logs: [ok("[]")])
         let host = DecimalFormHost(CycleScreen(vm: MainViewModel(repo: repo, startBackgroundWork: false), session: session, preselectMemberId: "m1"))

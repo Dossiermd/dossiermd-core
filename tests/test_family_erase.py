@@ -13,6 +13,7 @@ from tests.capability_client import document_meta
 from tests.claim_helpers import authorize_claim
 from tests.erasure_helpers import _add_co_member, _add_member, _add_record, _auth, _ctx
 from tests.quota_cases import legacy_second_family
+from tests.window_counter import CountsInWindow
 
 
 # ---------------------------------------------------------------------------
@@ -1168,7 +1169,7 @@ async def test_close_account_sole_owner_erase_deletes_offloaded_blob_files(
 async def test_close_account_rate_limits_password_reverify(client):
     from app.main import app
 
-    class _FakeRedis:
+    class _FakeRedis(CountsInWindow):
         def __init__(self) -> None:
             self.counts: dict[str, int] = {}
             self.expiries: dict[str, int] = {}
