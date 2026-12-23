@@ -8,7 +8,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.RadioButton
@@ -30,6 +29,7 @@ import androidx.compose.ui.unit.dp
 import com.dossiermd.BuildConfig
 import com.dossiermd.data.ApiEnv
 import com.dossiermd.data.ServerAddressCopy
+import com.dossiermd.ui.design.AlertDialog
 import com.dossiermd.ui.design.DossierTextField
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow

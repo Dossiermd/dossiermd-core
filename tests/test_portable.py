@@ -499,10 +499,14 @@ async def _seed(client, token, unit_id, self_id):
         },
         headers=h,
     )
-    # A cycle preference (Tier-0 expected lengths) so the predictor works from cycle 1.
+    # A cycle preference (Tier-0): expected lengths, and contraception that stops ovulation.
     await client.put(
         f"/families/{unit_id}/cycle-preference?member_id={self_id}",
-        json={"expected_cycle_length": 30, "expected_period_length": 6},
+        json={
+            "expected_cycle_length": 30,
+            "expected_period_length": 6,
+            "suppresses_ovulation": True,
+        },
         headers=h,
     )
     await client.put(
@@ -832,13 +836,15 @@ async def test_archive_round_trips_into_another_unit(client):
     # would push it back into every egress path.
     assert cyc[0]["exclude_from_processing"] is True
 
-    # The cycle preference (Tier-0 expected lengths) round-tripped, remapped to the new member.
+    # The cycle preference (Tier-0) round-tripped, remapped to the new member. Losing
+    # suppresses_ovulation would draw a fertile window for someone who has none.
     assert counts["cycle_preferences"] == 1
     imp_member = cyc[0]["member_id"]
     pref = (
         await client.get(f"/families/{unit2}/cycle-preference?member_id={imp_member}", headers=h2)
     ).json()
     assert pref["expected_cycle_length"] == 30 and pref["expected_period_length"] == 6
+    assert pref["suppresses_ovulation"] is True
 
     # The daily check-in round-tripped (Tier-1 stress/toggles, re-encrypted).
     assert counts["daily_checkins"] == 1

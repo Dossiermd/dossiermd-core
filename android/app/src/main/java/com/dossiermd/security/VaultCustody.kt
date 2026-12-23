@@ -806,6 +806,8 @@ object VaultCustody {
         rebindCeremonyId: String? = null,
         rebindKe3: String? = null,
     ): com.dossiermd.data.StrictTnoIn {
+        // The server cannot see it: an empty password would silently become the account's password.
+        require(password.isNotEmpty()) { "No password" }
         val wrappedUk = requireNotNull(vaultKeys.wrapped_user_keys) { "No TNO v3 user key bundle" }
         val (xwingSeed, edSeed) = TnoCrypto.unwrapUserPrivateBundle(
             oldMuk,

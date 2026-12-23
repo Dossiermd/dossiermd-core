@@ -28,6 +28,18 @@ export function isCycleDayConflict(err: unknown): boolean {
   return e?.status === 409 && e.isApiResponse === true && d?.code === "cycle_day_conflict";
 }
 
+/** Whether the day editor must read `day` itself. The list read holds the newest days only (two
+ * years, 2,000 rows), so a day before its oldest row may be saved without being listed. An empty
+ * list says that of any day before today. TWIN: Android `ui/CycleScreen.kt` / iOS
+ * `Screens/CycleScreen.swift` `cycleDayNeedsRead`. */
+export function cycleDayNeedsRead(day: string, listed: readonly { logged_on: string }[], today: string): boolean {
+  return listed.every((row) => day < row.logged_on) && day < today;
+}
+
+/** TWIN (copy byte-identical): Android `ui/CycleScreen.kt` / iOS `Screens/CycleScreen.swift`. */
+export const CYCLE_DAY_UNREAD = "Couldn't load this day, so it can't be saved yet.";
+export const LOAD_CYCLE_DAY_AGAIN = "Load this day again";
+
 export const FLOW_OPTIONS: Flow[] = ["spotting", "light", "medium", "heavy"];
 
 export const FLOW_LABEL: Record<Flow, string> = {
@@ -132,6 +144,40 @@ export interface CycleOptions {
    *  implant). Periods are still predicted; the fertile window is not drawn. User-declared —
    *  never inferred from a medication name. */
   suppressesOvulation?: boolean;
+}
+
+/** The options from the person's pregnancies and cycle preference: the ONE place this happens, so
+ *  no surface can forget the pause after a birth or the contraception that hides the fertile
+ *  window. Callers with live reads withhold the phase and every prediction until both are known.
+ *  TWIN: Android `ui/CycleScreen.kt` / iOS `Screens/CycleScreen.swift` `cycleOptionsFor`. */
+export function cycleOptionsFor(
+  pregnancies: { active?: boolean | null; ended_on?: string | null }[],
+  pref:
+    | {
+        suppresses_ovulation?: boolean;
+        expected_cycle_length?: number | null;
+        expected_period_length?: number | null;
+      }
+    | null
+    | undefined,
+): CycleOptions {
+  const pregnant = pregnancies.some((p) => p.active);
+  // The most recent pregnancy that has ENDED. Until a period is logged after it, cycles have not
+  // restarted: predicting from the pre-pregnancy period start would be most of a year stale.
+  // `analyzeCycles` lifts the suspension itself once a later period appears.
+  const endedOn =
+    pregnancies
+      .flatMap((p) => (!p.active && p.ended_on ? [p.ended_on] : []))
+      .sort()
+      .pop() ?? null;
+  return {
+    pregnant,
+    postpartum: !pregnant && endedOn !== null,
+    postpartumSince: endedOn,
+    suppressesOvulation: pref?.suppresses_ovulation ?? false,
+    expectedCycleLength: pref?.expected_cycle_length ?? null,
+    expectedPeriodLength: pref?.expected_period_length ?? null,
+  };
 }
 
 export interface CycleStats {

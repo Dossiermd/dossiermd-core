@@ -85,7 +85,7 @@ class TokenRefreshOwnershipTest {
             val body = MeasurementCreate("mem-1", "weight", 72.5, measured_at = "2026-10-16T08:15:00Z")
             val json = """{ "member_id":"mem-1", "metric_type":"weight", "value":72.5, "measured_at":"2026-10-16T08:15:00Z" }"""
             val result = kotlinx.coroutines.withContext(com.dossiermd.data.offline.CaptureIdentity("w2a-auth-reading",
-                capturedAtEpochMs = 1_792_152_000_000L, ownerGeneration = tokens.refreshOwner()!!.generation)) {
+                capturedAtEpochMs = 1_792_152_000_000L, ownerGeneration = tokens.formEpoch.value)) {
                 repo.logMeasurement("family-1", body, confirmOffline = false, frozenBodyJson = json)
             }
             assertEquals(com.dossiermd.data.QuickLogOutcome.SYNCED, result)

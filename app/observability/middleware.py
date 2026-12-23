@@ -189,6 +189,7 @@ class AccessLogMiddleware:
         response_started = False
         request_id = str(uuid4())
         scope.setdefault("state", {})["request_id"] = request_id
+        scope["state"]["started_at"] = started_at
         secops_token = _secops_bind(scope)
 
         async def capture(message: Message) -> None:
