@@ -359,6 +359,34 @@ async def test_release_without_a_snapshot_still_completes(client, hsm):
     assert release["emergency"]["wrapped_share_b_release"]
 
 
+@pytest.mark.parametrize("sections", ["future_domain", "records,future_domain"])
+@pytest.mark.parametrize("with_snapshot", [True, False])
+async def test_an_unknown_stored_scope_cancels_the_release(client, hsm, sections, with_snapshot):
+    """A stored scope this server no longer knows releases nothing: no copy, no shares. The
+    contact's next check says so instead of failing."""
+    owner, contact = await _pair(client)
+    gid = await owner.grant()
+    if with_snapshot:
+        await owner.snapshot(gid)
+    async with db.SessionLocal() as session:
+        grant = await session.get(BreakGlassGrant, uuid.UUID(gid))
+        assert grant is not None
+        grant.sections = sections
+        await session.commit()
+    path = f"/connections/{owner.conn_id}/break-glass"
+    made = await contact.post(path, {"member_id": owner.mid})
+    assert made.status_code == 201, made.text
+    hsm[0] += 120  # the recovery service holds every request at least a minute
+    got = await contact.get(path)
+    assert got.status_code == 200, got.text
+    [row] = got.json()
+    assert row["status"] == "cancelled" and row["emergency"] is None
+    async with db.SessionLocal() as session:
+        assert (await session.scalars(select(ProfileShareLink))).all() == []
+        grant = await session.get(BreakGlassGrant, uuid.UUID(gid))
+        assert grant is not None and not grant.epoch_released
+
+
 async def test_key_rules(client, hsm):
     owner, contact = await _pair(client)
     gid = await owner.grant(delay_hours=24)
