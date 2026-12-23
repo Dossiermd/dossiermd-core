@@ -26,7 +26,7 @@ private struct KeyChangeStateModifier: ViewModifier {
     func body(content: Content) -> some View {
         content.task(id: "\(familyId)|\(refresh)|\(offline.recoveryVersion)") {
             while !Task.isCancelled {
-                switch await boundedRead({ [repo, familyId] in try await repo.api.familyKeyChange(familyId) }) {
+                switch await boundedRead(OfflinePolicy.readDeadline, { [repo, familyId] in try await repo.api.familyKeyChange(familyId) }) {
                 case .loaded(let answer): state = answer
                 case .failed: break
                 case .cancelled: return
