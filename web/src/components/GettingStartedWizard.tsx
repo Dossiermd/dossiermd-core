@@ -1073,8 +1073,13 @@ export function GettingStartedWizard({
   // on (family on a one-person unit) is never offered, so it can't add steps either.
   const { canManage } = useUnitRole();
   const flag = useFeatureFlags();
+  const livePages = { medicationsEnabled: flag("medications"), labsEnabled: flag("labs") };
+  // Fixed once the goal question is left: a page switched off later must not take away a step the
+  // person is typing in, or one that holds an unconfirmed save.
+  const [stepPages, setStepPages] = useState<typeof livePages | null>(null);
   const goalCtx: GoalContext = {
     canManage, soloMembers: solo, soloUsers: caps.soloUsers, emailInEnabled: flag("email_in"),
+    ...(stepPages ?? livePages),
   };
   const offered = availableGoals(goalCtx);
   const [goals, setGoals] = useState<GoalId[]>(() => normalizeGoals(user?.goals));
@@ -1112,6 +1117,7 @@ export function GettingStartedWizard({
       setScreen(0);
       setGoals(normalizeGoals(user?.goals));
       setSaved([]);
+      setStepPages(null);
       dirtyRef.current = false;
       resolved.current = false;
     }
@@ -1164,6 +1170,7 @@ export function GettingStartedWizard({
   const advance = () => setScreen((s) => s + 1);
   // Leaving the goal question keeps the answer (best-effort: a failed save never blocks setup).
   const leaveGate = () => {
+    setStepPages(livePages);
     const stored = normalizeGoals(user?.goals);
     if (activeGoals.join() !== stored.join()) {
       void (async () => {
@@ -1190,12 +1197,12 @@ export function GettingStartedWizard({
     if (previousScope.current === ownerScope) return;
     previousScope.current = ownerScope;
     setGeneration((n) => n + 1); setPending(false); setConfirmLeave(false); setScreen(0);
-    setSaved([]); setDiscardAction(null); dirtyRef.current = false; clearResume();
+    setSaved([]); setStepPages(null); setDiscardAction(null); dirtyRef.current = false; clearResume();
   }, [ownerScope]);
   useEffect(() => {
     const clear = () => {
       setGeneration((n) => n + 1); setPending(false); setConfirmLeave(false); setScreen(0);
-      setSaved([]); setDiscardAction(null); dirtyRef.current = false; clearResume();
+      setSaved([]); setStepPages(null); setDiscardAction(null); dirtyRef.current = false; clearResume();
     };
     window.addEventListener(LOCAL_PHI_CLEARED_EVENT, clear);
     return () => window.removeEventListener(LOCAL_PHI_CLEARED_EVENT, clear);

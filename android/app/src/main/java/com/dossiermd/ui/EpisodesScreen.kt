@@ -189,7 +189,7 @@ fun episodeTriggerCorrelations(
     episodes: List<EpisodeOut>,
     factors: List<Pair<String, Map<String, Double>>>,
 ): List<TriggerCorrelation> {
-    val episodeDays = episodes.map { it.started_at.take(10) }.toSet()
+    val episodeDays = episodes.map(::episodeDay).toSet()
     fun nextDay(day: String): String =
         java.time.LocalDate.parse(day).plusDays(1).toString()
     val out = mutableListOf<TriggerCorrelation>()
