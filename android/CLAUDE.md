@@ -97,6 +97,11 @@ A capture may differ from its golden by 0.01% of its pixels, less than one chang
 that keeps changing; make the test wait (`awaitText`, `settleFakeApi`). A request the fake server has
 seen is not yet an answer on screen. Tap ripples draw nothing in tests (`NoTapRipple.kt`).
 
+**Tests that touch the screen** use the v2 `createComposeRule` and the `performClick` / `performScrollTo`
+in `SteadyActions.kt`, which wait until the button is there and enabled; `ComposeRuleVersionTest`
+refuses Compose's own. `tapEvenIfDisabled` proves that a locked button does nothing. To find a test
+that only passes on a fast machine, set `FakeApi.serverLatencyMs` to 150 for a run.
+
 ## UI conventions
 
 The presentation rules every screen follows. They change presentation only: the root and module

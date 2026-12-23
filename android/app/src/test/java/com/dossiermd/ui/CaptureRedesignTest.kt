@@ -190,7 +190,7 @@ class CaptureRedesignTest {
         val repo = api.repository()
         compose.renderScreen { VoiceAssistant(repo, testSession(), {}) }
         compose.awaitText("Recording for Robert")
-        compose.onNodeWithText("Couldn't load who to record for.").assertIsDisplayed()
+        compose.awaitText("Couldn't load who to record for.")
         compose.onNodeWithText("Try again").assertIsDisplayed()
         compose.onNodeWithContentDescription("Start speaking").assertIsEnabled()
     }

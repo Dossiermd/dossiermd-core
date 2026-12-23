@@ -18,7 +18,7 @@ private const val ACTION_WAIT_MS = 10_000L
  * later on something else: the cause of most random Android failures. This one waits until the node is
  * there and enabled, brings its middle on screen, and says so when that never happens.
  *
- * In this package it wins over the star import `androidx.compose.ui.test.*`; `SteadyActionsTest` refuses
+ * In this package it wins over the star import `androidx.compose.ui.test.*`; `ComposeRuleVersionTest` refuses
  * an explicit import of Compose's. Use [tapEvenIfDisabled] to prove that a locked button does nothing.
  */
 fun SemanticsNodeInteraction.performClick(): SemanticsNodeInteraction {
