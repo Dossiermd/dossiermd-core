@@ -175,12 +175,13 @@ The cron list is long; these are the groups. Times are UTC.
   creates due notifications; `integrations_sync` (every 15 minutes) fans out one
   `sync_one_integration` per connection that is due; the AI queue and scan sweeps.
 - **Hourly:** `rollup_backfill` (at :45) rebuilds missing or outdated chart buckets,
-  except for zero-standing-key families, whose chart reads rebuild them.
+  except for zero-standing-key families, whose chart reads rebuild them. `prune_sessions_job`
+  (at :27) deletes sign-in sessions 30 days after they end, and spent authenticator codes.
 - **Nightly, 02:00 to 05:45:** an optional encrypted backup to object storage (only when it is
   configured) at 02:00, `nightly_reindex` at 03:00, `compact_measurements` at 03:30,
   catalogue updates, weather (when enabled), the prune jobs that
-  expire old audit rows, ended sign-in sessions, finished exports, idempotency keys, unfiled
-  mail and abandoned meal photos, and `retention_sweep` (04:50), which applies the table of retention rules to the rest,
+  expire old audit rows, finished exports, idempotency keys, unfiled mail and abandoned meal
+  photos, and `retention_sweep` (04:50), which applies the table of retention rules to the rest,
   such as email codes, unsaved import previews and revoked devices.
 - **Daily nudges:** teen record-handover reminders, caregiver adherence-drop alerts and refill
   alerts, between 05:10 and 05:40.

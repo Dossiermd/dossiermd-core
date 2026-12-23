@@ -1851,7 +1851,7 @@ async def prune(
 ) -> int:
     """Change/delete at most `batch` rows; caller commits.
 
-    The worker's daily `prune_sessions_job` runs it.
+    The worker's hourly `prune_sessions_job` runs it.
 
     Drain children before deleting their parent, so
     cascades cannot exceed the budget. Every lock skips contention; a failed
