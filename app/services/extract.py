@@ -1281,7 +1281,7 @@ def _read_lab_tail(key: str, value: float, tail: str) -> _LabTail:
             return _LabTail(unit, low, high, side, strict=True, edge=True)
     if not _lab_flag_agrees(value, low, high, flag):
         return unread
-    return _LabTail(unit, low, high, flag, strict=strict)
+    return _LabTail(unit, low, high, flag, doubt=flag is None and (marked or stray), strict=strict)
 
 
 def _read_lab_limit(
@@ -1307,12 +1307,21 @@ def _read_lab_limit(
     value = float(first["bound"])
     if sign in "<>":
         value = math.nextafter(value, -math.inf if sign == "<" else math.inf)
-    tail = _read_lab_tail(key, value, text[first.end() :])
+    after = text[first.end() :]
+    tail = _read_lab_tail(key, value, after)
     alone = len(limits) == 1
-    if (tail.unread and (tail.doubt or alone)) or (alone and _LAB_GUIDE_RE.search(text)):
+    explained = any(m["word"] or m["number"] for m in _LAB_TOKEN_RE.finditer(after))
+    if (tail.unread and (explained or alone)) or (alone and _LAB_GUIDE_RE.search(text)):
         return None
-    if tail.edge or (tail.report_flag is None and _lab_cut_off(key, tail)):
-        tail = _LabTail(tail.unit, unread=True)
+    if tail.report_flag is None or tail.edge:
+        # "<25 25-50 >50" and "<5.7 5.7-6.4" are bands that follow each other.
+        joined = "low" if sign in "<≤" else "high"
+        if len(limits) > 2 or (not alone and limits[1][joined] == first["bound"]):
+            return None
+        # A marker we couldn't read: nothing else will show that the result is outside.
+        marked = tail.doubt or _LAB_LEAD_MARKER_RE.search(name)
+        if tail.edge or marked or _lab_cut_off(key, tail):
+            tail = _LabTail(tail.unit, unread=True, doubt=True)
     return key, name, value, f"{sign} {first['bound']}", tail
 
 
@@ -1320,25 +1329,42 @@ def _lab_wrapped(text: str) -> set[str] | None:
     """What a line that names no result holds for the result above it: a narrow column wraps, so
     its range or marker is printed underneath. None for a line about anything else."""
     text = re.sub(r"(?<=\d),(?=\d{1,2}(?!\d))", ".", _LAB_WHOSE_RE.sub(" ", text))
-    kinds = set()
+    kinds, sides = set(), set()
     for m in _LAB_TOKEN_RE.finditer(text):
         kind = str(m.lastgroup)
-        if kind in ("word", "number"):
+        if kind in ("word", "number") or (kind == "unit" and not _lab_is_unit(m[0])):
             return None
-        if kind == "flag" and str(lab_marker(m[0])).startswith("critical"):
-            kind = "critical"
+        if kind == "flag":
+            marker = str(lab_marker(m[0]))
+            sides.add(marker.removeprefix("critical_"))
+            if marker.startswith("critical"):
+                kind = "critical"
         kinds.add("range" if kind in ("one_sided", "comparison") else kind)
+    # "H = High, L = Low" explains the markers and is none.
+    if {"low", "high"} <= sides or re.search(r"(?<![<>])\s?=(?!\s?[<>])", text):
+        return None
     return kinds & {"range", "flag", "critical"}
+
+
+def _lab_is_unit(text: str) -> bool:
+    """Whether what reads like a unit is one: "Chol/HDL" and "ratio" name another test."""
+    return text.lower() != "ratio" and bool(
+        re.match(r"[x\d%/]", text, re.I)
+        or _LAB_UNIT_RE.fullmatch(text)
+        or _LAB_OTHER_UNIT_RE.fullmatch(text)
+    )
 
 
 def _with_wrapped(tail: _LabTail, kinds: set[str]) -> _LabTail:
     """A result's tail once the line under it is known to hold a range or a marker. In a report
     read column by column that line can belong to another result, so it is never read as this
     one's: it only shows that the report prints more than we read."""
-    marker = tail.report_flag is None and bool(kinds & {"flag", "critical"})
+    marker = (tail.report_flag is None or tail.edge) and bool(kinds & {"flag", "critical"})
     if tail.ref_low is None and tail.ref_high is None:
         return replace(tail, unread=True, doubt=tail.doubt or marker)
-    if marker and "critical" in kinds:
+    # A marker that says more than the one we read, or than the limit itself.
+    critical = "critical" in kinds and not str(tail.report_flag).startswith("critical")
+    if critical or (marker and tail.edge):
         return _LabTail(tail.unit, unread=True, doubt=True)
     # A second range or a marker only matters where the first range calls the value normal.
     return replace(tail, doubt=True)
@@ -1465,7 +1491,8 @@ def _settle_lab(
             ranges
             and flag is None
             and any(t.doubt for t in tails)
-            and not _lab_flag_agrees(value, low, high, "abnormal")
+            # A limit is saved as text, so its range never shows that it is outside.
+            and (c.value is None or not _lab_flag_agrees(value, low, high, "abnormal"))
         )
     ):
         c.range_unread = True
@@ -1509,8 +1536,9 @@ def _extract_lab_results(
     from app.services import lab_catalog
 
     out: list[LabCandidate] = []
-    seen: dict[tuple[str, float], list[tuple[_LabTail, str, str | None, bool]]] = {}
-    values: list[float] = []  # each candidate's number, or the one that stands for its limit
+    seen: dict[
+        tuple[str, float, str | None], list[tuple[_LabTail, str, str | None, bool]]
+    ] = {}  # in the order of `out`; the number of a limit is the one that stands for it
     above: list[tuple[_LabTail, str, str | None, bool]] | None = None  # the line above's result
 
     def add(
@@ -1529,27 +1557,28 @@ def _extract_lab_results(
             doc_date.isoformat() if doc_date else None
         )
         printed_line = (tail, line, collected, bool(found_at))
-        repeated = seen.get((key, value))
+        result = (key, value, value_text)
+        repeated = seen.get(result)
         if repeated is not None:
             repeated.append(printed_line)
             return repeated
         if len(out) + existing >= CANDIDATE_MAX:
             limit()
         cat = lab_catalog.CATALOG.get(key, {})
-        seen[(key, value)] = [printed_line]
-        values.append(value)
+        seen[result] = [printed_line]
         out.append(
             LabCandidate(
                 analyte=key,
                 analyte_label=str(cat.get("label") or name),
                 value=value if value_text is None else None,
                 value_text=value_text,
-                unit=cat.get("unit") or "",
+                # A limit shows its unit as part of the text: only one the line prints.
+                unit=(cat.get("unit") or "") if value_text is None else "",
                 label=name[:80],
                 collected_on=collected,
             )
         )
-        return seen[(key, value)]
+        return seen[result]
 
     for raw in index.lines():
         line = re.sub(r"\s+", " ", raw).strip()
@@ -1574,6 +1603,9 @@ def _extract_lab_results(
             for m in _LAB_VALUE_RE.finditer(text)
             if not any(p.start() <= m.start(1) < p.end() for p in printed)
         ]
+        if not nums and (only_limit := _read_lab_limit(text, printed)):
+            above = add(*only_limit, line, printed)
+            continue
         unsure = False
         if not nums and (pair := _LAB_SPACED_PAIR_RE.search(text)):
             # "Sodium 142 - 140": more likely two results than a range with no result. The 20 of
@@ -1582,8 +1614,6 @@ def _extract_lab_results(
             printed = [p for p in printed if p.start() != pair.start(1)]
             unsure = True
         if not nums:
-            if only_limit := _read_lab_limit(text, printed):
-                above = add(*only_limit, line, printed)
             continue
         first = nums[0].start(1)
         before = [p for p in printed if p.start() < first]
@@ -1648,8 +1678,8 @@ def _extract_lab_results(
         tail = _read_lab_tail(key, value, text[mval.end(1) :])
         # A range printed before the value is a layout we don't read, and so is a marker, unless
         # the range shows on its own that the value is outside it.
-        if tail.report_flag is None and _LAB_LEAD_MARKER_RE.search(name):
-            if not _lab_flag_agrees(value, tail.ref_low, tail.ref_high, "abnormal"):
+        if (tail.report_flag is None or tail.edge) and _LAB_LEAD_MARKER_RE.search(name):
+            if tail.edge or not _lab_flag_agrees(value, tail.ref_low, tail.ref_high, "abnormal"):
                 tail = _LabTail(tail.unit, unread=True, doubt=True)
         if (
             unsure
@@ -1663,11 +1693,22 @@ def _extract_lab_results(
             doubt = tail.doubt or tail.report_flag is not None
             tail = _LabTail(tail.unit, unread=True, doubt=doubt)
         above = add(key, name, value, None, tail, line, printed)
-    for candidate, value in zip(out, values, strict=True):
-        _settle_lab(candidate, value, seen[(candidate.analyte, value)])
-    # Beside a number for the same test, a limit without a range of its own is that test's guide.
-    numbers = {c.analyte for c in out if c.value is not None}
-    return [c for c in out if c.value is not None or c.ref_text or c.analyte not in numbers]
+    for candidate, ((_, value, _), printed_lines) in zip(out, seen.items(), strict=True):
+        _settle_lab(candidate, value, printed_lines)
+    # Beside a number for the same test, a limit is that test's guide, unless its line prints
+    # what only a result has: a range, a marker or another visit's date.
+    numbers = {(c.analyte, c.collected_on) for c in out if c.value is not None}
+    measured = {analyte for analyte, _ in numbers}
+    return [
+        c
+        for c, printed_lines in zip(out, seen.values(), strict=True)
+        if c.value is not None
+        or c.analyte not in measured
+        or c.ref_text
+        or c.report_flag
+        or c.range_unread
+        or (printed_lines[0][3] and (c.analyte, c.collected_on) not in numbers)
+    ]
 
 
 def guess_document_date(text: str, day_first: bool = True) -> _dt.date | None:

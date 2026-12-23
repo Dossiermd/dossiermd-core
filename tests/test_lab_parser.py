@@ -102,6 +102,8 @@ def test_report_flags_and_one_sided_ranges_are_read():
         ("ALT 41 U/L < 41", 41, None, 41, "high", False),
         ("eGFR 90 mL/min > 90", 90, 90, None, "low", False),
         ("ALT 41 U/L < 41 *", 41, None, None, None, True),
+        ("ALT ↓ 41 U/L < 41", 41, None, None, None, True),
+        ("ALT ↑↑ 41 U/L < 41", 41, None, None, None, True),
         ("ALT 41 U/L < 41 deficient", 41, None, None, None, True),
         # The same edge on a cut-off is no result of the report's.
         ("HbA1c 6.5 % > 6.5", 6.5, None, None, None, True),
@@ -343,15 +345,20 @@ def test_a_result_we_cannot_read_is_not_a_number():
         # Whether a limit is inside its own edge can't be told, and it isn't: no flag is made up.
         ("CRP < 5 mg/L (<5)", "< 5", "mg/L", "< 5", None, False),
         ("CRP ≤ 5 mg/L (<5)", "≤ 5", "mg/L", None, None, True),
-        ("CRP < 0.5 mg/L 0-5 H", "< 0.5", "mg/L", None, None, None),
+        # The marker contradicts the range, or can't be read: the review shows the line.
+        ("CRP < 0.5 mg/L 0-5 H", "< 0.5", "mg/L", None, None, True),
+        ("TSH <0.01 mIU/L 0.4-4.0 *", "< 0.01", "mIU/L", None, None, True),
+        ("CRP > 200 mg/L (<5) !", "> 200", "mg/L", None, None, True),
+        ("TSH ↓ <0.01 mIU/L 0.4-4.0", "< 0.01", "mIU/L", None, None, True),
+        ("CRP < 0.5 mg/L 0 - 5", "< 0.5", "mg/L", "0 - 5", None, False),
+        ("CRP < 0.5 mg/L 0 to 5", "< 0.5", "mg/L", "0 - 5", None, False),
+        ("TSH <0.01 mIU/L 0.4 - 4.0 L", "< 0.01", "mIU/L", "0.4 - 4", "low", False),
+        # A unit the line doesn't print is never added to the text.
+        ("Glucose < 70", "< 70", "", None, None, False),
     ],
 )
 def test_a_result_printed_as_a_limit_is_text(line, value_text, unit, ref_text, flag, unread):
-    rows = extract_lab_results(line)
-    if unread is None:  # the marker contradicts the range
-        assert rows == []
-        return
-    (c,) = rows
+    (c,) = extract_lab_results(line)
     assert c.value is None and c.ref_low is None and c.ref_high is None
     assert (c.value_text, c.unit, c.ref_text, c.report_flag, c.range_unread) == (
         value_text,
@@ -372,6 +379,9 @@ def test_a_result_printed_as_a_limit_is_text(line, value_text, unit, ref_text, f
         "LDL target < 2.0 mmol/L",
         "CRP below 5 mg/L",
         "CRP up to 5 mg/L",
+        "Vitamin D <25 25-50 >50",
+        "HbA1c < 5.7 % 5.7-6.4 % > 6.5 %",
+        "HbA1c < 5.7 % 5.7-6.4 %",
         # Which of the two is the result can't be told.
         "CRP < 5 mg/L 12",
     ],
@@ -383,6 +393,21 @@ def test_a_limit_that_may_not_be_the_result_is_left_out(line):
 def test_a_guide_beside_a_measured_number_is_left_out():
     (c,) = extract_lab_results("LDL 2.9 mmol/L\nTreatment aims\nLDL < 2.0 mmol/L")
     assert c.value == 2.9
+
+
+@pytest.mark.parametrize(
+    ("text", "values"),
+    [
+        ("Potassium > 10.0 mmol/L HH\nPotassium 4.2 mmol/L 3.5-5.1", ["> 10.0", 4.2]),
+        ("CRP > 200 mg/L H\nCRP 12 mg/L", ["> 200", 12]),
+        ("CRP < 0.5 mg/L\n(<5)\nCRP 12 mg/L", ["< 0.5", 12]),
+        ("CRP < 0.5 mg/L 01/02/2024\nCRP 12 mg/L 01/03/2024", ["< 0.5", 12]),
+        ("CRP <= 5 mg/L (<10) 01/02/2024\nCRP 5 mg/L (<10) 01/03/2024", ["≤ 5", 5]),
+        ("eGFR >= 90 mL/min (>60)\neGFR 90 mL/min (>60)", ["≥ 90", 90]),
+    ],
+)
+def test_a_limit_result_and_a_number_are_both_kept(text, values):
+    assert [c.value_text or c.value for c in extract_lab_results(text)] == values
 
 
 def test_a_limit_survives_the_second_reader():
@@ -410,6 +435,10 @@ def test_a_limit_survives_the_second_reader():
         ("Potassium 5.6 mmol/L 3.5-5.1", "H", 3.5, 5.1, None, False),
         ("Potassium 4.6 mmol/L 3.5-5.1", "H", None, None, None, True),
         ("Potassium 5.6 mmol/L 3.5-5.1", "CRITICAL", None, None, None, True),
+        ("Potassium 6.9 mmol/L 3.5-5.1 H", "HH", None, None, None, True),
+        ("Potassium 6.9 mmol/L 3.5-5.1 HH", "CRITICAL", 3.5, 5.1, "critical_high", False),
+        ("ALT 41 U/L < 41", "CRITICAL", None, None, None, True),
+        ("ALT 41 U/L < 41", "L", None, None, None, True),
         ("Haemoglobin 140 g/L 130-170", "120 - 150", None, None, None, True),
         ("Potassium 5.6 mmol/L 3.5-5.1 H", "3.4 - 5.0", 3.5, 5.1, "high", False),
     ],
@@ -421,7 +450,19 @@ def test_a_range_or_marker_on_the_next_line(line, under, low, high, flag, unread
     assert (sodium.ref_low, sodium.range_unread) == (135, False)
 
 
-@pytest.mark.parametrize("under", ["Page 1 - 2", "High cholesterol raises risk", "Ferritin", "OK"])
+@pytest.mark.parametrize(
+    "under",
+    [
+        "Page 1 - 2",
+        "High cholesterol raises risk",
+        "Ferritin",
+        "OK",
+        "Albumin/Creatinine < 3 mg/mmol",
+        "Chol/HDL ratio <5.0",
+        "H = High, L = Low",
+        "Low / Normal / High",
+    ],
+)
 def test_a_line_about_something_else_changes_nothing(under):
     (c,) = extract_lab_results(f"Potassium 5.6 mmol/L\n{under}")
     assert (c.range_unread, c.context) == (False, "Potassium 5.6 mmol/L")

@@ -47,8 +47,8 @@ line UNDER a result is never read as that result's, because a report read column
 row's there: the row is marked `range_unread` and its `context` shows both lines. **A result printed only as a
 limit** ("CRP < 0.5 mg/L (<5)") has a null `value`, `value_text: "< 0.5"` and `ref_text: "< 5"`; every client
 seeds a text row "< 0.5 mg/L" with no suggested range, so its flag is `indeterminate` unless the report prints
-one. A limit that may be a guide or a range without its result ("LDL < 2.0 optimal", "CRP < 5 mg/L 12") is not
-a candidate. **The report's own flag** is recorded per
+one. A limit that may be a guide a row of bands or a range without its result ("LDL < 2.0 optimal", "Vitamin D <25 25-50 >50", "CRP < 5 mg/L 12")
+is not a candidate, and a unit the line does not print is never added to the text. **The report's own flag** is recorded per
 result ("Flag on the report": low/high/critical low/critical high/abnormal) through the
 existing `flag` input (`flag_source: "user"`) and read back as `LabResultOut.report_flag`
 so editors round-trip it. A panel edit still REPLACES its results (a row sent without

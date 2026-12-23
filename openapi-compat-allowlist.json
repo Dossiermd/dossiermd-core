@@ -284,7 +284,7 @@
     },
     {
       "change": "response-nullable POST /families/{family_id}/documents/{document_id}/lab-extract 200 candidates[].value",
-      "reason": "A result printed only as a limit (\"< 0.5\") now comes back as text with no number. Before, the line was skipped without a word. A released app that needs the number can't open the review of such a report until it is updated.",
+      "reason": "A result printed only as a limit (\"< 0.5\") now comes back as text with no number. Before, the line was skipped without a word. The web app ships with its server. The v0.2.0 Android app reads the missing number as 0 in the review form, so update the app together with the server.",
       "added": "2026-12-23"
     }
   ]
