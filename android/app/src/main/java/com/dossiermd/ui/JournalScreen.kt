@@ -414,7 +414,8 @@ fun JournalScreen(
     val streak = journalStreak(logged, todayIso)
 
     val dayEntry = entries.firstOrNull { it.entry_date == day }
-    val dayUndecrypted = dayEntry?.encrypted_text != null && dayEntry.text.isEmpty()
+    val dayUndecrypted = dayEntry?.sealedHere == true
+    val dayLocked = dayUndecrypted || dayEntry?.keyMissing == true
     val dayCaptures = queued.filter { it.body.entry_date == day }
     val dayCapture = queuedByDay[day]
     // An earlier save of this day is still on its way, so the version the next one replaces is not
@@ -526,7 +527,10 @@ fun JournalScreen(
     }
     var condQuery by remember(editor) { mutableStateOf("") }
     var error by remember { mutableStateOf<String?>(null) }
+    // The entry the person is asked about: the version they saw, whatever a refresh brings meanwhile.
     var toDelete by remember(session.me.id, fid, memberId) { mutableStateOf<JournalEntryOut?>(null) }
+    // The day changed since: [toDelete] is now the newer entry, shown inside the question.
+    var deleteChanged by remember(session.me.id, fid, memberId) { mutableStateOf(false) }
 
     fun addFactor(f: String) {
         if (!editor.tags.contains(f)) editor.tagsInput = (editor.tags + f).joinToString(", ")
@@ -613,7 +617,7 @@ fun JournalScreen(
             CenteredLoader()
         } else if (editable) {
             val isToday = day == todayIso
-            val moved = ready && !sending && !landing && !dayUndecrypted && editor.moved(dayRevision)
+            val moved = ready && !sending && !landing && !dayLocked && editor.moved(dayRevision)
             SectionCard(
                 if (!isToday) "Entry for ${fmtDate(day)}" else if (dayEntry == null) "Today's entry" else "Edit today's entry",
             ) {
@@ -646,7 +650,7 @@ fun JournalScreen(
                     Spacer(Modifier.height(6.dp))
                     JournalConflictNotice(
                         message = if (dayEntry == null) JournalConflictCopy.DELETED else JournalConflictCopy.CHANGED,
-                        saved = dayEntry?.toDraft(), recordName = { recordName(it) }, enabled = !locked,
+                        saved = dayEntry, recordName = { recordName(it) }, enabled = !locked,
                         onKeepMine = { editor.keepMine(dayContent, dayRevision) },
                         onUseSaved = { editor.seed(dayContent, dayRevision); finishDay() },
                     )
@@ -801,80 +805,91 @@ fun JournalScreen(
                     Spacer(Modifier.height(6.dp))
                     MutedText("This day's encrypted note is locked — sign in again before editing so it isn't overwritten.")
                 }
+                if (!moved) dayEntry?.takeIf { it.unreadable != null }?.let(::unreadableNote)?.let {
+                    Spacer(Modifier.height(6.dp))
+                    MutedText(it)
+                }
                 error?.let {
                     Spacer(Modifier.height(6.dp))
                     com.dossiermd.ui.design.WriteError(it)
                 }
                 Spacer(Modifier.height(10.dp))
                 val hasOtherContent = editor.mood != null || editor.tags.isNotEmpty() || editor.conditions.isNotEmpty()
-                Button(
-                    onClick = {
-                        val rawText = editor.text.trim()
-                        val existingEntryId = syncedEntries.firstOrNull { it.entry_date == day }?.id
-                        val sealedText = if (sealAuthor != null && rawText.isNotEmpty()) {
-                            com.dossiermd.security.VaultCustody.encryptJournalText(
-                                sealAuthor,
-                                day,
-                                rawText,
-                                familyId = fid,
-                                entryId = existingEntryId,
-                            )
-                        } else {
-                            null
-                        }
-                        if (sealAuthor != null && rawText.isNotEmpty() && sealedText == null) {
-                            error = JOURNAL_KEY_LOCKED
-                            return@Button
-                        }
-                        error = null
-                        val sent = editor.draft.copy(text = rawText, tags = editor.tags.take(10))
-                        val base = editor.base
-                        // Captures that will never be sent, refused or too old: this save replaces them.
-                        val replaced = dayCaptures.map { it.idempotencyKey }.filter { it != journalWrite.snapshot?.key }
-                        var changed = false
-                        val body =
-                            JournalEntryUpsert(
-                                member_id = memberId,
-                                entry_date = day,
-                                text = if (sealedText != null) "" else rawText,
-                                encrypted_text = sealedText,
-                                mood = sent.mood,
-                                tags = sent.tags,
-                                record_ids = sent.conditions,
-                                expected_updated_at = base,
-                            )
-                        // SAVED_OFFLINE is a success: the day is durable, and the queued row below
-                        // becomes the day's entry until it replays. Retry resends this exact PUT.
-                        journalWrite.runKeyed(journalWrite.snapshotFor(repo, fid, memberId, "journal-entries", body),
-                            write = { frozen ->
-                                try {
-                                    val outcome = repo.saveJournalEntry(frozen.owner.familyId, frozen.decoded<JournalEntryUpsert>(), idempotencyKey = frozen.key, sealAuthorUserId = sealAuthor, entryId = existingEntryId)
-                                    withContext(NonCancellable + Dispatchers.IO) {
-                                        replaced.forEach { key -> runCatching { repo.offlineQueue()?.remove(key) } }
-                                    }
-                                    outcome
-                                } catch (refused: retrofit2.HttpException) {
-                                    // Nothing was stored. The words wait in the refused capture, or here
-                                    // when this device keeps no queue; the day is read again to choose.
-                                    if (httpDetailCode(refused) != JOURNAL_CONFLICT_CODE) throw refused
-                                    changed = true
-                                    com.dossiermd.data.QuickLogOutcome.SYNCED
-                                }
-                            },
-                            onSuccess = {
-                                val typed = editor.draft.copy(tags = editor.tags.take(10))
-                                // Words changed since (after a refusal that left the form open, then
-                                // Retry) stay as unsaved words on top of what was just saved.
-                                if (!changed && !typed.sameAs(sent)) editor.keepMine(sent, base)
-                                else if (!changed) { editor.seed(sent, base); finishDay() }
-                                refresh++
-                            },
+                fun save(replacesDamaged: Boolean) {
+                    val rawText = editor.text.trim()
+                    val existingEntryId = syncedEntries.firstOrNull { it.entry_date == day }?.id
+                    val sealedText = if (sealAuthor != null && rawText.isNotEmpty()) {
+                        com.dossiermd.security.VaultCustody.encryptJournalText(
+                            sealAuthor,
+                            day,
+                            rawText,
+                            familyId = fid,
+                            entryId = existingEntryId,
                         )
-                    },
+                    } else {
+                        null
+                    }
+                    if (sealAuthor != null && rawText.isNotEmpty() && sealedText == null) {
+                        error = JOURNAL_KEY_LOCKED
+                        return
+                    }
+                    error = null
+                    val sent = editor.draft.copy(text = rawText, tags = editor.tags.take(10))
+                    val base = editor.base
+                    // Captures that will never be sent, refused or too old: this save replaces them.
+                    val replaced = dayCaptures.map { it.idempotencyKey }.filter { it != journalWrite.snapshot?.key }
+                    var changed = false
+                    val body =
+                        JournalEntryUpsert(
+                            member_id = memberId,
+                            entry_date = day,
+                            text = if (sealedText != null) "" else rawText,
+                            encrypted_text = sealedText,
+                            mood = sent.mood,
+                            tags = sent.tags,
+                            record_ids = sent.conditions,
+                            expected_updated_at = sentRevision(base),
+                            replace_unreadable = replacesDamaged,
+                        )
+                    // SAVED_OFFLINE is a success: the day is durable, and the queued row below
+                    // becomes the day's entry until it replays. Retry resends this exact PUT.
+                    journalWrite.runKeyed(journalWrite.snapshotFor(repo, fid, memberId, "journal-entries", body),
+                        write = { frozen ->
+                            try {
+                                val outcome = repo.saveJournalEntry(frozen.owner.familyId, frozen.decoded<JournalEntryUpsert>(), idempotencyKey = frozen.key, sealAuthorUserId = sealAuthor, entryId = existingEntryId)
+                                withContext(NonCancellable + Dispatchers.IO) {
+                                    replaced.forEach { key -> runCatching { repo.offlineQueue()?.remove(key) } }
+                                }
+                                outcome
+                            } catch (refused: retrofit2.HttpException) {
+                                // Nothing was stored. The words wait in the refused capture, or here
+                                // when this device keeps no queue; the day is read again to choose.
+                                if (!isJournalConflict(refused)) throw refused
+                                changed = true
+                                com.dossiermd.data.QuickLogOutcome.SYNCED
+                            }
+                        },
+                        onSuccess = {
+                            val typed = editor.draft.copy(tags = editor.tags.take(10))
+                            // Words changed since (after a refusal that left the form open, then
+                            // Retry) stay as unsaved words on top of what was just saved.
+                            if (!changed && !typed.sameAs(sent)) editor.keepMine(sent, base)
+                            else if (!changed) { editor.seed(sent, base); finishDay() }
+                            refresh++
+                        },
+                    )
+                }
+                // Asked about the version on screen; a newer one takes the question away.
+                var replacing by remember(day) { mutableStateOf<String?>(null) }
+                if (replacing != null && dayEntry?.isDamaged == true && replacing == dayRevision) {
+                    ReplaceDamagedDialog(onConfirm = { replacing = null; save(replacesDamaged = true) }, onDismiss = { replacing = null })
+                }
+                Button(
+                    onClick = { if (dayEntry?.isDamaged == true) replacing = dayRevision else save(replacesDamaged = false) },
                     // The read is vault-served offline, so the save waits only for the day's own
                     // entry to be KNOWN — not for a live network read. A save is also held while an
                     // earlier one of the same day is unsent, and while a different entry is saved.
-                    enabled = !locked && !dayUndecrypted && ready && !sending && !landing && !moved &&
+                    enabled = !locked && !dayLocked && ready && !sending && !landing && !moved &&
                         journalSaveEnabled(entriesState, editor.text, hasOtherContent),
                     modifier = Modifier.fillMaxWidth(),
                 ) {
@@ -960,13 +975,13 @@ fun JournalScreen(
                         // user-entered record. A read-only viewer gets no swipe at all, and a
                         // queued day has no server row to delete yet.
                         SwipeRow(
-                            end = if (!editable || queued != null) null else SwipeAction(
+                            end = if (!editable || queued != null || e.keyMissing) null else SwipeAction(
                                 label = "Delete",
                                 icon = Icons.Outlined.Delete,
                                 tone = Tone.CLAY,
-                            ) { toDelete = e },
+                            ) { deleteChanged = false; toDelete = e },
                         ) {
-                            JournalEntryRow(e, editable && queued == null, { recordName(it) }, queued) { toDelete = e }
+                            JournalEntryRow(e, editable && queued == null && !e.keyMissing, { recordName(it) }, queued) { deleteChanged = false; toDelete = e }
                         }
                     }
                 }
@@ -984,10 +999,39 @@ fun JournalScreen(
             destructive = true,
             busy = deleteWrite.busy,
             error = deleteWrite.error,
-            onDismiss = { if (!deleteWrite.busy) toDelete = null },
+            confirmEnabled = !entry.keyMissing,
+            extraContent = if (deleteChanged) ({ Column { SavedEntrySummary(entry) { recordName(it) } } }) else null,
+            onDismiss = {
+                if (!deleteWrite.busy) {
+                    toDelete = null
+                    if (deleteChanged) refresh++ // the newer entry stays: show it in the list too
+                }
+            },
             onConfirm = {
                 deleteWrite.run("Could not delete entry.",
-                    write = { repo.api.deleteJournalEntry(fid, entry.id) },
+                    write = {
+                        try {
+                            repo.api.deleteJournalEntry(fid, entry.id, entry.updated_at.orEmpty())
+                        } catch (refused: retrofit2.HttpException) {
+                            if (!isJournalConflict(refused) || memberId == null) throw refused
+                            // Nothing was deleted. Show what the day holds now and ask again. When this
+                            // read fails the old version stays, so another try is refused and reads again.
+                            val rows = try {
+                                repo.rawApi.journalEntries(fid, memberId, start = entry.entry_date, end = entry.entry_date)
+                            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                                throw cancelled
+                            } catch (_: Exception) {
+                                throw refused
+                            }
+                            val now = rows.firstOrNull { it.id == entry.id }
+                            if (now != null) {
+                                toDelete = com.dossiermd.security.VaultCustody.decryptJournalEntry(now, familyId = fid)
+                                deleteChanged = true
+                                throw refused
+                            }
+                            // Already deleted elsewhere.
+                        }
+                    },
                     onSuccess = { toDelete = null; refresh++ })
             },
         )
@@ -1097,11 +1141,12 @@ private fun JournalEntryRow(
                 TextButton(onClick = onDelete) { Text("Delete") }
             }
         }
+        val note = unreadableNote(e)
         if (e.text.isNotBlank()) {
             Text(e.text, style = MaterialTheme.typography.bodyMedium)
-        } else if (!e.encrypted_text.isNullOrBlank()) {
+        } else if (note != null) {
             Text(
-                "Personal diary prose is sealed with the author's journal key; only their devices can open it.",
+                note,
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )

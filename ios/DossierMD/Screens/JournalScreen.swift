@@ -225,7 +225,10 @@ struct JournalScreen: View {
     @State private var sleepState: LoadState<[SleepEntryOut]> = .loading
 
     @State private var error: String? = nil
+    /// The entry the person is asked about: the version they saw, whatever a refresh brings meanwhile.
     @State private var toDelete: JournalEntryOut? = nil
+    /// Why nothing was deleted: `toDelete` is now the newer entry, shown inside the question.
+    @State private var deleteChanged: String? = nil
 
     private var fid: String { session.activeFamilyId }
     private var members: [MemberDto] { membersState.value ?? [] }
@@ -350,15 +353,36 @@ struct JournalScreen: View {
             isPresented: Binding(get: { toDelete != nil }, set: { if !$0 { toDelete = nil } }),
             presenting: toDelete
         ) { entry in
-            Button("Delete", role: .destructive) {
-                actions.run("delete|\(entry.id)", "Could not delete entry.", deleting: true) {
-                    _ = try await repo.api.deleteJournalEntry(fid, entry.id)
-                } onDone: { refresh += 1 }
-            }
+            if !entry.keyMissing { Button("Delete", role: .destructive) { delete(entry) } }
             Button("Cancel", role: .cancel) { toDelete = nil }
         } message: { entry in
-            Text("Delete your journal entry for \(fmtDate(entry.entry_date))?")
+            Text(journalDeleteQuestion(entry, changed: deleteChanged, recordName: recordName))
         }
+    }
+
+    private func delete(_ entry: JournalEntryOut) {
+        let fid = fid, person = entry.member_id
+        actions.run("delete|\(entry.id)", "Could not delete entry.", deleting: true) {
+            do {
+                try await repo.api.deleteJournalEntry(fid, entry.id, expectedUpdatedAt: entry.updated_at ?? "")
+            } catch where isJournalConflict(error) {
+                // Nothing was deleted. Show what the day holds now and ask again. When this read fails the
+                // question keeps the old version, so another try is refused and reads again.
+                guard let rows = try? await repo.rawApi.journalEntries(fid, memberId: person, start: entry.entry_date, end: entry.entry_date)
+                else { throw error }
+                // Not there: already deleted elsewhere.
+                guard let now = rows.first(where: { $0.id == entry.id }) else { return }
+                let reason = friendlyWriteError(error, "Could not delete entry.")
+                let asked = await MainActor.run {
+                    guard memberId == person, toDelete == nil else { return false }
+                    deleteChanged = reason
+                    toDelete = VaultCustody.decryptJournalEntry(now, familyId: fid)
+                    return true
+                }
+                // Another entry's question is open: say that this one was not deleted.
+                if !asked { throw error }
+            }
+        } onDone: { refresh += 1 }
     }
 
     @ViewBuilder private func content(_ feed: JournalFeed) -> some View {
@@ -424,7 +448,7 @@ struct JournalScreen: View {
             ListState(state: entries.isEmpty ? entriesState : .loaded(entries), empty: "No entries yet.", onRetry: { refresh += 1 }) { list in
                 VStack(alignment: .leading, spacing: 12) {
                     ForEach(list.sorted { $0.entry_date > $1.entry_date }) { e in
-                        JournalEntryRow(e: e, editable: editable && !e.id.hasPrefix("pending:"), recordName: recordName) { toDelete = e }
+                        JournalEntryRow(e: e, editable: editable && !e.id.hasPrefix("pending:") && !e.keyMissing, recordName: recordName) { deleteChanged = nil; toDelete = e }
                     }
                 }
             }
@@ -481,6 +505,8 @@ private struct JournalDayEditor: View {
     private var draftUnopened: Bool { sentUnopened || unreadable.contains { $0.day == day } }
     @State private var condQuery = ""
     @State private var error: String? = nil
+    /// The damaged entry's revision the person is asked about replacing.
+    @State private var replacing: String? = nil
 
     init(repo: DossierMDRepository, session: Session, fid: String, memberId: String, member: MemberDto?,
          todayIso: String, entriesState: LoadState<[JournalEntryOut]>, feed: JournalFeed, records: [RecordOut],
@@ -508,18 +534,19 @@ private struct JournalDayEditor: View {
         return seenRevision(dayEntry)
     }
     private var dayUndecrypted: Bool { dayEntry?.isLocked == true }
+    private var dayLocked: Bool { dayUndecrypted || dayEntry?.keyMissing == true }
     // An earlier save of this day is still on its way, so the version the next one replaces is not
     // known yet: a second save is held, as on the cycle day editor.
     private var sending: Bool { dayCaptures.contains { $0.write.willReplay } }
     private var landing: Bool { dayCaptures.contains { $0.write.confirmedId != nil } }
     private var dayKnown: Bool { draftReady && feed.capturesReady && ((entriesState.value != nil && dayRead(day)) || !dayCaptures.isEmpty) }
-    private var moved: Bool { dayKnown && !sending && !landing && !dayUndecrypted && editor.moved(dayRevision) }
+    private var moved: Bool { dayKnown && !sending && !landing && !dayLocked && editor.moved(dayRevision) }
     /// Words that wait in a refused capture are shown there, not twice.
     private var waiting: [JournalDraft] {
         feed.conflicts.filter { $0.body.entry_date == day }.compactMap { capturedJournalDraft($0.write, session.me.id, fid, syncedId) }
     }
     private var canSave: Bool {
-        !locked && !dayUndecrypted && dayKnown && !sending && !landing && !moved && journalSaveEnabled(
+        !locked && !dayLocked && dayKnown && !sending && !landing && !moved && journalSaveEnabled(
             entriesState,
             text: editor.text,
             hasOtherContent: editor.mood != nil || !editor.tags.isEmpty || !editor.conditions.isEmpty
@@ -591,12 +618,13 @@ private struct JournalDayEditor: View {
                 retryEnabled: !journalSubmit.saving, failureRevision: journalSubmit.failureRevision,
                 onStartNewAfterReview: journalSubmit.phase == .PARKED ? { journalSubmit.startNewAfterReview() } : nil)
             Button {
-                save()
+                if dayEntry?.isDamaged == true { replacing = dayEntry?.updated_at } else { save(replacesDamaged: false) }
             } label: {
                 Text(journalSubmit.saving ? "Saving…" : isToday ? "Save today's entry" : "Save this entry").frame(maxWidth: .infinity)
             }
             .buttonStyle(.borderedProminent)
             .disabled(!canSave)
+            .replaceDamagedDialog(asked: $replacing, shown: dayEntry) { save(replacesDamaged: true) }
         }
     }
 
@@ -615,10 +643,11 @@ private struct JournalDayEditor: View {
         if dayUndecrypted {
             MutedText("This day's encrypted note is locked — sign in again before editing so it isn't overwritten.")
         }
+        if !moved, let dayEntry, dayEntry.unreadable != nil, let note = unreadableNote(dayEntry) { MutedText(note) }
         if moved {
             JournalConflictNotice(
                 message: dayEntry == nil ? JournalConflictCopy.DELETED : JournalConflictCopy.CHANGED,
-                saved: dayEntry?.draft, recordName: recordName, enabled: !locked,
+                saved: dayEntry, recordName: recordName, enabled: !locked,
                 onKeepMine: { editor.keepMine(dayContent, dayRevision) },
                 onUseSaved: { editor.seed(dayContent, dayRevision); finishDay() }
             )
@@ -722,7 +751,8 @@ private struct JournalDayEditor: View {
             day = sent.entry_date
             let opened = sentJournalDraft(sent, session.me.id, fid, [syncedId]) ?? found.opened.first { $0.day == sent.entry_date }?.words
             sentUnopened = opened == nil
-            editor.restore(opened ?? JournalDraft(mood: sent.mood, tags: sent.tags, conditions: sent.record_ids), sent.expected_updated_at)
+            editor.restore(opened ?? JournalDraft(mood: sent.mood, tags: sent.tags, conditions: sent.record_ids),
+                           sent.replace_unreadable == true ? sent.expected_updated_at.map { damagedRevision + $0 } : sent.expected_updated_at)
         } else if let kept = found.opened.first {
             day = kept.day
             editor.restore(kept.words, kept.base)
@@ -788,7 +818,7 @@ private struct JournalDayEditor: View {
 
     // --- saving -----------------------------------------------------------------------------
 
-    private func save() {
+    private func save(replacesDamaged: Bool) {
         guard canSave else { return }
         let rawText = editor.text.trimmed
         let sealedText = (sealAuthor != nil && !rawText.isEmpty)
@@ -806,7 +836,8 @@ private struct JournalDayEditor: View {
             mood: editor.mood,
             tags: Array(editor.tags.prefix(10)),
             record_ids: editor.conditions.sorted(),
-            expected_updated_at: editor.base
+            expected_updated_at: sentRevision(editor.base),
+            replace_unreadable: replacesDamaged ? true : nil
         )
         error = nil
         do { sendJournal(try formWriteSnapshot(body, owner: journalOwner, submit: journalSubmit)) }
@@ -878,6 +909,7 @@ private struct RefusedJournalCapture: View {
 
     @State private var busy = false
     @State private var error: String?
+    @State private var replacing: String?
 
     private var locked: Bool { mine == nil || saved?.isLocked == true }
 
@@ -891,13 +923,16 @@ private struct RefusedJournalCapture: View {
             } else {
                 JournalConflictNotice(
                     message: saved == nil ? JournalConflictCopy.DELETED : JournalConflictCopy.REFUSED,
-                    saved: saved?.draft, recordName: recordName, enabled: editable && !busy, mine: mine,
-                    onKeepMine: keepMine,
+                    saved: saved, recordName: recordName, enabled: editable && !busy, mine: mine,
+                    onKeepMine: saved?.keyMissing == true ? nil : {
+                        if saved?.isDamaged == true { replacing = saved?.updated_at } else { keepMine() }
+                    },
                     onUseSaved: { settle { try await repo.offlineQueue()?.remove(capture.write.idempotencyKey) } }
                 )
             }
             if let error { WriteErrorText(message: error) }
         }
+        .replaceDamagedDialog(asked: $replacing, shown: saved, onConfirm: keepMine)
     }
 
     private func keepMine() {
@@ -907,6 +942,7 @@ private struct RefusedJournalCapture: View {
         corrected.text = mine.text
         corrected.encrypted_text = nil
         corrected.expected_updated_at = saved?.updated_at
+        corrected.replace_unreadable = saved?.isDamaged == true ? true : nil
         let entryId = saved?.id, author = sealAuthor, body = corrected
         settle {
             _ = try await recaptureReviewed(repo, capture.write, body) { idempotencyKey in
@@ -1033,8 +1069,8 @@ private struct JournalEntryRow: View {
             }
             if !e.text.isBlank {
                 Text(e.text).font(.body)
-            } else if let enc = e.encrypted_text, !enc.isEmpty {
-                Text("Personal diary prose is sealed with the author's journal key; only their devices can open it.")
+            } else if let note = unreadableNote(e) {
+                Text(note)
                     .font(.caption)
                     .italic()
                     .foregroundStyle(Color.brandMutedFg)

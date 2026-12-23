@@ -108,6 +108,16 @@
       "added": "2026-12-22"
     },
     {
+      "change": "request-parameter-required DELETE /families/{family_id}/cycle-logs/{entry_id} query:expected_updated_at",
+      "reason": "Accepted break: a delete must name the version of the cycle day the person saw, or it could remove newer words unseen. An app from before this change gets a 422 and deletes nothing.",
+      "added": "2026-12-23"
+    },
+    {
+      "change": "request-parameter-required DELETE /families/{family_id}/journal-entries/{entry_id} query:expected_updated_at",
+      "reason": "Accepted break: a delete must name the version of the journal day the person saw, or it could remove newer words unseen. An app from before this change gets a 422 and deletes nothing.",
+      "added": "2026-12-23"
+    },
+    {
       "change": "operation-removed POST /auth/email/verify-link",
       "reason": "It only answered a fixed 410. Released clients open links through POST /capabilities/open.",
       "added": "2026-12-22"

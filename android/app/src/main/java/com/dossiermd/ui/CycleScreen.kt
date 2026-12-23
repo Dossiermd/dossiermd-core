@@ -915,9 +915,20 @@ private fun CycleContent(vm: MainViewModel, session: Session, preselectMemberId:
                         }
                     })
                 },
-                onClear = {
+                onClear = { seen ->
                     current?.let { c ->
-                        repo.deleteCycle(fid, c.id)
+                        try {
+                            // Filled from a refused capture, or before any day was saved: the person has not seen this one.
+                            if (seen == null) throw LocalWriteRefusal(CYCLE_DAY_DELETE_CONFLICT)
+                            repo.deleteCycle(fid, c.id, seen)
+                        } catch (e: Exception) {
+                            if (e !is LocalWriteRefusal && !isCycleDayConflict(e)) throw e
+                            // Nothing was deleted: show the day as it is saved now, for review.
+                            dayReseed = true
+                            reviewDayKey = null
+                            refresh++
+                            throw LocalWriteRefusal(CYCLE_DAY_DELETE_CONFLICT)
+                        }
                         refresh++
                     }
                 },
@@ -1032,8 +1043,15 @@ private fun CycleContent(vm: MainViewModel, session: Session, preselectMemberId:
             onDelete = if (!editable) {
                 null
             } else {
-                { id ->
-                    repo.deleteCycle(fid, id)
+                { day ->
+                    try {
+                        repo.deleteCycle(fid, day.id, day.updated_at.orEmpty())
+                    } catch (e: retrofit2.HttpException) {
+                        if (!isCycleDayConflict(e)) throw e
+                        // Nothing was deleted: the list shows the day as it is saved now.
+                        refresh++
+                        throw LocalWriteRefusal(CYCLE_DAY_DELETE_CONFLICT)
+                    }
                     refresh++
                 }
             },
@@ -1243,6 +1261,7 @@ private data class CycleDaySeed(val source: List<Any?>, val fields: List<Any?>)
  *  newer one be refused. A refused capture doesn't count (saving replaces it). TWIN (copy byte-identical): iOS `Screens/CycleScreen.swift` `CYCLE_DAY_SENDING`. */
 internal const val CYCLE_DAY_SENDING = "Your last save of this day hasn't sent yet."
 internal const val CYCLE_DAY_CONFLICT = "This day changed on another device. Review it before saving."
+internal const val CYCLE_DAY_DELETE_CONFLICT = "This day changed on another device. Review it before deleting."
 internal fun isCycleDayConflict(e: Throwable): Boolean {
     val http = e as? retrofit2.HttpException ?: return false
     return com.dossiermd.data.offline.OfflinePolicy.isApiRejection(http, setOf(409)) &&
@@ -1318,7 +1337,8 @@ private fun DayEditorCard(
     onRetryDay: () -> Unit,
     onSelectDate: (String) -> Unit,
     onSave: (CycleLogCreate) -> Unit,
-    onClear: suspend () -> Unit,
+    /** Deletes the day, given the revision the person has seen. */
+    onClear: suspend (String?) -> Unit,
 ) {
     val seed = draft?.let { CycleLogOut("review", it.member_id, it.logged_on, it.flow, it.symptoms, it.mood, it.notes,
         it.bbt, it.lh_test, it.cervical_mucus, it.sexual_activity) } ?: current
@@ -1384,6 +1404,9 @@ private fun DayEditorCard(
     val dayExists = current != null || base != null
     val privacyReady = chosenPrivacy != null || storedPrivacy != null || defaultPrivate != null
     var confirmClear by remember(date) { mutableStateOf(false) }
+    // The revision on screen when the question was asked; null for a reviewed capture, whose fields
+    // are not the saved day's.
+    var clearing by remember(date) { mutableStateOf<String?>(null) }
     // Until the day is read nobody knows whether it was saved: nothing is filled in or sent.
     // Offline the save is create-only, so it can't replace a saved day.
     val dayHeld = dayUnread && !OfflineState.offline
@@ -1525,7 +1548,7 @@ private fun DayEditorCard(
             if (current != null) {
                 // Clearing a day wipes flow, symptoms, mood, temperature and fertility notes —
                 // irreversible, so it asks first.
-                TextButton(enabled = !write.editsLocked && !OfflineState.offline, onClick = { write.clear(); confirmClear = true }) { Text("Clear this day") }
+                TextButton(enabled = !write.editsLocked && !OfflineState.offline, onClick = { write.clear(); clearing = base?.updated_at.takeIf { draft == null }; confirmClear = true }) { Text("Clear this day") }
             }
         }
     }
@@ -1535,7 +1558,10 @@ private fun DayEditorCard(
             onDismissRequest = { if (!write.editsLocked) { confirmClear = false; write.clear() } },
             confirmButton = {
                 TextButton(enabled = !write.editsLocked && !OfflineState.offline, onClick = {
-                    write.run("Couldn't clear this day.", write = onClear, onSuccess = { confirmClear = false })
+                    write.run("Couldn't clear this day.", write = {
+                        // A refusal shows the newer day in the form: this question was about the old one.
+                        try { onClear(clearing) } catch (e: LocalWriteRefusal) { confirmClear = false; throw e }
+                    }, onSuccess = { confirmClear = false })
                 }) {
                     Text("Delete day", color = MaterialTheme.colorScheme.error)
                 }
@@ -2095,13 +2121,14 @@ private fun RecentEntriesCard(
     logs: List<CycleLogOut>,
     onSelectDay: (String) -> Unit,
     // Null = read-only (viewer): the list renders without delete actions.
-    onDelete: (suspend (String) -> Unit)?,
+    onDelete: (suspend (CycleLogOut) -> Unit)?,
     intimacyOnly: Boolean = false,
 ) {
     val write = rememberFormWrite("cycle-history")
     var confirmDelete by remember { mutableStateOf<CycleLogOut?>(null) }
     SectionCard(title = if (intimacyOnly) "Intimacy days" else "Recent entries") {
         if (onDelete != null && OfflineState.offline) MutedText("Connect to delete cycle entries.")
+        if (confirmDelete == null) write.error?.let { WriteError(it) }
         if (logs.isEmpty()) {
             MutedText(
                 if (onDelete != null) "No entries yet — log a day above to get started."
@@ -2154,7 +2181,10 @@ private fun RecentEntriesCard(
             onDismissRequest = { if (!write.busy) { confirmDelete = null; write.clear() } },
             confirmButton = {
                 TextButton(enabled = !write.busy && !OfflineState.offline, onClick = {
-                    write.run("Couldn't delete this day.", write = { onDelete?.invoke(l.id) }, onSuccess = { confirmDelete = null })
+                    write.run("Couldn't delete this day.", write = {
+                        // The question was about the version before: the list shows the newer day.
+                        try { onDelete?.invoke(l) } catch (e: LocalWriteRefusal) { confirmDelete = null; throw e }
+                    }, onSuccess = { confirmDelete = null })
                 }) {
                     Text("Delete day", color = MaterialTheme.colorScheme.error)
                 }

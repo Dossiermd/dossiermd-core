@@ -26,6 +26,12 @@ const SUPPLEMENTS = {
   "seedrandom@3.0.5": licence("seedrandom.txt"),
 };
 
+// Licence texts a package keeps beside the data files it ships (fonts, tables, decoders), which
+// the bundle carries as files of their own.
+const DATA_LICENCES = {
+  "pdfjs-dist": /^(cmaps|standard_fonts|wasm)$/,
+};
+
 // DossierMD's own licence pointer, Required Notice and data notices lead every bundle's file,
 // so a copy of the bundle (an exported archive's viewer included) carries them.
 const NOTICE = join(dirname(fileURLToPath(import.meta.url)), "..", "..", "NOTICE");
@@ -66,6 +72,11 @@ export function bundledLicences(moduleIds, cssGenerators, title) {
         root = dir;
         names = licenceFiles(dir);
       }
+    }
+    if (DATA_LICENCES[pkg.name]) {
+      names = [...names, ...readdirSync(root).filter(name => DATA_LICENCES[pkg.name].test(name)).flatMap(name =>
+        readdirSync(join(root, name)).filter(file => file.startsWith("LICENSE")).sort().map(file => `${name}/${file}`),
+      )];
     }
     const supplement = SUPPLEMENTS[key] ? readFileSync(SUPPLEMENTS[key], "utf8") : undefined;
     if (!supplement && !names.some(name => /^([a-z0-9]+-)?(licen[cs]e|copying)([.-]|$)/i.test(name))) {

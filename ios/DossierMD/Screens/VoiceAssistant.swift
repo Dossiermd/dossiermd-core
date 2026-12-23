@@ -430,6 +430,9 @@ struct VoiceAssistant: View {
             } catch is JournalKeyLocked {
                 self.error = JOURNAL_KEY_LOCKED
                 sealed = nil
+            } catch let unreadable as LocalWriteRefusal {
+                self.error = unreadable.message
+                sealed = nil
             } catch is CancellationError {
                 sealed = nil // the caller left: nothing was sent and there is nothing to say
             } catch {
@@ -458,7 +461,7 @@ struct VoiceAssistant: View {
                 } catch where isJournalConflict(error) {
                     // The whole batch was refused and no receipt was spent. Confirming again reads the day
                     // and seals the note onto what is saved now.
-                    throw LocalWriteRefusal(message: VOICE_JOURNAL_DAY_CHANGED)
+                    throw LocalWriteRefusal(message: journalRefusalCode(error) == JOURNAL_UNREADABLE_CODE ? JournalUnreadableCopy.REFUSED : VOICE_JOURNAL_DAY_CHANGED)
                 }
                 guard formWriteCurrent(snapshot, repo: repo) else { throw CancellationError() }
                 await MainActor.run {

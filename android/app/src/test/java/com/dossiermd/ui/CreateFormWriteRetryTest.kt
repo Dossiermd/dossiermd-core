@@ -1054,7 +1054,7 @@ class CreateFormWriteRetryTest {
     @Test fun retry_InsuranceScreen_PoliciesTab_addRenewalReminder_1() = recover(source("InsuranceScreen", "PoliciesTab", "addRenewalReminder", 1))
     @Test fun retry_InsuranceScreen_addRenewalReminder_createEvent_1() = recover(source("InsuranceScreen", "addRenewalReminder", "createEvent", 1))
     @Test fun retry_IntakeWizard_IntakeWizardBody_submitIntake_1() = recover(source("IntakeWizard", "IntakeWizardBody", "submitIntake", 1))
-    @Test fun retry_JournalScreen_JournalScreen_saveJournalEntry_1() = recover(source("JournalScreen", "JournalScreen", "saveJournalEntry", 1))
+    @Test fun retry_JournalScreen_save_saveJournalEntry_1() = recover(source("JournalScreen", "save", "saveJournalEntry", 1))
     @Test fun retry_MainViewModel_doseLogFor_logSupplementIntake_1() = recover(source("MainViewModel", "doseLogFor", "logSupplementIntake", 1))
     /** The quick-add "Log a dose" sheet no longer has its own sender —
      *  its form body becomes ONE frozen attempt of the checklist's keyed sender (doseLogFor), so
@@ -1348,7 +1348,7 @@ class CreateFormWriteRetryTest {
             // Save needs "ongoing" or a duration (EpisodesScreen AddEpisodeDialog `valid`).
             fill = { tap("Log episode"); text("How long (hours)", "2"); text("Notes (optional)", "Fictional café 🌱") }, save = { tap("Save") },
             locked = { locked("Notes (optional)", "Fictional café 🌱") }),
-        formCase(source("JournalScreen", "JournalScreen", "saveJournalEntry"), "tracking", "journal-entries", queueAck,
+        formCase(source("JournalScreen", "save", "saveJournalEntry"), "tracking", "journal-entries", queueAck,
             // "mem-1" is the signed-in person's own private diary: its prose is sealed with the
             // session's diary key before it is sent, so the fixture holds one.
             fixture = {

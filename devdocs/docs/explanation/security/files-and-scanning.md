@@ -222,9 +222,11 @@ A file's bytes are never altered, but how they are served is narrow.
 - Every file response carries `Content-Security-Policy: default-src 'none'; sandbox;
   frame-ancestors 'none'`, `X-Content-Type-Options: nosniff` and `Cache-Control: no-store`. A file
   opened directly in a browser tab cannot run script or load anything.
-- In the web app and the offline viewer, PDFs render in a frame with an empty `sandbox` attribute
-  and no referrer. A download link is always shown below the frame, because some browsers refuse
-  to show a PDF in a sandboxed frame.
+- In the web app, PDFs are painted page by page with pdf.js, in a worker served from the app's own
+  origin. Scripts, links and attachments inside the PDF do nothing.
+- In the offline viewer, PDFs render in a frame with an empty `sandbox` attribute and no referrer. A
+  download link is always shown below the frame, because browsers may refuse to show a PDF in a
+  sandboxed frame.
 - On Android and iOS, PDFs are painted page by page with the platform renderer (PdfRenderer,
   Core Graphics), so links and actions inside the PDF do nothing.
 - Word and CDA documents are reduced to text and a small set of safe tags. Images and DICOM files

@@ -251,6 +251,71 @@ describe("water Undo", () => {
 });
 
 describe("delete confirmations", () => {
+  it("a journal entry that changed since is shown before it can be deleted", async () => {
+    const row = (text: string, updated_at: string) =>
+      ({ id: "j1", member_id: "m", entry_date: "2026-10-18", text, mood: 3, tags: [], record_ids: [], updated_at });
+    const list = vi.spyOn(api, "listJournalEntries").mockResolvedValue([row("What I saw", "r1")] as never);
+    const changed = () => new ApiError(409, "This entry changed since you opened it. Nothing was deleted.", { code: "journal_entry_conflict" }, true);
+    const del = vi.spyOn(api, "deleteJournalEntry").mockRejectedValueOnce(changed()).mockRejectedValueOnce(changed()).mockResolvedValue(undefined as never);
+    mount(<ResolvedFlagFixture familyId="f" userId="u"><JournalPage /></ResolvedFlagFixture>);
+    fireEvent.click(await screen.findByRole("button", { name: /^Delete entry for/ }));
+    const dialog = await screen.findByRole("dialog");
+    const confirm = () => fireEvent.click(within(dialog).getByRole("button", { name: "Delete" }));
+
+    // The day can't be read again: the question keeps the version already refused.
+    list.mockRejectedValueOnce(new Error("offline"));
+    confirm();
+    expect(await within(dialog).findByText(/Nothing was deleted/)).toBeTruthy();
+    expect(within(dialog).queryByText("Written on the laptop")).toBeNull();
+
+    list.mockResolvedValue([row("Written on the laptop", "r2")] as never);
+    confirm();
+    expect(await within(dialog).findByText("Written on the laptop")).toBeTruthy();
+    expect(del.mock.calls.map((c) => c[1].updated_at)).toEqual(["r1", "r1"]);
+
+    confirm();
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(del.mock.calls[2]![1].updated_at).toBe("r2");
+  });
+
+  it("a newer journal entry sealed elsewhere is named before it can be deleted", async () => {
+    const row = (over: object) =>
+      ({ id: "j1", member_id: "m", entry_date: "2026-10-18", text: "", mood: 3, tags: [], record_ids: [], ...over });
+    const list = vi.spyOn(api, "listJournalEntries").mockResolvedValue([row({ text: "What I saw", updated_at: "r1" })] as never);
+    vi.spyOn(api, "deleteJournalEntry").mockRejectedValue(new ApiError(409, "x", { code: "journal_entry_conflict" }, true));
+    mount(<ResolvedFlagFixture familyId="f" userId="u"><JournalPage /></ResolvedFlagFixture>);
+    fireEvent.click(await screen.findByRole("button", { name: /^Delete entry for/ }));
+    const dialog = await screen.findByRole("dialog");
+    list.mockResolvedValue([row({ encrypted_text: "sealed", updated_at: "r2" })] as never);
+    fireEvent.click(within(dialog).getByRole("button", { name: "Delete" }));
+    expect(await within(dialog).findByText(/sealed with the author's journal key/)).toBeTruthy();
+  });
+
+  it("keeping the newer journal entry after a refused delete reads the page again", async () => {
+    const row = (text: string, updated_at: string) => ({ id: "j1", member_id: "m", entry_date: DAY, text, mood: null, tags: [], record_ids: [], updated_at });
+    const list = vi.spyOn(api, "listJournalEntries").mockResolvedValue([row("What I saw", "r1")] as never);
+    vi.spyOn(api, "deleteJournalEntry").mockRejectedValue(new ApiError(409, "x", { code: "journal_entry_conflict" }, true));
+    const qc = mount(<ResolvedFlagFixture familyId="f" userId="u"><JournalPage /></ResolvedFlagFixture>);
+    fireEvent.click(await screen.findByRole("button", { name: /^Delete/ }));
+    list.mockResolvedValue([row("Written on the laptop", "r2")] as never);
+    fireEvent.click(dialog().getByRole("button", { name: /^Delete/ }));
+    await waitFor(() => expect(dialog().getByText(/Written on the laptop/)).toBeTruthy());
+    fireEvent.click(dialog().getByRole("button", { name: "Cancel" }));
+    expect(qc.invalidateQueries).toHaveBeenCalledWith({ queryKey: ["journal", "f", "m"] });
+  });
+
+  it("a journal entry that is already gone says so", async () => {
+    const list = vi.spyOn(api, "listJournalEntries").mockResolvedValue([
+      { id: "j1", member_id: "m", entry_date: "2026-10-18", text: "Old", mood: 3, tags: [], record_ids: [], updated_at: "r1" },
+    ] as never);
+    vi.spyOn(api, "deleteJournalEntry").mockRejectedValue(new ApiError(409, "x", { code: "journal_entry_conflict" }, true));
+    mount(<ResolvedFlagFixture familyId="f" userId="u"><JournalPage /></ResolvedFlagFixture>);
+    fireEvent.click(await screen.findByRole("button", { name: /^Delete entry for/ }));
+    list.mockResolvedValue([]);
+    fireEvent.click(within(await screen.findByRole("dialog")).getByRole("button", { name: "Delete" }));
+    expect(await screen.findByText(/no longer here/)).toBeTruthy();
+  });
+
   it("journal entry", async () => {
     vi.spyOn(api, "listJournalEntries").mockResolvedValue([
       { id: "j1", member_id: "m", entry_date: "2026-10-18", text: "Fictional entry", mood: 3, tags: [], record_ids: [] },
@@ -368,9 +433,80 @@ describe("delete confirmations", () => {
   });
 });
 
+it("clearing a cycle day that changed deletes nothing until the newer day was shown", async () => {
+  const day = (flow: string, updated_at: string) => ({ id: "c1", member_id: "m", logged_on: "2026-10-18", flow, symptoms: [], updated_at });
+  const conflict = new ApiError(409, "This day changed on another device. Review it before deleting.", { code: "cycle_day_conflict" }, true);
+  const del = vi.spyOn(api, "deleteCycle").mockRejectedValueOnce(conflict).mockResolvedValue(undefined as never);
+  const qc = mountCycle();
+  fireEvent.click(screen.getByRole("button", { name: /Light/ }));
+  fireEvent.click(await screen.findByRole("button", { name: /^cramps$/i }));
+  // Another device changes the day while this form holds an edit.
+  act(() => { qc.setQueryData(["cycle", "f", "m"], [day("heavy", "r2")]); });
+  fireEvent.click(await screen.findByRole("button", { name: /Clear this day/ }));
+  await screen.findByText(/Review it before deleting/);
+  fireEvent.click(await screen.findByRole("button", { name: /Clear this day/ }));
+  await waitFor(() => expect(del).toHaveBeenCalledTimes(2));
+  expect(del.mock.calls.map((c) => c[1].updated_at)).toEqual(["r1", "r2"]);
+});
+
+it("clearing a day that was saved elsewhere after the form was started says to review it", async () => {
+  const del = vi.spyOn(api, "deleteCycle").mockResolvedValue(undefined as never);
+  const qc = mountCycle();
+  fireEvent.click(screen.getByRole("button", { name: /Light/ }));
+  act(() => { qc.setQueryData(["cycle", "f", "m"], []); });
+  fireEvent.click(await screen.findByRole("button", { name: /^cramps$/i }));
+  const saved = { id: "c2", member_id: "m", logged_on: "2026-10-18", flow: "heavy", symptoms: [], updated_at: "r2" };
+  act(() => { qc.setQueryData(["cycle", "f", "m"], [saved]); });
+  fireEvent.click(await screen.findByRole("button", { name: /Clear this day/ }));
+  await screen.findByText(/Review it before deleting/);
+  expect(del).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole("button", { name: /Clear this day/ }));
+  await waitFor(() => expect(del.mock.calls.map((c) => c[1].updated_at)).toEqual(["r2"]));
+});
+
+it("deleting a listed cycle day that changed closes the question and asks again about the newer day", async () => {
+  const conflict = new ApiError(409, "This day changed on another device. Review it before deleting.", { code: "cycle_day_conflict" }, true);
+  const del = vi.spyOn(api, "deleteCycle").mockRejectedValueOnce(conflict).mockResolvedValue(undefined as never);
+  const qc = mountCycle();
+  fireEvent.click(screen.getByRole("button", { name: "Delete entry" }));
+  fireEvent.click(dialog().getByRole("button", { name: "Delete day" }));
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  act(() => { qc.setQueryData(["cycle", "f", "m"], [{ id: "c1", member_id: "m", logged_on: "2026-10-18", flow: "heavy", symptoms: [], updated_at: "r2" }]); });
+  await waitFor(() => expect(screen.getAllByText("Heavy").length).toBeGreaterThan(0));
+  fireEvent.click(screen.getByRole("button", { name: "Delete entry" }));
+  fireEvent.click(dialog().getByRole("button", { name: "Delete day" }));
+  await waitFor(() => expect(del.mock.calls.map((c) => c[1].updated_at)).toEqual(["r1", "r2"]));
+});
+
+it("nothing can be typed into a day while it is being cleared", async () => {
+  let refuse!: (e: Error) => void;
+  vi.spyOn(api, "deleteCycle").mockReturnValue(new Promise((_, reject) => { refuse = reject; }) as never);
+  mountCycle();
+  fireEvent.click(screen.getByRole("button", { name: /Light/ }));
+  const cramps = await screen.findByRole("button", { name: /^cramps$/i });
+  fireEvent.click(screen.getByRole("button", { name: /Clear this day/ }));
+  await waitFor(() => expect(cramps.matches(":disabled")).toBe(true));
+  await act(async () => { refuse(new ApiError(409, "x", { code: "cycle_day_conflict" }, true)); });
+  await waitFor(() => expect(screen.getByRole("button", { name: /^cramps$/i }).matches(":disabled")).toBe(false));
+});
+
+it("a refused clear leaves the form of another day alone", async () => {
+  let refuse!: (e: Error) => void;
+  vi.spyOn(api, "deleteCycle").mockReturnValue(new Promise((_, reject) => { refuse = reject; }) as never);
+  const qc = mountCycle();
+  fireEvent.click(screen.getByRole("button", { name: /Light/ }));
+  fireEvent.click(await screen.findByRole("button", { name: /Clear this day/ }));
+  await waitFor(() => expect(api.deleteCycle).toHaveBeenCalled());
+  // The form shows a different saved day, half edited, when the answer lands.
+  act(() => { qc.setQueryData(["cycle", "f", "m"], [{ id: "c9", member_id: "m", logged_on: "2026-10-18", flow: "light", symptoms: [], updated_at: "r1" }]); });
+  fireEvent.click(await screen.findByRole("button", { name: /^cramps$/i }));
+  await act(async () => { refuse(new ApiError(409, "x", { code: "cycle_day_conflict" }, true)); });
+  expect(screen.getByRole("button", { name: /^cramps$/i }).getAttribute("aria-pressed")).toBe("true");
+});
+
 function mountCycle(events: unknown[] = []) {
   return mount(<CyclePage />, [
-    [["cycle", "f", "m"], [{ id: "c1", member_id: "m", logged_on: "2026-10-18", flow: "light", symptoms: [] }]],
+    [["cycle", "f", "m"], [{ id: "c1", member_id: "m", logged_on: "2026-10-18", flow: "light", symptoms: [], updated_at: "r1" }]],
     [["pregnancies", "f", "m"], completeHistoryOf([])],
     [["cycle-preference", "f", "m"], {}],
     [["usage", "f"], {}],

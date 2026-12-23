@@ -69,6 +69,7 @@ import {
   symptomPhasePatterns,
   todayIso,
   CYCLE_DAY_CONFLICT,
+  CYCLE_DAY_DELETE_CONFLICT,
   CYCLE_DAY_UNREAD,
   LOAD_CYCLE_DAY_AGAIN,
   cycleDayNeedsRead,
@@ -408,14 +409,30 @@ export function CyclePage({ intimacy = false }: { intimacy?: boolean }) {
   // Recent-entries row, so it asks first — `pendingDelete` holds the day awaiting confirmation.
   const [pendingDelete, setPendingDelete] = useState<CycleLog | null>(null);
   const del = useMutation({
-    mutationFn: (id: string) => api.deleteCycle(familyId!, id),
+    mutationFn: async (day: { id: string; updated_at: string | null }) => {
+      // The form was filled before any day was saved: the person has not seen this one.
+      if (!day.updated_at) throw new ApiError(409, CYCLE_DAY_DELETE_CONFLICT, { code: "cycle_day_conflict" }, true);
+      return api.deleteCycle(familyId!, { id: day.id, updated_at: day.updated_at });
+    },
     onSuccess: () => {
       setPendingDelete(null);
       toast.success("Entry removed");
     },
-    onSettled: (_done, error) => { if (deleteLanded(error)) void qc.invalidateQueries({ queryKey: ["cycle", familyId] }); },
+    onSettled: (_done, error, day) => {
+      const changed = isCycleDayConflict(error);
+      // Nothing was deleted: show the day as it is saved now, for the person to review first. The
+      // list's question was about the version before, so it closes; the form resets only while it
+      // still shows this day.
+      if (changed && pendingDelete) {
+        setPendingDelete(null);
+        toast.error(CYCLE_DAY_DELETE_CONFLICT);
+      } else if (changed && day.id === current?.id) setDraft(null);
+      if (changed || deleteLanded(error)) void qc.invalidateQueries({ queryKey: ["cycle", familyId] });
+    },
   });
   const deleteError = deleteFailure(del.error, "Could not delete this day. Try again.");
+  // Nothing is typed into a day that is being cleared: a refusal shows the saved day in its place.
+  const clearingDay = del.isPending && del.variables?.id === current?.id;
 
   const [customSymptom, setCustomSymptom] = useState("");
   function addCustomSymptom() {
@@ -698,7 +715,7 @@ export function CyclePage({ intimacy = false }: { intimacy?: boolean }) {
                   Log {formatDate(date, { weekday: "short", month: "short", day: "numeric" })}
                 </DialogTitle>
               </DialogHeader>
-              <fieldset disabled={save.editsLocked} aria-describedby={saveErrorId} className={cn("space-y-4", !(canEdit || user?.is_demo) && "pb-6")}>
+              <fieldset disabled={save.editsLocked || clearingDay} aria-describedby={saveErrorId} className={cn("space-y-4", !(canEdit || user?.is_demo) && "pb-6")}>
               <Field label="Date" htmlFor="cy-date">
                 <Input
                   id="cy-date"
@@ -891,12 +908,12 @@ export function CyclePage({ intimacy = false }: { intimacy?: boolean }) {
                       size="sm"
                       className="w-full"
                       disabled={del.isPending}
-                      onClick={() => del.mutate(current.id)}
+                      onClick={() => del.mutate({ id: current.id, updated_at: form.revision })}
                     >
                       {del.isPending ? <Spinner className="size-4" /> : <Trash2 className="size-4" />} Clear this day
                     </Button>
                   )}
-                  {!pendingDelete && del.variables === current?.id && <FormError message={deleteError} />}
+                  {!pendingDelete && del.variables?.id === current?.id && <FormError message={deleteError} />}
                 </WriteGate>
               </div>
               )}
@@ -958,7 +975,7 @@ export function CyclePage({ intimacy = false }: { intimacy?: boolean }) {
         confirmLabel="Delete day"
         destructive
         loading={del.isPending}
-        onConfirm={() => pendingDelete && del.mutate(pendingDelete.id)}
+        onConfirm={() => pendingDelete && del.mutate(pendingDelete)}
       />
     </div>
   );

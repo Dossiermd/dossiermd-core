@@ -193,5 +193,12 @@ class ZeroKnowledgeClientTest {
                 assertEquals(VOICE_JOURNAL_DAY_UNREAD, unread.message)
             }
         }
+        // A damaged entry: trying again can't help, so the message doesn't say so.
+        try {
+            sealDictatedNotes(listOf(note), listOf(userId), listOf(day), familyId, at) { _, _ -> existing.copy(encrypted_text = null, unreadable = "damaged") }
+            fail("a note was prepared over a damaged entry")
+        } catch (refused: LocalWriteRefusal) {
+            assertEquals(JournalUnreadableCopy.REFUSED, refused.message)
+        }
     }
 }

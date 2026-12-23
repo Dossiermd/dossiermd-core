@@ -1,6 +1,7 @@
 import XCTest
 import SwiftUI
 import UIKit
+import CryptoKit
 @testable import DossierMD
 
 /// The day editor is made before the day's first read lands (a read shows no logs until then).
@@ -49,6 +50,114 @@ import UIKit
         XCTAssertEqual(saved["expected_updated_at"] as? String, revision)
         // The fields came from the saved day too, not the blank editor made before the read.
         XCTAssertEqual(saved["flow"] as? String, "light")
+    }
+
+    /// Clearing names the revision the form was filled from; a refusal shows the newer day instead.
+    func testClearingADayThatChangedShowsTheNewerDayFirst() async throws {
+        let answers = DayAnswers(cycleTodayIso())
+        serve(answers)
+        let vm = MainViewModel(repo: repo, startBackgroundWork: false)
+        let host = DecimalFormHost(CycleScreen(vm: vm, session: session, preselectMemberId: "m1"), inScene: true)
+        defer { host.close() }
+        try await host.reveal("Clear this day")
+        try await Task.sleep(nanoseconds: 300_000_000)
+        try await host.activate("Clear this day")
+        try await host.activate("Delete day")
+        try await host.waitFor { host.accessibleObjects.contains { $0.accessibilityLabel?.contains(CYCLE_DAY_DELETE_CONFLICT) == true } }
+        XCTAssertEqual(answers.asked, ["r1"])
+        try await Task.sleep(nanoseconds: 500_000_000)
+        try await host.activate("Clear this day")
+        try await host.activate("Delete day")
+        try await host.waitFor { answers.asked.count == 2 }
+        XCTAssertEqual(answers.asked, ["r1", "r2"])
+    }
+
+    /// "Try again" could only resend the refused revision: the list shows the newer day instead.
+    func testDeletingAListedDayThatChangedAsksAgainAboutTheNewerDay() async throws {
+        let answers = DayAnswers(cycleTodayIso())
+        serve(answers)
+        let vm = MainViewModel(repo: repo, startBackgroundWork: false)
+        let host = DecimalFormHost(CycleScreen(vm: vm, session: session, preselectMemberId: "m1"), inScene: true)
+        defer { host.close() }
+        try await host.reveal("Delete entry")
+        try await host.activate("Delete entry")
+        try await host.activate("Delete day")
+        try await host.waitFor { host.accessibleObjects.contains { $0.accessibilityLabel?.contains(CYCLE_DAY_DELETE_CONFLICT) == true } }
+        XCTAssertFalse(host.accessibleObjects.contains { $0.accessibilityLabel == "Try again" })
+        try await Task.sleep(nanoseconds: 500_000_000)
+        try await host.reveal("Delete entry")
+        try await host.activate("Delete entry")
+        try await host.activate("Delete day")
+        try await host.waitFor { answers.asked.count == 2 }
+        XCTAssertEqual(answers.asked, ["r1", "r2"])
+    }
+
+    /// The form shows the person's own refused capture, so clearing must show the saved day first.
+    func testClearingWhileReviewingARefusedCaptureShowsTheSavedDayFirst() async throws {
+        let answers = DayAnswers(cycleTodayIso())
+        serve(answers)
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let key = SymmetricKey(data: Data(repeating: 7, count: 32))
+        let vault = OfflineVault(baseDir: directory) { key }
+        vault.setActiveScope("u1", "f1")
+        defer { vault.wipeAll(); try? FileManager.default.removeItem(at: directory) }
+        try tokens.save(TokenPair(access_token: "synthetic-access", refresh_token: "synthetic-refresh"))
+        let api = ApiService(tokens: tokens, session: RepoStubURLProtocol.session(), baseURL: { URL(string: "https://fixture.invalid/")! })
+        let vaultRepo = DossierMDRepository(api: api, rawApi: api, tokens: tokens, vault: vault)
+        let queue = try XCTUnwrap(vaultRepo.offlineQueue())
+        let capture = #"{"member_id":"m1","logged_on":"\#(cycleTodayIso())","symptoms":[],"notes":"My capture","exclude_from_processing":false,"expected_updated_at":"r0"}"#
+        try await queue.enqueue(.init(idempotencyKey: "refused-day", kind: "cycle_log", familyId: "f1", pathSuffix: "cycle-logs", bodyJson: capture, capturedAtEpochMs: 1, failureStatus: 409))
+        let vm = MainViewModel(repo: vaultRepo, startBackgroundWork: false)
+        let host = DecimalFormHost(CycleScreen(vm: vm, session: session, preselectMemberId: "m1"), inScene: true)
+        defer { host.close() }
+        try await host.activate("Review day")
+        try await host.reveal("Clear this day")
+        try await Task.sleep(nanoseconds: 300_000_000)
+        try await host.activate("Clear this day")
+        try await host.activate("Delete day")
+        try await host.waitFor { host.accessibleObjects.contains { $0.accessibilityLabel?.contains(CYCLE_DAY_DELETE_CONFLICT) == true } }
+        XCTAssertEqual(answers.asked, [])
+        try await Task.sleep(nanoseconds: 500_000_000)
+        try await host.activate("Clear this day")
+        try await host.activate("Delete day")
+        try await host.waitFor { answers.asked.count == 1 }
+        XCTAssertEqual(answers.asked, ["r1"])
+    }
+
+    private func serve(_ answers: DayAnswers) {
+        RepoStubURLProtocol.respond { request in
+            let path = request.url!.path
+            if request.httpMethod == "DELETE" { return answers.delete(request) }
+            if path.hasSuffix("/cycle-logs") { return .init(status: 200, contentType: "application/json", body: answers.list) }
+            let body = path.hasSuffix("/members") ? #"[{"id":"m1","display_name":"Maya","is_self":true,"sex":"female"}]"#
+                : path.hasSuffix("/cycle-preference") ? #"{"member_id":"m1"}"#
+                : path.hasSuffix("/usage") ? #"{"default_private":false}"# : "[]"
+            return .init(status: 200, contentType: "application/json", body: body)
+        }
+    }
+
+    /// Holds a day that changes to "r2" just before its first delete.
+    private final class DayAnswers: @unchecked Sendable {
+        private let lock = NSLock()
+        private let day: String
+        private var revision: String? = "r1"
+        private var _asked: [String] = []
+        init(_ day: String) { self.day = day }
+        var asked: [String] { lock.lock(); defer { lock.unlock() }; return _asked }
+        var list: String {
+            lock.lock(); defer { lock.unlock() }
+            return revision.map { #"[{"id":"c1","member_id":"m1","logged_on":"\#(day)","flow":"light","symptoms":[],"exclude_from_processing":false,"updated_at":"\#($0)"}]"# } ?? "[]"
+        }
+        func delete(_ request: URLRequest) -> RepoStubURLProtocol.Reply {
+            lock.lock(); defer { lock.unlock() }
+            _asked.append(URLComponents(url: request.url!, resolvingAgainstBaseURL: false)?.queryItems?.first { $0.name == "expected_updated_at" }?.value ?? "")
+            if _asked.count == 1 {
+                revision = "r2"
+                return .init(status: 409, contentType: "application/json", body: #"{"detail":{"code":"cycle_day_conflict","message":"x"}}"#)
+            }
+            revision = nil
+            return .init(status: 204, contentType: "application/json", body: "")
+        }
     }
 
     /// An edited editor takes a landed revision only when it shows that day, allowing for what a

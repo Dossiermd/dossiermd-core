@@ -431,3 +431,23 @@ it("resolves a helper's presenter through the enclosing launcher's state argumen
   expect(audit({...sources, [host]: source.replace('Editor(write:', 'Other(write:')}, manifest).join('\n')).toContain('presenter edge missing');
   expect(audit({...sources, [editor]: sources[editor].replace('FormActionMessage', 'Toast')}, manifest).join('\n')).toContain('canonical presenter missing');
 });
+
+it("accepts a form's own save function that sends through the repository, only while its send is owned and keyed", () => {
+  const editor = "android/Editor.kt", repository = "android/Repository.kt";
+  const op = {platform: "android", adapter: "createEvent", method: "POST", path: "/events", mode: "form"};
+  const source = `fun Editor() {
+    fun save() { write.runKeyed(snapshot, write = { s -> repo.saveEvent(s.body, idempotencyKey = s.key) }, onSuccess = {}) }
+    Button(onClick = { save() })
+    FormActionMessage(write.error)
+  }`;
+  const files = {[editor]: source, [repository]: `fun saveEvent(body: Event, idempotencyKey: String) { api.createEvent(captured.key, captured.body) }`};
+  const manifest = {operations: [op], sites: discoverCreateSites(files, [op]).sites.map(s => s.file === editor
+    ? {...s, mode: "form", editor: `decl:android:${editor}:Editor.save`, presentation: `decl:android:${editor}:Editor`}
+    : {...s, mode: "headless", reason: "Repository"})};
+  const edge = `android:${editor}:Editor:save:1`;
+  const errors = (code: string) => audit({...files, [editor]: code}, manifest);
+  expect(manifest.sites.map(s => s.id)).toContain(edge);
+  expect(errors(source).filter(e => e.includes(editor))).toEqual([]);
+  expect(errors(source.replace(", idempotencyKey = s.key", ""))).toContain(`create key missing: ${edge}`);
+  expect(errors(source.replace("runKeyed", "bypass"))).toContain(`canonical sender edge missing: ${edge}`);
+});

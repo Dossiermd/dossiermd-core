@@ -29,6 +29,14 @@ it("includes every bundled package once, sorted, with its verbatim licence and n
   expect(output).toContain("Extra attribution.\n");
 });
 
+it("carries the licences beside the data files a package ships", () => {
+  const entry = fixture("pdfjs-dist");
+  const fonts = join(entry, "..", "..", "standard_fonts");
+  mkdirSync(fonts);
+  writeFileSync(join(fonts, "LICENSE_FOXIT"), "Font terms.\n");
+  expect(bundledLicences([entry], [])).toContain("standard_fonts/LICENSE_FOXIT\nFont terms.\n");
+});
+
 it("refuses a package whose licence text is missing", () => {
   expect(() => bundledLicences([fixture("missing", false)], [])).toThrow(/missing.*licence/i);
 });
