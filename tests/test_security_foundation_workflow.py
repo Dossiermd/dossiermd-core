@@ -540,6 +540,7 @@ REVIEWED_PRIMITIVE_ADOPTERS = {
     "app/api/observability.py": "operator privileged admission on the Email-in health read",
     "app/api/documents.py": "record-document link admission",
     "app/api/measurement.py": "closed per-family admission on /measurements/latest and /measurements/index",
+    "app/services/measurement_index.py": "opens and decrypts readings off the event loop, cancellation-safe",
     "app/api/supplement.py": "Medication supply: closed per-family admission on the stock routes",
     "app/api/public.py": "capability_work, share-password KDF and cancellation-safe work",
     "app/api/capabilities.py": "capability content routes map FamilyBusy to the work lease's 503 (work_busy)",
