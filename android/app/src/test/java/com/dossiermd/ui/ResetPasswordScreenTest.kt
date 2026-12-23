@@ -119,9 +119,14 @@ class ResetPasswordScreenTest {
         val second = ResetLink("two", null)
         PendingReset.open(second)
         assertEquals(second, PendingReset.link)
-        PendingReset.started = true
+        second.busy = true
         PendingReset.open(first)
         assertEquals(second, PendingReset.link)
+        // Finished, or turned into a 72-hour recovery: a newer link opens.
+        second.busy = false
+        second.recovering = true
+        PendingReset.open(first)
+        assertEquals(first, PendingReset.link)
     }
 
     @Test fun aLinkResetsThePasswordWithTheRecoveryPhrase() {
@@ -169,6 +174,35 @@ class ResetPasswordScreenTest {
         compose.onNodeWithText(RESET_NEW_LINK).assertExists()
     }
 
+    @Test fun aPastedOfficialLinkKeepsItsRegion() {
+        val pasted = pastedResetLink(" https://app.us.dossiermd.com/reset#token=abc ", ApiEnv.PROD_EU.baseUrl)
+        assertEquals(ApiEnv.PROD_US, (pasted as PastedResetLink.Ready).link.env)
+    }
+
+    @Test fun aLostAnswerNeverSaysToTryTheNewPassword() {
+        onReset()
+        api.onMethodResponse("auth/opaque/reset/finish", "POST") { json(502, "bad gateway") }
+        open()
+        startWithPassword()
+        compose.onNodeWithText("Recovery phrase").performTextInput(phrase)
+        compose.onNodeWithText("Reset my password").performScrollTo().performClick()
+        compose.awaitText(RESET_OUTCOME_UNKNOWN)
+    }
+
+    @Test fun aCompatServersRefusalPointsToTheBrowser() {
+        onReset()
+        api.on("auth/vault-epoch", AppGson.toJson(mapOf(
+            "epoch" to fixtureGrantEpoch(), "recovery_escrow_enabled" to false, "tno_mode" to "compat")))
+        api.onMethodResponse("auth/opaque/reset/start", "POST") {
+            json(400, mapOf("detail" to mapOf("code" to "reset_unavailable", "message" to "This reset link has expired.")))
+        }
+        open()
+        compose.onNodeWithText("Email").performTextInput("maya@example.com")
+        compose.onNodeWithText("New password").performTextInput("a brand new password")
+        compose.onNodeWithText("Continue").performScrollTo().performClick()
+        compose.awaitText(RESET_OPEN_IN_BROWSER)
+    }
+
     @Test fun theSeventyTwoHourStartNeedsNoPastedLink() {
         onReset(escrow = true)
         open()
@@ -205,7 +239,12 @@ class ResetPasswordScreenTest {
         compose.onNodeWithText(RECOVERY_RESET_LINK_LABEL).performScrollTo().performTextInput("two words")
         compose.onNodeWithText(RESET_USE_LINK).performScrollTo().performClick()
         compose.onNodeWithText(RECOVERY_RESET_LINK_INVALID).assertExists()
+        // The token goes to the chosen server, so a link that names another one is refused.
         compose.onNodeWithText(RECOVERY_RESET_LINK_LABEL).performTextReplacement("https://health.example.org/reset#token=abc")
+        compose.onNodeWithText(RESET_USE_LINK).performScrollTo().performClick()
+        compose.onNodeWithText(resetWrongServer("health.example.org")).assertExists()
+        val server = java.net.URI(vm.apiEnv.baseUrl).host
+        compose.onNodeWithText(RECOVERY_RESET_LINK_LABEL).performTextReplacement("https://$server/reset#token=abc")
         compose.onNodeWithText(RESET_USE_LINK).performScrollTo().performClick()
         compose.runOnIdle {
             assertNotNull(PendingReset.link)

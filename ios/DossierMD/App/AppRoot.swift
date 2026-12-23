@@ -607,8 +607,10 @@ struct LoginScreen: View {
                         .onChange(of: resetLink) { _, _ in resetLinkError = nil }
                     if let resetLinkError { WriteErrorText(message: resetLinkError) }
                     Button(RESET_USE_LINK) {
-                        guard let token = resetTokenFromLink(resetLink) else { resetLinkError = RECOVERY_RESET_LINK_INVALID; return }
-                        PendingReset.shared.open(ResetLink(token: token, env: nil))
+                        switch pastedResetLink(resetLink, serverUrl: ApiEnvironment.baseUrl()) {
+                        case .ready(let link): PendingReset.shared.open(link)
+                        case .refused(let message): resetLinkError = message
+                        }
                     }
                     .disabled(vm.loggingIn || resetLink.trimmingCharacters(in: .whitespaces).isEmpty)
                 }

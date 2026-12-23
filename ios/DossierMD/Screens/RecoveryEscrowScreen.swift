@@ -12,6 +12,7 @@ import SwiftUI
 func recoveryEscrowErrorMessage(_ error: Error) -> String {
     if let refusal = recoveryEscrowRefusal(error) { return refusal.message }
     if error is ServerNeedsNewerAppError { return SERVER_NEEDS_NEWER_APP }
+    if let clock = error as? VaultCustody.DeviceClockWrongError { return clock.localizedDescription }
     if error is RecoveryStartUnconfirmed { return RECOVERY_ESCROW_COPY.start_unconfirmed }
     // The released key failed the family's check: no phrase was typed, so not the phrase's copy.
     if let refusal = error as? OpaqueResetRefusal, refusal.message == RECOVERY_PHRASE_MISMATCH {
@@ -76,6 +77,7 @@ struct RecoveryEscrowScreen: View {
     let repo: DossierMDRepository
     let onClose: () -> Void
     var backLabel = "Back to sign in"
+    var note: String?
 
     private enum ViewState: Equatable {
         case loading, nothing, closed, done
@@ -199,6 +201,7 @@ struct RecoveryEscrowScreen: View {
                         .accessibilityAddTraits(.updatesFrequently)
                     MutedText(RECOVERY_ESCROW_COPY.waiting_keep_browser)
                     MutedText(RECOVERY_ESCROW_COPY.waiting_cancel_note)
+                    if let note { MutedText(note) }
                     AuthRetryNotice(state: retry, action: "check")
                     if !retry.showsRetry("check"), let error { WriteErrorText(message: error) }
                     Button {

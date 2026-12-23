@@ -10,7 +10,7 @@ import userEvent from "@testing-library/user-event";
 import axe from "axe-core";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { RESET_NEW_LINK, RESET_NO_PHRASE_BODY, RESET_NO_PHRASE_TITLE, RESET_NOW_NOTE, RESET_PHRASE_UNAVAILABLE, RESET_SOLE_HOLDER_NOTE } from "@/components/OpaqueResetFlow";
+import { RESET_NEW_LINK, RESET_NO_PHRASE_BODY, RESET_NO_PHRASE_TITLE, RESET_NOW_NOTE, RESET_OUTCOME_UNKNOWN, RESET_PHRASE_UNAVAILABLE, RESET_SOLE_HOLDER_NOTE } from "@/components/OpaqueResetFlow";
 import { api, ApiError, clearTokens, type PendingOpaqueSignup } from "@/lib/api";
 import { forgetAccountCredentialKind } from "@/lib/opaqueAccount";
 import { clearVaultCustody, setServerKeyConfirmHandler } from "@/lib/vaultCustody";
@@ -120,6 +120,19 @@ describe("reset link + recovery phrase", () => {
     expect(screen.getByRole("link", { name: "Sign in with your current password" }).getAttribute("href")).toBe("/login");
     expect(server.accounts.get(EMAIL)!.staged).toBeUndefined();
     expectNeverOnWire(server, NEW_PASSWORD);
+  }, 30_000);
+
+  it("a lost answer never says to try the new password, which is only waiting", async () => {
+    const { cleanPath } = await landReady(`/reset#token=${RESET_TOKEN}`);
+    const user = userEvent.setup();
+    page(<ResetPasswordPage />, cleanPath);
+    await user.type(await screen.findByLabelText("Email"), EMAIL);
+    await user.type(screen.getByLabelText("New password"), NEW_PASSWORD);
+    await user.click(screen.getByRole("button", { name: "Continue" }));
+    fireEvent.change(await screen.findByLabelText("Recovery phrase", undefined, { timeout: 8000 }), { target: { value: phrase } });
+    vi.stubGlobal("fetch", vi.fn(async () => { throw new TypeError("Failed to fetch"); }));
+    await user.click(screen.getByRole("button", { name: "Reset my password" }));
+    expect(await screen.findByText(RESET_OUTCOME_UNKNOWN, undefined, { timeout: 8000 })).toBeTruthy();
   }, 30_000);
 
   it("shows the server's refusal for a bad link or email, having sent no password", async () => {

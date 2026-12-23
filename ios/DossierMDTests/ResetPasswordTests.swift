@@ -51,6 +51,17 @@ import XCTest
         XCTAssertThrowsError(try recoverFamilyBundleFromPhrase(family, phrase))
     }
 
+    func testAPastedLinkGoesOnlyToTheServerItNames() throws {
+        let eu = "https://app.eu.dossiermd.com/api/", own = "https://health.example.org/api/"
+        guard case .ready(let us) = pastedResetLink(" https://app.us.dossiermd.com/reset#token=abc ", serverUrl: eu) else { return XCTFail("refused") }
+        XCTAssertEqual(us.env, .prodUs)
+        XCTAssertEqual(pastedResetLink("https://health.example.org/reset#token=abc", serverUrl: eu), .refused(resetWrongServer("health.example.org")))
+        guard case .ready(let mine) = pastedResetLink("https://health.example.org/reset#token=abc", serverUrl: own) else { return XCTFail("refused") }
+        XCTAssertEqual(mine.token, "abc")
+        XCTAssertNil(mine.env)
+        XCTAssertEqual(pastedResetLink("two words", serverUrl: own), .refused(RECOVERY_RESET_LINK_INVALID))
+    }
+
     func testTheOtherRegionCopyNamesTheServer() {
         XCTAssertEqual(resetOtherServer("United States", signedIn: false), "This reset link is for an account in United States.")
         XCTAssertEqual(resetUseRegion("United States"), "Continue in United States")

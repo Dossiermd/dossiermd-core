@@ -32,6 +32,7 @@ import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.viewModelScope
 import com.dossiermd.data.ApiEnv
 import com.dossiermd.security.RecoveryCheck
 import com.dossiermd.security.RecoveryDeviceKeyException
@@ -160,7 +161,6 @@ internal fun RecoveryStartSection(
 ) {
     val retries = rememberAuthRetryState(token)
     val retryNow = authRetryNow()
-    val scope = rememberCoroutineScope()
     val uriHandler = LocalUriHandler.current
     var error by remember { mutableStateOf<String?>(null) }
     var newLink by remember { mutableStateOf(false) }
@@ -181,7 +181,8 @@ internal fun RecoveryStartSection(
         onBusy(true)
         error = null
         newLink = false
-        scope.launch {
+        // Not this screen's scope: turning the phone must not drop the answer.
+        vm.viewModelScope.launch {
             try {
                 withContext(Dispatchers.Default) { device.start(vm.repo.rawApi, email, token) }
                 onStarted()
@@ -246,6 +247,7 @@ internal fun RecoveryEscrowScreen(
     device: RecoveryEscrowDevice = RecoveryEscrowDevice.of(LocalContext.current),
     onBack: () -> Unit,
     backLabel: String = "Back to sign in",
+    note: String? = null,
 ) {
     val retries = vm.authRetries
     val retryNow = authRetryNow()
@@ -412,6 +414,7 @@ internal fun RecoveryEscrowScreen(
                 }
             }
         }
+        if (note != null && view is RecoveryView.Request) MutedText(note)
         if (view != RecoveryView.Done) TextButton(onClick = onBack, modifier = Modifier.fillMaxWidth()) { Text(backLabel) }
     }
     if (forgetOpen) ConfirmDialog(

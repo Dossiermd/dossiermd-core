@@ -19,8 +19,6 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -28,6 +26,7 @@ import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.viewModelScope
 import com.dossiermd.data.ApiEnv
 import com.dossiermd.data.ResetFamilyOut
 import com.dossiermd.security.OpaqueResetCeremony
@@ -63,7 +62,12 @@ internal const val RESET_HELD_NOTE =
 internal const val RESET_HELD_TITLE = "Your password hasn't changed yet"
 internal const val RESET_HELD_CANCEL = "We've emailed you about this. If you didn't ask for it, use the link in that email to cancel it."
 internal const val RESET_OUTCOME_UNKNOWN =
-    "We couldn't confirm the change. Try signing in with your new password. If that doesn't work, request a new link."
+    "We couldn't confirm the reset. It may already be waiting: check your email for the date it takes effect. Until then your current password works. If no email arrives, request a new link."
+/** A login from before the app's kind of password: only the web page can reset it. */
+internal const val RESET_OPEN_IN_BROWSER = "If you've only just asked for this link, open it in your browser instead. This server may need it opened there."
+/** The way back to a waiting recovery starts on the sign-in screen, which a signed-in app hides. */
+internal const val RESET_RECOVERY_SIGNED_IN =
+    "To finish the recovery on this device, sign out, then choose Continue the recovery on the sign-in screen."
 /** The sign-in screen's button for a pasted link (phones only: the web opens the link itself). */
 internal const val RESET_USE_LINK = "Use this link"
 
@@ -75,9 +79,37 @@ internal fun resetOtherServer(region: String, signedIn: Boolean): String =
     else "This reset link is for an account in $region."
 internal fun resetUseRegion(region: String): String = "Continue in $region"
 
-/** An opened reset link. [env] is the official server the link names; null for a pasted link,
- *  which goes to the server chosen on the sign-in screen. The token stays in memory only. */
+internal fun resetWrongServer(host: String): String =
+    "This reset link is for $host. Choose that server below, then use the link again."
+
+/** An opened reset link and the reset it started. [env] is the official server the link names; null for a pasted link,
+ *  which goes to the server chosen on the sign-in screen. In memory only, and held outside the
+ *  screen, so turning the phone neither loses a finished reset nor starts it twice. */
 internal class ResetLink(val token: String, val env: ApiEnv?) {
+    val retries = AuthRetryState()
+    val phrases = mutableStateMapOf<String, String>()
+    var email by mutableStateOf("")
+    var password by mutableStateOf("")
+    var passwordError by mutableStateOf<String?>(null)
+    var ceremony by mutableStateOf<OpaqueResetCeremony?>(null)
+    var noPhrase by mutableStateOf(false)
+    var busy by mutableStateOf(false)
+    var error by mutableStateOf<String?>(null)
+    var openInBrowser by mutableStateOf(false)
+    var done by mutableStateOf<ResetDone?>(null)
+    var recovering by mutableStateOf(false)
+
+    /** Under way, and not over: a newer link must not replace it. */
+    val started: Boolean get() = busy || ceremony != null
+
+    /** Wipe the keys built for this reset and what was typed. */
+    fun wipe() {
+        ceremony?.discard()
+        ceremony = null
+        password = ""
+        phrases.clear()
+    }
+
     override fun toString() = "ResetLink(redacted)"
 }
 
@@ -86,19 +118,16 @@ internal object PendingReset {
     var link by mutableStateOf<ResetLink?>(null)
         private set
 
-    /** The person has started with the current link: another opened link does not replace it. */
-    var started = false
-
+    /** Another opened link replaces this one only while no reset is under way. */
     fun open(next: ResetLink) {
-        if (link == null || !started) {
-            started = false
-            link = next
-        }
+        if (link?.started == true) return
+        link?.wipe()
+        link = next
     }
 
     fun close() {
+        link?.wipe()
         link = null
-        started = false
     }
 }
 
@@ -118,6 +147,26 @@ internal fun resetLinkFromUrl(url: String?): ResetLink? {
     return if (RESET_LINK_TOKEN.matches(token)) ResetLink(token, env) else null
 }
 
+/** A link pasted on the sign-in screen: ready to open, or why not. TWIN: iOS `pastedResetLink`. */
+internal sealed interface PastedResetLink {
+    class Ready(val link: ResetLink) : PastedResetLink
+    class Refused(val message: String) : PastedResetLink
+}
+
+/** An official link keeps its region; any other link must name the chosen server ([serverUrl]),
+ *  because its token goes there. A bare token names no server and goes to the chosen one. */
+internal fun pastedResetLink(text: String, serverUrl: String): PastedResetLink {
+    val raw = text.trim()
+    resetLinkFromUrl(raw)?.let { return PastedResetLink.Ready(it) }
+    val token = resetTokenFromLink(raw) ?: return PastedResetLink.Refused(RECOVERY_RESET_LINK_INVALID)
+    if (raw.contains("://")) {
+        val host = runCatching { java.net.URI(raw).host }.getOrNull() ?: return PastedResetLink.Refused(RECOVERY_RESET_LINK_INVALID)
+        val chosen = runCatching { java.net.URI(serverUrl).host }.getOrNull()
+        if (!host.equals(chosen, ignoreCase = true)) return PastedResetLink.Refused(resetWrongServer(host))
+    }
+    return PastedResetLink.Ready(ResetLink(token, env = null))
+}
+
 /** The sentence for a refused step: DossierMD's own words, this device's, else [unknown]. */
 private fun resetErrorMessage(e: Throwable, unknown: String): String = when (e) {
     is ResetBundleMismatchException, is VaultCustody.ServerKeyPinMismatchException,
@@ -132,7 +181,90 @@ private fun resetRefusalCode(e: Throwable): String? =
         ?.takeIf { it.isJsonPrimitive }?.asString
 
 /** A finished reset: when the new password takes effect, or null when it already has. */
-private class ResetDone(val heldUntil: String?)
+internal class ResetDone(val heldUntil: String?)
+
+private fun restartReset(link: ResetLink, message: String?) {
+    link.wipe()
+    link.noPhrase = false
+    link.error = message
+}
+
+// Both steps run in the view model's scope: turning the phone must not drop an answer.
+private fun beginReset(vm: MainViewModel, link: ResetLink) {
+    if (link.busy || !link.retries.canRetry("start")) return
+    if (link.password.length < 12 || link.password.length > 256) {
+        link.passwordError = AuthMessages.PASSWORD_LENGTH_MESSAGE
+        return
+    }
+    link.busy = true
+    link.error = null
+    link.openInBrowser = false
+    link.passwordError = null
+    val email = link.email
+    val newPassword = link.password
+    vm.viewModelScope.launch {
+        try {
+            link.ceremony = withContext(Dispatchers.Default) {
+                startOpaqueReset(vm.repo.rawApi, email, newPassword, resetToken = link.token,
+                    verifyServer = { vm.requireServerPin { beginReset(vm, link) } })
+            }
+            link.retries.clear("start")
+            // The new credential is built; the password is not needed again.
+            link.password = ""
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: ServerPinPromptPending) {
+            // The prompt is showing; nothing was sent.
+        } catch (e: Exception) {
+            if (link.retries.record("start", e)) return@launch
+            link.error = resetErrorMessage(e, RECOVERY_NO_ANSWER)
+            if (resetRefusalCode(e) == "reset_unavailable") link.openInBrowser = needsBrowserReset(vm)
+        } finally {
+            link.busy = false
+        }
+    }
+}
+
+/** Whether this server still has logins that only its web page can reset (`tno_mode` compat). */
+private suspend fun needsBrowserReset(vm: MainViewModel): Boolean = try {
+    vm.repo.rawApi.vaultEpoch().tno_mode == "compat"
+} catch (e: CancellationException) {
+    throw e
+} catch (_: Exception) {
+    false
+}
+
+private fun finishReset(vm: MainViewModel, link: ResetLink, current: OpaqueResetCeremony) {
+    if (link.busy || !link.retries.canRetry("finish")) return
+    link.busy = true
+    link.error = null
+    val typed = link.phrases.toMap()
+    vm.viewModelScope.launch {
+        val bundles = HashMap<String, ByteArray>()
+        try {
+            val out = withContext(Dispatchers.Default) {
+                for (family in current.families) {
+                    val phrase = typed[family.family_id]?.takeIf { it.isNotBlank() } ?: continue
+                    bundles[family.family_id] = recoverFamilyBundleFromPhrase(family, phrase)
+                }
+                current.finish(bundles)
+            }
+            link.wipe()
+            link.done = ResetDone(out.release_at.takeIf { out.held })
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            if (link.retries.record("finish", e)) return@launch
+            val message = resetErrorMessage(e, RESET_OUTCOME_UNKNOWN)
+            // A reset that can no longer finish goes back to the first step with the reason.
+            if (resetRefusalCode(e) in setOf("stale_credential_version", "reset_unavailable")) restartReset(link, message)
+            else link.error = message
+        } finally {
+            bundles.values.forEach { it.fill(0) }
+            link.busy = false
+        }
+    }
+}
 
 /**
  * Two steps: the email and new password start the reset and build a new set of login keys here;
@@ -150,106 +282,17 @@ internal fun ResetPasswordScreen(vm: MainViewModel, link: ResetLink, onClose: ()
         onDispose { view.filterTouchesWhenObscured = before }
     }
     val signedOut = vm.auth == AuthState.LoggedOut
-    val retries = rememberAuthRetryState(link)
+    val retries = link.retries
     val retryNow = authRetryNow()
-    val scope = rememberCoroutineScope()
-    var email by remember(link) { mutableStateOf("") }
-    var password by remember(link) { mutableStateOf("") }
-    var passwordError by remember(link) { mutableStateOf<String?>(null) }
-    var ceremony by remember(link) { mutableStateOf<OpaqueResetCeremony?>(null) }
-    val phrases = remember(link) { mutableStateMapOf<String, String>() }
-    var noPhrase by remember(link) { mutableStateOf(false) }
-    var busy by remember(link) { mutableStateOf(false) }
-    var error by remember(link) { mutableStateOf<String?>(null) }
-    var done by remember(link) { mutableStateOf<ResetDone?>(null) }
-    var recovering by remember(link) { mutableStateOf(false) }
-    // Leaving ends the reset: the keys built for it are wiped, never kept.
-    DisposableEffect(link) { onDispose { ceremony?.discard() } }
 
     ServerPinPrompt(vm)
     val backLabel = if (signedOut) "Back to sign in" else "Close"
-    if (recovering) {
+    if (link.recovering) {
         BackHandler { onClose() }
-        RecoveryEscrowScreen(vm, onBack = onClose, backLabel = backLabel)
+        RecoveryEscrowScreen(vm, onBack = onClose, backLabel = backLabel, note = if (signedOut) null else RESET_RECOVERY_SIGNED_IN)
         return
     }
-    BackHandler { if (!busy) onClose() }
-
-    fun restart(message: String?) {
-        ceremony?.discard()
-        ceremony = null
-        phrases.clear()
-        noPhrase = false
-        error = message
-        PendingReset.started = false
-    }
-
-    fun begin() {
-        if (busy || !retries.canRetry("start")) return
-        if (password.length < 12 || password.length > 256) {
-            passwordError = AuthMessages.PASSWORD_LENGTH_MESSAGE
-            return
-        }
-        busy = true
-        PendingReset.started = true
-        error = null
-        passwordError = null
-        val newPassword = password
-        scope.launch {
-            try {
-                val next = withContext(Dispatchers.Default) {
-                    startOpaqueReset(vm.repo.rawApi, email, newPassword, resetToken = link.token,
-                        verifyServer = { vm.requireServerPin { begin() } })
-                }
-                retries.clear("start")
-                // The new credential is built; the password is not needed again.
-                password = ""
-                ceremony = next
-            } catch (e: CancellationException) {
-                throw e
-            } catch (_: ServerPinPromptPending) {
-                // The prompt is showing; nothing was sent.
-            } catch (e: Exception) {
-                if (!retries.record("start", e)) error = resetErrorMessage(e, RECOVERY_NO_ANSWER)
-            } finally {
-                busy = false
-                if (ceremony == null) PendingReset.started = false
-            }
-        }
-    }
-
-    fun finish(current: OpaqueResetCeremony) {
-        if (busy || !retries.canRetry("finish")) return
-        busy = true
-        error = null
-        val typed = phrases.toMap()
-        scope.launch {
-            val bundles = HashMap<String, ByteArray>()
-            try {
-                val out = withContext(Dispatchers.Default) {
-                    for (family in current.families) {
-                        val phrase = typed[family.family_id]?.takeIf { it.isNotBlank() } ?: continue
-                        bundles[family.family_id] = recoverFamilyBundleFromPhrase(family, phrase)
-                    }
-                    current.finish(bundles)
-                }
-                phrases.clear()
-                ceremony = null
-                done = ResetDone(out.release_at.takeIf { out.held })
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                if (retries.record("finish", e)) return@launch
-                val message = resetErrorMessage(e, RESET_OUTCOME_UNKNOWN)
-                // A reset that can no longer finish goes back to the first step with the reason.
-                if (resetRefusalCode(e) in setOf("stale_credential_version", "reset_unavailable")) restart(message)
-                else error = message
-            } finally {
-                bundles.values.forEach { it.fill(0) }
-                busy = false
-            }
-        }
-    }
+    BackHandler { if (!link.busy) onClose() }
 
     Column(
         modifier = Modifier
@@ -261,8 +304,8 @@ internal fun ResetPasswordScreen(vm: MainViewModel, link: ResetLink, onClose: ()
             .testTag("reset.screen"),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        val outcome = done
-        val current = ceremony
+        val outcome = link.done
+        val current = link.ceremony
         val otherServer = link.env?.takeIf { it != vm.apiEnv }
         when {
             outcome != null -> {
@@ -272,7 +315,7 @@ internal fun ResetPasswordScreen(vm: MainViewModel, link: ResetLink, onClose: ()
                 if (held != null) MutedText(RESET_HELD_CANCEL)
             }
             // The session may still be opening: decide nothing about servers before it is known.
-            otherServer != null && vm.auth == AuthState.Loading && !vm.locked -> CenteredLoader()
+            otherServer != null && vm.auth == AuthState.Loading && !vm.locked && vm.restoreError == null -> CenteredLoader()
             otherServer != null -> {
                 Text(RESET_TITLE, style = MaterialTheme.typography.headlineSmall)
                 MutedText(resetOtherServer(otherServer.label, signedIn = !signedOut))
@@ -283,54 +326,54 @@ internal fun ResetPasswordScreen(vm: MainViewModel, link: ResetLink, onClose: ()
             current == null -> {
                 Text(RESET_TITLE, style = MaterialTheme.typography.headlineSmall)
                 MutedText(RESET_SUBTITLE)
-                DossierTextField(email, label = "Email", onChange = { email = it }, enabled = !busy, keyboardType = KeyboardType.Email)
-                DossierTextField(password, label = "New password", onChange = { password = it; passwordError = null },
-                    enabled = !busy, isError = passwordError != null, password = true, keyboardType = KeyboardType.Password)
-                WriteError(passwordError)
+                DossierTextField(link.email, label = "Email", onChange = { link.email = it }, enabled = !link.busy, keyboardType = KeyboardType.Email)
+                DossierTextField(link.password, label = "New password", onChange = { link.password = it; link.passwordError = null },
+                    enabled = !link.busy, isError = link.passwordError != null, password = true, keyboardType = KeyboardType.Password)
+                WriteError(link.passwordError)
                 MutedText(RECOVERY_PASSWORD_NOT_SENT)
-                WriteError(retries.message("start", retryNow) ?: error)
+                WriteError(retries.message("start", retryNow) ?: link.error)
+                if (link.openInBrowser) MutedText(RESET_OPEN_IN_BROWSER)
                 Button(
-                    enabled = !busy && email.isNotBlank() && password.isNotEmpty() && retries.canRetry("start", retryNow),
-                    onClick = ::begin,
+                    enabled = !link.busy && link.email.isNotBlank() && link.password.isNotEmpty() && retries.canRetry("start", retryNow),
+                    onClick = { beginReset(vm, link) },
                     modifier = Modifier.fillMaxWidth(),
-                ) { Text(if (busy) "Checking…" else retries.label("start", "Continue", retryNow)) }
+                ) { Text(if (link.busy) "Checking…" else retries.label("start", "Continue", retryNow)) }
                 // A new link is asked for on the sign-in screen.
-                if (error != null && signedOut) TextButton(enabled = !busy, onClick = onClose) { Text(RESET_NEW_LINK) }
+                if (link.error != null && signedOut) TextButton(enabled = !link.busy, onClick = onClose) { Text(RESET_NEW_LINK) }
             }
             else -> {
                 Text(RESET_TITLE, style = MaterialTheme.typography.headlineSmall)
-                ResetPhraseFields(current.families, phrases, enabled = !busy)
+                ResetPhraseFields(current.families, link.phrases, enabled = !link.busy)
                 MutedText(RESET_HELD_NOTE)
-                WriteError(retries.message("finish", retryNow) ?: error)
-                val soleWithoutPhrase = current.families.any { it.sole_key_holder && phrases[it.family_id].isNullOrBlank() }
+                WriteError(retries.message("finish", retryNow) ?: link.error)
+                val soleWithoutPhrase = current.families.any { it.sole_key_holder && link.phrases[it.family_id].isNullOrBlank() }
                 Button(
-                    enabled = !busy && !soleWithoutPhrase && retries.canRetry("finish", retryNow),
-                    onClick = { finish(current) },
+                    enabled = !link.busy && !soleWithoutPhrase && retries.canRetry("finish", retryNow),
+                    onClick = { finishReset(vm, link, current) },
                     modifier = Modifier.fillMaxWidth(),
-                ) { Text(if (busy) "Working…" else retries.label("finish", "Reset my password", retryNow)) }
+                ) { Text(if (link.busy) "Working…" else retries.label("finish", "Reset my password", retryNow)) }
                 if (current.families.any { it.recovery_wrapped != null && (it.sole_key_holder || it.recovery_escrow == true) }) {
-                    TextButton(enabled = !busy, onClick = { noPhrase = !noPhrase }) { Text(RESET_NO_PHRASE_TITLE) }
+                    TextButton(enabled = !link.busy, onClick = { link.noPhrase = !link.noPhrase }) { Text(RESET_NO_PHRASE_TITLE) }
                 }
-                if (noPhrase) RecoveryStartSection(
+                if (link.noPhrase) RecoveryStartSection(
                     vm,
                     RecoveryEscrowDevice.of(LocalContext.current),
-                    email = email,
+                    email = link.email,
                     token = link.token,
                     families = current.families,
-                    busy = busy,
-                    onBusy = { busy = it },
+                    busy = link.busy,
+                    onBusy = { link.busy = it },
                     onStarted = {
                         // The recovery replaces this reset, of which nothing was sent.
-                        current.discard()
-                        ceremony = null
-                        recovering = true
+                        link.wipe()
+                        link.recovering = true
                     },
                     onRequestNewLink = if (signedOut) onClose else null,
                 )
-                TextButton(enabled = !busy, onClick = { restart(null) }) { Text("Start again") }
+                TextButton(enabled = !link.busy, onClick = { restartReset(link, null) }) { Text("Start again") }
             }
         }
-        TextButton(enabled = !busy, onClick = onClose, modifier = Modifier.fillMaxWidth()) { Text(backLabel) }
+        TextButton(enabled = !link.busy, onClick = onClose, modifier = Modifier.fillMaxWidth()) { Text(backLabel) }
     }
 }
 

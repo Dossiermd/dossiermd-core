@@ -624,8 +624,10 @@ internal fun LoginScreen(
             com.dossiermd.ui.design.DossierTextField(resetLink, label = RECOVERY_RESET_LINK_LABEL, onChange = { resetLink = it; resetLinkError = null }, enabled = !vm.loggingIn, keyboardType = KeyboardType.Uri)
             com.dossiermd.ui.design.WriteError(resetLinkError)
             TextButton(enabled = !vm.loggingIn && resetLink.isNotBlank(), onClick = {
-                val token = resetTokenFromLink(resetLink)
-                if (token == null) resetLinkError = RECOVERY_RESET_LINK_INVALID else PendingReset.open(ResetLink(token, env = null))
+                when (val pasted = pastedResetLink(resetLink, vm.apiEnv.baseUrl)) {
+                    is PastedResetLink.Ready -> PendingReset.open(pasted.link)
+                    is PastedResetLink.Refused -> resetLinkError = pasted.message
+                }
             }) { Text(RESET_USE_LINK) }
         }
         RecoveryWaitingNotice(recoveryDevice, recoveryRevision, onContinue = { recoveryScreenOpen = true })
