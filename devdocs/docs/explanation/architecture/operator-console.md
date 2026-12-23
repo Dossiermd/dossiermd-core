@@ -89,6 +89,7 @@ full steps.
 | Dashboard | Instance statistics |
 | Security | Security operations: alerts, activity, detection rules and blocks, when enabled |
 | Observability | API and worker metrics, job throughput and failures, connection-pool use |
+| Email in | Whether forwarded mail arrives: counts by status, the last receipt, drop reasons and the scanner's limits check, with no addresses or content |
 | Users | The patient directory: activate or deactivate an account |
 | Erasures | The state of erasure requests |
 | Feature flags | Turn features on or off, globally or for chosen users, families or countries |
