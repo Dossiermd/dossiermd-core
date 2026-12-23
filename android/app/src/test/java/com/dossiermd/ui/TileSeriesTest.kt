@@ -130,7 +130,7 @@ class TileSeriesTest {
         val service = api.service()
         api.on("$base/measurements/index", """{"detail":{"code":"security_store_unavailable"}}""", 503)
         api.on("$base/measurements", com.google.gson.Gson().toJson(listOf(newest)))
-        assertEquals(MeasurementIndexOut(true, listOf(newest)), com.dossiermd.data.offline.liveMeasurementIndex(service, FAMILY_ID, "m"))
+        assertEquals(MeasurementIndexOut(false, listOf(newest)), com.dossiermd.data.offline.liveMeasurementIndex(service, FAMILY_ID, "m"))
         api.on("$base/measurements/index", """{"detail":{"code":"raw_window_too_large"}}""", 422)
         assertTrue(runCatching { com.dossiermd.data.offline.liveMeasurementIndex(service, FAMILY_ID, "m") }.exceptionOrNull()?.let(::isRawWindowRefusal) == true)
         // The person page cannot name the other series then, so it says the read failed.

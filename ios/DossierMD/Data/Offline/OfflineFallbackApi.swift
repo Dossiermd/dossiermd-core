@@ -310,7 +310,8 @@ final class OfflineFallbackApi: ApiService, @unchecked Sendable {
                 // The index needs the server's limiter; the plain read does not. TWIN: web `listMeasurementIndex`.
                 guard error.status == 503, error.structuredDetail?["code"] as? String == "security_store_unavailable" else { throw error }
                 let bounds = try measurementRequestBounds()
-                return SavedIndex(MeasurementIndexOut(complete: true, readings: try await super.measurements(
+                // Thinned, so never whole: the series on screen is still read on its own.
+                return SavedIndex(MeasurementIndexOut(complete: false, readings: try await super.measurements(
                     familyId, memberId: memberId, maxPoints: 1000, tz: bounds.tz)))
             }
         }.index

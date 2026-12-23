@@ -1159,7 +1159,8 @@ fun MeasurementSparklines(
     val latestOriginals = remember(points) {
         points.groupBy { measurementComputationKey(it) }.values.map { rows -> rows.maxBy { measuredMillis(it.measured_at) } }
     }
-    val policyFor = rememberReadingPolicies(repo, familyId, latestOriginals)
+    // A bucketed day total comes from the policy read, so a changed history must read it again.
+    val policyFor = rememberReadingPolicies(repo, familyId, latestOriginals, refresh = days?.let { points to it })
     val policies = latestOriginals.associate { it.id to policyFor(it) }
     val allTiles = remember(points, days, overrides, me, policies) {
         points.groupBy { measurementComputationKey(it) }
@@ -1176,7 +1177,8 @@ fun MeasurementSparklines(
                     val count = maxOf(line.count, rows.size)
                     if (isCumulativeMetric(latest.metric_type, latest.custom_metric)) {
                         val total = (policy as? SummaryState.Ready)?.summary?.daily_totals?.last
-                            ?: return@map SparkTile(key, label, "—", line.values, latest.measured_at, DAY_TOTAL_UNAVAILABLE, "neutral", latest.metric_type, latest.custom_metric, count)
+                            ?: return@map SparkTile(key, label, "—", line.values, latest.measured_at,
+                                if ((policy as? SummaryState.Unavailable)?.pending == true) "" else DAY_TOTAL_UNAVAILABLE, "neutral", latest.metric_type, latest.custom_metric, count)
                         val (sl, st) = sparkStatus(latest.metric_type, latest.custom_metric, latest.unit, total, null, original, policy)
                         return@map SparkTile(key, label, fmtReadingValue(total) + latest.unit?.let { " $it" }.orEmpty(), line.values, latest.measured_at, sl, st, latest.metric_type, latest.custom_metric, count)
                     }

@@ -181,8 +181,8 @@ final class TileSeriesTests: XCTestCase {
     func testTheIndexFallsBackWhereTheServerCannotGiveIt() async throws {
         let rows = (200, try json([reading()]))
         respond([indexPath: (503, #"{"detail":{"code":"security_store_unavailable"}}"#), rawPath: rows])
-        let whole = try await vaultedApi().measurementIndex("family-1", memberId: "m")
-        XCTAssertEqual(MeasurementIndexOut(complete: true, readings: [reading()]), whole)
+        let thinned = try await vaultedApi().measurementIndex("family-1", memberId: "m")
+        XCTAssertEqual(MeasurementIndexOut(complete: false, readings: [reading()]), thinned)
         respond([indexPath: tooLarge, rawPath: rows])
         // The person page cannot name the other series then, so it says the read failed.
         do {

@@ -739,7 +739,8 @@ internal suspend fun liveMeasurementIndex(api: ApiService, familyId: String, mem
     } catch (error: HttpException) {
         // The index needs the server's limiter; the plain read does not. TWIN: web `listMeasurementIndex`.
         if (error.code() != 503 || com.dossiermd.ui.httpDetailCode(error) != "security_store_unavailable") throw error
-        MeasurementIndexOut(true, api.measurements(familyId, memberId, maxPoints = 1000))
+        // Thinned, so never whole: the series on screen is still read on its own.
+        MeasurementIndexOut(false, api.measurements(familyId, memberId, maxPoints = 1000))
     }
 
 /** Measurement-only predicate; civil-date domains retain inWindow. TWIN: iOS OfflineFallbackApi. */

@@ -1493,6 +1493,7 @@ struct MeasurementSparklines: View {
     var repo: DossierMDRepository? = nil
     var familyId: String? = nil
     @State private var policies: [String: SummaryState] = [:]
+    @State private var policiesReadFor: String? = nil
 
     init(
         points: [MeasurementOut],
@@ -1523,6 +1524,8 @@ struct MeasurementSparklines: View {
     }
     private var policyKey: String {
         (familyId ?? "") + "|" + latestOriginals.map { "\($0.id)@\($0.measured_at)" }.sorted().joined(separator: ",")
+            // A bucketed day total comes from the policy read, so a changed history must read it again.
+            + (days.map { own in "|\(points.count)|\(own.reduce(0) { $0 + $1.n_total })|\(own.reduce(0.0) { $0 + ($1.total ?? 0) })" } ?? "")
     }
 
     private var allTiles: [SparkTile] {
@@ -1595,7 +1598,7 @@ struct MeasurementSparklines: View {
         let cumulative = isCumulativeMetric(latest.metric_type, latest.custom_metric)
         var total: Double? = nil
         if cumulative, case .ready(let summary) = policy { total = summary.daily_totals?.last }
-        let (sl, st): (String, String) = cumulative && total == nil ? (DAY_TOTAL_UNAVAILABLE, "neutral") : sparkStatus(
+        let (sl, st): (String, String) = cumulative && total == nil ? (policiesReadFor == policyKey ? DAY_TOTAL_UNAVAILABLE : "", "neutral") : sparkStatus(
             latest.metric_type, latest.custom_metric, latest.unit,
             total ?? latest.value, cumulative ? nil : latest.value2, original, policy
         )
@@ -1626,7 +1629,7 @@ struct MeasurementSparklines: View {
             }
             .task(id: policyKey) {
                 let loaded = await loadReadingPolicies(repo, familyId, latestOriginals)
-                if !Task.isCancelled { policies = loaded }
+                if !Task.isCancelled { policies = loaded; policiesReadFor = policyKey }
             }
         }
     }
