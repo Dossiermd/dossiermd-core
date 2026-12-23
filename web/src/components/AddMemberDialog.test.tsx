@@ -232,7 +232,7 @@ describe("AddMemberDialog", () => {
     await within(dialog).findByRole("alert");
 
     fireEvent.click(within(dialog).getByRole("button", { name: "Close" }));
-    fireEvent.click(await screen.findByRole("button", { name: "Leave" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Leave form" }));
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     fireEvent.click(screen.getByRole("button", { name: /Add person/ }));
 
@@ -311,7 +311,7 @@ describe("AddMemberDialog", () => {
       expect(toast.success).not.toHaveBeenCalled();
 
       fireEvent.click(within(dialog).getByRole("button", { name: "Close" }));
-      fireEvent.click(await screen.findByRole("button", { name: "Leave" }));
+      fireEvent.click(await screen.findByRole("button", { name: "Leave form" }));
       await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
 
       // Reconnecting sends nothing more: no paused POST was left behind to resume unwatched.
@@ -505,7 +505,7 @@ describe("AddMemberDialog create key", () => {
     await submitAndWait(1);
     // Hiding an unconfirmed form retains its original intent.
     fireEvent.keyDown(screen.getByRole("dialog"), { key: "Escape" });
-    fireEvent.click(await screen.findByRole("button", { name: "Leave" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Leave form" }));
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
 
     fireEvent.click(screen.getByRole("button", { name: /add person/i }));

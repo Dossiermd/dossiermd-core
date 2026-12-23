@@ -209,7 +209,7 @@ final class AssessmentWriteStateTests: XCTestCase {
         XCTAssertTrue(toolbar.contains("Button(\"No thanks\")"))
         XCTAssertTrue(toolbar.contains(".disabled(submit.saving)"))
         XCTAssertTrue(prompt.contains(".interactiveDismissDisabled(submit.editsLocked)"))
-        XCTAssertTrue(prompt.contains(".confirmationDialog(\"This save hasn't been confirmed. Leave this form?\""))
+        XCTAssertTrue(prompt.contains(".leaveFormPrompt($leaving)"))
         let write = try block("private func schedule(", in: prompt)
         XCTAssertTrue(write.contains("formWriteSnapshot(body, owner: writeOwner, submit: submit)"))
         let dispatch = try block("private func dispatch(", in: prompt)

@@ -100,6 +100,12 @@ internal class CreateFormMemory(parentScope: CoroutineScope, private var onClear
     }
 }
 
+/** One field of a form: kept by the launcher's [memory] when it has one, else by this composition.
+ * [key] restarts the field when what the form edits changes. */
+@Composable
+internal fun <T> rememberField(memory: CreateFormMemory?, name: String, key: Any? = null, initial: () -> T): MutableState<T> =
+    remember(memory, key) { memory?.state(name, initial) ?: mutableStateOf(initial()) }
+
 /**
  * The launcher's form for [owner] (typically the person shown). A switch of
  * person inside the same session and family PARKS the shown owner's form when it holds an

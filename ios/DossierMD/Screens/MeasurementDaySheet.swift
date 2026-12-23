@@ -264,13 +264,10 @@ struct MeasurementDaySheet: View {
                 }
             }
         }
-        .confirmationDialog("This save hasn't been confirmed. Leave this form?", isPresented: Binding(get: { leaving != nil }, set: { if !$0 { leaving = nil } }), titleVisibility: .visible) {
-            Button("Leave form", role: .destructive) {
-                let to = leaving; leaving = nil
-                if to == "" { onDismiss() } else if let to { onImport(to) }
-            }
-            Button("Keep editing", role: .cancel) { leaving = nil }
-        } message: { Text("Check your saved history before starting a new entry.") }
+        .leaveFormPrompt(Binding(get: { leaving != nil }, set: { if !$0 { leaving = nil } })) {
+            let to = leaving; leaving = nil
+            if to == "" { onDismiss() } else if let to { onImport(to) }
+        }
         .interactiveDismissDisabled(unresolved)
         .onAppear {
             if rows.isEmpty { rows = [DayRowDraft(id: UUID().uuidString)] }

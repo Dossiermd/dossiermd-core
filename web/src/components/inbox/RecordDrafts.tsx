@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { AddEventDialog } from "@/components/AddEventDialog";
 import { AddSupplementDialog, supplementAsEdited, type SupplementUpdateBody } from "@/components/AddSupplementDialog";
 import { InsuranceClaimDialog } from "@/components/insurance/InsuranceClaimDialog";
-import { ListsWaitDialog, type ListQuery } from "@/components/insurance/InsuranceDialogShell";
+import { ListsWaitDialog, type ListQuery } from "@/components/insurance/InsuranceDialogParts";
 import { MedicalExpenseDialog } from "@/components/insurance/MedicalExpenseDialog";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
