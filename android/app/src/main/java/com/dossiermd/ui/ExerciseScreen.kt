@@ -2715,7 +2715,8 @@ internal fun WorkoutEditorDialog(
             val owner = try {
                 if (!currentCaptureOwner()) throw kotlinx.coroutines.CancellationException("Workout owner changed")
                 draftSuppressed = true
-                if (submissionBody == null) submissionBody = com.google.gson.Gson().toJson(buildBody())
+                // A refusal that unlocked the editor is answered with what it shows now.
+                if (submissionBody == null || (sessionWrite.snapshot != null && !sessionWrite.editsLocked)) submissionBody = com.google.gson.Gson().toJson(buildBody())
                 // Await the draft/key handoff before enqueueing: crash/reopen cannot mint a new key.
                 WorkoutDraftStore.save(context, WorkoutDraftStore.toJson(draftData()))
                 val (_, generation, userId) = captureIdentity.await()

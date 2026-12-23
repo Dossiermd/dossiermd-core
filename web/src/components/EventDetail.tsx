@@ -44,7 +44,7 @@ import { IconTile, type Tone } from "@/components/ui/section";
 import { deleteFailure, deleteLanded } from "@/lib/deleteFailure";
 import { api, ApiError, LOCAL_PHI_CLEARED_EVENT, sessionEpoch } from "@/lib/api";
 import { canRescheduleEvent, eventTimeLabel, rescheduledEventCreate } from "@/lib/eventActions";
-import { newIdempotencyKey } from "@/lib/idempotency";
+import { createOutcomeUnknown, newIdempotencyKey } from "@/lib/idempotency";
 import { useFormWrite } from "@/lib/useFormWrite";
 import { FormWriteError } from "@/components/FormWriteError";
 import { useAuth } from "@/providers/AuthProvider";
@@ -159,7 +159,7 @@ export async function resolveEventKeyed(
       const ownsAttempt = createKey === pending.key;
       const sameOccurrence = event.scheduled_for === pending.day;
       if (!ownsAttempt && !sameOccurrence && today() > pending.on) pending = undefined;
-      else if (!ownsAttempt && (!sameOccurrence || status !== pending.status)) {
+      else if ((!ownsAttempt && !sameOccurrence) || status !== pending.status) {
         throw new ApiError(409, "Check saved history before starting a different resolve.", undefined, true);
       }
     }
@@ -177,8 +177,8 @@ export async function resolveEventKeyed(
     // A refusal the person can correct stored nothing, so the next tap may choose another outcome.
     // After an answer that was lost, the first outcome stays: it may have been recorded.
     if (attempt?.key === key) {
-      if (!(error instanceof ApiError && error.isApiResponse && (error.status === 422 || error.status === 428))) attempt.uncertain = true;
-      else if (!attempt.uncertain) pendingResolveKeys.delete(scope);
+      if (createOutcomeUnknown(error)) attempt.uncertain = true;
+      else if (!attempt.uncertain && error instanceof ApiError && (error.status === 422 || error.status === 428)) pendingResolveKeys.delete(scope);
     }
     throw error;
   }

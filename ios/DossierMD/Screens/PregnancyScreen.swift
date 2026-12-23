@@ -767,7 +767,8 @@ private struct KickCounterCard: View {
                     .disabled(locked)
                 }
                 Button(pending == nil ? "Cancel" : "Discard session") {
-                    onDiscard()
+                    // A refused session from before this count is not this one, and keeps its Retry.
+                    if pending != nil { onDiscard() }
                     startedAt = nil
                     count = 0
                     pending = nil
@@ -838,7 +839,7 @@ private struct ContractionTimerCard: View {
                     .buttonStyle(.bordered)
                     .disabled(locked)
                 }
-                if write?.error != nil {
+                if pending != nil, write?.error != nil {
                     Button("Discard") {
                         onDiscard()
                         startedAt = nil

@@ -667,7 +667,11 @@ private fun KickCounterCard(nowMillis: () -> Long, write: FormWriteState, onSave
             }
             // An unresolved session cannot be dropped and re-timed; only a review starts a new one.
             // One that was refused is saved nowhere, so it can be.
-            if (!locked) TextButton(onClick = { write.clear(); startedAt = null; count = 0 }) {
+            if (!locked) TextButton(onClick = {
+                // A refused session from before this count is not this one, and keeps its Retry.
+                if (pending != null) write.clear()
+                startedAt = null; count = 0
+            }) {
                 Text(if (pending == null) "Cancel" else "Discard session")
             }
         }

@@ -77,6 +77,21 @@ class WorkoutCaptureWorkflowTest {
             Assert.assertNotNull(WorkoutDraftStore.load(context)?.submissionBody)
         }
     }
+    @Test fun aWorkoutCorrectedAfterADiskFailureIsSavedAsCorrected() {
+        val blocker = File(tmp.root, "user-1/queue.bin.tmp").apply { mkdirs() }
+        var saved = 0; render { saved++ }
+        compose.onNodeWithText("Log", substring = false).performClick()
+        compose.awaitText("Could not save on this device. Your details are still here.")
+        blocker.deleteRecursively()
+        compose.onNodeWithText("Evening strength").performTextReplacement("Corrected strength")
+        compose.onNodeWithText("Log", substring = false).performClick()
+        compose.waitUntil(10_000) { saved == 1 }
+        runBlocking {
+            val captured = OfflineQueue(tmp.root, { key }, "user-1").snapshot().single()
+            Assert.assertEquals("capture-stable-key-0001", captured.idempotencyKey)
+            Assert.assertEquals("Corrected strength", Gson().fromJson(captured.bodyJson, WorkoutSessionCreate::class.java).title)
+        }
+    }
     @Test fun rejectedInitialPostRetainsEditableDraftAndDoesNotQueue() {
         OfflineState.markOnline(); api.onMethod(path, "POST", "{}", 422)
         var saved = 0; render { saved++ }
