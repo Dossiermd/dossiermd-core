@@ -181,7 +181,9 @@ private suspend fun drainOwnedQueue(
     // Entries this drain sent and got a failure for: not sent again in this drain, and nothing that
     // must follow one of them ([replayIndependent]) is sent ahead of it.
     val passedOver = mutableSetOf<String>()
-    // The latest of them, until another entry's answer shows DossierMD is up after all.
+    // The latest of them, until another entry's answer shows DossierMD is up after all. A page's 4xx is
+    // held as a 502: kept as a 403 or 404, it would read as DossierMD's own refusal, and the screens
+    // offer no Retry for those.
     var unconfirmed: Pair<OfflineQueue.PendingWrite, Int>? = null
     var asked = false
 
@@ -195,9 +197,10 @@ private suspend fun drainOwnedQueue(
     }
 
     /** No other entry's answer can show whether DossierMD is up, so ask it, once per drain: a drain
-     *  blames one entry at most this way, and an outage blames none. True when that parked it. */
+     *  blames one entry at most this way, and an outage blames none. A 503 says "not now", which a read
+     *  that works does not contradict. True when that parked it. */
     suspend fun strikeIfDossierMDAnswers(): Boolean {
-        if (unconfirmed == null || asked) return false
+        if ((unconfirmed?.second ?: 503) == 503 || asked) return false
         asked = true
         if (!dossierMDAnswers(repo, owner.first) || !repo.prepareQueuedSend() || !current()) return false
         return try { strike() } catch (_: IOException) { false }
@@ -276,7 +279,7 @@ private suspend fun drainOwnedQueue(
                     return ReplayOutcome.RETRY_LATER
                 }
                 passedOver += entry.idempotencyKey
-                unconfirmed = entry to status
+                unconfirmed = entry to if (status < 500) 502 else status
                 continue
             }
             // `applyReplayResponse` decides every outcome already: 2xx dequeues, 4xx parks the
