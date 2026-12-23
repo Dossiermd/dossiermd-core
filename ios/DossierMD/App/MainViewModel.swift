@@ -2461,7 +2461,6 @@ final class MainViewModel: ObservableObject {
         clearLeaveRecovery()
         stopRecovery()
         cancelTwofa()
-        repo.tokens.clear()
         repo.wipeOfflineVault()
         ApiEnvironment.store(env, customBaseUrl: customBaseUrl)
         apiEnv = ApiEnvironment.current()
