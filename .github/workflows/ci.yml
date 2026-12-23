@@ -12,11 +12,10 @@ name: CI
 # ruleset. `CI passed` needs every lane, counts a skipped lane as passed and anything else but
 # success as failed, so lanes may skip freely and the ruleset never changes.
 #
-# Path scoping: the lanes that already decide for themselves (backend, Android, web, viewer, docs,
-# sharing portability) keep their own scope step, pinned by tests/test_workflow_scope_checks.py.
-# The browser lanes, which start the whole app and had no scope, ask the `changes` job
-# (scripts/ci_changes.py): a pull request that only touches the docs site, the phone apps or
-# Markdown skips them. The clinical correctness lane keeps running on every pull request.
+# Path scoping: the `changes` job decides once, for every lane that can skip, from the one table in
+# scripts/ci_changes.py. A lane skips only on the exact answer 'false', so a missing answer runs it,
+# and `CI passed` needs `changes`, so a failed decision fails the check. The lanes that take
+# seconds, and the clinical correctness lane, run on every pull request.
 #
 # DRAFT PULL REQUESTS RUN NO LANE (root CLAUDE.md §0): every lane is skipped on a draft, so a
 # draft push bills only `CI passed`, which FAILS on a draft. A skipped required check counts as
@@ -49,77 +48,78 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     outputs:
-      app: ${{ steps.app.outputs.app }}
+      android: ${{ steps.lanes.outputs.android }}
+      app: ${{ steps.lanes.outputs.app }}
+      backend: ${{ steps.lanes.outputs.backend }}
+      backend_locks: ${{ steps.lanes.outputs.backend_locks }}
+      backend_tests: ${{ steps.lanes.outputs.backend_tests }}
+      docs: ${{ steps.lanes.outputs.docs }}
+      ios: ${{ steps.lanes.outputs.ios }}
+      sharing: ${{ steps.lanes.outputs.sharing }}
+      viewer: ${{ steps.lanes.outputs.viewer }}
+      web: ${{ steps.lanes.outputs.web }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
           # Full history so the change list can be taken against the base.
           fetch-depth: 0
-      - name: Decide whether this change can affect the running app
-        id: app
+      # The extension tree this checkout holds, if any, adds its own paths.
+      - name: Load the extension tree
+        run: python3 scripts/load_extension_env.py
+      - name: Decide which lanes this change needs
+        id: lanes
         env:
           EVENT: ${{ github.event_name }}
           BASE: ${{ github.base_ref }}
         run: |
           set -euo pipefail
-          if [ "$EVENT" != "pull_request" ]; then
-            echo "app=true" >> "$GITHUB_OUTPUT"
-            echo "not a pull request — running in full."
-            exit 0
-          fi
-          # Three-dot: what THIS branch changed. If the base is unavailable, run in FULL.
-          if ! changed=$(git diff --name-only "origin/${BASE}...HEAD" 2>&1); then
-            echo "app=true" >> "$GITHUB_OUTPUT"
-            echo "::warning::could not diff against origin/${BASE} — running in full."
-            exit 0
-          fi
-          python3 -I scripts/ci_changes.py <<<"$changed" | tee -a "$GITHUB_OUTPUT"
+          python3 -m scripts.ci_changes | tee -a "$GITHUB_OUTPUT"
 
   backend:
     name: Backend
-    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
+    needs: changes
+    if: needs.changes.outputs.backend != 'false'
     uses: ./.github/workflows/backend.yml
     with:
-      scope_to_changes: true
+      tests: ${{ needs.changes.outputs.backend_tests }}
+      locks: ${{ needs.changes.outputs.backend_locks != 'false' }}
 
   android:
     name: Android
-    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
+    needs: changes
+    if: needs.changes.outputs.android != 'false'
     uses: ./.github/workflows/android.yml
-    with:
-      scope_to_changes: true
 
   ios:
     name: iOS
-    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
+    needs: changes
+    if: needs.changes.outputs.ios != 'false'
     uses: ./.github/workflows/ios.yml
-    with:
-      scope_to_changes: true
 
   ios-tests:
     # ADVISORY: `CI passed` does not need this lane yet (ios-tests.yml says why and when it will).
     name: iOS tests
-    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
+    needs: changes
+    if: needs.changes.outputs.ios != 'false'
     uses: ./.github/workflows/ios-tests.yml
-    with:
-      scope_to_changes: true
 
   web:
     name: Web
-    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
+    needs: changes
+    if: needs.changes.outputs.web != 'false'
     uses: ./.github/workflows/web.yml
-    with:
-      scope_to_changes: true
 
   viewer:
     name: Viewer
-    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
+    needs: changes
+    if: needs.changes.outputs.viewer != 'false'
     uses: ./.github/workflows/viewer-gate.yml
 
   docs:
     name: Docs
-    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
+    needs: changes
+    if: needs.changes.outputs.docs != 'false'
     uses: ./.github/workflows/docs-gate.yml
 
   api-compat:
@@ -134,7 +134,8 @@ jobs:
 
   sharing-portability:
     name: Sharing portability
-    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
+    needs: changes
+    if: needs.changes.outputs.sharing != 'false'
     uses: ./.github/workflows/sharing-portability-browser-gate.yml
 
   lint:
@@ -145,19 +146,19 @@ jobs:
   web-browser:
     name: Web browser
     needs: changes
-    if: needs.changes.outputs.app == 'true'
+    if: needs.changes.outputs.app != 'false'
     uses: ./.github/workflows/web-browser.yml
 
   browser-session-policy:
     name: Browser session policy
     needs: changes
-    if: needs.changes.outputs.app == 'true'
+    if: needs.changes.outputs.app != 'false'
     uses: ./.github/workflows/browser-session-policy.yml
 
   selfhost:
     name: Production Compose sign-in
     needs: changes
-    if: needs.changes.outputs.app == 'true'
+    if: needs.changes.outputs.app != 'false'
     uses: ./.github/workflows/selfhost.yml
 
   clinical:
