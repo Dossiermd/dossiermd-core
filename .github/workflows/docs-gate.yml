@@ -14,10 +14,10 @@ name: Docs gate
 #
 # The Python half of the same guards (tests/test_devdocs_playground_*.py — the real Settings
 # and the real envelope cipher against the labs' fixtures) runs in the backend gate, whose
-# scope includes devdocs/src/components/playground/.
+# paths include devdocs/src/components/playground/.
 #
-# Draft pull requests skip the job, and a pull request touching none of the inputs
-# short-circuits at the scope STEP — both for the reasons written up in viewer-gate.yml.
+# ci.yml skips the lane on a draft and when the pull request touches none of the inputs
+# (scripts/ci_changes.py).
 on:
   workflow_call: {}
   workflow_dispatch: {}
@@ -35,47 +35,9 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-          # Full history so the scope check can compare against the base.
+          # Full history: check-verified.mjs reads the log.
           fetch-depth: 0
-      # Always runs, so the check run always exists.
-      - name: Decide whether this change can affect the docs site
-        id: scope
-        env:
-          EVENT: ${{ github.event_name }}
-          BASE: ${{ github.base_ref }}
-        run: |
-          set -euo pipefail
-          if [ "$EVENT" != "pull_request" ]; then
-            echo "run=true" >> "$GITHUB_OUTPUT"
-            echo "not a pull request — running in full."
-            exit 0
-          fi
-          # Three-dot: what THIS branch changed. If the base is unavailable, run in FULL —
-          # an unnecessary run costs minutes, a wrongly-skipped one merges a stale page.
-          if ! changed=$(git diff --name-only "origin/${BASE}...HEAD" 2>&1); then
-            echo "run=true" >> "$GITHUB_OUTPUT"
-            echo "::warning::could not diff against origin/${BASE} — running in full."
-            exit 0
-          fi
-          # Deliberately generous: the docs link to and cite source files across the repo
-          # (the link check and the labs' path/snippet tests read them), so any product
-          # source tree counts. A here-string, NOT `printf | grep -q` (races under pipefail —
-          # see tests/test_workflow_scope_checks.py).
-          # The C4 model check (devdocs/scripts/c4-model.mjs) also reads every service's
-          # directory and Dockerfile, and fails on a top-level directory the model does not
-          # place. So the second test runs the gate for any directory this list does not name.
-          if grep -qE '^(devdocs/|web/src/|shared/|admin/|integrations/|migrations/|app/|kms/|ai/|recovery_hsm/|parser_runner/|restore_runner/|tests/|android/|ios/|viewer/|scripts/|\.env\.example$|docker-compose[^/]*\.yml$|Dockerfile$|[^/]+/package\.json$|Makefile$|openapi\.json$|SECURITY\.md$|\.github/workflows/docs-gate\.yml$)' <<<"$changed" \
-            || grep -qvE '^([^/]+$|\.[^/]*/|(web|brand|deploy|examples)/)' <<<"$changed"; then
-            echo "run=true" >> "$GITHUB_OUTPUT"
-            echo "docs-relevant files changed."
-          else
-            echo "run=false" >> "$GITHUB_OUTPUT"
-            echo "no docs-relevant files in this pull request — skipping."
-            echo "### Docs gate: nothing to check" >> "$GITHUB_STEP_SUMMARY"
-            echo "This pull request touches nothing the docs site reads, so the checks and build were skipped." >> "$GITHUB_STEP_SUMMARY"
-          fi
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
-        if: steps.scope.outputs.run == 'true'
         with:
           node-version: "24"
           cache: npm
@@ -85,15 +47,12 @@ jobs:
       # tsconfig — so a web/src/lib file that starts importing something new fails HERE, which
       # is the signal to add it, rather than passing on a machine that has web/node_modules.
       - working-directory: devdocs
-        if: steps.scope.outputs.run == 'true'
         run: npm ci --ignore-scripts
       # Links, prose rules, tsc against the real web source, and the labs' vitest suites
       # (shared fixtures, cited paths and snippets, values the page prose states).
       - working-directory: devdocs
-        if: steps.scope.outputs.run == 'true'
         run: npm run check
       # The bundler resolves the labs' imports differently from tsc and vitest (the inline
       # loader for .env.example, the `@/lib` alias plugin), so build as well.
       - working-directory: devdocs
-        if: steps.scope.outputs.run == 'true'
         run: npm run build
