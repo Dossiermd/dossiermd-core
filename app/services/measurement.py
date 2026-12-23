@@ -2519,8 +2519,9 @@ async def _refresh_rollups(
     write/delete; ``keys`` is small (the few days a batch touched).
 
     A stored reading that can't be read must not stop a write to its day, and a total that
-    leaves it out must not be served as whole. So no bucket is changed and the family's cache
-    is marked stale. ``strict`` (the rebuild) raises ``MeasurementDataUnreadable`` instead."""
+    leaves it out must not be served as whole. So the buckets of ``keys`` are dropped (they may
+    still count a reading this write removed) and the family's cache is marked stale.
+    ``strict`` (the rebuild) raises ``MeasurementDataUnreadable`` instead."""
     from app.security.boundary import validate_family_cipher
 
     validate_family_cipher(session, family_id, cipher)
@@ -2667,6 +2668,9 @@ async def _refresh_rollups(
         # Raised while the day is read, before any bucket is touched.
         if strict:
             raise
+        for bk, row in existing.items():
+            if bk[:4] in keys:
+                await session.delete(row)
         await mark_rollups_stale(session, family_id)
         return
     for k, row in new_rows.items():

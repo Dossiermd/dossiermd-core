@@ -100,7 +100,8 @@ class FetchResult:
     # Endpoints that listed a row this pull could not map. Never holds the cursor, but the
     # kinds they supply are not cloud-covered until a clean pull (_withheld_kinds).
     skipped: list[str] = field(default_factory=list)
-    # Covered kinds (registry names) of a mapped night/workout its canonical service refused.
+    # Covered kinds (registry names) of a mapped night/workout its canonical service refused, or of
+    # a reading left out beside stored data that can't be read.
     rejected: list[str] = field(default_factory=list)
 
 
@@ -3560,6 +3561,7 @@ async def sync_oauth_integration(
     and this sync stops without overwriting it."""
     from app.services.connector_ingest import persist_pulled_samples
     from app.services.device_precedence import next_withheld
+    from app.services.integration_registry import get_integration
     from app.services.integrations import lock_sync_grant, read_sync_grant, recheck_sync_grant
 
     if integration.status in {"disabled", "discontinued"}:
@@ -3862,6 +3864,9 @@ async def sync_oauth_integration(
                 changed = counts.created + counts.updated
                 if counts.refused:
                     result.failures.append("persist")
+                definition = get_integration(provider)
+                if definition is not None:
+                    result.rejected.extend(counts.unsaved_kinds & definition.cloud_covers.keys())
     except CredentialsReplaced:
         # The grant was reconnected, disabled or removed before anything was persisted. A
         # reconnect owns the row now (new bundle, cursor reset, nudge cleared) and its own

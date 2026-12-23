@@ -5,7 +5,8 @@ from __future__ import annotations
 import datetime
 import logging
 import uuid
-from dataclasses import dataclass, replace
+from collections.abc import Iterable
+from dataclasses import dataclass, field, replace
 from typing import Any, cast
 
 from sqlalchemy import and_, or_, select
@@ -28,6 +29,7 @@ from app.security.boundary import open_family_cipher, validate_family_cipher
 from app.security.envelope import FamilyCipher
 from app.security.principal import Principal
 from app.security.tno_metadata import candidate_index_tokens, is_blinded
+from app.services.device_precedence import measurement_kind
 from app.services.health_import import ImportedSample
 from app.services.integration_authority import lock_integration_actor
 from app.services.measurement import (
@@ -130,25 +132,15 @@ def _series_predicate(
 
 def _keys_in_series(
     stored: Measurement | MeasurementChunk,
-    source_id: uuid.UUID,
-    samples: list[ImportedSample],
-    cipher: FamilyCipher,
+    keys: Iterable[PulledSampleKey],
+    stored_names: dict[str | None, set[str | None]],
 ) -> set[PulledSampleKey]:
-    """The samples' keys in the series of a stored row or packed day that can't be read, by its
-    plain columns. A row whose name is only in its ciphertext can be any custom series."""
-
-    def _same_name(name: str | None) -> bool:
-        if name is None or not cipher.strict_versioned:
-            return stored.custom_metric == name
-        return stored.custom_metric in [
-            UNNAMED_SERIES,
-            *candidate_index_tokens(cipher, "custom_metric", name),
-        ]
-
+    """The keys in the series of a stored row or packed day that can't be read, by its plain
+    columns. ``stored_names``: every name each pulled series may be stored under."""
     return {
-        _key(source_id, sample)
-        for sample in samples
-        if sample.metric_type == stored.metric_type and _same_name(sample.custom_metric)
+        key
+        for key in keys
+        if key[1] == stored.metric_type and stored.custom_metric in stored_names[key[2]]
     }
 
 
@@ -170,7 +162,8 @@ async def _strict_existing(
     """What is stored at the samples' keys: values, raw rows, and the keys whose stored reading
     a pull can neither match nor safely correct (another unit, two readings, or one that can't be
     read; for an unreadable packed day, every key within its times). Last, the conflicts that are
-    only possible: an unreadable reading at that time does not say which custom series it is."""
+    only possible: what can't be read does not say whether it holds the sample's own reading (a
+    packed day, or a row whose custom name is only in its ciphertext)."""
     validate_family_cipher(session, family_id, cipher)
     if not samples:
         return {}, {}, set(), set()
@@ -234,16 +227,25 @@ async def _strict_existing(
     }
     values: dict[PulledSampleKey, _StoredPulledSample] = {}
     conflicts: set[PulledSampleKey] = set()
-    unnamed: set[PulledSampleKey] = set()
+    possible: set[PulledSampleKey] = set()
+    keys_at: dict[datetime.datetime, list[PulledSampleKey]] = {}
+    for key in requested_units:
+        keys_at.setdefault(key[3], []).append(key)
+    stored_names: dict[str | None, set[str | None]] = {
+        name: (
+            {UNNAMED_SERIES, *candidate_index_tokens(cipher, "custom_metric", name)}
+            if name is not None and cipher.strict_versioned
+            else {name}
+        )
+        for name in {key[2] for key in requested_units}
+    }
     for chunk in chunks:
         try:
             exploded = explode_chunk(cipher, chunk)
         except MeasurementDataUnreadable:
-            conflicts |= {
-                key
-                for key in _keys_in_series(chunk, source_id, samples, cipher)
-                if _utc(chunk.start_at) <= key[3] <= _utc(chunk.end_at)
-            }
+            start, end = _utc(chunk.start_at), _utc(chunk.end_at)
+            within = [key for key in requested_units if start <= key[3] <= end]
+            possible |= _keys_in_series(chunk, within, stored_names)
             continue
         for reading, value in exploded:
             key = (
@@ -264,14 +266,11 @@ async def _strict_existing(
         try:
             decrypted = decrypt_measurement(cipher, row)
         except MeasurementDataUnreadable:
-            held = {
-                key
-                for key in _keys_in_series(row, source_id, samples, cipher)
-                if key[3] == _utc(row.measured_at)
-            }
-            conflicts |= held
+            held = _keys_in_series(row, keys_at.get(_utc(row.measured_at), ()), stored_names)
             if row.custom_metric == UNNAMED_SERIES:
-                unnamed |= held
+                possible |= held
+            else:
+                conflicts |= held
             continue
         effective_cm = getattr(row, "_raw_custom_metric", None) or row.custom_metric
         key = (source_id, row.metric_type, effective_cm, _utc(row.measured_at))
@@ -283,7 +282,9 @@ async def _strict_existing(
         # A raw row wins over an exact chunk atom only when the chunk has the same unit;
         # incompatible packed units are conflicts above because unit is part of read identity.
         values[key] = _StoredPulledSample(decrypted, row.unit)
-    return values, raw_by_key, conflicts, unnamed
+    # A sample whose own row was read, or is known to be damaged, is not in doubt.
+    possible -= raw_by_key.keys() | conflicts
+    return values, raw_by_key, conflicts | possible, possible
 
 
 async def _replaceable_mirror_keys(
@@ -382,6 +383,9 @@ class PulledCounts:
     # safely. The stored reading stays and the cursor moves on: holding it would re-read 90
     # days on every run for as long as the reading, or the access to its copy, stays that way.
     conflicts: int = 0
+    # The kinds of the conflicts whose reading may not be stored at all: the phone may be the only
+    # one to supply it, so its copy has to be accepted (``FetchResult.rejected``).
+    unsaved_kinds: set[str] = field(default_factory=set)
     # Samples in batches a dedup/correction guard refused. The caller reports a non-zero
     # value as a cursor-holding failure (declared additive contract deviation).
     refused: int = 0
@@ -582,9 +586,9 @@ async def _persist_batch(
     cipher: FamilyCipher,
     batch: list[ImportedSample],
     ledger_key: bytes | None = None,
-) -> tuple[int, int, int, int]:
+) -> tuple[int, int, int, int, set[str]]:
     """Write one bounded batch; the caller owns its savepoint. Returns
-    created/updated/unchanged/conflicts.
+    created/updated/unchanged/conflicts and the kinds of the conflicts that are only possible.
 
     ``ledger_key`` (a ``tno_v3`` family) keeps the dedup ledger in step: every sample identity
     of the batch is recorded (never its value) when the batch returns, created, corrected,
@@ -592,7 +596,7 @@ async def _persist_batch(
     conflict is only possible (``_strict_existing``).
     """
     label = PROVIDER_LABELS[provider]
-    existing, raw_by_key, conflicts, unnamed = await _strict_existing(
+    existing, raw_by_key, conflicts, possible = await _strict_existing(
         session,
         family_id=integration.family_id,
         member_id=integration.member_id,
@@ -721,9 +725,10 @@ async def _persist_batch(
     for family_id, keys in destination_keys.items():
         await recompute_rollups(session, family_id=family_id, keys=keys, principal=principal)
     if ledger_key is not None:
-        stored = [sample for sample in batch if _key(source.id, sample) not in unnamed]
+        stored = [sample for sample in batch if _key(source.id, sample) not in possible]
         await _record_ledger(session, integration, ledger_key, source.id, stored)
-    return created, updated, unchanged, len(conflicts)
+    kinds = {measurement_kind(key[1], key[2]) for key in possible}
+    return created, updated, unchanged, len(conflicts), kinds
 
 
 async def _persist_blind_tno_samples(
@@ -911,7 +916,7 @@ async def persist_pulled_samples(
             batch = ordered[offset : offset + PERSIST_BATCH]
             try:
                 async with session.begin_nested():
-                    created, updated, unchanged, conflicts = await _persist_batch(
+                    created, updated, unchanged, conflicts, unsaved = await _persist_batch(
                         session,
                         integration=integration,
                         principal=principal,
@@ -932,6 +937,7 @@ async def persist_pulled_samples(
             counts.updated += updated
             counts.unchanged += unchanged
             counts.conflicts += conflicts
+            counts.unsaved_kinds |= unsaved
     if counts.conflicts:
         logger.warning(
             "connector readings left as stored (%s, %s): %d",
