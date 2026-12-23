@@ -544,4 +544,4 @@ async def test_a_database_restore_unpairs_every_phone(client):
     async with appdb.SessionLocal() as session:
         assert await invalidate_restored_operator_auth_locked(session, now=datetime.now(UTC)) == 0
     async with ConsoleBrowser(client, ORIGIN) as browser:
-        assert (await _unlock(browser, key)).status_code == 400
+        assert (await _challenge(browser, key)).status_code == 400
