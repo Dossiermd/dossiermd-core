@@ -72,3 +72,14 @@ it.each([["/settings", "SettingsPage"], ["/measurements", "MeasurementsPage"], [
     expect(matchRoutes(routes(), path)!.flatMap((m) => names(m.route.element))).toContain(page);
     expect([...pages.values()]).toContain(page);
   });
+it("shows a plain error page, never the router's stack trace, when something crashes outside the page", async () => {
+  const log = vi.spyOn(console, "error").mockImplementation(() => {});
+  const Crash = () => { throw new Error("secret detail"); };
+  const router = createMemoryRouter([{ ...routes()[0], index: false, children: [{ path: "/", element: <Crash /> }] }]);
+  render(<ThemeProvider><RouterProvider router={router} /></ThemeProvider>);
+  expect(await screen.findByRole("heading", { name: "Something went wrong" })).toBeTruthy();
+  expect(screen.getByRole("button", { name: "Reload" })).toBeTruthy();
+  expect(screen.getByRole("button", { name: "Go home" })).toBeTruthy();
+  expect(document.body.textContent).not.toMatch(/secret detail|Unexpected Application Error|developer/);
+  router.dispose(); log.mockRestore();
+});
