@@ -203,12 +203,12 @@ sequenceDiagram
 
 ## Failed attempts and throttling
 
-Authentication admission is one table of policies, [`AUTH_POLICIES`](gh:app/services/ratelimit.py#L406)
+Authentication admission is one table of policies, [`AUTH_POLICIES`](gh:app/services/ratelimit.py#L408)
 in [`app/services/ratelimit.py`](gh:app/services/ratelimit.py), backed by Redis.
 
 - Wrong passwords, factor codes and re-authentication failures share one per-account ledger that
   starts at the first failure and lasts 15 minutes. After 5, 10 and 20 failures the next attempt
-  must wait 2, 10 and 30 seconds ([`auth_delay_seconds`](gh:app/services/ratelimit.py#L486)).
+  must wait 2, 10 and 30 seconds ([`auth_delay_seconds`](gh:app/services/ratelimit.py#L488)).
   There is no permanent lockout, so an attacker cannot lock the
   owner out by guessing.
 - Per-network limits run before any account lookup. A network is an IPv4 /32 or IPv6 /64, turned
@@ -228,7 +228,7 @@ and any second factor, are still required.
 
 An access token lives 15 minutes; a production server refuses to start with a longer configured
 lifetime. Each token carries its auth realm (`user` or `admin`), the account's `token_version` as
-the `tv` claim, and the device id as the `did` claim ([`create_token`](gh:app/security/tokens.py#L84)).
+the `tv` claim, and the device id as the `did` claim ([`create_token`](gh:app/security/tokens.py#L81)).
 Changing or resetting the password, recovering the account, changing the email address, signing
 out everywhere, an account rescue and closing the account all bump `token_version`, which
 invalidates every token minted before ([`get_current_user`](gh:app/deps.py#L154)).
@@ -474,7 +474,7 @@ below work together ([ADR-0052](/adr/0052-account-takeover-defences)):
   token is 32 random bytes in the URL fragment, so it never reaches a server log or a `Referer`
   header; only its SHA-256 is stored, and it lasts 72 hours. The page acts only when a button is
   pressed, so a mail scanner that opens the link changes nothing.
-- A rescue ([`secure_account_locked`](gh:app/services/account_rescue.py#L138)) revokes every
+- A rescue ([`secure_account_locked`](gh:app/services/account_rescue.py#L141)) revokes every
   session, personal access token and AI-assistant connection, replaces the password with a random
   one, removes passkeys, the authenticator app and recovery-phrase
   holds set up since the alert, cancels any held reset, restores the previous email address

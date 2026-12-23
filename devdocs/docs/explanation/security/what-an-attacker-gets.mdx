@@ -68,7 +68,7 @@ Login secrets are each login's authenticator-app (TOTP) secret and its Email-in 
 
 <DataKind id="conn" short="Connectors" label="Connector credentials" tier={1}>
 
-Connector credentials are the OAuth tokens and sign-ins the server keeps for cloud health connections. In a zero-standing-key family they are wrapped by the master key, not by a family key, so the server can fetch new readings with no member present ([`seal_bundle`](gh:app/services/oauth_health.py#L3206-L3228)). A LibreLinkUp sign-in made in the phone app stays on the phone instead ([ADR-0027](/adr/0027-cgm-credentials-stay-on-the-phone)).
+Connector credentials are the OAuth tokens and sign-ins the server keeps for cloud health connections. In a zero-standing-key family they are wrapped by the master key, not by a family key, so the server can fetch new readings with no member present ([`seal_bundle`](gh:app/services/oauth_health.py#L3205-L3227)). A LibreLinkUp sign-in made in the phone app stays on the phone instead ([ADR-0027](/adr/0027-cgm-credentials-stay-on-the-phone)).
 
 </DataKind>
 
