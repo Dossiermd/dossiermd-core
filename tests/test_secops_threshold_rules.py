@@ -11,7 +11,6 @@ from sqlalchemy import select
 
 from app import db
 from app.audit.log import record_audit
-from app.config import get_settings
 from app.main import app
 from app.models.audit import ActorType, AuditAction
 from app.models.secops import SecopsAlert, SecopsEvent
@@ -223,7 +222,6 @@ async def test_recovery_used_near_miss(client, mail):
 
 
 async def test_refresh_reuse_fires(client, monkeypatch):
-    monkeypatch.setattr(get_settings(), "session_mode", "enforce")
     user_id = await _account(client, "replayed@example.com")
     await _audit(
         AuditAction.session_reuse,
@@ -238,23 +236,10 @@ async def test_refresh_reuse_fires(client, monkeypatch):
 
 
 async def test_refresh_reuse_near_miss(client, monkeypatch):
-    monkeypatch.setattr(get_settings(), "session_mode", "enforce")
     await _audit(
         AuditAction.session_reuse,
         actor_type=ActorType.admin,
         actor_id=str(uuid4()),
-        resource=True,
-    )
-    assert await _fired("ato.refresh_reuse") == []
-
-
-async def test_refresh_reuse_stays_off_in_prepare(client, monkeypatch):
-    monkeypatch.setattr(get_settings(), "session_mode", "prepare")
-    user_id = await _account(client, "prepare-mode@example.com")
-    await _audit(
-        AuditAction.session_reuse,
-        actor_type=ActorType.user,
-        actor_id=str(user_id),
         resource=True,
     )
     assert await _fired("ato.refresh_reuse") == []

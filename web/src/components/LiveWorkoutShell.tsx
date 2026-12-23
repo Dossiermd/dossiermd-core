@@ -46,6 +46,7 @@ export interface WorkoutDraft {
   memberId: string;
   loggedOn: string;
   startedAtMs: number | null;
+  finishedAtMs?: number | null;
   activity: string;
   title: string;
   notes: string;

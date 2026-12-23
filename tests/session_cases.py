@@ -19,6 +19,7 @@ from app.models import (
     Membership,
     Notification,
     RefreshCredential,
+    TotpUsedStep,
     User,
     UserDevice,
 )
@@ -67,6 +68,68 @@ def harness_policy(realm="user"):
 
 def request_id(n):
     return core._SecretString(base64.urlsafe_b64encode(n.to_bytes(32, "big")).decode().rstrip("="))
+
+
+def fresh_request_id():
+    return request_id(int.from_bytes(uuid4().bytes))
+
+
+async def refresh(client, refresh_token, **kwargs):
+    """One native refresh of ``refresh_token``, as a phone sends it."""
+    return await client.post(
+        "/auth/refresh",
+        json={"refresh_token": refresh_token, "request_id": fresh_request_id()},
+        **kwargs,
+    )
+
+
+async def issue_session(user_id, sessions=None):
+    """A new session's (access, refresh) tokens for a committed user, made without signing in."""
+    from app import db
+    from app.config import get_settings
+
+    async with (sessions or db.SessionLocal)() as session:
+        now = datetime.now(UTC)
+        outcome = await core.create_session(
+            session,
+            realm="user",
+            principal_id=user_id,
+            device_id=None,
+            transport="native",
+            browser=None,
+            policy=core.session_policy(get_settings(), "user"),
+            now=now,
+        )
+        assert outcome.result is not None, outcome.failure
+        row = await session.get(AuthSession, outcome.result.session_id)
+        access = core.access_for_session(row, now=now)
+        return access, outcome.result.refresh_token
+
+
+async def issue_access(user_id, sessions=None):
+    return (await issue_session(user_id, sessions))[0]
+
+
+async def forget_used_codes():
+    """Let a test use the current authenticator code again, as if the next one had come."""
+    from app.db import SessionLocal
+
+    async with SessionLocal() as session:
+        await session.execute(delete(TotpUsedStep))
+        await session.commit()
+
+
+async def expire_session(session_id):
+    """Age a session past its idle limit, as a phone kept offline for a month finds it."""
+    from app.db import SessionLocal
+
+    async with SessionLocal() as session:
+        await session.execute(
+            update(AuthSession)
+            .where(AuthSession.id == UUID(str(session_id)))
+            .values(idle_expires_at=datetime.now(UTC) - timedelta(days=1))
+        )
+        await session.commit()
 
 
 def detached(session, row):

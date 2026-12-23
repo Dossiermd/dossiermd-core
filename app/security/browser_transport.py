@@ -91,23 +91,16 @@ def select_session_transport(
     transport = request.headers.get("x-session-transport", "native")
     if transport not in ("native", "browser"):
         raise session_error(400, "invalid_transport")
-    settings = get_settings()
     if transport == "browser":
         require_browser_origin(request, realm=realm)
         if "x-auth-context-epoch" in request.headers:
             context_epoch(request)
         if request.headers.get("authorization") is not None and not replacement:
             raise session_error(400, "ambiguous_credentials")
-        if settings.session_mode != "enforce":
-            raise session_error(503, "session_not_enabled", 5)
         return "browser"
-    if (
-        issuing
-        and settings.session_mode == "enforce"
-        and (
-            "origin" in request.headers
-            or any(name.startswith("sec-fetch-") for name in request.headers)
-        )
+    if issuing and (
+        "origin" in request.headers
+        or any(name.startswith("sec-fetch-") for name in request.headers)
     ):
         raise session_error(426, "client_upgrade_required")
     return "native"

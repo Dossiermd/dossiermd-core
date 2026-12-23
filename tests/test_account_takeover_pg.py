@@ -38,7 +38,6 @@ from tests.account_takeover_support import (
     rescue_token_for,
     reset,
     reset_token_for,
-    session_mode,
 )
 from tests.test_auth_step_up import MemoryRedis
 
@@ -66,7 +65,7 @@ async def _held(pg_client, mail, email: str) -> None:
 
 
 @pytest.mark.pg_race
-async def test_undo_runs_end_to_end(pg_client, pg_race, mail, session_mode, monkeypatch):
+async def test_undo_runs_end_to_end(pg_client, pg_race, mail, enforced_mode, monkeypatch):
     email, moved = _email(), _email()
     registered = await _register(pg_client, email, f"dev-{uuid4().hex[:10]}")
     credential = await add_passkey(email, age_hours=48)
@@ -130,7 +129,7 @@ async def test_one_link_has_exactly_one_winner(pg_client, pg_race, mail, enforce
 
 
 @pytest.mark.pg_race
-async def test_a_hold_places_cancels_and_releases(pg_client, pg_race, mail, session_mode):
+async def test_a_hold_places_cancels_and_releases(pg_client, pg_race, mail, enforced_mode):
     email = _email()
     await _held(pg_client, mail, email)
     user = await account(email)
@@ -153,7 +152,7 @@ async def test_a_hold_places_cancels_and_releases(pg_client, pg_race, mail, sess
 
 
 @pytest.mark.pg_race
-async def test_two_cron_runs_release_a_hold_once(pg_client, pg_race, mail, session_mode):
+async def test_two_cron_runs_release_a_hold_once(pg_client, pg_race, mail, enforced_mode):
     email = _email()
     await _held(pg_client, mail, email)
     user = await account(email)
@@ -183,7 +182,7 @@ async def test_two_cron_runs_release_a_hold_once(pg_client, pg_race, mail, sessi
 
 
 @pytest.mark.pg_race
-async def test_the_passkey_factor_signs_in(pg_client, pg_race, session_mode, monkeypatch):
+async def test_the_passkey_factor_signs_in(pg_client, pg_race, enforced_mode, monkeypatch):
     app.dependency_overrides[get_redis] = lambda: store
     store = MemoryRedis()
     email, device = _email(), f"dev-{uuid4().hex[:10]}"

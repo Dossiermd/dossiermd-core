@@ -297,9 +297,7 @@ async def malware_case(case, size, conftest, metrics=None):
         with pytest.MonkeyPatch.context() as monkeypatch:
             conftest.fresh_console_mail_budgets.__wrapped__(monkeypatch, request)
             auth_policy = conftest.memory_auth_policy.__wrapped__(monkeypatch, request)
-            fixture = conftest.client.__wrapped__(
-                None, monkeypatch, request, auth_policy, Path(tmp)
-            )
+            fixture = conftest.client.__wrapped__(None, monkeypatch, auth_policy, Path(tmp))
             parser_fixture = conftest.configured_parser_client.__wrapped__(monkeypatch)
             async with aclosing(fixture), aclosing(parser_fixture):
                 await anext(parser_fixture)

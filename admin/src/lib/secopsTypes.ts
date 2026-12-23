@@ -250,7 +250,6 @@ export interface SecopsRuleOut {
   attack_url: string;
   unmutable: boolean;
   entity_unmutable: boolean;
-  reported_off: boolean;
   fires_30d: number;
   last_failure_at: string | null;
   description: string;

@@ -115,8 +115,6 @@ fun securityHoldMessage(error: Throwable?): String? {
 }
 // 503 security_store_unavailable on a /capabilities/* link route. Links open on the web.
 const val LINK_CHECKS_UNAVAILABLE = "Link checks are temporarily unavailable. Try again in 5 seconds."
-/** A retired link format (HTTP 410 `legacy_link_retired`); the server sends the same words. */
-const val LEGACY_LINK_RETIRED = "This link format has expired. Ask for a new link."
 
 // TWIN: web/src/lib/authMessages.ts ↔ iOS UI/AuthMessages.swift reauthFactorMessage.
 // verify_reauth sends exact string details (no detail.code); never infer the failure from form input.

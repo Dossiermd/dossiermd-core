@@ -25,7 +25,6 @@ from app.api.auth import (
     reserve_auth_email,
 )
 from app.audit.log import record_audit
-from app.config import get_settings
 from app.db import get_session
 from app.deps import CurrentUser, get_current_user, get_redis
 from app.models.audit import ActorType, AuditAction
@@ -36,9 +35,7 @@ from app.realtime import publish_change, publish_user_change
 from app.schemas import (
     AccountAcceptanceRequest,
     ConfirmEmailRequest,
-    EmailLinkResult,
     PasswordPolicyErrorOut,
-    RegisterResponse,
     ResendSignupRequest,
     VerificationSentOut,
     VerifySignupRequest,
@@ -175,7 +172,7 @@ async def _complete_signup(
     prepared: recovery.PreparedRecoveryWrap,
     password_verified: bool,
     response: Response,
-) -> RegisterResponse | NativeRegisterResponse | BrowserRegisterResponse:
+) -> NativeRegisterResponse | BrowserRegisterResponse:
     """Turn a proven signup challenge into an account. Re-checks the address: an invite
     signup or another user's address change may have claimed it since the code was sent."""
     require_open_signup()
@@ -222,8 +219,9 @@ async def _complete_signup(
 
 @router.post(
     "/register/verify",
-    response_model=RegisterResponse
-    | Annotated[NativeRegisterResponse | BrowserRegisterResponse, Field(discriminator="transport")],
+    response_model=Annotated[
+        NativeRegisterResponse | BrowserRegisterResponse, Field(discriminator="transport")
+    ],
     status_code=status.HTTP_201_CREATED,
     responses={
         **SESSION_ERROR_RESPONSES,
@@ -241,7 +239,7 @@ async def verify_signup(
     response: Response,
     session: AsyncSession = Depends(get_session),
     redis: Any = Depends(get_redis),
-) -> RegisterResponse | NativeRegisterResponse | BrowserRegisterResponse:
+) -> NativeRegisterResponse | BrowserRegisterResponse:
     """Finish a verify-first signup with the mailed code: creates the account and returns the
     first session plus the one-time recovery phrase."""
     _require_enabled()
@@ -368,13 +366,10 @@ async def _apply_user_challenge(
             rescue_token = await issue_rescue_link(
                 session, user, "email_change", restore_email=old_email
             )
-            if get_settings().session_mode == "enforce":
-                # Retire every chain and retry envelope, with the one version bump.
-                await core.revoke_user_sessions_locked(
-                    session, user=user, now=now, reason="email_change"
-                )
-            else:
-                user.token_version += 1
+            # Retire every chain and retry envelope, with the one version bump.
+            await core.revoke_user_sessions_locked(
+                session, user=user, now=now, reason="email_change"
+            )
             await revoke_all_for_user(
                 session, user.id, principal=Principal.user(str(user.id)), reason="email change"
             )
@@ -534,7 +529,7 @@ async def verify_email_link_action(
     *,
     link_hash: str,
     password: str | None,
-) -> EmailLinkResult | NativeSignupLinkOut | BrowserSignupLinkOut | EmailNonIssuingOut:
+) -> NativeSignupLinkOut | BrowserSignupLinkOut | EmailNonIssuingOut:
     """Apply a discovered signup/change/verify link challenge. Shared by the raw-token POST
     and the capability handle; the CURRENT link hash is re-read under the final locks and the
     challenge is consumed only in the successful transaction."""
@@ -561,9 +556,7 @@ async def verify_email_link_action(
             )
         if isinstance(reg, NativeRegisterResponse):
             return NativeSignupLinkOut(email=email, **reg.model_dump())
-        if isinstance(reg, BrowserRegisterResponse):
-            return BrowserSignupLinkOut(email=email, **reg.model_dump())
-        return EmailLinkResult(purpose="signup", email=email, **reg.model_dump())
+        return BrowserSignupLinkOut(email=email, **reg.model_dump())
     user_id = ch.user_id
     if user_id is None:
         raise HTTPException(status.HTTP_400_BAD_REQUEST, CODE_INVALID)
@@ -576,6 +569,4 @@ async def verify_email_link_action(
     if ch is None or ch.user_id != user_id or user.is_demo:
         raise HTTPException(status.HTTP_400_BAD_REQUEST, CODE_INVALID)
     purpose = await _apply_user_challenge(session, user, ch, redis)
-    if get_settings().session_mode == "enforce":
-        return EmailNonIssuingOut(purpose=purpose, email=user.email)
-    return EmailLinkResult(purpose=purpose, email=user.email)
+    return EmailNonIssuingOut(purpose=purpose, email=user.email)

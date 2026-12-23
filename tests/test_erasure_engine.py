@@ -14,6 +14,7 @@ from app.models.family import Family
 from app.models.family_key import FamilyKey
 from app.models.record import MedicalRecord
 from tests.erasure_helpers import _add_co_member, _add_member, _add_record, _auth, _ctx
+from tests.session_cases import forget_used_codes
 
 
 @pytest.fixture(autouse=True)
@@ -224,7 +225,9 @@ async def test_login_waits_for_children(client):
         assert (fams, persons) == (1, 0)
         assert user.is_active is False and user.token_version == 1
         assert (
-            await session.execute(select(UserDevice).where(UserDevice.user_id == uid))
+            await session.execute(
+                select(UserDevice).where(UserDevice.client_device_id == "waiting-device")
+            )
         ).scalar_one().revoked_at is not None
         assert await execute_login(session, parent) is False
         assert await session.get(User, uid) is user
@@ -425,7 +428,11 @@ async def test_erase_totp_leg(client, close_login):
     from tests.test_twofa import _code
 
     token, unit_id = await _ctx(client, "erase-totp@example.com")
-    setup = await client.post("/auth/2fa/setup", headers=_auth(token))
+    setup = await client.post(
+        "/auth/2fa/setup",
+        headers=_auth(token),
+        json={"current_password": "correct horse battery staple"},
+    )
     assert setup.status_code == 200, setup.text
     secret = setup.json()["secret"]
     enabled = await client.post(
@@ -442,6 +449,7 @@ async def test_erase_totp_leg(client, close_login):
     }
     missing = await client.post(path, json=body, headers=_auth(token))
     assert missing.status_code == 400 and missing.json()["detail"] == "two-factor code is required"
+    await forget_used_codes()
     body["totp_code"] = _code(secret)
     valid = await client.post(path, json=body, headers=_auth(token))
     assert valid.status_code == 202, valid.text

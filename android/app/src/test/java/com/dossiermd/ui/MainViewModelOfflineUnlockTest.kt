@@ -323,6 +323,23 @@ class MainViewModelOfflineUnlockTest {
         assertEquals("user-1", vault.heldUser())
     }
 
+    /** "Can't connect" signs out like every other button: not before it says what that deletes. */
+    @Test fun signingOutWhileUnreachableNamesTheEntriesFirst() {
+        seedVault(); seedQueue(2)
+        compose.runSessionIo {
+            repo.tokens.save(TokenPair("fixture-access", "fixture-refresh"))
+            repo.tokens.markRefreshSuperseded(requireNotNull(repo.tokens.refreshOwner()))
+        }
+        val model = testViewModel(repo).also { vm = it }
+        compose.waitUntil(10_000) { ShadowLooper.idleMainLooper(); model.refreshSignInRequired }
+        compose.renderScreen { AppRootContent(model, foregroundServices = false) }
+
+        compose.onNodeWithText("Sign out").performScrollTo().performClick()
+        compose.awaitText("2 entries saved on this device have not been sent yet. Signing out deletes them.")
+        assertNotNull(compose.runSessionIo { repo.tokens.refreshToken() })
+        assertVaultAndQueueSurvived(2)
+    }
+
     @Test fun supersededRecoveryActionIsAccessibleAtLargeText() {
         var actions = 0
         var titleColor = Color.Unspecified

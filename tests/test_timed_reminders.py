@@ -594,3 +594,55 @@ async def test_a_legacy_item_keeps_the_server_date(client, monkeypatch):
     assert intake["taken_on"] != server_day.isoformat()
     row = await _listed(client, h, unit, sid, monkeypatch, now)
     assert (row["due_today"], row["doses_today"], row["taken_today"]) == (True, 1, True)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("tz", [LA, SYDNEY])
+async def test_a_dose_just_before_midnight_still_shows_after_it(client, monkeypatch, tz):
+    """An alarm for a 23:59 dose may only run once the day has ended. The reminder is still in the
+    feed then, for the day it was due, until two hours after its time."""
+    h, unit, me = await _ctx(client, f"midnight-{tz[-3:].lower()}@example.com")
+    sid, day = await _scheduled(client, h, unit, me, tz, times=("08:00", "23:59"))
+    await _worker_tick(monkeypatch, _at(day, "07:00", tz))
+    await _worker_tick(monkeypatch, _at(day + DAY, "00:01", tz))
+    assert {e.scheduled_for for e in await _events(sid)} == {day + DAY}  # both rolled on
+
+    rows = await _bell(client, h, unit, monkeypatch, _at(day + DAY, "00:05", tz))
+    # The 08:00 dose is long past, and the new day's doses are not due yet.
+    assert [(r["due_on"], r["scheduled_for"], r["scheduled_time"]) for r in rows] == [
+        (day.isoformat(), day.isoformat(), "23:59")
+    ]
+    assert await _bell(client, h, unit, monkeypatch, _at(day + DAY, "01:58", tz))
+    assert await _bell(client, h, unit, monkeypatch, _at(day + DAY, "01:59", tz)) == []
+
+
+@pytest.mark.asyncio
+async def test_a_late_dose_filed_on_its_own_day_clears_its_reminder(client, monkeypatch):
+    h, unit, me = await _ctx(client, "midnight-taken@example.com")
+    sid, day = await _scheduled(client, h, unit, me, LONDON, times=("23:59",))
+    await _worker_tick(monkeypatch, _at(day, "07:00", LONDON))
+    late = _at(day + DAY, "00:05", LONDON)
+    await _worker_tick(monkeypatch, late)
+    assert len(await _bell(client, h, unit, monkeypatch, late)) == 1
+    await _log_at(client, h, unit, sid, monkeypatch, late, {"taken_on": day.isoformat()})
+    assert await _bell(client, h, unit, monkeypatch, late) == []
+    # The new day's own dose is untouched.
+    assert (await _listed(client, h, unit, sid, monkeypatch, late))["doses_today"] == 0
+    assert len(await _bell(client, h, unit, monkeypatch, _at(day + DAY, "23:59", LONDON))) == 1
+
+
+@pytest.mark.asyncio
+async def test_a_late_dose_snoozed_past_its_limit_comes_back(client, monkeypatch):
+    h, unit, me = await _ctx(client, "midnight-snooze@example.com")
+    _sid, day = await _scheduled(client, h, unit, me, LONDON, times=("23:59",))
+    await _worker_tick(monkeypatch, _at(day, "07:00", LONDON))
+    now = _at(day + DAY, "01:05", LONDON)
+    await _worker_tick(monkeypatch, now)
+    [row] = await _bell(client, h, unit, monkeypatch, now)
+    r = await client.post(
+        f"/families/{unit}/notifications/{row['id']}/snooze", params={"minutes": 60}, headers=h
+    )
+    assert r.status_code < 300, r.text
+    assert await _bell(client, h, unit, monkeypatch, now) == []
+    assert len(await _bell(client, h, unit, monkeypatch, _at(day + DAY, "02:06", LONDON))) == 1
+    assert await _bell(client, h, unit, monkeypatch, _at(day + DAY, "04:06", LONDON)) == []

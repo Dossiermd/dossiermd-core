@@ -17,7 +17,6 @@ import pytest
 from sqlalchemy import func, select, update
 
 from app import db
-from app.config import get_settings
 from app.models import AuthSecurityNotice, AuthSession, TotpUsedStep, User
 from app.models.audit import AuditAction, AuditLog
 from app.models.family import FamilyMember as FamilyMemberModel
@@ -123,9 +122,7 @@ async def _enabled_account(client, clock, email: str) -> tuple[dict, str, dict]:
 
 
 @pytest.mark.security_foundation
-async def test_enforced_setup_requires_the_password_and_writes_only_pending(
-    client, enforced_mode, clock
-):
+async def test_setup_requires_the_password_and_writes_only_pending(client, enforced_mode, clock):
     pair = await _register(client, "setup@example.com", "setup-device")
     headers = _auth(pair["access_token"])
     before = await _factor_state("setup@example.com")
@@ -143,14 +140,6 @@ async def test_enforced_setup_requires_the_password_and_writes_only_pending(
     assert user.totp_pending_created_at is not None
     assert user.token_version == before[6]  # setup is not a session boundary
     assert (await client.get("/me", headers=headers)).status_code == 200
-
-
-async def test_prepare_setup_keeps_the_old_bodyless_call(client, clock):
-    pair = await _register(client, "setup-prepare@example.com", "setup-prepare-device")
-    reply = await client.post("/auth/2fa/setup", headers=_auth(pair["access_token"]))
-    assert reply.status_code == 200, reply.text
-    user = await _user("setup-prepare@example.com")
-    assert user.totp_secret is None and user.totp_pending_secret is not None
 
 
 async def test_setup_never_touches_an_enabled_factor(client, enforced_mode, clock):
@@ -356,52 +345,28 @@ async def test_a_signin_step_cannot_also_mint_a_pat(client, enforced_mode, clock
     assert again.status_code == 400 and again.json()["detail"] == TOTP_USED
 
 
-async def test_prepare_consumes_no_step(client, clock):
-    pair = await _register(client, "prepare-step@example.com", "prepare-step-device")
-    headers = _auth(pair["access_token"])
-    secret = (await client.post("/auth/2fa/setup", headers=headers)).json()["secret"]
-    code = _code(secret, clock)
-    enabled = await client.post(
-        "/auth/2fa/enable", json={"current_password": PASSWORD, "code": code}, headers=headers
-    )
-    assert enabled.status_code == 200, enabled.text
-    # The prepare first enable ends every session and returns the caller's fresh JWT
-    # pair, not an enforce session envelope.
-    session = enabled.json()["session"]
-    assert "transport" not in session and "session_id" not in session
-    headers = _auth(session["access_token"])
-    off = await client.post("/auth/2fa/disable", json={"code": code}, headers=headers)
-    assert off.status_code == 204, off.text
-    assert await _count(TotpUsedStep) == 0
-
-
 # --- passkeys require user verification -------------------------------------------------
 
 
-@pytest.mark.parametrize(("mode", "expected"), [("prepare", "preferred"), ("enforce", "required")])
-async def test_passkey_options_require_user_verification(client, clock, request, mode, expected):
+async def test_passkey_options_require_user_verification(client, clock, enforced_mode):
     from tests.test_passkeys import redis as _redis_fixture
 
     _redis_fixture.__wrapped__(client)
-    if mode == "enforce":
-        request.getfixturevalue("enforced_mode")
-    pair = await _register(client, f"uv-{mode}@example.com", "uv-device")
+    pair = await _register(client, "uv@example.com", "uv-device")
     begin = await client.post(
         "/auth/passkeys/register/begin",
         json={"current_password": PASSWORD},
         headers=_auth(pair["access_token"]),
     )
     assert begin.status_code == 200, begin.text
-    assert begin.json()["authenticatorSelection"]["userVerification"] == expected
+    assert begin.json()["authenticatorSelection"]["userVerification"] == "required"
     login = await client.post("/auth/passkeys/login/begin", json={})
     assert login.status_code == 200, login.text
-    assert login.json()["options"]["userVerification"] == expected
+    assert login.json()["options"]["userVerification"] == "required"
 
 
-async def test_passkey_verifiers_demand_user_verification(monkeypatch):
-    """Every verifier passes an explicit require_user_verification: True at step-up, and
-    the enforce gate for sign-in and enrolment (RP, origin and
-    sign-count checks are unchanged)."""
+async def test_passkey_verifiers_demand_user_verification():
+    """Every verifier passes an explicit require_user_verification=True."""
     import ast
     import inspect
 
@@ -421,38 +386,17 @@ async def test_passkey_verifiers_demand_user_verification(monkeypatch):
     for call in calls:
         flag = {k.arg: k.value for k in call.keywords}.get("require_user_verification")
         assert flag is not None, call.func.id
-        assert (isinstance(flag, ast.Constant) and flag.value is True) or (
-            isinstance(flag, ast.Call) and getattr(flag.func, "id", "") == "_uv_required"
-        ), call.func.id
-    monkeypatch.setattr(get_settings(), "session_mode", "prepare")
-    assert passkeys._uv_required() is False
-    monkeypatch.setattr(get_settings(), "session_mode", "enforce")
-    assert passkeys._uv_required() is True
+        assert isinstance(flag, ast.Constant) and flag.value is True, call.func.id
 
 
-@pytest.mark.parametrize("mode", ["prepare", "enforce"])
-async def test_a_signed_uv0_passkey_assertion_is_refused_only_in_enforce(
-    client, clock, monkeypatch, mode
-):
-    """The plan's validly signed UV=0 fixture: prepare keeps today's sign-in for a no-PIN
-    key; enforce refuses it and issues nothing."""
+async def test_a_signed_uv0_passkey_assertion_is_refused(client, clock, enforced_mode):
+    """A validly signed assertion without user verification issues nothing."""
     from tests.recent_auth_cases import add_passkey, assertion
     from tests.test_passkeys import redis as _redis_fixture
 
     _redis_fixture.__wrapped__(client)
-    email = f"uv0-{mode}@example.com"
-    await _register(client, email, f"uv0-{mode}-device")
-    if mode == "enforce":
-        for name, value in (
-            ("session_mode", "enforce"),
-            ("auth_region", "eu"),
-            ("auth_user_issuer", "https://app.eu.example.org"),
-            ("auth_user_audience", "dossiermd:eu:user"),
-            ("auth_admin_issuer", "https://admin.eu.example.org"),
-            ("auth_admin_audience", "dossiermd:eu:admin"),
-            ("auth_deployment_epoch", UUID(int=701)),
-        ):
-            monkeypatch.setattr(get_settings(), name, value)
+    email = "uv0@example.com"
+    await _register(client, email, "uv0-device")
     user = await _user(email)
     credential = await add_passkey(SimpleNamespace(user_id=user.id))
     begin = await client.post("/auth/passkeys/login/begin", json={})
@@ -464,14 +408,10 @@ async def test_a_signed_uv0_passkey_assertion_is_refused_only_in_enforce(
             "handle": begin.json()["handle"],
             "credential": assertion(credential, begin.json()["options"], uv=False),
         },
-        headers={"X-Device-Id": f"uv0-{mode}-device"},
+        headers={"X-Device-Id": "uv0-device"},
     )
-    if mode == "prepare":
-        assert reply.status_code == 200, reply.text
-        assert reply.json()["access_token"]
-    else:
-        assert reply.status_code in (400, 401), reply.text
-        assert await _count(AuthSession) == sessions_before
+    assert reply.status_code in (400, 401), reply.text
+    assert await _count(AuthSession) == sessions_before
 
 
 async def test_a_pending_setup_that_expires_before_the_lock_changes_nothing(

@@ -101,7 +101,6 @@ PASSWORD_ROUTES = (
     "register-and-graduate",
     "invitations/verify",
     "change-password",
-    "reset-password",
     "recover-account",
     "register/verify",
 )
@@ -156,7 +155,7 @@ def test_prepare_refresh_accepts_additive_native_request_id():
     assert request.refresh_token == "fictional"
 
 
-def test_session_contract_preserves_prepare_branches_and_adds_browser_routes():
+def test_session_contract_has_native_and_browser_sessions():
     spec = app.openapi()
     schemas = spec["components"]["schemas"]
     for name in SESSION_SCHEMAS:
@@ -179,19 +178,9 @@ def test_session_contract_preserves_prepare_branches_and_adds_browser_routes():
         assert generation["minimum"] == 0 and generation["format"] == "int64"
     assert set(schemas["NativeRefreshRequest"]["required"]) == {"refresh_token", "request_id"}
     assert schemas["BrowserRefreshRequest"]["required"] == ["request_id"]
+    # Kept so an app from before sessions is told to update instead of a field error.
     assert set(schemas["RefreshRequest"]["properties"]) == {"refresh_token"}
-    assert set(schemas["TokenPair"]["properties"]) == {
-        "access_token",
-        "refresh_token",
-        "token_type",
-    }
-    assert set(schemas["LoginResult"]["properties"]) == {
-        "access_token",
-        "refresh_token",
-        "token_type",
-        "totp_required",
-        "challenge",
-    }
+    assert not {"TokenPair", "LoginResult"} & schemas.keys()
     for path in (
         "/auth/browser-context",
         "/admin/auth/browser-context",
@@ -199,14 +188,13 @@ def test_session_contract_preserves_prepare_branches_and_adds_browser_routes():
     ):
         assert path in spec["paths"]
     assert "/auth/legacy-exchange" not in spec["paths"]
-    for path, model in (("/auth/login", "LoginResult"), ("/auth/refresh", "TokenPair")):
+    for path in ("/auth/login", "/auth/refresh"):
         response = spec["paths"][path]["post"]["responses"]["200"]
         assert response["description"]
-        branches = response["content"]["application/json"]["schema"]["anyOf"]
-        assert {"$ref": f"#/components/schemas/{model}"} in branches
+        schema = response["content"]["application/json"]["schema"]
         assert any(
             branch.get("discriminator", {}).get("propertyName") == "transport"
-            for branch in branches
+            for branch in schema.get("anyOf", [schema])
         )
 
 
@@ -870,15 +858,25 @@ def test_invitation_inbox_proof_contract():
     assert schemas["InvitationProofSentOut"]["properties"]["challenge_id"]["format"] == "uuid"
     assert "has_account" not in schemas["InvitationLookup"]["properties"]
     result = paths["/auth/invitations/verify"]["post"]["responses"]["201"]
-    assert {"$ref": "#/components/schemas/InvitationVerifiedOut"} in result["content"][
-        "application/json"
-    ]["schema"]["anyOf"]
-    verified = schemas["InvitationVerifiedOut"]
-    assert verified["discriminator"]["propertyName"] == "kind"
-    assert set(verified["discriminator"]["mapping"]) == {"accepted", "graduated"}
-    assert len(verified["oneOf"]) == 2
-    assert "recovery_code" not in schemas["InvitationAcceptedOut"]["properties"]
-    assert "recovery_code" in schemas["InvitationGraduatedOut"]["properties"]
+    assert result["content"]["application/json"]["schema"] == {
+        "$ref": "#/components/schemas/SessionInvitationVerifiedOut"
+    }
+    assert schemas["SessionInvitationVerifiedOut"]["discriminator"] == {
+        "propertyName": "transport",
+        "mapping": {
+            "browser": "#/components/schemas/BrowserInvitationVerifiedOut",
+            "native": "#/components/schemas/NativeInvitationVerifiedOut",
+        },
+    }
+    for transport in ("Browser", "Native"):
+        verified = schemas[f"{transport}InvitationVerifiedOut"]
+        assert verified["discriminator"]["propertyName"] == "kind"
+        assert set(verified["discriminator"]["mapping"]) == {"accepted", "graduated"}
+        assert len(verified["oneOf"]) == 2
+        accepted = schemas[f"{transport}InvitationAcceptedOut"]["properties"]
+        graduated = schemas[f"{transport}InvitationGraduatedOut"]["properties"]
+        assert "recovery_code" not in accepted
+        assert "recovery_code" in graduated
     verify = schemas["InvitationVerifyRequest"]
     # The X-Capability-Handle header carries the offer (and a proof handle the
     # challenge and proof); no route takes a raw body offer or link proof.
@@ -916,7 +914,6 @@ def test_password_writers_advertise_policy_and_safe_validation_errors():
         ("register-and-graduate", "202"),
         ("invitations/verify", "201"),
         ("change-password", "200"),
-        ("reset-password", "204"),
         ("recover-account", "204"),
         ("register/verify", "201"),
     ]:
@@ -931,7 +928,6 @@ def test_password_writers_advertise_policy_and_safe_validation_errors():
         ("RegisterAndAcceptRequest", "password"),
         ("RegisterAndGraduateRequest", "password"),
         ("ChangePasswordRequest", "new_password"),
-        ("ResetPasswordRequest", "new_password"),
         ("RecoverAccountRequest", "new_password"),
     ]:
         prop = schemas[model]["properties"][field]
@@ -1230,7 +1226,7 @@ def test_browser_flow_contracts_keep_flat_fields_and_transport_discrimination():
 
 
 @pytest.mark.parametrize(
-    "route", ["register-and-accept", "register-and-graduate", "reset-password", "recover-account"]
+    "route", ["register-and-accept", "register-and-graduate", "recover-account"]
 )
 async def test_browser_password_validation_matches_the_declared_422(client, route):
     path = f"/auth/{route}"

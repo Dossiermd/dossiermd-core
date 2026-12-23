@@ -24,6 +24,7 @@ from app.models.family_key import FamilyKey
 from app.realtime import RealtimeSubscriber
 from app.security import recovery
 from tests.account_acceptance import valid_acceptance
+from tests.session_cases import refresh
 
 PASSWORD = "correct horse battery staple"
 
@@ -275,7 +276,7 @@ async def test_login_refresh_and_change_password_still_work(client):
     )
     assert wrong.status_code == 401
 
-    refreshed = await client.post("/auth/refresh", json={"refresh_token": tokens["refresh_token"]})
+    refreshed = await refresh(client, tokens["refresh_token"])
     assert refreshed.status_code == 200, refreshed.text
 
     changed = await client.post(

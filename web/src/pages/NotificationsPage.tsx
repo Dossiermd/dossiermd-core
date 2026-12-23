@@ -37,6 +37,7 @@ export function NotificationsPage() {
     supplementId: string;
     memberId: string;
     notificationId: string;
+    dueOn: string;
     memberName: string;
   } | null>(null);
 
@@ -71,6 +72,7 @@ export function NotificationsPage() {
         supplementId: n.supplement_id,
         memberId: n.member_id,
         notificationId: n.id,
+        dueOn: n.due_on,
         memberName: n.member_name ?? "",
       });
       return;
@@ -194,6 +196,7 @@ export function NotificationsPage() {
         canEdit={canEdit}
           memberName={supplementReminder.memberName}
           notificationId={supplementReminder.notificationId}
+          dueOn={supplementReminder.dueOn}
           open
           onOpenChange={(o) => !o && setSupplementReminder(null)}
         />

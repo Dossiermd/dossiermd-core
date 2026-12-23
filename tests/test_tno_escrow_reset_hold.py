@@ -113,11 +113,9 @@ async def _released_grant(client, escrow, account) -> tuple[str, str, object]:  
 # ---------------------------------------------------------------- 1
 
 
-@pytest.mark.parametrize("mode", ["prepare", "enforce"])
-async def test_reset_link_starts_escrow_only_once(client, mail, escrow, monkeypatch, mode):  # noqa: F811
+async def test_reset_link_starts_escrow_only_once(client, mail, escrow):  # noqa: F811
     """The reviewed PoC: a replayed link (the attacker's own device key) is refused."""
-    monkeypatch.setattr(get_settings(), "session_mode", mode)
-    account = await escrow.make_account(f"poc-reuse-{mode}@example.com")
+    account = await escrow.make_account("poc-reuse@example.com")
     token = await _reset_token(client, mail, account["email"])
 
     async def start(dev):
@@ -134,24 +132,19 @@ async def test_reset_link_starts_escrow_only_once(client, mail, escrow, monkeypa
     assert first.status_code == 201, first.text
     second = await start(xwing_keygen())  # attacker replays the same link, own device key
     assert second.status_code == 400, (
-        f"{mode}: reused reset link started a second escrow hold: "
-        f"{second.status_code} {second.text}"
+        f"reused reset link started a second escrow hold: {second.status_code} {second.text}"
     )
     # Only the owner's hold exists, and it is still open.
     rows = _rows(escrow.state, account["user_id"])
     assert len(rows) == 1 and rows[0]["cancelled_at"] is None
 
 
-@pytest.mark.parametrize("mode", ["prepare", "enforce"])
 async def test_a_link_spent_on_escrow_cannot_then_start_a_reset(
     client,
     mail,
     escrow,  # noqa: F811
-    monkeypatch,
-    mode,
 ):
-    monkeypatch.setattr(get_settings(), "session_mode", mode)
-    account = await escrow.make_account(f"tno-cross-{mode}@example.com")
+    account = await escrow.make_account("tno-cross@example.com")
     token = await _reset_token(client, mail, account["email"])
     assert (
         await client.post("/auth/recovery-escrow/start", json=_start_body(account, token))
@@ -160,16 +153,12 @@ async def test_a_link_spent_on_escrow_cannot_then_start_a_reset(
     assert refused.status_code == 400, refused.text
 
 
-@pytest.mark.parametrize("mode", ["prepare", "enforce"])
 async def test_a_link_spent_on_a_reset_cannot_then_start_escrow(
     client,
     mail,
     escrow,  # noqa: F811
-    monkeypatch,
-    mode,
 ):
-    monkeypatch.setattr(get_settings(), "session_mode", mode)
-    account = await escrow.make_account(f"tno-cross2-{mode}@example.com")
+    account = await escrow.make_account("tno-cross2@example.com")
     token = await _reset_token(client, mail, account["email"])
     staged, _, _ = await _reset(client, account, {"reset_token": token}, keys=_own_keys(account))
     assert staged.status_code == 200, staged.text
@@ -184,7 +173,6 @@ async def test_two_concurrent_starts_with_one_link_open_one_hold(
     escrow,  # noqa: F811
     monkeypatch,
 ):
-    monkeypatch.setattr(get_settings(), "session_mode", "enforce")
     account = await escrow.make_account("tno-concurrent@example.com")
     token = await _reset_token(client, mail, account["email"])
     hsm = get_recovery_hsm_client()

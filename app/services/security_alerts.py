@@ -26,7 +26,6 @@ import contextlib
 import datetime
 import logging
 import re
-import secrets
 import uuid
 from typing import Any, Literal, NamedTuple, cast
 from uuid import uuid4
@@ -238,20 +237,6 @@ async def resolve_signin_device(
     session.add(device)
     await _stamp_device_identity(session, device, identity, now, user_agent)
     return SigninDevice(device, True, True)
-
-
-async def unknown_device(session: AsyncSession, user: User) -> UserDevice:
-    """Prepare-mode twin of the enforce path's row for a sign-in with no usable device id. A
-    session bound to nothing would skip the new-device hold by dropping one header."""
-    device = UserDevice(
-        user_id=user.id,
-        client_device_id=secrets.token_urlsafe(32),
-        label="Unknown device",
-        last_seen_at=datetime.datetime.now(tz=datetime.UTC),
-    )
-    session.add(device)
-    await session.flush()
-    return device
 
 
 class SessionNoticeUnavailable(Exception):

@@ -15,7 +15,7 @@ from sqlalchemy import update
 
 import app.db as _db
 from app.models.measurement import Measurement
-from app.security.tokens import create_token
+from tests.session_cases import issue_access
 from tests.test_tno_grants_and_lazy_batches import _seed_tno_family
 from tests.test_tno_one_way_measurements import MARKER, _grant, _reading, _rows
 
@@ -25,7 +25,7 @@ FITBIT = {"source": "device", "source_app": "Fitbit"}
 
 
 async def _keyed_reading(client, fid, mid, uid, tv, dk_std, at=AT) -> Measurement:
-    token = create_token(str(uid), "access", token_version=tv)
+    token = await issue_access(uid)
     path = f"/families/{fid}/measurements"
     r = await client.post(
         path,
@@ -55,7 +55,7 @@ async def test_rows_are_stamped_with_the_writing_login(client):
     row = await _keyed_reading(client, fid, mid, uid, tv, dk_std)
     assert row.written_by_user_id == uid
 
-    token = create_token(str(uid), "access", token_version=tv)
+    token = await issue_access(uid)
     r = await client.post(
         f"/families/{fid}/measurements/batch",
         headers={"Authorization": f"Bearer {token}", **MARKER},
@@ -70,7 +70,7 @@ async def test_a_keyless_single_overwrite_never_answers_with_another_writers_id(
     uid, fid, mid, tv, dk_std, *_ = await _seed_tno_family(email="tno-probe@example.com")
     stored = await _keyed_reading(client, fid, mid, uid, tv, dk_std)
     await _forget_writer(stored.id)
-    token = create_token(str(uid), "access", token_version=tv)
+    token = await issue_access(uid)
 
     # The probe guesses person, metric, instant AND app right. Before the fix the answer was
     # {"id": <stored id>, "idempotent_replay": true}.
@@ -95,7 +95,7 @@ async def test_a_keyless_batch_overwrite_matches_only_the_callers_own_rows(clien
     theirs = await _keyed_reading(client, fid, mid, uid, tv, dk_std, at=AT)
     await _keyed_reading(client, fid, mid, uid, tv, dk_std, at=AT2)
     await _forget_writer(theirs.id)
-    token = create_token(str(uid), "access", token_version=tv)
+    token = await issue_access(uid)
 
     r = await client.post(
         f"/families/{fid}/measurements/batch",
@@ -118,7 +118,7 @@ async def test_a_keyless_batch_overwrite_matches_only_the_callers_own_rows(clien
 async def test_a_keyless_caller_cannot_edit_or_delete_a_stored_reading(client, verb):
     uid, fid, mid, tv, dk_std, *_ = await _seed_tno_family(email=f"tno-{verb}@example.com")
     stored = await _keyed_reading(client, fid, mid, uid, tv, dk_std)
-    token = create_token(str(uid), "access", token_version=tv)
+    token = await issue_access(uid)
     for extra in ({}, MARKER):
         headers = {"Authorization": f"Bearer {token}", **extra}
         if verb == "delete":

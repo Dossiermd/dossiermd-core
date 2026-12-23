@@ -29,7 +29,6 @@ A healthy `api` therefore means the checks passed. The checks are in
 
 - a missing or weak `DM_JWT_SECRET`, or development key-service tokens
 - the development database password (set `DM_POSTGRES_PASSWORD`)
-- `DM_SESSION_MODE` set to anything but `enforce`
 - `DM_TNO_MODE` set to anything but `enforce`, and `DM_KMS_BACKEND=local` unless
   `DM_ALLOW_LOCAL_KMS_IN_PROD=true`
 - a `DM_RECOVERY_HSM_TOKEN` shorter than 32 characters, or the published development token

@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import asyncio
 import base64
 import binascii
 import contextlib
@@ -38,7 +37,6 @@ from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession
 
 from app.api.browser_sessions import browser_logout, browser_refresh, patient_refresh_guard
 from app.api.erasure_errors import shared_choice_http_error
-from app.api.legacy_capabilities import RETIRED_RESPONSES, legacy_link_retired_error
 from app.audit.log import audit_subject_key, record_audit
 from app.config import get_settings
 from app.db import get_session
@@ -48,7 +46,6 @@ from app.deps import (
     get_dispatcher,
     get_redis,
     get_redis_degraded,
-    get_signed_device,
     recheck_current_session,
     refresh_current_user,
     session_refused,
@@ -70,6 +67,7 @@ from app.models.schedule import Notification
 from app.models.user import User
 from app.realtime import publish_change, publish_user_change
 from app.schemas import (
+    RECOVERY_MESSAGE,
     AccountAcceptanceRequest,
     AccountPolicyOut,
     AccountRescueOut,
@@ -85,13 +83,9 @@ from app.schemas import (
     CloseAccountValidationErrorOut,
     CountryAvailabilityCheckOut,
     CountryCode,
-    InvitationAcceptedOut,
-    InvitationGraduatedOut,
     InvitationProofSentOut,
-    InvitationVerifiedOut,
     InvitationVerifyRequest,
     LoginRequest,
-    LoginResult,
     OwnerProofRequest,
     PasswordPolicyErrorOut,
     PasswordResetHeldOut,
@@ -101,13 +95,10 @@ from app.schemas import (
     RegisterAndAcceptRequest,
     RegisterAndGraduateRequest,
     RegisterRequest,
-    RegisterResponse,
     RequestResetRequest,
     ResetHoldCancelRequest,
-    ResetPasswordRequest,
     SigninLinkExchangeRequest,
     SigninLinkRequest,
-    TokenPair,
     TwoFACodeRequest,
     TwoFADisableResponse,
     TwoFAEnableRequest,
@@ -172,7 +163,7 @@ from app.security.passwords import (
     verify_password_async,
 )
 from app.security.principal import Principal
-from app.security.tokens import TokenBindings, create_token, decode_token
+from app.security.tokens import create_token, decode_token
 from app.services import auth_links, passkeys, password_reset, security_alerts
 from app.services import capabilities as caps
 from app.services import email_verification as ev
@@ -245,11 +236,9 @@ from app.services.passkeys import (
 )
 from app.services.password_screening import check_new_password, screen_new_password
 from app.services.ratelimit import (
-    _REDIS_TIMEOUT_S,
     AuthPurpose,
     AuthReservation,
     StoreBudget,
-    _twofa_unavailable,
     auth_account_admit,
     auth_account_key,
     auth_admit,
@@ -263,7 +252,6 @@ from app.services.ratelimit import (
     client_identity,
     identity_ip_line,
     invitation_attempt_limit,
-    network_guess_admit,
     network_rate_limit,
     require_auth_admission,
     security_store_unavailable,
@@ -319,56 +307,6 @@ def _spawn_signin_email(
     )
 
 
-async def _finalize_signin(
-    session: AsyncSession, redis, request: Request, user: User
-) -> UserDevice | None:
-    """Shared tail of every interactive sign-in (password, 2FA verify, passkey):
-    upsert the calling device, audit the login, alert when the device is new (or no
-    device id was sent — absence must not dodge the alert), then commit and publish.
-    Demo sessions never reach here (/auth/demo-session mints tokens directly).
-
-    Returns the device row so the caller mints tokens carrying its ``did`` claim."""
-    if not user.is_active:
-        raise HTTPException(status.HTTP_401_UNAUTHORIZED, "invalid credentials")
-    device, is_new, unfamiliar = await security_alerts.resolve_signin_device(
-        session,
-        user,
-        device_id=request.headers.get("x-device-id", ""),
-        device_name=request.headers.get("x-device-name", ""),
-        platform=request.headers.get("x-client", ""),
-        user_agent=request.headers.get("user-agent", ""),
-        identity=client_identity(request),
-    )
-    if device is None:
-        device = await security_alerts.unknown_device(session, user)
-    await record_audit(
-        session,
-        actor_type=ActorType.user,
-        actor_id=str(user.id),
-        action=AuditAction.login,
-        resource=f"device:{device.id}" if device is not None else None,
-        reason="new device" if is_new else None,
-    )
-    family_id = None
-    rescue_token = None
-    if is_new:
-        family_id = await security_alerts.notify_new_device_login(session, user, device)
-        rescue_token = await issue_rescue_link(session, user, "new_device")
-    await session.commit()
-    emit(
-        SignalKind.LOGIN_SUCCESS,
-        request=request,
-        user_id=user.id,
-        attrs={"new_device": int(unfamiliar)},
-    )
-    if family_id is not None:
-        with contextlib.suppress(Exception):  # realtime is best-effort, never breaks login
-            await publish_change(redis, family_id, "notifications")
-    if rescue_token is not None:
-        _spawn_signin_email(user, request, device, rescue_token)
-    return device
-
-
 def _emit_first_session(request: Request, user_id: uuid.UUID) -> None:
     """The sign-up device, so never new. Without this row the first network reads as first seen
     to every rule that asks, on the account's second device. Call it after the commit.
@@ -389,16 +327,10 @@ async def _signin_result(
     redis,
     request: Request,
     user: User,
-    response: Response | None = None,
+    response: Response,
     *,
     password_path: bool = False,
-) -> (
-    LoginResult
-    | TwofaChallengeOut
-    | PasskeyFactorChallengeOut
-    | NativeSessionOut
-    | BrowserSessionOut
-):
+) -> TwofaChallengeOut | PasskeyFactorChallengeOut | NativeSessionOut | BrowserSessionOut:
     """Password and passkey sign-in share the enrolled-factor gate and session tail. On the
     password path a passkey with no TOTP is the enrolled factor; a passkey sign-in has just
     proved it, so that path never takes this branch."""
@@ -410,31 +342,23 @@ async def _signin_result(
         challenge = create_token(
             str(user.id), "twofa", token_version=user.token_version, jti=uuid.uuid4().hex
         )
-        # Enforce: before second-factor completion, a challenge only, never a session.
-        if _enforced():
-            return TwofaChallengeOut(challenge=challenge)
-        return LoginResult(totp_required=True, challenge=challenge)
-    if _enforced():
-        snapshot = (user.id, user.token_version, user.password_hash, user.totp_secret)
-        # Persist a rehash or the passkey's counter, releasing every lock, so finalization
-        # takes context → account → device → session in the shared order.
-        await session.commit()
-        async with _session_refusals(session):
-            context = await _signin_context(session, request, purpose="signin")
-            locked = await lock_credential_user(session, snapshot[0], token_version=snapshot[1])
-            if (
-                (locked.password_hash, locked.totp_secret) != snapshot[2:]
-                or locked.totp_enabled
-                or locked.is_demo
-                or (password_path and await passkey_is_only_factor(session, locked))
-            ):
-                raise HTTPException(status.HTTP_401_UNAUTHORIZED, "invalid credentials")
-            return await _enforced_signin(
-                session, redis, request, cast(Response, response), locked, context
-            )
-    device = await _finalize_signin(session, redis, request, user)
-    pair = _issue_tokens(user, device)
-    return LoginResult(access_token=pair.access_token, refresh_token=pair.refresh_token)
+        # Before second-factor completion, a challenge only, never a session.
+        return TwofaChallengeOut(challenge=challenge)
+    snapshot = (user.id, user.token_version, user.password_hash, user.totp_secret)
+    # Persist a rehash or the passkey's counter, releasing every lock, so finalization
+    # takes context → account → device → session in the shared order.
+    await session.commit()
+    async with _session_refusals(session):
+        context = await _signin_context(session, request, purpose="signin")
+        locked = await lock_credential_user(session, snapshot[0], token_version=snapshot[1])
+        if (
+            (locked.password_hash, locked.totp_secret) != snapshot[2:]
+            or locked.totp_enabled
+            or locked.is_demo
+            or (password_path and await passkey_is_only_factor(session, locked))
+        ):
+            raise HTTPException(status.HTTP_401_UNAUTHORIZED, "invalid credentials")
+        return await _finalize_signin(session, redis, request, response, locked, context)
 
 
 def _passkey_factor_challenge(user: User, *, owner_attempt: bool = False) -> str:
@@ -461,30 +385,6 @@ _HELD_SESSION_RESPONSES = {
         "model": SESSION_ERROR_RESPONSES[403]["model"] | SecurityHoldError,
     },
 }
-
-
-def _issue_tokens(user: User, device: UserDevice | None = None) -> TokenPair:
-    # Embed the user's token_version so a later bump (password change/reset/close)
-    # invalidates these tokens — checked in get_current_user and /refresh. When the
-    # sign-in resolved a device row, its id rides as ``did``: /auth/refresh rejects a
-    # revoked device, which is what makes per-device sign-out effective.
-    # Prepare only: enforce issuance is the rotating session core (create_session_locked).
-    version = user.token_version
-    bindings = (
-        TokenBindings(device_id=device.id, device_epoch=device.auth_epoch)
-        if device is not None
-        else None
-    )
-    return TokenPair(
-        access_token=create_token(str(user.id), "access", token_version=version, bindings=bindings),
-        refresh_token=create_token(
-            str(user.id), "refresh", token_version=version, bindings=bindings
-        ),
-    )
-
-
-def _enforced() -> bool:
-    return get_settings().session_mode == "enforce"
 
 
 def _refusal_error(refusal: core.SessionRefusal) -> HTTPException:
@@ -541,7 +441,7 @@ async def _issue_session(
     replaces: uuid.UUID | None = None,
     change_id: str | None = None,
 ) -> tuple[NativeSessionOut | BrowserSessionOut, uuid.UUID]:
-    """Enforce tail of every patient issuer. The caller holds its family → context →
+    """The tail of every patient issuer. The caller holds its family → context →
     account locks and has staged its own writes (account, audit, device, proof). Create
     the session, commit ONCE, then mint access from the committed row and serialize.
     Nothing credential-bearing leaves before that commit; any failure rolls all of it back.
@@ -607,7 +507,7 @@ async def _after_new_device(
     _spawn_signin_email(user, request, device, rescue_token)
 
 
-async def _enforced_signin(
+async def _finalize_signin(
     session: AsyncSession,
     redis: Any,
     request: Request,
@@ -868,11 +768,7 @@ async def admit_authenticated(
                 await auth_enrollment_start(redis, account_key=auth_account_key(current.user.email))
             return owner.reservation
         # The access token was validated by get_current_user, including its epoch/device.
-        session_identity = (
-            f"{current.user_id}:{current.token_version}:{current.device_id}"
-            if current.device_id
-            else request.headers.get("authorization", "").partition(" ")[2]
-        )
+        session_identity = f"{current.user_id}:{current.token_version}:{current.device_id}"
         reservation = require_auth_admission(
             await auth_admit(
                 redis,
@@ -1354,19 +1250,6 @@ async def consume_mutation_reauthentication(
     )
 
 
-async def _twofa_challenge_used(redis, key: str, *, claim: bool = False, ttl: int = 300) -> bool:
-    """SET NX admits one successful verifier; configured Redis outages refuse sign-in."""
-    if redis is None:
-        return False
-    try:
-        async with asyncio.timeout(_REDIS_TIMEOUT_S):
-            if claim:
-                return not await redis.set(key, "1", nx=True, ex=max(1, ttl))
-            return bool(await redis.get(key))
-    except Exception as exc:  # noqa: BLE001 — replay prevention is a second-factor control
-        raise _twofa_unavailable() from exc
-
-
 def _maybe_promote_superuser(user: User) -> None:
     """Promote configured operator emails to site admin (idempotent) — only for an address
     proven by a verification code. Never ``trusted_email``: with DM_EMAIL_VERIFICATION=false
@@ -1420,7 +1303,7 @@ async def _create_account(
     verified: bool,
     prepared: recovery.PreparedRecoveryWrap | None = None,
     response: Response,
-) -> RegisterResponse | NativeRegisterResponse | BrowserRegisterResponse:
+) -> NativeRegisterResponse | BrowserRegisterResponse:
     """Create the User, their personal unit and device, and mint the first session. Shared
     by instant signup (verification off) and every verify-first completion (code or link),
     so the two can never drift. Commits before the tokens are minted."""
@@ -1428,10 +1311,9 @@ async def _create_account(
     async with prepared_recovery_wrap(session, family_id, prepared) as prepared:
         await acquire_family_crypto_lock(session, family_id, blocking=True)
         context = None
-        if _enforced():
-            # Family lock, then this tab's context, then the new account.
-            async with _session_refusals(session):
-                context = await _signin_context(session, request, purpose="signin")
+        # Family lock, then this tab's context, then the new account.
+        async with _session_refusals(session):
+            context = await _signin_context(session, request, purpose="signin")
         user = User(
             email=email,
             password_hash=password_hash,
@@ -1472,24 +1354,12 @@ async def _create_account(
             user_agent=request.headers.get("user-agent", ""),
             identity=client_identity(request),
         )
-        if _enforced():
-            async with _session_refusals(session):
-                out, _ = await _issue_session(
-                    session, request, response, user=user, context=context, device=device
-                )
-            _emit_first_session(request, user.id)
-            return _with_recovery(out, recovery_code)
-        await session.commit()
+        async with _session_refusals(session):
+            out, _ = await _issue_session(
+                session, request, response, user=user, context=context, device=device
+            )
         _emit_first_session(request, user.id)
-        tokens = _issue_tokens(user, device)
-        return RegisterResponse(
-            access_token=tokens.access_token,
-            refresh_token=tokens.refresh_token,
-            recovery_code=recovery_code,
-        )
-
-
-_RECOVERY_MESSAGE = cast(str, RegisterResponse.model_fields["recovery_message"].default)
+        return _with_recovery(out, recovery_code)
 
 
 def _with_recovery(
@@ -1500,7 +1370,7 @@ def _with_recovery(
         BrowserRegisterResponse if isinstance(out, BrowserSessionOut) else NativeRegisterResponse
     )
     return envelope(
-        **out.model_dump(), recovery_code=recovery_code, recovery_message=_RECOVERY_MESSAGE
+        **out.model_dump(), recovery_code=recovery_code, recovery_message=RECOVERY_MESSAGE
     )
 
 
@@ -1513,16 +1383,14 @@ type _InvitationSessionOut = (
 
 
 async def _invitation_context(session: AsyncSession, request: Request) -> BrowserAuthContext | None:
-    """Enforce: after the family/invitation/challenge locks, before the new account."""
-    if not _enforced():
-        return None
+    """After the family/invitation/challenge locks, before the new account."""
     async with _session_refusals(session):
         return await _signin_context(session, request, purpose="signin")
 
 
 def _session_json(response: Response, out: BaseModel, *, status_code: int) -> JSONResponse:
-    """Render an enforce session envelope as itself. A route whose response union pairs two
-    root models would coerce it to the first (prepare) shape and drop the session fields.
+    """Render ``out`` as itself: a route's response union would coerce it to the first member
+    that fits and drop fields.
     Keeps every cookie the transport set on the injected response."""
     reply = JSONResponse(out.model_dump(mode="json"), status_code=status_code)
     reply.raw_headers.extend(h for h in response.raw_headers if h[0] == b"set-cookie")
@@ -1531,8 +1399,9 @@ def _session_json(response: Response, out: BaseModel, *, status_code: int) -> JS
 
 @router.post(
     "/register",
-    response_model=RegisterResponse
-    | Annotated[NativeRegisterResponse | BrowserRegisterResponse, Field(discriminator="transport")],
+    response_model=Annotated[
+        NativeRegisterResponse | BrowserRegisterResponse, Field(discriminator="transport")
+    ],
     status_code=status.HTTP_201_CREATED,
     responses={
         **SESSION_ERROR_RESPONSES,
@@ -1557,7 +1426,7 @@ async def register(
     response: Response,
     session: AsyncSession = Depends(get_session),
     redis=Depends(get_redis),
-) -> RegisterResponse | NativeRegisterResponse | BrowserRegisterResponse | JSONResponse:
+) -> NativeRegisterResponse | BrowserRegisterResponse | JSONResponse:
     if get_settings().tno_mode == "enforce":
         raise HTTPException(
             status.HTTP_409_CONFLICT,
@@ -2058,9 +1927,9 @@ async def _finish_proved_invitation(
     dispatcher: TaskDispatcher,
     subject_proof: tuple[object, ...] | None = None,
     screening_policy: tuple[bool, str] | None = None,
-    response: Response | None = None,
+    response: Response,
     opaque: OpaqueAccount | None = None,
-) -> InvitationVerifiedOut | JSONResponse:
+) -> JSONResponse:
     """``opaque`` (the zero-knowledge ceremony): ``password`` is the ceremony secret and the
     login is created from ``opaque`` instead of ``password_hash``."""
     try:
@@ -2135,7 +2004,7 @@ async def _finish_proved_invitation(
             "acceptance": payload["acceptance"],
         }
         validate_account_acceptance(AccountAcceptanceRequest.model_validate(payload["acceptance"]))
-        result: InvitationAcceptedOut | InvitationGraduatedOut | _InvitationSessionOut
+        result: _InvitationSessionOut
         if invitation.kind == "join":
             result = await _complete_invite_join(
                 session,
@@ -2165,9 +2034,7 @@ async def _finish_proved_invitation(
                 response=response,
                 opaque=opaque,
             )
-        if isinstance(result, InvitationAcceptedOut | InvitationGraduatedOut):
-            return InvitationVerifiedOut(result)
-        return _session_json(cast(Response, response), result, status_code=201)
+        return _session_json(response, result, status_code=201)
     except IntegrityError:
         await session.rollback()
         # A concurrent ordinary registration can win the unique email constraint.
@@ -2204,7 +2071,7 @@ async def _invitation_kdf[T](
 
 @router.post(
     "/invitations/verify",
-    response_model=InvitationVerifiedOut | SessionInvitationVerifiedOut,
+    response_model=SessionInvitationVerifiedOut,
     status_code=201,
     responses={
         **SESSION_ERROR_RESPONSES,
@@ -2224,7 +2091,7 @@ async def verify_invitation(
     redis: Any = Depends(get_redis),
     dispatcher: TaskDispatcher = Depends(get_dispatcher),
     x_capability_handle: CapabilityHandle = None,
-) -> InvitationVerifiedOut | JSONResponse:
+) -> JSONResponse:
     # Enforce custody: this route would create a password-hash login nobody could sign in
     # to. ``/auth/opaque/invitations/finish`` completes the same invitation.
     _require_legacy_password_signup()
@@ -2354,9 +2221,9 @@ async def _complete_invite_join(
     challenge: EmailChallenge,
     registration: RegisterAndAcceptRequest,
     password_hash: str,
-    response: Response | None = None,
+    response: Response,
     opaque: OpaqueAccount | None = None,
-) -> InvitationAcceptedOut | NativeInvitationAcceptedOut | BrowserInvitationAcceptedOut:
+) -> NativeInvitationAcceptedOut | BrowserInvitationAcceptedOut:
     payload = cast(dict[str, Any], challenge.payload)
     # When the invite claims a managed person, that person already has a name — the
     # invitee inherits it rather than setting their own. Otherwise a name is required.
@@ -2415,27 +2282,23 @@ async def _complete_invite_join(
     )
     user.email_verified_at = datetime.now(UTC)
     ev.consume(challenge)
-    if _enforced():
-        # The proof consumption, account and first session commit together, or not at all.
-        async with _session_refusals(session):
-            out, _ = await _issue_session(
-                session,
-                request,
-                cast(Response, response),
-                user=user,
-                context=context,
-                device=device,
-            )
-        _emit_first_session(request, user.id)
-        accepted = (
-            BrowserInvitationAcceptedOut
-            if isinstance(out, BrowserSessionOut)
-            else NativeInvitationAcceptedOut
+    # The proof consumption, account and first session commit together, or not at all.
+    async with _session_refusals(session):
+        out, _ = await _issue_session(
+            session,
+            request,
+            response,
+            user=user,
+            context=context,
+            device=device,
         )
-        return accepted(**out.model_dump())
-    await session.commit()
     _emit_first_session(request, user.id)
-    return InvitationAcceptedOut(**_issue_tokens(user, device).model_dump())
+    accepted = (
+        BrowserInvitationAcceptedOut
+        if isinstance(out, BrowserSessionOut)
+        else NativeInvitationAcceptedOut
+    )
+    return accepted(**out.model_dump())
 
 
 async def _complete_invite_graduation(
@@ -2449,9 +2312,9 @@ async def _complete_invite_graduation(
     registration: RegisterAndGraduateRequest,
     password_hash: str,
     prepared: PreparedMoveOut,
-    response: Response | None = None,
+    response: Response,
     opaque: OpaqueAccount | None = None,
-) -> InvitationGraduatedOut | NativeInvitationGraduatedOut | BrowserInvitationGraduatedOut:
+) -> NativeInvitationGraduatedOut | BrowserInvitationGraduatedOut:
     payload = cast(dict[str, Any], challenge.payload)
     if invitation.member_id is None:
         raise HTTPException(400, _INVITE_UNAVAILABLE)
@@ -2594,19 +2457,15 @@ async def _complete_invite_graduation(
     user.email_verified_at = datetime.now(UTC)
     ev.consume(challenge)
     await ip.check_graduation_lease()
-    out: NativeSessionOut | BrowserSessionOut | None = None
-    if _enforced():
-        async with _session_refusals(session):
-            out, _ = await _issue_session(
-                session,
-                request,
-                cast(Response, response),
-                user=user,
-                context=context,
-                device=device,
-            )
-    else:
-        await session.commit()
+    async with _session_refusals(session):
+        out, _ = await _issue_session(
+            session,
+            request,
+            response,
+            user=user,
+            context=context,
+            device=device,
+        )
     _emit_first_session(request, user.id)
     await dispatch_move_out_scans(session, prepared, dispatcher)
     await wake_erasure_safely(dispatcher)
@@ -2614,22 +2473,15 @@ async def _complete_invite_graduation(
         for resource in ("members", "tree", "connections", "links", "notifications"):
             with contextlib.suppress(Exception):  # realtime is best-effort
                 await publish_change(redis, fid, resource)
-    if out is not None:
-        graduated = (
-            BrowserInvitationGraduatedOut
-            if isinstance(out, BrowserSessionOut)
-            else NativeInvitationGraduatedOut
-        )
-        return graduated(
-            **out.model_dump(),
-            recovery_code=outcome.recovery_phrase,
-            recovery_message=_RECOVERY_MESSAGE,
-        )
-    tokens = _issue_tokens(user, device)
-    return InvitationGraduatedOut(
-        access_token=tokens.access_token,
-        refresh_token=tokens.refresh_token,
+    graduated = (
+        BrowserInvitationGraduatedOut
+        if isinstance(out, BrowserSessionOut)
+        else NativeInvitationGraduatedOut
+    )
+    return graduated(
+        **out.model_dump(),
         recovery_code=outcome.recovery_phrase,
+        recovery_message=RECOVERY_MESSAGE,
     )
 
 
@@ -2716,7 +2568,7 @@ async def _record_auth_signal(
 
 @router.post(
     "/login",
-    response_model=LoginResult | SessionOut | TwofaChallengeOut | PasskeyFactorChallengeOut,
+    response_model=SessionOut | TwofaChallengeOut | PasskeyFactorChallengeOut,
     responses=SESSION_ERROR_RESPONSES,
     dependencies=[Depends(patient_issuer_guard)],
     response_description="Successful sign-in flow result.",
@@ -2727,13 +2579,7 @@ async def login(
     response: Response,
     session: AsyncSession = Depends(get_session),
     redis=Depends(get_redis),
-) -> (
-    LoginResult
-    | TwofaChallengeOut
-    | PasskeyFactorChallengeOut
-    | NativeSessionOut
-    | BrowserSessionOut
-):
+) -> TwofaChallengeOut | PasskeyFactorChallengeOut | NativeSessionOut | BrowserSessionOut:
     if get_settings().tno_mode == "enforce":
         raise HTTPException(
             status.HTTP_409_CONFLICT,
@@ -2853,9 +2699,7 @@ async def login(
         await session.commit()
         if passkey_factor:
             return PasskeyFactorChallengeOut(challenge=owner_challenge)
-        if _enforced():
-            return TwofaChallengeOut(challenge=owner_challenge)
-        return LoginResult(totp_required=True, challenge=owner_challenge)
+        return TwofaChallengeOut(challenge=owner_challenge)
     user_id = user.id
     result = await _signin_result(session, redis, request, user, response, password_path=True)
     await auth_links.invalidate_changed_auth_links(
@@ -2866,7 +2710,7 @@ async def login(
 
 @router.post(
     "/demo-session",
-    response_model=TokenPair | SessionOut,
+    response_model=SessionOut,
     responses=SESSION_ERROR_RESPONSES,
     dependencies=[Depends(patient_issuer_guard)],
     response_description="Successful sign-in flow result.",
@@ -2876,14 +2720,14 @@ async def demo_session(
     response: Response,
     session: AsyncSession = Depends(get_session),
     redis=Depends(get_redis),
-) -> TokenPair | NativeSessionOut | BrowserSessionOut:
+) -> NativeSessionOut | BrowserSessionOut:
     """Public demo entry: mint a normal token pair for the shared
     read-only demo account. 404 unless demo mode is enabled AND seeded — an un-enabled
     instance reveals nothing. Deliberately skips ``_notify_signin`` and the per-visitor
     login audit row: thousands of anonymous visitors must not spam the operator or the
     audit log. Token farming here is bounded and harmless — the tokens carry a
-    write-denied principal (see app/deps.py). Prepare has no refresh rotation; enforce
-    issues each visitor an isolated rotating session."""
+    write-denied principal (see app/deps.py), and each visitor gets an isolated
+    rotating session."""
     await admit_request(redis, request, "demo")
     # The demo itself is an extension's: with none loaded this operation is declared but
     # answers "not available", like a server whose demo is switched off.
@@ -2891,9 +2735,7 @@ async def demo_session(
     user: User | None = await resolve(session) if resolve is not None else None
     if user is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "demo is not available")
-    if not _enforced():
-        return _issue_tokens(user)
-    # Enforce: one isolated rotating session per visitor, on its own anonymous device, so
+    # One isolated rotating session per visitor, on its own anonymous device, so
     # signing one visitor out leaves the others reading. No sign-in audit, alert, device
     # resolution or visitor identity on the shared account; writes stay denied in deps.
     user_id = user.id
@@ -2992,7 +2834,7 @@ async def _native_refresh_response(
 
 @router.post(
     "/refresh",
-    response_model=TokenPair | SessionOut,
+    response_model=SessionOut,
     response_description="Session refreshed.",
     responses=SESSION_ERROR_RESPONSES,
     dependencies=[Depends(patient_refresh_guard)],
@@ -3003,113 +2845,55 @@ async def refresh(
     response: Response,
     session: AsyncSession = Depends(get_session),
     redis: Any = Depends(get_redis),
-) -> TokenPair | NativeSessionOut | BrowserSessionOut:
+) -> NativeSessionOut | BrowserSessionOut:
     if select_session_transport(request, realm="user", issuing=True) == "browser":
         return await browser_refresh(req, request, response, session, redis, "user")
     if isinstance(req, BrowserRefreshRequest):
         raise session_error(400, "ambiguous_credentials")
-    if get_settings().session_mode == "enforce":
-        settings, now = get_settings(), datetime.now(UTC)
-        presented = req.refresh_token
-        if not isinstance(req, NativeRefreshRequest):
-            body = await request.json()
-            if isinstance(body, dict) and "request_id" in body:
-                raise session_error(422, "invalid_request_id")
-        if not presented.startswith("dmr1."):
-            # Not a credential this mode issues: sign in again, keeping the native vault
-            # and queue.
-            raise session_error(401, "refresh_expired")
-        if not isinstance(req, NativeRefreshRequest):
-            raise session_error(426, "client_upgrade_required")
-        # Refresh admission before any credential lock: network, then the located
-        # account/session budgets. A refusal spends no credential.
-        async with auth_store_transaction():
-            reservation = require_auth_admission(
-                await auth_admit(redis, purpose="refresh", identity=client_identity(request))
-            )
-            subject = await _refresh_admission_subject(session, presented)
-            if subject is not None:
-                reservation = require_auth_admission(
-                    await auth_account_admit(
-                        redis,
-                        reservation,
-                        account_key=auth_account_key(subject[0]),
-                        session_key=auth_key("refresh-session", subject[1]),
-                    )
-                )
-        if not await auth_finish(redis, reservation, outcome="passed"):
-            raise security_store_unavailable()
-        policy = core.session_policy(settings, "user")
-        outcome = await core.rotate(
-            session,
-            presented=presented,
-            request_id=req.request_id,
-            realm="user",
-            transport="native",
-            browser=None,
-            policy=policy,
-            now=now,
-            write_reuse_notice=security_alerts.notify_refresh_reuse,
-            change_id=req.change_id,
-        )
-        return await _native_refresh_response(session, request, response, outcome, now)
+    settings, now = get_settings(), datetime.now(UTC)
+    presented = req.refresh_token
+    if not isinstance(req, NativeRefreshRequest):
+        body = await request.json()
+        if isinstance(body, dict) and "request_id" in body:
+            raise session_error(422, "invalid_request_id")
+    if not presented.startswith("dmr1."):
+        # A signed token from before server-side sessions: sign in again, and the phone keeps
+        # its offline copy and unsent entries. Any other refusal would erase them.
+        raise session_error(401, "refresh_expired")
+    if not isinstance(req, NativeRefreshRequest):
+        raise session_error(426, "client_upgrade_required")
+    # Refresh admission before any credential lock: network, then the located
+    # account/session budgets. A refusal spends no credential.
     async with auth_store_transaction():
         reservation = require_auth_admission(
-            await auth_admit(
-                redis,
-                purpose="refresh",
-                identity=client_identity(request),
+            await auth_admit(redis, purpose="refresh", identity=client_identity(request))
+        )
+        subject = await _refresh_admission_subject(session, presented)
+        if subject is not None:
+            reservation = require_auth_admission(
+                await auth_account_admit(
+                    redis,
+                    reservation,
+                    account_key=auth_account_key(subject[0]),
+                    session_key=auth_key("refresh-session", subject[1]),
+                )
             )
-        )
-        # Expiry remains last so an expired revoked session cannot retain a vault.
-        try:
-            payload = decode_token(req.refresh_token, expected_type="refresh", verify_exp=False)
-            subject = uuid.UUID(payload["sub"])
-            version = int(payload.get("tv", 0))
-        except (jwt.PyJWTError, ValueError, TypeError, KeyError) as exc:
-            raise session_refused("invalid", "invalid refresh token") from exc
-        exp = payload.get("exp")
-        if isinstance(exp, bool) or not isinstance(exp, int | float):
-            raise session_refused("invalid", "invalid refresh token")
-        user = await session.get(User, subject)
-        if user is None or not user.is_active:
-            raise session_refused("revoked", "inactive or unknown user")
-        if version != user.token_version:
-            raise session_refused("revoked", "session expired, please sign in again")
-        device: UserDevice | None = None
-        if payload.get("did"):
-            try:
-                device_uuid = uuid.UUID(str(payload["did"]))
-            except ValueError as exc:
-                raise session_refused("invalid", "invalid refresh token") from exc
-            # The signed epoch too: a re-sign-in on this install never revives a refresh
-            # token copied before its sign-out.
-            device = await get_signed_device(session, user.id, device_uuid, payload.get("de"))
-        if exp <= datetime.now(tz=UTC).timestamp():
-            raise session_refused("refresh_expired", "session expired, please sign in again")
-        session_identity = (
-            f"{user.id}:{user.token_version}:{device.id}" if device else req.refresh_token
-        )
-        reservation = require_auth_admission(
-            await auth_account_admit(
-                redis,
-                reservation,
-                account_key=auth_account_key(user.email),
-                session_key=auth_key("refresh-session", session_identity),
-            )
-        )
     if not await auth_finish(redis, reservation, outcome="passed"):
         raise security_store_unavailable()
-    if device is not None:
-        device = await security_alerts.touch_device_on_refresh(
-            session,
-            device.id,
-            identity=client_identity(request),
-            user_agent=request.headers.get("user-agent", ""),
-        )
-        if device is None:
-            raise session_refused("device_revoked", "session expired, please sign in again")
-    return _issue_tokens(user, device)
+    policy = core.session_policy(settings, "user")
+    outcome = await core.rotate(
+        session,
+        presented=presented,
+        request_id=req.request_id,
+        realm="user",
+        transport="native",
+        browser=None,
+        policy=policy,
+        now=now,
+        write_reuse_notice=security_alerts.notify_refresh_reuse,
+        change_id=req.change_id,
+    )
+    return await _native_refresh_response(session, request, response, outcome, now)
 
 
 # --- Two-factor authentication (TOTP) -------------------------------------
@@ -3153,35 +2937,25 @@ async def twofa_setup(
     """Begin enrolment: mint a PENDING secret (ten minutes) + an otpauth URI to scan.
 
     The enabled factor is never written here; ``/2fa/enable`` promotes the pending secret.
-    Enforce requires the current password; prepare still accepts an old client's empty body.
     """
     await require_settled_device(session, current)
     password = req.current_password if req is not None else None
-    proof = None
-    if _enforced() or password:
-        proof = await prepare_reauth(
-            redis,
-            current,
-            request,
-            session,
-            "factor_setup",
-            password,
-            None,
-            require_factor=False,
-            enrollment=True,
-            degraded=redis_degraded,
-            owner_proof=req,
-        )
-    else:
-        reservation = await admit_authenticated(
-            redis, current, request, "factor_setup", enrollment=True
-        )
-        if not await auth_finish(redis, reservation, outcome="passed"):
-            raise security_store_unavailable()
+    proof = await prepare_reauth(
+        redis,
+        current,
+        request,
+        session,
+        "factor_setup",
+        password,
+        None,
+        require_factor=False,
+        enrollment=True,
+        degraded=redis_degraded,
+        owner_proof=req,
+    )
     user = await lock_credential_user(session, current.user_id, token_version=current.token_version)
-    if proof is not None:
-        await recheck_owner_session(session, current, proof)
-        await recheck_reauth(session, user, proof)
+    await recheck_owner_session(session, current, proof)
+    await recheck_reauth(session, user, proof)
     if user.totp_enabled:
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "two-factor auth is already enabled")
     secret = totp_lib.generate_secret()
@@ -3320,8 +3094,7 @@ async def _enforced_factor_replacement(
         200: {
             "description": (
                 "Two-factor on, or recovery codes replaced: ten codes, their generation and "
-                "the caller's replacement session: in enforce always, in prepare a fresh "
-                "token pair on the initial enable."
+                "the caller's replacement session."
             )
         },
     },
@@ -3335,14 +3108,12 @@ async def twofa_enable(
     session: AsyncSession = Depends(get_session),
     redis=Depends(get_redis),
     redis_degraded: bool = Depends(get_redis_degraded),
-) -> TwoFAEnableResponse | JSONResponse:
+) -> JSONResponse:
     """Initial enable (pending secret + password) or, on an enabled account, the explicit
     "Get new recovery codes" reissue (password + current factor). Returns codes once.
 
-    Enforce: one transaction spends the proof, retires every session with one version bump,
-    enqueues the notice and returns the caller's replacement ``session``. Prepare, initial
-    enable: the same retirement of every other session and the same notice, then a fresh token
-    pair for the calling device as ``session``; the reissue returns no session."""
+    One transaction spends the proof, retires every session with one version bump, enqueues
+    the notice and returns the caller's replacement ``session``."""
     initial = not current.user.totp_enabled
     if not initial:
         await require_settled_device(session, current)  # the recovery-code reissue
@@ -3367,80 +3138,26 @@ async def twofa_enable(
             raise HTTPException(status.HTTP_409_CONFLICT, FACTOR_CHANGED)
         return _new_recovery_codes(user)
 
-    if _enforced():
-        out, codes, generation = await _enforced_factor_replacement(
-            session,
-            redis,
-            request,
-            response,
-            current,
-            proof,
-            kind="twofa_enable" if initial else "twofa_recovery_reissue",
-            apply=apply,
-            change_id=req.change_id,
-        )
-        return _session_json(
-            response,
-            TwoFAEnableResponse(
-                recovery_codes=cast(list[str], codes),
-                recovery_generation=cast(uuid.UUID, generation),
-                session=out,
-            ),
-            status_code=status.HTTP_200_OK,
-        )
-    # get_current_user already checked the device. Load it only to bind the new pair.
-    device: UserDevice | None = None
-    if initial and current.device_id is not None:
-        device = await session.get(UserDevice, current.device_id)
-    user = await lock_credential_user(session, current.user_id, token_version=current.token_version)
-    link_epoch = auth_links.auth_credential_epoch(user)
-    await recheck_owner_session(session, current, proof)
-    await recheck_reauth(session, user, proof)
-    codes = apply(user)
-    notice_id: uuid.UUID | None = None
-    if initial:
-        from app.services import auth_security_notices as notices
-
-        # As in enforce: turning the factor on ends every other session. One version
-        # bump, and every other device is signed out with its epoch raised; the session-state
-        # locks follow the credential-user lock, the shared order. PATs and passkeys stay.
-        now = datetime.now(UTC)
-        await core.revoke_user_sessions_locked(
-            session,
-            user=user,
-            now=now,
-            reason="twofa_enable",
-            replacement_device_id=current.device_id,
-        )
-        # And the same durable notice, in the cut's transaction, so the owner's other
-        # devices learn why they were signed out.
-        notice_id = await notices.enqueue_security_notice(
-            session,
-            user_id=user.id,
-            session_id=None,
-            kind="twofa_enable",
-            event_key=notices.factor_event_key("twofa_enable", user.id, user.token_version),
-            now=now,
-        )
-    await record_audit(
+    out, codes, generation = await _enforced_factor_replacement(
         session,
-        actor_type=ActorType.user,
-        actor_id=str(user.id),
-        action=AuditAction.twofa_enable if initial else AuditAction.twofa_recovery_reissue,
+        redis,
+        request,
+        response,
+        current,
+        proof,
+        kind="twofa_enable" if initial else "twofa_recovery_reissue",
+        apply=apply,
+        change_id=req.change_id,
     )
-    # Commit BEFORE handing out the pair (as change_password does): a pair carrying the new
-    # token_version is refused until the bump is durable.
-    await session.commit()
-    out = TwoFAEnableResponse(
-        recovery_codes=codes,
-        recovery_generation=cast(uuid.UUID, user.totp_recovery_generation),
-        # The bump ended the caller's own pair too; a fresh one keeps this device signed in.
-        session=_issue_tokens(user, device) if initial else None,
+    return _session_json(
+        response,
+        TwoFAEnableResponse(
+            recovery_codes=cast(list[str], codes),
+            recovery_generation=cast(uuid.UUID, generation),
+            session=out,
+        ),
+        status_code=status.HTTP_200_OK,
     )
-    await auth_links.invalidate_auth_links(redis, email=user.email, credential_epoch=link_epoch)
-    if notice_id is not None:
-        await _deliver_factor_notice(session, redis, notice_id)
-    return out
 
 
 @router.post(
@@ -3476,15 +3193,10 @@ async def twofa_recovery_acknowledge(
 
 @router.post(
     "/2fa/disable",
-    status_code=status.HTTP_204_NO_CONTENT,
-    response_model=None,
+    response_model=TwoFADisableResponse,
     responses={
         **_HELD_SESSION_RESPONSES,
-        200: {
-            "model": TwoFADisableResponse,
-            "description": "Enforce: two-factor is off; the caller's replacement session.",
-        },
-        204: {"description": "Prepare: two-factor is off."},
+        200: {"description": "Two-factor is off; the caller's replacement session."},
     },
     dependencies=[Depends(patient_replacement_guard)],
 )
@@ -3496,11 +3208,11 @@ async def twofa_disable(
     session: AsyncSession = Depends(get_session),
     redis: Any = Depends(get_redis),
     redis_degraded: bool = Depends(get_redis_degraded),
-) -> JSONResponse | None:
-    """Turn off 2FA with a current code (or a recovery code). Enforce also requires the
-    current password and answers 200 with the caller's replacement ``session``."""
+) -> JSONResponse:
+    """Turn off 2FA with a current code (or a recovery code). Also needs the
+    current password; answers with the caller's replacement ``session``."""
     await require_settled_device(session, current)
-    if _enforced() and not current.user.totp_enabled:
+    if not current.user.totp_enabled:
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "two-factor auth is not turned on")
     proof = await prepare_reauth(
         redis,
@@ -3510,53 +3222,35 @@ async def twofa_disable(
         "factor_change",
         req.current_password,
         req.code,
-        require_password=_enforced(),
+        require_password=True,
         degraded=redis_degraded,
         owner_proof=req,
     )
 
     def apply(user: User) -> None:
-        if _enforced() and not user.totp_enabled:
+        if not user.totp_enabled:
             raise HTTPException(status.HTTP_409_CONFLICT, FACTOR_CHANGED)
         clear_factor(user)
 
-    if _enforced():
-        out, _, _ = await _enforced_factor_replacement(
-            session,
-            redis,
-            request,
-            response,
-            current,
-            proof,
-            kind="twofa_disable",
-            apply=apply,
-            change_id=req.change_id,
-        )
-        return _session_json(
-            response, TwoFADisableResponse(session=out), status_code=status.HTTP_200_OK
-        )
-    user = await lock_credential_user(session, current.user_id, token_version=current.token_version)
-    link_epoch = auth_links.auth_credential_epoch(user)
-    await recheck_owner_session(session, current, proof)
-    await recheck_reauth(session, user, proof)
-    had_factor = user.totp_enabled
-    apply(user)
-    # Prepare answers 204 with no factor to clear, and that is no credential change.
-    if had_factor:
-        await record_audit(
-            session,
-            actor_type=ActorType.user,
-            actor_id=str(user.id),
-            action=AuditAction.twofa_disable,
-        )
-    await session.commit()
-    await auth_links.invalidate_auth_links(redis, email=user.email, credential_epoch=link_epoch)
-    return None
+    out, _, _ = await _enforced_factor_replacement(
+        session,
+        redis,
+        request,
+        response,
+        current,
+        proof,
+        kind="twofa_disable",
+        apply=apply,
+        change_id=req.change_id,
+    )
+    return _session_json(
+        response, TwoFADisableResponse(session=out), status_code=status.HTTP_200_OK
+    )
 
 
 @router.post(
     "/2fa/verify",
-    response_model=TokenPair | SessionOut,
+    response_model=SessionOut,
     responses=SESSION_ERROR_RESPONSES,
     dependencies=[Depends(patient_issuer_guard)],
     response_description="Successful sign-in flow result.",
@@ -3568,7 +3262,7 @@ async def twofa_verify(
     session: AsyncSession = Depends(get_session),
     redis=Depends(get_redis),
     redis_degraded: bool = Depends(get_redis_degraded),
-) -> TokenPair | NativeSessionOut | BrowserSessionOut:
+) -> NativeSessionOut | BrowserSessionOut:
     """Second login step: exchange the password-step challenge + an OTP for tokens."""
     user = None
     owner = None
@@ -3644,9 +3338,8 @@ async def twofa_verify(
                 alert = await auth_factor_alert(redis, reservation)
         if not valid:
             raise HTTPException(400, "invalid code")
-        if _enforced():
-            # Context before account; a refusal here is SessionRefusal, not a factor failure.
-            context = await _signin_context(session, request, purpose="signin")
+        # Context before account; a refusal here is SessionRefusal, not a factor failure.
+        context = await _signin_context(session, request, purpose="signin")
         user = await lock_credential_user(session, subject, token_version=version)
         if owner is not None:
             auth_links.recheck_owner(user, owner)
@@ -3692,23 +3385,19 @@ async def twofa_verify(
         if alert and user is not None:
             security_alerts.spawn_credential_alert(user, "twofa_failed")
         raise
-    if _enforced():
-        # The recovery-hash consumption above commits with the session, or not at all.
-        user_id = user.id
-        async with _session_refusals(session):
-            out = await _enforced_signin(session, redis, request, response, user, context)
-        await auth_links.invalidate_changed_auth_links(
-            redis, cast(User, await session.get(User, user_id, populate_existing=True)), link_epoch
-        )
-        return out
-    device = await _finalize_signin(session, redis, request, user)
-    await auth_links.invalidate_changed_auth_links(redis, user, link_epoch)
-    return _issue_tokens(user, device)
+    # The recovery-hash consumption above commits with the session, or not at all.
+    user_id = user.id
+    async with _session_refusals(session):
+        out = await _finalize_signin(session, redis, request, response, user, context)
+    await auth_links.invalidate_changed_auth_links(
+        redis, cast(User, await session.get(User, user_id, populate_existing=True)), link_epoch
+    )
+    return out
 
 
 @router.post(
     "/change-password",
-    response_model=TokenPair | SessionOut,
+    response_model=SessionOut,
     responses={
         **SESSION_ERROR_RESPONSES,
         422: {
@@ -3726,7 +3415,7 @@ async def change_password(
     current: CurrentUser = Depends(get_current_user),
     session: AsyncSession = Depends(get_session),
     redis=Depends(get_redis),
-) -> TokenPair | NativeSessionOut | BrowserSessionOut:
+) -> NativeSessionOut | BrowserSessionOut:
     """Change the signed-in user's password after verifying the current one.
 
     Auth-only: the password is not part of the key hierarchy, so nothing
@@ -3737,8 +3426,6 @@ async def change_password(
     tokens too, and its next 401 would otherwise read as the server ending the session —
     which on mobile signs out and wipes the offline vault and queue.
     """
-    # get_current_user already checked the device. Load it only to bind the new pair;
-    # legacy tokens keep getting a device-less pair.
     if get_settings().tno_mode == "enforce" or current.user.opaque_record is not None:
         raise HTTPException(
             status.HTTP_409_CONFLICT,
@@ -3747,9 +3434,6 @@ async def change_password(
                 "message": "This account uses OPAQUE authentication.",
             },
         )
-    device: UserDevice | None = None
-    if current.device_id is not None:
-        device = await session.get(UserDevice, current.device_id)
     proof = await prepare_reauth(
         redis,
         current,
@@ -3768,39 +3452,9 @@ async def change_password(
         field="new_password",
     )
     password_hash = await hash_password_async(req.new_password)
-    if _enforced():
-        return await _enforced_password_replacement(
-            session, redis, request, response, current, proof, req, password_hash
-        )
-    user = await lock_credential_user(session, current.user_id, token_version=current.token_version)
-    link_epoch = auth_links.auth_credential_epoch(user)
-    await recheck_owner_session(session, current, proof)
-    await recheck_reauth(session, user, proof)
-    check_new_password(
-        req.new_password, email=user.email, display_name=user.display_name, field="new_password"
+    return await _enforced_password_replacement(
+        session, redis, request, response, current, proof, req, password_hash
     )
-    user.password_hash = password_hash
-    user.token_version += 1  # invalidate all existing tokens
-    await reset_hold.cancel_hold(session, user.id, reason=reset_hold.CANCELLED_BY_PASSWORD_CHANGE)
-    await ev.discard_user_challenges(session, user.id)  # a pending email change ends
-    # A password change is a security event that must also kill any personal access
-    # tokens (PATs aren't covered by token_version).
-    await revoke_all_for_user(
-        session, user.id, principal=current.principal, reason="password change"
-    )
-    await record_audit(
-        session,
-        actor_type=ActorType.user,
-        actor_id=str(user.id),
-        action=AuditAction.password_change,
-    )
-    # The new pair keeps the calling device's binding (``device`` above): a pair without
-    # ``did`` would refresh until it expires, dodging "sign out this device".
-    # Commit BEFORE handing out the pair (as register does): get_session commits in dependency
-    # teardown, and a pair carrying the new token_version is refused until the bump is durable.
-    await session.commit()
-    await auth_links.invalidate_auth_links(redis, email=user.email, credential_epoch=link_epoch)
-    return _issue_tokens(user, device)
 
 
 async def _enforced_password_replacement(
@@ -4060,13 +3714,10 @@ async def change_email(
     user.email_verified_at = None  # unproven: verification is off
     await reset_hold.cancel_hold(session, user.id, reason=reset_hold.CANCELLED_BY_EMAIL_CHANGE)
     rescue_token = await issue_rescue_link(session, user, "email_change", restore_email=old_email)
-    if _enforced():
-        # Retire every chain and retry envelope, with the one version bump.
-        await core.revoke_user_sessions_locked(
-            session, user=user, now=datetime.now(UTC), reason="email_change"
-        )
-    else:
-        user.token_version += 1  # invalidate all sessions; re-login with the new address
+    # Retire every chain and retry envelope, with the one version bump.
+    await core.revoke_user_sessions_locked(
+        session, user=user, now=datetime.now(UTC), reason="email_change"
+    )
     await revoke_all_for_user(
         session, current.user_id, principal=current.principal, reason="email change"
     )
@@ -4176,151 +3827,6 @@ def held_reset_response(held: reset_hold.HeldReset) -> JSONResponse:
         status_code=status.HTTP_202_ACCEPTED,
         content=PasswordResetHeldOut(release_at=held.release_at).model_dump(mode="json"),
     )
-
-
-async def reject_enforce_reset_body(request: Request) -> None:
-    """In enforce mode a reset link is a fragment opened into a handle
-    (``/capabilities/reset/confirm``); the raw body token is the retired transport and gets
-    the fixed 410 before the body is parsed. Prepare mode keeps it: its reset authority is
-    not hash-indexed and cannot open as a handle."""
-    if _enforced():
-        raise legacy_link_retired_error()
-
-
-@router.post(
-    "/reset-password",
-    status_code=status.HTTP_204_NO_CONTENT,
-    response_model=None,
-    dependencies=[Depends(reject_enforce_reset_body)],
-    responses={
-        **RETIRED_RESPONSES,
-        202: {
-            "model": PasswordResetHeldOut,
-            "description": "Held: nothing has changed yet (a passkey and no authenticator app).",
-        },
-        204: {"description": "Password replaced. No session is issued; sign in again."},
-        422: {
-            "model": PasswordPolicyErrorOut,
-            "description": "Refused: password policy, account policy or request validation",
-        },
-    },
-)
-async def reset_password(
-    req: ResetPasswordRequest,
-    request: Request,
-    session: AsyncSession = Depends(get_session),
-    redis=Depends(get_redis),
-) -> JSONResponse | None:
-    """Prepare mode only (enforce answers 410 first): set a new password from a reset
-    token and revoke sessions; sign-in is a separate step. An inbox-only proof (a passkey
-    and no TOTP) spends the link and only places a hold."""
-    if get_settings().tno_mode == "enforce":
-        raise HTTPException(
-            status.HTTP_409_CONFLICT,
-            {
-                "code": "opaque_required",
-                "message": "This account uses OPAQUE authentication.",
-            },
-        )
-    async with auth_store_transaction():
-        await admission._admit_global(redis)
-        user = None
-        payload = {}
-        record = None
-        try:
-            payload = decode_token(req.token, expected_type="reset")
-            subject = uuid.UUID(payload["sub"])
-        except (jwt.PyJWTError, ValueError, KeyError, TypeError):
-            subject = None
-        if subject is not None:
-            user = await session.get(User, subject)
-        live = (
-            user is not None
-            and user.is_active
-            and not user.is_demo
-            and payload.get("pwf") == _pw_fingerprint(user)
-        )
-        if live and payload.get("mail_ref") is True:
-            record = await auth_links._lookup(redis, token=req.token, live=True, purpose="reset")
-            live = bool(
-                record
-                and record["purpose"] == "reset"
-                and not record.get("used")
-                and record["credential_epoch"] == auth_links.auth_credential_epoch(user)
-            )
-        if user is None or not live:
-            await network_guess_admit(
-                redis, purpose="reset_password", identity=client_identity(request)
-            )
-            raise HTTPException(400, "this reset link is invalid or has expired")
-        if user.opaque_record is not None:
-            raise HTTPException(
-                status.HTTP_409_CONFLICT,
-                {
-                    "code": "opaque_required",
-                    "message": "This account uses OPAQUE authentication.",
-                },
-            )
-    snapshot = (user.password_hash, user.token_version)
-    reset_epoch = auth_links.auth_credential_epoch(user)
-    await screen_new_password(
-        req.new_password, email=user.email, display_name=user.display_name, field="new_password"
-    )
-    password_hash = await hash_password_async(req.new_password)
-    # A hold leaves the password unchanged, so the fingerprint can't void this link: spend its
-    # mail record, before the lock (no Redis under it). A link with no record can't be spent.
-    hold_expected = await reset_hold.needs_reset_hold(session, user)
-    if hold_expected and not await auth_links.consume_reset_mail(redis, record):
-        raise HTTPException(400, "this reset link has already been used")
-    user = await lock_credential_user(session, user.id, token_version=snapshot[1])
-    if (user.password_hash, user.token_version) != snapshot or (
-        payload.get("mail_ref") is True and auth_links.auth_credential_epoch(user) != reset_epoch
-    ):
-        raise HTTPException(400, "this reset link has already been used")
-    check_new_password(
-        req.new_password, email=user.email, display_name=user.display_name, field="new_password"
-    )
-    if await reset_hold.needs_reset_hold(session, user):
-        if not hold_expected:  # a passkey arrived since the link was checked: retry
-            raise HTTPException(400, "this reset link has already been used")
-        user_id = user.id
-        held = await reset_hold.place_hold_locked(
-            session, user, password_hash=password_hash, now=datetime.now(UTC)
-        )
-        await session.commit()
-        await reset_hold.notify_hold_placed(session, redis, user_id=user_id, held=held)
-        return held_reset_response(held)
-    user.password_hash = password_hash
-    user.token_version += 1  # invalidate all existing tokens after a reset
-    await ev.discard_user_challenges(session, user.id)  # a pending email change ends
-    family_ids = []
-    email_proven = user.email_verified_at is None and payload.get("em") == _email_fingerprint(
-        user.email
-    )
-    if email_proven:
-        user.email_verified_at = datetime.now(UTC)  # following the emailed link proved the inbox
-        family_ids = list(
-            await session.scalars(select(Membership.family_id).where(Membership.user_id == user.id))
-        )
-    await revoke_all_for_user(
-        session, user.id, principal=Principal.user(str(user.id)), reason="password reset"
-    )
-    await revoke_all_passkeys(session, user.id)
-    await record_audit(
-        session,
-        actor_type=ActorType.user,
-        actor_id=str(user.id),
-        action=AuditAction.password_change,
-        reason="reset",
-    )
-    await session.commit()
-    emit(SignalKind.RESET_COMPLETED, request=request, user_id=user.id)
-    await auth_links.invalidate_auth_links(redis, email=user.email, credential_epoch=reset_epoch)
-    for family_id in family_ids:
-        await publish_change(redis, family_id, "memberships")
-    if email_proven:
-        await publish_user_change(redis, user.id, "profile")
-    return None
 
 
 _PASSKEY_FACTOR_FAILED = "Could not verify that passkey. Try again."
@@ -4487,7 +3993,7 @@ async def passkey_factor_begin(
 
 @router.post(
     "/passkey-factor/complete",
-    response_model=TokenPair | SessionOut,
+    response_model=SessionOut,
     responses=SESSION_ERROR_RESPONSES,
     dependencies=[Depends(patient_issuer_guard)],
     response_description="Successful sign-in flow result.",
@@ -4499,7 +4005,7 @@ async def passkey_factor_complete(
     session: AsyncSession = Depends(get_session),
     redis: Any = Depends(get_redis),
     redis_degraded: bool = Depends(get_redis_degraded),
-) -> TokenPair | NativeSessionOut | BrowserSessionOut:
+) -> NativeSessionOut | BrowserSessionOut:
     """Second login step for an account whose factor is a passkey: the twin of ``/2fa/verify``,
     on the same admission, jti and failure ledger, ending in the shared sign-in tail."""
     passkeys._check_authentication_payload(await request.body(), request_body=True)
@@ -4564,9 +4070,8 @@ async def passkey_factor_complete(
                 alert = await auth_factor_alert(redis, reservation)
         if verified is None:
             raise HTTPException(400, _PASSKEY_FACTOR_FAILED)
-        if _enforced():
-            # Context before account; a refusal here is SessionRefusal, not a factor failure.
-            context = await _signin_context(session, request, purpose="signin")
+        # Context before account; a refusal here is SessionRefusal, not a factor failure.
+        context = await _signin_context(session, request, purpose="signin")
         user = await lock_credential_user(session, subject, token_version=version)
         if owner is not None:
             auth_links.recheck_owner(user, owner)
@@ -4598,17 +4103,13 @@ async def passkey_factor_complete(
         if alert and user is not None:
             security_alerts.spawn_credential_alert(user, "twofa_failed")
         raise
-    if _enforced():
-        user_id = user.id
-        async with _session_refusals(session):
-            out = await _enforced_signin(session, redis, request, response, user, context)
-        await auth_links.invalidate_changed_auth_links(
-            redis, cast(User, await session.get(User, user_id, populate_existing=True)), link_epoch
-        )
-        return out
-    device = await _finalize_signin(session, redis, request, user)
-    await auth_links.invalidate_changed_auth_links(redis, user, link_epoch)
-    return _issue_tokens(user, device)
+    user_id = user.id
+    async with _session_refusals(session):
+        out = await _finalize_signin(session, redis, request, response, user, context)
+    await auth_links.invalidate_changed_auth_links(
+        redis, cast(User, await session.get(User, user_id, populate_existing=True)), link_epoch
+    )
+    return out
 
 
 # A fixed dummy recovery wrap spends Argon2id time on unknown/inactive/demo/malformed/no-wrap
@@ -4745,11 +4246,7 @@ async def recover_account(
     family_id, verified_salt, verified_wrap = candidate
     try:
         await lock_user_inbound_families(session, user_id)
-        user = (
-            await lock_credential_user(session, user_id)
-            if _enforced()
-            else await session.get(User, user_id, populate_existing=True)
-        )
+        user = await lock_credential_user(session, user_id)
         locked_key = await session.scalar(
             select(FamilyKey)
             .where(FamilyKey.family_id == family_id)
@@ -4782,14 +4279,11 @@ async def recover_account(
         await session.rollback()
         raise fail from None
     user.password_hash = password_hash
-    if _enforced():
-        # Families, then the account (both held), then every device/session/credential:
-        # one version bump retires every chain and envelope. No session is issued.
-        await core.revoke_user_sessions_locked(
-            session, user=user, now=datetime.now(UTC), reason="account_recovery"
-        )
-    else:
-        user.token_version += 1  # invalidate every existing session
+    # Families, then the account (both held), then every device/session/credential:
+    # one version bump retires every chain and envelope. No session is issued.
+    await core.revoke_user_sessions_locked(
+        session, user=user, now=datetime.now(UTC), reason="account_recovery"
+    )
     await revoke_all_for_user(
         session,
         user.id,
@@ -4878,33 +4372,29 @@ async def logout(
     redis: Any = Depends(get_redis),
 ) -> None:
     """Server-side sign-out of the CALLING device: revokes its device row, so access,
-    refresh and SSE credentials stop working immediately. Tokens minted without a
-    device id (pre-registry or scripted) have nothing to revoke server-side — still 204;
-    the client discards its tokens either way. For "sign out everywhere" see
+    refresh and SSE credentials stop working immediately. For "sign out everywhere" see
     POST /me/devices/revoke-all.
 
-    Enforce, native: the refresh credential alone suffices (even a consumed ancestor, even
+    Native: the refresh credential alone suffices (even a consumed ancestor, even
     after access expiry) and grants revocation only. A bearer sent with it must belong to
     the same session, or the request is refused before anything changes."""
     if select_session_transport(request, realm="user", issuing=False) == "browser":
         return await browser_logout(req, request, response, session, redis, "user")
     presented = req.refresh_token if isinstance(req, NativeLogoutRequest) else None
-    if presented is not None and _enforced():
+    if presented is not None:
         await admit_request(redis, request, "refresh")
         await _native_refresh_logout(session, request, presented)
         return None
     current = await get_current_user(
         request, authorization=request.headers.get("authorization", ""), session=session
     )
-    if current.device_id is None:
-        return
     from app.services.sessions import revoke_device_chains
 
     try:
         changed = await revoke_device_chains(
             session,
             user_id=current.user.id,
-            device_id=current.device_id,
+            device_id=cast(uuid.UUID, current.device_id),  # every session has one
             now=datetime.now(tz=UTC),
             reason="logout",
         )

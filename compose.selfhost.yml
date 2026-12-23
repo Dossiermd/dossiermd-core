@@ -43,7 +43,6 @@ x-logging: &logging
 x-app-env: &app-env
   DM_ENVIRONMENT: production
   DM_AUTO_CREATE_SCHEMA: "false"
-  DM_SESSION_MODE: enforce
   DM_TNO_MODE: enforce
   DM_EXTENSIONS: ${DM_EXTENSIONS-}
   DM_BROWSER_COOKIE_MODE: secure

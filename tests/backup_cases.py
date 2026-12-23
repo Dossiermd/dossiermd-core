@@ -129,9 +129,9 @@ class BackupCase:
         from app.main import app
         from app.models.family import Membership, Role
         from app.models.user import User
-        from app.security.tokens import create_token
         from app.services import integrations, libreview, oauth_health
         from app.worker.main import integrations_sync, sync_one_integration
+        from tests.session_cases import issue_access
 
         total = 0
         for entry in (
@@ -173,9 +173,7 @@ class BackupCase:
             ) as client:
                 response = await client.post(
                     f"/families/{row.family_id}/integrations/{row.id}/sync",
-                    headers={
-                        "Authorization": f"Bearer {create_token(str(user.id), 'access', token_version=0)}"
-                    },
+                    headers={"Authorization": f"Bearer {await issue_access(user.id, factory)}"},
                 )
             assert response.status_code == 404, response.text  # Current-target policy is closed.
             await self.destination.refresh(row)

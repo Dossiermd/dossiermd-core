@@ -157,12 +157,7 @@ export function DetectionTab() {
       key: "mode",
       header: "Mode",
       render: (rule) => (
-        <div className="space-y-1">
-          <Badge tone={rule.mode === "shadow" ? "primary" : "success"}>{rule.mode === "shadow" ? "Shadow" : "Live"}</Badge>
-          {rule.reported_off && (
-            <div className="text-muted-foreground">Reported off: this needs enforce session mode</div>
-          )}
-        </div>
+        <Badge tone={rule.mode === "shadow" ? "primary" : "success"}>{rule.mode === "shadow" ? "Shadow" : "Live"}</Badge>
       ),
     },
     { key: "threshold", header: "Threshold", render: thresholdLabel },

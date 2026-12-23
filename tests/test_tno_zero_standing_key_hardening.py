@@ -79,7 +79,6 @@ def _prod_settings(**overrides: object) -> Settings:
         "auto_create_schema": False,
         "sql_echo": False,
         "redis_url": "redis://redis:6379/0",
-        "session_mode": "enforce",
         "database_url": "postgresql+asyncpg://dossiermd:test-db-password@db:5432/dossiermd",
         "client_ip_mode": "direct",
         "web_base_url": "https://app.example.com",

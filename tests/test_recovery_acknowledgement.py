@@ -10,6 +10,7 @@ from sqlalchemy import select
 import app.db as db
 from app.models.user import User
 from app.security import totp
+from tests.session_cases import forget_used_codes
 from tests.test_devices import PASSWORD, _auth, _register
 
 PATH = "/auth/2fa/recovery/acknowledge"
@@ -28,7 +29,9 @@ def _code(secret):
 async def enrolled(client, email="ack@example.com"):
     reg = await _register(client, email)
     headers = _auth(reg["access_token"])
-    setup = await client.post("/auth/2fa/setup", headers=headers)
+    setup = await client.post(
+        "/auth/2fa/setup", headers=headers, json={"current_password": PASSWORD}
+    )
     body = {"current_password": PASSWORD, "code": _code(setup.json()["secret"])}
     first = await client.post("/auth/2fa/enable", headers=headers, json=body)
     assert first.status_code == 200, first.text
@@ -89,9 +92,12 @@ async def test_old_generation_cannot_acknowledge_replacements(client, monkeypatc
     assert again.status_code == 204
     assert await snapshot() == saved
     assert (await client.get("/auth/2fa/status", headers=headers)).json()["recovery_acknowledged"]
+    monkeypatch.setattr(auth, "datetime", datetime)
+    await forget_used_codes()
     replacement = await client.post("/auth/2fa/enable", headers=headers, json=body)
     assert replacement.status_code == 200
     assert replacement.json()["recovery_generation"] != generation
+    headers = _auth(replacement.json()["session"]["access_token"])
     stale = await client.post(
         PATH, headers=headers, json={"recovery_generation": generation, "saved": True}
     )
@@ -135,6 +141,7 @@ async def test_recovery_signin_consumes_once_and_disable_clears_metadata(client)
         "/auth/login", json={"email": "ack@example.com", "password": PASSWORD}
     )
     challenge = login.json()["challenge"]
+    await forget_used_codes()
     verify = await client.post(
         "/auth/2fa/verify", json={"challenge": challenge, "code": body["code"]}
     )
@@ -166,8 +173,10 @@ async def test_recovery_signin_consumes_once_and_disable_clears_metadata(client)
         headers=headers,
         json={"recovery_generation": first["recovery_generation"], "saved": True},
     )
-    disabled = await client.post("/auth/2fa/disable", headers=headers, json={"code": body["code"]})
-    assert disabled.status_code == 204
+    await forget_used_codes()
+    disabled = await client.post("/auth/2fa/disable", headers=headers, json=body)
+    assert disabled.status_code == 200, disabled.text
+    headers = _auth(disabled.json()["session"]["access_token"])
     assert (await snapshot())[:3] == (None, None, None)
     assert (await client.get("/auth/2fa/status", headers=headers)).json() == {
         "enabled": False,
@@ -256,12 +265,15 @@ async def test_primary_factor_challenge_does_not_stamp_until_completion(client):
     )
     assert login.status_code == 200 and login.json()["totp_required"]
     assert (await client.get("/me/devices", headers=headers)).json()[0] == before
+    await forget_used_codes()
     finished = await client.post(
         "/auth/2fa/verify",
         headers={"X-Device-Id": DEV_A},
         json={"challenge": login.json()["challenge"], "code": body["code"]},
     )
     assert finished.status_code == 200
+    # Signing in again on this installation ended its earlier session.
+    headers = _auth(finished.json()["access_token"])
     row = (await client.get("/me/devices", headers=headers)).json()[0]
     assert row["created_at"] == before["created_at"]
     assert (row["os_name"], row["browser_name"]) == ("Linux", "Firefox")

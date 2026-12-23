@@ -500,7 +500,6 @@ async def test_real_redis_network_keys_hide_raw_ips_and_group_networks(
         ("auth", "register_and_graduate", "register_graduate", 10, 3600),
         ("auth", "demo_session", "demo", 30, 300),
         ("auth", "request_password_reset", "request_reset", 30, 3600),
-        ("auth", "reset_password", "reset_password", 20, 3600),
         ("auth", "recover_account", "recover", 20, 3600),
         ("auth_email", "verify_signup", "signup_confirm", 20, 3600),
         # admin_login left this adapter: its closed ceremony budget is pinned by
@@ -529,10 +528,6 @@ async def test_every_network_consumer_invokes_the_policy_adapter(
     if registry_admission:
         # Keep real network admission; stop at the external global-work seam.
         monkeypatch.setattr(rl, "_admit_global", adapter)
-        if function == "reset_password":
-            # Reset checks cheap proof after global admission; invalid proof then
-            # enters the ordinary network budget and returns its existing 400.
-            adapter.side_effect = None
     else:
         monkeypatch.setattr(api, "network_rate_limit", adapter)
     if module == "auth_email":
@@ -567,7 +562,7 @@ async def test_every_network_consumer_invokes_the_policy_adapter(
     kwargs = {name: values[name] for name in inspect.signature(target).parameters if name in values}
     with pytest.raises(HTTPException) as stopped:
         await target(**kwargs)
-    assert stopped.value.status_code == (400 if function == "reset_password" else 418)
+    assert stopped.value.status_code == 418
     if registry_admission:
         policy = limiter_registry(settings)[f"auth.{purpose}.network"]
         assert (policy.ceiling, policy.window_seconds) == (limit, window)
@@ -586,7 +581,7 @@ async def test_every_network_consumer_invokes_the_policy_adapter(
             assert refused.value.status_code == 429
             assert refused.value.headers["Retry-After"] == str(window)
             assert memory_auth_policy.counters[key] == (limit, window * 1000)
-            assert adapter.await_count == (2 if function == "reset_password" else 1)
+            assert adapter.await_count == 1
             kwargs["session"].execute.assert_not_awaited()
         return
     adapter.assert_awaited_once_with(

@@ -32,14 +32,6 @@ RESCUE_LINK = re.compile(r"/secure-account#token=([A-Za-z0-9_\-]+)")
 RESET_LINK = re.compile(r"/reset[?#]token=([^\s&]+)")
 
 
-@pytest.fixture(params=["prepare", "enforce"])
-def session_mode(request):
-    """Both session modes run the same behaviour through the same routes."""
-    if request.param == "enforce":
-        request.getfixturevalue("enforced_mode")
-    return request.param
-
-
 @pytest.fixture
 def ceremony_store(client):
     """A store that holds passkey ceremonies, for the routes that need more than admission."""

@@ -1,4 +1,4 @@
-"""Prepare compatibility and the strict future decoder boundary (no HTTP cutover)."""
+"""The strict access and ceremony token decoder."""
 
 import json
 from datetime import UTC, datetime, timedelta
@@ -11,8 +11,9 @@ import pytest
 from app.security import tokens
 from tests.auth_settings import EPOCHS
 
-KINDS = ["access", "refresh", "reset", "twofa", "sse"]
+KINDS = ["access", "reset", "twofa", "passkey_factor"]
 REGIONAL = ("iss", "aud", "av")
+SESSION = {"bindings": tokens.TokenBindings(session_id=uuid4(), device_id=uuid4(), device_epoch=0)}
 PRESENCE = [c for n in range(4) for c in combinations(REGIONAL, n)]
 
 
@@ -29,9 +30,9 @@ def payload(settings, kind="access", realm="user"):
         "av": str(settings.auth_deployment_epoch),
         "sid": str(uuid4()),
         **({"did": str(uuid4()), "de": 0} if realm == "user" else {}),
-        # Enforce mode: a typed account version on every type, plus ceremony bindings.
+        # A typed account version on every type, plus ceremony bindings.
         "tv": 0,
-        **({"jti": uuid4().hex} if kind in ("twofa", "reset") else {}),
+        **({"jti": uuid4().hex} if kind in ("twofa", "reset", "passkey_factor") else {}),
         # The reset address binding is the full 64-hex SHA-256 digest.
         **({"pwf": "fixture-password-fp", "em": "e" * 64} if kind == "reset" else {}),
     }
@@ -50,14 +51,12 @@ def sign(settings, data):
 @pytest.mark.parametrize("realm", ["user", "admin"])
 @pytest.mark.parametrize("kind", KINDS)
 @pytest.mark.parametrize("present", PRESENCE)
-@pytest.mark.parametrize("mode", ["prepare", "enforce"])
-def test_exact_regional_presence_matrix(token_settings, realm, kind, present, mode):
-    token_settings.session_mode = mode
+def test_exact_regional_presence_matrix(token_settings, realm, kind, present):
     data = payload(token_settings, kind, realm)
     for claim in set(REGIONAL) - set(present):
         data.pop(claim)
     raw = sign(token_settings, data)
-    if mode == "enforce" and len(present) != 3:
+    if len(present) != 3:
         with pytest.raises(jwt.InvalidTokenError):
             tokens.decode_token(raw, expected_type=kind, expected_realm=realm)
     else:
@@ -65,12 +64,10 @@ def test_exact_regional_presence_matrix(token_settings, realm, kind, present, mo
 
 
 @pytest.mark.parametrize("realm", ["user", "admin"])
-@pytest.mark.parametrize("mode", ["prepare", "enforce"])
 @pytest.mark.parametrize("kind", KINDS)
 @pytest.mark.parametrize("claim", REGIONAL)
 @pytest.mark.parametrize("bad", [None, 123, True, [], ["*"], "*", "foreign"])
-def test_present_regional_claims_are_always_exact(token_settings, realm, mode, kind, claim, bad):
-    token_settings.session_mode = mode
+def test_present_regional_claims_are_always_exact(token_settings, realm, kind, claim, bad):
     data = payload(token_settings, kind, realm)
     data[claim] = bad
     with pytest.raises(jwt.InvalidTokenError):
@@ -100,7 +97,6 @@ def test_reciprocal_region_refusal_with_identical_keys(token_settings, source, r
         tokens.decode_token(sign(token_settings, data), expected_type=kind, expected_realm=realm)
 
 
-@pytest.mark.parametrize("mode", ["prepare", "enforce"])
 @pytest.mark.parametrize(
     "claim,bad",
     [
@@ -134,8 +130,7 @@ def test_reciprocal_region_refusal_with_identical_keys(token_settings, source, r
         ("type", []),
     ],
 )
-def test_malformed_owned_claims_refused_even_without_exp_check(token_settings, mode, claim, bad):
-    token_settings.session_mode = mode
+def test_malformed_owned_claims_refused_even_without_exp_check(token_settings, claim, bad):
     data = payload(token_settings)
     data[claim] = bad
     with pytest.raises(jwt.InvalidTokenError):
@@ -150,38 +145,24 @@ def test_mandatory_claims_cannot_be_missing(token_settings, claim):
         tokens.decode_token(sign(token_settings, data), expected_type="access", verify_exp=False)
 
 
-@pytest.mark.parametrize("mode", ["prepare", "enforce"])
-@pytest.mark.parametrize("realm", ["user", "admin"])
-def test_historical_realm_default_only_in_prepare_user(token_settings, mode, realm):
-    token_settings.session_mode = mode
-    data = payload(token_settings, realm=realm)
-    data.pop("realm")
-    if mode == "prepare" and realm == "user":
-        tokens.decode_token(sign(token_settings, data), expected_type="access")
-    else:
-        with pytest.raises(jwt.InvalidTokenError):
-            tokens.decode_token(
-                sign(token_settings, data), expected_type="access", expected_realm=realm
-            )
-
-
-@pytest.mark.parametrize("kind", ["access", "refresh"])
-@pytest.mark.parametrize("claim", ["sid", "did", "de"])
-def test_legacy_bindings_optional_in_prepare_required_for_enforced_access(
-    token_settings, kind, claim
-):
-    data = payload(token_settings, kind)
+@pytest.mark.parametrize("claim", ["realm", "sid", "did", "de"])
+def test_access_needs_its_realm_and_session_bindings(token_settings, claim):
+    data = payload(token_settings)
     data.pop(claim)
-    tokens.decode_token(sign(token_settings, data), expected_type=kind)
-    token_settings.session_mode = "enforce"
-    if kind == "access":
-        with pytest.raises(jwt.InvalidTokenError):
-            tokens.decode_token(sign(token_settings, data), expected_type=kind)
+    with pytest.raises(jwt.InvalidTokenError):
+        tokens.decode_token(sign(token_settings, data), expected_type="access")
+
+
+@pytest.mark.parametrize("kind", ["refresh", "sse"])
+def test_a_retired_token_type_is_neither_minted_nor_read(token_settings, kind):
+    with pytest.raises(ValueError):
+        tokens.create_token(str(uuid4()), kind, token_version=0)
+    with pytest.raises(jwt.InvalidTokenError):
+        tokens.decode_token(sign(token_settings, payload(token_settings, kind)), expected_type=kind)
 
 
 @pytest.mark.parametrize("kind", ["reset", "twofa"])
-def test_enforced_ceremonies_need_no_session(token_settings, kind):
-    token_settings.session_mode = "enforce"
+def test_ceremonies_need_no_session(token_settings, kind):
     data = payload(token_settings, kind)
     for key in ("sid", "did", "de"):
         data.pop(key)
@@ -206,23 +187,6 @@ def test_reserved_extra_cannot_override_owned_claims(token_settings, key):
         tokens.create_token(str(uuid4()), "access", token_version=0, **{key: "override"})
 
 
-@pytest.mark.parametrize("realm", ["user", "admin"])
-@pytest.mark.parametrize("kind", KINDS)
-def test_new_prepare_tokens_decode_with_previous_release(token_settings, realm, kind):
-    raw = tokens.create_token(str(uuid4()), kind, token_version=0, realm=realm)
-    # EXACT older decoder call: adding aud would cause InvalidAudienceError on rollback.
-    data = jwt.decode(
-        raw,
-        token_settings.jwt_secret.get_secret_value(),
-        algorithms=["HS256"],
-        options={"verify_exp": True},
-    )
-    assert "aud" not in data
-    assert data["iss"] == getattr(token_settings, f"auth_{realm}_issuer")
-    assert data["av"] == str(EPOCHS["eu"])
-    assert data["realm"] == realm
-
-
 def test_trusted_bindings_and_nonreserved_flow_claims(token_settings):
     sid, did = uuid4(), uuid4()
     raw = tokens.create_token(
@@ -242,7 +206,6 @@ def test_trusted_bindings_and_nonreserved_flow_claims(token_settings):
         "email-fingerprint",
         "factor",
     )
-    token_settings.session_mode = "enforce"
     data = tokens.decode_token(
         tokens.create_token(str(uuid4()), "twofa", token_version=4), expected_type="twofa"
     )
@@ -267,32 +230,27 @@ def test_typed_bindings_validate_runtime_values(token_settings, bindings):
 
 
 def test_exp_time_is_the_only_bypass(token_settings):
-    data = payload(token_settings, "refresh")
+    data = payload(token_settings)
     data["exp"] = int((datetime.now(UTC) - timedelta(days=1)).timestamp())
     raw = sign(token_settings, data)
     with pytest.raises(jwt.ExpiredSignatureError):
-        tokens.decode_token(raw, expected_type="refresh")
-    tokens.decode_token(raw, expected_type="refresh", verify_exp=False)
+        tokens.decode_token(raw, expected_type="access")
+    tokens.decode_token(raw, expected_type="access", verify_exp=False)
     data["iat"] = int((datetime.now(UTC) + timedelta(days=1)).timestamp())
     with pytest.raises(jwt.InvalidTokenError):
-        tokens.decode_token(sign(token_settings, data), expected_type="refresh", verify_exp=False)
+        tokens.decode_token(sign(token_settings, data), expected_type="access", verify_exp=False)
 
 
-def test_restore_epoch_rejects_bound_tokens_but_cannot_identify_claimless_history(token_settings):
-    data = payload(token_settings, "refresh")
+def test_restore_epoch_rejects_earlier_tokens(token_settings):
+    data = payload(token_settings)
     raw = sign(token_settings, data)
     token_settings.auth_deployment_epoch = uuid4()
     with pytest.raises(jwt.InvalidTokenError):
-        tokens.decode_token(raw, expected_type="refresh", verify_exp=False)
-    for key in REGIONAL:
-        data.pop(key)
-    tokens.decode_token(sign(token_settings, data), expected_type="refresh")
+        tokens.decode_token(raw, expected_type="access", verify_exp=False)
 
 
-@pytest.mark.parametrize("mode", ["prepare", "enforce"])
 @pytest.mark.parametrize("realm", ["user", "admin"])
-def test_matching_audience_list_and_noncanonical_epoch_are_refused(token_settings, mode, realm):
-    token_settings.session_mode = mode
+def test_matching_audience_list_and_noncanonical_epoch_are_refused(token_settings, realm):
     for claim, bad in (
         ("aud", [getattr(token_settings, f"auth_{realm}_audience")]),
         ("aud", [getattr(token_settings, f"auth_{realm}_audience"), "foreign"]),
@@ -306,10 +264,8 @@ def test_matching_audience_list_and_noncanonical_epoch_are_refused(token_setting
             )
 
 
-@pytest.mark.parametrize("mode", ["prepare", "enforce"])
 @pytest.mark.parametrize("bad", ["signature", "algorithm", "unsigned"])
-def test_signature_and_configured_algorithm_are_mandatory(token_settings, mode, bad):
-    token_settings.session_mode = mode
+def test_signature_and_configured_algorithm_are_mandatory(token_settings, bad):
     algorithm = {"signature": "HS256", "algorithm": "HS384", "unsigned": "none"}[bad]
     key = (
         None
@@ -326,7 +282,6 @@ def test_signature_and_configured_algorithm_are_mandatory(token_settings, mode, 
 
 
 def test_enforced_admin_access_requires_session_id(token_settings):
-    token_settings.session_mode = "enforce"
     data = payload(token_settings, realm="admin")
     data.pop("sid")
     with pytest.raises(jwt.InvalidTokenError):
@@ -364,7 +319,7 @@ def test_challenge_flow_extras_survive_and_jti_is_fresh_by_default(token_setting
     assert first["jti"] != second["jti"]
 
 
-# --- Typed account version, no enforced refresh JWT, strict ceremonies ---
+# --- Typed account version, strict ceremonies ---
 
 
 def test_token_version_is_a_required_typed_keyword(token_settings):
@@ -376,19 +331,11 @@ def test_token_version_is_a_required_typed_keyword(token_settings):
             tokens.create_token(subject, "access", token_version=bad)  # type: ignore[arg-type]
     assert (
         tokens.decode_token(
-            tokens.create_token(subject, "access", token_version=7), expected_type="access"
+            tokens.create_token(subject, "access", token_version=7, **SESSION),
+            expected_type="access",
         )["tv"]
         == 7
     )
-
-
-@pytest.mark.parametrize("realm", ["user", "admin"])
-def test_enforce_never_mints_a_refresh_jwt(token_settings, realm):
-    token_settings.session_mode = "enforce"
-    with pytest.raises(ValueError, match="enforce never mints refresh JWTs"):
-        tokens.create_token(str(uuid4()), "refresh", token_version=0, realm=realm)
-    token_settings.session_mode = "prepare"
-    assert tokens.create_token(str(uuid4()), "refresh", token_version=0, realm=realm)
 
 
 @pytest.mark.parametrize("kind", KINDS)
@@ -400,12 +347,7 @@ def test_enforce_requires_a_typed_account_version(token_settings, kind, bad):
     else:
         data["tv"] = bad
     raw = sign(token_settings, data)
-    token_settings.session_mode = "enforce"
     with pytest.raises(jwt.InvalidTokenError):
-        tokens.decode_token(raw, expected_type=kind, verify_exp=False)
-    if bad == "missing":
-        # Prepare keeps historical semantics until the coordinated cutover.
-        token_settings.session_mode = "prepare"
         tokens.decode_token(raw, expected_type=kind, verify_exp=False)
 
 
@@ -414,7 +356,6 @@ def test_enforce_requires_a_typed_account_version(token_settings, kind, bad):
 )
 @pytest.mark.parametrize("bad", ["missing", "", None, 7])
 def test_enforce_requires_ceremony_bindings(token_settings, kind, claim, bad):
-    token_settings.session_mode = "enforce"
     data = payload(token_settings, kind)
     if bad == "missing":
         data.pop(claim)
@@ -426,14 +367,14 @@ def test_enforce_requires_ceremony_bindings(token_settings, kind, claim, bad):
 
 def test_explicit_lifetime_is_access_only_and_positive(token_settings):
     subject = str(uuid4())
-    for kind in ("refresh", "reset", "twofa", "sse"):
+    for kind in ("reset", "twofa", "passkey_factor"):
         with pytest.raises(ValueError):
             tokens.create_token(subject, kind, token_version=0, ttl_seconds=60)
     for bad in (0, -5, True, 1.5):
         with pytest.raises(ValueError):
             tokens.create_token(subject, "access", token_version=0, ttl_seconds=bad)
     data = tokens.decode_token(
-        tokens.create_token(subject, "access", token_version=0, ttl_seconds=1200),
+        tokens.create_token(subject, "access", token_version=0, ttl_seconds=1200, **SESSION),
         expected_type="access",
     )
     assert data["exp"] - data["iat"] == 1200
