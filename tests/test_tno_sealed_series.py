@@ -104,7 +104,7 @@ class Fam:
     async def log(self, name, value=1.0, at=AT, **extra):
         return await self.send("POST", "measurements", json=self.reading(name, value, at, **extra))
 
-    async def remind(self, name):
+    async def remind(self, name, **extra):
         today = datetime.datetime.now(tz=datetime.UTC).date()
         return await self.send(
             "POST",
@@ -116,7 +116,8 @@ class Fam:
                 "scheduled_for": today.isoformat(),
                 "metric_type": "other",
                 "custom_metric": name,
-            },
+            }
+            | extra,
         )
 
     async def batch(self, *readings, keyed=True, source="manual"):
@@ -252,6 +253,9 @@ async def test_series_that_differ_in_case_have_their_own_charts_and_packed_days(
 async def test_a_typed_name_folds_onto_a_reading_that_was_stored_without_keys(fam):
     await fam.batch(fam.reading("Ketones", 1.0), keyed=False, source="device")
     assert (await fam.log("ketones", 2.0, "2026-06-02T10:00:00Z"))["custom_metric"] == "Ketones"
+    await fam.batch(fam.reading("Water", 1.0), keyed=False, source="device")
+    await fam.batch(fam.reading("water", 2.0, "2026-06-02T10:00:00Z"))
+    assert {name for name, _ in await fam.stored()} == {"Ketones", "Water"}
 
 
 @pytest.mark.asyncio
@@ -324,6 +328,54 @@ async def test_a_private_reminder_neither_blocks_a_typed_name_nor_lends_it_its_o
                 _encrypt_into(cipher, event, content, raw_custom_metric="ketones")
         await s.commit()
     assert (await fam.log("Ketones", 1.0))["custom_metric"] == "Ketones"
+
+
+@pytest.mark.asyncio
+async def test_a_reminder_linked_to_a_private_record_does_not_block_a_typed_name(fam):
+    full = {"bundle": fam.keys(private=True)}
+    record = await fam.send(
+        "POST",
+        "records",
+        json={
+            "member_id": str(fam.mid),
+            "record_type": "condition",
+            "title": "Private",
+            "exclude_from_processing": True,
+        },
+        **full,
+    )
+    event = await fam.remind("ketones", record_id=record["id"])
+    await fam.send("PATCH", f"events/{event['id']}", json={"title": "Measure it"}, **full)
+    assert (await fam.log("Water", 1.0))["custom_metric"] == "Water"
+
+
+@pytest.mark.asyncio
+async def test_a_typed_reading_meets_a_reminder_whose_series_a_device_spelled_otherwise(fam):
+    now = datetime.datetime.now(tz=datetime.UTC)
+    event = await fam.remind("ketones")
+    earlier = (now - datetime.timedelta(days=3)).isoformat()
+    await fam.batch(fam.reading("Ketones", 1.0, earlier), source="device")
+    assert (await fam.log("ketones", 2.0, now.isoformat()))["custom_metric"] == "Ketones"
+    async with _db.SessionLocal() as s:
+        # What the bell compares: the reminder's index and the readings', without any key.
+        series = await s.scalar(select(CalendarEvent.custom_metric))
+        due = {(fam.mid, MetricType.other, series, now.date())}
+        assert await svc.satisfied_measurement_days(s, due, fam.fid) == due
+    [shown] = await fam.send("GET", "events")
+    assert (shown["custom_metric"], shown["title"]) == ("Ketones", event["title"])
+
+
+@pytest.mark.asyncio
+async def test_an_edit_that_keeps_the_series_name_does_not_ask_for_the_seed(fam):
+    event = await fam.remind("ketones")
+    await fam.batch(fam.reading("Water", 1.0), keyed=False, source="device")
+    out = await fam.send(
+        "PATCH",
+        f"events/{event['id']}",
+        json={"title": "Measure it", "custom_metric": "ketones"},
+        bundle=fam.keys(seed=False),
+    )
+    assert (out["title"], out["custom_metric"]) == ("Measure it", "ketones")
 
 
 @pytest.mark.asyncio

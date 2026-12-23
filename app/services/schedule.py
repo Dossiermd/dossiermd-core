@@ -675,6 +675,20 @@ async def reminder_series_name(
     return stored_spelling(names, name)
 
 
+async def respell_reminder(
+    session: AsyncSession,
+    cipher: FamilyCipher,
+    event: CalendarEvent,
+    content: EventContent,
+    name: str,
+) -> None:
+    """Give a reminder of a ``tno_v3`` family another spelling of its series name."""
+    event.custom_metric = blind_if_strict(cipher, "custom_metric", name)
+    _encrypt_into(cipher, event, content, raw_custom_metric=name)
+    await session.flush()
+    set_committed_value(event, "custom_metric", name)
+
+
 def decrypt_event(cipher: FamilyCipher, event: CalendarEvent) -> EventContent:
     raw_title = cipher.decrypt_str(
         event.title_ciphertext, context=event.aad_context("title_ciphertext")

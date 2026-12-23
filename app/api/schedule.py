@@ -645,7 +645,7 @@ async def update_calendar_event(
             if event.metric_type == MetricType.other
             else None
         )
-        if raw_cm and data.get("custom_metric"):
+        if raw_cm and raw_cm != event.custom_metric:
             raw_cm = await reminder_series_name(
                 session, family_id, event.member_id, raw_cm, current.principal, editing=True
             )

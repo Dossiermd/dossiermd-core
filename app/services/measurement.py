@@ -359,7 +359,7 @@ _NAME_TRIES = 3
 
 
 def _newest_of_each_series(
-    model: Any, at: Any, family_id: uuid.UUID, member_id: uuid.UUID, *where: Any
+    model: Any, at: Any, family_id: uuid.UUID, member_id: uuid.UUID
 ) -> Select[Any]:
     """The ``_NAME_TRIES`` newest rows of each of the person's named custom series."""
     from app.services.connector_ingest import UNNAMED_SERIES
@@ -377,7 +377,6 @@ def _newest_of_each_series(
             model.metric_type == MetricType.other,
             model.custom_metric.is_not(None),
             model.custom_metric != UNNAMED_SERIES,
-            *where,
         )
         .subquery()
     )
@@ -437,13 +436,15 @@ async def _sealed_custom_metric_names(
 
     A reminder's name counts too when a typed name is folded. The bell compares a reminder's index
     with the readings' without any key, so the first reading of a series must take the spelling its
-    reminder already has. Once a series has readings, theirs is the only spelling that counts. A
-    private reminder is left out: an ordinary request doesn't carry the key that opens it."""
+    reminder already has. Once a series has readings, only their spelling counts. An open
+    reminder that has another one takes it, or no typed reading could meet it. A private reminder
+    is left out: an ordinary request doesn't carry the key that opens it."""
     from app.models.schedule import CalendarEvent, EventStatus
     from app.security.boundary import require_ingest_seed
+    from app.security.envelope import SLOT_PRIVATE
     from app.security.tno_metadata import open_tno_grant_cipher
     from app.services.connector_ingest import UNNAMED_SERIES
-    from app.services.schedule import decrypt_event
+    from app.services.schedule import EventContent, decrypt_event, respell_reminder
 
     if await lacks_keys_to_replace(session, family_id):
         return []
@@ -467,35 +468,35 @@ async def _sealed_custom_metric_names(
             return sorted(names)
         events = list(
             await session.scalars(
-                _newest_of_each_series(
-                    CalendarEvent,
-                    CalendarEvent.scheduled_for,
-                    family_id,
-                    member_id,
+                select(CalendarEvent).where(
+                    CalendarEvent.family_id == family_id,
+                    CalendarEvent.member_id == member_id,
+                    CalendarEvent.metric_type == MetricType.other,
+                    CalendarEvent.custom_metric.is_not(None),
                     CalendarEvent.status == EventStatus.scheduled,
                     CalendarEvent.exclude_from_processing.is_(False),
+                    # One that is private through what it is linked to is sealed as private too.
+                    func.substr(CalendarEvent.title_ciphertext, 2, 1) != bytes([SLOT_PRIVATE]),
                 )
             )
         )
 
-        def _read_events() -> set[str]:
-            found: set[str] = set()
+        def _read_events() -> list[tuple[CalendarEvent, EventContent, str]]:
+            found = []
             for event in events:
                 with contextlib.suppress(InvalidTag, ValueError, KeyError):
-                    decrypt_event(cipher, event)
-                if event.custom_metric and not is_blinded(event.custom_metric):
-                    found.add(event.custom_metric)
+                    content = decrypt_event(cipher, event)
+                    if event.custom_metric and not is_blinded(event.custom_metric):
+                        found.append((event, content, event.custom_metric))
             return found
 
+        readable = await asyncio.to_thread(_read_events)
         with_readings = {_custom_key(name) for name in names}
-        return sorted(
-            names
-            | {
-                name
-                for name in await asyncio.to_thread(_read_events)
-                if _custom_key(name) not in with_readings
-            }
-        )
+        for event, content, name in readable:
+            if _custom_key(name) in with_readings and name not in names:
+                name = stored_spelling(names, name)
+                await respell_reminder(session, cipher, event, content, name)
+        return sorted(names | {n for *_, n in readable if _custom_key(n) not in with_readings})
     finally:
         cipher.close()
 
