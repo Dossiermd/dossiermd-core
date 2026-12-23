@@ -30,31 +30,45 @@ export function EditPhotoButton({ familyId, member }: { familyId: string; member
     wasCropOpen.current = cropOpen;
   }, [cropOpen]);
 
+  // One per picked photo. Leaving the dialog, or the page, cancels the upload it started.
+  const cancelUpload = useRef<AbortController | null>(null);
+  useEffect(() => () => cancelUpload.current?.abort(), []);
+
   const closeCrop = () => {
+    cancelUpload.current?.abort();
     setCropSrc((prev) => {
       if (prev) URL.revokeObjectURL(prev);
       return null;
     });
   };
 
+  const refreshPhoto = () => {
+    qc.invalidateQueries({ queryKey: ["member", familyId, member.id] });
+    qc.invalidateQueries({ queryKey: ["members", familyId] });
+    qc.invalidateQueries({ queryKey: ["member-photo", familyId, member.id] });
+  };
   const upload = useMutation({
-    mutationFn: (file: File) =>
-      api.uploadMemberPhoto(familyId, member.id, file).then((m) => {
+    mutationFn: ({ file, signal }: { file: File; signal: AbortSignal }) =>
+      api.uploadMemberPhoto(familyId, member.id, file, signal).then((m) => {
         // Only after the server answered: the uploader sees their own photo while it is checked.
         if (m.photo_scan_status === "pending") pendingUploads.put(member.id, file);
         return m;
       }),
     onSuccess: () => {
-      qc.invalidateQueries({ queryKey: ["member", familyId, member.id] });
-      qc.invalidateQueries({ queryKey: ["members", familyId] });
-      qc.invalidateQueries({ queryKey: ["member-photo", familyId, member.id] });
+      refreshPhoto();
       toast.success("Photo updated");
       closeCrop();
     },
-    onError: (err) =>
+    onError: (err, { signal }) => {
+      if (signal.aborted) {
+        // The cancel can reach the server after it stored the photo: show what it has.
+        refreshPhoto();
+        return;
+      }
       toast.error(
         err instanceof ApiError || err instanceof NetworkError ? err.message : "Upload failed.",
-      ),
+      );
+    },
   });
 
   const isCurrent = useFileSaveOwner(`${familyId}|${member.id}`);
@@ -69,6 +83,7 @@ export function EditPhotoButton({ familyId, member }: { familyId: string; member
     const safe = await rasterBlob(file);
     if (!isCurrent()) return;
     if (!safe) { toast.error("Choose a PNG, JPEG, WebP, GIF or BMP image."); return; }
+    cancelUpload.current = new AbortController();
     setCropSrc(URL.createObjectURL(safe));
   };
 
@@ -111,13 +126,15 @@ export function EditPhotoButton({ familyId, member }: { familyId: string; member
           open
           // Closable while the upload runs. Refusing to close held the user in front of this
           // dialog for as long as the upload took, and a photo gets the 5-minute upload budget.
-          // Closing doesn't cancel it: the trigger above stays busy until it settles, so a
-          // second upload can't start, and its toast still reports how it ended.
+          // Closing cancels it, so a photo the user backed out of isn't saved.
           onOpenChange={(o) => !o && closeCrop()}
           saving={upload.isPending}
-          onSave={(blob) =>
-            upload.mutate(new File([blob], "photo.jpg", { type: "image/jpeg" }))
-          }
+          onSave={(blob) => {
+            const signal = cancelUpload.current?.signal;
+            // Closed while the photo was still being cropped.
+            if (!signal || signal.aborted) return;
+            upload.mutate({ file: new File([blob], "photo.jpg", { type: "image/jpeg" }), signal });
+          }}
         />
       )}
     </>

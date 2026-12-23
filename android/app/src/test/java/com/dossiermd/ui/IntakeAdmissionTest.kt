@@ -4,8 +4,6 @@ import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
-import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextClearance
 import androidx.compose.ui.test.performTextInput
 import com.dossiermd.data.IntakeLinkCreate
@@ -185,7 +183,7 @@ class IntakeAdmissionTest {
             if (typed.isNotEmpty()) compose.onNodeWithText("Maximum submissions").performTextInput(typed)
             compose.awaitText(INTAKE_MAX_USES_INVALID_MESSAGE)
             compose.onNodeWithText("Create link").assertIsNotEnabled()
-            compose.onNodeWithText("Create link").performClick()
+            compose.onNodeWithText("Create link").tapEvenIfDisabled()
             compose.waitForIdle()
             compose.onNodeWithText("relative@example.test").assertExists()
             assertTrue(posted(api).isEmpty())

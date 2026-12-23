@@ -53,12 +53,13 @@ final class VoiceIntakeSubmitTests: XCTestCase {
         )
     }
 
-    /// A 409 for a journal day that changed keeps the card, and Retry reads and seals the day again.
+    /// A 409 for a journal day that changed keeps the card, and Confirm reads and seals the day again.
     /// The behaviour is tested on Android (JournalConflictTest) and web (VoiceAssistantDialog.test.tsx).
-    func testVoiceRetryAfterAJournalConflictSealsTheDayAgain() throws {
+    func testVoiceConfirmAfterAJournalConflictSealsTheDayAgain() throws {
         let source = try Self.source("VoiceAssistant.swift")
         XCTAssertTrue(source.contains("catch where isJournalConflict(error)"))
-        XCTAssertTrue(source.contains("if submit.lastFailure is LocalWriteRefusal { confirm() }"))
+        // The refusal unlocks the card: its own Confirm seals again, and Retry isn't offered.
+        XCTAssertTrue(source.contains("throw LocalWriteRefusal(message: VOICE_JOURNAL_DAY_CHANGED)"))
     }
 
     /// The voice apply key is minted per parsed intent: a retry of the same card reuses it, a new

@@ -41,7 +41,6 @@ from app.schemas.sessions import CHANGE_ID_SENT, RequestId
 from app.schemas.sessions import BrowserContextBegin as BrowserContextBegin
 from app.schemas.sessions import BrowserContextOut as BrowserContextOut
 from app.schemas.sessions import BrowserContextRead as BrowserContextRead
-from app.schemas.sessions import BrowserLegacyExchangeRequest as BrowserLegacyExchangeRequest
 from app.schemas.sessions import BrowserLogoutRequest as BrowserLogoutRequest
 from app.schemas.sessions import (
     BrowserRefreshRequest as BrowserRefreshRequest,
@@ -995,6 +994,14 @@ class UsagePlanSummaryOut(BaseModel):
     manage_available: bool
 
 
+class UploadLimitsOut(BaseModel):
+    """What the server accepts in one document or scan upload."""
+
+    file_bytes: int
+    total_bytes: int  # every file of one scan/folder upload together
+    files: int
+
+
 class UsageOut(BaseModel):
     """A unit's quota usage and coding preference (Settings → plan & usage)."""
 
@@ -1004,6 +1011,7 @@ class UsageOut(BaseModel):
     user_seats: int | None = None  # None == unlimited
     storage_used_bytes: int
     storage_quota_bytes: int | None  # None == unlimited
+    upload_limits: UploadLimitsOut
     preferred_taxonomy: TaxonomySystem
     default_private: bool = False
     nutrition_units: NutritionUnits = NutritionUnits.metric
@@ -2390,6 +2398,10 @@ class HereditaryRiskItem(BaseModel):
     may be predisposed to. Shown on the person's profile."""
 
     title: str
+    # The record's catalogue code, so clients can group two titles of one condition. Null when
+    # uncoded and on the physician report, which needs only the title.
+    code_system: str | None = None
+    code: str | None = None
     relative_id: uuid.UUID
     # Null on the physician report — a third-party relative's name is dropped on egress
     # (data minimisation). Present in the authenticated owner view.
@@ -7103,9 +7115,12 @@ class CaregiverMemberRow(BaseModel):
     # Non-private lab RESULTS collected in the same lab window — the denominator for
     # abnormal_labs_recent (0 == no labs on record in the window, not "all normal").
     labs_recent: int = 0
-    # Real (non-self-log) calendar events for this person, scheduled or completed, any date —
-    # 0 == no appointments on record at all.
+    # This person's appointments, scheduled or completed, any date — 0 == none on record at all.
     appointments_tracked: int = 0
+    # The newest non-private lab result and attended appointment, whatever their age. Null says
+    # nothing to show, not that none exist: a private one is never hinted at.
+    last_lab_on: datetime.date | None = None
+    last_appointment_on: datetime.date | None = None
     supplements_tracked: int = 0  # active supplements/meds with a measurable schedule
     supplements_assessed: int = Field(default=0, ge=0)
     supplements_unassessed: int = Field(default=0, ge=0)

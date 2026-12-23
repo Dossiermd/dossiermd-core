@@ -32,7 +32,12 @@ for (const site of forms) {
       fireEvent.click(await screen.findByRole("button", { name: "Start new entry" }));
       expect(site.wire()).toHaveLength(1);
     } else {
-      await site.retry();
+      // A 422 unlocked the fields: the form's own button sends them, and no Retry of the old body.
+      if (status === 422) {
+        expect(screen.queryByRole("button", { name: "Retry" })).toBeNull();
+        await site.submit();
+        await waitFor(() => expect(site.wire()).toHaveLength(2));
+      } else await site.retry();
       expect(site.wire()[1]).toEqual(site.wire()[0]);
       expect(site.savedCount()).toBe(1);
     }

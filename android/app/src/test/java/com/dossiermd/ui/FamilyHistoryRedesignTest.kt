@@ -1,7 +1,7 @@
 package com.dossiermd.ui
 
 import androidx.compose.ui.test.*
-import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.junit4.v2.createComposeRule
 import com.dossiermd.ui.theme.ThemeMode
 import org.junit.*
 import org.junit.runner.RunWith
@@ -82,13 +82,70 @@ class FamilyHistoryRedesignTest {
             {"shared_id":"s1","record_type":"condition","title":"Shared condition","source_member_name":"Maya"}]}""")
         open()
         compose.awaitText("Shared condition")
+        settle()
         compose.onNodeWithText("Shared condition").performClick()
         compose.onNodeWithText("Inheritance: Unknown").assertExists()
+    }
+    /** #200: an undated share is never dated by the day it was shared, and an in-law's entry says so. */
+    @Test fun sharedTimelineNamesTheShareDateAndTheRelation() {
+        api.on("families/$FAMILY_ID/family-history", """{"entries":[
+            {"shared_id":"s1","owner_family_id":"o","owner_family_name":"the Smiths","source_member_id":"a","source_member_name":"Maya","degree":null,"relatedness_known":true,"record_type":"condition","title":"Glaucoma","shared_at":"2024-02-03T10:00:00Z"},
+            {"shared_id":"s2","owner_family_id":"o","owner_family_name":"the Smiths","source_member_id":"b","source_member_name":"Nils","degree":null,"relatedness_known":false,"record_type":"condition","title":"Asthma","occurred_on":"2019-03-12","shared_at":"2024-02-03T10:00:00Z"}]}""")
+        open()
+        compose.awaitText("Asthma")
+        // Not a close blood relative: on the timeline only, never in the hereditary list.
+        compose.onNodeWithText("Glaucoma").assertDoesNotExist()
+        settle()
+        compose.onNodeWithText("Shared family history").performScrollTo().performClick()
+        val shared = fmtDate("2024-02-03T10:00:00Z")
+        val maya = "Maya · Not a close blood relative · shared by the Smiths · Date unknown · shared $shared · Onset age unknown"
+        compose.awaitText(maya)
+        compose.onNodeWithText("Nils · Relationship unknown · shared by the Smiths · ${fmtDate("2019-03-12")} · Onset age unknown").assertExists()
+        compose.onNodeWithText("Glaucoma").performScrollTo().performClick()
+        compose.awaitText("Inheritance: Unknown")
+        compose.onAllNodesWithText(maya).assertCountEquals(2)
+    }
+    /** #402: one code under two titles is one condition with one relative, and the detail names both. */
+    @Test fun oneCodeUnderTwoTitlesIsOneCondition() {
+        api.on("families/$FAMILY_ID/records", """[
+            {"id":"r1","member_id":"mem-2","record_type":"condition","title":"Breast cancer","code_system":"icd10","code":"C50","is_hereditary":true},
+            {"id":"r2","member_id":"mem-2","record_type":"condition","title":"Breast cancer (BRCA2 positive)","code_system":"icd10","code":"C50","is_hereditary":true,"body":"Tested 2020."}]""")
+        open()
+        compose.awaitText("1 relative")
+        settle()
+        compose.shows("1 hereditary condition in recorded history")
+        compose.onNodeWithText("Breast cancer").performClick()
+        compose.awaitText("Also recorded as Breast cancer (BRCA2 positive)")
+        compose.onNodeWithText("Tested 2020.").assertExists()
+    }
+    /** Two codes under one title are two cards, and each opens its own relative's records. */
+    @Test fun twoCodesUnderOneTitleOpenTheirOwnRelatives() {
+        api.on("families/$FAMILY_ID/records", """[
+            {"id":"r1","member_id":"mem-2","record_type":"condition","title":"Diabetes","is_hereditary":true,"body":"Alex the first."},
+            {"id":"r2","member_id":"mem-2","record_type":"condition","title":"Diabetes","code_system":"icd10","code":"E10","is_hereditary":true},
+            {"id":"r3","member_id":"mem-3","record_type":"condition","title":"Diabetes","is_hereditary":true,"body":"Alex the second."},
+            {"id":"r4","member_id":"mem-3","record_type":"condition","title":"Diabetes","code_system":"icd10","code":"E11","is_hereditary":true}]""")
+        open()
+        compose.awaitText("Diabetes")
+        settle()
+        compose.shows("2 hereditary conditions in recorded history")
+        compose.onAllNodesWithText("Diabetes").onFirst().performClick()
+        compose.awaitText("Alex the first.")
+        compose.onNodeWithText("Alex the second.").assertDoesNotExist()
+    }
+    /** Each failed read says so in its own section and never reads as an empty history. */
+    @Test fun aFailedTreeIsItsOwnUnavailableSection() {
+        api.on("families/$FAMILY_ID/tree", "{}", statusCode = 503)
+        open()
+        compose.awaitText("We can't tell you about the hereditary conditions in this family yet")
+        compose.shows("We can't tell you about the family tree yet")
+        compose.onNodeWithText("No conditions in the available records.").assertDoesNotExist()
     }
     @Test fun partialSourcesOfferRetryWithoutClaimingCompleteHistory() {
         api.on("families/$FAMILY_ID/records", "{}", statusCode = 503)
         open()
-        compose.awaitText("Some family records could not be loaded. The summary may be incomplete.")
+        compose.awaitText("We can't tell you about the hereditary conditions in this family yet")
+        compose.onNodeWithText("No conditions in the available records.").assertDoesNotExist()
         api.on("families/$FAMILY_ID/records", "[]")
         compose.onNodeWithText("Try again").performClick()
         compose.awaitText("No hereditary conditions recorded in blood relatives yet.")

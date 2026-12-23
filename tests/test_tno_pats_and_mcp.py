@@ -12,12 +12,13 @@ from urllib.parse import parse_qs, urlsplit
 
 import pytest
 from fastapi import HTTPException
-from sqlalchemy import select
+from sqlalchemy import select, update
 
 import app.db as _appdb
 from app.main import app
 from app.models.api_key import PersonalAccessToken
-from app.models.family import FamilyMember
+from app.models.document import Document
+from app.models.family import Family, FamilyMember
 from app.models.mcp_connector import McpClient, McpToken
 from app.models.measurement import Measurement, MetricType
 from app.security.boundary import open_family_cipher, open_public_family_cipher
@@ -246,6 +247,52 @@ async def test_pat_dmk_reads_v2_1_and_v3_offline_excludes_private_and_dmk_wo_wri
         await revoke_token(verify_session, p_row, principal=Principal.user(str(uid)))
         await verify_session.commit()
         assert p_row.wrapped_dk_standard is None
+
+
+async def test_a_private_upload_with_an_api_key_is_refused_with_the_reason(client, monkeypatch):
+    monkeypatch.setattr(app.state, "redis", McpStore(), raising=False)
+    await enable_flag("public_api")
+    await enable_flag("documents")
+    reg = await _opaque_register_helper(
+        client, email="pat-private-upload@example.com", password="Pat-Private-Upload-1!"
+    )
+    fid: uuid.UUID = reg["family_id"]
+    uid: uuid.UUID = reg["user_id"]
+    async with _appdb.SessionLocal() as session:
+        member_id = await session.scalar(
+            select(FamilyMember.id).where(FamilyMember.family_id == fid)
+        )
+        await session.execute(update(Family).where(Family.id == fid).values(default_private=True))
+        with with_vault_bundle(_bundle(reg)):
+            _row, token = await mint_token(
+                session,
+                user_id=uid,
+                family_id=fid,
+                name="Scanner",
+                requested_scopes={"documents:read", "documents:write"},
+                read_only=False,
+                expires_in="90d",
+                owner_can_write=True,
+                principal=Principal.user(str(uid)),
+            )
+            await session.commit()
+
+    async def upload(**data):
+        return await client.post(
+            "/api/v1/documents",
+            data={"member_id": str(member_id), "document_type": "other", **data},
+            files={"file": ("report.txt", b"hello world", "text/plain")},
+            headers={"Authorization": f"Bearer {token}"},
+        )
+
+    # The family's "Private by default" applies, and an API key holds no private key.
+    refused = await upload()
+    assert refused.status_code == 409, refused.text
+    assert "exclude_from_processing=false" in refused.text
+    async with _appdb.SessionLocal() as session:
+        assert (await session.scalars(select(Document))).all() == []
+    accepted = await upload(exclude_from_processing="false")
+    assert accepted.status_code == 201, accepted.text
 
 
 async def test_mcp_static_connector_and_oauth_code_to_refresh_rotation_and_strict_tno_block(

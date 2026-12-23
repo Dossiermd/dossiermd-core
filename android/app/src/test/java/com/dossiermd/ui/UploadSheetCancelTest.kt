@@ -15,10 +15,8 @@ import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
-import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextReplacement
-import androidx.compose.ui.test.performScrollTo
 import androidx.core.app.ActivityOptionsCompat
 import com.dossiermd.data.MemberDto
 import java.util.concurrent.atomic.AtomicBoolean

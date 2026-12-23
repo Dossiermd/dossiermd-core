@@ -34,9 +34,15 @@ from app.db import get_session
 from app.deps import OFFSET_MAX, ApiCaller, require_scope
 from app.models.document import Document, DocumentType
 from app.schemas import DocumentOut, ParserApiErrorOut
+from app.security.envelope import PrivateSlotUnavailableError
 from app.services.malware import get_scanner
 
 router = APIRouter(tags=["v1-documents"])
+
+PRIVATE_UPLOAD_REFUSED = (
+    "This API key can't save private documents. Send exclude_from_processing=false to upload "
+    "one that isn't private."
+)
 
 
 @router.get("/documents", response_model=list[DocumentOut])
@@ -48,7 +54,7 @@ async def list_documents(
     caller: ApiCaller = Depends(require_scope("documents:read")),
     session: AsyncSession = Depends(get_session),
 ) -> list[DocumentOut]:
-    return await documents_api._list_documents(
+    return await documents_api.read_documents(
         family_id=caller.family_id,
         member_id=member_id,
         document_type=document_type,
@@ -153,26 +159,36 @@ async def upload_document(
     member_id: uuid.UUID = Form(...),
     document_type: DocumentType = Form(DocumentType.other),
     document_date: datetime.date | None = Form(None),
-    exclude_from_processing: bool = Form(False),
+    exclude_from_processing: bool | None = Form(
+        None,
+        description=(
+            "Keep private. Omitted: the family's 'Private by default' setting. In a family that "
+            "holds its own keys an API key can't save a private document: the answer is 409."
+        ),
+    ),
     password: str | None = Form(None),
     caller: ApiCaller = Depends(require_scope("documents:write")),
     session: AsyncSession = Depends(get_session),
 ) -> list[DocumentOut]:
-    docs = await documents_api.upload_document(
-        family_id=caller.family_id,
-        request=request,
-        file=file,
-        member_id=member_id,
-        document_type=document_type,
-        document_date=document_date,
-        exclude_from_processing=exclude_from_processing,
-        password=password,
-        # Not in the v1 contract; the handler's Form default is not None when called directly.
-        display_name=None,
-        current=caller.as_current_user(),
-        session=session,
-        dispatcher=get_v1_dispatcher(),
-        scanner=get_scanner(),
-        redis=get_v1_redis(),
-    )
+    try:
+        docs = await documents_api.upload_document(
+            family_id=caller.family_id,
+            request=request,
+            file=file,
+            member_id=member_id,
+            document_type=document_type,
+            document_date=document_date,
+            exclude_from_processing=exclude_from_processing,
+            password=password,
+            # Not in the v1 contract; the handler's Form default is not None when called directly.
+            display_name=None,
+            current=caller.as_current_user(),
+            session=session,
+            dispatcher=get_v1_dispatcher(),
+            scanner=get_scanner(),
+            redis=get_v1_redis(),
+        )
+    except PrivateSlotUnavailableError:
+        # An API key never carries the family's private key.
+        raise HTTPException(status.HTTP_409_CONFLICT, PRIVATE_UPLOAD_REFUSED) from None
     return docs

@@ -44,10 +44,6 @@ ERASE_EXCLUDED_TABLES: dict[str, str] = {
         "Account authentication state; bounded session pruning owns contexts, never family "
         "erasure or exports."
     ),
-    "legacy_refresh_exchanges": (
-        "Account authentication state; session pruning retains spent-token tombstones, "
-        "never family erasure or exports."
-    ),
     "totp_used_steps": (
         "Account authentication state; login deletion and session pruning own spent steps, "
         "never family erasure or exports."

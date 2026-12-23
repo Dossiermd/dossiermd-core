@@ -901,7 +901,7 @@ async def list_documents(
     current: CurrentUser = Depends(require_family_access),
     session: AsyncSession = Depends(get_session),
 ) -> list[DocumentOut]:
-    return await _list_documents(
+    return await read_documents(
         family_id=family_id,
         member_id=member_id,
         document_type=document_type,
@@ -917,7 +917,7 @@ async def list_documents(
     )
 
 
-async def _list_documents(
+async def read_documents(
     *,
     family_id: uuid.UUID,
     member_id: uuid.UUID | None,
@@ -932,6 +932,7 @@ async def _list_documents(
     offset: int | None,
     session: AsyncSession,
     exclude_private: bool = False,
+    document_id: uuid.UUID | None = None,
 ) -> list[DocumentOut]:
     if member_id is not None:
         await get_member(session, family_id, member_id, allow_missing=True)
@@ -943,6 +944,8 @@ async def _list_documents(
             source_predicate("documents", family_id=family_id, check_scan=False),
             Document.scan_status != ScanStatus.blocked,
         )
+    if document_id is not None:
+        stmt = stmt.where(Document.id == document_id)
     if member_id is not None:
         stmt = stmt.where(Document.member_id == member_id)
     if document_type is not None:

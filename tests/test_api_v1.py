@@ -17,6 +17,7 @@ from tests.account_acceptance import valid_acceptance
 from tests.measurement_window_cases import as_utc
 from tests.measurement_window_cases import window_case as window_case
 from tests.target_policy_helpers import PLAN_OFF, restore_billing  # noqa: F401
+from tests.window_counter import CountsInWindow
 
 PASSWORD = "correct horse battery staple"
 
@@ -956,7 +957,7 @@ async def test_documents_list_and_download_and_private_block(client):
 # --- rate limiting + usage metering ----------------------------------------
 
 
-class _FakeAsyncRedis:
+class _FakeAsyncRedis(CountsInWindow):
     """Minimal in-memory stand-in for the subset of redis-py's async API this
     module uses (incr/expire/get/set with nx+ex) — there's no real Redis wired
     into app.state in the SQLite test harness (lifespan never runs), so this
@@ -1079,7 +1080,7 @@ async def test_usage_last_use_throttle_and_redis_failure_fallback(
     usage_clock[0] += datetime.timedelta(seconds=2)
     assert await stamp() != first
 
-    class BrokenRedis:
+    class BrokenRedis(CountsInWindow):
         async def incr(self, *_args, **_kwargs):
             raise RuntimeError("s08-secret-canary")
 
@@ -1385,3 +1386,25 @@ async def test_v1_exact_and_legacy_dates(client, window_case):
         at for at in all_at if first <= at < stop
     ]
     assert legacy.headers["x-measurement-time-zone-source"] == "default-utc"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("sent, private", [(None, True), ("false", False)])
+async def test_an_uploaded_document_follows_private_by_default(client, sent, private):
+    session_token, unit_id, member_id = await _ctx(client, "docs-default@example.com")
+    changed = await client.patch(
+        f"/units/{unit_id}", json={"default_private": True}, headers=_auth(session_token)
+    )
+    assert changed.status_code == 200, changed.text
+    pat = await _mint(client, session_token, ["documents:write"])
+    data = {"member_id": member_id, "document_type": "other"}
+    if sent is not None:
+        data["exclude_from_processing"] = sent
+    uploaded = await client.post(
+        "/api/v1/documents",
+        data=data,
+        files={"file": ("report.txt", b"hello world", "text/plain")},
+        headers=_auth(pat),
+    )
+    assert uploaded.status_code == 201, uploaded.text
+    assert uploaded.json()[0]["exclude_from_processing"] is private

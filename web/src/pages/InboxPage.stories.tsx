@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from "@storybook/react";
-import { expect, userEvent, within } from "storybook/test";
+import { expect, userEvent, waitFor, within } from "storybook/test";
 import { demoMembers, pageParameters, withApp } from "../../.storybook/withApp";
 import type { Schemas } from "@/lib/schema";
 import type { InboxItemDetail } from "@/lib/inbox";
@@ -144,6 +144,10 @@ export const ReadyWithRecords: Story = {
     // Radix portals the menu and the editor onto document.body.
     const body = within(canvasElement.ownerDocument.body);
     await expect(await canvas.findByRole("heading", { name: "Add to your records" })).toBeInTheDocument();
+    // The setting can't be read here, so the filing starts private; a private one adds no records.
+    const keepPrivate = canvas.getByLabelText("Keep private");
+    await waitFor(() => expect(keepPrivate).toBeEnabled());
+    await userEvent.click(keepPrivate);
     await userEvent.click(canvas.getByRole("button", { name: "Add to your records" }));
     await userEvent.click(await body.findByRole("menuitem", { name: "New insurance claim" }));
     const dialog = await body.findByRole("dialog", { name: "Add a claim" });

@@ -275,7 +275,8 @@ export const EXITS: readonly Exit[] = [
       contentPrivate: all("leaves", "Filtered out. The app itself still shows a person their own private records; the API does not."),
     },
     cites: [
-      { path: "app/api/v1/records.py", symbol: "list_records", contains: 'source_predicate("medical_records", family_id=caller.family_id),' },
+      { path: "app/api/v1/records.py", symbol: "list_records", contains: "read_records_for_egress(" },
+      { path: "app/services/records.py", symbol: "read_records_for_egress", contains: 'source_predicate("medical_records", family_id=family_id),' },
       { path: "app/services/feature_flags.py", symbol: "KNOWN_FLAGS", contains: '"public_api"' },
     ],
   },
@@ -291,7 +292,8 @@ export const EXITS: readonly Exit[] = [
       contentPrivate: all("leaves", "Filtered out in the same query."),
     },
     cites: [
-      { path: "app/mcp_patient/reads.py", symbol: "read_records", contains: 'source_predicate("medical_records", family_id=fid),' },
+      { path: "app/mcp_patient/reads.py", symbol: "_records", contains: "read_records_for_egress(" },
+      { path: "app/services/records.py", symbol: "read_records_for_egress", contains: 'source_predicate("medical_records", family_id=family_id),' },
       { path: "app/services/feature_flags.py", symbol: "KNOWN_FLAGS", contains: '"mcp_connector"' },
     ],
   },

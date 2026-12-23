@@ -18,7 +18,6 @@ from fastapi import HTTPException
 from pydantic import Field
 from sqlalchemy import select
 
-from app.api import documents as documents_api
 from app.mcp import shape
 from app.mcp.registry import Tool, ToolContext, ToolRefused
 from app.mcp_patient.reads import (
@@ -37,25 +36,24 @@ from app.mcp_patient.reads import (
     parse_metric,
     person,
     principal,
-    read_records,
+    record_link,
     record_view,
     regimen,
     regimen_link,
     regimen_view,
     tool,
 )
-from app.models.document import Document, ScanStatus
 from app.models.lab import LabResult
-from app.models.supplement import Supplement
 from app.security.boundary import open_family_cipher
 from app.security.envelope import PrivateSlotUnavailableError
-from app.security.tno_metadata import hydrate_document_names, is_blinded
+from app.security.tno_metadata import is_blinded
 from app.services.cost_admission import (
     admit_mcp_patient_family_heavy,
     admit_mcp_patient_search,
 )
 from app.services.lab import decrypt_result
 from app.services.private_egress import source_predicate
+from app.services.records import decrypt_title, decrypted_record_out, read_records_for_egress
 from app.services.retry_errors import retry_after_seconds
 
 MAX_RESULTS = 50
@@ -124,10 +122,25 @@ async def _search(ctx: ToolContext, args: SearchArgs) -> dict[str, Any]:
                     )
                 )
     if await allowed(ctx):
-        for record in await read_records(ctx, limit=SCAN_LIMIT):
-            if matches(record.title):
-                view = record_view(record)
-                hits.append(_hit("record", f"record:{record.id}", view["title"], view["url"]))
+        # Only the titles are opened: a result shows nothing else of a record.
+        titles, _ = await read_records_for_egress(
+            ctx.session,
+            family_id(ctx),
+            principal(ctx),
+            reason="mcp: search record titles",
+            decode=lambda cipher, record: (record, decrypt_title(cipher, record)),
+            limit=SCAN_LIMIT,
+        )
+        for record, title in titles:
+            if matches(title):
+                hits.append(
+                    _hit(
+                        "record",
+                        f"record:{record.id}",
+                        shape.fence(title),
+                        record_link(record.member_id),
+                    )
+                )
     if await allowed(ctx, "documents"):
         for doc in await documents(ctx, None, SCAN_LIMIT):
             if matches(doc.display_name or doc.filename):
@@ -190,7 +203,15 @@ async def _fetch(ctx: ToolContext, args: FetchArgs) -> dict[str, Any]:
     if kind == "record":
         if not await allowed(ctx):
             return shape.absent("feature_off")
-        rows = await read_records(ctx, record_id=ident, limit=1)
+        rows, _ = await read_records_for_egress(
+            ctx.session,
+            fid,
+            principal(ctx),
+            reason="mcp: read record",
+            decode=decrypted_record_out,
+            limit=1,
+            record_id=ident,
+        )
         if not rows:
             return missing
         view = record_view(rows[0])
@@ -198,40 +219,18 @@ async def _fetch(ctx: ToolContext, args: FetchArgs) -> dict[str, Any]:
     if kind == "med":
         if not await allowed(ctx, *REGIMEN_FLAGS):
             return shape.absent("feature_off")
-        # The owner from Tier-0 columns first, private rows already excluded, then one read.
-        owner = await ctx.session.scalar(
-            select(Supplement.member_id).where(
-                Supplement.id == ident,
-                Supplement.family_id == fid,
-                source_predicate("supplements", family_id=fid),
-            )
-        )
-        if owner is None:
+        items = await regimen(ctx, None, include_inactive=True, supplement_id=ident)
+        if not items:
             return missing
-        item = next(
-            (i for i in await regimen(ctx, owner, include_inactive=True) if i.id == ident), None
-        )
-        if item is None:
-            return missing
-        view = regimen_view(item)
+        view = regimen_view(items[0])
         return _found(args.id, view["name"], view["url"], {"present": True, **view})
     if kind == "doc":
         if not await allowed(ctx, "documents"):
             return shape.absent("feature_off")
-        doc = await ctx.session.scalar(
-            select(Document).where(
-                Document.id == ident,
-                Document.family_id == fid,
-                source_predicate("documents", family_id=fid, check_scan=False),
-                Document.scan_status != ScanStatus.blocked,
-            )
-        )
-        if doc is None:
+        docs = await documents(ctx, None, 1, document_id=ident)
+        if not docs:
             return missing
-        # The public API's own shaping: real names on a self-keyed family, and a missing
-        # original reads as blocked, as the document list says.
-        await hydrate_document_names(ctx.session, fid, [doc])
-        view = document_view(documents_api._to_out(doc, []))
+        view = document_view(docs[0])
         return _found(args.id, view["name"], view["url"], {"present": True, **view})
     return missing
 

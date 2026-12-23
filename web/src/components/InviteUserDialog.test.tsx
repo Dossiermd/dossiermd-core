@@ -96,18 +96,29 @@ async function submitExisting(member: Member) {
 }
 
 describe("InviteUserDialog", () => {
-  it("a declined sharing proof keeps the form, and Retry sends what is on screen under the same key", async () => {
+  it("a declined sharing proof keeps the form, and the next send carries what is on screen under the same key", async () => {
     vi.mocked(api.inviteMember).mockRejectedValueOnce(new SharingProofDeclined("Sharing cancelled.")).mockResolvedValueOnce(invitation());
     openDialog();
     submit();
     expect(await screen.findByText("Sharing cancelled.")).toBeTruthy();
     expect(screen.getByLabelText("Name")).toHaveProperty("value", "Sam");
     fireEvent.change(screen.getByLabelText("Email"), { target: { value: "sam.new@example.com" } });
-    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+    expect(screen.queryByRole("button", { name: "Retry" })).toBeNull();
+    fireEvent.submit(screen.getByLabelText("Email").closest("form")!);
     await waitFor(() => expect(api.inviteMember).toHaveBeenCalledTimes(2));
     const [first, second] = vi.mocked(api.inviteMember).mock.calls;
     expect(second[1].email).toBe("sam.new@example.com");
     expect(second[2]?.idempotencyKey).toBe(first[2]?.idempotencyKey);
+  });
+
+  it("a replayed answer names the person the saved invitation is for", async () => {
+    vi.mocked(api.inviteMember).mockResolvedValue(invitation({ member_id: "mem_robin", email: "robin@example.com" }));
+    openDialog([jamie, { ...jamie, id: "mem_robin", display_name: "Robin Doe" }]);
+    await submitExisting(jamie);
+
+    await screen.findByText(LINK());
+    expect(screen.getByText(/share it with Robin Doe/)).toBeTruthy();
+    expect(screen.queryByText(/share it with Jamie/)).toBeNull();
   });
 
   it("uses the canonical role labels and keeps their API values", () => {

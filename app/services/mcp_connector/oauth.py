@@ -533,7 +533,7 @@ async def refresh(
         raise invalid
     if grant.revoked_at is not None or grant.client_id is None:
         raise invalid
-    if row.used_at is not None or row.revoked_at is not None:
+    if row.used_at is not None:
         # A spent refresh token came back: one of the two holders is not the client. End the
         # grant for both (OAuth 2.1 §4.3.1); the caller commits before answering. The row is
         # the account's, so it names the account it protects.
@@ -544,6 +544,9 @@ async def refresh(
             now=now,
             action=AuditAction.mcp_refresh_reuse,
         )
+        raise invalid
+    if row.revoked_at is not None:
+        # Revoked before its first use, by key maintenance: refused, but no sign of theft.
         raise invalid
     client = await session.get(McpClient, grant.client_id)
     if client is None or client.client_id != client_id:

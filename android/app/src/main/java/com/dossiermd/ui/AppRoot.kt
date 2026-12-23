@@ -368,7 +368,7 @@ internal fun applyShellRealtimeEffect(
     exports = ExportsRefresh::bump,
     imports = ImportsRefresh::bump,
     devices = DevicesRefresh::bump,
-    measurements = measurements,
+    measurements = { MeasurementsRefresh.bump(); measurements() },
     recordExplanations = RecordExplanationsRefresh::bump,
     sharing = SharingRefresh::bump,
     hubs = HubsRefresh::request,
@@ -1952,6 +1952,10 @@ private fun MainShellContent(
                         }
                     } else {
                         null
+                    },
+                    onAddPerson = {
+                        PendingAdd.target = "person"
+                        nav.navigate("family-tree")
                     },
                     onOpenPerson = { nav.navigate("person/$it") },
                 )

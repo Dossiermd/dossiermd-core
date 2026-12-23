@@ -13,7 +13,7 @@ export async function privateControl<T = Record<string, never>>(message: object)
   return response.json() as Promise<T>;
 }
 type SafeState = Awaited<ReturnType<BrowserCoordinationCase["control"]["readSafeState"]>> & {
-  generation: number; oldSessionRevoked: boolean; sseOpenCount: number; resourceReadCount: number; distinctExchangeOperationCount: number; refreshOperations: string[]; demoIssueCount: number;
+  generation: number; oldSessionRevoked: boolean; sseOpenCount: number; resourceReadCount: number; refreshOperations: string[]; demoIssueCount: number;
   instanceInfoReadCount: number; resourceReadsByRoute: Record<string, number>;
 };
 export async function sessionCase(browser: Browser, options: { realm: "user" | "admin"; profile: "adapter" | "release" }) {
@@ -69,11 +69,6 @@ export async function sessionCase(browser: Browser, options: { realm: "user" | "
   let recordPath: string | undefined;
   let mutationPath: string | undefined;
   let operatorPasskey: { credentialId: string; privateKey: string; rpId: string; userHandle: string } | undefined;
-  let legacyFixture: { legacy: string; legacyAccess: string; recordPath: string } | undefined;
-  async function legacySeed() {
-    if (!legacyFixture) legacyFixture = await privateControl<{ legacy: string; legacyAccess: string; recordPath: string }>({ action: "seed", realm, legacy: true });
-    return legacyFixture;
-  }
   async function newPage() {
     const page = await context.newPage(); await page.clock.setFixedTime(FIXED + elapsedMs);
     const safe = { pageErrors: 0, authResponses: [] as { route: string; status: number }[] };
@@ -85,7 +80,7 @@ export async function sessionCase(browser: Browser, options: { realm: "user" | "
     for (const done of ["requestfinished", "requestfailed"] as const) page.on(done, request => { if (open.delete(request)) lastActivity.set(page, Date.now()); });
     page.on("response", response => {
       const path = new URL(response.url()).pathname;
-      if (/^\/api\/(?:admin\/)?auth\/(?:browser-context|refresh|legacy-exchange)$/.test(path)) {
+      if (/^\/api\/(?:admin\/)?auth\/(?:browser-context|refresh)$/.test(path)) {
         safe.authResponses.push({ route: path, status: response.status() });
         if (safe.authResponses.length > 24) safe.authResponses.shift();
       }
@@ -209,27 +204,6 @@ export async function sessionCase(browser: Browser, options: { realm: "user" | "
         await controller!.evaluate(() => (window as unknown as { releaseMutation: () => void }).releaseMutation());
       } };
     },
-    async openLegacyTabs(count: number, candidateTabs = Array.from({ length: count }, (_, i) => i)) {
-      if (realm !== "user" || options.profile !== "adapter") throw new Error("Only patient adapter migration may seed legacy");
-      const fixture = await legacySeed();
-      seeded = true;
-      for (let i = 0; i < count; i++) {
-        const page = await blank(); pages.push(page);
-        // Values are seeded once on the blank page; reload never reinstalls credentials.
-        await page.evaluate(({ token, key, draft }) => {
-          if (token) localStorage.setItem("mm-tokens", JSON.stringify({ access_token: "historical-access-sentinel", refresh_token: token, recovery_code: "historical-recovery-sentinel" }));
-          sessionStorage.setItem(key, draft); localStorage.setItem(key, draft);
-        }, { token: candidateTabs.includes(i) ? fixture.legacy : null, key: DRAFT_KEY, draft: DRAFT });
-        await page.addInitScript(() => {
-          const original = Storage.prototype.getItem;
-          const w = window as unknown as { legacyReads: number };
-          w.legacyReads = 0;
-          Storage.prototype.getItem = function(key) { if (key === "mm-tokens") w.legacyReads++; return original.call(this, key); };
-        });
-        await page.goto(origin + "/", { waitUntil: "domcontentloaded" });
-        await expect.poll(() => page.evaluate(() => (window as unknown as { legacyReads: number }).legacyReads)).toBe(1);
-      }
-    },
     async expireAccessAndRead(page: Page) {
       const path = realm === "user" ? "/people" : "/users";
       // The patient shell can still be rendering its navigation here; wait for the real link
@@ -265,18 +239,10 @@ export async function sessionCase(browser: Browser, options: { realm: "user" | "
       }
       await expect(page.getByText("PHI-browser-sentinel")).toHaveCount(0);
     },
-    async legacyCaptureCount() {
-      return (await Promise.all(pages.map(page => page.evaluate(() => (window as unknown as { legacyReads?: number }).legacyReads ?? 0)))).reduce((a, b) => a + b, 0);
-    },
     async draftCopies() {
       return (await Promise.all(pages.map(page => page.evaluate(({ key, expected }) =>
         [localStorage, sessionStorage].filter(store => store.getItem(key) === expected).length,
       { key: DRAFT_KEY, expected: DRAFT })))).reduce((a, b) => a + b, 0);
-    },
-    async assertOldBundleRefused() {
-      const fixture = await legacySeed();
-      expect(await c.refusalStatus("/me", { headers: { Authorization: `Bearer ${fixture.legacyAccess}` } })).toBe(401);
-      expect(await c.refusalStatus("/auth/refresh", { method: "POST", headers: { Origin: origin }, data: { refresh_token: fixture.legacy } })).toBe(426);
     },
     async persistentCredentialCount() {
       const counts = await Promise.all(pages.filter(page => !page.isClosed()).map(async page => {

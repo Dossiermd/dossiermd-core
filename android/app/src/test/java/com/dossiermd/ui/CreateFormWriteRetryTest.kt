@@ -517,8 +517,9 @@ class CreateFormWriteRetryTest {
         site.lossAfterCommit(); site.submit(); site.assertFieldsLocked()
         val first = site.wire().single()
         val body = com.google.gson.JsonParser.parseString(first.body).asJsonObject
-        if (privacy == null) Assert.assertFalse(body.has("exclude_from_processing"))
-        else Assert.assertEquals(privacy, body["exclude_from_processing"].asBoolean)
+        // An untouched "off" is left to the server, which applies the default as it is by then.
+        if (privacy != true) Assert.assertFalse(body.has("exclude_from_processing"))
+        else Assert.assertTrue(body["exclude_from_processing"].asBoolean)
         api.on("$base/usage", """{"default_private":${privacy != true}}""")
         site.changeLiveContext(); site.retry()
         Assert.assertEquals(listOf(first, first), site.wire())
@@ -592,10 +593,15 @@ class CreateFormWriteRetryTest {
         source("TreatmentScreen", "TreatmentContent", "createTreatmentCycle"), "treatment-cycles",
         """{"id":"existing","member_id":"mem-1","regimen":"Existing regimen","started_on":"2026-10-16","cycle_length_days":21,"status":"active"}""", "Add treatment", "Edit Existing regimen")
 
+    /** A refusal the person can correct is on screen, without a Retry of the refused body. */
+    private fun awaitCorrectableRefusal() {
+        compose.awaitText("Check the fictional details")
+        compose.onNodeWithText("Retry", substring = false).assertDoesNotExist()
+    }
     private fun clinicalCorrectedSubjectSavesOnFirstTap(id: String) {
         val site = cases().single { it.id == id }
         site.mount(); site.fill(); clinicalRefusal.set(422); site.submitRaw()
-        compose.awaitText("Retry")
+        awaitCorrectableRefusal()
         val first = site.wire().single()
         tap("Fictional person")
         site.submitRaw()
@@ -613,20 +619,18 @@ class CreateFormWriteRetryTest {
         clinicalGolden = true
         val site = cases().single { it.id == source("InsuranceScreen", "ClaimsTab", "createInsuranceClaim") }
         site.mount(); site.fill(); clinicalRefusal.set(422); site.submitRaw()
-        compose.awaitText("Retry")
+        awaitCorrectableRefusal()
         compose.onNodeWithText("Fictional clinic").assertExists()
         compose.onNodeWithText("Provider (who billed)").assertIsEnabled()
         Assert.assertEquals(1, site.wire().size)
         Assert.assertEquals(0, site.savedCount())
         compose.captureDialog("w2b-insurance-validation-dark-150")
-        site.retry()
-        Assert.assertEquals(site.wire()[0], site.wire()[1])
     }
 
     private fun clinicalCorrection(id: String, label: String, value: String) {
         val site = cases().single { it.id == id }
         site.mount(); site.fill(); clinicalRefusal.set(422); site.submitRaw()
-        compose.awaitText("Retry")
+        awaitCorrectableRefusal()
         compose.onNode(hasText(label) and hasSetTextAction()).assertIsEnabled().performTextReplacement(value)
         val acknowledgement = acknowledgement(id)
         val before = acknowledgement.baseline()
@@ -660,7 +664,14 @@ class CreateFormWriteRetryTest {
             compose.awaitText(KEYED_WRITE_SPENT)
             tap("Start a new entry"); tap("Start new entry")
             Assert.assertEquals(1, site.wire().size)
+        } else if (status == 422 && !id.contains("TravelScreen")) {
+            // The form's own button sends it again, under the same key.
+            awaitCorrectableRefusal()
+            site.submitRaw()
+            compose.waitUntilShowing(20_000) { site.savedCount() == 1 }
+            Assert.assertEquals(site.wire()[0].key, site.wire()[1].key)
         } else {
+            // A travel vaccine is one tap with nothing to correct, so its Retry stays.
             compose.awaitText("Retry")
             if (status == 403 && id.contains("PersistedLabPanelDialog")) {
                 val first = site.wire().single()
@@ -856,7 +867,7 @@ class CreateFormWriteRetryTest {
         val site = cases().single { it.id == source("SleepScreen", "ScopedSleepScreen", "createEvent") }
         site.mount(); site.fill(); site.lossAfterCommit(); site.submit()
         val original = site.wire().single()
-        compose.onNodeWithText("Edit schedule").assertIsNotEnabled().performClick()
+        compose.onNodeWithText("Edit schedule").assertIsNotEnabled().tapEvenIfDisabled()
         compose.onNodeWithText("Retry reminder").assertIsNotEnabled()
         site.assertFieldsLocked(); site.retry()
         Assert.assertEquals(listOf(original, original), site.wire())

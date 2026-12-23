@@ -195,7 +195,7 @@ export function NewbornPage() {
                   </Button>
                 ))}
               </fieldset>
-              <FormWriteError id={quickErrorId} write={quick} onRetry={quick.retry} onStartNewAfterReview={quick.startNewAfterReview} />
+              <FormWriteError id={quickErrorId} nothingToCorrect write={quick} onRetry={quick.retry} onStartNewAfterReview={quick.startNewAfterReview} />
               {/* While the bottle dialog is open it shows its own failure. */}
               {!bottleOpen && <FormWriteError id={bottleErrorId} write={bottle} onRetry={bottle.retry} onStartNewAfterReview={bottle.startNewAfterReview} />}
 

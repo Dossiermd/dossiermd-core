@@ -2,7 +2,6 @@ package com.dossiermd.ui
 
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
-import androidx.compose.ui.test.performClick
 import com.dossiermd.data.offline.OfflineQueue
 import java.time.Instant
 import javax.crypto.spec.SecretKeySpec

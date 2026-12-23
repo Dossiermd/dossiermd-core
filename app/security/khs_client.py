@@ -26,7 +26,7 @@ from cryptography.hazmat.primitives.kdf.hkdf import HKDF
 from fastapi import HTTPException
 
 from app.config import get_settings
-from app.security.kms import KEY_SERVICE_IDLE_SECONDS
+from app.security.kms import KEY_SERVICE_IDLE_SECONDS, busy_refusal
 from app.security.opaque import (
     hash_to_p256_scalar,
     oprf_evaluate,
@@ -125,13 +125,16 @@ class KhsClient:
     async def _call(
         self, method: str, path: str, body: dict[str, object] | None = None
     ) -> dict[str, Any]:
-        """One request to the key service; any failure is the same 503. The log line carries the
-        error type and status only: an httpx message can quote the URL."""
+        """One request to the key service. A budget refusal is ``KMSBusy``, which keeps the wait;
+        any other failure is the same 503. The log line carries the error type and status only:
+        an httpx message can quote the URL."""
         client = await self._http()
         try:
             resp = await client.request(
                 method, f"{self._base_url()}{path}", json=body, headers=self._headers()
             )
+            if (busy := busy_refusal(resp)) is not None:
+                raise busy
             resp.raise_for_status()
         except httpx.HTTPError as exc:
             code = exc.response.status_code if isinstance(exc, httpx.HTTPStatusError) else None

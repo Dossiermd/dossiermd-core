@@ -139,6 +139,22 @@ class _SMTP(smtplib.SMTP):
         return code, reply
 
 
+# How often a send thread waiting for the event loop checks that the loop still runs.
+_BODY_MARK_WAIT_S = 5.0
+
+
+def _mark_body(reservation: MailReservation, loop: asyncio.AbstractEventLoop) -> None:
+    """From a send thread: record on ``loop`` that the body is about to go out. A busy loop gets
+    to it, but one that stopped at shutdown never does, and the thread would hold up the exit."""
+    marked = asyncio.run_coroutine_threadsafe(mark_email_body(reservation), loop)
+    while True:
+        try:
+            return marked.result(timeout=_BODY_MARK_WAIT_S)
+        except TimeoutError:
+            if not loop.is_running():
+                raise MailBodyUnconfirmed() from None
+
+
 class EmailSender(Protocol):
     async def send(self, *, to: str, subject: str, text: str) -> None: ...
 
@@ -229,7 +245,7 @@ class SMTPEmailSender(EmailSender):
 
         def before_data() -> None:
             if reservation is not None:
-                asyncio.run_coroutine_threadsafe(mark_email_body(reservation), loop).result()
+                _mark_body(reservation, loop)
 
         purpose = reservation.intent.purpose if reservation is not None else None
         await asyncio.to_thread(self._send_sync, to, subject, text, before_data, purpose)
@@ -299,13 +315,12 @@ async def send_email(
         if reservation.intent != intent:
             raise ValueError("mail reservation scope mismatch")
         if reservation.used:
-            return result(
-                "uncertain" if reservation.outcome == "sent" else reservation.outcome,
-                retry_after=reservation.retry_after,
-            )
+            return result(reservation.outcome, retry_after=reservation.retry_after)
         reservation.used = True
         state = await begin_email(reservation)
-        if state in {"body", "uncertain", "accepted"}:
+        if state == "accepted":  # the relay took it on an earlier attempt
+            return result("sent")
+        if state in {"body", "uncertain"}:
             return result("uncertain")
         if state != "sending" or reservation.retry_after:
             return result("failed", retry_after=reservation.retry_after)

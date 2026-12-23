@@ -97,6 +97,11 @@ A capture may differ from its golden by 0.01% of its pixels, less than one chang
 that keeps changing; make the test wait (`awaitText`, `settleFakeApi`). A request the fake server has
 seen is not yet an answer on screen. Tap ripples draw nothing in tests (`NoTapRipple.kt`).
 
+**Tests that touch the screen** use the v2 `createComposeRule` and the `performClick` / `performScrollTo`
+in `SteadyActions.kt`, which wait until the button is there and enabled; `ComposeRuleVersionTest`
+refuses Compose's own. `tapEvenIfDisabled` proves that a locked button does nothing. To find a test
+that only passes on a fast machine, set `FakeApi.serverLatencyMs` to 150 for a run.
+
 ## UI conventions
 
 The presentation rules every screen follows. They change presentation only: the root and module
@@ -590,7 +595,7 @@ twins. Read `data/TokenStore.kt` before changing any of it.
   (under IO + `NonCancellable`, bounded by `FORM_WRITE_DEADLINE_MS`); a refusal landing inside the
   fence is deferred, dropped if the new pair published (`publishCredentialPair`, which retries while
   the generation holds), applied otherwise. `sendPasswordChange` seals a change ID first
-  (`beginPasswordChange`): while it is unsettled (`pendingPasswordChange`), a refused refresh signs
+  (`beginChange`, through `sendChange`): while it is unsettled (`pendingChange`), a refused refresh signs
   nobody out, and every refresh after the fence closes carries the ID, also after a restart. The
   answer brings the session the change issued or rules the change out (`PasswordNotChanged`).
   Pinned by `PasswordChangeLostAnswerTest`. A 204 with no tokens is `PasswordChangedWithoutTokens`,

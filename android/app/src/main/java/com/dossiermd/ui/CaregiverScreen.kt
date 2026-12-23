@@ -12,7 +12,9 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalDensity
@@ -33,15 +35,18 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.dossiermd.data.CaregiverMemberRow
-import com.dossiermd.data.DossierMDRepository
+import com.dossiermd.data.CaregiverOverviewOut
 import com.dossiermd.data.Session
 import com.dossiermd.ui.design.StatusTag
 import com.dossiermd.ui.theme.Tone
-import kotlin.math.roundToInt
 
 /**
  * Caregiver overview — a per-member health pulse (overdue appointments, upcoming appointments,
@@ -56,25 +61,76 @@ fun CaregiverScreen(
     onOpenCalendar: ((String) -> Unit)? = null,
     /** Opens that person's medications — the adherence tile. Null leaves it plain. */
     onOpenMedications: ((String) -> Unit)? = null,
+    /** Opens the add-person flow. Null offers none. */
+    onAddPerson: (() -> Unit)? = null,
     onOpenPerson: (String) -> Unit,
 ) {
     val fid = session.activeFamilyId
-    val overview by load(fid) { vm.repo.api.caregiverOverview(fid) }
-    // Every sibling person-list screen (Home rail, People, Me, Person) resolves a real photo via
-    // MemberAvatar; CaregiverMemberRow itself carries no has_photo, so the roster is loaded
-    // alongside the overview just for that flag — People/Home already pay this cost.
-    val members by load(fid) { vm.repo.api.members(fid) }
-    val hasPhotoById = members?.getOrNull()?.associate { it.id to it.has_photo }.orEmpty()
+    // Keyed so a switch of family starts over: the old family's names never stay up meanwhile.
+    key(fid) {
+        var retry by remember { mutableStateOf(0) }
+        val overview by load(retry) { vm.repo.api.caregiverOverview(fid) }
+        // Every sibling person-list screen (Home rail, People, Me, Person) resolves a real photo via
+        // MemberAvatar; CaregiverMemberRow itself carries no has_photo, so the roster is loaded
+        // alongside the overview just for that flag — People/Home already pay this cost.
+        val members by load(Unit) { vm.repo.api.members(fid) }
+        val hasPhotoById = members?.getOrNull()?.associate { it.id to it.has_photo }.orEmpty()
 
-    ScreenColumn("Caregiver overview", eyebrow = "Care", intro = "Whoever needs attention sorts to the top.") {
-        ListState(overview, empty = "No people to summarise yet.") { data ->
-            if (data.members.isEmpty()) {
-                MutedText("No people to summarise yet.")
-            } else {
-                data.members.forEach { m ->
-                    CaregiverMemberCard(
-                        vm.repo, fid, hasPhotoById[m.member_id] == true,
-                        m, onOpenPerson, onOpenCalendar, onOpenMedications,
+        ScreenColumn("Caregiver overview", eyebrow = "Care", intro = "Whoever needs attention sorts to the top.") {
+            CaregiverOverviewBody(
+                overview,
+                canAddPerson = caregiverCanAddPerson(session.usage, canEdit(session)) &&
+                    !session.me.is_demo && !OfflineState.offline,
+                onRetry = { retry++ },
+                onOpenPerson = onOpenPerson,
+                onOpenCalendar = onOpenCalendar,
+                onOpenMedications = onOpenMedications,
+                onAddPerson = onAddPerson,
+                avatar = { MemberAvatar(vm.repo, fid, it.member_id, it.member_name, hasPhotoById[it.member_id] == true, 32.dp) },
+            )
+        }
+    }
+}
+
+/** The overview itself. TWIN: web `CaregiverPage.tsx` ↔ iOS `CaregiverOverviewBody`. */
+@Composable
+internal fun CaregiverOverviewBody(
+    overview: Result<CaregiverOverviewOut>?,
+    canAddPerson: Boolean,
+    onRetry: () -> Unit,
+    onOpenPerson: (String) -> Unit,
+    onOpenCalendar: ((String) -> Unit)?,
+    onOpenMedications: ((String) -> Unit)?,
+    onAddPerson: (() -> Unit)?,
+    avatar: @Composable (CaregiverMemberRow) -> Unit,
+) {
+    ListState(overview, empty = caregiverSoloNote, onRetry = onRetry) { data ->
+        val solo = caregiverIsSolo(data.members)
+        if (solo) {
+            SectionCard {
+                MutedText(caregiverSoloNote)
+                data.members.firstOrNull()?.let { self ->
+                    OutlinedButton(onClick = { onOpenPerson(self.member_id) }) { Text("View my health") }
+                }
+                if (canAddPerson && onAddPerson != null) Button(onClick = onAddPerson) { Text("Add a person") }
+            }
+        }
+        // Two groups, each in the server's order. Someone on their own still gets their row: the
+        // missed-dose notification opens this page.
+        val (untracked, tracked) = data.members.partition { caregiverStatus(it) == "untracked" }
+        tracked.forEach { m ->
+            CaregiverMemberCard(m, data.adherence_window_days, avatar, onOpenPerson, onOpenCalendar, onOpenMedications)
+        }
+        // Names only, never a grid of zeros that reads as "all fine".
+        if (!solo && untracked.isNotEmpty()) {
+            SectionCard(caregiverUntrackedTitle) {
+                MutedText(caregiverUntrackedNote)
+                untracked.forEachIndexed { index, m ->
+                    RowItem(
+                        caregiverName(m), lastRecorded(m),
+                        onClick = { onOpenPerson(m.member_id) },
+                        leading = { avatar(m) },
+                        showDivider = index < untracked.lastIndex,
                     )
                 }
             }
@@ -82,44 +138,51 @@ fun CaregiverScreen(
     }
 }
 
-private fun needsAttention(m: CaregiverMemberRow): Boolean =
-    m.critical_labs_recent > 0 || m.overdue_reminders > 0 || m.supplements_behind > 0
+private fun caregiverName(m: CaregiverMemberRow): String = m.member_name + if (m.is_self) " (you)" else ""
+
+private fun lastRecorded(m: CaregiverMemberRow): String? =
+    caregiverLastRecorded(m.last_lab_on?.let { fmtDate(it) }, m.last_appointment_on?.let { fmtDate(it) })
+
+private fun caregiverStatusTone(status: String): Tone = when (status) {
+    "attention" -> Tone.CLAY
+    "review", "coverage" -> Tone.OCHRE
+    "clear" -> Tone.SAGE
+    else -> Tone.MUTED
+}
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun CaregiverMemberCard(
-    repo: DossierMDRepository,
-    fid: String,
-    hasPhoto: Boolean,
     m: CaregiverMemberRow,
+    windowDays: Int?,
+    avatar: @Composable (CaregiverMemberRow) -> Unit,
     onOpenPerson: (String) -> Unit,
     onOpenCalendar: ((String) -> Unit)?,
     onOpenMedications: ((String) -> Unit)?,
 ) {
     SectionCard(onClick = { onOpenPerson(m.member_id) }) {
+        val status = caregiverStatus(m)
         val enlarged = LocalDensity.current.fontScale > 1.3f
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            MemberAvatar(repo, fid, m.member_id, m.member_name, hasPhoto, 32.dp)
+            avatar(m)
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Text(
-                m.member_name + if (m.is_self) " (you)" else "",
+                caregiverName(m),
                 style = MaterialTheme.typography.titleMedium,
                 fontWeight = FontWeight.SemiBold,
             )
             // The verdict in words on a tinted fill, not tone-coloured type. This screen sorts
             // whoever needs attention to the top, so this string is the first thing read on it —
             // and clay as type on cream measures about 3:1.
-            if (enlarged) StatusTag(if (needsAttention(m)) "Needs attention" else "On track", if (needsAttention(m)) Tone.CLAY else Tone.SAGE)
+            if (enlarged) StatusTag(caregiverStatusLabel(status), caregiverStatusTone(status))
             }
-            val attention = needsAttention(m)
-            if (!enlarged) StatusTag(
-                if (attention) "Needs attention" else "On track",
-                if (attention) Tone.CLAY else Tone.SAGE,
-            )
+            if (!enlarged) StatusTag(caregiverStatusLabel(status), caregiverStatusTone(status))
             Icon(Icons.AutoMirrored.Outlined.KeyboardArrowRight, contentDescription = null, modifier = Modifier.size(16.dp))
         }
-        val adherence = m.supplement_adherence?.let { "${(it * 100).roundToInt()}%" } ?: "—"
+        lastRecorded(m)?.let { MutedText(it) }
         val labValue = when {
+            // None in the window is "—", not 0: zero abnormal out of nothing checked says nothing.
+            m.labs_recent == 0 && m.abnormal_labs_recent == 0 -> "—"
             m.critical_labs_recent > 0 -> "${m.abnormal_labs_recent} (${m.critical_labs_recent} crit)"
             else -> m.abnormal_labs_recent.toString()
         }
@@ -146,7 +209,7 @@ private fun CaregiverMemberCard(
             CaregiverStat(
                 "Abnormal labs", labValue,
                 if (m.critical_labs_recent > 0) Icons.Outlined.Warning else Icons.Outlined.Biotech,
-                modifier = Modifier.weight(1f), hint = "last 90 days",
+                modifier = Modifier.weight(1f), hint = if (m.labs_recent == 0 && m.abnormal_labs_recent == 0) "none in last 90 days" else "last 90 days",
                 tone = when {
                     m.critical_labs_recent > 0 -> Tone.CLAY
                     m.abnormal_labs_recent > 0 -> Tone.OCHRE
@@ -154,12 +217,15 @@ private fun CaregiverMemberCard(
                 },
             )
             CaregiverStat(
-                "Adherence", adherence, Icons.Outlined.Medication,
+                "Adherence", caregiverAdherenceValue(m.supplement_adherence), Icons.Outlined.Medication,
                 modifier = Modifier.weight(1f),
                 hint = if (m.supplements_tracked > 0) {
-                    "${m.supplements_behind}/${m.supplements_tracked} behind"
+                    listOfNotNull(
+                        caregiverPercentCaption,
+                        (m.supplement_adherence_window_days ?: windowDays)?.let(::caregiverWindowLabel),
+                    ).joinToString("\n")
                 } else {
-                    "no regimen"
+                    "no scheduled regimen"
                 },
                 tone = when {
                     m.supplement_adherence == null -> Tone.MUTED
@@ -171,6 +237,7 @@ private fun CaregiverMemberCard(
                 openLabel = "medications for ${m.member_name}",
             )
         }
+        MutedText(caregiverCoverageLine(m))
     }
 }
 
@@ -194,7 +261,7 @@ private fun CaregiverStat(
             } else {
                 base
                     .clickable(onClick = onClick)
-                    .semantics { openLabel?.let { contentDescription = "$label $value $hint — open $it" } }
+                    .semantics { openLabel?.let { contentDescription = "$label $value ${hint.replace("\n", ", ")} — open $it" } }
             }
         }
     Surface(modifier = tile, shape = RoundedCornerShape(12.dp), color = MaterialTheme.colorScheme.surface, border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)) {

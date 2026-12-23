@@ -28,7 +28,7 @@ async def test_recipient_coalescing_and_dedupe_do_not_resend(monkeypatch):
     monkeypatch.setattr(mail, "get_email_sender", lambda: sender)
     event = intent("access")
     assert await mail.send_email(event, "s", "body") == "sent"
-    assert await mail.send_email(event, "s", "body") == "uncertain"
+    assert await mail.send_email(event, "s", "body") == "sent"
     assert await mail.send_email(intent("access"), "s", "body") == "suppressed"
     assert sender.send.await_count == 1
 
@@ -39,8 +39,7 @@ async def test_delivery_outcomes_distinguish_denial_from_existing_receipt(monkey
     sent = await mail.send_email(event, "s", "body")
     assert sent == "sent"
     duplicate = await mail.send_email(event, "s", "body")
-    assert duplicate == "uncertain"
-    assert duplicate == "uncertain"
+    assert duplicate == "sent"
     for _ in range(2):
         await mail.send_email(intent(), "s", "body")
     denied = await mail.send_email(intent(), "s", "body")
@@ -136,7 +135,9 @@ async def test_smtp_delivery_phase_controls_retry(monkeypatch, fresh_budget, sta
         "accepted" if stage == "quit" else "uncertain" if uncertain else "failed"
     )
     failing = False
-    assert await mail.send_email(event, "subject", "body") == ("uncertain" if uncertain else "sent")
+    assert await mail.send_email(event, "subject", "body") == (
+        "uncertain" if stage == "body" else "sent"
+    )
     assert len(bodies) == (2 if stage in {"body_451", "body_554"} else 1)
 
 
@@ -232,7 +233,7 @@ async def test_digest_dedupe_is_at_most_once(monkeypatch):
     monkeypatch.setattr(mail, "get_email_sender", lambda: sender)
     digest = mail.MailIntent("secops", "operator@example.test", "sha256-of-sorted-alert-ids")
     assert await mail.send_email(digest, "s", "body") == "sent"
-    assert await mail.send_email(digest, "s", "body") == "uncertain"
+    assert await mail.send_email(digest, "s", "body") == "sent"
     assert sender.send.await_count == 1
 
 
@@ -294,14 +295,14 @@ async def test_reservation_cannot_be_reused_or_transferred(monkeypatch):
         == "failed"
     )
     assert await mail.send_email(event, "s", "body", reservation=reservation) == "sent"
-    assert await mail.send_email(event, "s", "body", reservation=reservation) == "uncertain"
+    assert await mail.send_email(event, "s", "body", reservation=reservation) == "sent"
     assert (
         await mail.send_email(
             replace(event, to="other@example.test"), "s", "body", reservation=reservation
         )
         == "failed"
     )
-    assert await mail.send_email(event, "s", "body") == "uncertain"
+    assert await mail.send_email(event, "s", "body") == "sent"
     assert sender.send.await_count == 1
 
 
@@ -315,8 +316,7 @@ async def test_resumed_reservations_share_one_handover(monkeypatch, fresh_budget
     assert await mail.send_email(event, "s", "body", reservation=first) == "sent"
     for _ in range(2):
         duplicate = await mail.send_email(event, "s", "body", reservation=retry)
-        assert duplicate == "uncertain"
-        assert duplicate == "uncertain"
+        assert duplicate == "sent"
     assert sender.send.await_count == 1
     assert all(fresh_budget.values[k] == v for k, v in charged.items() if ":event:" not in k)
 
@@ -514,7 +514,7 @@ async def test_real_redis_event_retry_ownership_and_begin_retention(monkeypatch)
         assert await redis.hget(key, "state") == b"accepted"
         assert await redis.hget(key, "owner") == second.owner.encode()
         assert await redis.hget(key, "charged") == b"1"
-        assert await mail.send_email(event, "subject", "body") == "uncertain"
+        assert await mail.send_email(event, "subject", "body") == "sent"
         recipient = budgets.opaque_id(event.to)
         counter_keys = [
             k async for k in redis.scan_iter(match=f"mail:{{outbound}}:*:{recipient}:*")
@@ -778,7 +778,7 @@ async def test_memory_error_after_354_before_body_can_retry_once(
     charged = _counters(fresh_budget)
     monkeypatch.setattr(smtplib, "_quote_periods", quote)
     assert await mail.send_email(event, "s", "body") == "sent"
-    assert await mail.send_email(event, "s", "body") == "uncertain"
+    assert await mail.send_email(event, "s", "body") == "sent"
     assert len(smtp_wire.bodies) == 1
     assert _counters(fresh_budget) == charged
 
@@ -815,7 +815,11 @@ async def test_lost_state_reply_never_recharges_or_duplicates(
     clock[0] += budgets.SEND_LEASE_SECONDS + 1
     # A lost body reply is conservative if applied; no body was written otherwise.
     retryable = operation in {"admit", "begin"} or (operation == "body" and not committed)
-    assert await mail.send_email(event, "s", "body") == ("sent" if retryable else "uncertain")
+    # An acceptance that was recorded is reported as sent, without sending again.
+    recorded = operation == "finish" and committed
+    assert await mail.send_email(event, "s", "body") == (
+        "sent" if retryable or recorded else "uncertain"
+    )
     assert len(smtp_wire.bodies) == int(retryable or operation == "finish")
     assert all(value == 1 for value, _ in _counters(fresh_budget).values())
     if charged:
@@ -842,7 +846,7 @@ async def test_send_near_expiry_retains_event_for_24_hours_from_begin(
     state, expires = fresh_budget.values[budgets._event_key(event)]
     assert state["charged"] == "1" and state["state"] == "accepted"
     assert expires >= begun_at + 86400
-    assert await mail.send_email(event, "s", "body") == "uncertain"
+    assert await mail.send_email(event, "s", "body") == "sent"
     assert len(smtp_wire.bodies) == 1
 
 
@@ -880,7 +884,7 @@ async def test_losing_worker_cannot_release_new_owners_acceptance(
         release.set()
         assert await first == "failed"
         assert fresh_budget.values[budgets._event_key(event)][0]["state"] == "accepted"
-        assert await mail.send_email(event, "s", "body") == "uncertain"
+        assert await mail.send_email(event, "s", "body") == "sent"
         assert len(smtp_wire.bodies) == 1
         assert _counters(fresh_budget) == charged
     finally:
@@ -888,18 +892,13 @@ async def test_losing_worker_cannot_release_new_owners_acceptance(
         await first
 
 
-@pytest.mark.parametrize("phase", ["body", "body_and_finish", "finish", "duplicate", "reuse"])
+@pytest.mark.parametrize("phase", ["body", "body_and_finish", "finish"])
 async def test_uncertain_logs_one_class_only_warning(monkeypatch, smtp_wire, caplog, phase):
     import logging
 
     caplog.set_level(logging.WARNING, logger=mail.__name__)
     event = intent()
     reservation = await mail.reserve_email(event)
-    if phase in {"duplicate", "reuse"}:
-        assert (
-            await mail.send_email(event, "PRIVATE SUBJECT", "PRIVATE BODY", reservation=reservation)
-            == "sent"
-        )
     if phase in {"body_and_finish", "finish"}:
         monkeypatch.setattr(
             mail, "finish_email", AsyncMock(side_effect=ConnectionError("PRIVATE REDIS"))
@@ -911,7 +910,7 @@ async def test_uncertain_logs_one_class_only_warning(monkeypatch, smtp_wire, cap
             event,
             "PRIVATE SUBJECT",
             "PRIVATE BODY",
-            reservation=None if phase == "duplicate" else reservation,
+            reservation=reservation,
         )
         == "uncertain"
     )
@@ -926,3 +925,34 @@ async def test_uncertain_logs_one_class_only_warning(monkeypatch, smtp_wire, cap
         assert "ConnectionError" in message
     assert not any(word in message for word in (event.to, "PRIVATE", "private"))
     assert records[0].exc_info is None
+
+
+async def test_a_stopped_event_loop_does_not_hold_the_send_thread(monkeypatch):
+    """At shutdown the loop can stop while a send thread is about to write the body."""
+    monkeypatch.setattr(mail, "_BODY_MARK_WAIT_S", 0.05)
+    monkeypatch.setattr(mail, "mark_email_body", lambda _: asyncio.sleep(0))
+    reservation = await mail.reserve_email(intent())
+    stopped = asyncio.new_event_loop()
+    try:
+        async with asyncio.timeout(5):
+            with pytest.raises(budgets.MailBodyUnconfirmed):
+                await asyncio.to_thread(mail._mark_body, reservation, stopped)
+        # Let the late marker finish before the loop closes.
+        await asyncio.to_thread(stopped.run_until_complete, asyncio.sleep(0.01))
+    finally:
+        stopped.close()
+
+
+async def test_a_busy_event_loop_does_not_lose_the_mail(monkeypatch, smtp_wire):
+    import time
+
+    mark = mail.mark_email_body
+
+    async def busy(reservation):
+        time.sleep(0.2)  # the loop is held for longer than one check
+        await mark(reservation)
+
+    monkeypatch.setattr(mail, "_BODY_MARK_WAIT_S", 0.05)
+    monkeypatch.setattr(mail, "mark_email_body", busy)
+    assert await mail.send_email(intent(), "s", "body") == "sent"
+    assert len(smtp_wire.bodies) == 1

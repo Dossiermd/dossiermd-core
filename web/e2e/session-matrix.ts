@@ -40,16 +40,11 @@ export function requiredSessionTitles(profile: string, loopback: boolean, demo =
   ];
   return [
     ...(profile === "release" ? release : []),
-    "simultaneous first-load migration preserves both tabs through reload",
     ...(demo ? [
       "[adapter] patient: a cookie arriving while demo intent waits under the lock preserves the record",
       "[adapter] patient: both demo entrances preserve an unverified cookie identity",
     ] : []),
-    ...[0, 1].map(tab => `[adapter] patient: one legacy copy in tab ${tab} adopts without a second reservation`),
-    "[adapter] patient: first-cookie crash without a memory candidate requires explicit sign-in",
     "[adapter] patient: delayed SSE ticket never opens a stream after logout",
-    "[adapter] patient: unanswered legacy exchange retries its saved operation while memory survives",
-    "[adapter] patient: old-bundle access and native browser refresh refuse before one no-cache migration",
     ...["user", "admin"].map(realm => `${realm}: one rotation and one logout across tabs with real cookie headers`),
     ...["user", "admin"].flatMap(realm => adapterVectors.map(vector => `[adapter] ${realm}: ${vector}`)),
   ];

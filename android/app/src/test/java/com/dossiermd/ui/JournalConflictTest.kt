@@ -7,8 +7,6 @@ import androidx.compose.ui.test.isEnabled
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
-import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextReplacement
 import com.dossiermd.data.DossierMDRepository
 import com.dossiermd.data.JournalEntryOut
@@ -250,7 +248,7 @@ class JournalConflictTest {
         assertEquals(0, compose.countOf(JournalConflictCopy.USE_SAVED))
     }
 
-    @Test fun aDictatedNoteIsSealedOntoTheNewerEntryByRetry() {
+    @Test fun aDictatedNoteIsSealedOntoTheNewerEntryWhenConfirmedAgain() {
         members("private")
         val now = LocalDate.now(displayZone()).toString() // the card dates a note by the real clock
         stored = entry("Version one.", "r1", now)
@@ -270,8 +268,9 @@ class JournalConflictTest {
         compose.onNodeWithText("Parse").performClick()
         compose.awaitText("91% sure")
         compose.onNodeWithTag("voice-confirm-save").performClick()
-        compose.awaitText(VOICE_JOURNAL_DAY_CHANGED); compose.awaitText("Retry")
-        compose.onNodeWithText("Retry").performClick()
+        compose.awaitText(VOICE_JOURNAL_DAY_CHANGED)
+        compose.onNodeWithText("Retry", substring = false).assertDoesNotExist()
+        compose.onNodeWithTag("voice-confirm-save").performClick()
         until { sent.size == 2 }
         assertEquals(listOf("r1", "r2"), revisions.toList())
         assertEquals("the refused batch spent no receipt", sent[0], sent[1])
@@ -375,6 +374,8 @@ class JournalConflictTest {
         assertEquals("Half a thought", runBlocking { repo.journalDrafts("user-1", FAMILY_ID, "mem-1") }.kept.single().second.text)
         // Words that open are never discarded either.
         assertFalse(runBlocking { repo.discardJournalDraft("user-1", FAMILY_ID, "mem-1", older) })
+        // Typing before today's entry lands would ask which of the two to keep.
+        holds("Half a thought")
         // Coming back to the app reads them again, but never over typed words: they wait for a free form.
         type("Something else")
         compose.runOnUiThread { owner.registry.currentState = androidx.lifecycle.Lifecycle.State.CREATED }

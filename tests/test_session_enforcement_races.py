@@ -66,21 +66,3 @@ async def test_refresh_vs_password_replacement(client, enforced_mode, monkeypatc
     await cases.test_http_refresh_vs_password_replacement_leaves_one_replacement_session(
         client, _Observer(), enforced_mode, monkeypatch, True
     )
-
-
-@pytest.mark.parametrize("same_digest", [True, False])
-async def test_device_less_digests(client, enforced_mode, monkeypatch, same_digest):
-    await cases.test_http_concurrent_device_less_digests_cut_the_account_once(
-        client, _Observer(), enforced_mode, monkeypatch, True, same_digest
-    )
-
-
-@pytest.mark.parametrize("first", ["native", "browser"])
-async def test_native_and_browser_legacy_exchange(
-    db_session, monkeypatch, first, memory_auth_policy
-):
-    from tests.test_sessions_core import LocalHarness
-
-    await cases.test_http_native_and_browser_legacy_exchanges_admit_one_transport(
-        LocalHarness(db_session.bind), monkeypatch, first
-    )

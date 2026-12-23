@@ -795,7 +795,7 @@ class IntegrationsReadStateTest {
         val repo = newApi().repository()
         val uploads = java.util.concurrent.atomic.AtomicInteger()
         val vm = testViewModel(repo)
-        compose.waitUntil(20_000) { idleMainLooper(); vm.auth == AuthState.LoggedOut }
+        awaitSignedOut(vm)
         runBlocking {
             repo.tokens.setHealthSourceId("src-1")
             repo.tokens.setHealthFirstSyncStarted(false)
@@ -831,7 +831,7 @@ class IntegrationsReadStateTest {
     @Test fun aSignOutDuringASyncLeavesNoSpinnerOrMessage() {
         val repo = newApi().onMethod("auth/logout", "POST", "{}").repository()
         val vm = testViewModel(repo)
-        compose.waitUntil(20_000) { idleMainLooper(); vm.auth == AuthState.LoggedOut }
+        awaitSignedOut(vm)
         val asked = java.util.concurrent.CountDownLatch(1)
         val answer = java.util.concurrent.CountDownLatch(1)
         runBlocking {
@@ -878,7 +878,7 @@ class IntegrationsReadStateTest {
         // Settle the view model FIRST: with no session its restore() clears the whole token store,
         // Health Connect cursor and source id included, and would race the values set below.
         val vm = testViewModel(repo)
-        compose.waitUntil(20_000) { idleMainLooper(); vm.auth == AuthState.LoggedOut }
+        awaitSignedOut(vm)
         runBlocking {
             repo.tokens.setHealthSourceId("src-1")
             repo.tokens.setHealthFirstSyncStarted(false)
@@ -914,6 +914,17 @@ class IntegrationsReadStateTest {
             return vm.syncMessage
         } finally {
             runBlocking { repo.tokens.clearLastSync(); repo.tokens.clear() }
+        }
+    }
+
+    /** The end of the cold start with no session. It once never came in a full run, so say what it was
+     *  waiting for. */
+    private fun awaitSignedOut(vm: MainViewModel) {
+        try {
+            compose.waitUntil(20_000) { idleMainLooper(); vm.auth == AuthState.LoggedOut }
+        } catch (error: ComposeTimeoutException) {
+            val cleared = vm.repo.tokens.reminderPublication.currentRetirement?.isFinished
+            throw AssertionError("the cold start never ended: auth=${vm.auth}, restoreError=${vm.restoreError}, remindersCleared=$cleared", error)
         }
     }
 

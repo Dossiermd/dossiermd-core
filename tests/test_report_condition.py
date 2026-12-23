@@ -9,10 +9,11 @@ import uuid
 import zipfile
 
 import pytest
-from sqlalchemy import select
+from sqlalchemy import select, update
 
 from app import db
 from app.models.document import Document, DocumentCollection
+from app.models.record import MedicalRecord
 from app.models.report import ProfileShareLink
 from app.models.user import User
 from app.security.principal import Principal
@@ -429,6 +430,8 @@ async def test_report_hereditary_drops_relative_name_but_owner_keeps_it(client):
             "member_id": mom_id,
             "record_type": "condition",
             "title": "Breast cancer",
+            "code_system": "icd10",
+            "code": "C50",
             "is_hereditary": True,
         },
         headers=_auth(token),
@@ -441,6 +444,8 @@ async def test_report_hereditary_drops_relative_name_but_owner_keeps_it(client):
         )
     ).json()
     assert any(i["relative_name"] == "Maria Smith" for i in owner)
+    # The code lets the clients count one condition under two titles once.
+    assert [(i["code_system"], i["code"]) for i in owner] == [("icd10", "C50")]
 
     # Physician report: relationship + condition kept, name dropped.
     link = (
@@ -457,7 +462,20 @@ async def test_report_hereditary_drops_relative_name_but_owner_keeps_it(client):
     assert items, "expected a hereditary item in the report"
     item = next(i for i in items if i["title"] == "Breast cancer")
     assert item["relative_name"] is None  # name dropped on egress
+    assert item["code_system"] is None and item["code"] is None
     assert item["relation"]  # relationship retained (clinically useful)
+
+    # A stored system outside the taxonomy reads as uncoded, as the records list reads it.
+    async with db.SessionLocal() as session:
+        await session.execute(
+            update(MedicalRecord)
+            .where(MedicalRecord.member_id == uuid.UUID(mom_id))
+            .values(code_system="made-up")
+        )
+        await session.commit()
+    path = f"/families/{unit_id}/members/{self_id}/hereditary-risk"
+    (row,) = (await client.get(path, headers=_auth(token))).json()
+    assert row["code_system"] is None and row["code"] is None
     # No relative name leaks anywhere in the section.
     assert all(i["relative_name"] is None for i in items)
 

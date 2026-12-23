@@ -2,7 +2,7 @@ import { AddLabPanelDialog } from "@/components/AddLabPanelDialog";
 import { act, fireEvent, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { toast } from "sonner";
-import { api, NetworkError, sessionEpoch } from "@/lib/api";
+import { api, ApiError, LOCAL_PHI_CLEARED_EVENT, NetworkError, sessionEpoch } from "@/lib/api";
 import { RequireFlag } from "@/lib/featureFlags";
 import { cleanupFlagHarness, deferred, memberFixture, renderFlagHarness } from "@/test/featureFlagHarness";
 import type { DocumentMeta } from "@/lib/types";
@@ -33,7 +33,11 @@ beforeEach(() => {
   vi.spyOn(api, "createLabPanel").mockRejectedValue(new Error("Unexpected write"));
   vi.spyOn(api, "updateDocument").mockRejectedValue(new Error("Unexpected write"));
 });
-afterEach(cleanupFlagHarness);
+afterEach(() => {
+  cleanupFlagHarness();
+  // An unconfirmed panel is kept for the session; each test is a new one.
+  window.dispatchEvent(new Event(LOCAL_PHI_CLEARED_EVENT));
+});
 
 it.each(["Refresh suggestions", "Extract lab results"])("%s remains a read during a same-scope flag error", async label => {
   const h = mount();
@@ -543,4 +547,96 @@ it("a lost lab response survives revalidation error and hide/reopen with the exa
   expect(vi.mocked(api.createLabPanel).mock.calls[1]).toEqual(original);
   expect(original[1]).toMatchObject({notes: "Retain exact draft", exclude_from_processing: true});
   expect(screen.getByRole("button", {name: "Save results"}).matches(":disabled")).toBe(true);
+});
+
+it("a report's unconfirmed panel comes back with its key when the report is reopened", async () => {
+  vi.mocked(api.createLabPanel).mockRejectedValueOnce(new NetworkError()).mockResolvedValue({id: "panel-1"} as never);
+  const seeded = <AddLabPanelDialog familyId="family-a" member={memberFixture} catalog={{analytes: [], panels: []}}
+    seed={{panelType: "custom", documentId: "document-a", results: [{analyte: "synthetic", analyte_label: "Synthetic", value: 6.2, label: "", confidence: 1, context: "", range_unread: false, source: "regex"}]}} />;
+  let view!: ReturnType<typeof renderFlagHarness>;
+  const visit = async () => {
+    view = renderFlagHarness(seeded, { seed: client => client.setQueryData(["usage", "family-a"], { default_private: true }) });
+    fireEvent.click(await screen.findByRole("button", {name: "Add results"}));
+  };
+  await visit();
+  fireEvent.change(await screen.findByLabelText("Synthetic value"), {target: {value: "6.4"}});
+  fireEvent.change(screen.getByLabelText("Notes"), {target: {value: "Read from the report"}});
+  fireEvent.click(screen.getByRole("button", {name: "Save results"}));
+  await screen.findByRole("button", {name: "Retry"});
+  view.unmount();
+
+  await visit();
+  // The page read the report again, but the panel already sent is what may be stored.
+  expect(await screen.findByLabelText("Synthetic value")).toHaveProperty("value", "6.4");
+  expect(screen.getByLabelText("Notes")).toHaveProperty("value", "Read from the report");
+  // The person left "Keep private" alone, so it still shows what the family's default will store.
+  expect(screen.getByRole("switch", {name: /private/i}).getAttribute("aria-checked")).toBe("true");
+  expect(screen.getByRole("button", {name: "Save results"}).matches(":disabled")).toBe(true);
+  fireEvent.click(screen.getByRole("button", {name: "Retry"}));
+  await waitFor(() => expect(api.createLabPanel).toHaveBeenCalledTimes(2));
+  const [first, second] = vi.mocked(api.createLabPanel).mock.calls;
+  expect(second).toEqual(first);
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  view.unmount();
+
+  // Confirmed, so it is not kept: the next one is a new panel.
+  await visit();
+  expect(await screen.findByLabelText("Synthetic value")).toHaveProperty("value", "6.2");
+  fireEvent.click(screen.getByRole("button", {name: "Save results"}));
+  await waitFor(() => expect(api.createLabPanel).toHaveBeenCalledTimes(3));
+  expect(vi.mocked(api.createLabPanel).mock.calls[2][2]).not.toEqual(first[2]);
+});
+
+it("a report's unconfirmed panel comes back in the review it was sent from, not a closed dialog", async () => {
+  vi.mocked(api.labExtractDocument).mockResolvedValue({...labs, candidates: [{analyte: "synthetic", analyte_label: "Synthetic", value: 6.2, label: "", confidence: 1, context: "", range_unread: false, source: "regex"}]} as typeof labs);
+  vi.mocked(api.createLabPanel).mockRejectedValueOnce(new NetworkError()).mockResolvedValue({id: "panel-1", results: []} as never);
+  const visit = async () => {
+    const view = renderFlagHarness(<ParseDocumentPage />, {
+      domains: true, path: "/documents/extract?doc=document-a", role: "owner",
+      // Everything the hidden "by hand" dialog needs is already read.
+      seed: client => { client.setQueryData(["members", "family-a"], [memberFixture]); client.setQueryData(["lab-catalog", "family-a"], {analytes: [], panels: []}); },
+    });
+    fireEvent.click(await screen.findByRole("button", {name: "Review 1 lab result"}));
+    return view;
+  };
+  const first = await visit();
+  fireEvent.click(await screen.findByRole("button", {name: "Save results"}));
+  await screen.findByRole("button", {name: "Retry"});
+  first.unmount();
+
+  await visit();
+  fireEvent.click(await screen.findByRole("button", {name: "Retry"}));
+  await waitFor(() => expect(api.createLabPanel).toHaveBeenCalledTimes(2));
+  const [sent, again] = vi.mocked(api.createLabPanel).mock.calls;
+  expect(again).toEqual(sent);
+});
+
+it("changing whether readings replace sends none of the stored ones again", async () => {
+  vi.mocked(api.extractDocument).mockResolvedValue({...measurement, candidates: [measurement.candidates[0], {...measurement.candidates[0], value: 72}]});
+  const refused = new ApiError(422, "Too high", undefined, true);
+  vi.mocked(api.createMeasurement).mockResolvedValueOnce({id: "r1"} as never).mockRejectedValueOnce(refused).mockResolvedValue({id: "r2"} as never);
+  mount();
+  fireEvent.click(await screen.findByRole("button", {name: "Import 2 reading(s)"}));
+  await waitFor(() => expect(api.createMeasurement).toHaveBeenCalledTimes(2));
+  const replace = await screen.findByRole("checkbox", {name: /Replace any existing reading/});
+  await waitFor(() => expect(replace.matches(":disabled")).toBe(false));
+  fireEvent.click(replace);
+  fireEvent.click(screen.getByRole("button", {name: "Import 1 reading(s)"}));
+  await waitFor(() => expect(api.createMeasurement).toHaveBeenCalledTimes(3));
+  expect(vi.mocked(api.createMeasurement).mock.calls[2][1]).toMatchObject({value: 72, overwrite: false});
+});
+
+it("leaving a refused panel forgets it, so the report's own results are offered again", async () => {
+  vi.mocked(api.labExtractDocument).mockResolvedValue({...labs, candidates: [{analyte: "synthetic", analyte_label: "Synthetic", value: 6.2, label: "", confidence: 1, context: "", range_unread: false, source: "regex"}]} as typeof labs);
+  vi.mocked(api.createLabPanel).mockRejectedValue(new ApiError(422, "Each analyte may appear only once", undefined, true));
+  mount();
+  fireEvent.click(await screen.findByRole("button", {name: "Review 1 lab result"}));
+  fireEvent.change(await screen.findByLabelText("Synthetic value"), {target: {value: "9"}});
+  fireEvent.click(screen.getByRole("button", {name: "Save results"}));
+  await screen.findByText(/Each analyte may appear only once/);
+  fireEvent.keyDown(screen.getByRole("dialog"), {key: "Escape"});
+  fireEvent.click(await screen.findByRole("button", {name: "Leave form"}));
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  fireEvent.click(screen.getByRole("button", {name: "Review 1 lab result"}));
+  expect(await screen.findByLabelText("Synthetic value")).toHaveProperty("value", "6.2");
 });

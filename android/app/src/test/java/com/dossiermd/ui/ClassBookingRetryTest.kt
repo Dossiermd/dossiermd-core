@@ -1,7 +1,7 @@
 package com.dossiermd.ui
 
 import androidx.compose.ui.test.*
-import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.junit4.v2.createComposeRule
 import com.dossiermd.data.*
 import com.dossiermd.health.HealthConnectManager
 import com.google.gson.Gson
@@ -109,7 +109,8 @@ class ClassBookingRetryTest {
     private fun correctRecurrence(member: String) {
         invalidRecurrenceMember = member; failMember = ""
         openBooking(true, interval = "0")
-        compose.awaitText("Retry")
+        compose.awaitText("recurrence_interval must be positive")
+        compose.onNodeWithText("Retry", substring = false).assertDoesNotExist()
         val refusedIndex = posts.indexOfFirst { it.member_id == member }
         val refused = posts[refusedIndex]
         val refusedKey = keys[refusedIndex].second

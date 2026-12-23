@@ -1,8 +1,10 @@
 package com.dossiermd.ui
 
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.test.*
-import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.junit4.v2.createComposeRule
 import com.dossiermd.data.TreatmentCycleOut
+import com.dossiermd.data.UsageOut
 import com.dossiermd.ui.theme.ThemeMode
 import com.google.gson.Gson
 import com.google.gson.JsonParser
@@ -85,7 +87,7 @@ class TreatmentActionRetryTest {
         api.onMethod("$base/c1", "PATCH", gson.toJson(cycle), 200, 1200)
         compose.onNodeWithText("Save changes").performClick()
         compose.awaitText("Saving…")
-        compose.onNodeWithText("Saving…").assertIsNotEnabled().performClick()
+        compose.onNodeWithText("Saving…").assertIsNotEnabled().tapEvenIfDisabled()
         compose.onNodeWithText("Cancel", substring = false).assertIsNotEnabled()
         compose.onNode(hasText("Regimen") and hasAnyAncestor(isDialog())).assertIsNotEnabled()
         awaitClosed("Edit treatment")
@@ -117,6 +119,46 @@ class TreatmentActionRetryTest {
         } finally { release.countDown() }
     }
 
+    // A new treatment follows the family's "Private by default".
+    // TWIN: web TreatmentsPage.privacy.test.tsx, iOS CreateFormWriteRetryTests.
+    private fun createdPrivacy(defaultPrivate: Boolean?, shown: Boolean, choose: Boolean? = null): com.google.gson.JsonElement? {
+        api.onMethod(base, "POST", gson.toJson(cycle), 201)
+        val session = testSession()
+        compose.renderScreen {
+            TreatmentScreen(api.repository(), session.copy(usage = defaultPrivate?.let { UsageOut(default_private = it) }), LocalDate.of(2026, 9, 6))
+        }
+        compose.awaitText("Hide cycle schedule")
+        compose.onNodeWithText("Add treatment", substring = false).performClick()
+        compose.onNode(hasText("Regimen") and hasSetTextAction()).performTextReplacement("FOLFOX")
+        val toggle = compose.onNodeWithContentDescription("Keep private").performScrollTo()
+        if (shown) toggle.assertIsOn() else toggle.assertIsOff()
+        if (choose != null) {
+            toggle.performClick()
+            if (choose) toggle.assertIsOn() else toggle.assertIsOff()
+        }
+        compose.onNode(hasText("Add treatment", substring = false) and hasAnyAncestor(isDialog())).performClick()
+        compose.waitUntil(10_000) { writes("POST", base).isNotEmpty() }
+        return JsonParser.parseString(writes("POST", base).single().third).asJsonObject["exclude_from_processing"]
+    }
+    @Test fun aNewTreatmentIsPrivateWhenTheFamilyDefaultIs() = Assert.assertTrue(createdPrivacy(true, shown = true)!!.asBoolean)
+    @Test fun aNewTreatmentIsPrivateWhileTheFamilyDefaultIsUnknown() = Assert.assertTrue(createdPrivacy(null, shown = true)!!.asBoolean)
+    @Test fun anOffNobodyChoseIsLeftToTheServer() = Assert.assertNull(createdPrivacy(false, shown = false))
+    @Test fun anOffThePersonChoseIsSent() = Assert.assertFalse(createdPrivacy(true, shown = true, choose = false)!!.asBoolean)
+
+    @Test fun anUnconfirmedSaveShowsWhatItSentWhateverTheSettingBecomes() {
+        api.onMethod(base, "POST", """{"detail":"down"}""", 500)
+        val session = mutableStateOf(testSession().copy(usage = UsageOut(default_private = false)))
+        val repo = api.repository()
+        compose.renderScreen { TreatmentScreen(repo, session.value, LocalDate.of(2026, 9, 6)) }
+        compose.awaitText("Hide cycle schedule")
+        compose.onNodeWithText("Add treatment", substring = false).performClick()
+        compose.onNode(hasText("Regimen") and hasSetTextAction()).performTextReplacement("FOLFOX")
+        compose.onNode(hasText("Add treatment", substring = false) and hasAnyAncestor(isDialog())).performClick()
+        compose.awaitText(KEYED_WRITE_UNKNOWN)
+        compose.runOnIdle { session.value = session.value.copy(usage = UsageOut(default_private = true)) }
+        compose.onNodeWithContentDescription("Keep private").performScrollTo().assertIsOff()
+    }
+
     @Test fun failedCreateRetainsNameAndOnlyRetriesOnce() {
         api.onMethod(base, "POST", "{}", 503)
         open()
@@ -138,7 +180,7 @@ class TreatmentActionRetryTest {
         api.onMethod(base, "POST", gson.toJson(cycle), 200, 1200)
         compose.onNodeWithText("Retry", substring = false).performClick()
         compose.awaitText("Saving…")
-        compose.onNodeWithText("Saving…").assertIsNotEnabled().performClick()
+        compose.onNodeWithText("Saving…").assertIsNotEnabled().tapEvenIfDisabled()
         compose.onNodeWithText("Cancel", substring = false).assertIsNotEnabled()
         awaitClosed("Add a treatment")
         assertSame("POST", base)
@@ -163,7 +205,7 @@ class TreatmentActionRetryTest {
         holdDelete.set(true)
         compose.onNodeWithText("Remove", substring = false).performClick()
         compose.awaitText("Removing…")
-        compose.onNodeWithText("Removing…").assertIsNotEnabled().performClick()
+        compose.onNodeWithText("Removing…").assertIsNotEnabled().tapEvenIfDisabled()
         compose.onNodeWithText("Cancel", substring = false).assertIsNotEnabled()
         deleteRelease.complete(Unit)
         awaitClosed("Remove this treatment?")

@@ -231,7 +231,8 @@ than making the host blind.
   propagation goes through this — the API enqueues, the worker runs the fan-out.
   The lifespan logs the Redis DSN as `host:port/db` only (`_redis_label`), never with its
   userinfo/password, and on shutdown drains spawned mail (`drain_spawned_emails`) for up
-  to `_SHUTDOWN_EMAIL_DRAIN_S` (5 s) before the loop is cancelled.
+  to `_SHUTDOWN_EMAIL_DRAIN_S` (5 s) before the loop is cancelled. The worker's `on_shutdown`
+  does the same.
 - **`spawn_email`** (`app/services/email.py`) — best-effort background send for mail a
   request path must not wait on (the SMTP timeout is per socket operation, so an awaited
   send held the response past the client's deadline and the retry duplicated the write).
@@ -2090,7 +2091,7 @@ stored `Integration.connected_by_user_id` actor, rechecked before credentials/ve
 and again before persistence); `POST .../profile-sync` backfills currently readable history
 (idempotent), surfaced as Settings → "Your profile across units" (`ProfileSyncCard`,
 shown only for >1 co-membership). **One `measurements` event per family per write:** the mirror
-fan-out `_publish_member_families(..., skip=family_id)` skips the writing unit, which already got
+fan-out `publish_member_families(..., skip=family_id)` skips the writing unit, which already got
 its own publish (single create, batch, one-shot import, import commit); profile-sync passes no
 `skip`, because its backfill can write into the calling unit too. The web client's own-write echo
 coalescing (`web/CLAUDE.md` → `lib/realtime.ts` `ownWrite`) relies on exactly one echo. Pinned by
@@ -2677,7 +2678,9 @@ row coverage counts next to its flags — `labs_recent` (lab results in the same
 from the same non-private rows, so a private panel stays uncountable) and
 `appointments_tracked` (real, non-self-log calendar events, scheduled or completed, any date)
 — so a client can tell "nothing on record" from "nothing flagged" (web `lib/caregiver.ts`
-`caregiverStatus`: attention / review / clear / untracked).
+`caregiverStatus` ↔ `caregiver_status` here: attention / review / coverage / clear / untracked).
+"Overdue" there means an appointment (`digest.appointment_sql`); a missed medication reminder is
+the regimen's to report.
 
 Endpoints: `POST/GET/PATCH/DELETE .../lab-panels`, `GET .../lab-results?analyte=` (a
 single analyte's trend). `PATCH` replaces results wholesale (a panel is edited as one
@@ -3403,7 +3406,8 @@ Two complementary mechanisms, each the right tool for its case:
   `devdocs/docs/explanation/security/operator-access.md`.
 - **Detection** (`app/services/secops/audit_rules.py`, ADR-0082): the minute `secops_audit_rules` cron
   runs five rules (`_RULES`) over `ix_audit_logs_security_signal`, capped at `GROUP_CAP` (100),
-  whatever `DM_SECOPS_ENABLED` says. `_alert` writes the `security_alert` row and, for two rules,
+  whatever `DM_SECOPS_ENABLED` says. A run stops at `RUN_BUDGET_SECONDS` (45) and the next one takes
+  what is left; the job itself ends before its lock. `_alert` writes the `security_alert` row and, for two rules,
   calls `spawn_credential_alert`; `_notify_operator` then sends one message per rule through the secops
   webhook (the fields of `notify._payload`, plus `rule` and `count` per alert) and to `secops_alert_emails` only. The module touches no `secops_*` table, so console
   mutes, closures and caps never reach it: keep it so. `ip_stuffing` groups on
@@ -5014,7 +5018,9 @@ from backup and archive like `personal_access_tokens`.
   attrs, rationale) with `shape.fence`, wherever it sits in the output, prompts included.
 - **Tier-2 never leaves.** Patient reads go through the private-filtered service reads the public
   API uses (`exclude_private=True`, `private_egress.source_predicate`), dropping private rows in
-  SQL before any limit, count, search hit or decrypt. A new read tool is an allowlist entry with
+  SQL before any limit, count, search hit or decrypt. Health records have one such read,
+  `services/records.py read_records_for_egress`: its `decode` opens only the fields the caller
+  shows, so `search` opens titles alone. A new read tool is an allowlist entry with
   a Tier-2 test.
 - **One family.** Every patient handler resolves `member_id` through `members.get_member` inside
   the grant's `family_id` and checks `public_api` plus its own domain flag; a foreign or

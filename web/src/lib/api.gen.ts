@@ -1717,23 +1717,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/auth/legacy-exchange": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** Patient Legacy Exchange */
-        post: operations["patient_legacy_exchange_auth_legacy_exchange_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/auth/login": {
         parameters: {
             query?: never;
@@ -10763,19 +10746,6 @@ export interface components {
         };
         /** BrowserInvitationVerifiedOut */
         BrowserInvitationVerifiedOut: components["schemas"]["BrowserInvitationAcceptedOut"] | components["schemas"]["BrowserInvitationGraduatedOut"];
-        /** BrowserLegacyExchangeRequest */
-        BrowserLegacyExchangeRequest: {
-            /**
-             * Legacy Refresh Token
-             * @description Historical signed patient refresh token.
-             */
-            legacy_refresh_token: string;
-            /**
-             * Request Id
-             * @description Durable non-secret migration operation ID.
-             */
-            request_id: string;
-        };
         /** BrowserLogoutRequest */
         BrowserLogoutRequest: {
             /**
@@ -11307,6 +11277,10 @@ export interface components {
              * @default 0
              */
             labs_recent: number;
+            /** Last Appointment On */
+            last_appointment_on?: string | null;
+            /** Last Lab On */
+            last_lab_on?: string | null;
             /**
              * Member Id
              * Format: uuid
@@ -15305,6 +15279,10 @@ export interface components {
          *     may be predisposed to. Shown on the person's profile.
          */
         HereditaryRiskItem: {
+            /** Code */
+            code?: string | null;
+            /** Code System */
+            code_system?: string | null;
             /** Date Precision */
             date_precision?: ("day" | "year" | "unknown") | null;
             /** Degree */
@@ -16310,11 +16288,8 @@ export interface components {
             new_appointments?: components["schemas"]["InboxFileNewAppointment"][];
             /** Parts */
             parts?: components["schemas"]["InboxFilePart"][];
-            /**
-             * Private
-             * @default false
-             */
-            private: boolean;
+            /** Private */
+            private?: boolean | null;
         };
         /** InboxFileResult */
         InboxFileResult: {
@@ -27609,6 +27584,18 @@ export interface components {
             nutrition_units?: components["schemas"]["NutritionUnits"] | null;
             preferred_taxonomy?: components["schemas"]["TaxonomySystem"] | null;
         };
+        /**
+         * UploadLimitsOut
+         * @description What the server accepts in one document or scan upload.
+         */
+        UploadLimitsOut: {
+            /** File Bytes */
+            file_bytes: number;
+            /** Files */
+            files: number;
+            /** Total Bytes */
+            total_bytes: number;
+        };
         /** UpperLimitAssessmentOut */
         UpperLimitAssessmentOut: {
             /** Amount */
@@ -27701,6 +27688,7 @@ export interface components {
             storage_used_bytes: number;
             /** Trial Ends At */
             trial_ends_at?: string | null;
+            upload_limits: components["schemas"]["UploadLimitsOut"];
             /** User Seats */
             user_seats?: number | null;
             /**
@@ -33838,102 +33826,6 @@ export interface operations {
                 };
             };
             /** @description Invitation checks temporarily unavailable */
-            503: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["SessionErrorOut"];
-                };
-            };
-        };
-    };
-    patient_legacy_exchange_auth_legacy_exchange_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["BrowserLegacyExchangeRequest"];
-            };
-        };
-        responses: {
-            /** @description Migrated browser session; refresh authority is cookie-only. */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["BrowserSessionOut"];
-                };
-            };
-            /** @description Invalid browser transport, credentials or CSRF barrier. */
-            400: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["SessionErrorOut"] | components["schemas"]["LegacySessionErrorOut"];
-                };
-            };
-            /** @description Refresh authority invalid, revoked, device revoked or expired. */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["SessionErrorOut"] | components["schemas"]["LegacySessionErrorOut"];
-                };
-            };
-            /** @description Existing authentication or demo write policy refused the request. */
-            403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["SessionErrorOut"] | components["schemas"]["LegacySessionErrorOut"];
-                };
-            };
-            /** @description Context or acknowledged refresh operation superseded. */
-            409: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["SessionErrorOut"];
-                };
-            };
-            /** @description Request validation failed. */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["SessionErrorOut"] | components["schemas"]["LegacySessionValidationOut"];
-                };
-            };
-            /** @description Reload the browser to use the supported session transport. */
-            426: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["SessionErrorOut"];
-                };
-            };
-            /** @description Admission limit reached; retry after the indicated interval. */
-            429: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["SessionErrorOut"];
-                };
-            };
-            /** @description Session or admission service unavailable; retry after the indicated interval. */
             503: {
                 headers: {
                     [name: string]: unknown;

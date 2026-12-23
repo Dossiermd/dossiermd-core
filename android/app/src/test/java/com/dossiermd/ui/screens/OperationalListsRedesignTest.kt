@@ -1,5 +1,7 @@
 package com.dossiermd.ui.screens
 
+import com.dossiermd.ui.performClick
+import com.dossiermd.ui.performScrollTo
 import com.dossiermd.ui.KEYED_WRITE_UNKNOWN
 import com.dossiermd.ui.SessionHarnessCleanupRule
 import com.dossiermd.ui.retryUnknownWrite

@@ -59,7 +59,13 @@ struct CreateSubmit {
     private var startedMono: Int64 = 0
     private var initialAge: Int64 = 0
     var editsLocked: Bool { snapshot != nil && (saving || uncertain || !correctable) }
-    var canRetry: Bool { !saving && snapshot != nil && (phase == .FAILED || phase == .UNKNOWN) }
+    /// The attempt is kept and can be sent again, whether or not its fields are locked. For a write
+    /// with nothing to correct (a one-tap entry, a chosen file), whose Retry stays after every refusal.
+    var canReplay: Bool { !saving && snapshot != nil && (phase == .FAILED || phase == .UNKNOWN) }
+    /// Whether a form offers Retry, which resends the attempt as it was sent: only while the fields
+    /// are locked to it. After a refusal that unlocked them, the form's own button sends what they show
+    /// now, under the same key. TWIN: web FormWriteError / Android FormWriteState.canRetry.
+    var canRetry: Bool { canReplay && editsLocked }
 
     mutating func begin(snapshot proposed: WriteSnapshot, clock: RetryClock = .system) -> WriteSnapshot? {
         guard !saving, phase != .PARKED else { return nil }
@@ -1002,7 +1008,9 @@ struct AddRecordDialog: View {
             code_display: retainCode ? existing?.code_display : (matchedCode != nil ? matched?.label : nil),
             // The typed onset pair, never the reserved keys echoed back in details.
             details: withoutOnsetKeys(details),
-            exclude_from_processing: keepPrivate
+            // On a new record an "off" nobody chose is left out: the server applies the family's
+            // setting as it is at save time.
+            exclude_from_processing: existing != nil || keepPrivate == true || privacyTouched ? keepPrivate : nil
         ).withDates(recordDates(dateState))
         if let pair = onsetWirePair(onset, initial: existing.map { onsetFormState($0) }, shown: showOnset) {
             record.onset_age_years = pair.years
@@ -1241,7 +1249,7 @@ struct AddRecordDialog: View {
                 catalog = result.concepts
                 catalogFailed = false
             } catch {
-                guard session.permitsCurrentRead(currentSession: currentSession), readScope == selectionScope, readQuery == query, title.trimmed == readQuery else { return }
+                guard !Task.isCancelled, session.permitsCurrentRead(currentSession: currentSession), readScope == selectionScope, readQuery == query, title.trimmed == readQuery else { return }
                 catalogFailed = true
             }
         }

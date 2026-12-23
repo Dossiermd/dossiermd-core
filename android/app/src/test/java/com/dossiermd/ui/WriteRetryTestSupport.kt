@@ -3,8 +3,6 @@ package com.dossiermd.ui
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.ComposeContentTestRule
-import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performScrollTo
 
 /**
  * After a keyed write ends in an unknown outcome ([KEYED_WRITE_UNKNOWN]) the form locks (the bytes

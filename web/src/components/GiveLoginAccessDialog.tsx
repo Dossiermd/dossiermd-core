@@ -154,7 +154,7 @@ export function GiveLoginAccessDialog({ familyId, member, open: controlledOpen, 
                 />
               </Field>
               </fieldset>
-              <FormWriteError id="invite-write-error" write={write} onRetry={write.editsLocked ? write.retry : sendInvite} />
+              <FormWriteError id="invite-write-error" write={write} onRetry={write.retry} />
               {write.snapshot && !write.canRetry && !write.busy && <>
                 <Button type="button" variant="outline" onClick={() => setReviewed(true)}>I've checked invitations</Button>
                 {reviewed && <>

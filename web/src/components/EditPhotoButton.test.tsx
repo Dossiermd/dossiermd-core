@@ -1,13 +1,11 @@
 // Regression cover for the photo dialog that could not be left while an upload was in flight.
 //
 // EditPhotoButton ignored every close request (Escape, the X, the backdrop) while the upload was
-// pending, and the crop dialog's own Cancel is disabled while saving. A photo is a multipart
+// pending, and the crop dialog's own Cancel was disabled while saving. A photo is a multipart
 // upload, so request() gives it the 5-minute budget: on a stalled network the user was held in
 // front of a dialog they could not leave for five minutes (and, before the query client stopped
-// pausing mutations, indefinitely). Closing is safe: the camera trigger stays disabled until the
-// upload settles, so no second upload can start, and the upload's toast still reports how it ended.
-// The trigger is busy (aria-disabled + a spinner), not `disabled`, so the focus handed back to it
-// on close lands there instead of on <body>.
+// pausing mutations, indefinitely). Closing cancels the upload: one left running could store a
+// photo the person had backed out of, or put one back after "Remove photo".
 //
 // The story harness (vitest.setup.ts) globally vi.mock()s "@/lib/api" and answers every upload at
 // once. Undo that so the real request() runs against a fetch that has not answered yet.
@@ -61,10 +59,11 @@ let fetchMock: ReturnType<typeof vi.fn>;
 beforeEach(() => {
   resetOfflineState();
   fetchMock = vi.fn(
-    () =>
+    (_url: string, init?: RequestInit) =>
       new Promise<Response>((done, fail) => {
         answerUpload = done;
         failUpload = fail;
+        init?.signal?.addEventListener("abort", () => fail(new DOMException("Aborted", "AbortError")));
       }),
   );
   vi.stubGlobal("fetch", fetchMock);
@@ -131,33 +130,30 @@ async function startAStalledUpload() {
 }
 
 describe("EditPhotoButton on a stalled network", () => {
-  it("aPendingUploadDoesNotTrapTheUserInTheDialog", async () => {
+  it.each([
+    ["Escape", (user: ReturnType<typeof userEvent.setup>) => user.keyboard("{Escape}")],
+    ["Cancel", (user: ReturnType<typeof userEvent.setup>) => user.click(screen.getByRole("button", { name: "Cancel" }))],
+  ])("leavingTheDialogWith%sCancelsTheUpload", async (_how, leave) => {
     const user = await startAStalledUpload();
+    const signal = (fetchMock.mock.calls[0][1] as RequestInit).signal!;
+    expect(signal.aborted).toBe(false);
 
-    await user.keyboard("{Escape}");
+    await leave(user);
 
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
-    // Closing cannot start a second upload: the trigger stays busy until this one settles.
-    const trigger = screen.getByRole("button", { name: /Uploading/ });
-    expect(trigger.getAttribute("aria-disabled")).toBe("true");
-    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(signal.aborted).toBe(true);
+    // Free for another photo, holding the focus, and nothing reported: the person cancelled it.
+    const trigger = await screen.findByRole("button", { name: "Add photo" });
+    await waitFor(() => expect(document.activeElement).toBe(trigger));
+    expect(trigger.getAttribute("aria-disabled")).not.toBe("true");
+    expect(toast.success).not.toHaveBeenCalled();
+    expect(toast.error).not.toHaveBeenCalled();
   });
 
-  it("aClosedCropDialogLeavesABusyFocusedTrigger", async () => {
-    const user = await startAStalledUpload();
-
-    await user.keyboard("{Escape}");
-    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
-
-    // Only dimmed, the trigger said nothing about the upload still running, and focus dropped to
-    // <body>: the dialog has no Radix trigger to return it to, and a `disabled` one can't take it.
-    const trigger = screen.getByRole("button", { name: /Uploading/ });
-    expect(trigger.getAttribute("aria-busy")).toBe("true");
-    await waitFor(() => expect(document.activeElement).toBe(trigger));
-    // Busy, not live: a press cannot start a second upload.
-    await user.click(trigger);
-    expect(openPicker).toHaveBeenCalledTimes(1);
-    expect(fetchMock).toHaveBeenCalledTimes(1);
+  it("leavingThePageCancelsTheUpload", async () => {
+    await startAStalledUpload();
+    cleanup();
+    expect((fetchMock.mock.calls[0][1] as RequestInit).signal!.aborted).toBe(true);
   });
 
   it("anUnreachableUploadSaysSo", async () => {
@@ -171,17 +167,12 @@ describe("EditPhotoButton on a stalled network", () => {
     );
   });
 
-  it("anUploadThatFinishesAfterTheDialogClosedStillReportsItsOutcome", async () => {
-    const user = await startAStalledUpload();
-    await user.keyboard("{Escape}");
-    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
-
+  it("aFinishedUploadClosesTheDialogAndSaysSo", async () => {
+    await startAStalledUpload();
     answerUpload(jsonResp(200, { ...member, has_photo: true }));
 
     await waitFor(() => expect(toast.success).toHaveBeenCalledWith("Photo updated"));
-    const trigger = await screen.findByRole("button", { name: "Add photo" });
-    expect(trigger.getAttribute("aria-busy")).not.toBe("true");
-    expect(trigger.getAttribute("aria-disabled")).not.toBe("true");
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     expect(toast.error).not.toHaveBeenCalled();
   });
 });

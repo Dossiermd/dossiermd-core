@@ -139,7 +139,7 @@ lab does not check:
 
 - settings for the project's hosted service (`DM_DEPLOYMENT_KIND=hosted`, billing, the inbound mail
   webhook), which a self-hosted installation leaves alone
-- the security operations settings, regional backups and the legacy session cut-off dates
+- the security operations settings and regional backups
 - trusted proxy peers given as IP addresses or ranges; it checks `service:` names only
 - anything that depends on the database or the network: whether Redis, the database and the key
   service answer, whether anyone has already signed in (which makes `prepare` refuse to start),

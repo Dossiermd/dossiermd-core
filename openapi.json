@@ -3655,28 +3655,6 @@
         ],
         "title": "BrowserInvitationVerifiedOut"
       },
-      "BrowserLegacyExchangeRequest": {
-        "additionalProperties": false,
-        "properties": {
-          "legacy_refresh_token": {
-            "description": "Historical signed patient refresh token.",
-            "title": "Legacy Refresh Token",
-            "type": "string"
-          },
-          "request_id": {
-            "description": "Durable non-secret migration operation ID.",
-            "pattern": "^[A-Za-z0-9_-]{43}$",
-            "title": "Request Id",
-            "type": "string"
-          }
-        },
-        "required": [
-          "legacy_refresh_token",
-          "request_id"
-        ],
-        "title": "BrowserLegacyExchangeRequest",
-        "type": "object"
-      },
       "BrowserLogoutRequest": {
         "additionalProperties": false,
         "properties": {
@@ -4776,6 +4754,30 @@
             "default": 0,
             "title": "Labs Recent",
             "type": "integer"
+          },
+          "last_appointment_on": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Appointment On"
+          },
+          "last_lab_on": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Lab On"
           },
           "member_id": {
             "format": "uuid",
@@ -15082,6 +15084,28 @@
       "HereditaryRiskItem": {
         "description": "A hereditary condition present in one of a person's blood relatives \u2014 what they\nmay be predisposed to. Shown on the person's profile.",
         "properties": {
+          "code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Code"
+          },
+          "code_system": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Code System"
+          },
           "date_precision": {
             "anyOf": [
               {
@@ -18263,9 +18287,15 @@
             "type": "array"
           },
           "private": {
-            "default": false,
-            "title": "Private",
-            "type": "boolean"
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Private"
           }
         },
         "required": [
@@ -48947,6 +48977,30 @@
         "title": "UnitUpdate",
         "type": "object"
       },
+      "UploadLimitsOut": {
+        "description": "What the server accepts in one document or scan upload.",
+        "properties": {
+          "file_bytes": {
+            "title": "File Bytes",
+            "type": "integer"
+          },
+          "files": {
+            "title": "Files",
+            "type": "integer"
+          },
+          "total_bytes": {
+            "title": "Total Bytes",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "file_bytes",
+          "total_bytes",
+          "files"
+        ],
+        "title": "UploadLimitsOut",
+        "type": "object"
+      },
       "UpperLimitAssessmentOut": {
         "properties": {
           "amount": {
@@ -49177,6 +49231,9 @@
             ],
             "title": "Trial Ends At"
           },
+          "upload_limits": {
+            "$ref": "#/components/schemas/UploadLimitsOut"
+          },
           "user_seats": {
             "anyOf": [
               {
@@ -49199,6 +49256,7 @@
           "member_seats",
           "storage_used_bytes",
           "storage_quota_bytes",
+          "upload_limits",
           "preferred_taxonomy"
         ],
         "title": "UsageOut",
@@ -60772,149 +60830,6 @@
         "summary": "Verify Invitation",
         "tags": [
           "auth"
-        ]
-      }
-    },
-    "/auth/legacy-exchange": {
-      "post": {
-        "operationId": "patient_legacy_exchange_auth_legacy_exchange_post",
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/BrowserLegacyExchangeRequest"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/BrowserSessionOut"
-                }
-              }
-            },
-            "description": "Migrated browser session; refresh authority is cookie-only."
-          },
-          "400": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "anyOf": [
-                    {
-                      "$ref": "#/components/schemas/SessionErrorOut"
-                    },
-                    {
-                      "$ref": "#/components/schemas/LegacySessionErrorOut"
-                    }
-                  ],
-                  "title": "Response 400 Patient Legacy Exchange Auth Legacy Exchange Post"
-                }
-              }
-            },
-            "description": "Invalid browser transport, credentials or CSRF barrier."
-          },
-          "401": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "anyOf": [
-                    {
-                      "$ref": "#/components/schemas/SessionErrorOut"
-                    },
-                    {
-                      "$ref": "#/components/schemas/LegacySessionErrorOut"
-                    }
-                  ],
-                  "title": "Response 401 Patient Legacy Exchange Auth Legacy Exchange Post"
-                }
-              }
-            },
-            "description": "Refresh authority invalid, revoked, device revoked or expired."
-          },
-          "403": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "anyOf": [
-                    {
-                      "$ref": "#/components/schemas/SessionErrorOut"
-                    },
-                    {
-                      "$ref": "#/components/schemas/LegacySessionErrorOut"
-                    }
-                  ],
-                  "title": "Response 403 Patient Legacy Exchange Auth Legacy Exchange Post"
-                }
-              }
-            },
-            "description": "Existing authentication or demo write policy refused the request."
-          },
-          "409": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/SessionErrorOut"
-                }
-              }
-            },
-            "description": "Context or acknowledged refresh operation superseded."
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "anyOf": [
-                    {
-                      "$ref": "#/components/schemas/SessionErrorOut"
-                    },
-                    {
-                      "$ref": "#/components/schemas/LegacySessionValidationOut"
-                    }
-                  ],
-                  "title": "Response 422 Patient Legacy Exchange Auth Legacy Exchange Post"
-                }
-              }
-            },
-            "description": "Request validation failed."
-          },
-          "426": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/SessionErrorOut"
-                }
-              }
-            },
-            "description": "Reload the browser to use the supported session transport."
-          },
-          "429": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/SessionErrorOut"
-                }
-              }
-            },
-            "description": "Admission limit reached; retry after the indicated interval."
-          },
-          "503": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/SessionErrorOut"
-                }
-              }
-            },
-            "description": "Session or admission service unavailable; retry after the indicated interval."
-          }
-        },
-        "summary": "Patient Legacy Exchange",
-        "tags": [
-          "browser-sessions"
         ]
       }
     },
@@ -99907,9 +99822,16 @@
                 "default": "other"
               },
               "exclude_from_processing": {
-                "default": false,
-                "title": "Exclude From Processing",
-                "type": "boolean"
+                "anyOf": [
+                  {
+                    "type": "boolean"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "description": "Keep private. Omitted: the family's 'Private by default' setting. In a family that holds its own keys an API key can't save a private document: the answer is 409.",
+                "title": "Exclude From Processing"
               },
               "file": {
                 "contentMediaType": "application/octet-stream",
