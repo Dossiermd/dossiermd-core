@@ -74,7 +74,7 @@ import {
 } from "@/lib/schedule";
 import { ageInYears } from "@/lib/age";
 import type { Measurement, MeasurementAnnotation, Member, MetricType } from "@/lib/types";
-import { effectiveTimeZone, formatDate, formatDateTime, today } from "@/lib/utils";
+import { effectiveTimeZone, formatDate, formatDateTime, today, zonedHhmm, zonedIso } from "@/lib/utils";
 import { useAuth } from "@/providers/AuthProvider";
 import { useUnit } from "@/providers/UnitProvider";
 
@@ -1015,12 +1015,6 @@ export function MeasurementsPage() {
   );
 }
 
-function localNow(): string {
-  const d = new Date();
-  const p = (x: number) => String(x).padStart(2, "0");
-  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}T${p(d.getHours())}:${p(d.getMinutes())}`;
-}
-
 /** Timeline notes for the active chart — add a dated marker (e.g. "started insulin")
  *  and remove existing ones. Markers render as vertical lines on the chart above. */
 function ChartNotes({
@@ -1036,8 +1030,8 @@ function ChartNotes({
   const [open, setOpen] = useState(false);
   // Split date + time so both route through the shared account-formatted Input (a bare
   // datetime-local renders in the browser locale).
-  const [atDate, setAtDate] = useState(() => localNow().slice(0, 10));
-  const [atTime, setAtTime] = useState(() => localNow().slice(11, 16));
+  const [atDate, setAtDate] = useState(() => today());
+  const [atTime, setAtTime] = useState(() => zonedHhmm(new Date().toISOString()));
   const [note, setNote] = useState("");
   // Scale: search + incremental reveal so hundreds of notes stay fast & readable.
   const [query, setQuery] = useState("");
@@ -1071,7 +1065,7 @@ function ChartNotes({
   const submit = () => {
     if (!note.trim() || !atDate) return;
     const body = { member_id: memberId, metric_type: metric, custom_metric: metric === "other" ? customMetric : null,
-      at: new Date(`${atDate}T${atTime || "00:00"}:00`).toISOString(), note: note.trim() };
+      at: zonedIso(atDate, atTime || "00:00"), note: note.trim() };
     write.correct(body); void write.submit(body);
   };
 
@@ -1086,8 +1080,8 @@ function ChartNotes({
             onClick={() => {
               if (write.busy) return;
               if (open && write.snapshot) { setConfirmLeave(true); return; }
-              if (!write.snapshot) setAtDate(localNow().slice(0, 10));
-              if (!write.snapshot) setAtTime(localNow().slice(11, 16));
+              if (!write.snapshot) setAtDate(today());
+              if (!write.snapshot) setAtTime(zonedHhmm(new Date().toISOString()));
               setOpen((o) => !o);
             }}
           >
@@ -1100,7 +1094,7 @@ function ChartNotes({
           <Input
             type="date"
             value={atDate}
-            max={localNow().slice(0, 10)}
+            max={today()}
             onChange={(e) => setAtDate(e.target.value)}
             className="sm:w-40"
             aria-label="Note date"

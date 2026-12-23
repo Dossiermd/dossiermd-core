@@ -75,7 +75,7 @@ struct ImportFromFileCard: View {
                 Text(vm.importing ? "Reading…" : "Choose a health export")
                     .frame(maxWidth: .infinity)
             }
-            .buttonStyle(.borderedProminent)
+            .buttonStyle(.brandProminent)
             .disabled(vm.importing || person == nil)
         }
         .fileImporter(

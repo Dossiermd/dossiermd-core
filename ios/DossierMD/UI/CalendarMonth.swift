@@ -533,7 +533,7 @@ private struct DayCell: View {
         Button { onMore() } label: {
         VStack(alignment: .leading, spacing: 0) {
             DateGridDayNumber(dayOfMonth: date.dayOfMonth, isToday: isToday,
-                color: isToday ? calendarTodayNumberColor : (inMonth ? Color.primary : Color.brandMutedFg))
+                color: isToday ? Color.brandPrimaryFg : (inMonth ? Color.primary : Color.brandMutedFg))
             ForEach(shown, id: \.id) { e in
                 // Overdue is per-occurrence (this cell's date), so future repeats of an
                 // overdue series don't all render red.

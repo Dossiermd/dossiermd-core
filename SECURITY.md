@@ -607,7 +607,11 @@ audited** rather than make the host blind. Concretely:
   `key_unwrap` through an independent audit Session *before* decrypting its
   data (so verification rollbacks can never erase the trail), only ever
   unwraps families that actually have candidate rows, and writes a
-  `measurement_compact` summary row per family per run. Its chunk rows keep
+  `measurement_compact` summary row per family per run. No worker holds the key of a
+  zero-standing-key family, so for those families the same code runs inside a keyed
+  `GET /measurements/daily` (`pack_on_read`), with the keys that request carries and only for a
+  login that may write to the family. Its audit rows name the same `measurement-compaction`
+  principal; no key leaves the request. Its chunk rows keep
   the tiering discipline: Tier-0 is identity + time window + count only —
   **never** value aggregates (min/max/avg are PHI even in aggregate); the
   per-reading timestamps move *into* the ciphertext, a strict Tier-0 reduction

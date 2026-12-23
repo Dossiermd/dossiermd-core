@@ -15,7 +15,7 @@ import os
 import uuid
 
 import pytest
-from sqlalchemy import func, select
+from sqlalchemy import func, select, update
 
 from tests.account_acceptance import valid_acceptance
 from tests.quota_cases import legacy_create_unit
@@ -714,6 +714,20 @@ async def test_small_groups_and_manual_and_noted_rows_never_pack(client):
 
 
 @pytest.mark.asyncio
+async def test_groups_too_small_to_pack_do_not_use_up_a_run(client, monkeypatch):
+    """Their rows stay, so counted against the cap they would hold back every newer day."""
+    from app.config import get_settings
+
+    token, unit_id, self_id = await _ctx(client, "compact-small-first@example.com")
+    small = [_day(123), _day(122)]
+    await _seed_device_days(client, token, unit_id, self_id, days=small, per_day=5)
+    await _seed_device_days(client, token, unit_id, self_id, days=[_day(120)])
+    monkeypatch.setattr(get_settings(), "measurement_compact_max_groups", 1)
+    stats = await _compact(unit_id)
+    assert (stats.chunks_written, stats.skipped_small) == (1, 2)
+
+
+@pytest.mark.asyncio
 async def test_mirrored_readings_never_pack(client):
     """A primary with live mirrors and the mirrors themselves are excluded
     (deleting a packed primary would CASCADE-delete the sibling family's copies).
@@ -1009,6 +1023,7 @@ async def test_verify_failure_rolls_the_group_back(client, monkeypatch):
 @pytest.mark.asyncio
 async def test_demo_families_are_excluded(client):
     import app.db as _db
+    from app.models.family_key import FamilyKey
     from app.services.instance_settings import DEMO_KEY, set_setting
     from app.services.measurement_compaction import families_with_compaction_work
 
@@ -1017,6 +1032,9 @@ async def test_demo_families_are_excluded(client):
 
     now = datetime.datetime.now(tz=UTC) + datetime.timedelta(hours=25)
     async with _db.SessionLocal() as s:
+        # No job holds the key of a family whose keys live on its devices.
+        assert uuid.UUID(unit_id) not in set(await families_with_compaction_work(s, now))
+        await s.execute(update(FamilyKey).values(custody_mode="legacy_kms"))
         assert uuid.UUID(unit_id) in set(await families_with_compaction_work(s, now))
         await set_setting(s, DEMO_KEY, {"family_ids": [unit_id]}, updated_by="test")
         await s.commit()

@@ -84,7 +84,7 @@ struct SupportScreen: View {
                 } label: {
                     Text("New ticket").frame(maxWidth: .infinity)
                 }
-                .buttonStyle(.borderedProminent)
+                .buttonStyle(.brandProminent)
             }
             switch tickets {
             case .loading:
@@ -184,7 +184,7 @@ private struct NewTicketDialog: View {
                 } label: {
                     Text(busy ? "Sending…" : "Send").frame(maxWidth: .infinity)
                 }
-                .buttonStyle(.borderedProminent)
+                .buttonStyle(.brandProminent)
                 .disabled(subject.trimmingCharacters(in: .whitespaces).isEmpty ||
                     message.trimmingCharacters(in: .whitespaces).isEmpty || busy)
             }
@@ -287,7 +287,7 @@ struct SupportTicketScreen: View {
                         } label: {
                             Text(sending ? "Sending…" : "Send").frame(maxWidth: .infinity)
                         }
-                        .buttonStyle(.borderedProminent)
+                        .buttonStyle(.brandProminent)
                         .disabled(reply.trimmingCharacters(in: .whitespaces).isEmpty || sending)
                     }
                     Button {

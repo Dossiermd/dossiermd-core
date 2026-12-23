@@ -100,7 +100,7 @@ struct SignUpScreen: View {
                     Button("Copy recovery phrase") { copyShareText(done.recoveryPhrase, sensitive: true) }
                         .buttonStyle(.bordered)
                     Button("I've written it down") { vm.signedUp(done) }
-                        .buttonStyle(.borderedProminent)
+                        .buttonStyle(.brandProminent)
                         .accessibilityIdentifier("signup.done")
                 } else if let step = pending {
                     codeStep(step)
@@ -135,7 +135,7 @@ struct SignUpScreen: View {
         } label: {
             Text(retries.label("confirm", "Continue")).frame(maxWidth: .infinity)
         }
-        .buttonStyle(.borderedProminent)
+        .buttonStyle(.brandProminent)
         .disabled(busy || !isCompleteCode(code) || !retries.canRetry("confirm"))
         .accessibilityIdentifier("signup.confirm")
         Button(resent ? "Sent." : RESEND_COPY) { resend(step) }
@@ -207,7 +207,7 @@ struct SignUpScreen: View {
         } label: {
             Text(retries.label("register", restartHint ? "Restart signup" : "Create account")).frame(maxWidth: .infinity)
         }
-        .buttonStyle(.borderedProminent)
+        .buttonStyle(.brandProminent)
         .disabled(!ready || busy || !retries.canRetry("register"))
         .accessibilityIdentifier("signup.submit")
     }

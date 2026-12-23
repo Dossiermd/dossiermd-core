@@ -719,7 +719,7 @@ async def test_teen_graduation_bundle_excludes_dk_private_and_email_has_no_gk(cl
     scoped_b = scope_graduation_bundle(full_b)
     assert bytes(scoped_b.dk_standard) == reg["dk_std"]
     assert scoped_b.dk_private is None
-    assert scoped_b.priv_vault_private_seed is None
+    assert scoped_b.priv_vault_seed is None and scoped_b.priv_vault_private_seed is None
     scoped_b.zeroize()
     full_b.zeroize()
 
@@ -753,7 +753,7 @@ async def test_teen_graduation_bundle_excludes_dk_private_and_email_has_no_gk(cl
         try:
             assert bytes(unwrapped.dk_standard) == reg["dk_std"]
             assert unwrapped.dk_private is None
-            assert unwrapped.priv_vault_private_seed is None
+            assert unwrapped.priv_vault_seed is None and unwrapped.priv_vault_private_seed is None
         finally:
             unwrapped.zeroize()
 

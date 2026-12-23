@@ -75,7 +75,7 @@ struct CaregiverOverviewBody: View {
                         Button("View my health") { onOpenPerson(me.member_id) }.buttonStyle(.bordered)
                     }
                     if canAddPerson, let onAddPerson {
-                        Button("Add a person", action: onAddPerson).buttonStyle(.borderedProminent)
+                        Button("Add a person", action: onAddPerson).buttonStyle(.brandProminent)
                     }
                 }
             }

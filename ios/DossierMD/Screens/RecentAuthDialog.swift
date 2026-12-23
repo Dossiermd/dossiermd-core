@@ -38,7 +38,7 @@ struct RecentAuthDialog:View {
                 if factorRequired{Text(RECENT_AUTH_FACTOR);TextField("Authenticator or recovery code",text:$code).textContentType(.oneTimeCode).accessibilityLabel("Authenticator or recovery code")}
                 if let error{Text(error).foregroundStyle(Color.brandDestructive).accessibilityLabel(error)}
                 if ownerNeeded || ownerShown,let ownerCode,let repo{SigninCodeEntry(repo:repo,state:ownerCode,disabled:busy)}
-                Button{onPassword(password,code.isEmpty ? nil:code)}label:{Text("Confirm").frame(maxWidth:.infinity)}.buttonStyle(.borderedProminent).disabled(busy || !passwordEnabled || password.isEmpty || (factorRequired && code.isEmpty)).accessibilityLabel("Confirm")
+                Button{onPassword(password,code.isEmpty ? nil:code)}label:{Text("Confirm").frame(maxWidth:.infinity)}.buttonStyle(.brandProminent).disabled(busy || !passwordEnabled || password.isEmpty || (factorRequired && code.isEmpty)).accessibilityLabel("Confirm")
                 if passkeyOffered{Button{onPasskey(code.isEmpty ? nil:code)}label:{Text("Use a passkey").frame(maxWidth:.infinity)}.buttonStyle(.bordered).disabled(busy || !passkeyEnabled || (factorRequired && code.isEmpty)).accessibilityLabel("Use a passkey").accessibilityFocused($passkeyFocus)}
                 Button(action:onCancel){Text("Cancel").frame(maxWidth:.infinity)}.accessibilityLabel("Cancel")
             }.padding().textFieldStyle(.roundedBorder)
