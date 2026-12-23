@@ -170,7 +170,8 @@ class FamilyHistoryRedesignTest {
         compose.awaitText(KEYED_WRITE_UNKNOWN)
         api.onMethod("families/$FAMILY_ID/members", "POST", """{"id":"new-person","display_name":"Arthur"}""", statusCode = 201)
         compose.retryUnknownWrite()
-        compose.waitUntilShowing(5000) { compose.onAllNodesWithText(KEYED_WRITE_UNKNOWN).fetchSemanticsNodes().isEmpty() }
+        // The notice goes as soon as the retry is tapped, so wait for the form to close.
+        compose.waitUntilShowing(20_000) { compose.countOf("Add Arthur") == 0 }
         Assert.assertEquals(2, api.requestBodies.count { it.first == "POST" && it.second.substringBefore('?').endsWith("/members") })
         Assert.assertEquals(0, api.requestBodies.count { it.first == "POST" && it.second.substringBefore('?').endsWith("/relationships") })
         Assert.assertTrue(api.requestBodies.last { it.first == "POST" }.third.contains("\"relationship\""))

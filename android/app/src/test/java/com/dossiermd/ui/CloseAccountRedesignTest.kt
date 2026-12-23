@@ -299,8 +299,9 @@ class CloseAccountRedesignTest {
         Assert.assertTrue(payloads().isEmpty())
         api.on("auth/2fa/status", """{"enabled":false}""")
         compose.onNodeWithText("Try again").performClick()
-        compose.waitUntil(5000) { compose.onAllNodesWithText("Couldn't check two-factor authentication. Try again.").fetchSemanticsNodes().isEmpty() }
-        compose.onNodeWithText("Close account", substring = false).assertIsEnabled()
+        // The failure goes as soon as Try again is tapped, so wait for the answer.
+        awaitConfirmEnabled()
+        Assert.assertEquals(0, compose.countOf("Couldn't check two-factor authentication. Try again."))
     }
 
     @Test fun pendingRecoveryFactorReadCannotReuseItsPriorOffStatus() {
