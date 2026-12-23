@@ -23,6 +23,32 @@ final class ImagePreviewTests: XCTestCase {
         XCTAssertEqual(max(cg.width, cg.height), DOCUMENT_PREVIEW_MAX_PIXEL_SIZE)
     }
 
+    func testAZoomedImageIsDecodedAtItsOwnSizeWithinThePixelLimit() throws {
+        let format = UIGraphicsImageRendererFormat(); format.scale = 1
+        func detail(_ width: CGFloat, _ height: CGFloat) throws -> CGImage {
+            let size = CGSize(width: width, height: height)
+            let bytes = try XCTUnwrap(UIGraphicsImageRenderer(size: size, format: format).image { ctx in
+                UIColor.gray.setFill(); ctx.fill(CGRect(origin: .zero, size: size))
+            }.pngData())
+            return try XCTUnwrap(boundedPreviewImage(bytes, detail: true)?.cgImage)
+        }
+        XCTAssertEqual(try detail(3000, 1500).width, 3000)
+        let large = try detail(6000, 4000)
+        XCTAssertLessThanOrEqual(large.width * large.height, PREVIEW_DETAIL_PIXELS)
+        XCTAssertGreaterThan(large.width, DOCUMENT_PREVIEW_MAX_PIXEL_SIZE)
+    }
+
+    func testATransparentImageIsDrawnOnWhite() throws {
+        let format = UIGraphicsImageRendererFormat(); format.scale = 1; format.opaque = false
+        let bytes = try XCTUnwrap(UIGraphicsImageRenderer(size: CGSize(width: 20, height: 20), format: format).image { _ in }.pngData())
+        let image = try XCTUnwrap(boundedPreviewImage(bytes)?.cgImage)
+        var pixel: [UInt8] = [0, 0, 0, 0]
+        let context = try XCTUnwrap(CGContext(data: &pixel, width: 1, height: 1, bitsPerComponent: 8, bytesPerRow: 4,
+                                              space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+        context.draw(image, in: CGRect(x: 0, y: 0, width: 1, height: 1))
+        XCTAssertEqual(pixel, [255, 255, 255, 255])
+    }
+
     func testBytesThatAreNotAnImageAreRefused() {
         XCTAssertNil(boundedPreviewImage(Data("not an image".utf8)))
     }

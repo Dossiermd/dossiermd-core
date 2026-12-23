@@ -11,6 +11,7 @@ import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import com.dossiermd.data.ApiService
 import com.dossiermd.data.AuditEntryOut
+import com.dossiermd.data.NEXT_CURSOR_HEADER
 import com.dossiermd.data.DossierMDRepository
 import com.dossiermd.ui.theme.DossierMDTheme
 import com.google.gson.JsonParser
@@ -232,16 +233,16 @@ class AuditAdaptiveTest {
     }
 
     @Test
-    fun filteringAndFirstPageRefreshInvalidateSelectionAndResetTheOlderPageOffset() {
-        api.on(auditPath(), page(100))
+    fun filteringAndFirstPageRefreshInvalidateSelectionAndStartAgainFromTheNewestPage() {
+        api.onQuery(auditPath(), mapOf("limit" to "100"), page(100), nextCursor = OLDER_CURSOR)
             .onQuery(
                 auditPath(),
-                mapOf("limit" to "100", "offset" to "100"),
+                mapOf("limit" to "100", "cursor" to OLDER_CURSOR),
                 entries(olderEntry()),
             )
             .onQuery(
                 auditPath(),
-                mapOf("actor" to "system", "offset" to "0"),
+                mapOf("actor" to "system"),
                 entries(systemEntry()),
             )
         val repo = api.repository()
@@ -267,13 +268,13 @@ class AuditAdaptiveTest {
         compose.onNode(hasText(SYSTEM_LABEL) and isSelectable()).assertIsNotSelected()
         compose.onNodeWithText(SYSTEM_REASON, substring = false).assertDoesNotExist()
         assertTrue(
-            "loading older entries must use offset 100",
-            auditUrls(api).any { it.queryParameter("offset") == "100" },
+            "loading older entries must send the page's cursor",
+            auditUrls(api).any { it.queryParameter("cursor") == OLDER_CURSOR },
         )
         assertTrue(
-            "a filter change must restart at offset 0",
+            "a filter change must restart from the newest page",
             auditUrls(api).any {
-                it.queryParameter("actor") == "system" && it.queryParameter("offset") == "0"
+                it.queryParameter("actor") == "system" && it.queryParameter("cursor") == null
             },
         )
 
@@ -281,7 +282,7 @@ class AuditAdaptiveTest {
         compose.onNodeWithText(SYSTEM_REASON, substring = false).assertExists()
         api.onQuery(
             auditPath(),
-            mapOf("actor" to "system", "offset" to "0"),
+            mapOf("actor" to "system"),
             entries(refreshedEntry()),
         )
         compose.onNodeWithText("Refresh activity", substring = false).performClick()
@@ -390,7 +391,7 @@ class AuditAdaptiveTest {
 
     @Test
     fun olderPage403HardCutsBothPanesAndRetryStartsFromTheFirstPageUnselected() {
-        api.on(auditPath(), page(100))
+        api.onQuery(auditPath(), mapOf("limit" to "100"), page(100), nextCursor = OLDER_CURSOR)
         val repo = api.repository()
         compose.renderScreen(widthDp = 840, heightDp = 900) {
             AuditScreen(repo, testSession(), now = { FIXED_NOW })
@@ -408,15 +409,16 @@ class AuditAdaptiveTest {
         compose.onAllNodes(isDialog()).assertCountEquals(0)
         compose.onNodeWithText("Try again", substring = false).assertExists()
 
-        api.on(auditPath(), entries(authRetryEntry()), statusCode = 200)
+        api.on(auditPath(), "[]", statusCode = 200)
+            .onQuery(auditPath(), mapOf("limit" to "100"), entries(authRetryEntry()))
         compose.onNodeWithText("Try again", substring = false).performClick()
         compose.awaitText(AUTH_RETRY_LABEL)
 
         assertUnselectedWithoutDetail(AUTH_RETRY_LABEL, AUTH_RETRY_REASON)
         assertEquals(
             "authorization retry must restart from the first page",
-            "0",
-            auditUrls(api).last().queryParameter("offset"),
+            null,
+            auditUrls(api).last().queryParameter("cursor"),
         )
         assertOnlyGets()
     }
@@ -456,7 +458,7 @@ class AuditAdaptiveTest {
     fun selectedWideEntryKeepsFilteredExportAndPagingReadOnlyAndUnchanged() {
         api.onQuery(
             auditPath(),
-            mapOf("actor" to "system", "q" to "laboratory", "offset" to "0"),
+            mapOf("actor" to "system", "q" to "laboratory"),
             entries(filteredEntry()),
         )
         var exported: String? = null
@@ -489,7 +491,6 @@ class AuditAdaptiveTest {
             auditPath(),
             mapOf(
                 "limit" to "500",
-                "offset" to "0",
                 "actor" to "system",
                 "q" to "laboratory",
             ),
@@ -510,7 +511,7 @@ class AuditAdaptiveTest {
             "export must retain the active filters and its 500-row page size",
             auditUrls(api).any {
                 it.queryParameter("limit") == "500" &&
-                    it.queryParameter("offset") == "0" &&
+                    it.queryParameter("cursor") == null &&
                     it.queryParameter("actor") == "system" &&
                     it.queryParameter("q") == "laboratory"
             },
@@ -521,10 +522,10 @@ class AuditAdaptiveTest {
     }
 
     @Test
-    fun lateNonCancellableFullFirstExportPageStopsBeforeOldOffset500AfterOwnerChange() {
+    fun lateNonCancellableFirstExportPageStopsBeforeTheOlderPageAfterOwnerChange() {
         val gate = ExportPageGate().also { exportGates += it }
-        val oldOffset500Calls = AtomicInteger()
-        val repo = repositoryHoldingFirstExportPage(api, gate, oldOffset500Calls)
+        val olderPageCalls = AtomicInteger()
+        val repo = repositoryHoldingFirstExportPage(api, gate, olderPageCalls)
         var session by mutableStateOf(testSession())
         var exported: String? = null
         api.on(auditPath(SECOND_FAMILY_ID), entries(familyEntry()))
@@ -555,7 +556,7 @@ class AuditAdaptiveTest {
         compose.waitUntil(5_000) { gate.exited.isCompleted }
         compose.waitForIdle()
 
-        assertEquals("disposed export must stop before requesting old offset 500", 0, oldOffset500Calls.get())
+        assertEquals("disposed export must stop before requesting the older page", 0, olderPageCalls.get())
         assertEquals("disposed export must not publish JSON", null, exported)
         assertGone(FIRST_LABEL, SECOND_LABEL, FIRST_REASON, "Export activity")
         assertOnlyGets()
@@ -615,7 +616,7 @@ class AuditAdaptiveTest {
     private fun repositoryHoldingFirstExportPage(
         api: FakeApi,
         gate: ExportPageGate,
-        oldOffset500Calls: AtomicInteger,
+        olderPageCalls: AtomicInteger,
     ): DossierMDRepository {
         val repo = api.repository()
         val raw = repo.rawApi
@@ -623,22 +624,24 @@ class AuditAdaptiveTest {
             override suspend fun auditLog(
                 familyId: String,
                 limit: Int,
-                offset: Int,
+                cursor: String?,
                 action: String?,
                 actor: String?,
                 q: String?,
                 start: String?,
                 end: String?,
                 view: String?,
-            ): List<AuditEntryOut> {
+            ): retrofit2.Response<List<AuditEntryOut>> {
                 if (familyId == FAMILY_ID && limit == 500) {
-                    if (offset == 0) return gate.hold(fullExportPage())
-                    if (offset == 500) {
-                        oldOffset500Calls.incrementAndGet()
-                        return emptyList()
+                    if (cursor == null) return gate.hold(
+                        retrofit2.Response.success(fullExportPage(), okhttp3.Headers.headersOf(NEXT_CURSOR_HEADER, OLDER_CURSOR)),
+                    )
+                    if (cursor == OLDER_CURSOR) {
+                        olderPageCalls.incrementAndGet()
+                        return retrofit2.Response.success(emptyList())
                     }
                 }
-                return raw.auditLog(familyId, limit, offset, action, actor, q, start, end, view)
+                return raw.auditLog(familyId, limit, cursor, action, actor, q, start, end, view)
             }
         })
         return repo
@@ -810,7 +813,7 @@ class AuditAdaptiveTest {
         val exited = CompletableDeferred<Unit>()
         private val release = CompletableDeferred<Unit>()
 
-        suspend fun hold(page: List<AuditEntryOut>): List<AuditEntryOut> {
+        suspend fun <T> hold(page: T): T {
             entered.complete(Unit)
             return try {
                 withContext(NonCancellable) {
@@ -830,6 +833,7 @@ class AuditAdaptiveTest {
     private companion object {
         val FIXED_NOW: Instant = Instant.parse("2026-09-08T18:00:00Z")
         const val SECOND_FAMILY_ID = "fam-2"
+        const val OLDER_CURSOR = "older"
         const val OUTSIDE = "Outside activity log"
         const val OWNER_DELAY_MS = 400L
 

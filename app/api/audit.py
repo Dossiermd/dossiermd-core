@@ -11,19 +11,27 @@ from __future__ import annotations
 
 import datetime
 import uuid
-from typing import Literal
+from typing import Any, Literal
 
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Depends, Query, Response
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.audit.log import audit_entry_fields, audit_search_sql
 from app.db import get_session
-from app.deps import OFFSET_MAX, CurrentUser, require_family_access
+from app.deps import CurrentUser, require_family_access
 from app.models.audit import ActorType, AuditAction, AuditLog
 from app.models.user import User
 from app.schemas import AuditEntryOut, AuditErrorOut, AuditValidationErrorOut
+from app.schemas.read_budgets import HistoryReadErrorOut
 from app.schemas.sessions import SessionRefusalOut
+from app.services.history_pages import (
+    CURSOR_MAX_CHARS,
+    history_scope,
+    read_history_page,
+    set_next_cursor,
+)
+from app.services.read_budgets import HISTORY_DEFAULT_LIMIT, HISTORY_MAX_LIMIT
 
 router = APIRouter(prefix="/families/{family_id}", tags=["audit"])
 
@@ -34,20 +42,31 @@ router = APIRouter(prefix="/families/{family_id}", tags=["audit"])
     responses={
         200: {
             "model": list[AuditEntryOut],
-            "description": "Bounded audit evidence for the authorized family.",
+            "description": (
+                "One page of the authorized family's activity, newest first. X-Next-Cursor is "
+                "present only when there is an older page; send it back as cursor= with the "
+                "same filters."
+            ),
         },
         401: {
             "model": AuditErrorOut | SessionRefusalOut,
             "description": "An active patient session is required.",
         },
         403: {"model": AuditErrorOut, "description": "Access to this family is denied."},
-        422: {"model": AuditValidationErrorOut, "description": "Invalid audit query parameters."},
+        422: {
+            "model": AuditValidationErrorOut | HistoryReadErrorOut,
+            "description": (
+                "Invalid audit query parameters, or a cursor that is malformed or belongs to "
+                "another list (invalid_history_cursor)."
+            ),
+        },
     },
 )
 async def list_audit(
     family_id: uuid.UUID,
-    limit: int = Query(default=100, ge=1, le=500),
-    offset: int = Query(default=0, ge=0, le=OFFSET_MAX),
+    response: Response,
+    limit: int = Query(default=HISTORY_DEFAULT_LIMIT, ge=1, le=HISTORY_MAX_LIMIT),
+    cursor: str | None = Query(default=None, max_length=CURSOR_MAX_CHARS),
     action: str | None = Query(default=None, description="Filter to a single AuditAction value."),
     actor: str | None = Query(
         default=None, description="Filter by actor: 'people' (co-members) or 'system'."
@@ -69,29 +88,41 @@ async def list_audit(
     """This unit's activity, newest first. Includes user, worker, and system
     actions scoped to the family. Optional filters (action / actor / free-text / date
     range) power the dedicated Activity log page."""
-    stmt = select(AuditLog).where(AuditLog.family_id == family_id)
+    where: list[Any] = [AuditLog.family_id == family_id]
     if action:
         try:
-            stmt = stmt.where(AuditLog.action == AuditAction(action))
+            where.append(AuditLog.action == AuditAction(action))
         except ValueError:
             return []  # unknown action filter -> nothing
     if actor == "people":
-        stmt = stmt.where(AuditLog.actor_type == ActorType.user)
+        where.append(AuditLog.actor_type == ActorType.user)
     elif actor == "system":
-        stmt = stmt.where(AuditLog.actor_type != ActorType.user)
+        where.append(AuditLog.actor_type != ActorType.user)
     if q:
-        stmt = stmt.where(audit_search_sql(q))
+        where.append(audit_search_sql(q))
     if start is not None:
-        stmt = stmt.where(AuditLog.created_at >= start)
+        where.append(AuditLog.created_at >= start)
     if end is not None:
-        stmt = stmt.where(AuditLog.created_at <= end)
+        where.append(AuditLog.created_at <= end)
     if view == "recent_changes":
-        stmt = stmt.where(
+        where += [
             ~AuditLog.action.startswith("key_unwrap", autoescape=True),
             ~AuditLog.action.endswith("_read", autoescape=True),
-        )
-    stmt = stmt.order_by(AuditLog.created_at.desc(), AuditLog.id.desc()).limit(limit).offset(offset)
-    rows = list((await session.execute(stmt)).scalars())
+        ]
+    page = await read_history_page(
+        session,
+        model=AuditLog,
+        where=where,
+        date_key=AuditLog.created_at,
+        date_kind="datetime",
+        scope=history_scope(
+            "audit", family_id, action=action, actor=actor, q=q, start=start, end=end, view=view
+        ),
+        limit=limit,
+        cursor=cursor,
+    )
+    set_next_cursor(response, page)
+    rows = page.items
 
     # Resolve user actors to display names in one query.
     user_ids: set[uuid.UUID] = set()

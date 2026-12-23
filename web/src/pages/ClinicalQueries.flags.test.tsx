@@ -166,7 +166,7 @@ function stubReads() {
   vi.spyOn(api, "listSleep").mockResolvedValue([]);
   vi.spyOn(api, "listCareProviders").mockResolvedValue(historyPageOf([]));
   vi.spyOn(api, "listReportLinks").mockResolvedValue([]);
-  vi.spyOn(api, "auditLog").mockResolvedValue([]);
+  vi.spyOn(api, "auditLog").mockResolvedValue(historyPageOf([]));
   vi.spyOn(api, "inboxCounts").mockResolvedValue({ ready: 0, held: 0, failed: 0 } as never);
   vi.spyOn(api, "listMembers").mockResolvedValue([memberFixture]);
   vi.spyOn(api, "getMember").mockResolvedValue(memberFixture);

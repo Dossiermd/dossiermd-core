@@ -353,20 +353,20 @@ describe("request(): method, path, headers, body", () => {
   it("requests recent changes with existing audit filters and preserves default-all callers", async () => {
     fetchMock.mockResolvedValue(resp(200, []));
     await api.auditLog("f1", {
-      view: "recent_changes", limit: 6, offset: 6, action: "record_create", actor: "system",
+      view: "recent_changes", action: "record_create", actor: "system",
       q: "Action recorded.", start: "2026-10-16T09:00:00Z", end: "2026-10-16T10:00:00Z",
-    });
+    }, { limit: 6, cursor: "older-1" });
     const [url, init] = lastCall();
     const parsed = fetchUrl(url);
     expect(init.method ?? "GET").toBe("GET");
     expect(parsed.pathname).toBe("/api/families/f1/audit");
     expect(Object.fromEntries(parsed.searchParams)).toEqual({
-      view: "recent_changes", limit: "6", offset: "6", action: "record_create", actor: "system",
+      view: "recent_changes", limit: "6", cursor: "older-1", action: "record_create", actor: "system",
       q: "Action recorded.", start: "2026-10-16T09:00:00Z", end: "2026-10-16T10:00:00Z",
     });
     await api.auditLog("f1");
-    expect(lastCall()[0]).toBe(`${BASE}/families/f1/audit`);
-    await api.auditLog("f1", { view: "all", limit: 500 });
+    expect(lastCall()[0]).toBe(`${BASE}/families/f1/audit?limit=500`);
+    await api.auditLog("f1", { view: "all" });
     expect(fetchUrl(lastCall()[0]).searchParams.get("view")).toBe("all");
   });
 

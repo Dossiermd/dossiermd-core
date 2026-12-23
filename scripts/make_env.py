@@ -111,9 +111,6 @@ def answers_to_settings(answers: argparse.Namespace) -> dict[str, str]:
             "DM_EDGE_BIND": answers.private_address,
             "DM_EDGE_GLOBAL_OPTIONS": "local_certs",
         }
-    if answers.quick_start:
-        # Reading documents is the opt-in `documents` profile; without it there is no parser.
-        values["DM_PARSER_SANDBOX"] = "false"
     if answers.terms_url:
         values["DM_ACCOUNT_TERMS_URL"] = answers.terms_url
     if answers.privacy_url:
@@ -259,7 +256,7 @@ def parse(argv: list[str]) -> argparse.Namespace:
     )
     parser.add_argument("--dev", action="store_true", help="this computer only")
     parser.add_argument(
-        "--quick-start", action="store_true", help="the three-container compose.quickstart.yml"
+        "--quick-start", action="store_true", help="the four-container compose.quickstart.yml"
     )
     parser.add_argument("--app-host", default="", help="the web app's host name")
     parser.add_argument("--admin-host", default="", help="the operator console's host name")

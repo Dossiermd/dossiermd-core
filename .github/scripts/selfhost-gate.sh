@@ -25,11 +25,8 @@ fi
 setup="${1:-full}"
 case "$setup" in
   full) file=compose.selfhost.yml; make_env_flags=(); logged=(migrate kms api worker parser-runner edge)
-    # The full setup is where uploads are scanned.
-    extra="DM_CLAMAV_HOST=clamav COMPOSE_PROFILES=scan"
     edge=edge; operator=(worker python -m app.cli); as_app=(worker) ;;
   quickstart) file=compose.quickstart.yml; make_env_flags=(--quick-start); logged=(server parser-runner)
-    extra="DM_PARSER_SANDBOX=true COMPOSE_PROFILES=documents"
     edge=server; operator=(server dossiermd-server); as_app=(server dossiermd-server exec) ;;
   *) echo "usage: $0 [full|quickstart]" >&2; exit 2 ;;
 esac
@@ -61,7 +58,8 @@ cat >> .env <<'SETTINGS'
 DM_EDGE_BIND=127.0.0.1
 DM_EDGE_GLOBAL_OPTIONS=local_certs
 SETTINGS
-tr ' ' '\n' <<< "$extra" >> .env
+# The full setup is where uploads are scanned.
+if [ "$setup" = full ]; then printf 'DM_CLAMAV_HOST=clamav\nCOMPOSE_PROFILES=scan\n' >> .env; fi
 
 "${compose[@]}" build
 "${compose[@]}" up -d --wait --wait-timeout 300

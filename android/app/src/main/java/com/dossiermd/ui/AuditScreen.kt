@@ -23,7 +23,9 @@ import androidx.compose.ui.unit.dp
 import androidx.core.content.FileProvider
 import com.dossiermd.data.AuditEntryOut
 import com.dossiermd.data.DossierMDRepository
+import com.dossiermd.data.HISTORY_PAGE_LIMIT
 import com.dossiermd.data.Session
+import com.dossiermd.data.historyPage
 import com.dossiermd.data.offline.OfflinePolicy
 import com.dossiermd.ui.design.CentredState
 import com.dossiermd.ui.design.FormDialog
@@ -36,6 +38,7 @@ import com.dossiermd.ui.theme.CardShape
 import com.dossiermd.ui.theme.Tone
 import com.google.gson.GsonBuilder
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
@@ -265,7 +268,7 @@ private fun AuditResults(
     val scope = key(requestTarget) { rememberCoroutineScope() }
     val context = LocalContext.current
     var rows by remember(requestTarget) { mutableStateOf<List<AuditEntryOut>>(emptyList()) }
-    var offset by remember(requestTarget) { mutableStateOf(0) }
+    var cursor by remember(requestTarget) { mutableStateOf<String?>(null) }
     var busy by remember(requestTarget) { mutableStateOf(false) }
     // Throwable + when it happened, not just a message: a failed FIRST load (no rows retained)
     // needs the honest failed-state treatment (ListReadError), never the "your current entries
@@ -275,6 +278,7 @@ private fun AuditResults(
     var hasSuccessfulPage by remember(requestTarget) { mutableStateOf(false) }
     var exportOpen by remember(requestTarget) { mutableStateOf(false) }
     var exporting by remember(requestTarget) { mutableStateOf(false) }
+    var exportJob by remember(requestTarget) { mutableStateOf<Job?>(null) }
     var exportError by remember(requestTarget) { mutableStateOf<String?>(null) }
     val selectedEntry = rows.firstOrNull { it.id == selectedEntryId }
     LaunchedEffect(hasSuccessfulPage, rows, selectedEntryId) {
@@ -289,7 +293,6 @@ private fun AuditResults(
     }
     suspend fun readPage() {
         if (busy || !requestTarget.isCurrent()) return
-        val requestedOffset = offset
         busy = true
         readFailure = null
         try {
@@ -298,18 +301,18 @@ private fun AuditResults(
                     requestTarget.repo.api.auditLog(
                         requestTarget.familyId,
                         limit = 100,
-                        offset = requestedOffset,
+                        cursor = cursor,
                         actor = requestTarget.filter.actor,
                         q = requestTarget.filter.query,
                         start = requestTarget.filter.start,
                         end = requestTarget.filter.end,
-                    )
+                    ).historyPage()
                 }
             }
             if (!requestTarget.isCurrent()) return
-            rows = (rows + page).distinctBy { it.id }
-            offset = requestedOffset + page.size
-            more = page.size == 100
+            rows = rows + page.items
+            cursor = page.nextCursor
+            more = cursor != null
             hasSuccessfulPage = true
         } catch (failure: Exception) {
             if (failure is CancellationException && failure !is TimeoutCancellationException) throw failure
@@ -432,8 +435,13 @@ private fun AuditResults(
             },
         )
     }
+    // Closing the dialog stops an export that is still reading: no file follows it.
+    val closeExport = {
+        exportJob?.cancel()
+        exportOpen = false
+    }
     if (exportOpen) FormDialog(
-        onDismissRequest = { if (!exporting) exportOpen = false },
+        onDismissRequest = closeExport,
         title = { Text("Export activity") },
         text = {
             Column(
@@ -447,7 +455,7 @@ private fun AuditResults(
             }
         },
         dismissButton = {
-            TextButton(enabled = !exporting, onClick = { exportOpen = false }) { Text("Cancel") }
+            TextButton(onClick = closeExport) { Text("Cancel") }
         },
         confirmButton = {
             TextButton(
@@ -457,7 +465,7 @@ private fun AuditResults(
                     val exportCallback = onExportJson
                     val exportContext = context
                     exporting = true
-                    scope.launch {
+                    exportJob = scope.launch {
                         try {
                             val entries = auditOwnedRequest(rejectForTarget) {
                                 readAuditExport(
@@ -493,7 +501,7 @@ private fun AuditResults(
                                 actionTarget.isCurrent() &&
                                 !OfflinePolicy.isSessionRejected(failure)
                             ) {
-                                exportError = "Export couldn't finish. Narrow the date range or try again."
+                                exportError = if (failure is AuditExportTooLarge) AUDIT_EXPORT_TOO_LARGE else AUDIT_EXPORT_FAILED
                             }
                         } finally {
                             if (actionTarget.isCurrent()) exporting = false
@@ -658,6 +666,14 @@ private fun AuditRow(
     }
 }
 
+// The whole filtered log, or a failure and no file. TWIN: web `lib/auditExport.ts` ↔ iOS
+// `Screens/AuditExport.swift` (the limit, the copy and the file's shape are identical).
+internal const val AUDIT_EXPORT_MAX_ROWS = 50_000
+internal const val AUDIT_EXPORT_TOO_LARGE = "Narrow the date range for this export."
+internal const val AUDIT_EXPORT_FAILED = "Export couldn't finish. Narrow the date range or try again."
+
+internal class AuditExportTooLarge : IllegalStateException()
+
 internal suspend fun readAuditExport(
     repo: DossierMDRepository,
     familyId: String,
@@ -668,20 +684,19 @@ internal suspend fun readAuditExport(
     // not from a "Try again", so it has no retry to honour — and it would start a 500-at-a-time
     // paged walk over a network we have just been told is dead. Its refusal is already honest.
     if (OfflineState.offline) throw java.io.IOException("Activity export is unavailable offline") else
-    withTimeout(OfflinePolicy.READ_DEADLINE_MS) {
-        val rows = linkedMapOf<String, AuditEntryOut>()
-        var offset = 0
-        while (true) {
-            val page = repo.rawApi.auditLog(familyId, limit = 500, offset = offset, actor = filter.actor,
-                q = filter.query, start = filter.start, end = filter.end)
-            page.forEach { rows[it.id] = it }
-            require(rows.size <= 50_000) { "Narrow the date range for this export." }
-            offset += page.size
-            if (page.size < 500) break
+    withTimeout(OfflinePolicy.LONG_REQUEST_DEADLINE_MS) {
+        val rows = ArrayList<AuditEntryOut>()
+        var cursor: String? = null
+        do {
+            val page = repo.rawApi.auditLog(familyId, limit = HISTORY_PAGE_LIMIT, cursor = cursor, actor = filter.actor,
+                q = filter.query, start = filter.start, end = filter.end).historyPage()
+            rows += page.items
+            if (rows.size > AUDIT_EXPORT_MAX_ROWS) throw AuditExportTooLarge()
+            cursor = page.nextCursor
             currentCoroutineContext().ensureActive()
             if (!isCurrent()) throw CancellationException("Audit export owner changed")
-        }
-        rows.values.toList()
+        } while (cursor != null)
+        rows
     }
 
 /**
