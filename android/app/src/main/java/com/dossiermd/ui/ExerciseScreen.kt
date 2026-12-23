@@ -1183,7 +1183,7 @@ internal fun WearablesCard(rows: List<MeasurementOut>) {
     val synced = rows.filter { it.source == "device" || it.source == "health_app" }
     if (synced.isEmpty()) return
     val week = synced.filter { measurementContains(it.measured_at, weekWindow) }
-    val totals = wearableMeasurementTotals(week)
+    val totals = wearableMeasurementTotals(week, java.time.ZoneId.of(weekWindow.tz))
     val steps = totals.steps
     val calories = totals.calories
     val avgHr = totals.averageHr?.let { Math.round(it).toInt() }
@@ -5208,11 +5208,13 @@ private fun SportBreakdownCard(sessions: List<WorkoutSessionOut>) {
 internal data class WearableMeasurementTotals(val steps: Double?, val calories: Double?, val averageHr: Double?, val hrSamples: List<Double>, val excluded: Int)
 internal fun checkedHeartRateRows(rows: List<MeasurementOut>): List<MeasurementOut> =
     rows.filter { it.metric_type == "heart_rate" }.mapNotNull { measurementForComputation(it) }
-internal fun wearableMeasurementTotals(rows: List<MeasurementOut>): WearableMeasurementTotals {
+internal fun wearableMeasurementTotals(rows: List<MeasurementOut>, zone: java.time.ZoneId = displayZone()): WearableMeasurementTotals {
     val checked=rows.mapNotNull { measurementForComputation(it) }
-    val steps=checked.filter { it.metric_type == "steps" }.map { it.value }
+    // One source per day: the phone and a cloud wearable both report the same steps.
+    val dayOf = { m: MeasurementOut -> localDayOf(m.measured_at, zone) }
+    val steps=countedInDayTotal(checked.filter { it.metric_type == "steps" }, dayOf).map { it.value }
     // Total calories already include activity; keep active_calories separate, as on web.
-    val calories=checked.filter { it.metric_type == "calories_burned" || (it.metric_type == "other" && it.custom_metric == "calories_burned" && it.unit == "kcal") }.map { it.value }
+    val calories=countedInDayTotal(checked.filter { it.metric_type == "calories_burned" || (it.metric_type == "other" && it.custom_metric == "calories_burned" && it.unit == "kcal") }, dayOf).map { it.value }
     val hr=checked.filter { it.metric_type == "heart_rate" }.map { it.value }
     return WearableMeasurementTotals(steps.takeIf { it.isNotEmpty() }?.sum(),calories.takeIf { it.isNotEmpty() }?.sum(),hr.takeIf { it.isNotEmpty() }?.average(),hr,rows.size-checked.size)
 }

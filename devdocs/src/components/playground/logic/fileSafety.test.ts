@@ -9,7 +9,7 @@ import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { BINARY_SAFETY, SIGNATURE_BYTES, classifyBlob, classifyFile, fileMetadata, safeFileName } from "@/lib/fileSafety";
 import goldens from "../../../../../tests/fixtures/file_safety/goldens.json";
-import { SAMPLES, SAMPLE_LABELS, byteCount, declaredType, hexDump, hexToBytes, readHead } from "./fileSafetyLab";
+import { SAMPLES, SAMPLE_LABELS, byteCount, declaredType, hexDump, hexToBytes, known, readHead } from "./fileSafetyLab";
 import { FILE_SAFETY } from "./fileSafetySources";
 
 const REPO_ROOT = path.resolve(__dirname, "../../../../..");
@@ -100,6 +100,14 @@ describe("the widget's glue", () => {
     expect(hexDump(png, 16).split("\n")).toEqual(["0000  89 50 4e 47 0d 0a 1a 0a  .PNG....", "0008  00 00 00 0d 49 48 44 52  ....IHDR"]);
     expect(hexDump(hexToBytes("414243"), 64)).toBe("0000  41 42 43                 ABC");
     expect(hexDump(new Uint8Array(), 64)).toBe("");
+  });
+
+  it("counts a HEIC photo as identified, though it has no preview", () => {
+    const g = goldens.find((x) => x.id === "FS30_heic")!;
+    const heic = classifyFile(g.filename, g.declared_type, hexToBytes(g.head_hex));
+    expect(heic.previewKind).toBe("unsupported");
+    expect(known(heic)).toBe(true);
+    expect(known(BINARY_SAFETY)).toBe(false);
   });
 
   it("passes a blank declared type as none", () => {

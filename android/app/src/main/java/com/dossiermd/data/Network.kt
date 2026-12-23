@@ -342,6 +342,10 @@ private fun isBackgroundWrite(request: Request): Boolean =
  *  Carried as a tag on that retry alone, never stored: the next request seals the standard key. */
 private class VaultGrantScope(val includePrivate: Boolean, val includeBlindSeeds: Boolean)
 
+/** The login a request was sent under ([TokenStore.loginGeneration]). A 401 stands only once that login
+ *  has ended; an app lock is not an ending. TWIN: iOS ApiService.execute. */
+private class LoginTag(val login: Int)
+
 /** The OPAQUE ceremonies a signed-in login runs: they need its bearer, unlike sign-in and sign-up. */
 private val OPAQUE_SIGNED_IN_PATHS = listOf("/auth/opaque/reauth/", "/auth/opaque/change-password/")
 
@@ -371,6 +375,7 @@ private class AuthInterceptor(private val tokens: TokenStore) : Interceptor {
             is CredentialLoadState.Unavailable -> throw IOException("DossierMD is offline")
             else -> null
         }
+        val login = LoginTag(tokens.loginGeneration())
         // TWIN: ApiService.execute. Logout must revoke with usable access even if refresh is blocked.
         if (!path.endsWith("/auth/logout") && owner != null &&
             (owner.access == null || tokens.hasPendingRefresh() || tokens.requiresRefreshSignIn())) {
@@ -384,6 +389,7 @@ private class AuthInterceptor(private val tokens: TokenStore) : Interceptor {
             val builder = request.newBuilder()
                 .header("Authorization", "Bearer $access")
                 .tag(TokenStore.RefreshOwner::class.java, owner)
+                .tag(LoginTag::class.java, login)
             if (isBackgroundWrite) {
                 // Background uploads are write-only and NEVER attach X-Vault-Grant. The
                 // marker itself rides on, so the server takes the write keyless.
@@ -580,6 +586,8 @@ internal fun keysChangedIfEpochMismatch(response: Response): Response {
  *  Measurement batches likewise answer after encrypting and committing up to 2,000 readings,
  *  and Inbox filing and private part preview wait for pre-commit malware scans.
  *  A meal-photo estimate waits for the vision model, ~40 s on a CPU (server `ai_vision_timeout`).
+ *  Creating a record explanation and asking whether one can be made wait for the AI provider (12 s,
+ *  and a create up to 5 s more for a busy family): these two get the form-write deadline, 20 s.
  *  These routes wait longer, and only for the answer to START. Once the headers are
  *  in, the body goes back on the ordinary read timeout, so a connection that dies silently
  *  mid-download (a NAT drop, no RST) still fails in 10 s and not 5 minutes. So here
@@ -587,8 +595,8 @@ internal fun keysChangedIfEpochMismatch(response: Response): Response {
  *  archive on a slow link that keeps moving keeps downloading. The client timeouts stay global (a
  *  pre-built export job streams at once, and an ordinary read must still give up at 10 s). iOS
  *  twin: the per-request `timeoutInterval` on `downloadBackup` / `downloadArchive` and on
- *  `importArchive` (through `multipartRequest`'s `timeout`), `fileInboxItem`, `inboxPart` and
- *  `estimateFood` in ApiService.swift. */
+ *  `importArchive` (through `multipartRequest`'s `timeout`), `fileInboxItem`, `inboxPart`,
+ *  `estimateFood`, `createExplanation` and `explanationCapability` in ApiService.swift. */
 private class LongDownloadTimeoutInterceptor : Interceptor {
     override fun intercept(chain: Interceptor.Chain): Response {
         val request = chain.request()
@@ -610,11 +618,16 @@ private class LongDownloadTimeoutInterceptor : Interceptor {
             segments[segments.size - 2] == "parts"
         val foodEstimate = request.method == "POST" && segments.size >= 3 &&
             segments[segments.size - 3] == "families" && segments.last() == "food-estimate"
-        if (!wholeZip && !measurementCsv && !archiveImport && !measurementBatch && !inboxFiling && !inboxPreview && !foodEstimate) {
-            return chain.proceed(request)
+        val explanationProvider = segments.size >= 3 && (
+            request.method == "POST" && segments[segments.size - 3] == "families" && segments.last() == "record-explanations" ||
+                request.method == "GET" && segments[segments.size - 2] == "record-explanations" && segments.last() == "capability")
+        val firstByteMs = when {
+            wholeZip || measurementCsv || archiveImport || measurementBatch || inboxFiling || inboxPreview || foodEstimate -> OfflinePolicy.LONG_REQUEST_DEADLINE_MS
+            explanationProvider -> OfflinePolicy.FORM_WRITE_DEADLINE_MS
+            else -> return chain.proceed(request)
         }
         val response = chain
-            .withReadTimeout(OfflinePolicy.LONG_REQUEST_DEADLINE_MS.toInt(), java.util.concurrent.TimeUnit.MILLISECONDS)
+            .withReadTimeout(firstByteMs.toInt(), java.util.concurrent.TimeUnit.MILLISECONDS)
             .proceed(request)
         // The body's reads run on this same timeout (the socket's for HTTP/1, the stream's for
         // HTTP/2), which only this exchange uses: the next one on the connection sets its own.
@@ -656,7 +669,7 @@ private class TokenAuthenticator(
                 }
                 return null
             }
-        val current = accessForOwner(owner) ?: return null
+        val current = accessForOwner(owner, response) ?: return null
         if (current != owner.access) return rebuildWithFreshBearer(response.request, current)
         try {
             when (tokens.refreshSession(owner)) {
@@ -686,7 +699,7 @@ private class TokenAuthenticator(
             response.close()
             throw IOException("DossierMD is offline")
         }
-        val access = accessForOwner(owner) ?: return null
+        val access = accessForOwner(owner, response) ?: return null
         if (access == owner.access) {
             // Unchanged: the refresh failed without DossierMD ending the session. Causes: no
             // network, a 5xx, an appliance's HTML 401/403, or an answer with no tokens in it.
@@ -729,11 +742,17 @@ private class TokenAuthenticator(
         return builder.build()
     }
 
-    // TWIN: ApiService.checkedAccessForOwner. A store read failure must not return the 401.
-    private fun accessForOwner(owner: TokenStore.RefreshOwner): String? = try {
-        tokens.accessForOwnerChecked(owner)
-    } catch (_: Exception) {
-        throw IOException("DossierMD is offline")
+    // Null only when the owner's login is over. A failed read, an app lock or an ending that may
+    // still be undone must not return the 401: callers delete saved copies on DossierMD's own 401.
+    private fun accessForOwner(owner: TokenStore.RefreshOwner, response: Response): String? {
+        val access = try { tokens.accessForOwnerChecked(owner) } catch (_: Exception) {
+            throw IOException("DossierMD is offline")
+        }
+        if (access == null && response.request.tag(LoginTag::class.java)?.login == tokens.loginGeneration()) {
+            response.close()
+            throw IOException("DossierMD is offline")
+        }
+        return access
     }
 
     private fun responseCount(response: Response): Int {

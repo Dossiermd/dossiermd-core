@@ -1893,6 +1893,15 @@ async def start_recovery_escrow(
             auth_row.consumed_at = now
         if _live_staged_grant(locked, now) is not None:
             raise _unavailable  # released since the check above: that recovery finishes first
+        # The family's keys changed since the copies were read: the hold carries the old ones, and
+        # the change may have purged the family's holds before this one was made.
+        copies = await session.execute(
+            select(FamilyKey.family_id, FamilyKey.recovery_hsm_wrapped).where(
+                FamilyKey.family_id.in_([family_id for family_id, _ in families])
+            )
+        )
+        if {fid: copy for fid, copy in copies} != dict(families):
+            raise _unavailable
         # The later ceremony wins: a staged reset ends here, and the hold row this restarts no
         # longer names one. The owner is told the earlier request was replaced.
         earlier = await session.scalar(

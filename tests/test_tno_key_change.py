@@ -46,7 +46,6 @@ from app.security.rotation import BLIND_COLUMNS, ENCRYPTED_MODELS, rotate_tno_fa
 from app.security.tno_metadata import blind_if_strict, is_blinded
 from app.services import oauth_health
 from app.services.blob_codec import compress_blob, decompress_blob
-from app.services.blob_mutation import drain_scheduled_settlements
 from app.services.documents import UploadedFile, load_document_blob, store_documents
 from app.services.inbound_mail.storage import decrypt_raw, put_raw
 from app.services.measurement_compaction import compact_family
@@ -797,7 +796,9 @@ async def test_a_file_sealed_to_the_old_vault_key_does_not_stay_behind(
         await session.flush()
         async with open_public_family_cipher(session, dev.fid) as sealer:
             context = message.aad_context("raw_ciphertext")
-            await put_raw(message, sealer.encrypt(compress_blob(b"hello"), context=context))
+            await put_raw(
+                session, message, sealer.encrypt(compress_blob(b"hello"), context=context)
+            )
         await session.commit()
         message_id, first = message.id, message.raw_storage_ref
     fresh, args = new_keys(dev.reg)
@@ -805,13 +806,12 @@ async def test_a_file_sealed_to_the_old_vault_key_does_not_stay_behind(
         broken.setattr(rotation, "_end_old_key_copies", AsyncMock(side_effect=OSError))
         with pytest.raises(OSError):
             await change_keys(dev.reg, args)
-    await drain_scheduled_settlements()
-    assert stored() == [first]
+    abandoned = set(stored()) - {first}  # the worker's to delete (test_blob_commit_outcome.py)
+    assert first in stored()
     await change_keys(dev.reg, args)
-    await drain_scheduled_settlements()
     async with db.SessionLocal() as session:
         row = await session.get(InboundMessage, message_id)
         assert row is not None and row.raw_storage_ref != first
         with with_vault_bundle(bundle_of(fresh, 2)):
             assert await decrypt_raw(session, row, reason="read") == b"hello"
-        assert stored() == [row.raw_storage_ref]
+        assert set(stored()) - abandoned == {row.raw_storage_ref}

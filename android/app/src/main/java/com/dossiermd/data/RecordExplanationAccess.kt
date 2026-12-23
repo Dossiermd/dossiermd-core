@@ -12,7 +12,6 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import retrofit2.HttpException
-import com.google.gson.JsonParser
 
 /** Client-only read provenance, never part of the wire DTO. Twin: iOS RecordExplanationAccess. */
 data class ExplanationRead(val out: ExplanationOut, val savedAt: Long? = null, val isSaved: Boolean = false)
@@ -34,12 +33,6 @@ class RecordExplanationAccess(private val api: ApiService, private val vault: Of
     private suspend fun <T> onDisk(work: () -> T): T = withContext(NonCancellable + Dispatchers.IO) { work() }
     private suspend fun check(stamp: OfflineVault.ScopeStamp?) { if (stamp != null) onDisk { vault!!.requireScope(stamp) } }
     private suspend fun revisionOf(stamp: OfflineVault.ScopeStamp?): Long? = stamp?.let { onDisk { cache!!.revision(it) } }
-    // Only DossierMD's own refusal evicts: an appliance's HTML 401/403, or a proxy's HTML 404, is "we
-    // could not ask". Twin: iOS `revocation`/`apiNotFound`.
-    private fun denied(e: HttpException): Boolean = e.code() in listOf(401, 403, 404) && explanationAnswered(e)
-    private fun revocation(e: HttpException): Boolean = denied(e) ||
-        (e.code() == 422 && runCatching { JsonParser.parseString(e.response()?.errorBody()?.string()).asJsonObject["detail"].asString }.getOrNull() == "excluded_from_processing")
-
     private suspend fun <T> authorized(stamp: OfflineVault.ScopeStamp?, revision: Long?, action: () -> T): T =
         if (stamp == null) action() else onDisk {
             vault!!.requireScope(stamp)
@@ -69,7 +62,7 @@ class RecordExplanationAccess(private val api: ApiService, private val vault: Of
             }
         } catch (e: HttpException) {
             if (!explanationTransportFailure(e)) {
-                if (stamp != null) onDisk { vault!!.requireScope(stamp); if (revocation(e)) cache!!.removeIds(stamp, listOf(id)) }
+                if (stamp != null) onDisk { vault!!.requireScope(stamp); if (explanationDenied(e)) cache!!.removeIds(stamp, listOf(id)) }
                 throw e
             }
             e
@@ -92,7 +85,7 @@ class RecordExplanationAccess(private val api: ApiService, private val vault: Of
             return authorized(stamp, revision) { ExplanationOpening(preview) }
         } catch (e: HttpException) {
             if (!explanationTransportFailure(e)) {
-                if (stamp != null) onDisk { vault!!.requireScope(stamp); if (revocation(e)) cache!!.removeSource(stamp, source) }
+                if (stamp != null) onDisk { vault!!.requireScope(stamp); if (explanationDenied(e)) cache!!.removeSource(stamp, source) }
                 throw e
             }
             e
@@ -142,7 +135,7 @@ class RecordExplanationAccess(private val api: ApiService, private val vault: Of
                 }
             }
         } catch (e: HttpException) {
-            authorized(stamp, revision) { if (stamp != null && revocation(e)) cache!!.removeIds(stamp, listOf(id)) }
+            authorized(stamp, revision) { if (stamp != null && explanationDenied(e)) cache!!.removeIds(stamp, listOf(id)) }
             throw e
         }
     }
@@ -157,7 +150,7 @@ class RecordExplanationAccess(private val api: ApiService, private val vault: Of
                 page
             }
         } catch (e: HttpException) {
-            authorized(stamp, revision) { if (stamp != null && revocation(e)) cache!!.removeIds(stamp, cache.questions(stamp, member).map { it.out.id }) }
+            authorized(stamp, revision) { if (stamp != null && explanationDenied(e)) cache!!.removeIds(stamp, cache.questions(stamp, member).map { it.out.id }) }
             throw e
         }
     }
@@ -192,7 +185,7 @@ class RecordExplanationAccess(private val api: ApiService, private val vault: Of
                 authorized(stamp, revision) { cache!!.reconcile(stamp, ids, statuses) }
             } catch (e: HttpException) {
                 authorized(stamp, revision) {
-                    if (denied(e)) cache!!.removeIds(stamp, requested)
+                    if (explanationDenied(e)) cache!!.removeIds(stamp, requested)
                 }
                 throw e
             }
@@ -210,15 +203,25 @@ fun explanationTransportFailure(e: Throwable): Boolean =
     e !is java.io.EOFException && e !is com.google.gson.stream.MalformedJsonException && OfflinePolicy.isUnreachable(e)
 
 /** DossierMD itself answered: an HTTP error in JSON, as all of its answers are (the content-type rule of
- *  [OfflinePolicy.isApiRejection]), and not [OfflinePolicy.isUnreachable]. Only this withdraws what the
- *  reader shows, drops a related record or revokes a saved copy. A cancellation, an unreachable server,
- *  a proxy's HTML page (its 404 included) and an unreadable answer are failed reads. Twin: iOS
- *  `explanationAnswered`. */
+ *  [OfflinePolicy.isApiRejection]), and not [OfflinePolicy.isUnreachable]. A 404 must also be the
+ *  explanation routes' own `source_not_found`: any other means the route is missing, for example on a
+ *  server rolled back to an older version, and says nothing about the record. A cancellation, an
+ *  unreachable server, a proxy's HTML page and an unreadable answer are failed reads. Twin: iOS `explanationAnswered`. */
 fun explanationAnswered(e: Throwable): Boolean {
     val response = (e as? HttpException)?.response() ?: return false
     val contentType = response.raw().header("Content-Type") ?: response.errorBody()?.contentType()?.toString() ?: return false
-    return contentType.contains("json", ignoreCase = true) && !OfflinePolicy.isUnreachable(e)
+    return contentType.contains("json", ignoreCase = true) && !OfflinePolicy.isUnreachable(e) &&
+        (e.code() != 404 || explanationErrorCode(e) == "source_not_found")
 }
+
+private fun explanationErrorCode(e: HttpException): String? =
+    peekErrorDetail(e)?.takeIf { it.isJsonPrimitive }?.asString
+
+/** DossierMD's own denial ([explanationAnswered]): this person may no longer read the record or the
+ *  explanation. Only this evicts a saved copy, drops a related record or withdraws what the reader
+ *  shows; any other failure keeps them. Twin: iOS `explanationDenied`. */
+fun explanationDenied(e: Throwable): Boolean = e is HttpException && explanationAnswered(e) &&
+    (e.code() in listOf(401, 403, 404) || (e.code() == 422 && explanationErrorCode(e) == "excluded_from_processing"))
 
 fun explanationPollInterval(state: ExplanationOutState, elapsedMs: Long, visible: Boolean, online: Boolean): Long? =
     if (!visible || !online || state !in listOf(ExplanationOutState.queued, ExplanationOutState.working)) null

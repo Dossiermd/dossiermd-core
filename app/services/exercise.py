@@ -39,7 +39,7 @@ from app.security.envelope import FamilyCipher
 from app.security.locks import acquire_family_crypto_lock
 from app.security.principal import Principal
 from app.services.blob_codec import compress_blob, decompress_blob
-from app.services.blobstore import BACKEND_DB, BlobStore, blob_store_for, get_blob_store, new_ref
+from app.services.blobstore import BACKEND_DB, BlobStore, get_blob_store, new_ref
 from app.services.catalogue_budget import (
     LIKE_ESCAPE,
     catalogue_is_short,
@@ -205,8 +205,6 @@ async def _apply_route(
             store=store,
             ref=new_ref(ws.family_id),
             data=ciphertext,
-            family_id=ws.family_id,
-            column=WorkoutSession.route_storage_ref,
         )
         ws.route_storage_ref = ref
         ws.route_storage_backend = store.backend
@@ -216,7 +214,7 @@ async def _apply_route(
         ws.route_storage_backend = store.backend
         ws.route_storage_ref = None
     if old_ref and old_backend != BACKEND_DB:
-        defer_blob_delete(session, store=blob_store_for(old_backend), ref=old_ref)
+        defer_blob_delete(session, backend=old_backend, ref=old_ref)
     ws.has_route = True
     ws.total_distance_m = summary["total_distance_m"]
     ws.elevation_gain_m = summary["elevation_gain_m"]
@@ -242,11 +240,11 @@ async def load_route_ciphertext(session: AsyncSession, ws: WorkoutSession) -> by
     ).scalar_one_or_none()
 
 
-async def delete_route_blob(ws: WorkoutSession) -> None:
-    """Best-effort removal of a session's external route blob (no-op for "db" rows). Call this
-    when deleting a session so an ``fs`` route blob doesn't orphan."""
-    if ws.route_storage_backend != BACKEND_DB and ws.route_storage_ref:
-        await get_blob_store().delete(ws.route_storage_ref)
+def delete_route_blob(session: AsyncSession, ws: WorkoutSession) -> None:
+    """Delete a session's external route blob once the transaction deleting its row commits."""
+    from app.services.blob_mutation import defer_blob_delete
+
+    defer_blob_delete(session, backend=ws.route_storage_backend, ref=ws.route_storage_ref)
 
 
 # --- catalog -------------------------------------------------------------

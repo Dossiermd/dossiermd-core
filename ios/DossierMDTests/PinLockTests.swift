@@ -13,6 +13,13 @@ final class PinLockTests: XCTestCase {
         XCTAssertEqual(realRefresh, PinLock.open("1234", blob))
     }
 
+    /// Sealed outside the app (Python hashlib and cryptography): PBKDF2-HMAC-SHA256, 210,000 rounds.
+    func testABlobSealedElsewhereOpens() throws {
+        let blob = "AAECAwQFBgcICQoLDA0ODw:ZGVmZ2hpamtsbW5v:XQ3eThT3pTVnxaTdrVahpJhPqcw8rpoddaWsNDg"
+        XCTAssertEqual(Data("refresh-token".utf8), PinLock.open("482913", blob))
+        XCTAssertNil(PinLock.open("482914", blob))
+    }
+
     func testWrongPinReturnsNil() throws {
         let blob = try PinLock.seal("1234", realRefresh)
         XCTAssertNil(PinLock.open("0000", blob))

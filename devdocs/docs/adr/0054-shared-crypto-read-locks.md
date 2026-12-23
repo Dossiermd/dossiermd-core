@@ -59,7 +59,7 @@ Read leases take the shared mode of the family crypto lock, and writers keep the
 mode of the same key.
 
 - `open_family_cipher(..., for_write=False)` calls
-  [`acquire_family_crypto_read_lock`](gh:app/security/locks.py#L259-L275), which takes
+  [`acquire_family_crypto_read_lock`](gh:app/security/locks.py#L236-L259), which takes
   `pg_advisory_xact_lock_shared` on the writer's key. Pure-read routes pass `for_write=False`.
 - Writers, key rotation, rewrap, compaction, restore and family cuts take the exclusive lock as
   before, so reader/writer exclusion is unchanged. The only new behaviour is that readers no

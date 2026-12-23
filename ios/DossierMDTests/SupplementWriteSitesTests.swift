@@ -50,9 +50,9 @@ final class SupplementWriteSitesTests: XCTestCase {
     /// RegimenSaveFlowTests.
     func testEditParentAwaitsTheWriteAndClosesOnlyOnSuccess() throws {
         let screen = try screen("SupplementsScreen.swift")
-        XCTAssertFalse(screen.contains("try? await repo.api.updateSupplement(fid, s.id, idempotencyKey:"),
+        XCTAssertFalse(screen.contains("try? await repo.api.updateSupplement(familyId, supplement.id, idempotencyKey:"),
                        "the edit save swallows its answer")
-        XCTAssertTrue(screen.contains("_ = try await repo.api.updateSupplement(fid, s.id, idempotencyKey: idempotencyKey, update)"))
+        XCTAssertTrue(screen.contains("_ = try await repo.api.updateSupplement(familyId, supplement.id, idempotencyKey: idempotencyKey, update)"))
         let dialogs = try self.screen("SupplementDialogs.swift")
         XCTAssertTrue(dialogs.contains("submitState.submitEdit(update"), "the edit form must submit through RegimenSubmitState (keyed)")
         XCTAssertTrue(dialogs.contains("submitState.record(error, slots:"), "the add form must record a typed timing refusal")

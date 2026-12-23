@@ -107,6 +107,7 @@ class SleepReminderRetryTest {
         api.onMethod("$events/sleep-1", "DELETE", "{}", 503)
         open()
 
+        compose.awaitText("Clear reminder")
         compose.onNodeWithText("Clear reminder", substring = false).performScrollTo().performClick()
         compose.awaitText("Could not clear the sleep reminder. Try again.")
         compose.onNodeWithText("Log your sleep", substring = false).assertExists()

@@ -772,6 +772,40 @@ class TokenRefreshOwnershipTest {
         assertEquals("old-refresh", tokens.refreshBlocking())
     }
 
+    // TWIN: Swift testAnAppLockBeforeThe401ReadsAsOffline and testASessionReplacedBeforeThe401IsNotRefreshed.
+    @Test fun a401StandsAfterASignOutButReadsAsOfflineAfterAnAppLock() {
+        for (signedOut in listOf(false, true)) {
+            runBlocking { tokens.clear(); tokens.save(TokenPair("old-access", "old-refresh")) }
+            val server = MockWebServer()
+            server.dispatcher = object : Dispatcher() {
+                override fun dispatch(request: RecordedRequest): MockResponse {
+                    if (signedOut) runBlocking { tokens.clear() } else tokens.clearMemory()
+                    return MockResponse().setResponseCode(401).setHeader("Content-Type", "application/json")
+                        .setBody("""{"detail":"token expired"}""")
+                }
+            }
+            try {
+                val outcome = runCatching {
+                    Network.build(tokens).api.newCall(Request.Builder().url(server.url("/me")).build()).execute().use { it.code }
+                }
+                if (signedOut) assertEquals(401, outcome.getOrThrow())
+                else assertTrue("$outcome", OfflinePolicy.isUnreachable(outcome.exceptionOrNull()))
+                assertEquals("nothing is refreshed", 1, server.requestCount)
+            } finally { server.shutdown() }
+        }
+    }
+
+    // TWIN: Swift TokenRefreshAcrossClientsTests.testATokenPublishedDuringAFailedRefreshIsUsed.
+    @Test fun aTokenPublishedDuringAFailedRefreshIsUsed() {
+        runBlocking { tokens.save(TokenPair("old-access", "old-refresh")) }
+        val retry = authenticator(refreshService {
+            runBlocking { assertTrue(tokens.saveRefreshed(requireNotNull(tokens.refreshOwner()), TokenPair("side-access", "side-refresh"))) }
+            throw httpError(503, "text/html", "<html>Service unavailable</html>")
+        }).authenticate(null, unauthorized())
+        assertEquals("Bearer side-access", retry?.header("Authorization"))
+        assertEquals("side-refresh", tokens.refreshBlocking())
+    }
+
     @Test fun twentyUnauthorizedReadsShareAdmissionWaitAndSubsequentReadsSendNoRefresh() {
         for ((status, body) in listOf(429 to "{}", 503 to """{"detail":{"code":"security_store_unavailable"}}""")) {
             val burst = burstOf401s(callers = 20) { throw httpError(status, "application/json", body) }

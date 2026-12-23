@@ -1002,7 +1002,7 @@ async def test_voice_reserves_the_batch_key_before_creating_any_action(client, m
 
     monkeypatch.setattr(voice, "_now", capture)
 
-    async def apply_with_reservation(session, family_id, req, current, now):
+    async def apply_with_reservation(session, family_id, req, current, now, journal_days):
         applied_at.append(now)
         receipt = (
             await session.execute(
@@ -1010,7 +1010,7 @@ async def test_voice_reserves_the_batch_key_before_creating_any_action(client, m
             )
         ).scalar_one()
         assert receipt.endpoint == form_endpoint("voice_apply_batch", family_id)
-        return await original(session, family_id, req, current, now)
+        return await original(session, family_id, req, current, now, journal_days)
 
     monkeypatch.setattr(voice, "_apply_one", apply_with_reservation)
     response = await client.post(

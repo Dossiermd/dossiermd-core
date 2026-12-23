@@ -106,7 +106,7 @@ internal fun personVitalStories(
 internal fun PersonVitalStories(
     readings: Result<List<MeasurementOut>>?, panels: Result<List<LabPanelOut>>?, ranges: Result<List<MetricRangeOut>>?,
     onOpenMeasurements: () -> Unit, onOpenLabs: () -> Unit,
-    onOpenMetric: (String) -> Unit = { onOpenMeasurements() },
+    onOpenMetric: (String) -> Unit,
     // The signed-in account: stories show checked values in its display unit.
     me: Me? = null,
     // The delivered policy for each story's latest reading.

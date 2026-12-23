@@ -388,6 +388,9 @@ class DossierMDRepository(
         // app-foreground AND every background worker pass — don't re-GET the 11 datasets
         // more often than this.
         const val VAULT_REFRESH_MIN_INTERVAL_MS = 5 * 60_000L
+
+        /** Waits before a failed top-up of one offline dataset is tried again. */
+        val VAULT_TOP_UP_RETRY_MS = listOf(2_000L, 8_000L, 30_000L)
     }
     /**
      * The widget's saved policy status (status, band, target, summary delta)
@@ -1944,9 +1947,53 @@ class DossierMDRepository(
         // sign-out that landed while it was on the wire.
         val publication = synchronized(vaultSweepLock) { vaultPublication }
         vaultScope.launch {
-            runCatching { VaultSync.refreshDataset(rawApi, v, scope.first, scope.second, dataset, publication) }
+            // A top-up that fails leaves the version before the save as the offline copy, so it is
+            // tried again a few times. A newer sign-in, or a wipe, ends it.
+            for (wait in listOf(0L) + VAULT_TOP_UP_RETRY_MS) {
+                kotlinx.coroutines.delay(wait)
+                val done = try {
+                    VaultSync.refreshDataset(rawApi, v, scope.first, scope.second, dataset, publication)
+                } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                    throw cancelled
+                } catch (_: Exception) {
+                    false
+                }
+                if (done) return@launch
+            }
         }
     }
+
+    /**
+     * Keep one day's unsaved journal words in the active vault, or forget them (null). They share the
+     * offline queue's fate: held for the same user when a session expires, wiped at sign-out, an
+     * account switch or a duress unlock. With no vault nothing is stored. Written in call order.
+     * TWIN: iOS DossierMDRepository.keepJournalDraft.
+     */
+    internal fun keepJournalDraft(userId: String, familyId: String, memberId: String, day: String, draft: com.dossiermd.ui.StoredJournalDraft?) {
+        val v = vault ?: return
+        val publication = synchronized(vaultSweepLock) { vaultPublication }
+        val dataset = com.dossiermd.data.offline.VaultDatasets.journalDraft(memberId, day)
+        vaultScope.launch(journalDraftLane) {
+            runCatching {
+                publication.publish {
+                    if (v.activeScope() != (userId to familyId)) return@publish
+                    if (draft == null) v.remove(userId, familyId, dataset) else v.write(userId, familyId, dataset, gson.toJson(draft))
+                }
+            }
+        }
+    }
+
+    /** The newest day with unsaved words for this person, or null. */
+    internal suspend fun journalDraft(userId: String, familyId: String, memberId: String): Pair<String, com.dossiermd.ui.StoredJournalDraft>? =
+        withContext(journalDraftLane) {
+            val v = vault?.takeIf { it.activeScope() == (userId to familyId) } ?: return@withContext null
+            val prefix = com.dossiermd.data.offline.VaultDatasets.journalDraft(memberId, "")
+            val dataset = v.datasetsWithPrefix(userId, familyId, prefix).maxOfOrNull { it.first } ?: return@withContext null
+            runCatching { gson.fromJson(v.read(userId, familyId, dataset)?.first, com.dossiermd.ui.StoredJournalDraft::class.java) }
+                .getOrNull()?.let { dataset.removePrefix(prefix) to it }
+        }
+
+    private val journalDraftLane = Dispatchers.IO.limitedParallelism(1)
 
     /** Unthrottled refresh (the recovery loop, and the replay worker after a successful drain).
      *
@@ -2297,6 +2344,7 @@ class DossierMDRepository(
         frozenBodyJson: String? = null,
         explicitKey: String? = null,
         observeSend: Boolean = false,
+        sealedEntryId: String? = null,
         attempt: suspend (captured: OfflineQueue.PendingWrite) -> Any,
     ): QuickLogOutcome {
         kotlinx.coroutines.currentCoroutineContext().ensureActive()
@@ -2320,7 +2368,7 @@ class DossierMDRepository(
             throw kotlinx.coroutines.CancellationException("Capture scope changed")
         val entry = OfflineQueue.PendingWrite(idempotencyKey, kind, familyId, pathSuffix,
             identity?.frozenBodyJson ?: frozenBodyJson ?: gson.toJson(body), identity?.capturedAtEpochMs ?: queue?.retryClock?.wallMs() ?: System.currentTimeMillis(), method = method,
-            notificationId = identity?.notificationId, sourceDocumentId = identity?.sourceDocumentId)
+            notificationId = identity?.notificationId, sourceDocumentId = identity?.sourceDocumentId, sealedEntryId = sealedEntryId)
         fun current() = tokens.refreshOwner()?.generation == generation && offlineScope() == owner && offlineQueue() === queue && publication.active
         if (!current() || (owner != null && owner.second != familyId)) throw kotlinx.coroutines.CancellationException("Capture owner changed")
         if (queue == null) {
@@ -2551,7 +2599,8 @@ class DossierMDRepository(
         } else {
             body
         }
-        return quickLog(familyId, "journal_entry", "journal-entries", wireBody, method = "PUT", explicitKey = idempotencyKey) { captured ->
+        return quickLog(familyId, "journal_entry", "journal-entries", wireBody, method = "PUT", explicitKey = idempotencyKey,
+            sealedEntryId = entryId.takeUnless { wireBody.encrypted_text.isNullOrBlank() }) { captured ->
             api.upsertJournalEntry(familyId, captured.idempotencyKey, captured.bodyJson.toRequestBody("application/json; charset=utf-8".toMediaType())).also { it.verifiedId() }
         }
     }

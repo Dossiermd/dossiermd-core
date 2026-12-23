@@ -611,6 +611,11 @@ TABLE_POLICIES: dict[str, Policy] = {
         "restored notice mail cancelled; erasure obligations kept for replay",
         _cancel_side_effect_notices,
     ),
+    "blob_deletes": _P(
+        "preserve",
+        frozenset({"attempts"}),
+        "no restored row names a queued file, so its deletion still holds; no grant",
+    ),
     # --- written non-authority exclusions ------------------------------------------------
     "family_keys": _P(
         "preserve",

@@ -89,7 +89,7 @@ private struct ConnectionsContent: View {
                 SectionCard("Your connection code") {
                     MutedText(CONNECTION_COPY["share"]!)
                     if let issued = issue.issued {
-                        Text(issued.code).font(.system(.footnote, design: .monospaced)).textSelection(.enabled)
+                        Text(issued.code).font(.system(.footnote, design: .monospaced))
                         MutedText(CONNECTION_COPY["expires"]!.replacingOccurrences(of: "{date/time}", with: fmtDateTime(issued.expires_at)))
                         HStack(spacing: 8) {
                             Button("Copy code") {

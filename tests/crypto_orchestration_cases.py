@@ -578,6 +578,7 @@ ORCHESTRATION_CASES = (
             "app.services.erasure.engine.execute_request",
             "app.services.erasure.engine.run_due_erasures",
             "app.services.erasure.sweep.sweep_person_rows",
+            "app.services.erasure.sweep._lock_person",
         ),
         ("kdf", "row_lock", "multi_family", "replay"),
         "outer acceptance prepares first; engine/sweep retain family-first atomic cut and durable receipts",

@@ -95,6 +95,29 @@ final class SharePasswordsTests: XCTestCase {
         }
     }
 
+    func testCodesAndTheSecretKeyAreCopiedOnlyByTheirSensitiveCopyButton() throws {
+        let screens = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+            .appendingPathComponent("DossierMD/Screens")
+        for (file, copy) in [
+            ("ClaimGrantDialog", "copyShareText(result.token, sensitive: true)"),
+            ("ConnectionsScreen", "copyShareText(issued.code, sensitive: true)"),
+            ("SecurityScreen", "copyShareText(sk, sensitive: true)"),
+        ] {
+            let source = try String(contentsOf: screens.appendingPathComponent("\(file).swift"), encoding: .utf8)
+            XCTAssertFalse(source.contains(".textSelection(.enabled)"), file)
+            XCTAssertTrue(source.contains(copy), file)
+        }
+        // Assistant tokens and the commands that hold them; the server address stays selectable.
+        let assistants = try String(contentsOf: screens.appendingPathComponent("AiAssistantsScreen.swift"), encoding: .utf8)
+        XCTAssertTrue(assistants.contains("if sensitive { text } else { text.textSelection(.enabled) }"))
+        XCTAssertEqual(assistants.components(separatedBy: ".textSelection(.enabled)").count, 2)
+        XCTAssertTrue(assistants.contains("if let token { Button(\"Share\") { token.shareSheet = shareSensitiveText(value) }"))
+        XCTAssertFalse(assistants.contains("ShareLink("))
+        let sharing = try String(
+            contentsOf: screens.deletingLastPathComponent().appendingPathComponent("UI/SharePasswords.swift"), encoding: .utf8)
+        XCTAssertTrue(sharing.contains("excluding: [.copyToPasteboard]"))
+    }
+
 #if canImport(UIKit)
     @MainActor
     func testACreatedLinkRowGrowsToShowTheWholeLink() {

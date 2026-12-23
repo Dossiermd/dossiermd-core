@@ -32,6 +32,7 @@ from app.models.auth_session import (
     TotpUsedStep,
 )
 from app.models.base import Base
+from app.models.blob_delete import BlobDelete
 from app.models.breakglass import BreakGlassGrant, BreakGlassRequest
 from app.models.care_provider import CareProvider, CareProviderRecordLink
 from app.models.checkin import DailyCheckin
@@ -169,6 +170,7 @@ __all__ = [
     "PersonCreationDaily",
     "ClinicalDataRepairState",
     "Base",
+    "BlobDelete",
     "ClaimGrant",
     "AuthSecurityNotice",
     "PasswordResetAuthority",

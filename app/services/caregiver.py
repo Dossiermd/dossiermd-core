@@ -38,7 +38,7 @@ from app.services.digest import overdue_events
 from app.services.dose_schedule import effective_schedule
 from app.services.lab import decrypt_result, resolve_flag
 from app.services.private_egress import source_predicate
-from app.services.schedule import SELF_LOG_REMINDER_TYPES
+from app.services.schedule import reminder_event_sql
 from app.services.supplement import (
     _active_days,
     compute_adherence,
@@ -210,7 +210,7 @@ async def caregiver_overview(
                 CalendarEvent.member_id.in_(member_ids),
                 CalendarEvent.status == EventStatus.scheduled,
                 CalendarEvent.scheduled_for < today,
-                CalendarEvent.event_type.notin_(SELF_LOG_REMINDER_TYPES),
+                ~reminder_event_sql(),
                 source_predicate("calendar_events", family_id=family_id),
             )
             .group_by(CalendarEvent.member_id)
@@ -227,7 +227,7 @@ async def caregiver_overview(
                 CalendarEvent.status == EventStatus.scheduled,
                 CalendarEvent.scheduled_for >= today,
                 CalendarEvent.scheduled_for <= today + datetime.timedelta(days=upcoming_days),
-                CalendarEvent.event_type.notin_(SELF_LOG_REMINDER_TYPES),
+                ~reminder_event_sql(),
                 source_predicate("calendar_events", family_id=family_id),
             )
             .group_by(CalendarEvent.member_id)
@@ -244,7 +244,7 @@ async def caregiver_overview(
                 CalendarEvent.family_id == family_id,
                 CalendarEvent.member_id.in_(member_ids),
                 CalendarEvent.status.in_((EventStatus.scheduled, EventStatus.completed)),
-                CalendarEvent.event_type.notin_(SELF_LOG_REMINDER_TYPES),
+                ~reminder_event_sql(),
                 source_predicate("calendar_events", family_id=family_id),
             )
             .group_by(CalendarEvent.member_id)
