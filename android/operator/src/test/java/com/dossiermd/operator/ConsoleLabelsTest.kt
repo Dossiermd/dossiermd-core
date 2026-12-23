@@ -40,6 +40,13 @@ class ConsoleLabelsTest {
             Triple("admin/src/pages/security/SecureAccountDialog.tsx", "NOTICE_COPY", NOTICE_COPY),
             Triple("admin/src/components/OwnerlessFamilies.tsx", "BLOCKERS", BLOCKERS),
             Triple("admin/src/lib/integrations.ts", "CATEGORY_LABEL", INTEGRATION_CATEGORY),
+            Triple("admin/src/pages/EmailInPage.tsx", "STATUS", INBOUND_STATUS),
+            Triple("admin/src/pages/EmailInPage.tsx", "VIA", INBOUND_VIA),
+            Triple("admin/src/pages/EmailInPage.tsx", "EMAIL_DROPS", EMAIL_DROPS),
+            Triple("admin/src/pages/EmailInPage.tsx", "ATTACHMENT_DROPS", ATTACHMENT_DROPS),
+            Triple("admin/src/pages/DataSourcesPage.tsx", "FOOD_LABELS", FOOD_LABELS),
+            Triple("admin/src/pages/DataSourcesPage.tsx", "CODE_LABELS", CODE_LABELS),
+            Triple("admin/src/pages/DataSourcesPage.tsx", "SUPPLEMENT_LABELS", SUPPLEMENT_LABELS),
         ).forEach { (path, name, app) -> assertEquals(name, web(path, name), app) }
     }
 

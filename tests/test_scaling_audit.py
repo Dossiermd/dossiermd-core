@@ -29,11 +29,12 @@ from app.models.audit import (
     retention_class_for,
 )
 from app.models.family import Family
-from app.security.boundary import open_family_cipher, provision_family_key
+from app.security.boundary import open_family_cipher
 from app.security.principal import Principal
 from app.services.audit_retention import AUDIT_RETENTION_KEY, prune_audit_log
 from app.services.instance_settings import set_setting
 from tests.account_acceptance import valid_acceptance
+from tests.device_transport import provision_family_key
 
 pytestmark = pytest.mark.asyncio
 NOW = datetime.datetime(2026, 10, 18, 12, tzinfo=datetime.UTC)

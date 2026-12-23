@@ -229,6 +229,7 @@ def test_an_extension_tree_adds_its_own_paths():
     assert lanes(["infra/x.tf"], env)["backend"] == "true"
     assert lanes(["notes.txt"], env)["backend"] == "true"
     assert lanes(["plugin/openapi.json"], env)["android"] == "true"
+    assert lanes(["plugin/operator/main/Page.kt"], env)["android"] == "true"
     assert lanes(["plugin/backend/service.py"], env)["sharing"] == "true"
     for name in ("in", "txt"):
         path = f"plugin/backend/requirements-extension.{name}"

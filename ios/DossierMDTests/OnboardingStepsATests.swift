@@ -268,7 +268,7 @@ final class OnboardingStepsATests: XCTestCase {
         for banned in ["409", "member_limit_reached", "member limit reached", "operator"] { XCTAssertFalse(refusal.message.contains(banned)) }
         // No upgrade line on a server that sells no plans.
         XCTAssertEqual(
-            "This family has reached its limit for people. You can remove someone, or ask whoever runs this server to raise the limit.",
+            "This family has reached its limit for people. You can remove someone, or ask for the limit to be raised.",
             peopleLimitRefusal(limit, billing: false)?.message)
         // A 403, another 409, and a gateway's non-JSON 409 are not the plan's limit.
         let other = ApiError.http(status: 403, body: "{\"detail\":\"read-only access\"}", contentType: "application/json")

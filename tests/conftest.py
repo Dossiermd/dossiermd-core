@@ -36,7 +36,7 @@ os.environ.setdefault("DM_EMAIL_VERIFICATION", "false")
 # under strict Zero-Standing-Key enforcement.
 os.environ["DM_TNO_MODE"] = os.environ.get(
     "DM_TEST_TNO_MODE", ""
-).strip().lower() or os.environ.get("DM_TNO_MODE", "compat")
+).strip().lower() or os.environ.get("DM_TNO_MODE", "enforce")
 
 import pytest
 import pytest_asyncio
@@ -55,6 +55,7 @@ from tests import parser_runtime_support
 from tests.auth_settings import token_settings  # noqa: F401 -- shared token-policy fixture
 from tests.capability_helpers import HandleStore
 from tests.connection_code_support import code_pair, codes, real_codes  # noqa: F401
+from tests.device_transport import DeviceTransport, forget_devices, hold_keys_in_tests
 from tests.parser_runner_helpers import configured_parser_client as configured_parser_client
 from tests.parser_runner_helpers import parser_runtime as parser_runtime
 from tests.parser_runner_helpers import refusing_parser_client as refusing_parser_client
@@ -82,6 +83,8 @@ from tests.pg_races import (
 from tests.pg_races import (
     pytest_sessionfinish as foundation_pytest_sessionfinish,
 )
+
+hold_keys_in_tests()
 
 
 def pytest_addoption(parser):
@@ -545,6 +548,34 @@ def _functional_invitation_store(request: Request):
     return get_redis(request)
 
 
+OLDER_SIGN_IN = {
+    line
+    for line in (pathlib.Path(__file__).parent / "older_sign_in.txt").read_text().splitlines()
+    if line and not line.startswith("#")
+}
+
+
+@pytest.fixture(autouse=True)
+def _older_sign_in(request, monkeypatch):
+    """Put a test listed in older_sign_in.txt back on the older password mode."""
+    forget_devices()
+    file = request.path.relative_to(pathlib.Path(__file__).parent).as_posix()
+    name = getattr(request.node, "originalname", None) or request.node.name
+    if OLDER_SIGN_IN.isdisjoint({file, f"{file}::{name}"}):
+        return
+    from app.config import get_settings
+
+    monkeypatch.setenv("DM_TNO_MODE", "compat")
+    monkeypatch.setattr(get_settings(), "tno_mode", "compat")
+
+
+def _client_transport(**kwargs) -> ASGITransport:
+    from app.config import get_settings
+
+    enforced = get_settings().tno_mode == "enforce"
+    return (DeviceTransport if enforced else ASGITransport)(app=app, **kwargs)
+
+
 @contextlib.asynccontextmanager
 async def _sqlite_client(monkeypatch=None, *, db_file=None) -> AsyncIterator[AsyncClient]:
     """The `client` fixture, as a context manager tests/test_fixture_memory.py can run in a loop.
@@ -584,7 +615,7 @@ async def _sqlite_client(monkeypatch=None, *, db_file=None) -> AsyncIterator[Asy
         # Nested overrides must unwind before this one; manual restoration lets
         # monkeypatch teardown resurrect the disposed in-memory database.
         monkeypatch.setattr(_appdb, "SessionLocal", sessionmaker)
-        transport = ASGITransport(app=app)
+        transport = _client_transport()
         async with AsyncClient(transport=transport, base_url="http://test") as c:
             yield c
         app.dependency_overrides.clear()
@@ -705,7 +736,7 @@ async def pg_client(configured_parser_client, memory_auth_policy):
     _appdb.SessionLocal = sessionmaker
     # Each scenario is an independent network; a shared 127.0.0.1 peer otherwise
     # spends the whole file's 60/minute invitation budget during fixture setup.
-    transport = ASGITransport(app=app, client=(str(ipaddress.IPv6Address(uuid.uuid4().int)), 12345))
+    transport = _client_transport(client=(str(ipaddress.IPv6Address(uuid.uuid4().int)), 12345))
     try:
         async with AsyncClient(transport=transport, base_url="http://test") as c:
             yield c

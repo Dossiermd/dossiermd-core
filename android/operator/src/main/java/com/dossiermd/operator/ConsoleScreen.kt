@@ -14,12 +14,15 @@ import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.outlined.AdminPanelSettings
 import androidx.compose.material.icons.outlined.Dashboard
 import androidx.compose.material.icons.outlined.Delete
+import androidx.compose.material.icons.outlined.Email
 import androidx.compose.material.icons.outlined.Flag
 import androidx.compose.material.icons.outlined.GppMaybe
 import androidx.compose.material.icons.outlined.Group
 import androidx.compose.material.icons.outlined.History
 import androidx.compose.material.icons.outlined.Person
 import androidx.compose.material.icons.outlined.Power
+import androidx.compose.material.icons.outlined.Speed
+import androidx.compose.material.icons.outlined.Storage
 import androidx.compose.material3.DrawerValue
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
@@ -63,14 +66,23 @@ private const val HOME = "dashboard"
 private val PAGES = listOf(
     ConsolePage(HOME, "Dashboard", Icons.Outlined.Dashboard) { Dashboard(it) },
     ConsolePage("security", "Security", Icons.Outlined.GppMaybe, minRole = "admin") { SecurityPage(it) },
+    ConsolePage("observability", "Observability", Icons.Outlined.Speed) { ObservabilityPage(it) },
+    ConsolePage("email-in", "Email in", Icons.Outlined.Email) { EmailInPage(it) },
     ConsolePage("users", "Patient users", Icons.Outlined.Group) { UsersPage(it) },
     ConsolePage("erasures", "Erasures", Icons.Outlined.Delete, minRole = "admin") { ErasuresPage(it) },
     ConsolePage("flags", "Feature flags", Icons.Outlined.Flag) { FlagsPage(it) },
     ConsolePage("integrations", "Integrations", Icons.Outlined.Power) { IntegrationsPage(it) },
     ConsolePage("audit", "Audit log", Icons.Outlined.History) { AuditPage(it) },
+    ConsolePage("data-sources", "Data sources", Icons.Outlined.Storage) { DataSourcesPage(it) },
     ConsolePage("admins", "Admins", Icons.Outlined.AdminPanelSettings, minRole = "super_admin") { OperatorsPage(it) },
     ConsolePage("account", "Your account", Icons.Outlined.Person) { AccountPage(it) },
 )
+
+internal fun menu(extension: OperatorExtension) = extension.pages.fold(PAGES) { pages, extra ->
+    val at = pages.indexOfFirst { it.route == extra.after } + 1
+    require(at > 0) { "No page ${extra.after} for ${extra.page.route} to follow" }
+    pages.take(at) + extra.page + pages.drop(at)
+}
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -82,7 +94,8 @@ internal fun ConsoleScreen(open: OperatorState.Open, model: OperatorModel, promp
     val page = remember(open) {
         PageScope(open.console, open.account, model.stepUp(open, prompt), snackbar, scope, model::lock)
     }
-    val pages = PAGES.filter { it.minRole == null || page.atLeast(it.minRole) }
+    val extension = LocalExtension.current
+    val pages = remember(extension) { menu(extension) }.filter { it.minRole == null || page.atLeast(it.minRole) }
     var route by remember { mutableStateOf(HOME) }
     val current = pages.first { it.route == route }
     var refreshes by remember { mutableIntStateOf(0) }

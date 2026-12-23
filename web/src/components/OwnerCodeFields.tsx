@@ -12,8 +12,10 @@ export function OwnerCodeFields({ owner, disabled = false, factorInput = false }
   const [code, setCode] = useState("");
   useEffect(() => { setCode(""); setOpen(false); }, [owner.scope]);
   return <div className="space-y-2">
-    <Button type="button" variant="link" disabled={disabled || owner.busy || !owner.retry.canRetry("mail")} onClick={() => void owner.request()}>Email me a sign-in link</Button>
-    <Button type="button" variant="link" disabled={disabled || owner.busy} onClick={() => setOpen(true)}>Enter sign-in code</Button>
+    <div className="flex flex-wrap gap-x-5">
+      <Button type="button" variant="link" className="px-0" disabled={disabled || owner.busy || !owner.retry.canRetry("mail")} onClick={() => void owner.request()}>Email me a sign-in link</Button>
+      <Button type="button" variant="link" className="px-0" disabled={disabled || owner.busy} onClick={() => setOpen(true)}>Enter sign-in code</Button>
+    </div>
     {open && <>
       <p className="text-sm text-muted-foreground">{EMAIL_ALTERNATIVE}</p>
       <Field label="Sign-in code" htmlFor={id}><Input id={id} value={code} autoComplete="off" maxLength={64} disabled={disabled || owner.busy} onChange={e => setCode(e.target.value)} /></Field>

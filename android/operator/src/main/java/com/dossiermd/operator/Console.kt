@@ -43,10 +43,15 @@ class Console(val origin: String, private val onEnded: () -> Unit = {}) {
     private var refreshId: String? = null
 
     private val client = OkHttpClient.Builder()
-        .callTimeout(30, TimeUnit.SECONDS)
+        .callTimeout(60, TimeUnit.SECONDS)
         // A redirect could carry a password to another address.
         .followRedirects(false)
         .cookieJar(cookies)
+        .addInterceptor { chain ->
+            // The server gives the assistant's model 30 seconds, and says so itself when that is not enough.
+            val slow = chain.request().url.encodedPath.endsWith("/admin/ai-settings/test")
+            (if (slow) chain.withReadTimeout(45, TimeUnit.SECONDS) else chain).let { it.proceed(it.request()) }
+        }
         .addInterceptor(::intercept)
         .build()
 
@@ -54,12 +59,16 @@ class Console(val origin: String, private val onEnded: () -> Unit = {}) {
      *  would turn "it may have worked" into "refused". */
     private val once = client.newBuilder().retryOnConnectionFailure(false).build()
 
-    val api: ConsoleApi = Retrofit.Builder()
+    private val retrofit = Retrofit.Builder()
         .baseUrl("$origin/api/")
         .callFactory { request -> (if (request.method == "GET") client else once).newCall(request) }
         .addConverterFactory(GsonConverterFactory.create(AppGson))
         .build()
-        .create(ConsoleApi::class.java)
+
+    val api = service(ConsoleApi::class.java)
+
+    /** Another part of the console's API, asked in the same session. */
+    fun <T> service(type: Class<T>): T = retrofit.create(type)
 
     /** Opens the context that a sign-in or a pairing runs in. */
     suspend fun begin() {
@@ -173,7 +182,7 @@ fun refusalCode(error: Throwable): String? = refusal(error)?.first
 /** What to tell the operator about [error]. Only the console's own sentences are shown as they are. */
 fun errorMessage(error: Throwable, fallback: String = "Something went wrong. Try again."): String = when (error) {
     is PhoneException -> error.message!!
-    is HttpException -> refusal(error).let { it?.second ?: REFUSAL_COPY[it?.first] } ?: "$fallback (${error.code()})"
+    is HttpException -> refusal(error).let { it?.second ?: EXTENSION.refusals[it?.first] ?: REFUSAL_COPY[it?.first] } ?: "$fallback (${error.code()})"
     is IOException -> "Can't reach the console. Check your connection and try again."
     else -> fallback
 }

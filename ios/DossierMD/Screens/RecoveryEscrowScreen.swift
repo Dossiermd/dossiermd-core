@@ -12,6 +12,7 @@ import SwiftUI
 func recoveryEscrowErrorMessage(_ error: Error) -> String {
     if let refusal = recoveryEscrowRefusal(error) { return refusal.message }
     if error is ServerNeedsNewerAppError { return SERVER_NEEDS_NEWER_APP }
+    if let clock = error as? VaultCustody.DeviceClockWrongError { return clock.localizedDescription }
     if error is RecoveryStartUnconfirmed { return RECOVERY_ESCROW_COPY.start_unconfirmed }
     // The released key failed the family's check: no phrase was typed, so not the phrase's copy.
     if let refusal = error as? OpaqueResetRefusal, refusal.message == RECOVERY_PHRASE_MISMATCH {
@@ -30,6 +31,7 @@ let RESET_NEW_LINK = "Request a new reset link"
 let RESET_NO_PHRASE_TITLE = "I don't have my recovery phrase"
 let RESET_NO_PHRASE_BODY =
     "Without the phrase, the only way back into records that nobody else can open is the 72-hour recovery. Nothing has been changed: your current password and your records are as they were."
+/// The sign-in screen's field for a pasted link.
 let RECOVERY_RESET_LINK_LABEL = "Reset link from the email"
 let RECOVERY_RESET_LINK_INVALID = "Paste the whole reset link from the email."
 /// TWIN: web `opaqueAccount.ts` `newPasswordLengthError` (the server cannot see this password).
@@ -74,6 +76,8 @@ struct RecoveryWaitingNotice: View {
 struct RecoveryEscrowScreen: View {
     let repo: DossierMDRepository
     let onClose: () -> Void
+    var backLabel = "Back to sign in"
+    var note: String?
 
     private enum ViewState: Equatable {
         case loading, nothing, closed, done
@@ -109,7 +113,7 @@ struct RecoveryEscrowScreen: View {
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar {
                     ToolbarItem(placement: .cancellationAction) {
-                        Button("Back to sign in") { password = ""; onClose() }.disabled(busy)
+                        Button(backLabel) { password = ""; onClose() }.disabled(busy)
                     }
                 }
         }
@@ -136,16 +140,7 @@ struct RecoveryEscrowScreen: View {
         } message: {
             Text(RECOVERY_ESCROW_COPY.forget_confirm)
         }
-        .alert(ServerKeyPromptCopy.TITLE, isPresented: Binding(
-            get: { pendingPin != nil }, set: { if !$0 { pendingPin = nil } }
-        )) {
-            Button("Trust and continue") { confirmPin() }
-            Button("Cancel", role: .cancel) { pendingPin = nil }
-        } message: {
-            if case .needsConfirmation(let origin, let fingerprint, _, _, let reason) = pendingPin {
-                Text(MainViewModel.serverKeyPromptMessage(origin: origin, fingerprint: fingerprint, reason: reason))
-            }
-        }
+        .serverPinPrompt($pendingPin, onConfirmed: finish, onFailed: { error = $0 })
         .sheet(isPresented: $helpOpen) {
             NavigationStack {
                 HelpScreen(onNavigate: { _ in helpOpen = false }, initialSlug: "recovery-and-access")
@@ -206,6 +201,7 @@ struct RecoveryEscrowScreen: View {
                         .accessibilityAddTraits(.updatesFrequently)
                     MutedText(RECOVERY_ESCROW_COPY.waiting_keep_browser)
                     MutedText(RECOVERY_ESCROW_COPY.waiting_cancel_note)
+                    if let note { MutedText(note) }
                     AuthRetryNotice(state: retry, action: "check")
                     if !retry.showsRetry("check"), let error { WriteErrorText(message: error) }
                     Button {
@@ -336,18 +332,6 @@ struct RecoveryEscrowScreen: View {
         }
     }
 
-    private func confirmPin() {
-        guard case .needsConfirmation(let origin, _, let issuerPublicKey, let recoverySha256Hex, _) = pendingPin else { return }
-        pendingPin = nil
-        do {
-            try VaultCustody.confirmServerKeyPin(origin: origin, issuerPublicKey: issuerPublicKey,
-                                                 recoverySha256Hex: recoverySha256Hex)
-            finish()
-        } catch {
-            self.error = error.localizedDescription
-        }
-    }
-
     private func forget() {
         RecoveryEscrowDevice.forgetRecoveryRequest()
         unconfirmed = RecoveryEscrowDevice.hasUnconfirmedStart()
@@ -358,20 +342,46 @@ struct RecoveryEscrowScreen: View {
     }
 }
 
-/// Start a 72-hour recovery from an opened reset link (web: the `recovery.start` block inside the
-/// reset form; Android `RecoveryStartSection`). iOS has no reset-link screen (reset links open on
-/// the web), so the person pastes the link from the email here. A successful start spends the
-/// link; a refused one leaves it usable. Offered unless the server says it doesn't run the
-/// recovery (web `escrowServer !== false`): the per-family answer only comes with a reset ceremony.
+extension View {
+    /// The server-key question of a signed-out flow: `onConfirmed` runs once the person trusts the
+    /// keys, `onFailed` with the reason when they can't be pinned.
+    func serverPinPrompt(_ pending: Binding<VaultCustody.ServerPinStatus?>, onConfirmed: @escaping () -> Void,
+                         onFailed: @escaping (String) -> Void) -> some View {
+        alert(ServerKeyPromptCopy.TITLE, isPresented: Binding(
+            get: { pending.wrappedValue != nil }, set: { if !$0 { pending.wrappedValue = nil } }
+        ), presenting: pending.wrappedValue) { status in
+            Button("Trust and continue") {
+                pending.wrappedValue = nil
+                guard case .needsConfirmation(let origin, _, let issuerPublicKey, let recoverySha256Hex, _) = status else { return }
+                do {
+                    try VaultCustody.confirmServerKeyPin(origin: origin, issuerPublicKey: issuerPublicKey,
+                                                         recoverySha256Hex: recoverySha256Hex)
+                    onConfirmed()
+                } catch {
+                    onFailed(error.localizedDescription)
+                }
+            }
+            Button("Cancel", role: .cancel) { pending.wrappedValue = nil }
+        } message: { status in
+            if case .needsConfirmation(let origin, let fingerprint, _, _, let reason) = status {
+                Text(MainViewModel.serverKeyPromptMessage(origin: origin, fingerprint: fingerprint, reason: reason))
+            }
+        }
+    }
+}
+
+/// Start a 72-hour recovery with the reset link the reset screen was opened with (web: the
+/// `recovery.start` block inside the reset form; Android `RecoveryStartSection`). A successful
+/// start spends the link; a refused one leaves it usable.
 struct RecoveryEscrowStartSection: View {
     let repo: DossierMDRepository
-    let initialEmail: String
+    let email: String
+    let token: String
+    let families: [ResetFamilyOut]
+    @Binding var busy: Bool
     let onStarted: () -> Void
-    let onRequestNewLink: () -> Void
+    let onRequestNewLink: (() -> Void)?
 
-    @State private var email = ""
-    @State private var link = ""
-    @State private var busy = false
     @State private var error: String?
     @State private var newLink = false
     @State private var helpOpen = false
@@ -382,7 +392,7 @@ struct RecoveryEscrowStartSection: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             MutedText(RESET_NO_PHRASE_BODY)
-            if serverEnabled != false {
+            if recoveryEscrowOffered(serverEnabled != false, families.map(\.recovery_escrow)) {
                 VStack(alignment: .leading, spacing: 8) {
                     Text(RECOVERY_ESCROW_COPY.start_title).font(.subheadline.weight(.semibold))
                     MutedText(RECOVERY_ESCROW_COPY.entry_body)
@@ -392,29 +402,18 @@ struct RecoveryEscrowStartSection: View {
                             MutedText(point)
                         }
                     }
-                    Field("Email", text: $email, keyboard: .emailAddress)
-                        .textInputAutocapitalization(.never).autocorrectionDisabled()
-                        .disabled(busy)
-                    Field(RECOVERY_RESET_LINK_LABEL, text: $link, keyboard: .URL)
-                        .textInputAutocapitalization(.never).autocorrectionDisabled()
-                        .disabled(busy)
                     AuthRetryNotice(state: retry, action: "escrow")
                     if !retry.showsRetry("escrow"), let error { WriteErrorText(message: error) }
-                    if newLink {
-                        Button(RESET_NEW_LINK) { link = ""; newLink = false; error = nil; onRequestNewLink() }
+                    if newLink, let onRequestNewLink {
+                        Button(RESET_NEW_LINK, action: onRequestNewLink).disabled(busy)
                     }
                     Button {
                         start()
                     } label: {
-                        HStack {
-                            if busy { ProgressView().accessibilityHidden(true) }
-                            Text(busy ? "Starting…" : retry.label("escrow", RECOVERY_ESCROW_COPY.start_button))
-                        }
-                        .frame(maxWidth: .infinity)
+                        Text(retry.label("escrow", RECOVERY_ESCROW_COPY.start_button)).frame(maxWidth: .infinity)
                     }
                     .buttonStyle(.bordered)
-                    .disabled(busy || email.trimmingCharacters(in: .whitespaces).isEmpty
-                        || link.trimmingCharacters(in: .whitespaces).isEmpty || !retry.canRetry("escrow"))
+                    .disabled(busy || !retry.canRetry("escrow"))
                 }
                 .accessibilityElement(children: .contain)
                 .accessibilityIdentifier("recovery.start")
@@ -423,9 +422,6 @@ struct RecoveryEscrowStartSection: View {
             }
             Button(RECOVERY_ESCROW_COPY.help_link) { helpOpen = true }
         }
-        .onAppear { if email.isEmpty { email = initialEmail } }
-        .onChange(of: email) { _, _ in error = nil }
-        .onChange(of: link) { _, _ in error = nil; newLink = false }
         .task {
             serverEnabled = try? await repo.rawApi.vaultEpoch().recovery_escrow_enabled
         }
@@ -441,22 +437,16 @@ struct RecoveryEscrowStartSection: View {
 
     private func start() {
         guard !busy, retry.canRetry("escrow") else { return }
-        guard let token = resetTokenFromLink(link) else {
-            error = RECOVERY_RESET_LINK_INVALID
-            return
-        }
         busy = true
         error = nil
         newLink = false
-        let address = email
         Task { @MainActor in
             defer { busy = false }
             do {
-                _ = try await boundedFormWrite { [api = repo.rawApi] in
-                    try await RecoveryEscrowDevice.startRecoveryEscrow(api: api, email: address, resetToken: token)
+                _ = try await boundedFormWrite { [api = repo.rawApi, email, token] in
+                    try await RecoveryEscrowDevice.startRecoveryEscrow(api: api, email: email, resetToken: token)
                 }
                 retry.clear("escrow")
-                link = ""
                 onStarted()
             } catch let unconfirmedStart as RecoveryStartUnconfirmed {
                 // The server may have opened a hold: say so, keep the device key, and offer a new

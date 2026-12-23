@@ -121,8 +121,9 @@ export function ShareLinkDialog({
     }
     const readFile = async (documentId: string): Promise<SealableFile> => {
       const meta = byId.get(documentId.toLowerCase());
-      // The person's own scan-gated download: a file the server would not serve is not sealed.
-      const blob = await api.downloadDocument(familyId, documentId);
+      // Scan-gated, and a photo comes without its location: a file the server would not serve
+      // for sharing is not sealed.
+      const blob = await api.downloadDocumentForSharing(familyId, documentId);
       return {
         bytes: new Uint8Array(await blob.arrayBuffer()),
         contentType: blob.type || meta?.content_type || "application/octet-stream",

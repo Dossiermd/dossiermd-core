@@ -105,13 +105,20 @@ is queued for the worker rather than run in the request.
 ### The operator app
 
 [`android/operator/`](gh:android/operator/) is the console as an Android app. It is separate from the
-patient app, and it calls the same `/admin` routes as the console. It has every page except
-**Observability**, **Email in** and **Data sources**, which follow. An operator pairs the phone from **Your account**, and
-the app then opens with a fingerprint
+patient app, and it calls the same `/admin` routes as the console and has the same pages. It asks for
+new figures only when the operator taps **Refresh**, so an app left open never extends its own session.
+An operator pairs the phone from **Your account**, and the app then opens with a fingerprint
 ([ADR-0084](/adr/0084-operator-app-phone-keys)).
 [`OperatorModel`](gh:android/operator/src/main/java/com/dossiermd/operator/OperatorModel.kt#OperatorModel)
 keeps the session in memory only. The session ends when the operator locks the app or leaves it for a
 minute, and each unlock is a new sign-in.
+
+An extension can add pages, Security tabs and Data sources cards to the app, as it can to the web
+console. The app is built with the empty
+[`EXTENSION`](gh:android/operator/src/stub/java/com/dossiermd/operator/Stub.kt#EXTENSION) unless the
+Gradle property `dm.operatorExtension` names a folder with another one. CI takes the `operator` folder
+of the checkout's extension tree, if there is one
+([ADR-0063](/adr/0063-public-core-in-two-repositories)).
 
 ### Feature flags
 

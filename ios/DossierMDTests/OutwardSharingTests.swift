@@ -42,7 +42,7 @@ final class OutwardSharingTests: XCTestCase {
             prompt["recovery_key_added"]?.replacingOccurrences(of: "{origin}", with: "https://h.example")
         )
         XCTAssertTrue(MainViewModel.serverKeyPromptMessage(origin: "https://h.example", fingerprint: "AB", reason: .recoveryKeyAdded)
-            .hasPrefix("https://h.example has added a recovery key since you last confirmed"))
+            .hasPrefix("https://h.example now also has a recovery key."))
     }
 
     func testTheOwnerEmergencyLineIsNoneStaleOrAsOf() {

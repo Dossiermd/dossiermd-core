@@ -685,7 +685,7 @@ const importing = useFormWrite<{ documentId: string; entries: { row: ReviewRow; 
         <SectionCard label="Lab results" className="mt-5">
           <p className="mb-3 text-sm text-muted-foreground">Review these lab results together as a panel, with their units and reference ranges.</p>
           <ul className="mb-3 space-y-1 text-sm">{labQ.data.candidates.map((c, i) => (
-            <li key={i}>{c.analyte_label}: {formatLabValue(c.analyte, c.value, c.unit)} {c.unit}</li>
+            <li key={i}>{c.analyte_label}: {formatLabValue(c.analyte, c.value ?? c.value_text, c.unit)} {c.unit}</li>
           ))}</ul>
           <WriteGate><Button onClick={() => {
             if (!currentPreview(true)) return;

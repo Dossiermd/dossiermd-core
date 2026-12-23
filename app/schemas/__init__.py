@@ -4954,10 +4954,14 @@ class ExtractedLabResult(BaseModel):
 
     analyte: str  # a lab_catalog key
     analyte_label: str
-    value: float
+    # Null when the report prints the result only as a limit: then `value_text` ("< 0.5") holds it
+    # and `ref_text` its printed range, and the review starts from a text result.
+    value: float | None
+    value_text: str | None = None
     unit: str | None = None
     ref_low: float | None = None
     ref_high: float | None = None
+    ref_text: str | None = None
     # The report's own marker beside the value ("H", "LL", …). Null when none could be read.
     report_flag: ResultFlag | None = None
     # The report prints a range or marker the parser could not read safely: leave the range

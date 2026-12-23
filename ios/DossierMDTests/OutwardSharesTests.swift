@@ -498,6 +498,33 @@ final class OutwardSharesTests: XCTestCase {
         XCTAssertNil(try grantJson().sealed_approval)
     }
 
+    func testAFileIsReadWithItsLocationRemovedBeforeItIsSealed() async throws {
+        defer { AuthStubURLProtocol.reset() }
+        let client = api()
+        AuthStubURLProtocol.respond { [d1] request in
+            request.url?.path.hasSuffix("/content") == true
+                ? .init(status: 200, contentType: "image/jpeg", body: "cleaned")
+                : .init(status: 200, contentType: "application/json",
+                        body: #"{"id":"\#(d1)","member_id":"m","filename":"photo.jpg","content_type":"image/jpeg","document_type":"other","scan_status":"clean"}"#)
+        }
+        let file = try await OutwardShares.readDocument(client, familyId: "family-1", documentId: d1)
+        XCTAssertEqual(file.bytes, Data("cleaned".utf8))
+        let read = AuthStubURLProtocol.requests.compactMap(\.url).filter { $0.path.hasSuffix("/content") }
+        XCTAssertEqual(read.map(\.query), ["for_sharing=true"])
+        // Cleaning can take longer than an ordinary read may wait for its first byte.
+        XCTAssertEqual(AuthStubURLProtocol.requests.last?.timeoutInterval, OfflinePolicy.longRequestDeadline)
+    }
+
+    @MainActor func testABusyPhotoCleanerSaysWhenToRetry() {
+        let response = HTTPURLResponse(url: URL(string: "https://example.test/")!, statusCode: 503, httpVersion: nil,
+                                       headerFields: ["Content-Type": "application/json", "Retry-After": "5"])!
+        let busy = authHTTPError(response, Data(#"{"detail":{"code":"parser_busy","message":"Busy."}}"#.utf8), nowEpochSeconds: 100)
+        let retries = AuthRetryState()
+        XCTAssertFalse(retries.record("share", OutwardShares.NotActivated(underlying: busy), now: 100), "the wrapper hides the wait")
+        XCTAssertTrue(retries.record("share", OutwardShares.userFacing(OutwardShares.NotActivated(underlying: busy)), now: 100))
+        XCTAssertEqual((OutwardShares.userFacing(URLError(.timedOut)) as? URLError)?.code, .timedOut)
+    }
+
     func testANotActivatedFailureNeverLatches() {
         XCTAssertFalse(mintOutcomeUnconfirmed(OutwardShares.NotActivated(underlying: URLError(.timedOut))))
         XCTAssertTrue(mintOutcomeUnconfirmed(URLError(.timedOut)))

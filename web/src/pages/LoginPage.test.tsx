@@ -358,7 +358,7 @@ describe("LoginPage second-factor sign-in restart", () => {
 });
 
 describe("LoginPage and the encryption keys", () => {
-  const unverified = "Couldn't verify this server's security keys. Try again.";
+  const unverified = "Couldn't check that this is the right DossierMD server. Try again.";
   const locked = "Couldn't unlock your encryption keys on this device. Sign in again.";
   /** What api.ts throws when a sign-in answered but its vault stayed locked (session given up). */
   const abandoned = () => new ApiError(0, locked, { code: "signin_abandoned" });

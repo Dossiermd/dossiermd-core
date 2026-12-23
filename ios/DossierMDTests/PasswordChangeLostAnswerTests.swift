@@ -188,6 +188,43 @@ final class PasswordChangeLostAnswerTests: XCTestCase {
         try await assertNothingLost()
     }
 
+    /// The app lock drops the session from memory while the change is on the wire, so its answer can't
+    /// be stored. The refresh after the unlock settles it, whichever lands first and whether or not the
+    /// change went through.
+    func testALockWhileTheAnswerIsOnItsWayLosesNothing() async throws {
+        for (committed, unlockFirst) in [(true, true), (true, false), (false, true), (false, false)] {
+            let name = "committed=\(committed) unlockFirst=\(unlockFirst)"
+            server.forget()
+            try NativeRefreshFixtures.armPinSession(tokens, pair: NativeRefreshFixtures.pair())
+            var late = committed ? Self.issued : Self.lost
+            late.delay = 1
+            let answer = late, server = self.server!
+            server.onChange { _ in answer }
+            server.onRefresh { id in
+                if !committed { return Self.answer(8) }
+                return id != nil && id == server.changeIds.last ? Self.issued : Self.revoked
+            }
+            let changing = Task { await change() }
+            let end = Date().addingTimeInterval(5)
+            while server.changeIds.isEmpty, Date() < end { try await Task.sleep(nanoseconds: 10_000_000) }
+            tokens.clearMemory()
+            if unlockFirst { try await NativeRefreshFixtures.unlockPinSession(tokens) }
+            _ = await changing.value
+            if !unlockFirst {
+                XCTAssertTrue(server.refreshIds.isEmpty, "\(name): asked while locked")
+                try await NativeRefreshFixtures.unlockPinSession(tokens)
+            }
+            if tokens.pendingChange() != nil {
+                let refreshed = try await repo.rawApi.refreshOwned(XCTUnwrap(tokens.refreshOwner()))
+                guard case .refreshed = refreshed else { return XCTFail("\(name): not recovered") }
+            }
+            XCTAssertEqual(server.refreshIds.last, server.changeIds.last, name)
+            XCTAssertEqual(committed ? NativeRefreshFixtures.OTHER_SID : NativeRefreshFixtures.SID, tokens.refreshOwner()?.sessionId, name)
+            XCTAssertNil(tokens.pendingChange(), name)
+            try await assertNothingLost()
+        }
+    }
+
     /// A refresh during the change goes without the ID (asking would rule the change out), and its
     /// refusal says nothing: the change may have gone through.
     func testARefreshDuringTheChangeNeverAsksAndNeverSignsOut() async throws {

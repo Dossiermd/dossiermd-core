@@ -130,9 +130,9 @@ object OutwardSharingCopy {
 object ServerKeyPromptCopy {
     const val TITLE = "Verify server security keys"
     const val FIRST_USE =
-        "DossierMD hasn't confirmed the security keys of {origin} on this device yet. Check them before it sends your encrypted vault keys."
+        "This device hasn't checked {origin} yet. Before it sends your encryption keys, make sure this really is your server."
     const val RECOVERY_KEY_ADDED =
-        "{origin} has added a recovery key since you last confirmed its security keys on this device. Check them again before it sends your encrypted vault keys."
+        "{origin} now also has a recovery key. Before this device sends your encryption keys again, make sure this really is your server."
 
     fun body(reason: ServerKeyPromptReason, origin: String): String = when (reason) {
         ServerKeyPromptReason.FIRST_USE -> FIRST_USE

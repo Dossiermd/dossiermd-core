@@ -11636,6 +11636,17 @@
             ],
             "title": "Ref Low"
           },
+          "ref_text": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ref Text"
+          },
           "report_flag": {
             "anyOf": [
               {
@@ -11663,8 +11674,26 @@
             "title": "Unit"
           },
           "value": {
-            "title": "Value",
-            "type": "number"
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Value"
+          },
+          "value_text": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Value Text"
           }
         },
         "required": [
@@ -73006,6 +73035,18 @@
             }
           },
           {
+            "description": "The bytes a sealed share link may carry: a photo without its location and camera details. The device asks for these before it seals a file for someone else.",
+            "in": "query",
+            "name": "for_sharing",
+            "required": false,
+            "schema": {
+              "default": false,
+              "description": "The bytes a sealed share link may carry: a photo without its location and camera details. The device asks for these before it seals a file for someone else.",
+              "title": "For Sharing",
+              "type": "boolean"
+            }
+          },
+          {
             "in": "header",
             "name": "authorization",
             "required": false,
@@ -73024,6 +73065,9 @@
               }
             },
             "description": "Successful Response"
+          },
+          "409": {
+            "description": "image_metadata_unremovable: with for_sharing, a photo whose location and camera details could not be removed."
           },
           "422": {
             "content": {

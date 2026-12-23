@@ -457,7 +457,7 @@ final class SignInDeadlineTests: XCTestCase {
         try await waitUntil { !self.vm.loggingIn }
         XCTAssertEqual(vm.loginError, MainViewModel.serverKeysUnverified)
         // Byte-identical with Android `PIN_UNVERIFIED_MESSAGE` and web `SERVER_KEYS_UNVERIFIED_MESSAGE`.
-        XCTAssertEqual(MainViewModel.serverKeysUnverified, "Couldn't verify this server's security keys. Try again.")
+        XCTAssertEqual(MainViewModel.serverKeysUnverified, "Couldn't check that this is the right DossierMD server. Try again.")
         XCTAssertEqual(RecoveryURLProtocol.count("/auth/opaque/login/start"), 0)
 
         RecoveryURLProtocol.route("/auth/vault-epoch", .init(status: 503, contentType: "text/html", body: "<h1>503</h1>"))

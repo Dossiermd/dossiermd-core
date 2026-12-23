@@ -14,6 +14,7 @@ import { Input } from "@/components/ui/input";
 import { FormError } from "@/components/ui/form-error";
 import { Field } from "@/components/ui/label";
 import { CardNote, SectionCard } from "@/components/ui/section";
+import { WriteGate } from "@/components/WriteGate";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { NewPasswordField } from "@/components/NewPasswordField";
@@ -840,8 +841,8 @@ export function PasskeysCard() {
   return (
     <SectionCard label="Passkeys">
       <CardNote>
-        Sign in with your fingerprint, face, or device PIN instead of a password — phishing-
-        resistant and nothing secret leaves your device.
+        Sign in with your fingerprint, face, or device PIN instead of a password —
+        phishing-resistant and nothing secret leaves your device.
       </CardNote>
       <div className="space-y-3">
         {keys.length > 0 ? (
@@ -1141,7 +1142,7 @@ export function EncryptionKeysCard() {
             <div className="flex gap-2">
               <Input
                 id="recovery-check"
-                placeholder="Enter your 24-word phrase to verify it"
+                placeholder="24-word phrase"
                 value={phrase}
                 onChange={(e) => {
                   setPhrase(e.target.value);
@@ -1858,9 +1859,11 @@ function DevicesCardContent({ owner, session, logout }: { owner: string; session
         </ul>
       )}
       <div className="mt-3">
-        <Button variant="outline" size="sm" onClick={() => setConfirmAll(true)}>
-          Sign out everywhere
-        </Button>
+        <WriteGate anyRole>
+          <Button variant="outline" size="sm" onClick={() => setConfirmAll(true)}>
+            Sign out everywhere
+          </Button>
+        </WriteGate>
       </div>
       <ConfirmDialog
         open={confirmAll}

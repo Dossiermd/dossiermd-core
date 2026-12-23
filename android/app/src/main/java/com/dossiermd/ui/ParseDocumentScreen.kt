@@ -530,7 +530,7 @@ private fun ExtractSection(
             )
             labReadError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
             labResults?.takeIf { labReview.canCreate && panelReadError == null && it.candidates.isNotEmpty() }?.let { result ->
-                result.candidates.forEach { c -> MutedText("${c.analyte_label}: ${formatLabValue(c.analyte, c.value, c.unit)} ${c.unit.orEmpty()}") }
+                result.candidates.forEach { c -> MutedText("${c.analyte_label}: ${c.value_text ?: formatLabValue(c.analyte, c.value, c.unit)} ${c.unit.orEmpty()}") }
                 if (editable) TextButton(onClick = {
                     if (labsOwner.allowed) {
                         labMemberId = result.member_id

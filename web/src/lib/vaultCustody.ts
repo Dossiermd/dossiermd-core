@@ -68,10 +68,10 @@ export const VAULT_RELOAD_SESSION_KEY = "dm-tno-reload-share-v1";
 export const VAULT_LOCKED_EVENT = "dm-vault-locked";
 export const SERVER_PIN_STORAGE_PREFIX = "dm:tno:server_pin:v1:";
 export const SERVER_KEY_MISMATCH_MESSAGE =
-  "This server's security keys have changed. DossierMD won't send your keys to it. If you didn't expect this, contact your server operator.";
+  "For your safety, DossierMD stopped: it couldn't confirm that this is the right server, so it won't send your keys. Don't try to work around this. Contact the people who run your DossierMD service.";
 /** The pin check could not be completed (no answer, or an unusable one). Twin: iOS
  *  `MainViewModel.serverKeysUnverified`; keep the string identical. */
-export const SERVER_KEYS_UNVERIFIED_MESSAGE = "Couldn't verify this server's security keys. Try again.";
+export const SERVER_KEYS_UNVERIFIED_MESSAGE = "Couldn't check that this is the right DossierMD server. Try again.";
 /** The sign-in succeeded but the keys could not be unlocked here. Twin: Android
  *  `VAULT_UNLOCK_FAILED` ↔ iOS `MainViewModel.vaultUnlockFailedCopy`; keep the string identical. */
 export const VAULT_UNLOCK_FAILED_MESSAGE =

@@ -323,7 +323,10 @@ final class MainViewModel: ObservableObject {
         // surface under the owner fence; warm unlock must keep its held session behind the lock.
         let adopted: Bool
         do {
-            adopted = try repo.tokens.withSessionAdoption(identity.generation) { auth = .LoggedIn(session) }
+            adopted = try repo.tokens.withSessionAdoption(identity.generation) {
+                auth = .LoggedIn(session)
+                repo.endClaim()
+            }
         } catch is CancellationError { return false }
         catch {
             try? repo.tokens.withSessionGeneration(identity.generation) {
@@ -358,6 +361,10 @@ final class MainViewModel: ObservableObject {
     /// The cold start's ``restore()`` (or a Retry's) while it runs. A sign-in round waits for it
     /// (``startSignIn(_:)``). Twin: Android `restoreJob`.
     private var restoreTask: Task<Void, Never>?
+
+    /// The unlock in progress, its session read included: a sign-in ends it first (``startSignIn(_:)``).
+    /// Twin: Android `unlockJob`.
+    private(set) var unlockTask: Task<Void, Never>?
     private struct RecoveryOwner: Equatable {
         let userId: String
         let familyId: String
@@ -1089,7 +1096,7 @@ final class MainViewModel: ObservableObject {
     /// no Face ID to get one from `AppLock.authenticate`.
     func onUnlocked(authedCipher: AppLock.Cipher, blob: String, proof: TokenStore.UnlockProof, attempt: UInt64? = nil) {
         let attempt = attempt ?? unlockLifecycle.epoch
-        Task {
+        unlockTask = Task {
             guard unlockLifecycle.isCurrent(attempt) else { return }
             let refresh = (try? AppLock.open(authedCipher, blob)).map { String(decoding: $0, as: UTF8.self) }
             guard let refresh, unlockLifecycle.isCurrent(attempt) else {
@@ -1706,7 +1713,7 @@ final class MainViewModel: ObservableObject {
         unlocking = true
         let attempt = unlockLifecycle.epoch
         pinError = nil
-        Task {
+        unlockTask = Task {
             guard unlockLifecycle.isCurrent(attempt) else { return }
             guard let proof = try? repo.tokens.beginUnlock(), let duressBlob = proof.duressSeal else {
                 pinError = repo.tokens.credentialFailureMessage()
@@ -1879,7 +1886,14 @@ final class MainViewModel: ObservableObject {
     }
 
     /// From the lock screen's "Use password" — drop the armed lock and show login.
-    func signInWithPassword() {
+    func signInWithPassword() { leaveToLogin { [repo] in repo.clearLocalSession() } }
+
+    /// "Sign out" on the screen for a server that can't be reached. Entries this sign-in took back
+    /// from a hold were never opened, so they are held again for the same person. The rest is
+    /// deleted, as at any sign-out. Twin: Android `signOutUnreachable`.
+    func signOutUnreachable() { leaveToLogin { [repo] in repo.abandonSignIn() } }
+
+    private func leaveToLogin(_ clear: @escaping () -> Void) {
         clearLeaveRecovery()
         sessionEnding = true
         stopRecovery()
@@ -1887,16 +1901,16 @@ final class MainViewModel: ObservableObject {
         let epoch = reminderLifecycleEpoch
         Task {
             guard epoch == reminderLifecycleEpoch else { return }
-            await fallbackToLogin()
+            await fallbackToLogin(clear)
         }
     }
 
-    private func fallbackToLogin() async {
+    private func fallbackToLogin(_ clear: (() -> Void)? = nil) async {
         clearLeaveRecovery()
         sessionEnding = true
         stopRecovery()
         beginReminderTeardown()
-        repo.clearLocalSession()
+        if let clear { clear() } else { repo.clearLocalSession() }
         await finishLoggedOutState()
     }
 
@@ -2103,8 +2117,9 @@ final class MainViewModel: ObservableObject {
     /// What the person checks the shown fingerprint against before trusting a server's keys.
     /// TWIN: web providers/AuthProvider.tsx `SERVER_KEY_COMPARE_COPY` (same words).
     static let serverKeyCompareCopy =
-        "Ask the person who runs this server for its security key fingerprint and check that it " +
-        "matches the one below exactly. If it doesn't match, or you can't check it, choose Cancel."
+        "Ask the person who runs the server for its security key fingerprint. If you run it yourself, " +
+        "its server-fingerprint command prints it. It must match the one below exactly. " +
+        "If it doesn't, or you can't check it, choose Cancel."
 
     /// The server-key prompt's message (App/AppRoot.swift, Screens/RecoveryEscrowScreen.swift):
     /// web's dialog description for the prompt's reason (Decision D — `ServerKeyPromptCopy`,
@@ -2117,7 +2132,7 @@ final class MainViewModel: ObservableObject {
     }
 
     /// The pin check itself failed (a malformed answer): nothing is sent to that server.
-    static let serverKeysUnverified = "Couldn't verify this server's security keys. Try again."
+    static let serverKeysUnverified = "Couldn't check that this is the right DossierMD server. Try again."
 
     /// DossierMD accepted the sign-in but this device could not unlock the account's keys.
     static let vaultUnlockFailedCopy = "Couldn't unlock your encryption keys on this device. Sign in again."
@@ -2155,6 +2170,8 @@ final class MainViewModel: ObservableObject {
         // deciding what the device holds.
         await signInCleanup?.value
         await restoreTask?.value
+        unlockTask?.cancel()
+        await unlockTask?.value
         return try await repo.finishSignup(step, emailCode: emailCode)
     }
 
@@ -2270,6 +2287,7 @@ final class MainViewModel: ObservableObject {
         let generation = signInGeneration
         let cleanup = signInCleanup
         let restoring = restoreTask
+        let unlock = unlockTask
         signInTask = Task { [weak self] in
             // An abandoned round's session must be gone before this one reads what it holds: a
             // clear that landed later would wipe THIS round's fresh tokens.
@@ -2279,6 +2297,9 @@ final class MainViewModel: ObservableObject {
             // went on with THIS round's state: its fresh tokens (opening the claimed snapshot
             // offline over the live session) or its claim. Twin: Android `startSignIn`.
             await restoring?.value
+            // An unlock left behind by "Use password" or a refused session gives way to the round.
+            unlock?.cancel()
+            await unlock?.value
             if !Task.isCancelled, let self { await round(self.repo.tokens.accessToken()) }
             // A cancelled round has already given the form back: never clear a newer one's flag.
             if let self, self.signInGeneration == generation {
@@ -2517,8 +2538,8 @@ final class MainViewModel: ObservableObject {
     /// a refused or unreadable one included, because signing out deletes them all (the queue lives
     /// under the vault). Nonisolated, so opening and decrypting the queue file stays off the main thread.
     /// Twin: Android `rememberQueuedWriteCount`.
-    nonisolated func signOutQueueLine() async -> String? {
-        let unsent = signOutConfirmCopy(await repo.offlineQueue()?.open() ?? .empty)
+    nonisolated func signOutQueueLine(kept: Bool = false) async -> String? {
+        let unsent = signOutConfirmCopy(await repo.offlineQueue()?.open() ?? .empty, kept: kept)
         let phrase = FamilyKeyChange.shared.pending == nil ? nil : KeyChangeCopy.SIGN_OUT
         let lines = [phrase, unsent].compactMap { $0 }
         return lines.isEmpty ? nil : lines.joined(separator: "\n\n")

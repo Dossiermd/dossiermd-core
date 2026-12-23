@@ -86,6 +86,6 @@ class LabDisplayRegressionTest {
         assertEquals(6.24, saved.value!!, 0.0)
         assertEquals(4.05, saved.ref_low!!, 0.0)
         assertEquals(6.15, saved.ref_high!!, 0.0)
-        assertEquals(6.24, candidate.value, 0.0)
+        assertEquals(6.24, candidate.value!!, 0.0)
     }
 }

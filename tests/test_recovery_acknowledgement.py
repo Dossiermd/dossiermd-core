@@ -225,6 +225,11 @@ async def test_bad_reissue_proof_does_not_rotate(client, proof):
         del body["current_password"]
     response = await client.post("/auth/2fa/enable", headers=headers, json=body)
     assert response.status_code == (422 if proof == "missing_password" else 400)
+    refusal = {
+        "password": "current password is incorrect",
+        "factor": "invalid two-factor code",
+    }.get(proof)
+    assert refusal is None or response.json()["detail"] == refusal
     assert await snapshot() == before
 
 

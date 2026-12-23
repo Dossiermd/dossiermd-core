@@ -160,7 +160,7 @@ async def test_valid_reuse_opens_once_including_savepoint(db_session):
 
 async def test_provision_requires_preparation_before_mutation(db_session):
     from app.models.family import Family
-    from app.security.boundary import provision_family_key
+    from tests.device_transport import provision_family_key
 
     family_id = uuid.uuid4()
     db_session.add(Family(id=family_id, name="Synthetic"))
@@ -298,7 +298,7 @@ async def test_rotation_reopen_before_commit_preserves_new_key(client, for_write
 
 async def test_prepared_provision_closes_material_after_use(db_session):
     from app.models.family import Family
-    from app.security.boundary import provision_family_key
+    from tests.device_transport import provision_family_key
 
     family_id = uuid.uuid4()
     prepared = await recovery.prepare_recovery_wrap(family_id)

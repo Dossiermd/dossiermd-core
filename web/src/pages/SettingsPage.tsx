@@ -467,7 +467,7 @@ function MenuFeaturesCard() {
               <p className="mb-2 text-[10px] font-semibold uppercase tracking-[0.14em] text-muted-foreground">
                 {group}
               </p>
-              <div className="space-y-2">
+              <div className="grid gap-2 lg:grid-cols-2">
                 {items.map((f) => <FeatureChoice key={f.key} feature={f} />)}
               </div>
             </div>
@@ -1111,7 +1111,7 @@ function SettingsSections() {
     family: <><FamilyNameCard /><FamiliesCard /><div className="space-y-2">{link("/sharing", "Sharing & access")}{!soloUsers && link("/users", "People with sign-in access")}</div></>,
     formats: <><UnitsCard /><FormatCard /></>,
     appearance: <AppearanceCard />,
-    features: <><MenuFeaturesCard />{canEdit && <Button variant="outline" onClick={launchSetup}>Replay setup</Button>}</>,
+    features: <div className="space-y-4"><MenuFeaturesCard />{canEdit && <Button variant="outline" onClick={launchSetup}>Replay setup</Button>}</div>,
     notifications: <><CalendarCard /><EmailInCard /><div className="space-y-2">{link("/reminders", "Reminders")}{link("/notifications", "Notifications")}{link("/security", "Notification privacy and app lock")}</div></>,
     data: <div className="space-y-2">{link("/your-data", "Download and back up your data")}{canEdit && link("/import-data", "Import data")}{link("/integrations", "Integrations and connected services")}</div>,
     plan: <><PlanCard />{eeWeb.SettingsPlanCards && <eeWeb.SettingsPlanCards />}</>,

@@ -911,8 +911,9 @@ struct ShareLinkDialog: View {
             } catch {
                 if sealed && mintOutcomeUnconfirmed(error) { activateUnconfirmed = true }
                 // A file still being checked (409) or removed (410) says so; it used to fail silently.
-                if !retries.record(CREATE_LINK_ACTION, error) {
-                    shareError = friendlyWriteError(error, "Couldn't create the link.")
+                let failure = OutwardShares.userFacing(error)
+                if !retries.record(CREATE_LINK_ACTION, failure) {
+                    shareError = friendlyWriteError(failure, "Couldn't create the link.")
                 }
             }
             busy = false

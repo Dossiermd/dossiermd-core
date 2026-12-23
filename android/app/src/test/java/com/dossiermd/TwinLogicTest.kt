@@ -7878,12 +7878,12 @@ WORKOUT_SECONDS_VECTORS_V1_END */
     // password, name and country, so nothing explained the disabled button.
 
     /** The statements the forms show under the default policy — `current_account_policy()` in
-     *  `app/services/account_acceptance.py` with the default settings (age 18, controller
-     *  "the operator of this server"). Change these with that wording. */
+     *  `app/services/account_acceptance.py` with the default settings (age 18). The
+     *  article leaves out the controller's name, which each service sets. Change these with that wording. */
     private val accountPolicyStatements = listOf(
         "I confirm that I am 18 or older.",
         "I agree to the Terms of Service and acknowledge the Privacy Policy.",
-        "I explicitly consent to the operator of this server storing and processing my health data to provide the " +
+        "I explicitly consent to … storing and processing my health data to provide the " +
             "record-keeping features I choose to use.",
     )
 
@@ -9368,5 +9368,24 @@ class FileScanTwinTest {
         assertEquals("Left out 1 impossible date.", text(1, 0))
         assertEquals("Left out 1 relationship that contradicts the family tree.", text(0, 1))
         assertEquals("Left out 2 impossible dates and 3 relationships that contradict the family tree.", text(2, 3))
+        fun changed(vararg counts: Pair<String, Int>) = com.dossiermd.ui.importLeftOut(mapOf(*counts))
+        assertEquals(
+            "1 medication or supplement schedule had an unknown time zone. Check its reminder times.",
+            changed("schedule_zones_dropped" to 1),
+        )
+        assertEquals(
+            "1 medication or supplement schedule couldn't be read. Set its times and reminders again.",
+            changed("schedules_unreadable" to 1),
+        )
+        assertEquals(
+            "Left out 1 impossible date. Reminders are off for 1 copied medication or supplement, because this family already gets the same ones.",
+            changed("life_dates_skipped" to 1, "duplicate_reminders_off" to 1),
+        )
+        assertEquals(
+            "2 medication or supplement schedules had an unknown time zone. Check their reminder times. " +
+                "2 medication or supplement schedules couldn't be read. Set their times and reminders again. " +
+                "Reminders are off for 2 copied medications or supplements, because this family already gets the same ones.",
+            changed("schedule_zones_dropped" to 2, "schedules_unreadable" to 2, "duplicate_reminders_off" to 2),
+        )
     }
 }

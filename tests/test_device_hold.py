@@ -317,7 +317,8 @@ async def test_the_demo_account_stays_denied_by_its_own_rule(client, monkeypatch
     async with db.SessionLocal() as session:
         await session.execute(update(User).where(User.id == user.id).values(is_demo=True))
         await session.commit()
-    reply = await _call(client, token, "POST", "/auth/2fa/setup", PASS)
+    # With no password in it, the request reaches the route instead of a password proof.
+    reply = await _call(client, token, "POST", "/auth/2fa/setup", {})
     assert reply.status_code == 403
     assert reply.json()["detail"] == "the demo account is read-only"
 

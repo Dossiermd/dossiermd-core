@@ -201,6 +201,19 @@ class LabRangeSourceEditorTest {
         assertEquals("high", save(saved).flag)
     }
 
+    // TWIN: web AddLabPanelDialog.test.tsx ↔ iOS LabDisplayRegressionTests.
+    @Test fun aResultPrintedOnlyAsALimitStaysText() {
+        val saved = create(LabPanelSeed("electrolytes", "Electrolytes", "2026-10-01", "doc", listOf(
+            ExtractedLabResult("potassium", "Potassium", unit = "mmol/L", value_text = "< 1.5", ref_text = "3.5 - 5.1"))))
+        compose.onNodeWithText("< 1.5 mmol/L").assertExists()
+        compose.onNodeWithText("3.5 - 5.1").assertExists()
+        val row = save(saved)
+        assertEquals("< 1.5 mmol/L", row.value_text)
+        assertEquals("3.5 - 5.1", row.ref_text)
+        assertEquals("report", row.ref_source)
+        assertNull(row.value); assertNull(row.ref_low); assertNull(row.flag)
+    }
+
     @Test fun aRangeWeCouldNotReadIsNeverReplacedByTheCatalogues() {
         val saved = create(LabPanelSeed("electrolytes", "Electrolytes", "2026-10-01", "doc",
             listOf(ExtractedLabResult("potassium", "Potassium", 4.2, "mmol/L", range_unread = true))))

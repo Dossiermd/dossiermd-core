@@ -39,9 +39,16 @@ labels. Never stamp `T00:00:00` or a UTC noon: west or far east of Greenwich tha
 unit, one range ("3.5 - 5.1") or one-sided bound ("< 41", "≥ 90", "up to 5"), and the report's
 marker ("H", "LL", "CRITICAL", "↑") as `ExtractedLabResult.report_flag`, which seeds "Flag on the
 report". It never returns "normal". Two ranges, a second bare number, a marker that contradicts
-the range, words that make it a cut-off ("<25 deficient"), or a value equal to an exclusive bound return neither, with `range_unread: true`: the
+the range, words that make it a cut-off ("<25 deficient"), or a second range or marker under a value its range calls normal return neither, with `range_unread: true`: the
 seeded row then shows `RANGE_UNREAD_NOTE` and keeps a BLANK range on every client, because a suggested one could call the value
-normal against the report. A result printed only as a limit ("< 0.5") is not a candidate. **The report's own flag** is recorded per
+normal against the report. A value equal to an exclusive bound ("41" against "< 41") is outside it, but stored
+bounds are inclusive: the bound is kept and the side is seeded as the flag. A range or marker printed on the
+line UNDER a result is never read as that result's, because a report read column by column can print another
+row's there: the row is marked `range_unread` and its `context` shows both lines. **A result printed only as a
+limit** ("CRP < 0.5 mg/L (<5)") has a null `value`, `value_text: "< 0.5"` and `ref_text: "< 5"`; every client
+seeds a text row "< 0.5 mg/L" with no suggested range, so its flag is `indeterminate` unless the report prints
+one. A limit that may be a guide a row of bands or a range without its result ("LDL < 2.0 optimal", "Vitamin D <25 25-50 >50", "CRP < 5 mg/L 12")
+is not a candidate, and a unit the line does not print is never added to the text. **The report's own flag** is recorded per
 result ("Flag on the report": low/high/critical low/critical high/abnormal) through the
 existing `flag` input (`flag_source: "user"`) and read back as `LabResultOut.report_flag`
 so editors round-trip it. A panel edit still REPLACES its results (a row sent without

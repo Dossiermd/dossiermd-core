@@ -11,9 +11,9 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.family import Family, FamilyMember
 from app.security import recovery
-from app.security.boundary import provision_family_key
 from app.security.kms import KMS
 from app.security.principal import Principal
+from tests.device_transport import provision_family_key
 from tests.edition import MODULE_PREFIXES
 
 DAY = datetime.date(2026, 1, 15)

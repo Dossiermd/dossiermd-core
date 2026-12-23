@@ -1,6 +1,7 @@
 import { Check, Copy, KeyRound, ShieldAlert } from "lucide-react";
 import { useState } from "react";
 import { useNavigate } from "react-router-dom";
+import { eeWeb } from "#extension/web";
 import { Button } from "@/components/ui/button";
 import { useClipboard } from "@/lib/clipboard";
 import type { Schemas } from "@/lib/schema";
@@ -59,9 +60,9 @@ export function RecoveryReveal({
           <p className="font-semibold text-foreground">Save your recovery phrase</p>
           <p className="mt-1 text-muted-foreground">
             Write these {words.length} words down in order. If you forget your password and have no
-            other signed-in device, you need this phrase to reset it and keep your records. It also
-            restores your data from a backup or onto a new server. We can’t see it or recover it for
-            you, and we won’t show it again.
+            other signed-in device, you need this phrase to reset it and keep your records.
+            {!eeWeb.managedService && " It also restores your data from a backup or onto a new server."} We
+            can’t see it or recover it for you, and we won’t show it again.
           </p>
         </div>
       </div>

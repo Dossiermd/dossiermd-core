@@ -476,6 +476,29 @@ describe("lab review range sources", () => {
     expect(firstResult(create)).toMatchObject({ ref_high: 5.7, ref_source: "suggested" });
   });
 
+  // TWIN: Android LabRangeSourceEditorTest ↔ iOS LabDisplayRegressionTests.
+  it.each([
+    { read: { ref_text: "< 5" }, expected: "< 5", ref: { ref_text: "< 5", ref_source: "report" } },
+    { read: { range_unread: true }, expected: "", ref: { ref_source: null } },
+  ])("keeps a result printed only as a limit as text: $expected", async ({ read, expected, ref }) => {
+    const create = vi.spyOn(api, "createLabPanel").mockResolvedValue({} as never);
+    render(<QueryClientProvider client={createQueryClient()}><MemoryRouter>
+      <ResolvedFlagFixture familyId="f1"><AddLabPanelDialog familyId="f1" member={{ id: "m1" } as Member}
+        catalog={{ analytes: [{ key: "crp", label: "CRP", unit: "mg/L", ref_low: null, ref_high: 5, category: "Inflammation" }],
+          panels: [{ key: "custom", label: "Test results", analytes: [] }] } as LabCatalog}
+        seed={{ panelType: "custom", documentId: "d1", collectedOn: "2026-08-14", results: [{ analyte: "crp", analyte_label: "CRP",
+          value: null, value_text: "< 0.5", unit: "mg/L", ...read }] as never }}
+        open onOpenChange={() => {}} /></ResolvedFlagFixture>
+    </MemoryRouter></QueryClientProvider>);
+    expect((screen.getByLabelText("CRP result") as HTMLInputElement).value).toBe("< 0.5 mg/L");
+    expect((screen.getByLabelText("CRP expected result") as HTMLInputElement).value).toBe(expected);
+    expect(screen.getByText(FLAG_LABEL.indeterminate)).toBeTruthy();
+    expect(screen.queryAllByText(RANGE_UNREAD_NOTE)).toHaveLength(expected ? 0 : 1);
+    fireEvent.click(screen.getByRole("button", { name: "Save results" }));
+    await waitFor(() => expect(create).toHaveBeenCalledTimes(1));
+    expect(JSON.parse(JSON.stringify(create.mock.calls[0][1])).results).toEqual([{ analyte: "crp", value_text: "< 0.5 mg/L", ...ref }]);
+  });
+
   it("asks for a report's unknown collection date instead of using today", async () => {
     const create = vi.spyOn(api, "createLabPanel").mockResolvedValue({} as never);
     render(<QueryClientProvider client={createQueryClient()}><MemoryRouter>

@@ -224,6 +224,13 @@ class PopulatedExtractionRoutesTest {
         Assert.assertTrue(!result.has("ref_high") || result.get("ref_high").isJsonNull)
     }
 
+    @Test fun aResultPrintedOnlyAsALimitIsPreviewedAsPrinted() {
+        api.on("$path/extract", """{"member_id":"mem-1","candidates":[]}""")
+            .on("$path/lab-extract", """{"member_id":"mem-1","candidates":[{"analyte":"crp","analyte_label":"CRP","value":null,"value_text":"< 0.5","ref_text":"< 5","unit":"mg/L"}]}""")
+        render()
+        compose.awaitText("CRP: < 0.5 mg/L")
+    }
+
     @Test fun manualLabEntryRemainsAvailableWhenSuggestionsAreUnavailable() {
         session.value = testSession(featureFlags = TEST_FEATURE_FLAGS + ("lab_extraction" to false))
         api.on(path, document.dropLast(1) + """, "parse_status":"parsed", "extracted_count":6}""")

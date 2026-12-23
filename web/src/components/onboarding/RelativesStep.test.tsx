@@ -19,7 +19,7 @@ vi.mock("@/providers/AuthProvider", async (original) => ({
 const self = { id: "self-1", display_name: "Jamie", is_self: true } as Member;
 const LIMIT = "Your plan has reached its limit for people. You can remove someone or upgrade from Settings.";
 const LIMIT_NO_BILLING =
-  "This family has reached its limit for people. You can remove someone, or ask whoever runs this server to raise the limit.";
+  "This family has reached its limit for people. You can remove someone, or ask for the limit to be raised.";
 
 function setup() {
   const onDone = vi.fn();
