@@ -22,8 +22,9 @@ import { useFormWrite } from "@/lib/useFormWrite";
 import { FormWriteError } from "@/components/FormWriteError";
 import { LeaveFormDialog } from "@/components/LeaveFormDialog";
 import { useAuth } from "@/providers/AuthProvider";
-import { lifeDatesProblem } from "@/lib/lifeDates";
+import { deceasedMinFor, lifeDatesProblem } from "@/lib/lifeDates";
 import { today } from "@/lib/utils";
+import { createOutcomeUnknown } from "@/lib/idempotency";
 import {
   newMemberRelationship,
   NO_RELATIONSHIP,
@@ -41,6 +42,15 @@ import {
 import type { BiologicalSex, Member } from "@/lib/types";
 
 const MANAGED_ACK_KEY = "mm.managedPersonAck";
+
+/** Whether this device remembers the acknowledgment. Blocked site data throws: ask again. */
+function readManagedAck(): boolean {
+  try {
+    return localStorage.getItem(MANAGED_ACK_KEY) === "1";
+  } catch {
+    return false;
+  }
+}
 
 export function AddMemberDialog({
   familyId,
@@ -112,7 +122,7 @@ export function AddMemberDialog({
   const [biological, setBiological] = useState(true); // off = adoptive/step relation
   // One-time acknowledgment that you're recording a third party's health data. Gated only
   // until the user accepts it once (remembered per-device); after that it's silent.
-  const [managedAcked, setManagedAcked] = useState(() => localStorage.getItem(MANAGED_ACK_KEY) === "1");
+  const [managedAcked, setManagedAcked] = useState(readManagedAck);
   const [ackChecked, setAckChecked] = useState(false);
   const option = RELATION_OPTIONS.find((o) => o.label === relationLabel);
   // Say what's impossible before submit — the server refuses the same dates (a 422); this is
@@ -125,9 +135,7 @@ export function AddMemberDialog({
     deceasedApproximate: deceasedApprox,
     today: today(),
   });
-  // An approximate date of passing is only its year, so it may fall earlier in the birth year.
-  const birthFloor = birthDate || (birthYear ? `${birthYear}-01-01` : undefined);
-  const deceasedMin = deceasedApprox && birthFloor ? `${birthFloor.slice(0, 4)}-01-01` : birthFloor;
+  const deceasedMin = deceasedMinFor({ birthDate, birthYear, deceasedApproximate: deceasedApprox });
   // Only a member of the current roster counts (a host anchor may arrive after first render).
   const resolvedTargetId = members.some((m) => m.id === targetId)
     ? targetId
@@ -219,11 +227,32 @@ export function AddMemberDialog({
             : {}),
         }
   );
+  const mounted = useRef(true);
+  useEffect(() => {
+    mounted.current = true;
+    return () => { mounted.current = false; };
+  }, []);
+  // The attempt that went unanswered at least once: a later refusal doesn't prove it saved nothing.
+  const unanswered = useRef<string | null>(null);
   const write = useFormWrite<Parameters<typeof api.createMember>[1], Member>({
     owner: { epoch, userId: user?.id ?? "", familyId, subjectId: "", endpoint: "members" },
-    send: async (snapshot) => ({ outcome: "confirmed", result: await api.createMember(
-      snapshot.owner.familyId, snapshot.body, { idempotencyKey: snapshot.key },
-    ) }),
+    send: async (snapshot) => {
+      try {
+        return { outcome: "confirmed", result: await api.createMember(
+          snapshot.owner.familyId, snapshot.body, { idempotencyKey: snapshot.key },
+        ) };
+      } catch (err) {
+        if (createOutcomeUnknown(err)) unanswered.current = snapshot.key;
+        // The dialog went with its page while this was on the wire: nobody is left to show the
+        // error, so say it here (never to whoever signed in since).
+        if (!mounted.current && snapshot.owner.epoch === sessionEpoch()) {
+          toast.error(unanswered.current === snapshot.key
+            ? `We couldn't confirm whether ${snapshot.body.display_name} was added. Check your people before adding them again.`
+            : `${snapshot.body.display_name} wasn't added. Open "Add person" to try again.`);
+        }
+        throw err;
+      }
+    },
     failureMessage: relationshipRefusal,
     onAcknowledged: (ack, snapshot) => {
       if (ack.outcome !== "confirmed") return;

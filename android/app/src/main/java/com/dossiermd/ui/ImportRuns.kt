@@ -62,7 +62,7 @@ fun importPreviewHeadline(p: ImportPreviewOut): String = when {
  *  so it is observed rather than only discovered on a frightening run. */
 fun importDedupLine(duplicates: Int): String =
     if (duplicates == 0) {
-        "Nothing here duplicates what you already have."
+        "No duplicates found in this file."
     } else {
         "${importCount(duplicates)} reading(s) are already in your record and will be skipped."
     }

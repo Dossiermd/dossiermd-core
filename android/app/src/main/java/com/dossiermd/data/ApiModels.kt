@@ -6492,6 +6492,52 @@ data class VaultKeysOut(
     val vault_epoch: Map<String, Any?>,
 )
 
+/** Who in the family holds its keys, and the public key a new copy is sealed to. */
+data class MemberPublicKeyOut(
+    val user_id: String,
+    val has_family_key: Boolean = false,
+    val pub_user_kem: String? = null,
+    val pub_user_sign: String? = null,
+)
+
+/** One member's sealed copy of the new keys; [sealed_to] is the SHA-256 of their public key. */
+data class KeyChangeMemberCopy(
+    val user_id: String,
+    val sealed_to: String,
+    val wrapped_vk: String,
+    val signature: String,
+)
+
+data class FamilyKeyChangeIn(
+    val attempt_id: String,
+    val new_keys: String,
+    val new_pub_vault_sig: String,
+    val new_pub_vault_private_sig: String,
+    val member_copies: List<KeyChangeMemberCopy>,
+    val recovery_wrapped: String,
+    val recovery_hsm_wrapped: String? = null,
+    val password: String = "",
+    val opaque_ceremony_id: String? = null,
+    val opaque_ke3: String? = null,
+    val totp_code: String? = null,
+    val passkey_handle: String? = null,
+    val passkey_assertion: com.google.gson.JsonObject? = null,
+) {
+    override fun toString() = "FamilyKeyChangeIn([redacted])"
+}
+
+data class FamilyKeyChangeAttempt(
+    val attempt_id: String,
+    val status: String,
+    val status_at: String,
+    val error: String? = null,
+)
+
+data class FamilyKeyChangeOut(
+    val recommended: Boolean,
+    val attempt: FamilyKeyChangeAttempt? = null,
+)
+
 data class StrictTnoIn(
     val family_id: String,
     val strict_tno: Boolean? = null,

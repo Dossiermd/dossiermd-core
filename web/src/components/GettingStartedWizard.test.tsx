@@ -1149,6 +1149,23 @@ describe("GettingStartedWizard recap", () => {
   });
 });
 
+describe("GettingStartedWizard birth year", () => {
+  it("explains an impossible year beside the field and holds Save", async () => {
+    await openWizard();
+    const year = screen.getByLabelText("Birth year");
+    fireEvent.change(year, { target: { value: "2030" } });
+    expect(dialog().getByRole("alert").textContent).toBe("Birth year can't be in the future.");
+    expect((dialog().getByRole("button", { name: "Save" }) as HTMLButtonElement).disabled).toBe(true);
+
+    // Nothing is wrong yet while a year is still being typed.
+    fireEvent.focus(year);
+    fireEvent.change(year, { target: { value: "19" } });
+    expect(dialog().queryByRole("alert")).toBeNull();
+    fireEvent.blur(year);
+    expect(dialog().getByRole("alert").textContent).toBe("Enter a year from 1850 on, like 1990.");
+  });
+});
+
 describe("GettingStartedWizard discard guard", () => {
   const typeBirthYear = (v: string) => fireEvent.change(screen.getByLabelText("Birth year"), { target: { value: v } });
 

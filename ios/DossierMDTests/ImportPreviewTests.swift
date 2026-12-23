@@ -201,7 +201,8 @@ final class ImportPreviewTests: XCTestCase {
         for warning in ["stopped after 20000 readings (very large export)", tail,
             "only the first 1 new readings will be imported (20000 more are ready for a second import)",
             "20000 reading(s) are already in this person's history", "refused 1 implausible reading(s)",
-            "only the first 20000 readings were imported", "skipped 1 reading(s) already imported"] {
+            "only the first 20000 readings were imported", "skipped 1 reading(s) already imported",
+            "left out 3 reading(s) from a time when stored readings can't be read"] {
             var p = try preview(); p.warnings = [warning]; p.errors = [warning]
             XCTAssertEqual(importPreviewWarnings(p), [warning])
             XCTAssertTrue(importPreviewIssues(p).isEmpty)

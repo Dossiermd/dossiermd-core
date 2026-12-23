@@ -1,5 +1,6 @@
 """ARQ job bodies. They are registered unconditionally, so each stops at the flag, except the
-prune: it only closes, deletes and clears, and retention must hold after a rollback."""
+audit rules, which always run, and the prune: it only closes, deletes and clears, and retention
+must hold after a rollback."""
 
 from __future__ import annotations
 
@@ -9,9 +10,14 @@ from typing import Any
 
 from app import db
 from app.config import get_settings
-from app.services.secops import alerts, deadman, engine, feeds, notify, prune
+from app.services.secops import alerts, audit_rules, deadman, engine, feeds, notify, prune
 
 logger = logging.getLogger(__name__)
+
+
+async def secops_audit_rules(ctx: dict[str, Any]) -> int:
+    # Apart from the tick, so a slow rule here cannot spend the tick's time, nor the reverse.
+    return await audit_rules.run_audit_rules(db.SessionLocal, ctx.get("redis"))
 
 
 async def secops_tick(ctx: dict[str, Any]) -> int:

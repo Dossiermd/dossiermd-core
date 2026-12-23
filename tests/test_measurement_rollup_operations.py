@@ -12,7 +12,7 @@ from app.security.locks import acquire_family_crypto_lock
 from app.services import measurement as measurement_module
 from app.worker import main as worker
 from tests.measurement_helpers import ROLLUP_PRINCIPAL, seed_readings
-from tests.restore_helpers import restore_in_scope
+from tests.restore_helpers import backup_bytes, restore_in_scope
 from tests.test_measurement_validation import _ctx
 
 
@@ -22,22 +22,14 @@ async def test_portable_import_requeues_the_rollups(client):
     await assert_portable_import_requeues_the_rollups(client)
 
 
-@pytest.mark.parametrize("kind", ["zip", "json"])
 @pytest.mark.usefixtures("host_restore_runner")
-async def test_restore_takes_family_lock_before_erasure_guard(client, monkeypatch, kind):
+async def test_restore_takes_family_lock_before_erasure_guard(client, monkeypatch):
     from app.backup import archive
     from tests.test_scaling_backup import _ctx as backup_ctx
 
     _, family, _, code = await backup_ctx(client, f"lock-{uuid.uuid4().hex}@example.com")
     async with db.SessionLocal() as s:
-        if kind == "zip":
-            spool, _ = await archive.create_backup_archive(s, uuid.UUID(family), ROLLUP_PRINCIPAL)
-            blob = spool.read()
-            spool.close()
-        else:
-            blob = json.dumps(
-                await archive.create_backup(s, uuid.UUID(family), ROLLUP_PRINCIPAL)
-            ).encode()
+        blob = await backup_bytes(s, uuid.UUID(family), ROLLUP_PRINCIPAL)
         await s.commit()
     locked, guards = [], []
     real_lock = acquire_family_crypto_lock

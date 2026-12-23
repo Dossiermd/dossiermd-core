@@ -177,7 +177,8 @@ The design accepts these trade-offs on purpose. Most of them follow from a decis
 8. **Copies that left cannot be recalled.** Exports, archives, emails, opened reports, records received by another family and offline phones are outside the reach of revocation and erasure. Earlier backups persist until the operator's backup expiry deletes them.
 9. **Person erasure in a shared family is not instant.** The family's key survives because others still use it, so the person's rows become unreadable when the sweep deletes them, not at the moment of the request.
 10. **Key material in memory is cleared on a best-effort basis.** DEK buffers are overwritten when a unit of work ends, but Python and OpenSSL can keep copies that the application cannot reach.
-11. **Zero-standing-key families have no key rotation, and the apps trust the server's keys on first use.** The server keys the apps check are not pinned yet.
+11. **Someone who left a zero-standing-key family keeps the keys their devices held until an owner changes them**, and a copy of the data made before the change stays open to them ([Changing the keys](encryption-model.md#changing-the-keys)).
+12. **The apps trust the server's keys on first use.** The server keys the apps check are not pinned yet.
 
 ## Related
 

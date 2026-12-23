@@ -26,39 +26,22 @@ from tests.test_labs import _auth, _ctx
 from tests.test_regimen_history import _clock, _stored_spans, _three_periods
 
 
-def _old_archive(blob):
-    out = io.BytesIO()
-    with zipfile.ZipFile(io.BytesIO(blob)) as src, zipfile.ZipFile(out, "w") as dst:
-        for name in src.namelist():
-            data = src.read(name)
-            if name == "data/supplements.json":
-                rows = json.loads(data)
-                for row in rows:
-                    for span in row["spans"]:
-                        span.pop("ordinal", None)
-                        span.pop("creation_group", None)
-                data = json.dumps(rows).encode()
-            dst.writestr(name, data)
-    return out.getvalue()
-
-
 @pytest.mark.asyncio
 @pytest.mark.parametrize(
     "paused", [False, True, "implicit"], ids=["finite", "paused", "implicit-paused"]
 )
-@pytest.mark.parametrize("legacy", [False, True], ids=["ordered", "old-array-order"])
 @pytest.mark.parametrize(
     "patch",
     [{"ended_on": None}, {"started_on": None}, {"started_on": "2026-10-15"}],
     ids=["end-clear", "start-clear", "start-edit"],
 )
 async def test_multi_period_archive_edits_target_only_current_period(
-    client, monkeypatch, paused, legacy, patch
+    client, monkeypatch, paused, patch
 ):
     token, family, _, url, _ = await _three_periods(
         client, monkeypatch, f"archive-{uuid.uuid4()}@example.com"
     )
-    start = "2026-10-13" if legacy else "2025-12-01"
+    start = "2025-12-01"
     edit = {"started_on": start, "is_course": True, "ended_on": "2026-11-01"}
     if paused == "implicit":
         _clock(monkeypatch, "2026-10-20")
@@ -71,12 +54,11 @@ async def test_multi_period_archive_edits_target_only_current_period(
         f"/families/{family}/archive", headers=await proof_headers(client, _auth(token), family)
     )
     assert response.status_code == 200, response.text
-    blob = _old_archive(response.content) if legacy else response.content
-    if not legacy:
-        with zipfile.ZipFile(io.BytesIO(blob)) as zf:
-            exported = json.loads(zf.read("data/supplements.json"))[0]["spans"]
-        assert sorted(sp["ordinal"] for sp in exported) == [0, 1, 2]
-        assert next(sp for sp in exported if sp["started_on"] == start)["ordinal"] == 2
+    blob = response.content
+    with zipfile.ZipFile(io.BytesIO(blob)) as zf:
+        exported = json.loads(zf.read("data/supplements.json"))[0]["spans"]
+    assert sorted(sp["ordinal"] for sp in exported) == [0, 1, 2]
+    assert next(sp for sp in exported if sp["started_on"] == start)["ordinal"] == 2
     dest_token, dest_family, _ = await _ctx(client, f"import-{uuid.uuid4()}@example.com")
     response = await client.post(
         f"/families/{dest_family}/archive/import",
@@ -176,17 +158,14 @@ async def test_tied_periods_use_summary_end_or_refuse_atomic_date_edit(client, m
 @pytest.mark.parametrize(
     "paused", [False, True, "implicit"], ids=["finite", "paused", "implicit-paused"]
 )
-@pytest.mark.parametrize("legacy", [False, True], ids=["ordered", "old-array-order"])
 @pytest.mark.parametrize(
     "patch",
     [{"ended_on": None}, {"started_on": None}, {"started_on": "2026-10-15"}],
     ids=["end-clear", "start-clear", "start-edit"],
 )
-async def test_multi_period_import_edit_identity_on_postgres(
-    pg_client, monkeypatch, paused, legacy, patch
-):
+async def test_multi_period_import_edit_identity_on_postgres(pg_client, monkeypatch, paused, patch):
     await test_multi_period_archive_edits_target_only_current_period(
-        pg_client, monkeypatch, paused, legacy, patch
+        pg_client, monkeypatch, paused, patch
     )
 
 

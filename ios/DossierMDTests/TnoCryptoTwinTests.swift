@@ -2208,6 +2208,7 @@ final class TnoCryptoTwinTests: XCTestCase {
         XCTAssertEqual(try grantKey(captured("/members")[1]), newKey)
         XCTAssertEqual(VaultCustody.heldKeyEpoch(fid), 2)
         assertSessionAndOtherFamilyKept("refreshed")
+        XCTAssertNil(VaultUnlockPrompt.shared.familyId)
 
         // 2. Every failing shape ends as VAULT_KEYS_CHANGED after at most one fetch and one re-send.
         //    (held epoch, what vault-keys offers, re-sends expected)
@@ -2222,6 +2223,7 @@ final class TnoCryptoTwinTests: XCTestCase {
             VaultCustody.lockInMemory()
             try hold(row.held)
             TnoStubURLProtocol.reset()
+            VaultUnlockPrompt.shared.clear()
             TnoStubURLProtocol.handler = { request in
                 if request.url?.path.hasSuffix("/auth/vault-keys") == true {
                     return (row.keysStatus, "application/json", row.keysStatus == 200 ? vaultKeys(row.offered) : Data(#"{"detail":"down"}"#.utf8))
@@ -2243,7 +2245,10 @@ final class TnoCryptoTwinTests: XCTestCase {
             XCTAssertEqual(captured("/members").count, 1 + row.resends, "\(row.name): never a loop")
             XCTAssertGreaterThanOrEqual(try XCTUnwrap(VaultCustody.heldKeyEpoch(fid)), row.held, "\(row.name): never backwards")
             assertSessionAndOtherFamilyKept(row.name)
+            // Only the password helps now, unless the server refuses the very epoch it asked for.
+            XCTAssertEqual(VaultUnlockPrompt.shared.familyId, row.resends == 0 ? fid : nil, row.name)
         }
+        VaultUnlockPrompt.shared.clear()
 
         // A bundle at a LOWER epoch than the one held is never taken, and an equal one is no refresh.
         VaultCustody.lockInMemory()

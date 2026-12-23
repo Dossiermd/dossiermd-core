@@ -2,7 +2,7 @@
 
 This is the crown-jewel guarantee for an encryption-first product (CLAUDE.md: the recovery
 phrase is "the linchpin"). Until now only the wrap/unwrap primitive was tested — nothing
-exercised `create_backup`/`restore_backup`, so a restore that silently dropped or failed to
+exercised the backup itself, so a restore that silently dropped or failed to
 decrypt data would ship green. Here we build a real encrypted archive from data written
 through the API, restore it onto a *fresh* instance (a separate engine) using the phrase, and
 prove the record decrypts to its original plaintext under the re-keyed DEK.
@@ -18,7 +18,7 @@ from cryptography.exceptions import InvalidTag
 from sqlalchemy import func, select
 
 from app import db
-from app.backup.archive import create_backup, create_backup_archive, restore_backup
+from app.backup.archive import create_backup_archive, restore_backup_archive
 from app.models.audit import AuditAction, AuditLog
 from app.models.family import Family
 from app.models.family_key import FamilyKey
@@ -27,7 +27,13 @@ from app.security.boundary import open_family_cipher
 from app.security.principal import Principal
 from app.services.feature_flags import PolicyActor
 from tests.account_acceptance import valid_acceptance
-from tests.restore_helpers import replay_restored, restore_in_scope
+from tests.restore_helpers import (
+    backup_bytes,
+    pack_backup,
+    replay_restored,
+    restore_in_scope,
+    unpack_backup,
+)
 
 SECRET_TITLE = "BACKUPTESTsecretDiagnosis"
 
@@ -65,9 +71,9 @@ async def _seed(client, email: str):
     return uuid.UUID(unit_id), uuid.UUID(rec.json()["id"]), recovery
 
 
-async def _backup(family_id: uuid.UUID) -> dict:
+async def _backup(family_id: uuid.UUID) -> bytes:
     async with db.SessionLocal() as s:
-        archive = await create_backup(s, family_id, Principal.worker("backup"))
+        archive = await backup_bytes(s, family_id, Principal.worker("backup"))
         await s.commit()
     return archive
 
@@ -110,16 +116,18 @@ async def test_backup_restore_round_trip_via_recovery_phrase(client, db_session,
         token = create_token(str(user.id), "access", token_version=user.token_version)
     user_id, generation, security_sentinels = await seed_account_security(client, token)
     archive = await _backup(family_id)
+    manifest, _ = unpack_backup(archive)
 
-    # Old backups carry no presentation or subscription authority; billing/import are irrelevant.
+    # A backup carries no presentation or subscription authority; billing/import are irrelevant.
     from app.config import get_settings
 
     monkeypatch.setattr(get_settings(), "archive_import_enabled", False)
-    assert "plan_summary" not in archive and "billing_subscriptions" not in archive
+    assert "plan_summary" not in json.dumps(manifest)
+    assert "billing_subscriptions" not in manifest["tables"]
     # The archive is ciphertext-only — the record title must NOT appear in plaintext.
-    assert archive["encrypted"] is True
-    assert SECRET_TITLE not in json.dumps(archive), "backup archive leaked plaintext"
-    assert_no_account_state([json.dumps(archive)], security_sentinels)
+    assert manifest["encrypted"] is True
+    assert SECRET_TITLE not in json.dumps(manifest), "backup archive leaked plaintext"
+    assert_no_account_state([json.dumps(manifest)], security_sentinels)
     # A different operational master key cannot read source credentials; recovery still
     # restores the health record, without reconstructing any login account.
     destination_kms = LocalKMS(b"\x07" * 32)
@@ -127,14 +135,14 @@ async def test_backup_restore_round_trip_via_recovery_phrase(client, db_session,
 
     # Restore onto a FRESH instance (db_session is a separate engine) using the phrase.
     restored_family_id = await restore_in_scope(
-        restore_backup, db_session, archive, recovery, Principal.worker("restore")
+        restore_backup_archive, db_session, archive, recovery, Principal.worker("restore")
     )
     await db_session.commit()
     assert restored_family_id == family_id  # ids preserved (AAD binds to record:<id>)
     assert await db_session.get(User, user_id) is None
     key = await db_session.scalar(select(FamilyKey).where(FamilyKey.family_id == family_id))
     assert key.recovery_holder_user_id is None  # login policy never rides a patient backup
-    assert "recovery_holder_user_id" not in json.dumps(archive)
+    assert "recovery_holder_user_id" not in json.dumps(manifest)
 
     # The restored record decrypts to the original plaintext under the re-derived+re-wrapped DEK.
     async with open_family_cipher(
@@ -197,7 +205,7 @@ async def test_restore_with_wrong_recovery_phrase_fails(client, db_session, monk
     _f2, _r2, other_recovery = await _seed(client, "someone-else@example.com")
     with pytest.raises(InvalidTag):
         await restore_in_scope(
-            restore_backup, db_session, archive, other_recovery, Principal.worker("restore")
+            restore_backup_archive, db_session, archive, other_recovery, Principal.worker("restore")
         )
 
     # Failure is isolated even when a caller catches it without rolling back.
@@ -209,15 +217,15 @@ async def test_restore_with_wrong_recovery_phrase_fails(client, db_session, monk
     )
 
 
-async def test_legacy_backup_receipts_are_excluded(client):
+async def test_backup_excludes_mail_receipts(client):
     from tests.inbound_consent_helpers import assert_no_authority_bytes, seed_inbound_state
     from tests.test_scaling_backup import _ctx
 
-    token, family_id, member_id, _ = await _ctx(client, "legacy-mail-backup@example.com")
+    token, family_id, member_id, _ = await _ctx(client, "mail-backup@example.com")
     await seed_inbound_state(token, family_id, member_id)
-    archive = await _backup(uuid.UUID(family_id))
-    assert_no_authority_bytes(json.dumps(archive))
-    assert archive["documents"][0]["document_type"] == "email"
+    manifest, _ = unpack_backup(await _backup(uuid.UUID(family_id)))
+    assert_no_authority_bytes(json.dumps(manifest))
+    assert manifest["tables"]["documents"][0]["document_type"] == "email"
 
 
 @pytest.mark.parametrize("legacy", [False, True], ids=["emergency-contact", "legacy-provider"])
@@ -298,15 +306,15 @@ async def test_care_payload_survives_bounded_backup_restore(client, db_session, 
 pytestmark = pytest.mark.usefixtures("host_restore_runner")
 
 
-# --- Metadata-only originals through the legacy v1 format ------------------------
+# --- Metadata-only originals ---------------------------------------------------------
 
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("source_status", ["pending", "blocked"])
-async def test_metadata_only_import_v1_backup_fresh_restore(
+async def test_metadata_only_import_backup_fresh_restore(
     client, db_session, monkeypatch, host_restore_runner, source_status
 ):
-    """Portable import of an original the archive did not carry → real v1 backup → fresh
+    """Portable import of an original the archive did not carry → real backup → fresh
     restore: availability, scan state, name, size and the direct link all survive, the
     restored byte gate refuses before any blob read, and the readable control still works."""
     from fastapi import HTTPException
@@ -319,13 +327,14 @@ async def test_metadata_only_import_v1_backup_fresh_restore(
     target, ids = await unavailable_import_case(client, source_status)
     family_id = uuid.UUID(target[1])
     archive = await _backup(family_id)
-    rows = {row["id"]: row for row in archive["documents"]}
+    manifest, blobs = unpack_backup(archive)
+    rows = {row["id"]: row for row in manifest["tables"]["documents"]}
     missing = rows[str(ids["unavailable"])]
     assert (missing["file_available"], missing["scan_status"]) == (False, source_status)
     assert (missing["display_name"], missing["size_bytes"]) == ("Imported study", 0)
-    assert missing["content_ciphertext"] == ""
+    assert "content_path" not in missing and f"documents/{missing['id']}.bin" not in blobs
     assert rows[str(ids["available"])]["file_available"] is True
-    assert {link["document_id"] for link in archive["record_document_links"]} >= {
+    assert {link["document_id"] for link in manifest["tables"]["record_document_links"]} >= {
         str(ids["unavailable"]),
         str(ids["available"]),
     }
@@ -339,7 +348,7 @@ async def test_metadata_only_import_v1_backup_fresh_restore(
 
     monkeypatch.setattr(document_service, "load_document_blob", spy)
     await restore_in_scope(
-        restore_backup, db_session, archive, target[3], Principal.worker("restore")
+        restore_backup_archive, db_session, archive, target[3], Principal.worker("restore")
     )
     await db_session.commit()
     restored = await db_session.get(Document, ids["unavailable"])
@@ -362,11 +371,11 @@ async def test_metadata_only_import_v1_backup_fresh_restore(
 
 
 @pytest.mark.asyncio
-async def test_inconsistent_unavailable_not_scanned_row_stays_refused_through_v1(
+async def test_inconsistent_unavailable_not_scanned_row_stays_refused_after_restore(
     client, db_session, host_restore_runner
 ):
     """A false/not_scanned row (never produced by import, but possible by hand) must not be
-    rescued by its scan state: 410 before any bytes, after a v1 round trip too."""
+    rescued by its scan state: 410 before any bytes, after a restore too."""
     from fastapi import HTTPException
 
     from app.models.document import Document, ScanStatus
@@ -378,7 +387,7 @@ async def test_inconsistent_unavailable_not_scanned_row_stays_refused_through_v1
     await _set(Document, ids["unavailable"], scan_status=ScanStatus.not_scanned)
     archive = await _backup(uuid.UUID(target[1]))
     await restore_in_scope(
-        restore_backup, db_session, archive, target[3], Principal.worker("restore")
+        restore_backup_archive, db_session, archive, target[3], Principal.worker("restore")
     )
     await db_session.commit()
     restored = await db_session.get(Document, ids["unavailable"])
@@ -391,31 +400,35 @@ async def test_inconsistent_unavailable_not_scanned_row_stays_refused_through_v1
 
 
 @pytest.mark.asyncio
-async def test_legacy_v1_document_fields_default_only_when_absent(
+async def test_document_fields_default_only_when_absent(
     client, db_session, monkeypatch, host_restore_runner
 ):
-    """A genuine older v1 payload lacks both fields: they restore as true / not_scanned and
+    """A backup written before both fields existed: they restore as true / not_scanned and
     the original bytes still decrypt. Present values are never rewritten."""
     from app.config import get_settings
     from app.models.document import Document, ScanStatus
     from app.services import file_snapshot
     from tests.test_scaling_backup import _ctx as backup_ctx
 
-    token, unit, self_id, recovery = await backup_ctx(client, "p07-legacy-v1@example.com")
+    token, unit, self_id, recovery = await backup_ctx(client, "p07-absent-fields@example.com")
     uploaded = await client.post(
         f"/families/{unit}/documents",
-        files={"file": ("old.txt", b"Synthetic legacy original", "text/plain")},
+        files={"file": ("old.txt", b"Synthetic older original", "text/plain")},
         data={"member_id": self_id, "document_type": "other"},
         headers=_auth(token),
     )
     assert uploaded.status_code == 201, uploaded.text
     doc_id = uuid.UUID(uploaded.json()[0]["id"])
-    archive = await _backup(uuid.UUID(unit))
-    [row] = archive["documents"]
+    manifest, blobs = unpack_backup(await _backup(uuid.UUID(unit)))
+    [row] = manifest["tables"]["documents"]
     assert (row["file_available"], row["scan_status"]) == (True, "not_scanned")
     del row["file_available"], row["scan_status"]
     await restore_in_scope(
-        restore_backup, db_session, archive, recovery, Principal.worker("restore")
+        restore_backup_archive,
+        db_session,
+        pack_backup(manifest, blobs),
+        recovery,
+        Principal.worker("restore"),
     )
     await db_session.commit()
     restored = await db_session.get(Document, doc_id)
@@ -429,4 +442,4 @@ async def test_legacy_v1_document_fields_default_only_when_absent(
     served = await file_snapshot.decrypt_file_snapshot(
         db_session, snapshot, Principal.worker("restore")
     )
-    assert served.data == b"Synthetic legacy original"
+    assert served.data == b"Synthetic older original"
