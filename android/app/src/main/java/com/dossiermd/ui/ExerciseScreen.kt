@@ -1325,7 +1325,7 @@ private fun GpsRecorderCard(
     SectionCard {
         if (!connected) MutedText("Connect to start a recording or save a finished track. Local recording controls stay available.")
         saveError?.let { FormActionMessage(it) }
-        FormActionMessage(saveWrite.error, onRetry = saveWrite.retryAction,
+        FormActionMessage(saveWrite.error, onRetry = saveWrite.replayAction,
             failureRevision = saveWrite.failureRevision, onStartNewAfterReview = saveWrite.startNewAction)
         val unsaved = pending
         if (pending == null && stashState?.isFailure == true && !recording) {
@@ -2716,7 +2716,13 @@ internal fun WorkoutEditorDialog(
             val owner = try {
                 if (!currentCaptureOwner()) throw kotlinx.coroutines.CancellationException("Workout owner changed")
                 draftSuppressed = true
-                if (submissionBody == null) submissionBody = AppGson.toJson(buildBody())
+                val finished = submissionBody
+                if (finished == null) submissionBody = AppGson.toJson(buildBody())
+                // A refusal that unlocked the editor is answered with what it shows now, but the
+                // workout still ended when it was first finished.
+                else if (sessionWrite.snapshot != null && !sessionWrite.editsLocked) {
+                    submissionBody = AppGson.toJson(buildBody().copy(ended_at = AppGson.fromJson(finished, WorkoutSessionCreate::class.java).ended_at))
+                }
                 // Await the draft/key handoff before enqueueing: crash/reopen cannot mint a new key.
                 WorkoutDraftStore.save(context, WorkoutDraftStore.toJson(draftData()))
                 val (_, generation, userId) = captureIdentity.await()

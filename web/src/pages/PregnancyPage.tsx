@@ -684,6 +684,7 @@ function KickCounter({
             <Button
               variant="ghost"
               onClick={() => {
+                save.clear();
                 setStartedAt(null);
                 setCount(0);
               }}
@@ -694,7 +695,7 @@ function KickCounter({
         </div>
       )}
       </fieldset>
-      <FormWriteError id={saveErrorId} write={save} onRetry={save.retry} onStartNewAfterReview={save.startNewAfterReview} />
+      <FormWriteError id={saveErrorId} nothingToCorrect write={save} onRetry={save.retry} onStartNewAfterReview={save.startNewAfterReview} />
     </SectionCard>
   );
 }
@@ -760,7 +761,7 @@ function ContractionTimer({
         </div>
       )}
       </fieldset>
-      <FormWriteError id={saveErrorId} write={save} onRetry={save.retry} onStartNewAfterReview={save.startNewAfterReview} />
+      <FormWriteError id={saveErrorId} nothingToCorrect write={save} onRetry={save.retry} onStartNewAfterReview={save.startNewAfterReview} />
       {stats.count > 0 && (
         <div className="rounded-md border bg-muted/40 p-2 text-sm">
           <p>

@@ -1209,7 +1209,7 @@ const write = useFormWrite<Parameters<typeof api.createMeasurement>[1], Awaited<
   const latestSubmit = useRef(submit); latestSubmit.current = submit;
   useEffect(() => { let current = true; queueMicrotask(() => { if (current) latestSubmit.current(); }); return () => { current = false; }; }, []);
   return <div aria-describedby={errorId}>
-    <FormWriteError id={errorId} write={write} onRetry={write.retry} onStartNewAfterReview={write.startNewAfterReview} />
+    <FormWriteError id={errorId} nothingToCorrect write={write} onRetry={write.retry} onStartNewAfterReview={write.startNewAfterReview} />
     {write.phase === "editing" && <WriteGate><Button onClick={submit}>Restore reading</Button></WriteGate>}
   </div>;
 }

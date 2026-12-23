@@ -543,7 +543,7 @@ internal fun TriggersPanel(
             }
             // The one-tap button has no page to carry its outcome, so it is said here — never
             // silence, and never only a system toast.
-            FormActionMessage(episodeWrite.error, onRetry = if (episodeWrite.canRetry) ({ episodeWrite.retry() }) else null,
+            FormActionMessage(episodeWrite.error, onRetry = episodeWrite.replayAction,
                 failureRevision = episodeWrite.failureRevision,
                 onStartNewAfterReview = if (episodeWrite.phase == WritePhase.PARKED) ({ episodeWrite.startNewAfterReview() }) else null)
             episodeReceipt?.text(captures)?.let { MutedText(it) }

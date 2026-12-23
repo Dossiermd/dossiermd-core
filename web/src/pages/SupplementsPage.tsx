@@ -902,7 +902,7 @@ function SupplementRow({
         </div>
       )}
 
-      <FormWriteError id={logDoseErrorId} write={logDose} onRetry={logDose.retry} onStartNewAfterReview={logDose.startNewAfterReview} />
+      <FormWriteError id={logDoseErrorId} nothingToCorrect write={logDose} onRetry={logDose.retry} onStartNewAfterReview={logDose.startNewAfterReview} />
       <FormWriteError id={logEarlierDoseErrorId} write={logEarlierDose} onRetry={logEarlierDose.retry} onStartNewAfterReview={logEarlierDose.startNewAfterReview} />
       {logEarlier && (
         <fieldset disabled={logEarlierDose.editsLocked} aria-describedby={logEarlierDoseErrorId} className="flex flex-wrap items-end gap-2">

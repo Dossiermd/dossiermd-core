@@ -236,7 +236,7 @@ internal class DoseLogState(
 
     /** Retry of a held dose: the same frozen key and bytes, through the same keyed runner. */
     internal fun retryHeld(dose: HeldDose) {
-        if (!dose.attempt.canRetry) return
+        if (!dose.attempt.canReplay) return
         dose.outcome = null; dose.failure = null
         inflightIds = inflightIds + dose.regimen.id
         commitScope.launch(start = CoroutineStart.UNDISPATCHED) {
@@ -279,7 +279,7 @@ internal class DoseLogState(
             Column(modifier) {
                 Text(dose.regimen.name, style = MaterialTheme.typography.labelLarge)
                 FormActionMessage(dose.attempt.error,
-                    onRetry = if (dose.attempt.canRetry) { { retryHeld(dose) } } else null,
+                    onRetry = if (dose.attempt.canReplay) { { retryHeld(dose) } } else null,
                     retryEnabled = !dose.attempt.busy, failureRevision = dose.attempt.failureRevision,
                     onStartNewAfterReview = if (dose.attempt.phase == WritePhase.PARKED) { { releaseHeld(dose) } } else null)
             }

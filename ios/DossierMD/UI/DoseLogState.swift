@@ -139,7 +139,7 @@ import SwiftUI
 
     /// Retry of a held dose: the same frozen key and bytes, through its own keyed sender.
     func retryHeld(_ key: String) {
-        guard let index = held.firstIndex(where: { $0.id == key }), held[index].submit.canRetry else { return }
+        guard let index = held.firstIndex(where: { $0.id == key }), held[index].submit.canReplay else { return }
         var dose = held[index]
         let begun = dose.submit.begin(snapshot: dose.snapshot)
         held[index] = dose
@@ -175,7 +175,7 @@ import SwiftUI
                 VStack(alignment: .leading, spacing: 4) {
                     Text(dose.name).font(.subheadline.weight(.semibold))
                     FormActionMessage(error: dose.submit.error,
-                        onRetry: dose.submit.canRetry ? { state.retryHeld(dose.id) } : nil,
+                        onRetry: dose.submit.canReplay ? { state.retryHeld(dose.id) } : nil,
                         retryEnabled: !dose.submit.saving, failureRevision: dose.submit.failureRevision,
                         onStartNewAfterReview: dose.submit.phase == .PARKED ? { state.startNewAfterReview(dose.id) } : nil)
                 }

@@ -212,7 +212,8 @@ export function SupplementReminderDialog({
           </div>
         )}
         </fieldset>
-        <FormWriteError id={logErrorId} write={log} onRetry={log.retry} onStartNewAfterReview={log.startNewAfterReview} />
+        {/* "Taken as prescribed" is the moment it was tapped: Retry sends that, not a later one. */}
+        <FormWriteError id={logErrorId} nothingToCorrect={!adjusting && log.snapshot?.body.input === false} write={log} onRetry={log.retry} onStartNewAfterReview={log.startNewAfterReview} />
       </DialogContent>
     </Dialog>
   );

@@ -93,7 +93,7 @@ fun TravelScreen(
                     .firstOrNull { it.code == pending.vaccine_code }?.name ?: pending.vaccine_code
                 Text("$person · $vaccine")
                 FormActionMessage(error = recordWrite.error, blockedReason = networkFormBlockReason(OfflineState.offline),
-                    onRetry = if (recordWrite.canRetry) recordWrite::retry else null, retryEnabled = !recordWrite.busy, failureRevision = recordWrite.failureRevision,
+                    onRetry = recordWrite.replayAction, retryEnabled = !recordWrite.busy, failureRevision = recordWrite.failureRevision,
                     onStartNewAfterReview = if (recordWrite.phase == WritePhase.PARKED) recordWrite::startNewAfterReview else null)
             }
         }

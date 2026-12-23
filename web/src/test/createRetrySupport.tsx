@@ -188,8 +188,9 @@ export function createRenderedCase(spec: {
     },
     fill: spec.fill,
     async submit() {
+      const sent = server.wire().length;
       await spec.submit();
-      await waitFor(() => { if (server.wire().length !== 1) throw new Error(`${spec.id}: real create has not reached the server`); });
+      await waitFor(() => { if (server.wire().length !== sent + 1) throw new Error(`${spec.id}: real create has not reached the server`); });
     },
     async retry() {
       // The canonical form action is associated with its error; a read-retry or toast
