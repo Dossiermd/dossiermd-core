@@ -6,6 +6,11 @@ import { ApiError } from "@/lib/api";
 import { toast, Toaster } from "sonner";
 import { UNSUPPORTED_PREVIEW_COPY } from "@/lib/fileSafety";
 import type { DocumentMeta } from "@/lib/types";
+
+vi.mock("@/lib/pdfPages", async (original) => ({
+  ...await original<typeof import("@/lib/pdfPages")>(),
+  openPdf: async () => { throw new Error("not a readable PDF"); },
+}));
 const download = vi.hoisted(() => vi.fn());
 vi.mock("@/lib/api", async (importOriginal) => ({
   ...await importOriginal<typeof import("@/lib/api")>(),

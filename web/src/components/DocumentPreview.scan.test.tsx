@@ -7,6 +7,11 @@ import { SCAN_BLOCKED_HINT, SCAN_PENDING_HINT } from "@/lib/fileScan";
 import { UNSUPPORTED_PREVIEW_COPY } from "@/lib/fileSafety";
 import type { DocumentMeta } from "@/lib/types";
 
+vi.mock("@/lib/pdfPages", async (original) => ({
+  ...await original<typeof import("@/lib/pdfPages")>(),
+  openPdf: async () => { throw new Error("not a readable PDF"); },
+}));
+
 const doc = (scan_status: DocumentMeta["scan_status"]) =>
   ({ id: "doc-1", filename: "notes.txt", content_type: "text/plain", scan_status }) as DocumentMeta;
 
@@ -73,7 +78,6 @@ it("does not promote or offer a save of a pending local active file", async () =
 it("offers only the download for a PDF that can't be read, and never frames or embeds it", async () => {
   vi.spyOn(api, "downloadDocument").mockResolvedValue(new Blob(["%PDF-1.7\n/OpenAction /JavaScript"], { type: "application/pdf" }));
   const view = render(<DocumentPreview familyId="fam" doc={{ ...doc("clean"), id: "00000000-0000-0000-0000-000000000024", filename: "actions.pdf", content_type: "application/pdf" }} />);
-  // There is no PDF worker in jsdom, so opening it fails.
   expect(await screen.findByText(UNSUPPORTED_PREVIEW_COPY)).toBeTruthy();
   expect(view.container.querySelector("iframe,embed,object")).toBeNull();
   expect(screen.getByRole("link", { name: "Download" }).getAttribute("download")).toBe("00000000-0000-0000-0000-000000000024.pdf");
