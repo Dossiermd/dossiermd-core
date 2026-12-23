@@ -9,7 +9,7 @@ vi.mock("@/components/WriteGate", () => ({ WriteGate: () => null }));
 vi.mock("@/components/MeasurementChart", () => ({ MeasurementChart: ({ yLabel }: {
     yLabel: string;
   }) => <p>{yLabel}</p> }));
-vi.mock("@/lib/api", () => ({ api: { listSleep: vi.fn() } }));
+vi.mock("@/lib/api", async (original) => ({ ...await original<typeof import("@/lib/api")>(), api: { listSleep: vi.fn() } }));
 function show(mixed = false, error = false) {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity } } });
   const rows = [480, ...(mixed ? [420, 390] : [])].map((v, i) => ({ id: `s${i}`, member_id: "p", night_of: addDaysIso(today(), -i), source: "manual", duration_min: v, duration_basis: i === 0 ? "unknown" : i === 1 ? "reported" : "device", sleep_start: "2026-07-01T23:00:00Z", sleep_end: "2026-07-02T07:00:00Z" })) as SleepEntry[];

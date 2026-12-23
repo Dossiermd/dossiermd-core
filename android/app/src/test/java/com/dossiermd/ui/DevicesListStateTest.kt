@@ -7,6 +7,7 @@ import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import com.dossiermd.data.ApiService
 import com.dossiermd.data.DeviceOut
+import com.dossiermd.data.FamilyKeyChange
 import com.dossiermd.data.offline.KnownOfflineApi
 import com.dossiermd.ui.theme.Motion
 import kotlinx.coroutines.CompletableDeferred
@@ -122,6 +123,22 @@ class DevicesListStateTest {
             compose.mainClock.autoAdvance = true
         }
         assertReads(1)
+    }
+
+    @Test fun signingOutEverywhereSaysItDeletesAnUnsavedRecoveryPhrase() {
+        api.on(path, populated).on("me/api-tokens", "[]")
+        FamilyKeyChange.forget()
+        try {
+            render()
+            compose.awaitText("Pixel phone")
+            compose.onNodeWithText("Sign out everywhere").performScrollTo().performClick()
+            compose.awaitText("Sign out everywhere?")
+            compose.onNodeWithText(KeyChangeCopy.SIGN_OUT).assertDoesNotExist()
+            compose.runOnIdle { publishUnsavedPhrase() }
+            compose.awaitText(KeyChangeCopy.SIGN_OUT)
+        } finally {
+            FamilyKeyChange.forget()
+        }
     }
 
     @Test fun failedReadExplainsSafetyAndRetryCanResolveToEmpty() {
