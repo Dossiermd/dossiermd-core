@@ -17,7 +17,6 @@ from pydantic import (
     ConfigDict,
     EmailStr,
     Field,
-    RootModel,
     StrictBool,
     StrictInt,
     StrictStr,
@@ -352,25 +351,8 @@ class LoginRequest(OwnerProofRequest):
     password: str
 
 
-class TokenPair(BaseModel):
-    access_token: str
-    refresh_token: str
-    token_type: str = "bearer"  # noqa: S105 - scheme name, not a secret
-
-
-class LoginResult(BaseModel):
-    """Login outcome: tokens when no 2FA, else a short-lived `challenge` for the OTP step."""
-
-    access_token: str | None = None
-    refresh_token: str | None = None
-    token_type: str = "bearer"  # noqa: S105
-    totp_required: bool = False
-    challenge: str | None = None
-
-
 class TwoFASetupRequest(OwnerProofRequest):
-    """Enforce requires the current password; an old client sending no body still works
-    in prepare. A setup writes only a pending secret, valid for ten minutes."""
+    """Needs the current password. A setup writes only a pending secret, valid for ten minutes."""
 
     current_password: str | None = Field(default=None, repr=False)
     totp_code: str | None = Field(default=None, min_length=4, max_length=64, repr=False)
@@ -443,13 +425,11 @@ class ResetHoldCancelRequest(OwnerProofRequest):
 class TwoFAEnableResponse(BaseModel):
     recovery_codes: list[str]  # shown once — store somewhere safe
     recovery_generation: uuid.UUID
-    session: SessionOut | TokenPair | None = Field(
+    session: SessionOut | None = Field(
         default=None,
         description=(
-            "The caller's replacement session; publish it before showing the codes. Enforce: "
-            "always, after the change retired every earlier session. Prepare: a fresh token "
-            "pair on the initial enable, which ended every other session; absent on a "
-            "recovery-code reissue."
+            "The caller's replacement session; publish it before showing the codes. Always "
+            "sent: the change retired every earlier session."
         ),
     )
 
@@ -514,18 +494,13 @@ class SSETicket(BaseModel):
     ticket: str = Field(repr=False, min_length=43, max_length=43, pattern="^[A-Za-z0-9_-]{43}$")
 
 
-class RegisterResponse(TokenPair):
-    """Returned once at registration. The recovery code is shown a single time
-    and never returned again — the user must save it now."""
-
-    recovery_code: str
-    recovery_message: str = (
-        "Save this recovery phrase somewhere safe. It is your last-resort key: it restores "
-        "your family's data from a backup or onto a new server, and unlocks your account if "
-        "you ever lose access to BOTH your password and your email. (A forgotten password "
-        "alone is recovered by email reset — no data lost.) We cannot show this phrase again "
-        "or recover it for you."
-    )
+RECOVERY_MESSAGE = (
+    "Save this recovery phrase somewhere safe. It is your last-resort key: it restores "
+    "your family's data from a backup or onto a new server, and unlocks your account if "
+    "you ever lose access to BOTH your password and your email. (A forgotten password "
+    "alone is recovered by email reset — no data lost.) We cannot show this phrase again "
+    "or recover it for you."
+)
 
 
 class VerificationSentOut(BaseModel):
@@ -551,19 +526,6 @@ class ResendSignupRequest(BaseModel):
 
 class ConfirmEmailRequest(BaseModel):
     code: str = Field(min_length=1, max_length=32)
-
-
-class EmailLinkResult(BaseModel):
-    """What a /verify-email link confirmed. `signup` carries the new session + the one-time
-    recovery phrase exactly like RegisterResponse; `change`/`verify` carry only the address."""
-
-    purpose: Literal["signup", "change", "verify"]
-    email: EmailStr
-    access_token: str | None = None
-    refresh_token: str | None = None
-    token_type: str | None = None
-    recovery_code: str | None = None
-    recovery_message: str | None = None
 
 
 class RefreshRequest(BaseModel):
@@ -632,14 +594,6 @@ class RequestResetRequest(BaseModel):
         if self.prior_mail_token is not None and len(self.prior_mail_token.encode()) > 4096:
             raise ValueError("Prior mail proof is too large")
         return self
-
-
-class ResetPasswordRequest(BaseModel):
-    token: str
-    new_password: str = Field(
-        description="12 to 256 Unicode code points; at most 1,024 UTF-8 bytes.",
-        json_schema_extra={"minLength": 12, "maxLength": 256},
-    )
 
 
 class PasswordResetHeldOut(BaseModel):
@@ -1897,22 +1851,6 @@ class InvitationVerifyRequest(BaseModel):
         return self
 
 
-class InvitationAcceptedOut(TokenPair):
-    kind: Literal["accepted"] = "accepted"
-
-
-class InvitationGraduatedOut(RegisterResponse):
-    kind: Literal["graduated"] = "graduated"
-
-
-class InvitationVerifiedOut(
-    RootModel[
-        Annotated[InvitationAcceptedOut | InvitationGraduatedOut, Field(discriminator="kind")]
-    ]
-):
-    pass
-
-
 class RegisterAndAcceptRequest(BaseModel):
     """Create a brand-new login from an emailed invite link and join in one step. The
     X-Capability-Handle header carries the opened offer."""
@@ -2028,18 +1966,6 @@ class CapabilityUnavailableOut(BaseModel):
     detail: CapabilityUnavailableDetail
 
 
-class CapabilityResetTransportDetail(BaseModel):
-    code: Literal["reset_prepare_transport"]
-
-
-class CapabilityResetTransportOut(BaseModel):
-    """A reset open in prepare mode: reset links use their existing transport,
-    ``POST /auth/reset-password``. Says only the deployment's mode, never whether the token
-    is valid; no handle is minted and nothing is looked up."""
-
-    detail: CapabilityResetTransportDetail
-
-
 class CapabilityEmptyRequest(BaseModel):
     """An action whose only authority is the handle header."""
 
@@ -2066,7 +1992,7 @@ class CapabilityVerifyEmailRequest(BaseModel):
 
 
 class CapabilityResetConfirmRequest(BaseModel):
-    """``ResetPasswordRequest`` without its token: the handle names the reset authority."""
+    """The new password; the handle names the reset authority."""
 
     model_config = ConfigDict(extra="forbid")
     new_password: str = Field(

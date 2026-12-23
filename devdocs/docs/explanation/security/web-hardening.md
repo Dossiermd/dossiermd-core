@@ -200,10 +200,7 @@ See the [configuration reference](../../reference/configuration.md).
   the page cannot read it. With `DM_BROWSER_COOKIE_MODE=secure` (the default) it is named with the
   `__Host-` prefix and marked `Secure`. The `loopback` mode drops both for plain-HTTP development
   and is refused outside `DM_ENVIRONMENT=development` or on non-loopback origins.
-- The web client always uses this browser transport and has no fallback, and the server offers it
-  only with `DM_SESSION_MODE=enforce`. In `prepare` mode, the default in `.env.example`, web
-  sign-in fails with `503 session_not_enabled` (see
-  [two session modes](authentication-and-sessions.md#two-session-modes)).
+- The web client always uses this browser transport and has no fallback.
 - The access token lives in page memory. It is never written to `localStorage` or
   `sessionStorage`. Tabs coordinate refreshes through a `BroadcastChannel` and a Web Lock, so two
   tabs do not spend the same refresh credential

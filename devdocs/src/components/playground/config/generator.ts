@@ -194,7 +194,6 @@ function serverAssignments(a: Answers, s: Secrets, errors: Generated["errors"]):
     ["DM_AI_SERVICE_TOKEN", s.aiServiceToken],
     ["DM_PARSER_RUNNER_TOKEN", s.parserRunnerToken],
     ["DM_POSTGRES_PASSWORD", s.postgresPassword],
-    ["DM_SESSION_MODE", "enforce"],
     ["DM_BROWSER_COOKIE_MODE", "secure"],
     ["DM_AUTH_DEPLOYMENT_EPOCH", s.epoch],
     ["DM_AUTH_REGION", name],

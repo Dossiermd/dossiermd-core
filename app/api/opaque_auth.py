@@ -13,7 +13,7 @@ import time
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime, timedelta
 from functools import partial
-from typing import Annotated, Any, Literal, Self, cast
+from typing import Any, Literal, Self, cast
 from uuid import UUID, uuid4
 
 import httpx
@@ -57,10 +57,7 @@ from app.models.user import User
 from app.schemas import (
     AccountAcceptanceRequest,
     CountryCode,
-    InvitationVerifiedOut,
-    LoginResult,
     NormalizedEmail,
-    TokenPair,
 )
 from app.schemas.sessions import (
     CHANGE_ID_SENT,
@@ -613,8 +610,8 @@ class StrictTnoOut(BaseModel):
     rebind_server_public_key: str | None = None
     rebind_ceremony_id: str | None = None
     rebind_ke2: str | None = None
-    # The replacement credential after a credential change: a rotating session under enforce.
-    tokens: TokenPair | NativeSessionOut | BrowserSessionOut | None = None
+    # The replacement credential after a credential change: a new session.
+    tokens: NativeSessionOut | BrowserSessionOut | None = None
 
 
 class RecoveryEscrowStartIn(BaseModel):
@@ -802,8 +799,7 @@ async def opaque_register_start(
 
 @router.post(
     "/opaque/register/finish",
-    response_model=TokenPair
-    | Annotated[NativeSessionOut | BrowserSessionOut, Field(discriminator="transport")],
+    response_model=SessionOut,
     status_code=status.HTTP_201_CREATED,
     responses=SESSION_ERROR_RESPONSES,
     dependencies=[Depends(patient_issuer_guard)],
@@ -814,7 +810,7 @@ async def opaque_register_finish(
     response: Response,
     session: AsyncSession = Depends(get_session),
     redis: Any = Depends(get_redis),
-) -> TokenPair | NativeSessionOut | BrowserSessionOut:
+) -> NativeSessionOut | BrowserSessionOut:
     """Verification on: nothing exists until the mailed code is proven here. A missing or
     wrong code creates no account, issues no session and promotes nobody; the payload is
     validated first, so a malformed request never spends one of the code's attempts."""
@@ -946,9 +942,8 @@ async def opaque_register_finish(
         # Spent in this account's transaction: a link makes one owner, and none once one exists.
         await owner_setup.consume(session, str(setup_digest), user_id=str(user_id))
     context = None
-    if auth_api._enforced():
-        async with auth_api._session_refusals(session):
-            context = await auth_api._signin_context(session, request, purpose="signin")
+    async with auth_api._session_refusals(session):
+        context = await auth_api._signin_context(session, request, purpose="signin")
 
     user = User(
         id=user_id,
@@ -1047,16 +1042,12 @@ async def opaque_register_finish(
         user_agent=request.headers.get("user-agent", ""),
         identity=client_identity(request),
     )
-    if auth_api._enforced():
-        async with auth_api._session_refusals(session):
-            out, _ = await auth_api._issue_session(
-                session, request, response, user=user, context=context, device=device
-            )
-        auth_api._emit_first_session(request, user.id)
-        return out
-    await session.commit()
+    async with auth_api._session_refusals(session):
+        out, _ = await auth_api._issue_session(
+            session, request, response, user=user, context=context, device=device
+        )
     auth_api._emit_first_session(request, user.id)
-    return auth_api._issue_tokens(user, device)
+    return out
 
 
 @router.post("/opaque/login/start", response_model=OpaqueLoginStartOut)
@@ -1147,7 +1138,7 @@ async def opaque_login_start(
 
 @router.post(
     "/opaque/login/finish",
-    response_model=LoginResult | SessionOut | TwofaChallengeOut | PasskeyFactorChallengeOut,
+    response_model=SessionOut | TwofaChallengeOut | PasskeyFactorChallengeOut,
     responses=SESSION_ERROR_RESPONSES,
     dependencies=[Depends(patient_issuer_guard)],
 )
@@ -1157,13 +1148,7 @@ async def opaque_login_finish(
     response: Response,
     session: AsyncSession = Depends(get_session),
     redis: Any = Depends(get_redis),
-) -> (
-    LoginResult
-    | TwofaChallengeOut
-    | PasskeyFactorChallengeOut
-    | NativeSessionOut
-    | BrowserSessionOut
-):
+) -> TwofaChallengeOut | PasskeyFactorChallengeOut | NativeSessionOut | BrowserSessionOut:
     """OPAQUE step 2 (``KE3`` verification). ``/opaque/login/start`` charged the account's
     failure budget for this ceremony; a bad ``KE3`` adds no second failure, and only a valid
     one with no second factor pending clears the ledger."""
@@ -1595,10 +1580,10 @@ async def configure_strict_tno(
             raise HTTPException(status.HTTP_404_NOT_FOUND, "family key not found")
 
         # A credential change ends every session, this one included, and hands this login a
-        # replacement: under enforce that is a rotating session, so the browser's context is
+        # replacement session, so the browser's context is
         # locked here, before the account (family -> context -> account), as at sign-in.
         context = None
-        if changing_cred and auth_api._enforced():
+        if changing_cred:
             async with auth_api._session_refusals(session):
                 context = await auth_api._signin_context(session, request, purpose="replace")
                 if (context.id if context is not None else None) != current.browser_context_id:
@@ -1606,7 +1591,7 @@ async def configure_strict_tno(
         locked_user = await lock_credential_user(
             session, current.user_id, token_version=current.token_version
         )
-        if changing_cred and auth_api._enforced():
+        if changing_cred:
             async with auth_api._session_refusals(session):
                 await recheck_current_session(session, current)
                 await session_core.refuse_abandoned_change(
@@ -1669,23 +1654,13 @@ async def configure_strict_tno(
                     req.wrapped_vk_journal, 61, "wrapped_vk_journal"
                 )
             locked_user.has_secret_key = req.has_secret_key
-            if auth_api._enforced():
-                await session_core.revoke_user_sessions_locked(
-                    session,
-                    user=locked_user,
-                    now=now,
-                    reason="password_change",
-                    replacement_device_id=current.device_id,
-                )
-            else:
-                locked_user.token_version += 1
-                revoke_devices = update(UserDevice).where(
-                    UserDevice.user_id == locked_user.id,
-                    UserDevice.revoked_at.is_(None),
-                )
-                if current.device_id is not None:
-                    revoke_devices = revoke_devices.where(UserDevice.id != current.device_id)
-                await session.execute(revoke_devices.values(revoked_at=now))
+            await session_core.revoke_user_sessions_locked(
+                session,
+                user=locked_user,
+                now=now,
+                reason="password_change",
+                replacement_device_id=current.device_id,
+            )
             await revoke_all_for_user(
                 session,
                 locked_user.id,
@@ -1783,8 +1758,8 @@ async def configure_strict_tno(
         device: UserDevice | None = None
         if cred_advanced and current.device_id is not None:
             device = await session.get(UserDevice, current.device_id)
-        fresh_tokens: TokenPair | NativeSessionOut | BrowserSessionOut | None = None
-        if cred_advanced and auth_api._enforced():
+        fresh_tokens: NativeSessionOut | BrowserSessionOut | None = None
+        if cred_advanced:
             # Commits the change with the replacement session, once.
             async with auth_api._session_refusals(session):
                 fresh_tokens, _ = await auth_api._issue_session(
@@ -1799,8 +1774,6 @@ async def configure_strict_tno(
                 )
         else:
             await session.commit()
-            if cred_advanced:
-                fresh_tokens = auth_api._issue_tokens(locked_user, device)
         if cred_advanced:
             await auth_links.invalidate_auth_links(
                 redis, email=locked_email, credential_epoch=prior_epoch
@@ -1871,10 +1844,9 @@ async def start_recovery_escrow(
             decode_token(req.reset_token, expected_type="reset")
         raise _unavailable
     families = [(fk.family_id, cast(bytes, fk.recovery_hsm_wrapped)) for fk in escrow_fks]
-    # One link starts escrow at most once, in every session mode: its mail record is spent
-    # HERE, before the recovery service is called, on the authority branch too (enforce). Of
-    # two concurrent starts with one link only one gets past this; the authority row is
-    # consumed again under the account lock below.
+    # One link starts escrow at most once: its mail record is spent HERE, before the
+    # recovery service is called. Of two concurrent starts with one link only one gets past
+    # this; the authority row is consumed again under the account lock below.
     try:
         authority_id = await _reset_token_authority(
             session, redis, user, req.reset_token, consume_mail=True
@@ -1912,16 +1884,15 @@ async def start_recovery_escrow(
     try:
         locked = await lock_credential_user(session, user_id)
         now = datetime.now(UTC)
-        if authority_id is not None:
-            auth_row = await session.scalar(
-                select(PasswordResetAuthority)
-                .where(PasswordResetAuthority.id == authority_id)
-                .with_for_update()
-                .execution_options(populate_existing=True)
-            )
-            if auth_row is None or auth_row.consumed_at is not None:
-                raise _unavailable
-            auth_row.consumed_at = now
+        auth_row = await session.scalar(
+            select(PasswordResetAuthority)
+            .where(PasswordResetAuthority.id == authority_id)
+            .with_for_update()
+            .execution_options(populate_existing=True)
+        )
+        if auth_row is None or auth_row.consumed_at is not None:
+            raise _unavailable
+        auth_row.consumed_at = now
         if _live_staged_grant(locked, now) is not None:
             raise _unavailable  # released since the check above: that recovery finishes first
         # The family's keys changed since the copies were read: the hold carries the old ones, and
@@ -2524,7 +2495,7 @@ async def opaque_invitation_start(
 
 @router.post(
     "/opaque/invitations/finish",
-    response_model=InvitationVerifiedOut | SessionInvitationVerifiedOut,
+    response_model=SessionInvitationVerifiedOut,
     status_code=status.HTTP_201_CREATED,
     responses=SESSION_ERROR_RESPONSES,
     dependencies=[Depends(patient_issuer_guard)],
@@ -2538,7 +2509,7 @@ async def opaque_invitation_finish(
     redis: Any = Depends(get_redis),
     dispatcher: TaskDispatcher = Depends(get_dispatcher),
     x_capability_handle: auth_api.CapabilityHandle = None,
-) -> InvitationVerifiedOut | JSONResponse:
+) -> JSONResponse:
     """OPAQUE twin of ``/auth/invitations/verify``. The invitation is consumed by the
     same helpers (``_check_registration_proof``, ``_finish_proved_invitation``); the login is
     created from the OPAQUE record and wrapped keys instead of a password hash.
@@ -2857,7 +2828,7 @@ async def _spend_change_factor(
 
 @router.post(
     "/opaque/change-password/finish",
-    response_model=TokenPair | SessionOut,
+    response_model=SessionOut,
     responses=SESSION_ERROR_RESPONSES,
     dependencies=[Depends(patient_replacement_guard)],
     response_description="Successful sign-in flow result.",
@@ -2869,7 +2840,7 @@ async def opaque_change_password_finish(
     current: CurrentUser = Depends(get_current_user),
     session: AsyncSession = Depends(get_session),
     redis: Any = Depends(get_redis),
-) -> TokenPair | NativeSessionOut | BrowserSessionOut:
+) -> NativeSessionOut | BrowserSessionOut:
     """Step 2: verify the proof of the current credential, then replace the record and the
     password-wrapped private keys together. The key pair and every family-key wrap stay as
     they are. Every other session and API token ends; the caller keeps a fresh one.
@@ -2921,7 +2892,7 @@ async def opaque_change_password_finish(
         raise
 
     async def replace_locked(user: User) -> None:
-        """Under the account lock (and, in enforce, after the session cut)."""
+        """Under the account lock, after the session cut."""
         if user.opaque_record is None or (bytes(user.opaque_record), user.opaque_cred_version) != (
             snapshot
         ):
@@ -2947,60 +2918,45 @@ async def opaque_change_password_finish(
         )
 
     await session.rollback()  # release the reads above; locks start in the shared order
-    if auth_api._enforced():
-        async with auth_api._session_refusals(session):
-            context = await auth_api._signin_context(session, request, purpose="replace")
-            if (context.id if context is not None else None) != current.browser_context_id:
-                raise session_core.SessionRefusal(409, "auth_context_superseded")
-            user = await lock_credential_user(
-                session, current.user_id, token_version=current.token_version
-            )
-            await recheck_current_session(session, current)
-            await session_core.refuse_abandoned_change(
-                session, session_id=current.session_id, change_id=req.change_id
-            )
-            await _spend_change_factor(session, user, factor)
-            link_epoch, email = auth_links.auth_credential_epoch(user), user.email
-            await session_core.revoke_user_sessions_locked(
-                session,
-                user=user,
-                now=datetime.now(UTC),
-                reason="password_change",
-                replacement_device_id=current.device_id,
-            )
-            await replace_locked(user)
-            await cancel_user_holds_or_503(user.id, reason="password_changed")
-            device = (
-                await session.get(UserDevice, current.device_id)
-                if current.device_id is not None
-                else None
-            )
-            out, _ = await auth_api._issue_session(
-                session,
-                request,
-                response,
-                user=user,
-                context=context,
-                device=device,
-                replaces=current.session_id,
-                change_id=req.change_id,
-            )
-        await auth_links.invalidate_auth_links(redis, email=email, credential_epoch=link_epoch)
-        return out
-    user = await lock_credential_user(session, current.user_id, token_version=current.token_version)
-    await _spend_change_factor(session, user, factor)
-    link_epoch = auth_links.auth_credential_epoch(user)
-    await replace_locked(user)
-    user.token_version += 1  # invalidate all existing tokens
-    await cancel_user_holds_or_503(user.id, reason="password_changed")
-    device = (
-        await session.get(UserDevice, current.device_id) if current.device_id is not None else None
-    )
-    # Commit BEFORE handing out the pair: one carrying the new token_version is refused until
-    # the bump is durable.
-    await session.commit()
-    await auth_links.invalidate_auth_links(redis, email=user.email, credential_epoch=link_epoch)
-    return auth_api._issue_tokens(user, device)
+    async with auth_api._session_refusals(session):
+        context = await auth_api._signin_context(session, request, purpose="replace")
+        if (context.id if context is not None else None) != current.browser_context_id:
+            raise session_core.SessionRefusal(409, "auth_context_superseded")
+        user = await lock_credential_user(
+            session, current.user_id, token_version=current.token_version
+        )
+        await recheck_current_session(session, current)
+        await session_core.refuse_abandoned_change(
+            session, session_id=current.session_id, change_id=req.change_id
+        )
+        await _spend_change_factor(session, user, factor)
+        link_epoch, email = auth_links.auth_credential_epoch(user), user.email
+        await session_core.revoke_user_sessions_locked(
+            session,
+            user=user,
+            now=datetime.now(UTC),
+            reason="password_change",
+            replacement_device_id=current.device_id,
+        )
+        await replace_locked(user)
+        await cancel_user_holds_or_503(user.id, reason="password_changed")
+        device = (
+            await session.get(UserDevice, current.device_id)
+            if current.device_id is not None
+            else None
+        )
+        out, _ = await auth_api._issue_session(
+            session,
+            request,
+            response,
+            user=user,
+            context=context,
+            device=device,
+            replaces=current.session_id,
+            change_id=req.change_id,
+        )
+    await auth_links.invalidate_auth_links(redis, email=email, credential_epoch=link_epoch)
+    return out
 
 
 def _one_authority(*authorities: str | None) -> None:
@@ -3138,28 +3094,19 @@ async def _grant_hold_still_live(staged_hold_id: object, user_id: UUID) -> UUID:
 
 async def _reset_token_authority(
     session: AsyncSession, redis: Any, user: User, token: str, *, consume_mail: bool
-) -> UUID | None:
-    """The mailed reset link's authority for ``user``, exactly as ``/auth/reset-password``
-    reads it. Returns the hash-indexed authority row to consume under the account lock
-    (enforce), or None for a signed link, whose mail record is spent here when asked."""
+) -> UUID:
+    """The mailed reset link's live authority row for ``user``, to consume under the account
+    lock. The link's mail record is checked here, and spent when asked."""
     unavailable = HTTPException(status.HTTP_400_BAD_REQUEST, RESET_UNAVAILABLE)
     ref = await password_reset_svc.lookup_reset_authority(
         session, token_hash=password_reset_svc.reset_token_hash(token)
     )
-    authority_id = ref.reference_id if ref is not None and ref.user_id == user.id else None
     try:
         payload = decode_token(token, expected_type="reset")
-        subject = UUID(str(payload["sub"]))
-    except (jwt.PyJWTError, ValueError, KeyError, TypeError) as exc:
+    except jwt.PyJWTError as exc:
         raise unavailable from exc
-    if authority_id is None and (
-        subject != user.id
-        or not password_reset_svc._reset_claims_match(payload, user, datetime.now(UTC))
-    ):
+    if ref is None or ref.user_id != user.id:
         raise unavailable
-    # The mailed link's record is checked (and, when asked, spent) on BOTH branches. Once
-    # the authority row is consumed the lookup above finds nothing and the link falls to the
-    # signed branch: only a spent record stops that second use (enforce).
     if payload.get("mail_ref") is True:
         record = await auth_links._lookup(redis, token=token, live=True, purpose="reset")
         if (
@@ -3170,14 +3117,12 @@ async def _reset_token_authority(
             or (consume_mail and not await auth_links.consume_reset_mail(redis, record))
         ):
             raise unavailable
-    return authority_id
+    return ref.reference_id
 
 
 async def _consume_reset_authority_locked(
-    session: AsyncSession, authority_id: UUID | None, now: datetime
+    session: AsyncSession, authority_id: UUID, now: datetime
 ) -> None:
-    if authority_id is None:
-        return
     row = await session.scalar(
         select(PasswordResetAuthority)
         .where(PasswordResetAuthority.id == authority_id)
@@ -3344,9 +3289,7 @@ async def _apply_phrase_reset(
     the strongest proof the account has, and its holder may have lost the inbox. Every device
     is signed out, passkeys removed, and the address is told."""
     prior_epoch, email, user_id = auth_links.auth_credential_epoch(locked), locked.email, locked.id
-    session_state = None
-    if auth_api._enforced():
-        session_state = await session_core.lock_user_session_state_locked(session, user=locked)
+    session_state = await session_core.lock_user_session_state_locked(session, user=locked)
     await password_reset_hold.cancel_hold(
         session, user_id, reason=password_reset_hold.CANCELLED_BY_RECOVERY
     )
@@ -3639,6 +3582,8 @@ async def opaque_reset_finish(
             raise refused
         return await _apply_phrase_reset(session, request, redis, locked, credential, now=now)
     if req.recovery_grant is None:
+        if authority_id is None:
+            raise refused
         await _consume_reset_authority_locked(session, authority_id, now)
         held = await password_reset_hold.stage_opaque_reset_locked(
             session, locked, credential=credential, now=now
@@ -3656,9 +3601,7 @@ async def opaque_reset_finish(
         locked.email,
         locked.id,
     )
-    session_state = None
-    if auth_api._enforced():
-        session_state = await session_core.lock_user_session_state_locked(session, user=locked)
+    session_state = await session_core.lock_user_session_state_locked(session, user=locked)
     try:
         await password_reset_hold.apply_opaque_reset_locked(
             session, locked, credential, now=now, locked=session_state

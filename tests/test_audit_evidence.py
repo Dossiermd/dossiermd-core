@@ -1,7 +1,7 @@
 # ruff: noqa: F811 -- pytest discovers the explicitly imported fixtures.
 """Audit evidence: who, from where, and the failures that used to leave no row.
 
-Real routes on SQLite in both session modes. Rows are read from a fresh session, so a row that
+Real routes on SQLite. Rows are read from a fresh session, so a row that
 only survived in the request's own transaction fails here.
 """
 
@@ -35,9 +35,8 @@ from tests.account_takeover_support import (
     assertions_verify,
     ceremony_store,  # noqa: F401
     enable_totp,
-    enforced_mode,  # noqa: F401
+    enforced_mode,  # noqa: F401  # noqa: F401
     password_login,
-    session_mode,  # noqa: F401
 )
 from tests.test_api_v1 import _ctx, _mint
 
@@ -62,7 +61,7 @@ def _shape(reply) -> tuple[int, dict, str | None]:
     return reply.status_code, reply.json(), reply.headers.get("retry-after")
 
 
-async def test_a_request_row_carries_ip_and_a_bounded_client_label(client, session_mode):
+async def test_a_request_row_carries_ip_and_a_bounded_client_label(client, enforced_mode):
     await _register(client, EMAIL, DEVICE)
     reply = await client.post(
         "/auth/login",
@@ -179,7 +178,7 @@ async def test_the_public_api_sub_app_rows_carry_the_same_evidence(client):
     assert (row.ip, row.client) == ("127.0.0.1", "Chrome on Windows")
 
 
-async def test_a_wrong_password_and_an_unknown_address_answer_identically(client, session_mode):
+async def test_a_wrong_password_and_an_unknown_address_answer_identically(client, enforced_mode):
     await _register(client, EMAIL, DEVICE)
     wrong = await password_login(client, EMAIL, "not the password at all", device=DEVICE)
     unknown = await password_login(client, "nobody@example.com", "whatever else", device=DEVICE)
@@ -279,13 +278,13 @@ async def test_a_ledger_outage_still_leaves_the_row(client, monkeypatch):
     assert len(await rows(AuditAction.login_failed)) == 1
 
 
-async def test_a_correct_password_writes_no_failure(client, session_mode):
+async def test_a_correct_password_writes_no_failure(client, enforced_mode):
     await _register(client, EMAIL, DEVICE)
     assert (await password_login(client, EMAIL, device=DEVICE)).status_code == 200
     assert await rows(AuditAction.login_failed) == []
 
 
-async def test_a_wrong_totp_code_is_counted_once_as_a_factor_failure(client, session_mode):
+async def test_a_wrong_totp_code_is_counted_once_as_a_factor_failure(client, enforced_mode):
     await _register(client, EMAIL, DEVICE)
     await enable_totp(EMAIL, age_hours=48)
     challenge = (await password_login(client, EMAIL, device=DEVICE)).json()["challenge"]
@@ -317,7 +316,9 @@ async def test_a_failed_passkey_factor_is_a_factor_failure_not_a_login_failure(
     assert len(await rows(AuditAction.twofa_verify_failed)) == 1
 
 
-async def test_a_reset_request_writes_one_row_with_either_account_shape(client, session_mode, mail):
+async def test_a_reset_request_writes_one_row_with_either_account_shape(
+    client, enforced_mode, mail
+):
     await _register(client, EMAIL, DEVICE)
     known = await client.post("/auth/request-reset", json={"email": EMAIL})
     await mail.flush()  # SQLite takes one writer; the spawned mail writes too

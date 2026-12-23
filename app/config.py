@@ -281,9 +281,6 @@ class Settings(BaseSettings):
     # The published default is refused at startup in every environment (validate_startup_secrets).
     jwt_secret: SecretStr = SecretStr(PUBLISHED_JWT_SECRET)
     access_token_ttl_seconds: int = 15 * 60
-    refresh_token_ttl_seconds: int = 30 * 24 * 60 * 60
-    # Trusted installation configuration, never request Host or database state.
-    session_mode: Literal["prepare", "enforce"] = "prepare"
     # Zero-Standing-Key custody mode (ADR-0059). The default here is
     # "compat" so the unit suite and a bare `uvicorn` run need no key service. Every shipped
     # stack sets "enforce" (.env.example, docker-compose.yml, the hosted spec), and
@@ -1350,7 +1347,6 @@ class Settings(BaseSettings):
             problems.append("DM_AUTH_USER_ISSUER and DM_AUTH_ADMIN_ISSUER must differ.")
         for name in (
             "access_token_ttl_seconds",
-            "refresh_token_ttl_seconds",
             "session_idle_ttl_seconds",
             "session_absolute_ttl_seconds",
             "admin_access_token_ttl_seconds",
@@ -1409,10 +1405,6 @@ class Settings(BaseSettings):
             problems.append(
                 "DM_DATABASE_URL uses the published development password. Set "
                 "DM_POSTGRES_PASSWORD in .env (Compose builds the URL from it)."
-            )
-        if self.session_mode != "enforce":
-            problems.append(
-                "DM_SESSION_MODE must be 'enforce' in production/staging (server-side sessions)."
             )
         backend = self.kms_backend.strip().lower()
         if self.tno_mode != "enforce":

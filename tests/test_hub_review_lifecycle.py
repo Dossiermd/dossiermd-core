@@ -13,7 +13,7 @@ from tests.hub_helpers import add_condition, auth, ctx, enable_flag
 from tests.report_review_cases import enforced_mode  # noqa: F401 — a fixture
 from tests.test_hub_share import fetch_shared, mint
 
-# Report mints and template reviews bind the validated session (enforce mode).
+# Report mints and template reviews bind the validated session.
 pytestmark = pytest.mark.usefixtures("enforced_mode")
 
 

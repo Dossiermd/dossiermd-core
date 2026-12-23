@@ -6,7 +6,7 @@ import pytest
 from sqlalchemy import func, select
 
 from tests.account_acceptance import valid_acceptance
-from tests.capability_client import invite_accept
+from tests.capability_client import invite_accept, reset_password
 from tests.invitation_helpers import complete_invite_accept, complete_invite_signup
 from tests.window_counter import CountsInWindow
 
@@ -1124,7 +1124,7 @@ async def test_user_verification_endpoints_are_disabled_off_switch(
 
 
 @pytest.mark.parametrize("enabled", [True, False])
-async def test_change_rate_limit_precedes_password_check_in_both_modes(
+async def test_change_rate_limit_precedes_password_check(
     client, mail, monkeypatch, enabled
 ) -> None:
     from app.config import get_settings
@@ -1237,15 +1237,7 @@ async def test_change_link_needs_no_session_or_password(client, mail, password_b
     )
     await mail.flush()
     r = await _verify_link(client, mail.last_link_token("ln@example.com"), {**password_body})
-    assert r.status_code == 200 and r.json() == {
-        "purpose": "change",
-        "email": "ln@example.com",
-        "access_token": None,
-        "refresh_token": None,
-        "token_type": None,
-        "recovery_code": None,
-        "recovery_message": None,
-    }
+    assert r.status_code == 200 and r.json() == {"purpose": "change", "email": "ln@example.com"}
     assert (await client.get("/me", headers=_auth(tok))).status_code == 401
 
 
@@ -1346,9 +1338,7 @@ async def test_reset_marks_the_address_verified(client, mail, monkeypatch) -> No
     await mail.flush()
     link = next(m for m in reversed(mail.to("rs@example.com")) if "reset" in m["subject"].lower())
     token = re.search(r"/reset[?#]token=([^\s&]+)", link["text"]).group(1)
-    r = await client.post(
-        "/auth/reset-password", json={"token": token, "new_password": "a brand new password"}
-    )
+    r = await reset_password(client, token, "a brand new password")
     assert r.status_code == 204, r.text
     assert r.content == b""
     login = await client.post(
@@ -1359,14 +1349,12 @@ async def test_reset_marks_the_address_verified(client, mail, monkeypatch) -> No
     assert me["email_status"] == "verified"
 
 
-@pytest.mark.parametrize("legacy", [True, False])
 async def test_reset_for_old_address_does_not_verify_changed_address(
-    client, mail, monkeypatch, legacy
+    client, mail, monkeypatch
 ) -> None:
     import re
 
     from app.config import get_settings
-    from app.security.tokens import create_token, decode_token
 
     monkeypatch.setattr(get_settings(), "email_verification", False)
     r = await client.post("/auth/register", json=_body("reset-old@example.com"))
@@ -1379,12 +1367,6 @@ async def test_reset_for_old_address_does_not_verify_changed_address(
         m for m in reversed(mail.to("reset-old@example.com")) if "reset" in m["subject"].lower()
     )
     reset_token = re.search(r"/reset[?#]token=([^\s&]+)", link["text"]).group(1)
-    if legacy:
-        # Old JWT semantics are retained; only newly recorded mail is epoch-bound.
-        claims = decode_token(reset_token, expected_type="reset")
-        reset_token = create_token(
-            claims["sub"], "reset", token_version=0, pwf=claims["pwf"], em=claims["em"]
-        )
     r = await client.post(
         "/auth/change-email",
         json={"new_email": "reset-new@example.com", "current_password": PASSWORD},
@@ -1392,68 +1374,19 @@ async def test_reset_for_old_address_does_not_verify_changed_address(
     )
     assert r.status_code == 204, r.text
     monkeypatch.setattr(get_settings(), "email_verification", True)
-    r = await client.post(
-        "/auth/reset-password",
-        json={"token": reset_token, "new_password": "a brand new password"},
-    )
-    assert r.status_code == (204 if legacy else 400), r.text
-    if legacy:
-        assert r.content == b""
+    r = await reset_password(client, reset_token, "a brand new password")
+    assert r.status_code == 404, r.text
     login = await client.post(
         "/auth/login",
         json={
             "email": "reset-new@example.com",
-            "password": "a brand new password" if legacy else PASSWORD,
+            "password": PASSWORD,
         },
     )
     assert login.status_code == 200, login.text
     me = await client.get("/me", headers=_auth(login.json()["access_token"]))
     assert me.status_code == 200, me.text
     assert me.json()["email"] == "reset-new@example.com"
-    assert me.json()["email_status"] == "unverified"
-
-
-async def test_reset_without_email_claim_does_not_mark_the_address_verified(client, mail) -> None:
-    from datetime import UTC, datetime, timedelta
-
-    import jwt
-
-    from app.api.auth import _pw_fingerprint
-    from app.config import get_settings
-    from app.db import SessionLocal
-    from app.models.user import User
-
-    await _signup(client, mail, "legacy-reset@example.com")
-    await _make_unverified("legacy-reset@example.com")
-    async with SessionLocal() as s:
-        user = (
-            await s.execute(select(User).where(User.email == "legacy-reset@example.com"))
-        ).scalar_one()
-        # Historical reset links predate regional claims, realms and email proof.
-        settings = get_settings()
-        token = jwt.encode(
-            {
-                "sub": str(user.id),
-                "type": "reset",
-                "iat": datetime.now(UTC),
-                "exp": datetime.now(UTC) + timedelta(minutes=30),
-                "pwf": _pw_fingerprint(user.password_hash),
-            },
-            settings.jwt_secret.get_secret_value(),
-            algorithm="HS256",
-        )
-    r = await client.post(
-        "/auth/reset-password", json={"token": token, "new_password": "a brand new password"}
-    )
-    assert r.status_code == 204, r.text
-    assert r.content == b""
-    login = await client.post(
-        "/auth/login",
-        json={"email": "legacy-reset@example.com", "password": "a brand new password"},
-    )
-    assert login.status_code == 200, login.text
-    me = await client.get("/me", headers=_auth(login.json()["access_token"]))
-    assert me.status_code == 200, me.text
     assert me.json()["email_status"] == "unverified"
 
 
@@ -1644,6 +1577,7 @@ async def test_email_proof_publishes_memberships_and_profile_after_commit(
     from app.api import auth, auth_email
     from app.models.family import Family, Membership, Role
     from app.models.user import User
+    from app.services import password_reset
 
     email = "proof-events@example.com"
     registered = await _signup(client, mail, email)
@@ -1683,6 +1617,8 @@ async def test_email_proof_publishes_memberships_and_profile_after_commit(
     monkeypatch.setattr(auth, "publish_change", publish)
     monkeypatch.setattr(auth_email, "publish_user_change", publish_profile, raising=False)
     monkeypatch.setattr(auth, "publish_user_change", publish_profile, raising=False)
+    monkeypatch.setattr(password_reset, "publish_change", publish)
+    monkeypatch.setattr(password_reset, "publish_user_change", publish_profile)
     memory_auth_policy.advance(61)
     if purpose == "reset":
         response = await client.post("/auth/request-reset", json={"email": email})
@@ -1692,10 +1628,16 @@ async def test_email_proof_publishes_memberships_and_profile_after_commit(
             m for m in reversed(mail.to(email)) if re.search(r"/reset[?#]token=", m["text"])
         )
         reset_token = re.search(r"/reset[?#]token=([^\s&]+)", link["text"]).group(1)
+        # Opening the link changes nothing; the confirmation is what commits.
+        opened = await client.post(
+            "/capabilities/open", json={"purpose": "reset", "token": reset_token}
+        )
+        assert opened.status_code == 200, opened.text
         sequence.clear()
         response = await client.post(
-            "/auth/reset-password",
-            json={"token": reset_token, "new_password": "a brand new password"},
+            "/capabilities/reset/confirm",
+            json={"new_password": "a brand new password"},
+            headers={"X-Capability-Handle": opened.json()["handle"]},
         )
     else:
         if purpose == "change":

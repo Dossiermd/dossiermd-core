@@ -27,12 +27,9 @@ export function ResetPasswordPage() {
   const [busy, setBusy] = useState(false);
   const retry = useAuthRetry(cap.generation);
   const resendProof = cap.resendProof();
-  // Prepare mode answers the open with its existing transport: no handle, and the
-  // captured link token goes to the reset route on Save. Enforce acts through the handle.
-  const direct = cap.status === "direct";
   // Read before the form exists: on a server whose logins never send their password, the new
   // password must not be posted, so the form below is never offered there.
-  const server = useServerPasswordMode(cap.status === "ready" || direct);
+  const server = useServerPasswordMode(cap.status === "ready");
 
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -41,9 +38,7 @@ export function ResetPasswordPage() {
     setError(null);
     setPasswordError(undefined);
     try {
-      const outcome = direct
-        ? await cap.withResetToken((token) => api.resetPasswordWithLink(token, password))
-        : await cap.withHandle((handle) => api.resetPassword(handle, password));
+      const outcome = await cap.withHandle((handle) => api.resetPassword(handle, password));
       retry.clear();
       // A held reset changed nothing yet, the sessions included.
       if (outcome?.held) setHeld(outcome.release_at);
@@ -64,7 +59,7 @@ export function ResetPasswordPage() {
     return <PasswordResetOutcome heldUntil={held} />;
   }
 
-  if (cap.status !== "ready" && !direct) {
+  if (cap.status !== "ready") {
     return (
       <AuthLayout title="Choose a new password" subtitle="Open the reset link from your email.">
         <Card>

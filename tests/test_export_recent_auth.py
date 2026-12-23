@@ -113,7 +113,11 @@ async def test_totp_enable_invalidates_existing_receipt(
     # enabled factor, so the receipt survives it; /2fa/enable promotes the secret and is
     # the auth-state change that retires the receipt.
     headers = await mint_receipt(client, egress_actor)
-    setup = await client.post("/auth/2fa/setup", headers=egress_actor.headers)
+    setup = await client.post(
+        "/auth/2fa/setup",
+        headers=egress_actor.headers,
+        json={"current_password": egress_actor.password},
+    )
     assert setup.status_code == 200, setup.text
     still_valid = await client.get(f"/families/{egress_actor.family_id}/archive", headers=headers)
     assert still_valid.status_code == 200, still_valid.text

@@ -24,12 +24,12 @@ from app.models.family import FamilyMember
 from app.models.family_key import VaultBatch
 from app.models.user import User
 from app.security.grant_context import EPOCH_STORE
-from app.security.tokens import create_token
 from app.security.vault_grant import VaultKeyBundle, seal_vault_grant
 from app.services import recovery_hold_cancels as rhc
 from app.services.recovery_hold_cancels import queue_hold_end, send_hold_ends
 from app.services.recovery_hsm_client import get_recovery_hsm_client
 from tests.erasure_helpers import _auth, _ctx
+from tests.session_cases import issue_access
 from tests.test_tno_batch_cap_fold import _batches
 from tests.test_tno_escrow_release import escrow  # noqa: F401  (fixture)
 from tests.test_tno_grants_and_lazy_batches import _seed_tno_family
@@ -191,7 +191,7 @@ async def test_a_read_fold_that_keeps_failing_stops_being_retried(client, monkey
     uid, fid, mid, tv, dk_std, _dkp, vault_kp, _ = await _seed_tno_family(
         email="tno-read-fold-cap@example.com"
     )
-    token = create_token(str(uid), "access", token_version=tv)
+    token = await issue_access(uid)
     r = await client.post(
         f"/families/{fid}/measurements",
         headers={"Authorization": f"Bearer {token}", **MARKER},

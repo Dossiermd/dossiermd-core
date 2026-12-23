@@ -78,7 +78,7 @@ class FactorSessionTest {
         assertEquals("TwoFAEnableResponse([redacted])", out.toString())
     }
 
-    @Test fun anOpaqueLoginNeverAcceptsASessionlessAnswer() = runBlocking {
+    @Test fun aSessionlessAnswerIsNeverAccepted() = runBlocking {
         tokens.save(NativeRefreshFixtures.pair())
         val before = requireNotNull(tokens.refreshOwner())
         val (repo, server) = repository("/auth/2fa/enable", 200, """{"recovery_codes":["rc-one"],"recovery_generation":"g2"}""")
@@ -89,33 +89,7 @@ class FactorSessionTest {
         assertEquals("not retried", 1, server.requestCount)
     }
 
-    @Test fun aLegacyLoginAcceptsAPrepareServersSessionlessAnswers() = runBlocking {
-        tokens.save(NativeRefreshFixtures.legacyPair())
-        val (enableRepo, _) = repository("/auth/2fa/enable", 200, """{"recovery_codes":["rc-one"],"recovery_generation":"g2"}""")
-        assertEquals("g2", enableRepo.twofaEnable(TwoFAEnableRequest("123456", "pw"))!!.recovery_generation)
-        val (disableRepo, _) = repository("/auth/2fa/disable", 204, "")
-        disableRepo.twofaDisable(TwoFACodeRequest("123456", current_password = "pw"))
-        assertEquals("fictional.legacy.refresh", tokens.refreshBlocking())
-    }
-
-    /** A prepare server's first enable ends every session and answers a plain JWT pair as
-     *  `session`; a legacy login publishes it through the fence and goes on with it. */
-    @Test fun aLegacyLoginPublishesAPrepareServersPlainPairOnEnable() = runBlocking {
-        tokens.save(NativeRefreshFixtures.legacyPair())
-        val signedIn = requireNotNull(tokens.refreshOwner()).generation
-        val (repo, server) = repository("/auth/2fa/enable", 200,
-            """{"recovery_codes":["rc-one"],"recovery_generation":"g2",""" +
-                """"session":{"access_token":"prepare-access","refresh_token":"prepare.legacy.refresh","token_type":"bearer"}}""")
-        assertEquals("g2", repo.twofaEnable(TwoFAEnableRequest("123456", "pw"))!!.recovery_generation)
-        val owner = requireNotNull(tokens.refreshOwner())
-        assertEquals("the same login goes on", signedIn, owner.generation)
-        assertNull(owner.sessionId)
-        assertEquals("prepare-access", tokens.accessBlocking())
-        assertEquals("prepare.legacy.refresh", tokens.refreshBlocking())
-        assertEquals("not retried", 1, server.requestCount)
-    }
-
-    @Test fun disablePublishesItsReplacementAndAnOpaque204IsOutcomeUnknown() = runBlocking {
+    @Test fun disablePublishesItsReplacementAndAnEmptyAnswerIsOutcomeUnknown() = runBlocking {
         tokens.save(NativeRefreshFixtures.pair())
         val (repo, _) = repository("/auth/2fa/disable", 200, """{"session":$replacement}""")
         repo.twofaDisable(TwoFACodeRequest("123456", current_password = "pw"))

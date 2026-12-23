@@ -26,8 +26,8 @@ from app.security.grant_context import (
 )
 from app.security.principal import Principal
 from app.security.tno_metadata import persist_and_mask_document_names
-from app.security.tokens import create_token
 from app.security.vault_grant import VaultKeyBundle, seal_vault_grant
+from tests.session_cases import issue_access
 from tests.test_tno_grants_and_lazy_batches import _seed_tno_family
 
 
@@ -65,7 +65,7 @@ async def test_a_tno_v3_archive_keeps_member_and_document_names(client):
                 )
         await s.commit()
 
-    token = create_token(str(uid), "access", token_version=tv)
+    token = await issue_access(uid)
     path = f"/families/{fid}/archive"
     grant = seal_vault_grant(
         epoch=EPOCH_STORE.current_epoch(),
