@@ -1840,6 +1840,35 @@ async def prune_operator_security_state_job(ctx: dict[str, Any]) -> int:
         return await prune_operator_security_state(session, now=datetime.now(UTC))
 
 
+# Small batches: each one holds its accounts' row locks until it commits.
+SESSION_PRUNE_BATCH = 100
+SESSION_PRUNE_MAX_BATCHES = 200
+
+
+async def prune_sessions_job(ctx: dict[str, Any]) -> int:
+    """Daily 04:35: delete sign-in sessions 30 days past their end, their expired secrets and
+    spent authenticator steps. Rows left at the batch bound wait for the next night."""
+    from app.db import SessionLocal  # late-bind: the test harness rebinds this
+    from app.services.sessions import prune, session_policy
+
+    # One pass covers both realms: it reads only the deployment epoch, which they share.
+    policy = session_policy(get_settings(), "user")
+    total = 0
+    for _ in range(SESSION_PRUNE_MAX_BATCHES):
+        async with SessionLocal() as session:
+            changed = await prune(
+                session,
+                policy=policy,
+                now=datetime.datetime.now(tz=datetime.UTC),
+                batch=SESSION_PRUNE_BATCH,
+            )
+            await session.commit()
+        total += changed
+        if not changed:
+            break
+    return total
+
+
 async def prune_inbound_messages_job(ctx: dict[str, Any]) -> int:
     """Daily 04:25: expire unfiled mail and prune old dedup tombstones."""
     from app.db import SessionLocal  # late-bind: the test harness rebinds this
@@ -2226,6 +2255,8 @@ class WorkerSettings:
         cron(instrument(prune_idempotency_keys_job), hour=4, minute=40),
         # Expired operator ceremony state, hourly at :17 (bounded batches).
         cron(instrument(prune_operator_security_state_job), minute=17),
+        # Ended sign-in sessions and spent authenticator steps (bounded batches).
+        cron(instrument(prune_sessions_job), hour=4, minute=35),
         # Unfiled mail expires after 30 days; tombstones after 30 more.
         cron(instrument(prune_inbound_messages_job), hour=4, minute=25),
         # Meal photos whose estimate card was abandoned before confirming (24h grace).

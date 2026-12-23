@@ -1849,7 +1849,9 @@ async def _prune_chain(
 async def prune(
     session: AsyncSession, *, policy: SessionPolicy, now: datetime, batch: int = 500
 ) -> int:
-    """Change/delete at most `batch` rows; caller commits. No dormant scheduler hook.
+    """Change/delete at most `batch` rows; caller commits.
+
+    The worker's daily `prune_sessions_job` runs it.
 
     Drain children before deleting their parent, so
     cascades cannot exceed the budget. Every lock skips contention; a failed
