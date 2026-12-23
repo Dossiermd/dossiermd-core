@@ -172,7 +172,7 @@ async def connect_libreview(
     # page). Off ⇒ 404 (the feature-flag convention — a disabled integration looks absent).
     if not await integration_enabled_for(session, "libreview", current.user, family_id=family_id):
         raise HTTPException(status.HTTP_404_NOT_FOUND, "feature not available")
-    await get_member(session, family_id, req.member_id)
+    await get_member(session, family_id, req.member_id, named=False)
 
     from app.services.profile_sync import lock_profile_families
 
