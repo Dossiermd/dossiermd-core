@@ -234,11 +234,12 @@ still sign in.
 
    You are now signed in to your family's space.
 
-5. A getting-started guide opens with **Welcome to DossierMD**. Select **Get started**, then go
+5. A getting-started guide opens with **Welcome to DossierMD**. Choose your measurement units, select
+   **Get started**, then go
    through it or select **Skip step** on each of its steps. Near the end it asks **What do you want to use DossierMD for?**
    Pick any answers, or none. Nothing you choose there is permanent.
 
-   ![The Get set up dialog asking What do you want to use DossierMD for?, with four unticked choices: Manage a condition, Track my family, Store documents and Track everyday health, and Back and Continue buttons.](/img/screenshots/getting-started-question.png)
+   ![The Get set up page asking What do you want to use DossierMD for?, with four unticked choices: Manage a condition, Track my family, Store documents and Track everyday health, and Back and Continue buttons.](/img/screenshots/getting-started-question.png)
 
    When the guide closes, you see the **Home** page.
 

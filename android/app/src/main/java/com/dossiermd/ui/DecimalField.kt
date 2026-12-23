@@ -3,6 +3,7 @@ package com.dossiermd.ui
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
@@ -36,7 +37,8 @@ import androidx.compose.ui.unit.sp
 import com.dossiermd.ui.design.DossierTextField
 import com.dossiermd.ui.theme.Space
 
-/** Twin: web DecimalInput.tsx ↔ iOS UI/DecimalField.swift. Domain validators own bounds. */
+/** Twin: web DecimalInput.tsx ↔ iOS UI/DecimalField.swift. Domain validators own bounds.
+ *  The format hint is always spoken, and drawn only under an entry that can't be read as a number. */
 @Composable
 fun DecimalField(
     value: String,
@@ -54,6 +56,8 @@ fun DecimalField(
     showHint: Boolean = true, // Visual only; grouped fields retain their accessible hint.
     imeAction: ImeAction = ImeAction.Default,
     keyboardActions: KeyboardActions = KeyboardActions.Default,
+    // A button on the field's own line, so a message below never moves it.
+    action: (@Composable () -> Unit)? = null,
 ) {
     val describedField = fieldModifier.semantics {
         contentDescription = label
@@ -61,7 +65,7 @@ fun DecimalField(
         // The hero's shared validation line supplies its own semantics through fieldModifier.
         if (error != DECIMAL_HINT && (showHint || !hero)) stateDescription = DECIMAL_HINT
     }
-    val message = error ?: if (showHint) DECIMAL_HINT else null
+    val drawHint = showHint && error != DECIMAL_HINT && value.isNotBlank() && parseNumber(value) == null
     if (compact) {
         var tf by remember { mutableStateOf(TextFieldValue(value)) }
         var focused by remember { mutableStateOf(false) }
@@ -80,9 +84,7 @@ fun DecimalField(
                 modifier = Modifier.fillMaxWidth().then(describedField).onFocusChanged { state ->
                     focused = state.isFocused
                 })
-            if (message != null) Text(message, style = MaterialTheme.typography.bodySmall,
-                color = if (error != null) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.clearAndSetSemantics {})
+            DecimalMessages(error, drawHint)
         }
         return
     }
@@ -118,29 +120,37 @@ fun DecimalField(
                     }
                 },
             )
-            if (message != null) Text(message, style = MaterialTheme.typography.bodySmall,
-                color = if (error != null) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.clearAndSetSemantics {})
+            DecimalMessages(error, drawHint)
         }
         return
     }
     Column(modifier, verticalArrangement = Arrangement.spacedBy(Space.eyebrowToTitle)) {
-        DossierTextField(
-            modifier = describedField,
-            value = value,
-            label = label,
-            placeholder = placeholder,
-            onChange = { raw -> onChange(raw, parseNumber(raw)) },
-            enabled = enabled,
-            isError = error != null,
-            keyboardType = KeyboardType.Decimal,
-            imeAction = imeAction,
-            keyboardActions = keyboardActions,
-        )
-        if (message != null) Text(message, style = MaterialTheme.typography.bodySmall,
-            color = if (error != null) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.clearAndSetSemantics {})
+        Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(Space.eyebrowToTitle)) {
+            DossierTextField(
+                modifier = Modifier.weight(1f).then(describedField),
+                value = value,
+                label = label,
+                placeholder = placeholder,
+                onChange = { raw -> onChange(raw, parseNumber(raw)) },
+                enabled = enabled,
+                isError = error != null,
+                keyboardType = KeyboardType.Decimal,
+                imeAction = imeAction,
+                keyboardActions = keyboardActions,
+            )
+            action?.invoke()
+        }
+        DecimalMessages(error, drawHint)
     }
+}
+
+/** What is drawn under the field. The field's own semantics already speak both. */
+@Composable
+private fun DecimalMessages(error: String?, drawHint: Boolean) {
+    if (error != null) Text(error, style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.error, modifier = Modifier.clearAndSetSemantics {})
+    if (drawHint) Text(DECIMAL_HINT, style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.clearAndSetSemantics {})
 }
 
 /** Full-width guidance for a compact group; each DecimalField already announces it. */

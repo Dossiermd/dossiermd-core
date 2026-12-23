@@ -58,5 +58,5 @@ test("a new account signs up, verifies its email and signs in on the production 
   if (await serverKeys.isVisible()) await serverKeys.getByRole("button", { name: "Trust this server" }).click();
   await disclaimer.getByRole("checkbox", { name: /does not provide medical advice/ }).check();
   await disclaimer.getByRole("button", { name: "I understand — continue" }).click();
-  await expect(page.getByRole("dialog", { name: "Welcome to DossierMD", exact: true })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Welcome to DossierMD", exact: true })).toBeVisible();
 });

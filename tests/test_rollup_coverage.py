@@ -15,6 +15,7 @@ route (restore, archive import, bulk demo seed) is NOT, until a backfill rebuild
 from __future__ import annotations
 
 import datetime
+import uuid
 
 import pytest
 import pytest_asyncio
@@ -91,6 +92,16 @@ async def _coverage(client, token, unit_id, member_id, metric="weight"):
     return r.json()
 
 
+async def _marked_complete(family_id: str | uuid.UUID) -> bool:
+    """The marker itself. A chart read that carries the family's keys rebuilds a stale cache
+    before it answers, so it can't show one."""
+    import app.db as _db
+    from app.services.measurement import rollup_coverage
+
+    async with _db.SessionLocal() as s:
+        return (await rollup_coverage(s, uuid.UUID(str(family_id))))["complete"]
+
+
 @pytest.mark.asyncio
 async def test_in_band_writes_report_a_complete_cache(rclient):
     """Keystone. Readings logged through the API maintain their own buckets, so the
@@ -136,14 +147,12 @@ async def test_out_of_band_writes_mark_the_cache_incomplete(rclient):
         await mark_rollups_stale(s, _uuid.UUID(unit_id))
         await s.commit()
 
-    cov = (await _coverage(rclient, token, unit_id, self_id))["coverage"]
-    assert cov["complete"] is False, "a stale-marked cache must stay incomplete"
+    assert not await _marked_complete(unit_id), "a stale-marked cache must stay incomplete"
 
     # A single new in-band write only maintains ITS day — it says nothing about the
     # unaggregated history behind it, so it must not clear the stale marker.
     await _log(rclient, token, unit_id, self_id, value=79, offset_days=1)
-    cov = (await _coverage(rclient, token, unit_id, self_id))["coverage"]
-    assert cov["complete"] is False, (
+    assert not await _marked_complete(unit_id), (
         "one in-band write must not claim the whole restored history is aggregated"
     )
 
@@ -163,7 +172,7 @@ async def test_backfill_clears_the_stale_marker(rclient):
     async with _db.SessionLocal() as s:
         await mark_rollups_stale(s, _uuid.UUID(unit_id))
         await s.commit()
-    assert (await _coverage(rclient, token, unit_id, self_id))["coverage"]["complete"] is False
+    assert not await _marked_complete(unit_id)
 
     async with _db.SessionLocal() as s:
         await backfill_rollups(s, _uuid.UUID(unit_id), Principal.worker("test-backfill"))

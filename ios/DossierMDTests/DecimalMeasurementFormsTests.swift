@@ -20,7 +20,7 @@ import UIKit
         tokens = TokenStore()
         let api = ApiService(tokens: tokens, session: RepoStubURLProtocol.session(), baseURL: { URL(string: "https://fixture.invalid/")! })
         repo = DossierMDRepository(api: api, tokens: tokens)
-        let me = try JSONDecoder().decode(Me.self, from: Data(#"{"id":"u1","email":"synthetic@example.com","display_name":"Alex","country":"GB","disclaimer_acknowledged_at":"2026-10-19T08:05:00Z","onboarding":{}}"#.utf8))
+        let me = try JSONDecoder().decode(Me.self, from: Data(#"{"id":"u1","email":"synthetic@example.com","display_name":"Alex","country":"GB","unit_system":"metric","disclaimer_acknowledged_at":"2026-10-19T08:05:00Z","onboarding":{}}"#.utf8))
         session = Session(me: me, activeFamilyId: "f1", selfMemberId: "m1", featureFlags: ["voice": true, "lab_extraction": true, "documents": true, "labs": true], role: "owner", flagResolution: .resolved)
         OfflineState.shared.markOnline()
         RepoStubURLProtocol.respond { request in
