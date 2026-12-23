@@ -83,7 +83,7 @@ struct LiveSettingsShell: View {
         try fixture.tokens.save(TokenPair(access_token: "access", refresh_token: "refresh", token_type: "bearer"))
         let vm = MainViewModel(repo: fixture.repository, startBackgroundWork: false)
         do {
-            try await waitUntil { if case .LoggedIn = vm.auth { return true }; return false }
+            try await openSession(vm)
             guard case .LoggedIn(let session) = vm.auth else { throw SettingsQueueError.retired }
             ActivePerson.shared.bindScope(PersonSelectionScope(userId: session.me.id, familyId: session.activeFamilyId))
             ActivePerson.shared.memberId = "member-1"
@@ -94,6 +94,16 @@ struct LiveSettingsShell: View {
             window.makeKeyAndVisible(); window.layoutIfNeeded()
             return SettingsShellHarness(fixture: fixture, vm: vm, window: window)
         } catch { vm.onAppBackgrounded(); fixture.tearDown(); throw error }
+    }
+    /// A cold start gives its session read 4 s, then waits for Retry. A busy simulator can miss that,
+    /// so press Retry. Counts turns, not seconds: a stalled simulator must not use up the wait.
+    private static func openSession(_ vm: MainViewModel) async throws {
+        for _ in 0..<1500 {
+            if case .LoggedIn = vm.auth { return }
+            if vm.restoreError != nil { vm.retryRestore() }
+            try await Task.sleep(nanoseconds: 20_000_000)
+        }
+        XCTFail("The saved session never opened: \(vm.restoreError ?? "no error shown")")
     }
     var requests: [URLRequest] { RecoveryURLProtocol.requests() }
     /// Opens `route` as the shell's own navigation does. A notification deep link goes through
