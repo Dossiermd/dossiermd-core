@@ -2035,7 +2035,8 @@ class DossierMDRepository(
      *  decoy — duress must open a vault-less state. */
     suspend fun wipeOfflineVault() {
         val generation = tokens.displayGeneration()
-        tokens.clearAccountDisplay(generation)
+        // The files go even when the session store cannot be written.
+        runCatching { tokens.clearAccountDisplay(generation) }
         endVaultSession {
             runCatching { vault?.wipeAll() }
             runCatching { deleteVaultKey() }
@@ -2086,10 +2087,11 @@ class DossierMDRepository(
 
     /** True when offline data is held for a signed-out user's next sign-in ([OfflineVault.heldUser]):
      *  what the sign-in form's "entries are kept" copy may promise. A hold whose marker could not be
-     *  written wiped instead ([OfflineVault.hold]), and then this is false.
+     *  written wiped instead ([OfflineVault.hold]), and then this is false. So it is when a workout
+     *  or route could not be kept.
      *  TWIN: iOS DossierMDRepository.swift `holdsOfflineDataForSignIn()`. */
     suspend fun holdsOfflineDataForSignIn(): Boolean =
-        withContext(Dispatchers.IO) { vault?.heldUser() != null }
+        withContext(Dispatchers.IO) { vault?.let { it.heldUser() != null && !it.unsentWorkLost } == true }
 
     /** What [reconcileHeldVault] did with data held for a signed-out user. */
     enum class HeldVault { NONE, RESUMED, DISCARDED }
@@ -2117,12 +2119,12 @@ class DossierMDRepository(
     }
 
     /** The workout being typed in and the recorded route, for the vault to hold. */
-    private suspend fun unsentWork(): Map<String, String> = buildMap {
+    private suspend fun unsentWork(): Map<String, Result<String?>> {
         val context = tokens.appContext
-        runCatching { WorkoutDraftStore.load(context)?.let(WorkoutDraftStore::toJson) }
-            .getOrNull()?.let { put(VaultDatasets.WORKOUT_DRAFT, it) }
-        runCatching { PendingTrackStore.load(context)?.let(PendingTrackStore::toJson) }
-            .getOrNull()?.let { put(VaultDatasets.PENDING_TRACK, it) }
+        return mapOf(
+            VaultDatasets.WORKOUT_DRAFT to runCatching { WorkoutDraftStore.load(context)?.let(WorkoutDraftStore::toJson) },
+            VaultDatasets.PENDING_TRACK to runCatching { PendingTrackStore.load(context)?.let(PendingTrackStore::toJson) },
+        )
     }
 
     /** Give [userId]'s [unsentWork] back to the stores the last sign-out wiped, only while [login]

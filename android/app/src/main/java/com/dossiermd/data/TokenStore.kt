@@ -48,6 +48,9 @@ data class AccountDisplaySnapshot(val userId: String, val country: String?, val 
 /** The login some work began under is over ([TokenStore.duringLogin]): stop, and say nothing. */
 class LoginEndedException : CancellationException("The login this began under has ended")
 
+/** [TokenStore] could not read the credential it must still remove: whatever is stored goes. */
+private const val ANY_CREDENTIAL = "any"
+
 /** One atomic credential journal. Lock mode seals the complete record and keeps only its
  *  unlocked value and generation-bound sealer in this process. TWIN: iOS TokenStore.swift. */
 class TokenStore(
@@ -805,16 +808,17 @@ class TokenStore(
     private var credentialsLoaded = false
     private var credentialsUnavailable = false
     private var credentialDeviceLocked = false
-    // A session that ended while its stored credential could not be removed. Every read of the store
-    // tries the removal again first ([credentialPrefs]), so it is never opened again; a new sign-in
-    // replaces it. A file, so that it outlives the process and does not depend on the store that
-    // failed; the field covers a phone that cannot write the file either. TWIN: iOS `removalPending`.
-    private val removalMarker = java.io.File(context.noBackupFilesDir, "session_removal_pending")
-    private var removalPending = false
-        get() = field || removalMarker.exists()
+    // A session that ended while its stored credential could not be removed: that credential's
+    // fingerprint, or [ANY_CREDENTIAL] when it could not be read. Every read of the store tries the
+    // removal again first ([credentialPrefs]), so it is never opened again, and a session stored
+    // since is left alone. A file, so that it outlives the process and does not depend on the store
+    // that failed; the field covers a phone that cannot write the file either. TWIN: iOS `condemned`.
+    private val condemnedFile = java.io.File(context.noBackupFilesDir, "session_removal_pending")
+    private var condemned: String? = null
+        get() = field ?: runCatching { condemnedFile.readText().ifEmpty { ANY_CREDENTIAL } }.getOrNull()
         set(value) {
-            runCatching { if (value) removalMarker.createNewFile() else removalMarker.delete() }
-            field = value && !removalMarker.exists()
+            val stored = runCatching { if (value != null) condemnedFile.writeText(value) else condemnedFile.delete() }.isSuccess
+            field = value.takeUnless { stored }
         }
 
     init {
@@ -850,7 +854,7 @@ class TokenStore(
     private suspend fun credentialPrefs(): Preferences {
         try {
             beforeCredentialRead()
-            if (removalPending) removeCredentials()
+            finishRemoval()
             return credentialPreferences?.invoke() ?: context.dataStore.data.first()
         } catch (error: Exception) {
             noteCredentialFailure(error)
@@ -1204,7 +1208,7 @@ class TokenStore(
         val raw = try {
             writeCredentials(StoredCredentials("none", next.encode(true)), durableTransition = {
                 written = true
-                removalPending = false
+                condemned = null
                 runCatching { com.dossiermd.notify.CgmLiveService.stop(context) }
                 runCatching { com.dossiermd.notify.GpsRecorderService.stop(context) }
                 reminderPublication.retire()
@@ -1265,23 +1269,34 @@ class TokenStore(
         wipeLoginFiles()
         record = null; installedItem = null
         credentialsLoaded = true; credentialsUnavailable = true
-        removalPending = true
         heldPin = null
         dropHeldKey()
         biometricMode = false
         pinMode = false
         AppLock.deleteKey()
-        removeCredentials()
+        try {
+            beforeCredentialRemoval()
+            editPrefs(::wipeLoginPrefs)
+        } catch (error: Exception) {
+            condemned = runCatching { context.dataStore.data.first()[credentialKey] }.getOrNull()?.let(::refreshFingerprint) ?: ANY_CREDENTIAL
+            throw error
+        }
+        condemned = null
         credentialsUnavailable = false
     }
 
     /** Tests only: a removal that fails. */
     internal var beforeCredentialRemoval: () -> Unit = {}
 
-    private suspend fun removeCredentials() {
+    private suspend fun finishRemoval() {
+        val ended = condemned ?: return
         beforeCredentialRemoval()
-        editPrefs(::wipeLoginPrefs)
-        removalPending = false
+        // Decided inside the edit: a sign-in may have been stored since.
+        editPrefs {
+            val stored = it[credentialKey]
+            if (stored == null || ended == ANY_CREDENTIAL || refreshFingerprint(stored) == ended) wipeLoginPrefs(it)
+        }
+        if (condemned == ended) condemned = null
     }
 
     /** Everything in `mm_session` that belongs to a login, leaving what belongs to the device. */

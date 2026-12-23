@@ -196,6 +196,23 @@ final class NextLoginTests: XCTestCase {
         XCTAssertEqual(store.accessToken(), "next-access")
     }
 
+    /// The app stopped after the new session was stored and before the note about the old one went.
+    func testANoteAboutAnEarlierSessionNeverRemovesTheNextOne() throws {
+        let note = "session_removal_pending"
+        nonisolated(unsafe) var stuck = false
+        let store = TokenStore(credentialRemover: { stuck ? false : KeychainStore.removeCredential(account: $0) })
+        try store.save(Self.pair("first"))
+        stuck = true
+        store.clear()
+        stuck = false
+        let left = try XCTUnwrap(UserDefaults.standard.string(forKey: note))
+        try store.save(Self.pair("next"))
+        UserDefaults.standard.set(left, forKey: note)
+
+        guard case .present = TokenStore().loadCredentials() else { return XCTFail("the new session was removed") }
+        XCTAssertNil(UserDefaults.standard.string(forKey: note))
+    }
+
     func testKeysAreStoredOnlyWhileTheirLoginLasts() throws {
         let login = try tokens.save(Self.pair("first"))
         var stored = 0

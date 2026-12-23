@@ -97,6 +97,7 @@ final class SignInDeadlineTests: XCTestCase {
         for (status, detail) in [(429, throttle), (401, "challenge already used, sign in again"),
                                  (401, "challenge expired, sign in again"), (401, "invalid challenge"), (401, "invalid code")] {
             RecoveryURLProtocol.route("/auth/2fa/verify", .init(status: status, body: #"{"detail":"\#(detail)"}"#))
+            VaultCustody.stashPendingTwofaMuk(Data(repeating: 7, count: 32), challenge: "fixture-challenge")
             vm.twofaChallenge = "fixture-challenge"
             vm.verifyTwofa("123456")
             try await waitUntil { !self.vm.loggingIn }
@@ -117,6 +118,7 @@ final class SignInDeadlineTests: XCTestCase {
     @MainActor func testAnAppliance401DoesNotDiscardTheTwofaChallenge() async throws {
         try await signedOut()
         RecoveryURLProtocol.route("/auth/2fa/verify", .init(status: 401, contentType: "text/html", body: #"{"detail":"invalid challenge"}"#))
+        VaultCustody.stashPendingTwofaMuk(Data(repeating: 7, count: 32), challenge: "fixture-challenge")
         vm.twofaChallenge = "fixture-challenge"
         vm.verifyTwofa("123456")
         try await waitUntil { !self.vm.loggingIn }

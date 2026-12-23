@@ -2320,6 +2320,12 @@ final class MainViewModel: ObservableObject {
         return access != heldBefore
     }
 
+    /// The second step was answered and its session given up: its code and key are gone, so the round
+    /// starts again from the password. TWIN: Android secondStepSpent.
+    private var secondStepSpent: Bool {
+        (twofaChallenge ?? passkeyChallenge).map { !VaultCustody.hasPendingTwofaMuk(challenge: $0) } ?? false
+    }
+
     /// A sign-in round failed. Before its POST answered, the sign-in failed: say why on the form —
     /// and say "can't reach" rather than the raw status when DossierMD never answered, so a captive
     /// portal's HTML 401 no longer reads as a wrong password and a dropped 2FA code is not called
@@ -2336,7 +2342,7 @@ final class MainViewModel: ObservableObject {
             passkeyChallenge = nil
             await openWithoutLiveSession(error)
         } else {
-            if restartTwofa { twofaChallenge = nil; passkeyChallenge = nil }
+            if restartTwofa || secondStepSpent { twofaChallenge = nil; passkeyChallenge = nil }
             loginError = authErrorMessage(error) ?? (OfflinePolicy.isUnreachable(error) ? Self.cannotReach : refused)
         }
     }
@@ -2350,12 +2356,7 @@ final class MainViewModel: ObservableObject {
     private func signInTimedOut(_ heldBefore: String?) async {
         guard !Task.isCancelled else { return }
         guard signInSaved(heldBefore) else {
-            // The second step was answered and its session given up: its code and key are spent, so
-            // the round starts again from the password. TWIN: Android signInTimedOut.
-            if let challenge = twofaChallenge ?? passkeyChallenge, !VaultCustody.hasPendingTwofaMuk(challenge: challenge) {
-                twofaChallenge = nil
-                passkeyChallenge = nil
-            }
+            if secondStepSpent { twofaChallenge = nil; passkeyChallenge = nil }
             loginError = Self.cannotReach
             return
         }

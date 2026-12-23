@@ -97,12 +97,13 @@ enum WorkoutDraftStore {
     /// A session expired: move the draft into the vault with the unsent queue. With no draft now, a copy
     /// already there stays: it may be this one, moved by a hold that was cut short. A move keeps the file's protection and, unlike a read, works
     /// while the device is locked; that is why it is not sealed with the vault key. TWIN: Android keeps it as a vault dataset (`VaultDatasets.WORKOUT_DRAFT`).
-    static func keep(at kept: URL) {
+    /// False when there is a draft and it could not be moved.
+    @discardableResult static func keep(at kept: URL) -> Bool {
         lock.lock(); defer { lock.unlock() }
-        guard FileManager.default.fileExists(atPath: file.path) else { return }
+        guard FileManager.default.fileExists(atPath: file.path) else { return true }
         try? FileManager.default.removeItem(at: kept)
         try? FileManager.default.createDirectory(at: kept.deletingLastPathComponent(), withIntermediateDirectories: true)
-        try? FileManager.default.moveItem(at: file, to: kept)
+        return (try? FileManager.default.moveItem(at: file, to: kept)) != nil
     }
 
     /// The same user signed back in: put the kept draft back, never over a newer one. A move that

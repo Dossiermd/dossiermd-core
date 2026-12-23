@@ -498,14 +498,19 @@ class OfflineVault(
     // SAME user's next sign-in. Held data sits on disk under its user's directory with no active
     // marker, so nothing serves a read from it, replays it or sweeps it until [release].
 
-    /** What this phone holds unsaved outside the vault: dataset to JSON. The sign-out that follows a hold wipes those stores, so they
-     *  are kept here with the unsent queue. Runs under this monitor: it must take no other lock. */
-    @Volatile var unsentWork: (() -> Map<String, String>)? = null
+    /** What this phone holds unsaved outside the vault: dataset to JSON, null when there is none. The
+     *  sign-out that follows a hold wipes those stores, so they are kept here with the unsent queue.
+     *  Runs under this monitor: it must take no other lock. */
+    @Volatile var unsentWork: (() -> Map<String, Result<String?>>)? = null
+
+    /** Something unsaved could not be kept by the last hold: the sign-in form must not say it was. */
+    @Volatile var unsentWorkLost = false
+        private set
 
     private fun keepUnsentWork(userId: String, familyId: String) {
-        runCatching { unsentWork?.invoke() }.getOrNull().orEmpty().forEach { (dataset, json) ->
-            runCatching { write(userId, familyId, dataset, json) }
-        }
+        unsentWorkLost = unsentWork?.invoke().orEmpty().map { (dataset, work) ->
+            runCatching { work.getOrThrow()?.let { write(userId, familyId, dataset, it) } }.isFailure
+        }.any { it }
     }
 
     /** Hold the active user's snapshot + queue for their next sign-in. With no active scope there is
@@ -582,13 +587,14 @@ class OfflineVault(
             return true
         }
         if (held != null && held != active) return false
-        keepUnsentWork(active.first, active.second)
         beforeRetentionMarkerWrite()
         atomicWrite(File(baseDir, HELD), JSONObject().put("user", active.first).put("family", active.second)
             .toString().toByteArray(Charsets.UTF_8))
         beforeRetentionActiveRemoval()
         java.nio.file.Files.delete(File(baseDir, ACTIVE).toPath())
         if (marker(ACTIVE) != null) throw java.io.IOException("Vault unavailable")
+        // Not before: a failure above leaves the session open, and a copy made then would go stale.
+        keepUnsentWork(active.first, active.second)
         // Only now may caches/queue instances be retired. Failure above preserves their usability.
         retireExplanations()
         synchronized(queueMembership) { queues.values.forEach { it.invalidate() }; queues.clear() }

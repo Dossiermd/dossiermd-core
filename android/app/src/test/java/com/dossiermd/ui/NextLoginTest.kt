@@ -275,6 +275,22 @@ class NextLoginTest {
         assertEquals("next-access", tokens.accessToken())
     }
 
+    /** The app stopped after the new session was stored and before the note about the old one went. */
+    @Test fun aNoteAboutAnEarlierSessionNeverRemovesTheNextOne() = runBlocking {
+        val app = org.robolectric.RuntimeEnvironment.getApplication()
+        val note = java.io.File(app.noBackupFilesDir, "session_removal_pending")
+        val store = TokenStore(app)
+        store.save(TokenPair("first-access", "first-refresh"))
+        store.beforeCredentialRemoval = { throw IOException("fixture") }
+        assertTrue(runCatching { store.clear() }.isFailure)
+        val left = note.readText()
+        store.save(TokenPair("next-access", "next-refresh"))
+        note.writeText(left)
+
+        assertTrue(TokenStore(app).loadCredentials() is CredentialLoadState.Present)
+        assertFalse(note.exists())
+    }
+
     /** A phone whose clock is wrong learns the server's time in the check before a sign-in; the save
      *  between that and storing the keys must not forget it. */
     @Test fun aNewSignInKeepsWhatTheServerCheckLearnt() = runBlocking {

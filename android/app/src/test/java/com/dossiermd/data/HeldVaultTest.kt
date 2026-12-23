@@ -208,6 +208,27 @@ class HeldVaultTest {
         assertFalse(vault.hasSnapshot("user-1", FAMILY_ID, VaultDatasets.PENDING_TRACK))
     }
 
+    /** The route could not be opened to be kept: the sign-in form must not say it was. */
+    @Test fun aRouteThatCouldNotBeKeptIsNotPromised() {
+        leaveWorkUnsaved()
+        PendingTrackStore.key = { throw java.io.IOException("fixture") }
+        runBlocking { repo.endExpiredSession() }
+
+        assertEquals("user-1", vault.heldUser())
+        assertFalse(runBlocking { repo.holdsOfflineDataForSignIn() })
+    }
+
+    /** Holding failed and the session stays open: no copy is left to come back once the work is saved. */
+    @Test fun aHoldThatFailsLeavesNoCopyBehind() {
+        leaveWorkUnsaved()
+        vault.beforeRetentionActiveRemoval = { throw java.io.IOException("fixture") }
+
+        assertTrue(runCatching { vault.retainForReauthentication(vault.scopeStamp()) }.isFailure)
+
+        assertFalse(vault.hasSnapshot("user-1", FAMILY_ID, VaultDatasets.WORKOUT_DRAFT))
+        assertEquals(draft, runBlocking { WorkoutDraftStore.load(app) })
+    }
+
     @Test fun aKeptDraftNeverReplacesANewerOne() {
         leaveWorkUnsaved()
         val newer = draft.copy(title = "Pull day")

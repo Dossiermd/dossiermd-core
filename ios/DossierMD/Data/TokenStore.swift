@@ -805,14 +805,16 @@ final class TokenStore: @unchecked Sendable {
     private var credentialsLoaded = false
     private var credentialsUnavailable = false
     private var credentialDeviceLocked = false
-    // A session that ended while its stored credential could not be removed. Every read of the store
-    // tries the removal again first (``readItem(_:)``), so it is never opened again; a new sign-in
-    // replaces it. Kept outside the Keychain, which is what failed, so that it outlives the process.
-    // TWIN: Android `removalPending`.
-    private var removalPending: Bool {
-        get { defaults.bool(forKey: "session_removal_pending") }
-        set { if newValue { defaults.set(true, forKey: "session_removal_pending") } else { defaults.removeObject(forKey: "session_removal_pending") } }
+    // A session that ended while its stored credential could not be removed: that credential's
+    // fingerprint, or ``anyCredential`` when it could not be read. Every read of the store tries the
+    // removal again first (``readItem(_:)``), so it is never opened again, and a session stored since
+    // is left alone. Kept outside the Keychain, which is what failed, so that it outlives the process.
+    // TWIN: Android `condemned`.
+    private var condemned: String? {
+        get { defaults.string(forKey: "session_removal_pending") }
+        set { defaults.set(newValue, forKey: "session_removal_pending") }
     }
+    private static let anyCredential = "any"
 
     // TWIN: Android credentialFailureMessage. Keep both copy lines byte-identical.
     func credentialFailureMessage() -> String {
@@ -866,10 +868,7 @@ final class TokenStore: @unchecked Sendable {
     private func readItem(_ account: String) throws -> String? {
         do {
             try beforeCredentialRead()
-            if removalPending {
-                guard removeCredentials() else { throw CredentialStorageError() }
-                removalPending = false
-            }
+            try finishRemoval()
             switch credentialReader(account) {
             case let .present(data):
                 guard let value = String(data: data, encoding: .utf8) else { throw CredentialStorageError() }
@@ -1276,7 +1275,7 @@ final class TokenStore: @unchecked Sendable {
             do {
                 raw = try writeCredentials(StoredCredentials(mode: "none", payload: next.encode(includeAccess: true)), durableTransition: {
                     written = true
-                    removalPending = false
+                    condemned = nil
                     reminderPublication.retireIdentity()
                     retireDurableIdentity()
                 })
@@ -1320,9 +1319,23 @@ final class TokenStore: @unchecked Sendable {
         biometricMode = false
         pinMode = false
         AppLock.deleteKey()
-        removalPending = !removeCredentials()
-        credentialsLoaded = true; credentialsUnavailable = removalPending
+        condemned = removeCredentials() ? nil : storedFingerprint() ?? Self.anyCredential
+        credentialsLoaded = true; credentialsUnavailable = condemned != nil
         wipeLogin()
+    }
+
+    private func storedFingerprint() -> String? {
+        guard case let .present(data) = credentialReader(credentialKey) else { return nil }
+        return SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
+    }
+
+    private func finishRemoval() throws {
+        guard let ended = condemned else { return }
+        // A sign-in stored since is another credential, and stays.
+        if ended == Self.anyCredential || (storedFingerprint() ?? ended) == ended {
+            guard removeCredentials() else { throw CredentialStorageError() }
+        }
+        condemned = nil
     }
 
     /// Every slot is tried; false when one could not be removed.

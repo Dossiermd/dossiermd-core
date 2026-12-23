@@ -1860,7 +1860,7 @@ final class DossierMDRepository: @unchecked Sendable {
     /// sign-in form may say entries are kept (`MainViewModel.sessionExpiredKeepsEntries`). A hold
     /// that could not record its marker wiped instead (`OfflineVault.hold`). Asked after the hold,
     /// never inferred from the refusal. Twin: Android `holdsOfflineDataForSignIn`.
-    func holdsOfflineDataForSignIn() -> Bool { vault?.heldUser() != nil }
+    func holdsOfflineDataForSignIn() -> Bool { vault.map { $0.heldUser() != nil && !$0.unsentWorkLost } ?? false }
 
     /// The wipe every non-expiry sign-out does — unless data is held for a signed-out user, which is
     /// theirs to claim at their next sign-in and not this caller's to destroy. A hold naming the ACTIVE
