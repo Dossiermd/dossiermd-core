@@ -91,6 +91,13 @@ class LongDownloadReadTimeoutTest {
             "POST" to "/api/families/f1/inbox/i1/parts/p1",
             "POST" to "/api/families/f1/food-estimate",
             "GET" to "/api/families/f1/food-estimate/status",
+            "POST" to "/api/families/f1/record-explanations",
+            "GET" to "/api/families/f1/record-explanations/capability",
+            "GET" to "/api/families/f1/record-explanations/sources/record/r1",
+            "GET" to "/api/families/f1/record-explanations/e1",
+            "GET" to "/api/families/f1/record-explanations/saved-questions",
+            "GET" to "/api/families/f1/record-explanations/cache-status",
+            "DELETE" to "/api/families/f1/record-explanations/e1",
         )
         routes.forEach { (method, path) -> client.newCall(request(path, method)).execute().use { it.body.string() } }
 
@@ -109,6 +116,11 @@ class LongDownloadReadTimeoutTest {
         assertEquals("a different preview verb stays ordinary", 10_000, seen["POST /api/families/f1/inbox/i1/parts/p1"])
         assertEquals("a meal-photo estimate waits for a CPU vision model", long, seen["POST /api/families/f1/food-estimate"])
         assertEquals("the estimate status probe stays ordinary", 10_000, seen["GET /api/families/f1/food-estimate/status"])
+        val explanations = "/api/families/f1/record-explanations"
+        for (route in listOf("POST $explanations", "GET $explanations/capability"))
+            assertEquals("$route waits for the AI provider", OfflinePolicy.FORM_WRITE_DEADLINE_MS.toInt(), seen[route])
+        for (route in listOf("GET $explanations/sources/record/r1", "GET $explanations/e1", "GET $explanations/saved-questions", "GET $explanations/cache-status", "DELETE $explanations/e1"))
+            assertEquals("$route stays ordinary", 10_000, seen[route])
     }
 
     /** The behaviour itself, in real time: every route answers its headers after 11 s. The
@@ -148,6 +160,15 @@ class LongDownloadReadTimeoutTest {
         } finally {
             pool.shutdownNow()
         }
+    }
+
+    /** A create is answered after the AI provider is, which can take 15 s. Twin: iOS
+     *  RecordExplanationTests testACreateAnsweredAfterFifteenSecondsSucceeds. */
+    @Test fun anExplanationCreateAnsweredAfterFifteenSecondsSucceeds() {
+        server.enqueue(MockResponse().setHeadersDelay(15, TimeUnit.SECONDS).setBody("created"))
+        val created = Network.build(tokens).api.newCall(request("/api/families/f1/record-explanations", "POST"))
+            .execute().use { it.body.string() }
+        assertEquals("created", created)
     }
 
     /**

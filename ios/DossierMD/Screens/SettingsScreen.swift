@@ -40,6 +40,7 @@ struct SettingsScreen: View {
     @State private var feedbackOpen = false
     @State private var licencesOpen = false
     @State private var toastMessage: String?
+    @State private var policy: AccountPolicyOut?
 
     var body: some View {
         let repo = vm.repo
@@ -58,6 +59,7 @@ struct SettingsScreen: View {
                             .frame(maxWidth: .infinity).padding(.vertical, 8)
                     }.buttonStyle(.bordered)
                 }
+                LegalLinks(policy: policy)
                 signOutButton
             }
         }
@@ -67,6 +69,7 @@ struct SettingsScreen: View {
         // to nil here would undo a section the person already tapped.
         .task(id: initialPanel) { if let id = settingsSectionForArg(initialPanel)?.id { panel = id } }
         .task(id: "\(owner)|\(usageRefresh)|\(offline.recoveryVersion)") { await planRead.refresh(repo, session) }
+        .task(id: offline.recoveryVersion) { if let read = try? await repo.rawApi.accountPolicy() { policy = read } }
         .onDisappear { vm.settingsDraftGuard.clear() }
         .sheet(isPresented: $closeAccountOpen) {
             CloseAccountDialog(repo: repo, onDismiss: { closeAccountOpen = false }, onClosed: { vm.logout(message: ErasureCopy.closed) },
@@ -182,6 +185,23 @@ struct SettingsScreen: View {
     private func publishConfirmedUsage() {
         if case .LoggedIn(let current) = vm.auth, current.activeFamilyId == session.activeFamilyId,
            let confirmed = current.usage { planRead.publishConfirmedUsage(confirmed, owner: planReadOwner(vm.repo, current)) }
+    }
+}
+
+/// The end of Settings: this server's own privacy policy and terms. A document the server doesn't
+/// name has no row, and with neither (or a failed read) there is no group.
+/// Twins: web components/AccountAcceptanceFields.tsx `LegalLinks` ↔ Android ui/SettingsScreen.kt `LegalLinks`.
+struct LegalLinks: View {
+    let policy: AccountPolicyOut?
+    private func safe(_ raw: String?) -> URL? { raw.flatMap(safeAuthorizeUrl).flatMap(URL.init(string:)) }
+    var body: some View {
+        let privacy = safe(policy?.privacy_url), terms = safe(policy?.terms_url)
+        if privacy != nil || terms != nil {
+            SectionCard("Legal") {
+                if let privacy { Link("Privacy policy", destination: privacy) }
+                if let terms { Link("Terms", destination: terms) }
+            }
+        }
     }
 }
 
