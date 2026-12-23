@@ -4,6 +4,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.MutableState
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createComposeRule
+import com.dossiermd.data.FamilyKeyChange
 import com.dossiermd.data.offline.OfflineQueue
 import com.dossiermd.data.offline.OfflineVault
 import com.dossiermd.ui.theme.ThemeMode
@@ -181,6 +182,21 @@ class DisclaimerRedesignTest {
         compose.onNodeWithText("Sign out").performClick()
         compose.awaitText("2 entries saved on this device have not been sent yet. Signing out deletes them.")
         Assert.assertTrue("still signed in until the counted confirm is accepted", queuedVm.auth is AuthState.LoggedIn)
+    }
+
+    /** Nothing is queued, but the only copy of the family's new recovery phrase goes with the login. */
+    @Test fun signOutWithAnUnsavedRecoveryPhraseAsksFirst() {
+        publishUnsavedPhrase()
+        try {
+            render()
+            compose.onNodeWithText("Sign out").performClick()
+            compose.awaitText(KeyChangeCopy.SIGN_OUT)
+            Assert.assertTrue(vm.auth is AuthState.LoggedIn)
+            compose.onNodeWithText("Cancel").performClick()
+            Assert.assertNotNull(FamilyKeyChange.pending)
+        } finally {
+            FamilyKeyChange.forget()
+        }
     }
 
     /** With nothing queued, signing out from the gate stays the one tap it always was. */
