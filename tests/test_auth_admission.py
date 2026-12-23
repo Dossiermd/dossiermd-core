@@ -341,8 +341,20 @@ async def test_real_redis_a_finish_does_not_wait_out_its_own_start(real_auth_red
     # A factor refused in that finish is one more failure.
     assert await limits.auth_finish(r, finish.reservation, outcome="failed")
     assert await r.hget(f"auth:v1:fail:{key}", "failures") == b"6"
+    # A refund takes back one attempt and leaves the wait alone.
+    ready = await r.hget(f"auth:v1:fail:{key}", "ready_at_ms")
+    half = await admit(charged_at_start=True)
+    assert await limits.auth_finish(r, half.reservation, outcome="refunded")
+    assert await r.hget(f"auth:v1:fail:{key}", "failures") == b"5"
+    assert await r.hget(f"auth:v1:fail:{key}", "ready_at_ms") == ready
     refused = await admit()
     assert refused.reservation is None and refused.retry_after_seconds == 2
+    # With nothing charged it creates no window.
+    other = await limits.auth_admit(
+        r, purpose="reauth", identity=IDENTITY, account_key=f"{key}-other", charged_at_start=True
+    )
+    assert await limits.auth_finish(r, other.reservation, outcome="refunded")
+    assert not await r.exists(f"auth:v1:fail:{key}-other")
 
 
 @pytest.mark.foundation_redis

@@ -189,6 +189,8 @@ class MemoryAuthPolicy:
                 state["count"] += 1
                 count = state["count"]
                 state["ready"] = max(state["ready"], self.now + r.auth_delay_seconds(count) * 1000)
+            if a["outcome"] == "refunded" and self.failures.get(account, {}).get("count"):
+                self.failures[account]["count"] -= 1
             if account and a["outcome"] == "complete":
                 self.pending.pop(account, None)
                 self.pending.pop(pending_account, None)

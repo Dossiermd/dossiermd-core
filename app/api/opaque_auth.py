@@ -120,6 +120,7 @@ from app.services.passkeys import passkey_is_only_factor
 from app.services.quota import admit_person_creation
 from app.services.ratelimit import (
     _REDIS_TIMEOUT_S,
+    AuthOutcome,
     StoreBudget,
     auth_account_key,
     auth_admit,
@@ -1534,10 +1535,7 @@ async def configure_strict_tno(
                 field_name="rebind_ke3",
             )
             if not rebind_valid:
-                finished = await auth_finish(redis, reservation, outcome="failed")
-                reservation_finished = True
-                if not finished:
-                    raise security_store_unavailable()
+                # Charged once, at its start.
                 raise HTTPException(status.HTTP_400_BAD_REQUEST, "invalid current credentials")
             factor = await auth_api.check_second_factor(
                 redis,
@@ -2737,8 +2735,10 @@ async def opaque_reauth_finish(
         valid = await check_credential_proof(
             redis, current.user, req.ceremony_id, req.ke3, prefix="reauth"
         )
-        # Charged once, at /start. A valid proof clears the account's ledger.
-        if not await auth_finish(redis, reservation, outcome="complete" if valid else "cancelled"):
+        # Charged once, at /start. A valid proof clears the account's ledger, but with an
+        # authenticator app it proves only half: clearing would reset the count of wrong codes.
+        outcome: AuthOutcome = "refunded" if current.user.totp_enabled else "complete"
+        if not await auth_finish(redis, reservation, outcome=outcome if valid else "cancelled"):
             raise security_store_unavailable()
         settled = True
     except BaseException:

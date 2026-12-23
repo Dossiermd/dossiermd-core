@@ -691,3 +691,87 @@ async def test_password_change_after_four_failures_checks_one_factor_per_start(
     done = await change(PASSWORD, code)  # its start is failure five
     assert done.status_code == 200, done.text
     assert _failures(memory_auth_policy, email) == 0
+
+
+async def test_the_password_alone_does_not_reset_the_count_of_wrong_codes(
+    client, memory_auth_policy
+):
+    """With an authenticator app, a proof of the password takes back its own charge and no
+    more: otherwise whoever knows the password could guess codes without ever waiting."""
+    email = "half-proof@example.com"
+    account = await register(client, email=email, password=PASSWORD)
+    code = await _enable_totp(account["user_id"])
+    headers = bearer(account["tokens"])
+
+    def wrong(body):
+        body["totp_code"] = "000000" if code != "000000" else "111111"
+
+    refused, _ = await _change_password(
+        client, account, current=PASSWORD, new=NEW_PASSWORD, tamper=wrong
+    )
+    assert refused.json()["detail"] == "invalid two-factor code"
+    assert _failures(memory_auth_policy, email) == 2
+
+    proof = await reauth_proof(client, account)
+    settled = await client.post(
+        "/auth/opaque/reauth/finish",
+        headers=headers,
+        json={"ceremony_id": proof["opaque_ceremony_id"], "ke3": proof["opaque_ke3"]},
+    )
+    assert settled.status_code == 204, settled.text
+    assert _failures(memory_auth_policy, email) == 2
+    # A form that asks only for the password behaves the same, even one that then refuses.
+    setup = await client.post(
+        "/auth/2fa/setup",
+        headers=headers,
+        json={"current_password": "", **await reauth_proof(client, account)},
+    )
+    assert setup.json()["detail"] == "two-factor auth is already enabled"
+    assert _failures(memory_auth_policy, email) == 2
+
+
+async def test_a_request_with_a_made_up_proof_adds_no_failure(client, memory_auth_policy):
+    """It skips the wait, so it must not lengthen it: a stolen session could otherwise keep
+    the owner from signing in."""
+    email = "junk-proof@example.com"
+    account = await register(client, email=email, password=PASSWORD)
+    headers = bearer(account["tokens"])
+    junk = {
+        "opaque_ceremony_id": "a" * 32,
+        "opaque_ke3": b64u_encode(os.urandom(32)),
+    }
+    refused = [
+        await client.post(
+            "/auth/strict-tno",
+            headers=headers,
+            json={
+                "family_id": str(account["family_id"]),
+                "strict_tno": True,
+                "rebind_ceremony_id": junk["opaque_ceremony_id"],
+                "rebind_ke3": junk["opaque_ke3"],
+            },
+        ),
+        await client.post(
+            "/me/api-tokens",
+            headers=headers,
+            json={
+                "name": "Junk",
+                "current_password": "",
+                "passkey_handle": "b" * 32,
+                "passkey_assertion": {"id": "junk"},
+                **junk,
+            },
+        ),
+        await client.post(
+            "/auth/close-account",
+            headers=headers,
+            json={
+                "confirm": True,
+                "passkey_handle": "b" * 32,
+                "passkey_assertion": {"id": "junk"},
+                **junk,
+            },
+        ),
+    ]
+    assert [r.status_code for r in refused] == [400, 400, 400], [r.text for r in refused]
+    assert _failures(memory_auth_policy, email) == 0

@@ -237,6 +237,7 @@ from app.services.passkeys import (
 )
 from app.services.password_screening import check_new_password, screen_new_password
 from app.services.ratelimit import (
+    AuthOutcome,
     AuthPurpose,
     AuthReservation,
     StoreBudget,
@@ -754,7 +755,8 @@ async def admit_authenticated(
 ) -> AuthReservation:
     """``charged_at_start``: the request carries the KE3 of an OPAQUE proof. Its start waited
     out the account's delay and charged one attempt, so this step does not wait again. Pass it
-    only where nothing else (a second factor) is checked before that KE3 is spent and valid."""
+    only where no authenticator code is checked before that KE3 is spent and valid, and count
+    no failure for a request whose KE3 is not valid."""
     async with auth_store_transaction():
         if owner_proof is not None and owner_proof.attempt_grant is not None:
             await admission._admit_global(redis)
@@ -889,14 +891,12 @@ async def verify_reauth(
             mail_reservation = await reserve_auth_email(mail_intent, redis=redis)
         if valid_password and valid_factor and enrollment:
             await auth_enrollment_start(redis, account_key=auth_account_key(user.email))
-        outcome: Literal["failed", "passed", "complete", "cancelled"] = (
-            "passed" if valid_password and valid_factor else "failed"
-        )
+        outcome: AuthOutcome = "passed" if valid_password and valid_factor else "failed"
         if opaque_proof is not None:
             if not valid_password:
                 outcome = "cancelled"  # charged once, at /auth/opaque/reauth/start
             elif valid_factor and not reservation.protected:
-                outcome = "complete"
+                outcome = "refunded" if user.totp_enabled and not factor_needed else "complete"
         if not await auth_finish(redis, reservation, outcome=outcome):
             raise security_store_unavailable()
     if not valid_password:
@@ -1099,7 +1099,8 @@ async def _verify_reauth_passkey(
     reservation: AuthReservation,
     passkey: ReauthPasskey,
 ) -> VerifiedStepUpPasskey:
-    """A wrong or replayed assertion spends the reservation as a failed proof."""
+    """A wrong or replayed assertion spends the reservation as a failed proof, unless the start
+    of the OPAQUE proof beside it already charged the attempt."""
     from app.services import passkeys as passkey_service
 
     try:
@@ -1116,7 +1117,8 @@ async def _verify_reauth_passkey(
     except HTTPException as exc:
         if exc.status_code == 400:
             async with auth_store_transaction():
-                if not await auth_finish(redis, reservation, outcome="failed"):
+                outcome: AuthOutcome = "cancelled" if reservation.charged_at_start else "failed"
+                if not await auth_finish(redis, reservation, outcome=outcome):
                     raise security_store_unavailable() from None
         raise
 

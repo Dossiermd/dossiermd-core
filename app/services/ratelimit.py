@@ -481,6 +481,9 @@ class AuthReservation:
     charged_at_start: bool = False
 
 
+AuthOutcome = Literal["failed", "passed", "complete", "refunded", "cancelled"]
+
+
 @dataclass(frozen=True)
 class AuthDecision:
     reservation: AuthReservation | None
@@ -710,6 +713,10 @@ if a.account ~= '' and a.outcome == 'failed' and a.failures then
     local ready = tonumber(redis.call('HGET', KEYS[3], 'ready_at_ms') or '0')
     redis.call('HSET', KEYS[3], 'ready_at_ms', math.max(ready, now+delay))
 end
+if a.account ~= '' and a.outcome == 'refunded' and
+   tonumber(redis.call('HGET', KEYS[3], 'failures') or '0') > 0 then
+    redis.call('HINCRBY', KEYS[3], 'failures', -1)
+end
 if a.account ~= '' and a.outcome == 'complete' then
     -- Retire older leases: their late failures cannot recreate the cleared window.
     redis.call('DEL', KEYS[2], KEYS[3], KEYS[6], KEYS[7])
@@ -897,8 +904,11 @@ async def auth_finish(
     redis: Any,
     reservation: AuthReservation,
     *,
-    outcome: Literal["failed", "passed", "complete", "cancelled"],
+    outcome: AuthOutcome,
 ) -> bool:
+    """``complete`` clears the account's ledger, so it needs the whole proof. ``refunded`` takes
+    back only the one attempt an OPAQUE start charged: its password was right, but the account's
+    authenticator code was not asked for."""
     record(f"auth.{reservation.purpose}.finish")
     # Outside admission, completion gets its own budget; nested work shares it.
     try:
