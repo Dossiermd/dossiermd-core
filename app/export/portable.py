@@ -2330,6 +2330,7 @@ async def _collect(
                 "member_id": str(cp.member_id),
                 "expected_cycle_length": cp.expected_cycle_length,
                 "expected_period_length": cp.expected_period_length,
+                "suppresses_ovulation": cp.suppresses_ovulation,
             }
             for cp in cycle_preferences
         ],
@@ -3911,6 +3912,7 @@ async def apply_portable_import(
                     member_id=member_id,
                     expected_cycle_length=cp.get("expected_cycle_length"),
                     expected_period_length=cp.get("expected_period_length"),
+                    suppresses_ovulation=bool(cp.get("suppresses_ovulation", False)),
                 )
             )
             counts["cycle_preferences"] += 1
