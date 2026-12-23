@@ -320,7 +320,6 @@ internal fun GettingStartedCard(
         session = session,
         repo = repo,
         write = write,
-        defaultPrivate = session.usage?.default_private ?: true,
         emailConfigured = session.me.email_configured,
         grantableRoles = grantableRoles(session),
     )

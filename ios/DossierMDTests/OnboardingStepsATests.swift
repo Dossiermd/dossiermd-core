@@ -21,7 +21,7 @@ final class OnboardingStepsATests: XCTestCase {
 
     func testAMedicationIsSavedAsTypedWithTheChosenPreset() throws {
         let body = medicationCreateBody(memberId: "self-1", typed: "  Metformin ", picked: nil, presetKey: "twice",
-                                        tz: "Europe/Zurich", startedOn: "2026-11-04", keepPrivate: false)
+                                        tz: "Europe/Zurich", startedOn: "2026-11-04")
         XCTAssertEqual("self-1", body.member_id)
         XCTAssertEqual("medication", body.kind)
         XCTAssertEqual("Metformin", body.name)
@@ -33,7 +33,8 @@ final class OnboardingStepsATests: XCTestCase {
         XCTAssertNil(body.unii_display)
         XCTAssertEqual("2026-11-04", body.started_on)
         XCTAssertEqual("twice_daily", body.frequency)
-        XCTAssertEqual(false, body.exclude_from_processing)
+        // The step shows no "Keep private": the server applies the family's setting.
+        XCTAssertNil(try json(body)["exclude_from_processing"])
         let schedule = try XCTUnwrap(body.schedule)
         XCTAssertEqual("daily", schedule.pattern)
         XCTAssertEqual(1, schedule.every)
@@ -47,7 +48,7 @@ final class OnboardingStepsATests: XCTestCase {
     func testEveryPresetStartsOnItsOwnTimes() {
         for preset in SCHEDULE_PRESETS {
             let body = medicationCreateBody(memberId: "m", typed: "X", picked: nil, presetKey: preset.key,
-                                            tz: "UTC", startedOn: "2026-11-04", keepPrivate: nil)
+                                            tz: "UTC", startedOn: "2026-11-04")
             XCTAssertEqual(preset.slots.map { $0.time }, body.schedule?.slots.map { $0.time }, preset.key)
         }
     }
@@ -57,7 +58,7 @@ final class OnboardingStepsATests: XCTestCase {
         XCTAssertEqual(item, pickedCatalogueItem([item], typed: " metformin "))
         XCTAssertNil(pickedCatalogueItem([item], typed: "Metfor"))
         let body = medicationCreateBody(memberId: "self-1", typed: "Metformin", picked: item, presetKey: "once",
-                                        tz: "UTC", startedOn: "2026-11-04", keepPrivate: false)
+                                        tz: "UTC", startedOn: "2026-11-04")
         XCTAssertEqual(500, body.dose)
         XCTAssertEqual("mg", body.dose_unit)
         XCTAssertEqual("tablet", body.form)
@@ -70,21 +71,9 @@ final class OnboardingStepsATests: XCTestCase {
     func testAListedDoseWithoutAUnitIsLeftOutBecauseTheServerTakesBothOrNeither() {
         let item = SupplementCatalogItemOut(id: "c2", name: "Ramipril", default_dose: 5, default_unit: nil)
         let body = medicationCreateBody(memberId: "m", typed: "Ramipril", picked: item, presetKey: "once",
-                                        tz: "UTC", startedOn: "2026-11-04", keepPrivate: nil)
+                                        tz: "UTC", startedOn: "2026-11-04")
         XCTAssertNil(body.dose)
         XCTAssertNil(body.dose_unit)
-    }
-
-    func testANewMedicationFollowsTheSpacesPrivateDefault() throws {
-        func sent(_ keepPrivate: Bool?) throws -> Any? {
-            let body = medicationCreateBody(memberId: "m", typed: "Ramipril", picked: nil, presetKey: "once",
-                                            tz: "UTC", startedOn: "2026-11-04", keepPrivate: keepPrivate)
-            return try json(body)["exclude_from_processing"]
-        }
-        XCTAssertEqual(true, try sent(true) as? Bool)
-        XCTAssertEqual(false, try sent(false) as? Bool)
-        // The session's usage had not loaded: fail closed to private (the server's own default is not).
-        XCTAssertEqual(true, try sent(nil) as? Bool)
     }
 
     // MARK: Lab result
@@ -108,13 +97,13 @@ final class OnboardingStepsATests: XCTestCase {
         let entry = labAnalyteMatch([hba1c, potassium], typed: " hba1c ")
         XCTAssertEqual(hba1c, entry)
         let body = labQuickBody(memberId: "self-1", typed: "hba1c", entry: entry, value: 6.2, unit: "%",
-                                collectedOn: "2026-11-04", keepPrivate: false)
+                                collectedOn: "2026-11-04")
         XCTAssertEqual("self-1", body.member_id)
+        XCTAssertNil(try json(body)["exclude_from_processing"])
         XCTAssertEqual("custom", body.panel_type)
         XCTAssertEqual("HbA1c", body.panel_name)
         XCTAssertEqual("2026-11-04", body.collected_on)
         XCTAssertFalse(body.fasting)
-        XCTAssertEqual(false, body.exclude_from_processing)
         XCTAssertEqual(1, body.results.count)
         let result = body.results[0]
         XCTAssertEqual("hba1c", result.analyte)
@@ -150,13 +139,13 @@ final class OnboardingStepsATests: XCTestCase {
         let bare = AnalyteCatalogEntry(key: "ferritin", label: "Ferritin", unit: "µg/L")
         XCTAssertNil(labQuickRangeNote(bare, unit: "µg/L", locale: "en-GB"))
         XCTAssertNil(labQuickBody(memberId: "m", typed: "Ferritin", entry: bare, value: 40, unit: "µg/L",
-                                  collectedOn: "2026-11-04", keepPrivate: nil).results[0].ref_source)
+                                  collectedOn: "2026-11-04").results[0].ref_source)
     }
 
     func testAnUnlistedAnalyteIsSavedUnderASlugWithNoRange() {
         XCTAssertNil(labAnalyteMatch([hba1c, potassium], typed: "Anti-Xa level"))
         let body = labQuickBody(memberId: "self-1", typed: "Anti-Xa level", entry: nil, value: 0.7, unit: "IU/mL",
-                                collectedOn: "2026-11-04", keepPrivate: nil)
+                                collectedOn: "2026-11-04")
         XCTAssertEqual("Anti-Xa level", body.panel_name)
         XCTAssertEqual("anti_xa_level", body.results[0].analyte)
         XCTAssertEqual("IU/mL", body.results[0].unit)
@@ -171,7 +160,7 @@ final class OnboardingStepsATests: XCTestCase {
         XCTAssertFalse(labSameUnit("mmol/mol", "%"))
         XCTAssertNil(labQuickRange(hba1c, unit: "mmol/mol"))
         let body = labQuickBody(memberId: "m", typed: "HbA1c", entry: hba1c, value: 42, unit: "mmol/mol",
-                                collectedOn: "2026-11-04", keepPrivate: nil)
+                                collectedOn: "2026-11-04")
         XCTAssertEqual("hba1c", body.results[0].analyte)
         XCTAssertEqual(42, body.results[0].value)
         XCTAssertEqual("mmol/mol", body.results[0].unit)
@@ -179,19 +168,9 @@ final class OnboardingStepsATests: XCTestCase {
         XCTAssertNil(body.results[0].ref_high)
     }
 
-    func testALabResultFailsClosedToPrivateWhenTheSpaceDefaultIsUnknown() {
-        func sent(_ keepPrivate: Bool?) -> Bool? {
-            labQuickBody(memberId: "m", typed: "HbA1c", entry: hba1c, value: 6.2, unit: "%",
-                         collectedOn: "2026-11-04", keepPrivate: keepPrivate).exclude_from_processing
-        }
-        XCTAssertEqual(true, sent(nil))
-        XCTAssertEqual(true, sent(true))
-        XCTAssertEqual(false, sent(false))
-    }
-
     func testABlankUnitIsLeftOutOfTheResult() {
         let body = labQuickBody(memberId: "m", typed: "Anti-Xa level", entry: nil, value: 0.7, unit: "  ",
-                                collectedOn: "2026-11-04", keepPrivate: nil)
+                                collectedOn: "2026-11-04")
         XCTAssertNil(body.results[0].unit)
     }
 

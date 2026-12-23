@@ -92,8 +92,7 @@ struct MedicationStep: View {
         guard !typed.isEmpty, !submit.saving, !submit.editsLocked else { return }
         let body = medicationCreateBody(
             memberId: scope.selfId, typed: typed, picked: pickedCatalogueItem(search.items, typed: typed),
-            presetKey: preset, tz: resolvedTimeZone(), startedOn: today(),
-            keepPrivate: scope.session.usage?.default_private)
+            presetKey: preset, tz: resolvedTimeZone(), startedOn: today())
         sendFrozen(body)
     }
 

@@ -18287,9 +18287,15 @@
             "type": "array"
           },
           "private": {
-            "default": false,
-            "title": "Private",
-            "type": "boolean"
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Private"
           }
         },
         "required": [
@@ -99959,9 +99965,16 @@
                 "default": "other"
               },
               "exclude_from_processing": {
-                "default": false,
-                "title": "Exclude From Processing",
-                "type": "boolean"
+                "anyOf": [
+                  {
+                    "type": "boolean"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "description": "Keep private. Omitted: the family's 'Private by default' setting. In a family that holds its own keys an API key can't save a private document: the answer is 409.",
+                "title": "Exclude From Processing"
               },
               "file": {
                 "contentMediaType": "application/octet-stream",

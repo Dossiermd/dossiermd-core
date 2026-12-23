@@ -16314,11 +16314,8 @@ export interface components {
             new_appointments?: components["schemas"]["InboxFileNewAppointment"][];
             /** Parts */
             parts?: components["schemas"]["InboxFilePart"][];
-            /**
-             * Private
-             * @default false
-             */
-            private: boolean;
+            /** Private */
+            private?: boolean | null;
         };
         /** InboxFileResult */
         InboxFileResult: {
