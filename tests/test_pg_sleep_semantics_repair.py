@@ -38,6 +38,7 @@ from app.services.sleep_semantics_repair import (
     repair_sleep_semantics_batch,
 )
 from app.tasks import InlineDispatcher
+from tests.archive_helpers import archive_manifest
 from tests.lock_bounds import bounded_lock_sessions
 from tests.quota_cases import family_owner
 from tests.test_connector_activity import night
@@ -339,7 +340,7 @@ def _sleep_import_archive():
     with zipfile.ZipFile(archive, "w") as z:
         z.writestr(
             "manifest.json",
-            json.dumps({"format": "dossiermd.archive", "family": {"id": source_family}}),
+            json.dumps(archive_manifest(source_family)),
         )
         z.writestr(
             "data/members.json",

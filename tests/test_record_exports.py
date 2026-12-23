@@ -14,12 +14,7 @@ import uuid
 import pytest
 from sqlalchemy import select
 
-from app.backup.archive import (
-    create_backup,
-    create_backup_archive,
-    restore_backup,
-    restore_backup_archive,
-)
+from app.backup.archive import restore_backup_archive
 from app.export.fhir import APPROXIMATE_EXTENSION, LOCAL_CODE_SYSTEM, _resource
 from app.models.record import MedicalRecord
 from app.security.boundary import open_family_cipher
@@ -28,7 +23,7 @@ from app.security.principal import Principal
 from app.services.records import decrypt_concept, decrypt_details, record_date_state
 from tests.account_acceptance import valid_acceptance
 from tests.recent_auth_cases import clock, egress_actor, proof_headers, receipt_store  # noqa: F401
-from tests.restore_helpers import restore_in_scope
+from tests.restore_helpers import backup_bytes, restore_in_scope, unpack_backup
 
 LEGACY = pathlib.Path(__file__).parent / "fixtures" / "record_precision_legacy"
 PRINCIPAL = Principal.worker("record-precision-test")
@@ -48,7 +43,7 @@ def test_legacy_record_fixture_provenance_and_digests():
     assert {"app/models/record.py", "app/services/records.py"} <= set(
         provenance["source_module_sha256"]
     )
-    for name in ("backup-v1.json", "backup-v2.zip", "export.json", "portable.zip"):
+    for name in ("backup-v2.zip", "export.json", "portable.zip"):
         assert (
             hashlib.sha256((LEGACY / name).read_bytes()).hexdigest() == provenance["sha256"][name]
         )
@@ -56,8 +51,9 @@ def test_legacy_record_fixture_provenance_and_digests():
     assert provenance["recovery_phrase"]
     assert provenance["source_kms_key"] != provenance["destination_kms_key"]
     # The frozen bytes predate precision: nothing in them may carry it.
-    for name in ("backup-v1.json", "export.json"):
-        assert b"date_precision" not in (LEGACY / name).read_bytes()
+    assert b"date_precision" not in (LEGACY / "export.json").read_bytes()
+    manifest, _ = unpack_backup((LEGACY / "backup-v2.zip").read_bytes())
+    assert "date_precision" not in json.dumps(manifest)
 
 
 def _expected(provenance: dict) -> dict[str, dict]:
@@ -101,26 +97,17 @@ def _assert_legacy_dates(decoded: dict[str, dict], expected: dict[str, dict]) ->
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("fmt", ["v1", "v2"])
-async def test_frozen_legacy_backup_restores_under_a_different_kms_key(
-    db_session, monkeypatch, fmt
-):
+async def test_frozen_legacy_backup_restores_under_a_different_kms_key(db_session, monkeypatch):
     provenance = _provenance()
     destination = LocalKMS(b"\x07" * 32)
     monkeypatch.setattr("app.security.boundary.get_kms", lambda: destination)
-    if fmt == "v1":
-        archive = json.loads((LEGACY / "backup-v1.json").read_text())
-        family_id = await restore_in_scope(
-            restore_backup, db_session, archive, provenance["recovery_phrase"], PRINCIPAL
-        )
-    else:
-        family_id = await restore_in_scope(
-            restore_backup_archive,
-            db_session,
-            (LEGACY / "backup-v2.zip").read_bytes(),
-            provenance["recovery_phrase"],
-            PRINCIPAL,
-        )
+    family_id = await restore_in_scope(
+        restore_backup_archive,
+        db_session,
+        (LEGACY / "backup-v2.zip").read_bytes(),
+        provenance["recovery_phrase"],
+        PRINCIPAL,
+    )
     await db_session.commit()
     assert str(family_id) == provenance["family_id"]
     decoded = await _decoded(db_session, family_id)
@@ -130,10 +117,9 @@ async def test_frozen_legacy_backup_restores_under_a_different_kms_key(
         got = decoded[title]
         assert got["id"] == want["id"]  # ids (and so AAD) preserved
         assert (got["code"], got["code_display"]) == (want["code"], want["code_display"])
-        if fmt == "v2":  # v1 never carried these columns
-            assert got["occurred_on_approximate"] == want["occurred_on_approximate"]
-            assert got["ended_on"] == want["ended_on"]
-            assert got["details"] == want["details"]
+        assert got["occurred_on_approximate"] == want["occurred_on_approximate"]
+        assert got["ended_on"] == want["ended_on"]
+        assert got["details"] == want["details"]
 
 
 def _auth(token: str) -> dict[str, str]:
@@ -337,8 +323,7 @@ async def test_new_year_record_round_trips_portable_and_v2_backup(client, db_ses
     from app import db
 
     async with db.SessionLocal() as session:
-        spool, _ = await create_backup_archive(session, uuid.UUID(family), PRINCIPAL)
-        v1 = await create_backup(session, uuid.UUID(family), PRINCIPAL)
+        blob = await backup_bytes(session, uuid.UUID(family), PRINCIPAL)
         await session.commit()
         before = {
             row.id: (row.title_ciphertext, row.concept_ciphertext, row.details_ciphertext)
@@ -346,8 +331,8 @@ async def test_new_year_record_round_trips_portable_and_v2_backup(client, db_ses
                 select(MedicalRecord).where(MedicalRecord.family_id == uuid.UUID(family))
             )
         }
-    assert next(r for r in v1["records"] if r["date_precision"] == "year")["occurred_year"] == 2015
-    blob = spool.read()
+    records = unpack_backup(blob)[0]["tables"]["medical_records"]
+    assert next(r for r in records if r["date_precision"] == "year")["occurred_year"] == 2015
     assert b"Synthetic operation" not in blob  # ciphertext only
     # Restore onto a fresh instance under a DIFFERENT master key, via the recovery phrase.
     monkeypatch.setattr("app.security.boundary.get_kms", lambda: LocalKMS(b"\x07" * 32))
@@ -679,22 +664,14 @@ async def test_onset_portable_round_trip_keeps_private_original(client):
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("version", [1, 2])
-async def test_onset_backup_v1_v2_different_kms_round_trip(
-    client, db_session, monkeypatch, version
-):
+async def test_onset_backup_different_kms_round_trip(client, db_session, monkeypatch):
     from app import db
     from app.export.exporter import export_family
 
-    email = f"onset-backup-v{version}@example.com"
+    email = "onset-backup@example.com"
     _, family, _ = await _seed_onset(client, email)
     async with db.SessionLocal() as session:
-        if version == 1:
-            blob = json.dumps(await create_backup(session, uuid.UUID(family), PRINCIPAL)).encode()
-        else:
-            spool, _ = await create_backup_archive(session, uuid.UUID(family), PRINCIPAL)
-            blob = spool.read()
-            spool.close()
+        blob = await backup_bytes(session, uuid.UUID(family), PRINCIPAL)
         await session.commit()
     monkeypatch.setattr("app.security.boundary.get_kms", lambda: LocalKMS(b"\x17" * 32))
     restore = restore_backup_archive
@@ -807,8 +784,7 @@ async def test_malformed_onset_portable_round_trip(client, raw):
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("raw", LEGACY_ONSET_PAIRS)
-@pytest.mark.parametrize("version", [1, 2])
-async def test_malformed_onset_backup_restore(client, db_session, monkeypatch, raw, version):
+async def test_malformed_onset_backup_restore(client, db_session, monkeypatch, raw):
     from app import db
     from app.export.exporter import export_family
 
@@ -816,12 +792,7 @@ async def test_malformed_onset_backup_restore(client, db_session, monkeypatch, r
     token, family, member = await _ctx(client, email)
     record_id = await _plant_legacy_onset(client, token, family, member, raw)
     async with db.SessionLocal() as session:
-        if version == 1:
-            blob = json.dumps(await create_backup(session, uuid.UUID(family), PRINCIPAL)).encode()
-        else:
-            spool, _ = await create_backup_archive(session, uuid.UUID(family), PRINCIPAL)
-            blob = spool.read()
-            spool.close()
+        blob = await backup_bytes(session, uuid.UUID(family), PRINCIPAL)
         await session.commit()
     monkeypatch.setattr("app.security.boundary.get_kms", lambda: LocalKMS(b"\x17" * 32))
     restored = await restore_in_scope(

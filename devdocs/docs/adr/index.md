@@ -167,10 +167,11 @@ or address.
 | ADR | Decision | Date |
 | --- | --- | --- |
 | 0013 | [Backup and export are first-class](/adr/0013-backup-and-export-are-first-class) | 2026-06-29 |
-| 0022 | [Backups are a versioned zip archive (v2)](/adr/0022-zip-backup-format-v2) | 2026-07-06 |
+| 0022 | [Backups are a versioned zip archive (v2)](/adr/0022-zip-backup-format-v2) (restoring v1 superseded by [ADR-0081](/adr/0081-restore-reads-current-formats-only)) | 2026-07-06 |
 | 0024 | [A person can leave a family with a copy of their record, and chooses what stays](/adr/0024-leaving-a-family-with-a-copy) | 2026-07-06 |
 | 0033 | [Every archive embeds an offline viewer, and its build is committed](/adr/0033-offline-viewer-in-every-archive) | 2026-08-17 |
 | 0039 | [Erasure cuts access at once, deletes asynchronously, and survives a restore](/adr/0039-asynchronous-erasure-engine) | 2026-10-06 |
+| 0081 | [Restore and import read only the current file formats](/adr/0081-restore-reads-current-formats-only) | 2026-12-23 |
 
 ### Operations and hardening
 
@@ -219,7 +220,7 @@ or address.
 | 0019 | [Third-party code is pinned by hash: SHA-pinned actions, digest-pinned images, hash-locked Python](/adr/0019-hash-locked-dependencies-and-pinned-actions) (Python locks superseded by [ADR-0070](/adr/0070-python-dependencies-in-a-uv-workspace)) | 2026-06-29 |
 | 0020 | [A public, read-only demo mode](/adr/0020-public-read-only-demo) | 2026-07-02 |
 | 0021 | [List reads are bounded by default](/adr/0021-bounded-reads-by-default) | 2026-07-06 |
-| 0022 | [Backups are a versioned zip archive (v2)](/adr/0022-zip-backup-format-v2) | 2026-07-06 |
+| 0022 | [Backups are a versioned zip archive (v2)](/adr/0022-zip-backup-format-v2) (restoring v1 superseded by [ADR-0081](/adr/0081-restore-reads-current-formats-only)) | 2026-07-06 |
 | 0023 | [Wide chart windows read hourly and daily rollup buckets](/adr/0023-rollup-buckets-for-charts) | 2026-07-06 |
 | 0024 | [A person can leave a family with a copy of their record, and chooses what stays](/adr/0024-leaving-a-family-with-a-copy) | 2026-07-06 |
 | 0025 | [Envelope v2 with per-record subkeys, and RAG vectors are encrypted too](/adr/0025-envelope-v2-and-encrypted-vectors) | 2026-07-07 |
@@ -276,4 +277,5 @@ or address.
 | 0076 | [A day's steps or calories come from one automatic source](/adr/0076-one-source-per-day-for-totals) | 2026-12-22 |
 | 0077 | [Canonical measurement values are derived on read, not stored](/adr/0077-canonical-values-are-derived-on-read) | 2026-12-22 |
 | 0079 | [Two-factor and Secret Key changes survive a lost answer too](/adr/0079-recover-every-lost-credential-change) | 2026-12-22 |
+| 0081 | [Restore and import read only the current file formats](/adr/0081-restore-reads-current-formats-only) | 2026-12-23 |
 | 0082 | [One operator alert channel, and audit rules that always run](/adr/0082-one-operator-alert-channel) | 2026-12-23 |

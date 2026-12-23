@@ -234,9 +234,8 @@ async def test_malformed_period_metadata_does_not_crash_departure_pg(
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("flag_only", [False, True], ids=["creation-groups", "round-3-flag"])
 async def test_import_does_not_select_older_matching_end_from_uncertain_newest_pair(
-    client, monkeypatch, flag_only
+    client, monkeypatch
 ):
     token, family, sid, url, _ = await _three_periods(
         client, monkeypatch, f"mixed-ties-{uuid.uuid4()}@example.com"
@@ -270,13 +269,6 @@ async def test_import_does_not_select_older_matching_end_from_uncertain_newest_p
     assert exported["period_order_ambiguous"] is True
     assert [sp["creation_group"] for sp in exported["spans"]] == [0, 1, 1]
     blob = archive.content
-    if flag_only:
-
-        def remove_groups(row):
-            for sp in row["spans"]:
-                sp.pop("creation_group")
-
-        blob = _rewrite_periods(blob, remove_groups)
     dest_token, destination, _ = await _ctx(client, f"mixed-copy-{uuid.uuid4()}@example.com")
     response = await client.post(
         f"/families/{destination}/archive/import",
