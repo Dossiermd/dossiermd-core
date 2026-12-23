@@ -27,8 +27,13 @@ class OwnOriginData {
   }
 }
 
-/** A page larger than this in pixels is painted smaller; a bigger picture inside it is left out. */
+/** A page is painted no larger than this: more pixels cost too much memory, and a browser shows
+ *  nothing on a canvas with a longer side. */
 export const MAX_PIXELS = 16_000_000;
+export const MAX_SIDE = 16_384;
+
+/** The reader itself didn't load, so the file may be fine and is worth another try. */
+export class PdfReaderUnavailable extends Error {}
 
 export interface OpenPdf {
   pdf: PDFDocumentProxy;
@@ -40,7 +45,7 @@ export async function openPdf(file: Blob): Promise<OpenPdf> {
   const data = new Uint8Array(await file.arrayBuffer());
   const port = new Worker(new URL("../workers/pdfWorker.ts", import.meta.url), { type: "module" });
   const failed = new Promise<never>((_, reject) => {
-    port.onerror = () => reject(new Error("The PDF reader could not start"));
+    port.onerror = () => reject(new PdfReaderUnavailable());
   });
   const worker = PDFWorker.create({ port });
   const close = () => {
@@ -54,7 +59,6 @@ export async function openPdf(file: Blob): Promise<OpenPdf> {
       useWorkerFetch: false,
       BinaryDataFactory: OwnOriginData,
       disableFontFace: true, // draw letters as shapes, so a file's fonts never reach the browser
-      maxImageSize: MAX_PIXELS * 4,
       enableXfa: false,
       verbosity: 0, // its warnings can quote the file
     });

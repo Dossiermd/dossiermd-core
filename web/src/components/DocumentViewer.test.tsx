@@ -20,7 +20,7 @@ vi.mock("@/providers/AuthProvider", async (importOriginal) => ({
   useAuth: () => ({ user: { id: "user-1" } }),
 }));
 
-vi.mock("@/lib/pdfPages", () => ({ openPdf: async () => ({ pdf: { numPages: 0 }, close: () => {} }) }));
+vi.mock("@/lib/pdfPages", async (original) => ({ ...await original<typeof import("@/lib/pdfPages")>(), openPdf: async () => ({ pdf: { numPages: 0 }, close: () => {} }) }));
 
 // A corrupt .docx: the bytes arrive, but the decoder throws.
 vi.mock("mammoth", () => ({

@@ -257,7 +257,7 @@ test("accepted Inbox PDF saves safely and legacy accepted active parts remain re
   await page.reload();
   await page.getByRole("button", {name: "control.pdf", exact: true}).click();
   const dialog = page.getByRole("dialog");
-  await expect(dialog.locator("iframe")).toHaveAttribute("sandbox", "");
+  await expectPreviewSettled(page, "pdf");
   const [saved] = await Promise.all([page.waitForEvent("download"), dialog.getByRole("link", {name: "Download original", exact: true}).click()]);
   expect(saved.suggestedFilename()).toMatch(/^[0-9a-f-]{36}\.pdf$/);
   expect(await readFile((await saved.path())!)).toEqual(await readFile(`${process.env.FILE_SAFETY_CORPUS}/control.pdf`));

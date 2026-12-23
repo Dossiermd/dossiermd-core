@@ -1,9 +1,9 @@
-import { act, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { MAX_PIXELS, openPdf } from "@/lib/pdfPages";
+import { MAX_PIXELS, MAX_SIDE, openPdf, PdfReaderUnavailable } from "@/lib/pdfPages";
 import { PdfPages } from "./PdfPages";
 
-vi.mock("@/lib/pdfPages", () => ({ MAX_PIXELS: 16_000_000, openPdf: vi.fn() }));
+vi.mock("@/lib/pdfPages", async (original) => ({ ...await original<typeof import("@/lib/pdfPages")>(), openPdf: vi.fn() }));
 
 type Seen = (entries: { isIntersecting: boolean }[]) => void;
 let pages: Seen[];
@@ -23,18 +23,20 @@ const file = new Blob(["%PDF-1.7"], { type: "application/pdf" });
 
 function openTo({ width = 600, height = 800, render: draw = () => ({ promise: Promise.resolve(), cancel: vi.fn() }) } = {}) {
   const close = vi.fn();
+  const cleanup = vi.fn();
   const getPage = vi.fn(async (n: number) => ({
     getViewport: ({ scale }: { scale: number }) => ({ width: width * scale, height: height * scale }),
     render: draw,
     getTextContent: async () => ({ items: [{ str: `Words on ${n}`, hasEOL: false }] }),
+    cleanup,
   }));
   vi.mocked(openPdf).mockResolvedValue({ pdf: { numPages: 3, getPage }, close } as never);
-  return { close, getPage };
+  return { close, cleanup, getPage };
 }
 
 it("names every page, and paints one only when it comes near the screen", async () => {
   vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(300);
-  const { getPage } = openTo();
+  const { cleanup, getPage } = openTo();
   render(<PdfPages title="letter.pdf" file={file} onFail={vi.fn()} />);
   expect(await screen.findByRole("group", { name: "letter.pdf" })).toBeTruthy();
   expect(screen.getAllByRole("img").map((page) => page.getAttribute("aria-label"))).toEqual(["Page 1 of 3", "Page 2 of 3", "Page 3 of 3"]);
@@ -48,6 +50,7 @@ it("names every page, and paints one only when it comes near the screen", async 
 
   await show(1, false);
   expect(canvas.width).toBe(0);
+  expect(cleanup).toHaveBeenCalledTimes(1);
 });
 
 it("paints an enormous page within the pixel limit", async () => {
@@ -59,15 +62,22 @@ it("paints an enormous page within the pixel limit", async () => {
   await screen.findByText("Words on 1");
   const canvas = screen.getByRole<HTMLCanvasElement>("img", { name: "Page 1 of 3" });
   expect(canvas.width * canvas.height).toBeLessThanOrEqual(MAX_PIXELS);
+  expect(canvas.height).toBeLessThanOrEqual(MAX_SIDE);
 });
 
-it("says which page failed and keeps the others", async () => {
-  openTo({ render: () => ({ promise: Promise.reject(new Error("bad page")), cancel: vi.fn() }) });
+it("says which page failed, keeps the others, and takes it back when a later try works", async () => {
+  const draw = vi.fn(() => ({ promise: Promise.resolve(), cancel: vi.fn() }));
+  draw.mockImplementationOnce(() => ({ promise: Promise.reject(new Error("bad page")), cancel: vi.fn() }));
+  openTo({ render: draw });
   render(<PdfPages title="letter.pdf" file={file} onFail={vi.fn()} />);
   await screen.findByRole("group", { name: "letter.pdf" });
   await show(0);
   expect(await screen.findByText("Page 1 of 3 can’t be shown here.")).toBeTruthy();
   expect(screen.getAllByRole("img")).toHaveLength(3);
+  await show(0, false);
+  await show(0);
+  expect(await screen.findByText("Words on 1")).toBeTruthy();
+  expect(screen.queryByText("Page 1 of 3 can’t be shown here.")).toBeNull();
 });
 
 it("reports a file that can't be opened", async () => {
@@ -75,6 +85,16 @@ it("reports a file that can't be opened", async () => {
   const onFail = vi.fn();
   render(<PdfPages title="locked.pdf" file={file} onFail={onFail} />);
   await waitFor(() => expect(onFail).toHaveBeenCalledTimes(1));
+});
+
+it("offers another try when the reader didn't load, without blaming the file", async () => {
+  const onFail = vi.fn();
+  openTo();
+  vi.mocked(openPdf).mockRejectedValueOnce(new PdfReaderUnavailable());
+  render(<PdfPages title="letter.pdf" file={file} onFail={onFail} />);
+  fireEvent.click(await screen.findByRole("button", { name: "Try again" }));
+  expect(await screen.findByRole("group", { name: "letter.pdf" })).toBeTruthy();
+  expect(onFail).not.toHaveBeenCalled();
 });
 
 it("closes the file when the preview goes away", async () => {
