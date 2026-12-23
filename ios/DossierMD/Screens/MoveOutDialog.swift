@@ -6,7 +6,6 @@ import SwiftUI
 let BRIDGE_REQUEST_LABEL = "Send a connection request"
 let BRIDGE_REQUEST_HINT = "The other family must accept the request and confirm the person before sharing starts."
 let BRIDGE_REQUEST_SENT = "Connection request sent. Sharing starts after both confirmations."
-let MOVE_OUT_UNCONFIRMED = "We couldn't confirm the move. If you now have your own family, make a new recovery phrase for it in Settings → Security."
 // Moving out needs the password (+ code) like leave. ↔ web MoveOutDialog / Android MoveOutDialog.kt.
 let MOVE_OUT_REAUTH_HINT = "Confirm it's you. Your new family gets its own recovery phrase."
 
@@ -78,23 +77,26 @@ struct MoveOutDialog: View {
                                      password: password, totp_code: code.isEmpty ? nil : code)
         Task {
             do {
-                let r = try await reauth.send(repo.api, familyId: familyId) { proof in
+                try await reauth.send(repo.api, familyId: familyId) { proof in
                     var sending = request
                     sending.passkey_handle = proof?.handle
                     sending.passkey_assertion = proof?.assertion
-                    return try await ownerCode.perform(repo, sending) { body in
-                        try await repo.moveOutMember(familyId: familyId, memberId: memberId, body: body)
+                    try await ownerCode.perform(repo, sending) { body in
+                        let r = try await vm.sendDeparture(userId: userId, familyId: familyId, familyName: leaving) {
+                            try await repo.moveOutMember(familyId: familyId, memberId: memberId, body: body)
+                        }
+                        // As the answer lands: a form that is gone retires its attempt, not the phrase.
+                        vm.acceptLeave(AcceptedLeave(
+                            userId: userId, familyId: familyId, familyName: leaving,
+                            result: LeaveFamilyOut(copy_family_id: r.new_family_id, recovery_code: r.recovery_phrase),
+                            onDismiss: onMovedOut, movedOut: MovedOut(requestSent: r.connection_id != nil)
+                        ))
                     }
                 }
-                vm.acceptLeave(AcceptedLeave(
-                    userId: userId, familyId: familyId, familyName: leaving,
-                    result: LeaveFamilyOut(copy_family_id: r.new_family_id, recovery_code: r.recovery_phrase),
-                    onDismiss: onMovedOut, movedOut: MovedOut(requestSent: r.connection_id != nil)
-                ))
                 onDismiss()
-            } catch is CancellationError {
             } catch {
-                self.error = moveOutFailureMessage(error)
+                // The result host has it, also when this form was hidden while it waited.
+                if vm.acceptedLeave != nil { onDismiss() } else { self.error = moveOutFailureMessage(error) }
             }
             busy = false
         }

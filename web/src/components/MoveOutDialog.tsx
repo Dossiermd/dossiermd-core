@@ -29,7 +29,6 @@ import type { Member } from "@/lib/types";
 // ↔ Android ui/MoveOutDialog.kt / iOS Screens/MoveOutDialog.swift.
 export const BRIDGE_REQUEST_LABEL = "Send a connection request";
 export const BRIDGE_REQUEST_HINT = "The other family must accept the request and confirm the person before sharing starts.";
-export const MOVE_OUT_UNCONFIRMED = "We couldn't confirm the move. If you now have your own family, make a new recovery phrase for it in Settings → Security.";
 
 /** Friendly copy for the errors the move-out endpoint can return. */
 function moveOutError(err: unknown): string {
@@ -72,16 +71,21 @@ export function MoveOutDialog({
 
   const mutation = useMutation({
     mutationFn: async () => {
-      const result = await api.moveOutMember(familyId, member.id, {
-        create_connection: keepConnected,
-        retention,
-        ...await reauth.body(),
-      });
-      // Handed over here, not in onSuccess: this still runs when the page has gone away, and the
-      // phrase never enters the mutation cache.
+      const credentials = await reauth.body();
+      const familyName = activeUnit?.name ?? "";
+      // Handed over here, not in onSuccess or onError: this still runs when the page has gone
+      // away, and the phrase never enters the mutation cache.
+      let result: Awaited<ReturnType<typeof api.moveOutMember>>;
+      try {
+        result = await api.moveOutMember(familyId, member.id, { create_connection: keepConnected, retention, ...credentials });
+      } catch (err) {
+        if (!outcomeUnknown(err)) throw err;
+        accept({ familyId, familyName, result: {}, unconfirmed: true, onDismiss: () => {} });
+        return;
+      }
       accept({
         familyId,
-        familyName: activeUnit?.name ?? "",
+        familyName,
         result: { copy_family_id: result.new_family_id, recovery_code: result.recovery_phrase },
         movedOut: { requestSent: !!result.connection_id },
         onDismiss: () => navigate("/"),
@@ -95,7 +99,6 @@ export function MoveOutDialog({
     onError: (err) => {
       const message = reauth.message(err);
       if (message) setError(message);
-      else if (outcomeUnknown(err)) setError(MOVE_OUT_UNCONFIRMED);
       else toast.error(moveOutError(err));
     },
   });

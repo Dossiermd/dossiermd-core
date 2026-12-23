@@ -12,6 +12,7 @@ final class FamilyDepartureCopyTests: XCTestCase {
             "no_owner_left": ErasureCopy.noOwnerLeft,
             "moved_out_title": MOVED_OUT_TITLE,
             "moved_out_body": MOVED_OUT_BODY,
+            "move_out_unconfirmed_title": MOVE_OUT_UNCONFIRMED_TITLE,
             "move_out_unconfirmed": MOVE_OUT_UNCONFIRMED,
             "recovery_prompt_title": RECOVERY_PROMPT_TITLE,
             "recovery_prompt_body": RECOVERY_PROMPT_BODY,

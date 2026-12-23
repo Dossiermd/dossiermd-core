@@ -30,7 +30,6 @@ import kotlinx.coroutines.launch
 internal const val BRIDGE_REQUEST_LABEL = "Send a connection request"
 internal const val BRIDGE_REQUEST_HINT = "The other family must accept the request and confirm the person before sharing starts."
 internal const val BRIDGE_REQUEST_SENT = "Connection request sent. Sharing starts after both confirmations."
-internal const val MOVE_OUT_UNCONFIRMED = "We couldn't confirm the move. If you now have your own family, make a new recovery phrase for it in Settings → Security."
 // Moving out needs the password (+ code) like leave. ↔ web MoveOutDialog / iOS MoveOutDialog.
 internal const val MOVE_OUT_REAUTH_HINT = "Confirm it's you. Your new family gets its own recovery phrase."
 
@@ -95,24 +94,26 @@ internal fun MoveOutDialog(
                         error = null
                         val result = runCatching {
                             reauth.send(familyId) { passkey -> owner.attempt { proof ->
-                                repo.moveOutMember(familyId, memberId, MoveOutRequest(
-                                    create_connection = keepConnected, retention = stays,
-                                    password = password, totp_code = totpCode.trim().ifBlank { null },
-                                    preauth_nonce = proof?.nonce, attempt_grant = proof?.grant,
-                                    passkey_handle = passkey?.handle, passkey_assertion = passkey?.assertion,
+                                val moved = vm.sendDeparture(userId, familyId, familyName.orEmpty()) {
+                                    repo.moveOutMember(familyId, memberId, MoveOutRequest(
+                                        create_connection = keepConnected, retention = stays,
+                                        password = password, totp_code = totpCode.trim().ifBlank { null },
+                                        preauth_nonce = proof?.nonce, attempt_grant = proof?.grant,
+                                        passkey_handle = passkey?.handle, passkey_assertion = passkey?.assertion,
+                                    ))
+                                }
+                                // As the answer lands: a form that is gone retires its attempt, not the phrase.
+                                vm.acceptLeave(AcceptedLeave(
+                                    userId, familyId, familyName.orEmpty(),
+                                    LeaveFamilyOut(copy_family_id = moved.new_family_id, recovery_code = moved.recovery_phrase),
+                                    MovedOut(requestSent = moved.connection_id != null), onDismiss = onMovedOut,
                                 ))
                             } }
                         }
                         busy = false
-                        result.onSuccess {
-                            vm.acceptLeave(AcceptedLeave(
-                                userId, familyId, familyName.orEmpty(),
-                                LeaveFamilyOut(copy_family_id = it.new_family_id, recovery_code = it.recovery_phrase),
-                                MovedOut(requestSent = it.connection_id != null), onMovedOut,
-                            ))
-                            onDismiss()
-                        }
-                            .onFailure { moveOutFailureMessage(it)?.let { message -> error = message } }
+                        val failure = result.exceptionOrNull()
+                        if (failure == null || vm.acceptedLeave != null) onDismiss()
+                        else moveOutFailureMessage(failure)?.let { error = it }
                     }
                 },
             ) { Text(if (busy) "Working…" else "Move out") }

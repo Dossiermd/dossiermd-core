@@ -4,10 +4,10 @@ import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { demoMe, demoUnit } from "../../.storybook/withApp";
-import { api } from "@/lib/api";
+import { api, ApiError, NetworkError } from "@/lib/api";
 import { AuthContext } from "@/providers/AuthProvider";
 import { UnitContext } from "@/providers/UnitProvider";
-import { LeaveFamilyResultProvider } from "@/providers/LeaveFamilyResultProvider";
+import { LeaveFamilyResultProvider, MOVE_OUT_UNCONFIRMED } from "@/providers/LeaveFamilyResultProvider";
 import { FamiliesCard } from "./SettingsPage";
 import { passwordHashAccount } from "@/test/accountMode";
 // These suites describe a password-hash account: the form sends its password as before.
@@ -49,6 +49,28 @@ describe("Settings families", () => {
     expect(api.getCloseAccountPreview).toHaveBeenCalledTimes(1);
     expect(screen.getByText("quasar")).toBeTruthy();
     expect(screen.getByText("Deleting…")).toBeTruthy();
+  });
+
+  it("offers the new owner choice when the family changed while the form was open", async () => {
+    renderCard();
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole("button", { name: "Leave family…" }));
+    vi.mocked(api.leaveFamily).mockRejectedValue(new ApiError(422, "new_owner_required"));
+    vi.mocked(api.getCloseAccountPreview).mockResolvedValue({ erase: [], shared: [{ family_id: demoUnit.id, name: demoUnit.name, is_last_owner: true, left_without_owner: false, candidates: [{ user_id: "u2", display_name: "Robin" }] }] });
+    await user.type(screen.getByLabelText("Your password"), "password123");
+    await user.click(screen.getByRole("button", { name: "Leave family" }));
+    expect(await screen.findByText("Robin")).toBeTruthy();
+  });
+
+  it("says where to make a phrase when the answer to a leave with a copy was lost", async () => {
+    renderCard();
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole("button", { name: "Leave family…" }));
+    vi.mocked(api.leaveFamily).mockRejectedValue(new NetworkError());
+    await user.click(screen.getByRole("switch", { name: /copy/i }));
+    await user.type(screen.getByLabelText("Your password"), "password123");
+    await user.click(screen.getByRole("button", { name: "Leave family" }));
+    expect(await screen.findByText(MOVE_OUT_UNCONFIRMED)).toBeTruthy();
   });
 
   it("lets a viewer open leave for a shared family, including a login with no claimed person", async () => {

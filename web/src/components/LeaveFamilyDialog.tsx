@@ -11,6 +11,7 @@ import { Switch } from "@/components/ui/switch";
 import { api, ApiError } from "@/lib/api";
 import { ERASURE_COPY, STAYS_OPTIONS, type Stays } from "@/lib/erasure";
 import type { Schemas } from "@/lib/schema";
+import { outcomeUnknown } from "@/lib/writeOutcome";
 import { useLeaveFamilyResult } from "@/providers/LeaveFamilyResultProvider";
 
 function leaveError(error: unknown, reauthMessage: string | null): string {
@@ -91,11 +92,16 @@ export function LeaveFamilyDialog({
     setPending(true);
     setError(null);
     try {
+      const credentials = await reauth.body();
       // Keep the recovery phrase in component memory, never in a query/mutation cache.
-      const result = await api.leaveFamily(familyId, {
-        ...await reauth.body(),
+      const { result, unconfirmed } = await api.leaveFamily(familyId, {
+        ...credentials,
         stays, take_copy: takeCopy, new_owner_user_id: lastOwner ? newOwner : undefined,
         accept_no_owner: noOwnerLeft,
+      }).then((left) => ({ result: left, unconfirmed: false }), (err: unknown) => {
+        // With a copy, a lost answer may have taken the new family's phrase with it.
+        if (takeCopy && outcomeUnknown(err)) return { result: {}, unconfirmed: true };
+        throw err;
       });
       setOpen(false);
       setAccepted(true);
@@ -103,13 +109,13 @@ export function LeaveFamilyDialog({
       setTakeCopy(false);
       setNewOwner("");
       reauth.reset();
-      accept({ familyId, familyName, result, onDismiss: () => { setAccepted(false); onOpenChange?.(false); onLeft?.(); } });
+      accept({ familyId, familyName, result, unconfirmed, onDismiss: () => { setAccepted(false); onOpenChange?.(false); if (!unconfirmed) onLeft?.(); } });
     } catch (err) {
       if (err instanceof ApiError && err.message.includes("no_owner_left")) setNoOwnerRefused(true);
       // The other way round: someone can take over after all, so accepting no owner is not enough.
       if (err instanceof ApiError && err.message.includes("new_owner_required")) {
         setNoOwnerRefused(false);
-        if (isLastOwner === undefined) void preview.refetch();
+        void preview.refetch(); // Also the source of the props a parent passes in.
       }
       setError(leaveError(err, reauth.message(err)));
     } finally {

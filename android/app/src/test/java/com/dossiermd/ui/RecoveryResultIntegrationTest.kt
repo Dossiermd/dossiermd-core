@@ -128,4 +128,15 @@ class RecoveryResultIntegrationTest {
         compose.waitForSessionCondition(10_000) { compose.onAllNodesWithText("zebra").fetchSemanticsNodes().isNotEmpty() }
         compose.onNodeWithText(BRIDGE_REQUEST_SENT).assertDoesNotExist()
     }
+    @Test fun aLostMoveOutAnswerIsSaidEvenWhenItsFormIsAlreadyGone() {
+        api.on(movePath,"{}",statusCode=503,bodyDelayMs=1000)
+        var open by mutableStateOf(true)
+        val vm=renderMoveOut({ open })
+        compose.onNodeWithText("Move out",substring=false).performClick()
+        compose.waitForSessionCondition { api.requests.any { it=="POST $movePath" } }
+        compose.runOnIdle { open=false }
+        compose.waitForSessionCondition(10_000) { compose.onAllNodesWithText(MOVE_OUT_UNCONFIRMED).fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithText("Done").performClick()
+        Assert.assertNull(vm.acceptedLeave)
+    }
 }

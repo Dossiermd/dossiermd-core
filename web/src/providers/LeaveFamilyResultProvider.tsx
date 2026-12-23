@@ -12,6 +12,8 @@ import { useUnit } from "./UnitProvider";
 // ↔ Android ui/LeaveFamilyDialog.kt / iOS Screens/LeaveFamilyDialog.swift.
 export const MOVED_OUT_TITLE = "Your new family is ready";
 export const MOVED_OUT_BODY = "You now have your own family with a copy of your data. It has its own recovery phrase, shown once below.";
+export const MOVE_OUT_UNCONFIRMED_TITLE = "Check your families";
+export const MOVE_OUT_UNCONFIRMED = "We couldn't confirm the move. If you now have your own family, make a new recovery phrase for it in Settings → Security.";
 export const BRIDGE_REQUEST_SENT = "Connection request sent. Sharing starts after both confirmations.";
 
 interface AcceptedLeave {
@@ -20,6 +22,8 @@ interface AcceptedLeave {
   result: Partial<Schemas["LeaveFamilyOut"]>;
   /** Set when the person moved out into their own new family, which has its own wording. */
   movedOut?: { requestSent: boolean };
+  /** The answer was lost: there may be a new family, whose phrase was lost with it. */
+  unconfirmed?: boolean;
   onDismiss: () => void;
 }
 const LeaveFamilyResultContext = createContext<((accepted: AcceptedLeave) => void) | null>(null);
@@ -60,7 +64,18 @@ export function useLeaveFamilyResult() {
 
 function LeaveFamilyResult({ accepted, onDismiss }: { accepted: AcceptedLeave; onDismiss: () => void }) {
   const [completed, setCompleted] = useState(false);
-  const { familyName, result, movedOut } = accepted;
+  const { familyName, result, movedOut, unconfirmed } = accepted;
+  if (unconfirmed) {
+    return <Dialog open onOpenChange={(open) => { if (!open) onDismiss(); }}>
+      <DialogContent>
+        <DialogHeader>
+          <DialogTitle>{MOVE_OUT_UNCONFIRMED_TITLE}</DialogTitle>
+          <DialogDescription>{MOVE_OUT_UNCONFIRMED}</DialogDescription>
+        </DialogHeader>
+        <Button onClick={onDismiss}>Done</Button>
+      </DialogContent>
+    </Dialog>;
+  }
   return <Dialog open onOpenChange={(open) => { if (!open && !result.recovery_code) onDismiss(); }}>
     <DialogContent
       onEscapeKeyDown={(event) => { if (result.recovery_code) event.preventDefault(); }}

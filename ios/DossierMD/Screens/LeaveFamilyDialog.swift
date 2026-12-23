@@ -23,6 +23,8 @@ struct MovedOut { let requestSent: Bool }
 // ↔ web LeaveFamilyResultProvider.tsx / Android ui/LeaveFamilyDialog.kt.
 let MOVED_OUT_TITLE = "Your new family is ready"
 let MOVED_OUT_BODY = "You now have your own family with a copy of your data. It has its own recovery phrase, shown once below."
+let MOVE_OUT_UNCONFIRMED_TITLE = "Check your families"
+let MOVE_OUT_UNCONFIRMED = "We couldn't confirm the move. If you now have your own family, make a new recovery phrase for it in Settings → Security."
 
 struct AcceptedLeave {
     // TWIN: Android ui/LeaveFamilyDialog.kt AcceptedLeave; one login owns this memory-only receipt.
@@ -33,6 +35,23 @@ struct AcceptedLeave {
     let onDismiss: () -> Void
     /// Set when the person moved out into their own new family, which has its own wording.
     var movedOut: MovedOut? = nil
+    /// The answer was lost: there may be a new family, whose phrase was lost with it.
+    var unconfirmed = false
+}
+
+extension MainViewModel {
+    /// Send a departure that makes a new family. A lost answer goes to [LeaveFamilyResultHost] like
+    /// the answer itself: by the time it is known to be lost, the form may be gone.
+    @MainActor func sendDeparture<T>(userId: String, familyId: String, familyName: String,
+                                     _ call: () async throws -> T) async throws -> T {
+        do { return try await call() } catch {
+            if outcomeUnknown(error) {
+                acceptLeave(AcceptedLeave(userId: userId, familyId: familyId, familyName: familyName,
+                                          result: LeaveFamilyOut(), onDismiss: {}, unconfirmed: true))
+            }
+            throw error
+        }
+    }
 }
 
 func leaveFamilyConfirmEnabled(
@@ -106,22 +125,25 @@ struct LeaveFamilyDialog: View {
             defer { busy = false }
             do {
                 // Security review: a passkey-only account confirms with its passkey too.
-                let result = try await reauth.send(vm.repo.api, familyId: familyId) { proof in
+                try await reauth.send(vm.repo.api, familyId: familyId) { proof in
                     var sending = request
                     sending.passkey_handle = proof?.handle
                     sending.passkey_assertion = proof?.assertion
-                    return try await ownerCode.perform(vm.repo, sending) { body in
-                        try await boundedFormWrite { [repo = vm.repo] in try await repo.rawApi.leaveFamily(familyId, body) }
+                    try await ownerCode.perform(vm.repo, sending) { body in
+                        let send = { try await boundedFormWrite { [repo = vm.repo] in try await repo.rawApi.leaveFamily(familyId, body) } }
+                        let result = body.take_copy
+                            ? try await vm.sendDeparture(userId: userId, familyId: familyId, familyName: familyName, send)
+                            : try await send()
+                        // Accepted as the answer lands, whatever happened to this form: it may hold the
+                        // only copy of a phrase. The SAME root sheet then shows the result. A family
+                        // switch cannot discard it or cancel adoption.
+                        vm.acceptLeave(AcceptedLeave(userId: userId, familyId: familyId, familyName: familyName, result: result, onDismiss: onLeft))
                     }
                 }
-                try Task.checkCancellation()
-                guard case .LoggedIn(let latest) = vm.auth, latest.me.id == userId else { return }
-                // Publish receipt before recovery, then transition the SAME root sheet to the
-                // result. A family switch cannot discard the one-time phrase or cancel adoption.
-                vm.acceptLeave(AcceptedLeave(userId: userId, familyId: familyId, familyName: familyName, result: result, onDismiss: onLeft))
                 onDismiss()
             } catch is CancellationError { return
             } catch {
+                if vm.acceptedLeave?.unconfirmed == true { onDismiss(); return }
                 retries.record("leave", error)
                 self.error = leaveFamilyFailureMessage(error)
                 if let api = error as? ApiError, !outcomeUnknown(error),
@@ -233,14 +255,14 @@ private struct LeaveFamilyResult: View {
             ScrollView {
                 ContentColumn {
                     VStack(alignment: .leading, spacing: 12) {
-                        Text(accepted.movedOut != nil ? MOVED_OUT_BODY : "You have left \(accepted.familyName).")
+                        Text(accepted.unconfirmed ? MOVE_OUT_UNCONFIRMED : accepted.movedOut != nil ? MOVED_OUT_BODY : "You have left \(accepted.familyName).")
                         if accepted.movedOut?.requestSent == true { Text(BRIDGE_REQUEST_SENT) }
                         if let requestId = accepted.result.request_id {
                             Text(completed ? "Your data has been deleted according to your choice." :
                                  "Your data is being deleted according to your choice. Your access to this family has ended.")
                             ErasureStatusCard(requestId: requestId, load: vm.repo.api.erasureRequest, onCompleted: { completed = true })
                         }
-                        if accepted.movedOut == nil { MutedText(ErasureCopy.notReached) }
+                        if accepted.movedOut == nil && !accepted.unconfirmed { MutedText(ErasureCopy.notReached) }
                         LeaveSessionRefreshStatus(vm: vm)
                         if let phrase = accepted.result.recovery_code {
                             Text("Save your recovery phrase").font(.headline)
@@ -253,7 +275,7 @@ private struct LeaveFamilyResult: View {
                 }
             }
             .background(Color.brandBackground)
-            .navigationTitle(accepted.movedOut != nil ? MOVED_OUT_TITLE : "You have left the family")
+            .navigationTitle(accepted.unconfirmed ? MOVE_OUT_UNCONFIRMED_TITLE : accepted.movedOut != nil ? MOVED_OUT_TITLE : "You have left the family")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {

@@ -3,10 +3,10 @@ import { act, fireEvent, render, screen, waitFor } from "@testing-library/react"
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { api, ApiError, NetworkError } from "@/lib/api";
-import { LeaveFamilyResultProvider } from "@/providers/LeaveFamilyResultProvider";
+import { LeaveFamilyResultProvider, MOVE_OUT_UNCONFIRMED } from "@/providers/LeaveFamilyResultProvider";
 import type { Member } from "@/lib/types";
 import { toast } from "sonner";
-import { MOVE_OUT_UNCONFIRMED, MoveOutDialog } from "./MoveOutDialog";
+import { MoveOutDialog } from "./MoveOutDialog";
 import { passwordHashAccount } from "@/test/accountMode";
 // These suites describe a password-hash account: the form sends its password as before.
 beforeEach(() => { passwordHashAccount(); });
@@ -154,8 +154,11 @@ describe("MoveOutDialog result", () => {
   });
 
   it("says where to make a phrase when the answer was lost", async () => {
-    vi.mocked(api.moveOutMember).mockRejectedValue(new NetworkError());
-    await sendMove();
+    let refuse!: (error: Error) => void;
+    vi.mocked(api.moveOutMember).mockReturnValue(new Promise((_, reject) => { refuse = reject; }));
+    const setMounted = await sendMove();
+    setMounted(false); // The page, and its form with it, went away while the move was sent.
+    await act(async () => refuse(new NetworkError()));
     expect(await screen.findByText(MOVE_OUT_UNCONFIRMED)).toBeTruthy();
   });
 });

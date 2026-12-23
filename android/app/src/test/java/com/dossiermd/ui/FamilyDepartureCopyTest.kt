@@ -29,6 +29,7 @@ class FamilyDepartureCopyTest {
             "no_owner_left" to ErasureCopy.NO_OWNER_LEFT,
             "moved_out_title" to MOVED_OUT_TITLE,
             "moved_out_body" to MOVED_OUT_BODY,
+            "move_out_unconfirmed_title" to MOVE_OUT_UNCONFIRMED_TITLE,
             "move_out_unconfirmed" to MOVE_OUT_UNCONFIRMED,
             "recovery_prompt_title" to RECOVERY_PROMPT_TITLE,
             "recovery_prompt_body" to RECOVERY_PROMPT_BODY,
