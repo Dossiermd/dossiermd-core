@@ -1,5 +1,6 @@
 import { useLaunchGettingStarted } from "@/components/GettingStartedWizard";
 import { useSettingsDraft, useSettingsDraftGuard } from "@/components/settings/SettingsDraftGuard";
+import { useSignOutConfirm } from "@/components/SignOutConfirm";
 import { LegalLinks } from "@/components/AccountAcceptanceFields";
 import { StickySectionNav } from "@/components/StickySectionNav";
 import { SETTINGS_SECTIONS, settingsSectionForArg, type SettingsSectionId } from "@/lib/settingsSections";
@@ -722,6 +723,7 @@ export function AccountActions() {
 function AccountActionsForm() {
   const { logout } = useAuth();
   const draftGuard = useSettingsDraftGuard();
+  const { askSignOut, signOutConfirm } = useSignOutConfirm();
   const navigate = useNavigate();
   const [open, setOpen] = useState(false);
   const owner = useReauthOwner(open);
@@ -892,11 +894,12 @@ function AccountActionsForm() {
           onClick={() => {
             if (closing.current) return;
             const leave = () => { logout(); navigate("/login"); };
-            if (draftGuard) draftGuard.requestLeave(leave); else leave();
+            askSignOut(() => { if (draftGuard) draftGuard.requestLeave(leave); else leave(); });
           }}
         >
           Sign out
         </Button>
+        {signOutConfirm}
         <Dialog
           open={open}
           onOpenChange={(next) => {

@@ -3,6 +3,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-libra
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { demoSupplements } from "../../.storybook/withApp";
 import { api, ApiError } from "@/lib/api";
+import { legacySchedule } from "@/lib/doseSchedule";
 import { clearUserFormatPreferences, setUserFormatPreferences } from "@/lib/utils";
 import { SupplementReminderDialog } from "./SupplementReminderDialog";
 vi.mock("@/providers/AuthProvider", () => ({ useAuth: () => ({ user: { id: "u1" } }) }));
@@ -61,4 +62,49 @@ it("sends a refused 'as prescribed' dose again at the time it was tapped, but an
   expect(screen.queryByRole("button", { name: "Retry" })).toBeNull();
   fireEvent.click(screen.getByRole("button", { name: "Back" }));
   expect(screen.queryByRole("button", { name: "Retry" })).toBeNull();
+});
+
+it("files a dose answered after midnight on the day its reminder was for", async () => {
+  // 00:05 on 23 June in Kathmandu.
+  vi.setSystemTime(new Date("2026-06-22T18:20:00Z"));
+  const item = demoSupplements[0];
+  const log = vi.spyOn(api, "logSupplement").mockResolvedValue({} as Awaited<ReturnType<typeof api.logSupplement>>);
+  const answer = async (dueOn: string, adjusted: boolean, tz: string | null = "Asia/Kathmandu", time?: string) => {
+    log.mockClear();
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity } } });
+    client.setQueryData(["supplements", "f1", "notification", item.member_id], [{ ...item, schedule: { ...legacySchedule("daily", "2026-06-01", ["23:59"]), tz } }]);
+    render(<QueryClientProvider client={client}><SupplementReminderDialog canEdit memberId={item.member_id} familyId="f1" supplementId={item.id} dueOn={dueOn} open onOpenChange={vi.fn()} /></QueryClientProvider>);
+    if (adjusted) {
+      fireEvent.click(screen.getByRole("button", { name: "Taken — adjust" }));
+      fireEvent.change(screen.getByLabelText("Dose taken"), { target: { value: "250 mg" } });
+      if (time) fireEvent.change(screen.getByLabelText("Time taken"), { target: { value: time } });
+    }
+    fireEvent.click(screen.getByRole("button", { name: adjusted ? "Log adjusted dose" : "Taken as prescribed" }));
+    await waitFor(() => expect(log).toHaveBeenCalledTimes(1));
+    cleanup();
+    return log.mock.calls[0][2];
+  };
+  const now = "2026-06-22T18:20:00.000Z";
+  expect(await answer("2026-06-22", false)).toEqual({ taken_on: "2026-06-22" });
+  expect(await answer("2026-06-22", true)).toEqual({ taken_on: "2026-06-22", dose: "250 mg", taken_at: now });
+  // 23:58 with the date left alone is yesterday's 23:58, never one still to come.
+  expect(await answer("2026-06-22", true, "Asia/Kathmandu", "23:58"))
+    .toEqual({ taken_on: "2026-06-22", dose: "250 mg", taken_at: "2026-06-22T18:13:00.000Z" });
+  expect(await answer("2026-06-22", true, "Asia/Kathmandu", "00:10"))
+    .toEqual({ taken_on: "2026-06-22", dose: "250 mg", taken_at: "2026-06-22T18:25:00.000Z" });
+  expect(await answer("2026-06-23", false)).toEqual({ taken_at: now });
+  expect(await answer("2026-06-22", false, null)).toEqual({ taken_at: now });
+});
+
+it("logs 'as prescribed' after the adjusted time was emptied", async () => {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity } } });
+  client.setQueryData(["supplements", "f1", "notification", demoSupplements[0].member_id], demoSupplements);
+  const log = vi.spyOn(api, "logSupplement").mockResolvedValue({} as Awaited<ReturnType<typeof api.logSupplement>>);
+  render(<QueryClientProvider client={client}><SupplementReminderDialog canEdit memberId={demoSupplements[0].member_id} familyId="f1" supplementId={demoSupplements[0].id} open onOpenChange={vi.fn()} /></QueryClientProvider>);
+  fireEvent.click(screen.getByRole("button", { name: "Taken — adjust" }));
+  fireEvent.change(screen.getByLabelText("Time taken"), { target: { value: "" } });
+  fireEvent.click(screen.getByRole("button", { name: "Back" }));
+  fireEvent.click(screen.getByRole("button", { name: "Taken as prescribed" }));
+  await waitFor(() => expect(log).toHaveBeenCalledTimes(1));
+  expect(log.mock.calls[0][2]).toEqual({ taken_at: "2026-06-22T23:30:00.000Z" });
 });

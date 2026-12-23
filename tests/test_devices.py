@@ -23,7 +23,7 @@ import app.db as db
 from app.config import get_settings
 from app.models.device import UserDevice
 from app.models.user import User
-from app.security.tokens import create_token, decode_token
+from app.security.tokens import decode_token
 from app.services.email import drain_spawned_emails
 from app.services.proxy_peers import ProxyPeerSet
 from app.services.ratelimit import ClientIdentity
@@ -35,6 +35,7 @@ from app.services.security_alerts import (
     touch_device_on_refresh,
 )
 from tests.account_acceptance import valid_acceptance
+from tests.session_cases import expire_session, refresh
 
 PASSWORD = "correct horse battery staple"
 DEV_A = "device-AAAA-0001"
@@ -98,7 +99,7 @@ async def _login(client, email: str, device: str | None, name: str = "") -> dict
 
 @pytest.mark.asyncio
 async def test_known_device_is_silent_new_device_alerts(client, sender):
-    reg = await _register(client, "dev@example.com", DEV_A)
+    await _register(client, "dev@example.com", DEV_A)
     await _drain_email_tasks()
     assert sender.sent == []  # registration seeds the device without alerting
 
@@ -115,12 +116,12 @@ async def test_known_device_is_silent_new_device_alerts(client, sender):
     assert "Old phone" in sender.sent[0]["text"]
 
     # ...and only once: the same install again is now known.
-    await _login(client, "dev@example.com", DEV_B, name="Old phone")
+    login_b = await _login(client, "dev@example.com", DEV_B, name="Old phone")
     await _drain_email_tasks()
     assert len(sender.sent) == 1
 
     # The bell got a user-scoped security row for the new device.
-    me = (await client.get("/me", headers=_auth(reg["access_token"]))).json()
+    me = (await client.get("/me", headers=_auth(login_b["access_token"]))).json()
     family_id = me["units"][0]["id"]
     notifications = (
         await client.get(
@@ -166,9 +167,9 @@ async def test_revoking_a_device_kills_its_refresh_token(client, sender):
     assert r.status_code == 204, r.text
 
     # The revoked device's refresh token is dead; the revoker's still works.
-    dead = await client.post("/auth/refresh", json={"refresh_token": login_b["refresh_token"]})
+    dead = await refresh(client, login_b["refresh_token"])
     assert dead.status_code == 401
-    alive = await client.post("/auth/refresh", json={"refresh_token": reg["refresh_token"]})
+    alive = await refresh(client, reg["refresh_token"])
     assert alive.status_code == 200, alive.text
 
     # Signing in again on the revoked install re-activates it — and re-alerts.
@@ -176,7 +177,7 @@ async def test_revoking_a_device_kills_its_refresh_token(client, sender):
     relogin = await _login(client, "revoke@example.com", DEV_B)
     await _drain_email_tasks()
     assert len(sender.sent) == 1
-    ok = await client.post("/auth/refresh", json={"refresh_token": relogin["refresh_token"]})
+    ok = await refresh(client, relogin["refresh_token"])
     assert ok.status_code == 200, ok.text
 
 
@@ -195,10 +196,8 @@ async def test_revoked_device_cannot_use_its_access_token(client, sender, path):
     method = client.get if path == "/me" else client.post
     refused = await method(path, headers=_auth(other["access_token"]))
     assert refused.status_code == 401, refused.text
-    assert refused.json()["detail"]["code"] == "device_revoked"
-    # Prepare access has no live session, so the ticket mint is the nonterminal 503.
-    expected = 200 if path == "/me" else 503
-    assert (await method(path, headers=_auth(owner["access_token"]))).status_code == expected
+    assert refused.json()["detail"]["code"] == "revoked"
+    assert (await method(path, headers=_auth(owner["access_token"]))).status_code == 200
 
 
 @pytest.mark.asyncio
@@ -223,7 +222,7 @@ async def test_access_and_sse_refuse_missing_or_foreign_devices(
     )
     assert refused.status_code == 401, refused.text
     # An SSE JWT is no stream credential at all any more: the fixed refusal.
-    expected = "device_revoked" if token_type == "access" else "sse_ticket_invalid"
+    expected = "invalid" if token_type == "access" else "sse_ticket_invalid"
     assert refused.json()["detail"]["code"] == expected
 
 
@@ -243,26 +242,6 @@ async def test_malformed_device_claim_is_not_a_legacy_token(client, sender, toke
         assert refused.json()["detail"] == {"code": "invalid", "message": "invalid token"}
     else:
         assert refused.json()["detail"]["code"] == "sse_ticket_invalid"
-
-
-# A ticket minted before its device was revoked: tests/test_events.py
-# (test_ticket_minted_before_a_device_revocation_is_refused) — this file guards prepare.
-
-
-@pytest.mark.asyncio
-async def test_legacy_device_less_access_works_but_mints_no_stream_ticket(client, sender):
-    owner = await _register(client, "legacy-device@example.com", DEV_A)
-    claims = decode_token(owner["access_token"], expected_type="access")
-    token = create_token(claims["sub"], "access", token_version=claims["tv"])
-    assert (await client.get("/me", headers=_auth(token))).status_code == 200
-    # No live enforced session: the nonterminal 503, never a JWT ticket.
-    minted = await client.post("/events/ticket", headers=_auth(token))
-    assert minted.status_code == 503, minted.text
-    assert minted.json()["detail"]["code"] == "realtime_unavailable"
-    legacy = create_token(claims["sub"], "sse", token_version=claims["tv"])
-    refused = await client.get("/events", params={"token": legacy})
-    assert refused.status_code == 401
-    assert refused.json()["detail"]["code"] == "sse_ticket_invalid"
 
 
 @pytest.mark.asyncio
@@ -291,7 +270,7 @@ async def test_logout_revokes_calling_device(client, sender):
     reg = await _register(client, "logout@example.com", DEV_A)
     r = await client.post("/auth/logout", headers=_auth(reg["access_token"]))
     assert r.status_code == 204, r.text
-    dead = await client.post("/auth/refresh", json={"refresh_token": reg["refresh_token"]})
+    dead = await refresh(client, reg["refresh_token"])
     assert dead.status_code == 401
 
 
@@ -331,7 +310,7 @@ async def test_who_signed_an_install_out_decides_whether_it_is_unfamiliar(client
 @pytest.mark.parametrize("cut", ["device_revoke", "revoke_all", "secure"])
 async def test_a_cut_after_the_installs_own_logout_makes_it_unfamiliar(client, cut):
     """Signing itself out first must not shield the install from a later cut by someone else.
-    Enforce mode's cases, password reset among them, are in test_secops_hooks_auth."""
+    The password reset's case is in test_secops_hooks_auth."""
     email = f"cut-after-logout-{cut}@example.com"
     reg = await _register(client, email, DEV_A)
     other = await _login(client, email, DEV_B)
@@ -376,9 +355,7 @@ async def test_revoke_all_signs_out_everywhere(client, sender):
     # token_version bumped: every outstanding token (both devices) is dead.
     for tok in (reg, login_b):
         assert (await client.get("/me", headers=_auth(tok["access_token"]))).status_code == 401
-        assert (
-            await client.post("/auth/refresh", json={"refresh_token": tok["refresh_token"]})
-        ).status_code == 401
+        assert (await refresh(client, tok["refresh_token"])).status_code == 401
 
 
 @pytest.mark.asyncio
@@ -397,7 +374,7 @@ async def test_malformed_device_id_treated_as_absent(client, sender):
     await _drain_email_tasks()
     assert len(sender.sent) == 1  # alerted as an unrecognised device
     devices = (await client.get("/me/devices", headers=_auth(r.json()["access_token"]))).json()
-    assert [device["label"] for device in devices] == ["Unknown device"]
+    assert [device["label"] for device in devices] == ["Unknown device"] * 2  # sign-up + this
 
 
 @pytest.mark.parametrize("action", ["login", "refresh"])
@@ -412,10 +389,12 @@ async def test_unavailable_identity_clears_previous_device_address(
     assert (before["last_ip"], before["ip_source"]) == ("127.0.0.1", "direct")
     monkeypatch.setattr(settings, "client_ip_mode", "unverified_proxy")
     if action == "refresh":
-        response = await client.post("/auth/refresh", json={"refresh_token": reg["refresh_token"]})
+        response = await refresh(client, reg["refresh_token"])
         assert response.status_code == 200, response.text
+        newest = response.json()
     else:
-        await _login(client, "identity@example.com", DEV_A)
+        newest = await _login(client, "identity@example.com", DEV_A)
+    headers = _auth(newest["access_token"])
     after = (await client.get("/me/devices", headers=headers)).json()[0]
     assert (after["last_ip"], after["ip_source"]) == (None, "unavailable")
     assert after["created_at"] == before["created_at"]
@@ -466,7 +445,7 @@ async def test_register_login_refresh_use_one_verified_device_identity(
     client.headers.update(
         {"X-Forwarded-For": "::ffff:203.0.113.8", "X-Edge-Client-Ip": "203.0.113.8"}
     )
-    refreshed = await client.post("/auth/refresh", json={"refresh_token": reg["refresh_token"]})
+    refreshed = await refresh(client, reg["refresh_token"])
     assert refreshed.status_code == 200, refreshed.text
     row = next(
         row
@@ -487,9 +466,7 @@ async def test_non_edge_cannot_stamp_forwarded_device_identity(client, sender, m
     client.headers["X-Forwarded-For"] = "203.0.113.7"
     reg = await _register(client, "untrusted@example.com", DEV_A)
     for tokens in (reg, await _login(client, "untrusted@example.com", DEV_B)):
-        response = await client.post(
-            "/auth/refresh", json={"refresh_token": tokens["refresh_token"]}
-        )
+        response = await refresh(client, tokens["refresh_token"])
         assert response.status_code == 200, response.text
         rows = (await client.get("/me/devices", headers=_auth(tokens["access_token"]))).json()
         assert all((row["last_ip"], row["ip_source"]) == (None, "unavailable") for row in rows)
@@ -501,8 +478,7 @@ async def test_refused_refresh_never_changes_device_provenance(
 ):
     monkeypatch.setattr(get_settings(), "client_ip_mode", "direct")
     reg = await _register(client, "refused@example.com", DEV_A)
-    payload = decode_token(reg["refresh_token"], expected_type="refresh")
-    device_id = uuid.UUID(payload["did"])
+    device_id = uuid.UUID(decode_token(reg["access_token"], expected_type="access")["did"])
     async with db.SessionLocal() as session:
         device = await session.get(UserDevice, device_id)
         if failure == "device_revoked":
@@ -516,9 +492,9 @@ async def test_refused_refresh_never_changes_device_provenance(
     if failure == "invalid":
         token += "corrupted"
     elif failure == "expired":
-        token = _raw_device_token(payload | {"exp": 1}, "refresh", payload["did"])
+        await expire_session(reg["session_id"])
     monkeypatch.setattr(get_settings(), "client_ip_mode", "unverified_proxy")
-    response = await client.post("/auth/refresh", json={"refresh_token": token})
+    response = await refresh(client, token)
     assert response.status_code == 401, response.text
     if failure == "expired":
         assert response.json()["detail"]["code"] == "refresh_expired"
@@ -701,9 +677,7 @@ async def registry_session(client):
 
 
 @pytest.mark.parametrize("operation", ["revoke", "logout", "all"])
-async def test_prepare_device_epoch_burn_survives_relogin(
-    client, sender, registry_session, operation
-):
+async def test_a_device_epoch_burn_survives_relogin(client, sender, registry_session, operation):
     from sqlalchemy import select
 
     from app.models import User, UserDevice
@@ -720,7 +694,7 @@ async def test_prepare_device_epoch_burn_survives_relogin(
         ).scalar_one()
 
     device = await read()
-    assert device.auth_epoch == 0
+    assert device.auth_epoch == 1  # the sign-in's own
     url = {
         "revoke": f"/me/devices/{did}/revoke",
         "logout": "/auth/logout",
@@ -729,62 +703,34 @@ async def test_prepare_device_epoch_burn_survives_relogin(
     caller = other if operation == "logout" else reg
     assert (await client.post(url, headers=_auth(caller["access_token"]))).status_code == 204
     device = await read()
-    assert device.auth_epoch == 1
+    assert device.auth_epoch == 2
     revoked_at = device.revoked_at
     if operation == "revoke":
         assert (await client.post(url, headers=_auth(reg["access_token"]))).status_code == 204
-        assert (await read()).auth_epoch == 1
+        assert (await read()).auth_epoch == 2
     if operation == "all":
         user = await registry_session.get(User, uuid.UUID(claims["sub"]))
         assert user.token_version == 1
     relogin = await _login(client, "epoch@example.com", DEV_B)
     device = await read()
     assert device.revoked_at is None and revoked_at is not None
-    assert device.auth_epoch == 1
-    for kind in ("access", "refresh"):
-        assert decode_token(relogin[f"{kind}_token"], expected_type=kind)["de"] == 1
-    # The re-sign-in cleared revoked_at, but the pair kept from before the sign-out is
-    # signed at epoch 0 and stays dead. "all" also bumped token_version, which answers first.
+    assert device.auth_epoch == 3
+    assert decode_token(relogin["access_token"], expected_type="access")["de"] == 3
+    # The re-sign-in cleared revoked_at, but the pair kept from before the sign-out belongs
+    # to an earlier epoch and stays dead. "all" also bumped token_version, which answers first.
     code = "revoked" if operation == "all" else "device_revoked"
-    stale = await client.post("/auth/refresh", json={"refresh_token": other["refresh_token"]})
+    stale = await refresh(client, other["refresh_token"])
     assert stale.status_code == 401, stale.text
     assert stale.json()["detail"]["code"] == code
     stale_access = await client.get("/me", headers=_auth(other["access_token"]))
     assert stale_access.status_code == 401, stale_access.text
-    if operation != "all":
-        assert stale_access.json()["detail"]["code"] == "device_revoked"
-        # The device refusal comes before expiry, as for a revoked row.
-        expired = _raw_device_token(
-            decode_token(other["refresh_token"], expected_type="refresh") | {"exp": 1},
-            "refresh",
-            str(did),
-        )
-        late = await client.post("/auth/refresh", json={"refresh_token": expired})
-        assert late.json()["detail"]["code"] == "device_revoked"
+    # The device refusal comes before expiry, so a late phone still reads the sign-out.
+    await expire_session(other["session_id"])
+    late = await refresh(client, other["refresh_token"])
+    assert late.json()["detail"]["code"] == code
     assert (await client.get("/me", headers=_auth(relogin["access_token"]))).status_code == 200
-    fresh = await client.post("/auth/refresh", json={"refresh_token": relogin["refresh_token"]})
+    fresh = await refresh(client, relogin["refresh_token"])
     assert fresh.status_code == 200, fresh.text
-
-
-@pytest.mark.parametrize("kind", ["access", "refresh"])
-async def test_prepare_device_token_without_epoch_claim_is_refused(client, sender, kind):
-    """A device-bound prepare token without ``de`` is refused
-    even on a never-revoked device; every prepare pair carries the claim."""
-    reg = await _register(client, f"no-epoch-{kind}@example.com", DEV_A)
-    claims = decode_token(reg[f"{kind}_token"], expected_type=kind)
-    assert claims["de"] == 0
-    claims.pop("de")
-    token = _raw_device_token(claims, kind, claims["did"])
-    if kind == "refresh":
-        response = await client.post("/auth/refresh", json={"refresh_token": token})
-    else:
-        response = await client.get("/me", headers=_auth(token))
-    assert response.status_code == 401, response.text
-    assert response.json()["detail"]["code"] == "device_revoked"
-    # The untouched pair still works: the claim, not the device, is what was refused.
-    assert (await client.get("/me", headers=_auth(reg["access_token"]))).status_code == 200
-    ok = await client.post("/auth/refresh", json={"refresh_token": reg["refresh_token"]})
-    assert ok.status_code == 200, ok.text
 
 
 async def test_bulk_burns_historical_devices_once_per_operation(client, sender, registry_session):
@@ -803,7 +749,7 @@ async def test_bulk_burns_historical_devices_once_per_operation(client, sender, 
     ).status_code == 204
     registry_session.expire_all()
     after = await registry_session.get(UserDevice, did)
-    assert after.auth_epoch == 2
+    assert after.auth_epoch == 3  # the sign-in, the revoke and the bulk sign-out
     assert after.revoked_at == stamp
 
 
@@ -879,13 +825,15 @@ async def test_relogin_preserves_first_seen_and_refresh_updates_software(
         security_alerts, "datetime", SimpleNamespace(datetime=ObservationClock, UTC=datetime.UTC)
     )
     client.headers["User-Agent"] = "Mozilla Linux Firefox/130 " + marker
-    await _login(client, "history@example.com", DEV_A, "Chrome on Windows")
+    newest = await _login(client, "history@example.com", DEV_A, "Chrome on Windows")
+    headers = _auth(newest["access_token"])
     row = (await client.get("/me/devices", headers=headers)).json()[0]
     assert (row["id"], row["created_at"]) == (before["id"], before["created_at"])
     assert (row["os_name"], row["browser_name"]) == ("Linux", "Firefox")
     client.headers["User-Agent"] = "Mozilla Android Chrome/129 " + marker
-    response = await client.post("/auth/refresh", json={"refresh_token": reg["refresh_token"]})
+    response = await refresh(client, newest["refresh_token"])
     assert response.status_code == 200
+    headers = _auth(response.json()["access_token"])
     row = (await client.get("/me/devices", headers=headers)).json()[0]
     assert row["created_at"] == before["created_at"]
     assert (

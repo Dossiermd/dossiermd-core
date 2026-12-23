@@ -19,6 +19,7 @@ from app.services.erasure.engine import run_due_erasures
 from tests.erasure_helpers import _add_co_member, _add_member, _auth, _ctx
 from tests.operator_cases import with_step_up
 from tests.quota_cases import legacy_create_unit
+from tests.session_cases import issue_session, refresh
 from tests.test_admin_realm import _admin_login, _seed_admin
 
 
@@ -746,15 +747,11 @@ async def test_login_cut_rejects_access_refresh_and_sse(client, pending_status):
     from app.api.events import _current_scope
     from app.deps import get_dispatcher
     from app.main import app
-    from app.security.tokens import create_token
     from app.services.sessions import SessionAuthority
     from app.services.sse_tickets import StreamGrant
 
     token, _, user_id = await _patient(client)
-    refresh = create_token(user_id, "refresh", token_version=0)
-    # Prepare access mints no stream ticket; any query credential is refused.
-    assert (await client.post("/events/ticket", headers=_auth(token))).status_code == 503
-    ticket = create_token(user_id, "sse", token_version=0)
+    _, refresh_token = await issue_session(uuid.UUID(user_id))
     _, headers = await _operator(client)
     app.dependency_overrides[get_dispatcher] = lambda: SimpleNamespace(wake_erasure=AsyncMock())
     response = await client.post(
@@ -770,8 +767,8 @@ async def test_login_cut_rejects_access_refresh_and_sse(client, pending_status):
         parent.status = pending_status
         await session.commit()
     assert (await client.get("/me", headers=_auth(token))).status_code == 401
-    assert (await client.post("/auth/refresh", json={"refresh_token": refresh})).status_code == 401
-    assert (await client.get("/events", params={"token": ticket})).status_code == 401
+    assert (await refresh(client, refresh_token)).status_code == 401
+    assert (await client.get("/events", params={"token": token})).status_code == 401
     authority = SessionAuthority(
         session_id=uuid.uuid4(),
         user_id=uuid.UUID(user_id),

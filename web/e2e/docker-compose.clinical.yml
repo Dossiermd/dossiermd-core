@@ -13,9 +13,6 @@
 x-clinical-env: &clinical-env
   DM_ENVIRONMENT: development
   DM_BROWSER_COOKIE_MODE: loopback
-  # The built web client signs in through the cookie browser transport, which the API answers
-  # 503 session_not_enabled in the compose default `prepare` mode (as docker-compose.ci.yml).
-  DM_SESSION_MODE: enforce
   DM_EMBEDDING_BACKEND: local-stub
   DM_AI_SERVICE_URL: ""
   DM_AI_EXTERNAL_ENABLED: "false"

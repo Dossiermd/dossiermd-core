@@ -89,7 +89,7 @@ The backend. It reads `.env` through `env_file`, and Compose then overrides thes
 - `DM_DATABASE_URL`, `DM_REDIS_URL` and `DM_AI_SERVICE_URL` pointing at the other containers
 - `DM_EMBEDDING_BACKEND=remote`, `DM_DB_ROLE=api`, a pool of 10 plus 10 overflow connections, and `DM_API_WORKERS=2`
 - `DM_TRUSTED_PROXY_PEERS`. `DM_CLIENT_IP_MODE` comes from `.env` only, with no default, so production refuses to start until you choose it
-- the session and origin settings from the shared `x-auth-env` block. Its `DM_SESSION_MODE` defaults to `prepare`, and the web app and the operator console can sign in only with `enforce`; see [Sign-in, sessions and passkeys](./configuration.md#sign-in-sessions-and-passkeys)
+- the session and origin settings from the shared `x-auth-env` block. See [Sign-in, sessions and passkeys](./configuration.md#sign-in-sessions-and-passkeys)
 
 The container runs read-only, with all Linux capabilities dropped and `no-new-privileges` set. Its writable paths are the `erasure-ledger` volume and the disk-backed `/tmp` in `api-tmp`, where large uploads and archives spool. The health check calls `/readyz`, which succeeds only when the app is serving, can reach the database, has no unfinished restore replay, and is authorised by the key service.
 

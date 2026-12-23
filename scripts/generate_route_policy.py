@@ -327,7 +327,7 @@ def offline_inventory_startup():
     started_inventory directly and retain every production startup guard.
     """
     from app import main
-    from app.services import extension_guard, sessions
+    from app.services import extension_guard
     from app.services.erasure import ledger
 
     settings = main.get_settings().model_copy(update={"auto_create_schema": False})
@@ -341,7 +341,6 @@ def offline_inventory_startup():
         ),
         patch.object(extension_guard, "startup_guard", AsyncMock()),
         patch.object(ledger, "startup_guard", AsyncMock()),
-        patch.object(sessions, "startup_guard", AsyncMock()),
     ):
         yield
 
@@ -603,7 +602,11 @@ def _ingress_sources(review, root):
 
 # Retired link formats whose routes were deleted on purpose; their sealed rows stay as history.
 REMOVED_OWNED_OPERATIONS = frozenset(
-    {OperationKey("GET", "/invitations/lookup"), OperationKey("POST", "/auth/email/verify-link")}
+    {
+        OperationKey("GET", "/invitations/lookup"),
+        OperationKey("POST", "/auth/email/verify-link"),
+        OperationKey("POST", "/auth/reset-password"),
+    }
 )
 
 

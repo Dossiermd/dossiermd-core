@@ -84,11 +84,6 @@ and the console need different origins.
 An origin has a path, a trailing slash, a wildcard or a space. Write it as
 `https://app.example.com`.
 
-### `prepare cannot serve enforced authentication state`
-
-`DM_SESSION_MODE` was changed back to `prepare` after people signed in with `enforce`. That change
-cannot be undone. Set `DM_SESSION_MODE=enforce` again.
-
 ### `DM_TRUSTED_PROXY_PEERS is required for the proxy profile.`
 
 `DM_CLIENT_IP_MODE=caddy` needs `DM_TRUSTED_PROXY_PEERS`, such as `service:edge`. The reverse
@@ -168,14 +163,6 @@ message with them.
 A first-owner link from `bootstrap-owner` works once, for an hour, and stops working once any
 account owns a family. If no owner exists yet, run `docker compose exec api python -m app.cli
 bootstrap-owner` again for a new link. Otherwise the owner invites you.
-
-### Sign-up or sign-in fails with `session_not_enabled`
-
-Sign-up and sign-in fail in the web app, and the API's answer, visible in the browser's network
-panel, carries the code `session_not_enabled`. The API answers this way when
-`DM_SESSION_MODE=prepare`. The web app and the console
-sign in through server-side browser sessions, which only `enforce` serves. Set
-`DM_SESSION_MODE=enforce` and run `docker compose up -d`.
 
 ### Sign-in fails with `csrf_failed`
 

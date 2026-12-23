@@ -1,5 +1,6 @@
 """Containment on real routes: an action that locks someone out must also prove the way back."""
 
+# ruff: noqa: F811 -- a fixture imported by name
 from __future__ import annotations
 
 import asyncio
@@ -75,13 +76,6 @@ OPERATOR = uuid4()
 ACTOR = console_actor(OPERATOR)
 
 
-@pytest.fixture(params=["prepare", "enforce"])
-def session_mode(request):
-    if request.param == "enforce":
-        request.getfixturevalue("enforced_mode")
-    return request.param
-
-
 @pytest.fixture
 def memory_redis(client):
     cache = MemoryRedis()
@@ -127,9 +121,9 @@ async def _audits(action: AuditAction) -> list[AuditLog]:
 
 
 async def test_password_stops_working_and_mailbox_reset_restores_it(
-    client, mail, memory_redis, session_mode
+    client, mail, memory_redis, enforced_mode
 ):
-    email = f"locked-out-{session_mode}@example.com"
+    email = "locked-out@example.com"
     await _register(client, email, DEVICE)
     await _secure(await _user_id(email))
 
@@ -156,23 +150,20 @@ def test_unusable_hash_is_valid_argon2():
     _refused_only_after_the_kdf(first)
 
 
-async def test_outstanding_reset_link_dies(client, mail, memory_redis, session_mode):
-    email = f"stale-link-{session_mode}@example.com"
+async def test_outstanding_reset_link_dies(client, mail, memory_redis, enforced_mode):
+    email = "stale-link@example.com"
     await _register(client, email, DEVICE)
     token = await _request_reset(client, mail, email)
     await _secure(await _user_id(email))
     reply = await _reset(client, token)
-    # In enforce a reset link opens into a handle, and a dead link gets the open's one
-    # uniform refusal (tests/test_reset_enforcement.py `_refused`); prepare keeps the plain 400.
-    if session_mode == "enforce":
-        assert (reply.status_code, reply.json()) == (404, UNAVAILABLE), reply.text
-    else:
-        assert reply.status_code == 400, reply.text
+    # A reset link opens into a handle, and a dead link gets the open's one uniform
+    # refusal (tests/test_reset_enforcement.py `_refused`).
+    assert (reply.status_code, reply.json()) == (404, UNAVAILABLE), reply.text
     assert (await _login(client, email, DEVICE, NEW_PASSWORD)).status_code == 401
 
 
-async def test_recovery_phrase_still_works(client, mail, session_mode):
-    email = f"phrase-{session_mode}@example.com"
+async def test_recovery_phrase_still_works(client, mail, enforced_mode):
+    email = "phrase@example.com"
     phrase = (await _register(client, email, DEVICE))["recovery_code"]
     await _secure(await _user_id(email))
     reply = await client.post(
@@ -183,10 +174,10 @@ async def test_recovery_phrase_still_works(client, mail, session_mode):
     assert (await _login(client, email, DEVICE, NEW_PASSWORD)).status_code == 200
 
 
-async def test_pending_email_change_dies(client, memory_redis, session_mode, monkeypatch):
+async def test_pending_email_change_dies(client, memory_redis, enforced_mode, monkeypatch):
     # The link needs no session, so a change started with a stolen password would outlive the
     # containment and turn the mailbox reset into the attacker's way back.
-    email = f"staying-put-{session_mode}@example.com"
+    email = "staying-put@example.com"
     await _register(client, email, DEVICE)
     user_id = await _user_id(email)
     monkeypatch.setattr(get_settings(), "email_verification", True)
@@ -223,8 +214,8 @@ async def test_a_reissued_phrase_shows_on_the_account_panel(client, mail):
     assert "key_rewrap_recovery" in [change.action for change in panel.credential_changes]
 
 
-async def test_sessions_pats_and_passkeys_all_end(client, session_mode):
-    email = f"everything-{session_mode}@example.com"
+async def test_sessions_pats_and_passkeys_all_end(client, enforced_mode):
+    email = "everything@example.com"
     registered = await _register(client, email, DEVICE)
     user_id = await _user_id(email)
     access = registered["access_token"]
@@ -264,12 +255,11 @@ async def test_sessions_pats_and_passkeys_all_end(client, session_mode):
             .select_from(WebauthnCredential)
             .where(WebauthnCredential.user_id == user_id)
         )
-        if session_mode == "enforce":
-            chains = list(
-                await session.scalars(select(AuthSession).where(AuthSession.user_id == user_id))
-            )
-            assert chains and all(c.revocation_reason == "security_response" for c in chains)
-        # Both modes: the panel reads these, and in prepare mode they outlive the dead tokens.
+        chains = list(
+            await session.scalars(select(AuthSession).where(AuthSession.user_id == user_id))
+        )
+        assert chains and all(c.revocation_reason == "security_response" for c in chains)
+        # The panel reads these.
         devices = list(
             await session.scalars(select(UserDevice).where(UserDevice.user_id == user_id))
         )
@@ -282,8 +272,8 @@ async def test_sessions_pats_and_passkeys_all_end(client, session_mode):
     assert (bulk.actor_type, bulk.actor_id) == (ActorType.admin, str(OPERATOR))
 
 
-async def test_securing_advances_the_token_version_once_in_both_modes(client, session_mode):
-    email = f"one-bump-{session_mode}@example.com"
+async def test_securing_advances_the_token_version_once(client, enforced_mode):
+    email = "one-bump@example.com"
     await _register(client, email, DEVICE)
     user_id = await _user_id(email)
     async with db.SessionLocal() as session:
@@ -339,11 +329,11 @@ async def test_totp_survives(client):
         assert (user.totp_enabled, user.totp_secret) == (True, "sealed")
 
 
-async def test_refresh_answers_a_session_end_in_both_modes(client, session_mode):
-    email = f"refresh-{session_mode}@example.com"
+async def test_refresh_answers_a_session_end(client, enforced_mode):
+    email = "refresh@example.com"
     registered = await _register(client, email, DEVICE)
     await _secure(await _user_id(email))
-    operation = request_id(1) if session_mode == "enforce" else None
+    operation = request_id(1)
     reply = await _refresh(client, registered["refresh_token"], operation)
     # refresh_expired would hold a phone's vault as if nothing had happened.
     assert _refusal_code(reply) in ("revoked", "device_revoked")

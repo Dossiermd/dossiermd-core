@@ -1075,6 +1075,11 @@ async def _collect(
             hydrate_member_names_with_cipher,
         )
 
+        if export_actor.export_mode == "transport":
+            # The original may be erased once this copy lands: a private item these keys can't
+            # open stops the move, where any other archive leaves it out.
+            cipher._can_retry_private = True
+
         for m in members:
             hydrate_member_names_with_cipher(cipher, m)
         # A tno_v3 vault keeps a custom series name blinded, the name itself encrypted.

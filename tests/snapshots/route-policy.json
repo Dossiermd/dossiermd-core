@@ -497,6 +497,7 @@
         "app.api.auth._proof_invitation",
         "app.api.auth._require_legacy_password_signup",
         "app.api.auth.admit_request",
+        "app.api.auth.graduation_keys",
         "app.api.auth.invitation_proof_inputs",
         "app.config.get_settings",
         "app.security.passwords.hash_password",
@@ -558,13 +559,11 @@
         "app.api.auth.login > app.deps.get_redis"
       ],
       "direct_calls": [
-        "app.api.auth._enforced",
         "app.api.auth._maybe_promote_superuser",
         "app.api.auth._passkey_factor_challenge",
         "app.api.auth._record_auth_signal",
         "app.api.auth._signin_result",
         "app.config.get_settings",
-        "app.schemas.LoginResult",
         "app.schemas.sessions.PasskeyFactorChallengeOut",
         "app.schemas.sessions.TwofaChallengeOut",
         "app.security.passwords.hash_password",
@@ -605,9 +604,7 @@
         "app.api.auth.demo_session > app.deps.get_redis"
       ],
       "direct_calls": [
-        "app.api.auth._enforced",
         "app.api.auth._issue_session",
-        "app.api.auth._issue_tokens",
         "app.api.auth._session_refusals",
         "app.api.auth._signin_context",
         "app.api.auth.admit_request",
@@ -627,16 +624,12 @@
         "app.api.auth.refresh > app.deps.get_redis"
       ],
       "direct_calls": [
-        "app.api.auth._issue_tokens",
         "app.api.auth._native_refresh_response",
         "app.api.auth._refresh_admission_subject",
         "app.api.browser_sessions.browser_refresh",
         "app.config.get_settings",
-        "app.deps.get_signed_device",
-        "app.deps.session_refused",
         "app.security.browser_transport.select_session_transport",
         "app.security.browser_transport.session_error",
-        "app.security.tokens.decode_token",
         "app.services.ratelimit.auth_account_admit",
         "app.services.ratelimit.auth_account_key",
         "app.services.ratelimit.auth_admit",
@@ -646,7 +639,6 @@
         "app.services.ratelimit.client_identity",
         "app.services.ratelimit.require_auth_admission",
         "app.services.ratelimit.security_store_unavailable",
-        "app.services.security_alerts.touch_device_on_refresh",
         "app.services.sessions.rotate",
         "app.services.sessions.session_policy"
       ],
@@ -682,8 +674,6 @@
       ],
       "direct_calls": [
         "app.api.auth._enc_totp",
-        "app.api.auth._enforced",
-        "app.api.auth.admit_authenticated",
         "app.api.auth.prepare_reauth",
         "app.api.auth.recheck_owner_session",
         "app.api.auth.recheck_reauth",
@@ -691,9 +681,7 @@
         "app.security.totp.generate_secret",
         "app.security.totp.provisioning_uri",
         "app.services.api_key.lock_credential_user",
-        "app.services.device_hold.require_settled_device",
-        "app.services.ratelimit.auth_finish",
-        "app.services.ratelimit.security_store_unavailable"
+        "app.services.device_hold.require_settled_device"
       ],
       "endpoint": "app.api.auth.twofa_setup",
       "middleware": 0,
@@ -714,25 +702,13 @@
         "app.deps.get_redis_degraded > app.deps.get_redis"
       ],
       "direct_calls": [
-        "app.api.auth._deliver_factor_notice",
-        "app.api.auth._enforced",
         "app.api.auth._enforced_factor_replacement",
-        "app.api.auth._issue_tokens",
         "app.api.auth._new_recovery_codes",
         "app.api.auth._promote_pending",
         "app.api.auth._session_json",
         "app.api.auth.prepare_reauth",
-        "app.api.auth.recheck_owner_session",
-        "app.api.auth.recheck_reauth",
-        "app.audit.log.record_audit",
         "app.schemas.TwoFAEnableResponse",
-        "app.services.api_key.lock_credential_user",
-        "app.services.auth_links.auth_credential_epoch",
-        "app.services.auth_links.invalidate_auth_links",
-        "app.services.auth_security_notices.enqueue_security_notice",
-        "app.services.auth_security_notices.factor_event_key",
-        "app.services.device_hold.require_settled_device",
-        "app.services.sessions.revoke_user_sessions_locked"
+        "app.services.device_hold.require_settled_device"
       ],
       "endpoint": "app.api.auth.twofa_enable",
       "middleware": 0,
@@ -768,17 +744,10 @@
         "app.deps.get_redis_degraded > app.deps.get_redis"
       ],
       "direct_calls": [
-        "app.api.auth._enforced",
         "app.api.auth._enforced_factor_replacement",
         "app.api.auth._session_json",
         "app.api.auth.prepare_reauth",
-        "app.api.auth.recheck_owner_session",
-        "app.api.auth.recheck_reauth",
-        "app.audit.log.record_audit",
         "app.schemas.TwoFADisableResponse",
-        "app.services.api_key.lock_credential_user",
-        "app.services.auth_links.auth_credential_epoch",
-        "app.services.auth_links.invalidate_auth_links",
         "app.services.device_hold.require_settled_device",
         "app.services.factors.clear_factor"
       ],
@@ -797,10 +766,7 @@
       ],
       "direct_calls": [
         "app.api.auth._dec_totp_or_cancel",
-        "app.api.auth._enforced",
-        "app.api.auth._enforced_signin",
         "app.api.auth._finalize_signin",
-        "app.api.auth._issue_tokens",
         "app.api.auth._refusal_error",
         "app.api.auth._session_refusals",
         "app.api.auth._signin_context",
@@ -845,22 +811,10 @@
         "app.api.auth.change_password > app.deps.get_redis"
       ],
       "direct_calls": [
-        "app.api.auth._enforced",
         "app.api.auth._enforced_password_replacement",
-        "app.api.auth._issue_tokens",
         "app.api.auth.prepare_reauth",
-        "app.api.auth.recheck_owner_session",
-        "app.api.auth.recheck_reauth",
-        "app.audit.log.record_audit",
         "app.config.get_settings",
         "app.security.passwords.hash_password_async",
-        "app.services.api_key.lock_credential_user",
-        "app.services.api_key.revoke_all_for_user",
-        "app.services.auth_links.auth_credential_epoch",
-        "app.services.auth_links.invalidate_auth_links",
-        "app.services.email_verification.discard_user_challenges",
-        "app.services.password_reset_hold.cancel_hold",
-        "app.services.password_screening.check_new_password",
         "app.services.password_screening.screen_new_password"
       ],
       "endpoint": "app.api.auth.change_password",
@@ -878,7 +832,6 @@
         "app.api.auth.change_email > app.deps.get_redis"
       ],
       "direct_calls": [
-        "app.api.auth._enforced",
         "app.api.auth._spawn_change_mail",
         "app.api.auth._spawn_email_changed_notices",
         "app.api.auth.prepare_reauth",
@@ -946,49 +899,6 @@
       "endpoint": "app.api.auth.request_password_reset",
       "middleware": 0,
       "operation": "POST /auth/request-reset"
-    },
-    {
-      "cost_evidence": [
-        "kdf: app.api.auth.reset_password > app.security.passwords.hash_password_async"
-      ],
-      "dependencies": [
-        "app.api.auth.reset_password > app.api.auth.reject_enforce_reset_body",
-        "app.api.auth.reset_password > app.db.get_session",
-        "app.api.auth.reset_password > app.deps.get_redis"
-      ],
-      "direct_calls": [
-        "app.api.auth.held_reset_response",
-        "app.audit.log.record_audit",
-        "app.config.get_settings",
-        "app.realtime.publish_change",
-        "app.realtime.publish_user_change",
-        "app.security.passwords.hash_password_async",
-        "app.security.principal.Principal.user",
-        "app.security.tokens.decode_token",
-        "app.services.api_key.lock_credential_user",
-        "app.services.api_key.revoke_all_for_user",
-        "app.services.auth_links._lookup",
-        "app.services.auth_links.auth_credential_epoch",
-        "app.services.auth_links.consume_reset_mail",
-        "app.services.auth_links.invalidate_auth_links",
-        "app.services.email_verification.discard_user_challenges",
-        "app.services.passkeys.revoke_all_passkeys",
-        "app.services.password_reset_hold.email_fingerprint",
-        "app.services.password_reset_hold.needs_reset_hold",
-        "app.services.password_reset_hold.notify_hold_placed",
-        "app.services.password_reset_hold.password_fingerprint",
-        "app.services.password_reset_hold.place_hold_locked",
-        "app.services.password_screening.check_new_password",
-        "app.services.password_screening.screen_new_password",
-        "app.services.ratelimit._admit_global",
-        "app.services.ratelimit.auth_store_transaction",
-        "app.services.ratelimit.client_identity",
-        "app.services.ratelimit.network_guess_admit",
-        "app.services.secops.collector.emit"
-      ],
-      "endpoint": "app.api.auth.reset_password",
-      "middleware": 0,
-      "operation": "POST /auth/reset-password"
     },
     {
       "cost_evidence": [
@@ -1062,10 +972,7 @@
         "app.deps.get_redis_degraded > app.deps.get_redis"
       ],
       "direct_calls": [
-        "app.api.auth._enforced",
-        "app.api.auth._enforced_signin",
         "app.api.auth._finalize_signin",
-        "app.api.auth._issue_tokens",
         "app.api.auth._passkey_factor_subject",
         "app.api.auth._refusal_error",
         "app.api.auth._session_refusals",
@@ -1107,7 +1014,6 @@
       ],
       "direct_calls": [
         "app.api.auth._burn_recovery_kdf",
-        "app.api.auth._enforced",
         "app.api.auth.admit_request",
         "app.api.auth.kdf_family_options",
         "app.audit.log.record_audit",
@@ -1143,7 +1049,6 @@
         "app.api.auth.logout > app.deps.get_redis"
       ],
       "direct_calls": [
-        "app.api.auth._enforced",
         "app.api.auth._native_refresh_logout",
         "app.api.auth.admit_request",
         "app.api.browser_sessions.browser_logout",
@@ -1315,9 +1220,7 @@
       ],
       "direct_calls": [
         "app.api.auth._emit_first_session",
-        "app.api.auth._enforced",
         "app.api.auth._issue_session",
-        "app.api.auth._issue_tokens",
         "app.api.auth._maybe_promote_superuser",
         "app.api.auth._session_refusals",
         "app.api.auth._signin_context",
@@ -1454,9 +1357,7 @@
         "app.api.opaque_auth.configure_strict_tno > app.deps.get_redis"
       ],
       "direct_calls": [
-        "app.api.auth._enforced",
         "app.api.auth._issue_session",
-        "app.api.auth._issue_tokens",
         "app.api.auth._session_refusals",
         "app.api.auth._signin_context",
         "app.api.auth.admit_authenticated",
@@ -1568,6 +1469,7 @@
         "app.services.invitation_proof.spawn_invite_proof_mail",
         "app.services.invitations.get_valid_invitation_by_hash",
         "app.services.members.get_member",
+        "app.services.members.readable_name",
         "app.services.ratelimit.StoreBudget",
         "app.services.ratelimit.auth_recipient_admit",
         "app.services.ratelimit.auth_store_transaction",
@@ -1626,6 +1528,7 @@
         "app.api.auth._finish_proved_invitation",
         "app.api.auth._proof_invitation",
         "app.api.auth.admit_request",
+        "app.api.auth.graduation_keys",
         "app.api.auth.invitation_proof_inputs",
         "app.api.opaque_auth._credential",
         "app.security.principal.Principal.worker",
@@ -1704,9 +1607,7 @@
         "app.api.opaque_auth.opaque_change_password_finish > app.deps.get_redis"
       ],
       "direct_calls": [
-        "app.api.auth._enforced",
         "app.api.auth._issue_session",
-        "app.api.auth._issue_tokens",
         "app.api.auth._session_refusals",
         "app.api.auth._signin_context",
         "app.api.auth.admit_authenticated",
@@ -1770,7 +1671,6 @@
         "app.api.opaque_auth.opaque_reset_finish > app.deps.get_redis"
       ],
       "direct_calls": [
-        "app.api.auth._enforced",
         "app.api.auth.admit_request",
         "app.api.opaque_auth.OpaqueResetOut",
         "app.api.opaque_auth._apply_phrase_reset",
@@ -2697,7 +2597,6 @@
         "app.audit.log.record_audit",
         "app.models.family.Invitation",
         "app.security.capability_wrap.seal_graduation_bundle",
-        "app.security.grant_context.peek_vault_bundle_for_family",
         "app.security.grant_context.resolve_vault_bundle_for_family",
         "app.security.tno_metadata.is_tno_v3_family",
         "app.services.account_acceptance.require_adult_account",
@@ -4833,6 +4732,7 @@
         "app.api.schedule.snooze_notification > app.deps.get_redis"
       ],
       "direct_calls": [
+        "app.api.schedule._now",
         "app.realtime.publish_change"
       ],
       "endpoint": "app.api.schedule.snooze_notification",
@@ -12360,6 +12260,9 @@
       "operation": "POST /admin/auth/login"
     },
     {
+      "cost_evidence": [
+        "kdf: app.api.admin_auth.admin_factor_complete > app.api.admin_auth._phone_password > app.services.admin_factors.prove_phone_password > app.services.admin_factors.prove_operator_password > app.security.passwords.verify_password_async"
+      ],
       "credential_response": true,
       "dependencies": [
         "app.api.admin_auth.admin_factor_complete > app.security.browser_transport.admin_issuer_guard",
@@ -12369,17 +12272,76 @@
       "direct_calls": [
         "app.api.admin_auth._admit",
         "app.api.admin_auth._now",
+        "app.api.admin_auth._phone_password",
         "app.api.admin_auth._spawn_security_email",
         "app.api.browser_sessions._binding",
         "app.api.browser_sessions._session_response",
         "app.services.admin_factors.ceremony_config",
         "app.services.admin_factors.complete_operator_signin",
+        "app.services.admin_factors.is_phone_signin",
         "app.services.admin_factors.verify_operator_factor",
         "app.services.secops.collector.emit"
       ],
       "endpoint": "app.api.admin_auth.admin_factor_complete",
       "middleware": 0,
       "operation": "POST /admin/auth/factor/complete"
+    },
+    {
+      "dependencies": [
+        "app.api.admin_auth.admin_phone_signin_options > app.security.browser_transport.admin_issuer_guard",
+        "app.api.admin_auth.admin_phone_signin_options > app.db.get_session",
+        "app.api.admin_auth.admin_phone_signin_options > app.deps.get_redis"
+      ],
+      "direct_calls": [
+        "app.api.admin_auth._admit",
+        "app.api.admin_auth._now",
+        "app.api.browser_sessions._binding",
+        "app.services.admin_factors.ceremony_config",
+        "app.services.admin_phones.begin_phone_signin"
+      ],
+      "endpoint": "app.api.admin_auth.admin_phone_signin_options",
+      "middleware": 0,
+      "operation": "POST /admin/auth/phone/options"
+    },
+    {
+      "cost_evidence": [
+        "kdf: app.api.admin_auth.admin_phone_pair_options > app.api.admin_auth._password > app.services.admin_factors.prove_operator_password > app.security.passwords.verify_password_async"
+      ],
+      "dependencies": [
+        "app.api.admin_auth.admin_phone_pair_options > app.security.browser_transport.admin_issuer_guard",
+        "app.api.admin_auth.admin_phone_pair_options > app.db.get_session",
+        "app.api.admin_auth.admin_phone_pair_options > app.deps.get_redis"
+      ],
+      "direct_calls": [
+        "app.api.admin_auth._admit",
+        "app.api.admin_auth._now",
+        "app.api.admin_auth._password",
+        "app.api.browser_sessions._binding",
+        "app.services.admin_factors.ceremony_config",
+        "app.services.admin_phones.begin_phone_pairing"
+      ],
+      "endpoint": "app.api.admin_auth.admin_phone_pair_options",
+      "middleware": 0,
+      "operation": "POST /admin/auth/phone/pair/options"
+    },
+    {
+      "dependencies": [
+        "app.api.admin_auth.admin_phone_pair_complete > app.security.browser_transport.admin_issuer_guard",
+        "app.api.admin_auth.admin_phone_pair_complete > app.db.get_session",
+        "app.api.admin_auth.admin_phone_pair_complete > app.deps.get_redis"
+      ],
+      "direct_calls": [
+        "app.api.admin_auth._admit",
+        "app.api.admin_auth._now",
+        "app.api.admin_auth._spawn_security_email",
+        "app.api.browser_sessions._binding",
+        "app.services.admin_factors.ceremony_config",
+        "app.services.admin_factors.verify_operator_factor",
+        "app.services.admin_phones.complete_phone_pairing"
+      ],
+      "endpoint": "app.api.admin_auth.admin_phone_pair_complete",
+      "middleware": 0,
+      "operation": "POST /admin/auth/phone/pair/complete"
     },
     {
       "cost_evidence": [
@@ -12481,6 +12443,9 @@
       "operation": "POST /admin/auth/step-up/options"
     },
     {
+      "cost_evidence": [
+        "kdf: app.api.admin_auth.admin_step_up_complete > app.api.admin_auth._phone_password > app.services.admin_factors.prove_phone_password > app.services.admin_factors.prove_operator_password > app.security.passwords.verify_password_async"
+      ],
       "dependencies": [
         "app.api.admin_auth.admin_step_up_complete > app.deps.get_current_admin",
         "app.deps.get_current_admin > app.db.get_session",
@@ -12488,6 +12453,7 @@
         "app.api.admin_auth.admin_step_up_complete > app.deps.get_redis"
       ],
       "direct_calls": [
+        "app.api.admin_auth._phone_password",
         "app.api.admin_auth._step_up_start",
         "app.services.admin_factors.complete_operator_step_up",
         "app.services.admin_factors.verify_operator_factor"
@@ -12533,6 +12499,22 @@
       "endpoint": "app.api.admin_auth.admin_passkeys",
       "middleware": 0,
       "operation": "GET /admin/auth/passkeys"
+    },
+    {
+      "dependencies": [
+        "app.api.admin_auth.admin_phone_code > app.deps.get_current_admin",
+        "app.deps.get_current_admin > app.db.get_session",
+        "app.api.admin_auth.admin_phone_code > app.db.get_session",
+        "app.api.admin_auth.admin_phone_code > app.deps.get_redis"
+      ],
+      "direct_calls": [
+        "app.api.admin_auth._now",
+        "app.services.admin_phones.issue_phone_code",
+        "app.services.cost_admission.admit_operator_step_up"
+      ],
+      "endpoint": "app.api.admin_auth.admin_phone_code",
+      "middleware": 0,
+      "operation": "POST /admin/auth/phone/code"
     },
     {
       "dependencies": [

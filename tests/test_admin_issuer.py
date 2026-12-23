@@ -494,7 +494,18 @@ async def test_ceremony_budget_keys_hold_no_identifier_and_fail_closed():
 
 @pytest.mark.security_foundation
 @pytest.mark.asyncio
-@pytest.mark.parametrize("case", ["login", "factor", "enroll-options", "enroll-complete"])
+@pytest.mark.parametrize(
+    "case",
+    [
+        "login",
+        "factor",
+        "enroll-options",
+        "enroll-complete",
+        "phone-options",
+        "phone-pair-options",
+        "phone-pair-complete",
+    ],
+)
 async def test_ceremony_admission_precedes_lookup(client, monkeypatch, case):
     """Closed browser admission refuses (429/503) before any context, password or factor
     work: the exhausted and the missing store both stop the request first."""
@@ -514,8 +525,17 @@ async def test_ceremony_admission_precedes_lookup(client, monkeypatch, case):
             "/admin/auth/enrollment/complete",
             {"challenge_id": str(uuid.uuid4())},
         ),
+        "phone-options": ("/admin/auth/phone/options", {"credential_id": "A" * 43}),
+        "phone-pair-options": (
+            "/admin/auth/phone/pair/options",
+            {"email": EMAIL, "password": PASSWORD, "code": "A" * 43},
+        ),
+        "phone-pair-complete": (
+            "/admin/auth/phone/pair/complete",
+            {"challenge_id": str(uuid.uuid4()), "label": "Phone"},
+        ),
     }[case]
-    if case not in ("enroll-options", "login"):
+    if "challenge_id" in body:
         body["credential"] = {}
 
     async def forbidden(*args, **kwargs):
@@ -553,9 +573,9 @@ async def test_ceremony_admission_precedes_lookup(client, monkeypatch, case):
                         app.dependency_overrides.pop(get_redis, None)
                     else:
                         app.dependency_overrides[get_redis] = previous
-            if case in ("login", "enroll-options"):
+            if case in ("login", "enroll-options", "phone-pair-options"):
                 # Every admission admits: the request now reaches the password step, whose
-                # KDF runs under the process slot (the kdf.process binding of these two routes).
+                # KDF runs under the process slot (the kdf.process binding of these routes).
                 try:
                     app.dependency_overrides[get_redis] = lambda: AllAdmit()
                     admitted = await browser.post(path, body)
@@ -1085,19 +1105,14 @@ async def test_invalidate_operator_auth_after_db_restore(client, monkeypatch, ca
 
 def test_local_dev_settings_open_the_operator_console(tmp_path):
     """The development-only .env.dev.example, appended to
-    .env.example, is a usable local operator console (enforce + loopback cookies +
-    development + one localhost origin/RP); .env.example itself already says `enforce`, which
-    the web app's browser sessions need."""
+    .env.example, is a usable local operator console (loopback cookies +
+    development + one localhost origin/RP)."""
     example, dev = _REPO / ".env.example", _REPO / ".env.dev.example"
-    assert "DM_SESSION_MODE=enforce" in example.read_text().splitlines()
-    assert Settings(_env_file=str(example)).session_mode == "enforce"
     settings = Settings(_env_file=(str(example), str(dev)))
-    assert settings.session_mode == "enforce"
     assert settings.browser_cookie_mode == "loopback"
     assert settings.environment == "development"
     console = settings.operator_console()
     assert (console.origin, console.rp_id) == ("http://localhost:7402", "localhost")
     compose = (_REPO / "docker-compose.yml").read_text()
     # Compose keeps safe defaults for installs that do not copy the dev file.
-    assert "DM_SESSION_MODE: ${DM_SESSION_MODE:-enforce}" in compose
     assert "DM_BROWSER_COOKIE_MODE: ${DM_BROWSER_COOKIE_MODE:-secure}" in compose

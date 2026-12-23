@@ -97,6 +97,7 @@ class ReplayUnreachableAnswerTest {
 
     @Test fun aCaptivePortalsHtml403LeavesTheEntryQueuedForALaterAttempt() = runBlocking {
         answer(403, "text/html", "<html><body>Sign in to Hospital Guest Wi-Fi</body></html>")
+        answer(403, "text/html", "<html><body>Sign in to Hospital Guest Wi-Fi</body></html>") // `/me` too
 
         assertStillQueuedForALaterAttempt(drainReportingRefusals())
     }
@@ -109,6 +110,7 @@ class ReplayUnreachableAnswerTest {
 
     @Test fun aProxy502LeavesTheEntryQueued() = runBlocking {
         answer(502, "text/html", "<html><body><h1>502 Bad Gateway</h1></body></html>")
+        answer(502, "text/html", "<html><body><h1>502 Bad Gateway</h1></body></html>") // `/me` too
 
         assertStillQueuedForALaterAttempt(drainReportingRefusals())
     }

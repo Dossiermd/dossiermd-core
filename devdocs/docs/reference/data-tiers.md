@@ -110,7 +110,7 @@ Paths where the family takes its own data. Private items are included and keep t
 | Portable archive (`archive`, in-app download, any role) | decrypted | decrypted, flag preserved | only those the requester may read | [`app/export/portable.py`](gh:app/export/portable.py), [`app/services/export_jobs.py`](gh:app/services/export_jobs.py) |
 | Readable export, JSON or FHIR (`export`, in-app download, any role) | decrypted records, people, relationships, document metadata | decrypted; JSON marks private records `excluded_from_processing: true`, FHIR carries them without a marker, and document metadata rows carry no flag | not included | [`app/export/exporter.py`](gh:app/export/exporter.py), [`app/export/fhir.py`](gh:app/export/fhir.py) |
 | Measurement CSV export | decrypted | n/a (measurements have no private flag) | n/a | [`app/services/measurement_export.py`](gh:app/services/measurement_export.py) |
-| Move-out and graduation copy | decrypted, then re-encrypted under the new family's key | included | the leaving person's own journal | [`app/services/moveout.py`](gh:app/services/moveout.py) |
+| Move-out and graduation copy | decrypted, then re-encrypted under the new family's key | included; refused when the keys at hand can't open one (a graduation link holds no private key) | the leaving person's own journal | [`app/services/moveout.py`](gh:app/services/moveout.py) |
 | Installation backup (`regional-restore` restores it) | inside an encrypted database dump | inside an encrypted database dump | inside the dump | [`app/backup/regional.py`](gh:app/backup/regional.py) |
 
 Notes:

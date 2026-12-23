@@ -145,7 +145,6 @@ interface ApiService {
     @POST("auth/2fa/recovery/acknowledge")
     suspend fun twofaAcknowledge(@Body body: TwoFARecoveryAcknowledgeRequest)
 
-    // Enforce answers 200 with the caller's replacement session; prepare answers 204.
     @POST("auth/2fa/disable")
     suspend fun twofaDisable(@Body body: TwoFACodeRequest): retrofit2.Response<TwoFADisableResponse>
 

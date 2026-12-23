@@ -160,13 +160,6 @@ def test_browser_runners_keep_the_full_build_checks_then_serve_a_cross_origin_bu
     )
 
 
-def test_browser_compose_runs_the_api_in_enforce_session_mode():
-    # The built clients sign in through the cookie browser transport, which `prepare` (the
-    # compose default) answers 503 session_not_enabled.
-    override = yaml.safe_load((ROOT / "web/e2e/docker-compose.ci.yml").read_text())
-    assert override["x-ci-env"]["DM_SESSION_MODE"] == "enforce"
-
-
 @pytest.mark.parametrize(
     "script", [".github/scripts/web-browser-gate.sh", ".github/scripts/clinical-browser-gate.sh"]
 )

@@ -9,8 +9,7 @@ import { expect, test, type Page, type Request } from "@playwright/test";
  * ({landings: {purpose: url}, mail: [...]}), and E2E_API_URL = the fixture API origin.
  *
  * `vite preview` sends no Referrer-Policy header (the edge sends no-referrer). The Referer
- * assertion therefore covers fragment landings, whose URL never holds the token; a former
- * query/path link's pre-capture Referer is checked at the edge (checklist step 3).
+ * assertion therefore relies on the landing URLs, which never hold the token.
  */
 const source = process.env.E2E_CAPABILITY_FIXTURES ?? "";
 const fixtures = (source && existsSync(source) ? JSON.parse(readFileSync(source, "utf8")) : { landings: {} }) as {
@@ -18,15 +17,12 @@ const fixtures = (source && existsSync(source) ? JSON.parse(readFileSync(source,
 };
 const API = process.env.E2E_API_URL ?? "http://127.0.0.1:27400";
 const LOST = "Reopen the original email link, or enter the email code in DossierMD.";
-/** What tests/capability_e2e_app.py seeds. Reset is a fragment only when the fixture API runs in
- *  enforce; in prepare its mail is the former `/reset?token=` input. */
+/** What tests/capability_e2e_app.py seeds. */
 const SEEDED = ["document", "intake", "report", "reset", "signin", "support"];
 const ALL = ["invite", "verify_email", "reset", "signin", "intake", "report", "document", "support", "gift", "sender_confirmation"];
 
 function tokenOf(url: string): string {
-  const parsed = new URL(url);
-  const fragment = new URLSearchParams(parsed.hash.slice(1)).get("token");
-  return fragment ?? parsed.searchParams.get("token") ?? "";
+  return new URLSearchParams(new URL(url).hash.slice(1)).get("token") ?? "";
 }
 
 /** Every request the page makes, with its URL and Referer, for the no-leak assertions. */
@@ -55,8 +51,7 @@ test("the fixture covers the seeded purposes (coverage is recorded)", () => {
 });
 
 for (const [purpose, url] of Object.entries(fixtures.landings)) {
-  const legacy = !new URL(url).hash; // a prepare-mode reset is the former query input
-  test(`${purpose}: the token leaves no trace and the landing is cleared before the app loads${legacy ? " (former query link)" : ""}`, async ({ page }) => {
+  test(`${purpose}: the token leaves no trace and the landing is cleared before the app loads`, async ({ page }) => {
     const token = tokenOf(url);
     expect(token, `${purpose} fixture carries a token`).not.toBe("");
     const requests = record(page);
@@ -66,14 +61,13 @@ for (const [purpose, url] of Object.entries(fixtures.landings)) {
     expect(new URL(page.url()).hash).toBe("");
     const opens = requests.filter((r) => r.url() === `${API}/capabilities/open`);
     expect(opens.length).toBe(1); // one exchange, even under StrictMode
-    // A former link's own navigation necessarily carried it; nothing after may.
-    for (const request of legacy ? requests.slice(1) : requests) {
+    for (const request of requests) {
       expect(request.url()).not.toContain(token);
-      if (!legacy) expect((await request.allHeaders()).referer ?? "").not.toContain(token);
+      expect((await request.allHeaders()).referer ?? "").not.toContain(token);
     }
     expect(await storageText(page)).not.toContain(token);
     // Landing alone never runs a final mutation.
-    const finals = requests.filter((r) => /\/capabilities\/(reset\/confirm|verify_email\/confirm|sender_confirmation\/confirm|gift\/claim|invite\/accept|signin\/exchange)$|\/auth\/reset-password$/.test(r.url()));
+    const finals = requests.filter((r) => /\/capabilities\/(reset\/confirm|verify_email\/confirm|sender_confirmation\/confirm|gift\/claim|invite\/accept|signin\/exchange)$/.test(r.url()));
     expect(finals).toEqual([]);
   });
 }

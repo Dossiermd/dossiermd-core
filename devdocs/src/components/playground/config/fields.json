@@ -66,16 +66,6 @@
   "DM_ACCESS_TOKEN_TTL_SECONDS": {
     "type": "int"
   },
-  "DM_REFRESH_TOKEN_TTL_SECONDS": {
-    "type": "int"
-  },
-  "DM_SESSION_MODE": {
-    "type": "literal",
-    "options": [
-      "prepare",
-      "enforce"
-    ]
-  },
   "DM_TNO_MODE": {
     "type": "literal",
     "options": [

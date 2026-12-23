@@ -55,12 +55,10 @@ from app.schemas import (
     CapabilityOpenRequest,
     CapabilityPurpose,
     CapabilityResetConfirmRequest,
-    CapabilityResetTransportOut,
     CapabilitySealedDocumentRequest,
     CapabilitySigninExchangeRequest,
     CapabilityUnavailableOut,
     CapabilityVerifyEmailRequest,
-    EmailLinkResult,
     IntakeCatalogOut,
     IntakePublicSubmitResult,
     IntakeShareMeta,
@@ -178,16 +176,7 @@ def _reject_duplicate_keys(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
 @router.post(
     "/open",
     response_model=CapabilityOpenOut,
-    responses={
-        **CAPABILITY_RESPONSES,
-        409: {
-            "model": CapabilityResetTransportOut,
-            "description": (
-                "Prepare mode: a reset link keeps its existing transport "
-                "(POST /auth/reset-password)."
-            ),
-        },
-    },
+    responses=CAPABILITY_RESPONSES,
     response_description="A fresh handle; the original authority is unchanged.",
 )
 async def open_capability(
@@ -326,8 +315,9 @@ _CONFLICT = {
 
 @router.post(
     "/verify_email/confirm",
-    response_model=EmailLinkResult
-    | Annotated[NativeSignupLinkOut | BrowserSignupLinkOut, Field(discriminator="transport")]
+    response_model=Annotated[
+        NativeSignupLinkOut | BrowserSignupLinkOut, Field(discriminator="transport")
+    ]
     | EmailNonIssuingOut,
     responses={
         **SESSION_ERROR_RESPONSES,
@@ -347,7 +337,7 @@ async def verify_email_confirm(
     x_capability_handle: CapabilityHandle = None,
     session: AsyncSession = Depends(get_session),
     redis: Any = Depends(get_redis),
-) -> EmailLinkResult | NativeSignupLinkOut | BrowserSignupLinkOut | EmailNonIssuingOut:
+) -> NativeSignupLinkOut | BrowserSignupLinkOut | EmailNonIssuingOut:
     """An explicit confirmation click; opening the link changed nothing. A signup link
     still needs the password chosen at signup."""
     try:

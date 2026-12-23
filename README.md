@@ -192,8 +192,7 @@ docker compose exec worker python -m app.cli create-admin --email you@example.co
 docker compose exec worker cat /tmp/operator/enroll.txt
 ```
 
-Then open http://localhost:7402 (operator sign-in needs `DM_SESSION_MODE=enforce`), sign in,
-enter the code and create the passkey.
+Then open http://localhost:7402, sign in, enter the code and create the passkey.
 [Create an operator account](devdocs/docs/how-to/self-hosting/create-an-operator-account.md)
 has every step, including a lost passkey.
 

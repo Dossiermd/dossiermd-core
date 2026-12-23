@@ -8,6 +8,7 @@ import pytest
 
 from app.security import totp
 from tests.account_acceptance import valid_acceptance
+from tests.session_cases import forget_used_codes
 
 
 def _auth(t: str) -> dict[str, str]:
@@ -61,7 +62,9 @@ async def test_totp_enrol_login_and_recovery(client):
     h = _auth(token)
 
     # Enrol.
-    setup = (await client.post("/auth/2fa/setup", headers=h)).json()
+    setup = (
+        await client.post("/auth/2fa/setup", headers=h, json={"current_password": PASSWORD})
+    ).json()
     secret = setup["secret"]
     assert setup["uri"].startswith("otpauth://totp/")
     enable = await client.post(
@@ -85,23 +88,13 @@ async def test_totp_enrol_login_and_recovery(client):
     )
     assert login.status_code == 200, login.text
     body = login.json()
-    assert body["totp_required"] is True and body["access_token"] is None
+    assert body["totp_required"] is True and "access_token" not in body
     challenge = body["challenge"]
-    # An installed app may still hold a older challenge after a deployment.
-    import jwt
-
-    from app.config import get_settings
-    from app.security.tokens import decode_token
-
-    settings = get_settings()
-    old = decode_token(challenge, expected_type="twofa")
-    for claim in ("iss", "aud", "av", "realm"):
-        old.pop(claim, None)
-    challenge = jwt.encode(old, settings.jwt_secret.get_secret_value(), algorithm="HS256")
 
     # Wrong code rejected; correct code issues tokens.
     bad = await client.post("/auth/2fa/verify", json={"challenge": challenge, "code": "000000"})
     assert bad.status_code == 400
+    await forget_used_codes()
     ok = await client.post("/auth/2fa/verify", json={"challenge": challenge, "code": _code(secret)})
     assert ok.status_code == 200, ok.text
     assert ok.json()["access_token"]
@@ -130,9 +123,12 @@ async def test_totp_enrol_login_and_recovery(client):
     assert reused.status_code == 400  # already consumed; verification never ends a session
 
     # Disable with a current code → login returns tokens directly again.
+    await forget_used_codes()
     h2 = _auth(first.json()["access_token"])  # the recovery-verified session
-    dis = await client.post("/auth/2fa/disable", json={"code": _code(secret)}, headers=h2)
-    assert dis.status_code == 204, dis.text
+    dis = await client.post(
+        "/auth/2fa/disable", json={"current_password": PASSWORD, "code": _code(secret)}, headers=h2
+    )
+    assert dis.status_code == 200, dis.text
     after = await client.post(
         "/auth/login", json={"email": "2fa@example.com", "password": "correct horse battery staple"}
     )
@@ -140,104 +136,3 @@ async def test_totp_enrol_login_and_recovery(client):
 
 
 PASSWORD = "correct horse battery staple"
-
-
-@pytest.mark.asyncio
-async def test_prepare_first_enable_ends_other_sessions_and_keeps_the_caller(client):
-    """In prepare, turning the authenticator app on ends every other session, as in
-    enforce; the caller gets a fresh pair for its own device. The reissue mints nothing."""
-    from sqlalchemy import select
-
-    from app import db
-    from app.config import get_settings
-    from app.models import AuthSecurityNotice, User
-    from app.models.family import Membership
-    from app.security.tokens import decode_token
-
-    assert get_settings().session_mode == "prepare"
-    email = "2fa-cut@example.com"
-    reg = await client.post(
-        "/auth/register",
-        json={
-            "acceptance": valid_acceptance(),
-            "email": email,
-            "password": PASSWORD,
-            "display_name": "T",
-            "family_name": "U",
-            "country": "GB",
-        },
-        headers={"X-Device-Id": "device-2fa-AAAA"},
-    )
-    assert reg.status_code == 201, reg.text
-    caller = reg.json()
-    other = (
-        await client.post(
-            "/auth/login",
-            json={"email": email, "password": PASSWORD},
-            headers={"X-Device-Id": "device-2fa-BBBB"},
-        )
-    ).json()
-    h = _auth(caller["access_token"])
-    devices = (await client.get("/me/devices", headers=h)).json()
-    assert len(devices) == 2
-
-    secret = (await client.post("/auth/2fa/setup", headers=h)).json()["secret"]
-    turned_on = await client.post(
-        "/auth/2fa/enable", json={"code": _code(secret), "current_password": PASSWORD}, headers=h
-    )
-    assert turned_on.status_code == 200, turned_on.text
-    pair = turned_on.json()["session"]
-    assert set(pair) >= {"access_token", "refresh_token"}
-    assert "transport" not in pair  # a prepare JWT pair, not an enforce session
-
-    # Every earlier credential is dead: the other device's and the caller's own.
-    for tokens in (other, caller):
-        me = await client.get("/me", headers=_auth(tokens["access_token"]))
-        assert me.status_code == 401, me.text
-        refreshed = await client.post(
-            "/auth/refresh", json={"refresh_token": tokens["refresh_token"]}
-        )
-        assert refreshed.status_code == 401, refreshed.text
-        assert refreshed.json()["detail"]["code"] == "revoked"
-
-    # The fresh pair stays on the caller's device and works; the other device is signed out.
-    claims = decode_token(pair["access_token"], expected_type="access")
-    assert claims["did"] == decode_token(caller["access_token"], expected_type="access")["did"]
-    fresh = _auth(pair["access_token"])
-    assert (await client.get("/auth/2fa/status", headers=fresh)).json()["enabled"] is True
-    devices = (await client.get("/me/devices", headers=fresh)).json()
-    assert [d["current"] for d in devices] == [True]
-    refreshed = await client.post("/auth/refresh", json={"refresh_token": pair["refresh_token"]})
-    assert refreshed.status_code == 200, refreshed.text
-
-    # As in enforce, the cut leaves one durable notice, projected to the owner's bell.
-    async with db.SessionLocal() as s:
-        user_id = await s.scalar(select(User.id).where(User.email == email))
-        family_id = await s.scalar(
-            select(Membership.family_id).where(Membership.user_id == user_id)
-        )
-
-    async def notice_kinds():
-        async with db.SessionLocal() as s:
-            return list(
-                await s.scalars(
-                    select(AuthSecurityNotice.kind).where(AuthSecurityNotice.user_id == user_id)
-                )
-            )
-
-    assert await notice_kinds() == ["twofa_enable"]
-    bell = await client.get(f"/families/{family_id}/notifications", headers=fresh)
-    assert bell.status_code == 200, bell.text
-    assert "twofa_enable" in {n["kind"] for n in bell.json()}
-
-    # "Get new recovery codes" keeps every session and returns none.
-    fresh = _auth(refreshed.json()["access_token"])
-    reissue = await client.post(
-        "/auth/2fa/enable",
-        json={"code": _code(secret), "current_password": PASSWORD},
-        headers=fresh,
-    )
-    assert reissue.status_code == 200, reissue.text
-    assert reissue.json()["session"] is None
-    assert (await client.get("/me", headers=fresh)).status_code == 200
-    assert await notice_kinds() == ["twofa_enable"]  # prepare's reissue adds no notice

@@ -1,15 +1,17 @@
 /**
- * The signed-in operator's own password and passkeys. Every change is confirmed with a fresh
- * passkey step-up. A new password and a removed passkey sign out every session, this one
- * included; the server decides all of it, and the operator CLI stays the way back in.
+ * The signed-in operator's own password, passkeys and phones. Every change is confirmed with a
+ * fresh passkey step-up. A new password and a removed passkey or phone sign out every session,
+ * this one included; the server decides all of it, and the operator CLI stays the way back in.
  */
-import { KeyRound, Trash2 } from "lucide-react";
-import { type FormEvent, useRef, useState } from "react";
+import { KeyRound, Smartphone, Trash2 } from "lucide-react";
+import QRCode from "qrcode";
+import { type FormEvent, useEffect, useRef, useState } from "react";
 import { PageHeader } from "@/components/AdminShell";
+import { CopyField } from "@/components/CopyField";
 import { OperatorFactorPrompt } from "@/components/OperatorFactorPrompt";
 import { useStepUp } from "@/components/OperatorStepUp";
 import { toast } from "@/components/Toast";
-import { Button, Card, Field, Input, Spinner } from "@/components/ui";
+import { Button, Card, Field, Input, Modal, Spinner } from "@/components/ui";
 import {
   ApiError,
   api,
@@ -20,6 +22,7 @@ import {
 } from "@/lib/api";
 import { formatDateTime } from "@/lib/format";
 import { OperatorFactorError } from "@/lib/operatorFactors";
+import { phonePairingValue } from "@/lib/phonePairing";
 import type { Schemas } from "@/lib/schema";
 import { useLoad } from "@/lib/useLoad";
 import { useAuth } from "@/providers/AuthProvider";
@@ -28,9 +31,11 @@ export const PASSWORD_CHANGED = "Password changed. Sign in with your new passwor
 export const PASSWORD_UNCONFIRMED =
   "We couldn't confirm the change. If you are signed out, try your new password first.";
 export const PASSKEY_REMOVED = "Passkey removed. Sign in again.";
+export const PHONE_REMOVED = "Phone removed. Sign in again.";
 export const PASSKEY_NAME_INVALID = "Use a name without line breaks or control characters.";
 export const PASSKEY_START_AGAIN = "The new passkey wasn't added. Start again.";
 export const PASSKEY_UNCONFIRMED = "We couldn't confirm the change. Check the list of passkeys.";
+export const PHONE_UNCONFIRMED = "We couldn't confirm the change. Check the list of phones.";
 
 function message(err: unknown, unconfirmed: string): string {
   if (err instanceof NetworkError) return unconfirmed;
@@ -127,9 +132,98 @@ function PasswordCard({ adminId }: { adminId: string }) {
   );
 }
 
-function PasskeysCard({ adminId }: { adminId: string }) {
+type Credential = Schemas["AdminPasskeyOut"];
+type Credentials = ReturnType<typeof useLoad<Credential[]>>;
+const KINDS = {
+  passkey: { icon: KeyRound, plural: "passkeys", removed: PASSKEY_REMOVED, lost: PASSKEY_UNCONFIRMED },
+  phone: { icon: Smartphone, plural: "phones", removed: PHONE_REMOVED, lost: PHONE_UNCONFIRMED },
+};
+
+function CredentialList({
+  kind,
+  credentials: { data, loading, error: loadError, reload },
+  removable,
+}: {
+  kind: Credential["kind"];
+  credentials: Credentials;
+  removable: boolean;
+}) {
   const stepUp = useStepUp();
-  const { data, loading, error: loadError, reload } = useLoad(() => api.passkeys());
+  const [error, setError] = useState<string | null>(null);
+  const { icon: Icon, plural, removed, lost } = KINDS[kind];
+
+  async function remove(row: Credential) {
+    const confirmWith = kind === "phone" ? "a passkey" : "a different passkey";
+    const question = `Remove the ${kind} "${row.label}"? You confirm with ${confirmWith}, and you are signed out on every device.`;
+    if (!window.confirm(question)) return;
+    setError(null);
+    try {
+      const done = await stepUp(
+        "own_passkey_remove",
+        row.id,
+        `remove the ${kind} "${row.label}"`,
+        (receipt) => api.removePasskey(row.id, receipt).then(() => true),
+      );
+      if (done === undefined) return;
+      toast(removed);
+      clearTokens(); // the server ended this session too
+    } catch (err) {
+      setError(message(err, lost));
+      reload();
+    }
+  }
+
+  return (
+    <>
+      {loading && !data && <Spinner />}
+      {loadError && (
+        <p role="alert" className="mt-3 text-sm text-destructive">
+          Couldn't load your {plural}.
+        </p>
+      )}
+      {data && (
+        <ul className="mt-3 divide-y divide-border">
+          {data
+            .filter((row) => row.kind === kind)
+            .map((row) => (
+              <li key={row.id} className="flex flex-wrap items-center gap-3 py-3">
+                <Icon className="size-4 text-muted-foreground" aria-hidden />
+                <div className="min-w-0 flex-1">
+                  <div className="break-words font-medium">{row.label}</div>
+                  <div className="text-sm text-muted-foreground">
+                    Added {formatDateTime(row.created_at)} ·{" "}
+                    {row.last_used_at
+                      ? `last used ${formatDateTime(row.last_used_at)}`
+                      : "not used yet"}
+                  </div>
+                </div>
+                {removable && (
+                  <Button
+                    variant="ghost"
+                    className="px-2 text-destructive"
+                    aria-label={`Remove ${row.label}`}
+                    onClick={() => remove(row)}
+                  >
+                    <Trash2 className="size-4" aria-hidden />
+                  </Button>
+                )}
+              </li>
+            ))}
+        </ul>
+      )}
+      {error && (
+        <p role="alert" className="text-sm text-destructive">
+          {error}
+        </p>
+      )}
+    </>
+  );
+}
+
+function PasskeysCard({ adminId, credentials }: { adminId: string; credentials: Credentials }) {
+  const stepUp = useStepUp();
+  const { reload } = credentials;
+  const passkeys = credentials.data?.filter((row) => row.kind === "passkey");
   const [label, setLabel] = useState("");
   const [challenge, setChallengeState] = useState<OperatorChallenge | null>(null);
   // The challenge on screen: an authenticator that answers after a cancel sends nothing.
@@ -196,26 +290,6 @@ function PasskeysCard({ adminId }: { adminId: string }) {
     }
   }
 
-  async function remove(passkey: Schemas["AdminPasskeyOut"]) {
-    const question = `Remove the passkey "${passkey.label}"? You confirm with a different passkey, and you are signed out on every device.`;
-    if (!window.confirm(question)) return;
-    setError(null);
-    try {
-      const done = await stepUp(
-        "own_passkey_remove",
-        passkey.id,
-        `remove the passkey "${passkey.label}"`,
-        (receipt) => api.removePasskey(passkey.id, receipt).then(() => true),
-      );
-      if (done === undefined) return;
-      toast(PASSKEY_REMOVED);
-      clearTokens(); // the server ended this session too
-    } catch (err) {
-      setError(message(err, PASSKEY_UNCONFIRMED));
-      reload();
-    }
-  }
-
   return (
     <Card>
       <h2 className="font-semibold">Passkeys</h2>
@@ -223,41 +297,8 @@ function PasskeysCard({ adminId }: { adminId: string }) {
         You can sign in with any of these. Keep a second one on another device or security key, so
         losing one doesn't lock you out.
       </p>
-      {loading && !data && <Spinner />}
-      {loadError && (
-        <p role="alert" className="mt-3 text-sm text-destructive">
-          Couldn't load your passkeys.
-        </p>
-      )}
-      {data && (
-        <ul className="mt-3 divide-y divide-border">
-          {data.map((passkey) => (
-            <li key={passkey.id} className="flex flex-wrap items-center gap-3 py-3">
-              <KeyRound className="size-4 text-muted-foreground" aria-hidden />
-              <div className="min-w-0 flex-1">
-                <div className="break-words font-medium">{passkey.label}</div>
-                <div className="text-sm text-muted-foreground">
-                  Added {formatDateTime(passkey.created_at)} ·{" "}
-                  {passkey.last_used_at
-                    ? `last used ${formatDateTime(passkey.last_used_at)}`
-                    : "not used yet"}
-                </div>
-              </div>
-              {data.length > 1 && (
-                <Button
-                  variant="ghost"
-                  className="px-2 text-destructive"
-                  aria-label={`Remove ${passkey.label}`}
-                  onClick={() => remove(passkey)}
-                >
-                  <Trash2 className="size-4" aria-hidden />
-                </Button>
-              )}
-            </li>
-          ))}
-        </ul>
-      )}
-      {data?.length === 1 && (
+      <CredentialList kind="passkey" credentials={credentials} removable={(passkeys?.length ?? 0) > 1} />
+      {passkeys?.length === 1 && (
         <p className="text-sm text-muted-foreground">
           This is your only passkey, so it can't be removed. Add another one first.
         </p>
@@ -301,15 +342,124 @@ function PasskeysCard({ adminId }: { adminId: string }) {
   );
 }
 
+function PairPhoneDialog({
+  email,
+  pairing,
+  onClose,
+}: {
+  email: string;
+  pairing: Schemas["AdminPhoneCodeOut"];
+  onClose: () => void;
+}) {
+  const [src, setSrc] = useState("");
+  // The passkeys and the phone belong to this console's own address.
+  const origin = window.location.origin;
+  const value = phonePairingValue({ origin, email, code: pairing.code });
+  useEffect(() => {
+    let current = true;
+    QRCode.toDataURL(value, { margin: 1, width: 240 })
+      .then((next) => current && setSrc(next))
+      .catch(() => undefined); // the code below can be typed instead
+    return () => {
+      current = false;
+    };
+  }, [value]);
+  return (
+    <Modal title="Pair a phone" onClose={onClose}>
+      <p className="text-sm text-muted-foreground">
+        Open the DossierMD Operator app on your phone and scan this code. The phone then asks for your
+        password and your fingerprint. The code works once, until{" "}
+        {formatDateTime(pairing.expires_at)}.
+      </p>
+      {src && (
+        <img
+          src={src}
+          alt="Pairing code for the operator app"
+          className="mx-auto my-4 size-60 rounded-lg bg-white p-2"
+        />
+      )}
+      <p className="mb-2 text-sm">Can't scan it? Type these into the app:</p>
+      <div className="space-y-2">
+        <CopyField label="Console address" value={origin} />
+        <CopyField label="Pairing code" value={pairing.code} />
+      </div>
+      <div className="mt-5 flex justify-end">
+        <Button onClick={onClose}>Done</Button>
+      </div>
+    </Modal>
+  );
+}
+
+function PhonesCard({
+  adminId,
+  email,
+  credentials,
+}: {
+  adminId: string;
+  email: string;
+  credentials: Credentials;
+}) {
+  const stepUp = useStepUp();
+  const [pairing, setPairing] = useState<Schemas["AdminPhoneCodeOut"] | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  async function pair() {
+    setBusy(true);
+    setError(null);
+    try {
+      const code = await stepUp("own_phone_add", adminId, "pair a phone", (receipt) =>
+        api.phoneCode(receipt),
+      );
+      if (code) setPairing(code);
+    } catch (err) {
+      setError(message(err, "Can't reach DossierMD. Try again."));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <Card>
+      <h2 className="font-semibold">Your phones</h2>
+      <p className="mt-1 text-sm text-muted-foreground">
+        A paired phone opens the DossierMD Operator app with your fingerprint. It asks for your
+        password every 30 days and for risky actions. Remove a phone here if you lose it.
+      </p>
+      <CredentialList kind="phone" credentials={credentials} removable />
+      {error && (
+        <p role="alert" className="mt-3 text-sm text-destructive">
+          {error}
+        </p>
+      )}
+      <Button className="mt-4" onClick={pair} disabled={busy}>
+        Pair a phone
+      </Button>
+      {pairing && (
+        <PairPhoneDialog
+          email={email}
+          pairing={pairing}
+          onClose={() => {
+            setPairing(null);
+            credentials.reload();
+          }}
+        />
+      )}
+    </Card>
+  );
+}
+
 export function AccountPage() {
   const { admin } = useAuth();
+  const credentials = useLoad(() => api.passkeys());
   if (!admin) return null;
   return (
     <>
       <PageHeader title="Your account" subtitle={admin.email} />
       <div className="space-y-4">
         <PasswordCard adminId={admin.id} />
-        <PasskeysCard adminId={admin.id} />
+        <PasskeysCard adminId={admin.id} credentials={credentials} />
+        <PhonesCard adminId={admin.id} email={admin.email} credentials={credentials} />
       </div>
     </>
   );

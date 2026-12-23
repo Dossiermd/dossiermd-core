@@ -21,9 +21,9 @@ from app.security.boundary import (
 from app.security.envelope import generate_dek
 from app.security.grant_context import EPOCH_STORE, with_vault_bundle
 from app.security.principal import Principal
-from app.security.tokens import create_token
 from app.security.vault_grant import VaultKeyBundle, seal_vault_grant
 from app.security.xwing import xwing_keygen
+from tests.session_cases import issue_access
 
 
 @pytest.mark.asyncio
@@ -71,7 +71,7 @@ async def test_tno_v3_vault_zero_standing_keys_http_428_and_public_batch_ingest(
                 "Nocturnal Arrhythmia Alert", context=rec.aad_context("title_ciphertext")
             )
         await s.commit()
-        uid, fid, mid, tv = user.id, fam.id, member.id, user.token_version
+        uid, fid, mid = user.id, fam.id, member.id
 
     # Verify a VaultBatch row was stored
     async with _db.SessionLocal() as s:
@@ -80,7 +80,7 @@ async def test_tno_v3_vault_zero_standing_keys_http_428_and_public_batch_ingest(
         )
         assert len(batches) == 1
 
-    token = create_token(str(uid), "access", token_version=tv)
+    token = await issue_access(uid)
     path = f"/families/{fid}/records"
 
     # 1. Request WITH Bearer token but WITHOUT X-Vault-Grant -> HTTP 428 vault_locked (never 401!)

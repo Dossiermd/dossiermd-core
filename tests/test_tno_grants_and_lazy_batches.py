@@ -50,9 +50,9 @@ from app.security.grant_context import EPOCH_STORE, with_vault_bundle
 from app.security.key_commitment import commit_private, commit_standard
 from app.security.principal import Principal
 from app.security.tno_metadata import open_tno_grant_cipher
-from app.security.tokens import create_token
 from app.security.vault_grant import VaultKeyBundle, seal_vault_grant
 from app.security.xwing import XWingKeyPair, xwing_keygen
+from tests.session_cases import issue_access
 
 
 async def fold_vault_batches(session, family_id, principal) -> int:
@@ -124,7 +124,7 @@ async def test_standard_only_bundle_reads_standard_and_428s_on_private_row(clien
     uid, fid, mid, tv, dk_std, dk_priv, vault_kp, vault_priv_kp = await _seed_tno_family(
         email="grant-priv@example.com"
     )
-    token = create_token(str(uid), "access", token_version=tv)
+    token = await issue_access(uid)
     path = f"/families/{fid}/records"
 
     # Seed one standard v2.1 record
@@ -279,7 +279,7 @@ async def test_key_epoch_mismatch_refused_with_428(client):
                 )
         await s.commit()
 
-    token = create_token(str(uid), "access", token_version=tv)
+    token = await issue_access(uid)
     path = f"/families/{fid}/records"
     epoch = EPOCH_STORE.current_epoch()
 
@@ -348,7 +348,7 @@ async def test_pending_batches_returns_428_without_seed_and_succeeds_on_retry(cl
             )
         await s.commit()
 
-    token = create_token(str(uid), "access", token_version=tv)
+    token = await issue_access(uid)
     path = f"/families/{fid}/records"
     epoch = EPOCH_STORE.current_epoch()
 
@@ -770,7 +770,7 @@ async def test_background_write_session_blind_ingest_without_vault_grant(client)
     uid, fid, mid, tv, dk_std, _dk_priv, vault_kp, _vpkp = await _seed_tno_family(
         email="blind-ingest@example.com", mask_member_name=True
     )
-    token = create_token(str(uid), "access", token_version=tv)
+    token = await issue_access(uid)
     # A keyless session write is taken only from a request that says so. The
     # unmarked request's 428 is pinned in tests/test_tno_one_way_measurements.py.
     background = {"Authorization": f"Bearer {token}", "X-DossierMD-Background-Write": "1"}

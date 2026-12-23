@@ -940,20 +940,3 @@ async def test_http_lost_change_recovery_vs_the_change_itself(
         assert snap.tv == 0 and recovered.json()["session_id"] == pair["session_id"]
     if held:
         assert changed.status_code == (200 if first == "change" else 409)
-
-
-# --- The rollback floor on PostgreSQL -------------------------------------
-
-
-@pytest.mark.pg_race
-async def test_startup_cannot_reopen_prepare_over_opaque_sessions(pg_race):
-    from app.config import Settings
-
-    async with session_case(pg_race) as c:
-        settings = Settings(_env_file=None, environment="development", session_mode="prepare")
-        async with pg_race.observer() as session:
-            with pytest.raises(
-                ValueError, match="prepare cannot serve enforced authentication state"
-            ):
-                await core.validate_session_startup(session, settings)
-        assert (await c.read_session()).revoked_at is None

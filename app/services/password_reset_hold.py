@@ -36,7 +36,6 @@ from sqlalchemy import delete, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.audit.log import record_audit
-from app.config import get_settings
 from app.models.api_key import PersonalAccessToken
 from app.models.audit import SECURITY_ACTIVITY_PREDICATE, ActorType, AuditAction, AuditLog
 from app.models.family import Membership
@@ -507,12 +506,9 @@ async def apply_opaque_reset_locked(
     user.rekeyed_family_wraps = kept or None
     if email_proved and user.email_verified_at is None:
         user.email_verified_at = now  # the reset link went to this very address
-    if get_settings().session_mode == "enforce":
-        await core.revoke_user_sessions_locked(
-            session, user=user, now=now, reason="password_reset", locked=locked
-        )
-    else:
-        user.token_version += 1
+    await core.revoke_user_sessions_locked(
+        session, user=user, now=now, reason="password_reset", locked=locked
+    )
     await revoke_all_for_user(
         session, user.id, principal=Principal.user(str(user.id)), reason="password reset"
     )
@@ -713,12 +709,9 @@ async def apply_reset_locked(
     user.password_hash = password_hash
     if user.email_verified_at is None:
         user.email_verified_at = now  # the link went to this very address (em matched)
-    if get_settings().session_mode == "enforce":
-        await core.revoke_user_sessions_locked(
-            session, user=user, now=now, reason="password_reset", locked=locked
-        )
-    else:
-        user.token_version += 1
+    await core.revoke_user_sessions_locked(
+        session, user=user, now=now, reason="password_reset", locked=locked
+    )
     await revoke_all_for_user(
         session, user.id, principal=Principal.user(str(user.id)), reason="password reset"
     )
@@ -843,8 +836,7 @@ async def _release_one(session: AsyncSession, redis: Any, user_id: UUID, now: da
     prior_epoch, email = auth_links.auth_credential_epoch(user), user.email
     was_unverified = user.email_verified_at is None
     locked = None
-    if get_settings().session_mode == "enforce":
-        locked = await core.lock_user_session_state_locked(session, user=user)
+    locked = await core.lock_user_session_state_locked(session, user=user)
     for model in (PersonalAccessToken, WebauthnCredential):
         await session.execute(
             select(model.id).where(model.user_id == user_id).order_by(model.id).with_for_update()

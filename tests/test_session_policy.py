@@ -1,101 +1,13 @@
-"""Installed-client HTTP shapes and the dormant policy/access bridge."""
+"""Session deadlines, and the auth configuration production refuses."""
 
 from datetime import UTC, datetime, timedelta
 from uuid import uuid4
 
 import pytest
-from sqlalchemy import func, select
 
-from app import db
-from app.config import get_settings
-from app.models.auth_session import AuthSession, RefreshCredential
+from app.models.auth_session import AuthSession
 from app.security import tokens
 from app.services import sessions
-from tests.account_acceptance import valid_acceptance
-from tests.test_session_tokens import sign
-
-
-@pytest.fixture(autouse=True)
-def forbid_opaque_issuance(monkeypatch):
-    async def forbidden(*args, **kwargs):
-        raise AssertionError("prepare HTTP must not create an opaque session")
-
-    monkeypatch.setattr(sessions, "create_session", forbidden)
-
-
-def historical(raw, kind):
-    data = tokens.decode_token(raw, expected_type=kind)
-    for claim in ("iss", "aud", "av", "realm", "sid", "did", "de"):
-        data.pop(claim, None)
-    return sign(get_settings(), data)
-
-
-async def test_old_access_and_refresh_body_keep_working(client):
-    result = await client.post(
-        "/auth/register",
-        json={
-            "acceptance": valid_acceptance(),
-            "email": "prepare@example.com",
-            "password": "correct horse battery staple",
-            "display_name": "T",
-            "family_name": "U",
-            "country": "GB",
-        },
-        headers={"Host": "attacker.invalid", "X-Device-Id": "prepare-device-0001"},
-    )
-    assert result.status_code == 201
-    pair = result.json()
-    for kind in ("access", "refresh"):
-        new = tokens.decode_token(pair[f"{kind}_token"], expected_type=kind)
-        assert new["did"] and new["de"] == 0
-    access = historical(pair["access_token"], "access")
-    assert (
-        await client.get("/me", headers={"Authorization": f"Bearer {access}"})
-    ).status_code == 200
-    result = await client.post(
-        "/auth/refresh", json={"refresh_token": historical(pair["refresh_token"], "refresh")}
-    )
-    assert result.status_code == 200
-    assert set(result.json()) == {"access_token", "refresh_token", "token_type"}
-    for kind in ("access", "refresh"):
-        data = tokens.decode_token(result.json()[f"{kind}_token"], expected_type=kind)
-        assert data["iss"] == get_settings().auth_user_issuer
-        assert "sid" not in data and "aud" not in data
-    assert not result.cookies
-    async with db.SessionLocal() as session:
-        for model in (AuthSession, RefreshCredential):
-            assert await session.scalar(select(func.count()).select_from(model)) == 0
-
-
-@pytest.mark.parametrize("claim,bad", [("iss", "https://app.us.example.org"), ("de", True)])
-async def test_wrong_regional_or_malformed_refresh_never_touches_device(
-    client, monkeypatch, claim, bad
-):
-    from app.services import security_alerts
-
-    response = await client.post(
-        "/auth/register",
-        json={
-            "acceptance": valid_acceptance(),
-            "email": "untouched@example.com",
-            "password": "correct horse battery staple",
-            "display_name": "T",
-            "family_name": "U",
-            "country": "GB",
-        },
-        headers={"X-Device-Id": "untouched-device-0001"},
-    )
-    assert response.status_code == 201
-    data = tokens.decode_token(response.json()["refresh_token"], expected_type="refresh")
-    data[claim] = bad
-
-    async def forbidden(*args, **kwargs):
-        raise AssertionError("invalid refresh must not stamp its device")
-
-    monkeypatch.setattr(security_alerts, "touch_device_on_refresh", forbidden)
-    result = await client.post("/auth/refresh", json={"refresh_token": sign(get_settings(), data)})
-    assert result.status_code == 401
-    assert result.json()["detail"]["code"] == "invalid"
 
 
 @pytest.mark.parametrize("realm", ["user", "admin"])
@@ -177,7 +89,6 @@ def test_policy_and_access_cap_use_realm_and_original_deadlines(token_settings, 
         ("admin_session_idle_ttl_seconds", 1801),
         ("admin_session_absolute_ttl_seconds", 28801),
         ("access_token_ttl_seconds", 901),
-        ("refresh_token_ttl_seconds", 0),
     ],
 )
 def test_production_refuses_unsafe_auth_configuration(token_settings, environment, field, bad):
@@ -185,7 +96,6 @@ def test_production_refuses_unsafe_auth_configuration(token_settings, environmen
 
     values = token_settings.model_dump() | dict(
         environment=environment,
-        session_mode="enforce",
         signup_mode="invite",
         database_url="postgresql+asyncpg://dossiermd:test-db-password@db:5432/dossiermd",
         client_ip_mode="direct",

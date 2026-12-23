@@ -1,7 +1,6 @@
 package com.dossiermd
 
 import com.dossiermd.data.offline.OfflinePolicy
-import com.dossiermd.ui.LEGACY_LINK_RETIRED
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.withTimeoutOrNull
@@ -109,7 +108,7 @@ class OfflinePolicyTest {
     @Test
     fun `other 4xx are not session rejections`() {
         // 404/409/422 are about the request, not the session.
-        for (code in listOf(400, 404, 409, 422, 429)) {
+        for (code in listOf(400, 404, 409, 410, 422, 429)) {
             assertFalse("HTTP $code must not end the session", OfflinePolicy.isSessionRejected(http(code)))
         }
     }
@@ -146,25 +145,9 @@ class OfflinePolicyTest {
             assertTrue("HTTP $code", OfflinePolicy.isUnreachable(http(code, "text/html", "<html>down</html>")))
         }
         // Validation and conflict answers are DossierMD speaking; queueing them only fails later.
-        for (code in listOf(400, 404, 409, 422, 429)) {
+        for (code in listOf(400, 404, 409, 410, 422, 429)) {
             assertFalse("HTTP $code", OfflinePolicy.isUnreachable(http(code, "application/json", "{\"detail\":\"x\"}")))
         }
-    }
-
-    @Test
-    fun `a retired link does not reject the session`() {
-        // TWIN: OfflinePolicyTests.testRetiredLinkDoesNotRejectTheSession. A 410
-        // legacy_link_retired is about the old link, never the signed-in session: no sign-out,
-        // vault wipe or queue drop, and it is not an outage to queue or retry against.
-        val retired = http(
-            410,
-            "application/json",
-            "{\"detail\":{\"code\":\"legacy_link_retired\",\"message\":\"$LEGACY_LINK_RETIRED\"}}",
-        )
-        assertFalse(OfflinePolicy.isSessionRejected(retired))
-        assertFalse(OfflinePolicy.isApiRejection(retired))
-        assertFalse(OfflinePolicy.isUnreachable(retired))
-        assertEquals("This link format has expired. Ask for a new link.", LEGACY_LINK_RETIRED)
     }
 
     @Test
