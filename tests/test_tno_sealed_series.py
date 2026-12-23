@@ -14,6 +14,7 @@ import pytest_asyncio
 from sqlalchemy import select, update
 
 import app.db as _db
+from app.export.portable import build_portable_archive, import_portable_archive
 from app.models.clinical_data_repair import ClinicalDataRepairState
 from app.models.family import Role
 from app.models.measurement import (
@@ -23,6 +24,7 @@ from app.models.measurement import (
     MeasurementRollupState,
     MetricType,
 )
+from app.models.schedule import CalendarEvent
 from app.security.grant_context import EPOCH_STORE, with_vault_bundle
 from app.security.principal import Principal
 from app.security.tokens import create_token
@@ -31,6 +33,7 @@ from app.services import measurement as svc
 from app.services.hubs.series import count_raw, read_buckets
 from app.services.measurement import ROLLUP_PAYLOAD_VERSION, mark_rollups_stale
 from app.services.measurement_compaction import compact_family
+from app.tasks import InlineDispatcher
 from tests.hub_helpers import resolve_ctx
 from tests.test_tno_grants_and_lazy_batches import _seed_tno_family
 from tests.test_tno_one_way_measurements import MARKER
@@ -307,6 +310,40 @@ async def test_a_hub_reads_the_packed_buckets_of_a_sealed_series(fam):
     assert [b.count for b in buckets] == [1, 1, 1]
 
 
+@pytest.mark.asyncio
+async def test_an_archive_import_gives_a_reminder_the_spelling_of_its_readings(fam):
+    today = datetime.datetime.now(tz=datetime.UTC).date()
+    await fam.send(
+        "POST",
+        "events",
+        json={
+            "member_id": str(fam.mid),
+            "event_type": "measurement",
+            "title": "Measure",
+            "scheduled_for": today.isoformat(),
+            "metric_type": "other",
+            "custom_metric": "ketones",
+        },
+    )
+    await fam.batch(fam.reading("Ketones", 1.0), source="device")
+    principal = Principal.user(str(fam.uid))
+    async with _db.SessionLocal() as s:
+        with with_vault_bundle(fam.bundle):
+            spool, _name = await build_portable_archive(s, fam.fid, principal)
+    with spool:
+        archive = spool.read()
+    async with _db.SessionLocal() as s:
+        with with_vault_bundle(fam.bundle):
+            await import_portable_archive(
+                s, fam.fid, archive, principal, dispatcher=InlineDispatcher()
+            )
+            await s.commit()
+    async with _db.SessionLocal() as s:
+        reading = await s.scalar(select(Measurement.custom_metric).limit(1))
+        reminders = list(await s.scalars(select(CalendarEvent.custom_metric)))
+    assert len(reminders) == 2 and reminders.count(reading) == 1
+
+
 # --- the chart cache ---------------------------------------------------------------------------
 
 
@@ -350,6 +387,14 @@ async def test_a_keyless_write_costs_only_its_own_days(fam, monkeypatch):
     assert out["coverage"]["complete"] is True and out["coverage"]["version"] == 4
     assert [d["count"] for d in out["days"]] == [1, 1, 2]
     assert built == [{3}]
+
+
+@pytest.mark.asyncio
+async def test_a_keyless_reading_of_the_first_possible_day_is_stored(fam):
+    await fam.batch(
+        fam.reading("Ketones", 1.0, "0001-01-01T00:00:00Z"), keyed=False, source="device"
+    )
+    assert (await fam.state()).version == 0
 
 
 @pytest.mark.asyncio

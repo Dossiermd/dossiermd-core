@@ -164,6 +164,7 @@ from app.services.measurement import (
     decrypt_measurement,
     explode_chunk,
     mark_rollups_stale,
+    stored_spelling,
 )
 from app.services.measurement_units import (
     MEASUREMENT_REGISTRY_VERSION,
@@ -3807,6 +3808,7 @@ async def apply_portable_import(
             "measurement_units" in manifest
             and manifest["measurement_units"] != measurement_registry_descriptor()
         )
+        series_names: dict[uuid.UUID, set[str]] = {}
         # Measurements retain originals and recompute derived fields under the target key.
         for ms in measurements:
             member_id = id_map.get(ms["member_id"])
@@ -3828,6 +3830,8 @@ async def apply_portable_import(
                 source_app=ms.get("source_app"),
                 value_ciphertext=b"",
             )
+            if ms.get("custom_metric"):
+                series_names.setdefault(member_id, set()).add(ms["custom_metric"])
             session.add(measurement)
             write_measurement_value(
                 cipher,
@@ -4284,6 +4288,9 @@ async def apply_portable_import(
                 if ev.get(key) and mapped_id is None and source_privacy[key].get(ev[key], False):
                     private = True
             raw_ev_cm = ev.get("custom_metric")
+            if raw_ev_cm and cipher.strict_versioned:
+                # As ``reminder_series_name``: a sealed name meets only its exact spelling.
+                raw_ev_cm = stored_spelling(series_names.get(member_id, ()), raw_ev_cm)
             raw_ev_qk = ev.get("questionnaire_key")
             event = CalendarEvent(
                 id=uuid.uuid4(),

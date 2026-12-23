@@ -3759,7 +3759,9 @@ async def mark_rollups_stale(
     if not await _rollup_state_available(session):
         return
     state = await _locked_rollup_state(session, family_id)
-    before = since - datetime.timedelta(days=1) if since is not None else None
+    before = None
+    if since is not None and since > datetime.date.min:
+        before = since - datetime.timedelta(days=1)
     if before is not None and state.version == ROLLUP_PAYLOAD_VERSION:
         state.version, state.built_through = -ROLLUP_PAYLOAD_VERSION, before
     elif (
