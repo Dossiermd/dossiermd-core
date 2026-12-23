@@ -385,11 +385,11 @@ struct EpisodesScreen: View {
     // Frequency — episodes per month, last 6 months (TWIN: web episodesPerMonth).
     @ViewBuilder private func frequencyCard(_ shown: [EpisodeOut]) -> some View {
         SectionCard("Frequency (last 6 months)") {
-            let now = YearMonth.from(LocalDate.now())
+            let now = YearMonth.from(LocalDate.parse(today()) ?? LocalDate.now())
             let monthly: [(String, Int)] = (0...5).reversed().map { back in
                 let ym = now.minusMonths(back)
                 let key = String(format: "%04d-%02d", ym.year, ym.month) // YYYY-MM
-                return (key, shown.filter { localMonth($0.started_at) == key }.count)
+                return (key, shown.filter { episodeDay($0).hasPrefix(key) }.count)
             }
             let maxCount = max(1, monthly.map { $0.1 }.max() ?? 1)
             HStack(alignment: .bottom, spacing: 8) {
@@ -514,7 +514,7 @@ func episodeWindow(date: String, time: String, hours: Double?, zone: TimeZone = 
     guard let start = calendar.date(from: DateComponents(year: day.year, month: day.month, day: day.day, hour: hour, minute: minute)) else { return nil }
     let iso = ISO8601DateFormatter()
     iso.timeZone = zone
-    let ended = hours.flatMap { $0 > 0 ? iso.string(from: start.addingTimeInterval(($0 * 60).rounded(.towardZero) * 60)) : nil }
+    let ended = hours.flatMap { $0 > 0 ? iso.string(from: start.addingTimeInterval(($0 * 60).rounded() * 60)) : nil }
     return (iso.string(from: start), ended)
 }
 
@@ -673,13 +673,6 @@ private struct AddEpisodeDialog: View {
         .interactiveDismissDisabled(saving || write.snapshot != nil)
         .presentationDetents([.medium, .large])
     }
-}
-
-/// Local month key ("YYYY-MM") of an ISO instant in the DEVICE zone — web twin parity
-/// (episodes near a month boundary must land in the same bar on both clients).
-private func localMonth(_ iso: String) -> String {
-    let d = Date(timeIntervalSince1970: Double(measuredMillis(iso)) / 1000.0)
-    return String(isoDate(d).prefix(7))
 }
 
 private extension String {

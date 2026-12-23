@@ -276,6 +276,10 @@ class EpisodeCaptureWorkflowTest {
         Assert.assertEquals("2026-10-25T02:30Z", end)
     }
 
+    @Test fun aTypedDurationKeepsEveryMinute() {
+        Assert.assertEquals("2026-06-22T08:00Z" to "2026-06-22T16:12Z", episodeWindow("2026-06-22", "08:00", 8.2, ZoneId.of("UTC")))
+    }
+
     @Test fun aDoseChangeIsStampedAtMiddayOrNowWhenMiddayIsStillToCome() {
         val auckland = ZoneId.of("Pacific/Auckland")
         fun start(now: String, zone: ZoneId = auckland) = doseChangeStart("2026-12-07", java.time.Instant.parse(now), zone)

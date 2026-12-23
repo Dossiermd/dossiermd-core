@@ -457,6 +457,83 @@ async def test_events_and_readings_count_on_the_accounts_day(client, monkeypatch
 
 
 @pytest.mark.asyncio
+async def test_weather_is_matched_to_the_accounts_day(client, monkeypatch):
+    """Observations are kept per UTC day. Most of 8 December in Auckland is 7 December in UTC."""
+    from app.security.boundary import open_family_cipher
+    from app.services import triggers
+    from app.services.condition_pack_catalog import get_pack
+
+    token, fid, member_id = await _ctx(client, "trigger-weather-zone@example.com")
+    patched = await client.patch("/me", json={"location_cell": "51.5,0.0"}, headers=_auth(token))
+    assert patched.status_code == 200, patched.text
+    observed = {datetime.date(2026, 12, d): float(d) for d in range(5, 10)}
+
+    async def weather(_session, _cell, start, end):
+        return {"pressure_delta_48h": {d: v for d, v in observed.items() if start <= d <= end}}
+
+    monkeypatch.setattr(triggers, "weather_feature_series", weather)
+    monkeypatch.setattr(triggers, "analyze_pack", lambda pack, attacks, series, window: series)
+    first, last = datetime.date(2026, 12, 7), datetime.date(2026, 12, 8)
+    async with db.SessionLocal() as s:
+        async with open_family_cipher(s, fid, _P, reason="test") as cipher:
+            for name, values in {"Pacific/Auckland": (6.0, 7.0), "UTC": (7.0, 8.0)}.items():
+                result = await triggers.compute_triggers(
+                    s,
+                    fid,
+                    member_id,
+                    cipher,
+                    get_pack("migraine"),
+                    start=first,
+                    end=last,
+                    zone=ZoneInfo(name),
+                )
+                assert result["pressure_drop"] == dict(zip((first, last), values, strict=True))
+
+
+@pytest.mark.asyncio
+async def test_report_notes_every_row_the_trigger_section_reads(client):
+    """The account's 180 days can start before the UTC ones. A row read for the analysis but left
+    out of a sealed copy's manifest would not retire the copy when it is made private."""
+    import json
+
+    from app.models.measurement import ObservationSource
+    from app.models.sleep import SleepEntry
+    from app.security.boundary import open_family_cipher
+    from app.services.outward_manifest import collect_manifest
+    from app.services.report_share import assemble_report
+
+    _, fid, member_id = await _ctx(client, "trigger-manifest@example.com")
+    async with db.SessionLocal() as s:
+        async with open_family_cipher(s, fid, _P, reason="seed") as cipher:
+            row = SleepEntry(
+                id=uuid.uuid4(),
+                family_id=fid,
+                member_id=member_id,
+                night_of=datetime.date(2026, 6, 10),
+                source=ObservationSource.device,
+            )
+            row.payload_ciphertext = cipher.encrypt_str(
+                json.dumps({"duration_min": 420, "duration_basis": "device"}),
+                context=row.aad_context("payload_ciphertext"),
+            )
+            s.add(row)
+        await s.commit()
+        with collect_manifest() as manifest:
+            await assemble_report(
+                s,
+                family_id=fid,
+                member_id=member_id,
+                sections=["triggers"],
+                principal=_P,
+                reason="test",
+                measurement_tz="America/Los_Angeles",
+                # 18:00 on 7 December in Los Angeles, already the 8th in UTC.
+                as_of=datetime.datetime(2026, 12, 8, 2, tzinfo=datetime.UTC),
+            )
+        assert any(str(row.id) in str(ref) for ref in manifest.refs)
+
+
+@pytest.mark.asyncio
 async def test_sleep_trigger_reads_legacy_payload_conservatively(client, monkeypatch):
     import json
 

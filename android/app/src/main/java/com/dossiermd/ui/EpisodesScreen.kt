@@ -159,7 +159,7 @@ internal fun episodeWindow(
     val day = java.time.LocalDate.parse(date)
     val clock = runCatching { java.time.LocalTime.parse(time) }.getOrDefault(java.time.LocalTime.NOON)
     val start = java.time.ZonedDateTime.of(day, clock, zone)
-    val end = if (hours != null && hours > 0) start.plusMinutes((hours * 60).toLong()) else null
+    val end = if (hours != null && hours > 0) start.plusMinutes(Math.round(hours * 60)) else null
     fun iso(t: java.time.ZonedDateTime) = t.toOffsetDateTime().withNano(0).toString()
     return iso(start) to end?.let { iso(it) }
 }
@@ -409,17 +409,10 @@ fun EpisodesScreen(
             // Frequency — episodes per month, last 6 months (TWIN: web episodesPerMonth).
             SectionCard("Frequency (last 6 months)") {
                 val now = java.time.YearMonth.from(todayDate)
-                // Bucket by DEVICE-LOCAL month (web twin parity — episodes near a
-                // month boundary must land in the same bar on both clients).
-                fun localMonth(iso: String): String =
-                    java.time.Instant.ofEpochMilli(measuredMillis(iso))
-                        .atZone(java.time.ZoneId.systemDefault())
-                        .toLocalDate()
-                        .toString()
-                        .take(7)
+                // Bucketed by the day the list shows, in the account's zone.
                 val monthly = (5 downTo 0).map { back ->
                     val key = now.minusMonths(back.toLong()).toString() // YYYY-MM
-                    key to shown.count { localMonth(it.started_at) == key }
+                    key to shown.count { episodeDay(it).startsWith(key) }
                 }
                 val max = maxOf(1, monthly.maxOf { it.second })
                 Row(

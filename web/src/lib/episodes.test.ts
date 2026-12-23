@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { pearson } from "./analytics";
 import { setUserTimeZone } from "./utils";
 import {
@@ -56,6 +56,17 @@ describe("episodesPerMonth", () => {
     expect(out).toHaveLength(3);
     expect(out[2]).toEqual({ month: thisMonth, count: 2 });
     expect(out[0].count).toBe(0);
+  });
+
+  it("counts an episode in the month its day is shown in, in the account's zone", () => {
+    vi.useFakeTimers({ now: new Date("2026-09-30T20:30:00Z") });
+    setUserTimeZone("Pacific/Auckland");
+    // 09:00 on 1 October in Auckland, still September in UTC.
+    expect(episodesPerMonth([ep("2026-09-30T20:00:00Z")], 2)).toEqual([
+      { month: "2026-09", count: 0 }, { month: "2026-10", count: 1 },
+    ]);
+    setUserTimeZone(undefined);
+    vi.useRealTimers();
   });
 });
 
@@ -183,6 +194,14 @@ describe("episodeWindow", () => {
     });
     expect(episodeWindow("2026-09-07", "09:15", null, "Europe/London").ended).toBeNull();
     expect(episodeWindow("2026-09-07", "09:15", 0, "Europe/London").ended).toBeNull();
+  });
+
+  it("keeps every minute of a typed duration", () => {
+    // 8.2 * 60 and 4.1 * 60 fall just below a whole minute in floating point.
+    for (const [hours, minutes] of [[8.2, 492], [4.1, 246]]) {
+      const { started, ended } = episodeWindow("2026-06-22", "08:00", hours, "UTC");
+      expect(Date.parse(ended!) - Date.parse(started)).toBe(minutes * 60_000);
+    }
   });
 
   it("stamps a dose change at midday, or now when midday is still to come", () => {

@@ -13,7 +13,7 @@ import { getUserTimeZone, today, zonedIso } from "@/lib/utils";
 export function episodeWindow(date: string, time: string, hours: number | null, tz?: string): { started: string; ended: string | null } {
   const started = zonedIso(date, time || "12:00", tz);
   const ended = hours != null && hours > 0
-    ? new Date(Date.parse(started) + Math.trunc(hours * 60) * 60_000).toISOString()
+    ? new Date(Date.parse(started) + Math.round(hours * 60) * 60_000).toISOString()
     : null;
   return { started, ended };
 }
@@ -106,23 +106,20 @@ export function episodeDuration(e: EpisodeItem): string {
 }
 
 /** Episodes-per-month counts (newest last) over the trailing `months`, for the
- *  frequency summary. Month key = YYYY-MM of started_at (local). */
+ *  frequency summary. Month key = YYYY-MM of `episodeDay`, in the account's zone. */
 export function episodesPerMonth(
   episodes: EpisodeItem[],
   months = 6,
 ): { month: string; count: number }[] {
-  const now = new Date();
+  const [year, month] = today().split("-").map(Number);
   const out: { month: string; count: number }[] = [];
   for (let i = months - 1; i >= 0; i--) {
-    const d = new Date(now.getFullYear(), now.getMonth() - i, 1);
-    const key = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`;
+    const key = new Date(Date.UTC(year, month - 1 - i, 1)).toISOString().slice(0, 7);
     out.push({ month: key, count: 0 });
   }
   const index = new Map(out.map((o, i) => [o.month, i]));
   for (const e of episodes) {
-    const d = new Date(e.started_at);
-    const key = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`;
-    const i = index.get(key);
+    const i = index.get(episodeDay(e).slice(0, 7));
     if (i !== undefined) out[i].count++;
   }
   return out;

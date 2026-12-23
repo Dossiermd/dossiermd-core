@@ -40,7 +40,7 @@ it("commaAndDotReachTheRealSave / malformedNonblankBlocksTheRealSave", async () 
     fireEvent.change(screen.getByRole("combobox"), { target: { value: "Migraine" } });
     for (const bad of raw === valid[0][0] ? invalid : []) { const field = replace("Duration in hours", bad); submit("Save episode"); expect(field.getAttribute("aria-invalid")).toBe("true"); expect(save).not.toHaveBeenCalled(); }
     replace("Duration in hours", raw); submit("Save episode"); await waitFor(() => expect(save).toHaveBeenCalledOnce());
-    const body = save.mock.calls[0][1]; expect(Date.parse(String(body.ended_at)) - Date.parse(String(body.started_at))).toBe(Math.trunc(n * 60) * 60000);
+    const body = save.mock.calls[0][1]; expect(Date.parse(String(body.ended_at)) - Date.parse(String(body.started_at))).toBe(Math.round(n * 60) * 60000);
     cleanup(); save.mockClear();
   }
 });

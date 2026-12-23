@@ -592,10 +592,22 @@ async def compute_triggers(
         if member is not None and member.user_id is not None:
             user = await session.get(User, member.user_id)
             cell = user.location_cell if user else None
-        weather = await weather_feature_series(session, cell, start, end) if cell else {}
+        # Observations are kept per UTC day, and the reader's first or last day can fall mostly on
+        # the one before: each of the reader's days takes the UTC day its midday is in.
+        one = datetime.timedelta(days=1)
+        weather = (
+            await weather_feature_series(session, cell, start - one, end + one) if cell else {}
+        )
+        utc_days = {
+            day: datetime.datetime.combine(day, datetime.time(12), tzinfo=zone)
+            .astimezone(datetime.UTC)
+            .date()
+            for day in (start + one * i for i in range((end - start).days + 1))
+        }
         for f in pack.features:
             if f.source == SRC_WEATHER and f.metric in weather:
-                series[f.key] = weather[f.metric]
+                observed = weather[f.metric]
+                series[f.key] = {d: observed[u] for d, u in utc_days.items() if u in observed}
 
     if pack.analysis_mode == "interrupted_time_series":
         result = analyze_its(

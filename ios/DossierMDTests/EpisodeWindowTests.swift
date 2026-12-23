@@ -26,6 +26,11 @@ final class EpisodeWindowTests: XCTestCase {
         XCTAssertEqual(try window("2026-09-07", "", nil, "Europe/London").started, "2026-09-07T12:00:00+01:00")
     }
 
+    func testATypedDurationKeepsEveryMinute() throws {
+        let utc = try XCTUnwrap(TimeZone(identifier: "UTC"))
+        XCTAssertEqual(episodeWindow(date: "2026-06-22", time: "08:00", hours: 8.2, zone: utc)?.ended, "2026-06-22T16:12:00Z")
+    }
+
     /// TWIN: web episodes.test.ts, Android EpisodeCaptureWorkflowTest.kt.
     func testADoseChangeIsStampedAtMiddayOrNowWhenMiddayIsStillToCome() throws {
         let auckland = try XCTUnwrap(TimeZone(identifier: "Pacific/Auckland"))
