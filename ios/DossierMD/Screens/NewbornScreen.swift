@@ -265,8 +265,9 @@ struct NewbornScreen: View {
                     let action = entry.0
                     if let write = actionWrite(action), write.error != nil, !(bottleOpen && action == "bottle") {
                         Text(entry.1).font(.footnote).fontWeight(.medium)
+                        // A quick log is the moment it was tapped: Retry sends that, not a later one.
                         FormActionMessage(error: write.error,
-                            onRetry: write.canRetry ? { if let snapshot = actionWrite(action)?.snapshot { sendAction(action, snapshot) } } : nil,
+                            onRetry: (action == "bottle" ? write.canRetry : write.canReplay) ? { if let snapshot = actionWrite(action)?.snapshot { sendAction(action, snapshot) } } : nil,
                             retryEnabled: !write.saving, failureRevision: write.failureRevision,
                             onStartNewAfterReview: write.phase == .PARKED ? { submitStore[actionOwner, row: action].startNewAfterReview() } : nil)
                     }

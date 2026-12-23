@@ -198,6 +198,19 @@ describe("Earlier dose account formatting", () => {
       { taken_on: "2026-06-22", taken_at: "2026-06-22T02:20:00.000Z" }, expect.any(Object)));
   });
 
+  it("sends a refused one-tap dose again at the time it was tapped", async () => {
+    vi.setSystemTime(new Date("2026-06-22T08:00:00Z"));
+    const log = vi.spyOn(api, "logSupplement").mockRejectedValue(new ApiError(422, "Check the fictional dose", undefined, true));
+    renderPage({ supplements: [{ ...demoSupplements[0], started_on: "2026-01-01" }] });
+    fireEvent.click(await screen.findByRole("button", { name: /^Log (a )?dose/ }));
+    await screen.findByText("Check the highlighted details and try again.");
+    vi.setSystemTime(new Date("2026-06-22T08:40:00Z"));
+    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+    await waitFor(() => expect(log).toHaveBeenCalledTimes(2));
+    expect(log.mock.calls[1]).toEqual(log.mock.calls[0]);
+    expect(log.mock.calls[0][2]).toEqual({ taken_at: "2026-06-22T08:00:00.000Z" });
+  });
+
   it("keeps an empty or future selection from saving", async () => {
     renderPage({ supplements: [demoSupplements[0]] });
     fireEvent.click(await screen.findByRole("button", { name: "Earlier…" }));

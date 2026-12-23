@@ -113,7 +113,7 @@ the operator or support if it is lost.
   `rewrap_from_recovery` and `reissue_recovery_phrase`
 - [`app/models/family_key.py`](gh:app/models/family_key.py): `recovery_salt`,
   `recovery_wrapped_dek`, `recovery_holder_user_id` and `recovery_phrase_disclosed`
-- [`app/api/auth.py`](gh:app/api/auth.py#L4639): `recover_account`
+- [`app/api/auth.py`](gh:app/api/auth.py#L4600): `recover_account`
 - [`app/backup/archive.py`](gh:app/backup/archive.py): backups carry the recovery-wrapped DEK
 - [`tests/test_recovery.py`](gh:tests/test_recovery.py): round trip, wrong phrase, family
   binding and the 24-word length

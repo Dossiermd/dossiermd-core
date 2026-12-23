@@ -1929,8 +1929,12 @@ private fun SleepReminderCard(
     // Clear: it may have removed the very reminder a lost create filed under this key, and a
     // replay of a deleted reminder's receipt answers 404 for good.
 
+    // A refusal the person can correct unlocks the schedule: "Set reminder" then sends what it shows.
+    val pendingCreate = (pendingAction as? SleepReminderAction.Create)?.takeIf { write.editsLocked }
+    val locked = pendingCreate != null || pendingAction is SleepReminderAction.Clear
+
     fun perform(action: SleepReminderAction) {
-        val captured = pendingAction ?: action.also { pendingAction = it }
+        val captured = pendingAction?.takeIf { locked } ?: action.also { pendingAction = it }
         if (captured is SleepReminderAction.Create) {
             write.runKeyed(repo, familyId, memberId, "events", captured.body,
                 write = onCreate, onSuccess = {
@@ -1942,7 +1946,6 @@ private fun SleepReminderCard(
         }
     }
 
-    val locked = pendingAction != null
     if (open) SectionCard(title = "Remind me to log sleep") {
         existing.forEach { e ->
             val action = SleepReminderAction.Clear(e)
@@ -2005,7 +2008,6 @@ private fun SleepReminderCard(
         FormActionMessage(write.error, onRetry = if (write.canRetry) ({ write.retry() }) else null, failureRevision = write.failureRevision, onStartNewAfterReview = if (write.phase == WritePhase.PARKED) ({ write.startNewAfterReview(); pendingAction = null }) else null)
         Spacer(Modifier.height(12.dp))
         val canCreate = time.isNotBlank() && (!specificDays || selectedDays.isNotEmpty())
-        val pendingCreate = pendingAction as? SleepReminderAction.Create
         Button(
             onClick = {
                 if (pendingCreate != null) {
@@ -2046,7 +2048,7 @@ private fun SleepReminderCard(
                 },
             )
         }
-        pendingAction?.let { pending ->
+        pendingAction?.takeIf { locked }?.let { pending ->
             TextButton(
                 enabled = !write.editsLocked,
                 onClick = { if (!write.editsLocked) { pendingAction = null; write.clear() } },

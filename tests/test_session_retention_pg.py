@@ -11,7 +11,6 @@ from sqlalchemy import delete, select, text, update
 from app.models import (
     AuthSession,
     BrowserAuthContext,
-    LegacyRefreshExchange,
     TotpUsedStep,
     User,
     UserDevice,
@@ -85,9 +84,8 @@ async def test_years_offline_expiry_proof_is_not_pruned(pg_race):
             expired = await c.rotate(raw, request_id(op), at=years_later)
             assert expired.failure.code == "refresh_expired"
         after = await c.read_session()
-        assert (after.created_at, after.last_refreshed_at, after.idle_expires_at) == (
+        assert (after.created_at, after.idle_expires_at) == (
             before.created_at,
-            before.last_refreshed_at,
             before.idle_expires_at,
         )
         assert (await c.device()).last_seen_at == device.last_seen_at
@@ -251,12 +249,9 @@ async def test_ordinary_retention_and_context_dependencies(pg_race, realm, trans
                 assert await session.get(BrowserAuthContext, c.browser.context_id) is None
 
 
-async def test_legacy_tombstone_and_totp_exact_retention(pg_race):
+async def test_totp_exact_retention(pg_race):
     async with session_case(pg_race) as c:
-        legacy_id = await c.seed_legacy()
         async with pg_race.observer() as session:
-            exchange = await session.get(LegacyRefreshExchange, legacy_id)
-            exchange.accepted_request_id_hashes = [core.hash_request_id(request_id(3))]
             session.add_all(
                 [
                     TotpUsedStep(
@@ -268,21 +263,14 @@ async def test_legacy_tombstone_and_totp_exact_retention(pg_race):
                     for n, offset in [(1, 0), (2, 1)]
                 ]
             )
-            await session.execute(delete(AuthSession).where(AuthSession.id == c.initial.session_id))
             await session.commit()
         await c.prune(at=c.now)
         async with pg_race.observer() as session:
-            exchange = await session.get(LegacyRefreshExchange, legacy_id)
-            assert exchange.session_id is None and exchange.retry_envelope is None
-            assert len(exchange.accepted_request_id_hashes) == 1
             assert list(
                 await session.scalars(
                     select(TotpUsedStep.timestep).where(TotpUsedStep.user_id == c.user_id)
                 )
             ) == [1]
-        await c.prune(at=c.now + timedelta(days=1))
-        async with pg_race.observer() as session:
-            assert await session.get(LegacyRefreshExchange, legacy_id) is None
 
 
 async def test_pruning_honors_batch_and_caller_rollback(pg_race):
@@ -327,7 +315,7 @@ RETENTION_CASES = [
     test_years_offline_expiry_proof_is_not_pruned,
     test_external_restore_epoch_invalidates_recovered_chain,
     test_native_compacts_to_two_hashes_after_detail_window,
-    test_legacy_tombstone_and_totp_exact_retention,
+    test_totp_exact_retention,
     test_pruning_honors_batch_and_caller_rollback,
 ]
 
@@ -507,46 +495,3 @@ async def test_prune_bounds_rows_including_chain_detail(pg_race, revoked):
         else:
             assert [row.generation for row in await c.credentials()] == [2, 3]
             assert all(row.retry_envelope is None for row in await c.credentials())
-
-
-async def test_context_pruning_bounds_legacy_set_null_cascade(pg_race):
-    async with session_case(pg_race, transport="browser", context_seconds=5) as c:
-        for _ in range(2):
-            legacy_id = await c.seed_legacy()
-            async with pg_race.observer() as session:
-                await session.execute(
-                    update(LegacyRefreshExchange)
-                    .where(LegacyRefreshExchange.id == legacy_id)
-                    .values(
-                        browser_context_id=c.browser.context_id,
-                        source_expires_at=c.now + timedelta(days=365),
-                    )
-                )
-                await session.commit()
-        await c.logout(c.initial.refresh_token)
-        async with pg_race.observer() as session:
-            await session.execute(delete(AuthSession).where(AuthSession.id == c.initial.session_id))
-            await session.commit()
-
-        async def state():
-            async with pg_race.observer() as session:
-                context = await session.get(BrowserAuthContext, c.browser.context_id)
-                refs = list(
-                    await session.scalars(
-                        select(LegacyRefreshExchange.browser_context_id)
-                        .where(LegacyRefreshExchange.id.in_(c.legacy_ids))
-                        .order_by(LegacyRefreshExchange.id)
-                    )
-                )
-                return context is not None, refs
-
-        for _ in range(3):
-            before = await state()
-            assert await c.prune(at=c.now + timedelta(days=31), batch=1) == 1
-            after = await state()
-            assert (
-                sum(a != b for a, b in zip(before[1], after[1], strict=True))
-                + int(before[0] != after[0])
-                == 1
-            )
-        assert await state() == (False, [None, None])

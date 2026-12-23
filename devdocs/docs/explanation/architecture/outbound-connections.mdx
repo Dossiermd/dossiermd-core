@@ -204,7 +204,7 @@ With `DM_EMAIL_BACKEND=smtp`, the API and the worker send mail through the relay
 - **Sends:** each recipient's address and the message, over STARTTLS when `DM_SMTP_USE_TLS` is on.
 - **Default:** off. The install guide turns it on, and production refuses to start with email verification on and no SMTP.
 - **Off switch:** `DM_EMAIL_BACKEND=console`.
-- **Code:** [`SMTPEmailSender`](gh:app/services/email.py#L158)
+- **Code:** [`SMTPEmailSender`](gh:app/services/email.py#L176)
 
 </Facts>
 
@@ -344,7 +344,7 @@ With `DM_AUDIT_SINK_S3_BUCKET` set, the worker copies new audit rows every minut
 - **Sends:** audit rows, in plaintext.
 - **Default:** off.
 - **Off switch:** leave `DM_AUDIT_SINK_S3_BUCKET` empty.
-- **Code:** [`flush_audit_sink`](gh:app/services/audit_sink.py#L224)
+- **Code:** [`flush_audit_sink`](gh:app/services/audit_sink.py#L230)
 
 </Facts>
 
@@ -358,7 +358,7 @@ The API and the worker send each document they need read to the parser runner at
 - **Sends:** the decrypted bytes of the document being read. Private documents are not parsed.
 - **Default:** on under `compose.selfhost.yml`; off under `docker-compose.yml`.
 - **Off switch:** leave `DM_PARSER_RUNNER_URL` empty.
-- **Code:** [`ParserClient`](gh:app/services/parser_client.py#L62)
+- **Code:** [`ParserClient`](gh:app/services/parser_client.py#L66)
 
 </Facts>
 

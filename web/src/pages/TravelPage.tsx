@@ -296,6 +296,6 @@ function TravelVaccineRow({ familyId, memberId, destination, vaccine: v, visible
           write.correct(body); void write.submit(body);
         }}>Record</Button></WriteGate> : null}
     </div>
-    <FormWriteError id={errorId} write={write} onRetry={write.retry} onStartNewAfterReview={write.startNewAfterReview} />
+    <FormWriteError id={errorId} nothingToCorrect write={write} onRetry={write.retry} onStartNewAfterReview={write.startNewAfterReview} />
   </div>;
 }

@@ -466,6 +466,20 @@ describe("Keep private while the family's default loads", () => {
     expect(isOn()).toBe(false);
   });
 
+  it("a refused upload is sent again only as the form shows it", async () => {
+    state.uploadDocument.mockRejectedValueOnce(new ApiError(422, "unreadable", undefined, true));
+    const dialog = open();
+    await waitFor(() => expect(uploadButton().disabled).toBe(false));
+    uploadDocument(dialog);
+    await screen.findByRole("alert");
+    fireEvent.click(toggle());
+    expect(screen.queryByRole("button", { name: "Retry" })).toBeNull();
+    uploadDocument(dialog);
+    await waitFor(() => expect(state.uploadDocument).toHaveBeenCalledTimes(2));
+    expect(state.uploadDocument.mock.calls[1][1].exclude_from_processing).toBe(true);
+    expect(docCalls()[1][2]?.idempotencyKey).toBe(docCalls()[0][2]?.idempotencyKey);
+  });
+
   it("a slow answer never undoes a newer private one", async () => {
     let answer!: (usage: { default_private: boolean }) => void;
     state.unitUsage.mockReturnValue(new Promise((ok) => { answer = ok; }));

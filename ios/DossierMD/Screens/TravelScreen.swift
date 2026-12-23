@@ -55,7 +55,7 @@ struct TravelScreen: View {
                         .first { $0.code == pending.vaccine_code }?.name ?? pending.vaccine_code
                     Text("\(person) · \(vaccine)")
                     FormActionMessage(error: write.error, blockedReason: networkFormBlockReason(offline: OfflineState.shared.offline),
-                        onRetry: write.canRetry ? { if let snapshot = write.snapshot { dispatchVaccine(target, snapshot) } } : nil,
+                        onRetry: write.canReplay ? { if let snapshot = write.snapshot { dispatchVaccine(target, snapshot) } } : nil,
                         failureRevision: write.failureRevision,
                         onStartNewAfterReview: write.phase == .PARKED ? { rowWrites[target]?.startNewAfterReview() } : nil)
                 }

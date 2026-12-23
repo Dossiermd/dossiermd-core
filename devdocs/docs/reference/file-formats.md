@@ -25,9 +25,9 @@ For diagrams of every entry in a backup and an archive, with its tier, its state
 
 ## Encrypted backup, version 2
 
-Built by [`create_backup_archive`](gh:app/backup/archive.py#L707) and written by `python -m app.cli backup` or `GET /families/{family_id}/backup` (owners and admins only). The file name is `dossiermd-backup-<family id>-<YYYY-MM-DD>.zip`. The decision to use a ZIP is recorded in [ADR-0022](/adr/0022-zip-backup-format-v2).
+Built by [`create_backup_archive`](gh:app/backup/archive.py#L755) and written by `python -m app.cli backup` or `GET /families/{family_id}/backup` (owners and admins only). The file name is `dossiermd-backup-<family id>-<YYYY-MM-DD>.zip`. The decision to use a ZIP is recorded in [ADR-0022](/adr/0022-zip-backup-format-v2).
 
-A family in the zero-standing-key custody mode writes `dossiermd.backup.v3` instead. Its key block names the custody mode and key epoch, carries the family's public vault keys, and its recovery wrap holds both the standard and the private key ([the v3 key block](gh:app/backup/archive.py#L600-L618)). `restore` reads it and recreates a zero-standing-key family. The rest of this section applies to both versions.
+A family in the zero-standing-key custody mode writes `dossiermd.backup.v3` instead. Its key block names the custody mode and key epoch, carries the family's public vault keys, and its recovery wrap holds both the standard and the private key ([the v3 key block](gh:app/backup/archive.py#L592-L610)). `restore` reads it and recreates a zero-standing-key family. The rest of this section applies to both versions.
 
 The builder never opens the crypto boundary. It copies every column as it is stored: encrypted columns stay ciphertext, and plain (Tier 0) columns stay plain. It reads all tables from one `REPEATABLE READ` snapshot on PostgreSQL, so a concurrent writer cannot tear the backup across tables. Before it returns the file, it reads the finished ZIP back through the same bounded reader that restore uses.
 
@@ -56,7 +56,7 @@ Each row object has one key per mapped column, with these encodings: bytes (ciph
 
 ### Coverage
 
-The `BACKUP_TABLES` list in [`app/backup/archive.py`](gh:app/backup/archive.py#L166) names every table the backup carries, in parent-before-child order. It covers nearly every family-scoped health domain: people, relationships, records, documents and collections, measurements and packed measurement chunks, ranges, labs, calendar events, medications and supplements with their intake and stock history, sleep, nutrition, workouts, journals, assessments, care team, insurance, pregnancy, immunisations, hubs, integration metadata and the list of deleted connector nights and workouts.
+The `BACKUP_TABLES` list in [`app/backup/archive.py`](gh:app/backup/archive.py#L161) names every table the backup carries, in parent-before-child order. It covers nearly every family-scoped health domain: people, relationships, records, documents and collections, measurements and packed measurement chunks, ranges, labs, calendar events, medications and supplements with their intake and stock history, sleep, nutrition, workouts, journals, assessments, care team, insurance, pregnancy, immunisations, hubs, integration metadata and the list of deleted connector nights and workouts.
 
 `BACKUP_EXCLUDED_TABLES` names every table it leaves out, each with a reason. The main exclusions are:
 

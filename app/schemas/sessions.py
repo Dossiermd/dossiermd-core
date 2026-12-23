@@ -167,16 +167,6 @@ class NativeLogoutRequest(BaseModel):
     )
 
 
-class BrowserLegacyExchangeRequest(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-    legacy_refresh_token: str = Field(
-        description="Historical signed patient refresh token.", repr=False
-    )
-    request_id: RequestId = Field(
-        description="Durable non-secret migration operation ID.", repr=False
-    )
-
-
 class SessionErrorDetail(BaseModel):
     model_config = ConfigDict(extra="forbid")
     code: str = Field(description="Stable session refusal code.")
@@ -356,7 +346,6 @@ def register_session_schemas(schema: dict[str, Any]) -> None:
                 BrowserContextBegin,
                 BrowserContextOut,
                 BrowserLogoutRequest,
-                BrowserLegacyExchangeRequest,
                 SessionErrorOut,
                 TwofaChallengeOut,
                 BrowserRegisterResponse,

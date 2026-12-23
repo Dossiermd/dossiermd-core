@@ -87,9 +87,9 @@ export async function startHarness() {
   let child, next = 0, disposed = false, stopping;
   const listeners = [], replies = new Map(), holds = new Map();
   const signals = new Map();
-  const counters = { migrationReservationCount: 0, legacyExchangeCount: 0, logoutCount: 0, sseOpenCount: 0, resourceReadCount: 0, instanceInfoReadCount: 0, demoIssueCount: 0 };
+  const counters = { logoutCount: 0, sseOpenCount: 0, resourceReadCount: 0, instanceInfoReadCount: 0, demoIssueCount: 0 };
   const resourceReadsByRoute = {};
-  const blockedCookies = new Set(), failedPaths = new Set(), exchangeIds = new Set();
+  const blockedCookies = new Set(), failedPaths = new Set();
   // Operation-ID digests of every refresh the API accepted, in order: a repeated digest is the
   // server acknowledging an already-committed rotation, a new one is a fresh rotation.
   const refreshOperations = [];
@@ -165,15 +165,12 @@ export async function startHarness() {
           }
           let requestBody = ''; const chunks = [];
           for await (const chunk of req) { chunks.push(chunk); if (requestBody.length < 65536) requestBody += chunk.toString(); }
-          if (path.endsWith('/legacy-exchange')) exchangeIds.add(createHash('sha256').update(JSON.parse(requestBody).request_id ?? '').digest('hex'));
           if (failedPaths.delete(path)) { failSessionRequest(res); return; }
           const held = [...holds.values()].find(h => !h.claimed && (h.path === path || h.path === '/admin/admins/:self' && /^\/admin\/admins\/[0-9a-f-]{36}$/.test(path)));
           if (held) { held.claimed = true; held.reply = res; }
           const dispatch = () => {
           const upstream = http.request({ host: '127.0.0.1', port: 7440, path: apiPath, method: req.method, headers: { ...req.headers, ...(blockedCookies.has(realm) ? { cookie: '' } : {}), host } }, response => {
             if (response.statusCode >= 200 && response.statusCode < 300) {
-              if (path.endsWith('/browser-context') && JSON.parse(requestBody || '{}').action === 'begin_signin') counters.migrationReservationCount++;
-              if (path.endsWith('/legacy-exchange')) counters.legacyExchangeCount++;
               if (path.endsWith('/logout')) counters.logoutCount++;
               if (path.endsWith('/auth/refresh')) refreshOperations.push(createHash('sha256').update(JSON.parse(requestBody || '{}').request_id ?? '').digest('hex'));
             }
@@ -200,7 +197,7 @@ export async function startHarness() {
       try {
         const message = await body(req);
         if (message.action === 'hold') {
-          if (!/^\/(?:admin\/)?auth\/(?:refresh|logout|legacy-exchange|change-password|login|2fa\/verify|passkeys\/login\/complete)$/.test(message.path) && !['/me', '/admin/auth/me', '/events/ticket', '/admin/users', '/admin/admins/:self'].includes(message.path) && !/^\/families\/[0-9a-f-]{36}\/records$/.test(message.path) && !/^\/admin\/users\/[0-9a-f-]{36}$/.test(message.path)) throw Error('Unreviewed hold target');
+          if (!/^\/(?:admin\/)?auth\/(?:refresh|logout|change-password|login|2fa\/verify|passkeys\/login\/complete)$/.test(message.path) && !['/me', '/admin/auth/me', '/events/ticket', '/admin/users', '/admin/admins/:self'].includes(message.path) && !/^\/families\/[0-9a-f-]{36}\/records$/.test(message.path) && !/^\/admin\/users\/[0-9a-f-]{36}$/.test(message.path)) throw Error('Unreviewed hold target');
           const id = ++next; holds.set(id, { path: message.path, committed: false, before: message.before === true }); json(res, 200, { id });
         } else if (message.action === 'held') {
           const held = holds.get(message.id);
@@ -213,16 +210,16 @@ export async function startHarness() {
           deliverHeldResponse(h, message);
           holds.delete(message.id); json(res, 200, {});
         } else if (message.action === 'failNext') {
-          if (!['/auth/legacy-exchange', '/auth/refresh', '/admin/auth/refresh'].includes(message.path)) throw Error('Invalid fault target');
+          if (!['/auth/refresh', '/admin/auth/refresh'].includes(message.path)) throw Error('Invalid fault target');
           failedPaths.add(message.path); json(res, 200, {});
         } else if (message.action === 'cookies') {
           if (!['user', 'admin'].includes(message.realm)) throw Error('Invalid realm');
           if (message.blocked) blockedCookies.add(message.realm); else blockedCookies.delete(message.realm);
           json(res, 200, {});
         } else if (message.action === 'state') {
-          const state = await rpc(message); json(res, 200, { ...state, ...counters, resourceReadsByRoute, rotationCount: state.rotationCount, distinctExchangeOperationCount: exchangeIds.size, refreshOperations: [...refreshOperations] });
+          const state = await rpc(message); json(res, 200, { ...state, ...counters, resourceReadsByRoute, rotationCount: state.rotationCount, refreshOperations: [...refreshOperations] });
         } else if (message.action === 'dispose') {
-          for (const h of holds.values()) { h.reply?.destroy(); h.upstream?.destroy(); } holds.clear(); blockedCookies.clear(); failedPaths.clear(); exchangeIds.clear(); refreshOperations.length = 0;
+          for (const h of holds.values()) { h.reply?.destroy(); h.upstream?.destroy(); } holds.clear(); blockedCookies.clear(); failedPaths.clear(); refreshOperations.length = 0;
           const result = await rpc(message); for (const key of Object.keys(counters)) counters[key] = 0;
           for (const key of Object.keys(resourceReadsByRoute)) delete resourceReadsByRoute[key];
           json(res, 200, result);
