@@ -435,7 +435,7 @@ class VaultEpochOut(BaseModel):
 class OpaqueRegisterStartIn(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    email: str = Field(min_length=3, max_length=320)
+    email: NormalizedEmail
     blinded_element: str = Field(max_length=128)  # base64url of 33B P-256 point
     display_name: str = Field(min_length=1, max_length=120)
     family_name: str = Field(min_length=1, max_length=120)
@@ -491,7 +491,7 @@ class OpaqueRegisterFinishIn(BaseModel):
 class OpaqueLoginStartIn(OwnerAdmissionRequest):
     model_config = ConfigDict(extra="forbid")
 
-    email: str = Field(min_length=3, max_length=320)
+    email: NormalizedEmail
     ke1: str = Field(max_length=200)  # base64url of 98B KE1
 
 
@@ -697,7 +697,7 @@ async def opaque_register_start(
     if req.setup_token is None:
         require_open_signup()
     validate_account_acceptance(req.acceptance)
-    email = req.email.strip().lower()
+    email = req.email
     verify_first = ev.verification_enabled()
     reservation = None
     setup_digest = None
@@ -1063,7 +1063,7 @@ async def opaque_login_start(
     A mailed code's grant admits one attempt past the account's wait, charged like any other;
     the ceremony carries that admission to ``/opaque/login/finish``."""
     ke1 = _decode_b64_exact(req.ke1, 98, "ke1")
-    email = req.email.strip().lower()
+    email = req.email
     owner: auth_links.OwnerAttempt | None = None
     if req.attempt_grant is not None and req.preauth_nonce is not None:
         _, owner = await auth_api.claim_signin_grant(
