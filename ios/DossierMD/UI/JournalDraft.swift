@@ -1,0 +1,260 @@
+import SwiftUI
+
+// Unsaved journal words, and the choice when the day holds another entry.
+// TWIN: web/src/lib/journal.ts (`draftWorthRestoring`, `JOURNAL_CONFLICT_COPY`) and
+// pages/JournalPage.tsx EntryEditor ↔ Android ui/JournalDraft.kt. A save names the revision it
+// replaces (`expected_updated_at`, nil when no entry was saved); the server refuses a stale one
+// with 409 `journal_entry_conflict` and writes nothing.
+
+struct JournalDraft: Hashable {
+    var text = ""
+    var mood: Int? = nil
+    var tags: [String] = []
+    var conditions: [String] = []
+
+    var isEmpty: Bool { text.isBlank && mood == nil && tags.isEmpty && conditions.isEmpty }
+
+    func sameAs(_ other: JournalDraft) -> Bool {
+        text.trimmed == other.text.trimmed && mood == other.mood &&
+            tags.sorted() == other.tags.sorted() && conditions.sorted() == other.conditions.sorted()
+    }
+}
+
+extension JournalEntryOut {
+    var draft: JournalDraft { JournalDraft(text: text, mood: mood, tags: tags, conditions: record_ids) }
+    /// Sealed prose this device could not open.
+    var isLocked: Bool { text.isEmpty && !(encrypted_text ?? "").isBlank }
+}
+
+/// Is this draft worth offering back? Only if it holds something AND differs from what is already
+/// saved for that day. TWIN: web `draftWorthRestoring`.
+func draftWorthRestoring(_ draft: JournalDraft?, _ saved: JournalDraft?) -> Bool {
+    guard let draft, !draft.isEmpty else { return false }
+    return saved.map { !draft.sameAs($0) } ?? true
+}
+
+/// An unsaved draft as this device keeps it, in the encrypted offline vault: one per login (the
+/// vault's directory), person and day, together with `base`, the revision it was started from. The
+/// author's own private journal is sealed on this device before it goes anywhere, so its draft text
+/// is kept sealed too (`encrypted_text`, with `text` empty).
+struct StoredJournalDraft: Codable, Equatable {
+    var text = ""
+    var mood: Int? = nil
+    var tags: [String] = []
+    var conditions: [String] = []
+    var base: String? = nil
+    var encrypted_text: String? = nil
+
+    /// The draft in the clear, or nil while its sealed text cannot be opened here.
+    func open(_ userId: String, _ day: String) -> JournalDraft? {
+        var words = text
+        if let encrypted_text {
+            guard let opened = VaultCustody.decryptJournalText(authorUserId: userId, entryDateIso: day, encryptedTextB64: encrypted_text) else { return nil }
+            words = opened
+        }
+        return JournalDraft(text: words, mood: mood, tags: tags, conditions: conditions)
+    }
+
+    /// Nil when the text must be sealed and the key is not here: it is then kept in memory only.
+    static func of(_ draft: JournalDraft, base: String?, sealAuthor: String?, day: String) -> StoredJournalDraft? {
+        var stored = StoredJournalDraft(text: draft.text, mood: draft.mood, tags: draft.tags, conditions: draft.conditions, base: base)
+        guard let sealAuthor, !draft.text.isEmpty else { return stored }
+        guard let sealed = VaultCustody.encryptJournalText(authorUserId: sealAuthor, entryDateIso: day, plaintext: draft.text) else { return nil }
+        stored.text = ""
+        stored.encrypted_text = sealed
+        return stored
+    }
+}
+
+/// What the editor holds and what it was filled from. TWIN: web EntryEditor's `savedDraft`/`base` ↔
+/// Android `JournalEditorState`. `saved` and `base` stay put while the person types: a read of a
+/// newer entry must never lend its revision to words written before it.
+struct JournalEditorState: Equatable {
+    var text = ""
+    var mood: Int? = nil
+    var tagsInput = ""
+    var conditions: Set<String> = []
+    private(set) var saved = JournalDraft()
+    private(set) var base: String? = nil
+    private(set) var restored = false
+    /// False while `saved` is not what restored words were started from: only their revision was kept.
+    private var savedKnown = true
+
+    var tags: [String] { tagsInput.split(separator: ",").map { String($0).trimmed }.filter { !$0.isEmpty } }
+    var draft: JournalDraft { JournalDraft(text: text, mood: mood, tags: tags, conditions: conditions.sorted()) }
+    var dirty: Bool { draftWorthRestoring(draft, saved) }
+
+    private mutating func fill(_ content: JournalDraft) {
+        text = content.text
+        mood = content.mood
+        tagsInput = content.tags.joined(separator: ", ")
+        conditions = Set(content.conditions)
+    }
+
+    /// Fill the form (and what it is compared with) from `content`, saved as `revision`.
+    mutating func seed(_ content: JournalDraft, _ revision: String?) {
+        saved = content
+        base = revision
+        restored = false
+        savedKnown = true
+        fill(content)
+    }
+
+    /// Put unsaved words back, with the revision they were started from.
+    mutating func restore(_ draft: JournalDraft, _ startedFrom: String?) {
+        fill(draft)
+        base = startedFrom
+        restored = true
+        savedKnown = false
+    }
+
+    /// What the day holds has landed or changed. An untouched form follows it; typed words stay, and
+    /// move to the new revision only when the content they were started from is what is saved.
+    mutating func follow(_ content: JournalDraft, _ revision: String?) {
+        if content == saved && revision == base { return }
+        if !dirty || draft.sameAs(content) { seed(content, revision) }
+        else if base == revision || (savedKnown && saved.sameAs(content)) { keepMine(content, revision) }
+    }
+
+    /// The typed words replace `content`, now that the person has seen it.
+    mutating func keepMine(_ content: JournalDraft, _ revision: String?) {
+        saved = content
+        base = revision
+        savedKnown = true
+    }
+
+    /// Typed words were started from another version than the one saved now.
+    func moved(_ revision: String?) -> Bool { dirty && base != revision }
+}
+
+/// The revision of the saved entry as the person has seen it: nil when none is saved, or while its
+/// sealed text is still locked, so words typed before that never replace it unseen.
+func seenRevision(_ entry: JournalEntryOut?) -> String? {
+    guard let entry, !entry.isLocked else { return nil }
+    return entry.updated_at
+}
+
+// Copy byte-identical with web `JOURNAL_CONFLICT_COPY` and Android `JournalConflictCopy`. `REFUSED`
+// is also the server's message in `app/api/journal.py`. The last three are the phones' own.
+enum JournalConflictCopy {
+    static let REFUSED = "This entry changed since you opened it. Nothing was replaced."
+    static let CHANGED = "A different entry is saved for this day. What you typed is still here."
+    static let DELETED = "The saved entry for this day was deleted. What you typed is still here."
+    static let SAVED_HEADING = "Saved entry"
+    static let KEEP_MINE = "Keep mine"
+    static let USE_SAVED = "Use the saved one"
+    static let DISCARD_MINE = "Discard mine"
+    static let RESTORED = "Restored what you were writing."
+    static let DISCARD_DRAFT = "Discard draft"
+    static let MINE_HEADING = "What you wrote"
+    static let UNREAD = "Connect to see the saved entry, then choose which one to keep."
+    static let LOCKED = "This entry is locked. Sign in again to choose which one to keep."
+}
+
+/// One answer about the journal. `answered`: this device's captures that DossierMD had already
+/// confirmed or refused when the read was sent, so the answer is newer than them. `olderDays`: days
+/// before the listed window that were read too. TWIN: Android ui/JournalDraft.kt.
+struct JournalRead {
+    var entries: [JournalEntryOut] = []
+    var answered: Set<String> = []
+    var olderDays: Set<String> = []
+}
+
+let JOURNAL_CONFLICT_CODE = "journal_entry_conflict"
+
+/// DossierMD's own 409 for a journal save over a version the person has not seen, as the queue keeps it.
+func isJournalConflict(_ write: OfflineQueue.PendingWrite) -> Bool {
+    guard write.kind == "journal_entry", write.failureStatus == 409, let body = write.failureBody,
+          let root = try? JSONSerialization.jsonObject(with: Data(body.utf8)) as? [String: Any] else { return false }
+    return (root["detail"] as? [String: Any])?["code"] as? String == JOURNAL_CONFLICT_CODE
+}
+
+/// The same refusal answered directly, on a device that keeps no queue.
+func isJournalConflict(_ error: Error?) -> Bool {
+    guard let api = (error as? ApiError)?.httpError,
+          OfflinePolicy.isApiRejection(api, statusCodes: [409]) else { return false }
+    return api.structuredDetail?["code"] as? String == JOURNAL_CONFLICT_CODE
+}
+
+/// One captured whole-day save with its decoded body.
+struct JournalCapture: Equatable {
+    let write: OfflineQueue.PendingWrite
+    let body: JournalEntryUpsert
+
+    /// This person's captures, oldest first. A body this build cannot decode is left to the queue.
+    static func of(_ writes: [OfflineQueue.PendingWrite], _ familyId: String, _ memberId: String) -> [JournalCapture] {
+        writes.filter { $0.familyId == familyId && $0.kind == "journal_entry" }
+            .sorted { $0.capturedAtEpochMs < $1.capturedAtEpochMs }
+            .compactMap { write in
+                guard let body = try? JSONDecoder().decode(JournalEntryUpsert.self, from: Data(write.bodyJson.utf8)),
+                      body.member_id == memberId else { return nil }
+                return JournalCapture(write: write, body: body)
+            }
+    }
+}
+
+/// A captured day's words, or nil while its sealed text cannot be opened here. It was sealed for the
+/// entry it replaces (`PendingWrite.sealedEntryId`), or for the person and day when none was saved.
+/// TWIN: Android ui/JournalScreen.kt `capturedJournalDraft`.
+func capturedJournalDraft(_ write: OfflineQueue.PendingWrite, _ userId: String, _ familyId: String, _ syncedId: String?) -> JournalDraft? {
+    guard let body = try? JSONDecoder().decode(JournalEntryUpsert.self, from: Data(write.bodyJson.utf8)) else { return nil }
+    return sentJournalDraft(body, userId, familyId, [write.sealedEntryId, syncedId])
+}
+
+/// The words of a sealed or plain whole-day body, tried against each entry it may be bound to.
+func sentJournalDraft(_ body: JournalEntryUpsert, _ userId: String, _ familyId: String, _ entryIds: [String?]) -> JournalDraft? {
+    var words = body.text
+    if words.isEmpty, let sealed = body.encrypted_text, !sealed.isBlank {
+        let bound = entryIds.compactMap { $0 }.filter { !$0.isBlank }.lazy.compactMap {
+            VaultCustody.decryptJournalText(authorUserId: userId, entryDateIso: body.entry_date, encryptedTextB64: sealed, familyId: familyId, entryId: $0)
+        }.first
+        guard let opened = bound ?? VaultCustody.decryptJournalText(authorUserId: userId, entryDateIso: body.entry_date, encryptedTextB64: sealed) else { return nil }
+        words = opened
+    }
+    return JournalDraft(text: words, mood: body.mood, tags: body.tags, conditions: body.record_ids)
+}
+
+struct JournalDraftSummary: View {
+    let heading: String
+    let content: JournalDraft
+    let recordName: (String) -> String
+
+    private var rest: String {
+        let mood = MOODS.first { $0.value == content.mood }.map { [$0.label] } ?? []
+        return (mood + content.tags.map { "#\($0)" } + content.conditions.map(recordName)).joined(separator: " · ")
+    }
+    var body: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(heading).font(.footnote).foregroundStyle(Color.brandMutedFg)
+            if !content.text.isBlank { Text(content.text).font(.body) }
+            if !rest.isEmpty { MutedText(rest) }
+        }
+    }
+}
+
+/// The day's saved entry is not the one these words started from: show it and let the person
+/// choose. `mine` is nil when the words are in the editor below. TWIN: web `JournalConflict` ↔ Android.
+struct JournalConflictNotice: View {
+    let message: String
+    let saved: JournalDraft?
+    let recordName: (String) -> String
+    let enabled: Bool
+    var mine: JournalDraft? = nil
+    let onKeepMine: () -> Void
+    let onUseSaved: () -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text(message).accessibilityAddTraits(.updatesFrequently)
+            if let mine { JournalDraftSummary(heading: JournalConflictCopy.MINE_HEADING, content: mine, recordName: recordName) }
+            if let saved { JournalDraftSummary(heading: JournalConflictCopy.SAVED_HEADING, content: saved, recordName: recordName) }
+            HStack(spacing: 8) {
+                Button(JournalConflictCopy.KEEP_MINE, action: onKeepMine)
+                Button(saved == nil ? JournalConflictCopy.DISCARD_MINE : JournalConflictCopy.USE_SAVED, action: onUseSaved)
+            }
+            .buttonStyle(.bordered)
+            .disabled(!enabled)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+}

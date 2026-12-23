@@ -82,6 +82,9 @@ class OfflineQueue(
         val failureBody: String? = null,
         val notificationId: String? = null,
         val sourceDocumentId: String? = null, // encrypted local review routing; never sent to the API
+        // The journal entry a sealed body is bound to: without it the capture could not be opened
+        // again once that entry is deleted elsewhere. Local only, never sent to the API.
+        val sealedEntryId: String? = null,
         val retryBlockedReason: String? = null,
         val lastObservedAtEpochMs: Long? = null,
     ) {
@@ -89,10 +92,9 @@ class OfflineQueue(
          * Whether this row is still in the drain and WILL be sent. The queue's own definition of
          * the rule, so a caller never has to infer it from [failureStatus].
          *
-         * Readers OUTSIDE the queue depend on this meaning — notably
-         * `ui/JournalScreen.kt journalQueuedDayCondemnsServerCopy`, which lets a journal day be
-         * edited on a device that cannot read it *because* a queued whole-day PUT is already going
-         * to replace the server's copy. A row that will never send condemns nothing, so a new
+         * Readers OUTSIDE the queue depend on this meaning — notably the journal and cycle day
+         * editors, which hold a second save of a day while an earlier one will still be sent. A
+         * row that will never send must not hold the day for ever, so a new
          * non-replaying state (an expiry sweep, a max-retry park) MUST be expressed here rather
          * than left to `failureStatus == null` by accident. Refusals, acknowledgements and
          * clock/age parks all stop replay. TWIN: iOS Data/Offline/OfflineQueue.swift.

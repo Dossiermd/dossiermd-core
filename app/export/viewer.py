@@ -369,7 +369,9 @@ VIEWER_DATASETS: dict[str, DatasetSpec] = {
     "pregnancies": DatasetSpec("pregnancies", PregnancyOut),
     "pregnancy_logs": DatasetSpec("pregnancy_logs", PregnancyLogOut),
     "immunizations": DatasetSpec("immunizations", ImmunizationOut),
-    "journal_entries": DatasetSpec("journal_entries", JournalEntryOut),
+    "journal_entries": DatasetSpec(
+        "journal_entries", JournalEntryOut, lenient_fields=frozenset({"updated_at"})
+    ),
     "social_histories": DatasetSpec("social_histories", SocialHistoryOut),
     "intake_submissions": DatasetSpec("intake_submissions", IntakeSubmissionOut),
     "weight_goals": DatasetSpec("weight_goals", WeightGoalOut),

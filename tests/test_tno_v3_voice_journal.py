@@ -24,19 +24,22 @@ pytestmark = pytest.mark.asyncio
 PASSWORD = "Voice-Journal-Tno-Pass-1!"  # noqa: S105 - a test credential
 
 
-async def test_tno_voice_journal_keeps_sealed_prose_and_needs_keys(client):
-    email = "voice-tno@example.com"
+async def _owner(client, email):
     reg = await _opaque_register_helper(client, email=email, password=PASSWORD)
     fid, uid = reg["family_id"], reg["user_id"]
     code, login_out, _muk = await _opaque_login_helper(client, email=email, password=PASSWORD)
     assert code == 200
-    token = login_out["access_token"]
     async with _appdb.SessionLocal() as s:
         me = await s.scalar(
             select(FamilyMember.id).where(
                 FamilyMember.family_id == fid, FamilyMember.user_id == uid
             )
         )
+    return reg, login_out["access_token"], fid, uid, me
+
+
+async def test_tno_voice_journal_keeps_sealed_prose_and_needs_keys(client):
+    reg, token, fid, uid, me = await _owner(client, "voice-tno@example.com")
     day = datetime.date.today().isoformat()
     sealed = encrypt_journal_prose(
         b"\x94" * 32, "Morning walk.", author_user_id=uid, entry_date_iso=day
@@ -82,3 +85,30 @@ async def test_tno_voice_journal_keeps_sealed_prose_and_needs_keys(client):
     assert entry["text"] == ""
     assert entry["author_user_id"] == str(uid)
     assert entry["mood"] == 2 and entry["tags"] == ["walk", "anxious"]
+
+
+async def test_tno_cycle_day_saves_answer_with_a_revision_the_next_save_can_name(client):
+    """Opening a zero-knowledge family's cipher flushes, so a revision stamped before the payload
+    was replaced by the column default and could not be read back for the answer."""
+    reg, token, fid, _uid, me = await _owner(client, "revision-tno@example.com")
+    day = datetime.date.today().isoformat()
+    path = f"/families/{fid}/cycle-logs"
+    revision = None
+    for flow in ("light", "medium"):
+        saved = await client.post(
+            path,
+            headers=_grant_headers(token, "POST", path, _bundle(reg)),
+            json={
+                "member_id": str(me),
+                "logged_on": day,
+                "flow": flow,
+                "expected_updated_at": revision,
+            },
+        )
+        assert saved.status_code == 201, saved.text
+        assert saved.json()["updated_at"] != revision
+        revision = saved.json()["updated_at"]
+    listed = await client.get(
+        f"{path}?member_id={me}", headers=_grant_headers(token, "GET", path, _bundle(reg))
+    )
+    assert listed.json()[0]["updated_at"][:26] == revision[:26]
