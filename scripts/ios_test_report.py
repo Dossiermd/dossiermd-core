@@ -1,7 +1,8 @@
 """Summarise an iOS XCTest run against the checked-in list of known failures.
 
-Usage: ios_test_report.py SUMMARY_JSON TESTS_JSON KNOWN_FAILURES_TXT BUNDLE_TESTS_JSON
-       ios_test_report.py --left-out TESTS_JSON BUNDLE_TESTS_JSON
+Usage: ios_test_report.py SUMMARY_JSON TESTS_JSON KNOWN_FAILURES_TXT BUNDLE_TESTS_JSON \\
+           [SECOND_SUMMARY_JSON SECOND_TESTS_JSON]
+       ios_test_report.py --run-again TESTS_JSON BUNDLE_TESTS_JSON
 
 SUMMARY_JSON is `xcresulttool get test-results summary`, TESTS_JSON is `xcresulttool get
 test-results tests` (every test that ran, with its result), BUNDLE_TESTS_JSON is `xcodebuild
@@ -13,7 +14,11 @@ on the list), which listed tests now pass and must come off the list, and which 
 The exit status is non-zero whenever any test failed, none ran, one was left out, or a listed test
 passed: the list explains failures, it never turns them green.
 
-`--left-out` prints the tests with no result, one per line as `-only-testing` takes them.
+`--run-again` prints the tests that get a second run, one per line as `-only-testing` takes them:
+those with no result, and those stopped only by the time limit, because the simulator itself can
+stall for minutes. More than MAX_TIMED_OUT of the latter points to a hang, so none is run again. The
+SECOND files hold that run's results. A timed-out test that passes there is named in the report and
+does not fail it; any other failure stands.
 """
 
 from __future__ import annotations
@@ -58,6 +63,39 @@ def test_results(tree: dict) -> dict[str, str]:
     return results
 
 
+MAX_TIMED_OUT = 2
+TIME_LIMIT = "Test exceeded execution time allowance"
+
+
+def timed_out(tree: dict) -> list[str]:
+    """The tests whose only failure is the time limit, as "Suite/name()"; none if there are many."""
+    found: list[str] = []
+
+    def messages(node: dict) -> list[str]:
+        own = [str(node.get("name"))] if node.get("nodeType") == "Failure Message" else []
+        return own + [text for child in node.get("children") or [] for text in messages(child)]
+
+    def walk(node: dict, suite: str | None) -> None:
+        kind = node.get("nodeType")
+        if kind == "Test Suite":
+            suite = node.get("name")
+        if kind == "Test Case" and suite:
+            texts = messages(node)
+            if (
+                node.get("result") == "Failed"
+                and texts
+                and all(t.startswith(TIME_LIMIT) for t in texts)
+            ):
+                found.append(f"{suite}/{node.get('name')}")
+            return
+        for child in node.get("children") or []:
+            walk(child, suite)
+
+    for node in tree.get("testNodes") or []:
+        walk(node, None)
+    return sorted(found) if len(found) <= MAX_TIMED_OUT else []
+
+
 def bundle_tests(path: Path) -> list[str]:
     """Every unit test there is, as "Target/Suite/name()"; none if they couldn't be listed."""
     enumeration = json.loads(path.read_text()) if path.is_file() else {"errors": ["no list"]}
@@ -80,27 +118,41 @@ def left_out(tree: dict, bundle: list[str]) -> list[str]:
 
 
 def report(
-    summary: dict, tree: dict, known: list[str], bundle: list[str]
+    summary: dict,
+    tree: dict,
+    known: list[str],
+    bundle: list[str],
+    second: tuple[dict, dict] | None = None,
 ) -> tuple[list[str], bool]:
-    passed, failed, skipped, total = (
-        summary[key] for key in ("passedTests", "failedTests", "skippedTests", "totalTestCount")
-    )
-    if not all(type(value) is int and value >= 0 for value in (passed, failed, skipped, total)):
+    runs = [(summary, tree), *([second] if second else [])]
+    counts = [
+        [s[key] for key in ("passedTests", "failedTests", "skippedTests", "totalTestCount")]
+        for s, _ in runs
+    ]
+    if not all(type(value) is int and value >= 0 for run in counts for value in run):
         raise SystemExit("Invalid XCTest result counts")
+    passed, failed, skipped, total = (sum(column) for column in zip(*counts, strict=True))
+    ran = test_results(tree)
+    again = test_results(second[1]) if second else {}
+    # A timed-out test that ran again is in both runs: its second result counts.
+    retried = [name for name in timed_out(tree) if name in again]
+    recovered = [name for name in retried if again[name] == "Passed"]
+    failed, total = failed - len(retried), total - len(retried)
+    ran.update(again)
     duplicates = sorted({entry for entry in known if known.count(entry) > 1})
     known_set = set(known)
     failures: dict[str, str] = {}
-    for item in summary.get("testFailures") or []:
+    for item in [item for s, _ in runs for item in s.get("testFailures") or []]:
         name = str(item.get("testIdentifierString") or item.get("testName") or "?")
-        failures.setdefault(name, str(item.get("failureText") or ""))
-    ran = test_results(tree)
+        if name not in recovered:
+            failures.setdefault(name, str(item.get("failureText") or ""))
     new = sorted(name for name in failures if name not in known_set)
     remaining = sorted(name for name in failures if name in known_set)
     # Only a listed test that RAN and passed is stale: a subset run says nothing of the rest.
     now_pass = sorted(
         name for name in known_set if ran.get(name) == "Passed" and name not in failures
     )
-    not_run = [test.split("/", 1)[1] for test in left_out(tree, bundle)]
+    not_run = [name for test in bundle if (name := test.split("/", 1)[1]) not in ran]
 
     lines = [
         "### iOS unit tests",
@@ -116,6 +168,7 @@ def report(
     ]
     if duplicates:
         lines.append(f"- Listed twice: {', '.join(duplicates)}")
+    lines.extend(f"- `{name}` timed out once, passed on re-run" for name in recovered)
 
     def table(title: str, names: list[str]) -> None:
         if not names:
@@ -149,17 +202,24 @@ def report(
 
 
 def main(argv: list[str]) -> int:
-    if argv[0] == "--left-out":
+    if argv[0] == "--run-again":
         tests_path, bundle_path = (Path(arg) for arg in argv[1:])
-        for test in left_out(json.loads(tests_path.read_text()), bundle_tests(bundle_path)):
+        tree = json.loads(tests_path.read_text())
+        stalled = [TARGET + name for name in timed_out(tree)]
+        for test in left_out(tree, bundle_tests(bundle_path)) + stalled:
             print(test.removesuffix("()"))
         return 0
-    summary_path, tests_path, known_path, bundle_path = (Path(arg) for arg in argv)
+    summary_path, tests_path, known_path, bundle_path, *second_paths = (Path(arg) for arg in argv)
+    second = None
+    if second_paths:
+        second_summary, second_tests = (json.loads(path.read_text()) for path in second_paths)
+        second = (second_summary, second_tests)
     lines, ok = report(
         json.loads(summary_path.read_text()),
         json.loads(tests_path.read_text()),
         read_known(known_path),
         bundle_tests(bundle_path),
+        second,
     )
     print("\n".join(lines))
     return 0 if ok else 1

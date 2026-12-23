@@ -104,7 +104,7 @@ def _enumeration(enabled: list[str], disabled: list[str]) -> dict:
     }
 
 
-def test_left_out_prints_what_only_testing_takes(tmp_path, capsys) -> None:
+def test_run_again_prints_what_only_testing_takes(tmp_path, capsys) -> None:
     results, bundle = tmp_path / "results.json", tmp_path / "bundle.json"
     results.write_text(json.dumps(_tree({"B/testFine()": "Passed", "B/testBad()": "Failed"})))
     bundle.write_text(
@@ -115,8 +115,75 @@ def test_left_out_prints_what_only_testing_takes(tmp_path, capsys) -> None:
             )
         )
     )
-    assert ios_test_report.main(["--left-out", str(results), str(bundle)]) == 0
+    assert ios_test_report.main(["--run-again", str(results), str(bundle)]) == 0
     assert capsys.readouterr().out == "DossierMDTests/A/testPin\n"
+
+
+TIME_LIMIT = "Test exceeded execution time allowance of 3 minutes"
+
+
+def _with_messages(results: dict[str, str], messages: dict[str, list[str]]) -> dict:
+    tree = _tree(results)
+    for suite in tree["testNodes"][0]["children"][0]["children"]:
+        for case in suite["children"]:
+            case["children"] = [
+                {"nodeType": "Failure Message", "name": text}
+                for text in messages.get(f"{suite['name']}/{case['name']}", [])
+            ]
+    return tree
+
+
+def _run_twice(second: dict[str, str], messages: list[str]) -> tuple[str, bool]:
+    first = {"A/testSlow()": "Failed", "B/testFine()": "Passed"}
+    lines, ok = ios_test_report.report(
+        _summary(first),
+        _with_messages(first, {"A/testSlow()": messages}),
+        [],
+        [f"DossierMDTests/{name}" for name in first],
+        (_summary(second), _tree(second)),
+    )
+    return "\n".join(lines), ok
+
+
+def test_a_test_that_only_timed_out_and_then_passes_is_named_and_does_not_fail() -> None:
+    text, ok = _run_twice({"A/testSlow()": "Passed"}, [TIME_LIMIT])
+    assert ok
+    assert "2 passed, 0 failed, 0 skipped; 2 total" in text
+    assert "- `A/testSlow()` timed out once, passed on re-run" in text
+
+
+def test_a_second_failure_or_another_kind_of_failure_stands() -> None:
+    text, ok = _run_twice({"A/testSlow()": "Failed"}, [TIME_LIMIT])
+    assert not ok
+    assert "1 passed, 1 failed, 0 skipped; 2 total" in text and "timed out once" not in text
+    assert not _run_twice({"A/testSlow()": "Passed"}, [TIME_LIMIT, "XCTAssertEqual failed"])[1]
+    assert not _run_twice({"C/testOther()": "Passed"}, [TIME_LIMIT])[1]
+
+
+def test_a_left_out_test_counts_with_its_second_run() -> None:
+    first, second = {"B/testFine()": "Passed"}, {"A/testLost()": "Passed"}
+    bundle = ["DossierMDTests/A/testLost()", "DossierMDTests/B/testFine()"]
+    lines, ok = ios_test_report.report(
+        _summary(first), _tree(first), [], bundle, (_summary(second), _tree(second))
+    )
+    assert ok and "2 passed, 0 failed, 0 skipped; 2 total" in lines
+    second = {"A/testLost()": "Failed"}
+    assert not ios_test_report.report(
+        _summary(first), _tree(first), [], bundle, (_summary(second), _tree(second))
+    )[1]
+
+
+def test_only_one_or_two_timed_out_tests_run_again() -> None:
+    names = ["A/testOne()", "A/testTwo()", "B/testThree()"]
+
+    def stalled(count: int) -> list[str]:
+        chosen = names[:count]
+        return ios_test_report.timed_out(
+            _with_messages(dict.fromkeys(chosen, "Failed"), dict.fromkeys(chosen, [TIME_LIMIT]))
+        )
+
+    assert stalled(2) == names[:2]
+    assert stalled(3) == []
 
 
 def test_a_test_without_a_verdict_never_ran() -> None:
