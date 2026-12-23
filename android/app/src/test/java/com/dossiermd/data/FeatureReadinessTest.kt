@@ -202,6 +202,20 @@ class FeatureReadinessTest {
         assertNotNull("an old answer wiped the vault", v.read(me.id, "B", VaultDatasets.ME))
     }
 
+    // TWIN: iOS FeatureReadinessTests.testTheBackgroundReadThatStartedLastDecidesTheFormat.
+    @Test fun theBackgroundReadThatStartedLastDecidesTheFormat() = runSessionIo {
+        val repo = api.repository()
+        val me = testSession().me
+        val (entered, release) = holdFirstMe(repo, me.copy(date_style = "mdy"), me.copy(date_style = "ymd"))
+        val older = async { runCatching { repo.loadSession(refreshVault = false, background = true) } }
+        entered.await()
+        repo.loadSession(refreshVault = false, background = true)
+        assertEquals("ymd", com.dossiermd.ui.DateFormatPrefs.context.dateStyle)
+        release.complete(Unit)
+        older.await().getOrThrow()
+        assertEquals("ymd", com.dossiermd.ui.DateFormatPrefs.context.dateStyle)
+    }
+
     @Test fun offlineUsesVaultFamilyRatherThanPersonalFirst() = runSessionIo {
         val saved = requireNotNull(api.repository(vault()).loadSessionOffline())
         assertEquals("B", saved.activeFamilyId)

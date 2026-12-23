@@ -1207,9 +1207,12 @@ class DossierMDRepository(
      *  [background] is a read whose session the app does not adopt: a reminder check, a sync, a
      *  snapshot refresh. It neither ends another session read nor is ended by one. When a read the
      *  app adopts (or a profile save) starts meanwhile, that one decides the preferences and the
-     *  vault, and this read leaves them alone. Twin: iOS `loadSession(background:)`. */
+     *  vault, and this read leaves them alone. Of reads that overlap, only one that started later
+     *  than the last to publish may publish. Twin: iOS `loadSession(background:)`. */
     private val flagGeneration = java.util.concurrent.atomic.AtomicLong()
     fun invalidateFeatureFlags() { flagGeneration.incrementAndGet() }
+    private val readOrder = java.util.concurrent.atomic.AtomicLong()
+    private val publishedRead = java.util.concurrent.atomic.AtomicLong()
 
     /** With no app lock, a new process gets its family keys back from the device's own wrap. A read the
      *  server must decrypt for (the reminder feed too) is refused without them. */
@@ -1225,6 +1228,7 @@ class DossierMDRepository(
     suspend fun loadSession(refreshVault: Boolean = true, applyPreferences: Boolean = true, callDeadlineMs: Long? = null, preferredFamilyId: String? = null, background: Boolean = false): Session {
         restoreBackgroundKeys()
         val flagsRequest = if (background) flagGeneration.get() else flagGeneration.incrementAndGet()
+        val order = readOrder.incrementAndGet()
         val preferenceGeneration = tokens.displayGeneration()
         val preferenceRevision = when {
             !applyPreferences -> null
@@ -1279,12 +1283,15 @@ class DossierMDRepository(
         }
         currentCoroutineContext().ensureActive()
         requireCurrent()
-        if (applyPreferences && flagsRequest == flagGeneration.get()) {
+        var newest = flagsRequest == flagGeneration.get()
+        if (applyPreferences && newest) {
             val accepted = withContext(Dispatchers.Main.immediate) {
-                tokens.withDisplayGeneration(preferenceGeneration, preferenceRevision) { applySessionPrefs(me) }
+                newest = publishedRead.getAndUpdate { maxOf(it, order) } < order
+                !newest || tokens.withDisplayGeneration(preferenceGeneration, preferenceRevision) { applySessionPrefs(me) }
             }
             if (!accepted && !background) throw kotlinx.coroutines.CancellationException("Profile changed")
-            if (accepted) persistDisplayPrefs(me, preferenceGeneration, preferenceRevision!!)
+            newest = newest && accepted
+            if (newest) persistDisplayPrefs(me, preferenceGeneration, preferenceRevision!!)
         }
         // A cancelled or replaced owner must not schedule a replay or a sweep below.
         currentCoroutineContext().ensureActive()
@@ -1293,7 +1300,7 @@ class DossierMDRepository(
         // The claimed queue has entries waiting, and this session is what the replay was missing.
         if (held == HeldVault.RESUMED) runCatching { scheduleSessionReplay() }
         // Keep the offline snapshot fresh (background, throttled).
-        if (refreshVault && flagsRequest == flagGeneration.get()) refreshVaultSoon(session)
+        if (refreshVault && newest && flagsRequest == flagGeneration.get()) refreshVaultSoon(session)
         return session
     }
 

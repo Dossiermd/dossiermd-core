@@ -225,6 +225,21 @@ final class FeatureReadinessTests: XCTestCase {
         XCTAssertNotNil(fixture.vault.read("user-1", "B", VaultDatasets.RECORDS), "an old answer wiped the vault")
     }
 
+    // TWIN: Android FeatureReadinessTest.theBackgroundReadThatStartedLastDecidesTheFormat.
+    @MainActor func testTheBackgroundReadThatStartedLastDecidesTheFormat() async throws {
+        let fixture = VMFixture.make(), gate = RecoveryResponseGate()
+        defer { gate.release(); fixture.tearDown(); DateFormatPrefs.clear() }
+        let me = String(RecoveryURLProtocol.me("Me").dropLast())
+        RecoveryURLProtocol.route("/me", .init(body: me + #", "date_style":"mdy"}"#, gate: gate), .init(body: me + #", "date_style":"ymd"}"#))
+        let older = Task { try await fixture.repository.loadSession(refreshVault: false, background: true) }
+        await waitForGate(gate)
+        _ = try await fixture.repository.loadSession(refreshVault: false, background: true)
+        XCTAssertEqual(DateFormatPrefs.dateStyle, "ymd")
+        gate.release()
+        _ = try await older.value
+        XCTAssertEqual(DateFormatPrefs.dateStyle, "ymd")
+    }
+
     func testOfflineUsesVaultFamilyRatherThanPersonalFirst() async throws {
         let fixture = VMFixture.make()
         defer { fixture.tearDown() }
