@@ -336,7 +336,7 @@ struct FeatureOffPage: View {
             }
             VStack(spacing: 4) {
                 Button(buttonLabel, action: onRestore)
-                    .buttonStyle(.borderedProminent)
+                    .buttonStyle(.brandProminent)
                     .disabled(saving)
                 Button("Manage features", action: onManageFeatures)
                     .buttonStyle(.plain)

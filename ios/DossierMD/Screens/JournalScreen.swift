@@ -622,7 +622,7 @@ private struct JournalDayEditor: View {
             } label: {
                 Text(journalSubmit.saving ? "Saving…" : isToday ? "Save today's entry" : "Save this entry").frame(maxWidth: .infinity)
             }
-            .buttonStyle(.borderedProminent)
+            .buttonStyle(.brandProminent)
             .disabled(!canSave)
             .replaceDamagedDialog(asked: $replacing, shown: dayEntry) { save(replacesDamaged: true) }
         }

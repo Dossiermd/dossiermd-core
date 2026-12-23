@@ -41,7 +41,7 @@ struct RegimenDuplicateReview: View {
                 Button(action: onConfirm) {
                     Text(restart ? DuplicateReviewCopy.restart : DuplicateReviewCopy.add).frame(maxWidth: .infinity)
                 }
-                .buttonStyle(.borderedProminent)
+                .buttonStyle(.brandProminent)
                 .disabled(person == nil || busy || blockedReason != nil)
                 Button(action: onBack) { Text(DuplicateReviewCopy.back).frame(maxWidth: .infinity) }
                     .buttonStyle(.bordered)

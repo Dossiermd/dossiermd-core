@@ -198,7 +198,7 @@ struct TargetsStep: View {
             Button { save() } label: {
                 Text("Save").frame(maxWidth: .infinity)
             }
-            .buttonStyle(.borderedProminent)
+            .buttonStyle(.brandProminent)
             .disabled(!canSave)
         }
         // Typed input not yet saved, for the wizard's discard guard.

@@ -162,7 +162,7 @@ struct DocumentsScreen: View {
                     Text(upload.uploading ? "Uploading…" : "Upload document")
                         .frame(maxWidth: .infinity)
                 }
-                .buttonStyle(.borderedProminent)
+                .buttonStyle(.brandProminent)
                 .focusReturnTarget(uploadAnchor)
                 Button {
                     collectionUploadOpen = true
@@ -453,7 +453,7 @@ struct CollectionDetailScreen: View {
                     Text("View image series (\(dicomSlices.count) slices)")
                         .frame(maxWidth: .infinity)
                 }
-                .buttonStyle(.borderedProminent)
+                .buttonStyle(.brandProminent)
                 .disabled(checking)
                 .scanGated(checking ? .CHECKING : .OPEN)
                 if checking { MutedText(SCAN_PENDING_HINT) }

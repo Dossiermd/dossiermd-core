@@ -116,3 +116,13 @@ def test_every_accent_is_the_webs() -> None:
             colours += [on_primary] * (len(ACCENT_FIELDS) - len(colours))
             expected = [web[f"{mode} {accent}"][css] for mode, css in ACCENT_FIELDS]
             assert colours == expected, f"{phone}: {accent}"
+
+
+def test_ios_filled_buttons_use_the_accents_own_ink() -> None:
+    """`.borderedProminent` draws a white label whatever the accent; only the shared style may use it."""
+    users = {
+        path.name
+        for path in (ROOT / "ios/DossierMD").rglob("*.swift")
+        if ".buttonStyle(.borderedProminent)" in path.read_text(encoding="utf-8")
+    }
+    assert users == {"Theme.swift"}

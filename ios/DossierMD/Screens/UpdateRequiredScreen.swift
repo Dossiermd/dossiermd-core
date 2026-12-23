@@ -39,7 +39,7 @@ struct UpdateRequiredScreen: View {
                 .multilineTextAlignment(.center)
             if let store = APP_STORE_URL {
                 Button(UPDATE_REQUIRED_OPEN_STORE_IOS) { openURL(store) }
-                    .buttonStyle(.borderedProminent)
+                    .buttonStyle(.brandProminent)
                     .accessibilityIdentifier("update.store")
             }
             Button(UPDATE_REQUIRED_CHECK_AGAIN) {

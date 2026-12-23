@@ -203,6 +203,34 @@ let successColor: Color = .brandSuccess
 /// Recessed shade for adjacent-month calendar cells (web --calendar-outside).
 let calendarOutsideColor: Color = dynamicBrand(light: Brand.calendarOutside, dark: Brand.dCalendarOutside)
 
+// MARK: - Filled buttons
+
+/// The app's one filled button. `.borderedProminent` always draws a white label, which can't be
+/// read on the light accents of the dark theme; this gives it the accent's paired ink. A disabled
+/// or destructive button keeps the system's own colours.
+struct BrandProminentButtonStyle: PrimitiveButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        Button(role: configuration.role, action: { configuration.trigger() }) {
+            BrandProminentLabel(label: configuration.label, destructive: configuration.role == .destructive)
+        }
+        .buttonStyle(.borderedProminent)
+    }
+}
+
+private struct BrandProminentLabel<Label: View>: View {
+    let label: Label
+    let destructive: Bool
+    @Environment(\.isEnabled) private var isEnabled
+
+    var body: some View {
+        label.foregroundStyle(isEnabled && !destructive ? AnyShapeStyle(Color.brandPrimaryFg) : AnyShapeStyle(.foreground))
+    }
+}
+
+extension PrimitiveButtonStyle where Self == BrandProminentButtonStyle {
+    static var brandProminent: BrandProminentButtonStyle { BrandProminentButtonStyle() }
+}
+
 // MARK: - Tones
 
 /// Editorial accent tones (web `Tone`) for category/status dots, badges, charts and tinted

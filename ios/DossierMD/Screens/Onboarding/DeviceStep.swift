@@ -58,7 +58,7 @@ struct DeviceStep: View {
                 } label: {
                     Text("Continue").frame(maxWidth: .infinity)
                 }
-                .buttonStyle(.borderedProminent)
+                .buttonStyle(.brandProminent)
             }
         }
         // Already asked earlier (Settings, or a previous run): show it as connected.

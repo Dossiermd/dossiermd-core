@@ -232,7 +232,7 @@ private struct ProfileCard: View {
             if dirty { Text("Unsaved changes") }
             SettingsRemoteChange(guardState: vm.settingsDraftGuard)
             Button(saving ? "Saving…" : "Save profile") { save() }
-                .buttonStyle(.borderedProminent)
+                .buttonStyle(.brandProminent)
                 .disabled(!dirty || name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || name.trimmingCharacters(in: .whitespacesAndNewlines).count > 200 || saving)
             if !receipt.isEmpty { Text(receipt).accessibilityAddTraits(.updatesFrequently) }
         }
@@ -292,7 +292,7 @@ private struct FamilyNameCard: View {
             if dirty { Text("Unsaved changes") }
             SettingsRemoteChange(guardState: vm.settingsDraftGuard)
             Button(saving ? "Saving…" : "Save family") { save() }
-                .buttonStyle(.borderedProminent)
+                .buttonStyle(.brandProminent)
                 .disabled(!canManage(session) || !dirty || saving || name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || name.trimmingCharacters(in: .whitespacesAndNewlines).count > 200)
             if !receipt.isEmpty { Text(receipt).accessibilityAddTraits(.updatesFrequently) }
         }
@@ -591,7 +591,7 @@ private struct ReferralCard: View {
                         } label: {
                             Text("Get your referral link").frame(maxWidth: .infinity)
                         }
-                        .buttonStyle(.borderedProminent)
+                        .buttonStyle(.brandProminent)
                         .disabled(!canEdit(session) || actions.busy("mint"))
                         ActionWriteErrors(writes: actions)
                     } else {
