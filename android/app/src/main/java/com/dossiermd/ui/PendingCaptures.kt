@@ -19,6 +19,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.Dispatchers
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.liveRegion
 
@@ -124,14 +125,18 @@ internal fun CaptureRefusalNotice(writes: List<OfflineQueue.PendingWrite>, famil
     if (refused.isNotEmpty()) MutedText("${refused.size} saved ${if (refused.size == 1) "entry needs" else "entries need"} review; DossierMD refused to sync (${refused.map { it.failureStatus }.distinct().joinToString(", ")}).")
 }
 
-/** TWIN: iOS ParkedCaptureNotice. Review acknowledges the warning, never the capture. */
+/** TWIN: iOS ParkedCaptureNotice. Review acknowledges the warning, never the capture; only a
+ *  confirmed Discard removes an entry. */
 @Composable
-internal fun ParkedCaptureNotice(writes: List<OfflineQueue.PendingWrite>, familyId: String) {
+internal fun ParkedCaptureNotice(queue: OfflineQueue?, writes: List<OfflineQueue.PendingWrite>, familyId: String) {
     val parked = writes.filter { it.familyId == familyId && it.confirmedId == null && it.retryBlockedReason != null }
     if (parked.isEmpty()) return
     val keys = parked.map { it.idempotencyKey }.toSet()
     var expanded by remember(keys) { mutableStateOf(false) }
     var reviewed by remember(keys) { mutableStateOf(false) }
+    var discarding by remember(keys) { mutableStateOf<OfflineQueue.PendingWrite?>(null) }
+    var discardError by remember(keys) { mutableStateOf<String?>(null) }
+    val scope = rememberCoroutineScope()
     Column {
         FormActionMessage(error = "This attempt is too old to retry safely. Check your saved history before starting a new entry.")
         TextButton(onClick = { expanded = !expanded }, modifier = Modifier.heightIn(min = 48.dp)) {
@@ -139,10 +144,32 @@ internal fun ParkedCaptureNotice(writes: List<OfflineQueue.PendingWrite>, family
         }
         if (expanded) parked.forEach { write ->
             val date = if (write.retryBlockedReason == "clock") "Capture time unavailable" else fmtInstant(write.capturedAtEpochMs)
-            MutedText("${write.kind.replace('_', ' ').replaceFirstChar { it.uppercase() }} · $date")
+            val label = "${write.kind.replace('_', ' ').replaceFirstChar { it.uppercase() }} · $date"
+            MutedText(label)
+            if (queue != null) TextButton(onClick = { discarding = write },
+                modifier = Modifier.heightIn(min = 48.dp).semantics { contentDescription = "Discard $label" }) { Text("Discard") }
         }
+        discardError?.let { MutedText(it) }
         if (!reviewed) TextButton(onClick = { reviewed = true }, modifier = Modifier.heightIn(min = 48.dp)) { Text("I've checked saved history") }
         else MutedText("Starting a new entry could create a duplicate if the earlier save completed.")
+    }
+    discarding?.let { write ->
+        val noun = write.kind.replace('_', ' ')
+        com.dossiermd.ui.design.ConfirmDialog(
+            title = "Discard this $noun?",
+            body = "This removes the copy on this device. It may already be in your saved history.",
+            confirmLabel = "Discard",
+            destructive = true,
+            onConfirm = {
+                discarding = null
+                scope.launch {
+                    try { withContext(Dispatchers.IO) { queue?.remove(write.idempotencyKey) }
+                    } catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled
+                    } catch (_: Exception) { discardError = "Could not discard this $noun. Please try again." }
+                }
+            },
+            onDismiss = { discarding = null },
+        )
     }
 }
 
@@ -251,13 +278,14 @@ internal suspend fun recaptureReviewed(repo: DossierMDRepository, previous: Offl
     body: Any, sourceDocumentId: String? = previous?.sourceDocumentId,
     write: suspend (idempotencyKey: String) -> com.dossiermd.data.QuickLogOutcome): CaptureReceipt {
     val queue = repo.offlineQueue()
-    val unchanged = previous != null && AppGson.toJsonTree(body) ==
-        com.google.gson.JsonParser.parseString(previous.bodyJson)
+    val unchanged = previous != null && AppGson.toJson(body) == previous.bodyJson
     val key = if (unchanged) previous!!.idempotencyKey else java.util.UUID.randomUUID().toString()
     suspend fun dropRefused() {
-        if (previous != null && previous.idempotencyKey != key && queue != null && repo.offlineQueue() === queue) {
+        if (previous == null || queue == null || repo.offlineQueue() !== queue) return
+        if (previous.idempotencyKey != key) {
             kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable + kotlinx.coroutines.Dispatchers.IO) { queue.remove(previous.idempotencyKey) }
         }
+        repo.scheduleUserRetry()
     }
     val receipt = try {
         CaptureReceipt(key, kotlinx.coroutines.withContext(com.dossiermd.data.offline.CaptureIdentity(key, sourceDocumentId = sourceDocumentId)) { write(key) })
@@ -286,9 +314,11 @@ internal suspend fun replaceReviewed(repo: DossierMDRepository, refused: Offline
     val key = kotlinx.coroutines.currentCoroutineContext()[com.dossiermd.data.offline.CaptureIdentity]?.idempotencyKey
     val queue = repo.offlineQueue()
     suspend fun dropRefused() {
-        if (refused != null && refused.idempotencyKey != key && queue != null && repo.offlineQueue() === queue) {
+        if (refused == null || queue == null || repo.offlineQueue() !== queue) return
+        if (refused.idempotencyKey != key) {
             kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable + kotlinx.coroutines.Dispatchers.IO) { queue.remove(refused.idempotencyKey) }
         }
+        repo.scheduleUserRetry()
     }
     val outcome = try { write() } catch (e: Throwable) {
         val queued = refused != null && key != null && queue != null &&

@@ -141,18 +141,23 @@ class CaptureOrderingTest {
         OfflineState.markOffline(null)
         val queue = repo.offlineQueue()!!
         val body = JournalEntryUpsert(member_id = "m", entry_date = "2026-10-08", text = "draft")
-        val first = com.dossiermd.ui.captureWithReceipt { repo.saveJournalEntry("family-1", body) }
+        var userRetries = 0
+        repo.scheduleUserRetry = { userRetries++ }
+        val first = com.dossiermd.ui.recaptureReviewed(repo, null, body) { repo.saveJournalEntry("family-1", body) }
+        assertEquals("a first capture keeps a drain that is already waiting", 0, userRetries)
         queue.sendMutex.lock(); queue.sendMutex.unlock()
         queue.setFailure(first.key, 422, "reason")
         val refused = queue.snapshot().single()
         val retry = com.dossiermd.ui.recaptureReviewed(repo, refused, body) { repo.saveJournalEntry("family-1", body) }
         assertEquals(first.key, retry.key)
+        assertEquals(1, userRetries)
         assertEquals(true, queue.snapshot().single().willReplay)
         queue.sendMutex.lock(); queue.sendMutex.unlock()
         queue.setFailure(first.key, 422, "reason")
         val corrected = body.copy(text = "corrected")
         val correction = com.dossiermd.ui.recaptureReviewed(repo, queue.snapshot().single(), corrected) { repo.saveJournalEntry("family-1", corrected) }
         org.junit.Assert.assertNotEquals(first.key, correction.key)
+        assertEquals(2, userRetries)
         assertEquals(correction.key, queue.snapshot().single().idempotencyKey)
         assertEquals("corrected", JsonParser.parseString(queue.snapshot().single().bodyJson).asJsonObject["text"].asString)
         queue.sendMutex.lock(); queue.sendMutex.unlock()
@@ -165,7 +170,11 @@ class CaptureOrderingTest {
                 org.junit.Assert.fail("a failed durable capture cannot replace the refused draft")
             } catch (_: com.dossiermd.data.offline.CaptureStorageException) { /* Encryption fixture deliberately refused: a typed local-storage failure. */ }
             assertEquals(kept, queue.snapshot().single())
+            assertEquals("nothing new was captured", 2, userRetries)
         } finally { queue.dataKey.onUse = null }
+        com.dossiermd.ui.replaceReviewed(repo, queue.snapshot().single()) { repo.saveJournalEntry("family-1", body) }
+        assertEquals(3, userRetries)
+        assertEquals("draft", JsonParser.parseString(queue.snapshot().single().bodyJson).asJsonObject["text"].asString)
     }
 
     @Test fun correctedCaptureQueuedBeforeALateThrowStillRemovesTheRefusedCopy() = runBlocking {

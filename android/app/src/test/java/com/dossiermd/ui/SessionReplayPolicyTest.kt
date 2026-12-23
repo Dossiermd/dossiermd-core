@@ -202,8 +202,8 @@ class SessionReplayPolicyTest {
         }
         assertEquals("The server wouldn't accept an entry", refusedSyncNotificationTitle(1))
         assertEquals("The server wouldn't accept 4 entries", refusedSyncNotificationTitle(4))
-        assertTrue(refusedSyncNotificationBody(1).contains("retry it or discard it"))
-        assertTrue(refusedSyncNotificationBody(4).contains("retry them or discard them"))
+        assertEquals("It's still saved on this device. Open DossierMD to retry it or discard it.", refusedSyncNotificationBody(1))
+        assertEquals("They're still saved on this device. Open DossierMD to retry them or discard them.", refusedSyncNotificationBody(4))
     }
 
     // --- Whose 403 is it? --------------------------------------------------------------

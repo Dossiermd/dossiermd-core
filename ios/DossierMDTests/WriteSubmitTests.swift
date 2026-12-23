@@ -203,7 +203,7 @@ final class WriteSubmitTests: XCTestCase {
             var submit = CreateSubmit()
             _ = submit.begin(snapshot: original, clock: clock.clock)
             submit.end(outcome: nil, error: URLError(.networkConnectionLost))
-            if rollback { clock.wall -= 1 } else { clock.wall += 6 * 86_400_000; clock.mono += 6 * 86_400_000 }
+            if rollback { clock.wall -= 2 * 86_400_000 } else { clock.wall += 6 * 86_400_000; clock.mono += 6 * 86_400_000 }
             XCTAssertNil(submit.begin(snapshot: original, clock: clock.clock))
             XCTAssertEqual(submit.phase, .PARKED)
             XCTAssertFalse(submit.canRetry)

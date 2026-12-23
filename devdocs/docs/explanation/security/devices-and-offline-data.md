@@ -266,7 +266,9 @@ the body would hold decrypted values in a plaintext column
 landed answers with the original receipt instead of creating a second row. Receipts are scoped to
 the user and the family, so a key replayed against another family is refused. For queued kinds the
 receipt is kept for a year, because a queue can sit through a long trip or a hospital stay
-([`QUEUE_RETENTION_DAYS`](gh:app/services/idempotency.py#QUEUE_RETENTION_DAYS)).
+([`QUEUE_RETENTION_DAYS`](gh:app/services/idempotency.py#QUEUE_RETENTION_DAYS)). The phones stop
+resending a week before that ([`OfflinePolicy.kt`](gh:android/app/src/main/java/com/dossiermd/data/offline/OfflinePolicy.kt)):
+an older entry stays on the phone until the person has checked the saved history and discards it.
 
 A refused entry is never deleted automatically. It becomes an encrypted "Needs review" item with
 Retry and a confirmed Discard, because the queue may be the only copy. An entry that fails

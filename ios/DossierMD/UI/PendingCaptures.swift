@@ -55,11 +55,16 @@ struct CaptureRefusalNotice: View {
     }
 }
 
-// TWIN: Android ParkedCaptureNotice. Review acknowledges the warning, never the capture.
+// TWIN: Android ParkedCaptureNotice. Review acknowledges the warning, never the capture; only a
+// confirmed Discard removes an entry.
 struct ParkedCaptureNotice: View {
+    let queue: OfflineQueue?
     let writes: [OfflineQueue.PendingWrite]
     let familyId: String
     @State private var reviewed = false
+    @State private var discarding: OfflineQueue.PendingWrite?
+    @State private var discardError: String?
+    private func noun(_ write: OfflineQueue.PendingWrite) -> String { write.kind.replacingOccurrences(of: "_", with: " ") }
     var body: some View {
         let parked = writes.filter { $0.familyId == familyId && $0.confirmedId == nil && $0.retryBlockedReason != nil }
         if !parked.isEmpty {
@@ -68,13 +73,31 @@ struct ParkedCaptureNotice: View {
                 DisclosureGroup("\(parked.count) saved \(parked.count == 1 ? "entry needs" : "entries need") history review") {
                     ForEach(parked, id: \.idempotencyKey) { write in
                         let date = write.retryBlockedReason == "clock" ? "Capture time unavailable" : fmtInstant(write.capturedAtEpochMs)
-                        MutedText("\(write.kind.replacingOccurrences(of: "_", with: " ").capitalized) · \(date)")
+                        let label = "\(noun(write).capitalized) · \(date)"
+                        MutedText(label)
+                        if queue != nil {
+                            Button("Discard", role: .destructive) { discarding = write }
+                                .frame(minHeight: 44).accessibilityLabel("Discard \(label)")
+                        }
                     }
                 }.frame(minHeight: 44)
+                if let discardError { WriteErrorText(message: discardError) }
                 if reviewed { MutedText("Starting a new entry could create a duplicate if the earlier save completed.") }
                 else { Button("I've checked saved history") { reviewed = true }.frame(minHeight: 44) }
             }
-            .onChange(of: parked.map(\.idempotencyKey).sorted()) { _, _ in reviewed = false }
+            .onChange(of: parked.map(\.idempotencyKey).sorted()) { _, _ in reviewed = false; discardError = nil }
+            .confirmationDialog("Discard this \(discarding.map(noun) ?? "entry")?", isPresented: Binding(
+                get: { discarding != nil }, set: { if !$0 { discarding = nil } }), titleVisibility: .visible, presenting: discarding) { write in
+                Button("Discard", role: .destructive) { discard(write) }
+                Button("Cancel", role: .cancel) {}
+            } message: { _ in Text("This removes the copy on this device. It may already be in your saved history.") }
+        }
+    }
+    private func discard(_ write: OfflineQueue.PendingWrite) {
+        guard let queue else { return }
+        Task {
+            do { try await Task.detached { try await queue.remove(write.idempotencyKey) }.value }
+            catch { discardError = "Could not discard this \(noun(write)). Please try again." }
         }
     }
 }
@@ -143,7 +166,7 @@ struct RefusedCaptureReceipt: View {
                     Button("Retry sync") { change { queue in
                         guard let current = await queue.snapshot().first(where: { $0.idempotencyKey == write.idempotencyKey }), current.retryBlockedReason == nil else { return }
                         try await queue.setFailure(write.idempotencyKey, nil)
-                        if try await queue.prepareForSend(write.idempotencyKey, queue.retryClock.wallMs()) != nil { OfflineReplay.schedule() }
+                        if try await queue.prepareForSend(write.idempotencyKey, queue.retryClock.wallMs()) != nil { OfflineReplay.schedule(userRetry: true) }
                     } }.disabled(repo.offlineQueue()?.openedProjection()?.first(where: { $0.idempotencyKey == write.idempotencyKey }).map { $0.retryBlockedReason != nil || $0.confirmedId != nil } ?? true)
                 }
                 Button("Discard", role: .destructive) { discard = true }
@@ -269,7 +292,7 @@ private struct MeasurementCaptureReceipt: View {
                     return try await queue.prepareForSend(live.idempotencyKey, queue.retryClock.wallMs()) != nil
                 }.value
                 guard ready, repo.offlineQueue() === queue, repo.tokens.refreshOwner()?.generation == generation else { return }
-                OfflineState.shared.retry(); OfflineReplay.schedule()
+                OfflineState.shared.retry(); OfflineReplay.schedule(userRetry: true)
             } catch {
                 if repo.offlineQueue() === queue && repo.tokens.refreshOwner()?.generation == generation {
                     actionError = "Could not retry this reading. Please try again."
@@ -324,13 +347,15 @@ struct RefusedIntakeReceipts: View {
 func recaptureReviewed<B: Encodable>(_ repo: DossierMDRepository, _ previous: OfflineQueue.PendingWrite?,
     _ body: B, sourceDocumentId: String? = nil, _ write: (_ idempotencyKey: String) async throws -> QuickLogOutcome) async throws -> CaptureReceipt {
     let queue = repo.offlineQueue()
-    let old = previous.flatMap { try? JSONSerialization.jsonObject(with: Data($0.bodyJson.utf8)) as? NSDictionary }
-    let new = try JSONSerialization.jsonObject(with: JSONEncoder().encode(body)) as? NSDictionary
-    let key = old != nil && old!.isEqual(new) ? previous!.idempotencyKey : UUID().uuidString
+    let bodyJson = try captureBodyJson(body)
+    let unchanged = previous.map { $0.bodyJson.utf8.elementsEqual(bodyJson.utf8) } ?? false
+    let key = unchanged ? previous!.idempotencyKey : UUID().uuidString
     func dropRefused() async throws {
-        if let previous, previous.idempotencyKey != key, let queue, repo.offlineQueue() === queue {
+        guard let previous, let queue, repo.offlineQueue() === queue else { return }
+        if previous.idempotencyKey != key {
             try await Task.detached { try await queue.remove(previous.idempotencyKey) }.value
         }
+        repo.scheduleUserRetry()
     }
     let receipt: CaptureReceipt
     do {
@@ -361,9 +386,11 @@ func replaceReviewed(_ repo: DossierMDRepository, _ refused: OfflineQueue.Pendin
     let key = CaptureIdentity.idempotencyKey
     let queue = repo.offlineQueue()
     func dropRefused() async throws {
-        if let refused, refused.idempotencyKey != key, let queue, repo.offlineQueue() === queue {
+        guard let refused, let queue, repo.offlineQueue() === queue else { return }
+        if refused.idempotencyKey != key {
             try await Task.detached { try await queue.remove(refused.idempotencyKey) }.value
         }
+        repo.scheduleUserRetry()
     }
     let outcome: QuickLogOutcome
     do { outcome = try await write() } catch {

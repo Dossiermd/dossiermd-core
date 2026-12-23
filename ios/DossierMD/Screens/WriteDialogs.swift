@@ -470,7 +470,7 @@ struct AddEventDialog: View {
                     let childOwner = WriteOwner(epoch: writeOwner.epoch, userId: writeOwner.userId,
                         familyId: writeOwner.familyId, subjectId: id, endpoint: writeOwner.endpoint)
                     childAttempts[id] = WriteSnapshot(owner: previous?.owner ?? childOwner,
-                        bodyJson: String(decoding: try JSONEncoder().encode(childBody), as: UTF8.self),
+                        bodyJson: try captureBodyJson(childBody),
                         key: previous?.key ?? UUID().uuidString, capturedAtEpochMs: previous?.capturedAtEpochMs ?? capturedAt)
                 }
             }

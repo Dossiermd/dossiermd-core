@@ -255,7 +255,7 @@ class FormWriteDeadlineTest {
             val original = WriteSnapshot(keyedOwner, originalJson, "reading-key-0001", clock.wall)
             state.runKeyed(original, write = { sends++; throw java.net.SocketException("lost") }) {}
             runCurrent()
-            if (rollback) clock.wall-- else { clock.wall += OfflinePolicy.FORM_RETRY_MAX_AGE_MS; clock.mono += OfflinePolicy.FORM_RETRY_MAX_AGE_MS }
+            if (rollback) clock.wall -= 2 * 86_400_000L else { clock.wall += OfflinePolicy.FORM_RETRY_MAX_AGE_MS; clock.mono += OfflinePolicy.FORM_RETRY_MAX_AGE_MS }
             state.retry(); runCurrent()
             assertEquals(1, sends)
             assertEquals(WritePhase.PARKED, state.phase)

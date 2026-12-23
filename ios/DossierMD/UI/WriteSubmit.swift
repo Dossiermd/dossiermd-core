@@ -212,12 +212,17 @@ func formWriteOwner(_ repo: DossierMDRepository, _ familyId: String, _ subjectId
         subjectId: subjectId, endpoint: endpoint)
 }
 
-func formWriteSnapshot<B: Encodable>(_ body: B, owner: WriteOwner, submit: CreateSubmit) throws -> WriteSnapshot {
-    // Sorted keys: Foundation's key order is not stable between encodings, and a retry compares
-    // its body with the frozen one byte for byte.
+/// The one text of a body that is frozen in a snapshot or kept in the offline queue. Sorted keys:
+/// Foundation's key order is not stable between encodings, and a retry compares its body with the
+/// frozen one byte for byte.
+func captureBodyJson<B: Encodable>(_ body: B) throws -> String {
     let encoder = JSONEncoder()
     encoder.outputFormatting = .sortedKeys
-    return WriteSnapshot(owner: owner, bodyJson: String(decoding: try encoder.encode(body), as: UTF8.self),
+    return String(decoding: try encoder.encode(body), as: UTF8.self)
+}
+
+func formWriteSnapshot<B: Encodable>(_ body: B, owner: WriteOwner, submit: CreateSubmit) throws -> WriteSnapshot {
+    return WriteSnapshot(owner: owner, bodyJson: try captureBodyJson(body),
         key: submit.snapshot?.key ?? submit.key,
         capturedAtEpochMs: submit.snapshot?.capturedAtEpochMs ?? RetryClock.system.wallMs())
 }
@@ -234,7 +239,7 @@ func formWriteCurrent(_ snapshot: WriteSnapshot, repo: DossierMDRepository) -> B
 /// forward these original JSON bytes to the frozen API overload.
 func formWriteBody<B: Encodable>(_ body: B) throws -> String {
     if let frozen = CaptureIdentity.frozenBodyJson { return frozen }
-    return String(decoding: try JSONEncoder().encode(body), as: UTF8.self)
+    return try captureBodyJson(body)
 }
 
 /// Callback hosts must check the captured session before publishing their returned receipt.

@@ -326,19 +326,16 @@ final class OfflineQueue {
                refused.failureStatus != nil, refused.confirmedId == nil, refused.retryBlockedReason == nil,
                refused.familyId == entry.familyId, refused.kind == entry.kind,
                refused.pathSuffix == entry.pathSuffix, refused.method == entry.method,
-               refused.bodyJson != entry.bodyJson {
+               !refused.bodyJson.utf8.elementsEqual(entry.bodyJson.utf8) {
                 try publish(entries.map { $0.idempotencyKey == entry.idempotencyKey ? entry : $0 })
                 ageAnchors[entry.idempotencyKey] = nil
                 observeAge(entry)
                 return
             }
             if let existing = entries.first(where: { $0.idempotencyKey == entry.idempotencyKey }) ?? receipts[entry.idempotencyKey] {
-                // JSONEncoder property order can differ on an unchanged review. The captured
-                // body remains immutable; identity compares its JSON values, never key order.
-                let oldBody = try? JSONSerialization.jsonObject(with: Data(existing.bodyJson.utf8)) as? NSDictionary
-                let newBody = try? JSONSerialization.jsonObject(with: Data(entry.bodyJson.utf8)) as? NSDictionary
-                let sameBody = existing.bodyJson == entry.bodyJson || (oldBody != nil && oldBody!.isEqual(newBody))
-                guard sameBody && existing.sourceDocumentId == entry.sourceDocumentId && existing.familyId == entry.familyId &&
+                // Byte for byte, as Android: every body is encoded with `.sortedKeys`, so an unchanged
+                // one is the same text. A looser compare would call an edit (`true` for `1`) unchanged.
+                guard existing.bodyJson.utf8.elementsEqual(entry.bodyJson.utf8) && existing.sourceDocumentId == entry.sourceDocumentId && existing.familyId == entry.familyId &&
                     existing.kind == entry.kind && existing.pathSuffix == entry.pathSuffix &&
                     existing.method == entry.method else {
                     throw CocoaError(.fileWriteUnknown)
@@ -369,7 +366,7 @@ final class OfflineQueue {
         guard ageAnchors[entry.idempotencyKey] == nil, entry.confirmedId == nil, entry.retryBlockedReason == nil else { return }
         let now = retryClock.wallMs()
         ageAnchors[entry.idempotencyKey] = OfflinePolicy.retryBlockReason(entry.capturedAtEpochMs, entry.lastObservedAtEpochMs, now) == "clock"
-            ? AgeAnchor(age: 0, wall: now, mono: -1) : AgeAnchor(age: now - entry.capturedAtEpochMs, wall: now, mono: retryClock.monotonicMs())
+            ? AgeAnchor(age: 0, wall: now, mono: -1) : AgeAnchor(age: max(now - entry.capturedAtEpochMs, 0), wall: now, mono: retryClock.monotonicMs())
     }
 
     /// TWIN: Android prepareForSend. Persist the age verdict before the sender can dispatch.
@@ -382,7 +379,7 @@ final class OfflineQueue {
             var elapsed: Int64?
             if mono < 0 { elapsed = -1 }
             else if let anchor {
-                if anchor.mono < 0 || mono < anchor.mono || nowEpochMs < anchor.wall { elapsed = -1 }
+                if anchor.mono < 0 || mono < anchor.mono || nowEpochMs < anchor.wall - OfflinePolicy.CLOCK_STEP_BACK_MS { elapsed = -1 }
                 else {
                     let sum = anchor.age.addingReportingOverflow(mono - anchor.mono)
                     elapsed = sum.overflow ? -1 : sum.partialValue
