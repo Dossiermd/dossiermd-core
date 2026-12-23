@@ -30,8 +30,8 @@ pytestmark = pytest.mark.security_foundation
 REPO_ROOT = Path(__file__).resolve().parents[1]
 ALLOWLIST = REPO_ROOT / "tests/fixtures/legacy_capability_allowlist.json"
 
-# Production source only. Generated contract mirrors (openapi.json, api.gen.ts, the
-# Android reference) and the generated route-policy table are checked by test_contract /
+# Production source only. Generated contract mirrors (openapi.json, api.gen.ts)
+# and the generated route-policy table are checked by test_contract /
 # test_route_policy; the committed viewer dist is rebuilt from web/src and viewer/src.
 SCAN_ROOTS: dict[str, str] = {
     "app": "app/main.py",

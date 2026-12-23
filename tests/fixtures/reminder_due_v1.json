@@ -1,0 +1,202 @@
+{
+  "_comment": "Order, buckets and notes of calendar events and reminders. Read by the web, Android and iOS suites.",
+  "today": "2026-06-22",
+  "kinds": [
+    { "event_type": "measurement", "is_reminder": false, "status": "scheduled", "reminder": true, "scheduled_for": "2026-06-22", "recurrence_interval": 1, "listed": true, "lapses": true },
+    { "event_type": "supplement", "is_reminder": true, "status": "completed", "reminder": true, "scheduled_for": "2026-06-22", "recurrence_interval": 1, "listed": true, "lapses": true },
+    { "event_type": "other", "is_reminder": true, "status": "scheduled", "reminder": true, "scheduled_for": "2026-06-22", "recurrence_interval": 1, "listed": true, "lapses": true },
+    { "event_type": "other", "is_reminder": true, "status": "completed", "reminder": true, "scheduled_for": "2026-06-22", "recurrence_interval": 1, "listed": true, "lapses": true },
+    { "event_type": "other", "is_reminder": false, "status": "scheduled", "reminder": false, "scheduled_for": "2026-06-22", "recurrence_interval": 1, "listed": false, "lapses": false },
+    { "event_type": "appointment", "is_reminder": false, "status": "scheduled", "reminder": false, "scheduled_for": "2026-06-22", "recurrence_interval": 1, "listed": true, "lapses": false },
+    { "event_type": "appointment", "is_reminder": false, "status": "completed", "reminder": false, "scheduled_for": "2026-06-22", "recurrence_interval": 1, "listed": false, "lapses": false },
+    { "event_type": "appointment", "is_reminder": false, "status": "scheduled", "reminder": false, "scheduled_for": "2026-06-21", "recurrence_interval": null, "listed": false, "lapses": false },
+    { "event_type": "other", "is_reminder": true, "status": "scheduled", "reminder": true, "scheduled_for": "2026-06-21", "recurrence_interval": null, "listed": true, "lapses": false },
+    { "event_type": "measurement", "is_reminder": true, "status": "scheduled", "reminder": true, "scheduled_for": "2026-06-21", "recurrence_interval": null, "listed": true, "lapses": true }
+  ],
+  "events": [
+    {
+      "id": "f",
+      "event_type": "measurement",
+      "status": "scheduled",
+      "scheduled_for": "2026-06-23",
+      "scheduled_time": null,
+      "timezone": "Europe/London",
+      "supplement_id": null,
+      "reminder_due_at": "2026-06-22T23:00:00Z"
+    },
+    {
+      "id": "e",
+      "event_type": "measurement",
+      "status": "scheduled",
+      "scheduled_for": "2026-06-22",
+      "scheduled_time": null,
+      "timezone": "Europe/London",
+      "supplement_id": null,
+      "reminder_due_at": "2026-06-21T23:00:00Z"
+    },
+    {
+      "id": "c",
+      "event_type": "measurement",
+      "status": "scheduled",
+      "scheduled_for": "2026-06-22",
+      "scheduled_time": "20:00",
+      "timezone": "Europe/London",
+      "supplement_id": null,
+      "reminder_due_at": "2026-06-22T19:00:00Z"
+    },
+    {
+      "id": "b",
+      "event_type": "measurement",
+      "status": "scheduled",
+      "scheduled_for": "2026-06-22",
+      "scheduled_time": "08:00",
+      "timezone": "Europe/London",
+      "supplement_id": null,
+      "reminder_due_at": "2026-06-22T07:00:00Z"
+    },
+    {
+      "id": "a",
+      "event_type": "measurement",
+      "status": "scheduled",
+      "scheduled_for": "2026-06-22",
+      "scheduled_time": "20:00",
+      "timezone": "Europe/London",
+      "supplement_id": null,
+      "reminder_due_at": "2026-06-22T19:00:00Z"
+    },
+    {
+      "id": "d",
+      "event_type": "measurement",
+      "status": "scheduled",
+      "scheduled_for": "2026-06-22",
+      "scheduled_time": "07:30",
+      "timezone": "America/Los_Angeles",
+      "supplement_id": null,
+      "reminder_due_at": "2026-06-22T14:30:00Z"
+    },
+    {
+      "id": "g",
+      "event_type": "measurement",
+      "status": "completed",
+      "scheduled_for": "2026-06-22",
+      "scheduled_time": "06:00",
+      "timezone": "Europe/London",
+      "supplement_id": null,
+      "reminder_due_at": null
+    },
+    {
+      "id": "h",
+      "event_type": "measurement",
+      "status": "scheduled",
+      "scheduled_for": "2026-06-21",
+      "scheduled_time": "09:00",
+      "timezone": null,
+      "supplement_id": null,
+      "reminder_due_at": "2026-06-21T09:00:00Z"
+    },
+    {
+      "id": "i",
+      "event_type": "supplement",
+      "status": "scheduled",
+      "scheduled_for": "2026-06-22",
+      "scheduled_time": "09:00",
+      "timezone": null,
+      "supplement_id": "regimen",
+      "reminder_due_at": "2026-06-22T09:00:00Z"
+    },
+    {
+      "id": "j",
+      "event_type": "appointment",
+      "status": "scheduled",
+      "scheduled_for": "2026-06-22",
+      "scheduled_time": null,
+      "timezone": "Europe/London",
+      "supplement_id": null,
+      "reminder_due_at": "2026-06-21T23:00:00Z"
+    },
+    {
+      "id": "k",
+      "event_type": "measurement",
+      "status": "scheduled",
+      "scheduled_for": "2026-06-20",
+      "scheduled_time": null,
+      "timezone": "UTC",
+      "supplement_id": null,
+      "reminder_due_at": null
+    }
+  ],
+  "chronological": [
+    "k",
+    "h",
+    "g",
+    "d",
+    "b",
+    "i",
+    "a",
+    "c",
+    "e",
+    "j",
+    "f"
+  ],
+  "buckets": [
+    {
+      "now": "2026-06-22T08:00:00Z",
+      "due": [
+        "k",
+        "h",
+        "e",
+        "j",
+        "b"
+      ],
+      "upcoming": [
+        "i",
+        "d",
+        "a",
+        "c",
+        "f"
+      ]
+    },
+    {
+      "now": "2026-06-22T18:59:59.999Z",
+      "due": [
+        "k",
+        "h",
+        "e",
+        "j",
+        "b",
+        "i",
+        "d"
+      ],
+      "upcoming": [
+        "a",
+        "c",
+        "f"
+      ]
+    },
+    {
+      "now": "2026-06-22T19:00:00Z",
+      "due": [
+        "k",
+        "h",
+        "e",
+        "j",
+        "b",
+        "i",
+        "d",
+        "a",
+        "c"
+      ],
+      "upcoming": [
+        "f"
+      ]
+    }
+  ],
+  "notes": {
+    "e": "Any time today",
+    "h": "Time zone not set — review reminder"
+  },
+  "adopt_zone": {
+    "zone": "America/Los_Angeles",
+    "label": "Use Los Angeles time"
+  }
+}

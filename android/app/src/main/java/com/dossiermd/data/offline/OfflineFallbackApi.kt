@@ -314,6 +314,7 @@ class OfflineFallbackApi(
         start: String?,
         end: String?,
         limit: Int?,
+        viewerTz: String?,
     ): List<EventOut> = fallback(
         familyId, VaultDatasets.EVENTS, object : TypeToken<List<EventOut>>() {},
         filter = { list ->
@@ -322,7 +323,7 @@ class OfflineFallbackApi(
                     inWindow(it.scheduled_for, start, end)
             }
         },
-    ) { delegate.events(familyId, memberId, start, end, limit) }
+    ) { delegate.events(familyId, memberId, start, end, limit, viewerTz) }
 
     override suspend fun doses(
         familyId: String,

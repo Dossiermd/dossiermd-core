@@ -39,6 +39,11 @@ vi.mock("@/components/AddEventDialog", () => ({
     <span data-testid="add-event-member">{defaultMemberId ?? "self"}</span>
   ),
 }));
+vi.mock("@/components/AddReminderDialog", () => ({
+  AddReminderDialog: ({ defaultMemberId }: { defaultMemberId?: string }) => (
+    <span data-testid="add-reminder-member">{defaultMemberId ?? "self"}</span>
+  ),
+}));
 vi.mock("@/components/CalendarWidget", () => ({
   CalendarWidget: ({ memberId }: { memberId?: string }) => (
     <span data-testid="calendar-member">{memberId ?? "everyone"}</span>
@@ -71,25 +76,50 @@ function Location() {
   return <span data-testid="location">{`${location.pathname}${location.search}`}</span>;
 }
 
-describe("SchedulePage person context", () => {
-  it("keeps the contextual medication route behind its feature gate", () => {
-    state.medications = false;
-    try {
-      const qc = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity, retry: false } } });
-      qc.setQueryData(["members", "family-1"], members); qc.setQueryData(["events", "family-1"], []);
-      render(<QueryClientProvider client={qc}><MemoryRouter><SchedulePage variant="reminders" /></MemoryRouter></QueryClientProvider>);
-      expect(screen.queryByRole("link", {name: "Go to medications to add an item"})).toBeNull();
-    } finally { state.medications = true; }
+describe("SchedulePage reminder buckets", () => {
+  afterEach(() => { cleanup(); clearUserFormatPreferences(); vi.useRealTimers(); });
+
+  it("moves a 20:00 reminder from Upcoming to Due now at 20:00, and orders both by the instant", () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2026-06-22T09:00:20Z"));
+    setUserFormatPreferences({ country: "GB", timezone: "UTC" }, { locale: "en-GB", timezone: "UTC" });
+    const reminder = (id: string, time: string | null, due: string) => ({
+      ...event(id, "person-1", `Reminder ${id}`), event_type: "measurement", scheduled_for: "2026-06-22",
+      scheduled_time: time, timezone: "UTC", reminder_due_at: due,
+    });
+    const client = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity, retry: false } } });
+    client.setQueryData(["members", "family-1"], members);
+    client.setQueryData(["events", "family-1"], [
+      reminder("D", "21:00", "2026-06-22T21:00:00Z"), reminder("C", "20:00", "2026-06-22T20:00:00Z"),
+      reminder("B", "08:00", "2026-06-22T08:00:00Z"), reminder("A", null, "2026-06-22T00:00:00Z"),
+    ]);
+    render(<QueryClientProvider client={client}><MemoryRouter><SchedulePage variant="reminders" /></MemoryRouter></QueryClientProvider>);
+    const order = () => screen.getAllByText(/^(Due now|Upcoming|Reminder \w)$/).map((n) => n.textContent);
+    expect(order()).toEqual(["Due now", "Reminder A", "Reminder B", "Upcoming", "Reminder C", "Reminder D"]);
+    expect(screen.getByText(/Any time today/)).toBeTruthy();
+    act(() => { vi.advanceTimersByTime(11 * 3_600_000 - 21_000); });
+    expect(order().indexOf("Upcoming")).toBe(3);
+    act(() => { vi.advanceTimersByTime(1_000); });
+    expect(order()).toEqual(["Due now", "Reminder A", "Reminder B", "Reminder C", "Upcoming", "Reminder D"]);
   });
-  it("names contextual navigation and retains the chosen person", () => {
+});
+
+describe("SchedulePage person context", () => {
+  it("lists reminders and coming appointments, not custom appointments, for the chosen person", () => {
     const qc = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity, retry: false } } });
     qc.setQueryData(["members", "family-1"], members);
-    qc.setQueryData(["events", "family-1"], []);
+    qc.setQueryData(["events", "family-1"], [
+      event("a", "person-2", "Eye clinic"),
+      { ...event("b", "person-2", "Change the filter"), event_type: "other", is_reminder: true },
+      { ...event("c", "person-2", "Parents evening"), event_type: "other", is_reminder: false },
+    ]);
     render(<QueryClientProvider client={qc}><MemoryRouter initialEntries={["/reminders?member=person-2"]}>
       <SchedulePage variant="reminders" />
     </MemoryRouter></QueryClientProvider>);
-    expect(screen.getByRole("link", {name: "Go to calendar to add an event"}).getAttribute("href")).toBe("/calendar?member=person-2");
-    expect(screen.getByRole("link", {name: "Go to medications to add an item"}).getAttribute("href")).toBe("/medications/person-2?do=add-supplement");
+    expect(screen.getAllByText("Eye clinic")).toHaveLength(1);
+    expect(screen.getByText("Change the filter")).toBeTruthy();
+    expect(screen.queryByText("Parents evening")).toBeNull();
+    expect(screen.getByTestId("add-reminder-member").textContent).toBe("person-2");
   });
   it("honors ?member on arrival and writes the selected person back to the URL", async () => {
     localStorage.setItem("mm-schedule-member:family-1", "person-1");

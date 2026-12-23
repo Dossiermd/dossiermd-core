@@ -46,6 +46,8 @@ from app.services.hubs.metrics import (
 )
 from app.services.hubs.series import (
     _aware,
+    counted_by_local_day,
+    counted_in_buckets,
     coverage,
     load_measurement,
     load_points,
@@ -343,6 +345,8 @@ async def _measurement_stat(ctx: ResolveContext, ref: Any, stat: str, win: Win) 
     second = ref.field == "value2"
     component = summary.value2 if second else summary
     daily = summary.daily_totals if not second else None
+    if daily and not daily.days_logged:
+        return StatValue()  # only readings another source replaces: no day has a total
     n = daily.days_logged if daily else component.n if component else 0
     latest = summary.latest
     result = StatValue(
@@ -359,6 +363,14 @@ async def _measurement_stat(ctx: ResolveContext, ref: Any, stat: str, win: Win) 
             result.status, result.reason = "unavailable", "missing_pair"
         elif latest:
             result.value = daily.last if daily else latest.value2 if second else latest.value
+            if daily:
+                # The newest reading can be one another source replaces: date the total by a
+                # reading it counts.
+                day = datetime.timedelta(days=1)
+                counted = await counted_by_local_day(
+                    ctx, metric, custom, Win(max(win.start, latest.measured_at - day), win.end)
+                )
+                result.latest_at = counted[-1].at if counted else None
             result.value2 = latest.value2 if not second and not daily else None
     elif stat == "in_range_pct":
         result.unit = "%"
@@ -476,7 +488,9 @@ async def _long_measurement_stat(ctx: ResolveContext, ref: Any, stat: str, win: 
             if cumulative:
                 end = b.at + datetime.timedelta(hours=1) - datetime.timedelta(microseconds=1)
                 if grain == "hour" and ctx.local_date(b.at) != ctx.local_date(end):
-                    for r in await read_raw(
+                    # Only a bucket that mixes sources needs its whole day read again.
+                    read = read_raw if b.all_counted else counted_in_buckets
+                    for r in await read(
                         ctx, metric, custom, max(win.start, b.at), min(win.end, end)
                     ):
                         day = ctx.local_date(r.at)
@@ -492,10 +506,12 @@ async def _long_measurement_stat(ctx: ResolveContext, ref: Any, stat: str, win: 
     else:
         # A missing/rebuilding cache may use the complete bounded raw window, never
         # the chart loader's shortened fallback or a mean of plotted points.
-        rows = await read_raw(ctx, metric, custom, win.start, win.end)
-        require_single_unit(metric, (r.unit for r in rows))
-        unit = modal_unit(r.unit for r in rows)
-        for r in rows:
+        readings = await read_raw(ctx, metric, custom, win.start, win.end)
+        require_single_unit(metric, (r.unit for r in readings))
+        unit = modal_unit(r.unit for r in readings)
+        if cumulative:
+            readings = await counted_by_local_day(ctx, metric, custom, win)
+        for r in readings:
             value = r.value2 if second else r.value
             if value is None:
                 continue
@@ -766,7 +782,7 @@ def egress_event(event: EventOut, title: str | None = None) -> EventOut:
 
 async def resolve_appointments(ctx: ResolveContext, tile: Any, win: Win) -> TileResult:
     from app.api.schedule import _out as event_out
-    from app.services.schedule import SELF_LOG_REMINDER_TYPES, decrypt_event
+    from app.services.schedule import decrypt_event, reminder_event_sql
 
     fwd = forward_window(ctx.now, ctx.tz, tile.days_ahead)
     start_d, end_d = fwd.dates(ctx.tz)
@@ -776,7 +792,7 @@ async def resolve_appointments(ctx: ResolveContext, tile: Any, win: Win) -> Tile
         CalendarEvent.status == EventStatus.scheduled,
         CalendarEvent.scheduled_for >= start_d,
         CalendarEvent.scheduled_for <= end_d,
-        CalendarEvent.event_type.not_in(SELF_LOG_REMINDER_TYPES),
+        ~reminder_event_sql(),
     )
     if ctx.mode == "egress":
         from app.services.private_egress import SourceRef, sources_eligible
@@ -796,10 +812,18 @@ async def resolve_appointments(ctx: ResolveContext, tile: Any, win: Win) -> Tile
                 permitted.append(event_id)
         stmt = stmt.where(CalendarEvent.id.in_(permitted))
     rows = list(
-        (await ctx.session.execute(stmt.order_by(CalendarEvent.scheduled_for).limit(20))).scalars()
+        (
+            await ctx.session.execute(
+                stmt.order_by(
+                    CalendarEvent.scheduled_for,
+                    CalendarEvent.scheduled_time.asc().nulls_last(),
+                    CalendarEvent.id,
+                ).limit(20)
+            )
+        ).scalars()
     )
     ctx.budget.charge(len(rows))
-    events = [event_out(e, decrypt_event(ctx.cipher, e)) for e in rows]
+    events = [event_out(e, decrypt_event(ctx.cipher, e), zone=ctx.tz.key) for e in rows]
     if ctx.mode == "egress":
         events = [egress_event(e) for e in events]
     return envelope(tile, fwd, "ok" if events else "empty", events=events)

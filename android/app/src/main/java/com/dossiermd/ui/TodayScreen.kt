@@ -1032,9 +1032,7 @@ private fun TodayComingUp(
             read.isFailure -> SectionReadError("Your calendar couldn't be loaded.", onRetry)
             upcoming.isEmpty() -> MutedText("Nothing scheduled")
             else -> upcoming.forEachIndexed { index, event ->
-                val time = event.scheduled_time?.let { raw ->
-                    fmtTime(raw)
-                }
+                val time = eventTimeLabel(event)
                 RowItem(
                     LocalRegimenEventDisplay.current(event).title,
                     listOfNotNull(if (LocalRegimenEventDisplay.current(event).keptPrivate) "Kept private" else null, fmtShortDate(event.scheduled_for), time).joinToString(" · "),
