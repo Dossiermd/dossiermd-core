@@ -34,5 +34,164 @@ concurrency:
   cancel-in-progress: true # newest compile attempt wins; stale ones are worthless
 
 jobs:
-  trial:
-    uses: ./.github/workflows/ios-tests.yml
+  build:
+    name: xcodegen + simulator build (no signing)
+    runs-on: macos-15
+    timeout-minutes: 45 # 10x-billed minutes — never let a hang burn hours
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Generate the Xcode project
+        working-directory: ios
+        # Pinned: the release archive is checked against its reviewed SHA-256 before anything in
+        # it is unpacked or run. Bump XCODEGEN_VERSION and XCODEGEN_SHA256 together by hand.
+        env:
+          XCODEGEN_VERSION: "2.49.1"
+          XCODEGEN_SHA256: "85a9fc411a8d0c1679093b9cd56f6cc4d6b360758eb8a0819cc730e10730f63b"
+        run: |
+          curl -fsSL -o "$RUNNER_TEMP/xcodegen.zip" \
+            "https://github.com/yonaskolb/XcodeGen/releases/download/$XCODEGEN_VERSION/xcodegen.zip"
+          echo "$XCODEGEN_SHA256  $RUNNER_TEMP/xcodegen.zip" | shasum -a 256 --check
+          unzip -q "$RUNNER_TEMP/xcodegen.zip" -d "$RUNNER_TEMP"
+          "$RUNNER_TEMP/xcodegen/bin/xcodegen" generate
+      - name: Build for the iOS Simulator (signing disabled)
+        working-directory: ios
+        run: |
+          set -o pipefail
+          # Full log to a file; the console gets the tail. The failure step below
+          # extracts the ACTUAL `error:` lines (the tail alone shows only the list of
+          # failed files — mostly collateral of an aborted module emit) and ships the
+          # complete log as an artifact for the fix-forward loop.
+          xcodebuild build \
+            -project DossierMD.xcodeproj \
+            -scheme DossierMD \
+            -destination 'generic/platform=iOS Simulator' \
+            CODE_SIGNING_ALLOWED=NO \
+            2>&1 | tee build.log | tail -40
+      - name: Select an installed iPhone simulator
+        if: inputs.record_explanation_tests || inputs.tno_crypto_twin_tests
+        id: simulator
+        working-directory: ios
+        run: |
+          xcrun simctl list devices available --json > available-simulators.json
+          python3 - <<'PY'
+          import json
+          import os
+          from pathlib import Path
+
+          devices = json.loads(Path("available-simulators.json").read_text())["devices"]
+          available = [
+              device["udid"]
+              for runtime, entries in sorted(devices.items(), reverse=True)
+              if ".iOS-" in runtime
+              for device in entries
+              if device.get("isAvailable") and device["name"].startswith("iPhone")
+          ]
+          if not available:
+              raise SystemExit("No installed available iPhone simulator; no runtime will be downloaded")
+          with open(os.environ["GITHUB_OUTPUT"], "a") as output:
+              output.write(f"udid={available[0]}\n")
+          PY
+      - name: Test record explanations (ad-hoc signed)
+        if: inputs.record_explanation_tests
+        working-directory: ios
+        env:
+          SIMULATOR_UDID: ${{ steps.simulator.outputs.udid }}
+        run: |
+          set -o pipefail
+          xcodebuild test \
+            -project DossierMD.xcodeproj \
+            -scheme DossierMD \
+            -destination "platform=iOS Simulator,id=$SIMULATOR_UDID" \
+            -destination-timeout 90 \
+            -parallel-testing-enabled NO \
+            -only-testing:DossierMDTests/RecordExplanationTests \
+            -only-testing:DossierMDTests/GuidedRecordExplanationLayoutTests \
+            -resultBundlePath RecordExplanationTests.xcresult \
+            CODE_SIGN_STYLE=Manual CODE_SIGN_IDENTITY=- DEVELOPMENT_TEAM= PROVISIONING_PROFILE_SPECIFIER= \
+            2>&1 | tee record-explanation-tests.log | tail -60
+          xcrun xcresulttool get test-results summary \
+            --path RecordExplanationTests.xcresult > record-explanation-test-summary.json
+          python3 - <<'PY'
+          import json
+          from pathlib import Path
+
+          summary = json.loads(Path("record-explanation-test-summary.json").read_text())
+          passed, failed, skipped, total = (
+              summary[key] for key in ("passedTests", "failedTests", "skippedTests", "totalTestCount")
+          )
+          if not all(type(value) is int and value >= 0 for value in (passed, failed, skipped, total)):
+              raise SystemExit("Invalid XCTest result counts")
+          if passed == 0 or failed != 0 or total <= skipped:
+              raise SystemExit("Record explanation XCTest did not execute any passing tests, or failed")
+          print(f"Record explanation XCTest: {passed} passed, {failed} failed, {skipped} skipped; {total} total")
+          PY
+      - name: Test TNO crypto twins (ad-hoc signed)
+        if: inputs.tno_crypto_twin_tests
+        working-directory: ios
+        env:
+          SIMULATOR_UDID: ${{ steps.simulator.outputs.udid }}
+        run: |
+          set -o pipefail
+          xcodebuild test \
+            -project DossierMD.xcodeproj \
+            -scheme DossierMD \
+            -destination "platform=iOS Simulator,id=$SIMULATOR_UDID" \
+            -destination-timeout 90 \
+            -parallel-testing-enabled NO \
+            -only-testing:DossierMDTests/TnoCryptoTwinTests \
+            -resultBundlePath TnoCryptoTwinTests.xcresult \
+            CODE_SIGN_STYLE=Manual CODE_SIGN_IDENTITY=- DEVELOPMENT_TEAM= PROVISIONING_PROFILE_SPECIFIER= \
+            2>&1 | tee tno-crypto-twin-tests.log | tail -60
+          xcrun xcresulttool get test-results summary \
+            --path TnoCryptoTwinTests.xcresult > tno-crypto-twin-test-summary.json
+          python3 - <<'PY'
+          import json
+          from pathlib import Path
+
+          summary = json.loads(Path("tno-crypto-twin-test-summary.json").read_text())
+          passed, failed, skipped, total = (
+              summary[key] for key in ("passedTests", "failedTests", "skippedTests", "totalTestCount")
+          )
+          if not all(type(value) is int and value >= 0 for value in (passed, failed, skipped, total)):
+              raise SystemExit("Invalid XCTest result counts")
+          if passed == 0 or failed != 0 or total <= skipped:
+              raise SystemExit("TnoCryptoTwinTests XCTest did not execute any passing tests, or failed")
+          print(f"TnoCryptoTwinTests XCTest: {passed} passed, {failed} failed, {skipped} skipped; {total} total")
+          PY
+      - name: Surface the compile errors (on failure)
+        if: failure()
+        working-directory: ios
+        run: |
+          {
+            echo "### ❌ Swift compile errors (deduped; full log in the run artifact)"
+            echo '```'
+            grep -E "error: " build.log | sed "s|$GITHUB_WORKSPACE/||" | sort -u | head -200
+            echo '```'
+            count=$(grep -cE "error: " build.log || true)
+            echo "_${count} error line(s) total — fix these on Linux, re-run this workflow._"
+          } >> "$GITHUB_STEP_SUMMARY"
+          grep -E "error: " build.log | sed "s|$GITHUB_WORKSPACE/||" | sort -u | head -60
+      - name: Upload build and optional XCTest evidence
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ios-build-log
+          path: |
+            ios/build.log
+            ios/available-simulators.json
+            ios/record-explanation-tests.log
+            ios/record-explanation-test-summary.json
+            ios/RecordExplanationTests.xcresult
+            ios/tno-crypto-twin-tests.log
+            ios/tno-crypto-twin-test-summary.json
+            ios/TnoCryptoTwinTests.xcresult
+          retention-days: 14
+      - name: Green — record it
+        run: |
+          {
+            echo "### 🍎 iOS compiles on a real toolchain"
+            echo "Next steps: Apple Developer enrollment, App Store Connect API key,"
+            echo "then a TestFlight release pipeline."
+          } >> "$GITHUB_STEP_SUMMARY"
