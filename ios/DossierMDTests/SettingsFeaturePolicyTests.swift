@@ -76,7 +76,8 @@ import XCTest
         h.vm.onAppBackgrounded()
         RecoveryURLProtocol.route("/me", .init(body: try profile(["cycle"])))
         RecoveryURLProtocol.routeOncePatched("/me", .init(body: try profile([])))
-        RecoveryURLProtocol.route("/feature-flags", .init(body: #"{"cycle":true}"#), .init(status: 503, body: "{}"))
+        RecoveryURLProtocol.route("/feature-flags", .init(body: #"{"cycle":true}"#))
+        RecoveryURLProtocol.routeOncePatched("/feature-flags", patching: "/me", .init(status: 503, body: "{}"))
         do { _ = try await h.vm.setFeatureVisibility("cycle", visible: true); XCTFail("Unconfirmed policy reported saved") }
         catch {}
         XCTAssertEqual(h.requests.filter { $0.httpMethod == "PATCH" }.count, 1)
