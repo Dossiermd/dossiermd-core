@@ -232,6 +232,29 @@ class WidgetActionDeadlineTest {
         assertNull("nothing is said about the last person's glass", ShadowToast.getTextOfLatestToast())
     }
 
+    /** A refusal that lands after a sign-out is not shown to whoever holds the phone by then. */
+    @Test
+    fun aWriteRefusedAfterASignOutSaysNothing() {
+        api = FakeApi()
+        lateinit var repo: DossierMDRepository
+        val signsOut = object : ApiService by api.service() {
+            override suspend fun createMeasurement(
+                familyId: String,
+                idempotencyKey: String?,
+                body: okhttp3.RequestBody,
+            ): com.dossiermd.data.MeasurementCreateReceipt {
+                runBlocking { repo.tokens.clear() }
+                throw IllegalStateException("refused")
+            }
+        }
+        repo = signedIn(signsOut)
+        val ctx = contextWithApp(repo)
+
+        assertNotNull(tap(10_000) { LogWaterAction().onAction(ctx, glanceId, water()) })
+
+        assertNull(ShadowToast.getTextOfLatestToast())
+    }
+
     /**
      * The tap on a bad network: the write is captured into the offline queue, and the rebuild is
      * not even attempted — the write just proved the server unreachable, and the server's snapshot

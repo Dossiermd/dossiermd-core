@@ -262,7 +262,7 @@ struct SignUpScreen: View {
                 if started.needsCode {
                     pending = started
                 } else {
-                    done = try await vm.repo.finishSignup(started, emailCode: nil)
+                    done = try await vm.finishSignup(started, emailCode: nil)
                 }
             } catch is CancellationError {
             } catch {
@@ -277,7 +277,7 @@ struct SignUpScreen: View {
         Task {
             defer { busy = false }
             do {
-                let outcome = try await vm.repo.finishSignup(step, emailCode: code)
+                let outcome = try await vm.finishSignup(step, emailCode: code)
                 retries.clear("confirm")
                 pending = nil
                 done = outcome

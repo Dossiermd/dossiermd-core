@@ -1059,8 +1059,10 @@ object VaultCustody {
         }
     }
 
-    /** Full sign-out wipe: zeroize RAM + delete Keystore key + clear vault custody prefs. Server-key pins survive logout. */
-    fun clearAll(context: Context? = null) {
+    /** Full sign-out wipe: zeroize RAM + delete Keystore key + clear vault custody prefs. Server-key pins survive logout.
+     *  A new sign-in sets [keepServer]: the server's epoch and clock offset, just checked, are not
+     *  an earlier login's, and storing the new keys needs the offset on a phone with a wrong clock. */
+    fun clearAll(context: Context? = null, keepServer: Boolean = false) {
         synchronized(lock) {
             bundles.values.forEach { wipeBundle(it) }
             bundles.clear()
@@ -1070,8 +1072,10 @@ object VaultCustody {
             pendingTwofaMuk = null
             pendingTwofaChallenge = null
             pendingTwofaExpiresMs = 0L
-            currentEpoch = null
-            clockSkewSec = 0L
+            if (!keepServer) {
+                currentEpoch = null
+                clockSkewSec = 0L
+            }
         }
         zeroKnowledgeAccount = false
         if (context != null) {

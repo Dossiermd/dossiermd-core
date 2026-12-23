@@ -1244,9 +1244,21 @@ final class TokenStore: @unchecked Sendable {
         }
     }
 
-    func save(_ tokens: TokenPair) throws {
+    /// A new sign-in. Refreshes and password changes keep their login: ``publishPair``.
+    ///
+    /// `login` is the login the round began under, read before its first request: an answer that
+    /// lands after another login began or ended is refused with `CancellationError`. Whatever an
+    /// earlier login left on the phone goes first, so nothing carries over; a duress unlock is the
+    /// one session end that leaves it there. Returns the login this one is.
+    /// TWIN: Android TokenStore.save.
+    @discardableResult func save(_ tokens: TokenPair, login: Int? = nil) throws -> Int {
         try mutation {
+            if let login { try withLogin(login) }
             let next = try CredentialRecord.fromPair(tokens, apiBase: apiBase())
+            loginCount += 1
+            // Before the credential: a stop in between leaves the old login with less, never the new
+            // one with something of the old.
+            wipeLogin(keepServer: true)
             let raw = try writeCredentials(StoredCredentials(mode: "none", payload: next.encode(includeAccess: true)), durableTransition: {
                 reminderPublication.retireIdentity()
                 retireDurableIdentity()
@@ -1255,6 +1267,7 @@ final class TokenStore: @unchecked Sendable {
             credentialsLoaded = true; credentialsUnavailable = false
             biometricMode = false; pinMode = false
             AppLock.deleteKey()
+            return loginCount
         }
     }
 
@@ -1264,28 +1277,46 @@ final class TokenStore: @unchecked Sendable {
         clearValue()
     }
 
+    /// ``clear()``, only while `login` is still the current one. False, and nothing cleared, otherwise.
+    /// TWIN: Android TokenStore.clearLogin.
+    func clearLogin(_ login: Int) -> Bool {
+        if loginGeneration() != login { return false }
+        notifySessionEnding()
+        return mutation {
+            if loginCount != login { return false }
+            clearValue()
+            return true
+        }
+    }
+
     /// Caller holds sessionMutationLock and has already fired the session-ending hook.
     private func clearValue() {
         reminderPublication.retireIdentity()
         bumpGeneration()
         loginCount += 1
+        record = nil; installedItem = nil
+        credentialsLoaded = true; credentialsUnavailable = false
+        biometricMode = false
+        pinMode = false
+        AppLock.deleteKey()
+        for account in [credentialKey, accessKey, refreshKey, encRefreshKey, encRefreshPinKey, duressSealKey] {
+            KeychainStore.remove(account)
+        }
+        wipeLogin()
+    }
+
+    /// What one login leaves on the phone besides its credential. Shared by sign-out and ``save(_:login:)``.
+    private func wipeLogin(keepServer: Bool = false) {
         // The device-local copies of DECRYPTED content go with the session — the twin of web
         // `clearTokens()` → `clearLocalPHI()` and of Android `TokenStore.clear()`. Signing out
         // (or a rejected session, via `clearBlocking()`) must not leave an in-progress workout
         // in plaintext for the next person holding the phone.
         WidgetSnapshotStore.clear()
         LocalPHI.clearAll()
-        record = nil; installedItem = nil
-        credentialsLoaded = true; credentialsUnavailable = false
-        biometricMode = false
-        pinMode = false
-        AppLock.deleteKey()
-        // Drop the on-device CGM credential key too (its sealed blob is wiped below).
+        // The on-device CGM credentials and the key that seals them.
         CgmCrypto.deleteKey()
-        VaultCustody.clearAll()
-        for account in [credentialKey, accessKey, refreshKey, encRefreshKey, encRefreshPinKey, duressSealKey, cgmCredsKey] {
-            KeychainStore.remove(account)
-        }
+        KeychainStore.remove(cgmCredsKey)
+        VaultCustody.clearAll(keepServer: keepServer)
         // Mirror the Android dataStore.clear(): every session pref goes. The server URL
         // is deliberately NOT here (Network owns it — logging out keeps the server), and neither
         // are the `bg_*` Data & background settings — device data policy, not session state, so

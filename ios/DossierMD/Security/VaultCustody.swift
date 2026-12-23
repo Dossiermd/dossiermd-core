@@ -889,15 +889,19 @@ enum VaultCustody {
 
     /// Wipes session vault material on logout. Server-key pins (`serverPinsAccount` /
     /// `pinnedIssuerAccount`) deliberately survive logout.
-    static func clearAll() {
+    /// A new sign-in sets `keepServer`: the server's epoch and clock offset, just checked, are not
+    /// an earlier login's, and storing the new keys needs the offset on a phone with a wrong clock.
+    static func clearAll(keepServer: Bool = false) {
         lock.lock()
         bundles.removeAll()
         journalKeys.removeAll()
         pendingTwofaMuk = nil
         pendingTwofaChallenge = nil
         pendingTwofaExpiresAt = 0
-        currentEpoch = nil
-        clockSkewSec = 0
+        if !keepServer {
+            currentEpoch = nil
+            clockSkewSec = 0
+        }
         lock.unlock()
         ioLock.lock()
         _ = SecItemDelete(hwKeyQuery() as CFDictionary)

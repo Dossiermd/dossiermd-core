@@ -620,37 +620,47 @@ class DossierMDRepository(
      * finding): on a refusal, a failure or a cancellation the session just saved is given up, so
      * nothing is stored, cached or sealed for that server and the reason reaches the sign-in form
      * (a kept session would open the app with a locked vault and no explanation).
+     * [login] is the one that save began: nothing is stored or given up once another took its place.
      * TWIN: iOS Data/DossierMDRepository.swift.
      */
-    private suspend fun unlockVaultAfterSignIn(muk: ByteArray) {
+    private suspend fun unlockVaultAfterSignIn(muk: ByteArray, login: Int) {
         try {
-            val lockEnabled = tokens.biometricEnabled() || tokens.pinLockEnabled()
-            val vk = rawApi.vaultKeys()
-            requireServerKeysVerified(vk.vault_epoch)
-            com.dossiermd.security.VaultCustody.unlockFromVaultKeys(
-                vk,
-                muk,
-                context = appContext,
-                appLockEnabled = lockEnabled,
-            )
+            val vk = tokens.duringLogin(login) {
+                val lockEnabled = tokens.biometricEnabled() || tokens.pinLockEnabled()
+                val vk = rawApi.vaultKeys()
+                requireServerKeysVerified(vk.vault_epoch)
+                tokens.whileLogin(login) {
+                    com.dossiermd.security.VaultCustody.markZeroKnowledgeAccount(appContext)
+                    com.dossiermd.security.VaultCustody.unlockFromVaultKeys(
+                        vk,
+                        muk,
+                        context = appContext,
+                        appLockEnabled = lockEnabled,
+                    )
+                }
+                vk
+            }
             onVaultUnlocked()
             // An email change left a 72-hour recovery copy under the old address: seal it again
             // now the keys are open. Twin of web `resealRecoveryCopiesInBackground` (lib/api.ts).
             if (vk.family_keys.orEmpty().any { it.recovery_escrow_stale }) {
                 val origin = activeBaseUrl
                 vaultScope.launch {
-                    com.dossiermd.security.VaultCustody.resealStaleRecoveryCopies(
-                        vk,
-                        origin,
-                        email = { rawApi.me().email },
-                        pubRecovery = { rawApi.vaultEpoch().pub_recovery },
-                        send = { setStrictTno(it) },
-                        context = appContext,
-                    )
+                    tokens.duringLogin(login) {
+                        com.dossiermd.security.VaultCustody.resealStaleRecoveryCopies(
+                            vk,
+                            origin,
+                            email = { rawApi.me().email },
+                            pubRecovery = { rawApi.vaultEpoch().pub_recovery },
+                            // Past this check the send is not cancellable.
+                            send = { currentCoroutineContext().ensureActive(); setStrictTno(it) },
+                            context = appContext,
+                        )
+                    }
                 }
             }
         } catch (error: Exception) {
-            withContext(kotlinx.coroutines.NonCancellable) { runCatching { abandonSignIn() } }
+            withContext(kotlinx.coroutines.NonCancellable) { runCatching { abandonSignIn(login) } }
             throw when {
                 error is kotlinx.coroutines.CancellationException -> error
                 // Pin refusals carry their own copy; a first-use server asks the person.
@@ -681,6 +691,7 @@ class DossierMDRepository(
     }
 
     private suspend fun opaqueLogin(email: String, password: String, secretKey: String?): LoginOutcome {
+        val login = tokens.loginGeneration()
         val state = com.dossiermd.security.TnoCrypto.opaqueClientStartLogin(
             password = password,
             userIdentity = email.lowercase(java.util.Locale.ROOT),
@@ -707,9 +718,7 @@ class DossierMDRepository(
                 com.dossiermd.security.VaultCustody.stashPendingTwofaMuk(muk, r.challenge)
                 return LoginOutcome.Passkey(r.challenge)
             }
-            tokens.save(r.tokenPair())
-            com.dossiermd.security.VaultCustody.markZeroKnowledgeAccount(appContext)
-            unlockVaultAfterSignIn(muk)
+            unlockVaultAfterSignIn(muk, tokens.save(r.tokenPair(), login))
             return LoginOutcome.Ok(loadSession())
         } finally {
             com.dossiermd.security.TnoCrypto.zeroize(muk)
@@ -805,29 +814,35 @@ class DossierMDRepository(
      * and the one-time recovery phrase.
      */
     suspend fun finishSignup(pending: PendingSignup, emailCode: String?): RegisterOutcome {
+        val login = tokens.loginGeneration()
         val finishIn = if (emailCode != null) pending.finishIn.copy(email_code = emailCode) else pending.finishIn
         val pair = rawApi.opaqueRegisterFinish(finishIn)
         val phrase = pending.recoveryPhrase
         // The account exists from here on: its one-time recovery phrase is returned whatever
         // happens next, or it would be lost. A session or keys this device could not keep are
-        // dropped (no keys, no session) and the person signs in after saving the phrase.
+        // dropped (no keys, no session) and the person signs in after saving the phrase. So is an
+        // answer that came after another login began or ended, and that login is left alone.
         var keyProblem: String? = null
+        var mine: Int? = null
         val kept = withContext(kotlinx.coroutines.NonCancellable) {
             try {
-                tokens.save(pair)
-                com.dossiermd.security.VaultCustody.markZeroKnowledgeAccount(appContext)
+                val saved = tokens.save(pair, login)
+                mine = saved
                 val lockEnabled = tokens.biometricEnabled() || tokens.pinLockEnabled()
-                com.dossiermd.security.VaultCustody.storeBundles(
-                    incoming = listOf(pending.bundle),
-                    epoch = pending.epoch,
-                    context = appContext,
-                    appLockEnabled = lockEnabled,
-                )
+                tokens.whileLogin(saved) {
+                    com.dossiermd.security.VaultCustody.markZeroKnowledgeAccount(appContext)
+                    com.dossiermd.security.VaultCustody.storeBundles(
+                        incoming = listOf(pending.bundle),
+                        epoch = pending.epoch,
+                        context = appContext,
+                        appLockEnabled = lockEnabled,
+                    )
+                }
                 true
             } catch (e: Exception) {
                 // The server key check's refusal is a SecurityException; keep its warning.
                 if (e is SecurityException) keyProblem = e.message
-                runCatching { abandonSignIn() }
+                mine?.let { runCatching { abandonSignIn(it) } }
                 false
             } finally {
                 pending.wipe()
@@ -841,6 +856,7 @@ class DossierMDRepository(
         } catch (_: Exception) {
             null
         }
+        if (tokens.loginGeneration() != mine) return RegisterOutcome(session = null, recoveryPhrase = phrase, signInRequired = true)
         return RegisterOutcome(session = session, recoveryPhrase = phrase)
     }
 
@@ -1156,16 +1172,13 @@ class DossierMDRepository(
         }
 
     /** The second step's half of [unlockVaultAfterSignIn]: the same pin gate and the same refusal,
-     *  with the key the password step left behind. A key that is gone is a failed unlock too. */
-    private suspend fun unlockStashedTwofaVault(challenge: String) {
-        com.dossiermd.security.VaultCustody.markZeroKnowledgeAccount(appContext)
+     *  with the key the password step left behind, taken before the save clears it. A key that is
+     *  gone is a failed unlock too, and saves nothing. */
+    private suspend fun finishSecondStep(challenge: String, pair: TokenPair, login: Int) {
         val pendingMuk = com.dossiermd.security.VaultCustody.consumePendingTwofaMuk(challenge)
-        if (pendingMuk == null) {
-            withContext(kotlinx.coroutines.NonCancellable) { runCatching { abandonSignIn() } }
-            throw VaultUnlockFailedException()
-        }
+            ?: throw VaultUnlockFailedException()
         try {
-            unlockVaultAfterSignIn(pendingMuk)
+            unlockVaultAfterSignIn(pendingMuk, tokens.save(pair, login))
         } finally {
             com.dossiermd.security.TnoCrypto.zeroize(pendingMuk)
         }
@@ -1188,9 +1201,9 @@ class DossierMDRepository(
 
     /** Second login step: exchange the challenge + an OTP/recovery code for a session. */
     suspend fun verifyTwofa(challenge: String, code: String): Session {
+        val login = tokens.loginGeneration()
         requireSecondStepCanUnlock(challenge)
-        tokens.save(api.twofaVerify(TwoFAVerifyRequest(challenge, code.trim())))
-        unlockStashedTwofaVault(challenge)
+        finishSecondStep(challenge, api.twofaVerify(TwoFAVerifyRequest(challenge, code.trim())), login)
         return loadSession()
     }
 
@@ -1202,10 +1215,10 @@ class DossierMDRepository(
 
     /** Second login step for a passkey-only account: joins the path behind [verifyTwofa]. */
     suspend fun passkeyFactorComplete(challenge: String, handle: String, assertionJson: String): Session {
+        val login = tokens.loginGeneration()
         if (!com.dossiermd.security.VaultCustody.hasPendingTwofaMuk(challenge)) throw VaultUnlockFailedException()
         val credential = com.google.gson.JsonParser.parseString(assertionJson).asJsonObject
-        tokens.save(api.passkeyFactorComplete(PasskeyFactorCompleteRequest(challenge, handle, credential)))
-        unlockStashedTwofaVault(challenge)
+        finishSecondStep(challenge, api.passkeyFactorComplete(PasskeyFactorCompleteRequest(challenge, handle, credential)), login)
         return loadSession()
     }
 
@@ -1626,12 +1639,15 @@ class DossierMDRepository(
      *  saved. Data the round had already claimed back from a hold ([reconcileHeldVault] runs as soon
      *  as /me answers, with three reads still ahead) is held again, not wiped with the round's
      *  tokens — that round opened no session, so the data is still its user's to claim at their
-     *  next sign-in. Everything else goes as [clearLocalSession] does.
+     *  next sign-in. Everything else goes as [clearLocalSession] does. Does nothing once [login], the
+     *  one the round saved, is no longer current: what is there then is not the round's.
      *  TWIN: iOS DossierMDRepository.swift `abandonSignIn()`. */
-    suspend fun abandonSignIn() {
+    suspend fun abandonSignIn(login: Int = tokens.loginGeneration()) {
+        if (tokens.loginGeneration() != login) return
         val claimed = synchronized(vaultSweepLock) { claimedHold }
         val active = withContext(Dispatchers.IO) { vault?.activeScope()?.first }
-        if (claimed != null && active == claimed) endExpiredSession() else clearLocalSession()
+        if (claimed != null && active == claimed) endExpiredSession()
+        else if (tokens.clearLogin(login)) discardSessionData()
     }
 
     // --- Offline vault ------------------------------------------------

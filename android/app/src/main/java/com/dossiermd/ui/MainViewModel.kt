@@ -2007,6 +2007,11 @@ class MainViewModel(
                     unlockLifecycle.lock()
                     sessionEnding = true
                     stopRecovery()
+                    // As at a sign-out, or they would run on under whoever signs in next. A real
+                    // unlock schedules them again.
+                    runCatching { Reminders.cancelHealthSync(getApplication()) }
+                    runCatching { Reminders.cancelCgmSync(getApplication()) }
+                    runCatching { Reminders.cancelScreenTimeSync(getApplication()) }
                     // Empty state: show the logged-out app. The real refresh stays sealed on disk,
                     // so the real PIN still recovers the account (relaunch → PIN screen). Nothing
                     // signals a decoy — indistinguishable by design.
@@ -2554,10 +2559,16 @@ class MainViewModel(
      *  flight cannot drop the answer that carries the one-time recovery phrase. A refusal lands in
      *  [signupFinishFailure]; [step] stays usable for another try unless it says to restart. */
     fun finishSignup(step: com.dossiermd.data.PendingSignup, emailCode: String?) {
-        if (signupFinishing) return
+        if (signupFinishing || loggingIn) return
         signupFinishing = true
+        val cleanup = signInCleanup
+        val restoring = restoreJob
         viewModelScope.launch {
             try {
+                // As in [startSignIn]: neither an abandoned round's clear nor a cold start may
+                // still be deciding what the device holds.
+                cleanup?.join()
+                restoring?.join()
                 val outcome = repo.finishSignup(step, emailCode)
                 if (signupPending === step) signupPending = null
                 signupDone = outcome
@@ -2632,6 +2643,8 @@ class MainViewModel(
      * ([signInSaved]) rather than trusting whatever the token store happens to hold.
      */
     private fun startSignIn(round: suspend (heldBefore: String?) -> Unit) {
+        // Its answer saves a session too: one at a time.
+        if (signupFinishing) return
         clearLeaveRecovery()
         loggingIn = true
         loginError = null
@@ -3417,12 +3430,14 @@ class MainViewModel(
         val claim = claimIntegrationsAction(integrationsOwner) ?: return
         viewModelScope.launch {
             runCatching {
-                if (on && memberId != null) {
-                    repo.tokens.setCgmBroadcastTarget(session.activeFamilyId, memberId)
-                    repo.tokens.setCgmBroadcastEnabled(true)
-                } else {
-                    repo.tokens.setCgmBroadcastEnabled(false)
-                    repo.tokens.clearCgmBroadcastTarget()
+                repo.tokens.duringLogin {
+                    if (on && memberId != null) {
+                        repo.tokens.setCgmBroadcastTarget(session.activeFamilyId, memberId)
+                        repo.tokens.setCgmBroadcastEnabled(true)
+                    } else {
+                        repo.tokens.setCgmBroadcastEnabled(false)
+                        repo.tokens.clearCgmBroadcastTarget()
+                    }
                 }
             }
             if (!isCurrent(claim)) return@launch
@@ -3445,8 +3460,10 @@ class MainViewModel(
         val claim = claimIntegrationsAction(integrationsOwner) ?: return
         viewModelScope.launch {
             runCatching {
-                repo.tokens.setCgmLiveIntervalMin(intervalMin)
-                repo.tokens.setCgmLiveEnabled(on)
+                repo.tokens.duringLogin {
+                    repo.tokens.setCgmLiveIntervalMin(intervalMin)
+                    repo.tokens.setCgmLiveEnabled(on)
+                }
             }
             if (!isCurrent(claim)) return@launch
             if (on) {
@@ -3594,7 +3611,7 @@ class MainViewModel(
             if (loginResult { repo.health.hasReadablePermissions() }.getOrDefault(false)) {
                 // Arm the loss-detection flag while access is confirmed, so the background
                 // worker can notify if it's later revoked (see HealthSyncWorker).
-                runCatching { repo.tokens.setHealthGranted(true) }
+                runCatching { repo.tokens.duringLogin(login) { repo.tokens.setHealthGranted(true) } }
                 if (repo.tokens.loginGeneration() != login) return@launch
                 syncing = true
                 loginResult { repo.syncHealth(session) }
