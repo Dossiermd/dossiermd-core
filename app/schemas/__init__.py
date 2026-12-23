@@ -465,6 +465,8 @@ class TwoFAStatus(BaseModel):
     enabled: bool
     recovery_acknowledged: bool
     recovery_codes_remaining: int
+    # The confirm prompt offers a passkey only to an account that has one.
+    has_passkey: bool
 
 
 class DeviceOut(BaseModel):

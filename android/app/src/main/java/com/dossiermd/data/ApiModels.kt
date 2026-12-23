@@ -336,6 +336,7 @@ data class TwoFAStatus(
     val enabled: Boolean = false,
     val recovery_acknowledged: Boolean? = null,
     val recovery_codes_remaining: Int? = null,
+    val has_passkey: Boolean? = null,
 )
 
 /** Short-lived, stream-only credential for opening the SSE stream (POST /events/ticket) —

@@ -3,7 +3,7 @@ import { ApiError, SharingProofDeclined } from "./api";
 import type { Schemas } from "./schema";
 // Twins: Android ui/RecentAuth.kt ↔ iOS UI/RecentAuth.swift. Exact copy: tests/fixtures/recent_auth_v1.json.
 export const RECENT_AUTH_TITLE = "Confirm it's you";
-export const RECENT_AUTH_DESCRIPTION = "Enter your password or use a passkey to download your data.";
+export const RECENT_AUTH_DESCRIPTION = "Before you download your data, we check it's really you.";
 export const RECENT_AUTH_FACTOR = "Enter the code from your authenticator app.";
 export const RECENT_AUTH_FAILED = "Could not confirm it's you. Try again.";
 export const RECENT_AUTH_CANCELLED = "Passkey check was cancelled. Try again, or use your password.";
@@ -11,7 +11,7 @@ export const RECENT_AUTH_ACTION_CANCELLED = "Download cancelled.";
 export const RECENT_AUTH_UNAVAILABLE = "Update your server before downloading your data.";
 export const RECENT_AUTH_REQUIRED = "Confirm it's you before downloading your data.";
 export const RECENT_AUTH_PASSKEY_UNAVAILABLE = "Passkeys are unavailable on this device. Use your password.";
-export const RECENT_AUTH_SHARING_DESCRIPTION = "Enter your password or use a passkey to share your records.";
+export const RECENT_AUTH_SHARING_DESCRIPTION = "Before someone else gets access to your records, we check it's really you.";
 export const RECENT_AUTH_SHARING_REQUIRED = "Confirm it's you before sharing your records.";
 export const RECENT_AUTH_SHARING_CANCELLED = "Sharing cancelled.";
 export type RecentAuthPurpose = Schemas["StepUpRequest"]["purpose"];

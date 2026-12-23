@@ -22,7 +22,7 @@ import { beforeEach as beforeEachAccountMode } from "vitest";
 beforeEachAccountMode(() => { passwordHashAccount(); });
 
 function mount(card = <TwoFactorCard />, enabled = false, statusError?: Error) {
-  vi.spyOn(api, "twofaStatus").mockResolvedValue({ enabled, recovery_acknowledged: false, recovery_codes_remaining: enabled ? 10 : 0 });
+  vi.spyOn(api, "twofaStatus").mockResolvedValue({ enabled, recovery_acknowledged: false, recovery_codes_remaining: enabled ? 10 : 0, has_passkey: false });
   if (statusError) vi.mocked(api.twofaStatus).mockRejectedValue(statusError);
   vi.spyOn(api, "twofaSetup").mockResolvedValue({ secret: "retained-secret", uri: "otpauth://totp/DossierMD" });
   const client = new QueryClient({ defaultOptions: {
@@ -109,7 +109,7 @@ it.each([true, false])("rereads a lost enable and keeps a truthful retry (server
   const enable = vi.spyOn(api, "twofaEnable").mockRejectedValueOnce(new NetworkError())
     .mockResolvedValue({ recovery_codes: ["fresh-code"], recovery_generation: "00000000-0000-4000-8000-000000000001" });
   mount();
-  vi.mocked(api.twofaStatus).mockResolvedValue({ enabled, recovery_acknowledged: false, recovery_codes_remaining: enabled ? 10 : 0 });
+  vi.mocked(api.twofaStatus).mockResolvedValue({ enabled, recovery_acknowledged: false, recovery_codes_remaining: enabled ? 10 : 0, has_passkey: false });
   await enableFromSetup();
   expect(await screen.findByText(UNCONFIRMED_WRITE_MESSAGE)).toBeTruthy();
   expect(await screen.findByText(enabled
@@ -129,7 +129,7 @@ it("offers new recovery codes when the enable was saved but its codes were lost"
   const enable = vi.spyOn(api, "twofaEnable").mockResolvedValueOnce(null)
     .mockResolvedValue({ recovery_codes: ["fresh-code"], recovery_generation: "00000000-0000-4000-8000-000000000001" });
   mount();
-  vi.mocked(api.twofaStatus).mockResolvedValue({ enabled: true, recovery_acknowledged: false, recovery_codes_remaining: 10 });
+  vi.mocked(api.twofaStatus).mockResolvedValue({ enabled: true, recovery_acknowledged: false, recovery_codes_remaining: 10, has_passkey: false });
   await enableFromSetup();
   expect(await screen.findByText(RECOVERY_NOT_SHOWN)).toBeTruthy();
   expect(screen.queryByText("retained-secret")).toBeNull();
@@ -150,7 +150,7 @@ it("does not claim enabled or disabled when the lost-enable status read fails", 
   expect(screen.queryByText(/Two-factor authentication is off/)).toBeNull();
   expect(screen.queryByText(/Two-factor authentication is on/)).toBeNull();
   expect(screen.getByRole("button", { name: "Confirm & enable" })).toHaveProperty("disabled", true);
-  vi.mocked(api.twofaStatus).mockResolvedValue({ enabled: true, recovery_acknowledged: false, recovery_codes_remaining: 10 });
+  vi.mocked(api.twofaStatus).mockResolvedValue({ enabled: true, recovery_acknowledged: false, recovery_codes_remaining: 10, has_passkey: false });
   fireEvent.click(screen.getByRole("button", { name: "Retry" }));
   expect(await screen.findByRole("button", { name: "Get recovery codes" })).toHaveProperty("disabled", false);
 });
@@ -160,7 +160,7 @@ it("keeps recovery reachable after a lost enable followed by a refused retry", a
     .mockRejectedValueOnce(new ApiError(400, "Invalid code."))
     .mockResolvedValue({ recovery_codes: ["fresh-code"], recovery_generation: "00000000-0000-4000-8000-000000000001" });
   mount();
-  vi.mocked(api.twofaStatus).mockResolvedValue({ enabled: true, recovery_acknowledged: false, recovery_codes_remaining: 10 });
+  vi.mocked(api.twofaStatus).mockResolvedValue({ enabled: true, recovery_acknowledged: false, recovery_codes_remaining: 10, has_passkey: false });
   await enableFromSetup();
   const retry = await screen.findByRole("button", { name: "Get recovery codes" });
   await waitFor(() => expect(retry).toHaveProperty("disabled", false));
@@ -198,7 +198,7 @@ it("releases a pending enable at its deadline and reads back server truth", asyn
   })));
   await saveTokens({ access_token: "old-access", refresh_token: "old-refresh", token_type: "bearer" });
   mount();
-  vi.mocked(api.twofaStatus).mockResolvedValue({ enabled: true, recovery_acknowledged: false, recovery_codes_remaining: 10 });
+  vi.mocked(api.twofaStatus).mockResolvedValue({ enabled: true, recovery_acknowledged: false, recovery_codes_remaining: 10, has_passkey: false });
   await startSetup("password");
   await screen.findByLabelText("Code from app");
   vi.useFakeTimers();
@@ -218,7 +218,7 @@ it("uses the ordinary status read and renders a failed read with Retry instead o
   expect(await screen.findByText("Two-factor status couldn't be checked. Connect to the internet and try again.")).toBeTruthy();
   expect(api.twofaStatus).toHaveBeenCalledWith();
   expect(screen.queryByRole("button", { name: "Set up two-factor authentication" })).toBeNull();
-  vi.mocked(api.twofaStatus).mockResolvedValue({ enabled: false, recovery_acknowledged: false, recovery_codes_remaining: 0 });
+  vi.mocked(api.twofaStatus).mockResolvedValue({ enabled: false, recovery_acknowledged: false, recovery_codes_remaining: 0, has_passkey: false });
   fireEvent.click(screen.getByRole("button", { name: "Retry" }));
   expect(await screen.findByRole("button", { name: "Set up two-factor authentication" })).toBeTruthy();
   expect(api.twofaStatus).toHaveBeenLastCalledWith();
@@ -233,7 +233,7 @@ it("keeps the setup and typed fields through a normal refetch and an independent
   let rejectProof!: (error: Error) => void;
   vi.mocked(api.twofaStatus).mockImplementation((opts) => opts?.timeoutMs
     ? new Promise((_resolve, reject) => { rejectProof = reject; })
-    : Promise.resolve({ enabled: true, recovery_acknowledged: false, recovery_codes_remaining: 10 }));
+    : Promise.resolve({ enabled: true, recovery_acknowledged: false, recovery_codes_remaining: 10, has_passkey: false }));
   fireEvent.click(screen.getByRole("button", { name: "Confirm & enable" }));
   await screen.findByText(UNCONFIRMED_WRITE_MESSAGE);
   expect(rejectProof).toBeTypeOf("function");
@@ -248,7 +248,7 @@ it("keeps the setup and typed fields through a normal refetch and an independent
   expect(screen.queryByText(/Two-factor authentication is on/)).toBeNull();
   expect(screen.getByLabelText("Current password")).toHaveProperty("value", "correct-password");
   expect(api.twofaStatus).toHaveBeenCalledTimes(3);
-  vi.mocked(api.twofaStatus).mockResolvedValue({ enabled: true, recovery_acknowledged: false, recovery_codes_remaining: 10 });
+  vi.mocked(api.twofaStatus).mockResolvedValue({ enabled: true, recovery_acknowledged: false, recovery_codes_remaining: 10, has_passkey: false });
   fireEvent.click(screen.getByRole("button", { name: "Retry" }));
   await waitFor(() => expect(screen.getByRole("button", { name: "Get recovery codes" })).toHaveProperty("disabled", false));
   expect(api.twofaStatus).toHaveBeenLastCalledWith({ timeoutMs: 4_000 });
@@ -308,7 +308,7 @@ it("discards replaced codes on 409 and offers Get new recovery codes", async () 
   mount();
   await enableFromSetup();
   await screen.findByText("rc-one");
-  vi.mocked(api.twofaStatus).mockResolvedValue({ enabled: true, recovery_acknowledged: false, recovery_codes_remaining: 10 });
+  vi.mocked(api.twofaStatus).mockResolvedValue({ enabled: true, recovery_acknowledged: false, recovery_codes_remaining: 10, has_passkey: false });
   fireEvent.click(screen.getByLabelText("I saved these recovery codes somewhere safe."));
   fireEvent.click(await screen.findByRole("button", { name: "Finish" }));
   expect(await screen.findByText("These recovery codes were replaced. Get new recovery codes to see the ones that work.")).toBeTruthy();

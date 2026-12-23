@@ -24,7 +24,7 @@ vi.mock("@/lib/featureFlags", () => ({ useOperatorFlag: () => () => true }));
 vi.mock("@/components/EraseFamilyDialog", () => ({ EraseFamilyCard: () => null }));
 vi.mock("@/components/ClaimSelfDialog", () => ({ ClaimSelfDialog: () => null }));
 afterEach(() => { cleanup(); vi.restoreAllMocks(); vi.clearAllMocks(); owner.id = "family"; owner.role = "member"; });
-function mount() { vi.spyOn(api, "unitUsage").mockResolvedValue({ archive_import_enabled: true } as never); vi.spyOn(api, "twofaStatus").mockResolvedValue({ enabled: false, recovery_acknowledged: false, recovery_codes_remaining: 0 }); render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}><MemoryRouter><DataExportPage /></MemoryRouter></QueryClientProvider>); }
+function mount() { vi.spyOn(api, "unitUsage").mockResolvedValue({ archive_import_enabled: true } as never); vi.spyOn(api, "twofaStatus").mockResolvedValue({ enabled: false, recovery_acknowledged: false, recovery_codes_remaining: 0, has_passkey: false }); render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}><MemoryRouter><DataExportPage /></MemoryRouter></QueryClientProvider>); }
 it("does not reuse family's A import capability when B is selected", async () => {
   vi.spyOn(api, "unitUsage").mockImplementation(async familyId => ({ archive_import_enabled: familyId === "family" }) as never);
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
@@ -105,7 +105,7 @@ it("focuses the real password field after factor status finishes loading",async(
   await userEvent.click(screen.getByRole("button",{name:/download encrypted backup/i}));
   const input=await screen.findByLabelText("Current password");
   expect((input as HTMLInputElement).disabled).toBe(true);
-  await act(async()=>finish({enabled:false,recovery_acknowledged:false,recovery_codes_remaining:0}));
+  await act(async()=>finish({enabled:false,recovery_acknowledged:false,recovery_codes_remaining:0,has_passkey:false}));
   await waitFor(()=>expect((input as HTMLInputElement).disabled).toBe(false));
   expect(document.activeElement).toBe(input);
 });
@@ -142,7 +142,7 @@ function renderYourData(usage: UnitUsage = portabilityStates[0], jobs: ExportJob
   owner.role = "owner";
   vi.spyOn(api, "unitUsage").mockResolvedValue(usage);
   vi.spyOn(api, "listExports").mockResolvedValue(jobs);
-  vi.spyOn(api, "twofaStatus").mockResolvedValue({ enabled: false, recovery_acknowledged: false, recovery_codes_remaining: 0 });
+  vi.spyOn(api, "twofaStatus").mockResolvedValue({ enabled: false, recovery_acknowledged: false, recovery_codes_remaining: 0, has_passkey: false });
   vi.spyOn(api, "stepUp").mockResolvedValue({ step_up_token: "receipt-sentinel", expires_at: "2099-01-01T00:00:00Z" });
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: 0 } } });
   const node = () => <QueryClientProvider client={qc}><MemoryRouter><DataExportPage /></MemoryRouter></QueryClientProvider>;

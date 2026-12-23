@@ -48431,6 +48431,10 @@
             "title": "Enabled",
             "type": "boolean"
           },
+          "has_passkey": {
+            "title": "Has Passkey",
+            "type": "boolean"
+          },
           "recovery_acknowledged": {
             "title": "Recovery Acknowledged",
             "type": "boolean"
@@ -48443,7 +48447,8 @@
         "required": [
           "enabled",
           "recovery_acknowledged",
-          "recovery_codes_remaining"
+          "recovery_codes_remaining",
+          "has_passkey"
         ],
         "title": "TwoFAStatus",
         "type": "object"

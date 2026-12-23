@@ -650,11 +650,13 @@
       "dependencies": [
         "app.api.auth.twofa_status > app.deps.get_current_user",
         "app.deps.get_current_user > app.db.get_session",
+        "app.api.auth.twofa_status > app.db.get_session",
         "app.api.auth.twofa_status > app.deps.get_redis"
       ],
       "direct_calls": [
         "app.api.auth.admit_request",
-        "app.schemas.TwoFAStatus"
+        "app.schemas.TwoFAStatus",
+        "app.services.passkeys.has_passkey"
       ],
       "endpoint": "app.api.auth.twofa_status",
       "middleware": 0,
