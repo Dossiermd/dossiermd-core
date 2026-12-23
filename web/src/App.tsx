@@ -6,7 +6,7 @@ import { Navigate, createBrowserRouter, createRoutesFromElements, Outlet, Router
 import { Toaster } from "sonner";
 import { SecretKeyPromptHost } from "@/components/SecretKeyPrompt";
 import { AppShell } from "@/components/AppShell";
-import { lazyPage } from "@/components/ErrorBoundary";
+import { lazyPage, RouteErrorPage } from "@/components/ErrorBoundary";
 import { ProtectedRoute } from "@/components/ProtectedRoute";
 import { RealtimeBridge } from "@/components/RealtimeBridge";
 import { LoadingScreen } from "@/components/ui/feedback";
@@ -136,7 +136,7 @@ function ThemedToaster() {
 }
 
 export const APP_ROUTES: RouteObject[] = createRoutesFromElements(
-  <Route element={<><Outlet /><ThemedToaster /><SharingAuthHost /><SecretKeyPromptHost /></>}>
+  <Route errorElement={<RouteErrorPage />} element={<><Outlet /><ThemedToaster /><SharingAuthHost /><SecretKeyPromptHost /></>}>
 
                 <Route path="/accept-invite" element={<AcceptInvitePage />} />
                 {/* Mailed-link landings are tokenless: src/main.tsx captures the
