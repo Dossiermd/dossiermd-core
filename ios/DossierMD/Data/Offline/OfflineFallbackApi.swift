@@ -310,6 +310,37 @@ final class OfflineFallbackApi: ApiService, @unchecked Sendable {
         }
     }
 
+    /// The saved measurements are the last 90 days, so a saved answer is a whole index.
+    private struct SavedIndex: Decodable, Sendable {
+        var index: MeasurementIndexOut
+        init(_ index: MeasurementIndexOut) { self.index = index }
+        init(from decoder: Decoder) throws {
+            index = MeasurementIndexOut(complete: true, readings: try [MeasurementOut](from: decoder))
+        }
+    }
+
+    /// The index read, or the plain read while the server's limiter is down or on an older server without it. A window too dense for
+    /// either is refused (`raw_window_too_large`), and each caller answers that.
+    /// TWIN: Android OfflineFallbackApi `measurementIndex` / `liveMeasurementIndex`.
+    override func measurementIndex(_ familyId: String, memberId: String) async throws -> MeasurementIndexOut {
+        try await fallback(familyId, VaultDatasets.MEASUREMENTS, filter: { saved in
+            SavedIndex(MeasurementIndexOut(complete: true, readings: saved.index.readings.filter { $0.member_id == memberId }))
+        }) {
+            do {
+                return SavedIndex(try await super.measurementIndex(familyId, memberId: memberId))
+            } catch let error as ApiError {
+                // The index needs the server's limiter; the plain read does not. TWIN: web `listMeasurementIndex`.
+                let limiterDown = error.status == 503 && error.structuredDetail?["code"] as? String == "security_store_unavailable"
+                // An older self-hosted server has no index route: 405, because the path reads as a measurement's ID.
+                guard limiterDown || error.status == 405 else { throw error }
+                let bounds = try measurementRequestBounds()
+                // Thinned, so never whole: the series on screen is still read on its own.
+                return SavedIndex(MeasurementIndexOut(complete: false, readings: try await super.measurements(
+                    familyId, memberId: memberId, maxPoints: 1000, tz: bounds.tz)))
+            }
+        }.index
+    }
+
     override func events(
         _ familyId: String,
         memberId: String?,

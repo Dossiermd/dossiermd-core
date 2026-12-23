@@ -4,6 +4,7 @@ import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { api } from "@/lib/api";
+import { addDaysIso } from "@/lib/cycle";
 import type { Member } from "@/lib/types";
 import { today } from "@/lib/utils";
 import { CycleCard } from "./CycleCard";
@@ -49,7 +50,7 @@ beforeEach(() => {
 });
 afterEach(() => {
   cleanup();
-  vi.restoreAllMocks();
+  vi.clearAllMocks();
 });
 
 describe("CycleCard over failed reads", () => {
@@ -78,5 +79,51 @@ describe("CycleCard over failed reads", () => {
     card();
     await new Promise((r) => setTimeout(r, 20));
     expect(screen.queryByText("Cycle")).toBeNull();
+  });
+});
+
+describe("CycleCard and the fertile window", () => {
+  // Day 12 of a 28-day cycle: inside the fertile window unless something rules it out.
+  const start = addDaysIso(today(), -11);
+  const history = [0, 1, 2].map((i) => ({ ...log, id: `c${i}`, logged_on: addDaysIso(start, i) })).reverse();
+  beforeEach(() => vi.mocked(api.listCycle).mockResolvedValue(history as never));
+
+  it("names the fertile window when nothing rules it out", async () => {
+    card();
+    expect(await screen.findByText("Fertile window")).toBeTruthy();
+  });
+
+  it("never names it for someone whose contraception suppresses ovulation", async () => {
+    vi.mocked(api.getCyclePreference).mockResolvedValue({ suppresses_ovulation: true } as never);
+    card();
+    expect(await screen.findByText("Day 12")).toBeTruthy();
+    expect(screen.queryByText("Fertile window")).toBeNull();
+  });
+
+  it("waits for the contraception setting, and says so when it can't be read", async () => {
+    let fail!: (e: Error) => void;
+    vi.mocked(api.getCyclePreference).mockReturnValue(new Promise((_, no) => { fail = no; }) as never);
+    card();
+    expect(await screen.findByText("Checking…")).toBeTruthy();
+    expect(screen.queryByText("Fertile window")).toBeNull();
+    fail(new Error("network unavailable"));
+    expect(await screen.findByText(/can't tell you about this person's current cycle day/)).toBeTruthy();
+    expect(screen.queryByText("Fertile window")).toBeNull();
+
+    // Retry asks only for what is missing.
+    vi.mocked(api.getCyclePreference).mockResolvedValue({ suppresses_ovulation: true } as never);
+    await userEvent.click(screen.getByRole("button", { name: "Try again" }));
+    expect(await screen.findByText("Day 12")).toBeTruthy();
+    expect(api.listPregnancies).toHaveBeenCalledTimes(1);
+  });
+
+  it("pauses predictions after a birth until a period is logged", async () => {
+    vi.mocked(api.listPregnancies).mockResolvedValue(
+      historyPageOf([{ id: "p1", active: false, ended_on: today() }] as never),
+    );
+    card();
+    expect(await screen.findByText("Postpartum")).toBeTruthy();
+    expect(screen.getByText("predictions paused")).toBeTruthy();
+    expect(screen.queryByText(/^Day \d+/)).toBeNull();
   });
 });

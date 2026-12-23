@@ -696,7 +696,7 @@ internal suspend fun readAuditExport(
  *
  * `exports/` is the right one — it already holds the portable archive for the same purpose.
  * The file is deleted on any failure: an audit JSON is actor names, resource references and
- * recorded reasons, and nothing prunes the cache.
+ * recorded reasons, and the cache keeps a file for an hour or more.
  */
 internal fun shareAuditJson(context: Context, json: String) {
     val dir = LocalPhi.cacheDir(context, "exports")

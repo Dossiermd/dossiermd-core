@@ -76,7 +76,8 @@ Documents, photos and exports the person opens or saves are written decrypted to
 so another app can show them. All of these are cleared when the session ends and by the duress
 PIN ([`LocalPhi`](gh:android/app/src/main/java/com/dossiermd/ui/WorkoutDraft.kt#L65),
 [`LocalPHI.swift`](gh:ios/DossierMD/Data/LocalPHI.swift)). On iOS a document opened from the app
-is also deleted when its preview closes and when the app locks.
+is also deleted when its preview closes and when the app locks. On Android another app may still be
+reading the file, so files older than an hour are deleted when the app locks and when it starts.
 
 ### The snapshot
 

@@ -73,4 +73,32 @@ import XCTest
             XCTAssertEqual(sent[0].0.answers, ["b": 1])
         }
     }
+
+    /// TWIN: web TakeAssessmentDialog.test.tsx "where a warning shows" / Android TrackParityFollowupTest.
+    func testWarningShowsRightAfterItsQuestion() async throws {
+        OfflineState.shared.markOnline()
+        CreateSubmitStore.shared.clearAll()
+        let def = try JSONDecoder().decode(QuestionnaireDefOut.self, from: Data(#"{"key":"fixture","name":"Fixture","short_name":"Fixture","category":"general","description":"Fixture","instructions":"Enter a count","disclaimer":"Fixture","citation":"Fixture","max_score":10,"questions":[{"id":"a","text":"First question","input":"count","count_min":0,"count_max":3,"options":[]},{"id":"b","text":"Second question","input":"count","count_min":0,"count_max":7,"options":[]}],"item_flags":[{"question_id":"a","min_value":2,"severity":"severe","label":"Fixture warning","advice":"Fixture advice","crisis":true}],"bands":[]}"#.utf8))
+        let host = DecimalFormHost(TakeAssessmentDialog(memberId: "m", isPresented: .constant(true), catalog: [def],
+            defaultKey: "fixture", onDismiss: {}, onSave: { _, _ in }, onSaved: { _ in }), inScene: true)
+        defer { host.close(); CreateSubmitStore.shared.clearAll() }
+        func top(_ label: String) -> CGFloat? {
+            host.accessibleObjects.first { $0.accessibilityLabel == label }?.accessibilityFrame.minY
+        }
+        try await host.waitFor { host.fields.contains { $0.accessibilityLabel == "0–3" || $0.placeholder == "0–3" } }
+        XCTAssertNil(top("Fixture warning"))
+        try await host.paste("2", into: host.field("0–3"))
+        try await host.waitFor { top("Fixture warning") != nil }
+        let warning = try XCTUnwrap(top("Fixture warning"))
+        XCTAssertLessThan(try XCTUnwrap(top("1. First question")), warning)
+        XCTAssertLessThan(warning, try XCTUnwrap(top("2. Second question")))
+    }
+
+    func testRiskAnnouncementSpeaksTheWarningOrWhereToGetHelp() {
+        let flag = QuestionnaireItemFlagOut(question_id: "a", min_value: 1, severity: "severe", label: "Fixture warning", advice: "Fixture advice.")
+        XCTAssertEqual(riskAnnouncement(fired: [flag], bandSeverity: "severe"), "Fixture warning. Fixture advice.")
+        XCTAssertEqual(riskAnnouncement(fired: [], bandSeverity: "severe"), "Where to get help")
+        XCTAssertEqual(riskAnnouncement(fired: [], bandSeverity: "mild"), "")
+        XCTAssertEqual(riskAnnouncement(fired: [], bandSeverity: nil), "")
+    }
 }

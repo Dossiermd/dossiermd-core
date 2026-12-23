@@ -1755,8 +1755,10 @@ func measurementComputationKey(_ m: MeasurementOut) -> String {
     seriesKey(m) + (m.metric_type == "other" ? "\u{001f}\(m.unit ?? "")" : "")
 }
 func measurementExclusionNote(_ rows: [MeasurementOut]) -> String? {
-    let excluded=rows.filter { measurementForComputation($0) == nil }.count
-    return excluded == 0 ? nil : "\(excluded) excluded from calculations — Unit needs review."
+    measurementExclusionNote(excluded: rows.filter { measurementForComputation($0) == nil }.count)
+}
+func measurementExclusionNote(excluded: Int) -> String? {
+    excluded == 0 ? nil : "\(excluded) excluded from calculations — Unit needs review."
 }
 
 /// A bucket's last is only the last ELIGIBLE observation. TWIN: Android Metrics.kt;
