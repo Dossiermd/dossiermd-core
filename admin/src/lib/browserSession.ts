@@ -1,6 +1,6 @@
 import { browserCredentials, createBrowserSession, type BrowserAccess, type BrowserSessionConfig } from "@dossiermd/shared/browserSession";
-import type { components } from "./api.gen";
-const contract = (value: components["schemas"]["BrowserSessionOut"]): BrowserAccess => value;
+import type { Schemas } from "./schema";
+const contract = (value: Schemas["BrowserSessionOut"]): BrowserAccess => value;
 void contract;
 export const BROWSER_BOUNDARY_EVENT = "dm-admin-browser-boundary";
 export const BROWSER_STATE_EVENT = "dm-admin-browser-state";
