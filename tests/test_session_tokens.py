@@ -43,7 +43,7 @@ def sign(settings, data):
     return jwt.api_jws.encode(
         json.dumps(data).encode(),
         settings.jwt_secret.get_secret_value(),
-        algorithm=settings.jwt_algorithm,
+        algorithm="HS256",
     )
 
 
@@ -214,7 +214,7 @@ def test_new_prepare_tokens_decode_with_previous_release(token_settings, realm, 
     data = jwt.decode(
         raw,
         token_settings.jwt_secret.get_secret_value(),
-        algorithms=[token_settings.jwt_algorithm],
+        algorithms=["HS256"],
         options={"verify_exp": True},
     )
     assert "aud" not in data
