@@ -46,8 +46,8 @@ The separation runs through every layer
 - **Separate origins.** The console's origin is set by `DM_ADMIN_CONSOLE_ORIGIN`, and operator
   passkeys are bound to it. The console's browser origin (`DM_BROWSER_ADMIN_ORIGINS`) is listed
   apart from the patient origins (`DM_BROWSER_USER_ORIGINS`).
-- **No admin screens in patient apps.** Site administration never appears in the web, Android or
-  iOS app. The patient parity rule does not apply to the console; its rule is that it stays in
+- **No admin screens in patient apps.** Site administration never appears in the patient web,
+  Android or iOS app. The patient parity rule does not apply to the console; its rule is that it stays in
   step with the admin API.
 
 ## Operator accounts and sign-in
@@ -95,12 +95,23 @@ full steps.
 | Data sources | Food, medical-code and supplement catalogue imports; the AI assistant's provider and model |
 | Audit | The instance-wide audit log |
 | Admins | Operator accounts (`super_admin` only) |
-| Your account | The signed-in operator's own password and passkeys |
+| Your account | The signed-in operator's own password, passkeys and paired phones |
 
 Each page calls routes under `/admin` in the same API, defined mostly in
 [`app/api/admin.py`](gh:app/api/admin.py), with sign-in in
 [`app/api/admin_auth.py`](gh:app/api/admin_auth.py). A catalogue import that an operator starts
 is queued for the worker rather than run in the request.
+
+### The operator app
+
+[`android/operator/`](gh:android/operator/) is the console as an Android app. It is separate from the
+patient app, and it calls the same `/admin` routes as the console and has the same pages. It asks for
+new figures only when the operator taps **Refresh**, so an app left open never extends its own session.
+An operator pairs the phone from **Your account**, and the app then opens with a fingerprint
+([ADR-0084](/adr/0084-operator-app-phone-keys)).
+[`OperatorModel`](gh:android/operator/src/main/java/com/dossiermd/operator/OperatorModel.kt#OperatorModel)
+keeps the session in memory only. The session ends when the operator locks the app or leaves it for a
+minute, and each unlock is a new sign-in.
 
 ### Feature flags
 

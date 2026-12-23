@@ -9,7 +9,7 @@ import json
 import logging
 import secrets
 import uuid
-from collections.abc import Callable
+from collections.abc import AsyncIterator, Callable
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
 from functools import partial
@@ -221,7 +221,7 @@ from app.services.invitations import (
     apply_acceptance,
     get_valid_invitation_by_hash,
 )
-from app.services.members import get_member
+from app.services.members import get_member, readable_name
 from app.services.moveout import (
     MoveOutError,
     PreparedMoveOut,
@@ -1601,6 +1601,15 @@ _SIGN_IN_REQUIRED = {
     "message": "You already have an account. Sign in to accept this invitation.",
 }
 
+# The link never carries the family's private key, and a copy without the private items would
+# lose them where the choice is to remove the original.
+_GRADUATION_PRIVATE_ITEMS = {
+    "code": "graduation_private_items",
+    "message": (
+        "Some of this record is private, and this link can't move private items. Nothing was "
+        "changed. Ask the person who invited you for help."
+    ),
+}
 _GRADUATION_SIGN_IN_REQUIRED = {
     "code": "sign_in_required",
     "message": (
@@ -2149,7 +2158,10 @@ async def verify_invitation(
     if kind == "graduation":
         if member_id is None:
             raise HTTPException(400, _INVITE_UNAVAILABLE)
-        async with ip.invitation_graduation_slot(engine, family_id):
+        async with (
+            ip.invitation_graduation_slot(engine, family_id),
+            graduation_keys(invitation, request),
+        ):
             password_hash = await _invitation_kdf(
                 lambda: hash_password(req.password), family_id=family_id, engine=engine
             )
@@ -2227,11 +2239,12 @@ async def _complete_invite_join(
 ) -> NativeInvitationAcceptedOut | BrowserInvitationAcceptedOut:
     payload = cast(dict[str, Any], challenge.payload)
     # When the invite claims a managed person, that person already has a name — the
-    # invitee inherits it rather than setting their own. Otherwise a name is required.
+    # invitee inherits it rather than setting their own, unless the family's devices alone
+    # can read it. Otherwise a name is required.
     display_name: str | None = registration.display_name
     if invitation.member_id is not None:
-        member = await get_member(session, invitation.family_id, invitation.member_id)
-        display_name = member.display_name
+        member = await get_member(session, invitation.family_id, invitation.member_id, named=False)
+        display_name = readable_name(member) or display_name
     if not display_name or not display_name.strip():
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, "a name is required")
     if opaque is None:
@@ -2302,6 +2315,34 @@ async def _complete_invite_join(
     return accepted(**out.model_dump())
 
 
+@contextlib.asynccontextmanager
+async def graduation_keys(invitation: Invitation, request: Request) -> AsyncIterator[None]:
+    """The inviting family's standard keys while its person moves out. Their half of the link
+    rides ``X-Graduation-Key``: the graduate holds no other way to open that family."""
+    from app.security.capability_wrap import open_graduation_bundle
+    from app.security.grant_context import with_vault_bundle
+
+    if invitation.wrapped_graduation_bundle is None:
+        yield
+        return
+    try:
+        bundle = open_graduation_bundle(
+            request.headers.get("x-graduation-key", "").strip(),
+            invitation_id=invitation.id,
+            expected_family_id=invitation.family_id,
+            wrapped=invitation.wrapped_graduation_bundle,
+        )
+    except Exception as exc:  # noqa: BLE001
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "invalid graduation key") from exc
+    try:
+        with with_vault_bundle(bundle):
+            yield
+    except HTTPException as exc:
+        if isinstance(exc.detail, dict) and exc.detail.get("code") == "vault_private_key_required":
+            raise HTTPException(409, _GRADUATION_PRIVATE_ITEMS) from exc
+        raise
+
+
 async def _complete_invite_graduation(
     session: AsyncSession,
     invitation: Invitation,
@@ -2344,41 +2385,22 @@ async def _complete_invite_graduation(
     _maybe_promote_superuser(user)
     session.add(user)
     await session.flush()  # assign user.id
-    from contextlib import nullcontext
-
-    from app.security.capability_wrap import open_graduation_bundle
-    from app.security.grant_context import current_graduation_key, with_vault_bundle
-
-    grad_bundle = None
-    gk = current_graduation_key() or request.headers.get("x-graduation-key", "").strip()
-    if invitation.wrapped_graduation_bundle is not None and gk:
-        try:
-            grad_bundle = open_graduation_bundle(
-                gk,
-                invitation_id=invitation.id,
-                expected_family_id=invitation.family_id,
-                wrapped=invitation.wrapped_graduation_bundle,
-            )
-        except Exception as exc:  # noqa: BLE001
-            raise HTTPException(status.HTTP_400_BAD_REQUEST, "invalid graduation key") from exc
-    grad_scope = with_vault_bundle(grad_bundle) if grad_bundle is not None else nullcontext()
     try:
-        with grad_scope:
-            outcome = await move_out_member(
-                session,
-                family_id=invitation.family_id,
-                member_id=member.id,
-                # Family A's export runs under a capability-authorized worker principal (the
-                # intake-link precedent) — the graduate has no access to that family's key.
-                principal=Principal.worker("graduation"),
-                actor_id=str(invitation.invited_by_user_id),
-                dispatcher=dispatcher,
-                create_connection=invitation.moveout_connect,
-                bridge_proposer_user_id=invitation.invited_by_user_id,
-                retention="full_copy",
-                target_user=user,
-                prepared=prepared,
-            )
+        outcome = await move_out_member(
+            session,
+            family_id=invitation.family_id,
+            member_id=member.id,
+            # Family A's export runs under a capability-authorized worker principal (the
+            # intake-link precedent) — the graduate has no access to that family's key.
+            principal=Principal.worker("graduation"),
+            actor_id=str(invitation.invited_by_user_id),
+            dispatcher=dispatcher,
+            create_connection=invitation.moveout_connect,
+            bridge_proposer_user_id=invitation.invited_by_user_id,
+            retention="full_copy",
+            target_user=user,
+            prepared=prepared,
+        )
     except MoveOutError as exc:
         raise HTTPException(exc.status_code, exc.detail) from exc
     await record_account_acceptance(

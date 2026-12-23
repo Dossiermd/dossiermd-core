@@ -19,6 +19,8 @@ adds (``EXTENSION_DTOS``) are compared with the full contract,
 ``<DM_EXTENSION_DIR>/openapi.json``, when that variable names the extension's tree; without it
 those classes alone are skipped, by name.
 
+The operator app's `operator/ConsoleModels.kt` is checked the same way.
+
 TokenPair and LoginResult have no schema of their own name: ``_BRIDGE_CONTRACTS`` names the
 schemas they read, and their fields are compared with those.
 """
@@ -32,6 +34,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 HAND = ROOT / "android/app/src/main/java/com/dossiermd/data/ApiModels.kt"
+OPERATOR_HAND = ROOT / "android/operator/src/main/java/com/dossiermd/operator/ConsoleModels.kt"
 SPEC = ROOT / "openapi.json"
 _EXTENSION_DIR = os.environ.get("DM_EXTENSION_DIR", "").strip("/")
 FULL_SPEC = ROOT / _EXTENSION_DIR / "openapi.json" if _EXTENSION_DIR else None
@@ -56,6 +59,9 @@ NOT_IN_CONTRACT = frozenset(
         "ConditionPackDef",
         "CreateReceipt",
         "Created",
+        # The operator app's names for rows that the contract leaves open (observability).
+        "DatabaseHealth",
+        "DayCount",
         "DocumentExtract",
         "DocumentLabExtract",
         "DoseScheduleDto",
@@ -77,8 +83,10 @@ NOT_IN_CONTRACT = frozenset(
         "ReportLinkCreate",
         "ReportLinkOut",
         "RoutineExerciseDto",
+        "RouteTiming",
         "RoutineSetDto",
         "SseTicket",
+        "TableSize",
         "Totp",
         "TravelCatalogOut",
         "TravelDestinationOut",
@@ -221,4 +229,4 @@ def main(hand_path: Path = HAND, spec_path: Path = SPEC, full_spec: Path | None 
 
 
 if __name__ == "__main__":
-    raise SystemExit(main())
+    raise SystemExit(main() or main(OPERATOR_HAND))

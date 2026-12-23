@@ -158,7 +158,7 @@ Workflow: [android.yml](gh:.github/workflows/android.yml).
   [scripts/check_android_dtos.py](gh:scripts/check_android_dtos.py) (no hand-written DTO field the
   contract dropped), [scripts/check_android_routes.py](gh:scripts/check_android_routes.py) (no
   endpoint the contract lacks), then parallel Gradle jobs on JDK 21: `lintDebug`, `assembleDebug
-  assembleRelease` (the phone and watch apps, the release ones shrunk by R8; their R8 mapping
+  assembleRelease` (the phone, watch and operator apps, the release ones shrunk by R8; their R8 mapping
   files are kept as an artifact), and the JVM unit tests (including `TwinLogicTest`)
   with the screenshot tests against the committed goldens (`verifyRoborazziDebug`), split by test
   class into six jobs with `-Pdm.testShard=N/6`. A last job merges the shards' coverage data into

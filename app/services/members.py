@@ -49,7 +49,10 @@ async def get_member(
 
     ``named`` puts a self-keyed family's name back in memory, which opens the family key. A
     write that takes its family locks later passes False: the key's audit row would otherwise
-    be pending ahead of the locks, which refuse to start over pending work."""
+    be pending ahead of the locks, which refuse to start over pending work.
+
+    ``allow_missing`` is for a list or download filter. It never reads the name, so checking the
+    filter opens no key."""
     member = (
         await session.execute(
             select(FamilyMember)
@@ -64,11 +67,17 @@ async def get_member(
         return None  # List/archive filters retain their existing empty-result semantics.
     if member is None or member.erasure_requested_at is not None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, detail)
-    if named and member.display_name_ciphertext:
+    if named and not allow_missing and member.display_name_ciphertext:
         from app.security.tno_metadata import hydrate_member_display_names
 
         await hydrate_member_display_names(session, family_id, [member])
     return member
+
+
+def readable_name(member: FamilyMember) -> str | None:
+    """The person's name when anyone may read it here; None when it is sealed under keys only the
+    family's devices hold. For a caller outside the family, such as an invited login."""
+    return None if member.display_name_ciphertext else member.display_name
 
 
 async def require_member_present(

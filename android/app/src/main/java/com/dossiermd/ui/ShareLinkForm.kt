@@ -177,7 +177,7 @@ private fun ShareLinkForm(repo: DossierMDRepository, familyId: String, targetId:
             } catch (failure: Exception) {
                 if (!OfflinePolicy.isSessionRejected(failure)) {
                     when {
-                        retries.record(CREATE_LINK_ACTION, failure) -> error = null
+                        retries.record(CREATE_LINK_ACTION, OutwardShares.userFacing(failure)) -> error = null
                         activating && mintOutcomeUnconfirmed(failure) -> unconfirmed = true
                         else -> error = friendlyWriteError(OutwardShares.userFacing(failure), "Couldn't save this link. Try again.")
                     }

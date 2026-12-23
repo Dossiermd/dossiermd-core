@@ -1,7 +1,7 @@
 import { FeatureFlagProvider } from "@/lib/featureFlags";
 import { sessionEpoch } from "@/lib/api";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { cleanup, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, expect, it, vi } from "vitest";
 import { demoFeatureFlags, demoMe, demoUnit } from "../../.storybook/withApp";
@@ -262,4 +262,19 @@ it("draws the first and last day of a custom range when the account zone is far 
     renderTrend([{ value: 4.1 }, { value: 4.3 }, { value: 4.4 }], { preset: "custom", start: "2026-10-14", end: "2026-10-16" });
     expect(screen.getByRole("img").getAttribute("aria-label")).toContain("3 points");
   } finally { setUserTimeZone(undefined); vi.unstubAllEnvs(); }
+});
+
+it.each(["America/New_York", "Pacific/Auckland"])("labels each result with its own collection day and no time in %s", (zone) => {
+  setUserTimeZone(zone);
+  try {
+    const { container } = renderTrend([{ value: 4.1, collected_on: "2026-09-10" }, { value: 4.4, collected_on: "2026-09-19" }]);
+    const svg = screen.getByRole("img");
+    expect(svg.getAttribute("aria-label")).toContain(`${formatDate("2026-09-10")} to ${formatDate("2026-09-19")}`);
+    svg.getBoundingClientRect = () =>
+      ({ left: 0, top: 0, right: 600, bottom: 208, width: 600, height: 208, x: 0, y: 0 }) as DOMRect;
+    fireEvent.mouseMove(svg, { clientX: 590 });
+    const texts = [...container.querySelectorAll("svg text")].map((t) => t.textContent);
+    expect(texts).toContain(formatDate("2026-09-19"));
+    expect(container.textContent).not.toMatch(/\d:\d\d/);
+  } finally { setUserTimeZone(undefined); }
 });

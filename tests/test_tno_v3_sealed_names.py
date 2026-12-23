@@ -28,9 +28,11 @@ from app.security.rotation import build_tno_family_key
 from app.security.tno_metadata import REDACTED_FILENAME, hydrate_member_display_names
 from app.services.documents import UploadedFile, store_documents
 from app.services.units import create_unit
+from tests.recent_auth_cases import proof_headers
 from tests.test_journal_egress import _move_out, _only_unit
 from tests.test_journal_visibility import _auth, _ctx
 from tests.test_moveout_recovery_guard import _login_member
+from tests.test_tno_account_support import reauth_proof
 from tests.test_tno_v3_plaintext_paths import Vault, _self_id, _statements, _vault
 
 pytestmark = pytest.mark.asyncio
@@ -219,3 +221,28 @@ async def test_an_upload_answers_with_the_name_of_its_file(client):
     assert [(d["filename"], d["display_name"]) for d in reply.json()] == [
         ("Biopsy_Results.txt", "Biopsy")
     ]
+
+
+@pytest.mark.parametrize("download", ["measurements/export.csv", "archive"])
+async def test_a_download_can_be_narrowed_to_one_person(client, download):
+    """Checking the filter must not open the family's key: its audit row would still be pending
+    when the download starts its own transaction, which refuses to start over pending work."""
+    email = "tno-one-person-download@example.com"
+    v = await _vault(client, email)
+    me = str(await _self_id(v))
+    await v.post(
+        f"/families/{v.fid}/measurements",
+        {"member_id": me, "metric_type": "weight", "value": 71.5, "unit": "kg"},
+    )
+    account = {
+        "email": email,
+        "password": "Plaintext-Paths-Zero-99!",
+        "tokens": v.reg["tokens"],
+    }
+    path = f"/families/{v.fid}/{download}"
+    headers = await proof_headers(
+        client, v.headers("GET", path), v.fid, proof=await reauth_proof(client, account)
+    )
+    reply = await client.get(path, headers=headers, params={"member_id": me})
+    assert reply.status_code == 200, reply.text
+    assert b"71.5" in reply.content or reply.content[:2] == b"PK"

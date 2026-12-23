@@ -407,8 +407,8 @@ export interface paths {
         post?: never;
         /**
          * Admin Passkey Remove
-         * @description Remove one of several own passkeys. The confirmation must come from another one, so
-         *     the last passkey can't be removed and the operator can still sign in.
+         * @description Remove a paired phone or one of several own passkeys. The confirmation must come from a
+         *     passkey that stays, so the last one can't be removed and the operator can still sign in.
          */
         delete: operations["admin_passkey_remove_admin_auth_passkeys__passkey_id__delete"];
         options?: never;
@@ -431,6 +431,81 @@ export interface paths {
          *     refused new password keeps the receipt; a wrong current password spends it.
          */
         post: operations["admin_change_password_admin_auth_password_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/auth/phone/code": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Admin Phone Code */
+        post: operations["admin_phone_code_admin_auth_phone_code_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/auth/phone/options": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Admin Phone Signin Options
+         * @description Start a paired phone's sign-in; ``/factor/complete`` finishes it.
+         */
+        post: operations["admin_phone_signin_options_admin_auth_phone_options_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/auth/phone/pair/complete": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Admin Phone Pair Complete */
+        post: operations["admin_phone_pair_complete_admin_auth_phone_pair_complete_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/auth/phone/pair/options": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Admin Phone Pair Options
+         * @description Password plus the one-use code from the signed-in console. The code is consumed only
+         *     by a completed pairing.
+         */
+        post: operations["admin_phone_pair_options_admin_auth_phone_pair_options_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -9375,6 +9450,11 @@ export interface components {
             options: {
                 [key: string]: unknown;
             };
+            /**
+             * Password Required
+             * @default false
+             */
+            password_required: boolean;
         };
         /** AdminEnrollmentOptionsRequest */
         AdminEnrollmentOptionsRequest: {
@@ -9449,6 +9529,23 @@ export interface components {
             scope: "family" | "person" | "login";
             /** Status */
             status: string;
+        };
+        /**
+         * AdminFactorAnswerRequest
+         * @description An assertion. ``password`` goes only with a phone's answer, when its challenge asked.
+         */
+        AdminFactorAnswerRequest: {
+            /**
+             * Challenge Id
+             * Format: uuid
+             */
+            challenge_id: string;
+            /** Credential */
+            credential: {
+                [key: string]: unknown;
+            };
+            /** Password */
+            password?: string | null;
         };
         /** AdminFactorCompleteRequest */
         AdminFactorCompleteRequest: {
@@ -9556,7 +9653,7 @@ export interface components {
         };
         /**
          * AdminPasskeyOut
-         * @description One of the operator's own passkeys; never its credential ID or public key.
+         * @description One of the operator's own passkeys or phones; never its credential ID or public key.
          */
         AdminPasskeyOut: {
             /**
@@ -9569,6 +9666,11 @@ export interface components {
              * Format: uuid
              */
             id: string;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "passkey" | "phone";
             /** Label */
             label: string;
             /** Last Used At */
@@ -9583,6 +9685,40 @@ export interface components {
             current_password: string;
             /** New Password */
             new_password: string;
+        };
+        /**
+         * AdminPhoneCodeOut
+         * @description A one-use pairing code for the operator app, returned once. The console shows it as a QR
+         *     code; it works only together with the operator's password.
+         */
+        AdminPhoneCodeOut: {
+            /** Code */
+            code: string;
+            /**
+             * Expires At
+             * Format: date-time
+             */
+            expires_at: string;
+        };
+        /** AdminPhonePairOptionsRequest */
+        AdminPhonePairOptionsRequest: {
+            /** Code */
+            code: string;
+            /**
+             * Email
+             * Format: email
+             */
+            email: string;
+            /** Password */
+            password: string;
+        };
+        /**
+         * AdminPhoneSigninRequest
+         * @description The paired phone names its own key: 32 random bytes, unpadded base64url.
+         */
+        AdminPhoneSigninRequest: {
+            /** Credential Id */
+            credential_id: string;
         };
         /**
          * AdminRole
@@ -9609,7 +9745,7 @@ export interface components {
              * Kind
              * @enum {string}
              */
-            kind: "signin" | "refresh_reuse" | "factor_reset" | "role_change" | "password_change" | "passkey_added" | "passkey_removed";
+            kind: "signin" | "refresh_reuse" | "factor_reset" | "role_change" | "password_change" | "passkey_added" | "passkey_removed" | "phone_added";
         };
         /** AdminStats */
         AdminStats: {
@@ -13743,6 +13879,8 @@ export interface components {
             ref_high?: number | null;
             /** Ref Low */
             ref_low?: number | null;
+            /** Ref Text */
+            ref_text?: string | null;
             report_flag?: components["schemas"]["ResultFlag"] | null;
             /**
              * Source
@@ -13752,7 +13890,9 @@ export interface components {
             /** Unit */
             unit?: string | null;
             /** Value */
-            value: number;
+            value: number | null;
+            /** Value Text */
+            value_text?: string | null;
         };
         /**
          * ExtractedMeasurement
@@ -19118,6 +19258,8 @@ export interface components {
             pub_user_kem?: string | null;
             /** Pub User Sign */
             pub_user_sign?: string | null;
+            /** Reset On */
+            reset_on?: string | null;
             /**
              * User Id
              * Format: uuid
@@ -19938,6 +20080,8 @@ export interface components {
             record_id?: string | null;
             /** Regimen Kind */
             regimen_kind?: string | null;
+            /** Reset Hold Kind */
+            reset_hold_kind?: ("reset" | "recovery" | "recovery_ready") | null;
             /** Scheduled For */
             scheduled_for?: string | null;
             /** Scheduled Time */
@@ -29283,7 +29427,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["AdminFactorCompleteRequest"];
+                "application/json": components["schemas"]["AdminFactorAnswerRequest"];
             };
         };
         responses: {
@@ -29598,7 +29742,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description The signed-in operator's own passkeys, oldest first. */
+            /** @description The signed-in operator's own passkeys and phones, oldest first. */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -30069,6 +30213,384 @@ export interface operations {
             };
         };
     };
+    admin_phone_code_admin_auth_phone_code_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description One-use operator step-up receipt for exactly this action and target. */
+                "X-Operator-Step-Up"?: string | null;
+                authorization?: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A one-use pairing code for the operator app, returned once. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminPhoneCodeOut"];
+                };
+            };
+            /** @description Invalid browser transport, credentials or CSRF barrier. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SessionErrorOut"] | components["schemas"]["LegacySessionErrorOut"];
+                };
+            };
+            /** @description Refresh authority invalid, revoked, device revoked or expired. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SessionErrorOut"] | components["schemas"]["LegacySessionErrorOut"];
+                };
+            };
+            /** @description Fresh operator step-up required */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AuditErrorOut"];
+                };
+            };
+            /** @description Context or acknowledged refresh operation superseded. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SessionErrorOut"];
+                };
+            };
+            /** @description Request validation failed. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SessionErrorOut"] | components["schemas"]["LegacySessionValidationOut"];
+                };
+            };
+            /** @description Reload the browser to use the supported session transport. */
+            426: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SessionErrorOut"];
+                };
+            };
+            /** @description Admission limit reached; retry after the indicated interval. */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SessionErrorOut"];
+                };
+            };
+            /** @description Session or admission service unavailable; retry after the indicated interval. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SessionErrorOut"];
+                };
+            };
+        };
+    };
+    admin_phone_signin_options_admin_auth_phone_options_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AdminPhoneSigninRequest"];
+            };
+        };
+        responses: {
+            /** @description A single-use challenge that only the named phone can answer. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminChallengeOut"];
+                };
+            };
+            /** @description Invalid browser transport, credentials or CSRF barrier. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SessionErrorOut"] | components["schemas"]["LegacySessionErrorOut"];
+                };
+            };
+            /** @description Invalid email or password. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Existing authentication or demo write policy refused the request. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SessionErrorOut"] | components["schemas"]["LegacySessionErrorOut"];
+                };
+            };
+            /** @description Context or acknowledged refresh operation superseded. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SessionErrorOut"];
+                };
+            };
+            /** @description Request validation failed. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SessionErrorOut"] | components["schemas"]["LegacySessionValidationOut"];
+                };
+            };
+            /** @description Reload the browser to use the supported session transport. */
+            426: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SessionErrorOut"];
+                };
+            };
+            /** @description Admission limit reached; retry after the indicated interval. */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SessionErrorOut"];
+                };
+            };
+            /** @description Session or admission service unavailable; retry after the indicated interval. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SessionErrorOut"];
+                };
+            };
+        };
+    };
+    admin_phone_pair_complete_admin_auth_phone_pair_complete_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AdminPasskeyCompleteRequest"];
+            };
+        };
+        responses: {
+            /** @description The paired phone. No session: it signs in with its key. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminPasskeyOut"];
+                };
+            };
+            /** @description Invalid browser transport, credentials or CSRF barrier. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SessionErrorOut"] | components["schemas"]["LegacySessionErrorOut"];
+                };
+            };
+            /** @description Invalid email or password. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Existing authentication or demo write policy refused the request. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SessionErrorOut"] | components["schemas"]["LegacySessionErrorOut"];
+                };
+            };
+            /** @description Context or acknowledged refresh operation superseded. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SessionErrorOut"];
+                };
+            };
+            /** @description Request validation failed. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SessionErrorOut"] | components["schemas"]["LegacySessionValidationOut"];
+                };
+            };
+            /** @description Reload the browser to use the supported session transport. */
+            426: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SessionErrorOut"];
+                };
+            };
+            /** @description Admission limit reached; retry after the indicated interval. */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SessionErrorOut"];
+                };
+            };
+            /** @description Session or admission service unavailable; retry after the indicated interval. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SessionErrorOut"];
+                };
+            };
+        };
+    };
+    admin_phone_pair_options_admin_auth_phone_pair_options_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AdminPhonePairOptionsRequest"];
+            };
+        };
+        responses: {
+            /** @description A single-use registration challenge for the phone being paired. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminChallengeOut"];
+                };
+            };
+            /** @description Invalid browser transport, credentials or CSRF barrier. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SessionErrorOut"] | components["schemas"]["LegacySessionErrorOut"];
+                };
+            };
+            /** @description Invalid email or password. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Existing authentication or demo write policy refused the request. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SessionErrorOut"] | components["schemas"]["LegacySessionErrorOut"];
+                };
+            };
+            /** @description Context or acknowledged refresh operation superseded. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SessionErrorOut"];
+                };
+            };
+            /** @description Request validation failed. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SessionErrorOut"] | components["schemas"]["LegacySessionValidationOut"];
+                };
+            };
+            /** @description Reload the browser to use the supported session transport. */
+            426: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SessionErrorOut"];
+                };
+            };
+            /** @description Admission limit reached; retry after the indicated interval. */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SessionErrorOut"];
+                };
+            };
+            /** @description Session or admission service unavailable; retry after the indicated interval. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SessionErrorOut"];
+                };
+            };
+        };
+    };
     admin_refresh_admin_auth_refresh_post: {
         parameters: {
             query?: never;
@@ -30210,7 +30732,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["AdminFactorCompleteRequest"];
+                "application/json": components["schemas"]["AdminFactorAnswerRequest"];
             };
         };
         responses: {
@@ -41298,7 +41820,10 @@ export interface operations {
     };
     download_document_families__family_id__documents__document_id__content_get: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description The bytes a sealed share link may carry: a photo without its location and camera details. The device asks for these before it seals a file for someone else. */
+                for_sharing?: boolean;
+            };
             header?: {
                 authorization?: string;
             };
@@ -41318,6 +41843,13 @@ export interface operations {
                 content: {
                     "application/json": unknown;
                 };
+            };
+            /** @description image_metadata_unremovable: with for_sharing, a photo whose location and camera details could not be removed. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Validation Error */
             422: {

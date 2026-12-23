@@ -114,7 +114,7 @@ from app.services.device_hold import require_settled_device
 from app.services.email import MailIntent, send_email, spawn_email
 from app.services.invitations import get_valid_invitation_by_hash
 from app.services.measurement import mark_rollups_current
-from app.services.members import get_member
+from app.services.members import get_member, readable_name
 from app.services.moveout import MoveOutError, prepare_move_out
 from app.services.passkeys import passkey_is_only_factor
 from app.services.quota import admit_person_creation
@@ -2419,8 +2419,10 @@ async def opaque_invitation_start(
         if invitation.kind != req.kind:
             raise HTTPException(404, "invitation not found or already used")
         if invitation.member_id is not None:
-            member = await get_member(session, invitation.family_id, invitation.member_id)
-            display_name = member.display_name
+            member = await get_member(
+                session, invitation.family_id, invitation.member_id, named=False
+            )
+            display_name = readable_name(member) or display_name
     except HTTPException:
         invitation = None
     if invitation is None:
@@ -2557,7 +2559,9 @@ async def opaque_invitation_finish(
     subject_proof = None
     if invitation.member_id is not None:
         try:
-            member = await get_member(session, invitation.family_id, invitation.member_id)
+            member = await get_member(
+                session, invitation.family_id, invitation.member_id, named=False
+            )
         except HTTPException:
             raise HTTPException(400, auth_api._INVITE_UNAVAILABLE) from None
         subject_proof = (
@@ -2573,7 +2577,10 @@ async def opaque_invitation_finish(
     if kind == "graduation":
         if member_id is None:
             raise HTTPException(400, auth_api._INVITE_UNAVAILABLE)
-        async with ip.invitation_graduation_slot(engine, family_id):
+        async with (
+            ip.invitation_graduation_slot(engine, family_id),
+            auth_api.graduation_keys(invitation, request),
+        ):
             try:
                 async with prepare_move_out(
                     session,

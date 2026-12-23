@@ -958,6 +958,9 @@
       "refreshWidget": ["( doses ?. taken ?: 0 ) . toDouble ( )", "target . toDouble ( )"],
       "refreshWidget.subjective": ["repo . rawApi . assessments ( familyId , memberId = selfId , questionnaireKey = \"readiness_checkin\" , limit = 10 , ) . firstOrNull { it . taken_on == today } ?. score ?. toDouble ( )"]
     },
+    "android/operator/src/main/java/com/dossiermd/operator/ObservabilityPage.kt": {
+      "LineChart.at.rise": ["( ( values [ index ] - low ) / span ) . toFloat ( )"]
+    },
     "ios/DossierMD/App/MainViewModel.swift": {
       "MainViewModel.importCycle.since": ["Double ( days )"],
       "MainViewModel.refreshAfterLeave.delay": ["Double ( attempt - 1 )"]
@@ -1249,6 +1252,7 @@
       "MeasurementChart.draw.point": ["Double ( c )"],
       "MeasurementChart.draw.px": ["Double ( t - win . winMin )", "Double ( win . span )"],
       "MeasurementChart.draw.spanDays": ["Double ( CHART_DAY )", "Double ( win . winMax - win . winMin )"],
+      "chartWindow.last": ["Double ( lastMs )"],
       "millisDate.c": ["Double ( t )"],
       "trendInsightValues.newer": ["Double ( values . count - mid )"],
       "trendInsightValues.older": ["Double ( mid )"]

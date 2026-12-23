@@ -11,7 +11,7 @@ import logging
 import secrets
 import uuid
 from collections.abc import Awaitable, Callable
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from typing import Any, Literal, cast
 
 from cryptography.exceptions import InvalidSignature
@@ -108,7 +108,6 @@ from app.security.boundary import (
 from app.security.capability_wrap import seal_graduation_bundle
 from app.security.envelope import PrivateSlotUnavailableError
 from app.security.grant_context import (
-    peek_vault_bundle_for_family,
     resolve_vault_bundle_for_family,
 )
 from app.security.locks import acquire_family_crypto_lock
@@ -150,7 +149,11 @@ from app.services.invitations import (
     retire_previous_link,
 )
 from app.services.journal import PERSON_RESERVED, journal_claim_blocked
-from app.services.members import get_member, require_person_departure_authority
+from app.services.members import (
+    get_member,
+    readable_name,
+    require_person_departure_authority,
+)
 from app.services.moveout import (
     MoveOutError,
     dispatch_move_out_scans,
@@ -159,7 +162,7 @@ from app.services.moveout import (
     scope_graduation_bundle,
 )
 from app.services.parser_client import upload_limits
-from app.services.password_reset_hold import wrap_is_usable
+from app.services.password_reset_hold import reset_on, wrap_is_usable
 from app.services.plan_summary import usage_plan_summary
 from app.services.quota import (
     admit_person_creation,
@@ -914,19 +917,6 @@ async def invite_member_to_graduate(
         finally:
             scoped_bundle.zeroize()
             resolved_bundle.zeroize()
-    else:
-        bundle = peek_vault_bundle_for_family(family_id)
-        if bundle is not None:
-            scoped_bundle = scope_graduation_bundle(bundle)
-            try:
-                gk = secrets.token_urlsafe(32)
-                invitation.wrapped_graduation_bundle = seal_graduation_bundle(
-                    gk, invitation_id=invitation.id, bundle=scoped_bundle
-                )
-                gk_suffix = f"&gk={gk}"
-            finally:
-                scoped_bundle.zeroize()
-                bundle.zeroize()
     await record_audit(
         session,
         actor_type=ActorType.user,
@@ -977,8 +967,8 @@ async def invitation_preview(session: AsyncSession, inv: Invitation | None) -> I
     family = await session.get(Family, inv.family_id)
     invited_name: str | None = None
     if inv.member_id is not None:
-        member = await get_member(session, inv.family_id, inv.member_id)
-        invited_name = member.display_name
+        member = await get_member(session, inv.family_id, inv.member_id, named=False)
+        invited_name = readable_name(member)
     return InvitationLookup(
         valid=True,
         role=inv.role if inv.kind != "graduation" else None,
@@ -1908,6 +1898,9 @@ class MemberPublicKeyOut(BaseModel):
     pub_user_kem: str | None = None
     pub_user_sign: str | None = None
     has_family_key: bool = False
+    # The day this member reset their password, while they wait for the key to be shared again.
+    # Only for an owner or admin, who decide whether to share it.
+    reset_on: date | None = None
 
 
 class MemberKeyWrapIn(BaseModel):
@@ -1958,10 +1951,11 @@ async def list_member_public_keys(
                 .where(Membership.family_id == family_id, User.is_active.is_(True))
             )
         ).scalars()
+        sees_resets = await user_is_admin(session, current.user_id, family_id)
         # A deactivated login is left out: a key change gives it no copy either.
         # A wrap kept through a credential reset is sealed to the replaced public key: that
         # member does not hold the family key until someone shares it again.
-        return [
+        listed = [
             MemberPublicKeyOut(
                 user_id=member.id,
                 pub_user_kem=b64u_encode(bytes(member.pub_user_kem))
@@ -1971,9 +1965,14 @@ async def list_member_public_keys(
                 if member.pub_user_sign
                 else None,
                 has_family_key=member.id in wraps and wrap_is_usable(member, wraps[member.id]),
+                reset_on=reset_on(member, family_id) if sees_resets else None,
             )
             for member in members
         ]
+        for row in listed:
+            if row.has_family_key:
+                row.reset_on = None  # shared again since: nothing is waiting
+        return listed
     finally:
         await auth_finish(redis, reservation, outcome="passed")
 

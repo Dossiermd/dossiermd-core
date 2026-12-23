@@ -26,6 +26,8 @@ class AdminChallengeOut(BaseModel):
     challenge_id: UUID
     options: dict[str, Any]
     expires_at: datetime
+    # A phone must send the operator's password with its answer.
+    password_required: bool = False
 
 
 class AdminFactorRequiredOut(BaseModel):
@@ -56,6 +58,12 @@ class AdminFactorCompleteRequest(BaseModel):
     credential: dict[str, Any]
 
 
+class AdminFactorAnswerRequest(AdminFactorCompleteRequest):
+    """An assertion. ``password`` goes only with a phone's answer, when its challenge asked."""
+
+    password: str | None = Field(default=None, min_length=1, max_length=1024)
+
+
 class AdminPasswordChangeRequest(BaseModel):
     """The new password's length and strength are the password policy's (422 with its text)."""
 
@@ -78,9 +86,10 @@ class AdminPasskeyCompleteRequest(AdminFactorCompleteRequest):
 
 
 class AdminPasskeyOut(BaseModel):
-    """One of the operator's own passkeys; never its credential ID or public key."""
+    """One of the operator's own passkeys or phones; never its credential ID or public key."""
 
     id: UUID
+    kind: Literal["passkey", "phone"]
     label: str
     created_at: datetime
     last_used_at: datetime | None
@@ -95,6 +104,30 @@ class AdminEnrollmentOptionsRequest(BaseModel):
     enrollment_capability: str = Field(min_length=43, max_length=43)
 
 
+class AdminPhoneCodeOut(BaseModel):
+    """A one-use pairing code for the operator app, returned once. The console shows it as a QR
+    code; it works only together with the operator's password."""
+
+    code: str
+    expires_at: datetime
+
+
+class AdminPhonePairOptionsRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    email: NormalizedEmail
+    password: str = Field(min_length=1, max_length=1024)
+    code: str = Field(min_length=43, max_length=43)
+
+
+class AdminPhoneSigninRequest(BaseModel):
+    """The paired phone names its own key: 32 random bytes, unpadded base64url."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    credential_id: str = Field(pattern=r"^[A-Za-z0-9_-]{43}$")
+
+
 class AdminSecurityNoticeOut(BaseModel):
     """One of the operator's own security notices: fixed kind and time, no PHI."""
 
@@ -107,6 +140,7 @@ class AdminSecurityNoticeOut(BaseModel):
         "password_change",
         "passkey_added",
         "passkey_removed",
+        "phone_added",
     ]
     created_at: datetime
 
@@ -122,6 +156,7 @@ _CORE_STEP_UP_PURPOSES = (
     "own_password",
     "own_passkey_add",
     "own_passkey_remove",
+    "own_phone_add",
 )
 ACCEPTED_STEP_UP_PURPOSES = frozenset(
     (

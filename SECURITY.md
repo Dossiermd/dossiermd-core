@@ -718,12 +718,13 @@ patient `get_current_user`). Admin accounts have their own `token_version`
 (deactivation / password change revokes live admin sessions), roles
 (`super_admin > admin > support`) gate mutations, and all console actions are audited
 as `ActorType.admin`. The legacy patient `User.is_superuser` flag no longer grants
-console access. Operators sign in with a password plus a user-verified passkey; the only
-issuer is the passkey step. Provisioning and recovery are the audited CLI commands
+console access. Operators sign in with a password plus a user-verified passkey, or
+with a key on a phone they paired (ADR-0084, which says what that key may do); the only
+issuer is that step. Provisioning and recovery are the audited CLI commands
 `create-admin` (one-shot first operator), `issue-admin-enrollment` and `reset-admin-factor`,
 which write a one-use enrollment code to a private file; there is no env bootstrap.
-A signed-in operator changes their own password and adds or removes passkeys in the console,
-each behind a fresh step-up; a password change or a removal ends all of their sessions, and
+A signed-in operator changes their own password and adds or removes passkeys and phones in the
+console, each behind a fresh step-up; a password change or a removal ends all of their sessions, and
 the last passkey can't be removed.
 The console is a smaller surface but a
 real one — it can read instance-wide metadata (counts, the global audit log) and
@@ -1085,7 +1086,8 @@ the event and notifies the family. Backups still carry pending ciphertext (they 
 
 **Photos lose their metadata when they leave to a third party.** A document is
 stored exactly as uploaded, so a phone photo keeps its EXIF (GPS, time, device). A document share
-link (single file and collection ZIP) and the public API download (`GET /api/v1/documents/{id}/content`,
+link (single file and collection ZIP), the copy a device seals for one (the file download with
+`for_sharing=true`) and the public API download (`GET /api/v1/documents/{id}/content`,
 personal API keys) pass the decrypted bytes through `app/services/image_sanitize.py`
 `clean_image_for_egress`: the family-bound parser runner applies the EXIF orientation, then
 re-encodes the image in the same format at the same pixel size with no EXIF/GPS, XMP, IPTC,

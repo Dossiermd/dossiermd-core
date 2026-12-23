@@ -612,6 +612,11 @@ async def test_a_key_rotated_after_staging_refuses_the_release_for_a_sole_holder
             )
         )
     assert reason == holds.CANCELLED_AT_RELEASE
+    await mail.flush()  # never silent: the owner was promised a new password
+    told = [m for m in mail.to(email) if "was cancelled" in m["subject"]]
+    assert len(told) == 1
+    assert "a family's encryption key changed" in told[0]["text"]
+    assert "request a new reset link" in told[0]["text"]
     assert await _release_due() == 0  # cancelled, not retried
     old, _ = await login(client, email=email, password=PASSWORD)
     assert old.status_code == 200

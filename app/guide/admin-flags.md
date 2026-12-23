@@ -42,7 +42,14 @@ share no table, no token, and no code path.
   (`own_password`, `own_passkey_add`, `own_passkey_remove`; any role, own account only), writes an
   `admin_account_update` audit row and a security notice, and is emailed. A password change and a
   removal revoke every session; a removal is confirmed with a different passkey and never takes the
-  last one. `PATCH /admin/admins/{id}` refuses a password for the caller's own row.
+  last one. A **phone** (the operator app, ADR-0084; `app/services/admin_phones.py`,
+  `/admin/auth/phone…`) is an `AdminWebauthnCredential` of kind `phone`: paired with a one-use code
+  (`own_phone_add`) plus the password, it signs in with its key, and with the password again after
+  30 days or a password change. `admin_factors._may_answer` decides which kind a challenge takes;
+  `PHONE_KEY_PURPOSES` / `PHONE_REFUSED_PURPOSES` decide what a phone's session may confirm, and a
+  new step-up purpose needs the password there unless you list it. The QR text is a twin of the
+  app's parser (`admin/src/lib/phonePairing.ts`, `tests/fixtures/operator_pairing_v1.json`).
+  `PATCH /admin/admins/{id}` refuses a password for the caller's own row.
 - **Instance settings (operator-tunable config)**: `InstanceSetting` (`app/models/
   instance_setting.py`) is a tiny `key→JSON` KV for config that shouldn't
   need an env change + restart, read via `app/services/instance_settings.py` (resilient: missing

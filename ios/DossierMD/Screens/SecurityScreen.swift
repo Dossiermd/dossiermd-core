@@ -905,7 +905,8 @@ struct StrictModeProofError: Error, Equatable {
 ///
 /// The server charges a sign-in attempt when the proof starts, and only `apply` settles it. So the
 /// local work that can fail without the server's answer runs BEFORE `challenge`: the recovery copy
-/// re-enabling stores (`sealRecoveryCopy`, which may throw on a missing recovery key, a pin
+/// re-enabling stores (`unlockKeys` first opens locked keys in place with the same password and
+/// settles its own attempt; then `sealRecoveryCopy`, which may throw on a missing recovery key, a pin
 /// mismatch or a failed seal). The password stretch (Argon2id) cannot move there: it runs inside
 /// `TnoCrypto.opaqueClientFinishLogin`, which needs the server's `rebind_ke2`, so it runs AFTER
 /// `challenge`. A stretch that fails there is reported like a wrong password and, like any stop
@@ -924,13 +925,22 @@ func changeStrictMode(
     email: String,
     password: String,
     secretKey: String?,
+    unlockKeys: () async throws -> Bool,
     sealRecoveryCopy: () async throws -> String?,
     challenge: (StrictTnoIn) async throws -> StrictTnoOut,
     apply: (StrictTnoIn) async throws -> StrictTnoOut,
     secondFactor: () async throws -> SecondFactor = { SecondFactor(totpCode: nil, passkey: nil) }
 ) async throws -> StrictTnoOut {
     var recoveryCopy: String?
+    let wrongPassword = secretKey != nil ? STRICT_WRONG_PASSWORD_OR_KEY : STRICT_WRONG_PASSWORD
     if !nextStrict {
+        let unlocked: Bool
+        do {
+            unlocked = try await unlockKeys()
+        } catch where isWrongPassword(error) {
+            throw StrictModeProofError(message: wrongPassword)
+        }
+        guard unlocked else { throw StrictModeRecoveryError(message: STRICT_RECOVERY_LOCKED) }
         guard let copy = try await sealRecoveryCopy() else {
             throw StrictModeRecoveryError(message: STRICT_RECOVERY_LOCKED)
         }
@@ -948,7 +958,7 @@ func changeStrictMode(
             let fin = try TnoCrypto.opaqueClientFinishLogin(st, ke2: try TnoCrypto.b64uDecode(rKe2))
             ke3 = TnoCrypto.b64uEncode(fin.ke3)
         } catch is TnoCryptoError {
-            throw StrictModeProofError(message: secretKey != nil ? STRICT_WRONG_PASSWORD_OR_KEY : STRICT_WRONG_PASSWORD)
+            throw StrictModeProofError(message: wrongPassword)
         }
         ceremonyId = rCid
     }
@@ -1077,12 +1087,19 @@ private struct ZeroKnowledgeCustodyCard: View {
                                     defer { busy = false }
                                     do {
                                         let cleanEmail = userEmail.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+                                        let password = strictConfirmPassword
+                                        let secretKey = vk.has_secret_key ? strictConfirmSecretKey.trimmingCharacters(in: .whitespacesAndNewlines) : nil
                                         _ = try await changeStrictMode(
                                             familyId: familyId,
                                             nextStrict: nextStrict,
                                             email: cleanEmail,
-                                            password: strictConfirmPassword,
-                                            secretKey: vk.has_secret_key ? strictConfirmSecretKey.trimmingCharacters(in: .whitespacesAndNewlines) : nil,
+                                            password: password,
+                                            secretKey: secretKey,
+                                            unlockKeys: {
+                                                if VaultCustody.getUnlockedTier1ForEscrow(familyId) != nil { return true }
+                                                return try await repo.unlockVaultInPlace(
+                                                    familyId: familyId, email: cleanEmail, password: password, secretKey: secretKey)
+                                            },
                                             sealRecoveryCopy: {
                                                 // The epoch as loaded, else read now (web `toggleStrict` does the
                                                 // same), so a read still loading is never "not available".

@@ -26,7 +26,8 @@ import { FAMILY_KEY_WAITING_STILL, FAMILY_KEY_WAITING_TITLE, FamilyKeyGate } fro
 import { ReauthFields, useReauthForm } from "@/components/ReauthFields";
 import { SECRET_KEY_PROMPT_TITLE, SecretKeyPromptHost } from "@/components/SecretKeyPrompt";
 import { EmailCard, PasswordCard, ResetHoldBanner } from "@/components/SecurityCards";
-import { SHARE_KEY_LIMIT, SHARE_KEY_TITLE } from "@/components/ShareFamilyKeyDialog";
+import { SHARE_KEY_LIMIT, SHARE_KEY_RESET_CHECK, SHARE_KEY_TITLE } from "@/components/ShareFamilyKeyDialog";
+import { formatDate } from "@/lib/utils";
 import { api, clearTokens, type PendingOpaqueSignup } from "@/lib/api";
 import { json } from "@/lib/browserSession.fixtures";
 import type { CapabilityHandle } from "@/bootstrap/capability";
@@ -357,5 +358,28 @@ describe("waiting for the family key, and the owner sharing it", () => {
     expect(toast.warning).not.toHaveBeenCalled();
     await waitFor(() => expect(screen.queryByText(WAITING_FOR_ACCESS)).toBeNull());
     expectNeverOnWire(server, PASSWORD);
+  }, 30_000);
+
+  it("tells the owner that the waiting member reset their password, and when", async () => {
+    const sam = await inviteSam();
+    server.current = me.id;
+    forgetAccountCredentialKind();
+    server.extra.set(`/families/${familyId}/memberships`, () => json([
+      { user_id: me.id, display_name: "Owner", email: EMAIL, email_status: "verified", is_self: true, role: "owner", pending_role: null, member_id: null },
+      { user_id: sam.user_id, display_name: "Sam Carter", email: "sam@example.com", email_status: "verified", is_self: false, role: "member", pending_role: null, member_id: null },
+    ]));
+    server.extra.set(`/families/${familyId}/invitations`, () => json([]));
+    server.extra.set(`/units/${familyId}/member-keys/public`, () => json([
+      { user_id: sam.user_id, pub_user_kem: sam.pub_user_kem, pub_user_sign: sam.pub_user_sign, has_family_key: false, reset_on: "2026-12-20" },
+    ]));
+    const { markOpaqueSession } = await import("@/lib/vaultCustody");
+    markOpaqueSession(me.id);
+
+    const user = userEvent.setup();
+    render(wrap(<FamilyAccessInventory familyId={familyId} />));
+    await user.click(await screen.findByRole("button", { name: "Share access with Sam Carter" }));
+    const dialog = await screen.findByRole("dialog", { name: SHARE_KEY_TITLE });
+    expect(within(dialog).getByText(`Reset on ${formatDate("2026-12-20")}`)).toBeTruthy();
+    expect(within(dialog).getByText(SHARE_KEY_RESET_CHECK)).toBeTruthy();
   }, 30_000);
 });

@@ -40,6 +40,7 @@ import kotlin.math.abs
 import kotlin.math.roundToInt
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.flow.update
 
 /**
  * Builds the widgets' cached snapshot and pushes it to the placed widgets and the watch.
@@ -774,12 +775,11 @@ internal fun latestReadingValue(snap: WidgetSnapshot): String? =
     snap.measurements.firstOrNull()?.sub?.substringBefore(" · ")?.ifBlank { null }
 
 internal suspend fun updateAllWidgets(context: Context) {
+    widgetRevision.update { it + 1 }
     val manager = androidx.glance.appwidget.GlanceAppWidgetManager(context)
     for (widget in listOf(CalendarWidget(), RemindersWidget(), MeasurementsWidget(), ReadinessWidget(), WaterWidget(), MedsWidget(), QuickLogWidget())) {
         runCatching {
             for (id in manager.getGlanceIds(widget.javaClass)) {
-                val policy = mode(context, id)
-                androidx.glance.appwidget.state.updateAppWidgetState(context, id) { it[WIDGET_MODE_KEY] = policy.name }
                 widget.update(context, id)
             }
         }

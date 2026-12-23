@@ -3102,7 +3102,13 @@ internal fun ZeroKnowledgeCustodyCard(
                                     password = password,
                                     hasSecretKey = vk.has_secret_key,
                                     currentSecretKey = oldSecretKey,
-                                    keysUnlocked = { com.dossiermd.security.VaultCustody.hasBundle(familyId) },
+                                    unlockKeys = {
+                                        com.dossiermd.security.VaultCustody.hasBundle(familyId) ||
+                                            repo.unlockVaultInPlace(
+                                                familyId, userEmail, password,
+                                                oldSecretKey.trim().takeIf { vk.has_secret_key },
+                                            )
+                                    },
                                     challenge = { body -> repo.api.setStrictTno(body) },
                                     sealRecoveryCopy = sealRecoveryCopy,
                                     apply = { body -> repo.setStrictTno(body) },

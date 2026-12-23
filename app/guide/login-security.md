@@ -63,7 +63,12 @@
   fixed reasons in `_FIXED_REASON_TEMPLATES`. Change-password, email change and
   `/auth/recover-account` (immediate, not an inbox proof) cancel it; enabling TOTP leaves it for the
   release check. `/me` carries `reset_hold_release_at`; `DELETE /auth/reset-hold` is the signed-in
-  cancel. TOTP accounts stay immediate and strip passkeys.
+  cancel. A release that cannot apply (sign-in settings changed, or a family's key did) goes through
+  `_refuse_release`: cancelled, and the owner is mailed. TOTP accounts stay immediate and strip
+  passkeys. A reset that leaves a member waiting for a family's key records its day in
+  `rekeyed_family_wraps`; `GET /units/{id}/member-keys/public` gives it to an owner or admin as
+  `reset_on`, and web's `ShareFamilyKeyDialog` shows it. The bell row carries `reset_hold_kind`, so
+  the phones' system notification names a recovery without reading `/me`.
 - **Audit evidence** (`app/audit/context.py`, `app/audit/log.py`): `AuditContextMiddleware` is pure
   ASGI on the main app, so `/api/v1` runs inside it; `record_audit` reads the `ContextVar` and writes
   `ip` (verified `client_identity` only), `client` (`derive_label`, null for an unknown client, never

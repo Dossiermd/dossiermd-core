@@ -719,7 +719,7 @@ internal fun labTrendChart(analyte: String, memberId: String, plot: LabTrendSeri
             member_id = memberId,
             metric_type = analyte,
             unit = plot.unit,
-            measured_at = "${p.collected_on}T00:00:00",
+            measured_at = civilNoonIso(p.collected_on),
             value = v,
         )
     }
@@ -814,6 +814,7 @@ fun LabTrendSection(
                 refHigh = ranges.band?.second,
                 refLabel = if (ranges.suggested) SUGGESTED_BAND_LABEL else REFERENCE_BAND_LABEL,
                 pointRanges = chart.pointRanges,
+                dateOnly = true,
                 yLabel = if (plotUnit != null) "${labelOf(active)} ($plotUnit)" else labelOf(active),
             )
         }
@@ -963,6 +964,9 @@ fun rowFlag(
 const val SUGGESTED_SUFFIX = " (suggested)"
 const val REPORT_FLAG_LABEL = "Flag on the report"
 const val REPORT_FLAG_NOT_MARKED = "Not marked"
+/** Under an empty collection date: a report's date we don't know is never filled with today. */
+const val COLLECTION_DATE_NEEDED = "Add the date these results were collected."
+
 const val LAB_DIALOG_INTRO =
     "Pick a panel to pre-fill analytes and units with suggested reference ranges. Change each range to match the report."
 /** The one lab disclaimer, under every list of lab results (Labs, the person page, panel detail). */
@@ -1085,7 +1089,10 @@ internal fun AddLabPanelDialog(
             ?: panelTemplates.firstOrNull { it.key == seed?.panelType }?.label
             ?: firstPanel?.label ?: "Test panel"
     }
-    var collectedOn by rememberField(memory, "collectedOn") { panel?.collected_on ?: seed?.collectedOn ?: today() }
+    var collectedOn by rememberField(memory, "collectedOn") {
+        // A report whose date nobody knows is asked for, never dated today.
+        panel?.collected_on ?: if (seed != null) seed.collectedOn.orEmpty() else today()
+    }
     var fasting by rememberField(memory, "fasting") { panel?.fasting ?: false }
     // A new panel's "Keep private" shows the unit's "Private by default"; a shown "on" is
     // sent, and an "off" nobody chose is left out so the server applies that same setting.
@@ -1137,10 +1144,23 @@ internal fun AddLabPanelDialog(
                     // A report range we couldn't read stays blank: ours could call the value normal against it.
                     val suggested = a?.takeUnless { r.range_unread }?.let { suggestedRangeIn(r.analyte, it.ref_low, it.ref_high, it.unit, reported) }
                     val range = seedRange(r.ref_low, r.ref_high, suggested?.first, suggested?.second)
-                    LabRow(
+                    // A result printed only as a limit ("< 0.5") stays text, with its printed range
+                    // and no suggested one. TWIN: web AddLabPanelDialog ↔ iOS seedRows.
+                    if (r.value_text != null) LabRow(
                         key = if (a != null) r.analyte else "",
                         label = a?.label ?: r.analyte_label.ifBlank { r.analyte },
-                        value = formatDecimalInput(r.value),
+                        kind = "text",
+                        value = listOfNotNull(r.value_text, r.unit?.ifBlank { null }).joinToString(" "),
+                        refText = r.ref_text.orEmpty(),
+                        loinc = a?.loinc,
+                        custom = a == null,
+                        refSource = "report".takeIf { r.ref_text != null },
+                        reportFlag = r.report_flag?.takeIf { it in REPORT_FLAG_OPTIONS },
+                        rangeUnread = r.range_unread,
+                    ) else LabRow(
+                        key = if (a != null) r.analyte else "",
+                        label = a?.label ?: r.analyte_label.ifBlank { r.analyte },
+                        value = r.value?.let { formatDecimalInput(it) } ?: "",
                         unit = (r.unit ?: a?.unit).orEmpty(),
                         refLow = range.low?.let { formatDecimalInput(it) } ?: "",
                         refHigh = range.high?.let { formatDecimalInput(it) } ?: "",
@@ -1285,6 +1305,7 @@ internal fun AddLabPanelDialog(
                     modifier = Modifier.fillMaxWidth(),
                 )
                 DateField("Collected on", collectedOn, enabled = !locked) { collectedOn = it }
+                if (collectedOn.isBlank()) MutedText(COLLECTION_DATE_NEEDED)
 
                 rows.forEachIndexed { i, r ->
                     LabRowEditor(

@@ -277,7 +277,7 @@ object OutwardShares {
      * one document, or the collection's files exactly as the person was shown them — and the
      * reservation must match it before anything is read ([checkPreparedTargets]). [beforePrepare]
      * runs first (a collection checks its files still match what was shown). [readFile] reads a
-     * file through this device's own download. [prepare] is the document or collection prepare.
+     * file as the server clears it for sharing. [prepare] is the document or collection prepare.
      */
     suspend fun shareDocuments(
         api: ApiService,
@@ -369,10 +369,10 @@ object OutwardShares {
         onActivating = onActivating,
     )
 
-    /** A document's bytes and metadata through the ordinary authenticated download. */
+    /** A document's metadata and the bytes the server clears for sharing. */
     suspend fun readDocument(api: ApiService, familyId: String, documentId: String): SealedFile {
         val doc = api.document(familyId, documentId)
-        val bytes = api.documentContent(familyId, documentId).use { it.bytes() }
+        val bytes = api.documentContentForSharing(familyId, documentId).use { it.bytes() }
         return SealedFile(bytes, doc.filename, doc.content_type)
     }
 

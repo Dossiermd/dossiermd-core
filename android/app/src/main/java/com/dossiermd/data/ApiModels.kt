@@ -1963,6 +1963,8 @@ data class NotificationOut(
     // For supply alerts (kind == "supply_low" | "supply_out"): whether the item is a
     // "medication" or a "supplement", so a tap opens the right page. Null for every other kind.
     val regimen_kind: String? = null,
+    // security_reset_hold: "reset", "recovery" or "recovery_ready", what is waiting now.
+    val reset_hold_kind: String? = null,
 
     val title: String? = null,
     val scheduled_for: String? = null,
@@ -4045,10 +4047,13 @@ data class DocumentExtract(
 data class ExtractedLabResult(
     val analyte: String,
     val analyte_label: String,
-    val value: Double,
+    // Null when the report prints only a limit: [value_text] ("< 0.5") and [ref_text] hold it.
+    val value: Double? = null,
     val unit: String? = null,
     val ref_low: Double? = null,
     val ref_high: Double? = null,
+    val value_text: String? = null,
+    val ref_text: String? = null,
     val label: String = "",
     val context: String = "",
     // Same two-reader provenance as ExtractedMeasurement.
@@ -6504,6 +6509,7 @@ data class MemberPublicKeyOut(
     val has_family_key: Boolean = false,
     val pub_user_kem: String? = null,
     val pub_user_sign: String? = null,
+    val reset_on: String? = null,
 )
 
 /** One member's sealed copy of the new keys; [sealed_to] is the SHA-256 of their public key. */

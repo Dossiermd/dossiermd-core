@@ -42,7 +42,7 @@ import UIKit
     func testDocumentPreviewUsesLabDisplayWithoutFeedingRoundedTextIntoReview() throws {
         let candidate = try JSONDecoder().decode(ExtractedLabResult.self, from: Data(#"{"analyte":"hba1c","analyte_label":"HbA1c","value":6.24,"unit":"%","ref_low":4.05,"ref_high":6.15}"#.utf8))
         let seed = LabPanelSeed(panelType: "custom", panelName: nil, collectedOn: nil, documentId: "doc", results: [candidate])
-        XCTAssertEqual(formatLabValue(candidate.analyte, candidate.value, candidate.unit, locale: "en-GB"), "6.2")
+        XCTAssertEqual(formatLabValue(candidate.analyte, try XCTUnwrap(candidate.value), candidate.unit, locale: "en-GB"), "6.2")
         XCTAssertEqual(seed.results[0].value, 6.24)
         XCTAssertEqual(seed.results[0].ref_low, 4.05)
         XCTAssertEqual(seed.results[0].ref_high, 6.15)
@@ -102,5 +102,63 @@ import UIKit
             XCTAssertTrue(values.contains("52"))
             XCTAssertEqual(values.contains { $0.hasPrefix("56") }, shown)
         }
+    }
+
+    func testAReportsUnknownCollectionDateIsAskedForNotToday() async throws {
+        let candidate = try JSONDecoder().decode(ExtractedLabResult.self, from: Data(#"{"analyte":"alt","analyte_label":"ALT","value":52,"unit":"U/L"}"#.utf8))
+        for (date, asked) in [(nil, true), ("2026-08-14", false)] as [(String?, Bool)] {
+            let seed = LabPanelSeed(panelType: "custom", panelName: nil, collectedOn: date, documentId: "doc", results: [candidate])
+            let host = UIHostingController(rootView: AddLabPanelDialog(memberId: "mem-1", catalog: nil,
+                onDismiss: {}, onSave: { _, _ in }, seed: seed))
+            let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 390, height: 2000))
+            window.rootViewController = host
+            window.makeKeyAndVisible()
+            defer { window.isHidden = true }
+            try await Task.sleep(nanoseconds: 100_000_000)
+            host.view.layoutIfNeeded()
+            XCTAssertEqual(labels(host.view).contains(COLLECTION_DATE_NEEDED), asked)
+        }
+    }
+
+    func testAResultPrintedOnlyAsALimitStaysText() async throws {
+        let candidate = try JSONDecoder().decode(ExtractedLabResult.self, from: Data(#"{"analyte":"crp","analyte_label":"CRP","value":null,"value_text":"< 0.5","ref_text":"< 5","unit":"mg/L"}"#.utf8))
+        XCTAssertNil(candidate.value)
+        let seed = LabPanelSeed(panelType: "custom", panelName: nil, collectedOn: "2026-08-14", documentId: "doc", results: [candidate])
+        let host = UIHostingController(rootView: AddLabPanelDialog(memberId: "mem-1", catalog: nil,
+            onDismiss: {}, onSave: { _, _ in }, seed: seed))
+        let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 390, height: 2000))
+        window.rootViewController = host
+        window.makeKeyAndVisible()
+        defer { window.isHidden = true }
+        try await Task.sleep(nanoseconds: 100_000_000)
+        host.view.layoutIfNeeded()
+        func fields(_ view: UIView) -> [String] {
+            let own = (view as? UITextField).flatMap { $0.text }.map { [$0] } ?? []
+            return own + view.subviews.flatMap(fields)
+        }
+        let values = fields(host.view)
+        XCTAssertTrue(values.contains("< 0.5 mg/L"))
+        XCTAssertTrue(values.contains("< 5"))
+        XCTAssertEqual(computeQualitativeFlag("< 0.5 mg/L", "< 5"), "indeterminate")
+    }
+
+    // TWIN: web ParseDocumentPage `toRow`/`byNeedsAttention` ↔ Android ParseDocumentScreen.
+    func testReadingsOnlyTheSecondReaderSawStartExcludedAndDisagreementsComeFirst() throws {
+        func reading(_ label: String, _ extra: String) throws -> ExtractedMeasurement {
+            try JSONDecoder().decode(ExtractedMeasurement.self,
+                from: Data(#"{"metric_type":"weight","value":71,"label":"\#(label)"\#(extra)}"#.utf8))
+        }
+        let rows = byNeedsAttention(try [
+            reading("older server", ""),
+            reading("parser", #","source":"regex","confidence":1.0,"conflict":null"#),
+            reading("ai", #","source":"llm","confidence":0.6"#),
+            reading("agreed", #","source":"both","confidence":1.0"#),
+            reading("disputed", #","source":"regex","confidence":0.5,"conflict":"17 kg""#),
+            reading("average", #","source":"regex","qualifier":"mean""#),
+        ].map(ExtractRow.init(candidate:)))
+        XCTAssertEqual(rows.map { $0.label }, ["disputed", "ai", "older server", "parser", "agreed", "average"])
+        XCTAssertEqual(rows.map { $0.include }, [true, false, true, true, true, false])
+        XCTAssertEqual(rows[0].conflict, "17 kg")
+        XCTAssertEqual(rows[2].source, "regex")
     }
 }
