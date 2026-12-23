@@ -16,6 +16,7 @@ import org.robolectric.annotation.GraphicsMode
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class CycleWriteRetryTest {
     @get:Rule val compose = createComposeRule()
+    @get:Rule val temp = org.junit.rules.TemporaryFolder()
     private lateinit var api: FakeApi
     private val base = "families/$FAMILY_ID"
     private val day = mutableStateOf("2026-08-30")
@@ -32,9 +33,9 @@ class CycleWriteRetryTest {
         api.on("$base/cycle-preference", """{"member_id":"mem-1","expected_cycle_length":28,"expected_period_length":5,"suppresses_ovulation":false}""")
     }
     @After fun cleanup() { api.stop(); ActivePerson.memberId = null; DateFormatPrefs.clear() }
-    private fun open(scale: Float = 1f): MainViewModel {
+    private fun open(scale: Float = 1f, repo: com.dossiermd.data.DossierMDRepository = api.repository()): MainViewModel {
         val session = testSession(format = AccountFormatPreferences(country = "US", timezone = "UTC"))
-        val vm = compose.loggedInTestViewModel(api.repository(), session)
+        val vm = compose.loggedInTestViewModel(repo, session)
         compose.renderScreen(fontScale = scale, theme = if (scale > 1f) ThemeMode.DARK else ThemeMode.LIGHT) {
             CycleScreen(vm, session, currentDay = day.value)
         }
@@ -126,6 +127,36 @@ class CycleWriteRetryTest {
         compose.onNodeWithText("Delete day").performClick()
         compose.waitUntil(10_000) { compose.waitForIdle(); asked.size == 2 }
         Assert.assertEquals(listOf("r1", "r2"), asked.toList())
+    }
+
+    /** The form shows the person's own refused capture, so clearing must show the saved day first. */
+    @Test fun clearingWhileReviewingARefusedCaptureShowsTheSavedDayFirst() {
+        api.on("$base/cycle-logs", revised("Server note", "r2"))
+        val asked = java.util.concurrent.CopyOnWriteArrayList<String?>()
+        api.onMethodResponse("$base/cycle-logs/c1", "DELETE") { request ->
+            asked += request.requestUrl!!.queryParameter("expected_updated_at")
+            okhttp3.mockwebserver.MockResponse().setResponseCode(204)
+        }
+        val vault = com.dossiermd.data.offline.OfflineVault(temp.root) { javax.crypto.spec.SecretKeySpec(ByteArray(32) { 7 }, "AES") }
+        val repo = api.signedInRepository(vault)
+        vault.setActiveScope("user-1", FAMILY_ID)
+        kotlinx.coroutines.runBlocking { repo.offlineQueue()!!.enqueue(com.dossiermd.data.offline.OfflineQueue.PendingWrite(
+            idempotencyKey = "refused-day", kind = "cycle_log", familyId = FAMILY_ID, pathSuffix = "cycle-logs",
+            bodyJson = """{"member_id":"mem-1","logged_on":"2026-08-30","symptoms":[],"notes":"My capture","exclude_from_processing":true,"expected_updated_at":"r1"}""",
+            capturedAtEpochMs = 1L, failureStatus = 409)) }
+        open(repo = repo)
+        compose.awaitText("Review day")
+        compose.onNodeWithText("Review day").performScrollTo().performClick()
+        compose.awaitText("My capture")
+        compose.onNodeWithText("Clear this day").performScrollTo().performClick()
+        compose.onNodeWithText("Delete day").performClick()
+        compose.awaitText(CYCLE_DAY_DELETE_CONFLICT)
+        compose.awaitText("Server note")
+        Assert.assertEquals(emptyList<String?>(), asked.toList())
+        compose.onNodeWithText("Clear this day").performScrollTo().performClick()
+        compose.onNodeWithText("Delete day").performClick()
+        compose.waitUntil(10_000) { compose.waitForIdle(); asked.size == 1 }
+        Assert.assertEquals(listOf("r2"), asked.toList())
     }
 
     @Test fun deletingAListedDayThatChangedKeepsTheVersionAskedAbout() {

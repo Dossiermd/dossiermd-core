@@ -754,13 +754,14 @@ struct CycleScreen: View {
                             if let c = current {
                                 actions.run("day|\(c.id)", "Couldn't clear this day.", deleting: true) {
                                     do {
-                                        // The form was filled before any day was saved: the person has not seen this one.
+                                        // Filled from a refused capture, or before any day was saved: the person has not seen this one.
                                         guard let seen else { throw LocalWriteRefusal(message: CYCLE_DAY_DELETE_CONFLICT) }
                                         try await repo.deleteCycle(fid, c.id, expectedUpdatedAt: seen)
                                     } catch where error is LocalWriteRefusal || isCycleDayConflict(error) {
                                         // Nothing was deleted: show the day as it is saved now, for review.
                                         await MainActor.run {
                                             reviewDay = nil
+                                            daySubmit.clear()
                                             dayReseedOnRead = true
                                             dayReseed += 1
                                             refresh += 1
@@ -1321,7 +1322,8 @@ private struct DayEditorCard: View {
     // Clearing a day wipes flow, symptoms, mood, temperature and fertility notes at once, so
     // it asks first (the twin of the web ConfirmDialog).
     @State private var confirmClear = false
-    // The revision on screen when the question was asked.
+    // The revision on screen when the question was asked; nil for a reviewed capture, whose fields
+    // are not the saved day's.
     @State private var clearing: String?
 
     init(
@@ -1535,7 +1537,7 @@ private struct DayEditorCard: View {
                     .buttonStyle(.borderedProminent)
                     .disabled(saving || (!bbt.isBlank && parseNumber(bbt) == nil) || queuedDay || (landed == nil && !offlineState.offline) || !privacyReady || !cycleDaySubmitAllowed(dayShown != nil, offlineState.offline))
                     if current != nil {
-                        Button("Clear this day") { clearing = revision; confirmClear = true }
+                        Button("Clear this day") { clearing = draft == nil ? revision : nil; confirmClear = true }
                             .font(.subheadline)
                             .disabled(offlineState.offline)
                     }

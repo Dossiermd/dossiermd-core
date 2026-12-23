@@ -907,7 +907,7 @@ private fun CycleContent(vm: MainViewModel, session: Session, preselectMemberId:
                 onClear = { seen ->
                     current?.let { c ->
                         try {
-                            // The form was filled before any day was saved: the person has not seen this one.
+                            // Filled from a refused capture, or before any day was saved: the person has not seen this one.
                             if (seen == null) throw LocalWriteRefusal(CYCLE_DAY_DELETE_CONFLICT)
                             repo.deleteCycle(fid, c.id, seen)
                         } catch (e: Exception) {
@@ -1351,7 +1351,8 @@ private fun DayEditorCard(
     val keepPrivate = chosenPrivacy ?: seed?.exclude_from_processing ?: defaultPrivate ?: true
     val privacyReady = chosenPrivacy != null || seed != null || defaultPrivate != null
     var confirmClear by remember(date) { mutableStateOf(false) }
-    // The revision on screen when the question was asked.
+    // The revision on screen when the question was asked; null for a reviewed capture, whose fields
+    // are not the saved day's.
     var clearing by remember(date) { mutableStateOf<String?>(null) }
 
     SectionCard(title = if (chipLabel != null) "Log a day · $chipLabel" else "Log a day") {
@@ -1481,7 +1482,7 @@ private fun DayEditorCard(
             if (current != null) {
                 // Clearing a day wipes flow, symptoms, mood, temperature and fertility notes —
                 // irreversible, so it asks first.
-                TextButton(enabled = !write.editsLocked && !OfflineState.offline, onClick = { write.clear(); clearing = revision; confirmClear = true }) { Text("Clear this day") }
+                TextButton(enabled = !write.editsLocked && !OfflineState.offline, onClick = { write.clear(); clearing = revision.takeIf { draft == null }; confirmClear = true }) { Text("Clear this day") }
             }
         }
     }
