@@ -1069,7 +1069,7 @@ class InboxScreenTest {
 
     @Test fun `held items accept explicitly without reading the body`() {
         setupDetail(detail(status = "held"))
-        api.onMethod("$path/accept", "POST", "{}")
+        api.onMethod("$path/accept", "POST", detail(status = "processing"))
         render()
         compose.awaitText("From an unknown sender. We haven't opened it.")
         compose.onNodeWithText("Fixture body").assertDoesNotExist()
@@ -1083,7 +1083,7 @@ class InboxScreenTest {
     @Test fun `accepted mail adopts the final processing suggestion before filing`() {
         setupDetail(detail(status = "held"))
         api.on("$base/members", """[{"id":"mem-1","display_name":"Owner fixture","user_id":"user-1"},{"id":"mem-2","display_name":"Suggested fixture","user_id":"user-2"}]""")
-            .onMethod("$path/accept", "POST", "{}")
+            .onMethod("$path/accept", "POST", detail(status = "processing"))
             .onMethod("$path/file", "POST", """{"document_ids":[],"event_ids":[]}""")
         var done = false
         render(done = { done = true })

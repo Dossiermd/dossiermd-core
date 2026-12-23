@@ -3629,7 +3629,7 @@ data class WorkoutSessionOut(
     val started_at: String? = null,
     val ended_at: String? = null,
     // Nullable: optional in the contract. Readers fall back to "manual".
-    val source: String? = "manual",
+    val source: String? = null,
     val position: Int = 0,
     val title: String? = null,
     val notes: String? = null,

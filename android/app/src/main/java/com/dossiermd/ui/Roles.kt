@@ -207,6 +207,8 @@ fun friendlyWriteError(e: Throwable, fallback: String): String {
     // evidence of being offline, and saying so to a user with full signal is a lie.
     if (e is com.dossiermd.data.offline.AppLockedException) return APP_LOCKED_WRITE_MESSAGE
     if (OfflinePolicy.isTransportFailure(e)) return OFFLINE_WRITE_MESSAGE
+    // AppGson's "DocumentOut.id is missing" names our own fields: it is for a log, not a person.
+    if (e is com.google.gson.JsonParseException) return fallback
     val http = e as? retrofit2.HttpException ?: return e.message ?: fallback
     // An exact foreground admission 503 (busy KDF/ZIP/parser lane) says so, with its
     // wait — read from a body PEEK before the body is consumed below.

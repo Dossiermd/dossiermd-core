@@ -352,7 +352,7 @@ class RealScreenScreenshotTest {
             // The screen is one person's, so it opens on their trend section; answer its read so
             // the capture shows a settled state rather than whenever "Loading trend…" clears.
             "families/$FID/lab-results" to """
-                [{"panel_id":"lp-1","collected_on":"2026-02-14","value":5.4,"unit":"mmol/L"}]
+                [{"id":"lr-1","panel_id":"lp-1","collected_on":"2026-02-14","value":5.4,"unit":"mmol/L"}]
             """.trimIndent(),
             "families/$FID/lab-panels" to """
                 [

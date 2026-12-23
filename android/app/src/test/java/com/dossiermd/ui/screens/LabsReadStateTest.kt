@@ -619,7 +619,7 @@ class LabsReadStateTest {
             .onQuery(
                 "$base/lab-results",
                 mapOf("member_id" to "mem-1", "analyte" to "glucose"),
-                """[{"panel_id":"trend-old","collected_on":"2026-09-01","value":6.2,"unit":"mmol/L"}]""",
+                """[{"id":"trend-old-1","panel_id":"trend-old","collected_on":"2026-09-01","value":6.2,"unit":"mmol/L"}]""",
             )
         val repo = api.repository()
         compose.renderScreen(widthDp = 840, heightDp = 900) {
@@ -659,7 +659,7 @@ class LabsReadStateTest {
             .onQuery(
                 "$base/lab-results",
                 mapOf("member_id" to "mem-1", "analyte" to "glucose"),
-                """[{"panel_id":"detail-trend-old","collected_on":"2026-09-01","value":6.2,"unit":"mmol/L"}]""",
+                """[{"id":"detail-trend-old-1","panel_id":"detail-trend-old","collected_on":"2026-09-01","value":6.2,"unit":"mmol/L"}]""",
             )
         val repo = api.repository()
         compose.renderScreen { LabsScreen(repo, testSession(), preselectMemberId = "mem-1") }

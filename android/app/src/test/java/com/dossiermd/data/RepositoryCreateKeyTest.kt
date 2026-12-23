@@ -46,7 +46,7 @@ class RepositoryCreateKeyTest {
     @After fun stop() = server.shutdown()
 
     /** Runs [call] once with the key and once without; returns the two recorded headers. */
-    private fun sent(path: String, answer: String = """{"id":"x"}""", call: suspend DossierMDRepository.(String?) -> Unit) {
+    private fun sent(path: String, answer: String = """{"id":"x","member_id":"m1","vaccine_code":"yf","status":"pending","source":"local","created_at":"2026-09-01T00:00:00Z"}""", call: suspend DossierMDRepository.(String?) -> Unit) {
         server.enqueue(MockResponse().setResponseCode(201).setBody(answer))
         server.enqueue(MockResponse().setResponseCode(201).setBody(answer))
         val repo = repo()
@@ -69,7 +69,7 @@ class RepositoryCreateKeyTest {
         submitIntake("fam-1", "m1", IntakeAnswers(), idempotencyKey = it)
     }
 
-    @Test fun uploadDocumentForwardsTheKey() = sent("/families/fam-1/documents", answer = """[{"id":"x"}]""") {
+    @Test fun uploadDocumentForwardsTheKey() = sent("/families/fam-1/documents", answer = """[{"id":"x","member_id":"m1","filename":"letter.pdf","content_type":"application/pdf","document_type":"letter"}]""") {
         uploadDocument(
             "fam-1", "m1", "letter", "letter.pdf", "application/pdf", "%PDF".encodeUtf8(), null,
             idempotencyKey = it,
@@ -77,8 +77,8 @@ class RepositoryCreateKeyTest {
     }
 
     @Test fun uploadDocumentSendsTheOptionalNameOnlyWhenGiven() {
-        server.enqueue(MockResponse().setResponseCode(201).setBody("""[{"id":"x"}]"""))
-        server.enqueue(MockResponse().setResponseCode(201).setBody("""[{"id":"x"}]"""))
+        server.enqueue(MockResponse().setResponseCode(201).setBody("""[{"id":"x","member_id":"m1","filename":"letter.pdf","content_type":"application/pdf","document_type":"letter"}]"""))
+        server.enqueue(MockResponse().setResponseCode(201).setBody("""[{"id":"x","member_id":"m1","filename":"letter.pdf","content_type":"application/pdf","document_type":"letter"}]"""))
         val repo = repo()
         runBlocking {
             repo.uploadDocument(

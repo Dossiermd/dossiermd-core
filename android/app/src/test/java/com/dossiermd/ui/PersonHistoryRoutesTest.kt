@@ -38,8 +38,8 @@ class PersonHistoryRoutesTest {
             .on("$base/usage", "{}").on("$base/notifications", "[]")
         val day = LocalDate.now(displayZone()).toString()
         api.on("$base/measurements", gson.toJson(listOf(
-            canonicalReadingFixture(MeasurementOut("own", "mem-1", "weight", "kg", "${day}T08:12:00Z", 82.0)),
-            canonicalReadingFixture(MeasurementOut("foreign", "mem-2", "weight", "kg", "${day}T08:13:00Z", 999.0)))))
+            canonicalReadingFixture(MeasurementOut("own", "mem-1", "weight", "kg", "${day}T08:12:00Z", 82.0, source = "manual")),
+            canonicalReadingFixture(MeasurementOut("foreign", "mem-2", "weight", "kg", "${day}T08:13:00Z", 999.0, source = "manual")))))
     }
     @After fun cleanup() {
         api.stop(); ActivePerson.memberId = null; PendingNav.route = null; PendingAdd.target = null

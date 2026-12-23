@@ -28,7 +28,7 @@ class MetricPinRetryTest {
         api = FakeApi().withEmptyAssessments(); ActivePerson.memberId = "mem-1"
         api.on("$base/members", gson.toJson(listOf(member)))
         api.on("$base/members/mem-1", gson.toJson(member))
-        api.on("$base/measurements", """[{"id":"w1","member_id":"mem-1","metric_type":"weight","value_num":70,"unit":"kg","measured_at":"2026-09-06T08:00:00Z"}]""")
+        api.on("$base/measurements", """[{"id":"w1","member_id":"mem-1","metric_type":"weight","value":70,"unit":"kg","measured_at":"2026-09-06T08:00:00Z"}]""")
         api.onMethod(path, "PUT", "{}", 503)
     }
     @After fun close() { api.stop(); ActivePerson.memberId = null }
@@ -43,7 +43,8 @@ class MetricPinRetryTest {
         tapStar()
         compose.waitUntil(5_000) { api.requests.any { it == "PUT $path" } }
         compose.awaitText(FAVORITE_FAILED)
-        api.onMethod(path, "PUT", "{}", 200)
+        api.onMethod(path, "PUT", 
+            """{"id":"range-1","member_id":"mem-1","metric_type":"weight","unit":"kg","favorite":true}""", 200)
         tapStar()
         // The failure goes as soon as the star is tapped, so wait for the write itself too.
         compose.waitUntilShowing(20_000) {

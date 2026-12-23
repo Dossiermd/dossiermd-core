@@ -42,7 +42,7 @@ class DocumentFilenameLayoutTest {
     }
     @Test fun extractionPickerUsesSameFilenameRule(){
         val path="families/$FAMILY_ID/documents"
-        api.on(path,"""[{"id":"d1","member_id":"mem-1","filename":"$name","document_type":"letter","exclude_from_processing":false}]""")
+        api.on(path,"""[{"id":"d1","member_id":"mem-1","filename":"$name","document_type":"letter","content_type":"application/pdf","exclude_from_processing":false}]""")
         val repo=api.repository()
         compose.renderScreen { ParseDocumentScreen(repo,testSession()) }
         compose.awaitText(name)

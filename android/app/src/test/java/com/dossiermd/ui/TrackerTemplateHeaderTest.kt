@@ -64,7 +64,7 @@ class TrackerTemplateHeaderTest {
         val day = LocalDate.of(2026, 9, 6)
         api = FakeApi()
             .on("$base/members", """[{"id":"mem-1","display_name":"Maya Ellison"}]""")
-            .on("$base/questionnaire-catalog", """{"questionnaires":[],"crisis_resources":null}""")
+            .on("$base/questionnaire-catalog", """{"questionnaires":[],"crisis_resources":{"country":null,"lines":[],"fallback_url":"https://example.test/help","emergency_hint":"Synthetic emergency guidance."}}""")
             .on("$base/assessments", "[]")
             .on("$base/measurements", "[]")
             .on("$base/events", "[]")

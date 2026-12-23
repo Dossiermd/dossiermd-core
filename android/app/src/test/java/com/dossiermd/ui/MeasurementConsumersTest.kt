@@ -208,9 +208,9 @@ class MeasurementConsumersTest {
         assertEquals(listOf(2,3,1),listOf(f.count,f.n_total,f.excluded_unconvertible))
         assertNull(measurementDailyForDisplay(day,"cups"))
         val mixed=day.copy(unit=null,mixed_units=true); assertSame(mixed,measurementDailyForDisplay(mixed,"°F"))
-        // A decoded bucket that omits the optional `grain`/`sources` (Gson leaves them null) still
-        // converts instead of throwing in copy() — it crashed the Measurements screen's bucket path.
-        val decoded=com.google.gson.Gson().fromJson("""{"member_id":"p","metric_type":"temperature","day":"2026-10-16","count":1,"mean":37.0,"unit":"°C"}""",MeasurementDailyOut::class.java)
+        // A decoded bucket that omits the optional `grain`/`sources` still converts instead of
+        // throwing in copy() — it crashed the Measurements screen's bucket path.
+        val decoded=com.dossiermd.data.AppGson.fromJson("""{"member_id":"p","metric_type":"temperature","day":"2026-10-16","count":1,"mean":37.0,"unit":"°C"}""",MeasurementDailyOut::class.java)
         val shown=measurementDailyForDisplay(decoded,"°F")!!
         assertEquals(98.6,shown.mean!!,1e-9); assertEquals("day",shown.grain); assertEquals(emptyList<String>(),shown.sources)
         val rows=glucose().dropLast(1)

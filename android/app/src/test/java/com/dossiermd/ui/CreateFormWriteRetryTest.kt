@@ -582,7 +582,7 @@ class CreateFormWriteRetryTest {
         """{"id":"existing","name":"Existing clinic","record_ids":[]}""", "Add provider", "Edit Existing clinic", "Existing clinic")
     @Test fun clinicalVariantCreateSurvivesEdit() = clinicalCreateSurvivesEdit(
         source("GeneticsScreen", "GeneticsPersonReadContent", "createGeneticVariant"), "genetic-variants",
-        """{"id":"existing","member_id":"mem-1","gene":"EXISTING"}""", "Add variant", "Edit EXISTING", "EXISTING")
+        """{"id":"existing","member_id":"mem-1","gene":"EXISTING","exclude_from_processing":false}""", "Add variant", "Edit EXISTING", "EXISTING")
     @Test fun clinicalClaimCreateSurvivesEdit() = clinicalCreateSurvivesEdit(
         source("InsuranceScreen", "ClaimsTab", "createInsuranceClaim"), "insurance-claims",
         """{"id":"existing","provider":"Existing clinic","status":"submitted"}""", "Add claim", "Edit claim")
@@ -1201,7 +1201,7 @@ class CreateFormWriteRetryTest {
             fill = { tap("Add provider"); text("Name", "Fictional café clinic") }, save = { tap("Add provider") },
             locked = { locked("Name", "Fictional café clinic") }),
         formCase(source("GeneticsScreen", "GeneticsPersonReadContent", "createGeneticVariant"), "clinical", "genetic-variants",
-            """{"id":"saved-1","member_id":"mem-1","gene":"BRCA1"}""",
+            """{"id":"saved-1","member_id":"mem-1","gene":"BRCA1","exclude_from_processing":false}""",
             fixture = { api.on("$base/genetic-variants", "[]") }, host = { GeneticsScreen(repo, session) },
             fill = { tap("Add variant"); text("Gene", "BRCA1") }, save = { tap("Add variant") }, locked = { locked("Gene", "BRCA1") }),
         formCase(source("TreatmentScreen", "TreatmentContent", "createTreatmentCycle"), "clinical", "treatment-cycles",
@@ -1253,7 +1253,7 @@ class CreateFormWriteRetryTest {
             fill = { tap("Custom report"); tap("Save as template"); text("Template name", "Fictional report") },
             save = { tap("Save") }, locked = { locked("Template name", "Fictional report") }),
         formCase(source("ReportsScreen", "create", "createReportSchedule"), "clinical", "report-schedules",
-            """{"id":"saved-1","template_id":"template-1","template_name":"Fictional report","recipient_email":"reader@example.test","cadence":"monthly","active":true,"password_set":true,"next_run_at":"2026-11-16","created_at":"2026-10-16","password":null}""",
+            """{"id":"saved-1","member_id":"mem-1","template_id":"template-1","template_name":"Fictional report","recipient_email":"reader@example.test","cadence":"monthly","active":true,"password_set":true,"next_run_at":"2026-11-16","created_at":"2026-10-16","password":null}""",
             fixture = { reportReads(); api.on("$base/report-templates", """[{"id":"template-1","member_id":"mem-1","name":"Fictional report","sections":["profile"],"created_at":"2026-10-16","selection_policy_version":"doctor-v1"}]""")
                 // The schedule's canonical RecipientEmailField reads saved care-team contacts.
                 api.on("$base/care-providers", "[]") },
