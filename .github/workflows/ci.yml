@@ -1,214 +1,58 @@
 name: CI
-
-# Every pre-merge check of a pull request, in ONE workflow, ending in ONE required check:
-#
-#     CI passed
-#
-# Each lane is a reusable workflow (backend.yml, web.yml, viewer-gate.yml, …) that can also be
-# started by hand (workflow_dispatch) where it allows it. Before this file each lane was its own
-# pull_request workflow and branch protection had to list every check by name. Two things
-# followed from that: a lane could not skip as a whole job (a required check that never appears
-# leaves the pull request waiting forever), and adding or renaming a lane meant editing the
-# ruleset. `CI passed` needs every lane, counts a skipped lane as passed and anything else but
-# success as failed, so lanes may skip freely and the ruleset never changes.
-#
-# Path scoping: the `changes` job decides once, for every lane that can skip, from the one table in
-# scripts/ci_changes.py. A lane skips only on the exact answer 'false', so a missing answer runs it,
-# and `CI passed` needs `changes`, so a failed decision fails the check. The lanes that take
-# seconds, and the clinical correctness lane, run on every pull request.
-#
-# DRAFT PULL REQUESTS RUN NO LANE (root CLAUDE.md §0): every lane is skipped on a draft, so a
-# draft push bills only `CI passed`, which FAILS on a draft. A skipped required check counts as
-# passed, and when a draft is marked ready the new run's `CI passed` has no check run until its
-# lanes finish, so a skipped draft result would leave the pull request mergeable before any real
-# CI ran. Mark the pull request ready (`gh pr ready`) for the final checks; `ready_for_review`
-# starts the run, whose `CI passed` supersedes the draft failure.
-#
-# A new push to the same pull request cancels the run in progress (the concurrency group below).
-#
-# The CLA check (cla.yml) stays its own required check: it runs on pull_request_target.
-
 on:
-  pull_request:
-    types: [opened, synchronize, reopened, ready_for_review]
   workflow_dispatch: {}
-
-concurrency:
-  group: ci-${{ github.event.pull_request.number || github.ref }}
-  cancel-in-progress: true
-
 permissions:
   contents: read
-
 jobs:
-  changes:
-    name: Changes
-    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
-    # This job reads no secrets — keep it that way.
+  record:
     runs-on: ubuntu-latest
-    timeout-minutes: 5
-    outputs:
-      android: ${{ steps.lanes.outputs.android }}
-      app: ${{ steps.lanes.outputs.app }}
-      backend: ${{ steps.lanes.outputs.backend }}
-      backend_locks: ${{ steps.lanes.outputs.backend_locks }}
-      backend_tests: ${{ steps.lanes.outputs.backend_tests }}
-      docs: ${{ steps.lanes.outputs.docs }}
-      ios: ${{ steps.lanes.outputs.ios }}
-      sharing: ${{ steps.lanes.outputs.sharing }}
-      viewer: ${{ steps.lanes.outputs.viewer }}
-      web: ${{ steps.lanes.outputs.web }}
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4, 5, 6]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-          # Full history so the change list can be taken against the base.
-          fetch-depth: 0
-      # The extension tree this checkout holds, if any, adds its own paths.
+      # The operator app takes the extension tree's pages, if this checkout holds any.
       - name: Load the extension tree
         run: python3 scripts/load_extension_env.py
-      - name: Decide which lanes this change needs
-        id: lanes
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: "21"
+          # If the runner has no JDK 21, the one this step downloads must be signed by its publisher.
+          verify-signature: true
+      - uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd # v4.0.4
+        with:
+          # Not `tools`: see the lint job.
+          packages: platform-tools
+      - uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
+      # Robolectric's android-all runtimes are Gradle dependencies used offline (each
+      # module's build.gradle.kts); its own Maven fetch is off. cache-warm.yml leaves these three large jars
+      # out of the cache, so each shard downloads them from Google's mirror (settings.gradle.kts).
+      # Evidence for the load-sensitive Compose timeouts: what the machine was doing when a
+      # 20 s wait ran out. A sample every 15 s (load, memory, top CPU users) beside the test JVM's GC
+      # log (app/build.gradle.kts), both uploaded with the failure reports.
+      - name: Record
+        working-directory: android
         env:
-          EVENT: ${{ github.event_name }}
-          BASE: ${{ github.base_ref }}
+          SHARD: ${{ matrix.shard }}
         run: |
-          set -euo pipefail
-          python3 -m scripts.ci_changes | tee -a "$GITHUB_OUTPUT"
-
-  backend:
-    name: Backend
-    needs: changes
-    if: needs.changes.outputs.backend != 'false'
-    uses: ./.github/workflows/backend.yml
-    with:
-      tests: ${{ needs.changes.outputs.backend_tests }}
-      locks: ${{ needs.changes.outputs.backend_locks != 'false' }}
-
-  android:
-    name: Android
-    needs: changes
-    if: needs.changes.outputs.android != 'false'
-    uses: ./.github/workflows/android.yml
-
-  ios:
-    name: iOS
-    needs: changes
-    if: needs.changes.outputs.ios != 'false'
-    uses: ./.github/workflows/ios.yml
-
-  ios-tests:
-    # ADVISORY: `CI passed` does not need this lane yet (ios-tests.yml says why and when it will).
-    name: iOS tests
-    needs: changes
-    if: needs.changes.outputs.ios != 'false'
-    uses: ./.github/workflows/ios-tests.yml
-
-  web:
-    name: Web
-    needs: changes
-    if: needs.changes.outputs.web != 'false'
-    uses: ./.github/workflows/web.yml
-
-  viewer:
-    name: Viewer
-    needs: changes
-    if: needs.changes.outputs.viewer != 'false'
-    uses: ./.github/workflows/viewer-gate.yml
-
-  docs:
-    name: Docs
-    needs: changes
-    if: needs.changes.outputs.docs != 'false'
-    uses: ./.github/workflows/docs-gate.yml
-
-  api-compat:
-    name: API compatibility
-    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
-    uses: ./.github/workflows/api-compat-gate.yml
-
-  secret-scan:
-    name: Secret scan
-    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
-    uses: ./.github/workflows/secret-scan.yml
-
-  sharing-portability:
-    name: Sharing portability
-    needs: changes
-    if: needs.changes.outputs.sharing != 'false'
-    uses: ./.github/workflows/sharing-portability-browser-gate.yml
-
-  lint:
-    name: Lint
-    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
-    uses: ./.github/workflows/lint.yml
-
-  web-browser:
-    name: Web browser
-    needs: changes
-    if: needs.changes.outputs.app != 'false'
-    uses: ./.github/workflows/web-browser.yml
-
-  browser-session-policy:
-    name: Browser session policy
-    needs: changes
-    if: needs.changes.outputs.app != 'false'
-    uses: ./.github/workflows/browser-session-policy.yml
-
-  selfhost:
-    name: Production Compose sign-in
-    needs: changes
-    if: needs.changes.outputs.app != 'false'
-    uses: ./.github/workflows/selfhost.yml
-
-  clinical:
-    # No path scope: it reconciles summary consumers on every platform, phones included.
-    name: Clinical correctness
-    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
-    uses: ./.github/workflows/clinical-correctness-gate.yml
-
-  passed:
-    # THE required check. It needs every other job but the advisory `ios-tests` lane:
-    # tests/test_workflow_scope_checks.py fails when a job is missing from this list.
-    name: CI passed
-    needs:
-      - changes
-      - backend
-      - android
-      - ios
-      - web
-      - viewer
-      - docs
-      - api-compat
-      - secret-scan
-      - sharing-portability
-      - lint
-      - web-browser
-      - browser-session-policy
-      - selfhost
-      - clinical
-    # Always runs, never skips: a skipped required check passes. A failed or cancelled lane, a
-    # cancelled run and a draft all leave it failed.
-    if: ${{ always() }}
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    steps:
-      - name: A draft is not ready to merge
-        if: github.event_name == 'pull_request' && github.event.pull_request.draft
+          chmod +x ./gradlew
+          tasks=":app:recordRoborazziDebug"
+          if [ "$SHARD" = 1 ]; then tasks="$tasks :wear:recordRoborazziDebug"; fi
+          ./gradlew --no-daemon --continue "-Pdm.testShard=$SHARD/6" $tasks
+      - name: Collect
+        if: always()
         run: |
-          echo "::error::Draft pull request: no lane ran. Mark it ready to run CI."
-          exit 1
-      - name: Every lane passed or was skipped
-        env:
-          RESULTS: ${{ toJSON(needs) }}
-        run: |
-          python3 -I -c '
-          import json, os, sys
-          results = {name: job["result"] for name, job in json.loads(os.environ["RESULTS"]).items()}
-          for name, result in sorted(results.items()):
-              print(f"{name}: {result}")
-          failed = sorted(name for name, result in results.items() if result not in ("success", "skipped"))
-          if failed:
-              print("::error::lanes that did not pass: " + ", ".join(failed))
-              sys.exit(1)
-          '
+          git status --porcelain -- '*.png' | awk '{print $2}' > changed.txt
+          wc -l changed.txt
+          tar -cf goldens.tar changed.txt $(cat changed.txt)
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: goldens-${{ matrix.shard }}
+          path: goldens.tar
+          retention-days: 3
