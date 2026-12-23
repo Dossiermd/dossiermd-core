@@ -44,6 +44,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -995,7 +996,10 @@ private fun PersonHealthSections(
     val labs = domain == "labs"
     // Records feed the Profile tab's own three cards AND the Docs tab's condition filter.
     val records = if (profile || docs) featureLoad(session, emptyList(), memberId to recRefresh) { repo.api.records(fid, memberId) }.value else null
-    val measurements = if (vitals) load(listOf(memberId to measRefresh, displayZone().id)) { repo.measurements(fid, memberId) }.value else null
+    val personReadings = if (vitals) load(listOf(memberId to measRefresh, displayZone().id)) { repo.personReadings(fid, memberId) }.value else null
+    val measurements = personReadings?.map { it.readings }
+    // Read-safe: the failed read is shown by every card that takes `measurements`.
+    val measurementDays = personReadings?.getOrNull()?.days
     val metricRanges = if (vitals) load(memberId to measRefresh) { repo.api.metricRanges(fid, memberId) }.value else null
     // Panels carry the Vitals tab's HbA1c story as well as the Labs tab's own list.
     val panels = if (vitals || labs) featureLoad(session, listOf("labs"), memberId to labRefresh) { repo.api.labPanelHistory(fid, memberId).items }.value else null
@@ -1088,7 +1092,7 @@ private fun PersonHealthSections(
 
     if (vitals) {
         PersonVitalStories(measurements, if (labsEnabled) panels else Result.success(emptyList()), metricRanges, onOpenMeasurements, onOpenLabs, onOpenMetric, me = me, repo = repo, familyId = fid,
-            onRetryReadings = { measRefresh++ }, onRetryPanels = { labRefresh++ })
+            onRetryReadings = { measRefresh++ }, onRetryPanels = { labRefresh++ }, days = measurementDays)
     }
 
     if (profile) {
@@ -1320,6 +1324,7 @@ private fun PersonHealthSections(
                         onSuccess = { measRefresh++ })
                 } else null,
                 favoriteBusy = favoriteWrite.busy,
+                days = measurementDays,
             )
         }
         BodyCompositionCard(it, sex, memberAgeYears(birthDate, birthYear, isDeceased, deceasedOn), onOpenGrowth)
@@ -1349,6 +1354,7 @@ private fun PersonHealthSections(
                     onChanged = { measRefresh++ },
                     onDeleteReading = { m -> deleteReading = m },
                     me = me,
+                    days = measurementDays,
                 )
             }
         }
@@ -1383,7 +1389,10 @@ private fun PersonHealthSections(
     measurements?.getOrNull()
         ?.filter { it.metric_type == "blood_glucose" }
         ?.takeIf { it.isNotEmpty() }
-        ?.let { GlucoseAnalyticsCard(it) }
+        ?.let { points ->
+            if (lineDays(points, measurementDays) == null) GlucoseAnalyticsCard(points)
+            else PersonGlucoseAnalytics(repo, fid, memberId, measRefresh)
+        }
 
     }
 
@@ -2035,8 +2044,47 @@ internal fun personCardSeries(originals: List<MeasurementOut>, metric: String, i
     return points to unit
 }
 
+/** The glucose card over a history too dense for the page's own read: time in range needs every
+ *  reading, so each chosen window is read in full, up to [RAW_TIR_DAYS], and never from the thinned saved copy. TWIN: iOS PersonSections. */
 @Composable
-private fun MeasurementsBody(
+internal fun PersonGlucoseAnalytics(repo: DossierMDRepository, familyId: String, memberId: String, refresh: Int) {
+    var range by remember { mutableStateOf(TimeRangeSel(preset = "14d")) }
+    var retry by remember { mutableIntStateOf(0) }
+    val zone = displayZone()
+    val asked = editableMeasurementWindow(range, zone)
+    val window = asked?.let { clampMeasurementWindow(it, RAW_TIR_DAYS.toInt()) }
+    if (window == null) {
+        SectionCard("Glucose analytics") {
+            TimeRangeChips(value = range, onChange = { range = it })
+            MutedText("Choose valid measurement dates.")
+        }
+        return
+    }
+    // Keyed by window: `load` keeps the last answer, and another window's readings are not this one's.
+    val points = key(familyId, memberId, window.start, window.end) {
+        load(refresh to retry) {
+            repo.rawApi.measurements(familyId, memberId, "blood_glucose", start = window.start, end = window.end, tz = window.tz)
+        }.value
+    }
+    // Read-safe: the failure is shown in the card below.
+    val rows = points?.getOrNull()
+    if (rows == null) {
+        SectionCard("Glucose analytics") {
+            TimeRangeChips(value = range, onChange = { range = it })
+            if (OfflineState.offline) MutedText(GLUCOSE_NEEDS_CONNECTION)
+            else ReadFactSection(points.readFact(), "this person's glucose readings", { retry++ }) {}
+        }
+        return
+    }
+    GlucoseAnalyticsCard(
+        rows.sortedBy { it.measured_at }, controlledWindow = range, onWindow = { range = it },
+        windowNote = "Individual readings since ${fmtDate(window.startDate)}. Time in range needs every reading, so it looks back at most $RAW_TIR_DAYS days."
+            .takeIf { window.start != asked.start },
+    )
+}
+
+@Composable
+internal fun MeasurementsBody(
     list: List<MeasurementOut>,
     overrides: List<com.dossiermd.data.MetricRangeOut>,
     editable: Boolean,
@@ -2047,6 +2095,8 @@ private fun MeasurementsBody(
     onDeleteReading: (MeasurementOut) -> Unit,
     // The signed-in account: the chart, range and axis read in its display unit.
     me: com.dossiermd.data.Me?,
+    // The lines of a dense history ([PersonReadings.days]); null when [list] holds every reading.
+    days: List<com.dossiermd.data.MeasurementDailyOut>? = null,
 ) {
     val series = remember(list) { list.groupBy { measurementComputationKey(it) } }
     val keys = series.keys.toList()
@@ -2075,7 +2125,26 @@ private fun MeasurementsBody(
     val isOther = (selected ?: "").startsWith("other:")
     val activeMetric = sample?.metric_type ?: ""
     val activeCustom = sample?.custom_metric
-    val (points, unit) = personCardSeries(originals, activeMetric, isOther, me)
+    val (readingPoints, unit) = personCardSeries(originals, activeMetric, isOther, me)
+    val cumulative = isCumulativeMetric(activeMetric, activeCustom)
+    val lineDays = remember(originals, days) { lineDays(originals, days) }
+    // The chart's window is held here only for a bucketed line, which is read again for it ([cardLine]).
+    var range by remember { mutableStateOf(TimeRangeSel(preset = "14d")) }
+    val lineWindow = if (lineDays.isNullOrEmpty()) null else editableMeasurementWindow(range)
+    var lineRetry by remember { mutableIntStateOf(0) }
+    val lineRead = lineWindow?.let { window ->
+        key(familyId, memberId, selected, window.start, window.end) {
+            load(days to lineRetry) { repo.cardLine(familyId, originals.last(), lineDays.orEmpty(), window, cumulative) }.value
+        }
+    }
+    // Read-safe: a failure is shown in place of the chart below.
+    val line = lineRead?.getOrNull()
+    val hours = line?.hours
+    val lineBuckets = if (line?.readings != null) null else hours ?: lineDays
+    val buckets = remember(lineBuckets, unit) {
+        lineBuckets?.sortedWith(compareBy({ it.day }, { it.hour }))?.mapNotNull { d -> if (isOther || unit == null) d else measurementDailyForDisplay(d, unit) }
+    }
+    val points = buckets?.mapNotNull { cardBucketPoint(it, cumulative) } ?: line?.readings?.let { personCardSeries(it, activeMetric, isOther, me).first } ?: readingPoints
     val override = findRangeOverride(overrides, activeMetric, activeCustom)
     // The chart band is the SERVER-RESOLVED policy of the visible span (label-only),
     // projected into the shown unit — never a local override/default resolution.
@@ -2105,14 +2174,23 @@ private fun MeasurementsBody(
         }
     }
 
-    measurementExclusionNote(originals)?.let { MutedText(it) }
-    if (points.isEmpty() && originals.isNotEmpty()) MutedText("Measurement chart unavailable — retained readings need review.") else MeasurementChart(
+    (if (lineDays == null) measurementExclusionNote(originals) else measurementExclusionNote(lineDays.sumOf { it.excluded_unconvertible }))
+        ?.let { MutedText(it) }
+    if (!lineDays.isNullOrEmpty()) TimeRangeChips(value = range, onChange = { range = it })
+    if (lineDays?.isEmpty() == true) MutedText(LINE_UNAVAILABLE)
+    else if (lineWindow != null && lineRead == null) MutedText("Loading chart…")
+    else if (lineRead?.isFailure == true) ReadFactSection(lineRead.readFact(), "these readings", { lineRetry++ }) {}
+    else if (hours?.isEmpty() == true) MutedText("No readings in this range.")
+    else if (points.isEmpty() && originals.isNotEmpty()) MutedText("Measurement chart unavailable — retained readings need review.") else MeasurementChart(
         points = points,
         refLow = eff.low,
         refHigh = eff.high,
         target = eff.target,
         refLabel = if (personal) "your range" else if (resolved?.label == "Condition-based target") "target range" else "typical range",
-        cumulative = isCumulativeMetric(activeMetric, activeCustom),
+        cumulative = cumulative,
+        grain = if (buckets == null) Grain.RAW else if (hours != null) Grain.HOUR else Grain.DAY,
+        range = range.takeIf { !lineDays.isNullOrEmpty() },
+        bands = if (cumulative) emptyList() else cardBucketWindow().let { win -> buckets?.mapNotNull { bucketToBand(it, within = win) }.orEmpty() },
         // A unitless custom metric had no Y-axis title at all (binding convention).
         // Twin: iOS PersonSections' chart, web MeasurementsCard.
         yLabel = selected?.let { seriesAxisTitle(it.substringBefore("\u001f"), unit) },

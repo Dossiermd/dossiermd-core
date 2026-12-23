@@ -1057,6 +1057,14 @@ data class MeasurementOut(
     val canonical_version: Int? = null,
 )
 
+/** Which series a person has, from the last 90 days. [complete]: every reading of them; else each
+ *  series' first and newest readings, its newest in each unit, and the body measurements left out
+ *  of calculations. Mirrors backend MeasurementIndexOut. */
+data class MeasurementIndexOut(
+    val complete: Boolean = false,
+    val readings: List<MeasurementOut> = emptyList(),
+)
+
 /** One rollup BUCKET for a metric series (the wide-window chart shape). Every number is EXACT
  *  for the bucket, never sampled — `min`/`max` are the true extremes, so a chart can draw the
  *  bucket as a real range band. `grain` is "day" or "hour"; `hour` is -1 for a whole-day bucket,
