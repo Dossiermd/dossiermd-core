@@ -41,7 +41,7 @@ from app.services.proxy_peers import ProxyPeerSet, _canonical_ip
 @dataclass(frozen=True)
 class ClientIdentity:
     ip: str | None = field(repr=False)
-    source: Literal["direct", "caddy", "app_platform", "tailnet", "unavailable"]
+    source: Literal["direct", "caddy", "app_platform", "unavailable"]
     verified: bool
 
 
@@ -104,8 +104,6 @@ def identity_ip_line(identity: ClientIdentity) -> str:
     """Shared sign-in alert copy; an unverified observation never displays an address."""
     if not identity.verified or not identity.ip:
         return "IP unavailable"
-    if identity.source == "tailnet":
-        return f"Tailnet IP {identity.ip}"
     if identity.source in ("direct", "caddy", "app_platform"):
         return f"IP {identity.ip}"
     return "IP unavailable"

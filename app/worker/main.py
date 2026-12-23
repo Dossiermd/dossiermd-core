@@ -25,7 +25,7 @@ from arq import cron
 from arq.connections import RedisSettings
 from arq.worker import Retry
 from arq.worker import func as arq_func
-from sqlalchemy import and_, delete, func, or_, select, text, update
+from sqlalchemy import and_, func, or_, select, text, update
 from sqlalchemy.exc import DBAPIError, InterfaceError, OperationalError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -37,7 +37,6 @@ from app.models.document import Document
 from app.models.family import FamilyMember
 from app.models.integration import Integration
 from app.models.medical_code import CodeSourceStatus
-from app.models.metric_snapshot import MetricSnapshot
 from app.models.record import MedicalRecord
 from app.models.schedule import CalendarEvent, Notification
 from app.models.user import User
@@ -1078,39 +1077,6 @@ async def caregiver_digest(ctx: dict[str, Any]) -> int:
     return total
 
 
-#: Persisted observability snapshots are chart fodder for the admin console; keep ~90
-#: days (at ~1 row/min/process they'd otherwise grow >1M rows/yr with no prune).
-_METRIC_SNAPSHOT_RETENTION_DAYS = 90
-_PRUNE_BATCH = 10_000
-
-
-async def prune_metric_snapshots_job(ctx: dict[str, Any]) -> int:
-    """Cron (daily): delete metric_snapshots older than the retention window in bounded
-    batches, committing between batches so no single giant DELETE blocks the table."""
-    cutoff = datetime.datetime.now(tz=datetime.UTC) - datetime.timedelta(
-        days=_METRIC_SNAPSHOT_RETENTION_DAYS
-    )
-    deleted = 0
-    while True:
-        async with SessionLocal() as session:
-            ids = list(
-                (
-                    await session.execute(
-                        select(MetricSnapshot.id)
-                        .where(MetricSnapshot.captured_at < cutoff)
-                        .limit(_PRUNE_BATCH)
-                    )
-                ).scalars()
-            )
-            if ids:
-                await session.execute(delete(MetricSnapshot).where(MetricSnapshot.id.in_(ids)))
-                await session.commit()
-        deleted += len(ids)
-        if len(ids) < _PRUNE_BATCH:
-            break
-    return deleted
-
-
 # How early a row counts as due: absorb quarter-hour cron jitter between successive sweeps.
 _SWEEP_SLACK = datetime.timedelta(minutes=5)
 _SYNC_STAMP_CHUNK_SIZE = 500
@@ -1810,28 +1776,6 @@ async def prune_idempotency_keys_job(ctx: dict[str, Any]) -> int:
         return await prune_idempotency_keys(session)
 
 
-async def prune_email_challenges_job(ctx: dict[str, Any]) -> int:
-    """Cron (daily): drop consumed and long-dead email challenges (signup payloads hold an
-    Argon2 hash; nothing should linger)."""
-    from app.services.email_verification import prune_email_challenges
-
-    async with SessionLocal() as session:
-        n = await prune_email_challenges(session)
-        await session.commit()
-    return n
-
-
-async def prune_account_rescue_links_job(ctx: dict[str, Any]) -> int:
-    """Cron (daily): drop rescue links seven days past expiry."""
-    from app.db import SessionLocal  # late-bind: the test harness rebinds this
-    from app.services.account_rescue import prune_rescue_links
-
-    async with SessionLocal() as session:
-        n = await prune_rescue_links(session)
-        await session.commit()
-    return n
-
-
 async def release_password_reset_holds(ctx: dict[str, Any]) -> int:
     """Every minute: apply each held reset that is due, or cancel it when a binding changed.
     One commit per hold. Then send the recovery-service hold ends
@@ -1895,21 +1839,6 @@ async def prune_operator_security_state_job(ctx: dict[str, Any]) -> int:
 
     async with SessionLocal() as session:
         return await prune_operator_security_state(session, now=datetime.now(UTC))
-
-
-async def prune_import_runs_job(ctx: dict[str, Any]) -> int:
-    """Cron (daily): delete abandoned `pending` file-import staging rows past their 24h TTL.
-
-    There is deliberately no discard endpoint — a wrong format guess just
-    re-uploads a <=25 MB file and the superseded staging row is abandoned. This job is what
-    makes abandonment mean something. Completed/failed runs are the user's import history
-    and are never touched.
-    """
-    from app.db import SessionLocal  # late-bind (the test harness rebinds this)
-    from app.services.measurement_import import prune_pending_import_runs
-
-    async with SessionLocal() as session:
-        return await prune_pending_import_runs(session, now=datetime.datetime.now(tz=datetime.UTC))
 
 
 async def prune_inbound_messages_job(ctx: dict[str, Any]) -> int:
@@ -2212,10 +2141,6 @@ class WorkerSettings:
         arq_func(instrument(sync_one_integration), keep_result=0),
         # Enqueue-able so the admin "prune now" runs it on the worker, not in the request.
         arq_func(instrument(prune_audit_log_job), keep_result=0),
-        # instrument's generic Awaitable signature loses ARQ's WorkerCoroutine protocol.
-        # Enqueue-able so an operator can clear abandoned import staging on demand rather
-        # than waiting for the 04:35 cron.
-        arq_func(instrument(prune_import_runs_job), keep_result=0),
         # Enqueue-able so operators can expire unfiled mail on demand.
         arq_func(instrument(prune_inbound_messages_job), keep_result=0),
         # Enqueue-able so an operator can pace historical packing on demand (CLI/admin
@@ -2290,20 +2215,12 @@ class WorkerSettings:
         # Prune the audit log to the configured retention window (no-op unless set).
         cron(instrument(prune_audit_log_job), hour=4, minute=45),
         cron(instrument(retention_sweep), hour=4, minute=50),  # type: ignore[arg-type]
-        # Prune observability snapshots past their retention window, daily.
-        cron(instrument(prune_metric_snapshots_job), hour=4, minute=15),
         cron(instrument(prune_export_jobs_job), hour=4, minute=50),
         cron(instrument(end_stale_exports_job), minute=set(range(3, 60, 5))),
         # Offline-replay idempotency keys expire after 7 days.
         cron(instrument(prune_idempotency_keys_job), hour=4, minute=40),
-        # Spent and stale email-verification challenges; 04:25 belongs to Email in's prune.
-        cron(instrument(prune_email_challenges_job), hour=4, minute=20),
-        cron(instrument(prune_account_rescue_links_job), hour=4, minute=22),
         # Expired operator ceremony state, hourly at :17 (bounded batches).
         cron(instrument(prune_operator_security_state_job), minute=17),
-        # Abandoned file-import staging expires after 24h. 04:35 is a free slot
-        # in the 04:15-04:50 prune cluster.
-        cron(instrument(prune_import_runs_job), hour=4, minute=35),
         # Unfiled mail expires after 30 days; tombstones after 30 more.
         cron(instrument(prune_inbound_messages_job), hour=4, minute=25),
         # Meal photos whose estimate card was abandoned before confirming (24h grace).

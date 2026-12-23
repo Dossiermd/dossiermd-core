@@ -58,11 +58,9 @@ async def list_devices(
             browser_name=d.browser_name,
             created_at=d.created_at,
             last_seen_at=d.last_seen_at,
-            last_ip=d.last_ip
-            if d.ip_source in ("direct", "caddy", "app_platform", "tailnet")
-            else None,
+            last_ip=d.last_ip if d.ip_source in ("direct", "caddy", "app_platform") else None,
             ip_source=d.ip_source
-            if d.ip_source in ("direct", "caddy", "app_platform", "tailnet")
+            if d.ip_source in ("direct", "caddy", "app_platform")
             else "unavailable",
             current=d.id == current.device_id,
         )
