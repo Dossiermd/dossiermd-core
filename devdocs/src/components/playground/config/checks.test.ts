@@ -150,12 +150,6 @@ describe("notes", () => {
 
   const prod = () => resolve(byId.get("server-production")!);
 
-  it("warns that prepare cannot sign anyone in", () => {
-    const local = resolve(byId.get("local-development")!);
-    const report = checkEnv({ ...local, DM_SESSION_MODE: "prepare" }, { run: "compose" });
-    expect(report.notes.some((n) => n.setting === "DM_SESSION_MODE")).toBe(true);
-  });
-
   it("warns about an environment name the server does not know", () => {
     const report = checkEnv({ ...prod(), DM_ENVIRONMENT: "prod" }, { run: "compose" });
     expect(report.notes.some((n) => n.setting === "DM_ENVIRONMENT")).toBe(true);

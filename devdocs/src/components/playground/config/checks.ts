@@ -551,7 +551,6 @@ function productionRound(v: View, file: Env, component: Component): Problem[] {
   const ttl = (key: string) => v.int(key);
   for (const key of [
     "DM_ACCESS_TOKEN_TTL_SECONDS",
-    "DM_REFRESH_TOKEN_TTL_SECONDS",
     "DM_SESSION_IDLE_TTL_SECONDS",
     "DM_SESSION_ABSOLUTE_TTL_SECONDS",
     "DM_ADMIN_ACCESS_TOKEN_TTL_SECONDS",
@@ -587,9 +586,6 @@ function productionRound(v: View, file: Env, component: Component): Problem[] {
   }
   if (databasePassword(v.str("DM_DATABASE_URL")) === "dossiermd") {
     add("DM_DATABASE_URL", "uses the published development database password.", `Set DM_POSTGRES_PASSWORD in .env; Compose builds the address from it. Generate one: ${GENERATE_TOKEN}`);
-  }
-  if (v.str("DM_SESSION_MODE") !== "enforce") {
-    add("DM_SESSION_MODE", "is not enforce. Production and staging need server-side sessions.", "Set DM_SESSION_MODE=enforce.");
   }
   if (v.str("DM_TNO_MODE") !== "enforce") {
     add("DM_TNO_MODE", "is not enforce. Production and staging keep no standing family key on the server.", "Set DM_TNO_MODE=enforce, or remove the line under Compose, which uses enforce.");
@@ -795,9 +791,6 @@ function notesFor(file: Env, api: View, run: Run, template: Env | undefined): No
   const env = api.environment.toLowerCase();
   if (!["development", "staging", "production"].includes(env)) {
     notes.push({ tone: "warn", setting: "DM_ENVIRONMENT", text: "is not development, staging or production, so none of the production checks run. Use production for an installation that holds real data." });
-  }
-  if (!api.strict && api.str("DM_SESSION_MODE") !== "enforce") {
-    notes.push({ tone: "warn", setting: "DM_SESSION_MODE", text: "is prepare, so the web app and the operator console cannot sign anyone in. Set it to enforce. Once anyone has signed in, the API refuses to start with prepare again." });
   }
   if (api.production && api.str("DM_EMAIL_BACKEND") === "console") {
     notes.push({ tone: "info", setting: "DM_EMAIL_BACKEND", text: "is console: invitation and password-reset links appear only in the API log." });

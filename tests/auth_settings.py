@@ -18,7 +18,6 @@ AUTH_SETTINGS = dict(
     auth_admin_issuer="https://admin.example.com",
     auth_user_audience="dossiermd:test-installation:user",
     auth_admin_audience="dossiermd:test-installation:admin",
-    session_mode="enforce",
     # Production refuses the development database password.
     database_url="postgresql+asyncpg://dossiermd:test-db-password@db:5432/dossiermd",
     # The test env switches verification off; production refuses that with open sign-up.
@@ -37,7 +36,6 @@ def token_settings(monkeypatch):
     settings = Settings(
         _env_file=None,
         jwt_secret="fictional-common-regional-test-signing-key-32-bytes",
-        session_mode="prepare",
         auth_region="eu",
         auth_deployment_epoch=EPOCHS["eu"],
         auth_user_issuer="https://app.eu.example.org",

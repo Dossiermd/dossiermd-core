@@ -41,9 +41,7 @@ short-lived bearer access token. They differ in how they keep a session:
 - **The web app** keeps no long-lived token in browser storage. Its refresh authority is an
   HTTP-only cookie, and it holds the access token in memory. The browser-session code is in
   `@dossiermd/shared` and is used by the operator console too. It always asks for the browser
-  session transport and has no fallback, and the API accepts that transport only with
-  `DM_SESSION_MODE=enforce`. Under the default `prepare`, web sign-in fails with a 503
-  `session_not_enabled`.
+  session transport and has no fallback.
 - **The phone apps** keep their session in the platform's secure storage and can lock it behind
   a biometric check or a PIN.
 

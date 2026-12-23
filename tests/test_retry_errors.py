@@ -48,7 +48,11 @@ async def test_actual_cors_errors_expose_retry_after(client, monkeypatch):
     response = await client.post(
         "/auth/login",
         json={"email": "cors@example.com", "password": "bad"},
-        headers={"Origin": "http://localhost:7401"},
+        headers={
+            "Origin": "http://localhost:7401",
+            "X-Session-Transport": "browser",
+            "X-DossierMD-CSRF": "1",
+        },
     )
     assert response.status_code == 503
     assert "retry-after" in response.headers["access-control-expose-headers"].lower()
@@ -241,9 +245,6 @@ async def test_production_startup_refuses_unreachable_redis(monkeypatch, environ
     from app.services.erasure import ledger
 
     monkeypatch.setattr(ledger, "startup_guard", AsyncMock())
-    # The lifespan also runs the session guard, which reads the database; these tests
-    # boot without one.
-    monkeypatch.setattr("app.services.sessions.startup_guard", AsyncMock())
     monkeypatch.setattr(main, "engine", SimpleNamespace(dispose=AsyncMock()))
     monkeypatch.setattr(main, "_verify_master_key_loadable", lambda settings: None)
     settings = Settings(environment=environment, auto_create_schema=False)

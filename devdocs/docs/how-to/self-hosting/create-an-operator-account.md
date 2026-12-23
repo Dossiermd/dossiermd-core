@@ -17,7 +17,6 @@ command line, which writes a one-use passkey enrollment code to a private file.
 
 ## Before you start
 
-- `DM_SESSION_MODE=enforce` is set in `.env`. The console cannot sign anyone in without it.
 - You can open the console. On your own computer it is `http://localhost:7402`. On a server,
   follow [Open the console on a server](#open-the-console-on-a-server) first.
 - Your browser or device can create a passkey.

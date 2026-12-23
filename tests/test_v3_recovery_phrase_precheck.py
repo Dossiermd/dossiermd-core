@@ -21,7 +21,7 @@ from app import cli
 from app.models.family_key import FamilyKey
 from app.security.opaque import b64u_decode, b64u_encode, unwrap_recovery_v4, wrap_recovery_v4
 from app.security.recovery import generate_recovery_code
-from app.security.tokens import create_token
+from tests.session_cases import issue_access
 from tests.test_tno_backup_key_commitments import _register
 
 pytestmark = pytest.mark.asyncio
@@ -58,7 +58,7 @@ async def test_the_in_app_check_runs_on_the_device(client, monkeypatch):
     """A tno_v3 family's phrase never reaches the server: the app reads the wrap and opens it
     itself, and the server's check refuses such a family without running a KDF."""
     reg, phrase = await _family_with_v3_phrase(client, "v3-phrase-verify@example.com")
-    token = create_token(str(reg["user_id"]), "access", token_version=0)
+    token = await issue_access(reg["user_id"])
     headers = {"Authorization": f"Bearer {token}"}
 
     served = await client.get(f"/units/{reg['family_id']}/recovery-phrase/wrap", headers=headers)

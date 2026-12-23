@@ -13,6 +13,7 @@ from tests.capability_client import document_meta
 from tests.claim_helpers import authorize_claim
 from tests.erasure_helpers import _add_co_member, _add_member, _add_record, _auth, _ctx
 from tests.quota_cases import legacy_second_family
+from tests.session_cases import forget_used_codes
 from tests.window_counter import CountsInWindow
 
 
@@ -1013,7 +1014,11 @@ async def test_close_shared_data_removal_requires_totp(client, *, mail):
 
     owner, unit = await _ctx(client, "shared-totp-owner@example.com")
     closer = await _add_co_member(client, owner, unit, "shared-totp-closer@example.com", mail=mail)
-    setup = await client.post("/auth/2fa/setup", headers=_auth(closer))
+    setup = await client.post(
+        "/auth/2fa/setup",
+        headers=_auth(closer),
+        json={"current_password": "correct horse battery staple"},
+    )
     assert setup.status_code == 200, setup.text
     secret = setup.json()["secret"]
     enabled = await client.post(
@@ -1031,6 +1036,7 @@ async def test_close_shared_data_removal_requires_totp(client, *, mail):
     missing = await client.post("/auth/close-account", json=body, headers=_auth(closer))
     assert missing.status_code == 400 and missing.json()["detail"] == "two-factor code is required"
     assert (await client.get("/me", headers=_auth(closer))).status_code == 200
+    await forget_used_codes()
     accepted = await client.post(
         "/auth/close-account", json={**body, "totp_code": _code(secret)}, headers=_auth(closer)
     )

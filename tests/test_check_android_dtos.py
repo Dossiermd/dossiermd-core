@@ -45,7 +45,10 @@ def test_the_serialized_name_is_the_one_compared(tmp_path: Path) -> None:
     assert fields == {"Req": {"keep_email", "member_id"}}
 
 
-_LOGIN_UNION = "data class PasskeyFactorChallengeOut(val passkey_required: Boolean)\n"
+_LOGIN_UNION = (
+    "data class PasskeyFactorChallengeOut(val passkey_required: Boolean)\n"
+    "data class TwofaChallengeOut(val totp_required: Boolean)\n"
+)
 
 
 def _check_models(tmp_path: Path, handwritten: str, contract: str) -> int:
@@ -86,14 +89,14 @@ def test_native_session_bridge_still_rejects_stale_fields(
     assert f"  {name}: ['stale_field']" in capsys.readouterr().out
 
 
-def test_login_result_may_declare_the_other_login_union_member(tmp_path: Path) -> None:
-    # /auth/login answers LoginResult | PasskeyFactorChallengeOut; Android folds them into one DTO.
+def test_login_result_may_declare_every_login_union_member(tmp_path: Path) -> None:
+    # /auth/login answers a session or a factor challenge; Android folds them into one DTO.
     assert (
         _check_models(
             tmp_path,
-            "data class LoginResult(val access_token: String?, val passkey_required: Boolean)\n",
-            "data class LoginResult(val access_token: String?)\n"
-            "data class NativeSessionOut(val session_id: String)\n",
+            "data class LoginResult(val access_token: String?, val totp_required: Boolean, "
+            "val passkey_required: Boolean)\n",
+            "data class NativeSessionOut(val access_token: String)\n",
         )
         == 0
     )

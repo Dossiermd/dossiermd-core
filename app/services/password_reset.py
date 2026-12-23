@@ -1,13 +1,8 @@
 """One locked, single-use password-reset transaction that issues no session.
 
-Enforce only. ``/auth/request-reset`` stores a hash-indexed ``PasswordResetAuthority`` for
-each mailed link. Two adapters consume it through the same production function,
-``confirm_reset_reference``:
-
-* the direct ``/auth/reset-password`` route, after it decodes the strict JWT, looks the
-  row up by the token's SHA-256 and compares every claim with the stored reference;
-* the capability handle, which carries only a ``ResetCapabilityReference`` and
-  never reconstructs the token.
+``/auth/request-reset`` stores a hash-indexed ``PasswordResetAuthority`` for each mailed link.
+The link's capability handle consumes it through ``confirm_reset_reference``; the handle
+carries only a ``ResetCapabilityReference`` and never reconstructs the token.
 
 Order: global admission (once per HTTP action) → read-only reference check → password
 screening and KDF → end the read transaction → account → devices → sessions → refresh
@@ -105,10 +100,6 @@ def reset_invalid() -> HTTPException:
     return HTTPException(
         status.HTTP_400_BAD_REQUEST, {"code": "reset_invalid", "message": RESET_INVALID}
     )
-
-
-def _enforced() -> bool:
-    return get_settings().session_mode == "enforce"
 
 
 def _utc(value: datetime) -> datetime:
@@ -212,8 +203,8 @@ async def lookup_reset_authority(
     session: AsyncSession, *, token_hash: str
 ) -> ResetCapabilityReference | None:
     """One unique-hash lookup joined to the current account; no lock, KDF, write or
-    consumption. Unknown hashes allocate nothing. Enforce only."""
-    if not _enforced() or not _hex64(token_hash):
+    consumption. Unknown hashes allocate nothing."""
+    if not _hex64(token_hash):
         return None
     return await _live_reference(
         session, PasswordResetAuthority.token_hash == token_hash, datetime.now(UTC)
@@ -225,7 +216,7 @@ async def resolve_reset_reference(
 ) -> ResetCapabilityReference | None:
     """The same live checks by primary key. A caller holding an earlier reference must
     compare the whole record (hash and every binding), not just the id."""
-    if not _enforced() or not isinstance(reference_id, UUID):
+    if not isinstance(reference_id, UUID):
         return None
     return await _live_reference(
         session, PasswordResetAuthority.id == reference_id, datetime.now(UTC)
@@ -414,10 +405,10 @@ async def confirm_reset_reference(
     reference: ResetCapabilityReference,
     new_password: str,
 ) -> HeldReset | None:
-    """The capability path's exact orchestration and the direct route's final step: preflight, end
-    the read transaction, lock, consume, commit once. Issues no session, token, device or
-    cookie. Stale authority rolls back first and only then raises 400 ``reset_invalid``.
-    A held reset comes back for the caller's 202; everything else applied at once."""
+    """The capability path's exact orchestration: preflight, end the read transaction, lock,
+    consume, commit once. Issues no session, token, device or cookie. Stale authority rolls
+    back first and only then raises 400 ``reset_invalid``. A held reset comes back for the
+    caller's 202; everything else applied at once."""
     if session.new or session.dirty or session.deleted:
         raise RuntimeError("reset confirmation needs a clean caller session")
     prepared = await prepare_reset_confirmation(
@@ -512,15 +503,14 @@ async def deliver_reset_mail(
             raise
         if not user.is_active or user.is_demo or auth_links.auth_credential_epoch(user) != epoch:
             return
-        if _enforced():
-            # Enforce: the link's authority is this hash-indexed row, minted from the
-            # same account read and inserted under the account lock before any mail.
-            await record_reset_authority(
-                mail_session,
-                user=user,
-                token=token,
-                claims=decode_token(token, expected_type="reset"),
-            )
+        # The link's authority is this hash-indexed row, minted from the
+        # same account read and inserted under the account lock before any mail.
+        await record_reset_authority(
+            mail_session,
+            user=user,
+            token=token,
+            claims=decode_token(token, expected_type="reset"),
+        )
         await mail_session.commit()
     await send_email(
         reservation.intent,

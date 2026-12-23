@@ -26,6 +26,7 @@ from app.models.mcp_connector import McpGrant, McpToken
 from app.models.user import User
 from app.services.api_key import hash_token
 from app.services.mcp_connector import tokens
+from tests.capability_client import reset_password
 from tests.hub_helpers import add_login, enable_flag
 from tests.test_auth_step_up import MemoryRedis, _factor
 from tests.test_devices import PASSWORD, _auth, _register
@@ -295,12 +296,18 @@ async def test_password_change_revokes_mcp_grants(client, connector_on, event):
         )
         assert reply.status_code == 200, reply.text
     else:
-        body: dict = {"new_password": NEW_PASSWORD}
         if event == "reset-password":
-            _, body["token"] = await _factor(email, "none")
+            _, reset_token = await _factor(email, "none")
+            reply = await reset_password(client, reset_token, NEW_PASSWORD)
         else:
-            body.update(email=email, recovery_code=reg["recovery_code"])
-        reply = await client.post(f"/auth/{event}", json=body)
+            reply = await client.post(
+                "/auth/recover-account",
+                json={
+                    "new_password": NEW_PASSWORD,
+                    "email": email,
+                    "recovery_code": reg["recovery_code"],
+                },
+            )
         assert reply.status_code == 204, reply.text
 
     assert not await _live(raw)

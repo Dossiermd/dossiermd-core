@@ -15,7 +15,7 @@ from app.services import email
 from tests.private_egress_helpers import prepare_egress_case
 from tests.report_review_cases import enforced_mode  # noqa: F401 — a fixture
 
-# Report mints bind the validated session (enforce mode).
+# Report mints bind the validated session.
 pytestmark = [
     pytest.mark.asyncio,
     pytest.mark.security_foundation,

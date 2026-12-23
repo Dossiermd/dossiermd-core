@@ -149,7 +149,6 @@ def test_the_api_and_worker_reach_the_sidecar() -> None:
 def test_production_values_are_fixed_in_the_file() -> None:
     env = COMPOSE["x-app-env"]
     assert env["DM_ENVIRONMENT"] == "production"
-    assert env["DM_SESSION_MODE"] == "enforce"
     assert env["DM_TNO_MODE"] == "enforce"
     assert env["DM_AUTO_CREATE_SCHEMA"] == "false"
     assert env["DM_BROWSER_COOKIE_MODE"] == "secure"

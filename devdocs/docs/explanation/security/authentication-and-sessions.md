@@ -26,38 +26,6 @@ There are two kinds of account, and how much the password matters differs betwee
   the legacy sections below protect access rather than confidentiality at rest. Under
   `DM_TNO_MODE=enforce` the server refuses these routes; `compat` is kept for tests and older data.
 
-## Two session modes
-
-The server runs in one of two session modes, set by `DM_SESSION_MODE`. The mode changes how
-sessions work, so the rest of this page says which mode a rule belongs to.
-
-| | `prepare` (the default) | `enforce` |
-| --- | --- | --- |
-| Access token | Signed JWT, 15 minutes | Signed JWT bound to a server-side session row, 15 minutes |
-| Refresh credential | Signed JWT, 30 days | Opaque, rotating, single use; idle 30 days, absolute 90 days |
-| Checked on each request | Signature, account version (`tv`), the token's device row and its sign-out epoch | Signature, account version and the live session row |
-| Reuse of an old refresh credential | Not detected | Revokes the whole session chain and notifies the person |
-| Web browser transport | Not available | Refresh credential in an `HttpOnly` cookie |
-| Passkey user verification | Preferred | Required |
-| A spent TOTP code | Can be used again inside its window | Refused (`totp_used`) |
-| Operator console sign-in | Closed | Open |
-
-`enforce` is the target design ([ADR-0046](/adr/0046-server-side-sessions)). It is a one-way
-change: once any opaque session exists, the server refuses to start in `prepare` again. The
-settings are in [the configuration reference](../../reference/configuration.md), and the code is
-[`app/services/sessions.py`](gh:app/services/sessions.py) (the start-up check is
-[`validate_session_startup`](gh:app/services/sessions.py#validate_session_startup)) and
-[`app/security/browser_transport.py`](gh:app/security/browser_transport.py).
-
-:::warning
-The web client always uses the browser cookie transport (it sends
-`X-Session-Transport: browser` on every sign-in and refresh call) and has no fallback. The server
-offers that transport only in `enforce` mode. In `prepare` mode it answers with
-`503 session_not_enabled`, so nobody can sign in to the web app. `.env.example` and
-`docker-compose.yml` both default to `prepare`; an installation that serves the web app must
-set `DM_SESSION_MODE=enforce`. The phone apps use the native transport and work in either mode.
-:::
-
 ## OPAQUE sign-in
 
 Under `DM_TNO_MODE=enforce` the password routes of the legacy design answer `409 opaque_required`:
@@ -160,13 +128,10 @@ A person can add an authenticator app, passkeys, or both.
 side ([`app/security/totp.py`](gh:app/security/totp.py)). The secret is wrapped by the key service
 before it is stored, like a family key. Setup writes a pending secret that lasts ten minutes and
 becomes active only when a code from it is confirmed. Enabling it returns ten one-time recovery
-codes, stored as SHA-256 digests (each code holds 128 random bits). In `enforce` mode each accepted
+codes, stored as SHA-256 digests (each code holds 128 random bits). Each accepted
 time step is recorded once ([`consume_totp_step`](gh:app/services/sessions.py#consume_totp_step)), so the same
 code cannot be used again for any purpose, and enabling, reissuing codes or disabling the factor
-signs out every session and hands the caller a fresh one. In `prepare` mode only the first enable
-does that: it signs out every other device, sends the same security notice and returns a fresh
-token pair for the caller's own;
-reissuing codes and disabling the factor leave sessions running.
+signs out every session and hands the caller a fresh one.
 
 **Passkeys (WebAuthn).** A passkey is bound to the relying-party ID in `DM_WEBAUTHN_RP_ID`, so
 changing the domain later invalidates every registered passkey. A passkey sign-in replaces the
@@ -181,8 +146,7 @@ instead, and only a successful assertion against that account's own credentials 
 sign-in. The challenge appears only after a correct password, so it reveals nothing about
 accounts that do not exist.
 
-The sequence below shows a password sign-in on such an account, in `enforce` mode with the web
-client.
+The sequence below shows a password sign-in on such an account with the web client.
 
 ```mermaid
 sequenceDiagram
@@ -233,7 +197,7 @@ Changing or resetting the password, recovering the account, changing the email a
 out everywhere, an account rescue and closing the account all bump `token_version`, which
 invalidates every token minted before ([`get_current_user`](gh:app/deps.py#get_current_user)).
 
-In `enforce` mode a session is a database row. Each request validates its access token against
+A session is a database row ([ADR-0046](/adr/0046-server-side-sessions)). Each request validates its access token against
 that row, so revoking the row ends access at once, without waiting for the token to expire. The
 refresh credential is opaque and single use: each refresh issues a successor and consumes the one
 presented ([`_rotate_locked`](gh:app/services/sessions.py#_rotate_locked)).
@@ -288,12 +252,10 @@ The two clients carry the refresh credential differently.
 - On Android and iOS, tokens live in the app's private storage or the Keychain, and can be
   sealed behind a biometric or PIN lock. See [Devices and offline data on phones](devices-and-offline-data.md).
 
-In `prepare` mode [`/auth/refresh`](gh:app/api/auth.py#refresh) checks the account, then
-`token_version`, then the device, then expiry, in that order. Every sign-out raises the device's
-sign-out epoch, which each token carries, so a token copied before a sign-out stays refused
-(`device_revoked`) after the owner signs in again on the same install; access tokens are checked
-the same way ([`get_signed_device`](gh:app/deps.py#get_signed_device)). In `enforce` mode it checks the
-account, device, account version and session row, then reuse, and expiry comes last there too.
+A refresh checks the account, device, account version and session row, then reuse, then expiry.
+Every sign-out raises the device's sign-out epoch, which each session records, so a token copied
+before a sign-out stays refused (`device_revoked`) after the owner signs in again on the same
+install.
 A credential from before a password change is therefore reported as `revoked` even if it
 has also expired. That ordering matters on phones: `refresh_expired` means "otherwise valid",
 and it is the only refusal on which the apps keep their offline copy for the same person's next
@@ -330,8 +292,7 @@ stolen password can't sign the owner out before they answer the alert. Signing o
 itself is never held. The
 session keeps working for everything else. Changing the password is left out on purpose, so an
 owner who sees the alert can always respond. A device first seen within an hour of the account's
-creation is exempt, which covers the device that created it. A token without a device id (a
-`prepare`-mode token minted before the device registry) is not held.
+creation is exempt, which covers the device that created it.
 
 ## Step-up for sensitive actions
 
@@ -513,9 +474,6 @@ These are design limits, stated plainly.
   With an authenticator app on, they still need its code to sign in. On an account protected by a
   passkey and no authenticator app, recovery removes the passkey, so the phrase and the address are
   enough to take the account. Keep the phrase as safe as the account itself.
-- `prepare` mode is weaker than `enforce`. It has no refresh reuse detection, accepts a TOTP
-  code twice inside its window, does not require user verification on passkeys, and does not hold
-  tokens minted without a device id.
 - The server can always act as the person. For a legacy family the operator holds the keys and
   could bypass any of these checks with shell access. For a zero-standing-key family the operator
   holds no key between requests, but controls the code that receives keys and the escrow service.

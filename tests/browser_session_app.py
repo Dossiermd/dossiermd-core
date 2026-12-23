@@ -58,7 +58,6 @@ def create_session_test_app():
             "DM_KMS_BACKEND": "local",
             "DM_DATABASE_URL": db_url.render_as_string(hide_password=False),
             "DM_REDIS_URL": redis_url,
-            "DM_SESSION_MODE": "enforce",
             "DM_AUTH_REGION": "eu",
             "DM_AUTH_DEPLOYMENT_EPOCH": "00000000-0000-0000-0000-0000000002bd",
             "DM_AUTH_USER_ISSUER": ORIGINS["user"],

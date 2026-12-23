@@ -1,11 +1,10 @@
 """Hash-indexed, single-use password-reset authority.
 
-One row per mailed reset link, written in enforce only. It stores the SHA-256 of the
+One row per mailed reset link. It stores the SHA-256 of the
 link's token and the account bindings captured from one account read when the link was
-minted; never the token, the email address or the password. The direct
-``/auth/reset-password`` route and the capability handle both consume it
-through ``app.services.password_reset.confirm_reset_reference``, in the same locked
-transaction that changes the password, so exactly one use can win.
+minted; never the token, the email address or the password. The link's
+capability handle consumes it through ``app.services.password_reset.confirm_reset_reference``,
+in the same locked transaction that changes the password, so exactly one use can win.
 
 Account authentication state: excluded from backup and the portable archive, cascaded
 by login deletion, and pruned once its original expiry has passed.

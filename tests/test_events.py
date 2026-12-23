@@ -22,9 +22,8 @@ from app import db
 from app.api import events as events_api
 from app.models import AuthSession, Membership, SseTicket, User
 from app.realtime import channel_for, user_channel
-from app.security.tokens import create_token, decode_token
+from app.security.tokens import decode_token
 from app.services import sse_tickets
-from tests.account_acceptance import valid_acceptance
 from tests.quota_cases import legacy_create_unit
 from tests.test_auth_session_end import _register
 from tests.test_sessions_pg import secret_absent
@@ -100,28 +99,6 @@ async def test_mint_returns_an_opaque_ticket_stored_only_as_a_hash(client, enfor
     secret_absent(raw, json.dumps({k: str(v) for k, v in vars(row).items()}))
 
 
-async def test_mint_needs_a_live_enforced_session(client):
-    """Prepare JWTs carry no session: a nonterminal 503, never a JWT ticket."""
-    resp = await client.post(
-        "/auth/register",
-        json={
-            "acceptance": valid_acceptance(),
-            "email": "sse-prepare@example.com",
-            "password": "correct horse battery staple",
-            "display_name": "U",
-            "family_name": "U",
-            "country": "GB",
-        },
-    )
-    assert resp.status_code == 201, resp.text
-    mint = await client.post("/events/ticket", headers=_auth(resp.json()["access_token"]))
-    assert mint.status_code == 503, mint.text
-    assert mint.json()["detail"]["code"] == "realtime_unavailable"
-    assert mint.headers["retry-after"] == "5"
-    async with db.SessionLocal() as session:
-        assert (await session.scalars(select(SseTicket))).all() == []
-
-
 async def test_mint_requires_the_bearer(client, enforced):
     assert (await client.post("/events/ticket")).status_code == 401
 
@@ -130,7 +107,6 @@ async def test_mint_requires_the_bearer(client, enforced):
 
 
 def _bad_queries(valid: str, access: str, refresh: str) -> dict[str, list[tuple[str, str]]]:
-    sse_jwt = create_token(str(uuid.uuid4()), "sse", token_version=0)
     return {
         "missing": [],
         "token_alone": [("token", valid)],
@@ -144,7 +120,6 @@ def _bad_queries(valid: str, access: str, refresh: str) -> dict[str, list[tuple[
         "unissued": [("ticket", UNISSUED)],
         "access_jwt": [("ticket", access)],
         "refresh": [("ticket", refresh)],
-        "sse_jwt": [("ticket", sse_jwt)],
     }
 
 
@@ -163,7 +138,6 @@ def _bad_queries(valid: str, access: str, refresh: str) -> dict[str, list[tuple[
         "unissued",
         "access_jwt",
         "refresh",
-        "sse_jwt",
     ],
 )
 async def test_legacy_query_and_bearer_cannot_open_stream(client, enforced, monkeypatch, case):

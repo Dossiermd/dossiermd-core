@@ -1,6 +1,6 @@
 """How a session ends on a degraded network.
 
-- ``/auth/refresh`` says WHY it refuses. An expired refresh token (a phone offline for
+- ``/auth/refresh`` says WHY it refuses. An expired session (a phone offline for
   over 30 days) used to read exactly like a forged one, so a client had no way to treat
   "you've been away too long" differently from "this token is not ours". The detail is now
   ``{"message", "code"}``; ``message`` stays the human sentence clients already read.
@@ -16,22 +16,21 @@ from __future__ import annotations
 
 import asyncio
 import uuid
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime
 
-import jwt
 import pytest
 from sqlalchemy import event
 from sqlalchemy.orm import Session
 
 import app.db as app_db
-from app.config import get_settings
 from app.db import get_session
 from app.main import app
 from app.models.device import UserDevice
 from app.models.user import User
-from app.security.tokens import create_token, decode_token
+from app.security.tokens import decode_token
 from app.services import email as email_service
 from tests.account_acceptance import valid_acceptance
+from tests.session_cases import expire_session, refresh
 
 PASSWORD = "correct horse battery staple"
 NEW_PASSWORD = "a brand new passphrase 123"
@@ -88,19 +87,6 @@ async def _login(client, email: str, device: str) -> dict:
     return r.json()
 
 
-async def _refresh(client, refresh_token: str):
-    return await client.post("/auth/refresh", json={"refresh_token": refresh_token})
-
-
-def _expire(token: str, expected_type: str = "refresh") -> str:
-    """Re-sign ``token`` with a past iat/exp, every other claim unchanged."""
-    payload = decode_token(token, expected_type=expected_type)  # type: ignore[arg-type]
-    payload["iat"] = datetime.now(tz=UTC) - timedelta(days=31)
-    payload["exp"] = datetime.now(tz=UTC) - timedelta(days=1)
-    settings = get_settings()
-    return jwt.encode(payload, settings.jwt_secret.get_secret_value(), algorithm="HS256")
-
-
 def _refusal_code(resp) -> str:
     assert resp.status_code == 401, resp.text
     detail = resp.json()["detail"]
@@ -112,28 +98,18 @@ def _refusal_code(resp) -> str:
 # --- The refresh refusal carries its reason ---------------------------------------------
 
 
-async def test_an_expired_refresh_token_is_refused_as_refresh_expired(client, sender):
+async def test_an_expired_session_is_refused_as_refresh_expired(client, sender):
+    # A live user, the right version and device: the only fault is its age, which is what a
+    # phone presents after more than 30 days offline.
     reg = await _register(client, "expired@example.com", DEV_A)
-    # A genuine refresh token (our signature, a live user, the right tv and device) whose only
-    # fault is its age: what a phone presents after more than 30 days offline.
-    payload = decode_token(reg["refresh_token"], expected_type="refresh")
-    payload["iat"] = datetime.now(tz=UTC) - timedelta(days=31)
-    payload["exp"] = datetime.now(tz=UTC) - timedelta(days=1)
-    settings = get_settings()
-    expired = jwt.encode(payload, settings.jwt_secret.get_secret_value(), algorithm="HS256")
-
-    assert _refusal_code(await _refresh(client, expired)) == "refresh_expired"
+    await expire_session(reg["session_id"])
+    assert _refusal_code(await refresh(client, reg["refresh_token"])) == "refresh_expired"
 
 
-async def test_a_forged_refresh_token_is_refused_as_invalid(client, sender):
+async def test_a_refresh_token_with_another_secret_is_refused_as_invalid(client, sender):
     reg = await _register(client, "forged@example.com", DEV_A)
-    assert _refusal_code(await _refresh(client, "not-a-jwt")) == "invalid"
-    # Right signature, wrong kind of token.
-    assert _refusal_code(await _refresh(client, reg["access_token"])) == "invalid"
-    # A token signed with someone else's key.
-    payload = decode_token(reg["refresh_token"], expected_type="refresh")
-    alien = jwt.encode(payload, "x" * 64, algorithm="HS256")
-    assert _refusal_code(await _refresh(client, alien)) == "invalid"
+    prefix, _, _secret = reg["refresh_token"].rpartition(".")
+    assert _refusal_code(await refresh(client, f"{prefix}.{'A' * 43}")) == "invalid"
 
 
 async def test_a_refresh_after_a_password_change_elsewhere_is_refused_as_revoked(client, sender):
@@ -146,7 +122,7 @@ async def test_a_refresh_after_a_password_change_elsewhere_is_refused_as_revoked
     )
     assert r.is_success, r.text
 
-    assert _refusal_code(await _refresh(client, other["refresh_token"])) == "revoked"
+    assert _refusal_code(await refresh(client, other["refresh_token"])) == "revoked"
     await _drain()
 
 
@@ -158,7 +134,7 @@ async def test_a_refresh_from_a_signed_out_device_is_refused_as_device_revoked(c
     revoke = await client.post(f"/me/devices/{b['id']}/revoke", headers=_auth(reg["access_token"]))
     assert revoke.status_code == 204, revoke.text
 
-    assert _refusal_code(await _refresh(client, other["refresh_token"])) == "device_revoked"
+    assert _refusal_code(await refresh(client, other["refresh_token"])) == "device_revoked"
     await _drain()
 
 
@@ -179,7 +155,8 @@ async def test_an_expired_refresh_token_from_before_a_password_change_is_refused
     )
     assert r.is_success, r.text
 
-    assert _refusal_code(await _refresh(client, _expire(other["refresh_token"]))) == "revoked"
+    await expire_session(other["session_id"])
+    assert _refusal_code(await refresh(client, other["refresh_token"])) == "revoked"
     await _drain()
 
 
@@ -193,27 +170,28 @@ async def test_an_expired_refresh_token_from_a_signed_out_device_is_refused_as_d
     revoke = await client.post(f"/me/devices/{b['id']}/revoke", headers=_auth(reg["access_token"]))
     assert revoke.status_code == 204, revoke.text
 
-    code = _refusal_code(await _refresh(client, _expire(other["refresh_token"])))
-    assert code == "device_revoked"
+    await expire_session(other["session_id"])
+    assert _refusal_code(await refresh(client, other["refresh_token"])) == "device_revoked"
     await _drain()
 
 
 async def test_an_expired_refresh_token_of_a_closed_account_is_refused_as_revoked(client, sender):
     reg = await _register(client, "exp-closed@example.com", DEV_A)
-    sub = uuid.UUID(decode_token(reg["refresh_token"], expected_type="refresh")["sub"])
+    sub = uuid.UUID(decode_token(reg["access_token"], expected_type="access")["sub"])
     async with app_db.SessionLocal() as session:
         user = await session.get(User, sub)
         assert user is not None
         user.is_active = False
         await session.commit()
 
-    assert _refusal_code(await _refresh(client, _expire(reg["refresh_token"]))) == "revoked"
+    await expire_session(reg["session_id"])
+    assert _refusal_code(await refresh(client, reg["refresh_token"])) == "revoked"
     await _drain()
 
 
 async def test_an_expired_refresh_token_does_not_stamp_its_device(client, sender):
     reg = await _register(client, "exp-nostamp@example.com", DEV_A)
-    did = uuid.UUID(decode_token(reg["refresh_token"], expected_type="refresh")["did"])
+    did = uuid.UUID(decode_token(reg["access_token"], expected_type="access")["did"])
     # A fixed old sentinel, so "unchanged" can't pass by coarse clock resolution.
     sentinel = datetime(2020, 1, 1, tzinfo=UTC)
     async with app_db.SessionLocal() as session:
@@ -223,9 +201,8 @@ async def test_an_expired_refresh_token_does_not_stamp_its_device(client, sender
         device.last_ip = "198.51.100.99"
         await session.commit()
 
-    assert _refusal_code(await _refresh(client, _expire(reg["refresh_token"]))) == (
-        "refresh_expired"
-    )
+    await expire_session(reg["session_id"])
+    assert _refusal_code(await refresh(client, reg["refresh_token"])) == "refresh_expired"
 
     async with app_db.SessionLocal() as session:
         device = await session.get(UserDevice, did)
@@ -233,19 +210,6 @@ async def test_an_expired_refresh_token_does_not_stamp_its_device(client, sender
         assert device.last_seen_at.replace(tzinfo=UTC) == sentinel
         assert device.last_ip == "198.51.100.99"
     await _drain()
-
-
-async def test_an_expired_access_token_on_refresh_reads_invalid(client, sender):
-    reg = await _register(client, "exp-access@example.com", DEV_A)
-    expired_access = _expire(reg["access_token"], "access")
-    assert _refusal_code(await _refresh(client, expired_access)) == "invalid"
-    await _drain()
-
-
-def test_decode_token_still_refuses_an_expired_token_by_default():
-    token = _expire(create_token(str(uuid.uuid4()), "refresh", token_version=0))
-    with pytest.raises(jwt.ExpiredSignatureError):
-        decode_token(token, expected_type="refresh")
 
 
 # --- Change-password keeps the caller signed in, and only the caller --------------------
@@ -266,20 +230,19 @@ async def test_change_password_returns_a_pair_that_keeps_the_caller_signed_in(cl
     # The new pair works at once (the token_version bump is committed before it is handed out)
     # and keeps rotating.
     assert (await client.get("/me", headers=_auth(pair["access_token"]))).status_code == 200
-    rotated = await _refresh(client, pair["refresh_token"])
+    rotated = await refresh(client, pair["refresh_token"])
     assert rotated.status_code == 200, rotated.text
 
     # Every token from before the change is dead: the caller's old ones and the other device's.
     assert (await client.get("/me", headers=_auth(reg["access_token"]))).status_code == 401
     assert (await client.get("/me", headers=_auth(other["access_token"]))).status_code == 401
-    assert _refusal_code(await _refresh(client, reg["refresh_token"])) == "revoked"
-    assert _refusal_code(await _refresh(client, other["refresh_token"])) == "revoked"
+    assert _refusal_code(await refresh(client, reg["refresh_token"])) == "revoked"
+    assert _refusal_code(await refresh(client, other["refresh_token"])) == "revoked"
     await _drain()
 
 
 async def test_the_new_pair_stays_bound_to_the_calling_device(client, sender):
-    """A device-less pair would dodge per-device sign-out (a token with no ``did`` refreshes
-    until it expires), so the new pair must carry the caller's device."""
+    """Per-device sign-out must still reach the pair, so it carries the caller's device."""
     reg = await _register(client, "bound@example.com", DEV_A)
     r = await client.post(
         "/auth/change-password",
@@ -288,13 +251,13 @@ async def test_the_new_pair_stays_bound_to_the_calling_device(client, sender):
     )
     assert r.status_code == 200, r.text
     pair = r.json()
-    old_did = decode_token(reg["refresh_token"], expected_type="refresh")["did"]
-    assert decode_token(pair["refresh_token"], expected_type="refresh")["did"] == old_did
+    old_did = decode_token(reg["access_token"], expected_type="access")["did"]
+    assert decode_token(pair["access_token"], expected_type="access")["did"] == old_did
 
     # Signing this device out still ends the new session.
     out = await client.post("/auth/logout", headers=_auth(pair["access_token"]))
     assert out.status_code == 204, out.text
-    assert _refusal_code(await _refresh(client, pair["refresh_token"])) == "device_revoked"
+    assert _refusal_code(await refresh(client, pair["refresh_token"])) == "device_revoked"
 
 
 async def test_a_signed_out_device_cannot_mint_a_session_by_changing_the_password(client, sender):
@@ -314,39 +277,16 @@ async def test_a_signed_out_device_cannot_mint_a_session_by_changing_the_passwor
         json={"current_password": PASSWORD, "new_password": NEW_PASSWORD},
         headers=_auth(intruder["access_token"]),
     )
-    assert _refusal_code(r) == "device_revoked"
+    assert _refusal_code(r) == "revoked"
 
-    # Nothing changed: the old password still signs in, and the owner is still signed in.
-    await _login(client, "owner@example.com", DEV_A)
+    # Nothing changed: the owner is still signed in, and the old password still signs in.
     assert (await client.get("/me", headers=_auth(owner["access_token"]))).status_code == 200
+    await _login(client, "owner@example.com", DEV_A)
     await _drain()
 
 
-async def test_a_session_whose_device_is_missing_or_foreign_cannot_change_the_password(
-    client, sender
-):
-    """The same guard as /auth/refresh: the ``did`` must name a live row of THIS user. Minting
-    a device-less pair instead would hand out a session per-device sign-out can't reach."""
-    reg = await _register(client, "strict@example.com", DEV_A)
-    other = await _register(client, "someone-else@example.com", DEV_B)
-    claims = decode_token(reg["access_token"], expected_type="access")
-    foreign_did = decode_token(other["access_token"], expected_type="access")["did"]
-
-    for did in (str(uuid.uuid4()), foreign_did):
-        token = _raw_device_token(claims, "access", did)
-        r = await client.post(
-            "/auth/change-password",
-            json={"current_password": PASSWORD, "new_password": NEW_PASSWORD},
-            headers=_auth(token),
-        )
-        assert _refusal_code(r) == "device_revoked"
-    await _login(client, "strict@example.com", DEV_A)  # password unchanged
-    await _drain()
-
-
-async def test_a_device_less_session_still_changes_the_password(client, sender):
-    """A token minted without a device (no X-Device-Id at sign-in) has nothing to check, and
-    per-device sign-out never reached it; it keeps working."""
+async def test_an_install_without_an_id_still_changes_the_password(client, sender):
+    """No X-Device-Id at sign-up: the server gives the install its own device."""
     r = await client.post(
         "/auth/register",
         json={
@@ -359,7 +299,6 @@ async def test_a_device_less_session_still_changes_the_password(client, sender):
         },
     )
     assert r.status_code == 201, r.text
-    assert "did" not in decode_token(r.json()["access_token"], expected_type="access")
     changed = await client.post(
         "/auth/change-password",
         json={"current_password": PASSWORD, "new_password": NEW_PASSWORD},
@@ -455,7 +394,8 @@ async def test_change_email_does_not_wait_on_smtp(client, monkeypatch):
         # Never leave a stalled send pending past this test's event loop.
         release.set()
         await email_service.drain_spawned_emails(timeout=5)
-    assert sorted(delivered) == ["moved@example.com", "moving@example.com"]
+    # The new address, the old one, and the notice of the sign-in on the signed-out device.
+    assert sorted(delivered) == ["moved@example.com", "moved@example.com", "moving@example.com"]
 
 
 class _StalledRelay:
@@ -552,24 +492,10 @@ async def test_password_policy_refusal_preserves_pat_passkey_and_epoch(client, k
     assert await credential_state() == before
 
 
-def _raw_device_token(claims, kind, did):
-    from app.config import get_settings
-
-    settings = get_settings()
-    return jwt.encode(
-        claims | {"type": kind, "did": did},
-        settings.jwt_secret.get_secret_value(),
-        algorithm="HS256",
-    )
-
-
-@pytest.mark.parametrize(
-    "refusal", ["invalid", "expired", "version", "foreign", "missing", "revoked"]
-)
+@pytest.mark.parametrize("refusal", ["invalid", "expired", "version", "revoked"])
 async def test_rejected_refresh_preserves_entire_device_observation(client, sender, refusal):
     reg = await _register(client, "history-refused@example.com", DEV_A)
-    payload = decode_token(reg["refresh_token"], expected_type="refresh")
-    device_id = uuid.UUID(payload["did"])
+    device_id = uuid.UUID(decode_token(reg["access_token"], expected_type="access")["did"])
     fields = ("created_at", "last_seen_at", "last_ip", "ip_source", "os_name", "browser_name")
     async with app_db.SessionLocal() as session:
         device = await session.get(UserDevice, device_id)
@@ -579,6 +505,8 @@ async def test_rejected_refresh_preserves_entire_device_observation(client, send
         device.os_name, device.browser_name = "Linux", "Firefox"
         if refusal == "revoked":
             device.revoked_at = datetime(2026, 10, 17, 13, tzinfo=UTC)
+        if refusal == "version":
+            (await session.get(User, device.user_id)).token_version += 1
         await session.commit()
     async with app_db.SessionLocal() as session:
         device = await session.get(UserDevice, device_id)
@@ -587,17 +515,9 @@ async def test_rejected_refresh_preserves_entire_device_observation(client, send
     if refusal == "invalid":
         token = "invalid-token"
     elif refusal == "expired":
-        token = _expire(token)
-    elif refusal == "version":
-        token = _raw_device_token(payload | {"tv": 99}, "refresh", str(device_id))
-    elif refusal == "missing":
-        token = _raw_device_token(payload, "refresh", str(uuid.uuid4()))
-    elif refusal == "foreign":
-        other = await _register(client, "history-foreign@example.com", DEV_B)
-        other_device = decode_token(other["refresh_token"], expected_type="refresh")["did"]
-        token = _raw_device_token(payload, "refresh", other_device)
+        await expire_session(reg["session_id"])
     client.headers["User-Agent"] = "Mozilla Windows Chrome/129"
-    response = await _refresh(client, token)
+    response = await refresh(client, token)
     assert response.status_code == 401
     async with app_db.SessionLocal() as session:
         device = await session.get(UserDevice, device_id)

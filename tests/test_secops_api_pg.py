@@ -1,5 +1,6 @@
 """The console's write paths on real Postgres: row locks, enums and upserts SQLite cannot model."""
 
+# ruff: noqa: F811 -- a fixture imported by name
 import asyncio
 import os
 from collections import Counter
@@ -143,10 +144,7 @@ async def test_resolve_stays_open_during_a_rollback(pg_client, monkeypatch):
     assert resolved.status_code == 200, resolved.text
 
 
-@pytest.mark.parametrize("mode", ["prepare", "enforce"])
-async def test_secure_account_through_the_route(pg_client, request, mode):
-    if mode == "enforce":
-        request.getfixturevalue("enforced_mode")
+async def test_secure_account_through_the_route(pg_client, enforced_mode):
     headers, admin_id = await _operator(pg_client)
     async with db.SessionLocal() as session:
         user = await _user(session)

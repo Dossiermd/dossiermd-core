@@ -30,7 +30,6 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.audit.log import record_audit
-from app.config import get_settings
 from app.models.account_rescue import AccountRescueLink
 from app.models.api_key import PersonalAccessToken
 from app.models.audit import ActorType, AuditAction
@@ -152,12 +151,9 @@ async def secure_account_locked(
     reset that follows is then held. Flush only."""
     from app.services.units import clear_recovery_holder
 
-    if get_settings().session_mode == "enforce":
-        await core.revoke_user_sessions_locked(
-            session, user=user, now=now, reason="rescue", locked=locked
-        )
-    else:
-        user.token_version += 1
+    await core.revoke_user_sessions_locked(
+        session, user=user, now=now, reason="rescue", locked=locked
+    )
     await revoke_all_for_user(
         session, user.id, principal=Principal.user(str(user.id)), reason="account rescue"
     )
@@ -330,8 +326,7 @@ async def _secure(
             raise _rescue_invalid()
         prior_epoch, prior_email = auth_links.auth_credential_epoch(user), user.email
         locked = None
-        if get_settings().session_mode == "enforce":
-            locked = await core.lock_user_session_state_locked(session, user=user)
+        locked = await core.lock_user_session_state_locked(session, user=user)
         link = await _locked_link(session, link_id, now)
         for model in (PersonalAccessToken, WebauthnCredential):
             await session.execute(

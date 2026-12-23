@@ -347,23 +347,6 @@ async def test_review_survives_a_token_refresh_in_the_same_session(report_review
     assert minted.status_code == 201, minted.text
 
 
-async def test_prepare_mode_session_cannot_hold_a_review(client, monkeypatch):
-    """Identity-less (prepare/legacy) callers cannot review, so cannot mint: 409, no work."""
-    from app.config import get_settings
-
-    c = await Case(client, monkeypatch, "review-prepare@example.com").setup()
-    monkeypatch.setattr(get_settings(), "session_mode", "prepare")
-    login = await client.post("/auth/login", json={"email": c.email, "password": PASSWORD})
-    assert login.status_code == 200, login.text
-    before = await c.snapshot_effects()
-    response = await c.preview(
-        {"sections": ["records"]}, headers=_auth(login.json()["access_token"])
-    )
-    assert response.status_code == 409, response.text
-    assert response.json()["detail"]["code"] == "report_review_required"
-    assert await c.snapshot_effects() == before
-
-
 @pytest.mark.parametrize("label", ["   ", "x" * 81, "bad\u0007label"])
 async def test_link_label_is_validated(report_review_case, label):
     c = report_review_case

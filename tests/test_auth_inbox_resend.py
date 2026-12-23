@@ -2,14 +2,17 @@
 
 import re
 import secrets
+from datetime import UTC, datetime, timedelta
 from unittest.mock import AsyncMock
 
 import pytest
-from sqlalchemy import select
+from sqlalchemy import select, update
 
 import app.db as db
+from app.models.password_reset_authority import PasswordResetAuthority
 from app.models.user import User
 from app.services import email_budgets, ratelimit
+from tests.capability_client import reset_password
 from tests.test_auth_owner_lane import EMAIL, exchanged, issued, link_exchange
 from tests.test_devices import PASSWORD, _register
 
@@ -38,6 +41,13 @@ async def test_expired_mail_sends_fresh_reset_without_reviving_old_authority(
             {"prior_mail_token": token} if alias == "signin_token" else {"prior_signin_code": code}
         )
     memory_auth_policy.advance(1801)
+    async with db.SessionLocal() as session:
+        await session.execute(
+            update(PasswordResetAuthority).values(
+                expires_at=datetime.now(UTC) - timedelta(seconds=1)
+            )
+        )
+        await session.commit()
     clear_mail_coalescing()
     mail.sent.clear()
     with monkeypatch.context() as patch:
@@ -56,25 +66,18 @@ async def test_expired_mail_sends_fresh_reset_without_reviving_old_authority(
         assert expired.status_code == 404
         assert expired.json() == {"detail": {"code": "capability_unavailable"}}
     if alias == "reset_token":
-        expired = await client.post(
-            "/auth/reset-password", json={"token": old, "new_password": PASSWORD}
-        )
-        assert expired.status_code == 400
+        expired = await reset_password(client, old, PASSWORD)
+        assert expired.status_code == 404
     fresh = re.search(
         r"/reset[?#]token=([^\s&]+)",
         next(m["text"] for m in mail.sent if "Reset your" in m["subject"]),
     )[1]
-    done = await client.post(
-        "/auth/reset-password",
-        json={"token": fresh, "new_password": "a replacement password safe for testing"},
-    )
+    done = await reset_password(client, fresh, "a replacement password safe for testing")
     assert done.status_code == 204, done.text
     if alias == "reset_token":
         assert old != fresh
-        expired = await client.post(
-            "/auth/reset-password", json={"token": old, "new_password": PASSWORD}
-        )
-        assert expired.status_code == 400
+        expired = await reset_password(client, old, PASSWORD)
+        assert expired.status_code == 404
 
 
 @pytest.mark.parametrize(
@@ -143,9 +146,7 @@ async def test_reset_evidence_fields_are_exclusive_and_bounded(client):
         assert response.status_code == 422, response.text
 
 
-async def test_new_reset_mail_is_invalidated_by_factor_epoch_and_legacy_reset_stays_accepted(
-    client, mail
-):
+async def test_a_signed_reset_token_without_its_stored_row_opens_nothing(client, mail):
     from app.api.auth import _pw_fingerprint
     from app.security.tokens import create_token
 
@@ -156,21 +157,14 @@ async def test_new_reset_mail_is_invalidated_by_factor_epoch_and_legacy_reset_st
     token = re.search(r"/reset[?#]token=([^\s&]+)", mail.sent[-1]["text"])[1]
     async with db.SessionLocal() as session:
         user = await session.scalar(select(User).where(User.email == EMAIL))
-        legacy = create_token(
+        unrecorded = create_token(
             str(user.id), "reset", token_version=0, pwf=_pw_fingerprint(user.password_hash)
         )
-        user.totp_secret = "NEWFACTORSECRET"
         await session.commit()
-    blocked = await client.post(
-        "/auth/reset-password",
-        json={"token": token, "new_password": "replacement password phrase in tests"},
-    )
-    assert blocked.status_code == 400, blocked.text
-    old = await client.post(
-        "/auth/reset-password",
-        json={"token": legacy, "new_password": "replacement password phrase in tests"},
-    )
-    assert old.status_code == 204, old.text
+    refused = await reset_password(client, unrecorded, "replacement password phrase in tests")
+    assert refused.status_code == 404, refused.text
+    done = await reset_password(client, token, "replacement password phrase in tests")
+    assert done.status_code == 204, done.text
 
 
 async def test_reset_and_signin_share_coalescing_but_inbox_has_its_own_pool(

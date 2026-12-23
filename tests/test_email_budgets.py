@@ -413,6 +413,8 @@ async def test_anonymous_reset_known_and_unknown_spend_identically(monkeypatch, 
 
         def __init__(self):
             self.commit = AsyncMock()
+            self.flush = AsyncMock()
+            self.add = Mock()
 
         async def __aenter__(self):
             return self

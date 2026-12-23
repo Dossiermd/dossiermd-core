@@ -19,9 +19,8 @@ adds (``EXTENSION_DTOS``) are compared with the full contract,
 ``<DM_EXTENSION_DIR>/openapi.json``, when that variable names the extension's tree; without it
 those classes alone are skipped, by name.
 
-The native session bridge lets TokenPair and LoginResult decode optional metadata
-from the NativeSessionOut contract before the server publishes it on the live
-/auth/refresh and login response models. Remove this allowance once it is published.
+TokenPair and LoginResult have no schema of their own name: ``_BRIDGE_CONTRACTS`` names the
+schemas they read, and their fields are compared with those.
 """
 
 from __future__ import annotations
@@ -113,11 +112,11 @@ EXTENSION_DTOS = frozenset(
     }
 )
 
-# Temporary native session bridge: extra wire fields must exist in this source contract.
+# Tolerant phone DTOs that read more than one contract schema.
 _BRIDGE_CONTRACTS = {
     "TokenPair": ("NativeSessionOut",),
-    # /auth/login is a union; Android folds both members into one tolerant LoginResult.
-    "LoginResult": ("NativeSessionOut", "PasskeyFactorChallengeOut"),
+    # /auth/login is a union; Android folds its members into one tolerant LoginResult.
+    "LoginResult": ("NativeSessionOut", "TwofaChallengeOut", "PasskeyFactorChallengeOut"),
 }
 
 # A property's annotations, then `val kotlinName:` — the serialized (wire) name is what must
@@ -179,7 +178,9 @@ def main(hand_path: Path = HAND, spec_path: Path = SPEC, full_spec: Path | None 
         skipped: frozenset[str] = frozenset()
     else:
         skipped = EXTENSION_DTOS
-    unmatched = sorted(set(hand) - set(contract) - NOT_IN_CONTRACT - skipped)
+    unmatched = sorted(
+        set(hand) - set(contract) - set(_BRIDGE_CONTRACTS) - NOT_IN_CONTRACT - skipped
+    )
     if unmatched:
         print(
             "Android DTOs with no contract schema (a schema was renamed or removed, or the "
@@ -195,10 +196,10 @@ def main(hand_path: Path = HAND, spec_path: Path = SPEC, full_spec: Path | None 
             f"{', '.join(missing)}. Regenerate it with python scripts/export_openapi.py."
         )
         return 1
-    shared = sorted(set(hand) & set(contract))
+    shared = sorted(set(hand) & (set(contract) | set(_BRIDGE_CONTRACTS)))
     problems: list[str] = []
     for name in shared:
-        allowed = contract[name]
+        allowed = contract.get(name, set())
         for bridge in _BRIDGE_CONTRACTS.get(name, ()):
             allowed = allowed | contract[bridge]
         stale = sorted(hand[name] - allowed)

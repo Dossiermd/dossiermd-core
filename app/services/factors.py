@@ -7,7 +7,7 @@ spends the proof exactly once, in the caller's transaction:
 
 * a TOTP proof inserts its (factor, timestep) row into ``totp_used_steps``, the one shared
   authority store for every purpose (sign-in, PAT, passkey, factor changes, closure). A
-  second use answers 400 ``totp_used``. Enforce only: prepare consumes no step;
+  second use answers 400 ``totp_used``;
 * a recovery proof removes its hash from the account's set; a second use answers the
   existing fixed recovery-used refusal.
 
@@ -25,7 +25,6 @@ from uuid import UUID
 from fastapi import HTTPException, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.config import get_settings
 from app.models.user import User
 from app.security import totp as totp_lib
 
@@ -146,8 +145,6 @@ async def consume_factor(
         hashes.remove(proof.recovery_hash)
         user.totp_recovery = json.dumps(hashes)
         return
-    if get_settings().session_mode != "enforce":
-        return  # prepare consumes no step; enforce makes every step single-use
     from app.services.sessions import consume_totp_step
 
     # consume_totp_step re-locks the account with populate_existing: flush staged writes

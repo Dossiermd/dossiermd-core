@@ -203,7 +203,6 @@ async def browser_case(harness, *, realm="user"):
             b.cookie_host = "app.eu.example.org"
             settings = Settings(
                 _env_file=None,
-                session_mode="enforce",
                 auth_region=c.policy.region,
                 auth_deployment_epoch=c.policy.deployment_epoch,
                 auth_user_issuer=ISSUERS["user"],

@@ -26,7 +26,6 @@ def _production(**overrides):
                 environment="production",
                 client_ip_mode="direct",
                 jwt_secret=_STRONG_JWT,
-                session_mode="enforce",
                 signup_mode="invite",
                 database_url="postgresql+asyncpg://dossiermd:test-db-password@db:5432/dossiermd",
                 # Production requires zero-standing-key custody: TNO enforce, keys in the KMS
