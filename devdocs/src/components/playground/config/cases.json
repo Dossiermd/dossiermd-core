@@ -1361,20 +1361,6 @@
       ]
     },
     {
-      "id": "trust-headers-direct",
-      "title": "The old proxy flag beside direct",
-      "base": "server-production",
-      "run": "compose",
-      "set": {
-        "DM_CLIENT_IP_MODE": "direct",
-        "DM_TRUSTED_PROXY_PEERS": "",
-        "DM_TRUST_PROXY_HEADERS": "true"
-      },
-      "fail": [
-        "DM_TRUST_PROXY_HEADERS"
-      ]
-    },
-    {
       "id": "direct-no-profile",
       "title": "Without Compose: no client address profile, and the key backend is local",
       "base": "server-production",

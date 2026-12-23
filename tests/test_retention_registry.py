@@ -195,6 +195,81 @@ async def test_only_completed_side_effects_expire_and_requests_are_kept(db_sessi
     assert await _ids(db_session, ErasureRequest) == {request.id}
 
 
+async def test_email_codes_go_a_day_after_use_or_expiry(db_session, sweep_sessions):
+    from app.models.email_challenge import EmailChallenge
+    from app.services import email_verification as ev
+    from app.services.retention import run_retention_sweep
+
+    hours = {
+        "live": (None, -1),
+        "just used": (1, 100),
+        "used": (25, -1),
+        "just expired": (None, 23),
+        "expired": (None, 25),
+    }
+    rows = {}
+    for name, (used, expired) in hours.items():
+        issued = await ev.issue_challenge(
+            db_session,
+            purpose=ev.ChallengePurpose.signup,
+            email=f"{name.replace(' ', '-')}@example.com",
+        )
+        row = issued.challenge
+        if used is not None:
+            ev.consume(row)
+            assert row.payload is None
+            row.consumed_at = NOW - datetime.timedelta(hours=used)
+        row.expires_at = NOW - datetime.timedelta(hours=expired)
+        rows[name] = row.id
+    await db_session.commit()
+
+    assert (await run_retention_sweep(now=NOW))["email_challenges"] == 2
+    kept = await _ids(db_session, EmailChallenge)
+    assert kept == {rows["live"], rows["just used"], rows["just expired"]}
+
+
+async def test_metric_snapshots_go_after_ninety_days(db_session, sweep_sessions):
+    from app.models.metric_snapshot import MetricSnapshot
+    from app.services.retention import run_retention_sweep
+
+    rows = [
+        MetricSnapshot(role="api", payload={}, captured_at=captured)
+        for captured in (_ago(91), _ago(90), _ago(1))
+    ]
+    db_session.add_all(rows)
+    await db_session.commit()
+
+    assert (await run_retention_sweep(now=NOW))["metric_snapshots"] == 1
+    assert await _ids(db_session, MetricSnapshot) == {row.id for row in rows[1:]}
+
+
+async def test_a_failing_table_fails_the_job_but_never_stops_the_others(
+    db_session, sweep_sessions, monkeypatch, caplog
+):
+    from sqlalchemy import text
+
+    from app.models.metric_snapshot import MetricSnapshot
+    from app.services import retention
+
+    rules = retention.RETENTION_RULES
+    broken = retention.dataclasses.replace(
+        rules["user_devices"], where=lambda t: text("no_such_column = 'private value'")
+    )
+    # The broken table runs first; the snapshot rule follows it.
+    monkeypatch.setattr(
+        retention,
+        "RETENTION_RULES",
+        {"user_devices": broken, "metric_snapshots": rules["metric_snapshots"]},
+    )
+    db_session.add(MetricSnapshot(role="api", payload={}, captured_at=_ago(91)))
+    await db_session.commit()
+
+    with pytest.raises(RuntimeError, match="retention sweep failed for user_devices"):
+        await retention.run_retention_sweep(now=NOW)
+    assert await _ids(db_session, MetricSnapshot) == set()
+    assert "private value" not in caplog.text
+
+
 def test_daily_worker_cron_schedules_the_retention_sweep():
     from app.worker.main import WorkerSettings
 

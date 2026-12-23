@@ -305,16 +305,12 @@
   "DM_CORS_ORIGINS": {
     "type": "json_list"
   },
-  "DM_TRUST_PROXY_HEADERS": {
-    "type": "bool"
-  },
   "DM_CLIENT_IP_MODE": {
     "type": "literal",
     "options": [
       "direct",
       "caddy",
       "app_platform",
-      "tailnet",
       "unverified_proxy"
     ]
   },

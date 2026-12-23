@@ -127,7 +127,7 @@ async def _stamp_device_identity(
     if (
         identity.verified
         and address is not None
-        and identity.source in ("direct", "caddy", "app_platform", "tailnet")
+        and identity.source in ("direct", "caddy", "app_platform")
     ):
         ip, source = str(address), identity.source
     else:

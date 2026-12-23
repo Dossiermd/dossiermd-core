@@ -443,9 +443,6 @@ function loadRound(v: View): Problem[] | null {
   }
   const mode = v.opt("DM_CLIENT_IP_MODE");
   const peerList = v.str(peers).trim() ? v.str(peers).split(",") : [];
-  if (mode === "tailnet") {
-    return [{ setting: "DM_CLIENT_IP_MODE", reason: "names a mode the server does not support yet.", fix: "Use direct, caddy or unverified_proxy." }];
-  }
   if ((mode === "caddy" || mode === "app_platform") && !peerList.length) {
     return [
       {
@@ -509,14 +506,8 @@ function productionRound(v: View, file: Env, component: Component): Problem[] {
   if (v.list("DM_CORS_ORIGINS").includes("*")) add("DM_CORS_ORIGINS", "allows every site. The API sends sign-in cookies cross-origin, so any page could act as the signed-in person.", "List the exact origins, for example [\"https://app.example.com\"].");
   else if (v.list("DM_CORS_ORIGINS").some((o) => !o.toLowerCase().startsWith("https://"))) add("DM_CORS_ORIGINS", "lists a plain http:// origin, such as the localhost development defaults. Any page served there could act as the signed-in person.", "List only your https:// origins, for example [\"https://app.example.com\",\"https://admin.example.com\"].");
   const mode = v.opt("DM_CLIENT_IP_MODE");
-  const trust = v.bool("DM_TRUST_PROXY_HEADERS");
   const profiles = "Behind the proxy from the install guide, set DM_CLIENT_IP_MODE=caddy and DM_TRUSTED_PROXY_PEERS=service:edge. With nothing in front of the API, set DM_CLIENT_IP_MODE=direct.";
-  if (mode === null) {
-    if (trust) add("DM_TRUST_PROXY_HEADERS", "is an old setting that now needs DM_CLIENT_IP_MODE beside it.", `Remove DM_TRUST_PROXY_HEADERS. ${profiles}`);
-    else add("DM_CLIENT_IP_MODE", "is not set. Production needs you to say where client addresses come from.", profiles);
-  } else if (trust && mode === "direct") {
-    add("DM_TRUST_PROXY_HEADERS", "contradicts DM_CLIENT_IP_MODE=direct.", "Remove DM_TRUST_PROXY_HEADERS.");
-  }
+  if (mode === null) add("DM_CLIENT_IP_MODE", "is not set. Production needs you to say where client addresses come from.", profiles);
   for (const [key, what] of [
     ["DM_BROWSER_USER_ORIGINS", "the web app"],
     ["DM_BROWSER_ADMIN_ORIGINS", "the operator console"],

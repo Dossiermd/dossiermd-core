@@ -5,7 +5,6 @@ import Foundation
 func deviceIpLine(_ ip: String?, _ source: String?) -> String {
     guard let ip, !ip.isEmpty else { return "IP unavailable" }
     switch source {
-    case "tailnet": return "Tailnet IP \(ip)"
     case "direct", "caddy", "app_platform": return "IP \(ip)"
     default: return "IP unavailable"
     }

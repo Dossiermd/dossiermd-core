@@ -926,6 +926,8 @@ async def test_the_daily_prune_keeps_a_week_past_expiry(
     client,
     mail,
 ):
+    from app.services.retention import run_retention_sweep
+
     await _taken_over(client, mail)
     now = datetime.now(UTC)
     async with db.SessionLocal() as session:
@@ -933,13 +935,12 @@ async def test_the_daily_prune_keeps_a_week_past_expiry(
             update(AccountRescueLink).values(expires_at=now - timedelta(days=6, hours=23))
         )
         await session.commit()
-        assert await rescue.prune_rescue_links(session, now=now) == 0
+        assert (await run_retention_sweep(now=now))["account_rescue_links"] == 0
         await session.execute(
             update(AccountRescueLink).values(expires_at=now - timedelta(days=7, hours=1))
         )
         await session.commit()
-        assert await rescue.prune_rescue_links(session, now=now) == 1
-        await session.commit()
+        assert (await run_retention_sweep(now=now))["account_rescue_links"] == 1
     assert await _links() == []
 
 
