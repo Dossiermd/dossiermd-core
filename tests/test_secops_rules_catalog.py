@@ -325,7 +325,7 @@ PINNED_ATTACK_IDS = {
 DESCRIPTIONS = {
     "ato.credential_stuffing": "one network or coarse network fails on ≥ 10 distinct accounts in 15 min",
     "ato.brute_force": "one account fails ≥ 10 times in 15 min",
-    "ato.refresh_reuse": "refresh token replayed; reported off when session_mode=prepare",
+    "ato.refresh_reuse": "refresh token replayed",
     "ato.second_factor_burst": "≥ 5 2FA failures on an account in 15 min",
     "ato.recovery_used": "a recovery phrase reset the account",
     "exfil.link_enumeration": "a network gets ≥ 30 link refusals in 10 min",
@@ -408,10 +408,6 @@ def test_table_values(row):
     assert rule.attack_id == attack_id
     assert rule.unmutable is (unmutable in (MUTE_RULE, MUTE_BOTH))
     assert rule.entity_unmutable is (unmutable == MUTE_BOTH)
-
-
-def test_only_refresh_reuse_requires_enforce():
-    assert [rule.id for rule in RULES if rule.requires_enforce] == ["ato.refresh_reuse"]
 
 
 def test_no_basic_tier_rule_filters_on_an_attr():

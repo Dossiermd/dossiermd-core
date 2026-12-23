@@ -205,7 +205,9 @@ async def test_sharing_is_read_only(client, *, mail):
     assert wrote.status_code == 403, wrote.text
 
     deleted = await client.delete(
-        f"/families/{unit_id}/journal-entries/{entry['id']}", headers=_auth(other)
+        f"/families/{unit_id}/journal-entries/{entry['id']}",
+        params={"expected_updated_at": entry["updated_at"]},
+        headers=_auth(other),
     )
     assert deleted.status_code == 403, deleted.text
 

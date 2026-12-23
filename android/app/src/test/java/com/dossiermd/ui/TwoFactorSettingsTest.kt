@@ -23,9 +23,11 @@ class TwoFactorSettingsTest {
     @Before fun setup() {
         api = FakeApi().strict().on("auth/2fa/status", """{"enabled":false}""")
             .onMethod("auth/2fa/setup", "POST", """{"secret":"secret","uri":"otpauth://test"}""")
-        // Signed in without a server-side session: such a login accepts an answer without a pair.
-        signedInWith(com.dossiermd.data.NativeRefreshFixtures.legacyPair())
+        signedInWith(com.dossiermd.data.NativeRefreshFixtures.pair())
     }
+    /** The session that replaces this one, as every two-factor change answers. */
+    private val replacement = com.google.gson.Gson().toJson(
+        com.dossiermd.data.NativeRefreshFixtures.pair(0, com.dossiermd.data.NativeRefreshFixtures.OTHER_SID))
     private fun signedInWith(pair: com.dossiermd.data.TokenPair) = kotlinx.coroutines.runBlocking { api.repository().tokens.save(pair) }
     @After fun cleanup() {
         kotlinx.coroutines.runBlocking { api.repository().tokens.clear() }
@@ -60,7 +62,7 @@ class TwoFactorSettingsTest {
     }
 
     @Test fun enableBlocksDuplicateTapsAndCancelWhilePending() {
-        api.onMethod("auth/2fa/enable", "POST", """{"recovery_codes":["saved-code"]}""", bodyDelayMs = 1500)
+        api.onMethod("auth/2fa/enable", "POST", """{"recovery_codes":["saved-code"],"session":$replacement}""", bodyDelayMs = 1500)
         prepareEnable()
         compose.onNodeWithText("Confirm & enable").performClick()
         compose.onNodeWithText("Confirm & enable").assertIsNotEnabled().tapEvenIfDisabled()
@@ -73,7 +75,7 @@ class TwoFactorSettingsTest {
     }
 
     @Test fun finishAcknowledgesTheShownGenerationOnceAndNeverReEnables() {
-        api.onMethod("auth/2fa/enable", "POST", """{"recovery_codes":["rc-one"],"recovery_generation":"00000000-0000-4000-8000-000000000002"}""")
+        api.onMethod("auth/2fa/enable", "POST", """{"recovery_codes":["rc-one"],"recovery_generation":"00000000-0000-4000-8000-000000000002","session":$replacement}""")
         api.onMethod("auth/2fa/recovery/acknowledge", "POST", "", statusCode = 204)
         prepareEnable()
         compose.onNodeWithText("Confirm & enable").performClick()
@@ -89,7 +91,7 @@ class TwoFactorSettingsTest {
 
     @Test fun anEnabledAccountOffersAnExplicitReissueWithFreshProof() {
         api.on("auth/2fa/status", """{"enabled":true}""")
-        api.onMethod("auth/2fa/enable", "POST", """{"recovery_codes":["rc-new"],"recovery_generation":"00000000-0000-4000-8000-000000000003"}""")
+        api.onMethod("auth/2fa/enable", "POST", """{"recovery_codes":["rc-new"],"recovery_generation":"00000000-0000-4000-8000-000000000003","session":$replacement}""")
         val repo = api.repository()
         compose.renderScreen { Column { TwoFactorSettings(repo) } }
         compose.awaitText(RECOVERY_REISSUE_WARNING)
@@ -141,8 +143,7 @@ class TwoFactorSettingsTest {
     }
     @Test fun unknownEnableChecksStatusAndRetainsAWorkingRecoveryCodesRetry() {
         api.onMethod("auth/2fa/enable", "POST", "{}", statusCode = 503)
-        // The refresh that asks about the change answers, so the retry may send another one.
-        api.onMethod("auth/refresh", "POST", com.google.gson.Gson().toJson(com.dossiermd.data.NativeRefreshFixtures.legacyPair()))
+        api.onMethod("auth/refresh", "POST", "{}", statusCode = 503)
         prepareEnable()
         api.on("auth/2fa/status", """{"enabled":true}""")
         compose.onNodeWithText("Confirm & enable").performClick()
@@ -152,7 +153,9 @@ class TwoFactorSettingsTest {
         compose.onNode(hasText("Current password") and hasSetTextAction()).assertTextContains("current password")
         compose.onNodeWithText("Cancel").assertIsNotEnabled()
         assertEquals(2, api.requests.count { it == "GET auth/2fa/status" })
-        api.onMethod("auth/2fa/enable", "POST", """{"recovery_codes":["working-code"]}""", statusCode = 200)
+        // The refresh that asks about the change now answers, so the retry may send another one.
+        api.onMethod("auth/refresh", "POST", com.google.gson.Gson().toJson(com.dossiermd.data.NativeRefreshFixtures.pair(8)), statusCode = 200)
+        api.onMethod("auth/2fa/enable", "POST", """{"recovery_codes":["working-code"],"session":$replacement}""", statusCode = 200)
         compose.onNodeWithText("Get recovery codes").performClick()
         compose.awaitText("working-code")
         assertEquals(2, api.requests.count { it == "POST auth/2fa/enable" })
@@ -160,9 +163,8 @@ class TwoFactorSettingsTest {
     }
 
     @Test fun aLostEnableAnswerSaysTheCodesNeverArrived() {
-        signedInWith(com.dossiermd.data.NativeRefreshFixtures.pair())
         api.onMethod("auth/2fa/enable", "POST", "{}", statusCode = 500)
-        api.onMethod("auth/refresh", "POST", com.google.gson.Gson().toJson(com.dossiermd.data.NativeRefreshFixtures.pair(0, com.dossiermd.data.NativeRefreshFixtures.OTHER_SID)))
+        api.onMethod("auth/refresh", "POST", replacement)
         prepareEnable()
         api.on("auth/2fa/status", """{"enabled":true}""")
         compose.onNodeWithText("Confirm & enable").performClick()

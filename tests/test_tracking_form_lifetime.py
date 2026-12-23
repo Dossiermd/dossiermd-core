@@ -75,7 +75,7 @@ def test_cycle_keeps_the_private_whole_day_body_when_the_date_owner_changes():
     recovery = editor.index("FormActionMessage(")
     controls = editor.index('DateField("Date"')
     save = editor.index('Button(saving ? "Saving…"', controls)
-    lock = editor.index(".disabled(submit.editsLocked)", save)
+    lock = editor.index(".disabled(submit.editsLocked || clearingDay)", save)
     assert recovery < controls < save < lock
     assert 'DateField("Date", value: date, max: cycleTodayIso(), enabled:' not in editor
     # Owner/session retirement moved into CreateSubmitStore: the day and reminder

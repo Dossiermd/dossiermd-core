@@ -46,7 +46,9 @@ async def actors(client):
 
 async def pending_factor_secret(client, actor) -> str:
     """Begin a second-factor enrolment: stores a PENDING secret only, which changes no authority."""
-    response = await client.post("/auth/2fa/setup", headers=actor.headers)
+    response = await client.post(
+        "/auth/2fa/setup", headers=actor.headers, json={"current_password": actor.password}
+    )
     assert response.status_code == 200, response.text
     return response.json()["secret"]
 

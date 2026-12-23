@@ -5,7 +5,7 @@ import type { ReactNode } from "react";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { JournalEntry, Member } from "@/lib/types";
-import { draftKey, JOURNAL_CONFLICT_COPY } from "@/lib/journal";
+import { draftKey, JOURNAL_CONFLICT_COPY, JOURNAL_UNREADABLE_COPY } from "@/lib/journal";
 import { clearUserFormatPreferences, formatDate, localDaysAgo, setUserFormatPreferences, today } from "@/lib/utils";
 import { b64uDecode, decryptJournalProse } from "@/lib/tnoCrypto";
 import { clearVaultCustody, markOpaqueSession, serverPinStorageKey, storeJournalKey } from "@/lib/vaultCustody";
@@ -76,13 +76,14 @@ function renderPage() {
   const queryClient = new QueryClient({
     defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
   });
-  return render(
+  const view = render(
     <QueryClientProvider client={queryClient}><ResolvedFlagFixture familyId="family-1" userId="user-1">
       <MemoryRouter>
         <JournalPage />
       </MemoryRouter>
     </ResolvedFlagFixture></QueryClientProvider>,
   );
+  return { ...view, queryClient };
 }
 
 const saveButton = () => screen.getByRole("button", { name: /save entry|update entry/i });
@@ -648,6 +649,78 @@ describe("JournalPage keeps typed words when the day holds another entry", () =>
     state.listJournalEntries.mockResolvedValue([saved("Theirs", "r2")]);
     fireEvent.click((await screen.findAllByRole("button", { name: "Try again" }))[0]!);
     expect(await screen.findByText(JOURNAL_CONFLICT_COPY.refused)).toBeTruthy();
+    expect(field().value).toBe("Mine");
+  });
+
+  it("a damaged day says so and is replaced only after its own question", async () => {
+    state.listJournalEntries.mockResolvedValue([saved("", "r1", { mood: null, unreadable: "damaged" })]);
+    renderPage();
+    expect((await screen.findAllByText(JOURNAL_UNREADABLE_COPY.damaged)).length).toBe(2); // editor and list
+    type("Written again");
+    await waitFor(() => expect((saveButton() as HTMLButtonElement).disabled).toBe(false));
+    fireEvent.click(saveButton());
+    expect(await screen.findByText(JOURNAL_UNREADABLE_COPY.replaceBody)).toBeTruthy();
+    expect(state.putJournalEntry).not.toHaveBeenCalled();
+    fireEvent.click(await button("Replace entry"));
+    await waitFor(() => expect(state.putJournalEntry).toHaveBeenCalledTimes(1));
+    expect(sentBody(0)).toMatchObject({ text: "Written again", expected_updated_at: "r1", replace_unreadable: true });
+  });
+
+  it("a damaged day that opens again under the same revision is shown before typed words replace it", async () => {
+    state.listJournalEntries.mockResolvedValue([saved("", "r1", { mood: null, unreadable: "damaged" })]);
+    const view = renderPage();
+    await screen.findAllByText(JOURNAL_UNREADABLE_COPY.damaged);
+    type("Written again");
+    view.unmount();
+    state.listJournalEntries.mockResolvedValue([saved("Readable after all", "r1")]);
+    renderPage();
+    fireEvent.click(await button(JOURNAL_CONFLICT_COPY.keepMine));
+    fireEvent.click(saveButton());
+    fireEvent.click(await button("Replace entry"));
+    await waitFor(() => expect(state.putJournalEntry).toHaveBeenCalledTimes(1));
+    expect(sentBody(0)).toMatchObject({ text: "Written again", expected_updated_at: "r1" });
+    expect(sentBody(0).replace_unreadable).toBeUndefined();
+  });
+
+  it("the replace question goes away when the damaged day opens after all", async () => {
+    state.listJournalEntries.mockResolvedValue([saved("", "r1", { mood: null, unreadable: "damaged" })]);
+    const { queryClient } = renderPage();
+    await screen.findAllByText(JOURNAL_UNREADABLE_COPY.damaged);
+    type("Written again");
+    fireEvent.click(saveButton());
+    await screen.findByText(JOURNAL_UNREADABLE_COPY.replaceBody);
+    state.listJournalEntries.mockResolvedValue([saved("Readable after all", "r1")]);
+    await act(() => queryClient.invalidateQueries({ queryKey: ["journal"] }));
+    await waitFor(() => expect(screen.queryByRole("button", { name: "Replace entry" })).toBeNull());
+    expect(await button(JOURNAL_CONFLICT_COPY.keepMine)).toBeTruthy();
+    expect(state.putJournalEntry).not.toHaveBeenCalled();
+  });
+
+  it("Keep mine over a day that turned out damaged still asks", async () => {
+    state.listJournalEntries.mockResolvedValue([saved("First", "r1")]);
+    renderPage();
+    await screen.findByDisplayValue("First");
+    type("Mine");
+    state.putJournalEntry.mockRejectedValueOnce(conflict());
+    state.listJournalEntries.mockResolvedValue([saved("", "r2", { mood: null, unreadable: "damaged" })]);
+    fireEvent.click(saveButton());
+    fireEvent.click(await button("Replace entry"));
+    expect(await screen.findByRole("button", { name: JOURNAL_CONFLICT_COPY.discardMine })).toBeTruthy();
+    fireEvent.click(await button(JOURNAL_CONFLICT_COPY.keepMine));
+    expect(await screen.findByText(JOURNAL_UNREADABLE_COPY.replaceBody)).toBeTruthy();
+    expect(state.putJournalEntry).toHaveBeenCalledTimes(1);
+    fireEvent.click(await button("Replace entry"));
+    await waitFor(() => expect(state.putJournalEntry).toHaveBeenCalledTimes(2));
+    expect(sentBody(1)).toMatchObject({ text: "Mine", expected_updated_at: "r2", replace_unreadable: true });
+  });
+
+  it("a locked day can be neither replaced nor deleted, and keeps what was typed", async () => {
+    state.listJournalEntries.mockResolvedValue([saved("", "r1", { mood: null, unreadable: "locked" })]);
+    renderPage();
+    expect((await screen.findAllByText(JOURNAL_UNREADABLE_COPY.locked)).length).toBe(2);
+    type("Mine");
+    expect((saveButton() as HTMLButtonElement).disabled).toBe(true);
+    expect(screen.queryByRole("button", { name: /^Delete entry for/ })).toBeNull();
     expect(field().value).toBe("Mine");
   });
 

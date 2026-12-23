@@ -23,7 +23,7 @@ from app.models.annotation import MeasurementAnnotation
 from app.models.base import Base
 from app.models.dose import DoseLog
 from app.models.feature_flag import FeatureFlag
-from app.security.tokens import create_token
+from tests.session_cases import issue_access
 from tests.test_tno_grants_and_lazy_batches import _seed_tno_family
 from tests.test_tno_one_way_measurements import _grant
 
@@ -56,7 +56,7 @@ async def _count(model, fid) -> int:
 @pytest.mark.asyncio
 async def test_keyless_delete_of_dose_and_chart_note_is_refused(client):
     uid, fid, mid, tv, dk_std, *_ = await _seed_tno_family(email="tno-keyless@example.com")
-    token = create_token(str(uid), "access", token_version=tv)
+    token = await issue_access(uid)
     for path, body, model in _cases(fid, mid):
         r = await client.post(
             path,
@@ -212,10 +212,14 @@ async def test_keyless_delete_of_a_tier1_row_is_refused(client, name, path, pare
             await _enable_explanations(s)  # off by default; authorised before the guard
         rid = (await _make(s, name, fid, mid, **fks)).id
         await s.commit()
-    token = create_token(str(uid), "access", token_version=tv)
+    token = await issue_access(uid)
+    # A journal or cycle day is deleted by version; the other routes ignore the parameter.
+    seen = {"expected_updated_at": "2026-01-01T00:00:00Z"}
     url = f"/families/{fid}" + path.format(id=rid, parent=parent_id)
     for extra in ({}, {"X-DossierMD-Background-Write": "1"}):
-        r = await client.delete(url, headers={"Authorization": f"Bearer {token}", **extra})
+        r = await client.delete(
+            url, params=seen, headers={"Authorization": f"Bearer {token}", **extra}
+        )
         assert r.status_code == 428, (name, r.status_code, r.text)
         assert r.json()["detail"]["code"] == "vault_locked"
     async with _db.SessionLocal() as s:
@@ -306,7 +310,7 @@ async def test_keyless_collection_ungroup_still_works_but_deleting_its_files_doe
         cid = (await _make(s, "DocumentCollection", fid, mid)).id
         did = (await _make(s, "Document", fid, mid, collection_id=cid)).id
         await s.commit()
-    token = create_token(str(uid), "access", token_version=tv)
+    token = await issue_access(uid)
     url = f"/families/{fid}/collections/{cid}"
     auth = {"Authorization": f"Bearer {token}"}
     r = await client.delete(url, headers=auth)
@@ -334,11 +338,11 @@ async def test_a_non_member_learns_nothing_about_the_lock_state(client):
         await _enable_explanations(s)
         explanation = await _make(s, "RecordExplanation", fid, mid)
         await s.commit()
-    stranger = create_token(str(other_uid), "access", token_version=other_tv)
+    stranger = await issue_access(other_uid)
     for path in (
         f"/families/{fid}/assistant/threads/{thread.id}",
         f"/families/{fid}/record-explanations/{explanation.id}",
-        f"/families/{fid}/journal-entries/{mid}",
+        f"/families/{fid}/journal-entries/{mid}?expected_updated_at=2026-01-01T00:00:00Z",
     ):
         r = await client.delete(path, headers={"Authorization": f"Bearer {stranger}"})
         assert r.status_code in (403, 404), (path, r.status_code, r.text)

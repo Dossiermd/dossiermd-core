@@ -41,6 +41,7 @@ from app.models.feature_flag import FeatureFlag
 from app.schemas.hubs import HubDataOut, HubOut
 from app.services.hubs.archive import HUB_DATA_KEY
 from tests.recent_auth_cases import proof_headers
+from tests.session_cases import forget_used_codes
 from tests.test_portable import DOC, _auth, _ctx, _seed
 
 VIEWER_FILES = ("viewer/app.js", "viewer/app.css", "viewer/viewer-manifest.json")
@@ -319,6 +320,7 @@ async def test_archive_and_viewer_shards_exclude_device_identity(client, monkeyp
         or (name.startswith("viewer/data/") and name.endswith(".js"))
     ]
     for fmt in ("json", "fhir"):
+        await forget_used_codes()
         readable = await client.get(
             f"/families/{unit_id}/export?fmt={fmt}",
             headers=await proof_headers(

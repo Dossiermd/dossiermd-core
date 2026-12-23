@@ -11,8 +11,8 @@ Two complementary mechanisms, each the right tool for its case:
   since EventSource can't set headers) subscribes the user's CURRENT family channels and
   streams events. **Admission:** every connection mints a one-use opaque ticket with
   the authenticated `POST /events/ticket` (`app/services/sse_tickets.py`: hash-only
-  `sse_tickets` row bound to the live enforced session, consumed once within 60 s under the
-  shared `sessions.validate_session_authority` locks; prepare/PAT/device-less access gets 503
+  `sse_tickets` row bound to the live session, consumed once within 60 s under the
+  shared `sessions.validate_session_authority` locks; PAT or device-less access gets 503
   `realtime_unavailable`). `?token=`, JWTs and every bad ticket get one fixed `401
   sse_ticket_invalid`, never a session end. Before every forwarded hint and on each 20 s
   heartbeat the stream re-runs `current_stream_scope` (session check + current memberships) in

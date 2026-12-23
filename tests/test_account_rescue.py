@@ -1,6 +1,6 @@
 """Mailed "this wasn't me" links.
 
-Real routes on SQLite in both session modes.
+Real routes on SQLite.
 """
 
 from __future__ import annotations
@@ -34,7 +34,6 @@ from tests.account_takeover_support import (
     rescue_token_for,
     reset,
     reset_token_for,
-    session_mode,  # noqa: F401
 )
 from tests.invitation_helpers import complete_invite_signup
 
@@ -129,7 +128,7 @@ async def _pat(email: str) -> None:
 async def test_old_address_mail_carries_the_link_on_the_unverified_path(
     client,
     mail,
-    session_mode,  # noqa: F811
+    enforced_mode,  # noqa: F811
 ):
     registered = await _register(client, EMAIL, DEVICE)
     await _change_email(client, registered["access_token"])
@@ -172,7 +171,7 @@ async def test_old_address_mail_carries_the_link_on_the_verified_path(
 async def test_undo_restores_the_address_and_kills_every_way_in(
     client,
     mail,
-    session_mode,  # noqa: F811
+    enforced_mode,  # noqa: F811
 ):
     registered, token = await _taken_over(client, mail)
     await _pat(ATTACKER)
@@ -202,7 +201,7 @@ async def test_undo_restores_the_address_and_kills_every_way_in(
 async def test_the_address_gets_a_normal_reset_link_afterwards(
     client,
     mail,
-    session_mode,  # noqa: F811
+    enforced_mode,  # noqa: F811
 ):
     _, token = await _taken_over(client, mail)
     assert (await _redeem(client, token)).status_code == 200
@@ -250,7 +249,7 @@ async def _mailed_reset(mail) -> str:
 async def test_credentials_added_since_the_alert_go_and_older_ones_stay(
     client,
     mail,
-    session_mode,  # noqa: F811
+    enforced_mode,  # noqa: F811
 ):
     """The sweep follows the link, never a 24-hour clock."""
     await _register(client, EMAIL, DEVICE)
@@ -277,7 +276,7 @@ async def test_credentials_added_since_the_alert_go_and_older_ones_stay(
 async def test_a_fresh_passkey_that_predates_the_alert_stays(
     client,
     mail,
-    session_mode,  # noqa: F811
+    enforced_mode,  # noqa: F811
 ):
     """The owner adds a passkey, then signs in on a phone. An inbox reader pressing the
     phone's alert must not strip it, and the reset that follows stays held."""
@@ -293,7 +292,7 @@ async def test_a_fresh_passkey_that_predates_the_alert_stays(
 async def test_a_rescue_that_removes_the_only_factor_holds_the_next_reset(
     client,
     mail,
-    session_mode,  # noqa: F811
+    enforced_mode,  # noqa: F811
 ):
     """The owner signs in on a phone and adds a passkey there; an inbox reader presses
     the phone's alert. The passkey goes (it postdates the alert), so a reset must not apply
@@ -316,7 +315,7 @@ async def test_a_rescue_that_removes_the_only_factor_holds_the_next_reset(
 async def test_a_rescue_that_removes_a_recent_totp_holds_the_next_reset(
     client,
     mail,
-    session_mode,  # noqa: F811
+    enforced_mode,  # noqa: F811
 ):
     await _register(client, EMAIL, DEVICE)
     raw = await _link(EMAIL, age_hours=1)
@@ -330,7 +329,7 @@ async def test_a_rescue_that_removes_a_recent_totp_holds_the_next_reset(
 async def test_a_rescue_that_removes_nothing_leaves_resets_immediate(
     client,
     mail,
-    session_mode,  # noqa: F811
+    enforced_mode,  # noqa: F811
 ):
     """No factor before, none removed: the documented no-second-factor posture is unchanged."""
     await _register(client, EMAIL, DEVICE)
@@ -343,7 +342,7 @@ async def test_a_rescue_that_removes_nothing_leaves_resets_immediate(
 async def test_an_alert_older_than_a_day_still_removes_the_attackers_passkey(
     client,
     mail,
-    session_mode,  # noqa: F811
+    enforced_mode,  # noqa: F811
 ):
     """The attacker signs in (alert N1), adds a passkey an hour later and waits. The owner
     presses N1 26 hours on: the passkey goes, so it can neither sign in nor cancel the reset."""
@@ -358,7 +357,7 @@ async def test_a_later_email_change_does_not_shield_the_attackers_passkey(
     client,
     mail,
     monkeypatch,
-    session_mode,  # noqa: F811
+    enforced_mode,  # noqa: F811
 ):
     """The owner presses the email-change undo, not the earlier sign-in alert: the sweep still
     reaches back to that alert, since both links prove the same inbox."""
@@ -376,7 +375,7 @@ async def test_a_later_email_change_does_not_shield_the_attackers_passkey(
 async def test_totp_older_than_a_day_or_undated_stays(
     client,
     mail,
-    session_mode,  # noqa: F811
+    enforced_mode,  # noqa: F811
 ):
     for email, age in (("older@example.com", 25), ("undated@example.com", None)):
         await _register(client, email, DEVICE)
@@ -413,9 +412,12 @@ async def test_totp_enabled_at_follows_the_factor(
     disabled = await client.post(
         "/auth/2fa/disable",
         headers=headers,
-        json={"code": totp._hotp(setup.json()["secret"], next_step)},
+        json={
+            "current_password": PASSWORD,
+            "code": totp._hotp(setup.json()["secret"], next_step),
+        },
     )
-    assert disabled.status_code == 204, disabled.text
+    assert disabled.status_code == 200, disabled.text
     assert (await account(EMAIL)).totp_enabled_at is None
 
 
@@ -562,7 +564,7 @@ async def test_an_expired_or_consumed_link_reserves_nothing(
 async def test_a_link_is_single_use(
     client,
     mail,
-    session_mode,  # noqa: F811
+    enforced_mode,  # noqa: F811
 ):
     _, token = await _taken_over(client, mail)
     assert (await _redeem(client, token)).status_code == 200
@@ -610,7 +612,7 @@ async def test_a_rescue_link_is_no_reset_link(
 ):
     _, token = await _taken_over(client, mail)
     reply = await reset(client, token)
-    assert reply.status_code == 400
+    assert reply.status_code == 404, reply.text
 
 
 async def test_the_link_is_hashed_at_rest(
@@ -632,7 +634,7 @@ async def test_the_url_keeps_the_token_out_of_the_query():
 async def test_a_new_device_mail_carries_a_link_committed_with_the_sign_in(
     client,
     mail,
-    session_mode,  # noqa: F811
+    enforced_mode,  # noqa: F811
 ):
     await _register(client, EMAIL, DEVICE)
     assert await _links() == []
@@ -711,7 +713,7 @@ async def test_a_known_device_mints_no_link(
 async def test_a_redeemed_link_retires_the_links_after_it(
     client,
     mail,
-    session_mode,  # noqa: F811
+    enforced_mode,  # noqa: F811
 ):
     """A→B→C leaves a link for B in the attacker's own mailbox. The owner's undo must kill it,
     or the attacker takes the address straight back."""
@@ -752,7 +754,7 @@ async def _attacker_signs_in_then_moves_the_address(client, mail) -> str:
 async def test_an_older_device_link_puts_the_address_back(
     client,
     mail,
-    session_mode,  # noqa: F811
+    enforced_mode,  # noqa: F811
 ):
     """Redeeming the new-device link must not leave the attacker's address in place, retire the
     owner's undo link, and mail the reset link to the attacker."""
@@ -771,7 +773,7 @@ async def test_an_older_device_link_puts_the_address_back(
 async def test_a_device_link_restores_the_address_it_was_mailed_to_across_a_chain(
     client,
     mail,
-    session_mode,  # noqa: F811
+    enforced_mode,  # noqa: F811
 ):
     """A→B→C: the owner proved A, so A comes back, never B (the attacker's first hop)."""
     device_token = await _attacker_signs_in_then_moves_the_address(client, mail)
@@ -802,7 +804,7 @@ async def test_a_device_link_ignores_address_changes_made_before_it(
 async def test_a_rescue_retires_the_recovery_phrase_its_login_holds(
     client,
     mail,
-    session_mode,  # noqa: F811
+    enforced_mode,  # noqa: F811
 ):
     """A phrase minted while the attacker was signed in must not reset the password afterwards."""
     from uuid import UUID
@@ -836,7 +838,7 @@ async def test_a_rescue_retires_the_recovery_phrase_its_login_holds(
 async def test_a_phrase_from_before_the_alert_keeps_recovery_on(
     client,
     mail,
-    session_mode,  # noqa: F811
+    enforced_mode,  # noqa: F811
 ):
     """Clearing the owner's own holder turned recovery off for them, not the attacker."""
     from uuid import UUID
@@ -866,7 +868,7 @@ async def test_a_phrase_from_before_the_alert_keeps_recovery_on(
 async def test_a_taken_address_rolls_back(
     client,
     mail,
-    session_mode,  # noqa: F811
+    enforced_mode,  # noqa: F811
 ):
     """The race ``email_reserved`` should prevent: the link survives and nothing changed."""
     _, token = await _taken_over(client, mail)
@@ -886,7 +888,7 @@ async def test_a_taken_address_rolls_back(
 async def test_rescue_never_bypasses_the_hold(
     client,
     mail,
-    session_mode,  # noqa: F811
+    enforced_mode,  # noqa: F811
 ):
     """Securing a passkey-only account leaves an old passkey, so its mailed reset is held."""
     registered = await _register(client, EMAIL, DEVICE)
@@ -908,7 +910,7 @@ async def test_rescue_never_bypasses_the_hold(
 async def test_securing_deletes_a_waiting_hold(
     client,
     mail,
-    session_mode,  # noqa: F811
+    enforced_mode,  # noqa: F811
 ):
     await _register(client, EMAIL, DEVICE)
     await add_passkey(EMAIL, age_hours=48)
@@ -966,7 +968,7 @@ async def test_a_password_change_ends_a_pending_email_change(
     mail,
     monkeypatch,
     verification_on,
-    session_mode,  # noqa: F811
+    enforced_mode,  # noqa: F811
 ):
     """Changing the password must stop an email change the attacker
     started, or its session-less link takes the address later."""
@@ -989,7 +991,7 @@ async def test_signing_out_everywhere_ends_a_pending_email_change(
     mail,
     monkeypatch,
     verification_on,
-    session_mode,  # noqa: F811
+    enforced_mode,  # noqa: F811
 ):
     registered, link = await _pending_change(client, mail, monkeypatch)
     out = await client.post("/me/devices/revoke-all", headers=_auth(registered["access_token"]))
@@ -1020,7 +1022,7 @@ async def test_an_email_change_is_bound_to_the_credentials_it_started_under(
 async def test_a_rescue_ends_what_was_shared_since_the_alert(
     client,
     mail,
-    session_mode,  # noqa: F811
+    enforced_mode,  # noqa: F811
 ):
     """An attacker holding the password invites their own address and
     asks another family to connect. Securing the account ends both, and only what was made
@@ -1114,7 +1116,7 @@ async def test_a_reset_cancel_link_reports_no_shares(client, mail):
 async def test_a_rescue_ends_old_shares_edited_since_the_alert_and_counts_what_it_leaves(
     client,
     mail,
-    session_mode,  # noqa: F811
+    enforced_mode,  # noqa: F811
 ):
     """The attacker re-points an OLD report schedule and switches
     an OLD emergency grant back on. Both end. An invitation already accepted and connections
@@ -1321,7 +1323,7 @@ async def test_a_recovery_service_outage_never_stops_a_rescue_halfway(
     client,
     mail,
     monkeypatch,
-    session_mode,  # noqa: F811
+    enforced_mode,  # noqa: F811
 ):
     """The link is spent when the rescue commits. Should the recovery service be down, the
     rescue still ends what was shared since the alert, and the recovery-service hold behind
@@ -1396,7 +1398,7 @@ async def test_an_address_reserved_between_signup_start_and_finish_is_refused(cl
 async def test_restoring_the_address_marks_the_72_hour_recovery_copy_out_of_date(
     client,
     mail,
-    session_mode,  # noqa: F811
+    enforced_mode,  # noqa: F811
 ):
     """The copy names the address it was sealed under: a rescue that puts the old address
     back leaves it naming the attacker's, so it must be sealed again like after any change."""

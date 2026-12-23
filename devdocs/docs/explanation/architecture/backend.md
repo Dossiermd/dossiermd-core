@@ -168,16 +168,7 @@ may touch. Each endpoint declares the one it needs.
 `get_current_user` reads a short-lived bearer access token. The phones keep their session in
 the device's secure storage. The web app holds the access token in memory and refreshes it
 through an HTTP-only cookie session (the browser transport), as the operator console does in its
-own realm. With
-`DM_SESSION_MODE=enforce`, the dependency rereads the server-side session record on every
-request.
-
-:::warning
-The browser transport works only under `DM_SESSION_MODE=enforce`. With the default `prepare`, the
-API answers every browser sign-in and refresh with a 503 `session_not_enabled`, so the web app
-and the operator console cannot sign in. The phone apps use the native transport and work in
-both modes.
-:::
+own realm. The dependency rereads the server-side session record on every request.
 
 `get_current_user` always compares the token's version with the user's
 `token_version`, so a password change or reset ends older sessions at once. It also makes the

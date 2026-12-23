@@ -47,7 +47,6 @@ jobs:
       DM_REDIS_URL: redis://127.0.0.1:6379/15
       DM_MASTER_KEY: "DossierMDTestOnlyMasterKeyNotARealSecret000="
       DM_JWT_SECRET: ci-test-only-jwt-secret-not-a-real-secret-0
-      DM_SESSION_MODE: "prepare"
       DM_AUTH_DEPLOYMENT_EPOCH: "00000000-0000-0000-0000-000000000001"
       DM_AUTH_REGION: "development"
       DM_AUTH_USER_ISSUER: "http://localhost:7400"
@@ -246,7 +245,6 @@ jobs:
       DM_REDIS_URL: redis://127.0.0.1:6379/15
       DM_MASTER_KEY: "DossierMDTestOnlyMasterKeyNotARealSecret000="
       DM_JWT_SECRET: ci-test-only-jwt-secret-not-a-real-secret-0
-      DM_SESSION_MODE: "prepare"
       DM_AUTH_DEPLOYMENT_EPOCH: "00000000-0000-0000-0000-000000000001"
       DM_AUTH_REGION: "development"
       DM_AUTH_USER_ISSUER: "http://localhost:7400"

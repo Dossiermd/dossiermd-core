@@ -7,9 +7,7 @@
  * invitation fragments (`#invite_token=…`, `#token=<offer>&…&proof_token=…`) and
  * `/signin-link#token=`. A retired form is still CLEARED from history before any other work,
  * but it yields a token-free {@link RetiredCapability}: nothing is opened, kept or shown from
- * it, and the landing says "This link format has expired. Ask for a new link." The one
- * exception is `/reset?token=`, which the password-reset prepare mode still mails (its open answers
- * `reset_prepare_transport`). Malformed modern input (duplicate keys, bad percent encoding,
+ * it, and the landing says "This link format has expired. Ask for a new link." Malformed modern input (duplicate keys, bad percent encoding,
  * over 4,096 UTF-8 bytes, unknown keys) still clears and lands, with no authority.
  *
  * Pure: no React, API, storage, TanStack or window side effects; `captureAndClear` calls the
@@ -55,9 +53,6 @@ export interface CapturedCapability {
   invite?: InviteProofHints;
   /** Optional client-only decryption/graduation key (`#token=...&k=...` or `&gk=...`); never sent to `/capabilities/open`. */
   clientKey?: string;
-  /** A prepare-mode `/reset?token=` link: never opened, its token goes straight to the
-   *  prepare reset route on Save (enforce answers that route 410 legacy_link_retired). */
-  queryReset?: true;
 }
 
 /** A retired link format: cleared, never opened, and carrying no part of it. */
@@ -178,11 +173,6 @@ export function captureCapability(input: { pathname: string; search: string; has
   const cleanPath = CAPABILITY_LANDINGS[purpose];
   if (!retiredPath && !secretInFragment && !secretInQuery) return null;
   const retired: RetiredCapability = { status: 410, code: "legacy_link_retired", purpose, cleanPath };
-  // Prepare mode still mails `/reset?token=`: that one query form stays readable.
-  if (purpose === "reset" && secretInQuery && !secretInFragment && !retiredPath) {
-    const token = query !== "malformed" && query.size === 1 ? query.get("token") : undefined;
-    return { purpose, token: token === undefined ? null : bounded(token), cleanPath, queryReset: true };
-  }
   if (retiredPath || secretInQuery) return retired;
   if (fragment === "malformed") return { purpose, token: null, cleanPath };
   if (input.pathname.replace(/(.)\/$/, "$1") === "/signin-link") return retired;

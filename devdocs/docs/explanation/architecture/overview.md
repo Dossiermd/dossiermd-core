@@ -522,9 +522,7 @@ flowchart TB
 - **`web`** serves the patient single-page app, and **`admin`** serves the operator console.
   Both are static React builds, served by `edge` in the compose file too. With the `dev` profile
   they run as Vite development servers instead, which pass `/api` through to the API. Both sign in through the browser session
-  transport, which the API accepts only with `DM_SESSION_MODE=enforce`. The compose file and
-  `.env.example` default to `prepare`, where the API refuses browser sign-in with a 503
-  `session_not_enabled`; the phone apps are not affected.
+  transport.
 - **`api`** is the FastAPI application ([the backend API](backend.md)). It is the only process
   that answers clients.
 - **`worker`** runs the same code base under arq. It takes queued jobs and runs scheduled ones

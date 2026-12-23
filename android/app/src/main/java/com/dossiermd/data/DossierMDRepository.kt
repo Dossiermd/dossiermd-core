@@ -1155,8 +1155,7 @@ class DossierMDRepository(
      * original failure, with the session, the vault and the unsent queue kept, and every later
      * refresh asks again. The caller holds [credentialChangeLock] and has settled an earlier change.
      *
-     * An answer without a pair is accepted only for a legacy login with no opaque session (a prepare
-     * server cut nothing); an opaque login never accepts a metadata-free downgrade.
+     * An answer without a pair is never accepted: the change replaced this device's session.
      * TWIN: web `recoverableChange` (shared browserSession.ts) ↔ iOS DossierMDRepository.sendChange.
      */
     private suspend fun <T : Any> sendChange(
@@ -1173,11 +1172,7 @@ class DossierMDRepository(
             try {
                 val (result, pair) = kotlinx.coroutines.withTimeoutOrNull(OfflinePolicy.FORM_WRITE_DEADLINE_MS) { send(id) }
                     ?: throw java.io.InterruptedIOException("$label timed out")
-                if (pair == null) {
-                    if (before.sessionId != null) throw IOException("$label answer carried no session")
-                    tokens.dropChange(before, id)
-                    return result
-                }
+                if (pair == null) throw IOException("$label answer carried no session")
                 @Suppress("SENSELESS_COMPARISON") // Gson can leave non-null fields null
                 if (pair.access_token.isNullOrBlank() || pair.refresh_token.isNullOrBlank()) {
                     throw IOException("$label answer carried no tokens")
@@ -1344,8 +1339,7 @@ class DossierMDRepository(
     suspend fun twofaSetup(body: TwoFASetupRequest): TwoFASetupResponse = api.twofaSetup(body)
 
     /**
-     * Initial enable, or the explicit "Get new recovery codes" reissue. In enforce the
-     * server retires every session and answers the caller's replacement as `.session`; it publishes
+     * Initial enable, or the explicit "Get new recovery codes" reissue. The server retires every session and answers the caller's replacement as `.session`; it publishes
      * here through the credential-change fence, the way [changePassword]'s pair does, BEFORE the
      * codes and generation return to the one screen that asked. Never retried: null means two-factor
      * is on but the codes are lost with the answer, and new ones need an explicit reissue.
@@ -1354,8 +1348,7 @@ class DossierMDRepository(
     suspend fun twofaEnable(body: TwoFAEnableRequest): TwoFAEnableResponse? =
         replaceSession("2fa-enable") { id -> api.twofaEnable(body.copy(change_id = id)).let { it to it.session } }
 
-    /** Turn two-factor off. Enforce answers 200 with the replacement session (published through the
-     *  fence); a prepare server answers 204, accepted only while this login has no opaque session. */
+    /** Turn two-factor off. The replacement session it answers publishes through the fence. */
     suspend fun twofaDisable(body: TwoFACodeRequest) {
         replaceSession("2fa-disable") { id ->
             val r = api.twofaDisable(body.copy(change_id = id))
@@ -2985,8 +2978,8 @@ class DossierMDRepository(
     suspend fun cycleDay(familyId: String, memberId: String, day: String): CycleLogOut? =
         api.cycleLogs(familyId, memberId, since = day, until = day).firstOrNull { it.logged_on == day }
 
-    suspend fun deleteCycle(familyId: String, entryId: String) =
-        api.deleteCycle(familyId, entryId)
+    suspend fun deleteCycle(familyId: String, entryId: String, expectedUpdatedAt: String) =
+        api.deleteCycle(familyId, entryId, expectedUpdatedAt)
 
     // --- pregnancy -- thin wrappers (week/trimester/countdown math is client-side in
     // ui/PregnancyScreen.kt; see web/src/lib/pregnancy.ts twin).

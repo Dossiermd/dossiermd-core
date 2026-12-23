@@ -207,8 +207,7 @@ function Questions({
           </>
         ) : (
           <p className={styles.note}>
-            The file is what <code>python3 scripts/make_env.py --dev</code> writes: <code>.env.example</code> with the master key and six secrets filled in. It also sets{" "}
-            <code>DM_SESSION_MODE=enforce</code>, because the web app cannot sign anyone in with <code>prepare</code>.
+            The file is what <code>python3 scripts/make_env.py --dev</code> writes: <code>.env.example</code> with the master key and six secrets filled in.
           </p>
         )}
         <fieldset className={styles.group}>

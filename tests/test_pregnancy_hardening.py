@@ -165,7 +165,11 @@ async def test_cycle_delete_rejects_a_foreign_entry(client):
     assert created.status_code == 201, created.text
     entry_id = created.json()["id"]
 
-    r = await client.delete(f"/families/{unit_a}/cycle-logs/{entry_id}", headers=_auth(token_a))
+    r = await client.delete(
+        f"/families/{unit_a}/cycle-logs/{entry_id}",
+        params={"expected_updated_at": created.json()["updated_at"]},
+        headers=_auth(token_a),
+    )
     assert r.status_code == 404, r.text
 
     # Still there for its real owner.

@@ -146,23 +146,6 @@ def _credential_state(user: User) -> str:
     )
 
 
-def _uv_required() -> bool:
-    """User verification is required in enforce.
-
-    Until the cutover, prepare keeps today's PREFERRED/not-required
-    sign-in and enrolment, so a no-PIN security key keeps working until the cutover. Step-up
-    (``verify_step_up``) already required UV and is unchanged."""
-    return get_settings().session_mode == "enforce"
-
-
-def _uv_requirement() -> UserVerificationRequirement:
-    return (
-        UserVerificationRequirement.REQUIRED
-        if _uv_required()
-        else UserVerificationRequirement.PREFERRED
-    )
-
-
 def _factor_step(proof: Any) -> dict[str, Any] | None:
     factor = getattr(proof, "factor_proof", None)
     if factor is None or factor.timestep is None:
@@ -226,8 +209,8 @@ async def begin_registration(
             ],
             authenticator_selection=AuthenticatorSelectionCriteria(
                 resident_key=ResidentKeyRequirement.PREFERRED,
-                # In enforce a passkey is a full factor only with user verification.
-                user_verification=_uv_requirement(),
+                # A passkey is a full factor only with user verification.
+                user_verification=UserVerificationRequirement.REQUIRED,
             ),
         )
         await _registration_store(
@@ -345,7 +328,7 @@ async def complete_registration(
                 expected_challenge=expected_challenge,
                 expected_rp_id=s.webauthn_rp_id,
                 expected_origin=s.webauthn_origin_list,
-                require_user_verification=_uv_required(),
+                require_user_verification=True,
             )
         from app.api.auth import VerifiedReauth, recheck_reauth
 
@@ -526,7 +509,7 @@ async def begin_authentication(
         )
         opts = generate_authentication_options(
             rp_id=get_settings().webauthn_rp_id,
-            user_verification=_uv_requirement(),
+            user_verification=UserVerificationRequirement.REQUIRED,
         )
         handle = uuid.uuid4().hex
         allowed, retry, _ = await _authentication_state(
@@ -603,7 +586,7 @@ async def complete_authentication(
                     expected_origin=get_settings().webauthn_origin_list,
                     credential_public_key=cred.public_key,
                     credential_current_sign_count=cred.sign_count,
-                    require_user_verification=_uv_required(),
+                    require_user_verification=True,
                 )
         except HTTPException:
             # Capacity refusals are not failed credential proofs.
@@ -770,7 +753,7 @@ async def begin_factor(
             PublicKeyCredentialDescriptor(id=base64url_to_bytes(c.credential_id))
             for c in credentials
         ],
-        user_verification=_uv_requirement(),
+        user_verification=UserVerificationRequirement.REQUIRED,
     )
     handle = uuid.uuid4().hex
     state = json.dumps(
@@ -817,7 +800,7 @@ async def verify_factor(
                 expected_origin=get_settings().webauthn_origin_list,
                 credential_public_key=cred.public_key,
                 credential_current_sign_count=cred.sign_count,
-                require_user_verification=_uv_required(),
+                require_user_verification=True,
             )
     except (WebAuthnException, ValueError, TypeError):
         return None

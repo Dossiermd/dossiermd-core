@@ -829,6 +829,32 @@ final class UnlockTests: XCTestCase {
         XCTAssertEqual(line, "2 entries saved on this device have not been sent yet. Signing out deletes them.")
     }
 
+    /// A new recovery phrase nobody has saved yet is lost with the login: it is said first, and it
+    /// asks even when no entry waits. TWIN: Android FamilyKeyChangeTest.
+    @MainActor func testTheSignOutLineNamesAnUnsavedRecoveryPhrase() async throws {
+        FamilyKeyChange.shared.forget()
+        defer { FamilyKeyChange.shared.forget() }
+        let queue = try await lockedWithAQueuedEntry()
+        for done in [false, true] {
+            FamilyKeyChange.shared.publish(.init(
+                familyId: "family-1", attemptId: "a", recoveryPhrase: "alpha bravo", done: done, userId: "user-1",
+                bundle: .init(familyId: "family-1", keyEpoch: 2, dkStandard: Data(repeating: 1, count: 32),
+                              dkPrivate: nil, privVaultSeed: nil, privVaultPrivateSeed: nil)
+            ))
+            let line = await vm.signOutQueueLine()
+            XCTAssertEqual(
+                line,
+                KeyChangeCopy.SIGN_OUT + "\n\n1 entry saved on this device has not been sent yet. Signing out deletes it."
+            )
+        }
+        for entry in await queue.snapshot() { try await queue.remove(entry.idempotencyKey) }
+        let alone = await vm.signOutQueueLine()
+        XCTAssertEqual(alone, KeyChangeCopy.SIGN_OUT)
+        FamilyKeyChange.shared.forget()
+        let none = await vm.signOutQueueLine()
+        XCTAssertNil(none)
+    }
+
     /// A file that cannot be opened is not "nothing waiting": the same line for every sign-out confirm,
     /// the change-email dialog and the lock screens.
     @MainActor func testTheSignOutLineSaysWhenTheEntriesCannotBeOpened() async throws {

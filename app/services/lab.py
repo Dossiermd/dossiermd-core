@@ -540,7 +540,9 @@ def decrypt_panel(
     raw_name = cipher.decrypt_str(
         panel.panel_name_ciphertext, context=panel.aad_context("panel_name_ciphertext")
     )
-    if is_blinded(panel.panel_type) and raw_name.startswith("{"):
+    # Asked of the family, not of ``panel_type``: a row read twice in one request already holds
+    # the real type, and its name is still the stored JSON.
+    if cipher.strict_versioned and raw_name.startswith("{"):
         parsed = json.loads(raw_name)
         if "panel_type" in parsed and hydrate_orm:
             set_committed_value(panel, "panel_type", str(parsed["panel_type"]))

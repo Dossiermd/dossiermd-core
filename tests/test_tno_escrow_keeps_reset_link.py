@@ -12,7 +12,6 @@ import pytest
 from sqlalchemy import update
 
 import app.db as appdb
-from app.config import get_settings
 from app.models.family_key import FamilyKey
 from app.services.recovery_hsm_client import get_recovery_hsm_client
 from tests.test_tno_account_reset import _own_keys, _reset, _reset_token
@@ -22,16 +21,12 @@ from tests.test_tno_escrow_reset_hold import _rows, _start_body
 pytestmark = pytest.mark.asyncio
 
 
-@pytest.mark.parametrize("mode", ["prepare", "enforce"])
 async def test_nothing_to_escrow_does_not_spend_the_reset_link(
     client,
     mail,
     escrow,  # noqa: F811
-    monkeypatch,
-    mode,
 ):
-    monkeypatch.setattr(get_settings(), "session_mode", mode)
-    account = await escrow.make_account(f"tno-noescrow-{mode}@example.com")
+    account = await escrow.make_account("tno-noescrow@example.com")
     async with appdb.SessionLocal() as s:
         await s.execute(
             update(FamilyKey)

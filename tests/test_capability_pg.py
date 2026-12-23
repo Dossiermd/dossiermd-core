@@ -216,26 +216,3 @@ async def test_one_family_holds_at_most_one_work_slot(pg_race, monkeypatch):
             async with pg_race.observer() as session:
                 async with cost_admission.capability_work(session, family_id=other):
                     assert slots.acquires == 2
-
-
-async def test_reset_handle_and_direct_link_consume_once(
-    pg_race, pg_client, real_store, mail, monkeypatch
-):
-    """A handle and the former direct body-token post: in enforce the body token is the
-    retired transport (410), so only the handle consumes the link, once."""
-    from app.models.password_reset_authority import PasswordResetAuthority
-
-    case = await seed_operation(pg_client, mail, monkeypatch, "reset_confirm")
-    handled, direct = await asyncio.gather(
-        pg_client.post(case.action_path, json=case.action_body, headers=case.headers),
-        pg_client.post(
-            "/auth/reset-password",
-            json={"token": case.token, "new_password": "another unrelated passphrase"},
-        ),
-    )
-    assert direct.status_code == 410, direct.text
-    assert direct.json()["detail"]["code"] == "legacy_link_retired"
-    assert handled.status_code == 204, handled.text
-    async with pg_race.observer() as session:
-        row = await session.get(PasswordResetAuthority, case.authority_id)
-        assert row.consumed_at is not None

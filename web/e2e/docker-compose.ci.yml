@@ -7,9 +7,6 @@
 x-ci-env: &ci-env
   DM_ENVIRONMENT: development
   DM_BROWSER_COOKIE_MODE: loopback
-  # The built web and admin clients sign in through the cookie browser transport, which the API
-  # answers 503 session_not_enabled in the compose default `prepare` mode.
-  DM_SESSION_MODE: enforce
   DM_EMBEDDING_BACKEND: local-stub
   DM_AI_SERVICE_URL: ""
   DM_AI_EXTERNAL_ENABLED: "false"

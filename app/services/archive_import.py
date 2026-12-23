@@ -57,6 +57,14 @@ class UnsupportedArchive(ValueError):
     imports. A ``ValueError`` so the synchronous import still answers 422 with it."""
 
 
+class ArchiveTooLarge(ValueError):
+    """The archive is over the decompressed-size limit (``DM_MAX_ARCHIVE_MB``). A
+    ``ValueError`` for the same reason as :class:`UnsupportedArchive`."""
+
+    def __init__(self) -> None:
+        super().__init__("archive is too large when decompressed")
+
+
 async def archive_import_enabled_for(
     session: AsyncSession, current: CurrentUser, *, family_id: uuid.UUID
 ) -> bool:

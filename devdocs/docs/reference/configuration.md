@@ -91,13 +91,11 @@ Some checks run in every environment: [`validate_startup_secrets`](gh:app/config
 | Setting | Type | Default | Description |
 | --- | --- | --- | --- |
 | `DM_ACCESS_TOKEN_TTL_SECONDS` | int | `900` | Patient access-token lifetime. **Startup check:** positive, at most 900. |
-| `DM_REFRESH_TOKEN_TTL_SECONDS` | int | `2592000` (30 days) | Patient refresh-token lifetime. **Startup check:** positive. |
 | `DM_SESSION_IDLE_TTL_SECONDS` | int | `2592000` (30 days) | A patient session ends after this long unused. **Startup check:** positive, not above the absolute lifetime. |
 | `DM_SESSION_ABSOLUTE_TTL_SECONDS` | int | `7776000` (90 days) | A patient session ends this long after sign-in, whatever its use. **Startup check:** positive. |
 | `DM_ADMIN_ACCESS_TOKEN_TTL_SECONDS` | int | `300` | Operator access-token lifetime. **Startup check:** positive, at most 300. |
 | `DM_ADMIN_SESSION_IDLE_TTL_SECONDS` | int | `1800` | Operator session idle limit. **Startup check:** positive, at most 1800, not above the absolute limit. |
 | `DM_ADMIN_SESSION_ABSOLUTE_TTL_SECONDS` | int | `28800` (8 hours) | Operator session absolute limit. **Startup check:** positive, at most 28800. |
-| `DM_SESSION_MODE` | `prepare` \| `enforce` | `prepare` | Whether sign-in uses server-side session records. The web app and the operator console always sign in through the browser cookie transport, which answers `503 session_not_enabled` unless this is `enforce`, so a browser cannot sign in under `prepare`. `.env.example` and the Compose fallback set `enforce`, and production and staging refuse to start with `prepare`. Under `enforce`, a browser that tries the native token transport to sign in gets `426 client_upgrade_required`. `enforce` is a one-way floor: once the database holds a server-side session, the API refuses to start in `prepare`. See [Authentication, sessions and account recovery](../explanation/security/authentication-and-sessions.md). |
 | `DM_AUTH_DEPLOYMENT_EPOCH` | UUID | `00000000-0000-0000-0000-000000000001` | A stable identifier of this installation, bound into session tokens and other signed records. **Startup check:** set explicitly to a real UUID; keep it the same across upgrades. |
 | `DM_AUTH_REGION` | string | `development` | A namespace for this installation, bound into sessions. **Startup check:** set explicitly; lowercase letters, digits and hyphens, up to 32 characters, not `development`. |
 | `DM_AUTH_USER_ISSUER` | string | `http://localhost:7400` | Token issuer for the patient realm. **Startup check:** an exact HTTPS URL with no credentials, query, fragment or wildcard. |

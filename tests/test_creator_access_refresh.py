@@ -26,7 +26,7 @@ from tests.report_review_cases import enforced_mode  # noqa: F401 — a fixture
 from tests.test_creator_access import _schedule
 from tests.test_viewer_permissions import _add_co_member, _auth, _ctx
 
-# Report mints and template reviews bind the validated session (enforce mode).
+# Report mints and template reviews bind the validated session.
 pytestmark = pytest.mark.usefixtures("enforced_mode")
 
 

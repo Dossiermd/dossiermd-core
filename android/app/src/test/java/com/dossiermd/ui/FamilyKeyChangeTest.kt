@@ -47,6 +47,14 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 
+/** A new recovery phrase that only this phone holds, as while a key change runs or its phrase waits
+ *  to be saved. */
+internal fun publishUnsavedPhrase(done: Boolean = true) = FamilyKeyChange.publish(
+    FamilyKeyChange.Pending(
+        "family-1", "attempt-1", "alpha bravo", done, "user-1", TnoCrypto.VaultKeyBundle("family-1", 2, ByteArray(32)),
+    ),
+)
+
 /**
  * A family's keys change: the owner's phone makes the new ones, every other phone asks for the
  * password. TWIN: web familyKeyChange.test.ts ↔ iOS FamilyKeyChangeTests.swift.
@@ -183,6 +191,7 @@ class FamilyKeyChangeTest {
                     "start" to START, "confirm_title" to CONFIRM_TITLE, "confirm_body" to CONFIRM_BODY, "preparing" to PREPARING,
                     "running" to RUNNING, "running_elsewhere" to RUNNING_ELSEWHERE, "done" to DONE, "done_elsewhere" to DONE_ELSEWHERE,
                     "not_received" to NOT_RECEIVED, "not_prepared" to NOT_PREPARED, "phrase_ready" to PHRASE_READY, "offer_action" to OFFER_ACTION,
+                    "sign_out" to SIGN_OUT,
                 ),
                 copy.entrySet().associate { it.key to it.value.asString },
             )
@@ -358,6 +367,21 @@ class FamilyKeyChangeTest {
     }
 
     /** Neither is charged as a password attempt. */
+    /** TWIN: UnlockTests.testTheSignOutLineNamesAnUnsavedRecoveryPhrase. */
+    @Test fun aSignOutAsksWhileThePhraseIsUnsaved() {
+        val nothingQueued = QueuedWriteCount(read = true, count = 0)
+        assertFalse(nothingQueued.needsSignOutConfirm)
+        for (done in listOf(false, true)) {
+            publishUnsavedPhrase(done)
+            assertTrue(nothingQueued.needsSignOutConfirm)
+        }
+        compose.setContent { SignOutQueueNote(nothingQueued) }
+        compose.onNodeWithText(KeyChangeCopy.SIGN_OUT).assertExists()
+        compose.runOnIdle { FamilyKeyChange.forget() }
+        compose.onNodeWithText(KeyChangeCopy.SIGN_OUT).assertDoesNotExist()
+        assertFalse(nothingQueued.needsSignOutConfirm)
+    }
+
     @Test fun oldKeysOrAMissingSecretKeyAreRefusedBeforeThePassword() {
         signedIn()
         fake.on("auth/vault-keys", gson.toJson(vaultKeys(1).copy(has_secret_key = true)))

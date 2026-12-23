@@ -6,20 +6,26 @@ import asyncio
 import json
 import tracemalloc
 from unittest.mock import AsyncMock
+from uuid import uuid4
 
 import pytest
 from httpx import ASGITransport, AsyncClient
 
 from app import main
 from app.config import get_settings
-from app.security.tokens import create_token
+from app.security.tokens import TokenBindings, create_token
 from tests.test_inbound_foundation import register
 
 _MIB = 1024 * 1024
 _BEARER = (
     b"authorization",
     b"Bearer "
-    + create_token("00000000-0000-0000-0000-000000000001", "access", token_version=0).encode(),
+    + create_token(
+        "00000000-0000-0000-0000-000000000001",
+        "access",
+        token_version=0,
+        bindings=TokenBindings(uuid4(), uuid4(), 0),
+    ).encode(),
 )
 
 
@@ -301,11 +307,11 @@ async def test_a_background_import_over_the_database_limit_is_refused_before_it_
             True,
             b"Bearer "
             + create_token(
-                "00000000-0000-0000-0000-000000000001", "refresh", token_version=0
+                "00000000-0000-0000-0000-000000000001", "twofa", token_version=0
             ).encode(),
         ),
     ],
-    ids=["import-off", "anonymous", "forged", "refresh-token"],
+    ids=["import-off", "anonymous", "forged", "other-token"],
 )
 async def test_archive_cap_needs_an_access_token_and_archive_import_on(
     path, enabled, authorization, monkeypatch

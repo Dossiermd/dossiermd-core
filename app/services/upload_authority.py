@@ -9,11 +9,10 @@ from dataclasses import dataclass
 from fastapi import HTTPException, Request
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.config import get_settings
 from app.deps import (
     CurrentUser,
     get_active_device,
-    get_signed_device,
+    recheck_current_session,
     require_family_member,
     session_refused,
     user_can_write,
@@ -34,6 +33,7 @@ class UploadAuthority:
     token_version: int
     device_id: uuid.UUID | None
     device_epoch: int | None
+    session_id: uuid.UUID | None
     token_id: uuid.UUID | None
     family_id: uuid.UUID
     member_id: uuid.UUID
@@ -63,6 +63,7 @@ async def release_upload_authority(
         token_version=current.token_version,
         device_id=current.device_id,
         device_epoch=current.device_epoch,
+        session_id=current.session_id,
         token_id=token_id,
         family_id=family_id,
         member_id=member_id,
@@ -131,18 +132,16 @@ async def recheck_session_upload_authority(
         raise HTTPException(403, "the demo account is read-only")
     if authority.device_id is not None:
         await session.get(UserDevice, authority.device_id, populate_existing=True)
-        if get_settings().session_mode == "enforce":
-            await get_active_device(session, authority.user_id, authority.device_id)
-        else:
-            await get_signed_device(
-                session, authority.user_id, authority.device_id, authority.device_epoch
-            )
+        await get_active_device(session, authority.user_id, authority.device_id)
     current = CurrentUser(
         user,
         Principal.user(str(user.id)),
         device_id=authority.device_id,
         device_epoch=authority.device_epoch,
+        session_id=authority.session_id,
     )
+    # The device alone is not enough: signing in again on it makes it active for a new session.
+    await recheck_current_session(session, current)
     await require_family_member(authority.family_id, current, session)
     await get_member(session, authority.family_id, authority.member_id)
     return current

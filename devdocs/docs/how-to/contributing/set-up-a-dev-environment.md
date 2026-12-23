@@ -87,15 +87,7 @@ Docker is the quickest route, and the preferred one on macOS and Windows.
    cat .env.dev.example >> .env
    ```
 
-   Later lines win, so this sets `DM_SESSION_MODE=enforce` and turns on the local operator
-   console. The web app and the console sign in only through server-side browser sessions, which
-   only `enforce` serves. With the `prepare` value from `.env.example`, sign-in fails with a
-   "session not enabled" error.
-
-   :::warning[`enforce` is a one-way floor]
-   Once the database holds a session issued under `enforce`, the API refuses to start with
-   `prepare`. Use these overrides only with a development database you can throw away.
-   :::
+   Later lines win, so this turns on the local operator console.
 
 3. Start everything:
 

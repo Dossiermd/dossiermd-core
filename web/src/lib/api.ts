@@ -90,7 +90,7 @@ import type {
   HubUpdate,
 } from "@/lib/hubTypes";
 
-import type { JournalVisibility } from "@/lib/journal";
+import { JOURNAL_UNREADABLE_COPY, type JournalVisibility } from "@/lib/journal";
 import type { DoseSchedule } from "@/lib/doseSchedule";
 import type {
   AssistantCitation,
@@ -1939,10 +1939,6 @@ export const api = {
   // Sign-in is a separate step. Uniform 400 on any mismatch (no account enumeration).
   recoverAccount: (body: { email: string; recovery_code: string; new_password: string }) =>
     request<void>("/auth/recover-account", { method: "POST", body, auth: false }),
-  // Prepare mode keeps the existing reset transport: the captured token in the body
-  // of the explicit Save, never a URL. Enforce uses the handle route below.
-  resetPasswordWithLink: (token: string, new_password: string) =>
-    request<Schemas["PasswordResetHeldOut"] | undefined>("/auth/reset-password", { method: "POST", body: { token, new_password }, auth: false }),
   // An opened reset link: the same single-use reset; sign in separately.
   // 204 applied it; 202 only placed a hold: nothing has changed yet.
   resetPassword: (handle: CapabilityHandle, new_password: string) =>
@@ -2814,6 +2810,8 @@ export const api = {
       tags: string[];
       record_ids: string[];
       expected_updated_at: string | null;
+      /** The person agreed to replace a saved entry that can't be opened. */
+      replace_unreadable?: boolean;
     },
     opts?: CreateOptions & { sealAuthorUserId?: string | null; entryId?: string | null },
   ) => {
@@ -2836,8 +2834,12 @@ export const api = {
     }
     return res;
   },
-  deleteJournalEntry: (familyId: string, entryId: string) =>
-    request<void>(`/families/${seg(familyId)}/journal-entries/${seg(entryId)}`, { method: "DELETE" }),
+  /** Deletes only the version shown (`updated_at`): 409 `journal_entry_conflict` when it changed. */
+  deleteJournalEntry: (familyId: string, entry: Pick<JournalEntry, "id" | "updated_at">) =>
+    request<void>(
+      `/families/${seg(familyId)}/journal-entries/${seg(entry.id)}?expected_updated_at=${seg(entry.updated_at ?? "")}`,
+      { method: "DELETE" },
+    ),
   // Author-only: open this person's journal to the family, or close it again. Sharing
   // grants READ only.
   setJournalVisibility: (familyId: string, memberId: string, visibility: JournalVisibility) =>
@@ -3244,8 +3246,12 @@ export const api = {
       body,
       headers: idempotencyHeader(opts),
     }),
-  deleteCycle: (familyId: string, id: string) =>
-    request<void>(`/families/${seg(familyId)}/cycle-logs/${seg(id)}`, { method: "DELETE" }),
+  /** Deletes only the version shown (`updated_at`): 409 `cycle_day_conflict` when it changed. */
+  deleteCycle: (familyId: string, day: Pick<CycleLog, "id" | "updated_at">) =>
+    request<void>(
+      `/families/${seg(familyId)}/cycle-logs/${seg(day.id)}?expected_updated_at=${seg(day.updated_at ?? "")}`,
+      { method: "DELETE" },
+    ),
   getCyclePreference: (familyId: string, memberId: string) =>
     request<CyclePreference>(
       `/families/${seg(familyId)}/cycle-preference?member_id=${seg(memberId)}`,
@@ -4537,6 +4543,9 @@ async function sealVoiceJournalAction(
   if (!before) {
     const stored = (await api.listJournalEntries(familyId, memberId, { start: day, end: day, limit: 1 }))
       .find((entry) => entry.entry_date === day);
+    // A saved entry that can't be opened reads as empty: the note would replace it unseen.
+    if (stored?.unreadable)
+      throw Object.assign(new Error(JOURNAL_UNREADABLE_COPY.refused), { nothingSent: true });
     // Sealed prose this browser could not open: appending would overwrite it.
     if (stored?.encrypted_text && !stored.text) throw journalKeyLockedError();
     before = { text: (stored?.text ?? "").trim(), entryId: stored?.id ?? null, revision: stored?.updated_at ?? null };
