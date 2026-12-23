@@ -107,6 +107,7 @@ class SleepReminderRetryTest {
         api.onMethod("$events/sleep-1", "DELETE", "{}", 503)
         open()
 
+        compose.awaitText("Clear reminder")
         compose.onNodeWithText("Clear reminder", substring = false).performScrollTo().performClick()
         compose.awaitText("Could not clear the sleep reminder. Try again.")
         compose.onNodeWithText("Log your sleep", substring = false).assertExists()
@@ -119,8 +120,10 @@ class SleepReminderRetryTest {
         api.onMethod("$events/sleep-1", "DELETE", "", 204)
         api.on(events, "[]")
         compose.onNodeWithText("Retry clear", substring = false).performScrollTo().performClick()
-        compose.waitUntil(10_000) {
-            compose.onAllNodesWithText("Retry clear", substring = false).fetchSemanticsNodes().isEmpty()
+        // The error goes as soon as the retry is tapped, so wait for the row to go too.
+        compose.waitUntilShowing(20_000) {
+            compose.onAllNodesWithText("Retry clear", substring = false).fetchSemanticsNodes().isEmpty() &&
+                compose.onAllNodesWithText("Clear reminder", substring = false).fetchSemanticsNodes().isEmpty()
         }
         val deletes = api.requestBodies.filter { it.first == "DELETE" }
         Assert.assertEquals(listOf("$events/sleep-1", "$events/sleep-1"), deletes.map { it.second })

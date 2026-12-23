@@ -171,6 +171,7 @@ class FamilyAccessInventoryTest {
         compose.awaitText(INVITATIONS_READ_HEADING)
         compose.awaitText("Shared access could not be loaded")
         // The memberships group landed and stays usable beside the two failures.
+        compose.awaitText("Maya Ellison")
         compose.onNodeWithText("Maya Ellison").assertExists()
         compose.onNodeWithText("No users yet.").assertDoesNotExist()
         compose.onNodeWithText("No pending invitations", substring = true).assertDoesNotExist()

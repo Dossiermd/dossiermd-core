@@ -115,6 +115,7 @@ class FailedReadEmptyStateTest {
         val repo = api.repository()
         compose.renderScreen { PersonScreen(testViewModel(repo), personSession(), "mem-1", {}, today = today) }
 
+        compose.awaitText("Meds")
         compose.onNodeWithText("Meds").performClick()
         compose.awaitText("Couldn't load this list")
         absent("No medications yet.")

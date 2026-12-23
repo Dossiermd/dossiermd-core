@@ -128,7 +128,6 @@ class JournalOfflineCaptureTest {
 
         // The day is now visible in place, said in words rather than by tint alone.
         compose.onNodeWithText("Queued", substring = false).performScrollTo().assertIsDisplayed()
-        compose.settlePlatformRipples()
         compose.capture("journal-day-queued-offline")
 
         // And it is the day's entry in the history list too, not only in the editor.

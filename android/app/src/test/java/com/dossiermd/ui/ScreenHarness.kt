@@ -31,6 +31,7 @@ import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import com.dossiermd.DossierMDApp
+import com.dossiermd.SCREENSHOT_CHANGE_THRESHOLD
 import com.dossiermd.awaitWithTimeout
 import com.dossiermd.runBlockingWithTimeout
 import com.dossiermd.data.ApiService
@@ -89,9 +90,9 @@ import retrofit2.converter.gson.GsonConverterFactory
  *  * [captureDialog] captures a dialog, which composes into a window of its own.
  */
 
-/** Roborazzi's comparison tolerance, matching the existing suites. */
+/** How every capture is compared with its golden; see [SCREENSHOT_CHANGE_THRESHOLD]. */
 val SCREENSHOT_OPTIONS = RoborazziOptions(
-    compareOptions = RoborazziOptions.CompareOptions(changeThreshold = 0.01f),
+    compareOptions = RoborazziOptions.CompareOptions(changeThreshold = SCREENSHOT_CHANGE_THRESHOLD),
 )
 
 /** Exact comparison for deterministic captures used to prove a corrected baseline is unchanged. */
@@ -839,22 +840,6 @@ fun ComposeContentTestRule.awaitMeasurementDetail() {
         countOf("Loading reading-level statistics") == 0 && countOf("Loading activity") == 0 &&
             countOf("No reference range") == 0
     }
-}
-
-/**
- * Finish the ripples earlier taps left on screen before a capture.
- *
- * Compose draws a ripple with the framework's RippleDrawable, and under NATIVE graphics its animation
- * runs on WALL time — neither the Compose test clock nor Robolectric's looper clock moves it (advancing
- * both by a second left the phase varying run to run). So a ripple from a tap made before a network
- * wait is captured at a phase set by how long that wait really took: CI's slower runs caught it
- * mid-fade in support-new-ticket-failure-light. Waiting out the animation in real time is the only
- * settle. Not folded into the capture helpers: it costs 1.5 s a capture, and goldens recorded
- * mid-ripple would all move.
- */
-fun ComposeContentTestRule.settlePlatformRipples() {
-    Thread.sleep(1_500)
-    waitForIdle()
 }
 
 /** A capture is a no-op under a plain `testDebugUnitTest`, so every test also asserts on the tree —
