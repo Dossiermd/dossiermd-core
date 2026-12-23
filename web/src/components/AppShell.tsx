@@ -34,6 +34,7 @@ import { Link, NavLink, Outlet, useLocation, useNavigate } from "react-router-do
 import { DisclaimerGate } from "@/components/DisclaimerGate";
 import { useSettingsDraftGuard } from "@/components/settings/SettingsDraftGuard";
 import { FamilyKeyChangeBanner } from "@/components/FamilyKeyChangeCard";
+import { useSignOutConfirm } from "@/components/SignOutConfirm";
 import { OfflineBanner } from "@/components/OfflineBanner";
 import { OnboardingProvider } from "@/components/GettingStartedWizard";
 import { ErrorBoundary } from "@/components/ErrorBoundary";
@@ -534,6 +535,7 @@ function QuickAdd() {
 function UserMenu() {
   const { user, logout } = useAuth();
   const draftGuard = useSettingsDraftGuard();
+  const { askSignOut, signOutConfirm } = useSignOutConfirm();
   const { activeUnit } = useUnit();
   const { theme, setTheme } = useTheme();
   const navigate = useNavigate();
@@ -711,12 +713,13 @@ function UserMenu() {
         <DropdownMenuItem
           onSelect={() => {
             const leave = () => { logout(); navigate("/login"); };
-            if (draftGuard) draftGuard.requestLeave(leave); else leave();
+            askSignOut(() => { if (draftGuard) draftGuard.requestLeave(leave); else leave(); });
           }}
         >
           <LogOut /> Sign out
         </DropdownMenuItem>
       </DropdownMenuContent>
+      {signOutConfirm}
       {feedbackOn && FeedbackDialog && <FeedbackDialog open={feedbackOpen} onOpenChange={setFeedbackOpen} />}
     </DropdownMenu>
   );

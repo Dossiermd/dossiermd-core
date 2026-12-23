@@ -4116,7 +4116,7 @@
       },
       "CapabilityResetConfirmRequest": {
         "additionalProperties": false,
-        "description": "``ResetPasswordRequest`` without its token: the handle names the reset authority.",
+        "description": "The new password; the handle names the reset authority.",
         "properties": {
           "new_password": {
             "description": "12 to 256 Unicode code points; at most 1,024 UTF-8 bytes.",
@@ -4130,33 +4130,6 @@
           "new_password"
         ],
         "title": "CapabilityResetConfirmRequest",
-        "type": "object"
-      },
-      "CapabilityResetTransportDetail": {
-        "properties": {
-          "code": {
-            "const": "reset_prepare_transport",
-            "title": "Code",
-            "type": "string"
-          }
-        },
-        "required": [
-          "code"
-        ],
-        "title": "CapabilityResetTransportDetail",
-        "type": "object"
-      },
-      "CapabilityResetTransportOut": {
-        "description": "A reset open in prepare mode: reset links use their existing transport,\n``POST /auth/reset-password``. Says only the deployment's mode, never whether the token\nis valid; no handle is minted and nothing is looked up.",
-        "properties": {
-          "detail": {
-            "$ref": "#/components/schemas/CapabilityResetTransportDetail"
-          }
-        },
-        "required": [
-          "detail"
-        ],
-        "title": "CapabilityResetTransportOut",
         "type": "object"
       },
       "CapabilitySealedDocumentRequest": {
@@ -9393,86 +9366,6 @@
           "reason"
         ],
         "title": "DroppedItem",
-        "type": "object"
-      },
-      "EmailLinkResult": {
-        "description": "What a /verify-email link confirmed. `signup` carries the new session + the one-time\nrecovery phrase exactly like RegisterResponse; `change`/`verify` carry only the address.",
-        "properties": {
-          "access_token": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Access Token"
-          },
-          "email": {
-            "format": "email",
-            "title": "Email",
-            "type": "string"
-          },
-          "purpose": {
-            "enum": [
-              "signup",
-              "change",
-              "verify"
-            ],
-            "title": "Purpose",
-            "type": "string"
-          },
-          "recovery_code": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Recovery Code"
-          },
-          "recovery_message": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Recovery Message"
-          },
-          "refresh_token": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Refresh Token"
-          },
-          "token_type": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Token Type"
-          }
-        },
-        "required": [
-          "purpose",
-          "email"
-        ],
-        "title": "EmailLinkResult",
         "type": "object"
       },
       "EmailNonIssuingOut": {
@@ -21364,35 +21257,6 @@
         "title": "InvitationAcceptStartRequest",
         "type": "object"
       },
-      "InvitationAcceptedOut": {
-        "properties": {
-          "access_token": {
-            "title": "Access Token",
-            "type": "string"
-          },
-          "kind": {
-            "const": "accepted",
-            "default": "accepted",
-            "title": "Kind",
-            "type": "string"
-          },
-          "refresh_token": {
-            "title": "Refresh Token",
-            "type": "string"
-          },
-          "token_type": {
-            "default": "bearer",
-            "title": "Token Type",
-            "type": "string"
-          }
-        },
-        "required": [
-          "access_token",
-          "refresh_token"
-        ],
-        "title": "InvitationAcceptedOut",
-        "type": "object"
-      },
       "InvitationCreate": {
         "properties": {
           "email": {
@@ -21435,45 +21299,6 @@
           "email"
         ],
         "title": "InvitationCreate",
-        "type": "object"
-      },
-      "InvitationGraduatedOut": {
-        "properties": {
-          "access_token": {
-            "title": "Access Token",
-            "type": "string"
-          },
-          "kind": {
-            "const": "graduated",
-            "default": "graduated",
-            "title": "Kind",
-            "type": "string"
-          },
-          "recovery_code": {
-            "title": "Recovery Code",
-            "type": "string"
-          },
-          "recovery_message": {
-            "default": "Save this recovery phrase somewhere safe. It is your last-resort key: it restores your family's data from a backup or onto a new server, and unlocks your account if you ever lose access to BOTH your password and your email. (A forgotten password alone is recovered by email reset \u2014 no data lost.) We cannot show this phrase again or recover it for you.",
-            "title": "Recovery Message",
-            "type": "string"
-          },
-          "refresh_token": {
-            "title": "Refresh Token",
-            "type": "string"
-          },
-          "token_type": {
-            "default": "bearer",
-            "title": "Token Type",
-            "type": "string"
-          }
-        },
-        "required": [
-          "access_token",
-          "refresh_token",
-          "recovery_code"
-        ],
-        "title": "InvitationGraduatedOut",
         "type": "object"
       },
       "InvitationLookup": {
@@ -21675,24 +21500,6 @@
         ],
         "title": "InvitationStatus",
         "type": "string"
-      },
-      "InvitationVerifiedOut": {
-        "discriminator": {
-          "mapping": {
-            "accepted": "#/components/schemas/InvitationAcceptedOut",
-            "graduated": "#/components/schemas/InvitationGraduatedOut"
-          },
-          "propertyName": "kind"
-        },
-        "oneOf": [
-          {
-            "$ref": "#/components/schemas/InvitationAcceptedOut"
-          },
-          {
-            "$ref": "#/components/schemas/InvitationGraduatedOut"
-          }
-        ],
-        "title": "InvitationVerifiedOut"
       },
       "InvitationVerifyRequest": {
         "description": "The X-Capability-Handle header names the offer. An offer handle needs the body's\nchallenge and emailed code; a proof handle supplies both, so only the password (and an\noptional matching ``challenge_id`` hint) remains.",
@@ -23019,39 +22826,6 @@
         "title": "LeaveFamilyRequest",
         "type": "object"
       },
-      "LegacyLinkRetiredDetail": {
-        "properties": {
-          "code": {
-            "const": "legacy_link_retired",
-            "title": "Code",
-            "type": "string"
-          },
-          "message": {
-            "const": "This link format has expired. Ask for a new link.",
-            "title": "Message",
-            "type": "string"
-          }
-        },
-        "required": [
-          "code",
-          "message"
-        ],
-        "title": "LegacyLinkRetiredDetail",
-        "type": "object"
-      },
-      "LegacyLinkRetiredResponse": {
-        "description": "A retired link format: ask the sender for a new link. Nothing was looked up.",
-        "properties": {
-          "detail": {
-            "$ref": "#/components/schemas/LegacyLinkRetiredDetail"
-          }
-        },
-        "required": [
-          "detail"
-        ],
-        "title": "LegacyLinkRetiredResponse",
-        "type": "object"
-      },
       "LegacySessionErrorOut": {
         "description": "Prepare's fixed string refusals remain a valid compatibility branch.",
         "properties": {
@@ -23378,56 +23152,6 @@
           "password"
         ],
         "title": "LoginRequest",
-        "type": "object"
-      },
-      "LoginResult": {
-        "description": "Login outcome: tokens when no 2FA, else a short-lived `challenge` for the OTP step.",
-        "properties": {
-          "access_token": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Access Token"
-          },
-          "challenge": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Challenge"
-          },
-          "refresh_token": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Refresh Token"
-          },
-          "token_type": {
-            "default": "bearer",
-            "title": "Token Type",
-            "type": "string"
-          },
-          "totp_required": {
-            "default": false,
-            "title": "Totp Required",
-            "type": "boolean"
-          }
-        },
-        "title": "LoginResult",
         "type": "object"
       },
       "McpAuthorizeDecision": {
@@ -34211,40 +33935,6 @@
         "title": "RegisterRequest",
         "type": "object"
       },
-      "RegisterResponse": {
-        "description": "Returned once at registration. The recovery code is shown a single time\nand never returned again \u2014 the user must save it now.",
-        "properties": {
-          "access_token": {
-            "title": "Access Token",
-            "type": "string"
-          },
-          "recovery_code": {
-            "title": "Recovery Code",
-            "type": "string"
-          },
-          "recovery_message": {
-            "default": "Save this recovery phrase somewhere safe. It is your last-resort key: it restores your family's data from a backup or onto a new server, and unlocks your account if you ever lose access to BOTH your password and your email. (A forgotten password alone is recovered by email reset \u2014 no data lost.) We cannot show this phrase again or recover it for you.",
-            "title": "Recovery Message",
-            "type": "string"
-          },
-          "refresh_token": {
-            "title": "Refresh Token",
-            "type": "string"
-          },
-          "token_type": {
-            "default": "bearer",
-            "title": "Token Type",
-            "type": "string"
-          }
-        },
-        "required": [
-          "access_token",
-          "refresh_token",
-          "recovery_code"
-        ],
-        "title": "RegisterResponse",
-        "type": "object"
-      },
       "RelationType": {
         "enum": [
           "parent",
@@ -37497,27 +37187,6 @@
         "title": "ResetHoldCancelRequest",
         "type": "object"
       },
-      "ResetPasswordRequest": {
-        "properties": {
-          "new_password": {
-            "description": "12 to 256 Unicode code points; at most 1,024 UTF-8 bytes.",
-            "maxLength": 256,
-            "minLength": 12,
-            "title": "New Password",
-            "type": "string"
-          },
-          "token": {
-            "title": "Token",
-            "type": "string"
-          }
-        },
-        "required": [
-          "token",
-          "new_password"
-        ],
-        "title": "ResetPasswordRequest",
-        "type": "object"
-      },
       "ResolvedRangeOut": {
         "properties": {
           "hi2_inclusive": {
@@ -40474,7 +40143,6 @@
           "id": {
             "enum": [
               "client_identity",
-              "session_mode",
               "mail_delivery",
               "recipients",
               "webhook",
@@ -40731,10 +40399,6 @@
             "title": "Mutes",
             "type": "array"
           },
-          "reported_off": {
-            "title": "Reported Off",
-            "type": "boolean"
-          },
           "runbook": {
             "title": "Runbook",
             "type": "string"
@@ -40787,7 +40451,6 @@
           "attack_url",
           "unmutable",
           "entity_unmutable",
-          "reported_off",
           "fires_30d",
           "description",
           "runbook"
@@ -45011,9 +44674,6 @@
           "tokens": {
             "anyOf": [
               {
-                "$ref": "#/components/schemas/TokenPair"
-              },
-              {
                 "$ref": "#/components/schemas/NativeSessionOut"
               },
               {
@@ -47367,29 +47027,6 @@
         "title": "TileResult",
         "type": "object"
       },
-      "TokenPair": {
-        "properties": {
-          "access_token": {
-            "title": "Access Token",
-            "type": "string"
-          },
-          "refresh_token": {
-            "title": "Refresh Token",
-            "type": "string"
-          },
-          "token_type": {
-            "default": "bearer",
-            "title": "Token Type",
-            "type": "string"
-          }
-        },
-        "required": [
-          "access_token",
-          "refresh_token"
-        ],
-        "title": "TokenPair",
-        "type": "object"
-      },
       "TreatmentCycleCreate": {
         "description": "A cycle-based treatment regimen (chemo/biologics). The schedule is Tier-0 (so the\ncurrent cycle/day computes client-side); the regimen name \u2014 a diagnosis in a word \u2014 is\nTier-1 and never reaches notification text.",
         "properties": {
@@ -48481,13 +48118,10 @@
                 ]
               },
               {
-                "$ref": "#/components/schemas/TokenPair"
-              },
-              {
                 "type": "null"
               }
             ],
-            "description": "The caller's replacement session; publish it before showing the codes. Enforce: always, after the change retired every earlier session. Prepare: a fresh token pair on the initial enable, which ended every other session; absent on a recovery-code reissue.",
+            "description": "The caller's replacement session; publish it before showing the codes. Always sent: the change retired every earlier session.",
             "title": "Session"
           }
         },
@@ -48519,7 +48153,7 @@
         "type": "object"
       },
       "TwoFASetupRequest": {
-        "description": "Enforce requires the current password; an old client sending no body still works\nin prepare. A setup writes only a pending secret, valid for ten minutes.",
+        "description": "Needs the current password. A setup writes only a pending secret, valid for ten minutes.",
         "properties": {
           "attempt_grant": {
             "anyOf": [
@@ -58755,7 +58389,7 @@
     },
     "/auth/2fa/disable": {
       "post": {
-        "description": "Turn off 2FA with a current code (or a recovery code). Enforce also requires the\ncurrent password and answers 200 with the caller's replacement ``session``.",
+        "description": "Turn off 2FA with a current code (or a recovery code). Also needs the\ncurrent password; answers with the caller's replacement ``session``.",
         "operationId": "twofa_disable_auth_2fa_disable_post",
         "parameters": [
           {
@@ -58788,10 +58422,7 @@
                 }
               }
             },
-            "description": "Enforce: two-factor is off; the caller's replacement session."
-          },
-          "204": {
-            "description": "Prepare: two-factor is off."
+            "description": "Two-factor is off; the caller's replacement session."
           },
           "400": {
             "content": {
@@ -58927,7 +58558,7 @@
     },
     "/auth/2fa/enable": {
       "post": {
-        "description": "Initial enable (pending secret + password) or, on an enabled account, the explicit\n\"Get new recovery codes\" reissue (password + current factor). Returns codes once.\n\nEnforce: one transaction spends the proof, retires every session with one version bump,\nenqueues the notice and returns the caller's replacement ``session``. Prepare, initial\nenable: the same retirement of every other session and the same notice, then a fresh token\npair for the calling device as ``session``; the reissue returns no session.",
+        "description": "Initial enable (pending secret + password) or, on an enabled account, the explicit\n\"Get new recovery codes\" reissue (password + current factor). Returns codes once.\n\nOne transaction spends the proof, retires every session with one version bump, enqueues\nthe notice and returns the caller's replacement ``session``.",
         "operationId": "twofa_enable_auth_2fa_enable_post",
         "parameters": [
           {
@@ -58960,7 +58591,7 @@
                 }
               }
             },
-            "description": "Two-factor on, or recovery codes replaced: ten codes, their generation and the caller's replacement session: in enforce always, in prepare a fresh token pair on the initial enable."
+            "description": "Two-factor on, or recovery codes replaced: ten codes, their generation and the caller's replacement session."
           },
           "400": {
             "content": {
@@ -59186,7 +58817,7 @@
     },
     "/auth/2fa/setup": {
       "post": {
-        "description": "Begin enrolment: mint a PENDING secret (ten minutes) + an otpauth URI to scan.\n\nThe enabled factor is never written here; ``/2fa/enable`` promotes the pending secret.\nEnforce requires the current password; prepare still accepts an old client's empty body.",
+        "description": "Begin enrolment: mint a PENDING secret (ten minutes) + an otpauth URI to scan.\n\nThe enabled factor is never written here; ``/2fa/enable`` promotes the pending secret.",
         "operationId": "twofa_setup_auth_2fa_setup_post",
         "parameters": [
           {
@@ -59383,26 +59014,19 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "anyOf": [
+                  "discriminator": {
+                    "mapping": {
+                      "browser": "#/components/schemas/BrowserSessionOut",
+                      "native": "#/components/schemas/NativeSessionOut"
+                    },
+                    "propertyName": "transport"
+                  },
+                  "oneOf": [
                     {
-                      "$ref": "#/components/schemas/TokenPair"
+                      "$ref": "#/components/schemas/NativeSessionOut"
                     },
                     {
-                      "discriminator": {
-                        "mapping": {
-                          "browser": "#/components/schemas/BrowserSessionOut",
-                          "native": "#/components/schemas/NativeSessionOut"
-                        },
-                        "propertyName": "transport"
-                      },
-                      "oneOf": [
-                        {
-                          "$ref": "#/components/schemas/NativeSessionOut"
-                        },
-                        {
-                          "$ref": "#/components/schemas/BrowserSessionOut"
-                        }
-                      ]
+                      "$ref": "#/components/schemas/BrowserSessionOut"
                     }
                   ],
                   "title": "Response Twofa Verify Auth 2Fa Verify Post"
@@ -59884,26 +59508,19 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "anyOf": [
+                  "discriminator": {
+                    "mapping": {
+                      "browser": "#/components/schemas/BrowserSessionOut",
+                      "native": "#/components/schemas/NativeSessionOut"
+                    },
+                    "propertyName": "transport"
+                  },
+                  "oneOf": [
                     {
-                      "$ref": "#/components/schemas/TokenPair"
+                      "$ref": "#/components/schemas/NativeSessionOut"
                     },
                     {
-                      "discriminator": {
-                        "mapping": {
-                          "browser": "#/components/schemas/BrowserSessionOut",
-                          "native": "#/components/schemas/NativeSessionOut"
-                        },
-                        "propertyName": "transport"
-                      },
-                      "oneOf": [
-                        {
-                          "$ref": "#/components/schemas/NativeSessionOut"
-                        },
-                        {
-                          "$ref": "#/components/schemas/BrowserSessionOut"
-                        }
-                      ]
+                      "$ref": "#/components/schemas/BrowserSessionOut"
                     }
                   ],
                   "title": "Response Change Password Auth Change Password Post"
@@ -60303,33 +59920,26 @@
     },
     "/auth/demo-session": {
       "post": {
-        "description": "Public demo entry: mint a normal token pair for the shared\nread-only demo account. 404 unless demo mode is enabled AND seeded \u2014 an un-enabled\ninstance reveals nothing. Deliberately skips ``_notify_signin`` and the per-visitor\nlogin audit row: thousands of anonymous visitors must not spam the operator or the\naudit log. Token farming here is bounded and harmless \u2014 the tokens carry a\nwrite-denied principal (see app/deps.py). Prepare has no refresh rotation; enforce\nissues each visitor an isolated rotating session.",
+        "description": "Public demo entry: mint a normal token pair for the shared\nread-only demo account. 404 unless demo mode is enabled AND seeded \u2014 an un-enabled\ninstance reveals nothing. Deliberately skips ``_notify_signin`` and the per-visitor\nlogin audit row: thousands of anonymous visitors must not spam the operator or the\naudit log. Token farming here is bounded and harmless \u2014 the tokens carry a\nwrite-denied principal (see app/deps.py), and each visitor gets an isolated\nrotating session.",
         "operationId": "demo_session_auth_demo_session_post",
         "responses": {
           "200": {
             "content": {
               "application/json": {
                 "schema": {
-                  "anyOf": [
+                  "discriminator": {
+                    "mapping": {
+                      "browser": "#/components/schemas/BrowserSessionOut",
+                      "native": "#/components/schemas/NativeSessionOut"
+                    },
+                    "propertyName": "transport"
+                  },
+                  "oneOf": [
                     {
-                      "$ref": "#/components/schemas/TokenPair"
+                      "$ref": "#/components/schemas/NativeSessionOut"
                     },
                     {
-                      "discriminator": {
-                        "mapping": {
-                          "browser": "#/components/schemas/BrowserSessionOut",
-                          "native": "#/components/schemas/NativeSessionOut"
-                        },
-                        "propertyName": "transport"
-                      },
-                      "oneOf": [
-                        {
-                          "$ref": "#/components/schemas/NativeSessionOut"
-                        },
-                        {
-                          "$ref": "#/components/schemas/BrowserSessionOut"
-                        }
-                      ]
+                      "$ref": "#/components/schemas/BrowserSessionOut"
                     }
                   ],
                   "title": "Response Demo Session Auth Demo Session Post"
@@ -60738,15 +60348,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "anyOf": [
-                    {
-                      "$ref": "#/components/schemas/InvitationVerifiedOut"
-                    },
-                    {
-                      "$ref": "#/components/schemas/SessionInvitationVerifiedOut"
-                    }
-                  ],
-                  "title": "Response Verify Invitation Auth Invitations Verify Post"
+                  "$ref": "#/components/schemas/SessionInvitationVerifiedOut"
                 }
               }
             },
@@ -60900,9 +60502,6 @@
               "application/json": {
                 "schema": {
                   "anyOf": [
-                    {
-                      "$ref": "#/components/schemas/LoginResult"
-                    },
                     {
                       "discriminator": {
                         "mapping": {
@@ -61064,7 +60663,7 @@
     },
     "/auth/logout": {
       "post": {
-        "description": "Server-side sign-out of the CALLING device: revokes its device row, so access,\nrefresh and SSE credentials stop working immediately. Tokens minted without a\ndevice id (pre-registry or scripted) have nothing to revoke server-side \u2014 still 204;\nthe client discards its tokens either way. For \"sign out everywhere\" see\nPOST /me/devices/revoke-all.\n\nEnforce, native: the refresh credential alone suffices (even a consumed ancestor, even\nafter access expiry) and grants revocation only. A bearer sent with it must belong to\nthe same session, or the request is refused before anything changes.",
+        "description": "Server-side sign-out of the CALLING device: revokes its device row, so access,\nrefresh and SSE credentials stop working immediately. For \"sign out everywhere\" see\nPOST /me/devices/revoke-all.\n\nNative: the refresh credential alone suffices (even a consumed ancestor, even\nafter access expiry) and grants revocation only. A bearer sent with it must belong to\nthe same session, or the request is refused before anything changes.",
         "operationId": "logout_auth_logout_post",
         "requestBody": {
           "content": {
@@ -61250,26 +60849,19 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "anyOf": [
+                  "discriminator": {
+                    "mapping": {
+                      "browser": "#/components/schemas/BrowserSessionOut",
+                      "native": "#/components/schemas/NativeSessionOut"
+                    },
+                    "propertyName": "transport"
+                  },
+                  "oneOf": [
                     {
-                      "$ref": "#/components/schemas/TokenPair"
+                      "$ref": "#/components/schemas/NativeSessionOut"
                     },
                     {
-                      "discriminator": {
-                        "mapping": {
-                          "browser": "#/components/schemas/BrowserSessionOut",
-                          "native": "#/components/schemas/NativeSessionOut"
-                        },
-                        "propertyName": "transport"
-                      },
-                      "oneOf": [
-                        {
-                          "$ref": "#/components/schemas/NativeSessionOut"
-                        },
-                        {
-                          "$ref": "#/components/schemas/BrowserSessionOut"
-                        }
-                      ]
+                      "$ref": "#/components/schemas/BrowserSessionOut"
                     }
                   ],
                   "title": "Response Opaque Change Password Finish Auth Opaque Change Password Finish Post"
@@ -61533,15 +61125,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "anyOf": [
-                    {
-                      "$ref": "#/components/schemas/InvitationVerifiedOut"
-                    },
-                    {
-                      "$ref": "#/components/schemas/SessionInvitationVerifiedOut"
-                    }
-                  ],
-                  "title": "Response Opaque Invitation Finish Auth Opaque Invitations Finish Post"
+                  "$ref": "#/components/schemas/SessionInvitationVerifiedOut"
                 }
               }
             },
@@ -61791,9 +61375,6 @@
               "application/json": {
                 "schema": {
                   "anyOf": [
-                    {
-                      "$ref": "#/components/schemas/LoginResult"
-                    },
                     {
                       "discriminator": {
                         "mapping": {
@@ -62214,26 +61795,19 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "anyOf": [
+                  "discriminator": {
+                    "mapping": {
+                      "browser": "#/components/schemas/BrowserSessionOut",
+                      "native": "#/components/schemas/NativeSessionOut"
+                    },
+                    "propertyName": "transport"
+                  },
+                  "oneOf": [
                     {
-                      "$ref": "#/components/schemas/TokenPair"
+                      "$ref": "#/components/schemas/NativeSessionOut"
                     },
                     {
-                      "discriminator": {
-                        "mapping": {
-                          "browser": "#/components/schemas/BrowserSessionOut",
-                          "native": "#/components/schemas/NativeSessionOut"
-                        },
-                        "propertyName": "transport"
-                      },
-                      "oneOf": [
-                        {
-                          "$ref": "#/components/schemas/NativeSessionOut"
-                        },
-                        {
-                          "$ref": "#/components/schemas/BrowserSessionOut"
-                        }
-                      ]
+                      "$ref": "#/components/schemas/BrowserSessionOut"
                     }
                   ],
                   "title": "Response Opaque Register Finish Auth Opaque Register Finish Post"
@@ -62690,26 +62264,19 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "anyOf": [
+                  "discriminator": {
+                    "mapping": {
+                      "browser": "#/components/schemas/BrowserSessionOut",
+                      "native": "#/components/schemas/NativeSessionOut"
+                    },
+                    "propertyName": "transport"
+                  },
+                  "oneOf": [
                     {
-                      "$ref": "#/components/schemas/TokenPair"
+                      "$ref": "#/components/schemas/NativeSessionOut"
                     },
                     {
-                      "discriminator": {
-                        "mapping": {
-                          "browser": "#/components/schemas/BrowserSessionOut",
-                          "native": "#/components/schemas/NativeSessionOut"
-                        },
-                        "propertyName": "transport"
-                      },
-                      "oneOf": [
-                        {
-                          "$ref": "#/components/schemas/NativeSessionOut"
-                        },
-                        {
-                          "$ref": "#/components/schemas/BrowserSessionOut"
-                        }
-                      ]
+                      "$ref": "#/components/schemas/BrowserSessionOut"
                     }
                   ],
                   "title": "Response Passkey Factor Complete Auth Passkey Factor Complete Post"
@@ -63020,9 +62587,6 @@
               "application/json": {
                 "schema": {
                   "anyOf": [
-                    {
-                      "$ref": "#/components/schemas/LoginResult"
-                    },
                     {
                       "discriminator": {
                         "mapping": {
@@ -63710,26 +63274,19 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "anyOf": [
+                  "discriminator": {
+                    "mapping": {
+                      "browser": "#/components/schemas/BrowserSessionOut",
+                      "native": "#/components/schemas/NativeSessionOut"
+                    },
+                    "propertyName": "transport"
+                  },
+                  "oneOf": [
                     {
-                      "$ref": "#/components/schemas/TokenPair"
+                      "$ref": "#/components/schemas/NativeSessionOut"
                     },
                     {
-                      "discriminator": {
-                        "mapping": {
-                          "browser": "#/components/schemas/BrowserSessionOut",
-                          "native": "#/components/schemas/NativeSessionOut"
-                        },
-                        "propertyName": "transport"
-                      },
-                      "oneOf": [
-                        {
-                          "$ref": "#/components/schemas/NativeSessionOut"
-                        },
-                        {
-                          "$ref": "#/components/schemas/BrowserSessionOut"
-                        }
-                      ]
+                      "$ref": "#/components/schemas/BrowserSessionOut"
                     }
                   ],
                   "title": "Response Refresh Auth Refresh Post"
@@ -63885,26 +63442,19 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "anyOf": [
+                  "discriminator": {
+                    "mapping": {
+                      "browser": "#/components/schemas/BrowserRegisterResponse",
+                      "native": "#/components/schemas/NativeRegisterResponse"
+                    },
+                    "propertyName": "transport"
+                  },
+                  "oneOf": [
                     {
-                      "$ref": "#/components/schemas/RegisterResponse"
+                      "$ref": "#/components/schemas/NativeRegisterResponse"
                     },
                     {
-                      "discriminator": {
-                        "mapping": {
-                          "browser": "#/components/schemas/BrowserRegisterResponse",
-                          "native": "#/components/schemas/NativeRegisterResponse"
-                        },
-                        "propertyName": "transport"
-                      },
-                      "oneOf": [
-                        {
-                          "$ref": "#/components/schemas/NativeRegisterResponse"
-                        },
-                        {
-                          "$ref": "#/components/schemas/BrowserRegisterResponse"
-                        }
-                      ]
+                      "$ref": "#/components/schemas/BrowserRegisterResponse"
                     }
                   ],
                   "title": "Response Register Auth Register Post"
@@ -64290,26 +63840,19 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "anyOf": [
+                  "discriminator": {
+                    "mapping": {
+                      "browser": "#/components/schemas/BrowserRegisterResponse",
+                      "native": "#/components/schemas/NativeRegisterResponse"
+                    },
+                    "propertyName": "transport"
+                  },
+                  "oneOf": [
                     {
-                      "$ref": "#/components/schemas/RegisterResponse"
+                      "$ref": "#/components/schemas/NativeRegisterResponse"
                     },
                     {
-                      "discriminator": {
-                        "mapping": {
-                          "browser": "#/components/schemas/BrowserRegisterResponse",
-                          "native": "#/components/schemas/NativeRegisterResponse"
-                        },
-                        "propertyName": "transport"
-                      },
-                      "oneOf": [
-                        {
-                          "$ref": "#/components/schemas/NativeRegisterResponse"
-                        },
-                        {
-                          "$ref": "#/components/schemas/BrowserRegisterResponse"
-                        }
-                      ]
+                      "$ref": "#/components/schemas/BrowserRegisterResponse"
                     }
                   ],
                   "title": "Response Verify Signup Auth Register Verify Post"
@@ -64667,94 +64210,6 @@
           }
         },
         "summary": "Cancel Reset Hold",
-        "tags": [
-          "auth"
-        ]
-      }
-    },
-    "/auth/reset-password": {
-      "post": {
-        "description": "Prepare mode only (enforce answers 410 first): set a new password from a reset\ntoken and revoke sessions; sign-in is a separate step. An inbox-only proof (a passkey\nand no TOTP) spends the link and only places a hold.",
-        "operationId": "reset_password_auth_reset_password_post",
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/ResetPasswordRequest"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "202": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/PasswordResetHeldOut"
-                }
-              }
-            },
-            "description": "Held: nothing has changed yet (a passkey and no authenticator app)."
-          },
-          "204": {
-            "description": "Password replaced. No session is issued; sign in again."
-          },
-          "400": {
-            "description": "The credential or ceremony could not be verified."
-          },
-          "410": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/LegacyLinkRetiredResponse"
-                }
-              }
-            },
-            "description": "Legacy capability link format retired"
-          },
-          "413": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/PayloadError"
-                }
-              }
-            },
-            "description": "The request or decoded credential exceeds its size limit."
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/PasswordPolicyErrorOut"
-                }
-              }
-            },
-            "description": "Refused: password policy, account policy or request validation"
-          },
-          "429": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/RateLimitError"
-                }
-              }
-            },
-            "description": "Wait for Retry-After before retrying."
-          },
-          "503": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/SecurityStoreError"
-                }
-              }
-            },
-            "description": "Security admission is temporarily unavailable; retry after Retry-After."
-          }
-        },
-        "summary": "Reset Password",
         "tags": [
           "auth"
         ]
@@ -66253,16 +65708,6 @@
             },
             "description": "Unknown, expired, revoked, consumed, wrong-purpose, erased or private capability."
           },
-          "409": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/CapabilityResetTransportOut"
-                }
-              }
-            },
-            "description": "Prepare mode: a reset link keeps its existing transport (POST /auth/reset-password)."
-          },
           "413": {
             "content": {
               "application/json": {
@@ -66954,9 +66399,6 @@
               "application/json": {
                 "schema": {
                   "anyOf": [
-                    {
-                      "$ref": "#/components/schemas/EmailLinkResult"
-                    },
                     {
                       "discriminator": {
                         "mapping": {

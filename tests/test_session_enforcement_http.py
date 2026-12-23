@@ -1,4 +1,4 @@
-"""Enforce HTTP issuers, native refresh and logout, step-up refusals.
+"""Session HTTP issuers, native refresh and logout, step-up refusals.
 
 Real routes on SQLite (host feedback). Lock and race claims are proven on PostgreSQL in
 tests/test_session_enforcement_pg.py; nothing here stands in for them.
@@ -57,7 +57,7 @@ def _roomy_store_deadline(monkeypatch):
 
 @pytest.fixture
 def enforced_mode(monkeypatch):
-    """Enforce with a trusted fixture namespace/epoch; monkeypatch restores prepare."""
+    """A trusted fixture namespace and epoch, instead of the derived development ones."""
     return enforce_session_mode(monkeypatch)
 
 
@@ -65,7 +65,6 @@ def enforce_session_mode(monkeypatch):
     """The ``enforced_mode`` fixture's body, for a helper that needs it for one case only."""
     settings = get_settings()
     for name, value in (
-        ("session_mode", "enforce"),
         ("email_verification", False),
         ("auth_region", "eu"),
         ("auth_user_issuer", ISSUER),
@@ -126,7 +125,7 @@ def _code(secret: str, step: int = 0) -> str:
     return totp._hotp(secret, int(totp.time.time()) // 30 + step)
 
 
-# --- Every patient issuer in enforce ------------------------------------------
+# --- Every patient issuer ------------------------------------------
 
 
 async def test_instant_signup_and_password_login_issue_opaque_sessions(client, enforced_mode):
@@ -349,7 +348,7 @@ async def _browser_signin(client, origin: str) -> dict[str, str]:
 async def test_verify_email_handle_signup_issues_one_session(
     client, enforced_mode, mail, monkeypatch, handle_store, transport
 ):
-    """The capability handle is the same issuer as /auth/email/verify-link (enforce mode)."""
+    """The capability handle is the same issuer as /auth/email/verify-link."""
     from tests.capability_helpers import open_handle
 
     monkeypatch.setattr(enforced_mode.settings, "email_verification", True)
@@ -567,7 +566,7 @@ async def test_failed_issuance_commit_returns_no_credential_and_leaves_no_rows(
             assert await session.scalar(select(func.count()).select_from(model)) == 0
 
 
-# --- Native /auth/refresh in enforce ----------------------------------------
+# --- Native /auth/refresh ----------------------------------------
 
 
 async def _refresh(client, refresh_token: str, operation: str | None):
@@ -673,29 +672,21 @@ async def test_a_native_refresh_without_a_request_id_asks_for_an_upgrade(client,
     assert (await _refresh(client, first["refresh_token"], request_id(1))).status_code == 200
 
 
-@pytest.mark.parametrize("operation", [None, request_id(73)], ids=["no_request_id", "request_id"])
-async def test_a_prepare_jwt_at_enforce_answers_refresh_expired_and_changes_nothing(
-    client, enforced_mode, monkeypatch, operation
+@pytest.mark.parametrize("operation", [None, request_id(1)], ids=["old_app", "new_app"])
+async def test_a_signed_refresh_token_from_before_sessions_answers_refresh_expired(
+    client, enforced_mode, operation
 ):
-    """It means sign in again and keep native data, never a wipe; no session comes from it."""
-    settings = enforced_mode.settings
-    monkeypatch.setattr(settings, "session_mode", "prepare")
-    pair = await _register(client, "prepare-jwt@example.com", "prepare-jwt-a")
-    monkeypatch.setattr(settings, "session_mode", "enforce")
-    assert pair["refresh_token"].count(".") == 2  # a JWT, not an opaque credential
-    reply = await _refresh(client, pair["refresh_token"], operation)
+    """It means sign in again and keep the phone's data: any other code would erase it."""
+    await _register(client, "old-token@example.com", "old-token-a")
+    old = pyjwt.encode({"sub": "x", "type": "refresh"}, "k" * 32, algorithm="HS256")
+    reply = await _refresh(client, old, operation)
     assert reply.status_code == 401
     # Exactly what Android SessionEnd.kt / iOS SessionEnd.swift read: detail.code.
     assert reply.json() == {
         "detail": {"code": "refresh_expired", "message": "Sign in again to continue."}
     }
-    signed_out = await client.post("/auth/logout", json={"refresh_token": pair["refresh_token"]})
+    signed_out = await client.post("/auth/logout", json={"refresh_token": old})
     assert signed_out.status_code == 204
-    user = await _user("prepare-jwt@example.com")
-    assert user.token_version == 0
-    assert await _rows(AuthSession, AuthSession.user_id == user.id) == []
-    [device] = await _rows(UserDevice, UserDevice.user_id == user.id)
-    assert device.revoked_at is None and device.auth_epoch == 0
 
 
 async def test_the_sign_in_handover_route_is_gone(client, enforced_mode):
@@ -777,7 +768,7 @@ async def test_access_validation_outage_is_a_retryable_503(client, enforced_mode
     assert reply.headers["Retry-After"] == "5"
 
 
-# --- Native logout in enforce --------------------------------------------------
+# --- Native logout --------------------------------------------------
 
 
 async def test_logout_accepts_refresh_without_access(client, enforced_mode):
@@ -792,13 +783,19 @@ async def test_logout_accepts_refresh_without_access(client, enforced_mode):
     assert refused.json()["detail"]["code"] == "device_revoked"
 
 
+def _expired(access):
+    """The same access token, re-signed with a lifetime that is over."""
+    claims = _claims(access)
+    claims["iat"] = datetime.now(UTC) - timedelta(days=31)
+    claims["exp"] = datetime.now(UTC) - timedelta(days=1)
+    return pyjwt.encode(claims, get_settings().jwt_secret.get_secret_value(), algorithm="HS256")
+
+
 @pytest.mark.parametrize("credential", ["current", "consumed_ancestor"])
 @pytest.mark.parametrize("access", ["none", "expired", "valid"])
 async def test_native_logout_by_refresh_revokes_only_the_install(
     client, enforced_mode, credential, access
 ):
-    from tests.test_auth_session_end import _expire
-
     email = f"logout-{credential}-{access}@example.com".replace("_", "-")
     first = await _register(client, email, "logout-device-a")
     sibling = (await _login(client, email, "logout-device-b")).json()
@@ -809,7 +806,7 @@ async def test_native_logout_by_refresh_revokes_only_the_install(
     headers = {}
     if access != "none":
         token = successor["access_token"]
-        headers = _auth(_expire(token, "access") if access == "expired" else token)
+        headers = _auth(_expired(token) if access == "expired" else token)
     [device] = await _rows(UserDevice, UserDevice.id == UUID(_claims(first["access_token"])["did"]))
     reply = await client.post("/auth/logout", json={"refresh_token": presented}, headers=headers)
     assert reply.status_code == 204, reply.text
@@ -851,23 +848,14 @@ async def test_logout_inputs_never_disclose_and_mixed_identities_refuse_first(
     assert await _rows(AuditLog, AuditLog.action == AuditAction.logout) == []
 
 
-@pytest.mark.parametrize("credential", ["opaque", "prepare_jwt"])
 @pytest.mark.parametrize("after", ["relogin", "revoke_all"])
-async def test_a_dead_refresh_cannot_sign_out_a_newer_session(
-    client, enforced_mode, monkeypatch, after, credential
-):
-    settings = enforced_mode.settings
-    email = f"logout-dead-{after}-{credential}@example.com".replace("_", "-")
-    if credential != "opaque":
-        # A JWT minted while the installation was still in prepare.
-        monkeypatch.setattr(settings, "session_mode", "prepare")
+async def test_a_dead_refresh_cannot_sign_out_a_newer_session(client, enforced_mode, after):
+    email = f"logout-dead-{after}@example.com".replace("_", "-")
     first = await _register(client, email, "logout-dead-a")
-    monkeypatch.setattr(settings, "session_mode", "enforce")
     stale = first["refresh_token"]
     if after == "relogin":
         newer = (await _login(client, email, "logout-dead-a")).json()
     else:
-        # Cut from an enforce session (a prepare access token has no session to carry).
         cutter = (await _login(client, email, "logout-dead-b")).json()
         cut = await client.post("/me/devices/revoke-all", headers=_auth(cutter["access_token"]))
         assert cut.status_code == 204, cut.text

@@ -153,16 +153,6 @@
       "ok": false
     },
     {
-      "setting": "DM_SESSION_MODE",
-      "value": "Enforce",
-      "ok": false
-    },
-    {
-      "setting": "DM_SESSION_MODE",
-      "value": "enforce",
-      "ok": true
-    },
-    {
       "setting": "DM_CLIENT_IP_MODE",
       "value": "",
       "ok": false
@@ -323,7 +313,6 @@
         "DM_AUTO_CREATE_SCHEMA": "false",
         "DM_REDIS_URL": "redis://localhost:6379/0",
         "DM_JWT_SECRET": "TestOnly_ConfigLab_JwtSecret_NotARealSecret_00000000000000000000",
-        "DM_SESSION_MODE": "enforce",
         "DM_AUTH_DEPLOYMENT_EPOCH": "7e57c0de-0000-4000-8000-00000000c0de",
         "DM_AUTH_REGION": "home",
         "DM_AUTH_USER_ISSUER": "https://app.example.com",
@@ -481,7 +470,6 @@
         "DM_AUTO_CREATE_SCHEMA": "false",
         "DM_REDIS_URL": "redis://localhost:6379/0",
         "DM_JWT_SECRET": "TestOnly_ConfigLab_JwtSecret_NotARealSecret_00000000000000000000",
-        "DM_SESSION_MODE": "enforce",
         "DM_AUTH_DEPLOYMENT_EPOCH": "7e57c0de-0000-4000-8000-00000000c0de",
         "DM_AUTH_REGION": "home",
         "DM_AUTH_USER_ISSUER": "https://app.example.com",
@@ -640,7 +628,6 @@
         "DM_AUTO_CREATE_SCHEMA": "false",
         "DM_REDIS_URL": "redis://localhost:6379/0",
         "DM_JWT_SECRET": "TestOnly_ConfigLab_JwtSecret_NotARealSecret_00000000000000000000",
-        "DM_SESSION_MODE": "enforce",
         "DM_AUTH_DEPLOYMENT_EPOCH": "7e57c0de-0000-4000-8000-00000000c0de",
         "DM_AUTH_REGION": "home",
         "DM_AUTH_USER_ISSUER": "https://app.example.com",
@@ -797,7 +784,6 @@
         "DM_AUTO_CREATE_SCHEMA": "true",
         "DM_REDIS_URL": "redis://localhost:6379/0",
         "DM_JWT_SECRET": "TestOnly_ConfigLab_JwtSecret_NotARealSecret_00000000000000000000",
-        "DM_SESSION_MODE": "enforce",
         "DM_AUTH_DEPLOYMENT_EPOCH": "00000000-0000-0000-0000-000000000001",
         "DM_AUTH_REGION": "development",
         "DM_AUTH_USER_ISSUER": "http://localhost:7400",
@@ -911,18 +897,6 @@
       },
       "fail": [],
       "console": "ok"
-    },
-    {
-      "id": "prepare-refused",
-      "title": "prepare: production needs server-side sessions",
-      "base": "server-production",
-      "run": "compose",
-      "set": {
-        "DM_SESSION_MODE": "prepare"
-      },
-      "fail": [
-        "DM_SESSION_MODE"
-      ]
     },
     {
       "id": "jwt-example",
@@ -1472,18 +1446,6 @@
       },
       "fail": [
         "DM_WEBAUTHN_ORIGINS"
-      ]
-    },
-    {
-      "id": "session-mode-capital",
-      "title": "Enforce with a capital E",
-      "base": "server-production",
-      "run": "compose",
-      "set": {
-        "DM_SESSION_MODE": "Enforce"
-      },
-      "fail": [
-        "DM_SESSION_MODE"
       ]
     },
     {

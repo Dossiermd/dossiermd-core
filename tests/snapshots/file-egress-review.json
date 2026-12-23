@@ -168,15 +168,6 @@
   {
     "reason": "JSON or status metadata only; no file bytes",
     "routes": [
-      "POST /auth/reset-password"
-    ],
-    "edges": [
-      "app.api.auth.held_reset_response -> response-shape:JSONResponse:a4041e133831e109"
-    ]
-  },
-  {
-    "reason": "JSON or status metadata only; no file bytes",
-    "routes": [
       "POST /auth/step-up"
     ],
     "edges": [

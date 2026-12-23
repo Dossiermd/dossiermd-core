@@ -28,6 +28,7 @@ import {
   SESSION_ENDED_EVENT,
   sessionEpoch,
 } from "@/lib/api";
+import { useSignOutConfirm } from "@/components/SignOutConfirm";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Spinner } from "@/components/ui/feedback";
@@ -552,6 +553,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     await refreshUser();
   };
 
+  const { askSignOut, signOutConfirm } = useSignOutConfirm();
   const logout = () => {
     // Best-effort server-side sign-out: revokes this device's refresh token so the
     // session actually dies (not just locally). Fire-and-forget BEFORE clearing —
@@ -623,6 +625,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       }}
     >
       {children}
+      {signOutConfirm}
       <Dialog
         open={Boolean(user && !user.is_demo && vaultUnlockOpen)}
         onOpenChange={(open) => {
@@ -677,10 +680,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
                 type="button"
                 variant="ghost"
                 disabled={vaultUnlockBusy}
-                onClick={() => {
+                onClick={() => askSignOut(() => {
                   resetVaultUnlockModal();
                   logout();
-                }}
+                })}
               >
                 Sign out
               </Button>

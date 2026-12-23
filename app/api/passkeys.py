@@ -29,7 +29,7 @@ from app.db import get_session
 from app.deps import CurrentUser, get_current_user, get_redis, get_redis_degraded
 from app.models.audit import AuditAction
 from app.models.passkey import WebauthnCredential
-from app.schemas import LoginResult, PasskeyRegisterBeginRequest
+from app.schemas import PasskeyRegisterBeginRequest
 from app.schemas.sessions import (
     SESSION_ERROR_RESPONSES,
     SessionOut,
@@ -288,7 +288,7 @@ async def login_begin(
 
 @router.post(
     "/login/complete",
-    response_model=LoginResult | SessionOut | TwofaChallengeOut,
+    response_model=SessionOut | TwofaChallengeOut,
     responses=SESSION_ERROR_RESPONSES,
     dependencies=[Depends(patient_issuer_guard)],
     response_description="Successful sign-in flow result.",

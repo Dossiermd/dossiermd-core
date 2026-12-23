@@ -175,7 +175,7 @@ async def test_same_network_refresh_feeds_the_hll(client, secops_on):
 
 
 async def test_demo_device_refresh_emits_nothing(client, secops_on):
-    """Prepare-mode refresh stamps demo visitors' devices; the shared account is never a signal."""
+    """A refresh stamps demo visitors' devices; the shared account is never a signal."""
     device_id = await _device(is_demo=True)
     await _touch(device_id, NEW_IP)
     assert await _rows(SignalKind.SESSION_NETWORK_CHANGE) == []

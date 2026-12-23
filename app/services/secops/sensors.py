@@ -86,7 +86,7 @@ SENSORS: tuple[SensorSpec, ...] = (
     SensorSpec(
         "session_reuse",
         "Refresh replay",
-        "Nothing in prepare mode: tokens do not rotate, so reuse cannot be seen",
+        "A copied token used before the owner's next refresh looks like the owner",
     ),
     SensorSpec(
         "db_activity",
@@ -406,7 +406,7 @@ async def evaluate(
         "http": "degraded" if pipe_broken else "live",
         "audit_tail": tick_state,
         "unwrap_rollup": tick_state,
-        "session_reuse": tick_state if settings.session_mode == "enforce" else "off",
+        "session_reuse": tick_state,
         "feeds": await _feeds_state(session, now),
         "kms": "live" if kms_ok else "blind",
         "kms_tripwires": _tripwires_state(settings.kms_backend, await state.read_kms(session), now),

@@ -10,15 +10,14 @@
   `did` claim; access requests, `/auth/refresh` and SSE tickets reject revoked devices
   immediately. Open SSE streams re-check the session before every hint and on heartbeats,
   so a revoked device's stream ends before its next hint; web+Android+iOS probe
-  the session on `devices` events and on reconnect. Legacy tokens without `did` stay
-  accepted. Surfaces:
+  the session on `devices` events and on reconnect. Surfaces:
   `GET /me/devices` / `POST /me/devices/{id}/revoke` / `/me/devices/revoke-all`
   (token_version bump = everywhere) / `POST /auth/logout`; a "Devices" card in Settings →
   Security on web+Android+iOS. Registration **seeds** the device silently; password reset
   and account recovery return 204 without tokens or device seeding (a held reset: 202). Sign in
   separately with the new password and any enrolled factor; demo sessions are device-less and
-  excluded. A sign-in with no usable device id gets an "Unknown device" row in both session modes
-  (`security_alerts.unknown_device`), so dropping the header skips neither the alert nor the hold.
+  excluded. A sign-in with no usable device id gets an "Unknown device" row
+  (`services/sessions.py`), so dropping the header skips neither the alert nor the hold.
   When you add a NEW token-minting path, wire it through `_finalize_signin` (or
   `resolve_device`) — a quieter login path is a regression (the old passkey gap).
   Operator logins (admin realm) email on EVERY sign-in instead (no admin device registry).
@@ -215,12 +214,12 @@
   `tests/test_idempotency_deleted_resource.py`.
   `/api/v1` `POST /events` rides the same path (kind `event`). Details:
   ADR-0031.
-- **Session refresh** (`POST /auth/refresh`) checks user → `token_version` → device →
-  expiry, in that order (`decode_token(..., verify_exp=False)`), so `refresh_expired` means
-  the token is otherwise valid — the one refusal the mobile clients answer by HOLDING the
+- **Session refresh** (`POST /auth/refresh`) checks revocation (account, device, session)
+  before expiry, so `refresh_expired` means
+  the credential is otherwise valid — the one refusal the mobile clients answer by HOLDING the
   offline vault and queue for the same user — and an expired
   token never stamps its device (`last_seen_at`/`last_ip`). `POST /auth/change-password`
-  answers 200 with a fresh `TokenPair` (N7; an older server's 204 is handled by the clients).
+  answers 200 with a fresh session (N7; an older server's 204 is handled by the clients).
   A client whose answer was lost refreshes with the `change_id` it sent and gets that session
   again for 24 h, or rules the change out (`_recover_change_locked`, ADR-0074). Two-factor changes and
   a Secret Key change take the same `change_id` (ADR-0079); recovery codes are never sent twice.

@@ -22,8 +22,8 @@ from app.security.envelope import generate_dek
 from app.security.grant_context import EPOCH_STORE, with_vault_bundle
 from app.security.key_commitment import commit_private, commit_standard
 from app.security.principal import Principal
-from app.security.tokens import create_token
 from app.security.vault_grant import VaultKeyBundle, seal_vault_grant
+from tests.session_cases import issue_access
 from tests.test_tno_grants_and_lazy_batches import _seed_tno_family
 
 
@@ -58,7 +58,7 @@ async def _family(email: str):
     uid, fid, mid, tv, dk_std, dk_priv, _vkp, _vpkp = await _seed_tno_family(
         email=email, commitments=False
     )
-    return uid, fid, mid, create_token(str(uid), "access", token_version=tv), dk_std, dk_priv
+    return uid, fid, mid, await issue_access(uid), dk_std, dk_priv
 
 
 async def _record(fid, mid, uid, dk_std, dk_priv, *, private: bool) -> None:
@@ -102,7 +102,7 @@ async def _member_login(fid, email: str) -> str:
         await s.flush()
         s.add(Membership(user_id=user.id, family_id=fid, role=Role.member))
         await s.commit()
-        return create_token(str(user.id), "access", token_version=user.token_version)
+        return await issue_access(user.id)
 
 
 def _code(r) -> str | None:
@@ -504,7 +504,7 @@ async def test_a_read_does_not_fold_batches_under_keys_not_yet_recorded(client):
         s.add(Membership(user_id=member.id, family_id=fid, role=Role.member))
         await s.commit()
         member_id = member.id
-    token = create_token(str(member_id), "access", token_version=0)
+    token = await issue_access(member_id)
     path = f"/families/{fid}/records"
 
     async def should_fold() -> bool:
@@ -554,7 +554,7 @@ async def test_a_public_link_holder_cannot_raise_the_key_alert(client, monkeypat
     full.priv_vault_seed = bytearray(vkp.seed)
     full.priv_vault_private_seed = bytearray(vpkp.seed)
     await _set_commitments(fid, dk_std, dk_priv)
-    token = create_token(str(uid), "access", token_version=tv)
+    token = await issue_access(uid)
     mint_path = f"/families/{fid}/members/{mid}/intake-links"
     link = await client.post(
         mint_path,
@@ -606,9 +606,7 @@ async def test_a_public_intake_link_opens_without_the_family_keys(client, passwo
     link = await client.post(
         mint_path,
         json={"password_protect": password_protect},
-        headers=_headers(
-            create_token(str(uid), "access", token_version=tv), mint_path, full, "POST"
-        ),
+        headers=_headers(await issue_access(uid), mint_path, full, "POST"),
     )
     assert link.status_code == 201, link.text
     opened = await handle_headers(client, "intake", link.json()["url"].rsplit("token=", 1)[-1])

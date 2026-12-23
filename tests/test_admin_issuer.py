@@ -1085,19 +1085,14 @@ async def test_invalidate_operator_auth_after_db_restore(client, monkeypatch, ca
 
 def test_local_dev_settings_open_the_operator_console(tmp_path):
     """The development-only .env.dev.example, appended to
-    .env.example, is a usable local operator console (enforce + loopback cookies +
-    development + one localhost origin/RP); .env.example itself already says `enforce`, which
-    the web app's browser sessions need."""
+    .env.example, is a usable local operator console (loopback cookies +
+    development + one localhost origin/RP)."""
     example, dev = _REPO / ".env.example", _REPO / ".env.dev.example"
-    assert "DM_SESSION_MODE=enforce" in example.read_text().splitlines()
-    assert Settings(_env_file=str(example)).session_mode == "enforce"
     settings = Settings(_env_file=(str(example), str(dev)))
-    assert settings.session_mode == "enforce"
     assert settings.browser_cookie_mode == "loopback"
     assert settings.environment == "development"
     console = settings.operator_console()
     assert (console.origin, console.rp_id) == ("http://localhost:7402", "localhost")
     compose = (_REPO / "docker-compose.yml").read_text()
     # Compose keeps safe defaults for installs that do not copy the dev file.
-    assert "DM_SESSION_MODE: ${DM_SESSION_MODE:-enforce}" in compose
     assert "DM_BROWSER_COOKIE_MODE: ${DM_BROWSER_COOKIE_MODE:-secure}" in compose

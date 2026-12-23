@@ -1,5 +1,6 @@
 package com.dossiermd.ui
 
+import com.dossiermd.data.FamilyKeyChange
 import com.dossiermd.data.PIN_MIN_DIGITS
 import com.dossiermd.data.PIN_MIN_UNLOCK_DIGITS
 import com.dossiermd.data.offline.OfflinePolicy
@@ -156,11 +157,14 @@ internal fun unsentEntriesWarning(queued: Int?): String? = when {
  *  — nothing is known yet — and replaced by the counted copy the moment the read lands. */
 internal const val SIGN_OUT_QUEUE_CHECKING = "Checking for entries not sent yet…"
 
-/** The ONE place a sign-out dialog renders what the queue holds: "checking" (muted) while the first
+/** The ONE place a sign-out dialog renders what it would delete: a family's new recovery phrase
+ *  that nobody has saved yet, and what the queue holds: "checking" (muted) while the first
  *  read is out, else [unsentEntriesWarning] in the error colour, else nothing. Used by the lock
- *  screens' password confirm, [SignOutConfirmDialog] and the change-email dialog. */
+ *  screens' password confirm, [SignOutConfirmDialog], "Sign out everywhere" and the change-email
+ *  dialog. */
 @Composable
 internal fun SignOutQueueNote(queued: QueuedWriteCount, style: TextStyle = LocalTextStyle.current) {
+    if (FamilyKeyChange.pending != null) Text(KeyChangeCopy.SIGN_OUT, color = MaterialTheme.colorScheme.error, style = style)
     if (!queued.read) {
         Text(SIGN_OUT_QUEUE_CHECKING, color = MaterialTheme.colorScheme.onSurfaceVariant, style = style)
     } else {

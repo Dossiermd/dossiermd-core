@@ -1764,7 +1764,8 @@ async def prune_export_jobs_job(ctx: dict[str, Any]) -> int:
 
 
 async def end_stale_exports_job(ctx: dict[str, Any]) -> int:
-    """Cron (every 5 min): fail export and import jobs whose process stopped before they ended."""
+    """Cron (every 5 min): fail export and import jobs whose process stopped before they
+    ended, or that the queue lost before they started."""
     async with SessionLocal() as session:
         return await end_stale_exports(
             session, now=datetime.datetime.now(tz=datetime.UTC), redis=ctx.get("redis")

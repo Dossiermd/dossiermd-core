@@ -36,7 +36,6 @@ from typing import TYPE_CHECKING, Any, Literal, get_args
 from fastapi import HTTPException, Request, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.config import get_settings
 from app.extensions import capability_opener
 from app.models.user import User
 from app.schemas import CapabilityOpenOut, CapabilityPurpose
@@ -132,14 +131,6 @@ def capability_unavailable() -> HTTPException:
     """Unknown, expired, revoked, wrong-purpose, consumed or removed authority — one shape."""
     return HTTPException(
         status.HTTP_404_NOT_FOUND, {"code": "capability_unavailable"}, headers=_NO_STORE
-    )
-
-
-def reset_prepare_transport() -> HTTPException:
-    """Prepare mode has no hash-indexed reset row for a handle to name: the mailed
-    reset link keeps its existing transport. The answer is identical for every token."""
-    return HTTPException(
-        status.HTTP_409_CONFLICT, {"code": "reset_prepare_transport"}, headers=_NO_STORE
     )
 
 
@@ -459,7 +450,7 @@ async def _open_invite(session: AsyncSession, token: str) -> CapabilityReference
 
 async def _open_reset(session: AsyncSession, token: str) -> CapabilityReference | None:
     """The direct link's checks, unchanged: a strict decode, the hash-indexed
-    row and exact claim-to-reference equality. Enforce only (the lookup is None in prepare).
+    row and exact claim-to-reference equality.
     A real link is ASCII; the check keeps a lone surrogate from reaching the decoder."""
     import jwt
 
@@ -536,9 +527,6 @@ async def open_capability(
     identity = client_identity(request)
     if purpose in ("signin", "reset"):
         await admit_capability_request(redis)
-        if purpose == "reset" and get_settings().session_mode != "enforce":
-            # Before any lookup: the signal depends on the mode alone, not on the token.
-            raise reset_prepare_transport()
         if purpose == "signin":
             reference = await _open_signin(session, redis, token)
         else:

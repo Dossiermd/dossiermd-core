@@ -9,7 +9,9 @@ from app import db
 from app.api import auth
 from app.models.user import User
 from app.security.passwords import hash_password_async
-from app.security.tokens import create_token
+from app.services import password_reset
+from tests.capability_client import issue_reset_token, reset_password
+from tests.session_cases import issue_access
 
 
 @pytest.mark.asyncio
@@ -22,13 +24,7 @@ async def test_password_rechecks_profile_context_after_preparation(client, monke
         session.add(user)
         await session.commit()
         user_id = user.id
-    token = create_token(
-        str(user_id),
-        "reset",
-        token_version=0,
-        pwf=auth._pw_fingerprint(old_hash),
-        em=auth._email_fingerprint(email),
-    )
+    token = await issue_reset_token(user_id)
     original = auth.lock_credential_user
 
     async def changed_context(session, *args, **kwargs):
@@ -41,17 +37,14 @@ async def test_password_rechecks_profile_context_after_preparation(client, monke
         await session.commit()
         return await original(session, *args, **kwargs)
 
-    monkeypatch.setattr(auth, "lock_credential_user", changed_context)
+    owner = password_reset if operation == "reset" else auth
+    monkeypatch.setattr(owner, "lock_credential_user", changed_context)
     if operation == "reset":
-        response = await client.post(
-            "/auth/reset-password", json={"token": token, "new_password": "UpdatedName2026!!"}
-        )
+        response = await reset_password(client, token, "UpdatedName2026!!")
     else:
         response = await client.post(
             "/auth/change-password",
-            headers={
-                "Authorization": "Bearer " + create_token(str(user_id), "access", token_version=0)
-            },
+            headers={"Authorization": "Bearer " + await issue_access(user_id)},
             json={
                 "current_password": "independent initial password",
                 "new_password": "UpdatedName2026!!",

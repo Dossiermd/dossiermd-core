@@ -50,7 +50,7 @@ async def _refusal_row_due(session: AsyncSession, actor_id: str, now: datetime.d
 
 async def require_settled_device(session: AsyncSession, current: CurrentUser) -> None:
     """Refuse a session on a device first seen under an hour ago, unless the account is that
-    young too (the registering install). No ``device_id`` (a legacy token) means no hold."""
+    young too (the registering install). Every session has a device; an API key has none."""
     if current.device_id is None:
         return
     row = (

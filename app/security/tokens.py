@@ -1,4 +1,5 @@
-"""JWT access/refresh token issuance and verification."""
+"""Signed token issuance and verification. Refresh credentials are not JWTs: see
+``app/services/sessions.py``."""
 
 from __future__ import annotations
 
@@ -15,19 +16,13 @@ from app.config import get_settings
 # Fixed, never configurable: the one key is a shared secret, and a verifier accepts only this.
 JWT_ALGORITHM = "HS256"
 
-TokenType = Literal["access", "refresh", "reset", "twofa", "passkey_factor", "sse"]
+TokenType = Literal["access", "reset", "twofa", "passkey_factor"]
 
 # Password-reset links are short-lived; the token is also bound to the current
 # password hash (see auth.py), so it's single-use — using it changes the hash.
 _RESET_TTL_SECONDS = 1800  # 30 minutes
 # The 2FA login challenge (issued after password, before the OTP step) is short-lived.
 _TWOFA_TTL_SECONDS = 300  # 5 minutes
-# SSE connection ticket: EventSource can't send an Authorization header, so the stream
-# credential rides the query string (and thus may land in proxy/access logs). To keep that
-# exposure trivial we don't put the 15-min full-access token there — instead the client mints
-# a short-lived, read-only-stream-only ticket via POST /events/ticket and passes THAT. Even if
-# logged, it expires in seconds and authorizes nothing but the event stream.
-_SSE_TTL_SECONDS = 60
 
 
 def _now() -> datetime:
@@ -44,7 +39,7 @@ TokenRealm = Literal["user", "admin"]
 _RESERVED = frozenset(
     {"iss", "aud", "av", "sub", "realm", "type", "iat", "exp", "sid", "did", "de", "tv"}
 )
-_TOKEN_TYPES = ("access", "refresh", "reset", "twofa", "passkey_factor", "sse")
+_TOKEN_TYPES = ("access", "reset", "twofa", "passkey_factor")
 
 
 class InvalidTokenBindingError(jwt.InvalidTokenError):
@@ -113,21 +108,13 @@ def create_token(
     ):
         raise ValueError("admin tokens cannot carry patient device bindings")
     settings = get_settings()
-    if token_type == "refresh" and settings.session_mode == "enforce":  # noqa: S105
-        # Enforce refresh authority is the opaque rotating credential only. Reaching
-        # this is a programming error, never a client-triggerable path.
-        raise ValueError("enforce never mints refresh JWTs")
     if token_type == "access":  # noqa: S105 - token type label, not a secret
         ttl = ttl_seconds if ttl_seconds is not None else settings.access_token_ttl_seconds
     elif token_type == "reset":  # noqa: S105
         ttl = _RESET_TTL_SECONDS
-    elif token_type in ("twofa", "passkey_factor"):  # noqa: S105
+    else:
         ttl = _TWOFA_TTL_SECONDS
         claims.setdefault("jti", uuid4().hex)
-    elif token_type == "sse":  # noqa: S105
-        ttl = _SSE_TTL_SECONDS
-    else:
-        ttl = settings.refresh_token_ttl_seconds
     now = _now()
     expires = now + timedelta(seconds=ttl)
     if expires_before is not None:
@@ -147,10 +134,7 @@ def create_token(
         "iss": getattr(settings, f"auth_{realm}_issuer"),
         "av": str(settings.auth_deployment_epoch),
     }
-    # OLDER PyJWT decoders pass no audience and reject any aud-bearing token.
-    # Enforce is the audience-minting rollback floor.
-    if settings.session_mode == "enforce":
-        payload["aud"] = getattr(settings, f"auth_{realm}_audience")
+    payload["aud"] = getattr(settings, f"auth_{realm}_audience")
     if bindings is not None:
         for key, value in (
             ("sid", bindings.session_id),
@@ -169,8 +153,8 @@ def decode_token(
     expected_realm: TokenRealm = "user",
     verify_exp: bool = True,
 ) -> dict[str, Any]:
-    """Verify signature and every present binding. ``verify_exp=False`` is for /auth/refresh ONLY,
-    which checks revocation before expiry and then checks ``exp`` itself."""
+    """Verify signature and every present binding. ``verify_exp=False`` is ONLY for signing out,
+    which an expired access token may still name its own session for."""
     settings = get_settings()
     payload = jwt.decode(
         token,
@@ -182,8 +166,7 @@ def decode_token(
     )
     if expected_type not in _TOKEN_TYPES or payload.get("type") != expected_type:
         raise jwt.InvalidTokenError(f"expected {expected_type} token")
-    enforce = settings.session_mode == "enforce"
-    realm = payload.get("realm", "user" if not enforce else None)
+    realm = payload.get("realm")
     if expected_realm not in ("user", "admin") or realm != expected_realm:
         raise jwt.InvalidTokenError(f"expected {expected_realm} realm")
     if not _uuid_claim(payload.get("sub")):
@@ -207,9 +190,8 @@ def decode_token(
         ("av", str(settings.auth_deployment_epoch)),
     ):
         if claim not in payload:
-            if enforce:
-                raise jwt.InvalidTokenError("missing regional binding")
-        elif not isinstance(payload[claim], str) or payload[claim] != expected:
+            raise jwt.InvalidTokenError("missing regional binding")
+        if not isinstance(payload[claim], str) or payload[claim] != expected:
             raise jwt.InvalidTokenError("invalid regional binding")
     for claim in ("sid", "did"):
         if claim in payload and not _uuid_claim(payload[claim]):
@@ -218,23 +200,21 @@ def decode_token(
         raise InvalidTokenBindingError("invalid device epoch")
     if expected_realm == "admin" and ("did" in payload or "de" in payload):
         raise jwt.InvalidTokenError("admin token carries patient device binding")
-    if enforce:
-        # Enforce: the account version is a required typed claim on every token type;
-        # prepare keeps historical decode semantics until the coordinated cutover.
-        version = payload.get("tv")
-        if type(version) is not int or version < 0:
-            raise jwt.InvalidTokenError("invalid account version")
-        flow = {
-            "twofa": ("jti",),
-            "passkey_factor": ("jti",),
-            "reset": ("jti", "pwf", "em"),
-        }.get(expected_type, ())
-        if not all(isinstance(payload.get(c), str) and payload[c] for c in flow):
-            raise jwt.InvalidTokenError("missing ceremony binding")
-        if expected_type == "reset" and not _hex_digest(payload["em"]):  # noqa: S105
-            # The full SHA-256 of the normalized address, never a prefix.
-            raise jwt.InvalidTokenError("invalid ceremony binding")
-    if enforce and expected_type == "access":
+    # The account version is a required typed claim on every token type.
+    version = payload.get("tv")
+    if type(version) is not int or version < 0:
+        raise jwt.InvalidTokenError("invalid account version")
+    flow = {
+        "twofa": ("jti",),
+        "passkey_factor": ("jti",),
+        "reset": ("jti", "pwf", "em"),
+    }.get(expected_type, ())
+    if not all(isinstance(payload.get(c), str) and payload[c] for c in flow):
+        raise jwt.InvalidTokenError("missing ceremony binding")
+    if expected_type == "reset" and not _hex_digest(payload["em"]):  # noqa: S105
+        # The full SHA-256 of the normalized address, never a prefix.
+        raise jwt.InvalidTokenError("invalid ceremony binding")
+    if expected_type == "access":
         required = {"sid"} | ({"did", "de"} if expected_realm == "user" else set())
         if not required.issubset(payload):
             raise jwt.InvalidTokenError("missing access session binding")

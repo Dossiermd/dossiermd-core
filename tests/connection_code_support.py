@@ -4,6 +4,7 @@ from dataclasses import dataclass
 
 import pytest_asyncio
 
+from tests.session_cases import issue_access
 from tests.test_connections import _auth, _register, _unit_id
 
 
@@ -72,13 +73,12 @@ async def real_codes(client, real_auth_redis):
     return await make_code_case(client)
 
 
-async def seed_admin(session, *, family_id=None):
+async def seed_owner(session, *, family_id=None):
     """Seed a fictional owner without spending public registration admission."""
     from uuid import uuid4
 
     from app.models.family import Family, FamilyMember, Membership, Role
     from app.models.user import User
-    from app.security.tokens import create_token
 
     user_id = uuid4()
     if family_id is None:
@@ -98,7 +98,13 @@ async def seed_admin(session, *, family_id=None):
         FamilyMember(family_id=family_id, user_id=user_id, display_name="Code test", is_self=True)
     )
     await session.flush()
-    return family_id, user_id, _auth(create_token(str(user_id), "access", token_version=0))
+    return family_id, user_id
+
+
+async def seed_admin(session, *, family_id=None):
+    """A seeded owner and the headers of a session they are signed in to."""
+    family_id, user_id = await seed_owner(session, family_id=family_id)
+    return family_id, user_id, _auth(await issue_access(user_id))
 
 
 @dataclass
@@ -139,8 +145,8 @@ async def code_pair(pg_race, source_first):
             [Family(id=source_id, name="Race source"), Family(id=target_id, name="Race target")]
         )
         await session.flush()
-        _, source_user, _ = await seed_admin(session, family_id=source_id)
-        _, target_user, _ = await seed_admin(session, family_id=target_id)
+        _, source_user = await seed_owner(session, family_id=source_id)
+        _, target_user = await seed_owner(session, family_id=target_id)
         issued = await mint_connection_code(
             session, family_id=target_id, current=await current_for(session, target_user)
         )

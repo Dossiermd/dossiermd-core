@@ -91,11 +91,6 @@ async def test_open_consumes_nothing_and_two_handles_reset_once(client, mail, st
     again = await _confirm(client, second.json()["handle"])
     assert (again.status_code, again.json()) == (404, UNAVAILABLE)
     assert (await _open(client, token)).status_code == 404
-    # In enforce the body-token route is the retired transport.
-    direct = await client.post(
-        "/auth/reset-password", json={"token": token, "new_password": NEW_PASSWORD + "x"}
-    )
-    assert (direct.status_code, direct.json()["detail"]["code"]) == (410, "legacy_link_retired")
 
 
 async def test_a_held_reset_answers_202_through_the_handle(client, mail, store, enforced_mode):
@@ -112,41 +107,6 @@ async def test_a_held_reset_answers_202_through_the_handle(client, mail, store, 
     assert "no-store" in done.headers["cache-control"]
     assert (await _snapshot(email))[:9] == before[:9]  # all but the spent reset row
     assert (await _open(client, token)).status_code == 404  # the link is spent
-
-
-async def test_prepare_reset_open_is_one_mode_signal_for_every_token(client, mail, store):
-    """Prepare mode mints no hash-indexed row, so a reset link keeps its
-    existing transport. The open says so with one typed, non-secret signal that depends on
-    the mode alone: a live link, a random token and garbage get identical bytes, nothing is
-    looked up, no guessing budget is spent and no handle is minted."""
-    from app.services import password_reset
-
-    email = "cap-reset-prepare@example.com"
-    await _account(client, mail, email, "cap-reset-prepare-a")
-    live = await _request_reset(client, mail, email)
-    looked, guesses = [], []
-
-    async def lookup(*args, **kwargs):
-        looked.append(1)
-
-    async def guess(redis, *, purpose, identity):
-        guesses.append(purpose)
-
-    shapes = set()
-    with pytest.MonkeyPatch.context() as patched:
-        patched.setattr(password_reset, "lookup_reset_authority", lookup)
-        patched.setattr(ratelimit, "network_guess_admit", guess)
-        for token in (live, "R" + "z" * 60, "not-a-jwt"):
-            opened = await _open(client, token)
-            shapes.add((opened.status_code, opened.content, opened.headers["cache-control"]))
-    assert shapes == {(409, b'{"detail":{"code":"reset_prepare_transport"}}', "no-store")}
-    assert looked == [] and guesses == []
-    assert not store.handle_keys()
-    # The existing prepare transport still resets with the same link.
-    done = await client.post(
-        "/auth/reset-password", json={"token": live, "new_password": NEW_PASSWORD}
-    )
-    assert done.status_code == 204, done.text
 
 
 async def test_unindexed_forged_and_malformed_reset_tokens_open_like_random_ones(
@@ -244,60 +204,6 @@ async def test_one_confirm_spends_global_admission_once(
     monkeypatch.setattr(ratelimit, "_admit_global", counted)
     assert (await _confirm(client, handle)).status_code == 204
     assert spent == [1]
-
-
-async def test_a_prepare_link_clicked_after_enforce_fails_safe(client, mail, store, enforced_mode):
-    """A reset mailed in prepare (`/reset?token=`) and opened after the switch to
-    enforce has no hash-indexed row. The open answers the uniform 404 (the web page shows
-    "This reset link is no longer valid. Request a new one." with the same-inbox resend), the
-    direct route answers 400 reset_invalid, nothing changes and nothing 500s."""
-    from app.config import get_settings
-
-    email = "cap-reset-cross-a@example.com"
-    await _account(client, mail, email, "cap-reset-cross-a")
-    with pytest.MonkeyPatch.context() as prepare:
-        prepare.setattr(get_settings(), "session_mode", "prepare")
-        token = await _request_reset(client, mail, email)
-    before = await _snapshot(email)
-    opened = await _open(client, token)
-    assert (opened.status_code, opened.json()) == (404, UNAVAILABLE)
-    direct = await client.post(
-        "/auth/reset-password", json={"token": token, "new_password": NEW_PASSWORD}
-    )
-    assert (direct.status_code, direct.json()["detail"]["code"]) == (410, "legacy_link_retired")
-    assert await _snapshot(email) == before
-    assert not store.handle_keys()
-
-
-async def test_an_enforce_link_clicked_after_a_rollback_to_prepare_fails_safe(
-    client, mail, store, enforced_mode
-):
-    """The reverse: a `/reset#token=` mailed in enforce and opened after a rollback to prepare.
-    The open answers its mode signal (409 reset_prepare_transport), so the page posts the link
-    to the prepare route, which checks the signed claims against the CURRENT account (token
-    version, password fingerprint): a live link resets once, issuing no session; a second use
-    is a 400 refusal ("this reset link has already been used"); nothing 500s."""
-    from app.config import get_settings
-
-    email = "cap-reset-cross-b@example.com"
-    await _account(client, mail, email, "cap-reset-cross-b")
-    token = await _request_reset(client, mail, email)
-    with pytest.MonkeyPatch.context() as rollback:
-        rollback.setattr(get_settings(), "session_mode", "prepare")
-        opened = await _open(client, token)
-        assert (opened.status_code, opened.json()) == (
-            409,
-            {"detail": {"code": "reset_prepare_transport"}},
-        )
-        first = await client.post(
-            "/auth/reset-password", json={"token": token, "new_password": NEW_PASSWORD}
-        )
-        assert first.status_code == 204, first.text  # the live link resets once, as in prepare
-        again = await client.post(
-            "/auth/reset-password", json={"token": token, "new_password": NEW_PASSWORD + "x"}
-        )
-        assert again.status_code == 400, again.text
-    assert not store.handle_keys()
 
 
 async def test_password_policy_refusal_leaves_the_handle_and_link_usable(

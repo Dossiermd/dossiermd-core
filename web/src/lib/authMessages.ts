@@ -70,7 +70,7 @@ export function securityNoticeCopy(kind: string): { title: string; body: string 
 }
 /** 503 `security_store_unavailable` on a `/capabilities/*` link route: link, not sign-in, checks. */
 export const LINK_CHECKS_UNAVAILABLE = "Link checks are temporarily unavailable. Try again in 5 seconds.";
-/** A retired link format (HTTP 410 `legacy_link_retired`); the server sends the same words. */
+/** A retired link format, refused on the page: nothing is sent to the server. */
 export const LEGACY_LINK_RETIRED = "This link format has expired. Ask for a new link.";
 /** The password step of an account whose factor is a passkey. */
 export const PASSKEY_FACTOR_UNAVAILABLE = "This device can't use passkeys. Sign in on a device that can, reset your password, or add an authenticator app.";

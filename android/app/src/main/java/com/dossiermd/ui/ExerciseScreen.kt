@@ -2381,6 +2381,10 @@ internal fun WorkoutEditorDialog(
     }
     val submissionKey = rememberSaveable { initialDraft?.submissionKey ?: java.util.UUID.randomUUID().toString() }
     var submissionBody by rememberSaveable { mutableStateOf(initialDraft?.submissionBody) }
+    val sessionWrite = rememberFormWrite("workout-session")
+    /** The frozen body, while it is still the attempt. After a failure that stored nothing the fields
+     *  are the person's again, so the draft and the next save hold what the editor shows. */
+    fun heldBody(): String? = submissionBody.takeIf { sessionWrite.snapshot == null || sessionWrite.editsLocked }
     var title by rememberSaveable { mutableStateOf(initialDraft?.title ?: existing?.title ?: prefillTitle) }
     var activity by rememberSaveable { mutableStateOf(initialDraft?.activity ?: existing?.activity_type ?: prefillActivity) }
     var notes by rememberSaveable { mutableStateOf(initialDraft?.notes ?: existing?.notes ?: "") }
@@ -2415,7 +2419,10 @@ internal fun WorkoutEditorDialog(
     }
     // Live session: stamp the start and tick an elapsed clock shown in the header.
     val startedAtMs = rememberSaveable { initialDraft?.startedAtMs?.takeIf { it > 0 } ?: System.currentTimeMillis() }
+    // When a live workout was first finished: a save that has to be repeated keeps that end.
+    var finishedAtMs by rememberSaveable { mutableStateOf(initialDraft?.finishedAtMs) }
     var nowMs by remember { mutableStateOf(System.currentTimeMillis()) }
+    fun clockSeconds(atMs: Long): Long = (((finishedAtMs ?: atMs) - startedAtMs) / 1000).coerceAtLeast(0)
     // Rest timer: WALL-CLOCK end (0 = idle), so backgrounding/rotation never loses time.
     // Remaining is derived from `now` on each tick.
     var restEndMs by rememberSaveable { mutableStateOf(0L) }
@@ -2504,6 +2511,7 @@ internal fun WorkoutEditorDialog(
         day = day,
         live = live,
         startedAtMs = if (live) startedAtMs else 0L,
+        finishedAtMs = finishedAtMs,
         title = title,
         activity = activity,
         notes = notes,
@@ -2511,7 +2519,7 @@ internal fun WorkoutEditorDialog(
         instructor = instructor,
         durationInput = durationInput,
         submissionKey = submissionKey,
-        submissionBody = submissionBody,
+        submissionBody = heldBody(),
         ownerUserId = captureUserId,
         exercises = exercises.map { ex ->
             WorkoutDraftExercise(
@@ -2522,6 +2530,10 @@ internal fun WorkoutEditorDialog(
     )
     // Flipped once the draft is saved/discarded so a debounced write can't resurrect it.
     var draftSuppressed by remember { mutableStateOf(false) }
+    // The unlocked fields are the attempt now: forget the first body, and keep corrections in the draft.
+    LaunchedEffect(sessionWrite.failureRevision) {
+        if (submissionBody != null && heldBody() == null) { submissionBody = null; draftSuppressed = false }
+    }
     LaunchedEffect(Unit) {
         if (!isDraftable) return@LaunchedEffect
         snapshotFlow { WorkoutDraftStore.toJson(draftData()) }
@@ -2616,8 +2628,8 @@ internal fun WorkoutEditorDialog(
     fun buildBody(): WorkoutSessionCreate {
         val durSecs = parseDurationToSecondsW(durationInput)
         val durationTyped = durationInput != existingDuration
-        val now = System.currentTimeMillis()
-        val clockSeconds = ((now - startedAtMs) / 1000).coerceAtLeast(0)
+        val now = finishedAtMs ?: System.currentTimeMillis()
+        val clockSeconds = clockSeconds(now)
         val performedOn = existing?.performed_on ?: day
         return WorkoutSessionCreate(
             member_id = memberId,
@@ -2673,22 +2685,19 @@ internal fun WorkoutEditorDialog(
     // routine replacement and a custom exercise. A lost answer keeps the details locked with Retry
     // of the same key and bytes; only a verified answer moves on. TWIN: web AddWorkoutDialog /
     // iOS WorkoutEditor.
-    val sessionWrite = rememberFormWrite("workout-session")
     val routineWrite = rememberFormWrite("routine-save-as")
     val replaceWrite = rememberFormWrite("routine-replace")
     val editorLocked = sessionWrite.editsLocked || routineWrite.editsLocked || replaceWrite.editsLocked
 
-    /** A live clock that ran on is not the workout's length, so the summary asks for the real one —
-     *  unless the workout was captured before the clock ran on, when Retry resends exactly that. */
-    fun askRealLength(atMs: Long): Boolean =
-        live && (atMs - startedAtMs) / 1000 > LIVE_CLOCK_CHECK_SECONDS && (submissionBody == null || durationInput.isNotBlank())
+    /** A live clock that ran on is not the workout's length, so the summary asks for the real one. */
+    fun askRealLength(atMs: Long): Boolean = live && clockSeconds(atMs) > LIVE_CLOCK_CHECK_SECONDS
 
     fun saveSession() {
         if (invalidNumbers()) return
         if (busy || sessionWrite.busy) return
         // Read the clock afresh: the summary may have stayed open while the phone slept.
         val atMs = System.currentTimeMillis()
-        if (askRealLength(atMs) && liveWorkoutSeconds((atMs - startedAtMs) / 1000, durationInput) == null) {
+        if (askRealLength(atMs) && liveWorkoutSeconds(clockSeconds(atMs), durationInput) == null) {
             nowMs = atMs
             summaryOpen = true
             return
@@ -2712,19 +2721,15 @@ internal fun WorkoutEditorDialog(
         if (sessionWrite.snapshot != null && sessionWrite.canRetry) { sessionWrite.retry(); return }
         busy = true
         saveError = null
+        if (live && finishedAtMs == null) finishedAtMs = atMs
         scope.launch {
             val owner = try {
                 if (!currentCaptureOwner()) throw kotlinx.coroutines.CancellationException("Workout owner changed")
                 draftSuppressed = true
-                val finished = submissionBody
-                if (finished == null) submissionBody = AppGson.toJson(buildBody())
-                // A refusal that unlocked the editor is answered with what it shows now, but the
-                // workout still ended when it was first finished.
-                else if (sessionWrite.snapshot != null && !sessionWrite.editsLocked) {
-                    submissionBody = AppGson.toJson(buildBody().copy(ended_at = AppGson.fromJson(finished, WorkoutSessionCreate::class.java).ended_at))
-                }
+                val frozenBody = heldBody() ?: AppGson.toJson(buildBody())
+                submissionBody = frozenBody
                 // Await the draft/key handoff before enqueueing: crash/reopen cannot mint a new key.
-                WorkoutDraftStore.save(context, WorkoutDraftStore.toJson(draftData()))
+                WorkoutDraftStore.save(context, WorkoutDraftStore.toJson(draftData().copy(submissionBody = frozenBody)))
                 val (_, generation, userId) = captureIdentity.await()
                 WriteOwner(generation, userId.orEmpty(), familyId, memberId, "workout-sessions")
             } catch (cancelled: kotlinx.coroutines.CancellationException) {
@@ -2903,7 +2908,7 @@ internal fun WorkoutEditorDialog(
     val saveRequirement = if (invalidNumbers()) "Correct the highlighted numbers before saving." else workoutSaveRequirement(
         activity,
         when {
-            live -> ((nowMs - startedAtMs) / 1000).coerceAtLeast(0).toInt()
+            live -> clockSeconds(nowMs).toInt()
             // A route's length is its own moving time, even a zero one: nothing can be typed for it.
             existing?.moving_seconds != null -> 1
             existing != null -> editedSeconds
@@ -2942,7 +2947,7 @@ internal fun WorkoutEditorDialog(
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.SemiBold,
                         )
-                        if (live) MutedText(formatElapsed(((nowMs - startedAtMs) / 1000).coerceAtLeast(0)))
+                        if (live) MutedText(formatElapsed(clockSeconds(nowMs)))
                     }
                     TextButton(
                         enabled = saveRequirement == null && networkReason == null && !busy && !editorLocked,
@@ -3307,10 +3312,10 @@ internal fun WorkoutEditorDialog(
         val summaryWeek = startOfWeekW(today())
         WorkoutFinishSummary(
             live = live,
-            elapsedSec = if (live) ((nowMs - startedAtMs) / 1000).coerceAtLeast(0) else null,
+            elapsedSec = if (live) clockSeconds(nowMs) else null,
             durationInput = editedSeconds?.let(::formatMmSsW) ?: durationInput,
             onRealLengthChange = if (askRealLength(nowMs)) { text -> durationInput = filterDurationInput(text) } else null,
-            captured = submissionBody != null,
+            captured = heldBody() != null,
             exercises = exercises,
             system = system,
             priorPRsFor = ::priorPRsFor,

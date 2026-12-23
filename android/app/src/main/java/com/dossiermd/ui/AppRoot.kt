@@ -1012,10 +1012,15 @@ internal fun AppRootContent(vm: MainViewModel, foregroundServices: Boolean = tru
             // open instead: say so and offer a retry. Nothing has been signed out.
             AuthState.Loading ->
                 vm.restoreError?.let {
+                    val signOutQueue = remember(vm) { runCatching { vm.repo.offlineQueue() }.getOrNull() }
+                    val queued = rememberQueuedWriteCount(signOutQueue)
+                    var confirmSignOut by remember { mutableStateOf(false) }
+                    if (confirmSignOut) SignOutConfirmDialog(vm, queued,
+                        onDismiss = { confirmSignOut = false }, onConfirm = { vm.signInWithPassword() })
                     UnreachableScreen(
                         message = it,
                         onRetry = { vm.retryRestore() },
-                        onSignOut = { vm.signInWithPassword() },
+                        onSignOut = { if (queued.needsSignOutConfirm) confirmSignOut = true else vm.signInWithPassword() },
                         onReauthenticate = if (vm.refreshSignInRequired) ({ vm.reauthenticate() }) else null,
                     )
                 } ?: CenteredLoader()
