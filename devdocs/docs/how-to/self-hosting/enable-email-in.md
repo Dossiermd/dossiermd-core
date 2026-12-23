@@ -130,8 +130,30 @@ Each person does this for themselves.
 
    Within about a minute it appears in the person's **Inbox**.
 
+## Check that mail arrives
+
+In the operator console, open **Email in**. It shows, for the whole installation:
+
+- when the last email arrived through each entry point
+- how many emails arrived in the last 24 hours and 7 days, by the status they have now
+- how many emails and attachments were dropped, by reason
+- whether the malware scanner passed its limits check, and when that last ran.
+
+The page holds counts, times and fixed reasons. It never shows an address, a sender, a subject or
+which family an email belongs to. An email that is delivered again, for example because it was
+refused as too large, is counted again. These
+are not in the drop counts:
+
+- attachments of emails marked `#private`, and attachments of held emails until they are accepted
+- mail dropped by the command-line entry point
+- messages that DossierMD cannot read at all, and mail that the Postmark webhook
+  refuses while the `email_in` flag is off
+- drops that happened while Redis was down.
+
 ## If nothing arrives
 
+- Open **Email in** in the console. If the last IMAP email is old, the problem is before DossierMD
+  accepts the mail: work through the checks below. If emails are dropped, the reason is there.
 - Check that the worker is running: `docker compose ps worker`.
 - Check the IMAP settings: port 993, the app password, the folder name, and that your provider
   delivers plus-addresses to the mailbox.
@@ -162,6 +184,14 @@ If you [turned on malware scanning](enable-malware-scanning.md), every attachmen
 before anyone can file it. While ClamAV cannot be reached, processing waits and is retried. An
 attachment that ClamAV cannot finish scanning is dropped and shown as not scanned. Without
 scanning, attachments are not scanned at all.
+
+DossierMD also checks that ClamAV runs with the size limits it needs. If that check fails, every
+attachment is dropped, and the console's **Email in** page shows a warning. Recreate the scanner
+so that it starts with the shipped limits:
+
+```bash
+docker compose up -d --force-recreate clamav
+```
 
 ## Appointment suggestions
 

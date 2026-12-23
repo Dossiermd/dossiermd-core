@@ -1509,6 +1509,17 @@
     },
     {
       "platform": "backend",
+      "file": "app/api/family_key_change.py",
+      "adapter": "request_family_key_change",
+      "method": "POST",
+      "path": "/families/{family_id}/key-change",
+      "mode": "protocol",
+      "kind": null,
+      "reason": "X-security",
+      "receiptScope": null
+    },
+    {
+      "platform": "backend",
       "file": "app/api/genetics.py",
       "adapter": "create_genetic_variant",
       "method": "POST",

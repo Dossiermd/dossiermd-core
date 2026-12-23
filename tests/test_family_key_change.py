@@ -493,6 +493,7 @@ async def test_one_familys_change_does_not_stop_the_others_reminders(client, mon
             raise FamilyKeyChangeRunning()
         return 1
 
+    monkeypatch.setattr(worker, "SessionLocal", db.SessionLocal)
     monkeypatch.setattr(worker, "iter_reminder_family_batches", batches)
     monkeypatch.setattr(worker, "_reminder_family_tick", tick)
     assert await worker.tick_reminders({}) == 1

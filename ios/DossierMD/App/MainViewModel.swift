@@ -789,7 +789,6 @@ final class MainViewModel: ObservableObject {
         }
         showSavedLock()
         biometricCapability = AppLock.capability()
-        lockTimeoutMinutes = repo.tokens.lockTimeoutMinutes()
         // Lock armed + no live session → show the lock screen; we restore the session only
         // after an unlock releases the sealed refresh token (biometric [unlock] or [unlockWithPin]).
         if case .locked = credentials {
@@ -1925,11 +1924,12 @@ final class MainViewModel: ObservableObject {
         return true
     }
 
-    /// The lock switches show what the credential store holds: a fresh sign-in saves its tokens
-    /// with no app lock. TWIN: Android `showSavedLock`.
+    /// The lock switches and the auto-lock time show what the store holds: a fresh sign-in saves its
+    /// tokens with no app lock, and a sign-out clears the time. TWIN: Android `showSavedLock`.
     private func showSavedLock() {
         biometricEnabled = repo.tokens.biometricMode
         pinLockEnabled = repo.tokens.pinMode
+        lockTimeoutMinutes = repo.tokens.lockTimeoutMinutes()
     }
 
     private func onLoggedIn(_ session: Session) async {

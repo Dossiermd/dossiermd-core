@@ -104,6 +104,56 @@ class ImmunizationsReadStateTest {
         }
         compose.onNode(action).assertDoesNotExist()
     }
+    @Test fun someoneWhoHasDiedShowsRecordedDosesAndNoSchedule() {
+        // Born in 2019 with one dose: alive, this person has overdue vaccines.
+        api.on("$base/members", members.replace("\"is_self\":true", "\"is_deceased\":true,\"deceased_on\":\"2024-01-01\""))
+        render()
+        compose.awaitText("Robert Ellison has died.")
+        fun nothingPlanned() {
+            for (gone in listOf("Overdue", "Due now", "Upcoming", "Needs attention", "Full schedule"))
+                compose.onAllNodesWithText(gone, ignoreCase = true).assertCountEquals(0)
+            compose.onAllNodesWithText("general routine guide", substring = true).assertCountEquals(0)
+        }
+        nothingPlanned()
+        compose.shows("Hepatitis B")
+        compose.onNodeWithText("Dose details & record a dose").performClick()
+        compose.awaitText("Record a dose")
+        nothingPlanned()
+        compose.onNode(hasScrollToIndexAction()).performScrollToNode(hasContentDescription("Delete Hepatitis B dose"))
+        compose.onAllNodesWithContentDescription("Mark given today").assertCountEquals(0)
+    }
+    @Test fun skippingTheFirstRunCardShowsTheScheduleEvenWhenTheAnswerCannotBeSaved() {
+        api.on("$base/immunizations", "[]")
+        val marked = mutableListOf<String>()
+        val repo = api.repository()
+        // The session never learns of the answer, as when it is given offline.
+        compose.renderScreen { ImmunizationsScreen(repo, testSession(), "mem-1", day, { now }, onMarkOnboarding = { marked += it }) }
+        compose.awaitText("Skip for now")
+        compose.onNodeWithText("Skip for now").performClick()
+        compose.awaitText("Schedule details & record a dose")
+        compose.onNodeWithText("Skip for now").assertDoesNotExist()
+        Assert.assertEquals(listOf("skipped"), marked)
+    }
+    @Test fun theFirstRunCardOpensTheRecordFormAndIsNeverOfferedForSomeoneWhoHasDied() {
+        api.on("$base/immunizations", "[]")
+        val marked = mutableListOf<String>()
+        var member by mutableStateOf("mem-1")
+        api.on("$base/members", """[{"id":"mem-1","display_name":"Robert","birth_date":"2019-01-01"},{"id":"mem-2","display_name":"Ada","is_deceased":true}]""")
+        val repo = api.repository()
+        compose.renderScreen {
+            ImmunizationsScreen(repo, testSession(), member, day, { now }, onMarkOnboarding = { marked += it })
+        }
+        compose.awaitText("Skip for now")
+        compose.onNodeWithText("Full schedule", ignoreCase = true).assertDoesNotExist()
+        compose.onNodeWithText("Schedule details & record a dose").assertDoesNotExist()
+        compose.onNodeWithText("Record a dose").performClick()
+        compose.awaitText("Hide dose details")
+        Assert.assertEquals(listOf("done"), marked)
+        compose.runOnIdle { member = "mem-2" }
+        compose.awaitText("Ada has died.")
+        compose.onNodeWithText("Skip for now").assertDoesNotExist()
+        compose.shows("No doses recorded yet.")
+    }
     @Test fun identityChangeClearsOldClinicalDataBeforeNewResponse() {
         var member by mutableStateOf("mem-1")
         api.on("$base/members", """[{"id":"mem-1","display_name":"Robert","birth_date":"2019-01-01"},{"id":"mem-2","display_name":"Maya","birth_date":"2020-01-01"}]""")

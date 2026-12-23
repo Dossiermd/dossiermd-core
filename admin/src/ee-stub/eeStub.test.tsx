@@ -44,6 +44,7 @@ it("the navigation lists only the public pages", () => {
     "Dashboard",
     "Security",
     "Observability",
+    "Email in",
     "Patient users",
     "Erasures",
     "Feature flags",
