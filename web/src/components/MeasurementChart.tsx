@@ -31,7 +31,7 @@ import { laneAriaLabel, laneDetailFor, type RegimenLane } from "@/lib/regimenOve
 import { PER_POINT_RANGES_SPOKEN, type LabPointRange } from "@/lib/labs";
 import { countedInDayTotal } from "@/lib/dayTotals";
 import { axisLeftPad, formatTick, niceTicks, tickDecimals } from "@/lib/chartAxis";
-import { cn, effectiveTimeZone, formatDate, formatDateTime, isoDateInZone, zonedIso } from "@/lib/utils";
+import { addDaysIso, civilNoonIso, cn, effectiveTimeZone, formatDate, formatDateTime, isoDateInZone, zonedIso } from "@/lib/utils";
 
 const H = 208;
 // Regimen lane strip (rendered as a sibling svg below the plot; see `regimenLanes`).
@@ -70,6 +70,7 @@ export function MeasurementChart({
   discrete = false,
   refLabel = "your range",
   pointRanges,
+  dateOnly = false,
   onRangeChange,
   annotations,
   annotationsUntil,
@@ -175,6 +176,9 @@ export function MeasurementChart({
   // either this or a band. Absent — the default — is byte-identical to today's output.
   // TWIN: Android `ui/PersonScreen.kt` / iOS `UI/MeasurementChart.swift` `pointRanges`.
   pointRanges?: Record<string, LabPointRange>;
+  /** Every point is a whole day (a lab result's collection date), placed at `civilNoonIso`: no
+   *  label shows a clock time. TWIN: Android / iOS `dateOnly`. */
+  dateOnly?: boolean;
   onRangeChange?: (start: Date | null, end: Date | null) => void;
   // Timeline notes — vertical markers at a date with a hover note (e.g. "started insulin").
   annotations?: { id: string; at: string; note: string }[];
@@ -396,10 +400,14 @@ export function MeasurementChart({
       // Anchor the window on the latest reading (not "now") and clamp its start to the first
       // reading — so e.g. the default 14D shows the last 14 days OF DATA, or the whole series
       // when it's shorter ("14D or max, whichever is less"), never an empty stretch of axis.
-      return { winMin: Math.max(dataMax - days * DAY, dataMin), winMax: reach(dataMax) };
+      // Whole-day points count calendar days, so a clock change never cuts off the one at the edge.
+      const start = dateOnly
+        ? Date.parse(civilNoonIso(addDaysIso(isoDateInZone(dataMax, effectiveTimeZone())!, -days)))
+        : dataMax - days * DAY;
+      return { winMin: Math.max(start, dataMin), winMax: reach(dataMax) };
     }
     return { winMin: dataMin, winMax: reach(dataMax) }; // "all"
-  }, [sorted, effSel.preset, effSel.start, effSel.end, zoom, sparse, domainStart, domainEnd, latestNoteMs, measurementWindow, formatContext]);
+  }, [sorted, effSel.preset, effSel.start, effSel.end, zoom, sparse, domainStart, domainEnd, latestNoteMs, measurementWindow, formatContext, dateOnly]);
 
   // Tell a parent the visible window changed (e.g. to refetch just that span).
   useEffect(() => {
@@ -1308,8 +1316,8 @@ export function MeasurementChart({
               const m = chart.pts[hover];
               const hx = chart.x(new Date(m.measured_at).getTime());
               const valueLabel = readingLabel(m);
-              // Show date AND time (honouring the user's date/time format preference).
-              const dateLabel = formatDateTime(m.measured_at);
+              // Date AND time in the user's format; a whole-day point has no time to show.
+              const dateLabel = dateOnly ? formatDate(m.measured_at) : formatDateTime(m.measured_at);
               // A bucket also names its exact extremes — the mean alone would hide them.
               const rangeLabel =
                 m.bucketMin != null && m.bucketMax != null
