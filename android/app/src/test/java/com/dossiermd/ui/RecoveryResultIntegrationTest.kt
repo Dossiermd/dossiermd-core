@@ -109,7 +109,10 @@ class RecoveryResultIntegrationTest {
         Assert.assertFalse(open); Assert.assertEquals(0,moved)
         compose.onNodeWithText(MOVED_OUT_BODY).assertExists()
         compose.onNodeWithText(BRIDGE_REQUEST_SENT).assertExists()
-        compose.waitForSessionCondition(20_000) { vm.leaveSessionRefreshFailed }
+        compose.waitUntil(20_000) { // The retries wait on the paused Main clock.
+            org.robolectric.shadows.ShadowLooper.idleMainLooper(50, java.util.concurrent.TimeUnit.MILLISECONDS)
+            vm.leaveSessionRefreshFailed
+        }
         compose.captureDialog("move-out-recovery-result")
         compose.onNodeWithText("zebra").performScrollTo().assertIsDisplayed()
         compose.onNodeWithText("I've written it down").performClick()
