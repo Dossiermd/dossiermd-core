@@ -157,6 +157,17 @@ describe("encapsulated JPEG size (TWIN: Android ui/DicomDecoder.kt and iOS UI/Di
     expect((await renderDicomToPng(jpegDicom(2, 2, jpeg, { photometric: "RGB " })))?.type).toBe("image/jpeg");
   });
 
+  it("refuses an RGB JPEG that states two kinds of colour, which browsers draw in false colours", async () => {
+    const jfif = [0xff, 0xe0, 0, 16, ...encoder.encode("JFIF\0"), 1, 1, 0, 0, 1, 0, 1, 0, 0];
+    const adobe = (transform: number) => [0xff, 0xee, 0, 14, ...encoder.encode("Adobe"), 0, 100, 0, 0, 0, 0, transform];
+    const rgb = [0x52, 0x47, 0x42];
+    for (const [header, ids] of [[jfif, rgb], [[...jfif, ...adobe(0)], [1, 2, 3]], [adobe(1), rgb]]) {
+      const frame = [0xff, 0xc0, 0, 17, 8, 0, 2, 0, 2, 3, ...ids.flatMap((id) => [id, 0x11, 0])];
+      const jpeg = Uint8Array.from([0xff, 0xd8, ...header, ...frame, 0xff, 0xd9]);
+      expect(await renderDicomToPng(jpegDicom(2, 2, jpeg, { photometric: "RGB " }))).toBeNull();
+    }
+  });
+
   it("leaves several images without an offset table to the advanced viewer", async () => {
     await expect(renderDicomToPng(jpegDicom(2, 2, sofJpeg(2, 2), { offsetTable: false, frames: 2, pieces: 2 }))).resolves.toBeNull();
   });

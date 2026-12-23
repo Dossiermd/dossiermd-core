@@ -59,12 +59,14 @@ function hasPixelBytes(
  * lengths from SOI the way libjpeg does; null when no frame header precedes the scan, or the
  * stream is malformed or cut short. TWIN: Android `DicomDecoder.jpegFrameSize` ↔ iOS
  * `DicomDecoder.jpegFrameSize`. Web also reads the bits per sample, and whether the header says
- * how colours are stored (a JFIF or Adobe segment, or components named R, G and B).
+ * how colours are stored: YCbCr (a JFIF segment, or an Adobe one with a transform) or RGB (an
+ * Adobe one without, or components named R, G and B), and never both, which browsers draw wrongly.
  */
 export function jpegFrameSize(jpeg: Uint8Array): { rows: number; cols: number; bits: number; statesColours: boolean } | null {
   if (jpeg.length < 4 || jpeg[0] !== 0xff || jpeg[1] !== 0xd8) return null;
   let pos = 2;
-  let statesColours = false;
+  let ycc = false;
+  let rgb = false;
   const text = (from: number, to: number) => String.fromCharCode(...jpeg.subarray(from, to));
   while (pos < jpeg.length) {
     if (jpeg[pos] !== 0xff) return null;
@@ -78,16 +80,19 @@ export function jpegFrameSize(jpeg: Uint8Array): { rows: number; cols: number; b
     if (length < 2 || pos + length > jpeg.length) return null;
     if (marker >= 0xc0 && marker <= 0xcf && marker !== 0xc4 && marker !== 0xc8 && marker !== 0xcc) {
       if (length < 8) return null;
-      const named = length >= 17 && text(pos + 8, pos + 9) + text(pos + 11, pos + 12) + text(pos + 14, pos + 15) === "RGB";
+      if (length >= 17 && text(pos + 8, pos + 9) + text(pos + 11, pos + 12) + text(pos + 14, pos + 15) === "RGB") rgb = true;
       return {
         rows: (jpeg[pos + 3] << 8) | jpeg[pos + 4],
         cols: (jpeg[pos + 5] << 8) | jpeg[pos + 6],
         bits: jpeg[pos + 2],
-        statesColours: statesColours || named,
+        statesColours: ycc !== rgb,
       };
     }
-    if (marker === 0xe0 && length >= 16 && text(pos + 2, pos + 7) === "JFIF\0") statesColours = true;
-    if (marker === 0xee && length >= 14 && text(pos + 2, pos + 7) === "Adobe") statesColours = true;
+    if (marker === 0xe0 && length >= 16 && text(pos + 2, pos + 7) === "JFIF\0") ycc = true;
+    if (marker === 0xee && length >= 14 && text(pos + 2, pos + 7) === "Adobe") {
+      if (jpeg[pos + 13]) ycc = true;
+      else rgb = true;
+    }
     pos += length;
   }
   return null;

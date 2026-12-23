@@ -174,7 +174,7 @@ export function DicomSeriesViewer({
     for (const doc of wanted) {
       if (!doc || cache.current.has(doc.id) || inflight.current.has(doc.id)) continue;
       if (failed.current.has(doc.id)) continue; // waits for "Try again" or a scroll, never re-fetched per render
-      // The slice on screen never waits for the ones being loaded ahead of it.
+      // The slice on screen downloads at once, whatever is being loaded ahead of it.
       if (doc !== docs[index] && inflight.current.size >= LOADS_AT_ONCE) break;
       void load(doc);
     }
