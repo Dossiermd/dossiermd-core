@@ -213,9 +213,13 @@ async def test_keyless_delete_of_a_tier1_row_is_refused(client, name, path, pare
         rid = (await _make(s, name, fid, mid, **fks)).id
         await s.commit()
     token = await issue_access(uid)
+    # A journal or cycle day is deleted by version; the other routes ignore the parameter.
+    seen = {"expected_updated_at": "2026-01-01T00:00:00Z"}
     url = f"/families/{fid}" + path.format(id=rid, parent=parent_id)
     for extra in ({}, {"X-DossierMD-Background-Write": "1"}):
-        r = await client.delete(url, headers={"Authorization": f"Bearer {token}", **extra})
+        r = await client.delete(
+            url, params=seen, headers={"Authorization": f"Bearer {token}", **extra}
+        )
         assert r.status_code == 428, (name, r.status_code, r.text)
         assert r.json()["detail"]["code"] == "vault_locked"
     async with _db.SessionLocal() as s:
@@ -338,7 +342,7 @@ async def test_a_non_member_learns_nothing_about_the_lock_state(client):
     for path in (
         f"/families/{fid}/assistant/threads/{thread.id}",
         f"/families/{fid}/record-explanations/{explanation.id}",
-        f"/families/{fid}/journal-entries/{mid}",
+        f"/families/{fid}/journal-entries/{mid}?expected_updated_at=2026-01-01T00:00:00Z",
     ):
         r = await client.delete(path, headers={"Authorization": f"Bearer {stranger}"})
         assert r.status_code in (403, 404), (path, r.status_code, r.text)

@@ -22,6 +22,7 @@ export type Flow = "spotting" | "light" | "medium" | "heavy";
  * TWIN (copy byte-identical): Android `ui/CycleScreen.kt` / iOS `Screens/CycleScreen.swift`
  * `CYCLE_DAY_CONFLICT`, and the server's message in `app/api/cycle.py`. */
 export const CYCLE_DAY_CONFLICT = "This day changed on another device. Review it before saving.";
+export const CYCLE_DAY_DELETE_CONFLICT = "This day changed on another device. Review it before deleting.";
 export function isCycleDayConflict(err: unknown): boolean {
   const e = err as { status?: unknown; detail?: unknown; isApiResponse?: unknown } | null;
   const d = e?.detail as { code?: unknown } | null | undefined;

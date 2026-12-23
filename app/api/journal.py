@@ -37,6 +37,8 @@ from app.services.journal import (
     DEFAULT_PAGE_SIZE,
     MAX_PAGE_SIZE,
     JournalEntryConflictError,
+    JournalEntryUnreadableError,
+    entry_to_delete,
     list_journal_entries,
     require_journal_access,
     satisfied_journal_days,
@@ -69,17 +71,28 @@ def _out(entry: JournalEntry, payload: dict) -> JournalEntryOut:
         tags=payload.get("tags") or [],
         record_ids=payload.get("record_ids") or [],
         updated_at=entry.updated_at,
+        unreadable=payload.get("unreadable"),
     )
 
 
-def journal_conflict() -> HTTPException:
+def journal_conflict(kept: str = "Nothing was replaced.") -> HTTPException:
     # No journal content in the answer: phones keep a refusal's body on the device, and the
     # client re-reads the entry it may open.
     return HTTPException(
         status.HTTP_409_CONFLICT,
         detail={
             "code": "journal_entry_conflict",
-            "message": "This entry changed since you opened it. Nothing was replaced.",
+            "message": f"This entry changed since you opened it. {kept}",
+        },
+    )
+
+
+def journal_unreadable() -> HTTPException:
+    return HTTPException(
+        status.HTTP_409_CONFLICT,
+        detail={
+            "code": "journal_entry_unreadable",
+            "message": "The saved entry for this day can't be opened. Nothing was replaced.",
         },
     )
 
@@ -229,9 +242,12 @@ async def put_entry(
             payload=payload,
             principal=current.principal,
             expected_updated_at=req.expected_updated_at,
+            replace_unreadable=req.replace_unreadable,
         )
     except JournalEntryConflictError:
         raise journal_conflict() from None
+    except JournalEntryUnreadableError:
+        raise journal_unreadable() from None
     if reservation is not None:
         reservation.resource_id = entry.id
     await record_audit(
@@ -254,10 +270,15 @@ async def put_entry(
 async def delete_entry(
     family_id: uuid.UUID,
     entry_id: uuid.UUID,
+    expected_updated_at: datetime.datetime = Query(
+        description="The `updated_at` of the entry the person saw when they chose to delete it."
+    ),
     current: CurrentUser = Depends(require_family_member),
     session: AsyncSession = Depends(get_session),
     redis=Depends(get_redis),
 ) -> None:
+    """Delete the entry, and only the version named by ``expected_updated_at`` (else 409
+    ``journal_entry_conflict``)."""
     entry = await session.get(JournalEntry, entry_id)
     if entry is None or entry.family_id != family_id:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "entry not found")
@@ -265,6 +286,12 @@ async def delete_entry(
     # Without this family's keys a stored row is never deleted (428 ``vault_locked``). After the
     # journal access check, so a caller without it does not learn the family's lock state.
     await require_keys_to_replace(session, family_id)
+    try:
+        entry = await entry_to_delete(session, family_id, entry_id, expected_updated_at)
+    except JournalEntryConflictError:
+        raise journal_conflict("Nothing was deleted.") from None
+    if entry is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "entry not found")
     notifications_changed = await has_self_log_reminder_notifications(
         session, family_id, entry.member_id, EventType.journal, {entry.entry_date}
     )

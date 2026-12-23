@@ -78,7 +78,7 @@ export function SharedDocumentPage() {
       const url = URL.createObjectURL(blob);
       const name = safeFileName(fileId, safety);
       if (!inline) downloadBlobUrl(url, name);
-      setView({ url, downloadUrl: url, downloadName: name, kind: safety.previewKind, text, html: null, inline, name, meta: unlockedMeta });
+      setView({ url, downloadUrl: url, downloadName: name, file: blob, kind: safety.previewKind, text, html: null, inline, name, meta: unlockedMeta });
     },
     onError: (err) => {
       if (foregroundRetryFromError(err)) return; // the wait notice explains it
@@ -190,7 +190,7 @@ function SealedDocument({ cap, meta, fileId }: { cap: Capability; meta: ShareLin
       // Each sealed file is its own file (a collection is not served as one .zip), so the
       // viewer's copy is the single-file copy.
       const view: LoadedFile = {
-        url, downloadUrl: url, downloadName: name, kind: safety.previewKind, text, html: null, inline, name,
+        url, downloadUrl: url, downloadName: name, file: safeBlob, kind: safety.previewKind, text, html: null, inline, name,
         meta: { ...meta, kind: "document", filename: opened.meta.filename ?? null },
       };
       return { view, asOf: opened.meta.as_of };

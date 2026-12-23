@@ -360,8 +360,9 @@ async def test_day_log_deletes_publish_restored_reminder(
     assert logged.status_code in {200, 201}, logged.text
     assert await _bell_event_ids(client, token, family) == set()
     bus = _capture_reminder_changes(monkeypatch)
+    seen = {} if domain == "assessment" else {"expected_updated_at": logged.json()["updated_at"]}
     response = await client.delete(
-        f"/families/{family}/{path}/{logged.json()['id']}", headers=_auth(token)
+        f"/families/{family}/{path}/{logged.json()['id']}", params=seen, headers=_auth(token)
     )
     assert response.status_code == 204, response.text
     assert ((family, "notifications") in bus.events) == has_reminder
@@ -370,7 +371,7 @@ async def test_day_log_deletes_publish_restored_reminder(
 
     bus.events.clear()
     repeated = await client.delete(
-        f"/families/{family}/{path}/{logged.json()['id']}", headers=_auth(token)
+        f"/families/{family}/{path}/{logged.json()['id']}", params=seen, headers=_auth(token)
     )
     assert repeated.status_code == 404, repeated.text
     assert bus.events == []

@@ -9,7 +9,8 @@ import SwiftUI
     struct Failure: Identifiable {
         let id: String
         let message: String
-        let retry: @MainActor () -> Void
+        /// Nil when the same request could only be refused again.
+        let retry: (@MainActor () -> Void)?
     }
 
     @Published private(set) var failures: [Failure] = []
@@ -35,9 +36,11 @@ import SwiftUI
     /// open to this person. [onDone] reads again, and runs once DossierMD has answered that the
     /// record changed: also after a refusal that means the row on screen is out of date. It does not
     /// run after no answer: with the connection down that read fails too and would take the rows off
-    /// the screen. [onLanded] runs only when the write landed.
+    /// the screen. [onLanded] runs only when the write landed. [canRetry] is false for a failure that
+    /// "Try again" could only repeat.
     func run(_ id: String, _ failure: String, deleting: Bool = false,
              deadline: TimeInterval = OfflinePolicy.formWriteDeadline,
+             canRetry: @escaping (Error) -> Bool = { _ in true },
              _ write: @escaping @Sendable () async throws -> Void,
              onLanded: @escaping @MainActor () -> Void = {},
              onDone: @escaping @MainActor () -> Void) {
@@ -53,9 +56,11 @@ import SwiftUI
             guard let error = refused else { onLanded(); onDone(); return }
             guard started == generation else { return }
             if OfflinePolicy.isApiRejection(error, statusCodes: [403, 404, 409, 410]) { onDone() }
-            failures.append(Failure(id: id, message: formWriteFailureMessage(error, failure)) { [weak self] in
-                self?.run(id, failure, deleting: deleting, deadline: deadline, write, onLanded: onLanded, onDone: onDone)
-            })
+            let retry: @MainActor () -> Void = { [weak self] in
+                self?.run(id, failure, deleting: deleting, deadline: deadline, canRetry: canRetry, write, onLanded: onLanded, onDone: onDone)
+            }
+            failures.append(Failure(id: id, message: formWriteFailureMessage(error, failure),
+                                    retry: canRetry(error) ? retry : nil))
         }
     }
 

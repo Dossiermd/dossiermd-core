@@ -205,14 +205,18 @@ async def test_relogging_same_day_upserts(client):
 async def test_delete(client):
     token, unit, me = await _ctx(client, "cycledel@example.com")
     h = _auth(token)
-    eid = (
+    saved = (
         await client.post(
             f"/families/{unit}/cycle-logs",
             json={"member_id": me, "logged_on": _day(-2), "flow": "spotting", "symptoms": []},
             headers=h,
         )
-    ).json()["id"]
-    d = await client.delete(f"/families/{unit}/cycle-logs/{eid}", headers=h)
+    ).json()
+    d = await client.delete(
+        f"/families/{unit}/cycle-logs/{saved['id']}",
+        params={"expected_updated_at": saved["updated_at"]},
+        headers=h,
+    )
     assert d.status_code == 204
     logs = (await client.get(f"/families/{unit}/cycle-logs?member_id={me}", headers=h)).json()
     assert logs == []

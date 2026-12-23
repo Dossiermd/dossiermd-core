@@ -4858,6 +4858,8 @@ data class JournalEntryOut(
     val author_user_id: String? = null,
     // The entry's revision, sent back as [JournalEntryUpsert.expected_updated_at]. Opaque: never parsed.
     val updated_at: String? = null,
+    // "damaged" | "locked": the saved entry can't be opened, so everything it says is missing here.
+    val unreadable: String? = null,
 )
 
 // Author-only: open this person's journal to the family, or close it again. Sharing
@@ -4881,6 +4883,8 @@ data class JournalEntryUpsert(
     val encrypted_text: String? = null,
     // The revision this save replaces; null = no entry was saved. A stale one is refused (409).
     val expected_updated_at: String? = null,
+    // The person agreed to replace a saved entry that can't be opened.
+    val replace_unreadable: Boolean = false,
 )
 
 // --- lifestyle: social history + weight goals -------------------------------------
