@@ -230,6 +230,7 @@ describe("ParseDocumentPage person context", () => {
 
     await screen.findByRole("button", { name: "Refresh suggestions" });
     await waitFor(() => expect(state.labExtractDocument).toHaveBeenCalledTimes(1));
+    await screen.findByText("No readings found"); // the page's own read names person-1 too
     expect(state.adoptMember).toHaveBeenLastCalledWith("person-1");
     state.adoptMember.mockClear();
     fireEvent.click(screen.getByRole("button", { name: "Extract lab results" }));

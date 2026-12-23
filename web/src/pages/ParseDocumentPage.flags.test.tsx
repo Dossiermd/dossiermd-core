@@ -2,7 +2,7 @@ import { AddLabPanelDialog } from "@/components/AddLabPanelDialog";
 import { act, fireEvent, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { toast } from "sonner";
-import { api, LOCAL_PHI_CLEARED_EVENT, NetworkError, sessionEpoch } from "@/lib/api";
+import { api, ApiError, LOCAL_PHI_CLEARED_EVENT, NetworkError, sessionEpoch } from "@/lib/api";
 import { RequireFlag } from "@/lib/featureFlags";
 import { cleanupFlagHarness, deferred, memberFixture, renderFlagHarness } from "@/test/featureFlagHarness";
 import type { DocumentMeta } from "@/lib/types";
@@ -583,4 +583,43 @@ it("a report's unconfirmed panel comes back with its key when the report is reop
   fireEvent.click(screen.getByRole("button", {name: "Save results"}));
   await waitFor(() => expect(api.createLabPanel).toHaveBeenCalledTimes(3));
   expect(vi.mocked(api.createLabPanel).mock.calls[2][2]).not.toEqual(first[2]);
+});
+
+it("a report's unconfirmed panel comes back in the review it was sent from, not a closed dialog", async () => {
+  vi.mocked(api.labExtractDocument).mockResolvedValue({...labs, candidates: [{analyte: "synthetic", analyte_label: "Synthetic", value: 6.2, label: "", confidence: 1, context: "", range_unread: false, source: "regex"}]} as typeof labs);
+  vi.mocked(api.createLabPanel).mockRejectedValueOnce(new NetworkError()).mockResolvedValue({id: "panel-1", results: []} as never);
+  const visit = async () => {
+    const view = renderFlagHarness(<ParseDocumentPage />, {
+      domains: true, path: "/documents/extract?doc=document-a", role: "owner",
+      // Everything the hidden "by hand" dialog needs is already read.
+      seed: client => { client.setQueryData(["members", "family-a"], [memberFixture]); client.setQueryData(["lab-catalog", "family-a"], {analytes: [], panels: []}); },
+    });
+    fireEvent.click(await screen.findByRole("button", {name: "Review 1 lab result"}));
+    return view;
+  };
+  const first = await visit();
+  fireEvent.click(await screen.findByRole("button", {name: "Save results"}));
+  await screen.findByRole("button", {name: "Retry"});
+  first.unmount();
+
+  await visit();
+  fireEvent.click(await screen.findByRole("button", {name: "Retry"}));
+  await waitFor(() => expect(api.createLabPanel).toHaveBeenCalledTimes(2));
+  const [sent, again] = vi.mocked(api.createLabPanel).mock.calls;
+  expect(again).toEqual(sent);
+});
+
+it("changing whether readings replace sends none of the stored ones again", async () => {
+  vi.mocked(api.extractDocument).mockResolvedValue({...measurement, candidates: [measurement.candidates[0], {...measurement.candidates[0], value: 72}]});
+  const refused = new ApiError(422, "Too high", undefined, true);
+  vi.mocked(api.createMeasurement).mockResolvedValueOnce({id: "r1"} as never).mockRejectedValueOnce(refused).mockResolvedValue({id: "r2"} as never);
+  mount();
+  fireEvent.click(await screen.findByRole("button", {name: "Import 2 reading(s)"}));
+  await waitFor(() => expect(api.createMeasurement).toHaveBeenCalledTimes(2));
+  const replace = await screen.findByRole("checkbox", {name: /Replace any existing reading/});
+  await waitFor(() => expect(replace.matches(":disabled")).toBe(false));
+  fireEvent.click(replace);
+  fireEvent.click(screen.getByRole("button", {name: "Import 2 reading(s)"}));
+  await waitFor(() => expect(api.createMeasurement).toHaveBeenCalledTimes(3));
+  expect(vi.mocked(api.createMeasurement).mock.calls[2][1]).toMatchObject({value: 72, overwrite: false});
 });

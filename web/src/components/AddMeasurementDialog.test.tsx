@@ -882,9 +882,11 @@ describe("keep-open single reading", () => {
     expect(onSaved).toHaveBeenCalledTimes(1);
   });
 
+  const SERVER_NOW = Date.parse("2026-10-14T09:30:00Z");
   const future = async (loc = ["body", "measured_at"]) => {
     const { ApiError: Err } = await import("@/lib/api");
-    return new Err(422, "Value error, measured_at cannot be in the future", [{ loc, msg: "Value error", type: "value_error" }], true);
+    const refusal = new Err(422, "Value error, measured_at cannot be in the future", [{ loc, msg: "Value error", type: "value_error" }], true);
+    return Object.assign(refusal, { serverTimeMs: SERVER_NOW });
   };
 
   it("a fast clock's reading taken now is saved with the server's time, under the same key", async () => {
@@ -896,8 +898,20 @@ describe("keep-open single reading", () => {
     await waitFor(() => expect(onOpenChange).toHaveBeenCalledWith(false));
     expect(calls()).toHaveLength(2);
     expect(calls()[0][1].measured_at).toBeTruthy();
-    expect(calls()[1][1]).toEqual({ ...calls()[0][1], measured_at: undefined });
+    const { measured_at, ...rest } = calls()[1][1];
+    expect(rest).toEqual({ ...calls()[0][1], measured_at: undefined });
+    expect(Math.abs(Date.parse(measured_at as string) - SERVER_NOW)).toBeLessThan(5_000);
     expect(keys()[1]).toBe(keys()[0]);
+  });
+
+  it("a corrected time whose answer was lost is sent again unchanged", async () => {
+    state.createMeasurement.mockRejectedValueOnce(await future()).mockRejectedValueOnce(new TypeError("lost")).mockResolvedValueOnce({ id: "r1" });
+    open({ defaultMetric: "heart_rate" });
+    fireEvent.change(screen.getByLabelText("Value"), { target: { value: "70" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Retry" }));
+    await waitFor(() => expect(calls()).toHaveLength(3));
+    expect(calls()[2]).toEqual(calls()[1]);
   });
 
   it.each([

@@ -522,7 +522,8 @@ const importing = useFormWrite<{ documentId: string; entries: { key: string; pay
     const chosen = (rows ?? []).filter((r) => r.include).map(r => ({ r, value: parseNumber(r.value), value2: parseNumber(r.value2) }));
     if (chosen.some(({ r, value, value2 }) => value === null || (metricIsPaired(r.metric_type) && r.value2.trim() && value2 === null))) return;
     const seen = new Map<string, number>();
-    const keyFor = (payload: object) => {
+    // Whether to replace is how a reading is stored, not which reading it is.
+    const keyFor = ({ overwrite: _, ...payload }: Parameters<typeof api.createMeasurement>[1]) => {
       const reading = `${familyId}|${docId}|${JSON.stringify(payload)}`, n = seen.get(reading) ?? 0;
       seen.set(reading, n + 1);
       const id = `${n}|${reading}`, key = rowKeys.current.get(id) ?? newIdempotencyKey();
@@ -697,13 +698,13 @@ const importing = useFormWrite<{ documentId: string; entries: { key: string; pay
         </p>
       )}
 
-      {canPreviewLabs && member && labCatalog.data && labSeed && (
+      {labOpen && canPreviewLabs && member && labCatalog.data && labSeed && (
         <AddLabPanelDialog
           familyId={familyId!}
           member={member}
           catalog={labCatalog.data}
           seed={labSeed}
-          open={labOpen}
+          open
           onOpenChange={setLabOpen}
           onSaved={rememberSavedPanel}
         />

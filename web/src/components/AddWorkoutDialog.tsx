@@ -133,39 +133,17 @@ function getEffortPref(): EffortPref {
   return localStorage.getItem(EFFORT_KEY) === "rir" ? "rir" : "rpe";
 }
 
-const FAVS_KEY = "dm.exercise.favs";
+// Per family: a custom exercise belongs to the family that made it.
+const favsKey = (familyId: string) => `dm.exercise.favs.${familyId}`;
 
-function getFavExercises(): RecentExercise[] {
+function getFavExercises(familyId: string): RecentExercise[] {
   if (typeof localStorage === "undefined") return [];
   try {
-    const v = JSON.parse(localStorage.getItem(FAVS_KEY) ?? "[]");
+    const v = JSON.parse(localStorage.getItem(favsKey(familyId)) ?? "[]");
     return Array.isArray(v) ? v.filter((x) => typeof x?.name === "string" && typeof x.measurement_type === "string") : [];
   } catch {
     return [];
   }
-}
-
-/**
- * Log a live workout under the key its draft restores. A replay means an earlier Finish was stored
- * and its answer lost: the draft may have been resumed and trained on since, so the stored session
- * is replaced with this one. One deleted in the meantime is logged again, under a key made from its
- * id so that every Retry walks the same steps.
- */
-async function logLiveWorkout(familyId: string, body: Record<string, unknown>, key: string): Promise<void> {
-  let attemptKey = key;
-  // Each round needs another stored session that was deleted since.
-  for (let round = 0; round < 5; round++) {
-    const saved = await api.logWorkout(familyId, body, { idempotencyKey: attemptKey });
-    if (!("idempotent_replay" in saved && saved.idempotent_replay === true)) return;
-    try {
-      await api.updateWorkout(familyId, saved.id, body);
-      return;
-    } catch (error) {
-      if (!(error instanceof ApiError && error.isApiResponse && error.status === 404)) throw error;
-    }
-    attemptKey = `${key}-${saved.id.slice(0, 8)}`;
-  }
-  throw new Error("The stored workout keeps being deleted.");
 }
 
 // Map a catalog item's category to a sensible default session activity type.
@@ -304,7 +282,7 @@ export function AddWorkoutDialog({
     save: boolean;
   } | null>(null);
   const [effortPref, setEffortPref] = useState<EffortPref>(getEffortPref);
-  const [favs, setFavs] = useState<RecentExercise[]>(getFavExercises);
+  const [favs, setFavs] = useState<RecentExercise[]>(() => getFavExercises(familyId));
   const [dismissedHints, setDismissedHints] = useState<Set<string>>(new Set());
   // Rest timer: wall-clock end time so backgrounding/sleep never loses the countdown.
   const [rest, setRest] = useState<{ endAt: number; total: number } | null>(null);
@@ -349,7 +327,7 @@ export function AddWorkoutDialog({
       const next = has
         ? prev.filter((f) => f.name.toLowerCase() !== name.toLowerCase())
         : [...prev, { name, measurement_type, catalog_item_id }];
-      localStorage.setItem(FAVS_KEY, JSON.stringify(next));
+      localStorage.setItem(favsKey(familyId), JSON.stringify(next));
       return next;
     });
   }
@@ -419,7 +397,7 @@ export function AddWorkoutDialog({
     setStartedAtMs(liveMode ? (draft?.startedAtMs ?? Date.now()) : null);
     ownsDraftRef.current = !!draft;
     setStartedFor(pageOwner);
-    setFavs(getFavExercises());
+    setFavs(getFavExercises(familyId));
   }
 
   // Whether this dialog wrote (or resumed) the persisted draft; it must not clear another's.
@@ -704,9 +682,25 @@ export function AddWorkoutDialog({
   const logWrite = useFormWrite<ReturnType<typeof buildSessionBody>, unknown>({
     owner: ownerFor("workout-sessions"),
     send: async (snapshot) => {
-      const { owner, body, key } = snapshot;
-      if (key === liveWorkoutKey()) await logLiveWorkout(owner.familyId, body, key);
-      else await api.logWorkout(owner.familyId, body, { idempotencyKey: key });
+      const { owner, body } = snapshot;
+      // A live workout is logged under the key its draft restores. A replay means an earlier Finish
+      // was stored and its answer lost: the draft may have been resumed and trained on since, so the
+      // stored session is replaced with this one. One deleted in the meantime is logged again, under
+      // a key made from its id so that every Retry walks the same steps.
+      const live = snapshot.key === liveWorkoutKey();
+      let key = snapshot.key;
+      for (let round = 0; ; round++) {
+        const saved = await api.logWorkout(owner.familyId, body, { idempotencyKey: key });
+        if (!live || !("idempotent_replay" in saved && saved.idempotent_replay === true)) break;
+        try {
+          await api.updateWorkout(owner.familyId, saved.id, body);
+          break;
+        } catch (error) {
+          // Each further round needs another stored session that was deleted since.
+          if (!(error instanceof ApiError && error.isApiResponse && error.status === 404) || round === 4) throw error;
+        }
+        key = `${snapshot.key}-${saved.id.slice(0, 8)}`;
+      }
       return { outcome: "confirmed", result: null };
     },
     onAcknowledged: () => {

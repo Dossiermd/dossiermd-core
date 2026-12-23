@@ -79,7 +79,7 @@ type UnitSystem = "metric" | "imperial";
 const CLOCK_AHEAD = "This time is in the future. Check the date and time set on this device.";
 
 /** The server's own refusal of a reading's time, which stored nothing. */
-const refusedAsFuture = (failure: unknown) =>
+const refusedAsFuture = (failure: unknown): failure is ApiError =>
   failure instanceof ApiError && failure.status === 422 && failure.isApiResponse && Array.isArray(failure.detail)
   && failure.detail.some((d: { loc?: unknown[] }) => d.loc?.length === 2 && d.loc[0] === "body" && d.loc[1] === "measured_at");
 
@@ -366,20 +366,27 @@ export function AddMeasurementDialog({
     qc.invalidateQueries({ queryKey: ["events", familyOfWrite] });
     qc.invalidateQueries({ queryKey: ["notifications", familyOfWrite] });
   };
+  // A reading's time put right after the server refused it as future. Every Retry sends it again.
+  const corrected = useRef<{ key: string; from: string; to: string } | null>(null);
   const write = useFormWrite<Body, Created>({
     owner,
     send: async (snapshot) => ({ outcome: "confirmed", result: await ownWrite(
       qc, snapshot.owner.familyId, "measurements", async () => {
-        const send = (body: Body) =>
-          api.createMeasurement(snapshot.owner.familyId, body, { idempotencyKey: snapshot.key });
-        const created = await send(snapshot.body).catch((failure) => {
-          if (!refusedAsFuture(failure)) throw failure;
-          // Taken just now by this device's own clock, which runs fast: the server stamps the
-          // reading instead. The refusal stored nothing, so the key is still this reading's.
-          const takenNow = Math.abs(Date.parse(snapshot.body.measured_at!) - snapshot.capturedAtMs) <= 60_000
-            && performance.now() - snapshot.capturedMonoMs < 120_000;
-          if (!takenNow) throw failure;
-          return send({ ...snapshot.body, measured_at: undefined });
+        const { body, key, capturedAtMs, capturedMonoMs } = snapshot, from = body.measured_at!;
+        const send = () => {
+          const fix = corrected.current;
+          return api.createMeasurement(snapshot.owner.familyId,
+            fix?.key === key && fix.from === from ? { ...body, measured_at: fix.to } : body, { idempotencyKey: key });
+        };
+        const created = await send().catch((failure) => {
+          // Taken when it was saved, by this device's own clock, which runs fast: the server's
+          // clock less the time since then is when it was taken. The refusal stored nothing, so
+          // the key is still this reading's.
+          const takenNow = Math.abs(Date.parse(from) - capturedAtMs) <= 60_000;
+          if (!refusedAsFuture(failure) || !takenNow || !failure.serverTimeMs || corrected.current?.key === key) throw failure;
+          const since = Math.max(performance.now() - capturedMonoMs, Date.now() - capturedAtMs);
+          corrected.current = { key, from, to: new Date(failure.serverTimeMs - since).toISOString() };
+          return send();
         });
         // Fence the local refresh as well as the hook's success callback.
         if (!isCurrent(snapshot.owner)) throw new Error("Write owner changed");

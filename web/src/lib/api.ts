@@ -311,6 +311,8 @@ export class ApiError extends Error {
   authAttemptEpoch?: number;
   /** Set only for an exact JSON foreground admission 503 (busy/unavailable lane). */
   foregroundRetry?: ForegroundRetry;
+  /** When DossierMD answered, by the server's own clock (its `Date` header). */
+  serverTimeMs?: number;
   constructor(
     public status: number,
     message: string,
@@ -956,6 +958,7 @@ async function responseError(res: Response, receivedAt = Date.now() / 1000): Pro
     retry?.retryAfterSeconds ?? reportRetry ?? undefined, retry?.deadlineEpochSeconds);
   // An exact foreground admission 503 keeps its kind, code and receipt deadline.
   if (isApiResponse(res)) {
+    error.serverTimeMs = Date.parse(res.headers?.get?.("Date") ?? "") || undefined;
     error.foregroundRetry = foregroundRetry(res.status, code, res.headers?.get?.("Retry-After"),
       res.headers?.get?.("Date"), receivedAt);
   }
