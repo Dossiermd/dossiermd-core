@@ -257,10 +257,12 @@ import UIKit
             defer { host.close() }
             try await host.waitFor { host.fields.contains { $0.accessibilityLabel == label } }
             try await reject(host, label, "Save day", "cycle-logs")
-            let before = count("cycle-logs")
+            let before = count("cycle-logs"), reads = count("cycle-logs", "GET")
             try await host.paste(raw, into: host.field(label)); try await host.activate("Save day")
             try await host.waitFor { self.count("cycle-logs") == before + 1 }
             XCTAssertEqual(try XCTUnwrap(body("cycle-logs")["bbt"] as? Double), expected, accuracy: 1e-10)
+            // The days are read again once the save settles; closed earlier, the attempt would lock the next form.
+            try await host.waitFor { self.count("cycle-logs", "GET") > reads }
             host.close()
         }
     }
