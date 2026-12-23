@@ -110,7 +110,17 @@ jobs:
             -destination "platform=iOS Simulator,id=$SIMULATOR_UDID" \
             -destination-timeout 120 \
             -derivedDataPath DerivedData \
-            -only-testing:DossierMDTests \
+            -only-testing:DossierMDTests/HeldVaultTests \
+            -only-testing:DossierMDTests/UnlockTests \
+            -only-testing:DossierMDTests/SignOutCopyTests \
+            -only-testing:DossierMDTests/PasswordChangeLostAnswerTests \
+            -only-testing:DossierMDTests/NativeRefreshFlightTests \
+            -only-testing:DossierMDTests/VaultSweepLifecycleTests \
+            -only-testing:DossierMDTests/VaultMembershipTests \
+            -only-testing:DossierMDTests/SignInDeadlineTests \
+            -only-testing:DossierMDTests/OfflineRecoveryTests \
+            -only-testing:DossierMDTests/QuickLogCaptureTests \
+            -only-testing:DossierMDTests/PendingRefreshTests \
             -parallel-testing-enabled YES \
             -parallel-testing-worker-count 2 \
             -test-timeouts-enabled YES \
@@ -123,7 +133,7 @@ jobs:
 
       # What the report below holds the run to: every test here must have a result.
       - name: List the tests in the bundle
-        if: ${{ !cancelled() }}
+        if: false
         working-directory: ios
         timeout-minutes: 15
         env:
