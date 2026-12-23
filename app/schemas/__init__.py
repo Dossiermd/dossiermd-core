@@ -4516,7 +4516,7 @@ class MeasurementCreate(BaseModel):
     document_id: uuid.UUID | None = Field(
         default=None,
         description="The document this reading was read from: one of the same person's. "
-        "Batch uploads ignore it.",
+        "A document that no longer exists is not linked. Batch uploads ignore it.",
     )
     # On re-import, replace any existing reading at the same (member, metric, time) instead
     # of adding a duplicate — used by the document-review flow.

@@ -1380,8 +1380,10 @@ struct MeasurementsScreen: View {
                             subtitle: recentReadingLine(m) + (measurementForComputation(m) == nil ? " · Unit needs review — excluded from calculations" : "") + (editable ? " · tap to delete" : ""),
                             onClick: !editable ? nil : { deleteReading = m }
                         )
-                        if let id = m.document_id {
-                            ReadingDocumentLink(repo: vm.repo, session: session, documentId: id) { onNavigate("document/\($0)") }
+                        .below {
+                            if let id = m.document_id {
+                                ReadingDocumentLink(repo: vm.repo, session: session, documentId: id) { onNavigate("document/\($0)") }
+                            }
                         }
                     }
                     if recent.count > recentRowsShown {

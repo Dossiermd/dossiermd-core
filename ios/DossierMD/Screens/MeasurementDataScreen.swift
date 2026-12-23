@@ -107,11 +107,10 @@ struct MeasurementDataScreen: View {
                                         }
                                     }
                                 )
+                                .below { documentLink(m) }
                             } else {
                                 RowItem(title: m.storedDisplay(), subtitle: rowSubtitle(m))
-                            }
-                            if let id = m.document_id {
-                                ReadingDocumentLink(repo: vm.repo, session: session, documentId: id, onOpen: onOpenDocument)
+                                    .below { documentLink(m) }
                             }
                         }
                         // A full page back means the server likely has older rows — fetch the next page.
@@ -194,6 +193,12 @@ struct MeasurementDataScreen: View {
             Button("Cancel", role: .cancel) {}
         } message: { m in
             Text("\(m.storedDisplay()) · \(fmtInstant(measuredMillis(m.measured_at)))")
+        }
+    }
+
+    @ViewBuilder private func documentLink(_ m: MeasurementOut) -> some View {
+        if let id = m.document_id {
+            ReadingDocumentLink(repo: vm.repo, session: session, documentId: id, onOpen: onOpenDocument)
         }
     }
 

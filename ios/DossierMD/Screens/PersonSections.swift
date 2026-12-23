@@ -1670,8 +1670,10 @@ private struct MeasurementsBody: View {
                     + (editable ? " · tap to delete" : ""),
                 onClick: editable ? { onDeleteReading(m) } : nil
             )
-            if let id = m.document_id {
-                ReadingDocumentLink(repo: repo, session: session, documentId: id, onOpen: onOpenDocument)
+            .below {
+                if let id = m.document_id {
+                    ReadingDocumentLink(repo: repo, session: session, documentId: id, onOpen: onOpenDocument)
+                }
             }
         }
         .sheet(isPresented: $editRangeOpen) {

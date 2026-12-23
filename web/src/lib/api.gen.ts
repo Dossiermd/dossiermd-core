@@ -18468,7 +18468,7 @@ export interface components {
             custom_metric?: string | null;
             /**
              * Document Id
-             * @description The document this reading was read from: one of the same person's. Batch uploads ignore it.
+             * @description The document this reading was read from: one of the same person's. A document that no longer exists is not linked. Batch uploads ignore it.
              */
             document_id?: string | null;
             /** Measured At */

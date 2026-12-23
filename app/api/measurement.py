@@ -423,22 +423,26 @@ def _out(
     )
 
 
-async def _require_source_document(
+async def _source_document(
     session: AsyncSession, family_id: uuid.UUID, req: MeasurementCreate, current: CurrentUser
-) -> None:
-    """The document a reading names must be this person's. For an API token a private one is not
-    found either, as in every other answer it gets."""
+) -> uuid.UUID | None:
+    """The document to link the reading to. One that is gone gives no link, as if it had been
+    deleted after the save: a phone may send a reading long after its document was deleted, and
+    the reading must not be lost. For an API token a private document is gone too. Another
+    person's document is refused."""
     if req.document_id is None:
-        return
-    stmt = select(Document.id).where(
-        Document.id == req.document_id,
-        Document.family_id == family_id,
-        Document.member_id == req.member_id,
+        return None
+    stmt = select(Document.member_id).where(
+        Document.id == req.document_id, Document.family_id == family_id
     )
     if current.scopes is not None:
         stmt = stmt.where(source_predicate("documents", family_id=family_id, check_scan=False))
-    if await session.scalar(stmt) is None:
+    found = (await session.execute(stmt)).first()
+    if found is None:
+        return None
+    if found.member_id != req.member_id:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "linked document not found")
+    return req.document_id
 
 
 async def _held_copies(
@@ -570,7 +574,7 @@ async def log_measurement(
     )
 
     # After the family lock, so the document can't be deleted before the reading is stored.
-    await _require_source_document(session, family_id, req, current)
+    document_id = await _source_document(session, family_id, req, current)
 
     measured_at = req.measured_at or datetime.datetime.now(tz=datetime.UTC)
     reading = MeasurementValue(value=req.value, value2=req.value2, notes=req.notes)
@@ -644,8 +648,8 @@ async def log_measurement(
             )
     if held is not None:
         measurement, mirrored = held, 0
-        if req.document_id is not None:
-            held.document_id = req.document_id
+        if document_id is not None:
+            held.document_id = document_id
     else:
         measurement = await create_measurement(
             session,
@@ -658,7 +662,7 @@ async def log_measurement(
             principal=current.principal,
             source=req.source,
             source_app=req.source_app,
-            document_id=req.document_id,
+            document_id=document_id,
             custom_metric=draft.custom_metric,
             name_resolved=True,
         )

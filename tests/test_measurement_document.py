@@ -86,7 +86,7 @@ async def test_the_link_is_stored_and_listed_and_a_manual_reading_has_none(clien
     }
 
 
-async def test_another_persons_or_familys_document_is_refused(client):
+async def test_another_persons_or_familys_document_is_never_linked(client):
     token, fid, mid = await _ctx(client, "reading-doc-scope@example.com")
     other_token, other_fid, other_mid = await _ctx(client, "reading-doc-other@example.com")
     relative = await client.post(
@@ -95,12 +95,14 @@ async def test_another_persons_or_familys_document_is_refused(client):
     assert relative.status_code == 201, relative.text
     for did in (
         await _document(client, other_token, other_fid, other_mid),
-        await _document(client, token, fid, relative.json()["id"]),
         str(uuid.uuid4()),
     ):
-        refused = await _log(client, token, fid, _body(mid, did), status=404)
-        assert refused["detail"] == "linked document not found"
-    assert await _listed(client, token, fid) == []
+        # Not in this family: the reading is kept and has no link.
+        assert (await _log(client, token, fid, _body(mid, did)))["document_id"] is None
+    relatives = await _document(client, token, fid, relative.json()["id"])
+    refused = await _log(client, token, fid, _body(mid, relatives), status=404)
+    assert refused["detail"] == "linked document not found"
+    assert [r["document_id"] for r in await _listed(client, token, fid)] == [None, None]
 
 
 async def test_deleting_the_document_keeps_the_reading_and_a_replay_still_answers(client):
@@ -117,6 +119,11 @@ async def test_deleting_the_document_keeps_the_reading_and_a_replay_still_answer
     replay = await client.post(url, json=_body(mid, did), headers=headers)
     assert replay.status_code == 201, replay.text
     assert replay.json()["id"] == row["id"]
+    # A phone that was offline sends its reading only now: it is kept, without the link.
+    late = {**_auth(token), "Idempotency-Key": uuid.uuid4().hex}
+    queued = await client.post(url, json=_body(mid, did, value=79), headers=late)
+    assert queued.status_code == 201, queued.text
+    assert queued.json()["document_id"] is None
 
 
 async def test_saving_the_same_reading_again_from_a_document_links_the_stored_one(client):
@@ -175,13 +182,13 @@ async def test_a_mirror_in_another_family_has_no_link(client):
 
 async def test_an_api_key_never_learns_of_a_private_document(client):
     token, fid, mid = await _ctx(client, "reading-doc-pat@example.com")
+    pat = await _mint(client, token, ["measurements:read", "measurements:write"])
     # Logged in the other family first: a second save here then keeps the copy and links it.
     second, second_mid = await _second_family(client, token)
     await _log(client, token, second, _body(second_mid))
     did = await _document(client, token, fid, mid)
     kept = await _log(client, token, fid, _body(mid, did, overwrite=True))
     assert kept["document_id"] == did
-    pat = await _mint(client, token, ["measurements:read", "measurements:write"])
 
     async def seen() -> set[str | None]:
         out = set()
@@ -216,12 +223,13 @@ async def test_an_api_key_never_learns_of_a_private_document(client):
         await s.commit()
     assert await seen() == {None}
     # Nor may it link a reading to one: the answer is the one for a document that isn't there.
-    refused = await client.post(
+    unlinked = await client.post(
         "/api/v1/measurements", json=_body(mid, did, value=70), headers=_auth(pat)
     )
-    assert refused.status_code == 404
-    [row] = await _listed(client, token, fid)
-    assert row["document_id"] == did  # its owner still sees it
+    assert unlinked.status_code == 201, unlinked.text
+    # Its owner still sees the first link, and that the second was not made.
+    links = {r["value"]: r["document_id"] for r in await _listed(client, token, fid)}
+    assert links == {81.2: did, 70: None}
 
 
 async def test_hub_and_report_never_name_the_document(client):
@@ -241,14 +249,20 @@ async def test_hub_and_report_never_name_the_document(client):
         assert did not in text
 
 
-async def test_a_linked_reading_is_never_packed(client):
-    """Packed readings have no column for the link, so ``lab_import`` must stay out."""
+@pytest.mark.parametrize(("source", "linked"), [("lab_import", False), ("device", True)])
+async def test_a_scanned_or_linked_reading_is_never_packed(client, source, linked):
+    """Packed readings have no column for the link, so ``lab_import`` must stay out, and so must
+    a linked reading of any other source."""
     token, fid, mid = await _ctx(client, "reading-doc-pack@example.com")
     did = await _document(client, token, fid, mid)
     day = datetime.datetime.now(datetime.UTC) - datetime.timedelta(days=100)
     seeded = await _seed_device_days(client, token, fid, mid, days=[day.date()])
     async with db.SessionLocal() as s:
-        await s.execute(update(Measurement).values(source="lab_import", document_id=uuid.UUID(did)))
+        await s.execute(
+            update(Measurement).values(
+                source=source, document_id=uuid.UUID(did) if linked else None
+            )
+        )
         await s.commit()
     await _compact(fid)
     async with db.SessionLocal() as s:

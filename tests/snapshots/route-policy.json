@@ -4767,7 +4767,7 @@
         "app.api.measurement._held_copies",
         "app.api.measurement._out",
         "app.api.measurement._refresh_replaced_mirrors",
-        "app.api.measurement._require_source_document",
+        "app.api.measurement._source_document",
         "app.api.measurement.publish_member_families",
         "app.deps.require_family_member",
         "app.deps.require_locked_family_access",
