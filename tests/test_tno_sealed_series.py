@@ -6,7 +6,10 @@ case stay apart, and a chart read with the family's keys rebuilds a stale cache.
 from __future__ import annotations
 
 import datetime
+import io
+import json
 import time
+import zipfile
 from collections import Counter
 
 import pytest
@@ -24,7 +27,8 @@ from app.models.measurement import (
     MeasurementRollupState,
     MetricType,
 )
-from app.models.schedule import CalendarEvent
+from app.models.schedule import CalendarEvent, EventStatus
+from app.security.boundary import open_family_cipher
 from app.security.grant_context import EPOCH_STORE, with_vault_bundle
 from app.security.principal import Principal
 from app.security.tokens import create_token
@@ -33,6 +37,7 @@ from app.services import measurement as svc
 from app.services.hubs.series import count_raw, read_buckets
 from app.services.measurement import ROLLUP_PAYLOAD_VERSION, mark_rollups_stale
 from app.services.measurement_compaction import compact_family
+from app.services.schedule import _encrypt_into, decrypt_event
 from app.tasks import InlineDispatcher
 from tests.hub_helpers import resolve_ctx
 from tests.test_tno_grants_and_lazy_batches import _seed_tno_family
@@ -45,26 +50,33 @@ AT = "2026-06-01T10:00:00Z"
 class Fam:
     def __init__(self, client, seeded):
         self.client = client
-        self.uid, self.fid, self.mid, tv, self.dk, _, self.vault, _ = seeded
+        self.uid, self.fid, self.mid, tv, self.dk, self.dk_private, self.vault, _ = seeded
         self.token = create_token(str(self.uid), "access", token_version=tv)
 
     @property
     def bundle(self) -> VaultKeyBundle:
+        return self.keys()
+
+    def keys(self, *, seed=True, private=False) -> VaultKeyBundle:
         return VaultKeyBundle(
             family_id=self.fid,
             key_epoch=1,
             dk_standard=bytearray(self.dk),
-            priv_vault_seed=bytearray(self.vault.seed),
+            dk_private=bytearray(self.dk_private) if private else None,
+            priv_vault_seed=bytearray(self.vault.seed) if seed else None,
         )
 
-    async def send(self, method: str, path: str, *, token=None, keyed=True, **kw):
+    async def send(
+        self, method: str, path: str, *, token=None, keyed=True, bundle=None, asks=None, **kw
+    ):
+        """``asks``: the code of the 428 this request must be answered with."""
         token = token or self.token
         path = f"/families/{self.fid}/{path}"
         headers = {"Authorization": f"Bearer {token}"}
         if keyed:
             headers["X-Vault-Grant"] = seal_vault_grant(
                 epoch=EPOCH_STORE.current_epoch(),
-                bundle=self.bundle,
+                bundle=bundle or self.bundle,
                 bearer_token=token,
                 method=method,
                 path=path,
@@ -73,6 +85,9 @@ class Fam:
         else:
             headers |= MARKER
         r = await self.client.request(method, path, headers=headers, **kw)
+        if asks:
+            assert (r.status_code, r.json()["detail"]["code"]) == (428, asks), r.text
+            return None
         assert r.status_code in (200, 201), r.text
         return r.json()
 
@@ -88,6 +103,21 @@ class Fam:
 
     async def log(self, name, value=1.0, at=AT, **extra):
         return await self.send("POST", "measurements", json=self.reading(name, value, at, **extra))
+
+    async def remind(self, name):
+        today = datetime.datetime.now(tz=datetime.UTC).date()
+        return await self.send(
+            "POST",
+            "events",
+            json={
+                "member_id": str(self.mid),
+                "event_type": "measurement",
+                "title": "Measure",
+                "scheduled_for": today.isoformat(),
+                "metric_type": "other",
+                "custom_metric": name,
+            },
+        )
 
     async def batch(self, *readings, keyed=True, source="manual"):
         return await self.send(
@@ -225,6 +255,20 @@ async def test_a_typed_name_folds_onto_a_reading_that_was_stored_without_keys(fa
 
 
 @pytest.mark.asyncio
+async def test_a_typed_name_asks_for_the_seed_while_a_reading_has_no_name(fam):
+    """An ordinary request leaves the seed out, so the app is asked for it and sends it again."""
+    await fam.batch(fam.reading("Ketones", 1.0), keyed=False, source="device")
+    typed = fam.reading("ketones", 2.0, "2026-06-02T10:00:00Z")
+    lean = {"bundle": fam.keys(seed=False)}
+    await fam.send("POST", "measurements", json=typed, asks="vault_pending_batches", **lean)
+    assert (await fam.send("POST", "measurements", json=typed))["custom_metric"] == "Ketones"
+    # Named by that write, so the next one isn't asked.
+    typed = fam.reading("KETONES", 3.0, "2026-06-03T10:00:00Z")
+    out = await fam.send("POST", "measurements", json=typed, **lean)
+    assert out["custom_metric"] == "Ketones"
+
+
+@pytest.mark.asyncio
 async def test_a_name_that_cannot_be_read_is_never_folded_onto(fam):
     await fam.log("Ketones", 1.0)
     async with _db.SessionLocal() as s:
@@ -235,22 +279,7 @@ async def test_a_name_that_cannot_be_read_is_never_folded_onto(fam):
 
 @pytest.mark.asyncio
 async def test_a_reminder_and_its_readings_share_one_spelling(fam):
-    today = datetime.datetime.now(tz=datetime.UTC).date()
-
-    async def remind(name):
-        return await fam.send(
-            "POST",
-            "events",
-            json={
-                "member_id": str(fam.mid),
-                "event_type": "measurement",
-                "title": "Measure",
-                "scheduled_for": today.isoformat(),
-                "metric_type": "other",
-                "custom_metric": name,
-            },
-        )
-
+    remind = fam.remind
     # The reminder first: the reading takes its spelling.
     assert (await remind("Ketones"))["custom_metric"] == "Ketones"
     assert (await fam.log("ketones", 1.0))["custom_metric"] == "Ketones"
@@ -260,28 +289,48 @@ async def test_a_reminder_and_its_readings_share_one_spelling(fam):
     assert event["custom_metric"] == "Water"
     out = await fam.send("PATCH", f"events/{event['id']}", json={"custom_metric": "KETONES"})
     assert out["custom_metric"] == "Ketones"
-    # Its own old spelling doesn't hold an edit back.
+    # The old spelling, its own or another reminder's, doesn't hold a correction back.
     event = await remind("mood")
+    assert (await remind("MOOD"))["custom_metric"] == "mood"
     out = await fam.send("PATCH", f"events/{event['id']}", json={"custom_metric": "Mood"})
     assert out["custom_metric"] == "Mood"
 
 
 @pytest.mark.asyncio
+async def test_only_an_open_reminder_gives_its_spelling_and_a_reading_comes_first(fam):
+    event = await fam.remind("ketones")
+    async with _db.SessionLocal() as s:
+        await s.execute(update(CalendarEvent).values(status=EventStatus.cancelled))
+        await s.commit()
+    assert (await fam.log("Ketones", 1.0))["custom_metric"] == "Ketones"
+    async with _db.SessionLocal() as s:
+        await s.execute(update(CalendarEvent).values(status=EventStatus.scheduled))
+        await s.commit()
+    assert event["custom_metric"] == "ketones"
+    # The open reminder still says "ketones"; the readings say "Ketones".
+    out = await fam.log("ketones", 2.0, "2026-06-02T10:00:00Z")
+    assert out["custom_metric"] == "Ketones"
+
+
+@pytest.mark.asyncio
+async def test_a_private_reminder_neither_blocks_a_typed_name_nor_lends_it_its_own(fam):
+    await fam.remind("ketones")
+    async with _db.SessionLocal() as s:
+        with with_vault_bundle(fam.keys(private=True)):
+            async with open_family_cipher(s, fam.fid, Principal.worker("t"), reason="t") as cipher:
+                event = await s.scalar(select(CalendarEvent))
+                content = decrypt_event(cipher, event)
+                event.exclude_from_processing = True
+                _encrypt_into(cipher, event, content, raw_custom_metric="ketones")
+        await s.commit()
+    assert (await fam.log("Ketones", 1.0))["custom_metric"] == "Ketones"
+
+
+@pytest.mark.asyncio
 async def test_a_reminder_name_reaches_only_a_save_that_folds_a_typed_name(fam):
-    """The voice parser is given the series names of readings, never of (private) reminders."""
+    """The voice parser is given the series names of readings, never of reminders."""
     await fam.log("Ketones", 1.0)
-    await fam.send(
-        "POST",
-        "events",
-        json={
-            "member_id": str(fam.mid),
-            "event_type": "measurement",
-            "title": "Measure",
-            "scheduled_for": "2026-06-01",
-            "metric_type": "other",
-            "custom_metric": "Secret",
-        },
-    )
+    await fam.remind("Secret")
 
     async def names(**kw):
         async with _db.SessionLocal() as s:
@@ -312,19 +361,7 @@ async def test_a_hub_reads_the_packed_buckets_of_a_sealed_series(fam):
 
 @pytest.mark.asyncio
 async def test_an_archive_import_gives_a_reminder_the_spelling_of_its_readings(fam):
-    today = datetime.datetime.now(tz=datetime.UTC).date()
-    await fam.send(
-        "POST",
-        "events",
-        json={
-            "member_id": str(fam.mid),
-            "event_type": "measurement",
-            "title": "Measure",
-            "scheduled_for": today.isoformat(),
-            "metric_type": "other",
-            "custom_metric": "ketones",
-        },
-    )
+    await fam.remind("ketones")
     await fam.batch(fam.reading("Ketones", 1.0), source="device")
     principal = Principal.user(str(fam.uid))
     async with _db.SessionLocal() as s:
@@ -332,6 +369,12 @@ async def test_an_archive_import_gives_a_reminder_the_spelling_of_its_readings(f
             spool, _name = await build_portable_archive(s, fam.fid, principal)
     with spool:
         archive = spool.read()
+    with zipfile.ZipFile(io.BytesIO(archive)) as z:
+        manifest = json.loads(z.read("manifest.json"))
+        archived = json.loads(z.read("data/measurements.json"))
+    # The viewer finds a series' policy by the name its readings carry.
+    policies = manifest["resolved_measurement_ranges"]["app"]
+    assert {p["custom_metric"] for p in policies} == {r["custom_metric"] for r in archived}
     async with _db.SessionLocal() as s:
         with with_vault_bundle(fam.bundle):
             await import_portable_archive(
@@ -388,6 +431,18 @@ async def test_a_keyless_write_costs_only_its_own_days(fam, monkeypatch):
     assert out["coverage"]["complete"] is True and out["coverage"]["version"] == 4
     assert [d["count"] for d in out["days"]] == [1, 1, 2]
     assert built == [{3}]
+
+
+@pytest.mark.asyncio
+async def test_a_chart_read_asks_for_the_seed_that_keyless_readings_need(fam):
+    lean = fam.keys(seed=False)
+    await fam.batch(fam.reading("Ketones", 1.0), keyed=False, source="device")
+    await fam.daily(bundle=lean, asks="vault_pending_batches")
+    vid, vtv = await _add_login(fam.fid, "sealed-seed-viewer@example.com", Role.viewer)
+    viewer = create_token(str(vid), "access", token_version=vtv)
+    assert (await fam.daily(token=viewer, bundle=lean))["coverage"]["complete"] is False
+    assert (await fam.daily())["coverage"]["complete"] is True
+    assert (await fam.daily(bundle=lean))["coverage"]["complete"] is True
 
 
 @pytest.mark.asyncio
@@ -496,6 +551,10 @@ async def test_days_with_a_reading_in_no_named_series_are_not_certified(fam, mon
     monkeypatch.setattr("app.security.boundary._fold_vault_batches_with_cipher", no_fold)
     assert (await fam.daily())["coverage"]["complete"] is False
     assert (await fam.state()).version != ROLLUP_PAYLOAD_VERSION
+    # The seed didn't help, so the next reads neither try again nor ask for it.
+    async with _db.SessionLocal() as s:
+        assert (await s.scalar(select(ClinicalDataRepairState))).phase == "paused"
+    assert (await fam.daily(bundle=fam.keys(seed=False)))["coverage"]["complete"] is False
 
 
 @pytest.mark.asyncio

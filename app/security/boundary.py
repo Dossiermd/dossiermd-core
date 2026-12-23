@@ -1291,6 +1291,30 @@ async def may_write_on_read(
     return is_grant_header_request() and await _may_fold_on_read(session, family_id, principal)
 
 
+async def require_ingest_seed(session: AsyncSession, family_id: uuid.UUID) -> None:
+    """Raise the typed 428 ``vault_pending_batches`` when readings stored without keys wait for
+    this request's keys and its grant left out the seed that opens them. The client then sends the
+    request again with the seed. A caller that isn't an HTTP request with a grant can't be asked."""
+    if not is_grant_header_request():
+        return
+    await ensure_vault_bundle_checked(session, family_id)
+    bundle = resolve_vault_bundle_for_family(family_id)
+    try:
+        has_seed = bundle.priv_vault_seed is not None
+    finally:
+        bundle.zeroize()
+    if has_seed:
+        return
+    with session.no_autoflush:
+        pending = await session.scalar(
+            select(VaultBatch.id)
+            .where(VaultBatch.family_id == family_id, VaultBatch.slot != SLOT_PRIVATE)
+            .limit(1)
+        )
+    if pending is not None:
+        raise vault_pending_batches_exception(family_id=family_id, slot=SLOT_STANDARD)
+
+
 async def _keyed_read_should_fold(
     session: AsyncSession, family_id: uuid.UUID, principal: Principal
 ) -> bool:

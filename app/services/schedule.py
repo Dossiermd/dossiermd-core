@@ -659,18 +659,18 @@ async def reminder_series_name(
     name: str,
     principal: Principal,
     *,
-    editing: uuid.UUID | None = None,
+    editing: bool = False,
 ) -> str:
     """The series name to store on a reminder. The bell matches it to readings whatever the case,
     but on a ``tno_v3`` family it only has their indexes, one per spelling, so there the reminder
-    takes the spelling its readings already have. ``editing`` is the reminder being changed, whose
-    own old spelling doesn't count."""
+    takes the spelling its readings already have, and a new one also that of other reminders. An
+    edit may correct a spelling that only reminders have."""
     from app.services.measurement import custom_metric_names, stored_spelling
 
     if not await is_tno_v3_family(session, family_id):
         return name
     names = await custom_metric_names(
-        session, family_id, member_id, principal, reminders=True, except_event=editing
+        session, family_id, member_id, principal, reminders=not editing
     )
     return stored_spelling(names, name)
 

@@ -50,7 +50,7 @@ from app.models.measurement import (
     ObservationSource,
 )
 from app.security.boundary import family_cipher_scope, open_family_cipher
-from app.security.envelope import FamilyCipher, PrivateSlotUnavailableError
+from app.security.envelope import FamilyCipher
 from app.security.field_aad import field_aad
 from app.security.locks import acquire_family_crypto_lock, acquire_family_crypto_locks
 from app.security.principal import Principal
@@ -315,19 +315,18 @@ async def custom_metric_names(
     principal: Principal,
     *,
     reminders: bool = False,
-    except_event: uuid.UUID | None = None,
 ) -> list[str]:
     """Every stored spelling of this member's own (``other``) series names — rows and packed
     chunks. Tier-0: the plaintext ``custom_metric`` column only, never a decrypted value. On a
     ``tno_v3`` family the names are sealed: see ``_sealed_custom_metric_names``.
 
-    ``reminders`` adds the names reminders have there, private ones included, so only a save that
-    folds a typed name may ask for them. ``except_event`` is a reminder being edited."""
+    ``reminders`` adds the names reminders have there, so only a save that folds a typed name may
+    ask for them."""
     from app.security.tno_metadata import is_tno_v3_family
 
     if await is_tno_v3_family(session, family_id):
         return await _sealed_custom_metric_names(
-            session, family_id, member_id, principal, reminders, except_event
+            session, family_id, member_id, principal, reminders
         )
     stmt = (
         select(Measurement.custom_metric)
@@ -359,99 +358,144 @@ async def custom_metric_names(
 _NAME_TRIES = 3
 
 
+def _newest_of_each_series(
+    model: Any, at: Any, family_id: uuid.UUID, member_id: uuid.UUID, *where: Any
+) -> Select[Any]:
+    """The ``_NAME_TRIES`` newest rows of each of the person's named custom series."""
+    from app.services.connector_ingest import UNNAMED_SERIES
+
+    rank = (
+        func.row_number()
+        .over(partition_by=model.custom_metric, order_by=(at.desc(), model.id))
+        .label("rank")
+    )
+    ranked = (
+        select(model.id, rank)
+        .where(
+            model.family_id == family_id,
+            model.member_id == member_id,
+            model.metric_type == MetricType.other,
+            model.custom_metric.is_not(None),
+            model.custom_metric != UNNAMED_SERIES,
+            *where,
+        )
+        .subquery()
+    )
+    newest = select(ranked.c.id).where(ranked.c.rank <= _NAME_TRIES)
+    return select(model).where(model.id.in_(newest))
+
+
+async def sealed_series_names(
+    session: AsyncSession, family_id: uuid.UUID, member_id: uuid.UUID, cipher: FamilyCipher
+) -> dict[str, str]:
+    """The name behind each custom-series index of one person of a ``tno_v3`` family. An index
+    stands for one spelling, so one reading of each names the whole series."""
+    rows = list(
+        await session.scalars(
+            _newest_of_each_series(Measurement, Measurement.measured_at, family_id, member_id)
+        )
+    )
+    chunks: list[MeasurementChunk] = []
+    if await chunks_available(session):
+        chunks = list(
+            await session.scalars(
+                _newest_of_each_series(
+                    MeasurementChunk, MeasurementChunk.start_at, family_id, member_id
+                ).options(undefer(MeasurementChunk.payload_ciphertext))
+            )
+        )
+
+    def _read() -> dict[str, str]:
+        named: dict[str, str] = {}
+        for m in rows:
+            token = m.custom_metric
+            if token is not None and token not in named:
+                with contextlib.suppress(MeasurementDataUnreadable):
+                    decrypt_measurement(cipher, m)
+                if not is_blinded(name := stored_custom_name(m)):
+                    named[token] = name
+        for chunk in chunks:
+            token = chunk.custom_metric
+            if token is not None and token not in named:
+                for sample in _readable_chunks(cipher, [chunk]).get(chunk.id, []):
+                    if sample.custom_metric:
+                        named[token] = sample.custom_metric
+                        break
+        return named
+
+    return await asyncio.to_thread(_read)
+
+
 async def _sealed_custom_metric_names(
     session: AsyncSession,
     family_id: uuid.UUID,
     member_id: uuid.UUID,
     principal: Principal,
     reminders: bool,
-    except_event: uuid.UUID | None,
 ) -> list[str]:
-    """``custom_metric_names`` for a ``tno_v3`` family: a stored index stands for one spelling, so
-    one reading of each names the whole series. Empty without the family's keys.
+    """``custom_metric_names`` for a ``tno_v3`` family. Empty without the family's keys.
 
     A reminder's name counts too when a typed name is folded. The bell compares a reminder's index
     with the readings' without any key, so the first reading of a series must take the spelling its
-    reminder already has."""
-    from app.models.schedule import CalendarEvent
+    reminder already has. Once a series has readings, theirs is the only spelling that counts. A
+    private reminder is left out: an ordinary request doesn't carry the key that opens it."""
+    from app.models.schedule import CalendarEvent, EventStatus
+    from app.security.boundary import require_ingest_seed
     from app.security.tno_metadata import open_tno_grant_cipher
     from app.services.connector_ingest import UNNAMED_SERIES
     from app.services.schedule import decrypt_event
 
     if await lacks_keys_to_replace(session, family_id):
         return []
-
-    def _newest_of_each(model: Any, at: Any, *where: Any) -> Select[Any]:
-        rank = (
-            func.row_number()
-            .over(partition_by=model.custom_metric, order_by=(at.desc(), model.id))
-            .label("rank")
+    if await session.scalar(
+        select(Measurement.id)
+        .where(
+            Measurement.family_id == family_id,
+            Measurement.member_id == member_id,
+            Measurement.custom_metric == UNNAMED_SERIES,
         )
-        ranked = (
-            select(model.id, rank)
-            .where(
-                model.family_id == family_id,
-                model.member_id == member_id,
-                model.metric_type == MetricType.other,
-                model.custom_metric.is_not(None),
-                model.custom_metric != UNNAMED_SERIES,
-                *where,
-            )
-            .subquery()
-        )
-        return select(model).where(
-            model.id.in_(select(ranked.c.id).where(ranked.c.rank <= _NAME_TRIES))
-        )
+        .limit(1)
+    ):
+        # A name still sealed to the ingest key could be the one that was typed.
+        await require_ingest_seed(session, family_id)
 
     # Opened first: with the family's lock held this names the pending keyless readings.
     cipher = await open_tno_grant_cipher(session, family_id, principal)
     try:
-        rows = list(await session.scalars(_newest_of_each(Measurement, Measurement.measured_at)))
-        chunks: list[MeasurementChunk] = []
-        if await chunks_available(session):
-            chunks = list(
-                await session.scalars(
-                    _newest_of_each(MeasurementChunk, MeasurementChunk.start_at).options(
-                        undefer(MeasurementChunk.payload_ciphertext)
-                    )
+        names = set((await sealed_series_names(session, family_id, member_id, cipher)).values())
+        if not reminders:
+            return sorted(names)
+        events = list(
+            await session.scalars(
+                _newest_of_each_series(
+                    CalendarEvent,
+                    CalendarEvent.scheduled_for,
+                    family_id,
+                    member_id,
+                    CalendarEvent.status == EventStatus.scheduled,
+                    CalendarEvent.exclude_from_processing.is_(False),
                 )
             )
-        events: list[CalendarEvent] = []
-        if reminders:
-            stmt = _newest_of_each(
-                CalendarEvent,
-                CalendarEvent.scheduled_for,
-                CalendarEvent.id.is_distinct_from(except_event),
-            )
-            events = list(await session.scalars(stmt))
+        )
 
-        def _read() -> set[str]:
-            named: dict[str | None, str] = {}
-            for m in rows:
-                token = m.custom_metric
-                if token not in named:
-                    with contextlib.suppress(MeasurementDataUnreadable):
-                        decrypt_measurement(cipher, m)
-                    if not is_blinded(name := stored_custom_name(m)):
-                        named[token] = name
-            for chunk in chunks:
-                if chunk.custom_metric not in named:
-                    for sample in _readable_chunks(cipher, [chunk]).get(chunk.id, []):
-                        if sample.custom_metric:
-                            named[chunk.custom_metric] = sample.custom_metric
-                            break
+        def _read_events() -> set[str]:
+            found: set[str] = set()
             for event in events:
-                token = event.custom_metric
-                if token not in named:
-                    with contextlib.suppress(
-                        InvalidTag, PrivateSlotUnavailableError, ValueError, KeyError
-                    ):
-                        decrypt_event(cipher, event)
-                    if event.custom_metric and not is_blinded(event.custom_metric):
-                        named[token] = event.custom_metric
-            return set(named.values())
+                with contextlib.suppress(InvalidTag, ValueError, KeyError):
+                    decrypt_event(cipher, event)
+                if event.custom_metric and not is_blinded(event.custom_metric):
+                    found.add(event.custom_metric)
+            return found
 
-        return sorted(await asyncio.to_thread(_read))
+        with_readings = {_custom_key(name) for name in names}
+        return sorted(
+            names
+            | {
+                name
+                for name in await asyncio.to_thread(_read_events)
+                if _custom_key(name) not in with_readings
+            }
+        )
     finally:
         cipher.close()
 
@@ -3432,6 +3476,7 @@ async def _rebuild_sealed_window(
     """One window of ``rebuild_sealed_rollups``. Whether there is another one to build."""
     from app.models.clinical_data_repair import ClinicalDataRepairState
     from app.models.family import Family
+    from app.security.boundary import require_ingest_seed
     from app.services.connector_ingest import UNNAMED_SERIES
 
     # Never waits: another request that rebuilds or writes now holds this lock.
@@ -3453,6 +3498,7 @@ async def _rebuild_sealed_window(
         if _aware(paused.updated_at) > datetime.datetime.now(tz=datetime.UTC) - ROLLUP_PAUSE:
             return False
         await session.delete(paused)
+    await require_ingest_seed(session, family_id)
     # Opening the keys also names the pending keyless readings, so the state is read after it.
     async with open_family_cipher(
         session, family_id, principal, reason="rebuild measurement rollups"
@@ -3473,18 +3519,19 @@ async def _rebuild_sealed_window(
             datetime.datetime.combine(day, datetime.time.min, tzinfo=datetime.UTC)
             for day in (cursor, end)
         )
-        if await session.scalar(
-            select(Measurement.id)
-            .where(
-                Measurement.family_id == family_id,
-                Measurement.custom_metric == UNNAMED_SERIES,
-                Measurement.measured_at >= lo,
-                Measurement.measured_at < hi,
-            )
-            .limit(1)
-        ):
-            return False  # a reading that is still in no named series would be missing
         try:
+            if await session.scalar(
+                select(Measurement.id)
+                .where(
+                    Measurement.family_id == family_id,
+                    Measurement.custom_metric == UNNAMED_SERIES,
+                    Measurement.measured_at >= lo,
+                    Measurement.measured_at < hi,
+                )
+                .limit(1)
+            ):
+                # The seed was there and the reading still has no name: no chart would hold it.
+                raise MeasurementDataUnreadable
             await _refresh_rollups(
                 session,
                 family_id=family_id,
@@ -3514,9 +3561,12 @@ async def rebuild_sealed_rollups(
     The worker holds no key for such a family (``families_needing_rollups`` leaves it out), so a
     chart read rebuilds it, for about ``_SEALED_REBUILD_SECONDS``, from the first day that may be
     wrong. What is left goes on with the next read. Only for a login that may write to the family,
-    under the same rule as folding on a read. The read goes on whatever happens here.
+    under the same rule as folding on a read. The read goes on whatever happens here, except that
+    the client is asked for the ingest seed when readings stored without keys wait for it.
 
     Ends the caller's transaction: call it before the request takes any lock or opens a cipher."""
+    from fastapi import HTTPException
+
     from app.security.boundary import may_write_on_read
     from app.security.tno_metadata import is_tno_v3_family
 
@@ -3535,6 +3585,9 @@ async def rebuild_sealed_rollups(
             await session.commit()
     except Exception as exc:
         await session.rollback()
+        detail = exc.detail if isinstance(exc, HTTPException) else None
+        if isinstance(detail, dict) and detail.get("code") == "vault_pending_batches":
+            raise
         logging.getLogger(__name__).warning(
             "sealed_rollups_not_rebuilt family=%s error=%s", family_id, type(exc).__name__
         )

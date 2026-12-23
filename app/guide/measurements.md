@@ -96,7 +96,9 @@ read is never summed without it: the write goes ahead, the day's buckets are dro
 family's cache is marked stale, while the rebuild still stops there). On a `tno_v3` family the
 worker holds no key, so `rebuild_sealed_rollups` rebuilds a stale cache inside a keyed
 `GET /measurements/daily`: a bounded slice per read, only for a login that may write, committed
-window by window before the request takes a lock. A write whose first day is known passes `since`
+window by window before the request takes a lock. When readings stored without keys wait and the
+grant left out the ingest seed, that read (and a save of a typed series name) answers the 428
+`vault_pending_batches`, and the client sends it again with the seed. A write whose first day is known passes `since`
 to `mark_rollups_stale`, so the days before it stay trusted. Exploded readings carry
 **synthetic resolvable ids** (chunk-id prefix + sample index): `PATCH`/`DELETE
 /measurements/{id}` fall back to chunk rewrite (delete = new chunk without the sample; edit =

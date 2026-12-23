@@ -647,7 +647,7 @@ async def update_calendar_event(
         )
         if raw_cm and data.get("custom_metric"):
             raw_cm = await reminder_series_name(
-                session, family_id, event.member_id, raw_cm, current.principal, editing=event.id
+                session, family_id, event.member_id, raw_cm, current.principal, editing=True
             )
         # Names go on the row only once blinded, so a self-keyed family's never reach it plain.
         event.questionnaire_key = (
