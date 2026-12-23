@@ -105,7 +105,8 @@ fun summarySeriesKey(m: MeasurementOut): String =
 
 sealed class SummaryState {
     data class Ready(val summary: SeriesSummaryOut) : SummaryState()
-    data class Unavailable(val message: String = SUMMARY_UNAVAILABLE) : SummaryState()
+    /** [pending]: the read has not answered yet. */
+    data class Unavailable(val message: String = SUMMARY_UNAVAILABLE, val pending: Boolean = false) : SummaryState()
     data class Unsupported(val message: String = SUMMARY_UNSUPPORTED) : SummaryState()
 }
 

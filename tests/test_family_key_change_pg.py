@@ -11,7 +11,7 @@ from app.security.locks import acquire_family_crypto_lock, backup_capture_lock
 from app.services import key_change
 from tests.key_change_helpers import ChangedDevice, new_keys
 from tests.report_review_cases import enforced_mode  # noqa: F401
-from tests.test_family_key_change import _body, _flag_on, _owner, _path, _row  # noqa: F401
+from tests.test_family_key_change import _body, _owner, _path, _row
 from tests.test_tno_outward_reports import TITLE
 
 pytestmark = [

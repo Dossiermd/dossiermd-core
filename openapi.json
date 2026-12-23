@@ -4777,6 +4777,30 @@
             "title": "Labs Recent",
             "type": "integer"
           },
+          "last_appointment_on": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Appointment On"
+          },
+          "last_lab_on": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Lab On"
+          },
           "member_id": {
             "format": "uuid",
             "title": "Member Id",
@@ -18263,9 +18287,15 @@
             "type": "array"
           },
           "private": {
-            "default": false,
-            "title": "Private",
-            "type": "boolean"
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Private"
           }
         },
         "required": [
@@ -48947,6 +48977,30 @@
         "title": "UnitUpdate",
         "type": "object"
       },
+      "UploadLimitsOut": {
+        "description": "What the server accepts in one document or scan upload.",
+        "properties": {
+          "file_bytes": {
+            "title": "File Bytes",
+            "type": "integer"
+          },
+          "files": {
+            "title": "Files",
+            "type": "integer"
+          },
+          "total_bytes": {
+            "title": "Total Bytes",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "file_bytes",
+          "total_bytes",
+          "files"
+        ],
+        "title": "UploadLimitsOut",
+        "type": "object"
+      },
       "UpperLimitAssessmentOut": {
         "properties": {
           "amount": {
@@ -49177,6 +49231,9 @@
             ],
             "title": "Trial Ends At"
           },
+          "upload_limits": {
+            "$ref": "#/components/schemas/UploadLimitsOut"
+          },
           "user_seats": {
             "anyOf": [
               {
@@ -49199,6 +49256,7 @@
           "member_seats",
           "storage_used_bytes",
           "storage_quota_bytes",
+          "upload_limits",
           "preferred_taxonomy"
         ],
         "title": "UsageOut",
@@ -99907,9 +99965,16 @@
                 "default": "other"
               },
               "exclude_from_processing": {
-                "default": false,
-                "title": "Exclude From Processing",
-                "type": "boolean"
+                "anyOf": [
+                  {
+                    "type": "boolean"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "description": "Keep private. Omitted: the family's 'Private by default' setting. In a family that holds its own keys an API key can't save a private document: the answer is 409.",
+                "title": "Exclude From Processing"
               },
               "file": {
                 "contentMediaType": "application/octet-stream",

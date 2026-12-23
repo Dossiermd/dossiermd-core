@@ -1343,10 +1343,17 @@ private struct DayEditorCard: View {
     // the day as stored or reviewed, then the family default (private while unknown), so no
     // late answer ever overwrites a choice.
     @State private var chosenPrivacy: Bool?
+    /// While a save has no confirmed answer the editor shows what that save sent.
     private var keepPrivate: Bool {
-        cycleDayPrivacy(chosen: chosenPrivacy ?? (draftIsAttempt ? draft?.exclude_from_processing : nil), reviewed: draft?.exclude_from_processing,
-                        stored: dayShown?.exclude_from_processing, familyDefault: defaultPrivate)
+        if submit.editsLocked, let sent = try? submit.snapshot?.decoded(CycleLogCreate.self) {
+            return sent.exclude_from_processing ?? false
+        }
+        return cycleDayPrivacy(chosen: chosenPrivacy ?? (draftIsAttempt ? draft?.exclude_from_processing : nil), reviewed: draft?.exclude_from_processing,
+                               stored: dayShown?.exclude_from_processing, familyDefault: defaultPrivate)
     }
+    /// The privacy already recorded: the reviewed capture's own choice, else the saved day's. Nil on
+    /// a new day, which follows the family's "Private by default".
+    private var storedPrivacy: Bool? { draft?.exclude_from_processing ?? dayShown?.exclude_from_processing }
     // The day as the last landed read showed it. While the day reloads `current` is nil, so a
     // saved private day keeps showing (and saving) private instead of falling to the default.
     @State private var shownDay: CycleLogOut?
@@ -1432,7 +1439,7 @@ private struct DayEditorCard: View {
     // Offline before any read: a new day saves private (the fallback) and the server refuses it
     // as create-only if the day was saved elsewhere.
     private var privacyReady: Bool {
-        chosenPrivacy != nil || dayShown != nil || draft != nil || defaultPrivate != nil ||
+        chosenPrivacy != nil || storedPrivacy != nil || defaultPrivate != nil ||
             (offlineState.offline && landed == nil)
     }
 
@@ -1579,7 +1586,9 @@ private struct DayEditorCard: View {
                                 lh_test: lhTest,
                                 cervical_mucus: mucus,
                                 sexual_activity: activity,
-                                exclude_from_processing: keepPrivate,
+                                // An "off" nobody chose is left out: the server applies the setting as it
+                                // is when the day is saved, however long it waited in the queue.
+                                exclude_from_processing: keepPrivate || chosenPrivacy != nil || storedPrivacy != nil ? keepPrivate : nil,
                                 expected_updated_at: revision
                             )
                         )

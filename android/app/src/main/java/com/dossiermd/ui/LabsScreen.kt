@@ -1087,8 +1087,8 @@ internal fun AddLabPanelDialog(
     }
     var collectedOn by rememberField(memory, "collectedOn") { panel?.collected_on ?: seed?.collectedOn ?: today() }
     var fasting by rememberField(memory, "fasting") { panel?.fasting ?: false }
-    // A new panel's "Keep private" shows the unit's "Private by default"; until the person flips
-    // it, the create leaves the flag out and the server applies that same setting.
+    // A new panel's "Keep private" shows the unit's "Private by default"; a shown "on" is
+    // sent, and an "off" nobody chose is left out so the server applies that same setting.
     // TWIN: web AddLabPanelDialog / iOS AddLabPanelDialog (`privacyTouched`).
     val privacySeed = panel?.exclude_from_processing ?: availabilitySession?.usage?.default_private ?: false
     var keepPrivate by rememberField(memory, "keepPrivate") { privacySeed }
@@ -1251,7 +1251,7 @@ internal fun AddLabPanelDialog(
                                 document_id = seed?.documentId,
                                 lab_name = labName.trim().ifBlank { null },
                                 notes = notes.trim().ifBlank { null },
-                                exclude_from_processing = if (privacyTouched) keepPrivate else null,
+                                exclude_from_processing = keepPrivate.takeIf { it || privacyTouched },
                                 results = results,
                             ),
                         )

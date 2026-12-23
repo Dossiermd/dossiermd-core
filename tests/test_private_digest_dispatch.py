@@ -122,10 +122,10 @@ async def test_weekly_dispatch_with_blocked_file_notice(client, mail, monkeypatc
         session.add(notice)
         # These rows cannot contribute to this week's counts or dependencies.
         irrelevant = []
-        for offset, status, event_type in (
-            (8, EventStatus.scheduled, EventType.appointment),
-            (2, EventStatus.completed, EventType.appointment),
-            (2, EventStatus.scheduled, EventType.other),
+        for offset, status, event_type, is_reminder in (
+            (8, EventStatus.scheduled, EventType.appointment, False),
+            (2, EventStatus.completed, EventType.appointment, False),
+            (2, EventStatus.scheduled, EventType.other, True),
         ):
             irrelevant.append(
                 await source_row(
@@ -136,6 +136,7 @@ async def test_weekly_dispatch_with_blocked_file_notice(client, mail, monkeypatc
                     scheduled_for=case.today + datetime.timedelta(days=offset),
                     status=status,
                     event_type=event_type,
+                    is_reminder=is_reminder,
                 )
             )
         await session.commit()

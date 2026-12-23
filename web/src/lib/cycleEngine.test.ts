@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { addDaysIso, analyzeCycles, detectPeriodStarts } from "./cycle";
+import { addDaysIso, analyzeCycles, cycleOptionsFor, detectPeriodStarts } from "./cycle";
 import type { CycleLog } from "./types";
 
 function log(logged_on: string, flow: CycleLog["flow"] = "medium"): CycleLog {
@@ -152,5 +152,44 @@ describe("ovulation-suppressing contraception hides the fertile window", () => {
     // Periods are still predicted — the pill has a withdrawal bleed worth expecting.
     expect(s.nextPeriod).toBe("2026-02-26");
     expect(s.phase).not.toBe("fertile");
+  });
+});
+
+// TWIN: TwinLogicTest.kt / TwinLogicTests.swift, same cases.
+describe("cycleOptionsFor reads the pause and the contraception from the person's data", () => {
+  const ended = { active: false, ended_on: "2026-10-01" };
+
+  it("suppresses the fertile window for ovulation-suppressing contraception", () => {
+    const opts = cycleOptionsFor([], {
+      suppresses_ovulation: true,
+      expected_cycle_length: 30,
+      expected_period_length: 4,
+    });
+    expect(opts).toEqual({
+      pregnant: false,
+      postpartum: false,
+      postpartumSince: null,
+      suppressesOvulation: true,
+      expectedCycleLength: 30,
+      expectedPeriodLength: 4,
+    });
+    expect(analyzeCycles(period("2026-01-01"), "2026-01-12", opts).fertileWindow).toBeNull();
+  });
+
+  it("pauses after a birth, from the most recent one, until a period follows it", () => {
+    const opts = cycleOptionsFor([{ active: false, ended_on: "2023-02-01" }, ended], null);
+    expect(opts.postpartum).toBe(true);
+    expect(opts.postpartumSince).toBe("2026-10-01");
+    const before = period("2026-01-01");
+    expect(analyzeCycles(before, "2026-11-20", opts).phase).toBe("postpartum");
+    const after = [...before, ...period("2026-11-01")];
+    expect(analyzeCycles(after, "2026-11-20", opts).lastPeriodStart).toBe("2026-11-01");
+    expect(analyzeCycles(after, "2026-11-20", opts).phase).not.toBe("postpartum");
+  });
+
+  it("puts an active pregnancy ahead of an earlier birth", () => {
+    const opts = cycleOptionsFor([ended, { active: true, ended_on: null }], null);
+    expect(opts.pregnant).toBe(true);
+    expect(opts.postpartum).toBe(false);
   });
 });

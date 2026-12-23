@@ -20,7 +20,7 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import async_sessionmaker
 
 from app import db
-from app.backup.archive import create_backup, restore_backup, restore_backup_archive
+from app.backup.archive import restore_backup_archive
 from app.config import get_settings
 from app.models.erasure import ErasureRequest
 from app.models.family import Family, FamilyMember, Membership, Role
@@ -97,18 +97,13 @@ async def _seed(client, email):
     )
 
 
-async def _backup(client, case, backup_format):
-    if backup_format == "v2":
-        response = await client.get(
-            f"/families/{case.unit_id}/backup",
-            headers=await proof_headers(client, _auth(case.token), case.unit_id),
-        )
-        assert response.status_code == 200, response.text
-        return response.content
-    async with db.SessionLocal() as session:
-        archive = await create_backup(session, case.family_id, PRINCIPAL)
-        await session.commit()
-    return archive
+async def _backup(client, case) -> bytes:
+    response = await client.get(
+        f"/families/{case.unit_id}/backup",
+        headers=await proof_headers(client, _auth(case.token), case.unit_id),
+    )
+    assert response.status_code == 200, response.text
+    return response.content
 
 
 async def _sweep(case):
@@ -118,12 +113,9 @@ async def _sweep(case):
         await session.commit()
 
 
-async def _restore(backup, case, backup_format):
+async def _restore(backup, case):
     async with db.SessionLocal() as session:
-        if backup_format == "v2":
-            restored = await restore_backup_archive(session, backup, case.code, PRINCIPAL)
-        else:
-            restored = await restore_backup(session, backup, case.code, PRINCIPAL)
+        restored = await restore_backup_archive(session, backup, case.code, PRINCIPAL)
         await session.commit()
     return restored
 
@@ -136,15 +128,15 @@ async def _rejoin(case):
         await session.commit()
 
 
-async def _restored_case(client, monkeypatch, email, backup_format):
+async def _restored_case(client, monkeypatch, email):
     case = await _seed(client, email)
-    backup = await _backup(client, case, backup_format)
+    backup = await _backup(client, case)
     await _sweep(case)
     # Recovery on a different master key: the recovery-wrapped DEK is the only way back.
     destination = LocalKMS(b"\x07" * 32)
     monkeypatch.setattr("app.security.boundary.get_kms", lambda: destination)
     async with recovery_scope():
-        assert await _restore(backup, case, backup_format) == case.family_id
+        assert await _restore(backup, case) == case.family_id
     await _rejoin(case)
     return case, backup
 
@@ -172,12 +164,9 @@ async def _readiness(client):
     return await client.get("/readyz")
 
 
-@pytest.mark.parametrize("backup_format", ["v1", "v2"])
-async def test_restore_commits_pending_with_rows(client, monkeypatch, backup_format):
+async def test_restore_commits_pending_with_rows(client, monkeypatch):
     _ready(monkeypatch)
-    case, _ = await _restored_case(
-        client, monkeypatch, f"pending-{backup_format}@example.com", backup_format
-    )
+    case, _ = await _restored_case(client, monkeypatch, "pending@example.com")
     marker = await _marker(case.family_id)
     assert (marker.state, marker.checkpoint) == ("pending", "restored")
     assert marker.completed_at is None and marker.last_error is None
@@ -229,14 +218,14 @@ async def test_restore_commits_pending_with_rows(client, monkeypatch, backup_for
 
 async def test_failed_restore_writes_neither_rows_nor_marker(client, monkeypatch):
     case = await _seed(client, "failed-restore@example.com")
-    backup = await _backup(client, case, "v2")
+    backup = await _backup(client, case)
     await _sweep(case)
     from app.backup.limits import BackupValidationError
 
     case.code = " ".join(["abandon"] * 11 + ["about"])  # Valid checksum, wrong phrase.
     async with recovery_scope():
         with pytest.raises((BackupValidationError, ValueError, Exception)):
-            await _restore(backup, case, "v2")
+            await _restore(backup, case)
     assert await _marker(case.family_id) is None
     async with _observer() as session:
         assert await session.get(Family, case.family_id) is None
@@ -244,12 +233,12 @@ async def test_failed_restore_writes_neither_rows_nor_marker(client, monkeypatch
 
 
 async def test_prior_complete_marker_cannot_authorize_a_new_restore(client, monkeypatch):
-    case, backup = await _restored_case(client, monkeypatch, "again@example.com", "v2")
+    case, backup = await _restored_case(client, monkeypatch, "again@example.com")
     assert await resume_restore_replays() == 1
     first = (await _marker(case.family_id)).generation
     await _sweep(case)
     async with recovery_scope():
-        await _restore(backup, case, "v2")
+        await _restore(backup, case)
     marker = await _marker(case.family_id)
     assert marker.generation != first
     assert (marker.state, marker.checkpoint, marker.completed_at) == ("pending", "restored", None)
@@ -260,13 +249,13 @@ async def test_prior_complete_marker_cannot_authorize_a_new_restore(client, monk
 
 async def test_restore_without_the_recovery_scope_writes_nothing(client, monkeypatch):
     case = await _seed(client, "no-scope@example.com")
-    backup = await _backup(client, case, "v2")
+    backup = await _backup(client, case)
     await _sweep(case)
     with pytest.raises(RecoveryScopeRequiredError):
-        await _restore(backup, case, "v2")
+        await _restore(backup, case)
     monkeypatch.setattr(restore, "_sqlite_offline_test_gate", False)
     with pytest.raises(SQLiteRecoveryRefusedError):
-        await _restore(backup, case, "v2")
+        await _restore(backup, case)
     assert await _marker(case.family_id) is None
     async with _observer() as session:
         assert await session.get(Family, case.family_id) is None
@@ -277,7 +266,7 @@ async def test_concurrent_sqlite_recovery_is_refused(client, monkeypatch):
     """SQLite recovery is single-flight under the test gate, and refused
     outright without it. Real tasks, real scope; no sleeps, no mocked acquisition."""
     case = await _seed(client, "single-flight@example.com")
-    backup = await _backup(client, case, "v1")
+    backup = await _backup(client, case)
     await _sweep(case)
     holding, release = asyncio.Event(), asyncio.Event()
 
@@ -297,7 +286,7 @@ async def test_concurrent_sqlite_recovery_is_refused(client, monkeypatch):
         assert str(refused.value) == "SQLite recovery requires offline single-flight mode."
         # The second task cannot ride the first task's lease either.
         with pytest.raises(RecoveryScopeRequiredError):
-            await _restore(backup, case, "v1")
+            await _restore(backup, case)
         assert await _marker(case.family_id) is None
     finally:
         release.set()
@@ -312,7 +301,7 @@ async def test_concurrent_sqlite_recovery_is_refused(client, monkeypatch):
     monkeypatch.setattr(restore, "_sqlite_offline_test_gate", True)
     # Offline single-flight positive control: restore + real replay.
     async with recovery_scope():
-        await _restore(backup, case, "v1")
+        await _restore(backup, case)
         assert await resume_restore_replays() == 1
     assert (await _marker(case.family_id)).state == "complete"
 
@@ -326,7 +315,7 @@ async def test_online_sqlite_recovery_is_refused(client, monkeypatch, tmp_path, 
     from app.worker import main as worker
 
     case = await _seed(client, f"online-{entry}@example.com")
-    backup = await _backup(client, case, "v2")
+    backup = await _backup(client, case)
     await _sweep(case)
     monkeypatch.setattr(cli, "SessionLocal", db.SessionLocal)
     monkeypatch.setattr(restore, "_sqlite_offline_test_gate", False)
@@ -351,7 +340,7 @@ async def test_online_sqlite_recovery_is_refused(client, monkeypatch, tmp_path, 
         monkeypatch.setattr(worker, "SessionLocal", db.SessionLocal)
         monkeypatch.setattr(restore, "_sqlite_offline_test_gate", True)
         async with recovery_scope():
-            await _restore(backup, case, "v2")
+            await _restore(backup, case)
         monkeypatch.setattr(restore, "_sqlite_offline_test_gate", False)
         with pytest.raises(SQLiteRecoveryRefusedError):
             await worker.on_startup({})
@@ -362,7 +351,7 @@ async def test_online_sqlite_recovery_is_refused(client, monkeypatch, tmp_path, 
 
 
 async def test_detached_task_and_http_never_inherit_recovery(client, monkeypatch):
-    case, _ = await _restored_case(client, monkeypatch, "detached@example.com", "v1")
+    case, _ = await _restored_case(client, monkeypatch, "detached@example.com")
 
     async def read():
         async with db.SessionLocal() as session:
@@ -402,7 +391,7 @@ async def test_cancellation_releases_recovery_ownership(client):
 
 
 async def test_refused_transaction_stays_refused_until_rollback(client, monkeypatch):
-    case, _ = await _restored_case(client, monkeypatch, "sticky@example.com", "v1")
+    case, _ = await _restored_case(client, monkeypatch, "sticky@example.com")
     async with db.SessionLocal() as session:
         for _ in range(2):
             with pytest.raises(RestoreReplayPendingError):
@@ -415,10 +404,9 @@ async def test_refused_transaction_stays_refused_until_rollback(client, monkeypa
         assert await session.scalar(select(func.count()).select_from(Family)) == 1
 
 
-@pytest.mark.parametrize("backup_format", ["v1", "v2"])
 @pytest.mark.parametrize("stays", ["nothing", "placeholder", "placeholder_hereditary"])
 async def test_existing_completed_person_history_is_replayed_after_family_restore(
-    client, monkeypatch, backup_format, stays
+    client, monkeypatch, stays
 ):
     """History already in the database (``missing_from_db == []``) still re-cuts the
     restored rows: completed erasure history is not proof the restored rows were swept."""
@@ -426,10 +414,10 @@ async def test_existing_completed_person_history_is_replayed_after_family_restor
     from app.services.erasure.engine import run_due_erasures
     from app.services.erasure.ledger import missing_from_db
 
-    case = await _seed(client, f"history-{backup_format}-{stays}@example.com")
+    case = await _seed(client, f"history-{stays}@example.com")
     bob = await _add_member(client, case.token, case.unit_id, "Bob")
     bob_record = await _add_record(client, case.token, case.unit_id, bob["id"], "Kept")
-    backup = await _backup(client, case, backup_format)
+    backup = await _backup(client, case)
     async with db.SessionLocal() as session:
         await cut_person(
             session,
@@ -447,7 +435,7 @@ async def test_existing_completed_person_history_is_replayed_after_family_restor
         assert {r.status for r in await session.scalars(select(ErasureRequest))} == {"completed"}
     await _sweep(case)
     async with recovery_scope():
-        await _restore(backup, case, backup_format)
+        await _restore(backup, case)
     async with _observer() as session:
         assert await session.get(FamilyMember, case.alice) is not None  # Old rows are back.
     assert await resume_restore_replays() == 1
@@ -470,7 +458,7 @@ async def _retrying_restore(client, monkeypatch, email):
     from app.services.erasure.engine import run_due_erasures
 
     case = await _seed(client, email)
-    backup = await _backup(client, case, "v2")
+    backup = await _backup(client, case)
     async with db.SessionLocal() as session:
         await cut_person(
             session,
@@ -485,7 +473,7 @@ async def _retrying_restore(client, monkeypatch, email):
     await run_due_erasures()
     await _sweep(case)
     async with recovery_scope():
-        await _restore(backup, case, "v2")
+        await _restore(backup, case)
     await _rejoin(case)
 
     async def failing_sweep(session, request):
@@ -526,7 +514,7 @@ async def test_replay_summary_does_not_authorize_incomplete_restore(client, monk
 async def test_unreadable_mirror_keeps_fence(client, monkeypatch):
     from app.services.erasure import ledger
 
-    case, _ = await _restored_case(client, monkeypatch, "mirror-down@example.com", "v2")
+    case, _ = await _restored_case(client, monkeypatch, "mirror-down@example.com")
 
     from app.services.erasure import ledger_index_store
     from app.services.erasure.ledger_index_store import FsLedgerIndexStore
@@ -547,7 +535,7 @@ async def test_unreadable_mirror_keeps_fence(client, monkeypatch):
 
 
 async def test_running_marker_is_resumed_after_owner_dies(client, monkeypatch):
-    case, _ = await _restored_case(client, monkeypatch, "crash-left@example.com", "v2")
+    case, _ = await _restored_case(client, monkeypatch, "crash-left@example.com")
     async with _observer() as session:
         marker = await session.get(RestoreReplay, case.family_id)
         marker.state, marker.checkpoint = "running", "replayed"  # Owner killed mid-replay.
@@ -558,7 +546,7 @@ async def test_running_marker_is_resumed_after_owner_dies(client, monkeypatch):
 
 
 async def test_completion_commit_failure_leaves_replay_fenced(client, monkeypatch):
-    case, _ = await _restored_case(client, monkeypatch, "lost-lease@example.com", "v2")
+    case, _ = await _restored_case(client, monkeypatch, "lost-lease@example.com")
     original = restore.RecoveryLease.ensure_control
     calls = {"n": 0}
 
@@ -582,7 +570,7 @@ async def test_completion_commit_failure_leaves_replay_fenced(client, monkeypatc
 async def test_raw_database_preparation_replaces_snapshot_completion(client, monkeypatch, capsys):
     from app import cli
 
-    case, _ = await _restored_case(client, monkeypatch, "raw-db@example.com", "v2")
+    case, _ = await _restored_case(client, monkeypatch, "raw-db@example.com")
     assert await resume_restore_replays() == 1
     completed = (await _marker(case.family_id)).generation
     other = await _seed(client, "raw-db-other@example.com")
@@ -611,7 +599,7 @@ async def test_cli_restore_announces_success_only_after_verified_replay(
     from app.services.erasure import ledger
 
     case = await _seed(client, "cli-order@example.com")
-    backup = await _backup(client, case, "v2")
+    backup = await _backup(client, case)
     await _sweep(case)
     path = tmp_path / "backup.zip"
     path.write_bytes(backup)
@@ -898,7 +886,7 @@ async def test_side_session_refuses_while_a_generation_is_pending(client):
 
 async def test_raw_connection_after_a_refusal_is_refused(client, monkeypatch):
     """Item 9: after an after_begin refusal, ``session.connection()`` is refused too."""
-    case, _ = await _restored_case(client, monkeypatch, "raw-conn@example.com", "v1")
+    case, _ = await _restored_case(client, monkeypatch, "raw-conn@example.com")
     async with db.SessionLocal() as session:
         with pytest.raises(RestoreReplayPendingError):
             await session.get(Family, case.family_id)
@@ -995,7 +983,7 @@ def text_plan(sql):
 
 async def test_readyz_checks_replay_before_kms(client, monkeypatch):
     health = _ready(monkeypatch)
-    case, _ = await _restored_case(client, monkeypatch, "readyz@example.com", "v1")
+    case, _ = await _restored_case(client, monkeypatch, "readyz@example.com")
     for path in ("/readyz", "/health/ready"):
         response = await client.get(path)
         assert response.status_code == 503

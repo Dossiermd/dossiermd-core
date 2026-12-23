@@ -1597,10 +1597,10 @@ fun measurementDailyForDisplay(d: com.dossiermd.data.MeasurementDailyOut, unit: 
 /** Custom scales remain separate even when they share a metric name. */
 fun measurementComputationKey(m: com.dossiermd.data.MeasurementOut): String =
     seriesKeyOf(m) + if (m.metric_type == "other") "\u001f${m.unit.orEmpty()}" else ""
-fun measurementExclusionNote(rows: List<com.dossiermd.data.MeasurementOut>): String? {
-    val excluded = rows.count { measurementForComputation(it) == null }
-    return if (excluded == 0) null else "$excluded excluded from calculations — Unit needs review."
-}
+fun measurementExclusionNote(rows: List<com.dossiermd.data.MeasurementOut>): String? =
+    measurementExclusionNote(rows.count { measurementForComputation(it) == null })
+internal fun measurementExclusionNote(excluded: Int): String? =
+    if (excluded == 0) null else "$excluded excluded from calculations — Unit needs review."
 
 /** A bucket's last is only the last ELIGIBLE observation. TWIN: iOS Metrics.swift;
  * web sparklines check the newest original, and viewer series summaries use this same exclusion rule. */

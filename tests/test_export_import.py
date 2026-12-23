@@ -380,7 +380,7 @@ def test_archive_readme_is_independent_of_destination_settings(
         "family": {"name": "Fictional family"},
         "created_at": "2026-10-20T12:00:00Z",
         "format": "dossiermd.archive.v2",
-        "schema_version": 3,
+        "schema_version": 6,
         "counts": dict.fromkeys(
             (
                 "members",

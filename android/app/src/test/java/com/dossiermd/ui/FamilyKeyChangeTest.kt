@@ -1,0 +1,510 @@
+package com.dossiermd.ui
+
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTextReplacement
+import com.dossiermd.GrantCustodyTest
+import com.dossiermd.data.DossierMDRepository
+import com.dossiermd.data.FamilyKeyChange
+import com.dossiermd.data.FamilyMemberKeyOut
+import com.dossiermd.data.NotificationOut
+import com.dossiermd.data.PinLock
+import com.dossiermd.data.TokenPair
+import com.dossiermd.data.TokenStore
+import com.dossiermd.data.VaultKeysOut
+import com.dossiermd.data.VaultUnlockPrompt
+import com.dossiermd.health.HealthConnectManager
+import com.dossiermd.notify.notificationDeliveryText
+import com.dossiermd.security.OpaqueAccount
+import com.dossiermd.security.TnoCrypto
+import com.dossiermd.security.VaultCustody
+import com.google.gson.Gson
+import com.google.gson.JsonObject
+import com.google.gson.JsonParser
+import java.io.File
+import kotlinx.coroutines.runBlocking
+import okhttp3.mockwebserver.MockResponse
+import okhttp3.mockwebserver.RecordedRequest
+import org.junit.After
+import org.junit.Assert.assertArrayEquals
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.annotation.Config
+
+/**
+ * A family's keys change: the owner's phone makes the new ones, every other phone asks for the
+ * password. TWIN: web familyKeyChange.test.ts ↔ iOS FamilyKeyChangeTests.swift.
+ */
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [36], application = android.app.Application::class)
+class FamilyKeyChangeTest {
+    @get:Rule val compose = createComposeRule()
+
+    private val app = RuntimeEnvironment.getApplication()
+    private val gson = Gson()
+    private val family = "00000000-0000-4000-8000-0000000000a1"
+    private val owner = "00000000-0000-4000-8000-0000000000b1"
+    private val relative = "00000000-0000-4000-8000-0000000000b2"
+    private val email = "robert@example.test"
+    private val password = "correct horse battery"
+    private val account = FakeOpaqueAccount(email, password)
+    private val xwingSeed = ByteArray(32) { (it + 1).toByte() }
+    private val edSeed = ByteArray(32) { (it + 33).toByte() }
+    private val own = TnoCrypto.xwingKeygenDerand(xwingSeed)
+    private val other = TnoCrypto.xwingKeygenDerand(ByteArray(32) { 0x55 })
+    private val recovery = TnoCrypto.xwingKeygenDerand(ByteArray(32) { 0x51 })
+    private val path = "families/$family/key-change"
+    private val fake = FakeApi()
+    private val tokens = TokenStore(app, apiBase = { fake.baseUrl })
+    private val clients = fake.refreshClients(tokens)
+    private val repo = DossierMDRepository(clients.service, tokens, HealthConnectManager(app), refreshClients = clients)
+
+    /** Bearer and vault grant of each key-change request. */
+    private val asked = java.util.concurrent.CopyOnWriteArrayList<RecordedRequest>()
+
+    /** Process-wide state another test class may have left behind. */
+    @org.junit.Before fun startClean() {
+        FamilyKeyChange.forget()
+        VaultUnlockPrompt.clear()
+    }
+
+    @After fun tearDown() {
+        FamilyKeyChange.forget()
+        VaultUnlockPrompt.clear()
+        runBlocking { tokens.clear() }
+        clients.api.dispatcher.cancelAll()
+        fake.stop()
+        resetOpaqueSignIn()
+    }
+
+    private fun ascii(text: String) = text.toByteArray(Charsets.US_ASCII)
+
+    private fun json(body: Any, code: Int = 200) =
+        MockResponse().setResponseCode(code).setHeader("Content-Type", "application/json").setBody(gson.toJson(body))
+
+    /** The keys the server would send for [epoch], as this login's own copy. */
+    private fun vaultKeys(epoch: Int, escrow: Boolean = false): VaultKeysOut {
+        val aad = ascii("fmk:v3:$family:$owner:$epoch")
+        val wrapped = TnoCrypto.wrapKeyToXwing(own.publicKey, ByteArray(128) { (it + epoch).toByte() }, aad)
+        return VaultKeysOut(
+            user_id = owner,
+            has_secret_key = false,
+            pub_user_kem = TnoCrypto.b64uEncode(own.publicKey),
+            pub_user_sign = TnoCrypto.b64uEncode(TnoCrypto.ed25519PublicKeyFromSeed(edSeed)),
+            wrapped_user_keys = TnoCrypto.b64uEncode(TnoCrypto.wrapUserPrivateBundle(account.muk, xwingSeed, edSeed, owner)),
+            family_keys = listOf(
+                FamilyMemberKeyOut(
+                    family_id = family, key_epoch = epoch, strict_tno = false, recovery_escrow_active = escrow,
+                    wrapped_vk = TnoCrypto.b64uEncode(wrapped), signer_user_id = owner,
+                    signature = TnoCrypto.b64uEncode(
+                        TnoCrypto.ed25519Sign(edSeed, TnoCrypto.concat(ascii("dm-fmk-sig-v3|"), aad, ascii("|"), wrapped)),
+                    ),
+                ),
+            ),
+            vault_epoch = fixtureGrantEpoch(),
+        )
+    }
+
+    private fun attempt(id: String, status: String, error: String? = null) =
+        mapOf("recommended" to false, "attempt" to mapOf("attempt_id" to id, "status" to status, "status_at" to "2026-01-01T00:00:00Z", "error" to error))
+
+    /** A signed-in phone holding the family's keys of epoch 1. */
+    private fun signedIn(escrow: Boolean = false) {
+        VaultCustody.confirmServerKeyPin(
+            fake.baseUrl,
+            TnoCrypto.b64uEncode(TnoCrypto.ed25519PublicKeyFromSeed(FIXTURE_ISSUER_SEED)),
+            if (escrow) TnoCrypto.b64uEncode(recovery.publicKey) else null,
+        )
+        runBlocking { tokens.save(TokenPair("access-1", "refresh-1")) }
+        fake.on("auth/vault-epoch", gson.toJson(mapOf("epoch" to fixtureGrantEpoch(), "pub_recovery" to if (escrow) TnoCrypto.b64uEncode(recovery.publicKey) else null)))
+            .onMethod("auth/refresh", "POST", """{"access_token":"access-2","refresh_token":"refresh-2","token_type":"bearer"}""")
+            .onMethodResponse("auth/opaque/reauth/start", "POST") { request ->
+                val ke1 = JsonParser.parseString(request.body.readUtf8()).asJsonObject.get("ke1").asString
+                json(mapOf("ceremony_id" to "reauth-1", "ke2" to TnoCrypto.b64uEncode(account.ke2(TnoCrypto.b64uDecode(ke1)))))
+            }
+            .onMethodResponse("auth/opaque/reauth/finish", "POST") { MockResponse().setResponseCode(204) }
+            .on("units/$family/member-keys/public", gson.toJson(listOf(
+                mapOf("user_id" to owner, "has_family_key" to true, "pub_user_kem" to TnoCrypto.b64uEncode(own.publicKey)),
+                mapOf("user_id" to relative, "has_family_key" to true, "pub_user_kem" to TnoCrypto.b64uEncode(other.publicKey)),
+                mapOf("user_id" to "waiting", "has_family_key" to false, "pub_user_kem" to TnoCrypto.b64uEncode(other.publicKey)),
+            )))
+        assertEquals(1, VaultCustody.unlockFromVaultKeys(vaultKeys(1, escrow), account.muk.copyOf(), app))
+        fake.on("auth/vault-keys", gson.toJson(vaultKeys(1, escrow)))
+    }
+
+    private fun onRequest(answer: (JsonObject) -> MockResponse) {
+        fake.onMethodResponse(path, "POST") { request ->
+            asked += request
+            answer(JsonParser.parseString(request.body.clone().readUtf8()).asJsonObject)
+        }
+    }
+
+    private fun change(typed: String = password) = runBlocking {
+        repo.requestFamilyKeyChange(family, email, typed, null) { SecondFactor("123456", null) }
+    }
+
+    private fun waitFor(what: String, seconds: Int = 15, condition: () -> Boolean) {
+        val end = System.nanoTime() + seconds * 1_000_000_000L
+        while (!condition()) {
+            assertTrue("timed out: $what", System.nanoTime() < end)
+            Thread.sleep(20)
+        }
+    }
+
+    private fun neverOnTheWire(typed: String) =
+        assertTrue("the password reached the server", fake.requestBodies.none { it.third.contains(typed) })
+
+    @Test fun copyMatchesTheSharedFixture() {
+        val fixture = sequenceOf(File("../tests/fixtures/family_key_change_v1.json"), File("../../tests/fixtures/family_key_change_v1.json"))
+            .first { it.exists() }.readText().let { JsonParser.parseString(it).asJsonObject }
+        assertEquals(setOf("copy", "failed", "notices", "prompt"), fixture.keySet())
+        with(KeyChangeCopy) {
+            val copy = fixture.getAsJsonObject("copy")
+            assertEquals(EFFECTS, copy.remove("effects").asJsonArray.map { it.asString })
+            assertEquals(
+                mapOf(
+                    "title" to TITLE, "intro" to INTRO, "recommended" to RECOMMENDED, "effects_heading" to EFFECTS_HEADING,
+                    "start" to START, "confirm_title" to CONFIRM_TITLE, "confirm_body" to CONFIRM_BODY, "preparing" to PREPARING,
+                    "running" to RUNNING, "running_elsewhere" to RUNNING_ELSEWHERE, "done" to DONE, "done_elsewhere" to DONE_ELSEWHERE,
+                    "not_received" to NOT_RECEIVED, "not_prepared" to NOT_PREPARED, "phrase_ready" to PHRASE_READY, "offer_action" to OFFER_ACTION,
+                ),
+                copy.entrySet().associate { it.key to it.value.asString },
+            )
+            assertEquals(FAILED, fixture.getAsJsonObject("failed").entrySet().associate { it.key to it.value.asString })
+            assertEquals(FAILED.getValue("failed"), failure("a later server's reason"))
+            assertEquals(
+                mapOf(
+                    "title" to PROMPT_TITLE, "body" to PROMPT_BODY, "password" to PROMPT_PASSWORD, "secret_key" to PROMPT_SECRET_KEY,
+                    "action" to PROMPT_ACTION, "later" to PROMPT_LATER, "banner" to PROMPT_BANNER, "banner_action" to PROMPT_BANNER_ACTION,
+                    "wrong" to PROMPT_WRONG, "failed" to PROMPT_FAILED, "no_copy" to PROMPT_NO_COPY,
+                ),
+                fixture.getAsJsonObject("prompt").entrySet().associate { it.key to it.value.asString },
+            )
+        }
+        val notices = fixture.getAsJsonObject("notices")
+        assertEquals(setOf("key_change", "emergency_key_change"), notices.keySet())
+        for ((kind, destination) in listOf("key_change" to "security", "emergency_key_change" to "connections")) {
+            val expected = notices.getAsJsonObject(kind).let { it["title"].asString to it["body"].asString }
+            assertEquals(expected, securityNoticeCopy(kind))
+            val note = NotificationOut("n", kind = kind, member_name = "Alex")
+            assertEquals(expected, notificationDeliveryText(note))
+            assertEquals(destination, notificationDestinationFor(note))
+        }
+    }
+
+    @Test fun everyCopyAndThePhraseOpenTheNewKeysAndNoneGoesToAnOldMember() {
+        signedIn(escrow = true)
+        onRequest { json(attempt(it["attempt_id"].asString, "pending"), 202) }
+        change()
+
+        val request = asked.single()
+        val body = JsonParser.parseString(request.body.clone().readUtf8()).asJsonObject
+        val bearer = request.getHeader("Authorization")!!.removePrefix("Bearer ")
+        assertEquals("the access token was not renewed first", "access-2", bearer)
+        val epochKey = TnoCrypto.xwingKeygenDerand(ByteArray(32) { (it + 0x11).toByte() })
+        val grants = GrantCustodyTest()
+        // Both headers are sealed to THIS request, and each carries all four keys.
+        val now = grants.openVaultGrant(request.getHeader("X-Vault-Grant")!!, epochKey, bearer, "POST", "/$path")
+        val new = grants.openVaultGrant(body["new_keys"].asString, epochKey, bearer, "POST", "/$path")
+        assertEquals(7, now.flags)
+        assertEquals(7, new.flags)
+        assertArrayEquals(ByteArray(32) { (it + 1).toByte() }, now.dkStandard)
+        val raw = TnoCrypto.concat(new.dkStandard, new.privVaultSeed!!, new.dkPrivate!!, new.privVaultPrivateSeed!!)
+
+        val copies = body.getAsJsonArray("member_copies").map { it.asJsonObject }
+        assertEquals(listOf(owner, relative), copies.map { it["user_id"].asString })
+        for ((copy, key) in copies.zip(listOf(own, other))) {
+            val aad = ascii("fmk:v3:$family:${copy["user_id"].asString}:2")
+            val wrapped = TnoCrypto.b64uDecode(copy["wrapped_vk"].asString)
+            assertArrayEquals(raw, TnoCrypto.unwrapKeyFromXwing(key, wrapped, aad))
+            assertEquals(TnoCrypto.b64uEncode(TnoCrypto.sha256(key.publicKey)), copy["sealed_to"].asString)
+            assertTrue(TnoCrypto.ed25519Verify(
+                TnoCrypto.ed25519PublicKeyFromSeed(edSeed),
+                TnoCrypto.concat(ascii("dm-fmk-sig-v3|"), aad, ascii("|"), wrapped),
+                TnoCrypto.b64uDecode(copy["signature"].asString),
+            ))
+        }
+        for ((slot, seed, name) in listOf(Triple(1, new.privVaultSeed, "new_pub_vault_sig"), Triple(2, new.privVaultPrivateSeed, "new_pub_vault_private_sig"))) {
+            assertTrue(TnoCrypto.ed25519Verify(
+                TnoCrypto.ed25519PublicKeyFromSeed(edSeed),
+                TnoCrypto.concat(ascii("dm-pv-sig-v3|$family|2|$slot|"), TnoCrypto.xwingKeygenDerand(seed).publicKey),
+                TnoCrypto.b64uDecode(body[name].asString),
+            ))
+        }
+        val phrase = FamilyKeyChange.pending!!.recoveryPhrase
+        assertArrayEquals(raw, TnoCrypto.unwrapRecoveryV4(phrase, family, TnoCrypto.b64uDecode(body["recovery_wrapped"].asString)))
+        assertNotNull(body["recovery_hsm_wrapped"])
+        assertEquals("", body["password"].asString)
+        assertEquals("reauth-1", body["opaque_ceremony_id"].asString)
+        assertEquals("123456", body["totp_code"].asString)
+        neverOnTheWire(password)
+        neverOnTheWire(phrase)
+        assertFalse("the phrase is offered before the family uses it", FamilyKeyChange.pending!!.done)
+    }
+
+    @Test fun thePhraseIsReadyAndTheNewKeysAreHeldOnceTheServerSaysDone() {
+        signedIn()
+        onRequest { body ->
+            fake.on(path, gson.toJson(attempt(body["attempt_id"].asString, "done")))
+            json(attempt(body["attempt_id"].asString, "pending"), 202)
+        }
+        change()
+        assertFalse(asked.single().body.clone().readUtf8().contains("recovery_hsm_wrapped"))
+        assertEquals(1, VaultCustody.heldKeyEpoch(family))
+        waitFor("done") { FamilyKeyChange.pending?.done == true }
+        waitFor("new keys") { VaultCustody.heldKeyEpoch(family) == 2 }
+    }
+
+    @Test fun aFailedAttemptDropsThePhraseAndSaysWhy() {
+        signedIn()
+        onRequest { body ->
+            fake.on(path, gson.toJson(attempt(body["attempt_id"].asString, "failed", "members_changed")))
+            json(attempt(body["attempt_id"].asString, "pending"), 202)
+        }
+        change()
+        waitFor("ended") { FamilyKeyChange.ended != null }
+        assertNull(FamilyKeyChange.pending)
+        assertEquals(KeyChangeCopy.FAILED.getValue("members_changed"), FamilyKeyChange.ended!!.message)
+        assertEquals(1, VaultCustody.heldKeyEpoch(family))
+    }
+
+    @Test fun aLostAnswerKeepsThePhraseUntilTheServerIsKnownNotToHaveIt() {
+        signedIn()
+        onRequest { json(mapOf("detail" to "gateway"), 504) }
+        fake.on(path, """{"recommended":false,"attempt":null}""")
+        change()
+        // The request may still arrive: one read that doesn't know it proves nothing yet.
+        waitFor("a status read") { fake.requests.count { it == "GET $path" } >= 1 }
+        Thread.sleep(200)
+        assertNotNull(FamilyKeyChange.pending)
+        assertNull(FamilyKeyChange.ended)
+    }
+
+    /** Accepted, but the status read then says [status]; the family uses this phone's keys if [used]. */
+    private fun followed(used: Boolean, status: MockResponse) {
+        signedIn()
+        fake.on(path, """{"recommended":false,"attempt":null}""")
+        onRequest { body ->
+            // The status read answers only once the family's keys are in place.
+            fake.onMethodResponse(path, "GET") { json(mapOf("detail" to "busy"), 503) }
+            json(attempt(body["attempt_id"].asString, "pending"), 202)
+        }
+        change()
+        if (used) {
+            val keys = vaultKeys(2)
+            val pub = TnoCrypto.xwingKeygenDerand(FamilyKeyChange.pending!!.bundle.privVaultSeed!!).publicKey
+            fake.on("auth/vault-keys", gson.toJson(keys.copy(family_keys = keys.family_keys!!.map { it.copy(pub_vault = TnoCrypto.b64uEncode(pub)) })))
+        }
+        fake.onMethodResponse(path, "GET") { status.clone() }
+    }
+
+    @Test fun anotherOwnersLaterAttemptNeverDropsAPhraseTheFamilyUses() {
+        followed(used = true, json(attempt("another-attempt", "failed")))
+        waitFor("done") { FamilyKeyChange.pending?.done == true }
+    }
+
+    @Test fun aRefusedStatusReadStillFindsTheFamilyOnTheNewKeys() {
+        followed(used = true, json(mapOf("detail" to "owners only"), 403))
+        waitFor("done") { FamilyKeyChange.pending?.done == true }
+    }
+
+    @Test fun anotherAttemptInItsPlaceWithOtherKeysEndsThisOne() {
+        followed(used = false, json(attempt("another-attempt", "pending")))
+        waitFor("ended") { FamilyKeyChange.ended != null }
+        assertEquals(KeyChangeCopy.FAILED.getValue("failed"), FamilyKeyChange.ended!!.message)
+    }
+
+    @Test fun aRefusalOrAWrongPasswordLeavesNothingBehind() {
+        signedIn()
+        val wrong = runCatching { change("wrong horse") }.exceptionOrNull()
+        assertTrue("$wrong", wrong is OpaqueAccount.WrongPasswordException)
+        assertEquals("That password didn't match.", keyChangeRequestFailure(wrong!!))
+        assertTrue(asked.isEmpty())
+        assertNull(FamilyKeyChange.pending)
+
+        onRequest { json(mapOf("detail" to mapOf("code" to "key_change_members_changed", "message" to "The people in your family changed.")), 409) }
+        assertTrue(runCatching { change() }.exceptionOrNull() is retrofit2.HttpException)
+        assertNull(FamilyKeyChange.pending)
+        assertNull(FamilyKeyChange.ended)
+    }
+
+    @Test fun signingOutDropsAPhraseThatWasWaiting() {
+        signedIn()
+        onRequest { json(attempt(it["attempt_id"].asString, "pending"), 202) }
+        change()
+        assertNotNull(FamilyKeyChange.pending)
+        // An ending that is called off keeps it.
+        tokens.notifySessionEnding()
+        assertNotNull(FamilyKeyChange.pending)
+        runBlocking { tokens.clear() }
+        assertNull(FamilyKeyChange.pending)
+        assertNull(FamilyKeyChange.ended)
+    }
+
+    /** Neither is charged as a password attempt. */
+    @Test fun oldKeysOrAMissingSecretKeyAreRefusedBeforeThePassword() {
+        signedIn()
+        fake.on("auth/vault-keys", gson.toJson(vaultKeys(1).copy(has_secret_key = true)))
+        assertEquals("This account also needs its Secret Key to confirm your password.",
+            keyChangeRequestFailure(runCatching { change() }.exceptionOrNull()!!))
+        fake.on("auth/vault-keys", gson.toJson(vaultKeys(2)))
+        assertTrue(runCatching { change() }.exceptionOrNull() is FamilyKeyChange.OldKeysException)
+        assertEquals(family, VaultUnlockPrompt.familyId)
+        assertNull(FamilyKeyChange.pending)
+        assertTrue(fake.requests.none { it.contains("reauth/start") })
+    }
+
+    /** The other phones: a refused request raises the prompt, and the password opens the new copy. */
+    @Test fun changedKeysAskForThePasswordAndKeepTheSession() {
+        signedIn()
+        fake.on("families/$family/records", gson.toJson(mapOf("detail" to mapOf(
+            "code" to "vault_key_epoch_mismatch", "message" to "Vault key epoch mismatch", "family_id" to family,
+            "expected_key_epoch" to 2, "actual_key_epoch" to 1, "vault_epoch" to fixtureGrantEpoch(),
+        ))), statusCode = 428)
+        clients.api.newCall(okhttp3.Request.Builder().url("${fake.baseUrl}families/$family/records").build()).execute().close()
+        assertEquals(family, VaultUnlockPrompt.familyId)
+        assertTrue(VaultUnlockPrompt.open)
+
+        // "Not now": the next refused request doesn't open it again.
+        VaultUnlockPrompt.later()
+        clients.api.newCall(okhttp3.Request.Builder().url("${fake.baseUrl}families/$family/records").build()).execute().close()
+        assertFalse(VaultUnlockPrompt.open)
+        VaultUnlockPrompt.show()
+
+        val before = tokens.refreshOwner()
+        val reads = OfflineState.recoveryVersion
+        fake.on("auth/vault-keys", gson.toJson(vaultKeys(2)))
+        compose.setContent { VaultUnlockDialog(repo, email) }
+        compose.onNodeWithText(KeyChangeCopy.PROMPT_ACTION).assertIsNotEnabled()
+        waitUntilGone(KeyChangeCopy.PROMPT_SECRET_KEY)
+        val field = compose.onNode(hasSetTextAction())
+        field.performTextInput("wrong horse")
+        compose.onNodeWithText(KeyChangeCopy.PROMPT_ACTION).performClick()
+        compose.waitUntilShowing(15_000) { compose.onAllNodes(androidx.compose.ui.test.hasText(KeyChangeCopy.PROMPT_WRONG)).fetchSemanticsNodes().isNotEmpty() }
+        assertEquals(1, VaultCustody.heldKeyEpoch(family))
+        assertEquals(before, tokens.refreshOwner())
+
+        field.performTextReplacement(password)
+        compose.onNodeWithText(KeyChangeCopy.PROMPT_ACTION).performClick()
+        compose.waitUntilShowing(15_000) { VaultUnlockPrompt.familyId == null && OfflineState.recoveryVersion > reads }
+        assertEquals(2, VaultCustody.heldKeyEpoch(family))
+        assertNull(VaultUnlockPrompt.familyId)
+        assertTrue("mounted reads were not asked again", OfflineState.recoveryVersion > reads)
+        assertEquals("the session ended", before, tokens.refreshOwner())
+        assertEquals("reauth-1", fake.requestBodies.last { it.second == "auth/opaque/reauth/finish" }.let {
+            JsonParser.parseString(it.third).asJsonObject["ceremony_id"].asString
+        })
+        neverOnTheWire(password)
+        neverOnTheWire("wrong horse")
+    }
+
+    @Test fun aTypedPasswordGoesWhenTheAppLocks() {
+        signedIn()
+        VaultUnlockPrompt.raise(family, 2)
+        fake.on("auth/vault-keys", gson.toJson(vaultKeys(2)))
+        var hidden by mutableStateOf(false)
+        compose.setContent { LockableShell(hidden) { VaultUnlockDialog(repo, email) } }
+        waitUntilGone(KeyChangeCopy.PROMPT_SECRET_KEY)
+        compose.onNode(hasSetTextAction()).performTextInput(password)
+        compose.onNodeWithText(KeyChangeCopy.PROMPT_ACTION).assertIsEnabled()
+
+        compose.runOnIdle { hidden = true }
+        compose.waitForIdle()
+        compose.runOnIdle { hidden = false }
+        compose.onNodeWithText(KeyChangeCopy.PROMPT_ACTION).assertIsNotEnabled()
+    }
+
+    /** Keys that arrive another way settle the prompt too, and a family the person left drops out. */
+    @Test fun thePromptEndsWithTheNewKeysOrTheMembership() {
+        signedIn()
+        val left = "00000000-0000-4000-8000-0000000000a9"
+        VaultUnlockPrompt.raise(left, 2)
+        VaultUnlockPrompt.later()
+        VaultUnlockPrompt.raise(family, 2)
+        assertTrue("another family's change did not ask", VaultUnlockPrompt.open)
+        VaultCustody.unlockFromVaultKeys(vaultKeys(2), account.muk.copyOf(), app)
+        assertEquals(left, VaultUnlockPrompt.familyId)
+        // Raised a moment too late: the keys are already here.
+        VaultUnlockPrompt.raise(family, 2)
+        assertEquals(left, VaultUnlockPrompt.familyId)
+        VaultUnlockPrompt.keepOnly(listOf(family))
+        assertNull(VaultUnlockPrompt.familyId)
+        assertFalse(VaultUnlockPrompt.open)
+        // Already held: asking again is answered, not refused as "no copy".
+        fake.on("auth/vault-keys", gson.toJson(vaultKeys(2)))
+        assertTrue(runBlocking { repo.unlockVaultInPlace(family, email, password, null) })
+    }
+
+    private fun waitUntilGone(text: String) = compose.waitUntilShowing(15_000) {
+        compose.onAllNodes(androidx.compose.ui.test.hasText(text)).fetchSemanticsNodes().isEmpty()
+    }
+
+    /** With an app lock the opened keys are sealed beside the credential, so the next app unlock
+     *  brings the new ones back and not the ones they replaced. */
+    @Test fun anAppUnlockRestoresTheNewKeys() {
+        signedIn()
+        val pin = "482913"
+        runBlocking {
+            val sealed = requireNotNull(tokens.credentialsToSeal(requireNotNull(tokens.refreshOwner())))
+            tokens.enablePinLock(PinLock.seal(pin, sealed.toByteArray()), PinLock.sealDuress("719305"), pin)
+        }
+        fake.on("auth/vault-keys", gson.toJson(vaultKeys(2)))
+        runBlocking { assertTrue(repo.unlockVaultInPlace(family, email, password, null)) }
+        runBlocking {
+            tokens.clearMemory()
+            VaultCustody.lockInMemory()
+            assertNull(VaultCustody.heldKeyEpoch(family))
+            val opened = String(requireNotNull(PinLock.open(pin, requireNotNull(tokens.pinSealedRefresh()))))
+            tokens.unlockCredentials(opened, tokens.beginUnlock(), pin = pin)
+        }
+        assertEquals(2, VaultCustody.heldKeyEpoch(family))
+    }
+
+    /** The only copy of the phrase is on this phone, whatever family is showing. */
+    @Test fun anotherFamilysCardPointsBackToThePhrase() {
+        signedIn()
+        onRequest { json(attempt(it["attempt_id"].asString, "pending"), 202) }
+        change()
+        val elsewhere = keyOwnerSession("00000000-0000-4000-8000-0000000000a9", owner, email, flag = false).copy(role = "member")
+        compose.setContent { FamilyKeyChangeCard(repo, elsewhere, offline = false) }
+        compose.onNodeWithText("Switch back to it", substring = true).assertExists()
+    }
+
+    @Test fun theOwnersCardOffersTheChangeOnlyWithTheFlagAndTheKeys() {
+        signedIn()
+        fake.on(path, """{"recommended":true,"attempt":null}""")
+        var flag by mutableStateOf(false)
+        compose.setContent {
+            androidx.compose.foundation.layout.Column { FamilyKeyChangeCard(repo, keyOwnerSession(family, owner, email, flag), offline = false) }
+        }
+        compose.onNodeWithTag("keys.change").assertDoesNotExist()
+        flag = true
+        compose.waitUntilShowing(15_000) { compose.onAllNodes(androidx.compose.ui.test.hasText(KeyChangeCopy.RECOMMENDED)).fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithTag("keys.change").performClick()
+        compose.onNodeWithText(KeyChangeCopy.CONFIRM_TITLE).assertExists()
+        KeyChangeCopy.EFFECTS.forEach { compose.onNodeWithText("• $it").assertExists() }
+    }
+}
+
+private fun keyOwnerSession(family: String, user: String, email: String, flag: Boolean) = com.dossiermd.data.Session(
+    me = Gson().fromJson("""{"id":"$user","email":"$email","display_name":"Robert","units":[],"hidden_features":[]}""", com.dossiermd.data.Me::class.java),
+    activeFamilyId = family, selfMemberId = null, role = "owner",
+    featureFlags = mapOf(FamilyKeyChange.FLAG to flag), flagResolution = com.dossiermd.data.FlagResolution.RESOLVED,
+)

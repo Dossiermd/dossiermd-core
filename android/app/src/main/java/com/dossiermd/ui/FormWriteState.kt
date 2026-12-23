@@ -139,6 +139,11 @@ internal class FormWriteState(
     private var keyedDeadlineMs: Long? = null
     private var keyedSuccess: ((QuickLogOutcome) -> Unit)? = null
     val editsLocked get() = snapshot != null && (busy || uncertain || !correctable)
+    /** What the held attempt sent as "Keep private", while the fields are locked to it: a left-out
+     *  value was shown off. Null once the fields are the person's again. */
+    val sentPrivacy: Boolean? get() = snapshot?.takeIf { editsLocked && it.upload == null }?.let {
+        com.google.gson.JsonParser.parseString(it.bodyJson).asJsonObject["exclude_from_processing"]?.asBoolean == true
+    }
     val canRetry get() = !busy && snapshot != null && phase in setOf(WritePhase.FAILED, WritePhase.UNKNOWN)
     fun saveAttempt(): String? = snapshot?.takeIf { it.upload == null }?.let {
         AppGson.toJson(SavedWriteAttempt(it, phase, error, uncertain, correctable,

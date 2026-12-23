@@ -129,6 +129,24 @@ describe("TriggersPanel (hub daily check-in reminder)", () => {
     fireEvent.click(sw);
   };
 
+  it("does not offer to set a reminder until it knows whether one is set", async () => {
+    let refuse!: (error: Error) => void;
+    api.listEvents.mockReturnValueOnce(new Promise((_, fail) => { refuse = fail; }));
+    renderWith(ui);
+    const sw = await screen.findByRole("switch", { name: /remind me to check in daily/i });
+    expect(sw).toHaveProperty("disabled", true);
+    refuse(new NetworkError());
+    expect(await screen.findByText("Couldn't check whether a reminder is set.")).toBeTruthy();
+    expect(sw).toHaveProperty("disabled", true);
+
+    api.listEvents.mockResolvedValue([{ id: "e1", event_type: "checkin" }]);
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    await waitFor(() => expect(sw.getAttribute("aria-checked")).toBe("true"));
+    expect(sw).toHaveProperty("disabled", false);
+    expect(screen.queryByText("Couldn't check whether a reminder is set.")).toBeNull();
+    expect(api.createEvent).not.toHaveBeenCalled();
+  });
+
   it("triggersPanelRetryReusesTheKey", async () => {
     renderWith(ui);
     await expectRetryReusesTheKey(new NetworkError(), toggleOn);

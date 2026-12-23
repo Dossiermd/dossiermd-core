@@ -2891,7 +2891,7 @@ WORKOUT_SECONDS_VECTORS_V1_END */
       ["mixed",7,4,3,2,0,0,0,0,0,"attention","2 of 7 items behind; 3 not yet assessed"],
       ["unknown",7,0,7,0,0,0,0,0,0,"coverage","7 items tracked; none assessed yet"],
       ["clear",7,7,0,0,0,0,0,0,0,"clear","0 of 7 items behind; all assessed"],
-      ["none",0,0,0,0,0,0,0,0,0,"untracked","No regimen recorded"],
+      ["none",0,0,0,0,0,0,0,0,0,"untracked","No scheduled regimen to assess"],
       ["one-unknown",1,0,1,0,0,0,0,0,0,"coverage","1 item tracked; none assessed yet"],
       ["one-clear",1,1,0,0,0,0,0,0,0,"clear","0 of 1 item behind; all assessed"],
       ["partial",7,4,3,0,0,0,0,0,0,"coverage","0 of 7 items behind; 3 not yet assessed"],
@@ -2899,8 +2899,8 @@ WORKOUT_SECONDS_VECTORS_V1_END */
       ["results-first",7,0,7,0,3,0,1,0,0,"review","7 items tracked; none assessed yet"],
       ["critical-first",7,0,7,0,3,0,1,1,0,"attention","7 items tracked; none assessed yet"],
       ["overdue-first",7,0,7,0,0,1,0,0,1,"attention","7 items tracked; none assessed yet"],
-      ["lab-only",0,0,0,0,3,0,0,0,0,"clear","No regimen recorded"],
-      ["appointment-only",0,0,0,0,0,1,0,0,0,"clear","No regimen recorded"],
+      ["lab-only",0,0,0,0,3,0,0,0,0,"clear","No scheduled regimen to assess"],
+      ["appointment-only",0,0,0,0,0,1,0,0,0,"clear","No scheduled regimen to assess"],
       ["legacy",7,null,null,0,0,0,0,0,0,"coverage","7 items tracked; assessment coverage unavailable"]
     ]
     """
@@ -4126,6 +4126,33 @@ WORKOUT_SECONDS_VECTORS_V1_END */
         // Periods are still predicted — the pill has a withdrawal bleed worth expecting.
         XCTAssertEqual("2026-02-26", s.nextPeriod)
         XCTAssertNotEqual("FERTILE", s.phase.name)
+    }
+
+    // cycleOptionsFor: twin of cycleEngine.test.ts, same cases.
+    func testCycleOptionsSuppressTheFertileWindowForOvulationSuppressingContraception() {
+        let pref = CyclePreferenceOut(member_id: "m", expected_cycle_length: 30, expected_period_length: 4,
+                                      suppresses_ovulation: true)
+        let opts = cycleOptionsFor([], pref)
+        XCTAssertTrue(opts.suppressesOvulation)
+        XCTAssertFalse(opts.pregnant || opts.postpartum)
+        XCTAssertEqual(30, opts.expectedCycleLength)
+        XCTAssertEqual(4, opts.expectedPeriodLength)
+        XCTAssertTrue(analyzeCycles(cyclePeriod("2026-01-01"), "2026-01-12", opts).fertileWindow == nil)
+    }
+
+    func testCycleOptionsPauseAfterTheMostRecentBirthUntilAPeriodFollowsIt() {
+        func birth(_ on: String) -> PregnancyOut {
+            PregnancyOut(id: on, member_id: "m", started_on: "2020-01-01", active: false, ended_on: on)
+        }
+        let opts = cycleOptionsFor([birth("2023-02-01"), birth("2026-10-01")], nil)
+        XCTAssertTrue(opts.postpartum)
+        XCTAssertEqual("2026-10-01", opts.postpartumSince)
+        let before = cyclePeriod("2026-01-01")
+        XCTAssertEqual("POSTPARTUM", analyzeCycles(before, "2026-11-20", opts).phase.name)
+        XCTAssertNotEqual("POSTPARTUM", analyzeCycles(before + cyclePeriod("2026-11-01"), "2026-11-20", opts).phase.name)
+        let again = PregnancyOut(id: "now", member_id: "m", started_on: "2026-11-01", active: true)
+        let next = cycleOptionsFor([birth("2026-10-01"), again], nil)
+        XCTAssertTrue(next.pregnant && !next.postpartum)
     }
 
     // MARK: - pregnancy (twin: web/src/lib/pregnancy.ts + pregnancy.test.ts)

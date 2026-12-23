@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 from collections.abc import AsyncIterator, Callable
 from contextlib import asynccontextmanager
+from typing import TYPE_CHECKING
 from uuid import UUID
 
 import httpcore
@@ -30,6 +31,9 @@ from parser_runner.contract import (
     read_result,
     wire_limit,
 )
+
+if TYPE_CHECKING:
+    from app.config import Settings
 
 
 class PinnedBackend:
@@ -251,6 +255,16 @@ async def extraction_reservation(
         yield reservation
 
 
+def upload_limits(settings: Settings) -> dict[str, int]:
+    """What one upload may hold: the files it sends, each file, and all of them together.
+    ``GET /families/{id}/usage`` states the same figures, so a client can refuse before sending."""
+    return {
+        "max_files": min(settings.max_zip_files, 200),
+        "input_file_bytes": min(settings.max_upload_mb, 25) * 1024**2,
+        "input_total_bytes": min(settings.max_unpacked_mb, 100) * 1024**2,
+    }
+
+
 def preparation_header(
     family_id: UUID, part_count: int, *, preserve_protected: bool = False
 ) -> JobHeader:
@@ -266,9 +280,7 @@ def preparation_header(
         part_count=part_count,
         preserve_protected=preserve_protected,
         limits=JobLimits(
-            max_files=min(settings.max_zip_files, 200),
-            input_file_bytes=min(settings.max_upload_mb, 25) * 1024**2,
-            input_total_bytes=min(settings.max_unpacked_mb, 100) * 1024**2,
+            **upload_limits(settings),
             output_file_bytes=min(settings.max_upload_mb, 25) * 1024**2,
             output_total_bytes=min(settings.max_unpacked_mb, 100) * 1024**2,
             wall_seconds=min(settings.parser_sandbox_timeout_seconds, 120),

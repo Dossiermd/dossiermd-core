@@ -185,6 +185,12 @@ struct TreeScreen: View {
                 .formPresentation($addOpen)
             }
         }
+        .background {
+            // Only once the people read has answered: the form needs the roster.
+            if !members.isLoading {
+                Color.clear.consumeQuickAdd("person") { if canEdit(session) { openAdd() } }
+            }
+        }
         .onChange(of: fid) { _, _ in addOpen = false; addMembers = nil }
         .onReceive(NotificationCenter.default.publisher(for: TokenStore.sessionBoundaryChanged, object: repo.tokens).receive(on: DispatchQueue.main)) { _ in
             addOpen = false; addMembers = nil

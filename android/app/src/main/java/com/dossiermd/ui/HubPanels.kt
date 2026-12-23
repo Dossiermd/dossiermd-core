@@ -844,7 +844,7 @@ private fun ScaleField(label: String, value: Int?, enabled: Boolean, onChange: (
 @Composable
 internal fun HubGlucosePanel(ctx: HubTileContext) {
     if (OfflineState.offline) {
-        MutedText("Individual glucose analytics need a connection.")
+        MutedText(GLUCOSE_NEEDS_CONNECTION)
         return
     }
     // The hub answer's own zone; without a usable one, the account/device zone — never UTC.
@@ -860,7 +860,7 @@ internal fun HubGlucosePanel(ctx: HubTileContext) {
     val state by load(listOf(ctx.familyId, ctx.memberId, requestStart, requestEnd, zone.id, HubsRefresh.data, "hub-glucose")) {
         ctx.repo.api.measurements(ctx.familyId, ctx.memberId, "blood_glucose", start = requestStart, end = requestEnd, tz = zone.id)
             .filter { com.dossiermd.data.offline.inMeasurementWindow(it.measured_at, requestStart, requestEnd) }
-            .also { if (OfflineState.offline) throw java.io.IOException("Individual glucose analytics need a connection.") }
+            .also { if (OfflineState.offline) throw java.io.IOException(GLUCOSE_NEEDS_CONNECTION) }
     }
 
     ListState(

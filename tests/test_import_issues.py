@@ -337,6 +337,7 @@ SAFE_WARNINGS = [
     "refused 3 implausible reading(s)",
     "only the first 10 readings were imported",
     "skipped 7 reading(s) already imported",
+    "left out 3 reading(s) from a time when stored readings can't be read",
 ]
 
 

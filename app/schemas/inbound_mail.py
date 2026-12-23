@@ -236,7 +236,7 @@ class InboxFileMedication(BaseModel):
 class InboxFileRequest(BaseModel):
     member_id: uuid.UUID
     keep_email: bool = True
-    private: bool = False
+    private: bool | None = None  # omitted: the family's "Private by default" setting
     parts: list[InboxFilePart] = Field(default_factory=list, max_length=MAX_ATTACHMENTS)
     appointments: list[InboxFileAppointment] = Field(default_factory=list, max_length=MAX_PROPOSALS)
     new_appointments: list[InboxFileNewAppointment] = Field(

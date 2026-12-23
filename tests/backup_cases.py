@@ -1,12 +1,8 @@
 """Synthetic recovery manifests and independent destination observations for the recovery corpus."""
 
-import base64
 import copy
 import datetime
-import io
-import json
 import uuid
-import zipfile
 from dataclasses import dataclass
 from unittest.mock import AsyncMock
 
@@ -16,12 +12,7 @@ from sqlalchemy.ext.asyncio import async_sessionmaker
 from sqlalchemy.orm import undefer
 
 from app import db
-from app.backup.archive import (
-    BACKUP_TABLES,
-    create_backup,
-    create_backup_archive,
-    restore_backup_archive,
-)
+from app.backup.archive import BACKUP_TABLES, restore_backup_archive
 from app.models.document import Document, DocumentType, RecordDocumentLink
 from app.models.family import Family
 from app.models.family_key import FamilyKey
@@ -31,6 +22,7 @@ from app.security.boundary import open_family_cipher
 from app.security.kms import LocalKMS
 from app.security.principal import Principal
 from tests.crypto_write_cases import seed_crypto_family, write_record
+from tests.restore_helpers import backup_bytes, pack_backup, unpack_backup
 
 PRINCIPAL = Principal.worker("backup-validation-test")
 RESTORE_ATTACKS = (
@@ -49,11 +41,9 @@ RESTORE_ATTACKS = (
 
 def mutate_backup(manifest, attack):
     result = copy.deepcopy(manifest)
-    v2 = "tables" in result
-    records = result["tables"]["medical_records"] if v2 else result["records"]
-    members = result["tables"]["family_members"] if v2 else result["members"]
-    documents = result["tables"]["documents"] if v2 else result["documents"]
-    links = result["tables"]["record_document_links"] if v2 else result["record_document_links"]
+    tables = result["tables"]
+    records, members = tables["medical_records"], tables["family_members"]
+    documents, links = tables["documents"], tables["record_document_links"]
     foreign = str(uuid.UUID(int=999))
     if attack == "foreign_family":
         records[0]["family_id"] = foreign
@@ -64,10 +54,7 @@ def mutate_backup(manifest, attack):
     elif attack == "login_authority":
         members[0]["user_id"] = None
     elif attack == "excluded_table":
-        if v2:
-            result["tables"]["memberships"] = []
-        else:
-            result["memberships"] = []
+        tables["memberships"] = []
     elif attack == "duplicate_id":
         members.append(copy.deepcopy(members[0]))
     elif attack == "destination_id":
@@ -76,10 +63,7 @@ def mutate_backup(manifest, attack):
     elif attack == "bad_value":
         records[0]["title_ciphertext"] = "!invalid-base64!"
     elif attack == "bad_document_path":
-        if v2:
-            documents[0]["content_path"] = "../foreign.bin"
-        else:
-            documents[0]["content_path"] = "../foreign.bin"
+        documents[0]["content_path"] = "../foreign.bin"
     elif attack == "unknown_field":
         records[0]["unreviewed_field"] = "synthetic"
     else:
@@ -95,7 +79,7 @@ class BackupCase:
     destination: object
     blob_root: object
     integration_id: uuid.UUID
-    legacy_credentials_ciphertext: bytes
+    source_credentials_ciphertext: bytes
     vendor: AsyncMock
 
     @property
@@ -103,14 +87,7 @@ class BackupCase:
         return uuid.UUID(self.manifest["family"]["id"])
 
     def encode(self, manifest):
-        if manifest["format"].endswith("v1"):
-            return json.dumps(manifest).encode()
-        result = io.BytesIO()
-        with zipfile.ZipFile(result, "w") as archive:
-            archive.writestr("manifest.json", json.dumps(manifest))
-            for name, data in self.blobs.items():
-                archive.writestr(name, data)
-        return result.getvalue()
+        return pack_backup(manifest, self.blobs)
 
     async def restore(self, manifest):
         # A direct restore holds the explicit recovery scope; the destination is a
@@ -136,16 +113,6 @@ class BackupCase:
     async def rollback_and_assert_unchanged(self, before):
         await self.destination.rollback()
         assert await self.snapshot_destination() == before
-
-    async def restore_legacy_connector(self):
-        manifest = copy.deepcopy(self.manifest)
-        row = manifest["tables"]["integrations"][0]
-        row["credentials_ciphertext"] = base64.b64encode(
-            self.legacy_credentials_ciphertext
-        ).decode()
-        row.update(status="active", connected_by_user_id=str(uuid.uuid4()), sync_state="retrying")
-        await self.restore(manifest)
-        await self.destination.commit()
 
     async def restored_integration(self):
         return await self.destination.get(Integration, self.integration_id)
@@ -248,8 +215,8 @@ class BackupCase:
 REVIEWED_AT = datetime.datetime(2026, 10, 16, 10, tzinfo=datetime.UTC)
 
 
-@pytest_asyncio.fixture(params=["v1", "v2"])
-async def backup_case(request, client, db_session, monkeypatch, tmp_path):
+@pytest_asyncio.fixture
+async def backup_case(client, db_session, monkeypatch, tmp_path):
     from app.security import boundary
     from app.services import libreview, oauth_health
     from app.worker import main as worker
@@ -266,7 +233,7 @@ async def backup_case(request, client, db_session, monkeypatch, tmp_path):
             size_bytes=18,
             document_type=DocumentType.other,
             content_ciphertext=b"",
-            # Reviewed, so both formats must carry the review state through a restore.
+            # Reviewed, so the backup must carry the review state through a restore.
             extracted_count=2,
             extraction_reviewed_at=REVIEWED_AT,
             extraction_review_method="explicit",
@@ -286,7 +253,7 @@ async def backup_case(request, client, db_session, monkeypatch, tmp_path):
                 b"synthetic document", context=doc.aad_context("content_ciphertext")
             )
             integration.credentials_ciphertext = cipher.encrypt_str(
-                '{"access_token":"legacy-grant"}',
+                '{"access_token":"original-grant"}',
                 context=integration.aad_context("credentials_ciphertext"),
             )
         source.add_all([doc, integration])
@@ -297,16 +264,9 @@ async def backup_case(request, client, db_session, monkeypatch, tmp_path):
             )
         )
         await source.commit()
-        if request.param == "v1":
-            manifest, blobs = await create_backup(source, seed.family_id, PRINCIPAL), {}
-        else:
-            spool, _ = await create_backup_archive(source, seed.family_id, PRINCIPAL)
-            with zipfile.ZipFile(spool) as archive:
-                manifest = json.loads(archive.read("manifest.json"))
-                blobs = {n: archive.read(n) for n in archive.namelist() if n != "manifest.json"}
-            spool.close()
+        manifest, blobs = unpack_backup(await backup_bytes(source, seed.family_id, PRINCIPAL))
         await source.commit()
-        integration_id, old_ciphertext = integration.id, integration.credentials_ciphertext
+        integration_id, source_ciphertext = integration.id, integration.credentials_ciphertext
     # The destination cannot unwrap the source's KMS envelope.
     from app.config import get_settings
 
@@ -337,6 +297,13 @@ async def backup_case(request, client, db_session, monkeypatch, tmp_path):
     )
     await db_session.commit()
     case = BackupCase(
-        manifest, blobs, seed.phrase, db_session, blob_root, integration_id, old_ciphertext, vendor
+        manifest,
+        blobs,
+        seed.phrase,
+        db_session,
+        blob_root,
+        integration_id,
+        source_ciphertext,
+        vendor,
     )
     yield case

@@ -224,6 +224,10 @@ struct CaregiverMemberRow: Codable, Hashable, Identifiable {
     // New servers emit counts; old server/cache payloads have unknown assessment coverage.
     var supplements_assessed: Int? = nil
     var supplements_unassessed: Int? = nil
+    // The days supplement_adherence covers; the overview's own window when nil.
+    var supplement_adherence_window_days: Int? = nil
+    var last_lab_on: String? = nil
+    var last_appointment_on: String? = nil
 
     var id: String { member_id }
 }

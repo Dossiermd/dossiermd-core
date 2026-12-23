@@ -176,10 +176,12 @@ private fun isBulkProofOrPreparation(request: Request): Boolean {
     val path = request.url.encodedPath
     return path.endsWith("/auth/step-up") || path.endsWith("/auth/step-up/passkey/begin") ||
         path.endsWith("/auth/2fa/recovery/acknowledge") ||
-        Regex("/families/[^/]+/exports$").containsMatchIn(path)
+        // A second copy finds the proof spent, and that refusal would drop the only new recovery
+        // phrase while the first copy still changes the keys.
+        Regex("/families/[^/]+/(exports|key-change)$").containsMatchIn(path)
 }
 
-/** Proofs, preparations and recovery acknowledgements must not replay after a lost answer. */
+/** Proofs, preparations, key changes and recovery acknowledgements must not replay after a lost answer. */
 internal class StepUpNoReplayInterceptor : Interceptor {
     override fun intercept(chain: Interceptor.Chain): Response {
         val request = chain.request()
@@ -473,8 +475,11 @@ private class AuthInterceptor(private val tokens: TokenStore) : Interceptor {
             if (retryCode == VAULT_KEY_EPOCH_CODE) {
                 // Buffered and closed first, so the refresh can use this call.
                 refused = keysChangedIfEpochMismatch(response)
-                if (!familyMatches || addressedFamilyId == null ||
-                    !refreshFamilyKeys(chain, liveRequest, addressedFamilyId, expectedKeyEpoch, actualKeyEpoch)) return refused
+                if (!familyMatches || addressedFamilyId == null) return refused
+                if (!refreshFamilyKeys(chain, liveRequest, addressedFamilyId, expectedKeyEpoch, actualKeyEpoch)) {
+                    askForPassword(owner, addressedFamilyId, expectedKeyEpoch)
+                    return refused
+                }
             }
             if (canRetryGrant && familyMatches) {
                 val retryGrant = com.dossiermd.security.VaultCustody.grantHeaderForRequest(
@@ -513,6 +518,16 @@ private class AuthInterceptor(private val tokens: TokenStore) : Interceptor {
             if (refused !== response) return refused
         }
         return keysChangedIfEpochMismatch(response)
+    }
+
+    /** Only the password opens the new copy of a real family's keys. Not for a login that ended
+     *  meanwhile, nor when this phone already holds the keys the server named. */
+    private fun askForPassword(owner: TokenStore.RefreshOwner?, familyId: String, expected: Int?) {
+        val held = com.dossiermd.security.VaultCustody.heldKeyEpoch(familyId)
+        if (owner == null || (held != null && expected != null && held >= expected)) return
+        tokens.withSessionGeneration(owner.generation) {
+            VaultUnlockPrompt.raise(familyId, expected ?: ((held ?: 0) + 1))
+        }
     }
 
     /**

@@ -262,6 +262,18 @@ class FakeApi {
                 request.getHeader("Idempotency-Key")?.let { requestIdempotencyKeys.add(path to it) }
                 request.requestUrl?.let { requestUrls.add(it.toString()) }
                 requestBodies.add(Triple(request.method.orEmpty(), path, request.body.clone().readUtf8()))
+                // A small history's index IS its readings: without an index of its own, a fixture's
+                // `measurements` answer (its status and delay too) serves both.
+                if (path.endsWith("/measurements/index") && !routes.containsKey(path) &&
+                    !methodHandlers.containsKey("GET" to path) && !methodRoutes.containsKey("GET" to path)) {
+                    val response = respond(request, path.removeSuffix("/index"))
+                    val body = response.getBody()?.readUtf8().orEmpty()
+                    return response.setBody(if (body.startsWith("[")) """{"complete":true,"readings":$body}""" else body)
+                }
+                return respond(request, path)
+            }
+
+            private fun respond(request: RecordedRequest, path: String): MockResponse {
                 val methodKey = request.method.orEmpty() to path
                 lostResponses[methodKey]?.let { left ->
                     if (left.getAndUpdate { if (it > 0) it - 1 else 0 } > 0) {

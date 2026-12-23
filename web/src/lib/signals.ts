@@ -203,9 +203,17 @@ export const LAB_WINDOW_DAYS = 120;
 export const MEASUREMENT_WINDOW_DAYS = 14;
 
 /** Event types that count as real appointments for the overdue/upcoming detectors. Daily
- *  self-log nudges (measurement/supplement/sleep/journal) roll themselves forward and are noise.
- *  ("procedure" is not an EventType — a known dead entry, left as-is.) */
-export const APPOINTMENT_TYPES: readonly string[] = ["appointment", "test", "vaccination", "procedure"];
+ *  self-log nudges (measurement/supplement/sleep/journal) roll themselves forward and are noise,
+ *  and a missed fitness class is not a missed visit. A custom "other" event counts unless the person
+ *  made it as a reminder.
+ *  TWIN: app/services/digest.py `appointment_sql` (the caregiver overview and both digests). */
+const APPOINTMENT_TYPES: readonly string[] = [
+  "appointment", "test", "screening", "vaccination", "treatment", "review",
+];
+
+export function isAppointment(e: Pick<CalendarEvent, "event_type" | "is_reminder">): boolean {
+  return APPOINTMENT_TYPES.includes(e.event_type) || (e.event_type === "other" && !e.is_reminder);
+}
 
 // ── detectors ────────────────────────────────────────────────────────────────────────────────
 // Each returns Signals for one domain. Adding a domain = one function + a call in sweepSignals.
@@ -218,8 +226,8 @@ export function overdueEvents(input: SignalInput, name: (id: string) => string):
     if (e.status !== "scheduled" || e.scheduled_for >= now) continue;
     const late = dayDiff(now, e.scheduled_for);
     // Daily self-log nudges (measurement/supplement/sleep/journal) roll themselves forward and
-    // are noise here — only real appointments/tests/vaccinations count as overdue.
-    if (!APPOINTMENT_TYPES.includes(e.event_type)) continue;
+    // are noise here — only appointments count as overdue.
+    if (!isAppointment(e)) continue;
     if (late < 1) continue;
     out.push({
       id: `event:${e.id}`,
@@ -244,7 +252,7 @@ export function upcomingEvents(input: SignalInput, name: (id: string) => string)
   const out: Signal[] = [];
   for (const e of input.events ?? []) {
     if (e.status !== "scheduled" || e.scheduled_for < now) continue;
-    if (!APPOINTMENT_TYPES.includes(e.event_type)) continue;
+    if (!isAppointment(e)) continue;
     const inDays = dayDiff(e.scheduled_for, now);
     if (inDays > 7) continue;
     out.push({
@@ -586,7 +594,7 @@ const COVERAGE_LABEL: Record<CoverageSource, string> = {
  * An empty sweep used to be reported as "everything tracked is where it should be", including
  * on an account with nothing logged and for series too thin for any detector to judge. Coverage
  * uses the detectors' own thresholds (MIN_SERIES_READINGS, LAB_WINDOW_DAYS, adherence_30d,
- * APPOINTMENT_TYPES), so "nothing flagged in X" only names what really was looked at. It names
+ * isAppointment), so "nothing flagged in X" only names what really was looked at. It names
  * sources and never counts readings: the measurement payload is max_points-decimated, so any
  * count would be a payload size, not how much was logged.
  */
@@ -610,7 +618,7 @@ export function signalCoverage(input: SignalInput, todayIso: string): SignalCove
     if (s.active && !s.course_complete && s.adherence_30d != null) add(s.member_id, "regimen");
   }
   for (const e of input.events ?? []) {
-    if (e.status === "scheduled" && APPOINTMENT_TYPES.includes(e.event_type)) {
+    if (e.status === "scheduled" && isAppointment(e)) {
       add(e.member_id, "appointments");
     }
   }

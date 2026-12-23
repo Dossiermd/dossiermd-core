@@ -2865,7 +2865,8 @@ internal fun AddSupplementDialog(
             is_course = isCourse,
             started_on = startedOn,
             ended_on = if (isCourse) courseEnd(startedOn, courseDays) else null,
-            exclude_from_processing = !draftMode && keepPrivate,
+            // An "off" nobody chose is left out: the server applies the setting as it is at save time.
+            exclude_from_processing = if (draftMode) false else keepPrivate.takeIf { it || privacyTouched },
             schedule = toSave,
             supply = if (draftMode) null else (supplyBody(supply, supplyForm, asNeeded) as? SupplyBody.Track)?.supply,
         )
