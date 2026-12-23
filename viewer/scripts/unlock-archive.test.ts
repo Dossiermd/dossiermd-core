@@ -2,14 +2,14 @@ import { createCipheriv, createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
-import { deriveKey, passphraseCandidates, unlockArchive } from "../unlock/unwrap";
+import { canonicalPassphrase, deriveKey, unlockArchive } from "../unlock/unwrap";
 
 const repo = join(process.cwd(), "..");
 const fixture = JSON.parse(readFileSync(join(repo, "tests/fixtures/archive_unlock_v1.json"), "utf8")) as {
   salt: string;
   nonce_prefix: string;
   zip: string;
-  archives: { name: string; typed: string; server_passphrase: string; wrapped: string }[];
+  archives: { name: string; typed: string; key_text: string; wrapped: string }[];
   size_key: string;
   sizes: { plain_bytes: number; wrapped_sha256: string }[];
 };
@@ -29,19 +29,8 @@ describe("archives the server wrapped", () => {
     await expect(unlockArchive(file, "correct horse batter")).rejects.toMatchObject({ reason: "passphrase" });
   }, 60_000);
 
-  it("tries what the person typed as the header would have carried it", () => {
-    expect(passphraseCandidates("plain")).toEqual(["plain"]);
-    expect(passphraseCandidates(" a b\t")).toEqual(["a b", " a b\t"]);
-    // A no-break space is part of the passphrase: only spaces and tabs are dropped.
-    expect(passphraseCandidates("\u00a0a")).toEqual(["\u00a0a", "\u00c2\u00a0a"]);
-  });
-
-  it.each([
-    ["it's my dog", "it\u2019s my dog"],
-    ["'one' (\"two\")", "\u2018one\u2019 (\u201ctwo\u201d)"],
-    ["dog--cat", "dog\u2014cat"],
-  ])("also tries %s as an iPhone may have rewritten it", (typed, rewritten) => {
-    expect(passphraseCandidates(typed)).toEqual([typed, Buffer.from(rewritten, "utf8").toString("latin1")]);
+  it.each(fixture.archives)("makes the key from the server's form: $name", ({ typed, key_text }) => {
+    expect(canonicalPassphrase(typed)).toBe(key_text);
   });
 });
 

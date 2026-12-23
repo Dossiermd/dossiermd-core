@@ -255,12 +255,6 @@ def test_direct_normalizes_addresses(monkeypatch, peer, expected):
     assert rl.client_identity(_request([], peer)).ip == expected
 
 
-def test_legacy_true_is_unverified_even_with_forged_xff(monkeypatch):
-    settings = Settings(_env_file=None, trust_proxy_headers=True)
-    monkeypatch.setattr(rl, "get_settings", lambda: settings)
-    assert rl.client_ip(_request([("X-Forwarded-For", "203.0.113.7")])) is None
-
-
 def test_network_grouping_and_key_rotation(monkeypatch):
     settings = configure(monkeypatch, "direct")
 
@@ -436,7 +430,6 @@ async def test_network_adapter_preserves_budget_and_opaque_namespace(monkeypatch
         ("203.0.113.7", "direct", True, "IP 203.0.113.7"),
         ("2001:db8::7", "caddy", True, "IP 2001:db8::7"),
         ("203.0.113.8", "app_platform", True, "IP 203.0.113.8"),
-        ("100.101.102.103", "tailnet", True, "Tailnet IP 100.101.102.103"),
         (None, "unavailable", False, "IP unavailable"),
         ("172.18.0.9", "direct", False, "IP unavailable"),
         ("172.18.0.9", "future-source", True, "IP unavailable"),

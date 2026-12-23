@@ -2445,7 +2445,7 @@ class ApiService: @unchecked Sendable {
     /// sizeable unit, and each such attempt still counted against the export budget.
     func downloadArchive(_ familyId: String, passphrase: String? = nil, stepUpToken:String?=nil, memberIds:[String]=[]) async throws -> Data {
         var headers: [String: String] = [:]
-        if let passphrase { headers["X-Archive-Passphrase"] = passphrase }
+        if let passphrase { headers["X-Archive-Passphrase"] = archivePassphraseHeader(passphrase) }
         headers.merge(stepUpHeaders(stepUpToken)){_,new in new}
         return try await requestData("GET", "families/\(p(familyId))/archive", query:memberIds.map{("member_id",Optional($0))}, headers: headers,
                                      timeout: OfflinePolicy.longRequestDeadline)
@@ -2478,7 +2478,7 @@ class ApiService: @unchecked Sendable {
     /// `LongDownloadTimeoutInterceptor` (its `archiveImport` match).
     func importArchive(_ familyId: String, _ file: MultipartPart, passphrase: String? = nil, force: Bool = false) async throws -> ArchiveImportResult {
         var headers: [String: String] = [:]
-        if let passphrase { headers["X-Archive-Passphrase"] = passphrase }
+        if let passphrase { headers["X-Archive-Passphrase"] = archivePassphraseHeader(passphrase) }
         return try await multipartRequest("POST", "families/\(p(familyId))/archive/import",
                                           fields: [], parts: [file],
                                           query: [("force", force ? "true" : nil)], headers: headers,

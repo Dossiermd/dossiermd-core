@@ -3,7 +3,7 @@ import { useFormatPreferences } from "@/lib/formatPreferences";
 import { toast } from "sonner";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { CalendarClock, Printer, Save, Stethoscope, Trash2 } from "lucide-react";
-import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { MemberChip } from "@/components/MemberChip";
 import { PageHeader } from "@/components/PageHeader";
@@ -980,9 +980,6 @@ function ScheduleDialog({
   const [recipientError, setRecipientError] = useState<string | null>(null);
   const recipientField = useRef<HTMLInputElement>(null);
   const [focusRecipient, setFocusRecipient] = useState(0);
-  // Escape closes the recipient's visible suggestions before it closes this dialog.
-  const suggestionsOpen = useRef(false);
-  const trackSuggestions = useCallback((open: boolean) => { suggestionsOpen.current = open; }, []);
   useEffect(() => {
     if (focusRecipient) recipientField.current?.focus();
   }, [focusRecipient]);
@@ -1158,7 +1155,7 @@ function ScheduleDialog({
     >
       <DialogContent
         aria-busy={busy}
-        onEscapeKeyDown={(event) => { if (submitting.current || busy || suggestionsOpen.current) event.preventDefault(); }}
+        onEscapeKeyDown={(event) => { if (submitting.current || busy) event.preventDefault(); }}
         onInteractOutside={(event) => { if (submitting.current || busy) event.preventDefault(); }}
       >
         <DialogHeader>
@@ -1190,7 +1187,6 @@ function ScheduleDialog({
                 id="schedule-email"
                 error={recipientError}
                 inputRef={recipientField}
-                onSuggestionsOpenChange={trackSuggestions}
               />
             </Field>
             <Field label="Cadence" htmlFor="schedule-cadence">

@@ -2,6 +2,7 @@ import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { Check, ChevronDown } from "lucide-react";
 import { Input } from "@/components/ui/input";
 import { buildSearchIndex, foldForSearch, rankIndex } from "@/lib/optionSearch";
+import { useEscapeToClose } from "@/lib/useEscapeToClose";
 import { cn } from "@/lib/utils";
 
 export interface SelectOption {
@@ -56,6 +57,7 @@ export function SearchableSelect({
   const listContainer = useRef<HTMLDivElement>(null);
   const scrollRequested = useRef(false);
   const selectOnMouseUp = useRef(false);
+  const wrapRef = useRef<HTMLDivElement>(null);
 
   // Keep the field text in sync when the selection changes from outside (or options load),
   // and re-anchor the highlight on it: the list just reset to the full browse order, so a
@@ -103,6 +105,11 @@ export function SearchableSelect({
     setQuery(selectedLabel);
     setSearching(false);
   };
+  useEscapeToClose(open, wrapRef, () => {
+    setOpen(false);
+    revert();
+    selectOnMouseUp.current = false;
+  });
   const pick = (opt: SelectOption) => {
     if (opt.value !== value) onChange(opt.value);
     setQuery(opt.label);
@@ -111,7 +118,7 @@ export function SearchableSelect({
   };
 
   return (
-    <div className={cn("relative", className)}>
+    <div ref={wrapRef} className={cn("relative", className)}>
       <Input
         id={id}
         value={query}
@@ -187,9 +194,6 @@ export function SearchableSelect({
               e.preventDefault();
               pick(matches[active]);
             }
-          } else if (e.key === "Escape") {
-            setOpen(false);
-            revert();
           }
         }}
       />
