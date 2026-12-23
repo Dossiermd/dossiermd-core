@@ -26,7 +26,7 @@ struct SecurityScreen: View {
     @State private var emailCodeSent = false
     @ObservedObject private var offline = OfflineState.shared
     // Unsent entries, for the change-email warning: a change signs out, which deletes them.
-    @State private var queued = 0
+    @State private var unsentWarning: String?
     @State private var reissueOpen = false
     // Units whose reissue answer was lost ([reissueUnconfirmed]): kept here, not in the dialog, so
     // closing the dialog does not drop the warning.
@@ -242,7 +242,7 @@ struct SecurityScreen: View {
         .sheet(isPresented: $changeEmailOpen, onDismiss: { vm.reloadSession() }) {
             ChangeEmailDialog(
                 repo: repo,
-                queuedCount: queued,
+                unsentWarning: unsentWarning,
                 // Changing the email bumps token_version — every session is invalidated, so sign out.
                 onChanged: { changeEmailOpen = false; vm.logout() },
                 onDismiss: { changeEmailOpen = false },
@@ -252,7 +252,7 @@ struct SecurityScreen: View {
                 familyId: session.activeFamilyId,
                 me: session.me
             )
-            .task { queued = await vm.queuedEntryCount() }
+            .task { unsentWarning = await vm.signOutQueueLine() }
         }
         .sheet(isPresented: $verifyEmailOpen, onDismiss: { vm.reloadSession() }) {
             VerifyEmailDialog(

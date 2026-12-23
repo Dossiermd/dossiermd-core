@@ -1,5 +1,6 @@
 import Foundation
 #if canImport(UIKit)
+import SwiftUI
 import UIKit
 import UniformTypeIdentifiers
 #endif
@@ -55,10 +56,53 @@ func copyShareText(_ value: String, sensitive: Bool = false,
 @MainActor
 func copyShareLink(_ url: String) { copyShareText(url, sensitive: true) }
 
-/// Send a secret to a person's own computer. The sheet's own Copy is left out, because it would
-/// neither expire nor stay on this device; `copyShareText` is the only copy.
+/// The one Share button for a secret: a link that is a capability, or a token for a person's own
+/// computer. The sheet's own Copy is left out, because it would neither expire nor stay on this
+/// device; `copyShareText` is the only copy.
+struct ShareSecretButton: View {
+    let value: String
+    @State private var anchor = UIView()
+
+    var body: some View {
+        Button("Share") {
+            SensitiveShareSheet.track(presentShareSheet([value], over: anchor.window?.windowScene, excluding: [.copyToPasteboard]), secret: value)
+        }
+        .background(ShareAnchor(view: anchor).accessibilityHidden(true))
+    }
+}
+
+/// Finds the window that was tapped: an iPad can show two of the app's windows at once.
+private struct ShareAnchor: UIViewRepresentable {
+    let view: UIView
+    func makeUIView(context: Context) -> UIView { view.isUserInteractionEnabled = false; return view }
+    func updateUIView(_ uiView: UIView, context: Context) {}
+}
+
+/// The open share sheets that hold a secret, one for each window at most. They close at the session
+/// boundary and when a session starts to end, so a lock or a sign-out never leaves one on screen.
 @MainActor
-func shareSensitiveText(_ value: String) -> UIViewController? {
-    presentShareSheet([value], over: activeScene(), excluding: [.copyToPasteboard])
+enum SensitiveShareSheet {
+    private static let sheets = NSHashTable<FileShareSheet>.weakObjects()
+    private static let boundary = TokenStore.onSessionBoundary { closeAll() }
+
+    static func track(_ sheet: FileShareSheet?, secret: String) {
+        _ = boundary
+        guard let sheet else { return }
+        sheet.secret = secret
+        sheets.add(sheet)
+    }
+
+    /// Close only the sheets that hold `secret`, alone or inside a longer text such as a command.
+    static func close(holding secret: String) {
+        for sheet in sheets.allObjects where sheet.secret?.contains(secret) == true {
+            sheet.end()
+            sheets.remove(sheet)
+        }
+    }
+
+    static func closeAll() {
+        sheets.allObjects.forEach { $0.end() }
+        sheets.removeAllObjects()
+    }
 }
 #endif

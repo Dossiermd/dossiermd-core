@@ -79,12 +79,17 @@ class DeviceKeyUnavailableException(cause: Throwable? = null) :
 /**
  * The ONE rule for a device key that guards stored data: create it only when it provably does not
  * exist. [aliasPresent] throwing, or a present alias whose [read] throws or returns nothing, is
- * [DeviceKeyUnavailableException] and never reaches [create]. Pure, so it is tested without a
- * Keystore. TWIN: iOS Data/Offline/VaultKey.swift.
+ * [DeviceKeyUnavailableException] and never reaches [create]. An absent alias is not proof on its own:
+ * since Android 12 `containsAlias` answers false for ANY Keystore error, while `getKey` returns null
+ * only for a key that is not there and throws otherwise, so [read] has to agree. Pure, so it is
+ * tested without a Keystore. TWIN: iOS Data/Offline/VaultKey.swift.
  */
 internal fun <K : Any> openOrCreateDeviceKey(aliasPresent: () -> Boolean, read: () -> K?, create: () -> K): K {
     val present = try { aliasPresent() } catch (error: Exception) { throw DeviceKeyUnavailableException(error) }
-    if (!present) return create()
-    return try { read() } catch (error: Exception) { throw DeviceKeyUnavailableException(error) }
-        ?: throw DeviceKeyUnavailableException()
+    val key = try { read() } catch (error: Exception) { throw DeviceKeyUnavailableException(error) }
+    return key ?: if (present) throw DeviceKeyUnavailableException() else create()
 }
+
+/** Whether a Keystore key exists. An alias reported absent is checked with [read], which throws for a
+ *  Keystore that did not answer (see [openOrCreateDeviceKey]); the error reaches the caller. */
+internal fun deviceKeyPresent(aliasPresent: () -> Boolean, read: () -> Any?): Boolean = aliasPresent() || read() != null
