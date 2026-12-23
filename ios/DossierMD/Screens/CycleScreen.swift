@@ -752,19 +752,22 @@ struct CycleScreen: View {
                         },
                         onClear: { seen in
                             if let c = current {
-                                actions.run("day|\(c.id)", "Couldn't clear this day.", deleting: true) {
+                                let clearedMember = memberId
+                                actions.run("day|\(c.id)", "Couldn't clear this day.", deleting: true, canRetry: { !($0 is LocalWriteRefusal) }) {
                                     do {
                                         // Filled from a refused capture, or before any day was saved: the person has not seen this one.
                                         guard let seen else { throw LocalWriteRefusal(message: CYCLE_DAY_DELETE_CONFLICT) }
                                         try await repo.deleteCycle(fid, c.id, expectedUpdatedAt: seen)
                                     } catch where error is LocalWriteRefusal || isCycleDayConflict(error) {
-                                        // Nothing was deleted: show the day as it is saved now, for review.
+                                        // Nothing was deleted: show the day as it is saved now, for review. The
+                                        // editor stays usable meanwhile, so it resets only while it shows this day.
                                         await MainActor.run {
+                                            refresh += 1
+                                            guard date == c.logged_on, memberId == clearedMember else { return }
                                             reviewDay = nil
                                             daySubmit.clear()
                                             dayReseedOnRead = true
                                             dayReseed += 1
-                                            refresh += 1
                                         }
                                         throw LocalWriteRefusal(message: CYCLE_DAY_DELETE_CONFLICT)
                                     }
@@ -848,8 +851,14 @@ struct CycleScreen: View {
                     onSelectDay: { date = $0 },
                     // Deleting an entry is a write — viewers get the read-only list.
                     onDelete: !editable ? nil : { day in
-                        actions.run("day|\(day.id)", "Couldn't delete this day.", deleting: true) {
-                            try await repo.deleteCycle(fid, day.id, expectedUpdatedAt: day.updated_at ?? "")
+                        actions.run("day|\(day.id)", "Couldn't delete this day.", deleting: true, canRetry: { !($0 is LocalWriteRefusal) }) {
+                            do {
+                                try await repo.deleteCycle(fid, day.id, expectedUpdatedAt: day.updated_at ?? "")
+                            } catch where isCycleDayConflict(error) {
+                                // Nothing was deleted: the list shows the day as it is saved now.
+                                await MainActor.run { refresh += 1 }
+                                throw LocalWriteRefusal(message: CYCLE_DAY_DELETE_CONFLICT)
+                            }
                         } onDone: { refresh += 1 }
                     }
                 ) }

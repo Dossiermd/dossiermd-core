@@ -1036,9 +1036,10 @@ private fun CycleContent(vm: MainViewModel, session: Session, preselectMemberId:
                     try {
                         repo.deleteCycle(fid, day.id, day.updated_at.orEmpty())
                     } catch (e: retrofit2.HttpException) {
+                        if (!isCycleDayConflict(e)) throw e
                         // Nothing was deleted: the list shows the day as it is saved now.
-                        if (isCycleDayConflict(e)) refresh++
-                        throw e
+                        refresh++
+                        throw LocalWriteRefusal(CYCLE_DAY_DELETE_CONFLICT)
                     }
                     refresh++
                 }
@@ -2062,6 +2063,7 @@ private fun RecentEntriesCard(
     var confirmDelete by remember { mutableStateOf<CycleLogOut?>(null) }
     SectionCard(title = if (intimacyOnly) "Intimacy days" else "Recent entries") {
         if (onDelete != null && OfflineState.offline) MutedText("Connect to delete cycle entries.")
+        if (confirmDelete == null) write.error?.let { WriteError(it) }
         if (logs.isEmpty()) {
             MutedText(
                 if (onDelete != null) "No entries yet — log a day above to get started."
@@ -2114,7 +2116,10 @@ private fun RecentEntriesCard(
             onDismissRequest = { if (!write.busy) { confirmDelete = null; write.clear() } },
             confirmButton = {
                 TextButton(enabled = !write.busy && !OfflineState.offline, onClick = {
-                    write.run("Couldn't delete this day.", write = { onDelete?.invoke(l) }, onSuccess = { confirmDelete = null })
+                    write.run("Couldn't delete this day.", write = {
+                        // The question was about the version before: the list shows the newer day.
+                        try { onDelete?.invoke(l) } catch (e: LocalWriteRefusal) { confirmDelete = null; throw e }
+                    }, onSuccess = { confirmDelete = null })
                 }) {
                     Text("Delete day", color = MaterialTheme.colorScheme.error)
                 }

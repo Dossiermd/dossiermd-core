@@ -451,6 +451,34 @@ it("clearing a day that was saved elsewhere after the form was started says to r
   await waitFor(() => expect(del.mock.calls.map((c) => c[1].updated_at)).toEqual(["r2"]));
 });
 
+it("deleting a listed cycle day that changed closes the question and asks again about the newer day", async () => {
+  const conflict = new ApiError(409, "This day changed on another device. Review it before deleting.", { code: "cycle_day_conflict" }, true);
+  const del = vi.spyOn(api, "deleteCycle").mockRejectedValueOnce(conflict).mockResolvedValue(undefined as never);
+  const qc = mountCycle();
+  fireEvent.click(screen.getByRole("button", { name: "Delete entry" }));
+  fireEvent.click(dialog().getByRole("button", { name: "Delete day" }));
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  act(() => { qc.setQueryData(["cycle", "f", "m"], [{ id: "c1", member_id: "m", logged_on: "2026-10-18", flow: "heavy", symptoms: [], updated_at: "r2" }]); });
+  await waitFor(() => expect(screen.getAllByText("Heavy").length).toBeGreaterThan(0));
+  fireEvent.click(screen.getByRole("button", { name: "Delete entry" }));
+  fireEvent.click(dialog().getByRole("button", { name: "Delete day" }));
+  await waitFor(() => expect(del.mock.calls.map((c) => c[1].updated_at)).toEqual(["r1", "r2"]));
+});
+
+it("a refused clear leaves the form of another day alone", async () => {
+  let refuse!: (e: Error) => void;
+  vi.spyOn(api, "deleteCycle").mockReturnValue(new Promise((_, reject) => { refuse = reject; }) as never);
+  const qc = mountCycle();
+  fireEvent.click(screen.getByRole("button", { name: /Light/ }));
+  fireEvent.click(await screen.findByRole("button", { name: /Clear this day/ }));
+  await waitFor(() => expect(api.deleteCycle).toHaveBeenCalled());
+  // The form shows a different saved day, half edited, when the answer lands.
+  act(() => { qc.setQueryData(["cycle", "f", "m"], [{ id: "c9", member_id: "m", logged_on: "2026-10-18", flow: "light", symptoms: [], updated_at: "r1" }]); });
+  fireEvent.click(await screen.findByRole("button", { name: /^cramps$/i }));
+  await act(async () => { refuse(new ApiError(409, "x", { code: "cycle_day_conflict" }, true)); });
+  expect(screen.getByRole("button", { name: /^cramps$/i }).getAttribute("aria-pressed")).toBe("true");
+});
+
 function mountCycle(events: unknown[] = []) {
   return mount(<CyclePage />, [
     [["cycle", "f", "m"], [{ id: "c1", member_id: "m", logged_on: "2026-10-18", flow: "light", symptoms: [], updated_at: "r1" }]],

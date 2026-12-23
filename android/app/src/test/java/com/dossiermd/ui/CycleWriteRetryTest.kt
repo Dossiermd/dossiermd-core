@@ -161,18 +161,20 @@ class CycleWriteRetryTest {
         Assert.assertEquals(listOf("r2"), asked.toList())
     }
 
-    @Test fun deletingAListedDayThatChangedKeepsTheVersionAskedAbout() {
+    @Test fun deletingAListedDayThatChangedAsksAgainAboutTheNewerDay() {
         api.on("$base/cycle-logs", revised("Retained note", "r1"))
-        val asked = dayDeletes { api.on("$base/cycle-logs", revised("Server note", "r2")) }
+        val asked = dayDeletes { api.on("$base/cycle-logs", revised("Server note", "r2").replace("light", "heavy")) }
         open()
         compose.awaitText("Private")
         compose.onNodeWithContentDescription("Delete entry").performScrollTo().performClick()
         compose.onNodeWithText("Delete day").performClick()
         compose.awaitText(CYCLE_DAY_DELETE_CONFLICT)
-        compose.settleFakeApi()
+        compose.onNodeWithText("Delete day").assertDoesNotExist()
+        compose.awaitText("Heavy")
+        compose.onNodeWithContentDescription("Delete entry").performScrollTo().performClick()
         compose.onNodeWithText("Delete day").performClick()
         compose.waitUntil(10_000) { compose.waitForIdle(); asked.size == 2 }
-        Assert.assertEquals("the open question never moves to a day not shown", listOf("r1", "r1"), asked.toList())
+        Assert.assertEquals(listOf("r1", "r2"), asked.toList())
     }
 
     /**
