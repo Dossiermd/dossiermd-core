@@ -1753,57 +1753,6 @@ async def test_departure_routes_share_failure_only_reauthentication_throttle(
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("scope", ["family", "login"])
-async def test_erased_identity_audit_evidence_can_still_be_repaired(client, scope):
-    import uuid
-
-    from app import db
-    from app.models.audit import ActorType, AuditAction, AuditLog
-    from app.models.family import Family
-    from app.models.user import User
-    from app.services.audit_repair import repair_audit_batch
-    from tests.test_audit_repair import LINK, NOW, RESOURCE, seed_legacy
-
-    token, unit = await _ctx(client, "audit-erasure@example.com")
-    actor = (await client.get("/me", headers=_auth(token))).json()["id"]
-    async with db.SessionLocal() as session:
-        row_id = await seed_legacy(session, uuid.UUID(int=5))
-        row = await session.get(AuditLog, row_id)
-        row.actor_id, row.family_id = actor, uuid.UUID(unit)
-        row.updated_at = NOW
-        await session.commit()
-    path, payload = (
-        (
-            f"/families/{unit}/erase",
-            {"confirm": "DELETE", "password": "correct horse battery staple"},
-        )
-        if scope == "family"
-        else ("/auth/close-account", {"confirm": True, "password": "correct horse battery staple"})
-    )
-    response = await client.post(path, json=payload, headers=_auth(token))
-    assert response.status_code == 202, response.text
-    async with db.SessionLocal() as session:
-        assert await session.get(Family, uuid.UUID(unit)) is None
-        if scope == "login":
-            assert await session.get(User, uuid.UUID(actor)) is None
-        await session.rollback()
-        result = await repair_audit_batch(session)
-        assert result.processed == 1
-    async with db.SessionLocal() as session:
-        row = await session.get(AuditLog, row_id)
-        assert row.id == row_id and row.actor_id == actor and row.actor_type == ActorType.user
-        assert row.family_id == uuid.UUID(unit) and row.action == AuditAction.report_link_access
-        assert (
-            row.retention_class == "security"
-            and row.created_at.replace(tzinfo=NOW.tzinfo)
-            == row.updated_at.replace(tzinfo=NOW.tzinfo)
-            == NOW
-        )
-        assert row.evidence_ids == [str(RESOURCE), str(LINK)]
-        assert row.reason == "Legacy audit detail removed." and row.format_version == 1
-
-
-@pytest.mark.asyncio
 async def test_connection_code_authority_is_removed_by_synchronous_cut(client):
     import uuid
 

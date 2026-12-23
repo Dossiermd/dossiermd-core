@@ -81,7 +81,6 @@ async def _seed_link(
             a_member_id=a[1],
             b_family_id=b[0],
             b_member_id=b[1],
-            proposed_by_user_id=user_id,
             status=LinkStatus.confirmed,
         )
     )

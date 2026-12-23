@@ -276,7 +276,7 @@ def test_is_current_version_and_timestamp_logic():
 @pytest.mark.asyncio
 async def test_reindex_skips_unchanged_and_rebuilds_changed(pg_client):
     """Second reindex must be a no-op (same chunk rows); editing a record must rebuild
-    only its chunks. Needs pgvector, so it runs in the pg lane."""
+    only its chunks. Needs Postgres, so it runs in the pg lane."""
     from app.models.embedding import RecordChunk
     from app.rag.indexer import reindex_family
 

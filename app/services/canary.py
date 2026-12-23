@@ -6,8 +6,7 @@ alerts on that (``DM_KMS_CANARY_FAMILIES``), and an attacker inside the api cann
 it, because the alert is logged by a different process.
 
 A canary holds no data, members or logins. Worker sweeps pre-filter on Tier-0 rows (records,
-documents, readings, reminders), or, like the condition catalog repair, list every unit and open
-a key only for one with something to do. So nothing legitimate unwraps a canary, except
+documents, readings, reminders), so nothing legitimate unwraps a canary, except
 ``rewrap-master``, which unwraps every unit by design.
 """
 

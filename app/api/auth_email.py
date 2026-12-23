@@ -16,7 +16,6 @@ from pydantic import Field
 from sqlalchemy import select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
-from starlette.responses import JSONResponse
 
 from app.api.auth import (
     _create_account,
@@ -25,7 +24,6 @@ from app.api.auth import (
     admit_request,
     reserve_auth_email,
 )
-from app.api.legacy_capabilities import RETIRED_RESPONSES, legacy_link_retired
 from app.audit.log import record_audit
 from app.config import get_settings
 from app.db import get_session
@@ -525,26 +523,6 @@ async def resend_email_code(
         else:
             ev.spawn_code_mail(issued)
     return VerificationSentOut()
-
-
-@router.post(
-    "/email/verify-link",
-    status_code=410,
-    response_model=None,
-    responses=RETIRED_RESPONSES,
-    deprecated=True,
-)
-@router.post(
-    "/email/verify-link/",
-    status_code=410,
-    response_model=None,
-    responses=RETIRED_RESPONSES,
-    deprecated=True,
-)
-async def verify_link() -> JSONResponse:
-    """The retired raw-token verification; use POST /capabilities/verify_email/confirm.
-    The body is never read."""
-    return legacy_link_retired()
 
 
 async def verify_email_link_action(

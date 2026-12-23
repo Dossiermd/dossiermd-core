@@ -331,12 +331,8 @@ def test_assistant_operational_retention_classification():
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("state", ["pending", "complete"])
-async def test_retention_keeps_actor_and_all_authority_checkpoints(
-    db_session, sweep_sessions, state
-):
+async def test_retention_keeps_the_connecting_actor(db_session, sweep_sessions):
     from app.models.family import FamilyMember
-    from app.models.instance_setting import InstanceSetting
     from app.models.integration import Integration
     from app.services.retention import run_retention_sweep
 
@@ -352,21 +348,11 @@ async def test_retention_keeps_actor_and_all_authority_checkpoints(
         provider="oura",
         credentials_ciphertext=b"synthetic-test-only",
     )
-    value = dict(state=state, stage="connections", cursor=None, scanned=3, invalidated=2)
     db_session.add(row)
-    keys = (
-        "authority_repair_actors_v1",
-        "authority_repair_bridges_v1",
-        "authority_repair_assistant_v1",
-    )
-    for key in keys:
-        db_session.add(InstanceSetting(key=key, value=dict(value)))
     await db_session.commit()
     await run_retention_sweep(now=datetime.datetime(2028, 11, 1, 12, tzinfo=datetime.UTC))
     await db_session.refresh(row)
     assert row.connected_by_user_id == user.id
-    for key in keys:
-        assert (await db_session.get(InstanceSetting, key, populate_existing=True)).value == value
 
 
 @pytest.mark.asyncio
@@ -551,7 +537,6 @@ async def test_real_login_erasure_clears_managed_connector_actor_then_person_fam
     import app.schemas as schemas
     from app.config import get_settings
     from app.models.family import FamilyMember
-    from app.models.instance_setting import InstanceSetting
     from app.models.integration import Integration
     from app.security.principal import Principal
     from app.services import oauth_health
@@ -631,12 +616,6 @@ async def test_real_login_erasure_clears_managed_connector_actor_then_person_fam
     assert await run_due_erasures(now=frozen_app_clock) == 1
     async with db.SessionLocal() as session:
         assert await session.get(Integration, iid2) is None
-        for key in (
-            "authority_repair_actors_v1",
-            "authority_repair_bridges_v1",
-            "authority_repair_assistant_v1",
-        ):
-            assert (await session.get(InstanceSetting, key)).value["state"] == "complete"
 
 
 def test_public_intake_receipt_is_body_free_and_has_existing_retention_job():

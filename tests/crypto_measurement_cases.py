@@ -468,13 +468,6 @@ async def write_stage_import(session, seed):
             row.aad_context("staged_ciphertext"),
             json.dumps(expected).encode(),
         ),
-        writers.EncryptedCell(
-            ImportRun,
-            row.id,
-            "errors_ciphertext",
-            row.aad_context("errors_ciphertext"),
-            b'{"version": 2, "warnings": [], "errors": [], "rejected": [], "issues": []}',
-        ),
     ]
 
 
@@ -716,6 +709,8 @@ async def prepare_share(session, seed):
     cells = await writers.write_record(session, seed)
     seed.rows["share_record"] = cells[0].row_id
     seed.controls.extend(cells)
+    # Sharing refuses to start over a caller's unwritten rows; the worker shares a stored record.
+    await session.flush()
 
 
 async def write_share(session, seed):

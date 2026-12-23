@@ -211,7 +211,7 @@ async def _settle(
     session: AsyncSession, rows: Sequence[_PendingRow], value: str, now: datetime
 ) -> None:
     for severity in {row.severity for row in rows}:
-        delivered = {"notified_at": now, "notified_severity": severity} if value == "sent" else {}
+        delivered = {"notified_at": now} if value == "sent" else {}
         ids = [row.id for row in rows if row.severity == severity]
         for chunk in batched(ids, _IDS_PER_WRITE):
             # A row that rose while this went out was mailed at its old severity: it stays pending.

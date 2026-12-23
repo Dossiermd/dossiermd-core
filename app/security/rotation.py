@@ -310,16 +310,13 @@ ENCRYPTED_MODELS: tuple[EncryptedModel, ...] = (
             _BlindName("custom_metric", "custom_metric", "custom_metric_ciphertext", bytes.decode),
         ),
     ),
-    # A staged import preview and its raw-value-bearing parser messages. Both AAD-bound to
+    # A staged import preview, AAD-bound to
     # `import_run:<id>` (ImportRun.aad_context), so rotation is a plain decrypt-old/
     # encrypt-new. A completed run's staged payload is b"" and is skipped by the
     # `if not blob: continue` guard in _reencrypt_model.
     EncryptedModel(
         ImportRun,
-        (
-            _Field("staged_ciphertext", "import_run"),
-            _Field("errors_ciphertext", "import_run"),
-        ),
+        (_Field("staged_ciphertext", "import_run"),),
     ),
     EncryptedModel(SocialHistory, (_Field("payload_ciphertext", "social_history"),)),
     EncryptedModel(JournalEntry, (_Field("payload_ciphertext", "journal_entry"),)),
@@ -518,7 +515,7 @@ def encrypted_models() -> tuple[EncryptedModel, ...]:
 
 async def _existing_tables(session: AsyncSession) -> set[str]:
     """Table names present in the connected DB — so rotation skips a model whose table
-    isn't there (a test harness without pgvector, or a not-yet-migrated rollup table)
+    isn't there (a test harness, or a not-yet-migrated rollup table)
     instead of poisoning the transaction with a 'no such table' error."""
 
     def _names(sync_session: Any) -> set[str]:
@@ -813,7 +810,7 @@ async def _rewrap_shared_ceks(
 async def _drop_rag_chunks(session: AsyncSession, family_id: uuid.UUID, existing: set[str]) -> int:
     """Delete the family's RAG vector rows (derived cache, encrypted under the OLD DEK).
     They would otherwise fail to decrypt under the new key; a ``reindex`` rebuilds them.
-    No-op where the pgvector tables aren't present (e.g. the SQLite test harness)."""
+    No-op where the chunk tables aren't present (e.g. the SQLite test harness)."""
     dropped = 0
     for model in (RecordChunk, DocumentChunk):
         if model.__tablename__ in existing:
@@ -920,7 +917,7 @@ async def rotate_family_dek(
             ) as old_cipher:
                 for spec in ENCRYPTED_MODELS:
                     if spec.model.__tablename__ not in existing:
-                        continue  # unmigrated table / no pgvector
+                        continue  # unmigrated table
                     fields_reencrypted += await _reencrypt_model(
                         session,
                         spec,
