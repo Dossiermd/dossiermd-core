@@ -56,6 +56,7 @@ import { CONDITION_EXISTS_MESSAGE, conditionExistsRecordId } from "@/lib/conditi
 import { FormWriteError } from "@/components/FormWriteError";
 import { RECORD_TYPE_LABELS, RecordForm } from "@/components/RecordForm";
 import { emptyRecordFormValue, recordCreateBody, recordFormSavable, type RecordFormValue } from "@/lib/records";
+import { LeaveFormDialog } from "@/components/LeaveFormDialog";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { DecimalInput } from "@/components/DecimalInput";
 import { parseNumber } from "@/lib/utils";
@@ -680,7 +681,7 @@ function RecordStepForm({ familyId, self, onDone, renderContent = (form) => form
   // A listed condition/allergy is stored coded, exactly as the main Add-record dialog does.
   const buildBody = () => recordCreateBody(value, self.id);
   // A medication is saved as a real one, by the same step the goals add (MedicationStep). Its form
-  // stays mounted here, above the dialog, so "Leave" cannot drop its frozen save (FollowUpHost).
+  // stays mounted here, above the dialog, so "Leave form" cannot drop its frozen save (FollowUpHost).
   const isMedication = value.type === "medication";
   const offered = useFeatureFlags()("medications") || isMedication
     ? ONBOARD_RECORD_TYPES : ONBOARD_RECORD_TYPES.filter((t) => t !== "medication");
@@ -1073,8 +1074,13 @@ export function GettingStartedWizard({
   // on (family on a one-person unit) is never offered, so it can't add steps either.
   const { canManage } = useUnitRole();
   const flag = useFeatureFlags();
+  const livePages = { medicationsEnabled: flag("medications"), labsEnabled: flag("labs") };
+  // Fixed once the goal question is left: a page switched off later must not take away a step the
+  // person is typing in, or one that holds an unconfirmed save.
+  const [stepPages, setStepPages] = useState<typeof livePages | null>(null);
   const goalCtx: GoalContext = {
     canManage, soloMembers: solo, soloUsers: caps.soloUsers, emailInEnabled: flag("email_in"),
+    ...(stepPages ?? livePages),
   };
   const offered = availableGoals(goalCtx);
   const [goals, setGoals] = useState<GoalId[]>(() => normalizeGoals(user?.goals));
@@ -1112,6 +1118,7 @@ export function GettingStartedWizard({
       setScreen(0);
       setGoals(normalizeGoals(user?.goals));
       setSaved([]);
+      setStepPages(null);
       dirtyRef.current = false;
       resolved.current = false;
     }
@@ -1164,6 +1171,7 @@ export function GettingStartedWizard({
   const advance = () => setScreen((s) => s + 1);
   // Leaving the goal question keeps the answer (best-effort: a failed save never blocks setup).
   const leaveGate = () => {
+    setStepPages(livePages);
     const stored = normalizeGoals(user?.goals);
     if (activeGoals.join() !== stored.join()) {
       void (async () => {
@@ -1190,12 +1198,12 @@ export function GettingStartedWizard({
     if (previousScope.current === ownerScope) return;
     previousScope.current = ownerScope;
     setGeneration((n) => n + 1); setPending(false); setConfirmLeave(false); setScreen(0);
-    setSaved([]); setDiscardAction(null); dirtyRef.current = false; clearResume();
+    setSaved([]); setStepPages(null); setDiscardAction(null); dirtyRef.current = false; clearResume();
   }, [ownerScope]);
   useEffect(() => {
     const clear = () => {
       setGeneration((n) => n + 1); setPending(false); setConfirmLeave(false); setScreen(0);
-      setSaved([]); setDiscardAction(null); dirtyRef.current = false; clearResume();
+      setSaved([]); setStepPages(null); setDiscardAction(null); dirtyRef.current = false; clearResume();
     };
     window.addEventListener(LOCAL_PHI_CLEARED_EVENT, clear);
     return () => window.removeEventListener(LOCAL_PHI_CLEARED_EVENT, clear);
@@ -1330,7 +1338,7 @@ export function GettingStartedWizard({
     <StarterSavedContext.Provider value={getSaved}>
     <StarterDocumentContext.Provider value={docCtx}>
     {/* A follow-up step stays mounted here, above the dialog, and shows inside it (FollowUpHost),
-        so "Leave" cannot drop its frozen save body or idempotency key. */}
+        so "Leave form" cannot drop its frozen save body or idempotency key. */}
     {followKey && self && (
       <FollowUpHost key={`${ownerScope}:${generation}:${followKey}`} container={followSlot}>
         <FollowUpForm stepKey={followKey} familyId={familyId ?? ""} self={self} onDone={advance} />
@@ -1346,11 +1354,7 @@ export function GettingStartedWizard({
       <MeasurementForm key={`${ownerScope}:${generation}`} familyId={familyId ?? ""} self={self}
         onDone={advance} renderContent={renderDialog} />
     ) : renderDialog()}
-    <ConfirmDialog open={confirmLeave} onOpenChange={setConfirmLeave}
-      title="This save hasn't been confirmed. Leave this form?"
-      description="Your details stay here while this page is open. Check your saved history before starting again if you reload."
-      confirmLabel="Leave" cancelLabel="Keep editing"
-      onConfirm={() => { setConfirmLeave(false); setOpen(false); onOpenChange(false); }} />
+    <LeaveFormDialog open={confirmLeave} onOpenChange={setConfirmLeave} onLeave={() => { setOpen(false); onOpenChange(false); }} />
     <ConfirmDialog open={discardAction !== null} onOpenChange={(o) => { if (!o) setDiscardAction(null); }}
       title="Discard what you've typed?"
       description="What you typed in this step hasn't been saved."

@@ -11,7 +11,6 @@
   ],
   "DM_BROWSER_COOKIE_MODE": "secure",
   "DM_CLIENT_IP_MODE": null,
-  "DM_TRUST_PROXY_HEADERS": false,
   "DM_AUTH_DEPLOYMENT_EPOCH": "00000000-0000-0000-0000-000000000001",
   "DM_AUTH_REGION": "development",
   "DM_AUTH_USER_ISSUER": "http://localhost:7400",

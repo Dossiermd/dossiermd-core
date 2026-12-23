@@ -22,29 +22,20 @@ export class UnlockError extends Error {
   }
 }
 
-/** `deriving` runs 0 to 1 for each try of the passphrase, then `opening` for the file. */
+/** `deriving` runs 0 to 1 for the passphrase, then `opening` for the file. */
 export type Progress = (step: "deriving" | "opening", done: number) => void;
 
-/**
- * The keys a typed passphrase can stand for. The apps send it as an HTTP header, which drops
- * outer spaces and tabs, and the server reads header bytes as Latin-1: a client that sent UTF-8
- * had its accented letters read as two characters each. An iPhone can also have changed straight
- * quotes and double hyphens to curly quotes and dashes as they were typed.
- */
-export function passphraseCandidates(typed: string): string[] {
-  const sent = typed.replace(/^[ \t]+|[ \t]+$/g, "");
-  const misread = (text: string) => Array.from(new TextEncoder().encode(text), (byte) => String.fromCharCode(byte)).join("");
-  const smart = sent
-    .replace(/--/g, "\u2014")
-    .replace(/(^|[\s([{])'/g, "$1\u2018")
-    .replace(/(^|[\s([{])"/g, "$1\u201c")
-    .replace(/'/g, "\u2019")
-    .replace(/"/g, "\u201d");
-  return [...new Set([sent, typed, misread(sent), misread(smart)])];
+/** The form of a typed passphrase the key is made from. TWIN: `canonical_passphrase` in the writer. */
+export function canonicalPassphrase(typed: string): string {
+  return typed
+    .normalize("NFKC")
+    .replace(/[\u2018-\u201b]/g, "'")
+    .replace(/[\u201c-\u201f\u00ab\u00bb]/g, '"')
+    .replace(/[\u2013\u2014]/g, "--");
 }
 
 export async function deriveKey(passphrase: string, salt: Uint8Array, onProgress?: (done: number) => void): Promise<CryptoKey> {
-  const raw = await argon2idAsync(new TextEncoder().encode(passphrase), salt, {
+  const raw = await argon2idAsync(new TextEncoder().encode(canonicalPassphrase(passphrase)), salt, {
     t: 3,
     m: 64 * 1024,
     p: 4,
@@ -95,16 +86,10 @@ export async function unlockArchive(
   const prefix = header.slice(24);
 
   let frame = await readFrame(file, HEADER);
-  let key: CryptoKey | null = null;
-  let plain: ArrayBuffer | null = null;
-  for (const candidate of passphraseCandidates(passphrase)) {
-    key = await derive(candidate, salt, (done) => onProgress("deriving", done));
-    plain = await openFrame(key, prefix, 0, frame.final, frame.bytes);
-    if (plain) break;
-    // The key fits, but the file ends too early or too late.
-    if (await openFrame(key, prefix, 0, !frame.final, frame.bytes)) throw new UnlockError("damaged");
-  }
-  if (!key || !plain) throw new UnlockError("passphrase");
+  const key = await derive(passphrase, salt, (done) => onProgress("deriving", done));
+  let plain = await openFrame(key, prefix, 0, frame.final, frame.bytes);
+  // When the key fits only the other way round, the file ends too early or too late.
+  if (!plain) throw new UnlockError((await openFrame(key, prefix, 0, !frame.final, frame.bytes)) ? "damaged" : "passphrase");
 
   // One Blob a frame, not one buffer: the browser can move a Blob out of the page's memory.
   const parts = [new Blob([plain])];

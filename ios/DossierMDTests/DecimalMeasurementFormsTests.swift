@@ -14,12 +14,14 @@ import UIKit
         (".5", 0.5), ("6,", 6), ("6.", 6), ("1,234", 1.234)]
 
     override func setUp() async throws {
+        executionTimeAllowance = 600 // many values typed into real fields, on CI machines whose speed varies twofold
+        CreateSubmitStore.shared.clearAll()
         RepoStubURLProtocol.reset()
         tokens = TokenStore()
         let api = ApiService(tokens: tokens, session: RepoStubURLProtocol.session(), baseURL: { URL(string: "https://fixture.invalid/")! })
         repo = DossierMDRepository(api: api, tokens: tokens)
         let me = try JSONDecoder().decode(Me.self, from: Data(#"{"id":"u1","email":"synthetic@example.com","display_name":"Alex","country":"GB","disclaimer_acknowledged_at":"2026-10-19T08:05:00Z","onboarding":{}}"#.utf8))
-        session = Session(me: me, activeFamilyId: "f1", selfMemberId: "m1", featureFlags: ["voice": true, "lab_extraction": true], role: "owner", flagResolution: .resolved)
+        session = Session(me: me, activeFamilyId: "f1", selfMemberId: "m1", featureFlags: ["voice": true, "lab_extraction": true, "documents": true, "labs": true], role: "owner", flagResolution: .resolved)
         OfflineState.shared.markOnline()
         RepoStubURLProtocol.respond { request in
             let path = request.url!.path
@@ -43,10 +45,22 @@ import UIKit
     private func json(_ seen: RepoStubURLProtocol.Seen) throws -> [String: Any] {
         try XCTUnwrap(JSONSerialization.jsonObject(with: XCTUnwrap(seen.body)) as? [String: Any])
     }
-    private func setupHost(_ metric: String) async throws -> DecimalFormHost<GettingStartedCard> {
+    /// Replays the setup from a button, as Settings does: a sheet that is already open in the first
+    /// render is presented before the window is on screen, and UIKit drops it.
+    private struct SetupMount: View {
+        let vm: MainViewModel
+        let session: Session
+        @State private var open = false
+        var body: some View {
+            Button("Open setup") { open = true }
+            GettingStartedCard(vm: vm, session: session, forceOpen: open,
+                members: [MemberDto(id: "m1", display_name: "Alex", is_self: true)], records: [], measurements: [], documents: [])
+        }
+    }
+    private func setupHost(_ metric: String) async throws -> DecimalFormHost<SetupMount> {
         let vm = MainViewModel(repo: repo, startBackgroundWork: false)
-        let host = DecimalFormHost(GettingStartedCard(vm: vm, session: session, forceOpen: true,
-            members: [MemberDto(id: "m1", display_name: "Alex", is_self: true)], records: [], measurements: [], documents: []))
+        let host = DecimalFormHost(SetupMount(vm: vm, session: session))
+        try await host.activate("Open setup")
         for _ in 0..<3 { try await host.activate("Skip step") }
         try await host.activate(metric)
         return host
@@ -172,6 +186,7 @@ import UIKit
             let field = try XCTUnwrap(host.fields.first { $0.placeholder == "Tap to enter" })
             try await host.paste(raw, into: field)
             try await host.activate("Save")
+            try await host.waitFor { saved != nil || host.accessibleObjects.contains { $0.accessibilityLabel == "Save anyway" } }
             if saved == nil, host.accessibleObjects.contains(where: { $0.accessibilityLabel == "Save anyway" }) { try await host.activate("Save anyway") }
             try await host.waitFor { saved != nil }
             XCTAssertEqual(saved?.value, expected); XCTAssertEqual(saved?.unit, "mmol/L"); XCTAssertEqual(saved?.member_id, "m1")
@@ -396,18 +411,23 @@ import UIKit
             return .init(status: 200, contentType: "application/json", body: "[]")
         }
         let vm = MainViewModel(repo: repo, startBackgroundWork: false)
-        let host = DecimalFormHost(GettingStartedCard(vm: vm, session: session, forceOpen: true,
-            members: [MemberDto(id: "m1", display_name: "Alex", is_self: true)], records: [], measurements: [], documents: []))
+        let host = DecimalFormHost(SetupMount(vm: vm, session: session))
         defer { host.close() }
+        try await host.activate("Open setup")
         for _ in 0..<3 { try await host.activate("Skip step") }
         try await host.activate("Blood glucose")
         try await host.waitFor { host.fields.contains { $0.accessibilityLabel == "Value (mmol/L)" } }
         try await host.paste("6,2", into: host.field("Value (mmol/L)"))
         try await host.activate("Save")
-        try await host.waitFor { self.writes.count == 1 && host.accessibleObjects.contains { $0.accessibilityLabel == "Save" && !$0.accessibilityTraits.contains(.notEnabled) } }
+        // A 503 may still have saved the reading, so the form keeps it as sent and offers Retry, not a second Save.
+        try await host.waitFor { self.writes.count == 1 && host.accessibleObjects.contains { $0.accessibilityLabel == "Retry" } }
         XCTAssertEqual(try host.field("Value (mmol/L)").text, "6,2")
-        try await host.activate("Save")
+        try await assertSaveDisabled(host)
+        try await host.activate("Retry")
         try await host.waitFor { self.writes.count == 2 }
+        let keys = writes.map { $0.request.value(forHTTPHeaderField: "Idempotency-Key") }
+        XCTAssertNotNil(keys[0])
+        XCTAssertEqual(keys[0], keys[1])
         let body = try json(XCTUnwrap(writes.last))
         XCTAssertEqual((body["value"] as? NSNumber)?.doubleValue, 6.2)
     }

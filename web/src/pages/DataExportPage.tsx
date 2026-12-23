@@ -19,6 +19,7 @@ import { Field } from "@/components/ui/label";
 import { SectionCard, SectionLabel } from "@/components/ui/section";
 import { api, ApiError } from "@/lib/api";
 import { importLeftOut } from "@/lib/archiveImport";
+import { archivePassphraseTooShort } from "@/lib/archivePassphrase";
 import { RecentAuthBoundary, useRecentAuth } from "@/lib/useRecentAuth";
 import { RecentAuthCancelled, publishRecentDownload } from "@/lib/recentAuth";
 import { cn, downloadBlob } from "@/lib/utils";
@@ -91,7 +92,7 @@ function DataExportContent() {
   // Optional archive passphrase (Argon2id + AES-256-GCM outer wrapper). Blank = plain ZIP.
   const [passphrase, setPassphrase] = useState("");
   const [importPassphrase, setImportPassphrase] = useState("");
-  const passphraseTooShort = passphrase.length > 0 && passphrase.length < 8;
+  const passphraseTooShort = archivePassphraseTooShort(passphrase);
   // The exact archive was already imported before — offer "Import anyway" (force=true).
   const [duplicateImport, setDuplicateImport] = useState(false);
   // An imported person looks like the caller's own self — offer "Is this you?".

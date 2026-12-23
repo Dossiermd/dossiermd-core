@@ -335,7 +335,7 @@ describe("AddMeasurementDialog retries", () => {
     fireEvent.click(screen.getByRole("button", { name: "Keep editing" }));
     expect(screen.getByLabelText("Notes")).toHaveProperty("value", "Fictional note");
     fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
-    fireEvent.click(await screen.findByRole("button", { name: "Leave" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Leave form" }));
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     fireEvent.click(screen.getByRole("button", { name: /Log measurement/ }));
     expect(screen.getByLabelText("Measurement name")).toHaveProperty("value", "Fictional custom");
@@ -1139,7 +1139,7 @@ describe("day sheet", () => {
     await screen.findByRole("button", { name: "Retry" });
     expect(calls()).toHaveLength(1);
     fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
-    fireEvent.click(await screen.findByRole("button", { name: "Leave" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Leave form" }));
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     fireEvent.click(screen.getByRole("button", { name: /Log measurement/ }));
     expect(within(screen.getByRole("group", { name: "Reading 2" })).getByLabelText("Value")).toHaveProperty("value", "71");
@@ -1196,7 +1196,7 @@ it("a member switch holds unconfirmed day rows for their person, then hands Bob 
   expect(calls()).toHaveLength(2);
   const lostCall = structuredClone(calls()[1]);
   fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
-  fireEvent.click(await screen.findByRole("button", { name: "Leave" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Leave form" }));
   await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
   view.rerender(ui(bob));
   fireEvent.click(screen.getByRole("button", { name: /Log measurement/ }));

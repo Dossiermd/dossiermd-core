@@ -190,13 +190,7 @@ fun NewHubDialog(
     var recordId by memory.state<String?>("record") { null }
     val busy = writes.busy
     val body = newHubCreate(title, templateKey, recordId)
-    var leaving by remember { mutableStateOf(false) }
-    val close = { if (!busy) { if (writes.snapshot != null) leaving = true else onDismiss() } }
-    if (leaving) com.dossiermd.ui.design.ConfirmDialog(
-        title = "This save hasn't been confirmed. Leave this form?",
-        body = "Your details stay here while this page is open. Check your saved history before starting a new entry.",
-        confirmLabel = "Leave form", dismissLabel = "Keep editing",
-        onConfirm = { leaving = false; onDismiss() }, onDismiss = { leaving = false })
+    val close = leaveGuard(writes, busy = busy, onDismiss = onDismiss)
     if (visible && owner.allowed) FormDialog(
         onDismissRequest = close,
         confirmButton = {

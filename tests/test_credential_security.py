@@ -818,9 +818,7 @@ async def test_twofa_missing_jti_is_expired_before_any_factor_check(
                 user.is_active = False
             await session.commit()
     settings = get_settings()
-    legacy = jwt.encode(
-        payload, settings.jwt_secret.get_secret_value(), algorithm=settings.jwt_algorithm
-    )
+    legacy = jwt.encode(payload, settings.jwt_secret.get_secret_value(), algorithm="HS256")
     checked = Mock()
     monkeypatch.setattr(auth_api, "check_factor", checked)
     response = await client.post(

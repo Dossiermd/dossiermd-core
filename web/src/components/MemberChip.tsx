@@ -67,6 +67,7 @@ export function MemberChip({
         hasPhoto={active.has_photo}
         photoScanStatus={active.photo_scan_status}
         className="size-[22px] text-[9px]"
+        decorative
       />
       <span className="max-w-[8rem] truncate">{active.display_name.split(" ")[0]}</span>
     </>
@@ -94,6 +95,7 @@ export function MemberChip({
               hasPhoto={m.has_photo}
               photoScanStatus={m.photo_scan_status}
               className="size-5 text-[8px]"
+              decorative
             />
             {m.display_name}
           </DropdownMenuItem>
@@ -174,6 +176,8 @@ export function MemberFilterChips({
             key={m.id}
             type="button"
             aria-pressed={active}
+            // The chip shows only the first name, which two people may share.
+            aria-label={m.display_name}
             onClick={() => onChange(m.id)}
             className={chipCls(active)}
           >
@@ -184,6 +188,7 @@ export function MemberFilterChips({
               hasPhoto={m.has_photo}
               photoScanStatus={m.photo_scan_status}
               className="size-[22px] text-[9px]"
+              decorative
             />
             {m.display_name.split(" ")[0]}
             {active && <Check className="size-3.5" />}
@@ -212,6 +217,7 @@ export function MemberFilterChips({
                   hasPhoto={m.has_photo}
                   photoScanStatus={m.photo_scan_status}
                   className="size-5 text-[8px]"
+                  decorative
                 />
                 {m.display_name}
                 {m.is_deceased && (

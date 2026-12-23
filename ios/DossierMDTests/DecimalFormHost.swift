@@ -8,6 +8,7 @@ import UIKit
     private let controller: UIHostingController<Content>
     private let clipboard = UIPasteboard.general.items
     private var closed = false
+    private var keyboardShown = false
     private weak var previousWindow: UIWindow?
 
     init(_ content: Content, inScene: Bool = false) {
@@ -44,6 +45,8 @@ import UIKit
     /// Fields a person could see: a lazily recycled or mid-transition copy that SwiftUI keeps
     /// hidden (or outside the window) is not a second field.
     var fields: [UITextField] {
+        // Through the accessibility tree, not the views alone: reading it is what makes SwiftUI put
+        // the current label and hint on the field.
         accessibleObjects.compactMap { $0 as? UITextField }.filter { $0.window === window && isShown($0) }
     }
     var presentedController: UIViewController? { controller.presentedViewController }
@@ -82,6 +85,28 @@ import UIKit
             control.setOn(!control.isOn, animated: false)
             control.sendActions(for: .valueChanged)
         } else { XCTAssertTrue(element.accessibilityActivate()) }
+        try await settle()
+    }
+
+    /// Lets SwiftUI render the state the last action wrote. A text field resigned before its form
+    /// redraws falls back to the text SwiftUI last gave it, and a tab's fields exist only after a redraw.
+    func settle() async throws {
+        for _ in 0..<2 {
+            window.layoutIfNeeded()
+            try await Task.sleep(nanoseconds: 20_000_000)
+        }
+        window.layoutIfNeeded()
+        // A person cannot act on a sheet that is still opening or closing; UIKit drops what is presented then.
+        for _ in 0..<150 where transitioning { try await Task.sleep(nanoseconds: 20_000_000) }
+    }
+
+    private var transitioning: Bool {
+        var next = controller.presentedViewController
+        while let shown = next {
+            if shown.isBeingPresented || shown.isBeingDismissed { return true }
+            next = shown.presentedViewController
+        }
+        return false
     }
 
     func field(_ label: String, file: StaticString = #filePath, line: UInt = #line) throws -> UITextField {
@@ -93,7 +118,13 @@ import UIKit
     }
 
     func paste(_ text: String, into field: UITextField, file: StaticString = #filePath, line: UInt = #line) async throws {
-        XCTAssertTrue(field.becomeFirstResponder())
+        // A form that has just saved keeps its fields locked until the answer is applied.
+        try await waitFor(file: file, line: line) { field.isEnabled && field.becomeFirstResponder() }
+        if !keyboardShown {
+            // The first focus brings the keyboard up and redraws the form; text pasted before that is lost.
+            keyboardShown = true
+            try await settle()
+        }
         field.selectedTextRange = field.textRange(from: field.beginningOfDocument, to: field.endOfDocument)
         if text.isEmpty {
             field.deleteBackward()
@@ -106,12 +137,18 @@ import UIKit
             field.paste(nil)
         }
         try await waitFor(file: file, line: line) { field.text == text }
+        try await settle()
         field.resignFirstResponder()
+        try await settle()
         XCTAssertEqual(field.text, text, "after resigning\(where_(file, line))", file: file, line: line)
     }
 
     func activate(_ label: String, file: StaticString = #filePath, line: UInt = #line) async throws {
-        try await waitFor(file: file, line: line) { self.accessibleObjects.contains { $0.accessibilityLabel == label && $0.accessibilityTraits.contains(.button) && !$0.accessibilityTraits.contains(.notEnabled) } }
+        try await settle()
+        if AlertActions.choose(label) { try await settle(); return }
+        try await waitFor(file: file, line: line) { AlertActions.presentedAlert()?.actions.contains { $0.title == label && $0.isEnabled } == true || self.accessibleObjects.contains { $0.accessibilityLabel == label && $0.accessibilityTraits.contains(.button) && !$0.accessibilityTraits.contains(.notEnabled) } }
+        try await settle()
+        if AlertActions.choose(label) { try await settle(); return }
         let matches = accessibleObjects.filter { $0.accessibilityLabel == label && $0.accessibilityTraits.contains(.button) }
         XCTAssertEqual(matches.count, 1, "Expected one button labelled \(label)\(where_(file, line))", file: file, line: line)
         guard matches.count == 1 else { throw NSError(domain: "DecimalFormHost.activate", code: 1) }
@@ -119,6 +156,7 @@ import UIKit
         XCTAssertFalse(button.accessibilityTraits.contains(.notEnabled))
         if let control = button as? UIButton { control.sendActions(for: .touchUpInside) }
         else { XCTAssertTrue(button.accessibilityActivate()) }
+        try await settle()
     }
 
     func waitFor(file: StaticString = #filePath, line: UInt = #line, _ predicate: () -> Bool) async throws {
@@ -131,7 +169,13 @@ import UIKit
         // Name what is on screen and what was sent, so a stuck form says where it stopped.
         let shown = accessibleObjects.compactMap(\.accessibilityLabel).filter { !$0.isEmpty }.prefix(40)
         let sent = RepoStubURLProtocol.requests.map { "\($0.request.httpMethod ?? "") \($0.request.url?.path ?? "")" }
-        XCTFail("Decimal form did not settle within ten seconds\(where_(file, line)). On screen: \(Array(shown)); sent: \(sent)", file: file, line: line)
+        let typed = fields.map { "\($0.accessibilityLabel ?? $0.placeholder ?? "")=\($0.text ?? "")" }
+        let disabled = accessibleObjects.filter { $0.accessibilityTraits.contains(.button) && $0.accessibilityTraits.contains(.notEnabled) }
+            .compactMap(\.accessibilityLabel)
+        var presented: [String] = []
+        var next = controller.presentedViewController
+        while let shown = next { presented.append("\(type(of: shown))\(shown.isBeingDismissed ? " (dismissing)" : "")"); next = shown.presentedViewController }
+        XCTFail("Decimal form did not settle within ten seconds\(where_(file, line)). On screen: \(Array(shown)); fields: \(typed); disabled: \(disabled); presented: \(presented); sent: \(sent)", file: file, line: line)
         throw NSError(domain: "DecimalFormHost.waitFor", code: 1)
     }
 

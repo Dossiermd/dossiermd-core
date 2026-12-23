@@ -61,6 +61,7 @@ REVIEWED_UNBOUNDED: dict[str, str] = {
     "FamilyEraseRequest.passkey_assertion.<key>": _AUTH,
     "FamilyEraseRequest.password": _AUTH,
     "FamilyEraseRequest.totp_code": _AUTH,
+    "FamilyKeyChangeIn.passkey_assertion.<key>": _AUTH,
     "FlagTargetsIn.countries[]": _OP,
     "InboxFileAppointment.proposal_id": _TOK,
     "InboxFilePart.part_id": _TOK,

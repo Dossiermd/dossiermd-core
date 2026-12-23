@@ -597,6 +597,8 @@ enum Reminders {
     private static func runSync(_ repo: DossierMDRepository, kind: SyncKind) async -> Bool {
         // Locked (memory wiped) or logged out → nothing to do; a clean success (no retry churn).
         guard repo.hasSession() else { return true }
+        // Before the first request: another login may begin while it is under way.
+        let login = repo.tokens.loginGeneration()
         // Data & background settings — the health job's own switch and "Sync only on Wi-Fi".
         // Android expresses both declaratively (the switch cancels the work; Wi-Fi-only becomes an
         // UNMETERED constraint, so the worker never starts); BGAppRefreshTaskRequest carries no
@@ -618,16 +620,16 @@ enum Reminders {
         case .health:
             // No HealthKit access (revoked/never granted) → skip quietly.
             guard await repo.health.hasAllPermissions() else { return true }
-            repo.tokens.setHealthGranted(true)
+            guard (try? repo.tokens.withLogin(login) { repo.tokens.setHealthGranted(true) }) != nil else { return true }
             if session.selfMemberId == nil { return true }
-            return (try? await repo.syncHealth(session)) != nil
+            return (try? await repo.syncHealth(session, login: login)) != nil
         case .cgm:
             // Deliberately exempt from the gate above — tiny medical payloads, and gating a
             // glucose pull on Wi-Fi silently loses readings (Kotlin twin: `scheduleCgmSync`).
             // No CGM connected on this device → nothing to pull. `syncCgm` records provider /
             // credential problems onto its own status and never throws.
             guard repo.tokens.cgmConnected() else { return true }
-            _ = await repo.syncCgm(session)
+            _ = await repo.syncCgm(session, login: login)
             return true
         }
     }

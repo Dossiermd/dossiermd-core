@@ -116,6 +116,8 @@ import com.dossiermd.data.Session
 import com.dossiermd.data.ShareOverviewItem
 import com.dossiermd.data.TokenStore
 import com.dossiermd.data.UnitUpdate
+import com.dossiermd.data.archivePassphraseHeader
+import com.dossiermd.data.archivePassphraseTooShort
 import com.dossiermd.data.isMetered
 import com.dossiermd.data.offline.OfflinePolicy
 import com.dossiermd.data.parseBackgroundLevel
@@ -1406,7 +1408,7 @@ private fun DataPortabilityCard(
     // Optional archive passphrase (Argon2id + AES-256-GCM outer wrapper). Blank = plain ZIP.
     var exportPassphrase by remember { mutableStateOf("") }
     var importPassphrase by remember { mutableStateOf("") }
-    val passTooShort = exportPassphrase.isNotBlank() && exportPassphrase.length < 8
+    val passTooShort = archivePassphraseTooShort(exportPassphrase)
     // The picked archive's bytes, kept so "Import anyway" can retry the SAME file with
     // force=true once the duplicate-import prompt is confirmed.
     var pendingBytes by remember { mutableStateOf<ByteArray?>(null) }
@@ -1437,7 +1439,7 @@ private fun DataPortabilityCard(
                 "archive.zip",
                 bytes.toRequestBody("application/zip".toMediaTypeOrNull()),
             )
-            repo.api.importArchive(familyId, part, importPassphrase.ifBlank { null }, force)
+            repo.api.importArchive(familyId, part, importPassphrase.ifEmpty { null }?.let(::archivePassphraseHeader), force)
         }
         busy = false
         r.onSuccess { c ->
@@ -1544,7 +1546,7 @@ private fun DataPortabilityCard(
         OutlinedButton(
             enabled = !busy && exportAck && !passTooShort,
             onClick = {
-                val capturedPassphrase = exportPassphrase.ifBlank { null }
+                val capturedPassphrase = exportPassphrase.ifEmpty { null }
                 val exportFileId = java.util.UUID.randomUUID().toString()
                 confirmOrRun(null, "download") {
                     busy = true
@@ -1554,7 +1556,7 @@ private fun DataPortabilityCard(
                             auth.run(RecentAuthAction.Archive(familyId, capturedPassphrase), archiveFocus) { token, captured, valid ->
                                 val action = captured as RecentAuthAction.Archive
                                 downloadZip(context, exportFileId, if (action.passphrase != null) GeneratedFileFormat.ENC else GeneratedFileFormat.ZIP, "Save or share archive", repo.tokens, valid) {
-                                    repo.api.downloadArchive(action.familyId, action.passphrase, token, action.memberIds)
+                                    repo.api.downloadArchive(action.familyId, action.passphrase?.let(::archivePassphraseHeader), token, action.memberIds)
                                 }
                             }
                         }
@@ -2327,9 +2329,7 @@ fun IntimacyDialog(
     // exact entry. TWIN: web LogIntimacyDialog / iOS AccountDialogs.swift IntimacyDialog.
     val write = rememberCreateFormWrite(repo, familyId, "intimacy/$memberId")
     val locked = write.editsLocked
-    var confirmLeave by remember { mutableStateOf(false) }
-    FormLeaveConfirmation(confirmLeave, onKeep = { confirmLeave = false }, onLeave = { confirmLeave = false; onDismiss() })
-    val close = { if (!write.busy) { if (write.snapshot != null) confirmLeave = true else onDismiss() } }
+    val close = leaveGuard(write, busy = write.busy, onDismiss = onDismiss)
     // The server rejects a future day (`IntimacyLogCreate._no_future`), so the picker does not
     // offer one — the same bound the web twin passes as `max={today()}`.
     val today = remember { java.time.LocalDate.now(displayZone()).toString() }

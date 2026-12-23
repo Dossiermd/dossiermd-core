@@ -82,6 +82,7 @@ beforeEach(() => {
   sessionStorage.clear();
   for (const fn of Object.values(api)) fn.mockReset();
   vi.mocked(toast.error).mockClear();
+  vi.mocked(mockedApi.listSupplements).mockReset().mockResolvedValue([]);
   api.conditionCatalog.mockResolvedValue({ concepts: [] });
   api.searchSupplementCatalog.mockResolvedValue({ items: [], scope: "full" as const });
   api.listImportRuns.mockResolvedValue({
@@ -191,7 +192,7 @@ describe("GettingStartedWizard quick-add keys", () => {
     save();
     await calledTimes(write, 1);
     fireEvent.click(screen.getByRole("button", { name: "Close" }));
-    fireEvent.click(await screen.findByRole("button", { name: "Leave" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Leave form" }));
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     await act(async () => { reject(new Error("Response lost")); });
     const replay = screen.getByRole("button", { name: "Replay setup" });
@@ -494,7 +495,6 @@ describe("GettingStartedWizard record step typeahead", () => {
 // A medication added in the record step is a real one: it lives on the Medications page, never as a
 // medication record. TWIN: Android OnboardingShellTest / iOS OnboardingWriteSitesTests.
 describe("GettingStartedWizard record step, Medication", () => {
-  beforeEach(() => { vi.mocked(mockedApi.listSupplements).mockReset().mockResolvedValue([]); });
   const flags = (medications: boolean) => ({ documents: true, medications });
   const metformin = { id: "c1", name: "Metformin", default_dose: 500, default_unit: "mg", form: "tablet", category: "other", unii: "9100L32L2N" };
   const chooseMedication = () => fireEvent.change(screen.getByLabelText("Type"), { target: { value: "medication" } });
@@ -562,7 +562,7 @@ describe("GettingStartedWizard record step, Medication", () => {
     // Another type now would drop the only copy of the unconfirmed save.
     expect((screen.getByLabelText("Type") as HTMLSelectElement).disabled).toBe(true);
     fireEvent.click(screen.getByRole("button", { name: "Close" }));
-    fireEvent.click(await screen.findByRole("button", { name: "Leave" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Leave form" }));
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     fireEvent.click(screen.getByRole("button", { name: "Replay setup" }));
     fireEvent.click(await screen.findByRole("button", { name: "Retry" }));
@@ -943,20 +943,20 @@ const GATE_QUESTION = "What do you want to use DossierMD for?";
 const dialog = () => within(screen.getByRole("dialog"));
 const skipStep = () => fireEvent.click(dialog().getByRole("button", { name: "Skip step" }));
 
-async function openWizard(onOpenChange: (open: boolean) => void = () => {}) {
+async function openWizard(onOpenChange: (open: boolean) => void = () => {}, flags?: Record<string, boolean>) {
   const queryClient = new QueryClient({
     defaultOptions: { mutations: { retry: false }, queries: { retry: false } },
   });
   render(
-    <MemoryRouter><QueryClientProvider client={queryClient}><ResolvedFlagFixture familyId="f1" userId="u1">
+    <MemoryRouter><QueryClientProvider client={queryClient}><ResolvedFlagFixture familyId="f1" userId="u1" flags={flags}>
       <GettingStartedWizard open onOpenChange={onOpenChange} />
     </ResolvedFlagFixture></QueryClientProvider></MemoryRouter>,
   );
   fireEvent.click(await screen.findByRole("button", { name: /get started/i }));
 }
 /** Skip the five starter steps (from the first) and land on the goal question. */
-async function openAtGate(onOpenChange: (open: boolean) => void = () => {}) {
-  await openWizard(onOpenChange);
+async function openAtGate(onOpenChange: (open: boolean) => void = () => {}, flags?: Record<string, boolean>) {
+  await openWizard(onOpenChange, flags);
   for (let i = 0; i < 5; i++) skipStep();
   await screen.findByText(GATE_QUESTION);
 }
@@ -991,7 +991,7 @@ describe("GettingStartedWizard goal gate", () => {
   });
 
   it("saves the ticked goals, then runs their steps in registry order", async () => {
-    await openAtGate();
+    await openAtGate(undefined, { documents: true, medications: true, labs: true });
     fireEvent.click(dialog().getByLabelText(/Manage a condition/));
     cont();
     await waitFor(() => expect(vi.mocked(mockedApi.updateProfile)).toHaveBeenCalledWith({ goals: ["condition"] }));
@@ -1002,6 +1002,37 @@ describe("GettingStartedWizard goal gate", () => {
     expect(screen.getByText(/Step 2 of 2/)).toBeTruthy();
     skipStep();
     expect(await screen.findByText(/Nothing was saved this time/)).toBeTruthy();
+  });
+
+  it.each([
+    ["Medications", { documents: true, medications: false, labs: true }, "Add a lab result", "Add a medication"],
+    ["Lab results", { documents: true, medications: true, labs: false }, "Add a medication", "Add a lab result"],
+  ])("leaves out the step of a page that is switched off: %s", async (_, flags, shown, hidden) => {
+    await openAtGate(undefined, flags);
+    fireEvent.click(dialog().getByLabelText(/Manage a condition/));
+    cont();
+    expect(await screen.findByText(shown)).toBeTruthy();
+    expect(screen.getByText(/Step 1 of 1/)).toBeTruthy();
+    expect(screen.queryByText(hidden)).toBeNull();
+  });
+
+  it("keeps the goal steps and typed input when a page is switched off after they started", async () => {
+    unitState.role = "owner";
+    authState.user.goals = ["condition"];
+    const flags = { documents: true, medications: true, labs: true };
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } });
+    render(<MemoryRouter><QueryClientProvider client={qc}><ResolvedFlagFixture familyId="f1" userId="u1" flags={flags}>
+      <GettingStartedWizard open onOpenChange={() => {}} />
+    </ResolvedFlagFixture></QueryClientProvider></MemoryRouter>);
+    fireEvent.click(await screen.findByRole("button", { name: /get started/i }));
+    for (let i = 0; i < 5; i++) skipStep();
+    await screen.findByText(GATE_QUESTION);
+    cont();
+    fireEvent.change(await screen.findByLabelText("Medication"), { target: { value: "Metformin" } });
+    act(() => { qc.setQueryData(["feature-flags", "u1", sessionEpoch(), "f1"], { ...flags, medications: false }); });
+    expect((screen.getByLabelText("Medication") as HTMLInputElement).value).toBe("Metformin");
+    expect(screen.getByText(/Step 1 of 2/)).toBeTruthy();
+    qc.clear();
   });
 
   it("drops steps the user can't do (not a manager) and never shows an empty step", async () => {
@@ -1190,9 +1221,12 @@ describe("GettingStartedWizard follow-up steps", () => {
   beforeEach(() => {
     unitState.role = "owner";
   });
-  const FLAGS = { documents: true, labs: true, family_history: true, genetics: true, lab_extraction: true, imaging_viewer: true };
+  const FLAGS = { documents: true, medications: true, labs: true, family_history: true, genetics: true, lab_extraction: true, imaging_viewer: true };
 
-  it("keeps a follow-up save whose answer was lost when the dialog is left and reopened", async () => {
+  it.each([
+    ["", true],
+    [", even with Medications switched off meanwhile", false],
+  ])("keeps a follow-up save whose answer was lost when the dialog is left and reopened%s", async (_, stillOn) => {
     authState.user.goals = ["condition"];
     let reject!: (reason: Error) => void;
     api.addSupplement.mockReturnValueOnce(new Promise((_, fail) => { reject = fail; })).mockResolvedValue({ id: "med-1" });
@@ -1202,7 +1236,7 @@ describe("GettingStartedWizard follow-up steps", () => {
         <GettingStartedWizard open={open} onOpenChange={setOpen} /></>;
     }
     const qc = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } });
-    render(<MemoryRouter><QueryClientProvider client={qc}><ResolvedFlagFixture familyId="f1" userId="u1">
+    render(<MemoryRouter><QueryClientProvider client={qc}><ResolvedFlagFixture familyId="f1" userId="u1" flags={FLAGS}>
       <Host />
     </ResolvedFlagFixture></QueryClientProvider></MemoryRouter>);
     fireEvent.click(await screen.findByRole("button", { name: "Get started" }));
@@ -1213,9 +1247,10 @@ describe("GettingStartedWizard follow-up steps", () => {
     fireEvent.click(await screen.findByRole("button", { name: /add medication/i }));
     await calledTimes(api.addSupplement, 1);
     fireEvent.click(screen.getByRole("button", { name: "Close" }));
-    fireEvent.click(await screen.findByRole("button", { name: "Leave" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Leave form" }));
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     await act(async () => { reject(new Error("Response lost")); });
+    act(() => { qc.setQueryData(["feature-flags", "u1", sessionEpoch(), "f1"], { ...FLAGS, medications: stillOn }); });
     fireEvent.click(screen.getByRole("button", { name: "Replay setup" }));
     expect(await screen.findByText("Add a medication")).toBeTruthy();
     expect((screen.getByLabelText("Medication") as HTMLInputElement).value).toBe("Metformin");

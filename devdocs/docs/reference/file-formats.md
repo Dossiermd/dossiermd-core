@@ -26,9 +26,9 @@ For diagrams of every entry in a backup and an archive, with its tier, its state
 
 ## Encrypted backup, version 2
 
-Built by [`create_backup_archive`](gh:app/backup/archive.py#L708) and written by `python -m app.cli backup` or `GET /families/{family_id}/backup` (owners and admins only). The file name is `dossiermd-backup-<family id>-<YYYY-MM-DD>.zip`. The decision to use a ZIP is recorded in [ADR-0022](/adr/0022-zip-backup-format-v2).
+Built by [`create_backup_archive`](gh:app/backup/archive.py#L709) and written by `python -m app.cli backup` or `GET /families/{family_id}/backup` (owners and admins only). The file name is `dossiermd-backup-<family id>-<YYYY-MM-DD>.zip`. The decision to use a ZIP is recorded in [ADR-0022](/adr/0022-zip-backup-format-v2).
 
-A family in the zero-standing-key custody mode writes `dossiermd.backup.v3` instead. Its key block names the custody mode and key epoch, carries the family's public vault keys, and its recovery wrap holds both the standard and the private key ([the v3 key block](gh:app/backup/archive.py#L601-L619)). `restore` reads it and recreates a zero-standing-key family. The rest of this section applies to both versions.
+A family in the zero-standing-key custody mode writes `dossiermd.backup.v3` instead. Its key block names the custody mode and key epoch, carries the family's public vault keys, and its recovery wrap holds both the standard and the private key ([the v3 key block](gh:app/backup/archive.py#L602-L620)). `restore` reads it and recreates a zero-standing-key family. The rest of this section applies to both versions.
 
 The builder never opens the crypto boundary. It copies every column as it is stored: encrypted columns stay ciphertext, and plain (Tier 0) columns stay plain. It reads all tables from one `REPEATABLE READ` snapshot on PostgreSQL, so a concurrent writer cannot tear the backup across tables. Before it returns the file, it reads the finished ZIP back through the same bounded reader that restore uses.
 
@@ -164,7 +164,7 @@ File names under `documents/` and `photos/` are the file's UUID with a suffix ch
 | `file_policy_version` | Version of the file-safety policy the files were classified under (`1`) |
 | `viewer` | `version` of the bundled viewer and the `boot_protocol` it speaks |
 | `viewer_context` | The requester's feature switches and preferences at export time, or `null` (show everything) |
-| `display_format` | Only when `viewer_context` is `null` (a command-line or operator archive): the family owner's `country` and `timezone`, so the viewer shows dates the way the account does |
+| `display_format` | Only when `viewer_context` is `null` (a command-line or operator archive): the family owner's `country`, `timezone`, `date_style` and `time_style`, so the viewer shows dates the way the account does |
 | `layout` | A short description of each top-level entry |
 | `explanation_notices` | Counts of saved record explanations whose generation could not be verified |
 
@@ -211,7 +211,7 @@ Integrations do not come back, because their credentials are not exported. The C
 
 ## Passphrase-wrapped archive
 
-When a person downloads an archive from the app and supplies a passphrase (header `X-Archive-Passphrase`), the ZIP is wrapped before it is sent, and the file name gets an `.enc` suffix. The wrapper is independent of the family key and the master key: the passphrase alone opens it, and a forgotten passphrase cannot be recovered. The [unlock page](../how-to/self-hosting/open-a-protected-archive.md) turns the file back into the ZIP without a server. The CLI does not write or read this wrapper.
+When a person downloads an archive from the app and supplies a passphrase (header `X-Archive-Passphrase`, as percent-encoded UTF-8), the ZIP is wrapped before it is sent, and the file name gets an `.enc` suffix. The wrapper is independent of the family key and the master key: the passphrase alone opens it, and a forgotten passphrase cannot be recovered. The [unlock page](../how-to/self-hosting/open-a-protected-archive.md) turns the file back into the ZIP without a server. The CLI does not write or read this wrapper.
 
 The container, from [`app/export/archive_crypto.py`](gh:app/export/archive_crypto.py):
 
@@ -220,7 +220,8 @@ MAGIC "DMARC1\0\0" (8 bytes) || salt (16) || nonce prefix (4) || frame*
 frame = length (4 bytes, big-endian) || AES-256-GCM ciphertext of up to 1 MiB of the ZIP
 ```
 
-- The key is Argon2id over the UTF-8 passphrase with time cost 3, 64 MiB memory, parallelism 4 and a 32-byte output.
+- The passphrase is normalized first: Unicode NFKC, then curly quotes and guillemets become `'` or `"`, and an en or em dash becomes `--`, because phones make those changes while someone types. Nothing is trimmed, and capital letters count.
+- The key is Argon2id over the UTF-8 of that text with time cost 3, 64 MiB memory, parallelism 4 and a 32-byte output.
 - Frame *n* uses the nonce `prefix || n` (8-byte big-endian counter) and the associated data `n (8 bytes) || final (1 byte)`, where `final` is 1 only on the last frame. A truncated, reordered or extended file fails to decrypt.
 
 ## Readable JSON export
