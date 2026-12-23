@@ -1953,6 +1953,10 @@ private fun MainShellContent(
                     } else {
                         null
                     },
+                    onAddPerson = {
+                        PendingAdd.target = "person"
+                        nav.navigate("family-tree")
+                    },
                     onOpenPerson = { nav.navigate("person/$it") },
                 )
             }

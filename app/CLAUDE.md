@@ -2677,7 +2677,9 @@ row coverage counts next to its flags — `labs_recent` (lab results in the same
 from the same non-private rows, so a private panel stays uncountable) and
 `appointments_tracked` (real, non-self-log calendar events, scheduled or completed, any date)
 — so a client can tell "nothing on record" from "nothing flagged" (web `lib/caregiver.ts`
-`caregiverStatus`: attention / review / clear / untracked).
+`caregiverStatus` ↔ `caregiver_status` here: attention / review / coverage / clear / untracked).
+"Overdue" there means an appointment (`digest.appointment_sql`); a missed medication reminder is
+the regimen's to report.
 
 Endpoints: `POST/GET/PATCH/DELETE .../lab-panels`, `GET .../lab-results?analyte=` (a
 single analyte's trend). `PATCH` replaces results wholesale (a panel is edited as one
