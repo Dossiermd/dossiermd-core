@@ -11,7 +11,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import com.dossiermd.data.DossierMDRepository
+import com.dossiermd.data.offline.FoodHistoryRead
 import com.dossiermd.data.offline.OfflineQueue
+import com.dossiermd.data.offline.isMissingFrom
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -161,6 +163,16 @@ internal fun rememberPendingCaptures(repo: DossierMDRepository, familyId: String
     // A GET may land before the revision observer. This memory-only view closes that gap;
     // an unopened queue is still decoded on IO above, never by this render.
     return captureRead(queue, rows)
+}
+
+/** TWIN: iOS PendingCaptures.swift `FOOD_WAITING`. */
+internal const val FOOD_WAITING = "Food waiting to sync isn't included here yet."
+
+/** Whether [read] leaves out food or a saved meal captured for a day in [days]. TWIN: iOS foodWaiting. */
+internal fun foodWaiting(writes: List<OfflineQueue.PendingWrite>, familyId: String, memberId: String, days: ClosedRange<String>, read: FoodHistoryRead?): Boolean {
+    val waiting = writes.filter { (it.willReplay || it.confirmedId != null) && it.isMissingFrom(read) }
+    return queuedFoodEntries(waiting, familyId, memberId).any { it.body.logged_on in days } ||
+        queuedMealPresetLogs(waiting, familyId, memberId).any { it.body.logged_on in days }
 }
 
 /** Read again only after the capture has its server identity, preserving the prior baseline. */
