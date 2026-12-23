@@ -48,6 +48,11 @@ AT = "2026-06-01T10:00:00Z"
 
 
 class Fam:
+    @classmethod
+    async def seed(cls, client, email: str) -> Fam:
+        seeded = await _seed_tno_family(email=email)
+        return cls(client, seeded, await issue_access(seeded[0]))
+
     def __init__(self, client, seeded, token):
         self.client = client
         self.uid, self.fid, self.mid, _, self.dk, self.dk_private, self.vault, _ = seeded
@@ -162,8 +167,7 @@ async def fam(client):
         ):
             await conn.run_sync(lambda c, t=table: t.__table__.create(c, checkfirst=True))
         await s.commit()
-    seeded = await _seed_tno_family(email="sealed-series@example.com")
-    return Fam(client, seeded, await issue_access(seeded[0]))
+    return await Fam.seed(client, "sealed-series@example.com")
 
 
 # --- typed names (single, batch, overwrite) ----------------------------------------------------

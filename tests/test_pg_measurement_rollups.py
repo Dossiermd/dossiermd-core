@@ -744,10 +744,9 @@ async def test_pg_erased_family_restore_is_refused(pg_client, tmp_path, monkeypa
 async def test_sealed_rebuild_misses_no_reading_written_beside_it(pg_client):
     """Chart reads that rebuild a sealed family's cache, beside each other and beside writes
     without keys: once a read says the cache is complete, no reading is missing from it."""
-    from tests.test_tno_grants_and_lazy_batches import _seed_tno_family
     from tests.test_tno_sealed_series import Fam
 
-    fam = Fam(pg_client, await _seed_tno_family(email=_unique_email("sealed-race")))
+    fam = await Fam.seed(pg_client, _unique_email("sealed-race"))
     days = [datetime.date(2026, 6, 1) + datetime.timedelta(days=i) for i in range(12)]
 
     async def write(day: datetime.date) -> None:
