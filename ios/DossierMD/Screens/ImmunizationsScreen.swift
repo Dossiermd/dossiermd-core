@@ -307,6 +307,44 @@ func doseStatusLabel(_ s: ScheduleDose) -> String {
     return STATUS_LABEL[undated ? .DATE_UNKNOWN : s.status] ?? ""
 }
 
+/// The day a dose falls due: the birth date plus its age in calendar months, held to the end of a
+/// shorter month. Nil unless the dose is upcoming, due or overdue: an adult's "No record" is not
+/// a missed dose, so it never gets a date. Nil too when age alone can't date it: a repeating
+/// vaccine, or a dose counted from the one before ("+6 months later"). TWIN: web/Android `doseDueOn`.
+func doseDueOn(_ s: ScheduleDose, _ birthDate: String?) -> String? {
+    guard [.UPCOMING, .DUE, .OVERDUE].contains(s.status), !s.vaccine.recurring, !s.dose.label.hasPrefix("+"),
+          let birthDate, let born = LocalDate.parse(birthDate) else { return nil }
+    return born.plusMonths(s.dose.months).description
+}
+
+/// The one dose to have next: the earliest overdue one, else the earliest due or upcoming one
+/// (catalog order on a tie). TWIN: web/Android `nextDose`.
+func nextDose(_ schedule: [ScheduleDose]) -> ScheduleDose? {
+    let overdue = schedule.filter { $0.status == .OVERDUE }
+    let open = overdue.isEmpty ? schedule.filter { $0.status == .DUE || $0.status == .UPCOMING } : overdue
+    return open.min { $0.dose.months < $1.dose.months }
+}
+
+/// A row's age band, with its due date when it has one: "4–6 years · due 14/03/2027". TWIN: web/Android.
+func doseTiming(_ s: ScheduleDose, _ birthDate: String?) -> String {
+    s.dose.label + (doseDueOn(s, birthDate).map { " · due \(fmtDate($0))" } ?? "")
+}
+
+/// "Next: <vaccine> dose 2, due 14/03/2027"; a one-dose vaccine has no number, and a dose that age
+/// can't date has no date. Nil when nothing is to come. TWIN: web/Android.
+func nextDoseLine(_ schedule: [ScheduleDose], _ birthDate: String?) -> String? {
+    guard let s = nextDose(schedule) else { return nil }
+    let number = s.vaccine.doses.count > 1 ? " dose \(s.dose.dose)" : ""
+    let due = doseDueOn(s, birthDate).map { ", due \(fmtDate($0))" } ?? ""
+    return "Next: \(s.vaccine.name)\(number)\(due)"
+}
+
+/// Who gave a recorded dose, its lot and its site, when known. TWIN: web/Android `doseDetails`.
+func doseDetails(_ im: ImmunizationOut) -> String {
+    let lot = (im.lot ?? "").isEmpty ? nil : im.lot.map { "lot \($0)" }
+    return [im.provider, lot, im.site].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · ")
+}
+
 /// The action on a "No record" row: saves the dose with no date. TWIN: web/Android.
 let HAD_IT_DATE_UNKNOWN = "I've had this, date unknown"
 
@@ -333,6 +371,14 @@ private func statusTone(_ s: DoseStatus) -> Color {
 /// TWIN: web `ONBOARDING_KEYS`, Android `IMMUNIZATIONS_ONBOARDING_KEY`.
 let IMMUNIZATIONS_ONBOARDING_KEY = "immunizations"
 
+/// A scheduled dose being marked as given, and the day chosen for it.
+private struct DoseMark: Identifiable {
+    let dose: ScheduleDose
+    let memberId: String
+    var givenOn: String
+    var id: String { "\(memberId)|\(dose.vaccine.code)/\(dose.dose.dose)" }
+}
+
 struct ImmunizationsScreen: View {
     let repo: DossierMDRepository
     let session: Session
@@ -344,6 +390,7 @@ struct ImmunizationsScreen: View {
     @StateObject private var actions = ActionWrites()
     @State private var refresh = 0
     @State private var deleting: ImmunizationOut?
+    @State private var marking: DoseMark?
     // Either answer on the first-run card opens the page at once, also when it can't be saved
     // (offline): the schedule must never stay behind the card. "Record a dose" opens it on its form.
     @State private var setupAnswered = false
@@ -352,7 +399,7 @@ struct ImmunizationsScreen: View {
     @State private var immsState: LoadState<[ImmunizationOut]> = .loading
     @State private var membersScope: String? = nil
     @State private var dosesScope: String? = nil
-    // "Mark given" is a one-tap create keyed on its tap target (this person's vaccine dose): a tap
+    // "Mark given" is a create keyed on its tap target (this person's vaccine dose): a dose
     // retried after a lost answer replays the dose instead of filing two, and the entry goes once
     // the dose has landed. Twin: Android ImmunizationsScreen.kt `markKeys`. Those taps and the
     // Record card keep their attempts in the session's CreateSubmitStore:
@@ -429,6 +476,10 @@ struct ImmunizationsScreen: View {
                     )
                 }
 
+                if let next = nextDoseLine(schedule, member.birth_date) {
+                    Text(next).font(.subheadline).fontWeight(.medium)
+                }
+
                 if !deceased {
                 // Summary tiles.
                 HStack(spacing: 8) {
@@ -447,8 +498,9 @@ struct ImmunizationsScreen: View {
                         ForEach(overdue + due, id: \.self) { s in
                             ScheduleRow(
                                 s: s,
+                                birthDate: member.birth_date,
                                 write: submitStore.peek(doseOwner(fid, memberId), row: markRow(s)),
-                                onMark: editable ? { undated in markGiven(s, givenOn: undated ? nil : today(), fid: fid, memberId: memberId) } : nil
+                                onMark: editable ? { undated in mark(s, undated: undated, fid: fid, memberId: memberId) } : nil
                             )
                         }
                     }
@@ -467,8 +519,9 @@ struct ImmunizationsScreen: View {
                             ForEach(rows, id: \.self) { s in
                                 ScheduleRow(
                                     s: s,
+                                    birthDate: member.birth_date,
                                     write: submitStore.peek(doseOwner(fid, memberId), row: markRow(s)),
-                                    onMark: editable ? { undated in markGiven(s, givenOn: undated ? nil : today(), fid: fid, memberId: memberId) } : nil
+                                    onMark: editable ? { undated in mark(s, undated: undated, fid: fid, memberId: memberId) } : nil
                                 )
                             }
                         }
@@ -508,6 +561,7 @@ struct ImmunizationsScreen: View {
                                     )
                                     .font(.subheadline)
                                     MutedText(im.given_on.map { fmtDate($0) } ?? "Date unknown")
+                                    if !doseDetails(im).isEmpty { MutedText(doseDetails(im)) }
                                 }
                                 .frame(maxWidth: .infinity, alignment: .leading)
                                 // Deleting a dose is a write — viewers get the read-only list.
@@ -551,6 +605,19 @@ struct ImmunizationsScreen: View {
                 } onDone: { refresh += 1 }
             }
         }
+        .sheet(item: $marking) { mark in
+            DialogSheet(title: "Record \(mark.dose.vaccine.name) — \(mark.dose.dose.label)", saveLabel: "Record dose",
+                        valid: !(marking?.givenOn ?? "").isEmpty,
+                        blockedReason: networkFormBlockReason(offline: OfflineState.shared.offline), onDismiss: { marking = nil }, onSave: {
+                guard let givenOn = marking?.givenOn else { return }
+                marking = nil
+                markGiven(mark.dose, givenOn: givenOn, fid: fid, memberId: mark.memberId)
+            }) {
+                MutedText("When was this dose given?")
+                DateField("Date given", value: marking?.givenOn ?? mark.givenOn, max: today()) { marking?.givenOn = $0 }
+            }
+        }
+        .onChange(of: requestedDosesScope) { marking = nil }
         // A person switch hides the taps and the Record card's attempt (CreateSubmitStore); the shown
         // person's own Record attempt reseeds the card, else it starts afresh.
         .retainsCreateSubmit(owner: doseOwner(fid, memberId ?? ""), row: Self.recordRow, onShow: { restored in
@@ -600,6 +667,16 @@ struct ImmunizationsScreen: View {
     /// The tap target's row: this person's vaccine dose (the owner carries the person).
     private func markRow(_ s: ScheduleDose) -> String { "mark|\(s.vaccine.code)/\(s.dose.dose)" }
 
+    /// A dated dose asks for its day first; "date unknown" is saved as it is.
+    private func mark(_ s: ScheduleDose, undated: Bool, fid: String, memberId: String) {
+        if undated { markGiven(s, givenOn: nil, fid: fid, memberId: memberId) }
+        else {
+            // A refused dose opens again on the date that was sent.
+            let sent = try? submitStore.peek(doseOwner(fid, memberId), row: markRow(s))?.snapshot?.decoded(ImmunizationCreate.self)
+            marking = DoseMark(dose: s, memberId: memberId, givenOn: sent?.given_on ?? today())
+        }
+    }
+
     private func markGiven(_ s: ScheduleDose, givenOn: String?, fid: String, memberId: String) {
         let owner = doseOwner(fid, memberId), row = markRow(s)
         let body = ImmunizationCreate(member_id: memberId, vaccine_code: s.vaccine.code, dose_number: s.dose.dose, given_on: givenOn)
@@ -648,6 +725,7 @@ private struct SummaryTile: View {
 // whether the dose is saved without a date.
 private struct ScheduleRow: View {
     let s: ScheduleDose
+    let birthDate: String?
     // This dose's "Mark given" in flight or failed; nil when there is none.
     let write: CreateSubmit?
     let onMark: ((_ undated: Bool) -> Void)?
@@ -662,7 +740,7 @@ private struct ScheduleRow: View {
         HStack(spacing: 8) {
             VStack(alignment: .leading, spacing: 1) {
                 Text(s.vaccine.name).font(.subheadline)
-                MutedText(s.dose.label)
+                MutedText(doseTiming(s, birthDate))
                 if s.status == .NO_RECORD, let onMark {
                     Button(HAD_IT_DATE_UNKNOWN) { onMark(true) }
                         .font(.footnote)
@@ -684,7 +762,7 @@ private struct ScheduleRow: View {
                     Image(systemName: "checkmark")
                 }
                 .disabled(write?.editsLocked == true)
-                .accessibilityLabel("Mark given today")
+                .accessibilityLabel("Record \(s.vaccine.name) dose \(s.dose.dose) as given")
             }
         }
         .padding(.vertical, 3)

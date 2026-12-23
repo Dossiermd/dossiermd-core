@@ -323,7 +323,8 @@ import SwiftUI
             "ios:ios/DossierMD/Screens/ImmunizationsScreen.swift:ImmunizationsScreen:markGiven:1",
             "ios:ios/DossierMD/Screens/ImmunizationsScreen.swift:markGiven:createImmunization:1",
         ], group: "clinical", endpoint: "/immunizations", response: immunization,
-            reads: ["/families/family-1/members": childMember], submit: "Mark given today",
+            reads: ["/families/family-1/members": childMember], submit: markFirstDose,
+            submitActions: [.tap(markFirstDose), .tap("Record dose")],
             view: { AnyView(ImmunizationsScreen(repo: $0.repo, session: $0.session, preselectMemberId: "m")) }),
         Spec(ids: ["ios:ios/DossierMD/Screens/SupplementDialogs.swift:AddSupplementDialog:addSupplement:1"],
             group: "tracking", endpoint: "/supplements", response: supplement,
@@ -519,6 +520,7 @@ import SwiftUI
 
     private static let meal = #"{"id":"meal-1","name":"Fixture meal","meal":"breakfast","nutrients":{"calories":250},"created_at":"2026-10-20T12:00:00Z"}"#
     /// A child: an adult has no due or overdue dose to tap.
+    private static let markFirstDose = "Record Hepatitis B dose 1 as given"
     private static let childMember = #"[{"id":"m","display_name":"Fixture Person","is_self":true,"birth_date":"2019-01-01","journal_visibility":"private"}]"#
     private static let immunization = #"{"id":"saved-1","member_id":"m","vaccine_code":"yellow_fever","dose_number":1,"given_on":"2026-10-20","provider":"Fixture clinic"}"#
     private static let pregnancy = #"{"id":"pregnancy-1","member_id":"m","started_on":"2026-06-01","due_date":"2027-03-08","active":true}"#
@@ -684,10 +686,11 @@ import SwiftUI
             reads: ["/families/family-1/events": "[\(event)]"],
             prepare: [.tap("Reschedule"), .tap("New date"), .tap("OK")], submit: "Reschedule",
             view: { AnyView(CalendarScreen(repo: $0.repo, session: $0.session, preselectMemberId: "m", initialEventId: "event-1", onOpenReminders: {})) }),
-        Spec(ids: ["ios:ios/DossierMD/Screens/ImmunizationsScreen.swift:ImmunizationsScreen:markGiven:2"],
+        Spec(ids: ["ios:ios/DossierMD/Screens/ImmunizationsScreen.swift:ImmunizationsScreen:mark:2"],
             group: "clinical", endpoint: "/immunizations", response: immunization,
-            reads: ["/families/family-1/members": childMember], submit: "Mark given today",
-            submitActions: [.tap("Mark given today", scheduleStatus([], ageInMonths("2019-01-01", false, nil, LocalDate.now())).filter { $0.status == .OVERDUE || $0.status == .DUE }.count)],
+            // The same dose's row in the full schedule: "Needs attention" shows it first.
+            reads: ["/families/family-1/members": childMember], submit: markFirstDose,
+            submitActions: [.tap(markFirstDose, 1), .tap("Record dose")],
             view: { AnyView(ImmunizationsScreen(repo: $0.repo, session: $0.session, preselectMemberId: "m")) }),
         Spec(ids: [
             "ios:ios/DossierMD/Screens/NotificationsScreen.swift:SupplementTakeDialog:logSupplementIntake:2",

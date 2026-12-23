@@ -11,6 +11,7 @@
  */
 import { ageReferenceDay, type LifeDates } from "@/lib/age";
 import type { Immunization } from "@/lib/types";
+import { formatDate } from "@/lib/utils";
 
 export type VaccineCategory = "childhood" | "adolescent" | "adult";
 
@@ -345,6 +346,51 @@ export const STATUS_LABEL: Record<DoseStatus, string> = {
 /** A row's status in words: a dose recorded without a date says so, whatever its status. */
 export function doseStatusLabel(s: ScheduleDose): string {
   return s.status === "given" && !s.givenOn ? STATUS_LABEL.date_unknown : STATUS_LABEL[s.status];
+}
+
+/**
+ * The day a dose falls due: the birth date plus its age in calendar months, held to the end of a
+ * shorter month (civil-date arithmetic, no timezone). Null unless the dose is upcoming, due or
+ * overdue: an adult's "No record" is not a missed dose, so it never gets a date. Null too when age
+ * alone can't date it: a repeating vaccine, or a dose counted from the one before ("+6 months
+ * later"). TWIN: Android/iOS.
+ */
+export function doseDueOn(s: ScheduleDose, birthDate: string | null | undefined): string | null {
+  if (!birthDate || !["upcoming", "due", "overdue"].includes(s.status)) return null;
+  if (s.vaccine.recurring || s.dose.label.startsWith("+")) return null;
+  const born = new Date(`${birthDate}T00:00:00Z`);
+  // The last day of the due month, pulled back to the birth day when the month has one.
+  const due = new Date(Date.UTC(born.getUTCFullYear(), born.getUTCMonth() + s.dose.months + 1, 0));
+  due.setUTCDate(Math.min(born.getUTCDate(), due.getUTCDate()));
+  return due.toISOString().slice(0, 10);
+}
+
+/** The one dose to have next: the earliest overdue one, else the earliest due or upcoming one
+ *  (catalog order on a tie). TWIN: Android/iOS `nextDose`. */
+export function nextDose(schedule: ScheduleDose[]): ScheduleDose | null {
+  const overdue = schedule.filter((s) => s.status === "overdue");
+  const open = overdue.length ? overdue : schedule.filter((s) => s.status === "due" || s.status === "upcoming");
+  return open.length ? open.reduce((a, b) => (b.dose.months < a.dose.months ? b : a)) : null;
+}
+
+/** A row's age band, with its due date when it has one: "4–6 years · due 14/03/2027". TWIN: Android/iOS. */
+export function doseTiming(s: ScheduleDose, birthDate: string | null | undefined): string {
+  const due = doseDueOn(s, birthDate);
+  return due ? `${s.dose.label} · due ${formatDate(due)}` : s.dose.label;
+}
+
+/** "Next: <vaccine> dose 2, due 14/03/2027"; a one-dose vaccine has no number, and a dose that age
+ *  can't date has no date. Null when nothing is to come. TWIN: Android/iOS. */
+export function nextDoseLine(schedule: ScheduleDose[], birthDate: string | null | undefined): string | null {
+  const s = nextDose(schedule);
+  if (!s) return null;
+  const due = doseDueOn(s, birthDate);
+  return `Next: ${s.vaccine.name}${s.vaccine.doses.length > 1 ? ` dose ${s.dose.dose}` : ""}${due ? `, due ${formatDate(due)}` : ""}`;
+}
+
+/** Who gave a recorded dose, its lot and its site, when known. TWIN: Android/iOS `doseDetails`. */
+export function doseDetails(im: Immunization): string {
+  return [im.provider, im.lot ? `lot ${im.lot}` : null, im.site].filter(Boolean).join(" · ");
 }
 
 /** The action on a "No record" row: saves the dose with no date. TWIN: Android/iOS. */

@@ -60,17 +60,22 @@ class ImmunizationScheduleTest {
         }
     }
 
+    private fun records(row: JsonObject) = row.getAsJsonArray("records").mapIndexed { i, r ->
+        val o = r.asJsonObject
+        ImmunizationOut(
+            id = "r$i", member_id = "m1", vaccine_code = o["code"].asString,
+            dose_number = o["dose"].asInt, given_on = o["given_on"].stringOrNull(),
+        )
+    }
+
+    private fun schedule(row: JsonObject) =
+        scheduleStatus(records(row), if (row["age_months"].isJsonNull) null else row["age_months"].asInt)
+
     @Test
     fun `schedules match the shared vectors`() {
         for (row in fixture.getAsJsonArray("schedules").map { it.asJsonObject }) {
             val name = row["name"].asString
-            val records = row.getAsJsonArray("records").mapIndexed { i, r ->
-                val o = r.asJsonObject
-                ImmunizationOut(
-                    id = "r$i", member_id = "m1", vaccine_code = o["code"].asString,
-                    dose_number = o["dose"].asInt, given_on = o["given_on"].stringOrNull(),
-                )
-            }
+            val records = records(row)
             val schedule = scheduleStatus(records, row["age_months"].asInt)
             val summary = row.getAsJsonObject("summary")
             assertEquals(
@@ -90,6 +95,48 @@ class ImmunizationScheduleTest {
                     listOf(s.status.name.lowercase(), s.givenOn, doseStatusLabel(s)),
                 )
             }
+        }
+    }
+
+    @Test
+    fun `due dates match the shared vectors`() {
+        for (row in fixture.getAsJsonArray("due_dates").map { it.asJsonObject }) {
+            val s = schedule(row).first { it.vaccine.code == row["code"].asString && it.dose.dose == row["dose"].asInt }
+            assertEquals(row["name"].asString, row["due_on"].stringOrNull(), doseDueOn(s, row["birth_date"].stringOrNull()))
+        }
+    }
+
+    @Test
+    fun `the next dose matches the shared vectors`() {
+        for (row in fixture.getAsJsonArray("next_doses").map { it.asJsonObject }) {
+            val want = row["next"].takeUnless { it.isJsonNull }?.asJsonObject
+            assertEquals(
+                row["name"].asString,
+                want?.let { it["code"].asString to it["dose"].asInt },
+                nextDose(schedule(row))?.let { it.vaccine.code to it.dose.dose },
+            )
+        }
+    }
+
+    @Test
+    fun `the due-date and dose detail copy matches the shared fixture`() {
+        val copy = fixture.getAsJsonObject("next_line")
+        val birthDate = copy["birth_date"].asString
+        fun shown(key: JsonElement) = Regex("\\{(.+)\\}").replace(key.asString) { fmtDate(it.groupValues[1]) }
+        for (want in listOf("series", "single", "undated").map { copy.getAsJsonObject(it) }) {
+            val s = scheduleStatus(emptyList(), 40)
+                .filter { it.vaccine.code == want["code"].asString && it.dose.dose == want["dose"].asInt }
+            assertEquals(shown(want["timing"]), doseTiming(s.single(), birthDate))
+            assertEquals(shown(want["line"]), nextDoseLine(s, birthDate))
+        }
+        assertEquals(null, nextDoseLine(emptyList(), birthDate))
+        for (row in fixture.getAsJsonArray("dose_details").map { it.asJsonObject }) {
+            assertEquals(
+                row["text"].asString,
+                doseDetails(dose("mmr", 1).copy(
+                    provider = row["provider"].stringOrNull(), lot = row["lot"].stringOrNull(), site = row["site"].stringOrNull(),
+                )),
+            )
         }
     }
 

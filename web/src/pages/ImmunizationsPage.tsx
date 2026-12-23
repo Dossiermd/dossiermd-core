@@ -43,7 +43,10 @@ import {
   type ScheduleDose,
   VACCINES,
   ageInMonths,
+  doseDetails,
   doseStatusLabel,
+  doseTiming,
+  nextDoseLine,
   scheduleStatus,
   summarize,
   vaccineName,
@@ -164,6 +167,7 @@ export function ImmunizationsPage() {
 
   const overdue = schedule.filter((s) => s.status === "overdue");
   const due = schedule.filter((s) => s.status === "due");
+  const next = nextDoseLine(schedule, member.birth_date);
 
   return (
     <div className="mx-auto max-w-[1040px]">
@@ -206,6 +210,8 @@ export function ImmunizationsPage() {
         </p>
       )}
 
+      {next && <p className="mb-4 text-sm font-medium">{next}</p>}
+
       {!deceased && <div className="mb-4 grid grid-cols-3 gap-3.5">
         {/* "Recorded" counts RECORDS, not credited schedule rows — the tile and the list of
             recorded doses on the same screen must not disagree. */}
@@ -226,6 +232,7 @@ export function ImmunizationsPage() {
                   <ScheduleRow
                     key={`${s.vaccine.code}-${s.dose.dose}-${i}`}
                     s={s}
+                    birthDate={member.birth_date}
                     onMark={() => mark(s, false)}
                     onMarkUndated={() => mark(s, true)}
                     onSchedule={() => setScheduleTarget(s)}
@@ -255,6 +262,7 @@ export function ImmunizationsPage() {
                         <ScheduleRow
                           key={`${s.vaccine.code}-${s.dose.dose}-${i}`}
                           s={s}
+                          birthDate={member.birth_date}
                           onMark={() => mark(s, false)}
                           onMarkUndated={() => mark(s, true)}
                           onSchedule={() => setScheduleTarget(s)}
@@ -291,11 +299,7 @@ export function ImmunizationsPage() {
                         {im.dose_number ? ` · dose ${im.dose_number}` : ""}
                       </>
                     }
-                    subtitle={
-                      [im.provider, im.lot ? `lot ${im.lot}` : null, im.site]
-                        .filter(Boolean)
-                        .join(" · ") || undefined
-                    }
+                    subtitle={doseDetails(im) || undefined}
                     trailing={
                       <span className="flex shrink-0 items-center gap-2 text-[12px] text-muted-foreground">
                         {im.given_on ? formatDate(im.given_on) : "Date unknown"}
@@ -544,12 +548,14 @@ function Stat({ label, value, tone }: { label: string; value: string; tone?: str
 
 function ScheduleRow({
   s,
+  birthDate,
   onMark,
   onMarkUndated,
   onSchedule,
   marking,
 }: {
   s: ScheduleDose;
+  birthDate: string | null | undefined;
   onMark: () => void;
   onMarkUndated: () => void;
   onSchedule: () => void;
@@ -573,7 +579,7 @@ function ScheduleRow({
       // (copy-paste, screen readers), not "BirthOverdue" — the margin alone is visual only.
       subtitle={
         <>
-          {s.dose.label}
+          {doseTiming(s, birthDate)}
           {!givenOn && (
             <>
               {" "}
