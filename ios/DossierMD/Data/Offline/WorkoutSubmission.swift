@@ -194,14 +194,22 @@ func sendReplay(_ api: ApiService, _ entry: OfflineQueue.PendingWrite) async thr
 /// as in ``OfflinePolicy/isApiRejection(_:)``:
 /// - a 2xx counts only when it is JSON, or a body-less 204 (URLSession follows redirects, so a
 ///   portal that answers the POST with a redirect to its sign-in page arrives as that page's 200);
-/// - otherwise ``OfflinePolicy/isUnreachable(_:)`` (any 5xx, a non-JSON 401/403), and — wider than
-///   the Android twin — any other non-JSON 4xx, which is an appliance's page too.
+/// - otherwise ``OfflinePolicy/isUnreachable(_:)`` (any 5xx, a non-JSON 401/403), and any other
+///   non-JSON 4xx, which is an appliance's page too.
+/// TWIN: Android data/offline/ReplayDispatch.kt `replayUnreachable`.
 func replayUnreachable(_ status: Int, _ contentType: String?) -> Bool {
     let json = contentType?.range(of: "json", options: .caseInsensitive) != nil
     if (200..<300).contains(status) { return status != 204 && !json }
     return OfflinePolicy.isUnreachable(ApiError.http(status: status, body: "", contentType: contentType, requestId: nil, retryAfterSeconds: nil))
         || ((400..<500).contains(status) && !json)
 }
+
+/// Whether an answer that ``replayUnreachable(_:_:)`` calls unreachable may still be about the one
+/// entry: a 5xx, or the page a proxy or firewall gives for this body (an HTML 403, 404, 405 or 413).
+/// The drain then finds out which, instead of stopping at that entry for ever. A 401, a 408 and a 429
+/// are about the session or the moment, and a 2xx page is a portal's.
+/// TWIN: Android data/offline/ReplayDispatch.kt `replayMayBlameEntry`.
+func replayMayBlameEntry(_ status: Int) -> Bool { status >= 400 && ![401, 408, 429].contains(status) }
 
 /// The 428 codes a keyed request gets when this device did not send the family keys it needs
 /// (`custody_mode=tno_v3`). `ApiService.replayQuickLogReceipt` already re-sends once with keys when

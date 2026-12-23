@@ -15,6 +15,7 @@ final class ReplayDrainTests: XCTestCase {
     private let key = SymmetricKey(data: Data(repeating: 9, count: 32))
     private var tokens: TokenStore!
     private var repo: DossierMDRepository!
+    private var vault: OfflineVault!
 
     override func setUpWithError() throws {
         clock = MutableRetryClock()
@@ -28,6 +29,7 @@ final class ReplayDrainTests: XCTestCase {
         config.protocolClasses = [AuthStubURLProtocol.self]
         let api = ApiService(tokens: tokens, session: URLSession(configuration: config))
         let vault = OfflineVault(baseDir: directory, key: { [key] in key }, retryClock: clock.clock)
+        self.vault = vault
         vault.setActiveScope("user-1", "family-1")
         repo = DossierMDRepository(api: api, rawApi: api, tokens: tokens, vault: vault)
     }
@@ -196,7 +198,8 @@ final class ReplayDrainTests: XCTestCase {
         let rows = await queue.snapshot()
         XCTAssertEqual(rows.map(\.idempotencyKey), ["key-a-aaaaaaaa", "key-b-aaaaaaaa"])
         XCTAssertEqual(rows.compactMap(\.failureStatus), [], "an appliance's answer parked a row")
-        XCTAssertEqual(writes.count, 1, "the drain stops at the first answer that is not DossierMD's")
+        XCTAssertEqual(writes.count, 2, "one more entry is tried, then the drain stops")
+        XCTAssertEqual(rows.map(\.serverFailures), [0, 0], "the account could not be read either")
     }
 
     func testA200HtmlStopsTheDrainWithoutDequeueing() async throws {
@@ -255,18 +258,22 @@ final class ReplayDrainTests: XCTestCase {
     // One entry the server keeps failing must not hold every entry behind it. A 5xx used to stop
     // the drain at the head, so a body DossierMD fails DETERMINISTICALLY (a regression that 500s one
     // metric, a route the proxy times out on) sat there for ever and everything captured after it
-    // waited behind it. Now a 5xx passes over its entry, once, to the next one that may go first; a
-    // second in a row is an outage and stops the drain as before.
+    // waited behind it. Now a 5xx passes over its entry, once, to the next one that may go first.
+    // When no other entry gets an answer, one read of `/me` decides whether it was an outage.
 
     /// Answers each write by its Idempotency-Key ([statuses], JSON; anything unlisted is created)
     /// and records the keys in the order they were sent. Everything else (the post-drain session
     /// reload) is a 503 page.
-    private func answer(_ statuses: [String: Int]) {
+    private func answer(_ statuses: [String: Int], pages: Set<String> = [],
+                        me: @escaping () -> AuthStubURLProtocol.Reply = { .init(status: 503, contentType: "text/html", body: "") }) {
         AuthStubURLProtocol.respond { request in
+            if request.url?.path.hasSuffix("/me") == true { return me() }
             guard request.url?.path.contains("/families/family-1/") == true else {
                 return .init(status: 503, contentType: "text/html", body: "")
             }
-            let code = statuses[request.value(forHTTPHeaderField: "Idempotency-Key") ?? ""] ?? 201
+            let key = request.value(forHTTPHeaderField: "Idempotency-Key") ?? ""
+            let code = statuses[key] ?? 201
+            if pages.contains(key) { return .init(status: code, contentType: "text/html", body: "<html>proxy</html>") }
             return .init(status: code, contentType: "application/json",
                          body: (200 ..< 300).contains(code) ? #"{"id":"row"}"# : #"{"detail":"Internal Server Error"}"#)
         }
@@ -451,6 +458,129 @@ final class ReplayDrainTests: XCTestCase {
 
         let rows = await queue.snapshot()
         XCTAssertEqual(rows.map(\.failureStatus), [428])
+    }
+
+    private static func account(_ id: String = "user-1") -> AuthStubURLProtocol.Reply {
+        .init(status: 200, contentType: "application/json", body: #"{"id":"\#(id)","email":"a@example.com","display_name":"A","units":[]}"#)
+    }
+
+    /// TWIN: Android ReplayPoisonedHeadTest.aSoleEntryTheServerAlwaysFailsIsParked.
+    func testASoleEntryTheServerAlwaysFailsIsParked() async throws {
+        let queue = try XCTUnwrap(repo.offlineQueue())
+        answer(["alone-key": 500], me: { Self.account() })
+        try await queue.enqueue(row("alone-key"))
+        for strikes in 1 ... 3 {
+            await ReplayWorker.drain(repo)
+            let entry = await queue.snapshot().first
+            XCTAssertEqual(entry?.serverFailures, strikes)
+            XCTAssertEqual(entry?.failureStatus, strikes == 3 ? 500 : nil)
+        }
+    }
+
+    /// TWIN: Android ReplayPoisonedHeadTest.parkingAnEntryLetsTheOnesHeldBehindItGo.
+    func testParkingAnEntryLetsTheOnesHeldBehindItGo() async throws {
+        let queue = try XCTUnwrap(repo.offlineQueue())
+        answer(["day-first-key": 500], me: { Self.account() })
+        let day = "members/m1/journal-entries/2026-09-22"
+        try await queue.enqueue(row("day-first-key", "journal_entry", day, method: "PUT"))
+        try await queue.enqueue(row("day-amended-key", "journal_entry", day, method: "PUT"))
+
+        for _ in 0 ..< 3 { await ReplayWorker.drain(repo) }
+
+        XCTAssertEqual(sentKeys, ["day-first-key", "day-first-key", "day-first-key", "day-amended-key"])
+        let rows = await queue.snapshot()
+        XCTAssertEqual(rows.map(\.idempotencyKey), ["day-first-key"])
+        XCTAssertEqual(rows.first?.willReplay, false)
+    }
+
+    /// TWIN: Android ReplayPoisonedHeadTest.aFailedCheckParksNothing.
+    func testAFailedCheckParksNothing() async throws {
+        let queue = try XCTUnwrap(repo.offlineQueue())
+        try await queue.enqueue(row("alone-key"))
+        let down: [AuthStubURLProtocol.Reply] = [
+            .init(status: 503, contentType: "text/html", body: ""), .init(status: 200, contentType: "text/html", body: "<html>portal</html>"),
+            .init(status: 403, contentType: "text/html", body: "<html>portal</html>"), .init(status: 200, contentType: "application/json", body: "{}"),
+            Self.account("someone-else"),
+        ]
+        for reply in down {
+            answer(["alone-key": 500], me: { reply })
+            for _ in 0 ..< 3 { await ReplayWorker.drain(repo) }
+        }
+
+        let rows = await queue.snapshot()
+        XCTAssertEqual(rows.map(\.serverFailures), [0])
+        XCTAssertEqual(rows.first?.willReplay, true)
+    }
+
+    /// A page a proxy gives for one body every time (413) no longer holds what is behind it, and it
+    /// is parked by the same count as a 5xx.
+    /// TWIN: Android ReplayPoisonedHeadTest.aPageAProxyAlwaysGivesParksItsEntryAndSendsTheRest.
+    func testAPageAProxyAlwaysGivesParksItsEntryAndSendsTheRest() async throws {
+        let queue = try XCTUnwrap(repo.offlineQueue())
+        for code in [403, 404, 405, 413] {
+            let page = "page-\(code)-key"
+            answer([page: code], pages: [page], me: { Self.account() })
+            try await queue.enqueue(row(page))
+            try await queue.enqueue(row("behind-\(code)-key"))
+
+            await ReplayWorker.drain(repo)
+            var left = await queue.snapshot()
+            XCTAssertEqual(left.last?.idempotencyKey, page, "what was behind it was sent")
+            XCTAssertEqual(left.last?.willReplay, true)
+            await ReplayWorker.drain(repo)
+            await ReplayWorker.drain(repo)
+            left = await queue.snapshot()
+            XCTAssertEqual(left.last?.idempotencyKey, page)
+            XCTAssertEqual(left.last?.failureStatus, code)
+        }
+    }
+
+    /// "Slow down" and "sign in" pages are not about the entry.
+    /// TWIN: Android ReplayPoisonedHeadTest.aPageAboutTheMomentCountsNothing.
+    func testAPageAboutTheMomentCountsNothing() async throws {
+        let queue = try XCTUnwrap(repo.offlineQueue())
+        try await queue.enqueue(row("head-key"))
+        try await queue.enqueue(row("behind-key"))
+        for code in [408, 429] {
+            answer(["head-key": code], pages: ["head-key"], me: { Self.account() })
+            for _ in 0 ..< 3 { await ReplayWorker.drain(repo) }
+        }
+
+        XCTAssertFalse(sentKeys.contains("behind-key"))
+        let rows = await queue.snapshot()
+        XCTAssertEqual(rows.map(\.serverFailures), [0, 0])
+        XCTAssertTrue(rows.allSatisfy(\.willReplay))
+        XCTAssertFalse(replayMayBlameEntry(401))
+    }
+
+    /// Each drain blames the first one only.
+    /// TWIN: Android ReplayPoisonedHeadTest.twoEntriesThatAlwaysFailAreParkedInTurn.
+    func testTwoEntriesThatAlwaysFailAreParkedInTurn() async throws {
+        let queue = try XCTUnwrap(repo.offlineQueue())
+        answer(["bad-a-key": 500, "bad-b-key": 500], me: { Self.account() })
+        for key in ["bad-a-key", "bad-b-key", "good-key"] { try await queue.enqueue(row(key)) }
+
+        for _ in 0 ..< 3 { await ReplayWorker.drain(repo) }
+        var rows = await queue.snapshot()
+        XCTAssertEqual(rows.map(\.serverFailures), [3, 0, 0])
+        XCTAssertEqual(rows.map(\.failureStatus), [500, nil, nil])
+        for _ in 0 ..< 3 { await ReplayWorker.drain(repo) }
+        rows = await queue.snapshot()
+        XCTAssertEqual(rows.map(\.idempotencyKey), ["bad-a-key", "bad-b-key"])
+        XCTAssertEqual(rows.map(\.failureStatus), [500, 500])
+    }
+
+    /// TWIN: Android ReplayPoisonedHeadTest.aSwitchOfPersonDuringTheCheckCountsNothing.
+    func testASwitchOfPersonDuringTheCheckCountsNothing() async throws {
+        let queue = try XCTUnwrap(repo.offlineQueue())
+        let vault = try XCTUnwrap(self.vault)
+        answer(["alone-key": 500], me: { vault.setActiveScope("user-2", "family-2"); return Self.account() })
+        try await queue.enqueue(row("alone-key"))
+
+        await ReplayWorker.drain(repo)
+
+        let rows = await queue.snapshot()
+        XCTAssertEqual(rows.map(\.serverFailures), [0])
     }
 
     func testTheHeadParksAfterThreeDrains() async throws {

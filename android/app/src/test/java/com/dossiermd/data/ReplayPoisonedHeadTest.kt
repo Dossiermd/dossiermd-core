@@ -43,7 +43,8 @@ import retrofit2.converter.gson.GsonConverterFactory
  *
  * So a 5xx passes over its entry, once, to the next one that may go first. If DossierMD answers
  * that, the 5xx was about the entry, not the server: it counts a strike, and after a few the entry is
- * parked as "Needs review" like a refusal. Two in a row is an outage, and the drain stops as before.
+ * parked as "Needs review" like a refusal. When no other entry gets an answer, one read of `/me`
+ * decides instead, so an entry that is alone in the queue does not wait for ever either.
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [36], application = android.app.Application::class)
@@ -52,6 +53,7 @@ class ReplayPoisonedHeadTest {
     private val server = MockWebServer()
     private val clock = MutableRetryClock()
     private lateinit var repo: DossierMDRepository
+    private lateinit var vault: OfflineVault
 
     /** Idempotency key → the status the server answers it with; anything unlisted is created. */
     private val answers = ConcurrentHashMap<String, Int>()
@@ -61,11 +63,17 @@ class ReplayPoisonedHeadTest {
     private val restoring = ConcurrentHashMap.newKeySet<String>()
     /** Keys answered with a tno_v3 428 vault refusal, by its `detail.code`. */
     private val vaultCodes = ConcurrentHashMap<String, String>()
+    /** Keys a proxy answers with its own HTML page. */
+    private val pages = ConcurrentHashMap.newKeySet<String>()
+    /** What `/me` answers. Down unless a test says otherwise. */
+    private var me: () -> MockResponse = { MockResponse().setResponseCode(503) }
+    private var meReads = 0
 
     @Before fun setup() {
         OfflineState.markOnline()
         server.dispatcher = object : Dispatcher() {
             override fun dispatch(request: RecordedRequest): MockResponse {
+                if (request.path == "/me") { meReads++; return me() }
                 val key = request.getHeader("Idempotency-Key").orEmpty()
                 sent += key
                 val code = answers[key] ?: 201
@@ -77,11 +85,12 @@ class ReplayPoisonedHeadTest {
                         """{"detail":{"code":"restore_replay_pending","message":"Your records are being restored. Please try again shortly."}}"""
                     else -> """{"detail":"Internal Server Error"}"""
                 }
+                if (key in pages) return page(code)
                 return MockResponse().setResponseCode(code).setHeader("Content-Type", "application/json")
                     .setBody(body)
             }
         }
-        val vault = OfflineVault(tmp.root, { SecretKeySpec(ByteArray(32) { it.toByte() }, "AES") }, retryClock = clock)
+        vault = OfflineVault(tmp.root, { SecretKeySpec(ByteArray(32) { it.toByte() }, "AES") }, retryClock = clock)
         vault.setActiveScope("user-1", FAMILY)
         val service = Retrofit.Builder()
             .baseUrl(server.url("/"))
@@ -97,6 +106,16 @@ class ReplayPoisonedHeadTest {
         runBlocking { repo.tokens.clear() }
         OfflineState.markOnline()
         server.shutdown()
+    }
+
+    private fun page(code: Int) = MockResponse().setResponseCode(code).setHeader("Content-Type", "text/html")
+        .setBody("<html>proxy</html>")
+
+    private fun dossierMDAnswers(userId: String = "user-1") {
+        me = {
+            MockResponse().setHeader("Content-Type", "application/json")
+                .setBody("""{"id":"$userId","email":"a@example.com","units":[]}""")
+        }
     }
 
     private fun reading(key: String) = OfflineQueue.PendingWrite(
@@ -262,6 +281,110 @@ class ReplayPoisonedHeadTest {
         assertEquals(ReplayOutcome.RETRY_LATER, outcome)
         assertEquals(0, refused)
         assertTrue("an outage parks nothing", queued().all { it.willReplay && it.serverFailures == 0 })
+    }
+
+    /** TWIN: iOS ReplayDrainTests.testASoleEntryTheServerAlwaysFailsIsParked. */
+    @Test fun aSoleEntryTheServerAlwaysFailsIsParked() = runBlocking {
+        answers["alone"] = 500
+        dossierMDAnswers()
+        enqueue(reading("alone"))
+
+        assertEquals(listOf(ReplayOutcome.RETRY_LATER to 0, ReplayOutcome.RETRY_LATER to 0, ReplayOutcome.DONE to 1),
+            List(3) { drain() })
+
+        assertEquals(500, queued().single().failureStatus)
+        assertEquals("one read of the account per drain", 3, meReads)
+    }
+
+    /** TWIN: iOS ReplayDrainTests.testParkingAnEntryLetsTheOnesHeldBehindItGo. */
+    @Test fun parkingAnEntryLetsTheOnesHeldBehindItGo() = runBlocking {
+        answers["day-first"] = 500
+        dossierMDAnswers()
+        enqueue(journalDay("day-first", "first"), journalDay("day-amended", "amended"))
+
+        repeat(3) { drain() }
+
+        assertEquals(listOf("day-first", "day-first", "day-first", "day-amended"), sent.toList())
+        assertEquals(listOf("day-first"), queued().map { it.idempotencyKey })
+        assertFalse(queued().single().willReplay)
+    }
+
+    /** TWIN: iOS ReplayDrainTests.testAFailedCheckParksNothing. */
+    @Test fun aFailedCheckParksNothing() = runBlocking {
+        answers["alone"] = 500
+        enqueue(reading("alone"))
+        val down = listOf<() -> MockResponse>({ MockResponse().setResponseCode(503) }, { page(200) }, { page(403) },
+            { MockResponse().setHeader("Content-Type", "application/json").setBody("{}") })
+        for (answer in down) {
+            me = answer
+            repeat(3) { assertEquals(ReplayOutcome.RETRY_LATER to 0, drain()) }
+        }
+        dossierMDAnswers(userId = "someone-else")
+        repeat(3) { assertEquals(ReplayOutcome.RETRY_LATER to 0, drain()) }
+
+        assertTrue(queued().single().let { it.willReplay && it.serverFailures == 0 })
+    }
+
+    /** A page a proxy gives for one body every time (413) no longer holds what is behind it, and it
+     *  is parked by the same count as a 5xx, not at the first page.
+     *  TWIN: iOS ReplayDrainTests.testAPageAProxyAlwaysGivesParksItsEntryAndSendsTheRest. */
+    @Test fun aPageAProxyAlwaysGivesParksItsEntryAndSendsTheRest() = runBlocking {
+        for (code in listOf(403, 404, 405, 413)) {
+            sent.clear()
+            answers["page-$code"] = code; pages += "page-$code"
+            dossierMDAnswers()
+            enqueue(reading("page-$code"), reading("behind-$code"))
+
+            assertEquals(ReplayOutcome.RETRY_LATER to 0, drain())
+            assertEquals(listOf("page-$code", "behind-$code"), sent.toList())
+            assertTrue(queued().last().willReplay)
+            drain()
+            assertEquals(ReplayOutcome.DONE to 1, drain())
+            assertEquals(code, queued().last().failureStatus)
+        }
+    }
+
+    /** "Slow down" and "sign in" pages are not about the entry.
+     *  TWIN: iOS ReplayDrainTests.testAPageAboutTheMomentCountsNothing. */
+    @Test fun aPageAboutTheMomentCountsNothing() = runBlocking {
+        dossierMDAnswers()
+        enqueue(reading("head"), reading("behind"))
+        pages += "head"
+        for (code in listOf(401, 408, 429)) {
+            sent.clear(); answers["head"] = code
+            repeat(3) { assertEquals(ReplayOutcome.RETRY_LATER to 0, drain()) }
+            assertEquals("$code stops the drain", listOf("head", "head", "head"), sent.toList())
+        }
+        assertEquals(0, meReads)
+        assertTrue(queued().all { it.willReplay && it.serverFailures == 0 })
+    }
+
+    /** Two entries that always fail used to hold everything behind them for ever. Each drain blames
+     *  the first one only. TWIN: iOS ReplayDrainTests.testTwoEntriesThatAlwaysFailAreParkedInTurn. */
+    @Test fun twoEntriesThatAlwaysFailAreParkedInTurn() = runBlocking {
+        answers["bad-a"] = 500; answers["bad-b"] = 500
+        dossierMDAnswers()
+        enqueue(reading("bad-a"), reading("bad-b"), reading("good"))
+
+        repeat(3) { assertEquals(ReplayOutcome.RETRY_LATER, drain().first) }
+        assertEquals(listOf(500, null, null), queued().map { it.failureStatus })
+        assertEquals(listOf(3, 0, 0), queued().map { it.serverFailures })
+        repeat(3) { drain() }
+        assertEquals(listOf("bad-a" to 500, "bad-b" to 500), queued().map { it.idempotencyKey to it.failureStatus })
+    }
+
+    /** TWIN: iOS ReplayDrainTests.testASwitchOfPersonDuringTheCheckCountsNothing. */
+    @Test fun aSwitchOfPersonDuringTheCheckCountsNothing() = runBlocking {
+        answers["alone"] = 500
+        enqueue(reading("alone"))
+        val queue = repo.offlineQueue()!!
+        dossierMDAnswers()
+        val answered = me
+        me = { vault.setActiveScope("user-2", "fam-2"); answered() }
+
+        drain()
+
+        assertEquals(0, queue.snapshot().single().serverFailures)
     }
 
     @Test fun anEntryTheServerKeepsFailingWhileAcceptingOthersIsParkedForReview() = runBlocking {
