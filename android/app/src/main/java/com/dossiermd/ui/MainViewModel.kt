@@ -353,6 +353,7 @@ class MainViewModel(
         dateStyle = DateFormatPrefs.context.dateStyle
         timeStyle = DateFormatPrefs.context.timeStyle
         auth = AuthState.LoggedIn(session)
+        repo.endClaim()
         val generation = repo.tokens.displayGeneration()
         val revision = repo.tokens.reserveFormatRevision(generation)
         viewModelScope.launch { if (!sessionEnding) repo.persistDisplayPrefs(session.me, generation, revision) }

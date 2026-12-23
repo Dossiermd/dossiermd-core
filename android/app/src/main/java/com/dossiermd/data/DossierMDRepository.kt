@@ -1895,6 +1895,10 @@ class DossierMDRepository(
         return vault?.activeScope()?.first == claimed
     }
 
+    /** The app opened: the person has their entries back, and a later sign-out deletes like any other.
+     *  TWIN: iOS DossierMDRepository.swift `endClaim()`. */
+    fun endClaim() = synchronized(vaultSweepLock) { claimedHold = null }
+
     // --- Offline vault ------------------------------------------------
 
     /** Explicit sampled offline readings and their stored timestamp; never a live/exact read.
@@ -1932,8 +1936,8 @@ class DossierMDRepository(
     private var vaultSweep: kotlinx.coroutines.Job? = null
     private var vaultPublication = VaultRefreshGuard()
     private var mePublication = VaultRefreshGuard()
-    // The user whose held data [reconcileHeldVault] claimed, until the vault next ends a session
-    // ([endVaultSession]): what [abandonSignIn] holds again. The same lock guards it.
+    // The user whose held data [reconcileHeldVault] claimed, until the app opens ([endClaim]) or the
+    // vault next ends a session ([endVaultSession]): what [abandonSignIn] holds again. The same lock guards it.
     // TWIN: iOS DossierMDRepository.swift `claimedHold`.
     private var claimedHold: String? = null
 

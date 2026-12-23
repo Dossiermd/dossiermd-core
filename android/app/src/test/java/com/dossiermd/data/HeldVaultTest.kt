@@ -463,7 +463,7 @@ class HeldVaultTest {
             if (vault.heldUser() != null) claim = runCatching { runBlocking { repo.reconcileHeldVault("user-1", login) } }
         }
 
-        runBlocking { repo.endExpiredSession() }
+        runSessionIo { repo.endExpiredSession() }
 
         assertTrue("the answer never met the hold: $claim", claim?.exceptionOrNull() is LoginEndedException)
         assertStillHeld()
@@ -479,7 +479,7 @@ class HeldVaultTest {
             if (!claimed) claimed = runBlocking { repo.reconcileHeldVault("user-1", login) } == DossierMDRepository.HeldVault.RESUMED
         }
 
-        runBlocking { repo.abandonSignIn(login) }
+        runSessionIo { repo.abandonSignIn(login) }
 
         assertTrue("the claim never landed inside the sign-out", claimed)
         assertNull(runBlocking { repo.tokens.refreshToken() })
@@ -521,6 +521,23 @@ class HeldVaultTest {
 
         model.signOutUnreachable()
         waitFor(10_000) { !runBlocking { repo.hasSession() } && !queueFile("user-1").exists() }
+
+        assertNull(vault.heldUser())
+    }
+
+    /** Once the app opened with the entries, a later sign-out from that screen deletes like any other:
+     *  the person was using this account. TWIN: iOS testAnOpenedAccountIsDeletedByALaterSignOut. */
+    @Test fun anOpenedAccountIsDeletedByALaterSignOut() {
+        refreshRefusedAs("refresh_expired")
+        val model = testViewModel(repo)
+        waitFor(10_000) { model.auth == AuthState.LoggedOut }
+        api.on("me", Gson().toJson(me))
+        model.login("robert@example.com", "fixture-password")
+        waitFor(10_000) { model.auth is AuthState.LoggedIn }
+        assertFalse(repo.keepsEntriesWhenAbandoned())
+
+        model.signOutUnreachable()
+        waitFor(10_000) { model.auth == AuthState.LoggedOut && !queueFile("user-1").exists() }
 
         assertNull(vault.heldUser())
     }

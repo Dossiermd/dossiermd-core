@@ -575,7 +575,8 @@ twins. Read `data/TokenStore.kt` before changing any of it.
   (`SESSION_READY`) and the claim recorded as `claimedHold`; a different user → wiped. A read behind
   `/me` that fails keeps the claim (the app opens from the claimed snapshot); the sign-in screen's
   Cancel (`cancelSignIn`) and Sign out on the unreachable screen (`signOutUnreachable`) give it back
-  through `repo.abandonSignIn()`, and `endVaultSession` ends the claim. A claim is refused once its
+  through `repo.abandonSignIn()`. The claim ends when the app opens (`endClaim`) or in
+  `endVaultSession`. A claim is refused once its
   login is ending, and `endExpiredSession` lets nothing write to the vault until the tokens are gone.
   A sign-in cancels and waits for an unlock still reading its session (`unlockJob`). `revoked`/`device_revoked`/`invalid`/unknown wipe as
   before. `clearLocalSession()` / `discardSessionData()` wipe only when nothing is held (a cold start

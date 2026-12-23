@@ -137,7 +137,7 @@ neutral copy neutral. A dose still waiting for its time keeps its sound and bann
   the replay, or silently wipes it for a different user. Every other refusal wipes, as do logout,
   duress, account close and an environment switch (`wipeOfflineVault` → `wipeAll`);
   `discardSessionData` wipes only when nothing is held. Cancel on the sign-in form and Sign out on
-  the unreachable screen (`signOutUnreachable`) hold claimed data again through `abandonSignIn`.
+  the unreachable screen (`signOutUnreachable`) hold claimed data again through `abandonSignIn`, until the app opens (`endClaim`).
   A claim is refused once its login is ending, and `endExpiredSession` lets nothing write to the
   vault until the tokens are gone. A sign-in cancels and waits for an unlock still reading its
   session (`unlockTask`). Lock order: `TokenStore`, then the publication guard, then the vault.
