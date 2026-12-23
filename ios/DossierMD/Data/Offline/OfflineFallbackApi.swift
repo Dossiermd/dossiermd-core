@@ -401,7 +401,7 @@ final class OfflineFallbackApi: ApiService, @unchecked Sendable {
                 self.foodCovering(json, end, end).map { copy in
                     .saved(FoodHistoryRead(
                         rows: copy.rows.filter { $0.member_id == memberId && self.inWindow($0.logged_on, start, end) },
-                        start: max(start, copy.start), asOf: copy.fetched_at))
+                        start: max(start, copy.start), asOf: copy.fetched_at, savedVersion: copy.version))
                 }
             },
             onCached: { stamp, _ in savedAt = stamp }
@@ -430,7 +430,17 @@ final class OfflineFallbackApi: ApiService, @unchecked Sendable {
     }
 
     override func deleteFood(_ familyId: String, _ entryId: String) async throws {
-        try await super.deleteFood(familyId, entryId)
+        do {
+            try await super.deleteFood(familyId, entryId)
+        } catch {
+            // Already gone: the answer to an earlier delete was lost, or it was deleted elsewhere.
+            if OfflinePolicy.isApiRejection(error, statusCodes: [404]) { await removeSavedFood(familyId, entryId) }
+            throw error
+        }
+        await removeSavedFood(familyId, entryId)
+    }
+
+    private func removeSavedFood(_ familyId: String, _ entryId: String) async {
         await foodChanged(familyId, removed: entryId) { copy in copy.rows.filter { $0.id != entryId } }
     }
 

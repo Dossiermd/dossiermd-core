@@ -170,7 +170,7 @@ internal const val FOOD_WAITING = "Food waiting to sync isn't included here yet.
 
 /** Whether [read] leaves out food or a saved meal captured for a day in [days]. TWIN: iOS foodWaiting. */
 internal fun foodWaiting(writes: List<OfflineQueue.PendingWrite>, familyId: String, memberId: String, days: ClosedRange<String>, read: FoodHistoryRead?): Boolean {
-    val waiting = writes.filter { it.failureStatus == null && it.isMissingFrom(read) }
+    val waiting = writes.filter { (it.willReplay || it.confirmedId != null) && it.isMissingFrom(read) }
     return queuedFoodEntries(waiting, familyId, memberId).any { it.body.logged_on in days } ||
         queuedMealPresetLogs(waiting, familyId, memberId).any { it.body.logged_on in days }
 }

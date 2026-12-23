@@ -4,12 +4,17 @@ import Foundation
 
 /// The stored food diary: every person's entries for the days `start`..`end`, both inclusive. The
 /// bounds belong to the fetch, so a day outside them is unknown, never empty.
-/// `fetched_at` is when the fetch was SENT (epoch ms).
+/// `fetched_at` is when the fetch was SENT, `edited_at` when a delete or batch DossierMD confirmed was
+/// last applied to the rows since (epoch ms).
 struct FoodSnapshot: Codable {
     let rows: [FoodEntryOut]
     let start: String
     let end: String
     let fetched_at: Int64
+    var edited_at: Int64? = nil
+
+    /// Any answer sent before this knows less than these rows do.
+    var version: Int64 { max(fetched_at, edited_at ?? 0) }
 }
 
 /// One answer to a food diary read, complete for the days from `start` to the end that was asked for.
@@ -21,6 +26,12 @@ struct FoodHistoryRead {
     var asOf: Int64
     /// When the saved copy that answered was stored (epoch ms); nil for a live answer.
     var savedAt: Int64? = nil
+    /// `FoodSnapshot.version` of a saved copy (an edited one is newer than its fetch); nil for a live answer.
+    var savedVersion: Int64? = nil
+    /// The person and window the screen asked for. A retained answer outlives a change of either.
+    var scope = ""
+
+    var version: Int64 { savedVersion ?? asOf }
 
     /// For a surface that shows the whole window: these rows, or the failed read they are when the
     /// saved copy does not go back to `day`.
@@ -61,11 +72,13 @@ final class FoodProjection {
 
     /// As `PendingProjection.baseline`: a live answer may already hold a capture that has no server
     /// identity yet, so the last answer stays. A saved copy older than that answer never replaces it.
+    /// An answer dated ahead of the clock (the clock was moved back) never blocks a new one.
     func adopt(_ incoming: FoodHistoryRead?, awaitingIdentity: Bool, failed: Bool = false) -> FoodHistoryRead? {
         if failed {
             read = nil
-        } else if !awaitingIdentity, let incoming, incoming.asOf >= (read?.asOf ?? 0) {
-            read = incoming
+        } else if !awaitingIdentity, let incoming {
+            let current = read?.version ?? 0
+            if incoming.version >= current || current > Int64(Date().timeIntervalSince1970 * 1000) { read = incoming }
         }
         guard var answer = read else { return nil }
         answer.rows.removeAll { removed.contains($0.id) }

@@ -732,7 +732,7 @@ class OfflineFallbackApi(
                 .also { first = it }.items
         }
         val copy = stored
-        if (copy != null) return FoodHistoryRead(rows, maxOf(start, copy.start), copy.fetched_at, savedAt)
+        if (copy != null) return FoodHistoryRead(rows, maxOf(start, copy.start), copy.fetched_at, savedAt, copy.version)
         // The later pages, each with its own deadline: a long history on a slow link is not offline.
         val live = collectHistoryWindow<FoodEntryOut>({ it.id }) { cursor ->
             if (cursor == null) first!! else foodEntries(familyId, memberId, start, end, HISTORY_PAGE_LIMIT, cursor).historyPage()
@@ -741,7 +741,17 @@ class OfflineFallbackApi(
     }
 
     override suspend fun deleteFood(familyId: String, entryId: String) {
-        delegate.deleteFood(familyId, entryId)
+        try {
+            delegate.deleteFood(familyId, entryId)
+        } catch (error: HttpException) {
+            // Already gone: the answer to an earlier delete was lost, or it was deleted elsewhere.
+            if (OfflinePolicy.isApiRejection(error, setOf(404))) removeSavedFood(familyId, entryId)
+            throw error
+        }
+        removeSavedFood(familyId, entryId)
+    }
+
+    private suspend fun removeSavedFood(familyId: String, entryId: String) {
         foodChanged(familyId, removed = entryId) { copy -> copy.rows.filterNot { it.id == entryId } }
     }
 

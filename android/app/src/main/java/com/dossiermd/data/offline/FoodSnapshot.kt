@@ -9,8 +9,14 @@ import java.io.IOException
 
 /** The stored food diary: every person's entries for the days [start]..[end], both inclusive. The
  *  bounds belong to the fetch, so a day outside them is unknown, never empty.
- *  [fetched_at] is when the fetch was SENT (epoch ms). */
-internal data class FoodSnapshot(val rows: List<FoodEntryOut>, val start: String, val end: String, val fetched_at: Long)
+ *  [fetched_at] is when the fetch was SENT, [edited_at] when a delete or batch DossierMD confirmed was
+ *  last applied to the rows since (epoch ms). */
+internal data class FoodSnapshot(
+    val rows: List<FoodEntryOut>, val start: String, val end: String, val fetched_at: Long, val edited_at: Long? = null,
+) {
+    /** Any answer sent before this knows less than these rows do. */
+    val version: Long get() = maxOf(fetched_at, edited_at ?: 0)
+}
 
 /**
  * One answer to a food diary read, complete for the days from [start] to the end that was asked for.
@@ -23,6 +29,8 @@ data class FoodHistoryRead(
     val asOf: Long,
     /** When the saved copy that answered was stored (epoch ms); null for a live answer. */
     val savedAt: Long? = null,
+    /** [FoodSnapshot.version] of a saved copy: an edited one is newer than its fetch. */
+    val version: Long = asOf,
 ) {
     /** For a surface that shows the whole window: these rows, or the failed read they are when the
      *  saved copy does not go back to [day]. */
@@ -52,10 +60,11 @@ internal class FoodProjection {
     private val removed = mutableSetOf<String>()
 
     /** As [PendingProjection.baseline]: a live answer may already hold a capture that has no server
-     *  identity yet, so the last answer stays. A saved copy older than that answer never replaces it. */
+     *  identity yet, so the last answer stays. A saved copy older than that answer never replaces it.
+     *  An answer dated ahead of the clock (the clock was moved back) never blocks a new one. */
     fun adopt(incoming: FoodHistoryRead?, awaitingIdentity: Boolean, failed: Boolean = false): FoodHistoryRead? {
         if (failed) read = null
-        else if (!awaitingIdentity && incoming != null && incoming.asOf >= (read?.asOf ?: 0)) read = incoming
+        else if (!awaitingIdentity && incoming != null && incoming.version >= (read?.version?.takeIf { it <= System.currentTimeMillis() } ?: 0)) read = incoming
         return read?.let { answer -> answer.copy(rows = answer.rows.filterNot { it.id in removed }) }
     }
 

@@ -162,7 +162,8 @@ final class OfflineVault: @unchecked Sendable {
     /// Also false when the blob or its manifest stamp did not reach disk: the sweep counts only
     /// datasets this reports written, and the repository's throttle reads that count.
     @discardableResult
-    func write(_ userId: String, _ familyId: String, _ dataset: String, _ json: String) -> Bool {
+    func write(_ userId: String, _ familyId: String, _ dataset: String, _ json: String,
+               syncedAt: Int64 = Int64(Date().timeIntervalSince1970 * 1000)) -> Bool {
         lock.lock()
         defer { lock.unlock() }
         guard let scope = activeScope(), scope.user == userId, scope.family == familyId,
@@ -176,16 +177,16 @@ final class OfflineVault: @unchecked Sendable {
         let manifestFile = dir.appendingPathComponent(Self.MANIFEST)
         var manifest = (try? Data(contentsOf: manifestFile))
             .flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] } ?? [:]
-        manifest[dataset] = Int64(Date().timeIntervalSince1970 * 1000)
+        manifest[dataset] = syncedAt
         guard let data = try? JSONSerialization.data(withJSONObject: manifest) else { return false }
         return atomicWrite(manifestFile, data)
     }
 
     /// A stored time ahead of the clock (the clock was moved back) never blocks a new answer.
     private func laterFoodIsStored(_ userId: String, _ familyId: String, _ json: String) -> Bool {
-        guard let mine = foodSnapshot(json)?.fetched_at,
+        guard let mine = foodSnapshot(json)?.version,
               let saved = read(userId, familyId, VaultDatasets.FOOD_ENTRIES)?.json,
-              let stored = foodSnapshot(saved)?.fetched_at else { return false }
+              let stored = foodSnapshot(saved)?.version else { return false }
         return stored > mine && stored <= Int64(Date().timeIntervalSince1970 * 1000)
     }
 
@@ -195,10 +196,13 @@ final class OfflineVault: @unchecked Sendable {
         lock.lock()
         defer { lock.unlock() }
         guard let scope = activeScope(), scope.user == userId, scope.family == familyId,
-              let saved = read(userId, familyId, VaultDatasets.FOOD_ENTRIES)?.json, let stored = foodSnapshot(saved),
+              let saved = read(userId, familyId, VaultDatasets.FOOD_ENTRIES), let stored = foodSnapshot(saved.json),
               let next = try? JSONEncoder().encode(FoodSnapshot(rows: edit(stored), start: stored.start, end: stored.end,
-                                                                fetched_at: stored.fetched_at)) else { return }
-        write(userId, familyId, VaultDatasets.FOOD_ENTRIES, String(decoding: next, as: UTF8.self))
+                                                                fetched_at: stored.fetched_at,
+                                                                edited_at: Int64(Date().timeIntervalSince1970 * 1000)))
+        else { return }
+        // Nothing was read again, so the copy keeps the time it was last synced.
+        write(userId, familyId, VaultDatasets.FOOD_ENTRIES, String(decoding: next, as: UTF8.self), syncedAt: saved.syncedAt)
     }
 
     /// The datasets of one (user, family) whose name starts with [prefix], with their `synced_at`

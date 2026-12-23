@@ -150,7 +150,7 @@ import XCTest
         XCTAssertFalse(foodWaiting([settled], "f", "m1", day, FoodHistoryRead(rows: [food("f5")], start: "2026-09-06", asOf: 1000)))
         XCTAssertFalse(foodWaiting([settled], "f", "m1", day, FoodHistoryRead(rows: [], start: "2026-09-06", asOf: 3000)), "deleted since")
         settled = meal
-        settled.failureStatus = 409
+        settled.retryBlockedReason = "clock"
         XCTAssertFalse(foodWaiting([settled], "f", "m1", day, read))
         settled = meal
         settled.failureStatus = 422
@@ -211,6 +211,7 @@ import XCTest
             request.httpMethod == "DELETE" ? .init(status: 204, contentType: nil, body: "")
                 : .init(status: 201, contentType: "application/json", body: batch)
         }
+        XCTAssertTrue(vault.write("u", "f", VaultDatasets.FOOD_ENTRIES, diary, syncedAt: 1100))
         let queue = vault.queue("u")
         try await queue.enqueue(capture("deleted-row-1"))
         try await queue.acknowledge("deleted-row-1", "f1")
@@ -221,13 +222,32 @@ import XCTest
         let receipts = await queue.projectionSnapshot()
         XCTAssertTrue(receipts.isEmpty, "its receipt would add it back")
 
+        XCTAssertEqual(vault.read("u", "f", VaultDatasets.FOOD_ENTRIES)?.syncedAt, 1100, "nor was the copy synced")
+        // A sweep sent before the delete lands after it: it still has the row, so it is not stored.
+        let edited = try XCTUnwrap(savedFood()?.edited_at)
+        vault.write("u", "f", VaultDatasets.FOOD_ENTRIES,
+                    #"{"rows":[],"start":"2026-08-08","end":"2026-09-07","fetched_at":\#(edited - 1)}"#)
+        XCTAssertEqual(savedFood()?.rows.map(\.id), ["f0", "f2"])
+
         _ = try await api.logFoodBatch("f", idempotencyKey: "batch-key-1", bodyJson: "{}")
         XCTAssertEqual(savedFood()?.rows.map(\.id), ["f2", "f0", "f7"])
+        // The screen's last live answer is older than this edit, so the copy replaces it.
+        OfflineState.shared.markOffline(nil)
+        let screen = FoodProjection()
+        _ = screen.adopt(FoodHistoryRead(rows: [], start: "2026-08-08", asOf: edited - 1), awaitingIdentity: false)
+        let copy = try await api.foodHistory("f", memberId: "m1", start: "2026-08-08", end: "2026-09-06")
+        XCTAssertEqual(screen.adopt(copy, awaitingIdentity: false)?.rows.map(\.id), ["f0", "f7"])
+        OfflineState.shared.markOnline()
         // Another account's answer changes nothing here.
         vault.setActiveScope("other", "f")
         try await api.deleteFood("f", "f2")
         vault.setActiveScope("u", "f")
         XCTAssertEqual(savedFood()?.rows.map(\.id), ["f2", "f0", "f7"])
+
+        // The first delete's answer was lost: DossierMD's own 404 means the row is gone.
+        RepoStubURLProtocol.respond { _ in .init(status: 404, contentType: "application/json", body: #"{"detail":"entry not found"}"#) }
+        do { try await api.deleteFood("f", "f7"); XCTFail("the 404 is still the caller's answer") } catch {}
+        XCTAssertEqual(savedFood()?.rows.map(\.id), ["f2", "f0"])
     }
 
     func testTheDiaryOnScreenCountsEveryCaptureOnce() {
@@ -260,6 +280,9 @@ import XCTest
         XCTAssertEqual(shown(read(2000, "f1", "f2")), ["f1"])
         XCTAssertEqual(waiting(confirmed), [])
         XCTAssertNil(shown(nil, failed: true))
+        // The clock ran ahead when this answer was read: it never blocks a later one.
+        _ = shown(read(Int64.max, "f1"))
+        XCTAssertEqual(shown(read(3000, "f3")), ["f3"])
     }
 
     func testAWindowTheSavedDiaryDoesNotReachIsAFailedRead() throws {

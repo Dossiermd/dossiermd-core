@@ -31,7 +31,7 @@ func foodCaptured(_ writes: [OfflineQueue.PendingWrite], _ familyId: String, _ m
 /// Whether `read` leaves out food or a saved meal captured for a day in `days`. TWIN: Android foodWaiting.
 func foodWaiting(_ writes: [OfflineQueue.PendingWrite], _ familyId: String, _ memberId: String, _ days: ClosedRange<String>,
                  _ read: FoodHistoryRead?) -> Bool {
-    foodCaptured(writes.filter { $0.isMissing(from: read) }, familyId, memberId, days)
+    foodCaptured(writes.filter { ($0.willReplay || $0.confirmedId != nil) && $0.isMissing(from: read) }, familyId, memberId, days)
 }
 
 extension View {

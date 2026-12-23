@@ -242,11 +242,12 @@ private struct NutritionBody: View {
         // viewed day minus (trendDays - 1), end = viewed day. The day view / daily
         // summary only use the viewed day, which stays inside this window.
         let trendStart = addDays(day, -Int64(trendDays - 1))
+        let foodScope: String = "\(memberId)|\(trendStart)|\(day)"
         let waterStart = addDays(day, -6)
         let waterWindow = measurementFetchBounds(TimeRangeSel(preset: "custom", start: waterStart, end: day))
         // The fetch spans the whole trend window; the day view uses only the viewed day.
         let unconfirmed = captureRead.writes.filter { $0.confirmedId == nil }
-        let foodAnswer: FoodHistoryRead? = entries.value
+        let foodAnswer: FoodHistoryRead? = entries.value.flatMap { $0.scope == foodScope ? $0 : nil }
         let unconfirmedFood = projectFood([], unconfirmed.filter { $0.mayBeIn(foodAnswer) }, fid, memberId, nil).contains { $0.logged_on >= trendStart && $0.logged_on <= day }
         let foodBaseline = foodProjection.adopt(foodAnswer, awaitingIdentity: !captureRead.ready || unconfirmedFood, failed: entries.error != nil)
         let windowEntries: [FoodEntryOut] = foodBaseline?.rows ?? []
@@ -477,7 +478,9 @@ private struct NutritionBody: View {
         .retainedLoadTask(identity: "\(session.me.id)|\(fid)|\(memberId)|\(day)|\(trendDays)", id: refresh, into: $entries, refreshError: $foodRefreshError) {
             // Day totals: the whole window, or offline the saved copy's days up to the viewed one, or
             // a failed read. Never a prefix.
-            try await repo.foodHistory(fid, memberId: memberId, start: trendStart, end: day)
+            var read = try await repo.foodHistory(fid, memberId: memberId, start: trendStart, end: day)
+            read.scope = foodScope
+            return read
         }
         .retainedLoadTask(identity: "\(session.me.id)|\(fid)|\(memberId)", id: refresh, into: $goal, refreshError: $goalRefreshError) { [api = repo.api] in
             try await api.nutritionGoal(fid, memberId: memberId)

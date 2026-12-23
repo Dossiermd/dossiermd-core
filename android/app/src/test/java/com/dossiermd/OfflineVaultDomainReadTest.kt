@@ -26,6 +26,10 @@ import kotlin.coroutines.Continuation
 import kotlin.coroutines.intrinsics.COROUTINE_SUSPENDED
 import kotlinx.coroutines.runBlocking
 import okhttp3.Headers
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.Protocol
+import okhttp3.Request
+import okhttp3.ResponseBody.Companion.toResponseBody
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -33,6 +37,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
+import retrofit2.HttpException
 import retrofit2.Response
 
 /**
@@ -231,6 +236,8 @@ class OfflineVaultDomainReadTest {
     /** TWIN: iOS testAConfirmedDeleteOrBatchChangesTheSavedDiaryAtOnce. */
     @Test fun aConfirmedDeleteOrBatchChangesTheSavedDiaryAtOnce() = runBlocking {
         seedFood()
+        val manifest = tmp.root.walkTopDown().first { it.name == "manifest.json" }
+        manifest.writeText(manifest.readText().replace(Regex("\"food_entries\":\\d+"), "\"food_entries\":1100"))
         val queue = vault.queue("u")
         queue.enqueue(capture("deleted-row-1"))
         queue.acknowledge("deleted-row-1", "f1")
@@ -239,14 +246,38 @@ class OfflineVaultDomainReadTest {
         assertEquals("the read's own time stays: this was not a read", 1000L, savedFood().fetched_at)
         assertTrue("its receipt would add it back", queue.projectionSnapshot().isEmpty())
 
+        assertEquals("nor was the copy synced", 1100L, vault.read("u", "f", VaultDatasets.FOOD_ENTRIES)!!.second)
+        // A sweep sent before the delete lands after it: it still has the row, so it is not stored.
+        val edited = savedFood().edited_at!!
+        fun sweep(sentAt: Long) = seed(VaultDatasets.FOOD_ENTRIES, """{"rows":[],"start":"2026-08-08","end":"2026-09-07","fetched_at":$sentAt}""")
+        sweep(edited - 1)
+        assertEquals(listOf("f0", "f2"), savedFood().rows.map { it.id })
+
         val logged = FoodBatchCreateResult.Created(listOf(food("f0", 1), food("f7", 90), food("later", 5, day = "2026-09-08")))
         OfflineFallbackApi(liveApi(logged), vault).logFoodBatch("f", FoodEntryBatch("m1", "2026-09-06", entries = emptyList()), "batch-key-1")
         assertEquals(listOf("f2", "f0", "f7"), savedFood().rows.map { it.id })
+        // The screen's last live answer is older than this edit, so the copy replaces it.
+        OfflineState.markOffline(null)
+        val screen = FoodProjection()
+        screen.adopt(FoodHistoryRead(emptyList(), "2026-08-08", edited - 1), awaitingIdentity = false)
+        val copy = OfflineFallbackApi(deadApi(), vault).foodHistory("f", "m1", "2026-08-08", "2026-09-06")
+        assertEquals(listOf("f0", "f7"), screen.adopt(copy, awaitingIdentity = false)!!.rows.map { it.id })
+        OfflineState.markOnline()
         // Another account's answer changes nothing here.
         vault.setActiveScope("other", "f")
         OfflineFallbackApi(liveApi(Unit), vault).deleteFood("f", "f2")
         vault.setActiveScope("u", "f")
         assertEquals(listOf("f2", "f0", "f7"), savedFood().rows.map { it.id })
+
+        // The first delete's answer was lost: DossierMD's own 404 means the row is gone.
+        val gone = OfflineFallbackApi(object : ApiService by deadApi() {
+            override suspend fun deleteFood(familyId: String, entryId: String) =
+                throw HttpException(Response.error<Unit>("{}".toResponseBody("application/json".toMediaType()),
+                    okhttp3.Response.Builder().code(404).message("gone").protocol(Protocol.HTTP_1_1)
+                        .header("Content-Type", "application/json").request(Request.Builder().url("https://example.test/").build()).build()))
+        }, vault)
+        assertTrue(runCatching { gone.deleteFood("f", "f7") }.exceptionOrNull() is HttpException)
+        assertEquals(listOf("f2", "f0"), savedFood().rows.map { it.id })
     }
 
     /** TWIN: iOS testTheDiaryOnScreenCountsEveryCaptureOnce. */
@@ -274,6 +305,9 @@ class OfflineVaultDomainReadTest {
         assertEquals(listOf("f1"), ids(screen.adopt(read(2000, "f1", "f2"), awaitingIdentity = false)))
         assertEquals(emptyList<String>(), waiting(confirmed))
         assertEquals(null, screen.adopt(null, awaitingIdentity = false, failed = true))
+        // The clock ran ahead when this answer was read: it never blocks a later one.
+        screen.adopt(read(Long.MAX_VALUE, "f1"), awaitingIdentity = false)
+        assertEquals(listOf("f3"), ids(screen.adopt(read(3000, "f3"), awaitingIdentity = false)))
     }
 
     /** TWIN: iOS testAWaitingSavedMealIsNamedForItsOwnPersonAndDay. */
@@ -288,6 +322,7 @@ class OfflineVaultDomainReadTest {
         assertFalse(note(capture("confirmed", "f5", 2000), read(1000, "f5")))
         assertFalse("deleted since", note(capture("confirmed", "f5", 2000), read(3000)))
         assertFalse(note(capture("refused").copy(failureStatus = 422), read(1000)))
+        assertFalse("parked: it will not send by itself", note(capture("parked").copy(retryBlockedReason = "clock"), read(1000)))
     }
 
     /** A surface over a whole window reads as failed when the copy starts inside it. */

@@ -213,7 +213,7 @@ class OfflineVault(
     }
 
     /** Seal + store one dataset's JSON and stamp its `synced_at` in the manifest. */
-    fun write(userId: String, familyId: String, dataset: String, json: String) {
+    fun write(userId: String, familyId: String, dataset: String, json: String, syncedAt: Long = System.currentTimeMillis()) {
         val blob = VaultCodec.seal(
             dataKey.get(),
             json.toByteArray(Charsets.UTF_8),
@@ -230,15 +230,15 @@ class OfflineVault(
             val manifestFile = File(dir, MANIFEST)
             val manifest = runCatching { JSONObject(manifestFile.readText()) }
                 .getOrDefault(JSONObject())
-            manifest.put(dataset, System.currentTimeMillis())
+            manifest.put(dataset, syncedAt)
             atomicWrite(manifestFile, manifest.toString().toByteArray(Charsets.UTF_8))
         }
     }
 
     /** A stored time ahead of the clock (the clock was moved back) never blocks a new answer. */
     private fun laterFoodIsStored(userId: String, familyId: String, json: String): Boolean {
-        val mine = foodSnapshot(json)?.fetched_at ?: return false
-        val stored = read(userId, familyId, VaultDatasets.FOOD_ENTRIES)?.first?.let(::foodSnapshot)?.fetched_at ?: return false
+        val mine = foodSnapshot(json)?.version ?: return false
+        val stored = read(userId, familyId, VaultDatasets.FOOD_ENTRIES)?.first?.let(::foodSnapshot)?.version ?: return false
         return stored > mine && stored <= System.currentTimeMillis()
     }
 
@@ -247,8 +247,11 @@ class OfflineVault(
     @Synchronized
     internal fun editFood(userId: String, familyId: String, edit: (FoodSnapshot) -> List<com.dossiermd.data.FoodEntryOut>) {
         if (activeScope() != (userId to familyId)) return
-        val stored = read(userId, familyId, VaultDatasets.FOOD_ENTRIES)?.first?.let(::foodSnapshot) ?: return
-        write(userId, familyId, VaultDatasets.FOOD_ENTRIES, com.google.gson.Gson().toJson(stored.copy(rows = edit(stored))))
+        val (json, syncedAt) = read(userId, familyId, VaultDatasets.FOOD_ENTRIES) ?: return
+        val stored = foodSnapshot(json) ?: return
+        val edited = stored.copy(rows = edit(stored), edited_at = System.currentTimeMillis())
+        // Nothing was read again, so the copy keeps the time it was last synced.
+        write(userId, familyId, VaultDatasets.FOOD_ENTRIES, com.google.gson.Gson().toJson(edited), syncedAt)
     }
 
     /**

@@ -542,7 +542,7 @@ internal suspend fun loadTrackerSummary(
             val start = today.minusDays(29).toString()
             val read = repo.foodHistory(fid, memberId, start, end).requireFrom(start)
             val summary = nutritionSummary(read.rows, today)
-            val captures = repo.offlineQueue()?.projectionSnapshot().orEmpty()
+            val captures = readQueueOrKeep(repo.offlineQueue(), emptyList(), emptyList()) { it.projectionSnapshot() }
             if (!foodWaiting(captures, fid, memberId, start..end, read)) summary
             else summary.copy(status = if (summary.hasData) "${summary.status} · food waiting to sync" else FOOD_WAITING)
         }
